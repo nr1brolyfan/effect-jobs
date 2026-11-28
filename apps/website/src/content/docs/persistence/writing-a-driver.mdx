@@ -75,8 +75,9 @@ target backend.
    the computed expiry fits the supported storage timestamp range. Before
    dispatch, the remaining lease must still cover
    `attemptTimeout + operationResponseBudget`. Test equality and one
-   millisecond below it, including a slow claim response. Reject an incompatible
-   policy without changing an existing row. If a committed claim cannot be
+   millisecond below it, including a slow claim response. Reject a new job
+   with an incompatible policy. If an existing job's policy is incompatible
+   at claim time, leave the row unchanged. If a committed claim cannot be
    exposed with a usable lease, return `Unknown` for original-token
    reconciliation. See [timeouts and budgets](/docs/deep-dives/budgets).
 4. **Preserve uncertainty and bound recovery.** Test lost acknowledgements
