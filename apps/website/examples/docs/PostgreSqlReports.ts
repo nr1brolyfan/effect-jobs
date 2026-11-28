@@ -106,12 +106,20 @@ export const makeWorkerLayer = (jobs: PostgreSqlJobs.Service, directory: string)
         Layer.provide(DeliveryHandlerLayer),
         Layer.provide(ReportHandoffLayer),
         Layer.provide(localDeliveryLayer(directory)),
-        Layer.provide(Layer.succeed(JobStorage.JobStorage, jobs.storage)),
+        Layer.provide(
+          JobStorage.layer({
+            // claim, reconcileClaim, release, finalize, reconcileFinalization, recoverExpired
+            store: jobs.store,
+            operationResponseBudget: Duration.millis(jobs.operationResponseBudgetMillis)
+          })
+        ),
         Layer.provide(NodeReportFiles.layer(directory))
       )
     )
   )
+// #endregion worker
 
+// #region drain
 export const drainReports = (directory: string) =>
   Effect.gen(function* () {
     const jobs = yield* PostgreSqlJobs.PostgreSqlJobs
@@ -120,7 +128,7 @@ export const drainReports = (directory: string) =>
       Effect.provide(makeWorkerLayer(jobs, directory))
     )
   })
-// #endregion worker
+// #endregion drain
 
 // #region polling
 export const pollReports = (directory: string) =>

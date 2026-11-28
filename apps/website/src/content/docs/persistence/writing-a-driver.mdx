@@ -3,109 +3,94 @@ title: Writing a driver
 description: Choose a storage integration and verify its producer and worker guarantees.
 ---
 
-Use [PostgreSQL](/docs/deployment/postgresql) for a PostgreSQL application, or
-[Durable Object SQLite](/docs/deployment/cloudflare-sqlite) when one SQLite-backed
-object owns both the domain data and its jobs. For another backend, start with
-the public port for the role your application needs.
+import CodeExample from "../../../components/docs/CodeExample.astro"
 
-## Choose a public integration point
+Start with [PostgreSQL](/docs/deployment/postgresql) or
+[same-object Durable Object SQLite](/docs/deployment/cloudflare-sqlite).
+For another backend, wire the public service for the role you need.
 
-| Role                  | What you can wire today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Worker execution      | Implement [`JobStoreService`](/docs/reference/modules/job-store#jobstoreservice) from `effect-jobs/JobStore` and pass it to [`JobStorage.layer`](/docs/reference/modules/job-storage#layer) from `effect-jobs/JobStorage`. Use the same positive operation response budget in the store and the layer. Install your handlers and build the worker over that layer.                                                                                                                                                                                                                                                       |
-| Standalone production | Provide the [`JobEnqueue`](/docs/reference/modules/job-enqueue#jobenqueue) Context service from `effect-jobs/JobEnqueue` for `producer.enqueueStandalone(input)`. An application-owned implementation of [`JobEnqueueService`](/docs/reference/modules/job-enqueue#jobenqueueservice) must preserve the preparation effect's errors and requirements, own the prepare/insert-or-compare/commit boundary, and return success after commit acknowledgement. Reject standalone enqueue inside an active transaction of the configured backend. If you only support standalone, make joined enqueue fail before preparation. |
-| Joined production     | Use a qualified transaction adapter. PostgreSQL supports `producer.enqueue(input)` in the configured client's active transaction. DO SQLite supplies a scoped [`JobsTransaction`](/docs/reference/modules/job-transaction#jobstransaction) through `withTransaction` for `producer.enqueueInTransaction(tx, input)`.                                                                                                                                                                                                                                                                                                     |
+## Install a worker store
 
-The public service types are composition points. A new backend's worker or
-standalone implementation needs its own qualification. Joined enqueue needs
-proof of transaction identity, lifetime and settlement even when it uses the
-public ambient service. The opaque `JobsTransaction` constructor is internal.
-Use only an adapter-issued capability inside its callback. Do not fabricate one,
-cast to it or deep-import its constructor. The package has no stable extension
-SDK for minting those capabilities or reusing built-in storage internals.
+<CodeExample sourcePath="PostgreSqlReports.ts" region="worker" role="Composition" />
 
-## Read the checked integrations
+`jobs.store` is the real PostgreSQL implementation of
+[`JobStoreService`](/docs/reference/modules/job-store#jobstoreservice).
+A custom store implements those same six operations. Install it through
+[`JobStorage.layer`](/docs/reference/modules/job-storage#layer) with the
+same positive response budget used by the store for admission.
 
-- **PostgreSQL** uses the configured Effect client for joined production and a
-  row lock with `SKIP LOCKED` for worker claim selection. The application owns
-  migrations, the pool and finite native operation deadlines. See the
-  [checked Orders database and worker composition](/docs/reference/examples#compose-and-run)
-  and the [checked standalone producer example](/docs/persistence/transactions#when-the-job-is-the-whole-transaction).
-- **Durable Object SQLite** composes `makeStore` with `JobStorage.layer` and
-  uses native transactions within one object. Domain writes and enqueue must
-  use that object's SQLite storage. Keep other I/O outside the producer
-  transaction and await the storage sync barrier before acknowledging success.
-  The app owns routing and scheduling. See the
-  [checked invoice example and local verification](/docs/deployment/cloudflare-sqlite#verify-in-the-local-example)
-  and the [adapter reference](/docs/reference/durable-object-sqlite).
+## Enqueue standalone
 
-[`Testing.memoryLayer`](/docs/reference/modules/testing#memorylayer) is useful
-for testing application wiring and lifecycle behavior. Verify durable rollback,
-storage-clock behavior, multi-process races and restart durability on the
-target backend.
+<CodeExample sourcePath="ReportWorkflow.ts" region="standalone" role="Producer" />
 
-## Verify the invariants on your backend
+The producer resolves [`JobEnqueue`](/docs/reference/modules/job-enqueue#jobenqueue)
+from the configured persistence layer. A standalone adapter owns preparation,
+insert-or-compare and commit. Return success after commit acknowledgement,
+preserve preparation errors and requirements, and reject standalone enqueue
+inside the configured backend's active transaction. A standalone-only
+implementation rejects joined enqueue before preparation.
 
-1. **Enqueue atomically under contention.** Enforce uniqueness for
-   `(operation, operationId, slot)` in storage. Compare the job name, version
-   and validated semantic payload, including protected-field fingerprints.
-   A match returns the original job ID and preserves its original queue, policy
-   and availability. A mismatch fails with `JobIntegrityConflict` without
-   overwriting the job. Race matching and conflicting enqueues. For joined
-   atomicity, commit the domain writes, job, payload and any operation receipt
-   in the same native transaction. Inject rollback after those writes and
-   verify from an independent read that none survive. Joined results are
-   provisional until commit. If commit acknowledgement is lost, reconcile
-   against the application's exact receipt. A missing receipt alone does not
-   authorize replay. See [deduplication](/docs/persistence/deduplication)
-   and [transactions](/docs/persistence/transactions).
-2. **Claim and fence with authoritative storage time.** Atomically select at
-   most one supported `Pending` or `RetryScheduled` job in the requested
-   queue with `availableAt <= storageNow`. Return its immutable prepared
-   artifact with a fixed, non-renewable lease. Treat persisted artifacts as
-   untrusted until the worker validates them. Owned writes match the active
-   job, token, expiry and lifecycle version while `leaseExpiresAt > storageNow`.
-   Finalization also checks the frozen pre-write snapshot. Use one storage-time
-   sample per transition at the correct serialization boundary. Race claimers
-   and test stale tokens and versions, including the exact expiry millisecond.
-   See the [store contract](/docs/reference/modules/job-store#jobstoreservice).
-3. **Preserve the response reserve.** A stored policy needs
-   `leaseDuration > attemptTimeout` and
-   `leaseDuration - attemptTimeout >= operationResponseBudget`. Check that
-   the computed expiry fits the supported storage timestamp range. Before
-   dispatch, the remaining lease must still cover
-   `attemptTimeout + operationResponseBudget`. Test equality and one
-   millisecond below it, including a slow claim response. Reject a new job
-   with an incompatible policy. If an existing job's policy is incompatible
-   at claim time, leave the row unchanged. If a committed claim cannot be
-   exposed with a usable lease, return `Unknown` for original-token
-   reconciliation. See [timeouts and budgets](/docs/deep-dives/budgets).
-4. **Preserve uncertainty and bound recovery.** Test lost acknowledgements
-   separately from known failures and an observed empty claim. Reconcile a
-   claim with a read by its original token. Release only under valid ownership
-   before execution. For uncertain finalization, read back the exact original
-   transition and its evidence. `StillOwned` permits one fenced repeat of that
-   finalization. A missing acknowledgement never authorizes handler replay.
-   Recover expired leases in atomic, queue-scoped batches of 1–500 without
-   invoking handlers. Recovery increments stalls and preserves finalized
-   attempts. Check that an unconfirmed maintenance write stays uncertain even
-   when the operation normally returns a count. See
-   [interruption and recovery](/docs/execution/recovery).
+## Join a domain transaction
 
-## Own execution and optional capabilities
+<CodeExample
+  sourcePath="orders/apps/api/src/orders/PlaceOrder.ts"
+  region="request"
+  role="Producer"
+/>
 
-Keep migrations and storage resources under application ownership. Run
-[bounded drains or scoped polling](/docs/execution/workers) explicitly. The
-application owns scheduling and invocation deadlines. If you need wake hints,
-supply a separate read-only [`JobSchedule.Reader`](/docs/reference/modules/job-schedule#reader).
-Hints can go stale and a saturated sample is inconclusive. Keep a finite repair
-wake when relying on hints.
+Here the domain insert and enqueue use one `PgClient` transaction.
+In [DO SQLite](/docs/reference/durable-object-sqlite), use the adapter's
+same-object transaction and await the storage sync barrier before acknowledging.
+Use an adapter-issued [`JobsTransaction`](/docs/reference/modules/job-transaction#jobstransaction)
+only inside its callback. Its constructor is internal. Avoid casts and deep
+imports. The public ports support application wiring. A new joined adapter needs independent proof of transaction
+identity, lifetime and settlement, and the package provides no stable SDK for
+constructing those capabilities or reusing storage internals.
 
-Add [cleanup](/docs/reference/modules/job-store#jobcleanupservice) only where
-the application needs it. Bound terminal deletion, preserve the deduplication
-window, and coordinate receipt and domain references atomically. Never
-automatically purge `Isolated` jobs. Operator actions and attempt history are
-separate capabilities. PostgreSQL offers
-[operator and opt-in history support](/docs/reference/modules/postgre-sql-jobs).
-The DO SQLite adapter's exact finalization evidence supports reconciliation
-and has no attempt history API.
+## Drain a bounded batch
+
+<CodeExample sourcePath="PostgreSqlReports.ts" region="drain" role="Composition" />
+
+The app owns migrations, storage resources, deadlines and
+[scheduling](/docs/execution/workers). Use
+[`Testing.memoryLayer`](/docs/reference/modules/testing#memorylayer) to test
+wiring. Verify rollback, storage time, process races and restart durability on
+the target backend.
+
+## Verify the driver
+
+- **Enqueue.** Race inserts for the same `(operation, operationId, slot)`.
+  Matching name, version and semantic payload (including protected
+  fingerprints) return the original ID and keep its first queue, policy and
+  availability. A mismatch fails without overwriting it. For joined writes,
+  verify that the domain rows, job, payload and any receipt roll back together.
+  Reconcile uncertain commits against the exact application receipt. A missing
+  receipt alone grants no replay authority. See
+  [deduplication](/docs/persistence/deduplication) and
+  [transactions](/docs/persistence/transactions).
+- **Claim and fence.** Use authoritative storage time and atomically select at
+  most one supported job with `availableAt <= storageNow`. Fence owned writes
+  on active state, job, token, expiry and version with
+  `leaseExpiresAt > storageNow`. Check the exact pre-write snapshot on
+  finalization. Keep expiry within the supported timestamp range. The fixed
+  lease must be longer than the attempt timeout.
+  At admission and dispatch, test that the configured or remaining lease,
+  respectively, covers `attemptTimeout + operationResponseBudget` at equality
+  and fails one millisecond below. See the
+  [store contract](/docs/reference/modules/job-store#jobstoreservice) and
+  [budget boundaries](/docs/deep-dives/budgets).
+- **Reconcile and recover.** Distinguish known failure and observed empty from
+  uncertain acknowledgement. Return `Unknown` when a claim may have committed
+  but its response was lost or consumed its reserve. Reconcile by the original
+  claim token or exact finalization request. `StillOwned` permits one fenced repeat of that
+  finalization. A missing acknowledgement grants no handler replay. Release
+  only before execution. Recover expired leases in atomic queue-scoped batches
+  of 1–500, incrementing stalls and preserving finalized attempts. See
+  [interruption and recovery](/docs/execution/recovery).
+- **Qualify optional ports if installed.** Keep
+  [wake hints](/docs/reference/modules/job-schedule#reader) read-only and retain
+  a finite repair wake. Bound
+  [cleanup](/docs/reference/modules/job-store#jobcleanupservice), preserve
+  deduplication and coordinate domain references atomically. Exclude isolated
+  jobs from automatic cleanup. PostgreSQL offers separate
+  [operators and opt-in history](/docs/reference/modules/postgre-sql-jobs).
