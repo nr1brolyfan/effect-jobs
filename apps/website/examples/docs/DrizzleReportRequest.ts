@@ -44,21 +44,21 @@ export class Database extends Context.Service<
 // #region setup
 // Build once for the application lifetime, with ONE host-owned PgClient Layer.
 const DatabaseLayer = Layer.effect(Database, Drizzle.makeWithDefaults())
-const ReportJobsLayer = Layer.unwrap(
-  Effect.map(PgClient.PgClient, (client) =>
-    PostgreSqlJobs.layerNoDeps({
+const PostgreSqlLayer = Layer.unwrap(
+  Effect.map(PgClient.PgClient, (client) => {
+    const PostgreSqlApplicationLayer = PostgreSqlNative.layer({
+      client,
+      operationTimeout: Duration.seconds(2)
+    })
+    return PostgreSqlJobs.layerNoDeps({
       ...jobTables.mapping,
       operationResponseBudget: Duration.millis(100)
-    }).pipe(
-      Layer.provide(
-        PostgreSqlNative.layer({ client, operationTimeout: Duration.seconds(2) })
-      )
-    )
-  )
+    }).pipe(Layer.provide(PostgreSqlApplicationLayer))
+  })
 )
 export const ReportsLayer = Layer.mergeAll(
   DatabaseLayer,
-  ReportJobsLayer,
+  PostgreSqlLayer,
   ReportDefinitionsLayer
 )
 // ProvideMerge the same scoped PgClient Layer to ReportsLayer at composition;

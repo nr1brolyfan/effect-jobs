@@ -28,13 +28,6 @@ and scheduled retries stay in the database when the worker restarts.
 bun add --exact effect-jobs effect@4.1.3
 ```
 
-To run the complete app as you read, copy the [Orders example](https://github.com/nr1brolyfan/effect-jobs/tree/main/apps/website/examples/docs/orders). Its `package.json` already includes the driver and Drizzle dependencies. Run `bun add --exact effect-jobs` from that directory, set `DATABASE_URL` privately, and apply the sample schema once:
-
-```sh
-bun -e 'import { migrationSql } from "./packages/database/src/Migrations.ts"; console.log(migrationSql)' > orders.sql
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f orders.sql
-```
-
 ## Your first job
 
 Start with a common checkout flow: the customer submits an order, and the API

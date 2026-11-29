@@ -1,0 +1,131 @@
+---
+title: Writing a driver
+description: Implement the worker storage contract and choose an adapter at composition.
+---
+
+import CodeExample from "../../../components/docs/CodeExample.astro"
+
+Workers consume [`JobStorage`](/docs/reference/modules/job-storage). Its
+[`JobStoreService`](/docs/reference/modules/job-store#jobstoreservice) port has six
+Effect methods: `claim`, `reconcileClaim`, `release`, `finalize`,
+`reconcileFinalization`, and `recoverExpired`. An adapter implements those
+methods and installs them with `JobStorage.layer`.
+
+## Implement the Bun SQLite adapter
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="install" />
+
+The file-backed example implements `claim`, pre-execution `release`, and a
+separate [`JobEnqueue`](/docs/reference/modules/job-enqueue#jobenqueue) producer.
+Call `sqliteLayers(db, remaining)` to build `SqliteLayer` once all four
+remaining operations have real implementations using that same database.
+Joined enqueue needs a qualified [transaction boundary](/docs/persistence/transactions).
+
+| Required operation      | Implementation                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `reconcileClaim`        | Look up the original token and check the remaining lease.                                                        |
+| `finalize`              | Check the exact pre-write snapshot and fence. Commit the transition and its evidence together.                   |
+| `reconcileFinalization` | Read evidence for that exact request. `StillOwned` allows a bounded repeat of the same finalization.             |
+| `recoverExpired`        | Recover expired rows in atomic, queue-scoped batches of 1–500. Increment stalls and preserve finalized attempts. |
+
+A lost acknowledgement grants no handler replay. See
+[recovery](/docs/execution/recovery) and the
+[DO SQLite reference](/docs/reference/durable-object-sqlite) for the storage
+contracts. Wake hints, cleanup, operators, and history are separate capabilities.
+
+<details>
+<summary>Synchronous write boundary</summary>
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="transaction" />
+
+Service operations use `Effect.gen`. The `Effect.try` boundary runs Bun's
+native immediate transaction in one synchronous call. Only SQL and pure
+lifecycle plans run inside its callback. A typed rejection aborts that
+callback and is returned after rollback. A failure at settlement can leave
+the outcome `Unknown`. If the connection still has a transaction open, retire
+it before further use.
+
+</details>
+
+<details>
+<summary>Schema and standalone producer</summary>
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="schema" />
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="producer" />
+
+Finish Effect preparation before opening the native transaction.
+[Compare canonical semantics](/docs/persistence/deduplication) under the writer
+lock. A matching producer identity keeps the original ID, queue, policy and
+availability. A mismatch fails with `JobIntegrityConflict`.
+
+</details>
+
+<details>
+<summary>Claim and fence a release</summary>
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="selection" />
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="claim" />
+
+Select and update under the same writer lock with a timestamp from SQLite.
+Admission requires `leaseDuration - attemptTimeout >= responseBudget`. Subtract
+elapsed time after commit. Return `Unknown` if the response used the reserve
+and reconcile by the original token. See [budgets](/docs/deep-dives/budgets).
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="release" />
+
+Release only before execution. The update checks the exact active job, token,
+version and expiry. At `leaseExpiresAt === storageNow`, ownership is already
+lost.
+
+</details>
+
+## Swap the layer
+
+This [Orders worker](/docs/execution/workers) only sends order confirmations.
+The queue and handler stay the same. Replace the existing `PostgreSqlLayer`
+with the complete `SqliteLayer` assembled above. Both provide `JobStorage`.
+
+<div id="provider-swap">
+
+```ts del={13} ins={14}
+export const WorkerLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    const { ConfirmationApi } = yield* OrderJobs
+
+    return JobWorker.layer(ConfirmationApi, {
+      queues: [{ queue: OrdersQueue, concurrency: 2 }]
+    }).pipe(
+      Layer.provide(ConfirmationHandlerLayer),
+      Layer.provide(SyntheticMail.layer)
+    )
+  })
+).pipe(
+  Layer.provide(PostgreSqlLayer)
+  Layer.provide(SqliteLayer)
+)
+
+export const drainConfirmations = JobWorker.drain(OrdersQueue, {
+  maxJobs: 20,
+  recoveryLimit: 20
+}).pipe(Effect.provide(WorkerLayer))
+```
+
+</div>
+
+<script is:inline>
+  {`
+    (() => {
+      const panel = document.getElementById("provider-swap")
+      const button = panel?.querySelector(".copy button")
+      const code = button?.dataset.code
+      if (code === undefined) return
+      const rendered = [...panel.querySelectorAll(".ec-line")]
+      const delimiter = String.fromCharCode(127)
+      button.dataset.code = code.split(delimiter)
+        .filter((_, index) => !rendered[index]?.classList.contains("del"))
+        .join(delimiter)
+    })()
+  `}
+</script>

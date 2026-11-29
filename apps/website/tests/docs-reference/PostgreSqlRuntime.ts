@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
-import { Effect, Exit, Cause, Schema } from "effect"
+import { Effect, Exit, Cause, Schema, type Layer } from "effect"
 import * as PgClient from "@effect/sql-pg/PgClient"
 import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
@@ -22,6 +22,8 @@ import {
   checkReportsStorage,
   requestReport
 } from "../../examples/docs/DrizzleReportRequest.js"
+import type { JobStorage } from "effect-jobs/JobStorage"
+import * as DriverWorker from "../../examples/docs/DriverWorker.js"
 // Native SQL APIs are intentionally pinned to Effect 4.1.3 by this qualification.
 // @effect-diagnostics unstableApiUsage:off
 
@@ -160,6 +162,21 @@ try {
           )._tag,
           "ReportRequestRejected"
         )
+
+        const execute = <E>(storage: Layer.Layer<JobStorage | JobEnqueue, E>) =>
+          Effect.gen(function* () {
+            const seen: Array<string> = []
+            yield* DriverWorker.runExample(storage, (value) =>
+              Effect.sync(() => {
+                seen.push(value)
+              })
+            )
+            return seen
+          })
+        const inMemory = yield* execute(DriverWorker.inMemory)
+        const inPostgres = yield* execute(DriverWorker.postgres(jobs))
+        assert.deepEqual(inMemory, ["report"])
+        assert.deepEqual(inPostgres, inMemory)
       }).pipe(Effect.provide(ReportsLayer))
     }).pipe(Effect.provide(ClientLayer))
   )
@@ -196,5 +213,5 @@ try {
   await rm(directory, { recursive: true, force: true })
 }
 console.log(
-  "real PG same-client request/job commit, dedup, conflict, rollback, missing-transaction, active-standalone rejection and finite worker/file PASS"
+  "real PG same-client request/job commit, dedup, conflict, rollback, missing-transaction, active-standalone rejection, finite worker/file and same worker with PostgreSQL/memory layers PASS"
 )
