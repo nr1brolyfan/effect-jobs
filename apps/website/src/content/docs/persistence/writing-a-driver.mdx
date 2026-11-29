@@ -83,10 +83,35 @@ lost.
 
 ## Swap the layer
 
-If your application already provides `PostgreSqlLayer`, supply the complete
-`SqliteLayer` assembled above to the same program.
+With `program` and your existing `PostgreSqlLayer` in scope, supply the
+complete `SqliteLayer` assembled above. Provide its dependencies before
+running the application.
 
-```ts del={1} ins={2}
-Effect.provide(PostgreSqlLayer)
-Effect.provide(SqliteLayer)
+<div id="provider-swap">
+
+```ts del={2} ins={3}
+const main = program.pipe(
+  Effect.provide(PostgreSqlLayer)
+  Effect.provide(SqliteLayer)
+)
+
+await Effect.runPromise(main)
 ```
+
+</div>
+
+<script is:inline>
+  {`
+    (() => {
+      const panel = document.getElementById("provider-swap")
+      const button = panel?.querySelector(".copy button")
+      const code = button?.dataset.code
+      if (code === undefined) return
+      const rendered = [...panel.querySelectorAll(".ec-line")]
+      const delimiter = String.fromCharCode(127)
+      button.dataset.code = code.split(delimiter)
+        .filter((_, index) => !rendered[index]?.classList.contains("del"))
+        .join(delimiter)
+    })()
+  `}
+</script>
