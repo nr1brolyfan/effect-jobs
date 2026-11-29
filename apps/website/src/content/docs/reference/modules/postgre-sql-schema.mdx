@@ -101,6 +101,22 @@ export declare const relations: (mapping: Tables) => {
 }
 ```
 
+## repeatableMigration
+
+Optional application-owned migration for fixed-interval schedules.
+
+```ts title="Type declaration"
+export declare const repeatableMigration: (mapping?: Tables) => string
+```
+
+## repeatableRelation
+
+Qualified relation used by the optional repeatable scheduler.
+
+```ts title="Type declaration"
+export declare const repeatableRelation: (mapping: Tables) => string
+```
+
 ## TableOptions
 
 Optional lowercase PostgreSQL identifiers; defaults to public.jobs/job_payloads.

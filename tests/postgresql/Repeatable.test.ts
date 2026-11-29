@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Effect } from "effect"
+import { Duration, Effect, Schema } from "effect"
 import {
   afterAll,
   afterEach,
@@ -11,10 +11,15 @@ import {
   test
 } from "vitest"
 import type { PreparedJob } from "../../src/JobContract.js"
+import * as Job from "../../src/Job.js"
 import { defaultPolicy } from "../../src/JobPolicy.js"
+import * as Producer from "../../src/JobProducer.js"
+import * as Queue from "../../src/JobQueue.js"
+import * as Jobs from "../../src/postgresql/PostgreSqlJobs.js"
 import * as PostgreSqlSchema from "../../src/postgresql/PostgreSqlSchema.js"
 import {
   PostgreSqlFailure,
+  PostgreSqlApplication,
   type ApplicationAdapter
 } from "../../src/postgresql/PostgreSqlTransaction.js"
 import * as Repeatable from "../../src/postgresql/internal/Repeatable.js"
@@ -26,7 +31,7 @@ import * as Adapter from "./Adapter.js"
 const resource = process.env.D6_RESOURCE_DIRECTORY
 const mapping = PostgreSqlSchema.tables({ schema: "repeatable_fixture" })
 const { jobs, payloads } = PostgreSqlSchema.relations(mapping)
-const schedules = `"${mapping.schema}"."${PostgreSqlSchema.indexPrefix(mapping)}_repeatable"`
+const schedules = PostgreSqlSchema.repeatableRelation(mapping)
 const prepared: PreparedJob = {
   catalog: { queue: "maintenance", name: "refresh", version: 1 },
   producer: { operation: "maintenance.refresh", operationId: "unused", slot: "refresh" },
@@ -83,7 +88,7 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
   beforeEach(async () => {
     await pool.query(`CREATE SCHEMA "${mapping.schema}"`)
     await pool.query(PostgreSqlSchema.migration(mapping))
-    await pool.query(Repeatable.migration(mapping))
+    await pool.query(PostgreSqlSchema.repeatableMigration(mapping))
   })
   afterEach(async () => {
     await pool.query(`DROP SCHEMA IF EXISTS "${mapping.schema}" CASCADE`)
@@ -188,5 +193,36 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
     ])
     const { rows } = await pool.query(`SELECT payload FROM ${payloads}`)
     expect(new Uint8Array(rows[0]?.payload)).toEqual(prepared.encoded.payloadBytes)
+  })
+
+  test("the public scheduler registers a typed producer and ticks without it", async () => {
+    const makeScheduler = Jobs.makeRepeatable({
+      ...mapping,
+      operationResponseBudget: Duration.millis(100)
+    }).pipe(Effect.provideService(PostgreSqlApplication, adapter))
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const queue = yield* Queue.make("reports")
+        const job = yield* Job.make({ name: "reports.refresh", payload: Schema.String })
+        const producer = yield* Producer.make("reports.refresh").pipe(
+          Producer.withSlot("refresh", job, { queue })
+        )
+        const scheduler = yield* makeScheduler
+        yield* scheduler.register(producer, definition, {
+          slot: "refresh",
+          payload: "daily"
+        })
+      })
+    )
+
+    const scheduler = await Effect.runPromise(makeScheduler)
+    const outcomes = await Effect.runPromise(scheduler.tick({ limit: 1 }))
+    expect(outcomes).toMatchObject([
+      { key: definition.key, outcome: { _tag: "Success" } }
+    ])
+    expect(await selectJobs()).toMatchObject([
+      { queue: "reports", kind: "reports.refresh" }
+    ])
   })
 })

@@ -65,6 +65,26 @@ job remain unchanged.
 
 ## Runtime and qualification
 
+- Apply `PostgreSqlSchema.repeatableMigration(mapping)` to the same mapped
+  schema as the jobs tables. Build `PostgreSqlJobs.makeRepeatable` with that
+  mapping, the same response budget, and the qualified application adapter.
+
+  ```ts
+  const scheduler = yield* PostgreSqlJobs.makeRepeatable(options)
+  yield* scheduler.register(producer, {
+    key: "refresh-reports",
+    firstTickAt,
+    intervalMillis: 60_000
+  }, { slot: "refresh", payload: "daily" })
+
+  const outcomes = yield* scheduler.tick({ limit: 20 })
+  ```
+
+  `tick` returns per-schedule outcomes from independent transactions. A stale
+  candidate is a successful no-op. An unknown commit remains an explicit
+  failure for that candidate; it does not erase earlier acknowledged commits.
+  The host chooses when to call `tick` and how to observe its results.
+
 - First implementation: PostgreSQL, additive application-applied migration, and
   one explicit bounded tick Effect. Existing applications that do not configure
   repeatable jobs do not require the new relation. Keep producer, scheduler, and

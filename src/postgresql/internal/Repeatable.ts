@@ -7,56 +7,13 @@ import {
 import type { PreparedJob } from "../../JobContract.js"
 import { JobAddress, OperationName, SlotName } from "../../JobIdentity.js"
 import { BatchLimit } from "../../JobLifecycle.js"
-import {
-  EpochMillis,
-  maximumMillis,
-  PersistedJobPolicy,
-  PositiveMillis
-} from "../../JobPolicy.js"
+import { EpochMillis, PersistedJobPolicy, PositiveMillis } from "../../JobPolicy.js"
 import { JobStoreProtocolError } from "../../JobStore.js"
 import * as RepeatableTick from "../../internal/RepeatableTick.js"
 import * as PostgreSqlSchema from "../PostgreSqlSchema.js"
 import type { ApplicationAdapter } from "../PostgreSqlTransaction.js"
 import { insertOrCompareAt } from "./Producer.js"
 import { dbTime, Integer } from "./Rows.js"
-
-const relation = (mapping: PostgreSqlSchema.Tables) => {
-  const checked = PostgreSqlSchema.tables(mapping)
-  const name = `${PostgreSqlSchema.indexPrefix(checked)}_repeatable`
-  if (name === checked.jobsTable || name === checked.payloadsTable) {
-    throw new PostgreSqlSchema.PostgreSqlConfigurationError({
-      field: name === checked.jobsTable ? "jobsTable" : "payloadsTable"
-    })
-  }
-  return `"${checked.schema}"."${name}"`
-}
-
-/** Optional schema. Neither startup nor an ordinary jobs migration creates it. */
-export const migration = (mapping: PostgreSqlSchema.Tables) => {
-  const schedules = relation(mapping)
-  return `CREATE TABLE ${schedules} (
-  schedule_key text PRIMARY KEY CHECK (octet_length(schedule_key) BETWEEN 1 AND 128),
-  generation uuid NOT NULL UNIQUE,
-  first_tick_at bigint NOT NULL CHECK (first_tick_at BETWEEN 1 AND ${maximumMillis}),
-  interval_millis bigint NOT NULL CHECK (interval_millis BETWEEN 1 AND ${maximumMillis}),
-  next_tick_at bigint,
-  operation text NOT NULL,
-  slot text NOT NULL,
-  queue text NOT NULL,
-  name text NOT NULL,
-  version integer NOT NULL,
-  policy jsonb NOT NULL,
-  format_version integer NOT NULL CHECK (format_version = ${jobPayloadFormatVersion}),
-  payload bytea NOT NULL CHECK (octet_length(payload) <= ${maximumJobPayloadBytes}),
-  projection bytea NOT NULL CHECK (octet_length(projection) <= ${maximumJobSemanticProjectionBytes}),
-  CHECK (next_tick_at IS NULL OR (
-    next_tick_at BETWEEN first_tick_at AND ${maximumMillis}
-    AND (next_tick_at - first_tick_at) % interval_millis = 0
-  ))
-);
-CREATE INDEX "${PostgreSqlSchema.indexPrefix(mapping)}_repeat_due" ON ${schedules}
-  (next_tick_at, schedule_key) WHERE next_tick_at IS NOT NULL;`
-}
 
 export class RepeatableTickConflict extends Data.TaggedError("RepeatableTickConflict")<
   Record<never, never>
@@ -69,7 +26,7 @@ export class RepeatableRegistrationConflict extends Data.TaggedError(
 const ScheduleKey = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/))
 )
-type Registration = typeof Registration.Type
+export type Registration = typeof Registration.Type
 const Registration = Schema.Struct({
   key: ScheduleKey,
   firstTickAt: EpochMillis,
@@ -112,7 +69,7 @@ const invalidInput = () => new JobStoreProtocolError({ reason: "invalid-input" }
 
 /** The prepared template is owned by this registration; only semantic bytes are compared. */
 export const makeRegister = (options: Options) => {
-  const schedules = relation(options.mapping)
+  const schedules = PostgreSqlSchema.repeatableRelation(options.mapping)
 
   return (input: Registration, prepared: PreparedJob) =>
     Effect.gen(function* () {
@@ -171,7 +128,7 @@ export const makeRegister = (options: Options) => {
 
 /** Observe a bounded due page; each item must still pass its own transaction fence. */
 export const makeDue = (options: Options) => {
-  const schedules = relation(options.mapping)
+  const schedules = PostgreSqlSchema.repeatableRelation(options.mapping)
   return (input: number) =>
     Effect.gen(function* () {
       const limit = yield* Schema.decodeEffect(BatchLimit)(input).pipe(
@@ -195,7 +152,7 @@ export const makeDue = (options: Options) => {
 
 /** Read the stored template under the same lock that protects the cursor. */
 export const makeTick = (options: Options) => {
-  const schedules = relation(options.mapping)
+  const schedules = PostgreSqlSchema.repeatableRelation(options.mapping)
   const { jobs, payloads } = PostgreSqlSchema.relations(options.mapping)
 
   return (candidate: Candidate) =>

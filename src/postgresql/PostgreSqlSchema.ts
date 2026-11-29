@@ -3,6 +3,12 @@
  */
 import { Data } from "effect"
 import { createHash } from "node:crypto"
+import {
+  jobPayloadFormatVersion,
+  maximumJobPayloadBytes,
+  maximumJobSemanticProjectionBytes
+} from "../JobContract.js"
+import { maximumMillis } from "../JobPolicy.js"
 
 /**
  * Thrown for invalid table configuration or returned for invalid storage budget.
@@ -240,4 +246,43 @@ export const attemptHistoryMigration = (mapping: Tables = tables()): string => {
   CONSTRAINT "${indexPrefix(checked)}_attempt_pk" PRIMARY KEY (job_id, lifecycle_version)
 );
 CREATE INDEX "${indexPrefix(checked)}_attempt_exp" ON ${history} (expires_at, job_id, lifecycle_version);`
+}
+
+/** Qualified relation used by the optional repeatable scheduler. @category operations */
+export const repeatableRelation = (mapping: Tables): string => {
+  const checked = tables(mapping)
+  const name = `${indexPrefix(checked)}_repeatable`
+  if (name === checked.jobsTable || name === checked.payloadsTable) {
+    throw new PostgreSqlConfigurationError({
+      field: name === checked.jobsTable ? "jobsTable" : "payloadsTable"
+    })
+  }
+  return `"${checked.schema}"."${name}"`
+}
+
+/** Optional application-owned migration for fixed-interval schedules. @category operations */
+export const repeatableMigration = (mapping: Tables = tables()): string => {
+  const schedules = repeatableRelation(mapping)
+  return `CREATE TABLE ${schedules} (
+  schedule_key text PRIMARY KEY CHECK (octet_length(schedule_key) BETWEEN 1 AND 128),
+  generation uuid NOT NULL UNIQUE,
+  first_tick_at bigint NOT NULL CHECK (first_tick_at BETWEEN 1 AND ${maximumMillis}),
+  interval_millis bigint NOT NULL CHECK (interval_millis BETWEEN 1 AND ${maximumMillis}),
+  next_tick_at bigint,
+  operation text NOT NULL,
+  slot text NOT NULL,
+  queue text NOT NULL,
+  name text NOT NULL,
+  version integer NOT NULL,
+  policy jsonb NOT NULL,
+  format_version integer NOT NULL CHECK (format_version = ${jobPayloadFormatVersion}),
+  payload bytea NOT NULL CHECK (octet_length(payload) <= ${maximumJobPayloadBytes}),
+  projection bytea NOT NULL CHECK (octet_length(projection) <= ${maximumJobSemanticProjectionBytes}),
+  CHECK (next_tick_at IS NULL OR (
+    next_tick_at BETWEEN first_tick_at AND ${maximumMillis}
+    AND (next_tick_at - first_tick_at) % interval_millis = 0
+  ))
+);
+CREATE INDEX "${indexPrefix(mapping)}_repeat_due" ON ${schedules}
+  (next_tick_at, schedule_key) WHERE next_tick_at IS NOT NULL;`
 }
