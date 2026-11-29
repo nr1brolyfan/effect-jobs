@@ -30,6 +30,8 @@ polling. No work starts on import or layer creation.
    sample authoritative time. Compute the latest due instant and next cursor
    from that time, with checked arithmetic. A stale or no-longer-due tick is a
    no-op. Never skip an occurrence because the definition or artifact is invalid.
+   If the next instant exceeds the supported range, commit the final scheduled
+   occurrence with an exhausted cursor; do not wrap or clamp the next instant.
 3. Enqueue using one stable producer identity per `(schedule, generation,
    nominal instant)` and advance the cursor **in the same durable transaction**.
    Neither write may commit alone. Commit acknowledgement is the success
