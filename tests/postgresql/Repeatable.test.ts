@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Effect } from "effect"
@@ -45,14 +44,15 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
 
   const tick = (app = adapter) =>
     Repeatable.makeTick({ mapping, adapter: app, operationResponseBudgetMillis: 100 })
+  const register = () =>
+    Repeatable.makeRegister({ mapping, adapter, operationResponseBudgetMillis: 100 })
+  const due = () =>
+    Repeatable.makeDue({ mapping, adapter, operationResponseBudgetMillis: 100 })
 
+  const definition = { key: "refresh", firstTickAt: 1, intervalMillis: 60_000 }
   const seed = async () => {
-    const generation = randomUUID()
-    await pool.query(`INSERT INTO ${schedules} VALUES ($1,$2,1,60000,1)`, [
-      "refresh",
-      generation
-    ])
-    return { key: "refresh", generation, nextTickAt: 1 }
+    const registered = await Effect.runPromise(register()(definition, prepared))
+    return { key: definition.key, ...registered, nextTickAt: definition.firstTickAt }
   }
 
   const selectJobs = async () => (await pool.query(`SELECT * FROM ${jobs}`)).rows
@@ -95,8 +95,8 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
   test("competing ticks share one cursor and materialize only one occurrence", async () => {
     const candidate = await seed()
     const results = await Promise.all([
-      Effect.runPromise(tick()(candidate, prepared)),
-      Effect.runPromise(tick()(candidate, prepared))
+      Effect.runPromise(tick()(candidate)),
+      Effect.runPromise(tick()(candidate))
     ])
     const committed = results.filter((result) => result !== undefined)
     expect(committed).toHaveLength(1)
@@ -115,7 +115,7 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
   test("an enqueue failure leaves the cursor unchanged", async () => {
     const candidate = await seed()
     await pool.query(`ALTER TABLE ${payloads} ADD CHECK (false)`)
-    await expect(Effect.runPromise(tick()(candidate, prepared))).rejects.toBeDefined()
+    await expect(Effect.runPromise(tick()(candidate))).rejects.toBeDefined()
     expect(await cursor()).toBe("1")
     expect(await selectJobs()).toHaveLength(0)
   })
@@ -123,7 +123,7 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
   test("a cursor write failure rolls back both the job and its payload", async () => {
     const candidate = await seed()
     await pool.query(`ALTER TABLE ${schedules} ADD CHECK (next_tick_at = 1)`)
-    await expect(Effect.runPromise(tick()(candidate, prepared))).rejects.toBeDefined()
+    await expect(Effect.runPromise(tick()(candidate))).rejects.toBeDefined()
     expect(await cursor()).toBe("1")
     expect(await selectJobs()).toHaveLength(0)
     expect((await pool.query(`SELECT * FROM ${payloads}`)).rows).toHaveLength(0)
@@ -142,13 +142,51 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
             )
           )
     }
-    await expect(
-      Effect.runPromise(tick(lostReply)(candidate, prepared))
-    ).rejects.toMatchObject({
+    await expect(Effect.runPromise(tick(lostReply)(candidate))).rejects.toMatchObject({
       commitKnowledge: "Unknown"
     })
     expect(await cursor()).not.toBe("1")
-    await expect(Effect.runPromise(tick()(candidate, prepared))).resolves.toBeUndefined()
+    await expect(Effect.runPromise(tick()(candidate))).resolves.toBeUndefined()
     expect(await selectJobs()).toHaveLength(1)
+  })
+
+  test("matching registration keeps the cursor and first encoded template", async () => {
+    const candidate = await seed()
+    const result = await Effect.runPromise(tick()(candidate))
+    const replacement = {
+      ...prepared,
+      encoded: {
+        ...prepared.encoded,
+        payloadBytes: new TextEncoder().encode('"changed bytes"')
+      }
+    }
+    await expect(Effect.runPromise(register()(definition, replacement))).resolves.toEqual(
+      {
+        generation: candidate.generation
+      }
+    )
+    expect(await cursor()).toBe(String(result?.nextTickAt))
+    const { rows } = await pool.query(`SELECT payload FROM ${schedules}`)
+    expect(new Uint8Array(rows[0]?.payload)).toEqual(prepared.encoded.payloadBytes)
+    await expect(
+      Effect.runPromise(register()({ ...definition, intervalMillis: 500 }, prepared))
+    ).rejects.toMatchObject({ _tag: "RepeatableRegistrationConflict" })
+  })
+
+  test("due selection is bounded and a fresh scheduler uses the stored template", async () => {
+    const before = await seed()
+    await Effect.runPromise(
+      register()({ ...definition, key: "later", firstTickAt: 2 }, prepared)
+    )
+    await expect(Effect.runPromise(due()(1))).resolves.toEqual([before])
+    await expect(Effect.runPromise(due()(0))).rejects.toMatchObject({
+      reason: "invalid-input"
+    })
+    const result = await Effect.runPromise(tick(Adapter.make(App.source(pool)))(before))
+    expect(await selectJobs()).toMatchObject([
+      { id: result?.jobId, kind: prepared.catalog.name }
+    ])
+    const { rows } = await pool.query(`SELECT payload FROM ${payloads}`)
+    expect(new Uint8Array(rows[0]?.payload)).toEqual(prepared.encoded.payloadBytes)
   })
 })
