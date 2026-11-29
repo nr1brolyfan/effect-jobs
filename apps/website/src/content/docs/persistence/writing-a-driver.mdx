@@ -1,96 +1,102 @@
 ---
 title: Writing a driver
-description: Choose a storage integration and verify its producer and worker guarantees.
+description: Implement standalone enqueue and fenced worker operations with file-backed Bun SQLite.
 ---
 
 import CodeExample from "../../../components/docs/CodeExample.astro"
 
-Start with [PostgreSQL](/docs/deployment/postgresql) or
-[same-object Durable Object SQLite](/docs/deployment/cloudflare-sqlite).
-For another backend, wire the public service for the role you need.
+Build an independent backend with `bun:sqlite` and a local database file.
+The runnable example implements standalone enqueue and two worker operations.
+A worker needs the complete store contract before it can run jobs.
 
-## Install a worker store
+## Open a SQLite file
 
-<CodeExample sourcePath="PostgreSqlReports.ts" region="worker" role="Composition" />
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="schema" />
 
-`jobs.store` is the real PostgreSQL implementation of
-[`JobStoreService`](/docs/reference/modules/job-store#jobstoreservice).
-A custom store implements those same six operations. Install it through
-[`JobStorage.layer`](/docs/reference/modules/job-storage#layer) with the
-same positive response budget used by the store for admission.
+The application owns setup and connections. Keep the payload and semantic
+projection immutable. Index the due rows and enforce producer identity
+uniqueness in SQLite.
 
-## Enqueue standalone
+## Insert or compare a standalone job
 
-<CodeExample sourcePath="ReportWorkflow.ts" region="standalone" role="Producer" />
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="transaction" />
 
-The producer resolves [`JobEnqueue`](/docs/reference/modules/job-enqueue#jobenqueue)
-from the configured persistence layer. A standalone adapter owns preparation,
-insert-or-compare and commit. Return success after commit acknowledgement,
-preserve preparation errors and requirements, and reject standalone enqueue
-inside the configured backend's active transaction. A standalone-only
-implementation rejects joined enqueue before preparation.
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="insert" />
 
-## Join a domain transaction
+`BEGIN IMMEDIATE` acquires the writer lock before the identity lookup.
+Compare name, version and canonical projection. A match returns the stored ID
+and keeps the first queue, policy and availability. A mismatch fails with
+`JobIntegrityConflict`. See [deduplication](/docs/persistence/deduplication).
 
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/PlaceOrder.ts"
-  region="request"
-  role="Producer"
-/>
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="producer" />
 
-Here the domain insert and enqueue use one `PgClient` transaction.
-In [DO SQLite](/docs/reference/durable-object-sqlite), use the adapter's
-same-object transaction and await the storage sync barrier before acknowledging.
-Use an adapter-issued [`JobsTransaction`](/docs/reference/modules/job-transaction#jobstransaction)
-only inside its callback. Its constructor is internal. Avoid casts and deep
-imports. The public ports support application wiring. A new joined adapter needs independent proof of transaction
-identity, lifetime and settlement, and the package provides no stable SDK for
-constructing those capabilities or reusing storage internals.
+Provide this [`JobEnqueue`](/docs/reference/modules/job-enqueue#jobenqueue) layer to
+`producer.enqueueStandalone(input)`. Preparation can
+suspend, so finish it before opening Bun's synchronous write transaction.
+Return success after `COMMIT` returns. The write boundary reports
+`NotCommitted` when no write began or rollback was confirmed. When settlement
+is uncertain, it reports `Unknown` and leaves reconciliation to the caller.
 
-## Drain a bounded batch
+Joined enqueue requires a qualified adapter that can prove transaction
+identity and settlement. [`JobsTransaction`](/docs/reference/modules/job-transaction#jobstransaction)
+is an opaque callback capability with an internal constructor. This example
+supports standalone enqueue only.
 
-<CodeExample sourcePath="PostgreSqlReports.ts" region="drain" role="Composition" />
+## Claim one due job atomically
 
-The app owns migrations, storage resources, deadlines and
-[scheduling](/docs/execution/workers). Use
-[`Testing.memoryLayer`](/docs/reference/modules/testing#memorylayer) to test
-wiring. Verify rollback, storage time, process races and restart durability on
-the target backend.
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="selection" />
 
-## Verify the driver
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="claim" />
 
-- **Enqueue.** Race inserts for the same `(operation, operationId, slot)`.
-  Matching name, version and semantic payload (including protected
-  fingerprints) return the original ID and keep its first queue, policy and
-  availability. A mismatch fails without overwriting it. For joined writes,
-  verify that the domain rows, job, payload and any receipt roll back together.
-  Reconcile uncertain commits against the exact application receipt. A missing
-  receipt alone grants no replay authority. See
-  [deduplication](/docs/persistence/deduplication) and
-  [transactions](/docs/persistence/transactions).
-- **Claim and fence.** Use authoritative storage time and atomically select at
-  most one supported job with `availableAt <= storageNow`. Fence owned writes
-  on active state, job, token, expiry and version with
-  `leaseExpiresAt > storageNow`. Check the exact pre-write snapshot on
-  finalization. Keep expiry within the supported timestamp range. The fixed
-  lease must be longer than the attempt timeout.
-  At admission and dispatch, test that the configured or remaining lease,
-  respectively, covers `attemptTimeout + operationResponseBudget` at equality
-  and fails one millisecond below. See the
-  [store contract](/docs/reference/modules/job-store#jobstoreservice) and
-  [budget boundaries](/docs/deep-dives/budgets).
-- **Reconcile and recover.** Distinguish known failure and observed empty from
-  uncertain acknowledgement. Return `Unknown` when a claim may have committed
-  but its response was lost or consumed its reserve. Reconcile by the original
-  claim token or exact finalization request. `StillOwned` permits one fenced repeat of that
-  finalization. A missing acknowledgement grants no handler replay. Release
-  only before execution. Recover expired leases in atomic queue-scoped batches
-  of 1–500, incrementing stalls and preserving finalized attempts. See
-  [interruption and recovery](/docs/execution/recovery).
-- **Qualify optional ports if installed.** Keep
-  [wake hints](/docs/reference/modules/job-schedule#reader) read-only and retain
-  a finite repair wake. Bound
-  [cleanup](/docs/reference/modules/job-store#jobcleanupservice), preserve
-  deduplication and coordinate domain references atomically. Exclude isolated
-  jobs from automatic cleanup. PostgreSQL offers separate
-  [operators and opt-in history](/docs/reference/modules/postgre-sql-jobs).
+Sample SQLite's `unixepoch('subsec')` after acquiring the writer lock.
+Select and update within that transaction. Admission accepts
+`leaseDuration - attemptTimeout >= responseBudget` and checks that expiry fits
+the supported timestamp range. After commit, subtract elapsed time from the
+lease. If the reserve is gone or settlement is uncertain, return `Unknown`
+for reconciliation by the original token. A competing claimant can only
+report `Empty` after its own selection. See
+[response budgets](/docs/deep-dives/budgets).
+
+## Fence a pre-execution release
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="release" />
+
+The update requires the exact active job, token, version and expiry.
+At `leaseExpiresAt === storageNow`, ownership is already lost. Release clears
+ownership before execution and preserves attempt counters.
+
+## Install the complete worker port
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="install" />
+
+Once you have all six methods of
+[`JobStoreService`](/docs/reference/modules/job-store#jobstoreservice), pass that
+store to the layer with the same budget used for admission. This example
+implements `claim` and `release`. Add the remaining methods before installing
+a worker:
+
+- **`reconcileClaim`** reads by the original token and checks the remaining lease.
+- **`finalize`** checks the exact pre-write snapshot and fence, then persists the
+  transition and reconciliation evidence atomically.
+- **`reconcileFinalization`** reads evidence for that exact request. `StillOwned`
+  allows a bounded repeat of the same finalization. A lost acknowledgement
+  grants no handler replay.
+- **`recoverExpired`** processes expired rows in atomic, queue-scoped batches of
+  1–500. It increments stalls and preserves finalized attempts.
+
+See [recovery](/docs/execution/recovery), the [PostgreSQL reference](/docs/reference/postgresql),
+and the [same-object DO SQLite reference](/docs/reference/durable-object-sqlite)
+for those contracts. Wake hints, cleanup, operator commands and attempt history
+are separate capabilities.
+
+## Exercise the example
+
+After `bun run workspace:prepare`, run the fixture from the repository root:
+
+```sh
+bun apps/website/examples/docs/bun-sqlite/Check.ts
+```
+
+It checks matching and conflicting enqueues, competing claims, lease
+boundaries and stale ownership on real SQLite. Crash and power-loss durability
+need separate qualification.
