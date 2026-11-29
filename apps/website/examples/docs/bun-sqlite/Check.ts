@@ -2,14 +2,14 @@ import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Duration, Effect, Schema } from "effect"
+import { Duration, Effect, Exit, Schema, Scope } from "effect"
 import * as Job from "effect-jobs/Job"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import * as Lifecycle from "effect-jobs/JobLifecycle"
 import * as Policy from "effect-jobs/JobPolicy"
 import * as Producer from "effect-jobs/JobProducer"
 import * as Queue from "effect-jobs/JobQueue"
-import { claim, open, producerLayer, release, workerStorage } from "./Driver.js"
+import { claim, database, producerLayer, release, sqliteLayers } from "./Driver.js"
 
 const definitions = Effect.runSync(
   Effect.gen(function* () {
@@ -34,14 +34,15 @@ const request = () => ({
 if (process.argv[2] === "--claim") {
   const [, , , filename, ready] = process.argv
   assert(filename && ready)
-  const db = open(filename)
+  const scope = Scope.makeUnsafe()
   try {
+    const db = await Effect.runPromise(database(filename).pipe(Scope.provide(scope)))
     writeFileSync(ready, "")
     await Bun.stdin.text()
     const result = await Effect.runPromise(claim(db)(request()))
     console.log(result._tag)
   } finally {
-    db.close()
+    await Effect.runPromise(Scope.close(scope, Exit.void))
   }
 } else {
   const directory = mkdtempSync(join(tmpdir(), "effect-jobs-bun-sqlite-"))
@@ -55,8 +56,9 @@ if (process.argv[2] === "--claim") {
     })
   }
   try {
-    const db = open(filename)
+    const scope = Scope.makeUnsafe()
     try {
+      const db = await Effect.runPromise(database(filename).pipe(Scope.provide(scope)))
       const insert = (
         operationId: string,
         payload: string,
@@ -101,6 +103,26 @@ if (process.argv[2] === "--claim") {
       } finally {
         db.exec("ROLLBACK")
       }
+
+      // A deferred integrity check rejects COMMIT after the native callback returns.
+      db.exec(`
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE parent (id INTEGER PRIMARY KEY);
+        CREATE TABLE child (id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);
+        CREATE TRIGGER reject_commit AFTER INSERT ON jobs
+        WHEN NEW.operationId = 'commit-rejected'
+        BEGIN INSERT INTO child VALUES (42); END;
+      `)
+      const failedCommit = await Effect.runPromise(
+        Effect.flip(insert("commit-rejected", "sales"))
+      )
+      assert.equal(failedCommit._tag, "JobPersistenceError")
+      assert.equal(failedCommit.commitKnowledge, "Unknown")
+      assert.equal(db.inTransaction, false)
+      assert.equal(
+        db.query("SELECT id FROM jobs WHERE operationId = 'commit-rejected'").get(),
+        null
+      )
 
       const unsupported = await Effect.runPromise(
         claim(db)({
@@ -212,18 +234,19 @@ if (process.argv[2] === "--claim") {
         original.leaseToken
       )
     } finally {
-      db.close()
+      await Effect.runPromise(Scope.close(scope, Exit.void))
     }
-    const reopened = open(filename)
-    try {
-      assert.equal(
-        reopened.query<{ count: number }, []>("SELECT count(*) AS count FROM jobs").get()
-          ?.count,
-        2
+    const count = await Effect.runPromise(
+      Effect.scoped(
+        Effect.map(
+          database(filename),
+          (db) =>
+            db.query<{ count: number }, []>("SELECT count(*) AS count FROM jobs").get()
+              ?.count
+        )
       )
-    } finally {
-      reopened.close()
-    }
+    )
+    assert.equal(count, 2)
     console.log(
       "PASS: standalone dedup/conflict, admission and response reserve, competing Bun processes, fenced release, stale ownership, file reopen"
     )
@@ -238,9 +261,11 @@ if (process.argv[2] === "--claim") {
   }
 }
 
-// Reject a worker whose storage is missing the other four operations.
-const partialStoreCannotInstall = (db: ReturnType<typeof open>) => {
-  // @ts-expect-error The runnable slices intentionally cannot install a worker.
-  return workerStorage({ claim: claim(db), release: release(db) })
+type AssertFalse<T extends false> = T
+type PartialWorker = {
+  claim: ReturnType<typeof claim>
+  release: ReturnType<typeof release>
 }
-void partialStoreCannotInstall
+export type PartialStoreCannotInstall = AssertFalse<
+  PartialWorker extends Parameters<typeof sqliteLayers<never, never>>[1] ? true : false
+>

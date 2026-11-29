@@ -52,6 +52,7 @@ const sourceHashes = Object.fromEntries(
 assert.deepEqual(Object.keys(sourceHashes), [
   "BillingWorker.ts",
   "CampaignDelivery.ts",
+  "DriverWorker.ts",
   "DrizzleReportRequest.ts",
   "Migrations.ts",
   "NodeReportFiles.ts",

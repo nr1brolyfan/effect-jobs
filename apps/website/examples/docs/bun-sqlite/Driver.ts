@@ -16,11 +16,7 @@ import * as Store from "effect-jobs/JobStore"
 // #region schema
 const responseBudgetMillis = 250
 
-export const open = (path: string) => {
-  const db = new Database(path, { strict: true })
-  try {
-    db.exec("PRAGMA busy_timeout = 1500")
-    db.exec(`
+const schema = `
       CREATE TABLE IF NOT EXISTS jobs (
         id TEXT PRIMARY KEY NOT NULL,
         operation TEXT NOT NULL, operationId TEXT NOT NULL, slot TEXT NOT NULL,
@@ -36,14 +32,27 @@ export const open = (path: string) => {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS due ON jobs(queue, availableAt, id)
         WHERE state IN ('Pending', 'RetryScheduled');
-    `)
-    return db
-  } catch (error) {
-    db.close()
-    throw error
-  }
-}
+    `
 // #endregion schema
+
+export const database = (path: string) =>
+  Effect.gen(function* () {
+    const db = yield* Effect.acquireRelease(
+      Effect.try({
+        try: () => new Database(path, { strict: true }),
+        catch: () => new NativeSqlError()
+      }),
+      (connection) => Effect.sync(() => connection.close())
+    )
+    yield* Effect.try({
+      try: () => {
+        db.exec("PRAGMA busy_timeout = 1500")
+        db.exec(schema)
+      },
+      catch: () => new NativeSqlError()
+    })
+    return db
+  })
 
 class WriteFailed extends Data.TaggedError("SqliteWriteFailed")<{
   readonly commitKnowledge: "NotCommitted" | "Unknown"
@@ -52,34 +61,47 @@ class WriteFailed extends Data.TaggedError("SqliteWriteFailed")<{
 const notCommitted = () => new WriteFailed({ commitKnowledge: "NotCommitted" })
 const unknownWrite = () => new WriteFailed({ commitKnowledge: "Unknown" })
 
+class NativeSqlError extends Data.TaggedError("NativeSqlError")<{}> {}
+
+// The native callback returns a plain value. Only synchronous SQL and pure plans
+// participate. A typed rejection throws a private marker to force rollback.
 // #region transaction
 const write = <A, E>(db: Database, body: () => Result.Result<A, E>) =>
-  Effect.suspend((): Effect.Effect<A, E | WriteFailed> => {
-    if (db.inTransaction) {
-      return Effect.fail(notCommitted())
-    }
-    let began = false
-    try {
-      db.exec("BEGIN IMMEDIATE")
-      began = true
-      const result = body()
-      db.exec(Result.isSuccess(result) ? "COMMIT" : "ROLLBACK")
-      return Effect.fromResult(result)
-    } catch {
-      if (!began) {
-        return Effect.fail(notCommitted())
-      }
-      try {
+  Effect.gen(function* () {
+    let entered = false
+    let readyToCommit = false
+    let rejection: { readonly error: E } | undefined
+    return yield* Effect.try({
+      try: () => {
         if (db.inTransaction) {
-          db.exec("ROLLBACK")
-          return Effect.fail(notCommitted())
+          throw notCommitted()
         }
-      } catch {
-        return Effect.fail(unknownWrite())
+        return db
+          .transaction(() => {
+            entered = true
+            const value = body()
+            if (Result.isFailure(value)) {
+              rejection = { error: value.failure }
+              throw rejection
+            }
+            readyToCommit = true
+            return value.success
+          })
+          .immediate()
+      },
+      catch: () => {
+        if (!entered) {
+          return notCommitted()
+        }
+        // Bun rolls back on throw. If the callback returned, COMMIT can
+        // already have run. An open transaction also leaves us uncertain.
+        if (readyToCommit || db.inTransaction) {
+          return unknownWrite()
+        }
+        return rejection === undefined ? notCommitted() : rejection.error
       }
-      return Effect.fail(unknownWrite())
-    }
-  })
+    })
+  }).pipe(Effect.uninterruptible)
 // #endregion transaction
 
 const invalidArtifact = () =>
@@ -391,9 +413,26 @@ export const release =
 // #endregion release
 
 // #region install
-export const workerStorage = <E, R>(store: Store.JobStoreService<E, R>) =>
-  JobStorage.layer({
-    store,
-    operationResponseBudget: Duration.millis(responseBudgetMillis)
-  })
+type RemainingMethods<E, R> = Pick<
+  Store.JobStoreService<E, R>,
+  "reconcileClaim" | "finalize" | "reconcileFinalization" | "recoverExpired"
+>
+
+export const sqliteLayers = <E, R>(db: Database, remaining: RemainingMethods<E, R>) => {
+  const store: Store.JobStoreService<E | WriteFailed, R> = {
+    claim: claim(db),
+    reconcileClaim: remaining.reconcileClaim,
+    release: release(db),
+    finalize: remaining.finalize,
+    reconcileFinalization: remaining.reconcileFinalization,
+    recoverExpired: remaining.recoverExpired
+  }
+  return Layer.merge(
+    JobStorage.layer({
+      store,
+      operationResponseBudget: Duration.millis(responseBudgetMillis)
+    }),
+    producerLayer(db)
+  )
+}
 // #endregion install
