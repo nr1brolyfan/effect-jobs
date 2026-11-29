@@ -19,6 +19,7 @@ The file-backed example implements `claim`, pre-execution `release`, and a
 separate [`JobEnqueue`](/docs/reference/modules/job-enqueue#jobenqueue) producer.
 Call `sqliteLayers(db, remaining)` to build `SqliteLayer` once all four
 remaining operations have real implementations using that same database.
+Joined enqueue needs a qualified [transaction boundary](/docs/persistence/transactions).
 
 | Required operation      | Implementation                                                                                                   |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -82,9 +83,8 @@ lost.
 
 ## Swap the layer
 
-If your application already provides `PostgreSqlLayer`, switch to the
-complete `SqliteLayer` assembled above. The application program stays the
-same. Joined enqueue still requires a qualified transaction boundary.
+If your application already provides `PostgreSqlLayer`, supply the complete
+`SqliteLayer` assembled above to the same program.
 
 ```ts del={1} ins={2}
 Effect.provide(PostgreSqlLayer)
