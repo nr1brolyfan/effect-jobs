@@ -83,19 +83,33 @@ lost.
 
 ## Swap the layer
 
-With `program` and your existing `PostgreSqlLayer` in scope, supply the
-complete `SqliteLayer` assembled above. Provide its dependencies before
-running the application.
+This [Orders worker](/docs/execution/workers) only sends order confirmations.
+The queue and handler stay the same. Replace the existing `PostgreSqlLayer`
+with the complete `SqliteLayer` assembled above. Both provide `JobStorage`.
 
 <div id="provider-swap">
 
-```ts del={2} ins={3}
-const main = program.pipe(
-  Effect.provide(PostgreSqlLayer)
-  Effect.provide(SqliteLayer)
+```ts del={13} ins={14}
+export const WorkerLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    const { ConfirmationApi } = yield* OrderJobs
+
+    return JobWorker.layer(ConfirmationApi, {
+      queues: [{ queue: OrdersQueue, concurrency: 2 }]
+    }).pipe(
+      Layer.provide(ConfirmationHandlerLayer),
+      Layer.provide(SyntheticMail.layer)
+    )
+  })
+).pipe(
+  Layer.provide(PostgreSqlLayer)
+  Layer.provide(SqliteLayer)
 )
 
-await Effect.runPromise(main)
+export const drainConfirmations = JobWorker.drain(OrdersQueue, {
+  maxJobs: 20,
+  recoveryLimit: 20
+}).pipe(Effect.provide(WorkerLayer))
 ```
 
 </div>
