@@ -29,7 +29,7 @@ export const submit = (payload: string) =>
 // #region worker
 export const drain = (handle: (payload: string) => Effect.Effect<void>) => {
   const handlers = JobGroup.handlers(group, (builder) =>
-    builder.handle("example", ({ payload }) => handle(payload))
+    builder.handle("example", (input) => handle(input.payload))
   )
   const worker = JobWorker.layer(api, { queues: [{ queue, concurrency: 1 }] }).pipe(
     Layer.provide(handlers)

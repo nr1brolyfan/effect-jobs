@@ -314,11 +314,12 @@ export const claim =
           })
         })
       ).pipe(
-        Effect.catchTag("SqliteWriteFailed", (error) =>
-          error.commitKnowledge === "Unknown"
-            ? Effect.succeed(Store.ClaimResult.Unknown())
-            : Effect.fail(error)
-        )
+        Effect.catchTags({
+          SqliteWriteFailed: (error) =>
+            error.commitKnowledge === "Unknown"
+              ? Effect.succeed(Store.ClaimResult.Unknown())
+              : Effect.fail(error)
+        })
       )
       if (result._tag !== "Claimed") {
         return result
@@ -403,11 +404,12 @@ export const release =
           return Store.FinalizationResult.Applied()
         })
       ).pipe(
-        Effect.catchTag("SqliteWriteFailed", (error) =>
-          error.commitKnowledge === "Unknown"
-            ? Effect.succeed(Store.FinalizationResult.Unknown())
-            : Effect.fail(error)
-        )
+        Effect.catchTags({
+          SqliteWriteFailed: (error) =>
+            error.commitKnowledge === "Unknown"
+              ? Effect.succeed(Store.FinalizationResult.Unknown())
+              : Effect.fail(error)
+        })
       )
     })
 // #endregion release

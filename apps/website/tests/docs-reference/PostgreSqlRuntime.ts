@@ -52,21 +52,6 @@ try {
         const { RequestReport } = yield* ReportDefinitions
         const jobs = yield* PostgreSqlJobs
         yield* jobs.ready
-        const execute = <E>(storage: Layer.Layer<JobStorage | JobEnqueue, E>) =>
-          Effect.gen(function* () {
-            const seen: Array<string> = []
-            yield* DriverWorker.runExample(storage, (value) =>
-              Effect.sync(() => {
-                seen.push(value)
-              })
-            )
-            return seen
-          })
-        const inMemory = yield* execute(DriverWorker.inMemory)
-        const inPostgres = yield* execute(DriverWorker.postgres(jobs))
-        assert.deepEqual(inMemory, ["report"])
-        assert.deepEqual(inPostgres, inMemory)
-
         const missing = yield* enqueueReport("missing", payload).pipe(
           Effect.provideService(JobEnqueue, jobs.producer),
           Effect.exit
@@ -177,6 +162,21 @@ try {
           )._tag,
           "ReportRequestRejected"
         )
+
+        const execute = <E>(storage: Layer.Layer<JobStorage | JobEnqueue, E>) =>
+          Effect.gen(function* () {
+            const seen: Array<string> = []
+            yield* DriverWorker.runExample(storage, (value) =>
+              Effect.sync(() => {
+                seen.push(value)
+              })
+            )
+            return seen
+          })
+        const inMemory = yield* execute(DriverWorker.inMemory)
+        const inPostgres = yield* execute(DriverWorker.postgres(jobs))
+        assert.deepEqual(inMemory, ["report"])
+        assert.deepEqual(inPostgres, inMemory)
       }).pipe(Effect.provide(ReportsLayer))
     }).pipe(Effect.provide(ClientLayer))
   )
@@ -213,5 +213,5 @@ try {
   await rm(directory, { recursive: true, force: true })
 }
 console.log(
-  "real PG same-client request/job commit, dedup, conflict, rollback, missing-transaction, active-standalone rejection and finite worker/file PASS"
+  "real PG same-client request/job commit, dedup, conflict, rollback, missing-transaction, active-standalone rejection, finite worker/file and same worker with PostgreSQL/memory layers PASS"
 )
