@@ -5,9 +5,7 @@ import * as PgClient from "@effect/sql-pg/PgClient"
 import * as Drizzle from "drizzle-orm/effect-postgres"
 import { eq } from "drizzle-orm"
 import { pgTable, text } from "drizzle-orm/pg-core"
-// #region postgres-import
 import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
-// #endregion postgres-import
 import * as PostgreSqlNative from "effect-jobs/PostgreSqlNative"
 import * as PostgreSqlDrizzleSchema from "effect-jobs/PostgreSqlDrizzleSchema"
 import { OperationId } from "effect-jobs/JobIdentity"

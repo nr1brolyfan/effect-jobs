@@ -80,26 +80,11 @@ lost.
 
 </details>
 
-## Construct the PostgreSQL layer
-
-<CodeExample
-  sourcePath="DrizzleReportRequest.ts"
-  region="postgres-import"
-  appendRegion="setup"
-/>
-
-The application owns the `PgClient` and the migrations. Use the same database
-and storage mapping for worker and producer. See
-[PostgreSQL storage setup](/docs/persistence/postgresql).
-
 ## Swap the layer
 
-With the complete `SqliteLayer` assembled above, change the provider at
-composition. The application program stays the same. This swap covers the
-worker and standalone enqueue. Joined enqueue requires a qualified
-transaction and an adapter-issued
-[`JobsTransaction`](/docs/reference/modules/job-transaction#jobstransaction)
-for the explicit callback path.
+If your application already provides `PostgreSqlLayer`, switch to the
+complete `SqliteLayer` assembled above. The application program stays the
+same. Joined enqueue still requires a qualified transaction boundary.
 
 ```ts del={1} ins={2}
 Effect.provide(PostgreSqlLayer)
