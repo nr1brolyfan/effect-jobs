@@ -1,0 +1,154 @@
+import { randomUUID } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { Effect } from "effect"
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test
+} from "vitest"
+import type { PreparedJob } from "../../src/JobContract.js"
+import { defaultPolicy } from "../../src/JobPolicy.js"
+import * as PostgreSqlSchema from "../../src/postgresql/PostgreSqlSchema.js"
+import {
+  PostgreSqlFailure,
+  type ApplicationAdapter
+} from "../../src/postgresql/PostgreSqlTransaction.js"
+import * as Repeatable from "../../src/postgresql/internal/Repeatable.js"
+import * as App from "../qualification/d6-pg/ApplicationTransactions.js"
+import { Pool } from "../qualification/d6-pg/PgDriver.js"
+import { readQualificationResource } from "../qualification/Resource.mjs"
+import * as Adapter from "./Adapter.js"
+
+const resource = process.env.D6_RESOURCE_DIRECTORY
+const mapping = PostgreSqlSchema.tables({ schema: "repeatable_fixture" })
+const { jobs, payloads } = PostgreSqlSchema.relations(mapping)
+const schedules = `"${mapping.schema}"."${PostgreSqlSchema.indexPrefix(mapping)}_repeatable"`
+const prepared: PreparedJob = {
+  catalog: { queue: "maintenance", name: "refresh", version: 1 },
+  producer: { operation: "maintenance.refresh", operationId: "unused", slot: "refresh" },
+  policy: defaultPolicy,
+  encoded: {
+    formatVersion: 1,
+    payloadBytes: new TextEncoder().encode('"refresh"'),
+    semanticProjectionBytes: new TextEncoder().encode('"refresh"')
+  }
+}
+
+describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", () => {
+  let pool: Pool
+  let adapter: ApplicationAdapter
+
+  const tick = (app = adapter) =>
+    Repeatable.makeTick({ mapping, adapter: app, operationResponseBudgetMillis: 100 })
+
+  const seed = async () => {
+    const generation = randomUUID()
+    await pool.query(`INSERT INTO ${schedules} VALUES ($1,$2,1,60000,1)`, [
+      "refresh",
+      generation
+    ])
+    return { key: "refresh", generation, nextTickAt: 1 }
+  }
+
+  const selectJobs = async () => (await pool.query(`SELECT * FROM ${jobs}`)).rows
+  const cursor = async () =>
+    (await pool.query(`SELECT next_tick_at::text FROM ${schedules}`)).rows[0]
+      ?.next_tick_at
+
+  beforeAll(() => {
+    const ownership = readQualificationResource(resource!)
+    const env = Object.fromEntries(
+      readFileSync(join(resource!, "postgres.env"), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => line.split("="))
+    )
+    pool = new Pool({
+      host: "127.0.0.1",
+      port: Number(ownership.ports["5432/tcp"][0].HostPort),
+      user: env.POSTGRES_USER,
+      password: env.POSTGRES_PASSWORD,
+      database: env.POSTGRES_DB,
+      connectionTimeoutMillis: 2000,
+      statement_timeout: 5000,
+      max: 4
+    })
+    adapter = Adapter.make(App.source(pool))
+  })
+  beforeEach(async () => {
+    await pool.query(`CREATE SCHEMA "${mapping.schema}"`)
+    await pool.query(PostgreSqlSchema.migration(mapping))
+    await pool.query(Repeatable.migration(mapping))
+  })
+  afterEach(async () => {
+    await pool.query(`DROP SCHEMA IF EXISTS "${mapping.schema}" CASCADE`)
+  })
+  afterAll(async () => {
+    await pool?.end()
+  })
+
+  test("competing ticks share one cursor and materialize only one occurrence", async () => {
+    const candidate = await seed()
+    const results = await Promise.all([
+      Effect.runPromise(tick()(candidate, prepared)),
+      Effect.runPromise(tick()(candidate, prepared))
+    ])
+    const committed = results.filter((result) => result !== undefined)
+    expect(committed).toHaveLength(1)
+    const result = committed[0]!
+    expect(result.nextTickAt).toBe(result.scheduledAt + 60_000)
+    expect((result.scheduledAt - 1) % 60_000).toBe(0)
+    expect(await cursor()).toBe(String(result.nextTickAt))
+    expect(await selectJobs()).toMatchObject([
+      {
+        id: result.jobId,
+        operation_id: `repeatable/${candidate.generation}/${result.scheduledAt}`
+      }
+    ])
+  })
+
+  test("an enqueue failure leaves the cursor unchanged", async () => {
+    const candidate = await seed()
+    await pool.query(`ALTER TABLE ${payloads} ADD CHECK (false)`)
+    await expect(Effect.runPromise(tick()(candidate, prepared))).rejects.toBeDefined()
+    expect(await cursor()).toBe("1")
+    expect(await selectJobs()).toHaveLength(0)
+  })
+
+  test("a cursor write failure rolls back both the job and its payload", async () => {
+    const candidate = await seed()
+    await pool.query(`ALTER TABLE ${schedules} ADD CHECK (next_tick_at = 1)`)
+    await expect(Effect.runPromise(tick()(candidate, prepared))).rejects.toBeDefined()
+    expect(await cursor()).toBe("1")
+    expect(await selectJobs()).toHaveLength(0)
+    expect((await pool.query(`SELECT * FROM ${payloads}`)).rows).toHaveLength(0)
+  })
+
+  test("a lost commit response does not let a stale tick produce another job", async () => {
+    const candidate = await seed()
+    const lostReply: ApplicationAdapter = {
+      ...adapter,
+      ownedTransaction: (body) =>
+        adapter
+          .ownedTransaction(body)
+          .pipe(
+            Effect.andThen(
+              Effect.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
+            )
+          )
+    }
+    await expect(
+      Effect.runPromise(tick(lostReply)(candidate, prepared))
+    ).rejects.toMatchObject({
+      commitKnowledge: "Unknown"
+    })
+    expect(await cursor()).not.toBe("1")
+    await expect(Effect.runPromise(tick()(candidate, prepared))).resolves.toBeUndefined()
+    expect(await selectJobs()).toHaveLength(1)
+  })
+})

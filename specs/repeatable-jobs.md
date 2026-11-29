@@ -22,6 +22,21 @@ polling. No work starts on import or layer creation.
   silently reinterpret or rewind it. Replacement, deletion and historical
   cleanup must not let a stale tick revive an old schedule generation.
 
+## Definition binding
+
+Registration prepares the declared producer slot and payload through the same
+typed codec path as ordinary enqueue. Store the immutable prepared template with
+the schedule, not a callback, unencoded payload, or services needed to encode
+it. A scheduler taking over after restart reads that same template; it does not
+substitute a newer application default. Compare complete schedule configuration
+and canonical semantic payload on repeated registration, not ciphertext or the
+current cursor. The first stored bytes remain authoritative on a match.
+
+Occurrence identity is library-derived from generation and nominal instant,
+within the bound operation and slot. If an enqueue identity already exists with
+the same cursor still locked, fail the tick without advancing rather than
+treating a matching ordinary enqueue as proof of a committed tick.
+
 ## Atomic tick
 
 1. Observe a bounded due page (stable ordering and a finite invocation budget).
