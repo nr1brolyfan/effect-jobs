@@ -429,12 +429,13 @@ export const sqliteLayers = <E, R>(db: Database, remaining: RemainingMethods<E, 
     reconcileFinalization: remaining.reconcileFinalization,
     recoverExpired: remaining.recoverExpired
   }
-  return Layer.merge(
+  const SqliteLayer = Layer.merge(
     JobStorage.layer({
       store,
       operationResponseBudget: Duration.millis(responseBudgetMillis)
     }),
     producerLayer(db)
   )
+  return SqliteLayer
 }
 // #endregion install

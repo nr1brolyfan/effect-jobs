@@ -11,37 +11,14 @@ Effect methods: `claim`, `reconcileClaim`, `release`, `finalize`,
 `reconcileFinalization`, and `recoverExpired`. An adapter implements those
 methods and installs them with `JobStorage.layer`.
 
-## One worker, different layers
-
-<CodeExample sourcePath="DriverWorker.ts" region="worker" />
-
-Choose a layer at the application's entry point. These two choices run the
-same bounded worker against configured PostgreSQL and the complete in-memory
-test adapter:
-
-<CodeExample sourcePath="DriverWorker.ts" region="choices" />
-
-<CodeExample sourcePath="DriverWorker.ts" region="run" />
-
-[`JobEnqueue`](/docs/reference/modules/job-enqueue#jobenqueue) is the separate
-producer service. When the application runs both roles, provide storage and
-enqueue targeting the same data. The example provides one pair for the
-submission and drain. In-memory execution checks wiring. Durability and
-cross-process claims need tests on the target backend.
-
-Joined enqueue also requires a qualified transaction boundary.
-[`JobsTransaction`](/docs/reference/modules/job-transaction#jobstransaction) is an
-opaque callback capability. A worker layer swap supplies neither transaction
-identity nor joined enqueue.
-
 ## Implement the Bun SQLite adapter
 
 <CodeExample sourcePath="bun-sqlite/Driver.ts" region="install" />
 
 The file-backed example implements `claim`, pre-execution `release`, and a
-separate standalone producer. Its typed factory requires the other four
-worker operations. Supply their real implementations for the same SQLite
-file before selecting this layer in the shared program.
+separate [`JobEnqueue`](/docs/reference/modules/job-enqueue#jobenqueue) producer.
+Call `sqliteLayers(db, remaining)` to build `SqliteLayer` once all four
+remaining operations have real implementations using that same database.
 
 | Required operation      | Implementation                                                                                                   |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -55,7 +32,8 @@ A lost acknowledgement grants no handler replay. See
 [DO SQLite reference](/docs/reference/durable-object-sqlite) for the storage
 contracts. Wake hints, cleanup, operators, and history are separate capabilities.
 
-## Keep the SQLite write synchronous
+<details>
+<summary>Synchronous write boundary</summary>
 
 <CodeExample sourcePath="bun-sqlite/Driver.ts" region="transaction" />
 
@@ -65,6 +43,8 @@ lifecycle plans run inside its callback. A typed rejection aborts that
 callback and is returned after rollback. A failure at settlement can leave
 the outcome `Unknown`. If the connection still has a transaction open, retire
 it before further use.
+
+</details>
 
 <details>
 <summary>Schema and standalone producer</summary>
@@ -100,15 +80,28 @@ lost.
 
 </details>
 
-## Run the checks
+## Construct the PostgreSQL layer
 
-After `bun run workspace:prepare`, run these from the repository root:
+<CodeExample
+  sourcePath="DrizzleReportRequest.ts"
+  region="postgres-import"
+  appendRegion="setup"
+/>
 
-```sh
-bun apps/website/examples/docs/bun-sqlite/Check.ts
-bun run qualify:docs:examples
+The application owns the `PgClient` and the migrations. Use the same database
+and storage mapping for worker and producer. See
+[PostgreSQL storage setup](/docs/persistence/postgresql).
+
+## Swap the layer
+
+With the complete `SqliteLayer` assembled above, change the provider at
+composition. The application program stays the same. This swap covers the
+worker and standalone enqueue. Joined enqueue requires a qualified
+transaction and an adapter-issued
+[`JobsTransaction`](/docs/reference/modules/job-transaction#jobstransaction)
+for the explicit callback path.
+
+```ts del={1} ins={2}
+Effect.provide(PostgreSqlLayer)
+Effect.provide(SqliteLayer)
 ```
-
-The SQLite fixture checks competing claims, stale ownership, reserve and
-settlement outcomes. The documentation qualifier runs the same worker with
-PostgreSQL and memory. Crash and power-loss durability require separate tests.

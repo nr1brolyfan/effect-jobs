@@ -5,7 +5,9 @@ import * as PgClient from "@effect/sql-pg/PgClient"
 import * as Drizzle from "drizzle-orm/effect-postgres"
 import { eq } from "drizzle-orm"
 import { pgTable, text } from "drizzle-orm/pg-core"
+// #region postgres-import
 import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
+// #endregion postgres-import
 import * as PostgreSqlNative from "effect-jobs/PostgreSqlNative"
 import * as PostgreSqlDrizzleSchema from "effect-jobs/PostgreSqlDrizzleSchema"
 import { OperationId } from "effect-jobs/JobIdentity"
@@ -44,21 +46,21 @@ export class Database extends Context.Service<
 // #region setup
 // Build once for the application lifetime, with ONE host-owned PgClient Layer.
 const DatabaseLayer = Layer.effect(Database, Drizzle.makeWithDefaults())
-const ReportJobsLayer = Layer.unwrap(
-  Effect.map(PgClient.PgClient, (client) =>
-    PostgreSqlJobs.layerNoDeps({
+const PostgreSqlLayer = Layer.unwrap(
+  Effect.map(PgClient.PgClient, (client) => {
+    const PostgreSqlApplicationLayer = PostgreSqlNative.layer({
+      client,
+      operationTimeout: Duration.seconds(2)
+    })
+    return PostgreSqlJobs.layerNoDeps({
       ...jobTables.mapping,
       operationResponseBudget: Duration.millis(100)
-    }).pipe(
-      Layer.provide(
-        PostgreSqlNative.layer({ client, operationTimeout: Duration.seconds(2) })
-      )
-    )
-  )
+    }).pipe(Layer.provide(PostgreSqlApplicationLayer))
+  })
 )
 export const ReportsLayer = Layer.mergeAll(
   DatabaseLayer,
-  ReportJobsLayer,
+  PostgreSqlLayer,
   ReportDefinitionsLayer
 )
 // ProvideMerge the same scoped PgClient Layer to ReportsLayer at composition;
