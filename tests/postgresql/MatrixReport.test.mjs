@@ -8,6 +8,7 @@ const report = () => ({
     "tests/postgresql/CreationTime.test.ts",
     "tests/postgresql/AttemptHistory.test.ts",
     "tests/postgresql/Observability.test.ts",
+    "tests/postgresql/Repeatable.test.ts",
     "tests/postgresql/Schema.test.ts",
     "tests/postgresql/operators/Operators.test.ts",
     "tests/qualification/d6-pg/qualification.test.ts"
