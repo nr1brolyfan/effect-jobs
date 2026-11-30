@@ -1511,7 +1511,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlSchema",
     "filename": "src/postgresql/PostgreSqlSchema.ts",
-    "sha256": "7a41c78ee3fca2d6def9b674db04bec63c35bcff9372a2c3c76d3545018abdb9",
+    "sha256": "68ce78ca1e68400c6c78857d267cd4adfcacf7357320b4bee0736ea2c41bb271",
     "symbols": [
       {
         "name": "attemptHistoryMigration",

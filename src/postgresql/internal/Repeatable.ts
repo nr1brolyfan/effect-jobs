@@ -1,5 +1,6 @@
 import { Data, Effect, Schema } from "effect"
 import {
+  JobPolicyIncompatible,
   jobPayloadFormatVersion,
   maximumJobPayloadBytes,
   maximumJobSemanticProjectionBytes
@@ -79,6 +80,12 @@ export const makeRegister = (options: Options) => {
       const policy = yield* Schema.encodeEffect(PersistedJobPolicy)(prepared.policy).pipe(
         Effect.mapError(invalidInput)
       )
+      const requiredMillis = options.operationResponseBudgetMillis
+      const reserveMillis =
+        prepared.policy.leaseDurationMillis - prepared.policy.attemptTimeoutMillis
+      if (reserveMillis < requiredMillis) {
+        return yield* new JobPolicyIncompatible({ reserveMillis, requiredMillis })
+      }
       const { catalog, producer, encoded } = prepared
       const payload = new Uint8Array(encoded.payloadBytes)
       const projection = new Uint8Array(encoded.semanticProjectionBytes)
@@ -126,7 +133,7 @@ export const makeRegister = (options: Options) => {
     })
 }
 
-/** Observe a bounded due page; each item must still pass its own transaction fence. */
+/** Rotate a bounded due page; each item must still pass its own transaction fence. */
 export const makeDue = (options: Options) => {
   const schedules = PostgreSqlSchema.repeatableRelation(options.mapping)
   return (input: number) =>
@@ -138,8 +145,17 @@ export const makeDue = (options: Options) => {
         Effect.gen(function* () {
           const now = yield* dbTime(query)
           const rows = yield* query.query(
-            `SELECT schedule_key AS key, generation::text, next_tick_at AS "nextTickAt"
-             FROM ${schedules} WHERE next_tick_at <= $1 ORDER BY next_tick_at, schedule_key LIMIT $2`,
+            `WITH selected AS MATERIALIZED (
+               SELECT schedule_key, selection_order FROM ${schedules}
+               WHERE next_tick_at <= $1 ORDER BY selection_order, schedule_key
+               LIMIT $2 FOR UPDATE SKIP LOCKED
+             ), rotated AS (
+               UPDATE ${schedules} AS schedule SET selection_order=DEFAULT
+               FROM selected WHERE schedule.schedule_key=selected.schedule_key
+               RETURNING schedule.schedule_key AS key, schedule.generation::text,
+                         schedule.next_tick_at AS "nextTickAt", selected.selection_order AS previous_order
+             )
+             SELECT key, generation, "nextTickAt" FROM rotated ORDER BY previous_order, key`,
             [now, limit]
           )
           return yield* Schema.decodeUnknownEffect(Schema.Array(Candidate))(rows).pipe(

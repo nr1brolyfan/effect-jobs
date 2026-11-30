@@ -274,6 +274,83 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
     expect(await selectJobs()).toHaveLength(2)
   })
 
+  test("a persisted incompatible policy cannot monopolize ticks with limit one", async () => {
+    await migrate()
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* () {
+        const queue = yield* Queue.make("rotation")
+        const job = yield* Job.make({ name: "rotation.work", payload: Schema.String })
+        const producer = yield* Producer.make("rotation.work").pipe(
+          Producer.withSlot("work", job, { queue })
+        )
+        const policy = yield* Policy.make({
+          leaseDuration: Duration.millis(101),
+          attemptTimeout: Duration.millis(100)
+        })
+        const current = yield* Jobs.makeRepeatable({
+          ...mapping,
+          operationResponseBudget: Duration.millis(100)
+        })
+        const previous = yield* Jobs.makeRepeatable({
+          ...mapping,
+          operationResponseBudget: Duration.millis(1)
+        })
+        const blocked = {
+          key: "blocked",
+          firstTickAt: 1,
+          intervalMillis: 100_000_000_000_000
+        }
+        const healthy = { ...blocked, key: "healthy", firstTickAt: 2 }
+        const blockedInput = { slot: "work", payload: "blocked", policy } as const
+        const rejected = yield* current
+          .register(producer, blocked, blockedInput)
+          .pipe(Effect.result)
+        const registered = yield* previous.register(producer, blocked, blockedInput)
+        const good = yield* current.register(producer, healthy, {
+          slot: "work",
+          payload: "healthy"
+        })
+        const first = yield* current.tick({ limit: 1 })
+        // A newly constructed scheduler must continue the same rotation.
+        const restarted = yield* Jobs.makeRepeatable({
+          ...mapping,
+          operationResponseBudget: Duration.millis(100)
+        })
+        const second = yield* restarted.tick({ limit: 1 })
+        const third = yield* restarted.tick({ limit: 1 })
+        return { rejected, registered, good, first, second, third }
+      }).pipe(Effect.provideService(PostgreSqlApplication, adapter))
+    )
+    const incompatible = { _tag: "Failure", failure: { _tag: "JobPolicyIncompatible" } }
+    expect(outcome.rejected).toMatchObject(incompatible)
+    expect(outcome.first).toMatchObject([{ key: "blocked", outcome: incompatible }])
+    expect(outcome.second).toMatchObject([
+      { key: "healthy", outcome: { _tag: "Success" } }
+    ])
+    expect(outcome.third).toMatchObject([{ key: "blocked", outcome: incompatible }])
+    expect(await selectJobs()).toMatchObject([
+      { operation_id: `repeatable/${outcome.good.generation}/2` }
+    ])
+    const { rows } = await pool.query(`SELECT payload FROM ${payloads}`)
+    expect(rows).toHaveLength(1)
+    expect(new TextDecoder().decode(rows[0]?.payload)).toBe('"healthy"')
+    const state = await pool.query(
+      `SELECT schedule_key, generation::text, next_tick_at::text FROM ${schedules} ORDER BY schedule_key`
+    )
+    expect(state.rows).toEqual([
+      {
+        schedule_key: "blocked",
+        generation: outcome.registered.generation,
+        next_tick_at: "1"
+      },
+      {
+        schedule_key: "healthy",
+        generation: outcome.good.generation,
+        next_tick_at: "100000000000002"
+      }
+    ])
+  })
+
   test("a restarted scheduler survives job cleanup without replaying an old occurrence", async () => {
     const policy = await Effect.runPromise(
       Policy.make({ completedRetention: Duration.millis(1) })

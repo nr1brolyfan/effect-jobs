@@ -39,7 +39,10 @@ treating a matching ordinary enqueue as proof of a committed tick.
 
 ## Atomic tick
 
-1. Observe a bounded due page (stable ordering and a finite invocation budget).
+1. Select a bounded due page and durably move the selected rows to the back
+   of the selection order. This changes neither the occurrence cursor nor the
+   generation. A schedule which repeatedly fails a tick must not block other
+   due schedules or require process memory to rotate out of the first page.
 2. For an observed schedule, capture its key, generation and expected cursor.
    At the mutation boundary, serialize that row, check it is unchanged and
    sample authoritative time. Compute the latest due instant and next cursor
