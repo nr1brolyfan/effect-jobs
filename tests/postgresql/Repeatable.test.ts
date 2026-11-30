@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Duration, Effect, Schema } from "effect"
@@ -12,7 +13,8 @@ import {
 } from "vitest"
 import type { PreparedJob } from "../../src/JobContract.js"
 import * as Job from "../../src/Job.js"
-import { defaultPolicy } from "../../src/JobPolicy.js"
+import * as Lifecycle from "../../src/JobLifecycle.js"
+import * as Policy from "../../src/JobPolicy.js"
 import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
 import * as Jobs from "../../src/postgresql/PostgreSqlJobs.js"
@@ -35,7 +37,7 @@ const schedules = PostgreSqlSchema.repeatableRelation(mapping)
 const prepared: PreparedJob = {
   catalog: { queue: "maintenance", name: "refresh", version: 1 },
   producer: { operation: "maintenance.refresh", operationId: "unused", slot: "refresh" },
-  policy: defaultPolicy,
+  policy: Policy.defaultPolicy,
   encoded: {
     formatVersion: 1,
     payloadBytes: new TextEncoder().encode('"refresh"'),
@@ -53,10 +55,18 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
     Repeatable.makeRegister({ mapping, adapter, operationResponseBudgetMillis: 100 })
   const due = () =>
     Repeatable.makeDue({ mapping, adapter, operationResponseBudgetMillis: 100 })
+  const makeJobs = () =>
+    Effect.runPromise(
+      Jobs.make({ ...mapping, operationResponseBudget: Duration.millis(100) }).pipe(
+        Effect.provideService(PostgreSqlApplication, adapter)
+      )
+    )
+  const migrate = () => pool.query(PostgreSqlSchema.repeatableMigration(mapping))
 
   const definition = { key: "refresh", firstTickAt: 1, intervalMillis: 60_000 }
-  const seed = async () => {
-    const registered = await Effect.runPromise(register()(definition, prepared))
+  const seed = async (template = prepared) => {
+    await migrate()
+    const registered = await Effect.runPromise(register()(definition, template))
     return { key: definition.key, ...registered, nextTickAt: definition.firstTickAt }
   }
 
@@ -65,7 +75,7 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
     (await pool.query(`SELECT next_tick_at::text FROM ${schedules}`)).rows[0]
       ?.next_tick_at
 
-  beforeAll(() => {
+  const openPool = () => {
     const ownership = readQualificationResource(resource!)
     const env = Object.fromEntries(
       readFileSync(join(resource!, "postgres.env"), "utf8")
@@ -73,7 +83,7 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
         .split("\n")
         .map((line) => line.split("="))
     )
-    pool = new Pool({
+    return new Pool({
       host: "127.0.0.1",
       port: Number(ownership.ports["5432/tcp"][0].HostPort),
       user: env.POSTGRES_USER,
@@ -83,12 +93,14 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
       statement_timeout: 5000,
       max: 4
     })
+  }
+  beforeAll(() => {
+    pool = openPool()
     adapter = Adapter.make(App.source(pool))
   })
   beforeEach(async () => {
     await pool.query(`CREATE SCHEMA "${mapping.schema}"`)
     await pool.query(PostgreSqlSchema.migration(mapping))
-    await pool.query(PostgreSqlSchema.repeatableMigration(mapping))
   })
   afterEach(async () => {
     await pool.query(`DROP SCHEMA IF EXISTS "${mapping.schema}" CASCADE`)
@@ -196,6 +208,7 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
   })
 
   test("the public scheduler registers a typed producer and ticks without it", async () => {
+    await migrate()
     const makeScheduler = Jobs.makeRepeatable({
       ...mapping,
       operationResponseBudget: Duration.millis(100)
@@ -224,5 +237,84 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
     expect(await selectJobs()).toMatchObject([
       { queue: "reports", kind: "reports.refresh" }
     ])
+  })
+
+  test("the optional migration preserves existing jobs and ordinary producer deduplication", async () => {
+    const service = await makeJobs()
+    await Effect.runPromise(service.ready)
+    const producer = await Effect.runPromise(
+      Effect.gen(function* () {
+        const queue = yield* Queue.make("existing")
+        const job = yield* Job.make({ name: "existing.job", payload: Schema.String })
+        return yield* Producer.make("existing.job").pipe(
+          Producer.withSlot("job", job, { queue })
+        )
+      })
+    )
+    const enqueue = service.withTransaction(() =>
+      producer.enqueue({
+        slot: "job",
+        operationId: "existing-request",
+        payload: "keep me"
+      })
+    )
+    const original = await Effect.runPromise(enqueue)
+    const before = await selectJobs()
+    const artifactsBefore = (await pool.query(`SELECT * FROM ${payloads}`)).rows
+
+    const candidate = await seed()
+    await Effect.runPromise(service.ready)
+    await expect(Effect.runPromise(enqueue)).resolves.toMatchObject({
+      _tag: "AlreadyPresent",
+      jobId: original.jobId
+    })
+    expect(await selectJobs()).toEqual(before)
+    expect((await pool.query(`SELECT * FROM ${payloads}`)).rows).toEqual(artifactsBefore)
+    await expect(Effect.runPromise(tick()(candidate))).resolves.toBeDefined()
+    expect(await selectJobs()).toHaveLength(2)
+  })
+
+  test("a restarted scheduler survives job cleanup without replaying an old occurrence", async () => {
+    const policy = await Effect.runPromise(
+      Policy.make({ completedRetention: Duration.millis(1) })
+    )
+    const candidate = await seed({ ...prepared, policy })
+    const result = await Effect.runPromise(tick()(candidate))
+    if (result === undefined) {
+      throw new Error("Expected the repeatable occurrence to be enqueued")
+    }
+    const service = await makeJobs()
+    const claimed = await Effect.runPromise(
+      service.store.claim({
+        queue: prepared.catalog.queue,
+        supportedCatalog: [prepared.catalog],
+        leaseToken: Schema.decodeSync(Lifecycle.LeaseToken)(randomUUID())
+      })
+    )
+    expect(claimed._tag).toBe("Claimed")
+    if (claimed._tag !== "Claimed") {
+      throw new Error("Expected the repeatable occurrence to be claimed")
+    }
+    expect(claimed.claim.snapshot.jobId).toBe(result.jobId)
+    await expect(
+      Effect.runPromise(
+        service.store.finalize({
+          ownership: claimed.claim.ownership,
+          before: claimed.claim.snapshot,
+          finalization: Lifecycle.JobFinalizations.Complete()
+        })
+      )
+    ).resolves.toMatchObject({ _tag: "Applied" })
+    await pool.query("SELECT pg_sleep(0.01)")
+    await expect(Effect.runPromise(service.cleanup.cleanup(1))).resolves.toBe(1)
+    expect(await selectJobs()).toHaveLength(0)
+    expect((await pool.query(`SELECT * FROM ${payloads}`)).rows).toHaveLength(0)
+
+    await pool.end()
+    pool = openPool()
+    adapter = Adapter.make(App.source(pool))
+    expect(await cursor()).toBe(String(result.nextTickAt))
+    await expect(Effect.runPromise(tick()(candidate))).resolves.toBeUndefined()
+    expect(await selectJobs()).toHaveLength(0)
   })
 })
