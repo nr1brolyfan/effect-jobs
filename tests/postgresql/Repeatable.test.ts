@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Duration, Effect, Schema } from "effect"
+import { DateTime, Duration, Effect, Schema } from "effect"
 import {
   afterAll,
   afterEach,
@@ -34,6 +34,7 @@ const resource = process.env.D6_RESOURCE_DIRECTORY
 const mapping = PostgreSqlSchema.tables({ schema: "repeatable_fixture" })
 const { jobs, payloads } = PostgreSqlSchema.relations(mapping)
 const schedules = PostgreSqlSchema.repeatableRelation(mapping)
+const occurrences = PostgreSqlSchema.repeatableOccurrencesRelation(mapping)
 const prepared: PreparedJob = {
   catalog: { queue: "maintenance", name: "refresh", version: 1 },
   producer: { operation: "maintenance.refresh", operationId: "unused", slot: "refresh" },
@@ -63,11 +64,19 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
     )
   const migrate = () => pool.query(PostgreSqlSchema.repeatableMigration(mapping))
 
-  const definition = { key: "refresh", firstTickAt: 1, intervalMillis: 60_000 }
+  const definition = {
+    key: "refresh",
+    firstTickAt: DateTime.makeUnsafe(1),
+    every: Duration.minutes(1)
+  }
   const seed = async (template = prepared) => {
     await migrate()
     const registered = await Effect.runPromise(register()(definition, template))
-    return { key: definition.key, ...registered, nextTickAt: definition.firstTickAt }
+    return {
+      key: definition.key,
+      ...registered,
+      nextTickAt: DateTime.toEpochMillis(definition.firstTickAt)
+    }
   }
 
   const selectJobs = async () => (await pool.query(`SELECT * FROM ${jobs}`)).rows
@@ -144,6 +153,16 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
     expect(await cursor()).toBe("1")
     expect(await selectJobs()).toHaveLength(0)
     expect((await pool.query(`SELECT * FROM ${payloads}`)).rows).toHaveLength(0)
+    expect((await pool.query(`SELECT * FROM ${occurrences}`)).rows).toHaveLength(0)
+  })
+
+  test("an occurrence metadata write failure leaves no job, payload or cursor update", async () => {
+    const candidate = await seed()
+    await pool.query(`ALTER TABLE ${occurrences} ADD CHECK (false)`)
+    await expect(Effect.runPromise(tick()(candidate))).rejects.toBeDefined()
+    expect(await cursor()).toBe("1")
+    expect(await selectJobs()).toHaveLength(0)
+    expect((await pool.query(`SELECT * FROM ${payloads}`)).rows).toHaveLength(0)
   })
 
   test("a lost commit response does not let a stale tick produce another job", async () => {
@@ -186,14 +205,19 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
     const { rows } = await pool.query(`SELECT payload FROM ${schedules}`)
     expect(new Uint8Array(rows[0]?.payload)).toEqual(prepared.encoded.payloadBytes)
     await expect(
-      Effect.runPromise(register()({ ...definition, intervalMillis: 500 }, prepared))
+      Effect.runPromise(
+        register()({ ...definition, every: Duration.millis(500) }, prepared)
+      )
     ).rejects.toMatchObject({ _tag: "RepeatableRegistrationConflict" })
   })
 
   test("due selection is bounded and a fresh scheduler uses the stored template", async () => {
     const before = await seed()
     await Effect.runPromise(
-      register()({ ...definition, key: "later", firstTickAt: 2 }, prepared)
+      register()(
+        { ...definition, key: "later", firstTickAt: DateTime.makeUnsafe(2) },
+        prepared
+      )
     )
     await expect(Effect.runPromise(due()(1))).resolves.toEqual([before])
     await expect(Effect.runPromise(due()(0))).rejects.toMatchObject({
@@ -230,6 +254,19 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
     )
 
     const scheduler = await Effect.runPromise(makeScheduler)
+    await expect(
+      Effect.runPromise(scheduler.inspect({ key: "missing", limit: 1 }))
+    ).resolves.toBeUndefined()
+    await expect(
+      Effect.runPromise(scheduler.inspect({ key: definition.key, limit: 0 }))
+    ).rejects.toMatchObject({ reason: "invalid-input" })
+    expect(
+      await Effect.runPromise(scheduler.inspect({ key: definition.key, limit: 1 }))
+    ).toEqual({
+      ...definition,
+      nextTickAt: definition.firstTickAt,
+      occurrences: []
+    })
     const outcomes = await Effect.runPromise(scheduler.tick({ limit: 1 }))
     expect(outcomes).toMatchObject([
       { key: definition.key, outcome: { _tag: "Success" } }
@@ -237,6 +274,68 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
     expect(await selectJobs()).toMatchObject([
       { queue: "reports", kind: "reports.refresh" }
     ])
+    const outcome = outcomes[0]?.outcome
+    if (outcome?._tag !== "Success" || outcome.success === undefined) {
+      throw new Error("Expected a committed occurrence")
+    }
+    const materialized = outcome.success
+    expect(
+      await Effect.runPromise(scheduler.inspect({ key: definition.key, limit: 1 }))
+    ).toEqual({
+      ...definition,
+      nextTickAt: materialized.nextTickAt,
+      occurrences: [
+        {
+          jobId: materialized.jobId,
+          scheduleKey: definition.key,
+          scheduledFor: materialized.scheduledFor,
+          state: "Pending"
+        }
+      ]
+    })
+  })
+
+  test("inspection returns a capped newest-first list and validates whole-millisecond time", async () => {
+    await migrate()
+    const scheduler = await Effect.runPromise(
+      Jobs.makeRepeatable({
+        ...mapping,
+        operationResponseBudget: Duration.millis(100)
+      }).pipe(Effect.provideService(PostgreSqlApplication, adapter))
+    )
+    for (const every of [Duration.zero, Duration.nanos(1_500_000n), Duration.infinity]) {
+      await expect(
+        Effect.runPromise(register()({ ...definition, every }, prepared))
+      ).rejects.toMatchObject({ reason: "invalid-input" })
+    }
+    await expect(
+      Effect.runPromise(
+        register()({ ...definition, firstTickAt: DateTime.makeUnsafe(0) }, prepared)
+      )
+    ).rejects.toMatchObject({ reason: "invalid-input" })
+    await Effect.runPromise(
+      register()({ ...definition, every: Duration.millis(1) }, prepared)
+    )
+    await Effect.runPromise(scheduler.tick({ limit: 1 }))
+    await pool.query("SELECT pg_sleep(0.01)")
+    await Effect.runPromise(scheduler.tick({ limit: 1 }))
+    const history = await Effect.runPromise(
+      scheduler.inspect({ key: definition.key, limit: 10 })
+    )
+    const [newest, oldest] = history?.occurrences ?? []
+    if (newest === undefined || oldest === undefined) {
+      throw new Error("Expected two retained occurrences")
+    }
+    expect(DateTime.toEpochMillis(newest.scheduledFor)).toBeGreaterThan(
+      DateTime.toEpochMillis(oldest.scheduledFor)
+    )
+    expect(newest.jobId).not.toBe(oldest.jobId)
+    expect(
+      await Effect.runPromise(scheduler.inspect({ key: definition.key, limit: 1 }))
+    ).toEqual({
+      ...history,
+      occurrences: [newest]
+    })
   })
 
   test("the optional migration preserves existing jobs and ordinary producer deduplication", async () => {
@@ -297,10 +396,14 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
         })
         const blocked = {
           key: "blocked",
-          firstTickAt: 1,
-          intervalMillis: 100_000_000_000_000
+          firstTickAt: DateTime.makeUnsafe(1),
+          every: Duration.millis(100_000_000_000_000)
         }
-        const healthy = { ...blocked, key: "healthy", firstTickAt: 2 }
+        const healthy = {
+          ...blocked,
+          key: "healthy",
+          firstTickAt: DateTime.makeUnsafe(2)
+        }
         const blockedInput = { slot: "work", payload: "blocked", policy } as const
         const rejected = yield* current
           .register(producer, blocked, blockedInput)
@@ -386,6 +489,7 @@ describe.skipIf(resource === undefined)("repeatable ticks on real PostgreSQL", (
     await expect(Effect.runPromise(service.cleanup.cleanup(1))).resolves.toBe(1)
     expect(await selectJobs()).toHaveLength(0)
     expect((await pool.query(`SELECT * FROM ${payloads}`)).rows).toHaveLength(0)
+    expect((await pool.query(`SELECT * FROM ${occurrences}`)).rows).toHaveLength(0)
 
     await pool.end()
     pool = openPool()

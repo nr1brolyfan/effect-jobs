@@ -109,6 +109,14 @@ Optional application-owned migration for fixed-interval schedules.
 export declare const repeatableMigration: (mapping?: Tables) => string
 ```
 
+## repeatableOccurrencesRelation
+
+Qualified relation used to track retained repeatable occurrences.
+
+```ts title="Type declaration"
+export declare const repeatableOccurrencesRelation: (mapping: Tables) => string
+```
+
 ## repeatableRelation
 
 Qualified relation used by the optional repeatable scheduler.

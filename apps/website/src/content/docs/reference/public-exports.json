@@ -1334,7 +1334,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlJobs",
     "filename": "src/postgresql/PostgreSqlJobs.ts",
-    "sha256": "1833d73550d9d61ed8448b7d17986d7952e93d2a2dad2eb18759859ca828dd8e",
+    "sha256": "367015f21504cac741363e486745ad8e519b08fbbde2c11b6e0fd1d5d93c4858",
     "symbols": [
       {
         "name": "AttemptHistoryCapture",
@@ -1511,7 +1511,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlSchema",
     "filename": "src/postgresql/PostgreSqlSchema.ts",
-    "sha256": "68ce78ca1e68400c6c78857d267cd4adfcacf7357320b4bee0736ea2c41bb271",
+    "sha256": "e9f95aa37339a39ebd8c940a685cc32060fed29e32cd55e1bc5d5c887617acb4",
     "symbols": [
       {
         "name": "attemptHistoryMigration",
@@ -1572,6 +1572,12 @@
         "kind": "value",
         "category": "operations",
         "description": "Optional application-owned migration for fixed-interval schedules."
+      },
+      {
+        "name": "repeatableOccurrencesRelation",
+        "kind": "value",
+        "category": "operations",
+        "description": "Qualified relation used to track retained repeatable occurrences."
       },
       {
         "name": "repeatableRelation",

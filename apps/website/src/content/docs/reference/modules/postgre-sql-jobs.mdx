@@ -142,6 +142,31 @@ Construct a fixed-interval scheduler. Requires the separately applied repeatable
 ```ts title="Type declaration"
 export declare const makeRepeatable: (options: RepeatableOptions) => Effect.Effect<
   {
+    /** Read the schedule and its latest retained occurrences by schedule key. */
+    inspect: (input: { readonly key: string; readonly limit: number }) => Effect.Effect<
+      | {
+          readonly key: string
+          readonly firstTickAt: DateTime.Utc
+          readonly every: Duration.Duration
+          readonly nextTickAt: DateTime.Utc | null
+          readonly occurrences: readonly {
+            readonly jobId: string & import("effect/Brand").Brand<"effect-jobs/JobId">
+            readonly scheduleKey: string
+            readonly scheduledFor: DateTime.Utc
+            readonly state:
+              | "Active"
+              | "Cancelled"
+              | "Completed"
+              | "Dead"
+              | "Isolated"
+              | "Pending"
+              | "RetryScheduled"
+          }[]
+        }
+      | undefined,
+      JobStoreProtocolError | PostgreSqlError,
+      never
+    >
     /** Prepare once, then write or compare the immutable schedule definition. */
     register: <D extends Bindings, const K extends keyof D & string>(
       producer: JobProducer<string, D>,
@@ -163,9 +188,9 @@ export declare const makeRepeatable: (options: RepeatableOptions) => Effect.Effe
         key: string
         outcome: import("effect/Result").Result<
           | {
-              scheduledAt: number
-              nextTickAt: number | null
               jobId: string & import("effect/Brand").Brand<"effect-jobs/JobId">
+              scheduledFor: DateTime.Utc
+              nextTickAt: DateTime.Utc | null
             }
           | undefined,
           | import("../JobContract.js").JobIntegrityConflict

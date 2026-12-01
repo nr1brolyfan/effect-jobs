@@ -1,4 +1,4 @@
-import { Data, Effect, Schema } from "effect"
+import { Data, DateTime, Duration, Effect, Schema } from "effect"
 import {
   JobPolicyIncompatible,
   jobPayloadFormatVersion,
@@ -7,10 +7,12 @@ import {
 } from "../../JobContract.js"
 import type { PreparedJob } from "../../JobContract.js"
 import { JobAddress, OperationName, SlotName } from "../../JobIdentity.js"
-import { BatchLimit } from "../../JobLifecycle.js"
+import { JobId } from "../../JobId.js"
+import { BatchLimit, JobState } from "../../JobLifecycle.js"
 import { EpochMillis, PersistedJobPolicy, PositiveMillis } from "../../JobPolicy.js"
 import { JobStoreProtocolError } from "../../JobStore.js"
 import * as RepeatableTick from "../../internal/RepeatableTick.js"
+import { JobInstant } from "../../internal/Time.js"
 import * as PostgreSqlSchema from "../PostgreSqlSchema.js"
 import type { ApplicationAdapter } from "../PostgreSqlTransaction.js"
 import { insertOrCompareAt } from "./Producer.js"
@@ -30,8 +32,40 @@ const ScheduleKey = Schema.String.pipe(
 export type Registration = typeof Registration.Type
 const Registration = Schema.Struct({
   key: ScheduleKey,
-  firstTickAt: EpochMillis,
-  intervalMillis: PositiveMillis
+  firstTickAt: JobInstant,
+  every: Schema.Duration.pipe(
+    Schema.check(
+      Schema.makeFilter((value) => {
+        const millis = Duration.toMillis(value)
+        return (
+          Schema.is(PositiveMillis)(millis) &&
+          Duration.equals(value, Duration.millis(millis))
+        )
+      })
+    )
+  )
+})
+
+const Inspect = Schema.Struct({ key: ScheduleKey, limit: BatchLimit })
+const InstantColumn = Integer.pipe(
+  Schema.decodeTo(EpochMillis),
+  Schema.decodeTo(Schema.DateTimeUtcFromMillis)
+)
+const Occurrence = Schema.Struct({
+  jobId: JobId,
+  scheduleKey: ScheduleKey,
+  scheduledFor: InstantColumn,
+  state: JobState
+})
+const InspectionRow = Schema.Struct({
+  key: ScheduleKey,
+  firstTickAt: InstantColumn,
+  every: Integer.pipe(
+    Schema.decodeTo(PositiveMillis),
+    Schema.decodeTo(Schema.DurationFromMillis)
+  ),
+  nextTickAt: InstantColumn.pipe(Schema.NullOr),
+  occurrences: Schema.Array(Occurrence)
 })
 
 const ScheduleRow = Schema.Struct({
@@ -94,8 +128,8 @@ export const makeRegister = (options: Options) => {
           const generation = yield* Effect.sync(() => globalThis.crypto.randomUUID())
           const values = [
             definition.key,
-            definition.firstTickAt,
-            definition.intervalMillis,
+            DateTime.toEpochMillis(definition.firstTickAt),
+            Duration.toMillis(definition.every),
             producer.operation,
             producer.slot,
             catalog.queue,
@@ -166,9 +200,47 @@ export const makeDue = (options: Options) => {
     })
 }
 
+/** Read the schedule and its newest retained jobs from one statement snapshot. */
+export const makeInspect = (options: Options) => {
+  const { jobs } = PostgreSqlSchema.relations(options.mapping)
+  const schedules = PostgreSqlSchema.repeatableRelation(options.mapping)
+  const occurrences = PostgreSqlSchema.repeatableOccurrencesRelation(options.mapping)
+
+  return (input: typeof Inspect.Type) =>
+    Effect.gen(function* () {
+      const request = yield* Schema.decodeEffect(Inspect)(input).pipe(
+        Effect.mapError(invalidInput)
+      )
+      return yield* options.adapter.ownedTransaction((query) =>
+        Effect.gen(function* () {
+          const [row] = yield* query.query(
+            `SELECT s.schedule_key AS key, s.first_tick_at AS "firstTickAt",
+                    s.interval_millis AS every, s.next_tick_at AS "nextTickAt",
+                    COALESCE((SELECT json_agg(recent ORDER BY "scheduledFor" DESC, "jobId" DESC)
+                              FROM (SELECT o.job_id AS "jobId", o.schedule_key AS "scheduleKey",
+                                           o.scheduled_for AS "scheduledFor", j.state
+                                    FROM ${occurrences} AS o JOIN ${jobs} AS j ON j.id=o.job_id
+                                    WHERE o.schedule_key=s.schedule_key
+                                    ORDER BY o.scheduled_for DESC, o.job_id DESC LIMIT $2) AS recent),
+                              '[]'::json) AS occurrences
+             FROM ${schedules} AS s WHERE s.schedule_key=$1`,
+            [request.key, request.limit]
+          )
+          if (row === undefined) {
+            return undefined
+          }
+          return yield* Schema.decodeUnknownEffect(InspectionRow)(row).pipe(
+            Effect.mapError(invalidArtifact)
+          )
+        })
+      )
+    })
+}
+
 /** Read the stored template under the same lock that protects the cursor. */
 export const makeTick = (options: Options) => {
   const schedules = PostgreSqlSchema.repeatableRelation(options.mapping)
+  const occurrences = PostgreSqlSchema.repeatableOccurrencesRelation(options.mapping)
   const { jobs, payloads } = PostgreSqlSchema.relations(options.mapping)
 
   return (candidate: Candidate) =>
@@ -228,6 +300,10 @@ export const makeTick = (options: Options) => {
         if (enqueued._tag !== "Inserted") {
           return yield* new RepeatableTickConflict()
         }
+        yield* query.query(
+          `INSERT INTO ${occurrences} (job_id, schedule_key, scheduled_for) VALUES ($1,$2,$3)`,
+          [enqueued.jobId, candidate.key, plan.scheduledAt]
+        )
 
         const updated = yield* query.query(
           `UPDATE ${schedules} SET next_tick_at=$4

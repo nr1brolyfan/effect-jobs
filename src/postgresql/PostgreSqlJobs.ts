@@ -5,7 +5,7 @@ import { makeHealth } from "./internal/Health.js"
 import { JobOperators, type JobOperatorsService } from "../JobOperators.js"
 import { makeOperators } from "./internal/Operators.js"
 import { PostgreSqlFailure, PostgreSqlInvalidHandle } from "./PostgreSqlTransaction.js"
-import { Cause, type Duration, Context, Effect, Layer, Schema } from "effect"
+import { Cause, type Duration, Context, DateTime, Effect, Layer, Schema } from "effect"
 import { JobPersistenceError, JobEnqueue, type JobEnqueueService } from "../JobEnqueue.js"
 import type { JobsTransaction } from "../JobTransaction.js"
 import { PostgreSqlApplication, type PostgreSqlError } from "./PostgreSqlTransaction.js"
@@ -13,6 +13,7 @@ import {
   PostgreSqlConfigurationError,
   attemptHistoryTableName,
   relations,
+  repeatableOccurrencesRelation,
   repeatableRelation,
   tables,
   type TableOptions,
@@ -39,6 +40,7 @@ import type { Bindings, Input, JobProducer } from "../JobProducer.js"
 import { PositiveMillis } from "../JobPolicy.js"
 import {
   makeDue,
+  makeInspect,
   makeRegister,
   makeTick,
   type Registration
@@ -88,7 +90,7 @@ export const makeRepeatable = (options: RepeatableOptions) =>
       catch: (error) => error as PostgreSqlConfigurationError
     })
     yield* Effect.try({
-      try: () => repeatableRelation(mapping),
+      try: () => [repeatableRelation(mapping), repeatableOccurrencesRelation(mapping)],
       catch: (error) => error as PostgreSqlConfigurationError
     })
     const operationResponseBudgetMillis = durationMillis(options.operationResponseBudget)
@@ -100,6 +102,8 @@ export const makeRepeatable = (options: RepeatableOptions) =>
     const due = makeDue(settings)
     const commit = makeTick(settings)
     return {
+      /** Read the schedule and its latest retained occurrences by schedule key. */
+      inspect: makeInspect(settings),
       /** Prepare once, then write or compare the immutable schedule definition. */
       register: <D extends Bindings, const K extends keyof D & string>(
         producer: JobProducer<string, D>,
@@ -119,6 +123,18 @@ export const makeRepeatable = (options: RepeatableOptions) =>
           const candidates = yield* due(request.limit)
           return yield* Effect.forEach(candidates, (candidate) =>
             commit(candidate).pipe(
+              Effect.map((occurrence) =>
+                occurrence === undefined
+                  ? undefined
+                  : {
+                      jobId: occurrence.jobId,
+                      scheduledFor: DateTime.makeUnsafe(occurrence.scheduledAt),
+                      nextTickAt:
+                        occurrence.nextTickAt === null
+                          ? null
+                          : DateTime.makeUnsafe(occurrence.nextTickAt)
+                    }
+              ),
               Effect.result,
               Effect.map((outcome) => ({ key: candidate.key, outcome }))
             )

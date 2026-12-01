@@ -260,9 +260,22 @@ export const repeatableRelation = (mapping: Tables): string => {
   return `"${checked.schema}"."${name}"`
 }
 
+/** Qualified relation used to track retained repeatable occurrences. @category operations */
+export const repeatableOccurrencesRelation = (mapping: Tables): string => {
+  const checked = tables(mapping)
+  const name = `${indexPrefix(checked)}_repeat_runs`
+  if (name === checked.jobsTable || name === checked.payloadsTable) {
+    throw new PostgreSqlConfigurationError({
+      field: name === checked.jobsTable ? "jobsTable" : "payloadsTable"
+    })
+  }
+  return `"${checked.schema}"."${name}"`
+}
+
 /** Optional application-owned migration for fixed-interval schedules. @category operations */
 export const repeatableMigration = (mapping: Tables = tables()): string => {
   const schedules = repeatableRelation(mapping)
+  const occurrences = repeatableOccurrencesRelation(mapping)
   return `CREATE TABLE ${schedules} (
   schedule_key text PRIMARY KEY CHECK (octet_length(schedule_key) BETWEEN 1 AND 128),
   generation uuid NOT NULL UNIQUE,
@@ -285,5 +298,12 @@ export const repeatableMigration = (mapping: Tables = tables()): string => {
   ))
 );
 CREATE INDEX "${indexPrefix(mapping)}_repeat_due" ON ${schedules}
-  (next_tick_at, schedule_key) WHERE next_tick_at IS NOT NULL;`
+  (next_tick_at, schedule_key) WHERE next_tick_at IS NOT NULL;
+CREATE TABLE ${occurrences} (
+  job_id text PRIMARY KEY REFERENCES ${relations(mapping).jobs}(id) ON DELETE CASCADE,
+  schedule_key text NOT NULL REFERENCES ${schedules}(schedule_key) ON DELETE CASCADE,
+  scheduled_for bigint NOT NULL CHECK (scheduled_for BETWEEN 1 AND ${maximumMillis})
+);
+CREATE INDEX "${indexPrefix(mapping)}_repeat_recent" ON ${occurrences}
+  (schedule_key, scheduled_for DESC, job_id DESC);`
 }

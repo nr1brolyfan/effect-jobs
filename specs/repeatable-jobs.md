@@ -77,16 +77,22 @@ job remain unchanged.
   yield* scheduler.register(producer, {
     key: "refresh-reports",
     firstTickAt,
-    intervalMillis: 60_000
+    every: Duration.minutes(1)
   }, { slot: "refresh", payload: "daily" })
 
   const outcomes = yield* scheduler.tick({ limit: 20 })
+  const view = yield* scheduler.inspect({ key: "refresh-reports", limit: 20 })
   ```
 
   `tick` returns per-schedule outcomes from independent transactions. A stale
   candidate is a successful no-op. An unknown commit remains an explicit
   failure for that candidate; it does not erase earlier acknowledged commits.
   The host chooses when to call `tick` and how to observe its results.
+  Public timestamps use `DateTime.Utc` and intervals use `Duration`. Persisted
+  time and the pure planner use exact milliseconds. The optional migration also
+  creates an occurrence relation that links the schedule key and nominal instant
+  to the job in the same commit; job retention removes that link. `inspect` reads
+  the newest retained occurrences and current job states, up to the supplied limit.
 
 - First implementation: PostgreSQL, additive application-applied migration, and
   one explicit bounded tick Effect. Existing applications that do not configure
