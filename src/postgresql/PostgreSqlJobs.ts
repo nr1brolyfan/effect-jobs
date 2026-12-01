@@ -5,7 +5,7 @@ import { makeHealth } from "./internal/Health.js"
 import { JobOperators, type JobOperatorsService } from "../JobOperators.js"
 import { makeOperators } from "./internal/Operators.js"
 import { PostgreSqlFailure, PostgreSqlInvalidHandle } from "./PostgreSqlTransaction.js"
-import { Cause, type Duration, Context, Effect, Layer } from "effect"
+import { Cause, type Duration, Context, DateTime, Effect, Layer, Schema } from "effect"
 import { JobPersistenceError, JobEnqueue, type JobEnqueueService } from "../JobEnqueue.js"
 import type { JobsTransaction } from "../JobTransaction.js"
 import { PostgreSqlApplication, type PostgreSqlError } from "./PostgreSqlTransaction.js"
@@ -13,6 +13,8 @@ import {
   PostgreSqlConfigurationError,
   attemptHistoryTableName,
   relations,
+  repeatableOccurrencesRelation,
+  repeatableRelation,
   tables,
   type TableOptions,
   type Tables
@@ -34,6 +36,15 @@ import { durationMillis } from "../internal/policy/Retry.js"
 import * as Storage from "../JobStorage.js"
 import * as Schedule from "../JobSchedule.js"
 import { makeSchedule } from "./internal/Schedule.js"
+import type { Bindings, Input, JobProducer } from "../JobProducer.js"
+import { PositiveMillis } from "../JobPolicy.js"
+import {
+  makeDue,
+  makeInspect,
+  makeRegister,
+  makeTick,
+  type Registration
+} from "./internal/Repeatable.js"
 import {
   captureSettings,
   makeAttemptHistory,
@@ -51,6 +62,86 @@ export type {
   AttemptHistoryRead,
   AttemptHistoryService
 } from "./internal/AttemptHistory.js"
+export {
+  RepeatableRegistrationConflict,
+  RepeatableTickConflict,
+  type Registration as RepeatableRegistration
+} from "./internal/Repeatable.js"
+
+/** Options for the explicit PostgreSQL repeatable scheduler. @category models */
+export interface RepeatableOptions extends TableOptions {
+  readonly operationResponseBudget: Duration.Duration
+}
+
+/** Typed slot input for a schedule; identity and availability come from the schedule. @category models */
+export type RepeatableInput<D extends Bindings, K extends keyof D & string> = {
+  [S in K]: Omit<Input<D, S>, "operationId" | "availableAt">
+}[K] & { readonly slot: K }
+
+/** Construct a fixed-interval scheduler. Requires the separately applied repeatable
+ * migration and a qualified PostgreSqlApplication. Does not start work or run DDL.
+ * @category constructors
+ */
+export const makeRepeatable = (options: RepeatableOptions) =>
+  Effect.gen(function* () {
+    const adapter = yield* PostgreSqlApplication
+    const mapping = yield* Effect.try({
+      try: () => tables(options),
+      catch: (error) => error as PostgreSqlConfigurationError
+    })
+    yield* Effect.try({
+      try: () => [repeatableRelation(mapping), repeatableOccurrencesRelation(mapping)],
+      catch: (error) => error as PostgreSqlConfigurationError
+    })
+    const operationResponseBudgetMillis = durationMillis(options.operationResponseBudget)
+    if (!Schema.is(PositiveMillis)(operationResponseBudgetMillis)) {
+      return yield* new PostgreSqlConfigurationError({ field: "operationResponseBudget" })
+    }
+    const settings = { mapping, adapter, operationResponseBudgetMillis }
+    const register = makeRegister(settings)
+    const due = makeDue(settings)
+    const commit = makeTick(settings)
+    return {
+      /** Read the schedule and its latest retained occurrences by schedule key. */
+      inspect: makeInspect(settings),
+      /** Prepare once, then write or compare the immutable schedule definition. */
+      register: <D extends Bindings, const K extends keyof D & string>(
+        producer: JobProducer<string, D>,
+        schedule: Registration,
+        input: RepeatableInput<NoInfer<D>, K>
+      ) =>
+        Effect.gen(function* () {
+          const prepared = yield* producer.prepare<K>({
+            ...input,
+            operationId: schedule.key
+          } as Input<D, K> & { readonly slot: K })
+          return yield* register(schedule, prepared)
+        }),
+      /** Select at most limit schedules. Each outcome belongs to a separate commit. */
+      tick: (request: { readonly limit: number }) =>
+        Effect.gen(function* () {
+          const candidates = yield* due(request.limit)
+          return yield* Effect.forEach(candidates, (candidate) =>
+            commit(candidate).pipe(
+              Effect.map((occurrence) =>
+                occurrence === undefined
+                  ? undefined
+                  : {
+                      jobId: occurrence.jobId,
+                      scheduledFor: DateTime.makeUnsafe(occurrence.scheduledAt),
+                      nextTickAt:
+                        occurrence.nextTickAt === null
+                          ? null
+                          : DateTime.makeUnsafe(occurrence.nextTickAt)
+                    }
+              ),
+              Effect.result,
+              Effect.map((outcome) => ({ key: candidate.key, outcome }))
+            )
+          )
+        })
+    }
+  })
 
 const persistenceError = (error: PostgreSqlError): JobPersistenceError =>
   new JobPersistenceError({

@@ -107,6 +107,51 @@ For existing installations, preserve applied migration bytes. The public
 for their documented earlier layouts, not automatic upgrades or permission to
 reset storage. Fresh `migration(mapping)` includes the current layout.
 
+## Schedule a repeatable job
+
+Apply `PostgreSqlSchema.repeatableMigration(mapping)` after the jobs migration.
+Use the same mapping, response budget and application adapter as the worker.
+With a configured `options` and a producer with a `refresh` slot:
+
+```ts
+import { DateTime, Duration, Effect } from "effect"
+import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
+
+const makeScheduler = PostgreSqlJobs.makeRepeatable(options)
+
+const registerReportRefresh = Effect.gen(function* () {
+  const scheduler = yield* makeScheduler
+  yield* scheduler.register(
+    producer,
+    {
+      key: "refresh-summary",
+      firstTickAt: DateTime.makeUnsafe("2026-12-01T12:00:00Z"),
+      every: Duration.minutes(1)
+    },
+    { slot: "refresh", payload: { report: "summary" } }
+  )
+})
+
+const tickReports = makeScheduler.pipe(
+  Effect.flatMap((scheduler) => scheduler.tick({ limit: 20 }))
+)
+
+const readReportSchedule = makeScheduler.pipe(
+  Effect.flatMap((scheduler) => scheduler.inspect({ key: "refresh-summary", limit: 20 }))
+)
+```
+
+Call `registerReportRefresh` once or at startup with the same stable definition.
+On Node/Bun invoke `tickReports` from a scoped loop. On a stateless host invoke
+it from an external timer or alarm and then drain or wake the consumer. PostgreSQL
+decides when a schedule is due. A tick enqueues the latest due occurrence, not
+all missed or future occurrences. The normal worker executes it.
+
+`inspect` returns the next scheduled time and up to `limit` retained occurrences,
+newest first, with `jobId`, `scheduleKey`, `scheduledFor` and current job state.
+An unknown key returns `undefined`. Job cleanup removes its occurrence from this
+view; this is not an audit history.
+
 ## Plan retention with receipts
 
 Cleanup is explicit and bounded. The generic jobs service exposes `cleanup`; it does
