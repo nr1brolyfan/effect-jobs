@@ -121,11 +121,15 @@ const makeScheduler = PostgreSqlJobs.makeRepeatable(options)
 
 const registerReportRefresh = Effect.gen(function* () {
   const scheduler = yield* makeScheduler
-  yield* scheduler.register(producer, {
-    key: "refresh-summary",
-    firstTickAt: DateTime.makeUnsafe("2026-12-01T12:00:00Z"),
-    every: Duration.minutes(1)
-  }, { slot: "refresh", payload: { report: "summary" } })
+  yield* scheduler.register(
+    producer,
+    {
+      key: "refresh-summary",
+      firstTickAt: DateTime.makeUnsafe("2026-12-01T12:00:00Z"),
+      every: Duration.minutes(1)
+    },
+    { slot: "refresh", payload: { report: "summary" } }
+  )
 })
 
 const tickReports = makeScheduler.pipe(
