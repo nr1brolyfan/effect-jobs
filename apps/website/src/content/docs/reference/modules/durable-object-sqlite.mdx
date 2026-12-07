@@ -20,7 +20,7 @@ export declare const ddl =
 
 ## makeStore
 
-Adapt one object's storage for JobStorage. Use the same positive operation response budget (milliseconds) for enqueue and execution. Construction runs no SQL.
+Adapt one object's storage for ordinary jobs. Construction runs no SQL.
 
 ```ts title="Type declaration"
 export declare const makeStore: (
@@ -38,7 +38,7 @@ export declare const makeStore: (
     | {
         readonly _tag: "Unknown"
       },
-    JobPolicyIncompatible | Store.JobStoreProtocolError,
+    import("../../JobContract.js").JobPolicyIncompatible | Store.JobStoreProtocolError,
     never
   >
   reconcileClaim: (input: unknown) => Effect.Effect<

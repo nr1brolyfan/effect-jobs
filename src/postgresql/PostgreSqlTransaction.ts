@@ -28,6 +28,7 @@ export class PostgreSqlFailure extends Data.TaggedError("PostgreSqlFailure")<{
           | "job-keys"
           | "payload-key-and-cascade"
           | "operator-lineage-and-state"
+          | "flow"
       }
     | {
         readonly reason: "missing-required-index"

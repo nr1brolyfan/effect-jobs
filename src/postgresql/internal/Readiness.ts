@@ -14,7 +14,12 @@ const operatorChecks = {
 } as const
 
 /** Explicit bounded introspection of only the two configured relations, never DDL. */
-export const ready = (adapter: ApplicationAdapter, jobs: string, payloads: string) =>
+export const ready = (
+  adapter: ApplicationAdapter,
+  jobs: string,
+  payloads: string,
+  layout: "ordinary" | "flow" = "ordinary"
+) =>
   adapter.ownedTransaction((query) =>
     Effect.gen(function* () {
       yield* query.query(`SELECT id,operation,operation_id,slot,queue,kind,version,policy,initial_available_at,
@@ -111,7 +116,16 @@ export const ready = (adapter: ApplicationAdapter, jobs: string, payloads: strin
         })
       }
       if (
-        !Object.values(operatorChecks).every((expected) =>
+        !Object.values({
+          ...operatorChecks,
+          state:
+            layout === "ordinary"
+              ? operatorChecks.state
+              : operatorChecks.state.replace(
+                  "'Cancelled']",
+                  "'Cancelled','WaitingChildren']"
+                )
+        }).every((expected) =>
           constraints.some(
             (c) =>
               c.jobs === true &&

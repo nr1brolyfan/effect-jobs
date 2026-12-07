@@ -25,6 +25,7 @@ const groups = {
     modules: [
       "index",
       "Job",
+      "JobFlow",
       "JobQueue",
       "JobProducer",
       "JobGroup",
@@ -68,6 +69,7 @@ const groups = {
       "The application owns migrations, one configured native client, finite control timeouts and pool lifetime. Use the same PgClient for domain writes and enqueue. Runtime imports do no SQL. Drizzle declarations are optional and do not themselves qualify a transaction adapter.",
     modules: [
       "PostgreSqlJobs",
+      "PostgreSqlFlow",
       "PostgreSqlTransaction",
       "PostgreSqlNative",
       "PostgreSqlSchema",
@@ -78,7 +80,7 @@ const groups = {
     title: "Durable Object SQLite integration",
     intro:
       "Use a single SQLite-backed Durable Object for domain writes and enqueue. The application owns object routing, migrations, commit acknowledgement and bounded drain scheduling.",
-    modules: ["DurableObjectSqlite"]
+    modules: ["DurableObjectSqlite", "DurableObjectSqliteFlow"]
   }
 }
 const modules = publicModules(manifest)

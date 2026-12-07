@@ -62,6 +62,22 @@ export const attemptSql = <A>(run: () => A): Result.Result<A, SqliteSqlFault> =>
   }
 }
 
+/** Ordinary clients must not write a layout with flow-owned lifecycle edges. */
+export const checkOrdinaryLayout = (sql: SqlStorage) =>
+  Result.flatMap(
+    attemptSql(() =>
+      sql
+        .exec(
+          "SELECT 1 FROM sqlite_schema WHERE name IN ('flowRoots','flowMembers') LIMIT 1"
+        )
+        .toArray()
+    ),
+    (rows) =>
+      rows.length === 0
+        ? Result.succeed(undefined)
+        : Result.fail(new JobStoreProtocolError({ reason: "invalid-artifact" }))
+  )
+
 export const storageTime = (sql: SqlStorage) =>
   Result.gen(function* () {
     const { now } = yield* attemptSql(() =>

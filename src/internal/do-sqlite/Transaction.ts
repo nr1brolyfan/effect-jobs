@@ -12,6 +12,7 @@ import type { JobsTransaction } from "../../JobTransaction.js"
 import { withJoinedTransaction } from "../JobTransaction.js"
 import {
   attemptSql,
+  checkOrdinaryLayout,
   incompatiblePolicy,
   storageTime,
   type JobRow,
@@ -37,10 +38,11 @@ const decodeJobId = Schema.decodeUnknownResult(JobId)
 const encodePolicy = Schema.encodeResult(Schema.fromJsonString(PersistedJobPolicy))
 const invalidArtifact = () => new JobStoreProtocolError({ reason: "invalid-artifact" })
 
-const insertOrCompare = (
+export const insertOrCompare = (
   sql: SqlStorage,
   prepared: PreparedJob,
-  operationResponseBudgetMillis: number
+  operationResponseBudgetMillis: number,
+  publication?: { readonly now: number; readonly jobId: JobId }
 ) =>
   Result.gen(function* () {
     const { producer, catalog, encoded } = prepared
@@ -77,7 +79,7 @@ const insertOrCompare = (
       return EnqueueResult.AlreadyPresent({ jobId })
     }
 
-    const now = yield* storageTime(sql)
+    const now = publication?.now ?? (yield* storageTime(sql))
     const incompatible = incompatiblePolicy(
       prepared.policy,
       now,
@@ -86,10 +88,9 @@ const insertOrCompare = (
     if (incompatible !== undefined) {
       return yield* Result.fail(incompatible)
     }
-    const jobId = yield* Result.mapError(
-      decodeJobId(crypto.randomUUID()),
-      invalidArtifact
-    )
+    const jobId =
+      publication?.jobId ??
+      (yield* Result.mapError(decodeJobId(crypto.randomUUID()), invalidArtifact))
     const policy = yield* Result.mapError(
       encodePolicy(prepared.policy),
       () => new JobStoreProtocolError({ reason: "invalid-input" })
@@ -133,6 +134,7 @@ type Write = <A>(action: (sql: SqlStorage) => A) => Effect.Effect<A, WriteFailur
 const joined = <A, E, R>(
   sql: SqlStorage,
   operationResponseBudgetMillis: number,
+  insert: typeof insertOrCompare,
   body: (
     transaction: JobsTransaction<WriteFailure>,
     write: Write
@@ -197,7 +199,7 @@ const joined = <A, E, R>(
         whileWritable(
           (): Effect.Effect<EnqueueResult, RollbackFailure | JobPolicyIncompatible> => {
             try {
-              const result = insertOrCompare(sql, prepared, operationResponseBudgetMillis)
+              const result = insert(sql, prepared, operationResponseBudgetMillis)
               if (Result.isSuccess(result)) {
                 return Effect.succeed(result.success)
               }
@@ -232,16 +234,10 @@ const joined = <A, E, R>(
 
 // The owner awaits native settlement. Interruption first stops the scoped callback,
 // causing native rollback, then waits for that rollback to settle.
-/**
- * Run domain SQL and enqueue within one native SQLite Durable Object transaction.
- * Open once per operation and keep domain writes synchronous through the callback's
- * write capability. Keep other I/O outside the native transaction. Await the
- * returned Effect and the storage sync barrier before acknowledging success.
- * The application owns receipts and reconciliation.
- */
-export const withTransaction = <A, E, R>(
+const runTransaction = <A, E, R>(
   native: TransactionStorage,
   operationResponseBudgetMillis: number,
+  insert: typeof insertOrCompare,
   body: (
     transaction: JobsTransaction<WriteFailure>,
     write: Write
@@ -297,7 +293,7 @@ export const withTransaction = <A, E, R>(
               const fiber = Effect.runForkWith(context)(
                 Effect.withFiber((fiber) => {
                   owner = fiber
-                  return joined(native.sql, operationResponseBudgetMillis, body)
+                  return joined(native.sql, operationResponseBudgetMillis, insert, body)
                 }),
                 { scheduler }
               )
@@ -318,3 +314,26 @@ export const withTransaction = <A, E, R>(
       })
     })
   )
+
+export const transactionWith =
+  (insert: typeof insertOrCompare) =>
+  <A, E, R>(
+    native: TransactionStorage,
+    operationResponseBudgetMillis: number,
+    body: (
+      transaction: JobsTransaction<WriteFailure>,
+      write: Write
+    ) => Effect.Effect<A, E, R>
+  ) =>
+    runTransaction(native, operationResponseBudgetMillis, insert, body)
+
+/**
+ * Run domain SQL and enqueue within one native SQLite Durable Object transaction.
+ * Open once per operation and keep domain writes synchronous through the callback's
+ * write capability. Keep other I/O outside the native transaction. Await the
+ * returned Effect and the storage sync barrier before acknowledging success.
+ * The application owns receipts and reconciliation.
+ */
+export const withTransaction = transactionWith((sql, prepared, budget) =>
+  Result.flatMap(checkOrdinaryLayout(sql), () => insertOrCompare(sql, prepared, budget))
+)

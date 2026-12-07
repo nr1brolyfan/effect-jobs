@@ -7,13 +7,70 @@ import type {
 } from "../../JobContract.js"
 import type { JobFailure } from "../../JobFailure.js"
 import type { JobAddress } from "../../JobIdentity.js"
+import type { JobOwnership } from "../../JobLifecycle.js"
+import type {
+  FinalizationReconciliation,
+  FinalizationRequest,
+  FinalizationResult
+} from "../../JobStore.js"
+import type { InvalidFlowPlan, PreparedChild } from "../flow/Plan.js"
+import type {
+  FlowResultReadError,
+  RawPage,
+  RawRequest,
+  ResultsReader
+} from "../flow/Results.js"
 
 export interface JobHandler {
   readonly catalog: JobAddress
   readonly execute: (
     encoded: EncodedJobPayload,
     context: HandlerContext
-  ) => Effect.Effect<void, JobFailure | JobPayloadCodecError>
+  ) => Effect.Effect<void | EncodedJobPayload, JobFailure | JobPayloadCodecError>
+}
+
+export interface FlowHandler {
+  readonly catalog: JobAddress
+  readonly fanOut: (
+    encoded: EncodedJobPayload,
+    context: HandlerContext
+  ) => Effect.Effect<
+    ReadonlyArray<PreparedChild>,
+    JobFailure | JobPayloadCodecError | InvalidFlowPlan
+  >
+  readonly collect: (
+    encoded: EncodedJobPayload,
+    context: HandlerContext,
+    results: ResultsReader
+  ) => Effect.Effect<void, JobFailure | JobPayloadCodecError | FlowResultReadError>
+}
+
+export interface FlowRuntime<E> {
+  readonly phase: (
+    ownership: JobOwnership
+  ) => Effect.Effect<"FanOut" | "Collect" | null, E>
+  readonly preparePublish: (
+    ownership: JobOwnership,
+    plan: ReadonlyArray<PreparedChild>
+  ) => Effect.Effect<
+    {
+      readonly write: Effect.Effect<FinalizationResult, E>
+      readonly reconcile: Effect.Effect<FinalizationReconciliation, E>
+    },
+    E
+  >
+  readonly readPage: (
+    ownership: JobOwnership,
+    request: RawRequest
+  ) => Effect.Effect<RawPage, FlowResultReadError>
+  readonly finalizeResult: (
+    request: FinalizationRequest,
+    result: EncodedJobPayload
+  ) => Effect.Effect<FinalizationResult, E>
+  readonly reconcileResult: (
+    request: FinalizationRequest,
+    result: EncodedJobPayload
+  ) => Effect.Effect<FinalizationReconciliation, E>
 }
 
 export const addressKey = (address: JobAddress) =>
@@ -22,5 +79,5 @@ export const addressKey = (address: JobAddress) =>
 /** Immutable group lookup in production; protocol fixtures may install handlers. */
 export interface HandlerLookup {
   readonly immutable?: true
-  readonly find: (catalog: JobAddress) => JobHandler | undefined
+  readonly find: (catalog: JobAddress) => JobHandler | FlowHandler | undefined
 }

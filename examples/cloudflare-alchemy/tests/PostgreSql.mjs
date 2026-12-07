@@ -15,7 +15,12 @@ try {
   for (const statement of migration.split(";").filter((sql) => sql.trim())) {
     await admin.query(statement)
   }
-  for (const script of [".toolchain/Cleanup.mjs", "tests/Run.mjs", "tests/FullApp.mjs"]) {
+  for (const script of [
+    ".toolchain/Cleanup.mjs",
+    "tests/Run.mjs",
+    "tests/FullApp.mjs",
+    "tests/Flow.mjs"
+  ]) {
     const result = spawnSync("node", [script], {
       timeout: 120000,
       encoding: "utf8",

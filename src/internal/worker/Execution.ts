@@ -1,6 +1,7 @@
 import { define as defineFailureCodes } from "../../FailureCode.js"
 import { Cause, Data, Effect, Exit, Random, Result, Schema } from "effect"
 import { JobPayloadCodecError } from "../../JobContract.js"
+import type { EncodedJobPayload } from "../../JobContract.js"
 import { JobAddress, ProducerIdentity } from "../../JobIdentity.js"
 import {
   JobFinalizations,
@@ -11,16 +12,24 @@ import {
 } from "../../JobLifecycle.js"
 import { EpochMillis, JobPolicy } from "../../JobPolicy.js"
 import { observe, schedulingLag } from "../../JobTelemetry.js"
-import type { JobHandler } from "./Handler.js"
-import type { ClaimedJob, FinalizationRequest, JobStoreService } from "../../JobStore.js"
+import type { FlowRuntime, HandlerLookup } from "./Handler.js"
+import type {
+  ClaimedJob,
+  FinalizationReconciliation,
+  FinalizationRequest,
+  JobStoreService
+} from "../../JobStore.js"
 import { FinalizationResult } from "../../JobStore.js"
 import type { JobFinalization } from "../../JobLifecycle.js"
+import { InvalidFlowPlan } from "../flow/Plan.js"
+import { FlowResultReadError, makeReader } from "../flow/Results.js"
 
 type AttemptResult = Data.TaggedEnum<{
   InvalidOwnership: {}
   Unsupported: {}
   Abandoned: {}
   Unknown: {}
+  Published: {}
   Complete: {}
   Retry: {}
   Dead: {}
@@ -45,7 +54,7 @@ const PreparedMetadata = Schema.Struct({
 })
 const policyEquals = Schema.toEquivalence(JobPolicy)
 
-const finalizationFor = (exit: Exit.Exit<void, unknown>): JobFinalization | null => {
+const finalizationFor = (exit: Exit.Exit<unknown, unknown>): JobFinalization | null => {
   if (Exit.isSuccess(exit)) {
     return JobFinalizations.Complete()
   }
@@ -60,17 +69,61 @@ const finalizationFor = (exit: Exit.Exit<void, unknown>): JobFinalization | null
   if (reason.error instanceof JobPayloadCodecError) {
     return JobFinalizations.Isolate({ code: internalCodes.invalid_claimed_artifact })
   }
+  if (reason.error instanceof InvalidFlowPlan) {
+    return JobFinalizations.Isolate({ code: internalCodes.invalid_flow_plan })
+  }
+  if (
+    reason.error instanceof FlowResultReadError &&
+    reason.error.reason !== "unavailable"
+  ) {
+    return JobFinalizations.Isolate({ code: internalCodes.invalid_flow_result })
+  }
   const result = finalizationFromFailure(reason.error)
   return Result.isSuccess(result) ? result.success : null
 }
 
+const commitTransition = <E, A>(
+  writeEffect: Effect.Effect<FinalizationResult, E>,
+  reconcileEffect: Effect.Effect<FinalizationReconciliation, A>,
+  budget: number
+) => {
+  const write = writeEffect.pipe(
+    Effect.timeoutOrElse({
+      duration: budget,
+      orElse: () => Effect.succeed(FinalizationResult.Unknown())
+    }),
+    observe("finalize", "finalization")
+  )
+  return Effect.gen(function* () {
+    const result = yield* write
+    if (result._tag === "Applied") {
+      return result
+    }
+    const reconciled = yield* reconcileEffect.pipe(
+      Effect.timeout(budget),
+      observe("finalize", "reconciliation")
+    )
+    // At most one repeat, using the same immutable command and ownership.
+    if (reconciled._tag === "StillOwned") {
+      return yield* write
+    }
+    return reconciled._tag === "Applied"
+      ? FinalizationResult.Applied()
+      : FinalizationResult.Unknown()
+  }).pipe(
+    observe("finalize", "protocol"),
+    Effect.orElseSucceed(() => FinalizationResult.Unknown())
+  )
+}
+
 /** One attempt deadline covers validation, handler and the entire bounded protocol. */
-export const executionFor = <E>(
+export const executionFor = <E, F>(
   store: JobStoreService<E>,
   claim: ClaimedJob,
-  find: (catalog: JobAddress) => JobHandler | undefined,
+  find: HandlerLookup["find"],
   supported: ReadonlyArray<JobAddress>,
-  responseBudgetMillis: number
+  responseBudgetMillis: number,
+  flow?: FlowRuntime<F>
 ): Effect.Effect<void> =>
   Effect.suspend(() => {
     const snapshot = Schema.decodeResult(JobSnapshot, { onExcessProperty: "error" })(
@@ -95,7 +148,10 @@ export const executionFor = <E>(
       return Effect.succeed(AttemptResult.InvalidOwnership())
     }
 
-    const finalize = Effect.fnUntraced(function* (finalization: JobFinalization) {
+    const finalize = Effect.fnUntraced(function* (
+      finalization: JobFinalization,
+      encoded?: EncodedJobPayload
+    ) {
       yield* Effect.annotateCurrentSpan({ "jobs.attempt_phase": "finalization" })
       const command =
         finalization._tag === "Retry" &&
@@ -117,37 +173,23 @@ export const executionFor = <E>(
         }),
         finalization: Object.freeze(command)
       })
-      const write = () =>
-        Effect.suspend(() => store.finalize(request)).pipe(
-          Effect.timeoutOrElse({
-            duration: responseBudgetMillis,
-            orElse: () => Effect.succeed({ _tag: "Unknown" as const })
-          }),
-          observe("finalize", "finalization")
-        )
-      return yield* Effect.gen(function* () {
-        yield* Effect.annotateCurrentSpan({ "jobs.requested": finalization._tag })
-        const result = yield* write()
-        if (result._tag === "Applied") {
-          return result
-        }
-        const reconciled = yield* Effect.suspend(() =>
-          store.reconcileFinalization(request)
-        ).pipe(
-          Effect.timeout(responseBudgetMillis),
-          observe("finalize", "reconciliation")
-        )
-        // Only exact StillOwned proof permits ONE fenced repeat of this same
-        // transition. No second reconciliation, handler rerun or fresh ownership.
-        if (reconciled._tag === "StillOwned") {
-          return yield* write()
-        }
-        return reconciled._tag === "Applied"
-          ? { _tag: "Applied" as const }
-          : { _tag: "Unknown" as const }
-      }).pipe(
-        observe("finalize", "protocol"),
-        Effect.orElseSucceed(() => FinalizationResult.Unknown()),
+      yield* Effect.annotateCurrentSpan({ "jobs.requested": finalization._tag })
+      if (encoded !== undefined && flow === undefined) {
+        return AttemptResult.Unsupported()
+      }
+      const commit =
+        encoded !== undefined && flow !== undefined
+          ? commitTransition(
+              Effect.suspend(() => flow.finalizeResult(request, encoded)),
+              Effect.suspend(() => flow.reconcileResult(request, encoded)),
+              responseBudgetMillis
+            )
+          : commitTransition(
+              Effect.suspend(() => store.finalize(request)),
+              Effect.suspend(() => store.reconcileFinalization(request)),
+              responseBudgetMillis
+            )
+      return yield* commit.pipe(
         Effect.map((result): AttemptResult =>
           result._tag === "Unknown"
             ? AttemptResult.Unknown()
@@ -206,18 +248,68 @@ export const executionFor = <E>(
         semanticProjectionBytes: new Uint8Array(encoded.semanticProjectionBytes)
       }
       yield* Effect.annotateCurrentSpan({ "jobs.attempt_phase": "decode-and-handler" })
-      const exit = yield* Effect.suspend(() => handler.execute(copied, context)).pipe(
+      const phase =
+        flow === undefined
+          ? null
+          : yield* flow.phase(ownership).pipe(Effect.timeout(responseBudgetMillis))
+      if ("fanOut" in handler && flow !== undefined && phase === "FanOut") {
+        const planned = yield* Effect.suspend(() => handler.fanOut(copied, context)).pipe(
+          observe("execute", "handler"),
+          Effect.exit
+        )
+        if (Exit.isFailure(planned)) {
+          const finalization = finalizationFor(planned)
+          return finalization === null
+            ? AttemptResult.Unknown()
+            : yield* finalize(finalization)
+        }
+        const command = yield* flow.preparePublish(ownership, planned.value)
+        yield* Effect.annotateCurrentSpan({
+          "jobs.attempt_phase": "finalization",
+          "jobs.requested": "PublishPlan"
+        })
+        const result = yield* commitTransition(
+          command.write,
+          command.reconcile,
+          responseBudgetMillis
+        )
+        return result._tag === "Applied"
+          ? AttemptResult.Published()
+          : AttemptResult.Unknown()
+      }
+      const execute =
+        "fanOut" in handler
+          ? phase === "Collect" && flow !== undefined
+            ? () =>
+                handler.collect(
+                  copied,
+                  context,
+                  makeReader((request) => flow.readPage(ownership, request))
+                )
+            : undefined
+          : phase === null
+            ? () => handler.execute(copied, context)
+            : undefined
+      if (execute === undefined) {
+        return AttemptResult.Unsupported()
+      }
+      const exit = yield* Effect.suspend(execute).pipe(
         observe("execute", "handler"),
         Effect.exit
       )
       const finalization = finalizationFor(exit)
       if (finalization !== null) {
-        return yield* finalize(finalization)
+        return yield* finalize(
+          finalization,
+          Exit.isSuccess(exit) ? (exit.value ?? undefined) : undefined
+        )
       }
       return AttemptResult.Unknown()
     }).pipe(Effect.timeout(before.policy.attemptTimeoutMillis))
   }).pipe(observe("attempt", "protocol"), Effect.asVoid, Effect.ignore)
 
 const internalCodes = defineFailureCodes({
-  invalid_claimed_artifact: "invalid_claimed_artifact"
+  invalid_claimed_artifact: "invalid_claimed_artifact",
+  invalid_flow_plan: "invalid_flow_plan",
+  invalid_flow_result: "invalid_flow_result"
 })
