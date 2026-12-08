@@ -8,6 +8,10 @@
         "href": "/docs/reference/modules/job"
       },
       {
+        "title": "JobFlow",
+        "href": "/docs/reference/modules/job-flow"
+      },
+      {
         "title": "JobQueue",
         "href": "/docs/reference/modules/job-queue"
       },
@@ -128,6 +132,10 @@
         "href": "/docs/reference/modules/postgre-sql-jobs"
       },
       {
+        "title": "PostgreSqlFlow",
+        "href": "/docs/reference/modules/postgre-sql-flow"
+      },
+      {
         "title": "PostgreSqlTransaction",
         "href": "/docs/reference/modules/postgre-sql-transaction"
       },
@@ -152,6 +160,10 @@
       {
         "title": "DurableObjectSqlite",
         "href": "/docs/reference/modules/durable-object-sqlite"
+      },
+      {
+        "title": "DurableObjectSqliteFlow",
+        "href": "/docs/reference/modules/durable-object-sqlite-flow"
       }
     ]
   }

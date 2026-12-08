@@ -6,7 +6,7 @@ import { JobAddress } from "../../JobIdentity.js"
 import { EpochMillis } from "../../JobPolicy.js"
 import { observe } from "../../JobTelemetry.js"
 import { JobOwnership } from "../../JobLifecycle.js"
-import { addressKey, type HandlerLookup } from "./Handler.js"
+import { addressKey, type FlowRuntime, type HandlerLookup } from "./Handler.js"
 import { JobPolicyIncompatible } from "../../JobContract.js"
 import {
   DispatchResult,
@@ -40,10 +40,11 @@ const unavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
  *
  * @category constructors
  */
-export const makeWithHandlers = <E, R>(
+export const makeWithHandlers = <E, R, F = never>(
   store: JobStoreService<E, R>,
   options: RuntimeOptions,
-  handlers: HandlerLookup
+  handlers: HandlerLookup,
+  flow?: FlowRuntime<F>
 ) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<R>()
@@ -70,7 +71,17 @@ export const makeWithHandlers = <E, R>(
     }
     if (
       handlers.immutable &&
-      !catalogs.every((entry) => typeof handlers.find(entry)?.execute === "function")
+      !catalogs.every((entry) => {
+        const handler = handlers.find(entry)
+        return (
+          handler !== undefined &&
+          ("fanOut" in handler
+            ? flow !== undefined &&
+              typeof handler.fanOut === "function" &&
+              typeof handler.collect === "function"
+            : typeof handler.execute === "function")
+        )
+      })
     ) {
       return yield* new JobWorkerConfigurationError({ field: "catalog" })
     }
@@ -146,7 +157,7 @@ export const makeWithHandlers = <E, R>(
             return Effect.void
           }
           phase = "Executing"
-          return executionFor(bound, claim, handlers.find, supported, budget)
+          return executionFor(bound, claim, handlers.find, supported, budget, flow)
         }),
         release: Effect.suspend(() => {
           if (phase !== "BeforeExecution") {

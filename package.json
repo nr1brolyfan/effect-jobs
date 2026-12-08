@@ -24,9 +24,17 @@
       "types": "./dist/JobGroup.d.ts",
       "import": "./dist/JobGroup.js"
     },
+    "./JobFlow": {
+      "types": "./dist/JobFlow.d.ts",
+      "import": "./dist/JobFlow.js"
+    },
     "./PostgreSqlJobs": {
       "types": "./dist/postgresql/PostgreSqlJobs.d.ts",
       "import": "./dist/postgresql/PostgreSqlJobs.js"
+    },
+    "./PostgreSqlFlow": {
+      "types": "./dist/postgresql/PostgreSqlFlow.d.ts",
+      "import": "./dist/postgresql/PostgreSqlFlow.js"
     },
     "./PostgreSqlTransaction": {
       "types": "./dist/postgresql/PostgreSqlTransaction.d.ts",
@@ -43,6 +51,10 @@
     "./DurableObjectSqlite": {
       "types": "./dist/cloudflare/DurableObjectSqlite.d.ts",
       "import": "./dist/cloudflare/DurableObjectSqlite.js"
+    },
+    "./DurableObjectSqliteFlow": {
+      "types": "./dist/cloudflare/DurableObjectSqliteFlow.d.ts",
+      "import": "./dist/cloudflare/DurableObjectSqliteFlow.js"
     },
     "./JobWorker": {
       "types": "./dist/JobWorker.d.ts",

@@ -1,13 +1,21 @@
 import { Data, Effect, Result, Schema } from "effect"
-import type { EncodedJobPayload, JobPolicyIncompatible } from "../../JobContract.js"
+import type { EncodedJobPayload } from "../../JobContract.js"
 import { QueueName } from "../../JobIdentity.js"
 import * as Lifecycle from "../../JobLifecycle.js"
 import { PersistedJobPolicy } from "../../JobPolicy.js"
 import * as Store from "../../JobStore.js"
+import { ResultArtifact } from "../flow/Results.js"
 import { validateClaimArtifact } from "../lifecycle/Artifacts.js"
+import {
+  decodeFinalizationReceipt,
+  encodeFinalizationReceipt,
+  FinalizationRequest,
+  sameFinalizationRequest
+} from "../lifecycle/FinalizationReceipt.js"
 import * as Reconciliation from "../lifecycle/Reconciliation.js"
 import {
   attemptSql,
+  checkOrdinaryLayout,
   incompatiblePolicy,
   SqliteSqlFault,
   storageTime,
@@ -19,22 +27,13 @@ import {
 const selectClaim = `SELECT j.*, p.formatVersion, p.payload, p.projection
   FROM jobs j LEFT JOIN payloads p ON p.jobId = j.jobId`
 
-const FinalizationRequest = Schema.Struct({
-  ownership: Lifecycle.JobOwnership,
-  before: Lifecycle.JobSnapshot,
-  finalization: Lifecycle.JobFinalization
-})
 const sameSnapshot = Schema.toEquivalence(Lifecycle.JobSnapshot)
 const sameOwnership = Schema.toEquivalence(Lifecycle.JobOwnership)
-const sameFinalizationRequest = Schema.toEquivalence(FinalizationRequest)
 const strict = { onExcessProperty: "error" } as const
 const decodeStoredPolicy = Schema.decodeUnknownResult(
   Schema.fromJsonString(PersistedJobPolicy),
   strict
 )
-const FinalizationReceipt = Schema.fromJsonString(FinalizationRequest)
-const encodeFinalizationReceipt = Schema.encodeResult(FinalizationReceipt)
-const decodeFinalizationReceipt = Schema.decodeUnknownResult(FinalizationReceipt, strict)
 
 /** SQLite storage could not acknowledge the operation. Its commit status is unknown. */
 export class SqliteStoreUnavailable extends Data.TaggedError("SqliteStoreUnavailable")<{
@@ -61,7 +60,7 @@ const decodeFinalizationRequest = (input: unknown) =>
     return request
   })
 
-const snapshot = (row: JobRow) =>
+export const snapshot = (row: JobRow) =>
   Result.gen(function* () {
     const policy = yield* Result.mapError(decodeStoredPolicy(row.policy), invalidArtifact)
     return yield* Result.mapError(
@@ -119,7 +118,7 @@ const claimedJob = (row: JobRow, stored: Lifecycle.JobSnapshot) =>
     return { ...claim, prepared }
   })
 
-const write = <E>(
+export const write = <E>(
   sql: SqlStorage,
   before: Lifecycle.JobSnapshot,
   after: Lifecycle.JobSnapshot,
@@ -168,18 +167,8 @@ const commandError = (error: Lifecycle.JobLifecycleError) =>
 const ownedCommandError = (error: Lifecycle.JobLifecycleError) =>
   error.reason === "ownership-lost" ? ownershipLost() : commandError(error)
 
-/**
- * Adapt one object's storage for JobStorage. Use the same positive operation
- * response budget (milliseconds) for enqueue and execution. Construction runs no SQL.
- */
-export const makeStore = (native: Storage, responseBudgetMillis: number) => {
-  const sql = native.sql
-  const transact = <
-    A,
-    E extends Store.JobStoreProtocolError | Store.JobOwnershipLost | JobPolicyIncompatible
-  >(
-    body: () => Result.Result<A, E | SqliteSqlFault>
-  ) =>
+export const workerTransactions = (native: Storage) => {
+  const transact = <A, E>(body: () => Result.Result<A, E | SqliteSqlFault>) =>
     Effect.suspend((): Effect.Effect<A, E | SqliteStoreUnavailable> => {
       const abort = {}
       let failure: Result.Failure<A, E | SqliteSqlFault> | undefined
@@ -222,6 +211,43 @@ export const makeStore = (native: Storage, responseBudgetMillis: number) => {
     catch: () => new SqliteStoreUnavailable({ commitKnowledge: "Unknown" })
   })
 
+  return { transact, sync }
+}
+
+interface LinkedFinalization {
+  /** Static predicate for the isolated mapping, with the candidate row named j. */
+  readonly candidates: string
+  readonly claimScope?: {
+    readonly predicate: string
+    readonly params: ReadonlyArray<string | number>
+  }
+  readonly settle: (
+    before: Lifecycle.JobSnapshot,
+    after: Lifecycle.JobSnapshot,
+    now: number,
+    result: EncodedJobPayload | undefined
+  ) => Result.Result<void, Store.JobStoreProtocolError | SqliteSqlFault>
+  readonly matches: (
+    row: Lifecycle.JobSnapshot,
+    result: EncodedJobPayload | undefined
+  ) => Result.Result<boolean, Store.JobStoreProtocolError | SqliteSqlFault>
+}
+
+/** Hooks are synchronous and run inside the SAME native transaction as the job write. */
+export const makeStoreWithFinalization = (
+  native: Storage,
+  responseBudgetMillis: number,
+  linked?: LinkedFinalization
+) => {
+  const sql = native.sql
+  const { transact: nativeTransaction, sync } = workerTransactions(native)
+  const transact = <A, E>(body: () => Result.Result<A, E | SqliteSqlFault>) =>
+    nativeTransaction(() =>
+      linked === undefined ? Result.flatMap(checkOrdinaryLayout(sql), body) : body()
+    )
+  const candidates = linked === undefined ? "" : `AND (${linked.candidates})`
+  const claimScope = linked?.claimScope
+
   const claim = (input: unknown) =>
     Effect.suspend(() => {
       const startedAt = performance.now()
@@ -234,13 +260,14 @@ export const makeStore = (native: Storage, responseBudgetMillis: number) => {
             sql
               .exec<JobRow>(
                 `${selectClaim} WHERE j.queue = ? AND j.availableAt <= ?
-          AND j.state IN ('Pending','RetryScheduled')
+            AND j.state IN ('Pending','RetryScheduled') ${claimScope?.predicate ?? candidates}
           AND EXISTS (SELECT 1 FROM json_each(?) catalog
             WHERE json_extract(catalog.value, '$.name') = j.name
               AND json_extract(catalog.value, '$.version') = j.version)
         ORDER BY j.availableAt, j.jobId LIMIT 1`,
                 request.queue,
                 now,
+                ...(claimScope?.params ?? []),
                 catalog
               )
               .toArray()
@@ -298,7 +325,9 @@ export const makeStore = (native: Storage, responseBudgetMillis: number) => {
         const token = yield* decode(Lifecycle.LeaseToken, input)
         const now = yield* storageTime(sql)
         const [row] = yield* attemptSql(() =>
-          sql.exec<JobRow>(`${selectClaim} WHERE j.leaseToken = ?`, token).toArray()
+          sql
+            .exec<JobRow>(`${selectClaim} WHERE j.leaseToken = ? ${candidates}`, token)
+            .toArray()
         )
         const claim =
           row === undefined
@@ -355,10 +384,16 @@ export const makeStore = (native: Storage, responseBudgetMillis: number) => {
       })
     )
 
-  const finalize = (input: unknown) =>
+  const validateResult = (result: EncodedJobPayload | undefined) =>
+    result === undefined || (linked !== undefined && Schema.is(ResultArtifact)(result))
+      ? Result.succeed(result)
+      : Result.fail(invalidInput())
+
+  const finalize = (input: unknown, result?: EncodedJobPayload) =>
     transact(() =>
       Result.gen(function* () {
         const request = yield* decodeFinalizationRequest(input)
+        const encoded = yield* validateResult(result)
         const now = yield* storageTime(sql)
         const before = yield* readOwned(request.ownership, now)
         if (!sameSnapshot(before, request.before)) {
@@ -374,7 +409,10 @@ export const makeStore = (native: Storage, responseBudgetMillis: number) => {
           encodeFinalizationReceipt(request),
           invalidInput
         )
-        return yield* write(sql, before, after, receipt, ownershipLost)
+        yield* write(sql, before, after, receipt, ownershipLost)
+        if (linked !== undefined) {
+          yield* linked.settle(before, after, now, encoded)
+        }
       })
     ).pipe(
       Effect.andThen(sync),
@@ -384,10 +422,11 @@ export const makeStore = (native: Storage, responseBudgetMillis: number) => {
       })
     )
 
-  const reconcileFinalization = (input: unknown) =>
+  const reconcileFinalization = (input: unknown, encoded?: EncodedJobPayload) =>
     transact(() =>
       Result.gen(function* () {
         const request = yield* decodeFinalizationRequest(input)
+        const expected = yield* validateResult(encoded)
         const now = yield* storageTime(sql)
         const row = yield* readJob(request.ownership.jobId)
         const before = row === undefined ? null : yield* snapshot(row)
@@ -406,11 +445,21 @@ export const makeStore = (native: Storage, responseBudgetMillis: number) => {
           decodeFinalizationReceipt(receipt),
           invalidArtifact
         )
-        return sameFinalizationRequest(original, request)
-          ? result
-          : Store.FinalizationReconciliation.OwnershipLost()
+        if (!sameFinalizationRequest(original, request)) {
+          return Store.FinalizationReconciliation.OwnershipLost()
+        }
+        if (
+          linked !== undefined &&
+          (before === null || !(yield* linked.matches(before, expected)))
+        ) {
+          return Store.FinalizationReconciliation.OwnershipLost()
+        }
+        return result
       })
     ).pipe(
+      Effect.tap((result) =>
+        linked !== undefined && result._tag === "Applied" ? sync : Effect.void
+      ),
       Effect.catchTags({
         SqliteStoreUnavailable: () =>
           Effect.succeed(Store.FinalizationReconciliation.Unknown())
@@ -426,7 +475,7 @@ export const makeStore = (native: Storage, responseBudgetMillis: number) => {
         const rows = yield* attemptSql(() =>
           sql
             .exec<JobRow>(
-              `SELECT * FROM jobs WHERE queue = ? AND state = 'Active' AND leaseExpiresAt <= ?
+              `SELECT j.* FROM jobs j WHERE j.queue = ? AND j.state = 'Active' AND j.leaseExpiresAt <= ? ${candidates}
         ORDER BY leaseExpiresAt, jobId LIMIT ?`,
               queue,
               now,
@@ -441,17 +490,25 @@ export const makeStore = (native: Storage, responseBudgetMillis: number) => {
             invalidArtifact
           )
           yield* write(sql, before, after, null, invalidArtifact)
+          if (linked !== undefined) {
+            yield* linked.settle(before, after, now, undefined)
+          }
         }
         return rows.length
       })
     ).pipe(Effect.tap(() => sync))
 
-  return {
+  const store = {
     claim,
     reconcileClaim,
     release,
-    finalize,
-    reconcileFinalization,
+    finalize: (input: unknown) => finalize(input),
+    reconcileFinalization: (input: unknown) => reconcileFinalization(input),
     recoverExpired
   } satisfies Store.JobStoreService<SqliteStoreUnavailable>
+  return { store, finalizeResult: finalize, reconcileResult: reconcileFinalization }
 }
+
+/** Adapt one object's storage for ordinary jobs. Construction runs no SQL. */
+export const makeStore = (native: Storage, responseBudgetMillis: number) =>
+  makeStoreWithFinalization(native, responseBudgetMillis).store

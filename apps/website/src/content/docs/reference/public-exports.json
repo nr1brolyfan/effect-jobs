@@ -31,6 +31,61 @@
     ]
   },
   {
+    "subpath": "effect-jobs/JobFlow",
+    "filename": "src/JobFlow.ts",
+    "sha256": "ab0dc6065090261a234c8731d920487902743cb1d9af6d491ba45486bb666fb7",
+    "symbols": [
+      {
+        "name": "ChildDefinitions",
+        "kind": "type",
+        "category": "models",
+        "description": "Fixed child routes, with an optional result Schema for each child contract."
+      },
+      {
+        "name": "FlowDefinition",
+        "kind": "type",
+        "category": "models",
+        "description": "A flow is not an ordinary `JobDefinition`, and cannot\nbe registered with a plain worker or producer as an ordinary job."
+      },
+      {
+        "name": "handlers",
+        "kind": "value",
+        "category": "constructors",
+        "description": "Install the parent phases and one handler per child alias. Callbacks run only\ninside a bounded worker invocation. Schema and handler services are captured here."
+      },
+      {
+        "name": "InstalledHandlers",
+        "kind": "type",
+        "category": "models",
+        "description": "Captured flow and child handlers, ready for a configured flow worker."
+      },
+      {
+        "name": "InvalidFlowDefinition",
+        "kind": "value + type",
+        "category": "errors",
+        "description": "Rejected declaration, without input values or Schema diagnostic data."
+      },
+      {
+        "name": "JoinPolicy",
+        "kind": "type",
+        "category": "models",
+        "description": "Default: run collect after every child settles, even if some did not complete successfully."
+      },
+      {
+        "name": "make",
+        "kind": "value",
+        "category": "constructors",
+        "description": "Declare an immutable flow, defaulting to version 1 and `allSettled`. Evaluation\nvalidates its schemas without running their codecs; it does not install a worker,\nenqueue a parent, or provision storage. Install with `handlers` and use a\ncompatible flow runtime, such as the experimental PostgreSQL adapter."
+      },
+      {
+        "name": "Results",
+        "kind": "type",
+        "category": "models",
+        "description": "Paged outcomes inferred from the child alias. Callers never supply a decoder."
+      }
+    ]
+  },
+  {
     "subpath": "effect-jobs/JobQueue",
     "filename": "src/JobQueue.ts",
     "sha256": "ca1cdb3e13118f43f4aab9a18df8330487f52e78eafe385100094ba1a7ae292a",
@@ -1405,9 +1460,46 @@
     ]
   },
   {
+    "subpath": "effect-jobs/PostgreSqlFlow",
+    "filename": "src/postgresql/PostgreSqlFlow.ts",
+    "sha256": "a1f3b05ce6489190429a3f3d3b278737199c5a47d9484c4688d2849b4937d0d4",
+    "symbols": [
+      {
+        "name": "CleanupLimits",
+        "kind": "type",
+        "category": "models",
+        "description": "Limits both the number of root candidates and cascading membership deletes."
+      },
+      {
+        "name": "make",
+        "kind": "value",
+        "category": "constructors",
+        "description": "Compose a flow producer, bounded worker and cleanup over one PostgreSQL mapping.\nPerforms read-only readiness checks; does not migrate, start workers, or own the pool.\n`withTransaction` delegates to the configured adapter; `joinTransaction` requires an\nexact active application handle. Their enqueue callback is valid only in that scope."
+      },
+      {
+        "name": "migration",
+        "kind": "value",
+        "category": "operations",
+        "description": "DDL for the selected flow layout. Apply once after the ordinary jobs migration;\ndo not run ordinary writers and workers against the flow mapping."
+      },
+      {
+        "name": "Options",
+        "kind": "type",
+        "category": "models",
+        "description": "Mapping and shared positive time reserve used for PostgreSQL storage and worker calls."
+      },
+      {
+        "name": "RootInput",
+        "kind": "type",
+        "category": "models",
+        "description": "Input to the enqueue callback. Reuse the producer tuple on a business retry."
+      }
+    ]
+  },
+  {
     "subpath": "effect-jobs/PostgreSqlTransaction",
     "filename": "src/postgresql/PostgreSqlTransaction.ts",
-    "sha256": "bb1c25378021d315761ea2c6f71955d05d3eabb7d7627c438835a154947ec73d",
+    "sha256": "f267602e3e2e70d556185179270a9f369dab008083717f3f05d4177035a69e13",
     "symbols": [
       {
         "name": "ApplicationAdapter",
@@ -1597,7 +1689,7 @@
         "name": "makeStore",
         "kind": "value",
         "category": "contract",
-        "description": "Adapt one object's storage for JobStorage. Use the same positive operation\nresponse budget (milliseconds) for enqueue and execution. Construction runs no SQL."
+        "description": "Adapt one object's storage for ordinary jobs. Construction runs no SQL."
       },
       {
         "name": "SqliteStoreUnavailable",
@@ -1646,6 +1738,85 @@
         "kind": "value",
         "category": "contract",
         "description": "Run domain SQL and enqueue within one native SQLite Durable Object transaction.\nOpen once per operation and keep domain writes synchronous through the callback's\nwrite capability. Keep other I/O outside the native transaction. Await the\nreturned Effect and the storage sync barrier before acknowledging success.\nThe application owns receipts and reconciliation."
+      }
+    ]
+  },
+  {
+    "subpath": "effect-jobs/DurableObjectSqliteFlow",
+    "filename": "src/cloudflare/DurableObjectSqliteFlow.ts",
+    "sha256": "19a2240508aa821f7df92f8d27b2316ceeba77514e8cab700a1a07964dd30abf",
+    "symbols": [
+      {
+        "name": "CleanupLimits",
+        "kind": "type",
+        "category": "models",
+        "description": "Limits root candidates and cascading membership deletes."
+      },
+      {
+        "name": "ddl",
+        "kind": "value",
+        "category": "operations",
+        "description": "Apply once to a new isolated object in an application-owned migration."
+      },
+      {
+        "name": "make",
+        "kind": "value",
+        "category": "constructors",
+        "description": "Check the layout and compose an inert flow runtime. `withTransaction` opens\none native transaction and resolves only after the storage sync barrier.\nKeep callback IO limited to synchronous application SQL through `write` and\nlocal payload preparation. Callbacks and their capabilities cannot escape.\nAn unavailable acknowledgement is Unknown: reconcile with your receipt or\nretry the same business tuple, not a new operation."
+      },
+      {
+        "name": "Options",
+        "kind": "type",
+        "category": "models",
+        "description": "Positive reserve shared by enqueue, worker claims and acknowledgement."
+      },
+      {
+        "name": "RootInput",
+        "kind": "type",
+        "category": "models",
+        "description": "Typed root request; reuse the producer tuple on a business retry."
+      },
+      {
+        "name": "SqliteFlowConfigurationError",
+        "kind": "value + type",
+        "category": "errors",
+        "description": "Invalid flow runtime configuration."
+      },
+      {
+        "name": "SqliteFlowNotReady",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Public integration contract; see the exported declaration."
+      },
+      {
+        "name": "SqliteStoreUnavailable",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "SQLite storage could not acknowledge the operation. Its commit status is unknown."
+      },
+      {
+        "name": "SqliteTransactionClosed",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "The transaction callback has closed and its write capability can no longer be used."
+      },
+      {
+        "name": "SqliteTransactionUnavailable",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Native transaction settlement failed without a confirmed commit or rollback."
+      },
+      {
+        "name": "SqliteWriteFailed",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "A SQLite statement failed inside the transaction, requiring rollback."
+      },
+      {
+        "name": "Storage",
+        "kind": "type",
+        "category": "models",
+        "description": "Capabilities of one native SQLite Durable Object's storage."
       }
     ]
   }

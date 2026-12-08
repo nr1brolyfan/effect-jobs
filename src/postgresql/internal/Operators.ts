@@ -25,6 +25,8 @@ import { EpochMillis } from "../../JobPolicy.js"
 import { PostgreSqlConfigurationError } from "../PostgreSqlSchema.js"
 import { insertOrCompareAt } from "./Producer.js"
 import { JobPolicyIncompatible } from "../../JobContract.js"
+import { childOperation } from "../../internal/flow/Plan.js"
+import type { FlowRelations } from "./FlowSchema.js"
 
 const reject = (reason: JobOperatorRejected["reason"]) =>
   new JobOperatorRejected({ reason })
@@ -60,7 +62,8 @@ export const makeOperators = (
   adapter: ApplicationAdapter,
   jobs: string,
   payloads: string,
-  operationResponseBudgetMillis: number
+  operationResponseBudgetMillis: number,
+  flow?: FlowRelations
 ): JobOperatorsService<PostgreSqlError> => {
   if (!Schema.is(EpochMillis)(operationResponseBudgetMillis)) {
     throw new PostgreSqlConfigurationError({ field: "operationResponseBudgetMillis" })
@@ -82,6 +85,21 @@ export const makeOperators = (
       ))[0]
       if (row === undefined) {
         return yield* reject("not-found")
+      }
+      if (flow !== undefined) {
+        // This path holds only the job lock. Do not mutate a linked row without
+        // the parent-first protocol, and never redrive detached child history.
+        if (row.operation === childOperation) {
+          return yield* reject("not-eligible")
+        }
+        const [membership] = yield* query.query(
+          `SELECT EXISTS(SELECT 1 FROM ${flow.roots} WHERE parent_job_id=$1)
+               OR EXISTS(SELECT 1 FROM ${flow.members} WHERE child_job_id=$1) AS attached`,
+          [expected.jobId]
+        )
+        if (membership?.attached !== false) {
+          return yield* reject("not-eligible")
+        }
       }
       const before = yield* planResult(snapshot(row))
       if (
@@ -152,6 +170,9 @@ export const makeOperators = (
         strict
       )(input).pipe(Effect.mapError(() => reject("invalid-input")))
       const { row, before } = yield* lock(query, request.expected, !corrected)
+      if (flow !== undefined && request.producer.operation === childOperation) {
+        return yield* reject("invalid-input")
+      }
       if (before.state !== "Dead" && before.state !== "Isolated") {
         return yield* reject("not-eligible")
       }

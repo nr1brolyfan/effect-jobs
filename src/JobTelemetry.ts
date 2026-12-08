@@ -56,6 +56,7 @@ const resultTags = [
   "Idle",
   "MoreWork",
   "Complete",
+  "Published",
   "Retry",
   "Dead",
   "Isolate",
@@ -108,6 +109,7 @@ export const classify = <A, E>(exit: Exit.Exit<A, E>): Outcome => {
         "Idle",
         "MoreWork",
         "Complete",
+        "Published",
         "none",
         () => "success" as const
       ),

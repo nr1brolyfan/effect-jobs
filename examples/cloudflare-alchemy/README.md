@@ -233,8 +233,18 @@ harness and the complete maintained Worker/DO entrypoint, then checks durable re
 zero surviving SQL sessions. The callback harness also verifies that an idle
 saturated PostgreSQL sample schedules a finite recheck and a later wake claims
 the supported job once due. The all-four-exit cleanup fixture covers success,
-typed failure, defect and interruption. Without that private environment, the
-ordinary runtime test explicitly reports PG **NotTested**, never PASS.
+typed failure, defect and interruption. A separate experimental flow probe uses
+the installed `PostgreSqlFlow` API on its own mapping. It settles two children
+without nudging the parent, checks the committed `Pending` / `Collect` state,
+then only reads PostgreSQL until the native workerd repair alarm runs `collect`
+once with both typed results. That probe waits for the real one-minute repair
+cadence. A second scenario enqueues once, stops the workerd host after
+`WaitingChildren` commits with both children still pending, and starts a fresh
+host with the same alarm storage. No request goes to the replacement host; the
+native repair alarm must drain both queues and complete the flow. SQLite holds
+only Alchemy's wake metadata, not the flow. Without the private database
+environment, the ordinary runtime test explicitly reports PG **NotTested**,
+never PASS.
 
 Development uses `bun run --cwd examples/cloudflare-alchemy dev` with
 `EXAMPLE_DATABASE_URL` and `EXAMPLE_PROVIDER_URL` supplied privately to Alchemy.

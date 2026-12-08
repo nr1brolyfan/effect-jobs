@@ -28,6 +28,36 @@ export interface DrainLimits {
 const Concurrency = Schema.Int.pipe(
   Schema.check(Schema.isBetween({ minimum: 1, maximum: 64 }))
 )
+const WorkerQueues = Schema.Struct({
+  queues: Schema.Array(
+    Schema.Struct({
+      queue: Schema.Struct({ name: QueueName }),
+      concurrency: Concurrency.pipe(Schema.optionalKey)
+    })
+  ).pipe(
+    Schema.check(
+      Schema.isMinLength(1),
+      Schema.makeFilter(
+        (queues) =>
+          new Set(queues.map((entry) => entry.queue.name)).size === queues.length
+      )
+    )
+  )
+})
+const decodeQueues = Schema.decodeUnknownEffect(WorkerQueues)
+
+/** Ordinary and flow workers use the same local queue configuration contract. */
+export const resolveQueues = (options: Options) =>
+  decodeQueues(options).pipe(
+    Effect.mapError(() => new JobWorkerConfigurationError({ field: "queues" })),
+    Effect.map((resolved) =>
+      resolved.queues.map((entry) => ({
+        queue: entry.queue,
+        concurrency: entry.concurrency ?? 1
+      }))
+    )
+  )
+
 const Limit = Schema.Int.pipe(
   Schema.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))
 )
@@ -56,23 +86,7 @@ export const make = <A extends JobApi<string, Groups>>(api: A, options: Options)
       return yield* new JobWorkerConfigurationError({ field: "catalog" })
     }
     const storage = yield* JobStorage
-    const queues = options.queues.map((entry) =>
-      Object.freeze({
-        queue: Object.freeze({ ...entry.queue }),
-        concurrency: entry.concurrency ?? 1
-      })
-    )
-    if (
-      queues.length === 0 ||
-      queues.some(
-        (entry) =>
-          !Schema.is(QueueName)(entry.queue.name) ||
-          !Schema.is(Concurrency)(entry.concurrency)
-      ) ||
-      new Set(queues.map((entry) => entry.queue.name)).size !== queues.length
-    ) {
-      return yield* new JobWorkerConfigurationError({ field: "queues" })
-    }
+    const queues = yield* resolveQueues(options)
     const installed: ReadonlyArray<JobHandler> = queues.flatMap((entry) =>
       groups.flatMap((bound) =>
         Object.entries(bound.group.definitions).map((definition) =>

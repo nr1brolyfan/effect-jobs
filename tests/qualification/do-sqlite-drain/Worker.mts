@@ -11,11 +11,15 @@ import * as JobWorker from "../../../src/JobWorker.js"
 import { withTransaction } from "../../../src/internal/do-sqlite/Transaction.js"
 import { ddl, type SqlStorage } from "../../../src/internal/do-sqlite/Storage.js"
 import { makeStore } from "../../../src/internal/do-sqlite/Store.js"
+import { FlowProbe } from "./FlowProbe.mjs"
+
+export { FlowProbe }
 
 const responseBudgetMillis = 250
 
 interface Bindings {
   readonly JOBS: DurableObjectNamespace<Jobs>
+  readonly FLOWS: DurableObjectNamespace<FlowProbe>
 }
 
 const Payload = Schema.Struct({
@@ -175,5 +179,7 @@ export class Jobs extends DurableObject<Bindings> {
 
 export default {
   fetch: (request: Request, env: Bindings) =>
-    env.JOBS.getByName("qualification-invoices").fetch(request)
+    new URL(request.url).pathname.startsWith("/flow/")
+      ? env.FLOWS.getByName("qualification-flows").fetch(request)
+      : env.JOBS.getByName("qualification-invoices").fetch(request)
 }
