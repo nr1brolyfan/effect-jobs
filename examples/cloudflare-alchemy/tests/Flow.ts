@@ -52,7 +52,7 @@ export const makeFlowProbe = (
         fanOut: (input, plan) =>
           record("fan-out", input.context.jobId, input.payload).pipe(
             Effect.as([
-              plan.many("double", [
+              plan.group("double", [
                 { key: "a", payload: input.payload },
                 { key: "b", payload: input.payload + 1 }
               ])

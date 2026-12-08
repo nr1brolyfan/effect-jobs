@@ -200,7 +200,7 @@ export class FlowProbe extends DurableObject<object> {
       const plan = makePlan(flow.children)
       const children = yield* plan.prepare(
         ownership.jobId,
-        empty ? [] : [plan.builder.many("render", renderItems)]
+        empty ? [] : [plan.builder.group("render", renderItems)]
       )
       let loseAck = !empty || checkWindow
       const publication = makePublication(
@@ -414,7 +414,7 @@ export class FlowProbe extends DurableObject<object> {
       const handlers = yield* JobFlow.handlers(flow, parents, {
         fanOut: (input, plan) =>
           record("fanOut", input.context.jobId, input.payload).pipe(
-            Effect.as([plan.many("render", renderItems)])
+            Effect.as([plan.group("render", renderItems)])
           ),
         children: {
           render: (input) =>

@@ -49,7 +49,7 @@ const BuildReport = yield* JobFlow.make({
 
 const handlers = yield* JobFlow.handlers(BuildReport, ReportsQueue, {
   fanOut: (input, plan) => Effect.succeed([
-    plan.many("render", input.payload.pageIds.map((pageId) => ({
+    plan.group("render", input.payload.pageIds.map((pageId) => ({
       key: pageId,
       payload: { reportId: input.payload.reportId, pageId }
     })))
@@ -71,7 +71,7 @@ yield* worker.drain(ReportsQueue, { maxJobs: 20 })
 
 - `JobFlow.handlers` requires both phases and each configured child alias. Child
   handlers need no flow API. Their success type comes from the declared result Schema.
-- `fanOut` returns zero or more groups built by `plan.many(alias, items)`. Each alias
+- `fanOut` returns zero or more groups built by `plan.group(alias, items)`. Each alias
   can appear once per plan, `[]` means no children, and the same key can be used under
   different aliases. Proposed alias/key bound: 1–60 ASCII characters, lower-case
   letters, digits, dot or hyphen, starting with a letter or digit. The builder

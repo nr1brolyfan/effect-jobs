@@ -63,7 +63,8 @@ interface ChildItem<Payload> {
 }
 
 export interface PlanBuilder<C extends ChildBindings> {
-  readonly many: <const K extends Alias<C>>(
+  /** Describes one group of children for the returned plan; does not enqueue them. */
+  readonly group: <const K extends Alias<C>>(
     alias: K & NoInfer<SingleKey<K>>,
     items: ReadonlyArray<ChildItem<C[K]["job"]["payload"]["Type"]>>
   ) => PlanGroup
@@ -91,7 +92,7 @@ export const makePlan = <const C extends ChildBindings>(children: C) => {
     }
   >()
   const builder = Object.freeze<PlanBuilder<C>>({
-    many: (alias, items) => {
+    group: (alias, items) => {
       const token = Object.freeze<PlanGroup>({ [PlanGroupTypeId]: PlanGroupTypeId })
       groups.set(token, { alias, items })
       return token

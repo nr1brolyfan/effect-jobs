@@ -102,7 +102,7 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
       const handlers = yield* JobFlow.handlers(definition, parents, {
         fanOut: (input, plan) =>
           record("fanOut", input.payload).pipe(
-            Effect.as([plan.many("part", [{ key: "double", payload: input.payload }])])
+            Effect.as([plan.group("part", [{ key: "double", payload: input.payload }])])
           ),
         children: {
           part: (input) =>

@@ -202,7 +202,7 @@ describe.skipIf(resource === undefined)(
             count === 0
               ? []
               : [
-                  builder.many(
+                  builder.group(
                     "render",
                     Array.from({ length: count }, (_, index) => ({
                       key: String(index),
@@ -258,7 +258,7 @@ describe.skipIf(resource === undefined)(
         JobFlow.handlers(definition, parentQueue, {
           fanOut: (parent, plan) =>
             Effect.succeed([
-              plan.many("render", [{ key: "a", payload: parent.payload }])
+              plan.group("render", [{ key: "a", payload: parent.payload }])
             ]),
           children: {
             render: (child) =>
@@ -336,7 +336,7 @@ describe.skipIf(resource === undefined)(
           const handlers = yield* JobFlow.handlers(definition, parentQueue, {
             fanOut: (_input, plan) =>
               Effect.succeed([
-                plan.many(
+                plan.group(
                   "render",
                   ["a", "b", "c"].map((key) => ({ key, payload: key }))
                 )
@@ -422,7 +422,7 @@ describe.skipIf(resource === undefined)(
             const handlers = yield* JobFlow.handlers(definition, parentQueue, {
               fanOut: (input, plan) =>
                 Effect.succeed([
-                  plan.many("render", [{ key: "a", payload: input.payload }])
+                  plan.group("render", [{ key: "a", payload: input.payload }])
                 ]),
               children: {
                 render: () =>
@@ -528,7 +528,7 @@ describe.skipIf(resource === undefined)(
             id,
             kind === "publication"
               ? []
-              : [plan.builder.many("render", [{ key: "a", payload: "page" }])]
+              : [plan.builder.group("render", [{ key: "a", payload: "page" }])]
           )
         )
         // Same isolated mapping, with a generously bounded protocol so this case does not race the host scheduler.
@@ -735,7 +735,7 @@ describe.skipIf(resource === undefined)(
         render: { job: child, queue: childQueue, policy: defaultPolicy }
       })
       const command = await Effect.runPromise(
-        prepare(root, [builder.many("render", [{ key: "a", payload: "page" }])]).pipe(
+        prepare(root, [builder.group("render", [{ key: "a", payload: "page" }])]).pipe(
           Effect.flatMap((plan) => flows.preparePublish(active.ownership, plan))
         )
       )
@@ -865,7 +865,7 @@ describe.skipIf(resource === undefined)(
                         seen.push(`fan-out:${payload}`)
                         const { builder, prepare } = makePlan(definition.children)
                         const plan = yield* prepare(context.jobId, [
-                          builder.many("render", [{ key: "a", payload: "page" }])
+                          builder.group("render", [{ key: "a", payload: "page" }])
                         ])
                         fault = "after-durable"
                         return plan

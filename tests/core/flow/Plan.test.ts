@@ -38,8 +38,8 @@ it("prepares an empty plan or a complete ordered plan with stable identities and
       const { builder, prepare } = makePlan(bindings)
       expect(yield* prepare(parentId, [])).toEqual([])
       const groups = [
-        builder.many("a.b", [{ key: "c", payload: renderDate }]),
-        builder.many("a", [
+        builder.group("a.b", [{ key: "c", payload: renderDate }]),
+        builder.group("a", [
           { key: "b.c", payload: "render" },
           { key: "c", payload: "also render" }
         ])
@@ -72,13 +72,13 @@ it("does not accept duplicate memberships, duplicate aliases, or tokens from ano
     Effect.gen(function* () {
       const bindings = yield* fixture
       const { builder, prepare } = makePlan(bindings)
-      const group = builder.many("a", [{ key: "0", payload: "page" }])
-      const other = makePlan(bindings).builder.many("a.b", [])
+      const group = builder.group("a", [{ key: "0", payload: "page" }])
+      const other = makePlan(bindings).builder.group("a.b", [])
       const tests = [
-        { groups: [group, builder.many("a", [])], reason: "duplicate-alias" },
+        { groups: [group, builder.group("a", [])], reason: "duplicate-alias" },
         {
           groups: [
-            builder.many("a", [
+            builder.group("a", [
               { key: "0", payload: "a" },
               { key: "0", payload: "b" }
             ])
@@ -107,18 +107,18 @@ it("enforces alias/payload correlation statically and validates values at runtim
     Effect.gen(function* () {
       const { builder, prepare } = makePlan(yield* fixture)
       // @ts-expect-error an undeclared alias must be rejected
-      const unknown = builder.many("constructor", [])
+      const unknown = builder.group("constructor", [])
       expect(yield* prepare(parentId, [unknown]).pipe(Effect.result)).toMatchObject({
         failure: { reason: "invalid-group" }
       })
-      const badPayload = builder.many("a.b", [
+      const badPayload = builder.group("a.b", [
         // @ts-expect-error this alias requires a decoded DateTime, not wire text
         { key: "1", payload: "2026-12-01T00:00:00Z" }
       ])
       expect(yield* prepare(parentId, [badPayload]).pipe(Effect.result)).toMatchObject({
         failure: { _tag: "JobPayloadCodecError" }
       })
-      const badKey = builder.many("a", [
+      const badKey = builder.group("a", [
         { key: "confidential\n", payload: "confidential" }
       ])
       const result = yield* prepare(parentId, [badKey]).pipe(Effect.result)
@@ -138,13 +138,13 @@ it("accepts the exact row ceiling and the longest membership slot, but not one e
       }))
       const longAlias = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       const { builder, prepare } = makePlan({ ...bindings, [longAlias]: a })
-      const one = builder.many(longAlias, [{ key: long, payload: "first" }])
-      const total = yield* prepare(parentId, [one, builder.many("a.b", rows)])
+      const one = builder.group(longAlias, [{ key: long, payload: "first" }])
+      const total = yield* prepare(parentId, [one, builder.group("a.b", rows)])
       expect(total).toHaveLength(maximumChildren)
       expect(total[0]?.producer.slot).toHaveLength(125)
       expect(Schema.is(SlotName)(total[0]?.producer.slot)).toBe(true)
       expect(
-        yield* prepare(parentId, [builder.many("a.b", [...rows, ...rows])]).pipe(
+        yield* prepare(parentId, [builder.group("a.b", [...rows, ...rows])]).pipe(
           Effect.result
         )
       ).toMatchObject({
@@ -153,7 +153,7 @@ it("accepts the exact row ceiling and the longest membership slot, but not one e
       expect(
         yield* prepare(parentId, [
           one,
-          builder.many("a.b", [...rows, { key: "extra", payload: renderDate }])
+          builder.group("a.b", [...rows, { key: "extra", payload: renderDate }])
         ]).pipe(Effect.result)
       ).toMatchObject({ failure: { reason: "too-many-children" } })
     })
@@ -180,8 +180,8 @@ it("counts encoded UTF-8 bytes and stops encoding after the first over-budget ch
         key: String(index),
         payload: "é".repeat(30_000)
       }))
-      const four = builder.many("text", items.slice(0, 4))
-      const six = builder.many("text", items)
+      const four = builder.group("text", items.slice(0, 4))
+      const six = builder.group("text", items)
       let encoded = 0
       const record = (text: string) => {
         encoded++
