@@ -81,6 +81,16 @@ export interface JobProducer<Operation extends string, D extends Bindings>
   extends Pipeable.Pipeable {
   readonly operation: Operation
   readonly slots: D
+  /** Validate and encode a job without opening a transaction or enqueueing it. */
+  readonly prepare: <const K extends keyof D & string>(
+    input: Input<D, K> & {
+      readonly slot: K
+    }
+  ) => Effect.Effect<
+    PreparedJob,
+    JobEnqueueError,
+    D[K]["job"]["payload"]["EncodingServices"]
+  >
   /** Joins the configured client's active transaction. Providing JobEnqueue alone
    * does not open one. The enqueue result is provisional until the outer commit. */
   readonly enqueue: <const K extends keyof D & string>(

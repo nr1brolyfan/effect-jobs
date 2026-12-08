@@ -135,6 +135,81 @@ export declare const make: (
 ) => Effect.Effect<Service, PostgreSqlConfigurationError, PostgreSqlApplication>
 ```
 
+## makeRepeatable
+
+Construct a fixed-interval scheduler. Requires the separately applied repeatable migration and a qualified PostgreSqlApplication. Does not start work or run DDL.
+
+```ts title="Type declaration"
+export declare const makeRepeatable: (options: RepeatableOptions) => Effect.Effect<
+  {
+    /** Read the schedule and its latest retained occurrences by schedule key. */
+    inspect: (input: { readonly key: string; readonly limit: number }) => Effect.Effect<
+      | {
+          readonly key: string
+          readonly firstTickAt: DateTime.Utc
+          readonly every: Duration.Duration
+          readonly nextTickAt: DateTime.Utc | null
+          readonly occurrences: readonly {
+            readonly jobId: string & import("effect/Brand").Brand<"effect-jobs/JobId">
+            readonly scheduleKey: string
+            readonly scheduledFor: DateTime.Utc
+            readonly state:
+              | "Active"
+              | "Cancelled"
+              | "Completed"
+              | "Dead"
+              | "Isolated"
+              | "Pending"
+              | "RetryScheduled"
+          }[]
+        }
+      | undefined,
+      JobStoreProtocolError | PostgreSqlError,
+      never
+    >
+    /** Prepare once, then write or compare the immutable schedule definition. */
+    register: <D extends Bindings, const K extends keyof D & string>(
+      producer: JobProducer<string, D>,
+      schedule: Registration,
+      input: RepeatableInput<NoInfer<D>, K>
+    ) => Effect.Effect<
+      {
+        readonly generation: string
+      },
+      | JobStoreProtocolError
+      | import("./internal/Repeatable.js").RepeatableRegistrationConflict
+      | import("../JobTransaction.js").JobEnqueueError
+      | PostgreSqlError,
+      D[K]["job"]["payload"]["EncodingServices"]
+    >
+    /** Select at most limit schedules. Each outcome belongs to a separate commit. */
+    tick: (request: { readonly limit: number }) => Effect.Effect<
+      {
+        key: string
+        outcome: import("effect/Result").Result<
+          | {
+              jobId: string & import("effect/Brand").Brand<"effect-jobs/JobId">
+              scheduledFor: DateTime.Utc
+              nextTickAt: DateTime.Utc | null
+            }
+          | undefined,
+          | import("../JobContract.js").JobIntegrityConflict
+          | import("../JobOperators.js").JobOperatorRejected
+          | import("../JobContract.js").JobPolicyIncompatible
+          | JobStoreProtocolError
+          | import("./internal/Repeatable.js").RepeatableTickConflict
+          | PostgreSqlError
+        >
+      }[],
+      JobStoreProtocolError | PostgreSqlError,
+      never
+    >
+  },
+  PostgreSqlConfigurationError,
+  PostgreSqlApplication
+>
+```
+
 ## Options
 
 Storage mapping and its single positive operation response budget.
@@ -160,6 +235,70 @@ declare const PostgreSqlJobs_base: Context.ServiceClass<
 >
 
 export declare class PostgreSqlJobs extends PostgreSqlJobs_base {}
+```
+
+## RepeatableInput
+
+Typed slot input for a schedule; identity and availability come from the schedule.
+
+```ts title="Type declaration"
+export type RepeatableInput<D extends Bindings, K extends keyof D & string> = {
+  [S in K]: Omit<Input<D, S>, "operationId" | "availableAt">
+}[K] & {
+  readonly slot: K
+}
+```
+
+## RepeatableOptions
+
+Options for the explicit PostgreSQL repeatable scheduler.
+
+```ts title="Type declaration"
+export interface RepeatableOptions extends TableOptions {
+  readonly operationResponseBudget: Duration.Duration
+}
+```
+
+## RepeatableRegistration
+
+Exported as `RepeatableRegistration`; declared as `Registration`.
+
+```ts title="Type declaration"
+export type Registration = typeof Registration.Type
+```
+
+## RepeatableRegistrationConflict
+
+```ts title="Type declaration"
+declare const RepeatableRegistrationConflict_base: new <
+  A extends Record<string, any> = {}
+>(
+  args: import("effect/Types").VoidIfEmpty<{
+    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
+  }>
+) => import("effect/Cause").YieldableError & {
+  readonly _tag: "RepeatableRegistrationConflict"
+} & Readonly<A>
+
+export declare class RepeatableRegistrationConflict extends RepeatableRegistrationConflict_base<
+  Record<never, never>
+> {}
+```
+
+## RepeatableTickConflict
+
+```ts title="Type declaration"
+declare const RepeatableTickConflict_base: new <A extends Record<string, any> = {}>(
+  args: import("effect/Types").VoidIfEmpty<{
+    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
+  }>
+) => import("effect/Cause").YieldableError & {
+  readonly _tag: "RepeatableTickConflict"
+} & Readonly<A>
+
+export declare class RepeatableTickConflict extends RepeatableTickConflict_base<
+  Record<never, never>
+> {}
 ```
 
 ## Service

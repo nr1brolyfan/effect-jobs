@@ -113,7 +113,7 @@
   {
     "subpath": "effect-jobs/JobProducer",
     "filename": "src/JobProducer.ts",
-    "sha256": "7754d341651d75ea90ca932881c9c78b3bedecb11c0bd0518e35308df80d0373",
+    "sha256": "94db4791f35efe169f26eef782782684a0aee279da97e24e8bd599c89de14927",
     "symbols": [
       {
         "name": "Binding",
@@ -1389,7 +1389,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlJobs",
     "filename": "src/postgresql/PostgreSqlJobs.ts",
-    "sha256": "6d35949ebc004627c8359bdcc27b49bd9f0c8391e39d33cb9be9c7ffb8e9e27a",
+    "sha256": "367015f21504cac741363e486745ad8e519b08fbbde2c11b6e0fd1d5d93c4858",
     "symbols": [
       {
         "name": "AttemptHistoryCapture",
@@ -1440,6 +1440,12 @@
         "description": "Captures PostgreSqlApplication and validates mapping/budget. Fails with\nPostgreSqlConfigurationError; performs no borrowing, readiness SQL, DDL,\nworker startup or pool shutdown. Invoke jobs.ready explicitly before use."
       },
       {
+        "name": "makeRepeatable",
+        "kind": "value",
+        "category": "constructors",
+        "description": "Construct a fixed-interval scheduler. Requires the separately applied repeatable\nmigration and a qualified PostgreSqlApplication. Does not start work or run DDL."
+      },
+      {
         "name": "Options",
         "kind": "type",
         "category": "models",
@@ -1450,6 +1456,36 @@
         "kind": "value + type",
         "category": "services",
         "description": "Context service produced by make or layerNoDeps; construction starts no SQL."
+      },
+      {
+        "name": "RepeatableInput",
+        "kind": "type",
+        "category": "models",
+        "description": "Typed slot input for a schedule; identity and availability come from the schedule."
+      },
+      {
+        "name": "RepeatableOptions",
+        "kind": "type",
+        "category": "models",
+        "description": "Options for the explicit PostgreSQL repeatable scheduler."
+      },
+      {
+        "name": "RepeatableRegistration",
+        "kind": "type",
+        "category": "contract",
+        "description": "Public integration contract; see the exported declaration."
+      },
+      {
+        "name": "RepeatableRegistrationConflict",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Public integration contract; see the exported declaration."
+      },
+      {
+        "name": "RepeatableTickConflict",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Public integration contract; see the exported declaration."
       },
       {
         "name": "Service",
@@ -1567,7 +1603,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlSchema",
     "filename": "src/postgresql/PostgreSqlSchema.ts",
-    "sha256": "ad98cdbb8c41f7a68339dd1608706daf1f2455c28610311ab575b7faae7e293c",
+    "sha256": "e9f95aa37339a39ebd8c940a685cc32060fed29e32cd55e1bc5d5c887617acb4",
     "symbols": [
       {
         "name": "attemptHistoryMigration",
@@ -1622,6 +1658,24 @@
         "kind": "value",
         "category": "operations",
         "description": "Returns quoted qualified relation names after validating the mapping.\nNever interpolate producer or catalog values as identifiers."
+      },
+      {
+        "name": "repeatableMigration",
+        "kind": "value",
+        "category": "operations",
+        "description": "Optional application-owned migration for fixed-interval schedules."
+      },
+      {
+        "name": "repeatableOccurrencesRelation",
+        "kind": "value",
+        "category": "operations",
+        "description": "Qualified relation used to track retained repeatable occurrences."
+      },
+      {
+        "name": "repeatableRelation",
+        "kind": "value",
+        "category": "operations",
+        "description": "Qualified relation used by the optional repeatable scheduler."
       },
       {
         "name": "TableOptions",
