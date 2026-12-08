@@ -63,7 +63,9 @@ const pg = yield* PostgreSqlFlow.make({ ...mapping, operationResponseBudget })
 yield* pg.joinTransaction(handle, BuildReport, (enqueue) => enqueue({
   operation: "reports.request", operationId, queue: ReportsQueue, payload: { reportId, pageIds }
 }))
-const worker = yield* pg.worker(handlers)
+const worker = yield* pg.worker(handlers, {
+  queues: [{ queue: ReportsQueue }, { queue: RenderQueue, concurrency: 8 }]
+})
 yield* worker.drain(ReportsQueue, { maxJobs: 20 })
 ```
 
@@ -94,8 +96,13 @@ yield* worker.drain(ReportsQueue, { maxJobs: 20 })
 - Schema encoding/decoding and handler service requirements remain in Effect types.
   A flow worker requires the integrated storage capability at construction; a generic
   store or scheduling/inspection Layer cannot be overlaid to fake atomic flow support.
-  Use `JobApi.pick` to install separate queue/handler subsets; the parent worker does
-  not need the child **handlers** to join, only the child contract and result codecs.
+  Like `JobWorker`, flow workers take explicit `queues` configuration. Concurrency is
+  local to each configured queue in that worker instance, defaults to `1`, and is
+  independent of the number of jobs allowed per drain. A worker can configure just
+  the queues it drains; every configured queue must have a handler in the installation.
+  The parent drain only uses the child contract and result codecs to join. The
+  current `JobFlow.handlers` installation still requires each child's callback,
+  even when the worker only drains the parent queue.
 
 ### Results and inspection
 

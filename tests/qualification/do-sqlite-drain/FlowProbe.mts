@@ -436,7 +436,12 @@ export class FlowProbe extends DurableObject<object> {
             })
           })
       })
-      const worker = yield* makeFlowWorker(storage, budget, handlers)
+      const worker = yield* makeFlowWorker(storage, budget, handlers, {
+        queues: [
+          { queue: parents },
+          { queue: flow.children.render.queue, concurrency: 2 }
+        ]
+      })
       return yield* role === "parent"
         ? worker.drain(parents, { maxJobs: 1, recoveryLimit: 1 })
         : worker.drain(flow.children.render.queue, { maxJobs: 2, recoveryLimit: 2 })

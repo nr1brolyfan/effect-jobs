@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect"
 import type { Duration } from "effect"
 import type { ChildDefinitions, FlowDefinition, InstalledHandlers } from "../JobFlow.js"
 import { PositiveMillis } from "../JobPolicy.js"
+import type { Options as WorkerOptions } from "../JobWorker.js"
 import { prepareRoot, type RootInput as FlowRootInput } from "../internal/flow/Root.js"
 import { makeWorker } from "../internal/flow/Worker.js"
 import { insertPreparing } from "../internal/JobTransaction.js"
@@ -95,7 +96,7 @@ export const make = (options: Options) =>
       production.joinTransaction(handle, bindingFor(flow), (tx) =>
         body(inTransaction(flow, tx))
       )
-    const worker = (installed: InstalledHandlers, concurrency = 1) =>
+    const worker = (installed: InstalledHandlers, options: WorkerOptions) =>
       makeWorker(
         (parent) => {
           const store = makeStore(
@@ -118,7 +119,7 @@ export const make = (options: Options) =>
         },
         budget,
         installed,
-        concurrency
+        options
       )
     return Object.freeze({
       withTransaction,

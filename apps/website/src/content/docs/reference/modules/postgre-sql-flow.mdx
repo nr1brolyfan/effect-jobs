@@ -85,7 +85,7 @@ export declare const make: (options: Options) => Effect.Effect<
     >
     worker: (
       installed: InstalledHandlers,
-      concurrency?: number
+      options: WorkerOptions
     ) => Effect.Effect<
       Readonly<{
         drain: (
@@ -113,8 +113,7 @@ export declare const make: (options: Options) => Effect.Effect<
           never
         >
       }>,
-      | import("../JobQueue.js").InvalidJobQueue
-      | import("../JobWorker.js").JobWorkerConfigurationError,
+      import("../JobWorker.js").JobWorkerConfigurationError,
       never
     >
     cleanup: (

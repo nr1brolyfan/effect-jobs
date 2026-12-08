@@ -34,9 +34,10 @@ export const DispatchResult = Data.taggedEnum<DispatchResult>()
 export interface RuntimeCapability {
   readonly concurrency: (queue: string) => number | undefined
   readonly ready: (queue: string) => Effect.Effect<void, JobWorkerNotReady>
-  readonly permits: (
-    consumer: Pick<QueueRun, "queue" | "localConcurrency">
-  ) => Effect.Effect<Semaphore.Semaphore, JobWorkerConfigurationError>
+  readonly permits: (consumer: {
+    readonly queue: Pick<QueueRun["queue"], "name">
+    readonly localConcurrency: QueueRun["localConcurrency"]
+  }) => Effect.Effect<Semaphore.Semaphore, JobWorkerConfigurationError>
   readonly claim: (
     queue: string
   ) => Effect.Effect<DispatchResult, JobWorkerUnavailable | JobPolicyIncompatible>

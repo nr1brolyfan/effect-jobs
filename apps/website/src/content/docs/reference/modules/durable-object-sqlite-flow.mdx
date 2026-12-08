@@ -74,7 +74,7 @@ export declare const make: (
     >
     worker: (
       installed: InstalledHandlers,
-      concurrency?: number
+      options: WorkerOptions
     ) => Effect.Effect<
       Readonly<{
         drain: (
@@ -102,7 +102,6 @@ export declare const make: (
           never
         >
       }>,
-      | import("../JobQueue.js").InvalidJobQueue
       | import("../JobWorker.js").JobWorkerConfigurationError
       | import("../internal/do-sqlite/FlowReadiness.js").SqliteFlowNotReady
       | import("../internal/do-sqlite/Store.js").SqliteStoreUnavailable,

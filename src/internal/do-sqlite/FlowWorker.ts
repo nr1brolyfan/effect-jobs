@@ -7,6 +7,7 @@ import type { JobAddress } from "../../JobIdentity.js"
 import { FailureCode } from "../../JobFailure.js"
 import { isOwned, JobOwnership } from "../../JobLifecycle.js"
 import { JobOwnershipLost, JobStoreProtocolError } from "../../JobStore.js"
+import type { Options as WorkerOptions } from "../../JobWorker.js"
 import { ChildName, childOperation, maximumChildren } from "../flow/Plan.js"
 import {
   FlowResultReadError,
@@ -223,7 +224,7 @@ export const makeFlowWorker = (
   native: Storage,
   budget: number,
   installed: InstalledHandlers,
-  concurrency = 1
+  options: WorkerOptions
 ) =>
   readyFlow(native).pipe(
     Effect.andThen(
@@ -231,7 +232,7 @@ export const makeFlowWorker = (
         (parent) => makeFlowPort(native, budget, parent),
         budget,
         installed,
-        concurrency
+        options
       )
     )
   )

@@ -121,7 +121,9 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
             yield* record("collect", value + input.payload)
           })
       })
-      return yield* runtime.worker(handlers)
+      return yield* runtime.worker(handlers, {
+        queues: [{ queue: parents }, { queue: children, concurrency: 2 }]
+      })
     })
   }
 

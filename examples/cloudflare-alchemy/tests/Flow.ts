@@ -76,7 +76,10 @@ export const makeFlowProbe = (
             yield* record("collect", input.context.jobId, sum)
           })
       })
-      return { flow, worker: yield* flow.worker(handlers) }
+      const worker = yield* flow.worker(handlers, {
+        queues: [{ queue: parents }, { queue: children, concurrency: 2 }]
+      })
+      return { flow, worker }
     }).pipe(Effect.provide(Reactivity.layer))
 
     const wake = yield* makeWake(

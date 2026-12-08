@@ -3,6 +3,7 @@
 import { Data, Effect, Schema, type Duration } from "effect"
 import type { ChildDefinitions, FlowDefinition, InstalledHandlers } from "../JobFlow.js"
 import { PositiveMillis } from "../JobPolicy.js"
+import type { Options as WorkerOptions } from "../JobWorker.js"
 import { flowDdl, rootTransaction } from "../internal/do-sqlite/Flow.js"
 import {
   makeFlowCleanup,
@@ -102,8 +103,8 @@ export const make = (native: Storage, options: Options) =>
 
     return Object.freeze({
       withTransaction,
-      worker: (installed: InstalledHandlers, concurrency = 1) =>
-        makeFlowWorker(native, budget, installed, concurrency),
+      worker: (installed: InstalledHandlers, options: WorkerOptions) =>
+        makeFlowWorker(native, budget, installed, options),
       ...makeFlowCleanup(native)
     })
   })

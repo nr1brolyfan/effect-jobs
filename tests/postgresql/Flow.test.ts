@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Context, DateTime, Duration, Effect, Option, Schema } from "effect"
+import {
+  Context,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Option,
+  Schema
+} from "effect"
 import {
   afterAll,
   afterEach,
@@ -266,7 +275,11 @@ describe.skipIf(resource === undefined)(
             })
         }).pipe(Effect.provideService(ClockValue, resultValue))
       )
-      const worker = await Effect.runPromise(pg.worker(handlers))
+      const worker = await Effect.runPromise(
+        pg.worker(handlers, {
+          queues: [{ queue: parentQueue }, { queue: childQueue, concurrency: 4 }]
+        })
+      )
       const ordinary = await Effect.runPromise(
         production.withTransaction(undefined, (tx) =>
           producer.enqueueInTransaction(tx, request("same-catalog-ordinary"))
@@ -307,6 +320,93 @@ describe.skipIf(resource === undefined)(
       ).toEqual([{ state: "Pending" }])
     })
 
+    test("flow workers select their queues and enforce the configured child concurrency", async () => {
+      const pg = await makePublic()
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const entered = yield* Deferred.make<void>()
+          const release = yield* Deferred.make<void>()
+          let active = 0
+          let peak = 0
+          const definition = yield* JobFlow.make({
+            name: parent.name,
+            payload: parent.payload,
+            children: { render: { job: child, queue: childQueue } }
+          })
+          const handlers = yield* JobFlow.handlers(definition, parentQueue, {
+            fanOut: (_input, plan) =>
+              Effect.succeed([
+                plan.many(
+                  "render",
+                  ["a", "b", "c"].map((key) => ({ key, payload: key }))
+                )
+              ]),
+            collect: () => Effect.void,
+            children: {
+              render: () =>
+                Effect.gen(function* () {
+                  active++
+                  peak = Math.max(peak, active)
+                  if (active >= 2) {
+                    yield* Deferred.succeed(entered, undefined)
+                  }
+                  yield* Deferred.await(release)
+                }).pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      active--
+                    })
+                  )
+                )
+            }
+          })
+          const unrelated = yield* Queue.make("unrelated")
+          for (const queues of [
+            [],
+            [{ queue: unrelated }],
+            [{ queue: childQueue, concurrency: 0 }],
+            [{ queue: childQueue }, { queue: childQueue }]
+          ]) {
+            expect(
+              yield* pg.worker(handlers, { queues }).pipe(Effect.result)
+            ).toMatchObject({
+              _tag: "Failure",
+              failure: { _tag: "JobWorkerConfigurationError", field: "queues" }
+            })
+          }
+          const parents = yield* pg.worker(handlers, { queues: [{ queue: parentQueue }] })
+          const children = yield* pg.worker(handlers, {
+            queues: [{ queue: childQueue, concurrency: 2 }]
+          })
+          expect(yield* children.drain(parentQueue).pipe(Effect.result)).toMatchObject({
+            _tag: "Failure",
+            failure: { _tag: "JobWorkerConfigurationError", field: "queues" }
+          })
+          yield* pg.withTransaction(definition, (enqueue) =>
+            enqueue({
+              operation: "report.public",
+              operationId: "queue-options",
+              queue: parentQueue,
+              payload: "report"
+            })
+          )
+          expect(yield* parents.drain(parentQueue, { maxJobs: 1 })).toMatchObject({
+            claimed: 1
+          })
+          const drain = yield* Effect.forkChild(
+            children.drain(childQueue, { maxJobs: 3 })
+          )
+          yield* Deferred.await(entered).pipe(Effect.timeout("3 seconds"))
+          yield* Deferred.succeed(release, undefined)
+          expect(yield* Fiber.join(drain)).toMatchObject({ claimed: 3 })
+          expect(peak).toBe(2)
+          expect(yield* parents.drain(parentQueue, { maxJobs: 1 })).toMatchObject({
+            claimed: 1
+          })
+        })
+      )
+    })
+
     test("a flow worker cannot claim another parent version's child on the shared queue", async () => {
       const pg = await makePublic()
       const calls: Array<number> = []
@@ -332,7 +432,9 @@ describe.skipIf(resource === undefined)(
               },
               collect: () => Effect.void
             })
-            const worker = yield* pg.worker(handlers)
+            const worker = yield* pg.worker(handlers, {
+              queues: [{ queue: parentQueue }, { queue: childQueue }]
+            })
             return { definition, worker }
           })
         )
