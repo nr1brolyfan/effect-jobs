@@ -18,13 +18,13 @@ Handlers return success or fail with a value from `JobFailures`. Map application
 errors through ordinary Effect composition; keep raw provider messages out of
 failure codes. Define bounded diagnostic codes with `FailureCode.define`.
 
-| Handler result                              | Durable action when fenced finalization succeeds                                  |
-| ------------------------------------------- | --------------------------------------------------------------------------------- |
-| Success                                     | `Completed`                                                                       |
-| `JobFailures.Retry({ code, retryBefore? })` | `RetryScheduled`, or `Dead` when the retry budget/cutoff prevents another attempt |
-| `JobFailures.Dead({ code })`                | `Dead`; no scheduled retry                                                        |
-| `JobFailures.Isolate({ code })`             | `Isolated`; investigate the artifact or invariant                                 |
-| `JobFailures.OutcomeUnknown()`              | No confirmed finalization; leave recovery to the bounded lease protocol           |
+| Handler result                                               | Durable action when fenced finalization succeeds                                  |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| Success                                                      | `Completed`                                                                       |
+| `JobFailures.Retry({ code, retryNotBefore?, retryBefore? })` | `RetryScheduled`, or `Dead` when the retry budget/cutoff prevents another attempt |
+| `JobFailures.Dead({ code })`                                 | `Dead`; no scheduled retry                                                        |
+| `JobFailures.Isolate({ code })`                              | `Isolated`; investigate the artifact or invariant                                 |
+| `JobFailures.OutcomeUnknown()`                               | No confirmed finalization; leave recovery to the bounded lease protocol           |
 
 Use `Retry` only when the application's effect contract makes another attempt
 safe. A defect, interruption, timeout or mixed Cause is not automatically mapped
@@ -83,11 +83,21 @@ Expired leases still follow `maxStalledCount`.
 
 Compose `JobRetryPolicy.fixed(duration)` or `exponential(base)` with
 `capped(duration)`, `jittered()` and `maxFinalizedAttempts(limit)` as needed.
-A confirmed retry uses database time plus its bounded computed delay. The chosen
-availability is persisted before another worker can continue; reconciliation does
-not redraw jitter. Retry arithmetic rejects overflow rather than clamping it. If that next availability is **at or after**
-`retryBefore` (a `DateTime.Utc`), the job becomes `Dead`. The cutoff governs when
-the next retry can be scheduled. The execution deadline comes from `attemptTimeout`.
+A confirmed retry uses database time plus its bounded computed delay. If the
+upstream provider returned `Retry-After`, parse it in your application and pass
+the resulting absolute `DateTime.Utc` as `retryNotBefore`:
+
+```ts
+return Effect.fail(JobFailures.Retry({ code: codes.rateLimited, retryNotBefore }))
+```
+
+The store persists the later of the policy's next time and `retryNotBefore`.
+A worker will not automatically claim the job before that time, even after
+restart. This does not add attempts, require the handler to sleep or change
+explicit operator acceleration where supported. Reconciliation does not redraw
+jitter, and timestamp arithmetic rejects overflow. If the final availability is
+**at or after** `retryBefore` (also a `DateTime.Utc`), the job becomes `Dead`.
+These bounds govern scheduling; the execution deadline comes from `attemptTimeout`.
 
 The attempt timeout must be strictly shorter than the lease. The runtime deadline
 covers validation, decoding, handler execution and the bounded finalization

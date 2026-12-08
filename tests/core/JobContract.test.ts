@@ -75,6 +75,26 @@ it("preserves retryBefore through the worker failure adapter and rejects the rem
   }
   expect(finalizationFromFailure(removed)).toMatchObject({ _tag: "Failure" })
 })
+it("keeps both UTC retry bounds distinct in the durable command", () => {
+  const code = FailureCodes.define({ value: "rate_limited" }).value
+  const retryNotBefore = DateTime.makeUnsafe(1000)
+  const retryBefore = DateTime.makeUnsafe(2000)
+  const failure = JobFailures.Retry({ code, retryNotBefore, retryBefore })
+  expect(failure).toEqual({ _tag: "Retry", code, retryNotBefore, retryBefore })
+  expect(finalizationFromFailure(failure)).toMatchObject({
+    _tag: "Success",
+    success: { _tag: "Retry", code, retryNotBefore: 1000, retryBefore: 2000 }
+  })
+  expect(() =>
+    JobFailures.Retry({ code, retryNotBefore: DateTime.makeUnsafe(0) })
+  ).toThrow(expect.objectContaining({ field: "retryNotBefore" }))
+  expect(() =>
+    JobFailures.Retry({ code, retryNotBefore: DateTime.makeUnsafe(maximumMillis + 1) })
+  ).toThrow(expect.objectContaining({ field: "retryNotBefore" }))
+  expect(
+    finalizationFromFailure({ _tag: "Retry", code, retryNotBefore: 1000 })
+  ).toMatchObject({ _tag: "Failure" })
+})
 it("freezes accepted codec bounds without claiming a codec implementation", () => {
   expect([
     Contract.jobPayloadFormatVersion,

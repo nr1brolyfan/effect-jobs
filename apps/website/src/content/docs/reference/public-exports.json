@@ -816,7 +816,7 @@
   {
     "subpath": "effect-jobs/JobFailure",
     "filename": "src/JobFailure.ts",
-    "sha256": "c61e0d0ed8b9a3d54b6ebf4535d1b212fd1b4ad7d816e6ae7978502d07b12757",
+    "sha256": "4b3089063cf4085bc009ff9c96329537f25b125619d4d2dc3954a6a48779c175",
     "symbols": [
       {
         "name": "FailureCode",
@@ -828,7 +828,7 @@
         "name": "InvalidJobFailure",
         "kind": "value + type",
         "category": "errors",
-        "description": "Thrown synchronously by JobFailures for an invalid retry cutoff."
+        "description": "Thrown synchronously by JobFailures for an invalid retry instant."
       },
       {
         "name": "JobFailure",
@@ -840,7 +840,7 @@
         "name": "JobFailures",
         "kind": "value",
         "category": "constructors",
-        "description": "Frozen outcome factories taking validated codes; invalid retry cutoffs throw InvalidJobFailure.\nMap domain errors with ordinary Effect composition before installing handlers."
+        "description": "Frozen outcome factories taking validated codes; invalid retry instants throw InvalidJobFailure.\nMap domain errors with ordinary Effect composition before installing handlers."
       }
     ]
   },
@@ -1098,7 +1098,7 @@
   {
     "subpath": "effect-jobs/JobLifecycle",
     "filename": "src/JobLifecycle.ts",
-    "sha256": "010e29d88bc2386c94424c2006b48f1ac21730401fc3f78c6305b5960479c62b",
+    "sha256": "f6a21783cd0f3809cac9c22326050caa3a00fd1fed731584712fefca9c9399a2",
     "symbols": [
       {
         "name": "addTimestamp",
@@ -1146,7 +1146,7 @@
         "name": "finalize",
         "kind": "value",
         "category": "operations",
-        "description": "Plans one fenced Complete/Retry/Dead/Isolate transition and increments attempts once.\nUses the first stored retry policy; next availability >= retryBefore or exhausted attempts\nbecomes Dead. retryBefore limits retry scheduling, not handler execution."
+        "description": "Plans one fenced Complete/Retry/Dead/Isolate transition and increments attempts once.\nUses the first stored retry policy and postpones availability to retryNotBefore if later.\nNext availability >= retryBefore or exhausted attempts becomes Dead."
       },
       {
         "name": "isOwned",

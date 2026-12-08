@@ -872,23 +872,53 @@ for (const scenario of [
   })
 }
 
-test("a retry-scheduled SQLite child does not settle its edge", async () => {
+test("SQLite retains a child's retry lower bound and unsealed edge across restart", async () => {
   await withJobs(async (fixture) => {
-    const { request } = fixture
+    const { request, restart } = fixture
     await request("POST", "/flow/enqueue")
     await request("POST", "/flow/publish")
     const retried = await request("POST", "/flow/retry")
-    assert.equal(retried.applied._tag, "Applied")
+    assert.equal(retried.applied._tag, "Unknown")
+    assert.equal(retried.exact._tag, "Applied")
+    assert.equal(retried.different._tag, "OwnershipLost")
     const waiting = await request("GET", "/flow/state")
     assert.equal(waiting.roots[0].phase, "WaitingChildren")
-    assert.equal(
-      waiting.jobs.find((job) => job.jobId === retried.childId).state,
-      "RetryScheduled"
-    )
+    const child = waiting.jobs.find((job) => job.jobId === retried.childId)
+    assert.equal(child.state, "RetryScheduled")
+    assert.equal(child.availableAt, retried.retryNotBefore)
+    assert.equal(child.leaseToken, null)
     assert.deepEqual(
       waiting.members.map((member) => member.outcome),
       [null, null]
     )
+    await restart()
+    assert.equal((await request("POST", "/flow/drain-children")).claimed, 1)
+    const resumed = await request("GET", "/flow/state")
+    assert.notEqual(resumed.epoch, waiting.epoch)
+    assert.deepEqual(
+      resumed.jobs.find((job) => job.jobId === child.jobId),
+      child
+    )
+    assert.equal(
+      resumed.members.find((member) => member.childJobId === child.jobId).outcome,
+      null
+    )
+    assert.equal(resumed.roots[0].phase, "WaitingChildren")
+  })
+})
+
+test("SQLite rejects a different retry lower bound even when it produces the same row", async () => {
+  await withJobs(async ({ request }) => {
+    await request("POST", "/flow/enqueue")
+    await request("POST", "/flow/publish")
+    const retried = await request("POST", "/flow/retry-policy-wins")
+    assert.equal(retried.applied._tag, "Unknown")
+    assert.equal(retried.observed.state, "RetryScheduled")
+    assert.ok(retried.observed.availableAt > retried.retryNotBefore + 1)
+    assert.deepEqual(retried.originalPlan, retried.observed)
+    assert.deepEqual(retried.alternativePlan, retried.observed)
+    assert.equal(retried.exact._tag, "Applied")
+    assert.equal(retried.different._tag, "OwnershipLost")
   })
 })
 

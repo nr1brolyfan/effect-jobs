@@ -7,7 +7,7 @@ import { JobId } from "../../../src/JobId.js"
 import { decodeJobPayload } from "../../../src/JobPayloadCodec.js"
 import * as JobProducer from "../../../src/JobProducer.js"
 import * as Queue from "../../../src/JobQueue.js"
-import { JobFinalizations } from "../../../src/JobLifecycle.js"
+import * as Lifecycle from "../../../src/JobLifecycle.js"
 import {
   flowDdl,
   makePublication,
@@ -18,6 +18,7 @@ import { readyFlow } from "../../../src/internal/do-sqlite/FlowReadiness.js"
 import { makeFlowSettlement } from "../../../src/internal/do-sqlite/FlowSettlement.js"
 import { makeFlowWorker } from "../../../src/internal/do-sqlite/FlowWorker.js"
 import { ddl } from "../../../src/internal/do-sqlite/Storage.js"
+import { snapshot as decodeStoredSnapshot } from "../../../src/internal/do-sqlite/Store.js"
 import { makePlan } from "../../../src/internal/flow/Plan.js"
 import { encodeResult } from "../../../src/internal/flow/Results.js"
 import { validateClaimArtifact } from "../../../src/internal/lifecycle/Artifacts.js"
@@ -164,7 +165,7 @@ export class FlowProbe extends DurableObject<object> {
       const finalized = yield* store.finalize({
         ownership: claim.claim.ownership,
         before: claim.claim.snapshot,
-        finalization: JobFinalizations.Complete()
+        finalization: Lifecycle.JobFinalizations.Complete()
       })
       yield* Effect.sync(() =>
         storage.sql.exec(
@@ -267,7 +268,8 @@ export class FlowProbe extends DurableObject<object> {
       | "dead"
       | "retry"
       | "expire"
-      | "cleanup-with-loss"
+      | "cleanup-with-loss",
+    retryFloorWins = true
   ) {
     return Effect.gen({ self: this }, function* () {
       const storage = this.ctx.storage
@@ -315,16 +317,62 @@ export class FlowProbe extends DurableObject<object> {
         return { recovered, childId: ownership.jobId }
       }
       if (mode === "dead" || mode === "retry") {
-        const finalization =
-          mode === "dead"
-            ? JobFinalizations.Dead({ code: codes.rejected })
-            : JobFinalizations.Retry({ code: codes.retry })
-        const applied = yield* settlement.store.finalize({
+        // The default fixed policy masks both tiny offsets in the receipt-only case.
+        const retryNotBefore = snapshot.updatedAt + (retryFloorWins ? 60_000 : 1)
+        const request = {
           ownership,
           before: snapshot,
-          finalization
-        })
-        return { applied, childId: ownership.jobId }
+          finalization:
+            mode === "dead"
+              ? Lifecycle.JobFinalizations.Dead({ code: codes.rejected })
+              : Lifecycle.JobFinalizations.Retry({ code: codes.retry, retryNotBefore })
+        }
+        loseAck = mode === "retry"
+        const applied = yield* settlement.store.finalize(request)
+        if (mode === "dead") {
+          return { applied, childId: ownership.jobId }
+        }
+        const alternative = {
+          ...request,
+          finalization: Lifecycle.JobFinalizations.Retry({
+            code: codes.retry,
+            retryNotBefore: retryNotBefore + 1
+          })
+        }
+        const exact = yield* settlement.store.reconcileFinalization(request)
+        const different = yield* settlement.store.reconcileFinalization(alternative)
+        const evidence = {
+          applied,
+          exact,
+          different,
+          childId: ownership.jobId,
+          retryNotBefore
+        }
+        if (retryFloorWins) {
+          return evidence
+        }
+        const observed = yield* Effect.fromResult(
+          decodeStoredSnapshot(
+            storage.sql.exec("SELECT * FROM jobs WHERE jobId=?", ownership.jobId).one()
+          )
+        )
+        const originalPlan = yield* Effect.fromResult(
+          Lifecycle.finalize(
+            snapshot,
+            ownership,
+            request.finalization,
+            observed.updatedAt
+          )
+        )
+        const alternativePlan = yield* Effect.fromResult(
+          Lifecycle.finalize(
+            snapshot,
+            ownership,
+            alternative.finalization,
+            observed.updatedAt
+          )
+        )
+        return { ...evidence, observed, originalPlan, alternativePlan }
       }
 
       const prepared = yield* Effect.fromResult(validateClaimArtifact(claim.claim))
@@ -333,7 +381,7 @@ export class FlowProbe extends DurableObject<object> {
       const request = {
         ownership,
         before: snapshot,
-        finalization: JobFinalizations.Complete()
+        finalization: Lifecycle.JobFinalizations.Complete()
       }
       if (mode === "cleanup-with-loss") {
         const row = storage.sql
@@ -490,6 +538,9 @@ export class FlowProbe extends DurableObject<object> {
       ),
       Match.when("/flow/retry", async () =>
         Response.json(await Effect.runPromise(this.settle("retry")))
+      ),
+      Match.when("/flow/retry-policy-wins", async () =>
+        Response.json(await Effect.runPromise(this.settle("retry", false)))
       ),
       Match.when("/flow/expire", async () =>
         Response.json(await Effect.runPromise(this.settle("expire")))

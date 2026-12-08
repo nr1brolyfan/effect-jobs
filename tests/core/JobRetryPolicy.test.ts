@@ -259,6 +259,71 @@ describe("pure retry descriptions and typed policy assembly", () => {
     expect(next.state).toBe(offset > 0 ? "RetryScheduled" : "Dead")
   })
 
+  it.each([-1, 0, 1])(
+    "applies retryNotBefore around the sampled delay: offset %i",
+    (offset) => {
+      const row = active({
+        policy: resolved(Retry.exponential(Duration.millis(10)).pipe(Retry.jittered()))
+      })
+      const next = value(
+        Lifecycle.finalize(
+          row,
+          ownership(row),
+          Lifecycle.JobFinalizations.Retry({
+            code,
+            jitterSample: 0.5,
+            retryNotBefore: now + 10 + offset
+          }),
+          now
+        )
+      )
+      expect(next.availableAt).toBe(now + 10 + Math.max(0, offset))
+      expect(next.state).toBe("RetryScheduled")
+      expect(next.leaseToken).toBeNull()
+      expect(
+        Result.isFailure(Lifecycle.claim(next, token, next.availableAt - 1, 1))
+      ).toBe(true)
+      expect(Result.isSuccess(Lifecycle.claim(next, token, next.availableAt, 1))).toBe(
+        true
+      )
+    }
+  )
+
+  it.each([-1, 0, 1])(
+    "compares retryBefore to the postponed availability: offset %i",
+    (offset) => {
+      const row = active({ policy: resolved(Retry.fixed(Duration.millis(5))) })
+      const next = value(
+        Lifecycle.finalize(
+          row,
+          ownership(row),
+          Lifecycle.JobFinalizations.Retry({
+            code,
+            retryNotBefore: now + 20,
+            retryBefore: now + 20 + offset
+          }),
+          now
+        )
+      )
+      expect(next.availableAt).toBe(now + 20)
+      expect(next.state).toBe(offset > 0 ? "RetryScheduled" : "Dead")
+    }
+  )
+
+  it("ignores a valid retry lower bound when no attempt remains", () => {
+    const row = active({ policy: resolved(Retry.none) })
+    const next = value(
+      Lifecycle.finalize(
+        row,
+        ownership(row),
+        Lifecycle.JobFinalizations.Retry({ code, retryNotBefore: Policy.maximumMillis }),
+        now
+      )
+    )
+    expect(next.state).toBe("Dead")
+    expect(next.availableAt).toBe(row.availableAt)
+  })
+
   it("reconciles the identical sampled command after restart/response loss and preserves recovery counters", () => {
     const before = active({
       policy: resolved(Retry.exponential(Duration.millis(10)).pipe(Retry.jittered()))

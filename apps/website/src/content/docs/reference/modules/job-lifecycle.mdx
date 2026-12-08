@@ -142,7 +142,7 @@ export declare const finalizationFromFailure: (
 
 ## finalize
 
-Plans one fenced Complete/Retry/Dead/Isolate transition and increments attempts once. Uses the first stored retry policy; next availability &gt;= retryBefore or exhausted attempts becomes Dead. retryBefore limits retry scheduling, not handler execution.
+Plans one fenced Complete/Retry/Dead/Isolate transition and increments attempts once. Uses the first stored retry policy and postpones availability to retryNotBefore if later. Next availability &gt;= retryBefore or exhausted attempts becomes Dead.
 
 ```ts title="Type declaration"
 export declare const finalize: (
@@ -181,6 +181,7 @@ export declare const JobFinalization: Schema.Union<
         readonly code: Schema.brand<Schema.String, "effect-jobs/FailureCode">
         /** Worker-selected sample retained across uncertain finalization/reconciliation. */
         readonly jitterSample: Schema.optional<Schema.Number>
+        readonly retryNotBefore: Schema.optional<Schema.Int>
         readonly retryBefore: Schema.optional<Schema.Int>
       }
     >,
@@ -213,6 +214,7 @@ export declare const JobFinalizations: Data.TaggedEnum.Constructor<
       readonly _tag: "Retry"
       readonly code: string & import("effect/Brand").Brand<"effect-jobs/FailureCode">
       readonly jitterSample?: number | undefined
+      readonly retryNotBefore?: number | undefined
       readonly retryBefore?: number | undefined
     }
   | {

@@ -22,6 +22,7 @@ export type JobFailure = typeof JobFailure.Type
 export const JobFailure = Schema.Union([
   Schema.TaggedStruct("Retry", {
     code: FailureCode,
+    retryNotBefore: JobInstant.pipe(Schema.optional),
     retryBefore: JobInstant.pipe(Schema.optional)
   }),
   Schema.TaggedStruct("Dead", { code: FailureCode }),
@@ -31,14 +32,21 @@ export const JobFailure = Schema.Union([
 const failures = Data.taggedEnum<JobFailure>()
 
 /**
- * Thrown synchronously by JobFailures for an invalid retry cutoff.
+ * Thrown synchronously by JobFailures for an invalid retry instant.
  *
  * @category errors
  */
 export class InvalidJobFailure extends Data.TaggedError("InvalidJobFailure")<{
-  readonly field: "retryBefore"
+  readonly field: "retryNotBefore" | "retryBefore"
 }> {}
 const checked = <A extends JobFailure>(value: A): A => {
+  if (
+    value._tag === "Retry" &&
+    value.retryNotBefore !== undefined &&
+    !Schema.is(JobInstant)(value.retryNotBefore)
+  ) {
+    throw new InvalidJobFailure({ field: "retryNotBefore" })
+  }
   if (
     value._tag === "Retry" &&
     value.retryBefore !== undefined &&
@@ -49,16 +57,22 @@ const checked = <A extends JobFailure>(value: A): A => {
   return Object.freeze(value)
 }
 /**
- * Frozen outcome factories taking validated codes; invalid retry cutoffs throw InvalidJobFailure.
+ * Frozen outcome factories taking validated codes; invalid retry instants throw InvalidJobFailure.
  * Map domain errors with ordinary Effect composition before installing handlers.
  *
  * @category constructors
  */
 export const JobFailures = Object.freeze({
-  /** Retry within policy bounds; next availability >= retryBefore becomes Dead.
-   * This cutoff limits retry scheduling, not initial availability or handler execution. */
-  Retry: (input: { readonly code: FailureCode; readonly retryBefore?: DateTime.Utc }) =>
-    checked(failures.Retry(input)),
+  /**
+   * Retry within policy bounds. `retryNotBefore` can postpone the next availability,
+   * never shorten the policy delay. Availability >= `retryBefore` becomes Dead.
+   * Neither bound changes initial availability or the running attempt's deadline.
+   */
+  Retry: (input: {
+    readonly code: FailureCode
+    readonly retryNotBefore?: DateTime.Utc
+    readonly retryBefore?: DateTime.Utc
+  }) => checked(failures.Retry(input)),
   /** Known terminal failure with no further retry. */
   Dead: (input: { readonly code: FailureCode }) => checked(failures.Dead(input)),
   /** Invalid artifact/invariant requiring investigation; never automatically purged. */

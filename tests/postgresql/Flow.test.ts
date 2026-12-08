@@ -27,8 +27,10 @@ import { JobFailures } from "../../src/JobFailure.js"
 import * as Lifecycle from "../../src/JobLifecycle.js"
 import { decodeJobPayload } from "../../src/JobPayloadCodec.js"
 import { defaultPolicy } from "../../src/JobPolicy.js"
+import * as Policy from "../../src/JobPolicy.js"
 import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
+import * as Retry from "../../src/JobRetryPolicy.js"
 import type { ClaimedJob } from "../../src/JobStore.js"
 import { JobWorker } from "../../src/JobWorker.js"
 import { makePlan, maximumChildren } from "../../src/internal/flow/Plan.js"
@@ -319,6 +321,141 @@ describe.skipIf(resource === undefined)(
         ).rows
       ).toEqual([{ state: "Pending" }])
     })
+
+    test("a recreated PostgreSQL flow worker respects a child's persisted retry lower bound", async () => {
+      const pg = await makePublic()
+      const policy = await Effect.runPromise(
+        Policy.make({ retry: Retry.fixed(Duration.millis(1)) })
+      )
+      const definition = await Effect.runPromise(
+        JobFlow.make({
+          name: parent.name,
+          payload: parent.payload,
+          join: "allSettled",
+          children: { render: { job: child, queue: childQueue, policy } }
+        })
+      )
+      const calls: Array<string> = []
+      const reports: Array<unknown> = []
+      let floor = 0
+      const makeWorker = (adapter: typeof pg) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            const handlers = yield* JobFlow.handlers(definition, parentQueue, {
+              fanOut: (_input, plan) =>
+                Effect.succeed([
+                  plan.group(
+                    "render",
+                    ["ok", "limited", "rejected"].map((key) => ({
+                      key,
+                      payload: key
+                    }))
+                  )
+                ]),
+              children: {
+                render: (input) =>
+                  Effect.gen(function* () {
+                    const attempt = input.context.nextFinalizationNumber
+                    calls.push(`${input.payload}:${attempt}`)
+                    if (input.payload === "rejected") {
+                      return yield* Effect.fail(
+                        JobFailures.Dead({ code: codes.rejected })
+                      )
+                    }
+                    if (input.payload === "limited" && attempt === 1) {
+                      const now = yield* Effect.promise(async () => {
+                        const result = await pool.query<{ millis: number }>(
+                          "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::float8 AS millis"
+                        )
+                        return result.rows[0]!.millis
+                      })
+                      floor = now + 3000
+                      return yield* Effect.fail(
+                        JobFailures.Retry({
+                          code: codes.rejected,
+                          retryNotBefore: DateTime.makeUnsafe(floor)
+                        })
+                      )
+                    }
+                  })
+              },
+              collect: (_input, results) =>
+                Effect.gen(function* () {
+                  const { entries } = yield* results.page({ child: "render" })
+                  reports.push(entries.map((entry) => [entry.key, entry._tag]))
+                })
+            })
+            return yield* adapter.worker(handlers, {
+              queues: [{ queue: parentQueue }, { queue: childQueue }]
+            })
+          })
+        )
+      const root = await Effect.runPromise(
+        pg.withTransaction(definition, (enqueue) =>
+          enqueue({
+            operation: "report.public",
+            operationId: "retry-lower-bound",
+            queue: parentQueue,
+            payload: "report"
+          })
+        )
+      )
+      const first = await makeWorker(pg)
+      expect(
+        await Effect.runPromise(first.drain(parentQueue, { maxJobs: 1 }))
+      ).toMatchObject({ claimed: 1 })
+      expect(
+        await Effect.runPromise(first.drain(childQueue, { maxJobs: 3 }))
+      ).toMatchObject({ claimed: 3 })
+      expect(floor).toBeGreaterThan(0)
+      const readLimited = () =>
+        pool.query(
+          `SELECT j.state,j.available_at::float8 AS due,j.lease_token,j.attempts_made::int AS attempts
+         FROM ${tables.jobs} j JOIN ${tables.members} m ON m.child_job_id=j.id
+         WHERE m.parent_job_id=$1 AND m.child_key='limited'`,
+          [root.jobId]
+        )
+      expect((await readLimited()).rows).toEqual([
+        { state: "RetryScheduled", due: floor, lease_token: null, attempts: 1 }
+      ])
+      expect(await state(root.jobId)).toMatchObject({
+        state: "WaitingChildren",
+        outcomes: ["Completed", null, "Dead"]
+      })
+
+      const resumed = await makeWorker(await makePublic())
+      expect(
+        await Effect.runPromise(resumed.drain(childQueue, { maxJobs: 1 }))
+      ).toMatchObject({ _tag: "Idle", claimed: 0 })
+      expect(
+        await Effect.runPromise(resumed.drain(parentQueue, { maxJobs: 1 }))
+      ).toMatchObject({ _tag: "Idle", claimed: 0 })
+      expect(reports).toEqual([])
+      // Wait until the actual database clock makes the original row due;
+      // neither the test nor the new worker rewrites its saved availability.
+      await pool.query(
+        "SELECT pg_sleep(GREATEST(0, ($1::float8 - floor(extract(epoch FROM clock_timestamp()) * 1000)) / 1000.0))",
+        [floor]
+      )
+      expect(
+        await Effect.runPromise(resumed.drain(childQueue, { maxJobs: 1 }))
+      ).toMatchObject({ claimed: 1 })
+      expect(
+        await Effect.runPromise(resumed.drain(parentQueue, { maxJobs: 1 }))
+      ).toMatchObject({ claimed: 1 })
+      expect([...calls].sort()).toEqual(["limited:1", "limited:2", "ok:1", "rejected:1"])
+      expect(reports).toEqual([
+        [
+          ["ok", "Completed"],
+          ["limited", "Completed"],
+          ["rejected", "Failed"]
+        ]
+      ])
+      expect(await state(root.jobId)).toMatchObject({
+        state: "Completed",
+        outcomes: ["Completed", "Completed", "Dead"]
+      })
+    }, 15_000)
 
     test("flow workers select their queues and enforce the configured child concurrency", async () => {
       const pg = await makePublic()
