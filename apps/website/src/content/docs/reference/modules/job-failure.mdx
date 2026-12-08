@@ -21,7 +21,7 @@ export declare const FailureCode: Schema.brand<Schema.String, "effect-jobs/Failu
 
 ## InvalidJobFailure
 
-Thrown synchronously by JobFailures for an invalid retry cutoff.
+Thrown synchronously by JobFailures for an invalid retry instant.
 
 ```ts title="Type declaration"
 declare const InvalidJobFailure_base: new <A extends Record<string, any> = {}>(
@@ -33,7 +33,7 @@ declare const InvalidJobFailure_base: new <A extends Record<string, any> = {}>(
 } & Readonly<A>
 
 export declare class InvalidJobFailure extends InvalidJobFailure_base<{
-  readonly field: "retryBefore"
+  readonly field: "retryNotBefore" | "retryBefore"
 }> {}
 ```
 
@@ -50,6 +50,7 @@ export declare const JobFailure: Schema.Union<
       "Retry",
       {
         readonly code: Schema.brand<Schema.String, "effect-jobs/FailureCode">
+        readonly retryNotBefore: Schema.optional<Schema.DateTimeUtc>
         readonly retryBefore: Schema.optional<Schema.DateTimeUtc>
       }
     >,
@@ -72,15 +73,23 @@ export declare const JobFailure: Schema.Union<
 
 ## JobFailures
 
-Frozen outcome factories taking validated codes; invalid retry cutoffs throw InvalidJobFailure. Map domain errors with ordinary Effect composition before installing handlers.
+Frozen outcome factories taking validated codes; invalid retry instants throw InvalidJobFailure. Map domain errors with ordinary Effect composition before installing handlers.
 
 ```ts title="Type declaration"
 export declare const JobFailures: Readonly<{
-  /** Retry within policy bounds; next availability >= retryBefore becomes Dead.
-   * This cutoff limits retry scheduling, not initial availability or handler execution. */
-  Retry: (input: { readonly code: FailureCode; readonly retryBefore?: DateTime.Utc }) => {
+  /**
+   * Retry within policy bounds. `retryNotBefore` can postpone the next availability,
+   * never shorten the policy delay. Availability >= `retryBefore` becomes Dead.
+   * Neither bound changes initial availability or the running attempt's deadline.
+   */
+  Retry: (input: {
+    readonly code: FailureCode
+    readonly retryNotBefore?: DateTime.Utc
+    readonly retryBefore?: DateTime.Utc
+  }) => {
     readonly _tag: "Retry"
     readonly code: string & import("effect/Brand").Brand<"effect-jobs/FailureCode">
+    readonly retryNotBefore?: DateTime.Utc | undefined
     readonly retryBefore?: DateTime.Utc | undefined
   }
   /** Known terminal failure with no further retry. */

@@ -122,6 +122,7 @@ export const JobFinalization = Schema.Union([
     code: FailureCode,
     /** Worker-selected sample retained across uncertain finalization/reconciliation. */
     jitterSample: Retry.JitterSample.pipe(Schema.optional),
+    retryNotBefore: EpochMillis.pipe(Schema.optional),
     retryBefore: EpochMillis.pipe(Schema.optional)
   }),
   Schema.TaggedStruct("Dead", { code: FailureCode }),
@@ -334,8 +335,8 @@ export const release = (
 
 /**
  * Plans one fenced Complete/Retry/Dead/Isolate transition and increments attempts once.
- * Uses the first stored retry policy; next availability >= retryBefore or exhausted attempts
- * becomes Dead. retryBefore limits retry scheduling, not handler execution.
+ * Uses the first stored retry policy and postpones availability to retryNotBefore if later.
+ * Next availability >= retryBefore or exhausted attempts becomes Dead.
  *
  * @category operations
  */
@@ -378,12 +379,18 @@ export const finalize = (
             finalization.jitterSample
           )
         : undefined
-    const nextAvailableAt =
+    const policyAvailableAt =
       delay === undefined
         ? row.availableAt
         : delay === 0
           ? dbNow
           : yield* addTimestamp(dbNow, delay)
+    const nextAvailableAt =
+      shouldSchedule &&
+      finalization._tag === "Retry" &&
+      finalization.retryNotBefore !== undefined
+        ? Math.max(policyAvailableAt, finalization.retryNotBefore)
+        : policyAvailableAt
     const state = Match.value(finalization).pipe(
       Match.tag("Complete", () => "Completed" as const),
       Match.tag("Isolate", () => "Isolated" as const),
@@ -467,10 +474,16 @@ export const finalizationFromFailure = (
       if (failure._tag !== "Retry") {
         return failure
       }
-      const { retryBefore, ...retry } = failure
-      return retryBefore === undefined
-        ? retry
-        : { ...retry, retryBefore: DateTime.toEpochMillis(retryBefore) }
+      const { retryNotBefore, retryBefore, ...retry } = failure
+      return {
+        ...retry,
+        ...(retryNotBefore === undefined
+          ? {}
+          : { retryNotBefore: DateTime.toEpochMillis(retryNotBefore) }),
+        ...(retryBefore === undefined
+          ? {}
+          : { retryBefore: DateTime.toEpochMillis(retryBefore) })
+      }
     }
   )
 

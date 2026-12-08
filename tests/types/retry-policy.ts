@@ -36,7 +36,18 @@ void unresolved
 const retryCode = FailureCodes.define({ temporary: "temporary" }).temporary
 export const retryCutoff = JobFailures.Retry({
   code: retryCode,
+  retryNotBefore: DateTime.makeUnsafe(500),
   retryBefore: DateTime.makeUnsafe(1000)
+})
+export const numericLowerBound = JobFailures.Retry({
+  code: retryCode,
+  // @ts-expect-error The lower bound is an absolute UTC instant, not milliseconds.
+  retryNotBefore: 500
+})
+export const relativeLowerBound = JobFailures.Retry({
+  code: retryCode,
+  // @ts-expect-error A relative duration cannot express the retry lower bound.
+  retryNotBefore: Duration.seconds(1)
 })
 // @ts-expect-error Unknown outcomes carry no code.
 export const codedOutcome = JobFailures.OutcomeUnknown({

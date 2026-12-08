@@ -87,9 +87,28 @@ missing or invalid entropy fails closed. Pure lifecycle planning remains pure.
 
 Exhausted attempts become Dead without calculating an unused future delay;
 `availableAt` remains unchanged in this case, including for fixed schedules.
-Otherwise, computed availability `>= retryBefore` becomes Dead, preserving the
-existing equality boundary. Timestamp overflow fails explicitly, never wraps or
-clamps database time. These scheduling controls do not guarantee exact start time.
+Otherwise, an explicit `JobFailures.Retry({ code, retryNotBefore })` can postpone
+the next availability. The worker accepts a bounded `DateTime.Utc` and keeps it
+as an epoch-millisecond field in the frozen finalization command. The store uses
+`max(dbNow + policyDelay, retryNotBefore)` when the lower bound is present. The
+policy delay is computed first, including its cap and jitter. A past lower bound
+or one earlier than the computed time does not accelerate the retry.
+
+The final availability `>= retryBefore` becomes Dead, including when the two
+bounds are equal. Timestamp overflow fails explicitly rather than wrapping or
+clamping. A confirmed retry persists the effective `availableAt` in the existing
+column; no new policy field or physical column is required. Automatic claims
+continue to require `availableAt <= dbNow`, including after process restart. The
+lower bound is not an execution deadline or a separate operator hold: an explicit
+`retryNow` where supported retains its existing authority to accelerate a retry.
+If the retry transition did not durably commit, the lower bound is not known to
+the store and existing unknown-outcome recovery applies.
+
+Applications map upstream `Retry-After` to an absolute UTC instant before
+returning Retry; the jobs library does not parse HTTP headers or rate-limit
+separate jobs. Use compatible worker/adapter implementations for the extended
+command; an old decoder need not recognize it. Already-stored availability
+timestamps and policy versions remain readable without reinterpretation.
 
 ## Unchanged guarantees and rollout
 
