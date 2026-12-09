@@ -39,6 +39,18 @@ Open a module or symbol to see its TypeScript declaration. See [checked examples
 | [`Options`](/docs/reference/modules/postgre-sql-flow#options)             | type  | Mapping and shared positive time reserve used for PostgreSQL storage and worker calls.                                                                                                                                                                                                                                                                             |
 | [`RootInput`](/docs/reference/modules/postgre-sql-flow#rootinput)         | type  | Input to the enqueue callback. Reuse the producer tuple on a business retry.                                                                                                                                                                                                                                                                                       |
 
+## PostgreSqlMixed
+
+[`effect-jobs/PostgreSqlMixed` signatures](/docs/reference/modules/postgre-sql-mixed)
+
+| Export                                                                                 | Kind         | Contract                                                                                                                                                                                                                               |
+| -------------------------------------------------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`Handlers`](/docs/reference/modules/postgre-sql-mixed#handlers)                       | type         | Optional ordinary catalog and versioned flow installations. A worker needs at least one route and a supported handler on each configured queue.                                                                                        |
+| [`make`](/docs/reference/modules/postgre-sql-mixed#make)                               | value        | Validate an isolated PostgreSQL mapping with a qualified native PgClient, and compose scoped producers, worker setup and inspection. The application owns the connection pool, migrations and worker lifetime. No polling starts here. |
+| [`migration`](/docs/reference/modules/postgre-sql-mixed#migration)                     | value        | Complete DDL for a fresh mixed mapping in an application-created schema. Apply using the migration owner and grant the dedicated runtime login separately.                                                                             |
+| [`MixedReadinessError`](/docs/reference/modules/postgre-sql-mixed#mixedreadinesserror) | value + type | A required property of the mixed mapping or its configured roles did not match.                                                                                                                                                        |
+| [`Options`](/docs/reference/modules/postgre-sql-mixed#options)                         | type         | Application-owned PostgreSQL client, explicit response budget and runtime login. The role must have access to the fresh mixed mapping. Supply legacy logins to verify they have no access to that mapping.                             |
+
 ## PostgreSqlTransaction
 
 [`effect-jobs/PostgreSqlTransaction` signatures](/docs/reference/modules/postgre-sql-transaction)

@@ -5,7 +5,7 @@ import { JobPolicyIncompatible } from "../../JobContract.js"
 import type { EncodedJobPayload } from "../../JobContract.js"
 import { FailureCode } from "../../JobFailure.js"
 import { JobId } from "../../JobId.js"
-import type { JobAddress } from "../../JobIdentity.js"
+import { JobAddress } from "../../JobIdentity.js"
 import * as Lifecycle from "../../JobLifecycle.js"
 import { EpochMillis, maximumMillis, PersistedJobPolicy } from "../../JobPolicy.js"
 import * as Store from "../../JobStore.js"
@@ -29,7 +29,8 @@ import {
 } from "../../internal/lifecycle/FinalizationReceipt.js"
 import type { Tables } from "../PostgreSqlSchema.js"
 import type { ApplicationAdapter, TransactionQuery } from "../PostgreSqlTransaction.js"
-import { relations } from "./FlowSchema.js"
+import { matchesChildIdentity, relations } from "./FlowSchema.js"
+import { routeIdentity } from "./MixedRouting.js"
 import { dbTime, fromResult, Integer, snapshot, writeSnapshot } from "./Rows.js"
 import { unknownResult } from "./Store.js"
 
@@ -58,6 +59,7 @@ const ResultRequest = Schema.Struct({
 const ResultRow = Schema.Struct({
   child_job_id: JobId,
   child_key: ChildName,
+  member_identity_ok: Schema.Boolean,
   ordinal: Schema.Int.pipe(
     Schema.check(Schema.isBetween({ minimum: 0, maximum: maximumChildren - 1 }))
   ),
@@ -79,7 +81,12 @@ const nextVersion = (row: Lifecycle.JobSnapshot) =>
 
 /** Isolated PostgreSQL flow operations. Not installed by the ordinary store. All
  * linked mutations must use the flow capability once the feature is exposed. */
-export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: number) => {
+export const make = (
+  adapter: ApplicationAdapter,
+  mapping: Tables,
+  budget: number,
+  layout?: "mixed"
+) => {
   const { jobs, payloads, roots, members } = relations(mapping)
   const claimFilter = `AND (EXISTS (SELECT 1 FROM ${roots} r WHERE r.parent_job_id=j.id)
      OR EXISTS (SELECT 1 FROM ${members} m WHERE m.child_job_id=j.id))`
@@ -93,9 +100,12 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
         WHERE m.child_job_id=j.id AND m.outcome IS NULL AND j.operation_id=p.id
           AND p.queue=$${last - 3} AND p.kind=$${last - 2} AND p.version=$${last - 1})))`
   }
-  const lockJob = (query: TransactionQuery, jobId: JobId) =>
+  const lockJob = (query: TransactionQuery, jobId: JobId, skipLocked = false) =>
     query
-      .query(`SELECT * FROM ${jobs} WHERE id=$1 FOR UPDATE`, [jobId])
+      .query(
+        `SELECT * FROM ${jobs} WHERE id=$1 FOR UPDATE${skipLocked ? " SKIP LOCKED" : ""}`,
+        [jobId]
+      )
       .pipe(Effect.map((rows) => rows[0]))
   // Read only after locking the root job in a separate statement: a prior statement's
   // READ COMMITTED snapshot can predate the writer that released that root lock.
@@ -148,7 +158,6 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
       0
     )
     // Frozen command inputs, including exact artifact bytes and IDs, for identical retry.
-    const batch = JSON.stringify(rows)
     const write = unknownResult(
       adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
@@ -167,17 +176,42 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
           }
           const version = yield* nextVersion(before)
           if (rows.length > 0) {
+            const parent =
+              layout === "mixed"
+                ? yield* decodeRow(JobAddress, {
+                    queue: row.queue,
+                    name: row.kind,
+                    version: row.version
+                  })
+                : undefined
+            const batch = JSON.stringify(
+              parent === undefined
+                ? rows
+                : rows.map((child) => ({
+                    ...child,
+                    mixed_route_key: routeIdentity({
+                      _tag: "Child",
+                      catalog: {
+                        queue: child.queue,
+                        name: child.kind,
+                        version: child.version
+                      },
+                      parent,
+                      alias: child.alias
+                    })
+                  }))
+            )
             const inserted = yield* query.query(
               `WITH input AS (
                 SELECT * FROM jsonb_to_recordset($1::jsonb) AS p(
                   id text, alias text, child_key text, ordinal integer, slot text, queue text,
                   kind text, version integer, policy jsonb, format_version integer,
-                   payload_hex text, projection_hex text, result_required boolean
+                   payload_hex text, projection_hex text, result_required boolean, mixed_route_key jsonb
                 )
               ), jobs AS (
                 INSERT INTO ${jobs} (id,operation,operation_id,slot,queue,kind,version,policy,
-                  state,available_at,created_at,updated_at)
-                SELECT id,$2,$3,slot,queue,kind,version,policy,'Pending',$4,$4,$4 FROM input
+                  state,available_at,created_at,updated_at${layout === "mixed" ? ",mixed_route_key" : ""})
+                SELECT id,$2,$3,slot,queue,kind,version,policy,'Pending',$4,$4,$4${layout === "mixed" ? ",mixed_route_key" : ""} FROM input
                 RETURNING id
               ), payloads AS (
                 INSERT INTO ${payloads} (job_id,format_version,payload,projection)
@@ -261,7 +295,11 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
       if (!Lifecycle.isOwned(before, ownership, observation.now)) {
         return yield* new Store.JobOwnershipLost()
       }
-      if ((row.operation === childOperation) !== Schema.is(JobId)(row.member_of)) {
+      const child = row.operation === childOperation
+      if (
+        child !== Schema.is(JobId)(row.member_of) ||
+        (child && row.child_identity_ok !== true)
+      ) {
         return yield* artifactError()
       }
       if (row.phase === null) {
@@ -278,7 +316,8 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
       query
         .query(
           `SELECT j.*,r.phase,r.join_policy,r.publication_id,m.parent_job_id AS member_of,
-          floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now
+           ${matchesChildIdentity} AS child_identity_ok,
+           floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now
           FROM ${jobs} j LEFT JOIN ${roots} r ON r.parent_job_id=j.id
           LEFT JOIN ${members} m ON m.child_job_id=j.id WHERE j.id=$1`,
           [ownership.jobId]
@@ -299,8 +338,9 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
     expected: EncodedJobPayload | undefined
   ) {
     const [row] = yield* query.query(
-      `SELECT finalization_receipt,result_format,result_payload,result_projection
-        FROM ${members} WHERE child_job_id=$1 AND outcome=$2`,
+      `SELECT m.finalization_receipt,m.result_format,m.result_payload,m.result_projection
+        FROM ${members} m JOIN ${jobs} j ON j.id=m.child_job_id
+        WHERE m.child_job_id=$1 AND m.outcome=$2 AND ${matchesChildIdentity}`,
       [request.ownership.jobId, outcome]
     )
     if (row === undefined || row.finalization_receipt === null) {
@@ -349,7 +389,8 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
             CROSS JOIN observed
             LEFT JOIN ${members} own ON own.child_job_id=p.id
             LEFT JOIN LATERAL (
-              SELECT m.child_job_id,m.child_key,m.ordinal,m.outcome,m.result_required,
+               SELECT m.child_job_id,m.child_key,m.ordinal,m.outcome,m.result_required,
+                 ${matchesChildIdentity} AS member_identity_ok,
                 m.result_format,m.result_payload,m.result_projection,
                 j.state AS child_state,j.last_failure_code AS child_failure_code
               FROM ${members} m JOIN ${jobs} j ON j.id=m.child_job_id
@@ -386,6 +427,7 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
               const wantedResult =
                 member.outcome === "Completed" && member.result_required
               if (
+                !member.member_identity_ok ||
                 member.outcome !== member.state ||
                 wantedResult !== (row.result_format !== null)
               ) {
@@ -431,13 +473,14 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
   // The caller must take this lock before locking a linked child's row.
   const lockParent = Effect.fnUntraced(function* (
     query: TransactionQuery,
-    childId: JobId
+    childId: JobId,
+    expectedParent?: JobId
   ) {
     const id = yield* memberOf(query, childId)
-    if (id === undefined) {
+    if (id === undefined || (expectedParent !== undefined && id !== expectedParent)) {
       return undefined
     }
-    const job = yield* lockJob(query, id)
+    const job = yield* lockJob(query, id, expectedParent !== undefined)
     if (job === undefined) {
       return undefined
     }
@@ -453,10 +496,11 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
   ) =>
     query.query(
       `WITH candidates AS (
-         SELECT j.id FROM ${jobs} j WHERE j.state='Active' AND j.lease_expires_at <= $1 AND j.queue=$2 ${onlyFlow ? claimFilter : ""}
+         SELECT j.id FROM ${jobs} j
+           WHERE j.state='Active' AND j.lease_expires_at <= $1 AND j.queue=$2 ${onlyFlow ? claimFilter : ""}
            ORDER BY j.lease_expires_at,j.id LIMIT $3
-       ) SELECT c.id FROM candidates c LEFT JOIN ${members} m ON m.child_job_id=c.id
-         ORDER BY COALESCE(m.parent_job_id,c.id) COLLATE "C",c.id COLLATE "C"`,
+        ) SELECT c.id FROM candidates c LEFT JOIN ${members} m ON m.child_job_id=c.id
+          ORDER BY COALESCE(m.parent_job_id,c.id) COLLATE "C",c.id COLLATE "C"`,
       [cutoff, queue, limit]
     )
 
@@ -474,9 +518,10 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
       return yield* artifactError()
     }
     const updated = yield* query.query(
-      `UPDATE ${members} SET outcome=$3,result_format=$4::integer,result_payload=$5,result_projection=$6,finalization_receipt=$7
-        WHERE parent_job_id=$1 AND child_job_id=$2 AND outcome IS NULL
-          AND ($3 <> 'Completed' OR result_required = ($4::integer IS NOT NULL)) RETURNING child_job_id`,
+      `UPDATE ${members} m SET outcome=$3,result_format=$4::integer,result_payload=$5,result_projection=$6,finalization_receipt=$7
+        FROM ${jobs} j WHERE m.parent_job_id=$1 AND m.child_job_id=$2 AND m.outcome IS NULL
+          AND j.id=m.child_job_id AND ${matchesChildIdentity}
+          AND ($3 <> 'Completed' OR m.result_required = ($4::integer IS NOT NULL)) RETURNING m.child_job_id`,
       [
         id,
         childId,

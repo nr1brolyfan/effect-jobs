@@ -1515,6 +1515,43 @@
     ]
   },
   {
+    "subpath": "effect-jobs/PostgreSqlMixed",
+    "filename": "src/postgresql/PostgreSqlMixed.ts",
+    "sha256": "50855a6951b14e4a289688ffc38c2c5a0519d0bbdd7773b1fcc72cb6ac779e26",
+    "symbols": [
+      {
+        "name": "Handlers",
+        "kind": "type",
+        "category": "models",
+        "description": "Optional ordinary catalog and versioned flow installations. A worker\nneeds at least one route and a supported handler on each configured queue."
+      },
+      {
+        "name": "make",
+        "kind": "value",
+        "category": "constructors",
+        "description": "Validate an isolated PostgreSQL mapping with a qualified native PgClient, and\ncompose scoped producers, worker setup and inspection. The application owns the\nconnection pool, migrations and worker lifetime. No polling starts here."
+      },
+      {
+        "name": "migration",
+        "kind": "value",
+        "category": "operations",
+        "description": "Complete DDL for a fresh mixed mapping in an application-created schema.\nApply using the migration owner and grant the dedicated runtime login separately."
+      },
+      {
+        "name": "MixedReadinessError",
+        "kind": "value + type",
+        "category": "errors",
+        "description": "A required property of the mixed mapping or its configured roles did not match."
+      },
+      {
+        "name": "Options",
+        "kind": "type",
+        "category": "models",
+        "description": "Application-owned PostgreSQL client, explicit response budget and runtime login.\nThe role must have access to the fresh mixed mapping. Supply legacy logins to\nverify they have no access to that mapping."
+      }
+    ]
+  },
+  {
     "subpath": "effect-jobs/PostgreSqlTransaction",
     "filename": "src/postgresql/PostgreSqlTransaction.ts",
     "sha256": "f267602e3e2e70d556185179270a9f369dab008083717f3f05d4177035a69e13",

@@ -6,6 +6,11 @@ import { PostgreSqlConfigurationError } from "../PostgreSqlSchema.js"
 
 export type FlowRelations = Pick<ReturnType<typeof relations>, "roots" | "members">
 
+/** SQL predicate for the job (j) and membership (m) aliases. */
+export const matchesChildIdentity = `(j.operation='${childOperation}'
+  AND j.operation_id=m.parent_job_id
+  AND j.slot=('c' || length(m.alias)::text || '.' || m.alias || '.' || m.child_key))`
+
 /** Experimental relations for the isolated PostgreSQL slice, not a package export. */
 export const relations = (mapping: Schema.Tables) => {
   const checked = Schema.tables(mapping)

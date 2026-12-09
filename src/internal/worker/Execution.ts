@@ -120,7 +120,7 @@ const commitTransition = <E, A>(
 export const executionFor = <E, F>(
   store: JobStoreService<E>,
   claim: ClaimedJob,
-  find: HandlerLookup["find"],
+  find: NonNullable<HandlerLookup["findClaim"]>,
   supported: ReadonlyArray<JobAddress>,
   responseBudgetMillis: number,
   flow?: FlowRuntime<F>
@@ -224,7 +224,7 @@ export const executionFor = <E, F>(
       ) {
         return AttemptResult.Unsupported()
       }
-      const handler = find(catalog)
+      const handler = find(catalog, claim)
       if (handler === undefined) {
         return AttemptResult.Unsupported()
       }

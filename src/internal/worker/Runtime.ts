@@ -1,7 +1,7 @@
 /**
  * Constructs inert workers; finite drains and scoped polling start execution explicitly.
  */
-import { Cause, Effect, Schema, Semaphore } from "effect"
+import { Cause, Effect, Match, Schema, Semaphore } from "effect"
 import { JobAddress } from "../../JobIdentity.js"
 import { EpochMillis } from "../../JobPolicy.js"
 import { observe } from "../../JobTelemetry.js"
@@ -9,6 +9,7 @@ import { JobOwnership } from "../../JobLifecycle.js"
 import { addressKey, type FlowRuntime, type HandlerLookup } from "./Handler.js"
 import { JobPolicyIncompatible } from "../../JobContract.js"
 import {
+  ClaimContended,
   DispatchResult,
   JobWorkerConfigurationError,
   JobWorkerNotReady,
@@ -22,6 +23,8 @@ import type { RuntimeCapability } from "./Capability.js"
 export interface RuntimeOptions {
   readonly catalog: ReadonlyArray<{ readonly catalog: JobAddress }>
   readonly operationResponseBudgetMillis: number
+  /** Private opt-in for the indexed store, which distinguishes timeout before/after writing. */
+  readonly claimOwnsResponseBudget?: true
 }
 
 const unavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -157,7 +160,14 @@ export const makeWithHandlers = <E, R, F = never>(
             return Effect.void
           }
           phase = "Executing"
-          return executionFor(bound, claim, handlers.find, supported, budget, flow)
+          return executionFor(
+            bound,
+            claim,
+            handlers.findClaim ?? handlers.find,
+            supported,
+            budget,
+            flow
+          )
         }),
         release: Effect.suspend(() => {
           if (phase !== "BeforeExecution") {
@@ -194,56 +204,73 @@ export const makeWithHandlers = <E, R, F = never>(
           const supported = yield* supportedCatalog(queue)
           // Allocate when the Effect runs, not when it is constructed/reused.
           const token = yield* Effect.sync(() => globalThis.crypto.randomUUID())
-          const result = yield* bound
-            .claim({
-              queue,
-              supportedCatalog: supported,
-              leaseToken: token
-            })
-            .pipe(
-              Effect.timeoutOrElse({
-                duration: budget,
-                orElse: () => Effect.succeed({ _tag: "Unknown" as const })
-              }),
-              observe("claim", "dispatch")
-            )
-          if (result._tag === "Empty") {
-            return DispatchResult.Empty()
-          }
-          if (result._tag === "Claimed") {
-            return started(result.claim, token, supported)
-          }
-          const reconciled = yield* bound
-            .reconcileClaim(token)
-            .pipe(Effect.timeout(budget), observe("claim", "reconciliation"))
-          if (reconciled._tag === "Owned") {
-            return started(reconciled.claim, token, supported)
-          }
-          if (reconciled._tag === "InsufficientLease") {
-            if (
-              !Schema.is(JobOwnership)(reconciled.ownership) ||
-              reconciled.ownership.leaseToken !== token
-            ) {
-              return DispatchResult.Unresolved()
-            }
-            yield* release(reconciled.ownership)
-            // A confirmed release is not proof the queue is empty.
-            return DispatchResult.Unresolved()
-          }
-          return DispatchResult.Unresolved()
+          const claim = bound.claim({
+            queue,
+            supportedCatalog: supported,
+            leaseToken: token
+          })
+          const result = yield* (
+            options.claimOwnsResponseBudget === true
+              ? claim
+              : claim.pipe(
+                  Effect.timeoutOrElse({
+                    duration: budget,
+                    orElse: () => Effect.succeed({ _tag: "Unknown" as const })
+                  })
+                )
+          ).pipe(observe("claim", "dispatch"))
+          return yield* Match.value(result).pipe(
+            Match.tag("Empty", () => Effect.succeed(DispatchResult.Empty())),
+            Match.tag("Claimed", (result) =>
+              Effect.succeed(started(result.claim, token, supported))
+            ),
+            Match.tag("Unknown", () =>
+              Effect.gen(function* () {
+                const reconciled = yield* bound
+                  .reconcileClaim(token)
+                  .pipe(Effect.timeout(budget), observe("claim", "reconciliation"))
+                return yield* Match.value(reconciled).pipe(
+                  Match.tag("Owned", (result) =>
+                    Effect.succeed(started(result.claim, token, supported))
+                  ),
+                  Match.tag("InsufficientLease", (result) =>
+                    Schema.is(JobOwnership)(result.ownership) &&
+                    result.ownership.leaseToken === token
+                      ? // A confirmed release is not proof the queue is empty.
+                        release(result.ownership).pipe(
+                          Effect.as(DispatchResult.Unresolved())
+                        )
+                      : Effect.succeed(DispatchResult.Unresolved())
+                  ),
+                  Match.tag("NotOwned", "Unknown", () =>
+                    Effect.succeed(DispatchResult.Unresolved())
+                  ),
+                  Match.exhaustive
+                )
+              })
+            ),
+            Match.exhaustive
+          )
         }).pipe(
           Effect.catchCause(
             (
               cause
-            ): Effect.Effect<never, JobPolicyIncompatible | JobWorkerUnavailable> => {
+            ): Effect.Effect<
+              DispatchResult,
+              JobPolicyIncompatible | JobWorkerUnavailable
+            > => {
               const [reason] = cause.reasons
               if (
                 cause.reasons.length === 1 &&
                 reason !== undefined &&
-                Cause.isFailReason(reason) &&
-                reason.error instanceof JobPolicyIncompatible
+                Cause.isFailReason(reason)
               ) {
-                return Effect.fail(reason.error)
+                if (reason.error instanceof ClaimContended) {
+                  return Effect.succeed(DispatchResult.Contended())
+                }
+                if (reason.error instanceof JobPolicyIncompatible) {
+                  return Effect.fail(reason.error)
+                }
               }
               return Cause.hasInterrupts(cause)
                 ? Effect.interrupt

@@ -9,6 +9,7 @@ import type { JobFailure } from "../../JobFailure.js"
 import type { JobAddress } from "../../JobIdentity.js"
 import type { JobOwnership } from "../../JobLifecycle.js"
 import type {
+  ClaimedJob,
   FinalizationReconciliation,
   FinalizationRequest,
   FinalizationResult
@@ -80,4 +81,9 @@ export const addressKey = (address: JobAddress) =>
 export interface HandlerLookup {
   readonly immutable?: true
   readonly find: (catalog: JobAddress) => JobHandler | FlowHandler | undefined
+  /** Optional dispatch lookup for stores that return a persisted route with the claim. */
+  readonly findClaim?: (
+    catalog: JobAddress,
+    claim: ClaimedJob
+  ) => JobHandler | FlowHandler | undefined
 }

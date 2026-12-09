@@ -1,6 +1,10 @@
-import { randomUUID } from "node:crypto"
+// The native mixed fixture uses the pinned PgClient.
+// @effect-diagnostics unstableApiUsage:off
+import { randomBytes, randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
+import * as Pg from "@effect/sql-pg/PgClient"
 import {
   Context,
   DateTime,
@@ -8,9 +12,12 @@ import {
   Duration,
   Effect,
   Fiber,
+  Layer,
   Option,
+  Redacted,
   Schema
 } from "effect"
+import { TestClock } from "effect/testing"
 import {
   afterAll,
   afterEach,
@@ -34,14 +41,25 @@ import * as Queue from "../../src/JobQueue.js"
 import * as Retry from "../../src/JobRetryPolicy.js"
 import type { ClaimedJob } from "../../src/JobStore.js"
 import { JobWorker } from "../../src/JobWorker.js"
+import { installedHandlers } from "../../src/internal/flow/Handlers.js"
 import { makePlan, maximumChildren } from "../../src/internal/flow/Plan.js"
 import { bindResults, encodeResult, makeReader } from "../../src/internal/flow/Results.js"
+import { prepareRoot } from "../../src/internal/flow/Root.js"
+import { insertPreparing } from "../../src/internal/JobTransaction.js"
+import { WorkerCapability } from "../../src/internal/worker/Capability.js"
 import { drainWithOptions } from "../../src/internal/worker/Drain.js"
+import {
+  addressKey,
+  type FlowHandler,
+  type JobHandler
+} from "../../src/internal/worker/Handler.js"
 import { makeWithHandlers } from "../../src/internal/worker/Runtime.js"
 import * as Tables from "../../src/postgresql/PostgreSqlSchema.js"
 import * as PostgreSqlFlow from "../../src/postgresql/PostgreSqlFlow.js"
+import * as PostgreSqlJobs from "../../src/postgresql/PostgreSqlJobs.js"
 import {
   PostgreSqlApplication,
+  PostgreSqlFailure,
   PostgreSqlInvalidHandle
 } from "../../src/postgresql/PostgreSqlTransaction.js"
 import { makeHistoryWriter } from "../../src/postgresql/internal/AttemptHistory.js"
@@ -49,9 +67,24 @@ import * as Flow from "../../src/postgresql/internal/Flow.js"
 import * as FlowProducer from "../../src/postgresql/internal/FlowProducer.js"
 import { readyFlow } from "../../src/postgresql/internal/FlowReadiness.js"
 import * as FlowSchema from "../../src/postgresql/internal/FlowSchema.js"
+import {
+  claimedRoute,
+  makeMixedRouting,
+  mixedClaimAttempts,
+  routeKey,
+  type MixedRoute
+} from "../../src/postgresql/internal/MixedRouting.js"
+import * as MixedSchema from "../../src/postgresql/internal/MixedSchema.js"
+import * as MixedNative from "../../src/postgresql/internal/MixedNative.js"
+import * as MixedWorker from "../../src/postgresql/internal/MixedWorker.js"
+import { dbTimeSql } from "../../src/postgresql/internal/Rows.js"
 import { makeOperators } from "../../src/postgresql/internal/Operators.js"
 import { ready } from "../../src/postgresql/internal/Readiness.js"
-import { makeCleanup, makeStore } from "../../src/postgresql/internal/Store.js"
+import {
+  makeCleanup,
+  makeMixedStore,
+  makeStore
+} from "../../src/postgresql/internal/Store.js"
 import { readQualificationResource } from "../qualification/Resource.mjs"
 import * as App from "../qualification/d6-pg/ApplicationTransactions.js"
 import { Pool } from "../qualification/d6-pg/PgDriver.js"
@@ -69,6 +102,20 @@ const parentQueue = Effect.runSync(Queue.make("reports"))
 const childQueue = Effect.runSync(Queue.make("page"))
 const parent = Effect.runSync(Job.make({ name: "reports.build", payload: Schema.String }))
 const child = Effect.runSync(Job.make({ name: "reports.render", payload: Schema.String }))
+const rootRoute = {
+  _tag: "Root",
+  catalog: { queue: parentQueue.name, name: parent.name, version: parent.version }
+} satisfies MixedRoute
+const standaloneRoute = {
+  _tag: "Standalone",
+  catalog: { queue: childQueue.name, name: child.name, version: child.version }
+} satisfies MixedRoute
+const childRoute = {
+  _tag: "Child",
+  catalog: standaloneRoute.catalog,
+  parent: rootRoute.catalog,
+  alias: "render"
+} satisfies MixedRoute
 const producer = Effect.runSync(
   Producer.make("report.request").pipe(
     Producer.withSlot("build", parent, { queue: parentQueue })
@@ -95,6 +142,7 @@ describe.skipIf(resource === undefined)(
     let production: ReturnType<typeof FlowProducer.make>
     let flows: ReturnType<typeof Flow.make>
     let store: ReturnType<typeof makeStore>
+    let indexed: ReturnType<typeof makeMixedStore> | undefined
     let fault: App.CommitFault
 
     beforeAll(() => {
@@ -116,21 +164,37 @@ describe.skipIf(resource === undefined)(
         max: 4
       })
     })
-    beforeEach(async () => {
+    beforeEach(async (context) => {
       fault = undefined
       await pool.query(`CREATE SCHEMA "${mapping.schema}"`)
-      await pool.query(Tables.migration(mapping))
-      await pool.query(PostgreSqlFlow.migration(mapping))
+      const layout = context.task.name.startsWith("mixed ") ? "mixed" : undefined
+      if (layout === "mixed") {
+        await pool.query(MixedSchema.migration(mapping))
+      } else {
+        await pool.query(Tables.migration(mapping))
+        await pool.query(PostgreSqlFlow.migration(mapping))
+      }
       await pool.query(Tables.attemptHistoryMigration(mapping))
       const source = App.source(pool)
       application = Adapter.make(source)
-      production = FlowProducer.make(application, mapping, 100)
+      production = FlowProducer.make(application, mapping, 100, layout)
       const flowAdapter = Adapter.make(source, () => {
         const current = fault
         fault = undefined
         return current
       })
-      flows = Flow.make(flowAdapter, mapping, 100)
+      flows = Flow.make(flowAdapter, mapping, 100, layout)
+      indexed =
+        layout === "mixed"
+          ? makeMixedStore(
+              flowAdapter,
+              tables.jobs,
+              tables.payloads,
+              100,
+              flows,
+              makeMixedRouting(tables, [rootRoute, standaloneRoute, childRoute])
+            )
+          : undefined
       store = makeStore(
         flowAdapter,
         tables.jobs,
@@ -149,7 +213,7 @@ describe.skipIf(resource === undefined)(
 
     const claim = (queue: string, name: string) =>
       Effect.runPromise(
-        store.claim({
+        (indexed ?? store).claim({
           queue,
           supportedCatalog: [{ queue, name, version: 1 }],
           leaseToken: randomUUID()
@@ -670,6 +734,2045 @@ describe.skipIf(resource === undefined)(
         outcomes: ["Completed"]
       })
     })
+
+    test("mixed runtime shares a queue and worker across standalone jobs and two parent versions", async () => {
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const entered = yield* Deferred.make<void>()
+          const release = yield* Deferred.make<void>()
+          const calls: Array<string> = []
+          const claimReceipts: Array<string> = []
+          const settlementReceipts: Array<string> = []
+          const catalog = {
+            queue: childQueue.name,
+            name: child.name,
+            version: child.version
+          }
+          const record = Effect.fnUntraced(function* (label: string) {
+            calls.push(label)
+            if (calls.length === 1) {
+              yield* Deferred.succeed(entered, undefined)
+              yield* Deferred.await(release)
+            }
+          })
+          const standalone = {
+            route: { _tag: "Standalone", catalog } satisfies MixedRoute,
+            handler: {
+              catalog,
+              execute: (bytes) =>
+                decodeJobPayload(child.payload, bytes).pipe(
+                  Effect.flatMap((payload) => record(`standalone:${payload}`))
+                )
+            } satisfies JobHandler
+          }
+          const entries: Array<{
+            readonly route: MixedRoute
+            readonly handler: JobHandler | FlowHandler
+          }> = [standalone]
+          const roots = yield* Effect.forEach([1, 2], (version) =>
+            Effect.gen(function* () {
+              const definition = yield* JobFlow.make({
+                name: parent.name,
+                version,
+                payload: parent.payload,
+                children: {
+                  render: { job: child, queue: childQueue, result: Schema.Int }
+                }
+              })
+              const handlers = yield* JobFlow.handlers(definition, parentQueue, {
+                fanOut: (parentInput, plan) =>
+                  Effect.succeed([
+                    plan.group("render", [{ key: "page", payload: parentInput.payload }])
+                  ]),
+                collect: (_input, results) =>
+                  results.page({ child: "render", limit: 1 }).pipe(
+                    Effect.tap((page) =>
+                      Effect.sync(() => {
+                        expect(page.entries).toMatchObject([
+                          { _tag: "Completed", result: version }
+                        ])
+                      })
+                    ),
+                    Effect.asVoid
+                  ),
+                children: {
+                  render: (childInput) =>
+                    record(`child-v${version}:${childInput.payload}`).pipe(
+                      Effect.tap(() =>
+                        Effect.sync(() => {
+                          if (version === 2) {
+                            fault = "after-durable"
+                          }
+                        })
+                      ),
+                      Effect.as(version)
+                    )
+                }
+              })
+              const installed = installedHandlers(handlers)
+              const rootHandler = installed?.handlers[0]
+              const childHandler = installed?.handlers[1]
+              if (
+                installed === undefined ||
+                rootHandler === undefined ||
+                childHandler === undefined
+              ) {
+                return yield* Effect.die("expected one root and one child handler")
+              }
+              entries.push(
+                {
+                  route: { _tag: "Root", catalog: installed.parent },
+                  handler: rootHandler
+                },
+                {
+                  route: {
+                    _tag: "Child",
+                    catalog,
+                    parent: installed.parent,
+                    alias: "render"
+                  },
+                  handler: childHandler
+                }
+              )
+              const root = yield* production.withTransaction(
+                { name: definition.name, version, join: definition.join },
+                (tx) =>
+                  insertPreparing(
+                    tx,
+                    prepareRoot(definition, {
+                      operation: "report.mixed",
+                      operationId: `v${version}`,
+                      queue: parentQueue,
+                      payload: `page-v${version}`
+                    })
+                  )
+              )
+              return root.jobId
+            })
+          )
+          const adapter = Adapter.make(App.source(pool), () => {
+            const current = fault
+            fault = undefined
+            return current
+          })
+          const flow = Flow.make(adapter, mapping, 250, "mixed")
+          let loseClaim = false
+          const build = (selected: ReadonlyArray<(typeof entries)[number]>) => {
+            const byRoute = new Map(
+              selected.map((entry) => [routeKey(entry.route), entry.handler])
+            )
+            const byAddress = new Map(
+              selected.map((entry) => [addressKey(entry.handler.catalog), entry.handler])
+            )
+            const mixed = makeMixedRouting(
+              tables,
+              selected.map((entry) => entry.route)
+            )
+            const storage = makeMixedStore(
+              adapter,
+              tables.jobs,
+              tables.payloads,
+              250,
+              flow,
+              mixed
+            )
+            return makeWithHandlers(
+              {
+                ...storage,
+                claim: (request) =>
+                  Effect.suspend(() => {
+                    if (loseClaim) {
+                      loseClaim = false
+                      fault = "after-durable"
+                    }
+                    return storage.claim(request)
+                  }),
+                reconcileClaim: (token) =>
+                  storage.reconcileClaim(token).pipe(
+                    Effect.tap((result) =>
+                      Effect.sync(() => {
+                        claimReceipts.push(result._tag)
+                      })
+                    )
+                  )
+              },
+              {
+                catalog: [...byAddress.values()],
+                operationResponseBudgetMillis: 250,
+                claimOwnsResponseBudget: true
+              },
+              {
+                immutable: true,
+                find: (address) => byAddress.get(addressKey(address)),
+                findClaim: (address, claim) => {
+                  const route = claimedRoute(claim)
+                  return route !== undefined &&
+                    addressKey(route.catalog) === addressKey(address)
+                    ? byRoute.get(routeKey(route))
+                    : undefined
+                }
+              },
+              {
+                ...flow,
+                finalizeResult: storage.finalize,
+                reconcileResult: (request, result) =>
+                  storage.reconcileFinalization(request, result).pipe(
+                    Effect.tap((reconciled) =>
+                      Effect.sync(() => {
+                        settlementReceipts.push(reconciled._tag)
+                      })
+                    )
+                  )
+              }
+            )
+          }
+          const worker = yield* build(entries)
+          const standaloneOnly = yield* build([standalone])
+          const drain = (
+            runtime: typeof worker,
+            queue: typeof parentQueue | typeof childQueue,
+            limit: number
+          ) =>
+            drainWithOptions({
+              queue,
+              localConcurrency: 1,
+              claimLimitPerRun: limit,
+              recoveryLimitPerRun: 1
+            }).pipe(Effect.provideService(JobWorker, runtime))
+          expect(yield* drain(worker, parentQueue, 2)).toMatchObject({ claimed: 2 })
+          const jobs = () =>
+            pool
+              .query(
+                `SELECT id,state,lease_token,lifecycle_version FROM ${tables.jobs} WHERE queue=$1 ORDER BY id`,
+                [childQueue.name]
+              )
+              .then((result) => result.rows)
+          const before = yield* Effect.promise(jobs)
+          expect(before).toHaveLength(2)
+          expect(yield* drain(standaloneOnly, childQueue, 1)).toMatchObject({
+            _tag: "Idle",
+            claimed: 0
+          })
+          expect(yield* Effect.promise(jobs)).toEqual(before)
+          const standaloneProducer = yield* Producer.make("report.mixed-standalone").pipe(
+            Producer.withSlot("render", child, { queue: childQueue })
+          )
+          yield* production.withTransaction(undefined, (tx) =>
+            standaloneProducer.enqueueInTransaction(tx, {
+              slot: "render",
+              operationId: "standalone",
+              payload: "page-ordinary",
+              availableAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z")
+            })
+          )
+          loseClaim = true
+          const running = yield* Effect.forkChild(drain(worker, childQueue, 3))
+          yield* Deferred.await(entered).pipe(Effect.timeout("3 seconds"))
+          expect(calls).toEqual(["standalone:page-ordinary"])
+          const sem = yield* worker[WorkerCapability].permits({
+            queue: childQueue,
+            localConcurrency: 1
+          })
+          expect(yield* sem.withPermitsIfAvailable(1)(Effect.void)).toEqual(Option.none())
+          expect(
+            (yield* Effect.promise(jobs)).filter((row) => row.state === "Active")
+          ).toHaveLength(1)
+          yield* Deferred.succeed(release, undefined)
+          expect(yield* Fiber.join(running)).toMatchObject({ claimed: 3 })
+          expect([...calls].sort()).toEqual([
+            "child-v1:page-v1",
+            "child-v2:page-v2",
+            "standalone:page-ordinary"
+          ])
+          expect(claimReceipts).toEqual(["Owned"])
+          expect(settlementReceipts).toEqual(["Applied"])
+          expect(yield* drain(worker, parentQueue, 2)).toMatchObject({ claimed: 2 })
+          for (const root of roots) {
+            expect(yield* Effect.promise(() => state(root))).toMatchObject({
+              state: "Completed",
+              outcomes: ["Completed"]
+            })
+          }
+        })
+      )
+    })
+
+    test("mixed recovery scopes expiry selection before the limit and seals only its last child", async () => {
+      const root = await start("allSucceeded", 1)
+      await Effect.runPromise((await root.make()).write)
+      const linked = await claimOne(childQueue.name, child.name)
+      const standaloneProducer = await Effect.runPromise(
+        Producer.make("report.recover-ordinary").pipe(
+          Producer.withSlot("render", child, { queue: childQueue })
+        )
+      )
+      const ordinary = await Effect.runPromise(
+        production.withTransaction(undefined, (tx) =>
+          standaloneProducer.enqueueInTransaction(tx, {
+            slot: "render",
+            operationId: "ordinary",
+            payload: "standalone"
+          })
+        )
+      )
+      expect((await claimOne(childQueue.name, child.name)).ownership.jobId).toBe(
+        ordinary.jobId
+      )
+      const childId = linked.ownership.jobId
+      // The unsupported child sorts first and is already at its stall limit.
+      await pool.query(
+        `UPDATE ${tables.jobs} SET lease_expires_at=1,stalled_count=$2 WHERE id=$1`,
+        [childId, defaultPolicy.maxStalledCount]
+      )
+      await pool.query(`UPDATE ${tables.jobs} SET lease_expires_at=2 WHERE id=$1`, [
+        ordinary.jobId
+      ])
+      const read = async (id: string) =>
+        (
+          await pool.query(
+            `SELECT state,lease_token,lease_expires_at,stalled_count::int,attempts_made::int,lifecycle_version
+         FROM ${tables.jobs} WHERE id=$1`,
+            [id]
+          )
+        ).rows[0]
+      const before = await read(childId)
+      const catalog = { queue: childQueue.name, name: child.name, version: child.version }
+      const recover = (route: MixedRoute, adapter = application) =>
+        Effect.runPromise(
+          makeMixedStore(
+            adapter,
+            tables.jobs,
+            tables.payloads,
+            100,
+            flows,
+            makeMixedRouting(tables, [route])
+          ).recoverExpired(childQueue.name, 1)
+        )
+
+      expect(await recover({ _tag: "Standalone", catalog })).toBe(1)
+      expect(await read(childId)).toEqual(before)
+      expect(await read(ordinary.jobId)).toMatchObject({
+        state: "Pending",
+        lease_token: null,
+        stalled_count: 1,
+        attempts_made: 0
+      })
+      expect(await state(root.id)).toMatchObject({
+        phase: "WaitingChildren",
+        outcomes: [null]
+      })
+
+      const lostAck = Adapter.make(App.source(pool), () => "after-durable")
+      await expect(recover(childRoute, lostAck)).rejects.toMatchObject({
+        _tag: "PostgreSqlFailure",
+        commitKnowledge: "Unknown"
+      })
+      expect(await read(childId)).toMatchObject({
+        state: "Dead",
+        lease_token: null,
+        stalled_count: defaultPolicy.maxStalledCount + 1,
+        attempts_made: 0
+      })
+      expect(await state(root.id)).toMatchObject({
+        phase: "JoinFailed",
+        state: "Dead",
+        outcomes: ["Dead"]
+      })
+      expect(await recover(childRoute)).toBe(0)
+    })
+
+    test("mixed retired child route preserves pending, retrying and expired work until restored", async () => {
+      const root = await start("allSucceeded", 3)
+      await Effect.runPromise((await root.make()).write)
+      const full = indexed!
+      const expired = await claimOne(childQueue.name, child.name)
+      const retrying = await claimOne(childQueue.name, child.name)
+      expect(
+        await Effect.runPromise(
+          full.finalize(
+            input(retrying, Lifecycle.JobFinalizations.Retry({ code: codes.rejected }))
+          )
+        )
+      ).toMatchObject({ _tag: "Applied" })
+      await pool.query(`UPDATE ${tables.jobs} SET lease_expires_at=1 WHERE id=$1`, [
+        expired.ownership.jobId
+      ])
+      await pool.query(
+        `UPDATE ${tables.jobs} SET available_at=1 WHERE id IN (SELECT child_job_id FROM ${tables.members})`
+      )
+      const children = async () =>
+        (
+          await pool.query(
+            `SELECT m.child_job_id,m.outcome,j.state,j.attempts_made,j.stalled_count,
+               j.lifecycle_version,j.available_at,j.lease_token,j.lease_expires_at
+             FROM ${tables.members} m JOIN ${tables.jobs} j ON j.id=m.child_job_id
+             ORDER BY m.ordinal`
+          )
+        ).rows
+      const before = await children()
+      expect(before).toHaveLength(3)
+      expect(before.map((row) => row.state)).toEqual(
+        expect.arrayContaining(["Active", "Pending", "RetryScheduled"])
+      )
+      const rootBefore = await state(root.id)
+      const enqueue = await Effect.runPromise(
+        Producer.make("report.retired-route").pipe(
+          Producer.withSlot("render", child, { queue: childQueue })
+        )
+      )
+      const standalone = await Effect.runPromise(
+        production.withTransaction(undefined, (tx) =>
+          enqueue.enqueueInTransaction(tx, {
+            slot: "render",
+            operationId: "still-installed",
+            payload: "standalone",
+            availableAt: DateTime.makeUnsafe(2)
+          })
+        )
+      )
+      const reduced = makeMixedStore(
+        application,
+        tables.jobs,
+        tables.payloads,
+        250,
+        flows,
+        makeMixedRouting(tables, [standaloneRoute])
+      )
+      const claimReduced = () =>
+        Effect.runPromise(
+          reduced.claim({
+            queue: childQueue.name,
+            supportedCatalog: [standaloneRoute.catalog],
+            leaseToken: randomUUID()
+          })
+        )
+      expect(await Effect.runPromise(reduced.recoverExpired(childQueue.name, 1))).toBe(0)
+      expect(await claimReduced()).toMatchObject({
+        _tag: "Claimed",
+        claim: { ownership: { jobId: standalone.jobId } }
+      })
+      expect(await claimReduced()).toMatchObject({ _tag: "Empty" })
+      expect(await children()).toEqual(before)
+      expect(await state(root.id)).toEqual(rootBefore)
+
+      expect(await Effect.runPromise(full.recoverExpired(childQueue.name, 1))).toBe(1)
+      const completed = new Set<string>()
+      for (const _ of before) {
+        const claimed = await claimOne(childQueue.name, child.name)
+        expect(claimedRoute(claimed)).toEqual(childRoute)
+        expect(await Effect.runPromise(full.finalize(input(claimed)))).toMatchObject({
+          _tag: "Applied"
+        })
+        completed.add(claimed.ownership.jobId)
+      }
+      expect(completed).toEqual(new Set(before.map((row) => row.child_job_id)))
+      expect(await state(root.id)).toMatchObject({
+        state: "Pending",
+        phase: "Collect",
+        outcomes: ["Completed", "Completed", "Completed"]
+      })
+    })
+
+    test.each([1, mixedClaimAttempts])(
+      "mixed claim selects valid work past %i corrupt route hints",
+      async (corruptCount) => {
+        const root = await start("allSettled", corruptCount + 1)
+        await Effect.runPromise((await root.make()).write)
+        const members = await pool.query(
+          `SELECT child_job_id FROM ${tables.members} ORDER BY ordinal`
+        )
+        const healthy = members.rows.at(-1)?.child_job_id
+        expect(healthy).toBeDefined()
+        // The persisted route still indexes these jobs as "render"; the edge no
+        // longer attests to that route. Place the valid child after all mismatches.
+        await pool.query(
+          `UPDATE ${tables.members} SET alias='different' WHERE ordinal < $1`,
+          [corruptCount]
+        )
+        await pool.query(
+          `UPDATE ${tables.jobs} j SET available_at=m.ordinal+1
+           FROM ${tables.members} m WHERE m.child_job_id=j.id`
+        )
+        const storage = makeMixedStore(
+          application,
+          tables.jobs,
+          tables.payloads,
+          250,
+          flows,
+          makeMixedRouting(tables, [childRoute])
+        )
+        const leaseToken = randomUUID()
+        const claimed = await Effect.runPromise(
+          storage.claim({
+            queue: childQueue.name,
+            supportedCatalog: [childRoute.catalog],
+            leaseToken
+          })
+        )
+        expect(claimed).toMatchObject({
+          _tag: "Claimed",
+          claim: { ownership: { jobId: healthy, leaseToken } }
+        })
+        expect(
+          await Effect.runPromise(
+            storage.claim({
+              queue: childQueue.name,
+              supportedCatalog: [childRoute.catalog],
+              leaseToken: randomUUID()
+            })
+          )
+        ).toMatchObject({ _tag: "Empty" })
+        expect(
+          (
+            await pool.query(
+              `SELECT j.state,j.lease_token,j.lifecycle_version::int AS version,
+                 j.available_at::int AS available_at,m.outcome
+             FROM ${tables.jobs} j JOIN ${tables.members} m ON m.child_job_id=j.id
+             WHERE m.ordinal < $1 ORDER BY m.ordinal`,
+              [corruptCount]
+            )
+          ).rows
+        ).toEqual(
+          Array.from({ length: corruptCount }, (_, ordinal) => ({
+            state: "Pending",
+            lease_token: null,
+            version: 0,
+            available_at: ordinal + 1,
+            outcome: null
+          }))
+        )
+        expect(await state(root.id)).toMatchObject({
+          state: "WaitingChildren",
+          phase: "WaitingChildren",
+          outcomes: Array.from({ length: corruptCount + 1 }, () => null)
+        })
+      }
+    )
+
+    test("mixed recovery skips a corrupt expired child ahead of valid work at limit one", async () => {
+      const root = await start("allSettled", 2)
+      await Effect.runPromise((await root.make()).write)
+      const corrupt = await claimOne(childQueue.name, child.name)
+      const healthy = await claimOne(childQueue.name, child.name)
+      await pool.query(
+        `UPDATE ${tables.members} SET alias='different' WHERE child_job_id=$1`,
+        [corrupt.ownership.jobId]
+      )
+      await pool.query(
+        `UPDATE ${tables.jobs} SET lease_expires_at=CASE WHEN id=$1 THEN 1 ELSE 2 END WHERE id IN ($1,$2)`,
+        [corrupt.ownership.jobId, healthy.ownership.jobId]
+      )
+      expect(await Effect.runPromise(indexed!.recoverExpired(childQueue.name, 1))).toBe(1)
+      const [old, recovered] = (
+        await pool.query(
+          `SELECT state,lease_token,stalled_count::int FROM ${tables.jobs}
+           WHERE id IN ($1,$2) ORDER BY id=$1 DESC`,
+          [corrupt.ownership.jobId, healthy.ownership.jobId]
+        )
+      ).rows
+      expect(old).toEqual({
+        state: "Active",
+        lease_token: corrupt.ownership.leaseToken,
+        stalled_count: 0
+      })
+      expect(recovered).toEqual({ state: "Pending", lease_token: null, stalled_count: 1 })
+      expect(await state(root.id)).toMatchObject({
+        phase: "WaitingChildren",
+        outcomes: [null, null]
+      })
+    })
+
+    test("mixed contention never reconciles or reports idle, and concurrent claims lease distinct jobs", async () => {
+      const enqueue = await Effect.runPromise(
+        Producer.make("report.contention").pipe(
+          Producer.withSlot("render", child, { queue: childQueue })
+        )
+      )
+      const ids = await Effect.runPromise(
+        Effect.forEach(
+          Array.from({ length: mixedClaimAttempts + 2 }, (_, index) => index),
+          (index) =>
+            production
+              .withTransaction(undefined, (tx) =>
+                enqueue.enqueueInTransaction(tx, {
+                  slot: "render",
+                  operationId: String(index),
+                  payload: "work",
+                  availableAt: DateTime.makeUnsafe(100 + index)
+                })
+              )
+              .pipe(Effect.map((result) => result.jobId))
+        )
+      )
+      const storage = indexed!
+      const budget = 100
+      let reconciliations = 0
+      let executions = 0
+      const worker = await Effect.runPromise(
+        makeWithHandlers(
+          {
+            ...storage,
+            reconcileClaim: (token) =>
+              Effect.suspend(() => {
+                reconciliations++
+                return storage.reconcileClaim(token)
+              })
+          },
+          {
+            catalog: [standaloneRoute],
+            operationResponseBudgetMillis: budget,
+            claimOwnsResponseBudget: true
+          },
+          {
+            immutable: true,
+            find: (catalog) => ({
+              catalog,
+              execute: () =>
+                Effect.sync(() => {
+                  executions++
+                })
+            })
+          }
+        )
+      )
+      const drain = () =>
+        Effect.runPromise(
+          drainWithOptions({
+            queue: childQueue,
+            localConcurrency: 1,
+            claimLimitPerRun: 1,
+            recoveryLimitPerRun: 1
+          }).pipe(Effect.provideService(JobWorker, worker))
+        )
+      const blocker = await pool.connect()
+      try {
+        await blocker.query("BEGIN")
+        await blocker.query(
+          `SELECT id FROM ${tables.jobs} WHERE id=ANY($1::text[]) FOR UPDATE`,
+          [ids.slice(0, mixedClaimAttempts)]
+        )
+        expect(await drain()).toMatchObject({
+          _tag: "Backoff",
+          phase: "claim",
+          claimed: 0
+        })
+        expect({ reconciliations, executions }).toEqual({
+          reconciliations: 0,
+          executions: 0
+        })
+        expect(
+          (
+            await pool.query(
+              `SELECT state,lease_token,lifecycle_version FROM ${tables.jobs}`
+            )
+          ).rows.every(
+            (row) =>
+              row.state === "Pending" &&
+              row.lease_token === null &&
+              Number(row.lifecycle_version) === 0
+          )
+        ).toBe(true)
+      } finally {
+        await blocker.query("ROLLBACK")
+        blocker.release()
+      }
+      const collision = await pool.connect()
+      const left = randomUUID()
+      const right = randomUUID()
+      const request = (leaseToken: string) => ({
+        queue: childQueue.name,
+        supportedCatalog: [standaloneRoute.catalog],
+        leaseToken
+      })
+      try {
+        await collision.query("BEGIN")
+        await collision.query(`SELECT id FROM ${tables.jobs} WHERE id=$1 FOR UPDATE`, [
+          ids[0]
+        ])
+        const claims = await Promise.all(
+          [left, right].map((token) => Effect.runPromise(storage.claim(request(token))))
+        )
+        const actual = claims
+          .flatMap((result) =>
+            result._tag === "Claimed" ? [result.claim.ownership.jobId] : []
+          )
+          .sort()
+        expect(actual).toEqual(ids.slice(1, 3).sort())
+        expect(
+          (
+            await pool.query(
+              `SELECT lease_token FROM ${tables.jobs} WHERE state='Active' ORDER BY lease_token`
+            )
+          ).rows
+        ).toEqual([left, right].sort().map((token) => ({ lease_token: token })))
+        for (const token of [left, right]) {
+          const observed = await Effect.runPromise(storage.reconcileClaim(token))
+          expect(observed._tag === "Owned" && claimedRoute(observed.claim)).toEqual(
+            standaloneRoute
+          )
+        }
+      } finally {
+        await collision.query("ROLLBACK")
+        collision.release()
+      }
+    })
+
+    test("mixed rejects stale previews and false route hints before leasing or recovering", async () => {
+      const root = await start("allSettled", 2)
+      await Effect.runPromise((await root.make()).write)
+      const [old, next] = (
+        await pool.query(
+          `SELECT child_job_id AS id FROM ${tables.members} ORDER BY ordinal`
+        )
+      ).rows
+      const now = Number(
+        (
+          await pool.query(
+            "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now"
+          )
+        ).rows[0].now
+      )
+      await pool.query(`UPDATE ${tables.jobs} SET available_at=1 WHERE id=$1`, [old.id])
+      // Pause the real statement after the candidate has been read, before LockRows.
+      // An update on a second session must invalidate the fixed candidate in this snapshot.
+      let gated = false
+      const observed: typeof application = {
+        ...application,
+        ownedTransaction: (body) =>
+          application.ownedTransaction((query) =>
+            body({
+              query: (sql, params) =>
+                Effect.suspend(() => {
+                  if (!gated && sql.includes("FROM candidate c JOIN")) {
+                    gated = true
+                    return query.query(
+                      sql.replace(
+                        "FROM candidate c JOIN",
+                        "FROM (SELECT candidate.*,pg_advisory_xact_lock(7303191) FROM candidate) c JOIN"
+                      ),
+                      params
+                    )
+                  }
+                  return query.query(sql, params)
+                })
+            })
+          )
+      }
+      const selection = makeMixedRouting(tables, [childRoute])
+      const indexed = makeMixedStore(
+        observed,
+        tables.jobs,
+        tables.payloads,
+        2_000,
+        flows,
+        selection
+      )
+      const claimChild = (storage: typeof indexed) =>
+        Effect.runPromise(
+          storage.claim({
+            queue: childQueue.name,
+            supportedCatalog: [childRoute.catalog],
+            leaseToken: randomUUID()
+          })
+        )
+      const gate = await pool.connect()
+      await gate.query("SELECT pg_advisory_lock(7303191)")
+      const claiming = Effect.runPromiseExit(
+        indexed.claim({
+          queue: childQueue.name,
+          supportedCatalog: [childRoute.catalog],
+          leaseToken: randomUUID()
+        })
+      )
+      try {
+        const deadline = performance.now() + 1_000
+        for (;;) {
+          const waiting = await gate.query(`SELECT 1 FROM pg_locks
+            WHERE locktype='advisory' AND classid=0 AND objid=7303191 AND objsubid=1 AND NOT granted`)
+          if (waiting.rowCount !== 0) {
+            break
+          }
+          expect(performance.now()).toBeLessThan(deadline)
+          await delay(5)
+        }
+        await gate.query(
+          `UPDATE ${tables.jobs} SET lifecycle_version=lifecycle_version+1 WHERE id=$1`,
+          [old.id]
+        )
+      } finally {
+        await gate.query("SELECT pg_advisory_unlock(7303191)")
+        gate.release()
+      }
+      const exit = await claiming
+      if (exit._tag === "Failure") {
+        throw new Error("expected the next candidate to be claimable", {
+          cause: exit.cause
+        })
+      }
+      const result = exit.value
+      expect(result._tag === "Claimed" && result.claim.ownership.jobId).toBe(next.id)
+      expect(
+        (
+          await pool.query(
+            `SELECT state,lease_token,lifecycle_version FROM ${tables.jobs} WHERE id=$1`,
+            [old.id]
+          )
+        ).rows[0]
+      ).toMatchObject({ state: "Pending", lease_token: null, lifecycle_version: "1" })
+      await pool.query(`UPDATE ${tables.jobs} SET available_at=$2 WHERE id=$1`, [
+        old.id,
+        now + 60_000
+      ])
+
+      const valid = makeMixedStore(
+        application,
+        tables.jobs,
+        tables.payloads,
+        250,
+        flows,
+        selection
+      )
+      if (result._tag !== "Claimed") {
+        throw new Error("expected a linked lease")
+      }
+      const retryNotBefore = now + 90_000
+      expect(
+        await Effect.runPromise(
+          valid.finalize(
+            input(
+              result.claim,
+              Lifecycle.JobFinalizations.Retry({
+                code: codes.rejected,
+                retryNotBefore
+              })
+            )
+          )
+        )
+      ).toMatchObject({ _tag: "Applied" })
+      expect(
+        (
+          await pool.query(
+            `SELECT state,available_at,mixed_route_key FROM ${tables.jobs} WHERE id=$1`,
+            [next.id]
+          )
+        ).rows[0]
+      ).toMatchObject({
+        state: "RetryScheduled",
+        available_at: String(retryNotBefore),
+        mixed_route_key: childRoute
+      })
+      expect(await claimChild(valid)).toMatchObject({ _tag: "Empty" })
+
+      const falseRoute = {
+        ...childRoute,
+        parent: { ...childRoute.parent, version: 2 }
+      } satisfies MixedRoute
+      await expect(
+        pool.query(`UPDATE ${tables.jobs} SET mixed_route_key=$2 WHERE id=$1`, [
+          old.id,
+          routeKey(falseRoute)
+        ])
+      ).rejects.toMatchObject({ code: "23514" })
+      // Privileged fixture deliberately installs a structurally valid but untrue hint.
+      await pool.query(`ALTER TABLE ${tables.jobs} DISABLE TRIGGER mixed_route_immutable`)
+      await pool.query(
+        `UPDATE ${tables.jobs} SET mixed_route_key=$2,available_at=1 WHERE id=$1`,
+        [old.id, routeKey(falseRoute)]
+      )
+      await pool.query(`ALTER TABLE ${tables.jobs} ENABLE TRIGGER mixed_route_immutable`)
+      const foreign = makeMixedStore(
+        application,
+        tables.jobs,
+        tables.payloads,
+        250,
+        flows,
+        makeMixedRouting(tables, [falseRoute])
+      )
+      expect(await claimChild(foreign)).toMatchObject({ _tag: "Empty" })
+      await pool.query(
+        `UPDATE ${tables.jobs} SET state='Active',lease_token=$2,lease_expires_at=1 WHERE id=$1`,
+        [old.id, randomUUID()]
+      )
+      expect(await Effect.runPromise(foreign.recoverExpired(childQueue.name, 1))).toBe(0)
+      expect(await Effect.runPromise(valid.recoverExpired(childQueue.name, 1))).toBe(0)
+      expect(await state(root.id)).toMatchObject({
+        phase: "WaitingChildren",
+        outcomes: [null, null]
+      })
+    })
+
+    test.each(["allSettled", "allSucceeded"] as const)(
+      "mixed quarantines unreadable linked policy and seals the last edge for %s",
+      async (joinPolicy) => {
+        const root = await start(joinPolicy, 2, true)
+        await Effect.runPromise((await root.make()).write)
+        const [bad, healthy] = (
+          await pool.query(
+            `SELECT child_job_id AS id FROM ${tables.members} WHERE parent_job_id=$1 ORDER BY ordinal`,
+            [root.id]
+          )
+        ).rows
+        await pool.query(
+          `UPDATE ${tables.jobs} SET policy='{}',available_at=1 WHERE id=$1`,
+          [bad.id]
+        )
+
+        const leased = await claimOne(childQueue.name, child.name)
+        expect(leased.ownership.jobId).toBe(healthy.id)
+        expect(await state(root.id)).toMatchObject({
+          state: "WaitingChildren",
+          phase: "WaitingChildren",
+          outcomes: ["Isolated", null]
+        })
+        expect(
+          (
+            await pool.query(
+              `SELECT j.state,j.lease_token,j.attempts_made,m.outcome,m.result_payload,m.finalization_receipt
+           FROM ${tables.jobs} j JOIN ${tables.members} m ON m.child_job_id=j.id WHERE j.id=$1`,
+              [bad.id]
+            )
+          ).rows
+        ).toEqual([
+          {
+            state: "Isolated",
+            lease_token: null,
+            attempts_made: "0",
+            outcome: "Isolated",
+            result_payload: null,
+            finalization_receipt: null
+          }
+        ])
+
+        await Effect.runPromise(
+          indexed!.finalize(
+            input(
+              leased,
+              Lifecycle.JobFinalizations.Dead({
+                code: codes.rejected
+              })
+            )
+          )
+        )
+        if (joinPolicy === "allSettled") {
+          expect(await state(root.id)).toMatchObject({
+            state: "Pending",
+            phase: "Collect",
+            outcomes: ["Isolated", "Dead"]
+          })
+          const storage = indexed!
+          const collected: Array<string> = []
+          const worker = await Effect.runPromise(
+            makeWithHandlers(
+              storage,
+              {
+                catalog: [rootRoute],
+                operationResponseBudgetMillis: 100,
+                claimOwnsResponseBudget: true
+              },
+              {
+                immutable: true,
+                find: (catalog): FlowHandler => ({
+                  catalog,
+                  fanOut: () => Effect.die("unexpected repeat fan-out"),
+                  collect: (_bytes, context) =>
+                    Effect.sync(() => {
+                      collected.push(context.jobId)
+                    })
+                })
+              },
+              {
+                ...flows,
+                finalizeResult: storage.finalize,
+                reconcileResult: storage.reconcileFinalization
+              }
+            )
+          )
+          expect(
+            await Effect.runPromise(
+              drainWithOptions({
+                queue: parentQueue,
+                localConcurrency: 1,
+                claimLimitPerRun: 1,
+                recoveryLimitPerRun: 1
+              }).pipe(Effect.provideService(JobWorker, worker))
+            )
+          ).toMatchObject({ claimed: 1 })
+          expect(collected).toEqual([root.id])
+          expect(await state(root.id)).toMatchObject({
+            state: "Completed",
+            phase: "Collect",
+            outcomes: ["Isolated", "Dead"]
+          })
+        } else {
+          expect(await state(root.id)).toMatchObject({
+            state: "Dead",
+            phase: "JoinFailed",
+            outcomes: ["Isolated", "Dead"]
+          })
+          expect(await claim(parentQueue.name, parent.name)).toMatchObject({
+            _tag: "Empty"
+          })
+        }
+      }
+    )
+
+    test.each(["allSettled", "allSucceeded"] as const)(
+      "mixed last-child quarantine rolls back on settlement failure and rejects an inconsistent edge for %s",
+      async (joinPolicy) => {
+        const root = await start(joinPolicy, 1)
+        await Effect.runPromise((await root.make()).write)
+        const [edge] = (
+          await pool.query(`SELECT child_job_id AS id FROM ${tables.members}`)
+        ).rows
+        await pool.query(`UPDATE ${tables.jobs} SET policy='{}' WHERE id=$1`, [edge.id])
+        const readChild = async () =>
+          (
+            await pool.query(
+              `SELECT state,lease_token,lifecycle_version FROM ${tables.jobs} WHERE id=$1`,
+              [edge.id]
+            )
+          ).rows[0]
+        const before = await readChild()
+        const waiting = await state(root.id)
+
+        await pool.query(
+          `UPDATE ${tables.members} SET child_key='wrong' WHERE child_job_id=$1`,
+          [edge.id]
+        )
+        await expect(claim(childQueue.name, child.name)).rejects.toMatchObject({
+          _tag: "JobStoreProtocolError",
+          reason: "invalid-artifact"
+        })
+        expect(await readChild()).toEqual(before)
+        expect(await state(root.id)).toEqual(waiting)
+        await pool.query(
+          `UPDATE ${tables.members} SET child_key='0' WHERE child_job_id=$1`,
+          [edge.id]
+        )
+
+        await pool.query(`ALTER TABLE ${tables.members} ADD CONSTRAINT fixture_reject_isolated
+        CHECK (outcome IS DISTINCT FROM 'Isolated')`)
+        await expect(claim(childQueue.name, child.name)).rejects.toMatchObject({
+          _tag: "PostgreSqlFailure",
+          commitKnowledge: "NotCommitted"
+        })
+        expect(await readChild()).toEqual(before)
+        expect(await state(root.id)).toEqual(waiting)
+
+        await pool.query(
+          `ALTER TABLE ${tables.members} DROP CONSTRAINT fixture_reject_isolated`
+        )
+        expect(await claim(childQueue.name, child.name)).toMatchObject({ _tag: "Empty" })
+        expect(await readChild()).toMatchObject({ state: "Isolated", lease_token: null })
+        expect(await state(root.id)).toMatchObject(
+          joinPolicy === "allSettled"
+            ? { state: "Pending", phase: "Collect", outcomes: ["Isolated"] }
+            : { state: "Dead", phase: "JoinFailed", outcomes: ["Isolated"] }
+        )
+      }
+    )
+
+    test("mixed rechecks the linked quarantine cause after releasing the claim lock", async () => {
+      const root = await start("allSettled", 1)
+      await Effect.runPromise((await root.make()).write)
+      const [childRow] = (
+        await pool.query(
+          `SELECT j.id,j.policy FROM ${tables.jobs} j JOIN ${tables.members} m ON m.child_job_id=j.id`
+        )
+      ).rows
+      await pool.query(`UPDATE ${tables.jobs} SET policy='{}' WHERE id=$1`, [childRow.id])
+      let repaired = false
+      const repairing: typeof application = {
+        ...application,
+        ownedTransaction: (body) =>
+          application.ownedTransaction((query) =>
+            body({
+              query: (sql, params) =>
+                query.query(sql, params).pipe(
+                  Effect.tap(() =>
+                    Effect.promise(async () => {
+                      if (!repaired && sql.startsWith("SELECT parent_job_id FROM")) {
+                        // NOWAIT also detects a child lock leaking from the first transaction.
+                        const repair = await pool.connect()
+                        try {
+                          await repair.query("BEGIN")
+                          await repair.query(
+                            `SELECT id FROM ${tables.jobs} WHERE id=$1 FOR UPDATE NOWAIT`,
+                            [childRow.id]
+                          )
+                          await repair.query(
+                            `UPDATE ${tables.jobs} SET policy=$2 WHERE id=$1`,
+                            [childRow.id, childRow.policy]
+                          )
+                          await repair.query("COMMIT")
+                          repaired = true
+                        } finally {
+                          await repair.query("ROLLBACK")
+                          repair.release()
+                        }
+                      }
+                    })
+                  )
+                )
+            })
+          )
+      }
+      const storage = makeMixedStore(
+        repairing,
+        tables.jobs,
+        tables.payloads,
+        250,
+        flows,
+        makeMixedRouting(tables, [childRoute])
+      )
+      await expect(
+        Effect.runPromise(
+          storage.claim({
+            queue: childQueue.name,
+            supportedCatalog: [childRoute.catalog],
+            leaseToken: randomUUID()
+          })
+        )
+      ).rejects.toMatchObject({ _tag: "ClaimContended" })
+      expect(repaired).toBe(true)
+      expect(await state(root.id)).toMatchObject({
+        state: "WaitingChildren",
+        outcomes: [null]
+      })
+      expect((await claimOne(childQueue.name, child.name)).ownership.jobId).toBe(
+        childRow.id
+      )
+    })
+
+    test("mixed claim retries after exhausting its attempt limit on confirmed quarantines", async () => {
+      const enqueue = await Effect.runPromise(
+        Producer.make("report.quarantine").pipe(
+          Producer.withSlot("render", child, { queue: childQueue })
+        )
+      )
+      const ready = await Effect.runPromise(
+        Effect.forEach(
+          Array.from({ length: mixedClaimAttempts + 1 }, (_, index) => index),
+          (index) =>
+            production.withTransaction(undefined, (tx) =>
+              enqueue.enqueueInTransaction(tx, {
+                slot: "render",
+                operationId: String(index),
+                payload: "standalone",
+                availableAt: DateTime.makeUnsafe(index + 1)
+              })
+            )
+        )
+      )
+      const badIds = ready.slice(0, mixedClaimAttempts).map((job) => job.jobId)
+      await pool.query(`UPDATE ${tables.jobs} SET policy='{}' WHERE id=ANY($1::text[])`, [
+        badIds
+      ])
+      const storage = makeMixedStore(
+        application,
+        tables.jobs,
+        tables.payloads,
+        2_000,
+        flows,
+        makeMixedRouting(tables, [standaloneRoute])
+      )
+      const claimReady = () =>
+        Effect.runPromise(
+          storage.claim({
+            queue: childQueue.name,
+            supportedCatalog: [standaloneRoute.catalog],
+            leaseToken: randomUUID()
+          })
+        )
+      await expect(claimReady()).rejects.toMatchObject({ _tag: "ClaimContended" })
+      const isolated = await pool.query(
+        `SELECT id FROM ${tables.jobs} WHERE state='Isolated' AND lease_token IS NULL`
+      )
+      expect(new Set(isolated.rows.map((row) => row.id))).toEqual(new Set(badIds))
+      expect(await claimReady()).toMatchObject({
+        _tag: "Claimed",
+        claim: { ownership: { jobId: ready.at(-1)?.jobId } }
+      })
+    })
+
+    test("mixed timeout before standalone quarantine never reconciles a lease", async () => {
+      const standalone = await Effect.runPromise(
+        production.withTransaction(undefined, (tx) =>
+          producer.enqueueInTransaction(tx, request(randomUUID()))
+        )
+      )
+      await pool.query(`UPDATE ${tables.jobs} SET policy='{}' WHERE id=$1`, [
+        standalone.jobId
+      ])
+      const catalog = rootRoute.catalog
+      const routes = makeMixedRouting(tables, [{ _tag: "Standalone", catalog }])
+      const claimRequest = {
+        queue: catalog.queue,
+        supportedCatalog: [catalog],
+        leaseToken: randomUUID()
+      }
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const entered = yield* Deferred.make<void>()
+          let writes = 0
+          let reconciliations = 0
+          const delayed: typeof application = {
+            ...application,
+            ownedTransaction: (body) =>
+              application.ownedTransaction((query) =>
+                body({
+                  query: (sql, params) =>
+                    Effect.suspend(() => {
+                      if (sql.startsWith("SELECT parent_job_id FROM")) {
+                        return Deferred.succeed(entered, undefined).pipe(
+                          Effect.andThen(Effect.never)
+                        )
+                      }
+                      if (sql.startsWith("UPDATE ")) {
+                        writes++
+                      }
+                      if (sql.includes("WHERE j.lease_token=$1")) {
+                        reconciliations++
+                      }
+                      return query.query(sql, params)
+                    })
+                })
+              )
+          }
+          const storage = makeMixedStore(
+            delayed,
+            tables.jobs,
+            tables.payloads,
+            100,
+            flows,
+            routes
+          )
+          const worker = yield* makeWithHandlers(
+            storage,
+            {
+              catalog: [{ catalog }],
+              operationResponseBudgetMillis: 100,
+              claimOwnsResponseBudget: true
+            },
+            {
+              immutable: true,
+              find: () => ({
+                catalog,
+                execute: () => expect.unreachable("quarantined job dispatched")
+              })
+            }
+          )
+          const running = yield* Effect.forkChild(
+            drainWithOptions(
+              {
+                queue: parentQueue,
+                localConcurrency: 1,
+                claimLimitPerRun: 1,
+                recoveryLimitPerRun: 1
+              },
+              { recover: false }
+            ).pipe(Effect.provideService(JobWorker, worker))
+          )
+          yield* Deferred.await(entered)
+          yield* TestClock.adjust(100)
+          expect(yield* Fiber.join(running)).toMatchObject({
+            _tag: "Backoff",
+            phase: "claim",
+            claimed: 0
+          })
+          expect({ writes, reconciliations }).toEqual({ writes: 0, reconciliations: 0 })
+        }).pipe(Effect.provide(TestClock.layer()))
+      )
+      expect(
+        (
+          await pool.query(`SELECT state,lease_token FROM ${tables.jobs} WHERE id=$1`, [
+            standalone.jobId
+          ])
+        ).rows
+      ).toEqual([{ state: "Pending", lease_token: null }])
+      const lostAck = Adapter.make(App.source(pool), () => "after-durable")
+      const storage = makeMixedStore(
+        lostAck,
+        tables.jobs,
+        tables.payloads,
+        100,
+        flows,
+        routes
+      )
+      expect(await Effect.runPromise(storage.claim(claimRequest))).toMatchObject({
+        _tag: "Unknown"
+      })
+      expect(
+        (
+          await pool.query(`SELECT state,lease_token FROM ${tables.jobs} WHERE id=$1`, [
+            standalone.jobId
+          ])
+        ).rows
+      ).toEqual([{ state: "Isolated", lease_token: null }])
+    })
+
+    test("mixed locks only the winner across overlapping root and standalone catalogs", async () => {
+      const root = await enqueueRoot("allSettled")
+      const ordinary = await Effect.runPromise(
+        production.withTransaction(undefined, (tx) =>
+          producer.enqueueInTransaction(tx, {
+            ...request(randomUUID()),
+            availableAt: DateTime.makeUnsafe(1)
+          })
+        )
+      )
+      const ordinaryRoute = {
+        _tag: "Standalone",
+        catalog: rootRoute.catalog
+      } satisfies MixedRoute
+      const routing = makeMixedRouting(tables, [rootRoute, ordinaryRoute])
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const winnerLocked = yield* Deferred.make<void>()
+          const finish = yield* Deferred.make<void>()
+          const observed: typeof application = {
+            ...application,
+            ownedTransaction: (body) =>
+              application.ownedTransaction((query) =>
+                body({
+                  query: (sql, params) =>
+                    query
+                      .query(sql, params)
+                      .pipe(
+                        Effect.tap((rows) =>
+                          sql.includes("FOR UPDATE OF j SKIP LOCKED") &&
+                          rows[0]?.id === ordinary.jobId
+                            ? Deferred.succeed(winnerLocked, undefined).pipe(
+                                Effect.andThen(Deferred.await(finish))
+                              )
+                            : Effect.void
+                        )
+                      )
+                })
+              )
+          }
+          const claiming = makeMixedStore(
+            observed,
+            tables.jobs,
+            tables.payloads,
+            100,
+            flows,
+            routing
+          )
+          const request = {
+            queue: parentQueue.name,
+            supportedCatalog: [rootRoute.catalog],
+            leaseToken: randomUUID()
+          }
+          const running = yield* Effect.forkChild(claiming.claim(request))
+          yield* Deferred.await(winnerLocked).pipe(Effect.timeout("3 seconds"))
+          const free = yield* Effect.promise(() =>
+            pool.query(
+              `SELECT id FROM ${tables.jobs}
+          WHERE id=ANY($1::text[]) FOR UPDATE SKIP LOCKED`,
+              [[root, ordinary.jobId]]
+            )
+          )
+          expect(free.rows).toEqual([{ id: root }])
+          yield* Deferred.succeed(finish, undefined)
+          const claimed = yield* Fiber.join(running)
+          expect(claimed._tag === "Claimed" && claimedRoute(claimed.claim)).toEqual(
+            ordinaryRoute
+          )
+        }).pipe(Effect.provide(TestClock.layer()))
+      )
+    })
+
+    test("mixed uses one response budget across attempts and reconciles only a possible write", async () => {
+      const root = await enqueueRoot("allSettled")
+      const routes = makeMixedRouting(tables, [rootRoute])
+      const claimRequest = {
+        queue: parentQueue.name,
+        supportedCatalog: [rootRoute.catalog],
+        leaseToken: randomUUID()
+      }
+      const blocker = await pool.connect()
+      try {
+        await blocker.query("BEGIN")
+        await blocker.query(`SELECT id FROM ${tables.jobs} WHERE id=$1 FOR UPDATE`, [
+          root
+        ])
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const first = yield* Deferred.make<void>()
+            const resume = yield* Deferred.make<void>()
+            const second = yield* Deferred.make<void>()
+            let previews = 0
+            const delayed: typeof application = {
+              ...application,
+              ownedTransaction: (body) =>
+                application.ownedTransaction((query) =>
+                  body({
+                    query: (sql, params) =>
+                      Effect.suspend(() => {
+                        const read = query.query(sql, params)
+                        if (!sql.includes("SELECT head.* FROM cutoff")) {
+                          return read
+                        }
+                        previews++
+                        return previews === 1
+                          ? read.pipe(
+                              Effect.tap(() =>
+                                Deferred.succeed(first, undefined).pipe(
+                                  Effect.andThen(Deferred.await(resume))
+                                )
+                              )
+                            )
+                          : Deferred.succeed(second, undefined).pipe(
+                              Effect.andThen(Effect.never)
+                            )
+                      })
+                  })
+                )
+            }
+            const storage = makeMixedStore(
+              delayed,
+              tables.jobs,
+              tables.payloads,
+              100,
+              flows,
+              routes
+            )
+            const running = yield* Effect.forkChild(
+              Effect.result(storage.claim(claimRequest))
+            )
+            yield* Deferred.await(first)
+            yield* TestClock.adjust(60)
+            yield* Deferred.succeed(resume, undefined)
+            yield* Deferred.await(second)
+            yield* TestClock.adjust(40)
+            expect(yield* Fiber.join(running)).toMatchObject({
+              _tag: "Failure",
+              failure: { _tag: "ClaimContended" }
+            })
+            expect(previews).toBe(2)
+          }).pipe(Effect.provide(TestClock.layer()))
+        )
+        expect(await state(root)).toMatchObject({
+          state: "Pending",
+          lease_token: null,
+          version: 0
+        })
+      } finally {
+        await blocker.query("ROLLBACK")
+        blocker.release()
+      }
+
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const committed = yield* Deferred.make<void>()
+          const delayedAck: typeof application = {
+            ...application,
+            ownedTransaction: (body) =>
+              application
+                .ownedTransaction(body)
+                .pipe(
+                  Effect.tap(() =>
+                    Deferred.succeed(committed, undefined).pipe(
+                      Effect.andThen(Effect.never)
+                    )
+                  )
+                )
+          }
+          const storage = makeMixedStore(
+            delayedAck,
+            tables.jobs,
+            tables.payloads,
+            100,
+            flows,
+            routes
+          )
+          const running = yield* Effect.forkChild(storage.claim(claimRequest))
+          yield* Deferred.await(committed)
+          yield* TestClock.adjust(100)
+          expect(yield* Fiber.join(running)).toMatchObject({ _tag: "Unknown" })
+          const fresh = makeMixedStore(
+            application,
+            tables.jobs,
+            tables.payloads,
+            100,
+            flows,
+            routes
+          )
+          const reconciled = yield* fresh.reconcileClaim(claimRequest.leaseToken)
+          expect(reconciled).toMatchObject({
+            _tag: "Owned",
+            claim: { ownership: { jobId: root, leaseToken: claimRequest.leaseToken } }
+          })
+          expect(reconciled._tag === "Owned" && claimedRoute(reconciled.claim)).toEqual(
+            rootRoute
+          )
+        }).pipe(Effect.provide(TestClock.layer()))
+      )
+    })
+
+    test.each(["fresh", "insufficient", "failed", "timeout", "lost-ack"] as const)(
+      "mixed native claim observations preserve lease evidence when %s",
+      async (mode) => {
+        const budget = 250
+        const leasePolicy = await Effect.runPromise(
+          Policy.make({
+            attemptTimeout: Duration.seconds(30),
+            leaseDuration: Duration.millis(30_280)
+          })
+        )
+        const root = await Effect.runPromise(
+          production.withTransaction(binding("allSettled"), (tx) =>
+            producer.enqueueInTransaction(tx, {
+              ...request(randomUUID()),
+              ...(mode === "insufficient" ? { policy: leasePolicy } : {})
+            })
+          )
+        )
+        const claimRequest = {
+          queue: parentQueue.name,
+          supportedCatalog: [rootRoute.catalog],
+          leaseToken: randomUUID()
+        }
+        const password = pool.options.password
+        if (typeof password !== "string") {
+          throw new Error("expected a disposable PostgreSQL fixture password")
+        }
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const client = yield* Pg.PgClient
+            const native = MixedNative.make({
+              client,
+              operationTimeout: Duration.seconds(2)
+            })
+            const entered = yield* Deferred.make<void>()
+            let transactions = 0
+            let clockReads = 0
+            const tokenReads: Array<unknown> = []
+            const readClaimObservation: typeof native.readClaimObservation = (
+              text,
+              params
+            ) =>
+              Effect.gen(function* () {
+                if (text !== dbTimeSql) {
+                  expect(text).toContain("WHERE j.lease_token=$1")
+                  expect(params).toHaveLength(1)
+                  tokenReads.push(params?.[0])
+                  return yield* native.readClaimObservation(text, params)
+                }
+                clockReads++
+                const [observed] = (yield* Effect.promise(() =>
+                  pool.query(
+                    `SELECT state,lease_token,lease_expires_at::float8 AS expiry FROM ${tables.jobs} WHERE id=$1`,
+                    [root.jobId]
+                  )
+                )).rows
+                // This is a separate connection: provisional writes cannot pass the check.
+                expect(observed).toMatchObject({
+                  state: "Active",
+                  lease_token: claimRequest.leaseToken
+                })
+                if (mode === "insufficient") {
+                  const belowReserveAt =
+                    observed.expiry - leasePolicy.attemptTimeoutMillis - budget + 1
+                  yield* Effect.promise(() =>
+                    pool.query(
+                      "SELECT pg_sleep(GREATEST(0, ($1::float8 - floor(extract(epoch FROM clock_timestamp()) * 1000)) / 1000.0))",
+                      [belowReserveAt]
+                    )
+                  )
+                }
+                if (mode === "failed") {
+                  return yield* new PostgreSqlFailure({ commitKnowledge: "NotCommitted" })
+                }
+                if (mode === "timeout") {
+                  yield* Deferred.succeed(entered, undefined)
+                  return yield* Effect.never
+                }
+                return yield* native.readClaimObservation(text, params)
+              })
+            const storage = makeMixedStore(
+              {
+                ...native,
+                readClaimObservation,
+                ownedTransaction: (body) =>
+                  Effect.gen(function* () {
+                    transactions++
+                    const committed = yield* native.ownedTransaction(body)
+                    if (mode === "lost-ack") {
+                      return yield* new PostgreSqlFailure({ commitKnowledge: "Unknown" })
+                    }
+                    return committed
+                  })
+              },
+              tables.jobs,
+              tables.payloads,
+              budget,
+              Flow.make(native, mapping, budget, "mixed"),
+              makeMixedRouting(tables, [rootRoute])
+            )
+            const running = yield* Effect.forkChild(storage.claim(claimRequest))
+            if (mode === "timeout") {
+              yield* Deferred.await(entered)
+              yield* TestClock.adjust(budget)
+            }
+            const result = yield* Fiber.join(running)
+            expect(clockReads).toBe(mode === "lost-ack" ? 0 : 1)
+            expect(transactions).toBe(1)
+            if (mode === "fresh") {
+              expect(result).toMatchObject({
+                _tag: "Claimed",
+                claim: {
+                  ownership: {
+                    jobId: root.jobId,
+                    leaseToken: claimRequest.leaseToken
+                  }
+                }
+              })
+              const ambient = yield* client.withTransaction(
+                Effect.result(storage.reconcileClaim(claimRequest.leaseToken))
+              )
+              expect(ambient).toMatchObject({
+                _tag: "Failure",
+                failure: { _tag: "PostgreSqlInvalidHandle", reason: "active-transaction" }
+              })
+              const missing = randomUUID()
+              expect(yield* storage.reconcileClaim(missing)).toMatchObject({
+                _tag: "NotOwned"
+              })
+              expect(tokenReads).toEqual([claimRequest.leaseToken, missing])
+              const unsupported = makeMixedStore(
+                native,
+                tables.jobs,
+                tables.payloads,
+                budget,
+                Flow.make(native, mapping, budget, "mixed"),
+                makeMixedRouting(tables, [
+                  { _tag: "Standalone", catalog: rootRoute.catalog }
+                ])
+              )
+              expect(
+                yield* Effect.result(unsupported.reconcileClaim(claimRequest.leaseToken))
+              ).toMatchObject({
+                _tag: "Failure",
+                failure: { _tag: "JobStoreProtocolError", reason: "invalid-artifact" }
+              })
+            } else {
+              expect(result).toMatchObject({ _tag: "Unknown" })
+            }
+            const reconciled = yield* storage.reconcileClaim(claimRequest.leaseToken)
+            expect(reconciled).toMatchObject(
+              mode === "insufficient"
+                ? {
+                    _tag: "InsufficientLease",
+                    ownership: { jobId: root.jobId, leaseToken: claimRequest.leaseToken }
+                  }
+                : {
+                    _tag: "Owned",
+                    claim: {
+                      ownership: {
+                        jobId: root.jobId,
+                        leaseToken: claimRequest.leaseToken
+                      }
+                    }
+                  }
+            )
+            expect(transactions).toBe(1)
+            expect(tokenReads.at(-1)).toBe(claimRequest.leaseToken)
+            expect(tokenReads).toHaveLength(mode === "fresh" ? 3 : 1)
+            if (reconciled._tag === "Owned") {
+              expect(claimedRoute(reconciled.claim)).toEqual(rootRoute)
+            }
+          }).pipe(
+            Effect.provide(
+              Layer.merge(
+                Pg.layer({
+                  host: pool.options.host,
+                  port: pool.options.port,
+                  username: pool.options.user,
+                  database: pool.options.database,
+                  password: Redacted.make(password),
+                  maxConnections: 2,
+                  connectTimeout: "2 seconds",
+                  startupParameters: { statement_timeout: "2000" }
+                }),
+                TestClock.layer()
+              )
+            )
+          )
+        )
+      }
+    )
+
+    test.each([
+      {
+        check: "route-column",
+        ddl: `ALTER TABLE ${tables.jobs} ALTER COLUMN mixed_route_key DROP NOT NULL`
+      },
+      {
+        check: "route-constraint",
+        ddl: `ALTER TABLE ${tables.jobs} DROP CONSTRAINT "${Tables.indexPrefix(mapping)}_mix_route"`
+      },
+      {
+        check: "route-trigger",
+        ddl: `ALTER TABLE ${tables.jobs} DISABLE TRIGGER mixed_route_immutable`
+      },
+      {
+        check: "route-trigger",
+        ddl: `CREATE OR REPLACE FUNCTION ${MixedSchema.routeGuard(mapping)}() RETURNS trigger LANGUAGE plpgsql
+        AS $$ BEGIN RETURN NEW; END $$`
+      },
+      {
+        check: "due-index",
+        ddl: `DROP INDEX "${mapping.schema}"."${Tables.indexPrefix(mapping)}_mix_due";
+        CREATE INDEX "${Tables.indexPrefix(mapping)}_mix_due"
+        ON ${tables.jobs} (queue,mixed_route_key,available_at,id) WHERE state='Pending'`
+      },
+      {
+        check: "expiry-index",
+        ddl: `DROP INDEX "${mapping.schema}"."${Tables.indexPrefix(mapping)}_mix_exp";
+        CREATE INDEX "${Tables.indexPrefix(mapping)}_mix_exp"
+        ON ${tables.jobs} (queue,mixed_route_key,lease_expires_at DESC,id) WHERE state='Active'`
+      }
+    ] as const)("mixed startup rejects incompatible $check", async (fixture) => {
+      const root = await enqueueRoot("allSettled")
+      const before = await state(root)
+      await pool.query(fixture.ddl)
+      await expect(
+        Effect.runPromise(
+          MixedWorker.make(application, {
+            mapping,
+            roles: { runtimeRole: "not_reached" },
+            operationResponseBudgetMillis: 250,
+            queues: [{ queue: parentQueue }],
+            entries: [
+              {
+                route: rootRoute,
+                handler: {
+                  catalog: rootRoute.catalog,
+                  fanOut: () => Effect.succeed([]),
+                  collect: () => Effect.void
+                }
+              }
+            ]
+          })
+        )
+      ).rejects.toMatchObject({ _tag: "MixedReadinessError", check: fixture.check })
+      expect(await state(root)).toEqual(before)
+    })
+
+    test("mixed mapping is rejected by the flow-only public runtime", async () => {
+      await expect(makePublic()).rejects.toMatchObject({
+        _tag: "PostgreSqlFailure",
+        readiness: { check: "flow" }
+      })
+    })
+
+    test("mixed mapping fences a connected legacy worker; readiness alone does not", async () => {
+      const suffix = randomBytes(6).toString("hex")
+      const legacyMapping = Tables.tables({ ...mapping, schema: `flow_legacy_${suffix}` })
+      const legacyTables = FlowSchema.relations(legacyMapping)
+      const legacyRole = `flow_old_${suffix}`
+      const modernRole = `flow_new_${suffix}`
+      const createdRoles: Array<string> = []
+      const runtimePools: Array<Pool> = []
+      const connect = async (role: string, schema: string) => {
+        const password = randomBytes(24).toString("hex")
+        await pool.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'
+          NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`)
+        createdRoles.push(role)
+        await pool.query(`GRANT USAGE ON SCHEMA "${schema}" TO ${role};
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "${schema}" TO ${role}`)
+        const runtimePool = new Pool({
+          ...pool.options,
+          user: role,
+          password,
+          max: 1,
+          idleTimeoutMillis: 0
+        })
+        runtimePools.push(runtimePool)
+        return runtimePool
+      }
+      await pool.query(`CREATE SCHEMA "${legacyMapping.schema}"`)
+      try {
+        await pool.query(Tables.migration(legacyMapping))
+        const legacyPool = await connect(legacyRole, legacyMapping.schema)
+        const modernPool = await connect(modernRole, mapping.schema)
+        const legacySource = App.source(legacyPool)
+        const legacyAdapter = Adapter.make(legacySource)
+        const modernAdapter = Adapter.make(App.source(modernPool))
+        const pid = async () =>
+          (await legacyPool.query("SELECT pg_backend_pid() AS pid")).rows[0].pid
+        const originalPid = await pid()
+        const budget = { operationResponseBudget: Duration.millis(250) }
+        const ordinary = (options: Tables.Tables) =>
+          Effect.runPromise(
+            PostgreSqlJobs.make({ ...options, ...budget }).pipe(
+              Effect.provideService(PostgreSqlApplication, legacyAdapter)
+            )
+          )
+        const flowRuntime = (options: Tables.Tables, adapter: Adapter.FixtureAdapter) =>
+          Effect.runPromise(
+            PostgreSqlFlow.make({ ...options, ...budget }).pipe(
+              Effect.provideService(PostgreSqlApplication, adapter)
+            )
+          )
+        const catalog = {
+          queue: parentQueue.name,
+          name: parent.name,
+          version: parent.version
+        }
+        const received: Array<string> = []
+        const legacyDrain = async (jobs: PostgreSqlJobs.Service) => {
+          const worker = await Effect.runPromise(
+            makeWithHandlers(
+              jobs.store,
+              { catalog: [{ catalog }], operationResponseBudgetMillis: 250 },
+              {
+                immutable: true,
+                find: () => ({
+                  catalog,
+                  execute: (bytes) =>
+                    decodeJobPayload(parent.payload, bytes).pipe(
+                      Effect.flatMap((payload) =>
+                        Effect.sync(() => {
+                          received.push(payload)
+                        })
+                      )
+                    )
+                })
+              }
+            )
+          )
+          return () =>
+            Effect.runPromise(
+              drainWithOptions({
+                queue: parentQueue,
+                localConcurrency: 1,
+                recoveryLimitPerRun: 1,
+                claimLimitPerRun: 1
+              }).pipe(Effect.provideService(JobWorker, worker))
+            )
+        }
+        const legacy = await ordinary(legacyMapping)
+        await Effect.runPromise(legacy.ready)
+        const drainLegacy = await legacyDrain(legacy)
+        await Effect.runPromise(
+          legacy.withTransaction((tx) =>
+            producer.enqueueInTransaction(tx, {
+              slot: "build",
+              operationId: "before-migration",
+              payload: "standalone"
+            })
+          )
+        )
+        expect(await drainLegacy()).toMatchObject({ claimed: 1 })
+        expect(received).toEqual(["standalone"])
+
+        const definition = await Effect.runPromise(
+          JobFlow.make({
+            name: parent.name,
+            payload: parent.payload,
+            children: {}
+          })
+        )
+        const enqueue = (
+          flow: Awaited<ReturnType<typeof flowRuntime>>,
+          payload: string
+        ) =>
+          Effect.runPromise(
+            flow.withTransaction(definition, (insert) =>
+              insert({
+                operation: "report.fence",
+                operationId: payload,
+                queue: parentQueue,
+                payload
+              })
+            )
+          )
+        // Negative control: ordinary grants survived the in-place schema change.
+        await pool.query(PostgreSqlFlow.migration(legacyMapping))
+        const unfenced = await enqueue(
+          await flowRuntime(legacyMapping, application),
+          "unfenced"
+        )
+        expect(await drainLegacy()).toMatchObject({ claimed: 1 })
+        expect(legacySource.counters.pids.at(-1)).toBe(originalPid)
+        expect(received).toEqual(["standalone", "unfenced"])
+        expect(
+          (
+            await pool.query(
+              `SELECT j.state,r.phase FROM ${legacyTables.jobs} j
+          JOIN ${legacyTables.roots} r ON r.parent_job_id=j.id WHERE j.id=$1`,
+              [unfenced.jobId]
+            )
+          ).rows
+        ).toEqual([{ state: "Completed", phase: "FanOut" }])
+
+        const modern = FlowProducer.make(modernAdapter, mapping, 250, "mixed")
+        const isolated = await Effect.runPromise(
+          modern.withTransaction(binding("allSettled"), (tx) =>
+            insertPreparing(
+              tx,
+              prepareRoot(definition, {
+                operation: "report.fence",
+                operationId: "isolated",
+                queue: parentQueue,
+                payload: "isolated"
+              })
+            )
+          )
+        )
+        // Check the raw SQLSTATE on the already connected backend. Pool.query
+        // and the transaction adapter discard errored clients on release.
+        const connected = await legacyPool.connect()
+        try {
+          expect(
+            (await connected.query("SELECT pg_backend_pid() AS pid")).rows[0].pid
+          ).toBe(originalPid)
+          await expect(
+            connected.query(`UPDATE ${tables.jobs} SET available_at=1 WHERE id=$1`, [
+              isolated.jobId
+            ])
+          ).rejects.toMatchObject({ code: "42501" })
+        } finally {
+          connected.release()
+        }
+        const wrongMapping = await legacyDrain(await ordinary(mapping))
+        expect(await wrongMapping()).toMatchObject({ _tag: "Backoff", claimed: 0 })
+        expect(legacySource.counters.pids.at(-1)).toBe(originalPid)
+        await expect(Effect.runPromise(legacy.ready)).rejects.toMatchObject({
+          readiness: { check: "operator-lineage-and-state" }
+        })
+        expect(received).toEqual(["standalone", "unfenced"])
+        expect(await state(isolated.jobId)).toMatchObject({
+          state: "Pending",
+          phase: "FanOut",
+          attempts: 0,
+          lease_token: null
+        })
+
+        const handlers = await Effect.runPromise(
+          JobFlow.handlers(definition, parentQueue, {
+            fanOut: () => Effect.succeed([]),
+            children: {},
+            collect: () => Effect.void
+          })
+        )
+        const handler = installedHandlers(handlers)?.handlers[0]
+        if (handler === undefined) {
+          throw new Error("expected a root handler")
+        }
+        const options = {
+          mapping,
+          roles: { runtimeRole: modernRole, legacyRoles: [legacyRole] },
+          operationResponseBudgetMillis: 250,
+          queues: [{ queue: parentQueue }],
+          entries: [{ route: rootRoute, handler }]
+        }
+        const boot = (adapter = modernAdapter, layout = mapping) =>
+          Effect.runPromise(MixedWorker.make(adapter, { ...options, mapping: layout }))
+        await expect(boot(modernAdapter, legacyMapping)).rejects.toMatchObject({
+          _tag: "MixedReadinessError",
+          check: "route-column"
+        })
+        await expect(boot(legacyAdapter)).rejects.toMatchObject({
+          _tag: "MixedReadinessError",
+          check: "runtime-role"
+        })
+        await expect(boot(application)).rejects.toMatchObject({
+          _tag: "MixedReadinessError",
+          check: "runtime-role"
+        })
+        await pool.query(`REVOKE UPDATE ON ${tables.members} FROM ${modernRole}`)
+        await expect(boot()).rejects.toMatchObject({
+          _tag: "MixedReadinessError",
+          check: "runtime-role"
+        })
+        await pool.query(`GRANT UPDATE ON ${tables.members} TO ${modernRole}`)
+        await pool.query(`GRANT TRUNCATE ON ${tables.jobs} TO ${modernRole}`)
+        await expect(boot()).rejects.toMatchObject({
+          _tag: "MixedReadinessError",
+          check: "runtime-role"
+        })
+        await pool.query(`REVOKE TRUNCATE ON ${tables.jobs} FROM ${modernRole}`)
+        await pool.query(
+          `GRANT SET ON PARAMETER session_replication_role TO ${modernRole}`
+        )
+        await expect(boot()).rejects.toMatchObject({
+          _tag: "MixedReadinessError",
+          check: "runtime-role"
+        })
+        await pool.query(
+          `REVOKE SET ON PARAMETER session_replication_role FROM ${modernRole}`
+        )
+
+        await pool.query(`GRANT UPDATE (state) ON ${tables.jobs} TO ${legacyRole}`)
+        await expect(boot()).rejects.toMatchObject({
+          _tag: "MixedReadinessError",
+          check: "legacy-role"
+        })
+        await pool.query(`REVOKE UPDATE (state) ON ${tables.jobs} FROM ${legacyRole}`)
+        await pool.query(`GRANT ${modernRole} TO ${legacyRole} WITH SET TRUE`)
+        await expect(boot()).rejects.toMatchObject({
+          _tag: "MixedReadinessError",
+          check: "legacy-role"
+        })
+        await pool.query(`REVOKE ${modernRole} FROM ${legacyRole}`)
+        expect(await state(isolated.jobId)).toMatchObject({
+          state: "Pending",
+          phase: "FanOut",
+          attempts: 0,
+          lease_token: null
+        })
+        const password = modernPool.options.password
+        if (typeof password !== "string") {
+          throw new Error("expected a disposable PostgreSQL fixture password")
+        }
+        expect(
+          await Effect.runPromise(
+            Effect.gen(function* () {
+              const client = yield* Pg.PgClient
+              const worker = yield* MixedWorker.make(
+                MixedNative.make({ client, operationTimeout: Duration.seconds(2) }),
+                options
+              )
+              return yield* drainWithOptions({
+                queue: parentQueue,
+                localConcurrency: 1,
+                claimLimitPerRun: 2,
+                recoveryLimitPerRun: 1
+              }).pipe(Effect.provideService(JobWorker, worker))
+            }).pipe(
+              Effect.provide(
+                Pg.layer({
+                  host: modernPool.options.host,
+                  port: modernPool.options.port,
+                  username: modernRole,
+                  database: modernPool.options.database,
+                  password: Redacted.make(password),
+                  maxConnections: 1,
+                  connectTimeout: "2 seconds",
+                  startupParameters: { statement_timeout: "2000" }
+                })
+              )
+            )
+          )
+        ).toMatchObject({ claimed: 2 })
+        expect(await state(isolated.jobId)).toMatchObject({
+          state: "Completed",
+          phase: "Collect",
+          attempts: 1
+        })
+      } finally {
+        await Promise.all(runtimePools.map((runtimePool) => runtimePool.end()))
+        await pool.query(`DROP SCHEMA "${legacyMapping.schema}" CASCADE`)
+        for (const role of createdRoles) {
+          await pool.query(`DROP OWNED BY ${role}`)
+          await pool.query(`DROP ROLE ${role}`)
+        }
+      }
+    }, 15_000)
 
     test("public cleanup respects both budgets and domain holds, then releases children under their own retention", async () => {
       const pg = await makePublic()

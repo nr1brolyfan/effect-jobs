@@ -150,6 +150,29 @@ const send = (message: EmailMessage) => emails.send(message).pipe(
 )
 ```
 
+## Standalone jobs and flows on one PostgreSQL worker
+
+`effect-jobs/PostgreSqlMixed` is an experimental opt-in for an application-owned
+native PostgreSQL client. Apply `PostgreSqlMixed.migration(mapping)` once to a
+fresh mapping, then grant a dedicated runtime login access to that mapping. Pass
+the login as `runtimeRole` and any old logins as `legacyRoles` so startup can
+check their grants. Keep the old layout and its writers separate.
+
+After providing the client, the application calls `PostgreSqlMixed.make` with
+the mapping and explicit operation timeout and response budget. Use
+`mixed.withTransaction(tx => producer.enqueueInTransaction(tx, input))` for a
+standalone job and `mixed.withFlowTransaction(flow, enqueue => enqueue(input))`
+for a flow root. Both can join the same client's existing transaction.
+
+Call `mixed.worker({ jobs: api, flows: [flowHandlers] }, { queues })` with the
+ordinary handler Layers and the installations from `JobFlow.handlers`. Drain
+with `worker.drain(queue)` or provide the worker to `JobPolling.layer`.
+Per-queue concurrency is shared across standalone jobs, flow parents and their
+children. A worker supports up to 128 distinct installed routes per queue,
+including separate routes for each flow child alias. Use
+`mixed.inspect(flow, rootJobId)` to read progress. The application still owns
+authorization, migration and the worker's lifetime.
+
 ## Cloudflare + Alchemy + PostgreSQL
 
 Alchemy wires up two pieces: an HTTP Worker that accepts invoice requests,

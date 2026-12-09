@@ -4,7 +4,7 @@ import { JobId } from "../../JobId.js"
 import { childOperation, maximumChildren } from "../../internal/flow/Plan.js"
 import { FlowProgressReadError, readProgress } from "../../internal/flow/Progress.js"
 import type { ApplicationAdapter } from "../PostgreSqlTransaction.js"
-import type { relations } from "./FlowSchema.js"
+import { matchesChildIdentity, type relations } from "./FlowSchema.js"
 
 export const makeFlowProgress = (
   adapter: ApplicationAdapter,
@@ -33,7 +33,9 @@ export const makeFlowProgress = (
                    'operation', j.operation, 'operationId', j.operation_id,
                    'state', j.state, 'outcome', m.outcome, 'availableAt', j.available_at,
                    'finalizedAttempts', j.attempts_made, 'failureCode', j.last_failure_code,
-                   'resultRequired', m.result_required::integer) END AS child
+                    'resultRequired', m.result_required::integer) END AS child,
+                 CASE WHEN m.child_job_id IS NOT NULL
+                   THEN (${matchesChildIdentity}) IS TRUE END AS member_identity_ok
            FROM ${tables.roots} r JOIN ${tables.jobs} p ON p.id=r.parent_job_id
            LEFT JOIN ${tables.members} m ON m.parent_job_id=p.id
            LEFT JOIN ${tables.jobs} j ON j.id=m.child_job_id
@@ -45,5 +47,8 @@ export const makeFlowProgress = (
         )
       )
       .pipe(Effect.mapError(() => new FlowProgressReadError({ reason: "unavailable" })))
+    if (rows.some((row) => row.member_identity_ok === false)) {
+      return yield* new FlowProgressReadError({ reason: "invalid-artifact" })
+    }
     return yield* Effect.fromResult(readProgress(rows, id, flow.children, flow.join))
   })

@@ -12,6 +12,7 @@ import {
   FinalizationRequest
 } from "../../internal/lifecycle/FinalizationReceipt.js"
 import { childOperation } from "../../internal/flow/Plan.js"
+import { ClaimContended } from "../../internal/worker/Capability.js"
 import { ResultArtifact } from "../../internal/flow/Results.js"
 import { JobId } from "../../JobId.js"
 import { PostgreSqlFailure } from "../PostgreSqlTransaction.js"
@@ -20,11 +21,24 @@ import type {
   PostgreSqlError,
   TransactionQuery
 } from "../PostgreSqlTransaction.js"
-import { claimArtifact, dbTime, fromResult, snapshot, writeSnapshot } from "./Rows.js"
+import {
+  claimArtifact,
+  dbTime,
+  dbTimeSql,
+  decodeDbTime,
+  fromResult,
+  snapshot,
+  writeSnapshot
+} from "./Rows.js"
 
 import type { makeHistoryWriter } from "./AttemptHistory.js"
 import type { make as makeFlow } from "./Flow.js"
 import type { FlowRelations } from "./FlowSchema.js"
+import {
+  mixedClaimAttempts,
+  type MixedClaimCandidate,
+  type MixedRouting
+} from "./MixedRouting.js"
 
 const inputError = () => new Store.JobStoreProtocolError({ reason: "invalid-input" })
 const decode = <S extends Schema.Top>(schema: S, value: unknown) =>
@@ -64,7 +78,8 @@ const snapshotResult = (encoded: EncodedJobPayload) =>
   )
 export const unknownResult = <A, B, E, R>(
   effect: Effect.Effect<A, E, R>,
-  unknown: () => B
+  unknown: () => B,
+  mayHaveWritten?: () => boolean
 ) =>
   effect.pipe(
     Effect.catchCause((cause) => {
@@ -75,7 +90,8 @@ export const unknownResult = <A, B, E, R>(
         reason !== undefined &&
         Cause.isFailReason(reason) &&
         reason.error instanceof PostgreSqlFailure &&
-        reason.error.commitKnowledge === "Unknown"
+        reason.error.commitKnowledge === "Unknown" &&
+        (mayHaveWritten === undefined || mayHaveWritten())
       ) {
         return Effect.succeed(unknown())
       }
@@ -92,24 +108,40 @@ const isolate = (query: TransactionQuery, jobs: string, id: unknown, now: number
     [id, now]
   )
 
-export const makeStore = (
+const makeStorage = (
   adapter: ApplicationAdapter,
   jobs: string,
   payloads: string,
   budget: number,
   writeHistory?: ReturnType<typeof makeHistoryWriter>,
   flow?: ReturnType<typeof makeFlow>,
-  parent?: JobAddress
+  parent?: JobAddress,
+  mixed?: MixedRouting,
+  readClaimObservation?: TransactionQuery["query"]
 ) => {
   const select = `SELECT j.*,p.format_version,p.payload,p.projection FROM ${jobs} j LEFT JOIN ${payloads} p ON p.job_id=j.id`
+  const claimSelect =
+    mixed === undefined
+      ? select
+      : `${select.replace(" FROM ", `${mixed.projection} FROM `)} ${mixed.joins}`
   const locked = (query: TransactionQuery, id: string) =>
     query.query(`${select} WHERE j.id=$1 FOR UPDATE OF j`, [id])
+  const artifact = Effect.fnUntraced(function* (
+    row: Record<string, unknown>,
+    after: Lifecycle.JobSnapshot
+  ) {
+    const claim = yield* fromResult(claimArtifact(row, after))
+    return mixed === undefined
+      ? claim
+      : yield* Effect.fromResult(mixed.attach(claim, row.mixed_route))
+  })
   const invalidArtifact = () =>
     new Store.JobStoreProtocolError({ reason: "invalid-artifact" })
   const quarantineClaim = Effect.fnUntraced(function* (
     query: TransactionQuery,
     row: Record<string, unknown>,
-    now: number
+    now: number,
+    writing?: () => void
   ) {
     if (flow !== undefined) {
       // This transaction already holds the child lock. Fail closed instead of
@@ -122,8 +154,60 @@ export const makeStore = (
         return yield* invalidArtifact()
       }
     }
+    writing?.()
     yield* isolate(query, jobs, row.id, now)
   })
+  const planLease = Effect.fnUntraced(function* (
+    row: Record<string, unknown>,
+    token: string,
+    now: number
+  ) {
+    const before = snapshot(row)
+    if (Result.isFailure(before)) {
+      return undefined
+    }
+    const { leaseDurationMillis, attemptTimeoutMillis } = before.success.policy
+    const reserveMillis = leaseDurationMillis - attemptTimeoutMillis
+    if (reserveMillis < budget) {
+      return yield* new JobPolicyIncompatible({ reserveMillis, requiredMillis: budget })
+    }
+    if (leaseDurationMillis > maximumMillis - now) {
+      return yield* new JobPolicyIncompatible()
+    }
+    const plan = Lifecycle.claim(before.success, token, now, budget)
+    return Result.isSuccess(plan) ? plan.success : undefined
+  })
+  const writeLease = Effect.fnUntraced(function* (
+    query: TransactionQuery,
+    row: Record<string, unknown>,
+    plan: Lifecycle.JobSnapshot,
+    writing?: () => void
+  ) {
+    const claimed = yield* artifact(row, plan)
+    writing?.()
+    yield* writeSnapshot(query, jobs, plan)
+    return Store.ClaimResult.Claimed({ claim: claimed })
+  })
+  const verifyClaim = (result: Store.ClaimResult) => {
+    if (result._tag !== "Claimed") {
+      return Effect.succeed(result)
+    }
+    // The commit response may consume the reserved lease. Read DB time once.
+    const clock =
+      readClaimObservation === undefined
+        ? adapter.ownedTransaction(dbTime)
+        : readClaimObservation(dbTimeSql).pipe(Effect.flatMap(decodeDbTime))
+    return clock.pipe(
+      Effect.map((now) =>
+        Lifecycle.usableLease(result.claim.snapshot, now, budget)
+          ? result
+          : Store.ClaimResult.Unknown()
+      ),
+      Effect.catchTags({
+        PostgreSqlFailure: () => Effect.succeed(Store.ClaimResult.Unknown())
+      })
+    )
+  }
   const claim: Store.JobStoreService<PostgreSqlError>["claim"] = (input) =>
     Effect.gen(function* () {
       const validated = Store.validateClaimRequest(input)
@@ -154,7 +238,7 @@ export const makeStore = (
                 ? ""
                 : (flow?.claimScope(parent, params) ?? "AND false")
             const row = (yield* query.query(
-              `${select} WHERE j.queue=$1 AND (${supported})
+              `${claimSelect} WHERE j.queue=$1 AND (${supported})
         AND j.state IN ('Pending','RetryScheduled') AND j.available_at <= $2 ${scope}
         ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`,
               params
@@ -162,82 +246,190 @@ export const makeStore = (
             if (row === undefined) {
               return Store.ClaimResult.Empty()
             }
-            const before = snapshot(row)
-            if (Result.isFailure(before)) {
+            const plan = yield* planLease(row, request.leaseToken, now)
+            if (plan === undefined) {
               yield* quarantineClaim(query, row, now)
               return Store.ClaimResult.Empty()
             }
-            // A valid retained policy incompatible with this deployment is not
-            // corrupt data. Leave its state, ownership and artifact untouched.
-            const { leaseDurationMillis, attemptTimeoutMillis } = before.success.policy
-            const reserveMillis = leaseDurationMillis - attemptTimeoutMillis
-            if (reserveMillis < budget) {
-              return yield* new JobPolicyIncompatible({
-                reserveMillis,
-                requiredMillis: budget
-              })
-            }
-            if (leaseDurationMillis > maximumMillis - now) {
-              return yield* new JobPolicyIncompatible()
-            }
-            const plan = Lifecycle.claim(before.success, request.leaseToken, now, budget)
-            if (Result.isFailure(plan)) {
-              // Other invalid transition plans are quarantined, never dispatched.
-              yield* quarantineClaim(query, row, now)
-              return Store.ClaimResult.Empty()
-            }
-            yield* writeSnapshot(query, jobs, plan.success)
-            const claimed = yield* fromResult(claimArtifact(row, plan.success))
-            return Store.ClaimResult.Claimed({ claim: claimed })
+            return yield* writeLease(query, row, plan)
           })
         ),
         Store.ClaimResult.Unknown
       )
-      if (result._tag !== "Claimed") {
-        return result
+      return yield* verifyClaim(result)
+    })
+  const claimIndexed: Store.JobStoreService<PostgreSqlError | ClaimContended>["claim"] = (
+    input
+  ) =>
+    Effect.suspend(() => {
+      const validated = Store.validateClaimRequest(input)
+      if (Result.isFailure(validated)) {
+        return Effect.fail(validated.failure)
       }
-      // The commit response may have consumed the reserved lease. One bounded DB-time read,
-      // not a process-clock inference or a second claim. Unknown lets the worker reconcile.
-      return yield* adapter
-        .ownedTransaction((query) => dbTime(query))
-        .pipe(
-          Effect.map((now) =>
-            Lifecycle.usableLease(result.claim.snapshot, now, budget)
-              ? result
-              : Store.ClaimResult.Unknown()
-          ),
-          Effect.catchTags({
-            PostgreSqlFailure: () => Effect.succeed(Store.ClaimResult.Unknown())
-          })
+      if (mixed === undefined || flow === undefined) {
+        return Effect.fail(inputError())
+      }
+      const { queue, supportedCatalog, leaseToken } = validated.success
+      const keys = mixed.keysFor(queue, supportedCatalog)
+      const skipped: Array<string> = []
+      let mayHaveWritten = false
+      let quarantined = false
+      const writing = () => {
+        mayHaveWritten = true
+      }
+      const lockCandidate = (
+        query: TransactionQuery,
+        candidate: MixedClaimCandidate,
+        expectedParent: JobId
+      ) =>
+        query.query(
+          `${claimSelect} WHERE j.id=$1 AND j.queue=$2 AND j.mixed_route_key=$3::jsonb
+            AND j.available_at=$4 AND j.lifecycle_version=$5 AND ${mixed.matches}
+            AND j.state IN ('Pending','RetryScheduled')
+            AND m.parent_job_id=$6
+            FOR UPDATE OF j SKIP LOCKED`,
+          [
+            candidate.id,
+            queue,
+            JSON.stringify(candidate.mixed_route_key),
+            candidate.available_at,
+            candidate.lifecycle_version,
+            expectedParent
+          ]
         )
+      return unknownResult(
+        Effect.gen(function* () {
+          for (let attempt = 0; attempt < mixedClaimAttempts; attempt++) {
+            const selected = yield* adapter.ownedTransaction((query) =>
+              Effect.gen(function* () {
+                const observation = yield* mixed.selectCandidate(
+                  query,
+                  queue,
+                  keys,
+                  skipped
+                )
+                if (observation === undefined) {
+                  return { _tag: "NoCandidate" } as const
+                }
+                const { candidate, lockedAt, row } = observation
+                if (lockedAt === null || candidate.available_at > BigInt(lockedAt)) {
+                  return { _tag: "Miss", id: candidate.id } as const
+                }
+                const plan = yield* planLease(row, leaseToken, lockedAt)
+                if (plan !== undefined) {
+                  return yield* writeLease(query, row, plan, writing)
+                }
+                if (candidate.mixed_route_key._tag === "Child") {
+                  const parentId = yield* decode(JobId, row.operation_id)
+                  return { _tag: "QuarantineChild", candidate, parentId } as const
+                }
+                yield* quarantineClaim(query, row, lockedAt, writing)
+                return { _tag: "Quarantined" } as const
+              })
+            )
+            if (selected._tag === "QuarantineChild") {
+              // The first transaction has closed. Only the parent-first transaction
+              // may isolate and settle the child, using freshly checked evidence.
+              const { candidate, parentId } = selected
+              const isolated = yield* adapter.ownedTransaction((query) =>
+                Effect.gen(function* () {
+                  const parent = yield* flow.lockParent(query, candidate.id, parentId)
+                  if (parent === undefined) {
+                    return false
+                  }
+                  const [row] = yield* lockCandidate(query, candidate, parent.id)
+                  if (row === undefined) {
+                    return false
+                  }
+                  const now = yield* dbTime(query)
+                  if (
+                    candidate.available_at > BigInt(now) ||
+                    (yield* planLease(row, leaseToken, now)) !== undefined
+                  ) {
+                    return false
+                  }
+                  writing()
+                  yield* isolate(query, jobs, candidate.id, now)
+                  yield* flow.settle(query, parent, candidate.id, "Isolated", now)
+                  return true
+                })
+              )
+              if (!isolated) {
+                skipped.push(candidate.id)
+              }
+              quarantined ||= isolated
+              // Acknowledged quarantine cannot make a later preview ambiguous.
+              mayHaveWritten = false
+              continue
+            }
+            if (selected._tag === "Quarantined") {
+              quarantined = true
+              mayHaveWritten = false
+              continue
+            }
+            // A miss consumes one short transaction; it never carries a lock into the next attempt.
+            if (selected._tag === "Miss") {
+              skipped.push(selected.id)
+              continue
+            }
+            if (selected._tag === "NoCandidate") {
+              if (skipped.length === 0) {
+                return Store.ClaimResult.Empty()
+              }
+              break
+            }
+            return yield* verifyClaim(selected)
+          }
+          return yield* new ClaimContended()
+        }),
+        Store.ClaimResult.Unknown,
+        () => mayHaveWritten
+      ).pipe(
+        Effect.timeoutOrElse({
+          duration: budget,
+          orElse: (): Effect.Effect<
+            Store.ClaimResult,
+            ClaimContended | PostgreSqlFailure
+          > =>
+            mayHaveWritten
+              ? Effect.succeed(Store.ClaimResult.Unknown())
+              : skipped.length > 0 || quarantined
+                ? Effect.fail(new ClaimContended())
+                : Effect.fail(new PostgreSqlFailure({ commitKnowledge: "NotCommitted" }))
+        })
+      )
     })
   const reconcileClaim: Store.JobStoreService<PostgreSqlError>["reconcileClaim"] = (
     token
   ) =>
     Effect.gen(function* () {
       yield* decode(Lifecycle.LeaseToken, token)
-      return yield* unknownResult(
-        adapter.ownedTransaction((query) =>
-          Effect.gen(function* () {
-            // One statement snapshots row and DB time consistently, no write authority from absence.
-            const row = (yield* query.query(
-              `${select.replace("SELECT j.*", "SELECT t.db_now,j.*")}, LATERAL (SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS db_now) t
+      const observeToken = (read: TransactionQuery["query"]) =>
+        Effect.gen(function* () {
+          // One statement snapshots row and DB time consistently, no write authority from absence.
+          const [row] = yield* read(
+            `${claimSelect.replace("SELECT j.*", "SELECT t.db_now,j.*")}, LATERAL (SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS db_now) t
         WHERE j.lease_token=$1`,
-              [token]
-            ))[0]
-            if (row === undefined) {
-              return Store.ClaimReconciliation.NotOwned()
-            }
-            const stored = yield* fromResult(snapshot(row))
-            const observed = yield* fromResult(claimArtifact(row, stored))
-            const observation = yield* Schema.decodeUnknownEffect(ObservationRow)(
-              row
-            ).pipe(Effect.mapError(inputError))
-            return yield* fromResult(
-              Reconciliation.inspectClaim(token, observed, observation.dbNow, budget)
+            [token]
+          )
+          if (row === undefined) {
+            return Store.ClaimReconciliation.NotOwned()
+          }
+          const stored = yield* fromResult(snapshot(row))
+          const observed = yield* artifact(row, stored)
+          const observation = yield* Schema.decodeUnknownEffect(ObservationRow)(row).pipe(
+            Effect.mapError(inputError)
+          )
+          return yield* fromResult(
+            Reconciliation.inspectClaim(token, observed, observation.dbNow, budget)
+          )
+        })
+      return yield* unknownResult(
+        readClaimObservation === undefined
+          ? adapter.ownedTransaction((query) =>
+              observeToken((text, params) => query.query(text, params))
             )
-          })
-        ),
+          : observeToken(readClaimObservation),
         Store.ClaimReconciliation.Unknown
       )
     })
@@ -426,21 +618,24 @@ export const makeStore = (
         Effect.gen(function* () {
           const now = yield* dbTime(query)
           if (flow !== undefined) {
-            const candidates = yield* flow.expiredCandidates(
-              query,
-              queue,
-              now,
-              limit,
-              parent !== undefined
-            )
+            const candidates = yield* mixed === undefined
+              ? flow.expiredCandidates(query, queue, now, limit, parent !== undefined)
+              : mixed.expired(query, queue, now, limit, mixed.keysFor(queue))
             let recovered = 0
             for (const candidate of candidates) {
               const id = yield* decode(JobId, candidate.id)
               const parent = yield* flow.lockParent(query, id)
+              // Recheck the route while acquiring the child lock, after the parent lock.
+              const params: Array<unknown> = [id, queue, now]
+              const scope =
+                mixed === undefined
+                  ? ""
+                  : `AND j.mixed_route_key=$${params.push(JSON.stringify(candidate.mixed_route_key))}::jsonb AND ${mixed.matches}`
               const [row] = yield* query.query(
-                `SELECT * FROM ${jobs} WHERE id=$1 AND queue=$2 AND state='Active' AND lease_expires_at <= $3
-                   FOR UPDATE SKIP LOCKED`,
-                [id, queue, now]
+                `SELECT j.* FROM ${jobs} j ${mixed?.joins ?? ""}
+                   WHERE j.id=$1 AND j.queue=$2 AND j.state='Active' AND j.lease_expires_at <= $3 ${scope}
+                   FOR UPDATE OF j SKIP LOCKED`,
+                params
               )
               if (row === undefined) {
                 continue
@@ -494,12 +689,64 @@ export const makeStore = (
     })
   return {
     claim,
+    claimIndexed,
     reconcileClaim,
     release,
     finalize,
     reconcileFinalization,
     recoverExpired
-  } satisfies Store.JobStoreService<PostgreSqlError>
+  } satisfies Store.JobStoreService<PostgreSqlError> & {
+    readonly claimIndexed: typeof claimIndexed
+  }
+}
+
+export const makeStore = (
+  adapter: ApplicationAdapter,
+  jobs: string,
+  payloads: string,
+  budget: number,
+  writeHistory?: ReturnType<typeof makeHistoryWriter>,
+  flow?: ReturnType<typeof makeFlow>,
+  parent?: JobAddress
+) => {
+  const { claimIndexed: _, ...store } = makeStorage(
+    adapter,
+    jobs,
+    payloads,
+    budget,
+    writeHistory,
+    flow,
+    parent
+  )
+  return store
+}
+
+export const makeMixedStore = (
+  adapter: ApplicationAdapter & {
+    readonly readClaimObservation?: TransactionQuery["query"]
+  },
+  jobs: string,
+  payloads: string,
+  budget: number,
+  flow: ReturnType<typeof makeFlow>,
+  mixed: MixedRouting
+) => {
+  const {
+    claim: _,
+    claimIndexed,
+    ...store
+  } = makeStorage(
+    adapter,
+    jobs,
+    payloads,
+    budget,
+    undefined,
+    flow,
+    undefined,
+    mixed,
+    adapter.readClaimObservation
+  )
+  return { ...store, claim: claimIndexed }
 }
 
 export const makeCleanup = (

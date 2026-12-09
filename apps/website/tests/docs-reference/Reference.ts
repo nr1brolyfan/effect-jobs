@@ -70,6 +70,7 @@ const groups = {
     modules: [
       "PostgreSqlJobs",
       "PostgreSqlFlow",
+      "PostgreSqlMixed",
       "PostgreSqlTransaction",
       "PostgreSqlNative",
       "PostgreSqlSchema",
