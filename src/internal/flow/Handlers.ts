@@ -64,6 +64,11 @@ const installations = new WeakMap<
   InstalledHandlers,
   {
     readonly parent: JobAddress
+    readonly root: FlowHandler
+    readonly children: ReadonlyArray<{
+      readonly alias: string
+      readonly handler: JobHandler
+    }>
     readonly handlers: ReadonlyArray<JobHandler | FlowHandler>
   }
 >()
@@ -158,6 +163,8 @@ export const install = <
         readonly schema: Schema.Top
       }
     >()
+    const childRoutes: Array<{ readonly alias: string; readonly handler: JobHandler }> =
+      []
     for (const alias of aliases) {
       const binding = flow.children[alias]!
       const callback = callbacks.children[alias]!
@@ -174,6 +181,10 @@ export const install = <
           (previous.callback !== callback || previous.schema !== binding.job.payload))
       ) {
         return yield* new InvalidFlowHandlers({ reason: "conflicting-child-handler" })
+      }
+      if (previous !== undefined) {
+        childRoutes.push(Object.freeze({ alias, handler: previous.handler }))
+        continue
       }
       const resultSchema = binding.result as ResultSchema<C> | undefined
       const payloadSchema: C[keyof C]["job"]["payload"] = binding.job.payload
@@ -195,16 +206,20 @@ export const install = <
             })
           )
       }
+      Object.freeze(handler)
       children.set(key, { handler, callback, schema: binding.job.payload })
+      childRoutes.push(Object.freeze({ alias, handler }))
     }
     const installed = Object.freeze<InstalledHandlers>({ [InstalledId]: InstalledId })
     installations.set(
       installed,
       Object.freeze({
         parent: parent.catalog,
+        root: Object.freeze(parent),
+        children: Object.freeze(childRoutes),
         handlers: Object.freeze([
-          Object.freeze(parent),
-          ...Array.from(children.values(), (slot) => Object.freeze(slot.handler))
+          parent,
+          ...Array.from(children.values(), (slot) => slot.handler)
         ])
       })
     )

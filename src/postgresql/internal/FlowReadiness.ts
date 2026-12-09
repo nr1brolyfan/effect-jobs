@@ -19,17 +19,23 @@ const names = (values: unknown, expected: ReadonlyArray<string>) =>
   values.every((value, i) => value === expected[i])
 
 /** Require the exact mapped relations and structural guards before enabling flow storage. */
-export const readyFlow = (adapter: ApplicationAdapter, mapping: Tables) => {
+export const readyFlow = (
+  adapter: ApplicationAdapter,
+  mapping: Tables,
+  layout?: "mixed"
+) => {
   const { jobs, payloads, roots, members } = relations(mapping)
   return ready(adapter, jobs, payloads, "flow").pipe(
     Effect.andThen(
       adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
           const [available] = yield* query.query(
-            `SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL AS ready`,
-            [roots, members]
+            `SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL AS ready,
+               EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+                 WHERE attrelid=$3::regclass AND attname='mixed_route_key' AND NOT attisdropped) AS mixed`,
+            [roots, members, jobs]
           )
-          if (available?.ready !== true) {
+          if (available?.ready !== true || available.mixed !== (layout === "mixed")) {
             return yield* failure()
           }
           const columns = yield* query.query(

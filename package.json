@@ -36,6 +36,10 @@
       "types": "./dist/postgresql/PostgreSqlFlow.d.ts",
       "import": "./dist/postgresql/PostgreSqlFlow.js"
     },
+    "./PostgreSqlMixed": {
+      "types": "./dist/postgresql/PostgreSqlMixed.d.ts",
+      "import": "./dist/postgresql/PostgreSqlMixed.js"
+    },
     "./PostgreSqlTransaction": {
       "types": "./dist/postgresql/PostgreSqlTransaction.d.ts",
       "import": "./dist/postgresql/PostgreSqlTransaction.js"

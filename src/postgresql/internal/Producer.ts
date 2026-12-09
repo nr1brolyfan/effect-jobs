@@ -19,7 +19,8 @@ export const insertOrCompare = (
   jobs: string,
   payloads: string,
   prepared: PreparedJob,
-  operationResponseBudgetMillis: number
+  operationResponseBudgetMillis: number,
+  mixedRoute?: string
 ) =>
   Effect.gen(function* () {
     const id = yield* Effect.sync(() => globalThis.crypto.randomUUID() as JobId)
@@ -40,7 +41,9 @@ export const insertOrCompare = (
       prepared,
       now,
       operationResponseBudgetMillis,
-      id
+      id,
+      undefined,
+      mixedRoute
     ).pipe(
       Effect.catchCause((cause) =>
         Effect.failCause(
@@ -61,7 +64,8 @@ export const insertOrCompareAt = (
   now: number,
   operationResponseBudgetMillis: number,
   generatedId?: JobId,
-  lineage?: JobLineage
+  lineage?: JobLineage,
+  mixedRoute?: string
 ) =>
   Effect.gen(function* () {
     const { catalog, producer, encoded } = prepared
@@ -75,8 +79,8 @@ export const insertOrCompareAt = (
       prepared.policy
     ).pipe(Effect.mapError(() => new JobPolicyIncompatible()))
     const rows = yield* query.query(
-      `INSERT INTO ${jobs} (id,operation,operation_id,slot,queue,kind,version,policy,initial_available_at,state,available_at,updated_at,original_source_job_id,source_job_id,redrive_kind,created_at)
-      SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,'Pending',$10,$11,$12,$13,$14,$11 WHERE $15::boolean
+      `INSERT INTO ${jobs} (id,operation,operation_id,slot,queue,kind,version,policy,initial_available_at,state,available_at,updated_at,original_source_job_id,source_job_id,redrive_kind,created_at${mixedRoute === undefined ? "" : ",mixed_route_key"})
+      SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,'Pending',$10,$11,$12,$13,$14,$11${mixedRoute === undefined ? "" : ",$16::jsonb"} WHERE $15::boolean
       ON CONFLICT (operation,operation_id,slot) DO NOTHING RETURNING id`,
       [
         id,
@@ -93,7 +97,8 @@ export const insertOrCompareAt = (
         lineage?.originalSourceJobId ?? null,
         lineage?.sourceJobId ?? null,
         lineage?.kind ?? null,
-        admissible
+        admissible,
+        ...(mixedRoute === undefined ? [] : [mixedRoute])
       ]
     )
     if (rows.length === 0) {

@@ -136,6 +136,10 @@
         "href": "/docs/reference/modules/postgre-sql-flow"
       },
       {
+        "title": "PostgreSqlMixed",
+        "href": "/docs/reference/modules/postgre-sql-mixed"
+      },
+      {
         "title": "PostgreSqlTransaction",
         "href": "/docs/reference/modules/postgre-sql-transaction"
       },

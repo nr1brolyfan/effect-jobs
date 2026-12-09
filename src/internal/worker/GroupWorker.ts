@@ -47,7 +47,7 @@ const WorkerQueues = Schema.Struct({
 const decodeQueues = Schema.decodeUnknownEffect(WorkerQueues)
 
 /** Ordinary and flow workers use the same local queue configuration contract. */
-export const resolveQueues = (options: Options) =>
+export const resolveQueues = (options: typeof WorkerQueues.Encoded) =>
   decodeQueues(options).pipe(
     Effect.mapError(() => new JobWorkerConfigurationError({ field: "queues" })),
     Effect.map((resolved) =>
@@ -66,14 +66,10 @@ export const DrainLimitsSchema = Schema.Struct({
   recoveryLimit: Limit.pipe(Schema.optionalKey)
 })
 
-/**
- * Resolves complete group handlers and fixes all queue semaphores at acquisition.
- * Uses the existing claim/reconciliation/finalization engine, not a second runtime.
- */
-export const make = <A extends JobApi<string, Groups>>(api: A, options: Options) =>
+export const resolveGroupHandlers = <A extends JobApi<string, Groups>>(api: A) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<HandlerServices<A["groups"]>>()
-    const groups = yield* Effect.forEach(Object.values(api.groups), (group) =>
+    return yield* Effect.forEach(Object.values(api.groups), (group) =>
       Effect.gen(function* () {
         const installed = Context.getOption(services, group.handlers)
         if (Option.isNone(installed)) {
@@ -82,25 +78,40 @@ export const make = <A extends JobApi<string, Groups>>(api: A, options: Options)
         return { group, handlers: installed.value }
       })
     )
+  })
+
+export const bindGroupHandlers = (
+  groups: Effect.Success<ReturnType<typeof resolveGroupHandlers>>,
+  queues: Effect.Success<ReturnType<typeof resolveQueues>>
+): ReadonlyArray<JobHandler> =>
+  queues.flatMap((entry) =>
+    groups.flatMap((bound) =>
+      Object.entries(bound.group.definitions).map((definition) =>
+        Object.freeze({
+          catalog: Object.freeze({
+            queue: entry.queue.name,
+            name: definition[1].name,
+            version: definition[1].version
+          }),
+          execute: bound.handlers[definition[0]]!
+        })
+      )
+    )
+  )
+
+/**
+ * Resolves complete group handlers and fixes all queue semaphores at acquisition.
+ * Uses the existing claim/reconciliation/finalization engine, not a second runtime.
+ */
+export const make = <A extends JobApi<string, Groups>>(api: A, options: Options) =>
+  Effect.gen(function* () {
+    const groups = yield* resolveGroupHandlers(api)
     if (groups.length === 0) {
       return yield* new JobWorkerConfigurationError({ field: "catalog" })
     }
     const storage = yield* JobStorage
     const queues = yield* resolveQueues(options)
-    const installed: ReadonlyArray<JobHandler> = queues.flatMap((entry) =>
-      groups.flatMap((bound) =>
-        Object.entries(bound.group.definitions).map((definition) =>
-          Object.freeze({
-            catalog: Object.freeze({
-              queue: entry.queue.name,
-              name: definition[1].name,
-              version: definition[1].version
-            }),
-            execute: bound.handlers[definition[0]]!
-          })
-        )
-      )
-    )
+    const installed = bindGroupHandlers(groups, queues)
     const catalog = installed.map((entry) => ({ catalog: entry.catalog }))
     const byAddress = new Map(
       installed.map((entry) => [addressKey(entry.catalog), entry])

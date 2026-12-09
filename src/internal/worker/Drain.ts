@@ -53,6 +53,7 @@ export const drainWithOptions = (consumer: QueueRun, options: DrainOptions = {})
         let terminal:
           | "Empty"
           | "Limit"
+          | "Contended"
           | "Unresolved"
           | "Failed"
           | "JobPolicyIncompatible" = "Limit"
@@ -100,6 +101,7 @@ export const drainWithOptions = (consumer: QueueRun, options: DrainOptions = {})
         yield* Effect.forEach(executions, Fiber.await, { discard: true })
         if (
           terminal === "Failed" ||
+          terminal === "Contended" ||
           terminal === "Unresolved" ||
           terminal === "JobPolicyIncompatible"
         ) {

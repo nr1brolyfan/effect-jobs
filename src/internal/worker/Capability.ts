@@ -7,6 +7,8 @@ import type { QueueRun } from "./QueueRun.js"
 export const WorkerCapability: unique symbol = Symbol("effect-jobs/worker/capability")
 
 export class JobWorkerUnavailable extends Data.TaggedError("JobWorkerUnavailable")<{}> {}
+/** Experimental store stopped before writing a lease. Never reconcile this as a lost commit. */
+export class ClaimContended extends Data.TaggedError("ClaimContended")<{}> {}
 export class JobWorkerNotReady extends Data.TaggedError("JobWorkerNotReady")<{}> {}
 export class JobWorkerConfigurationError extends Data.TaggedError(
   "JobWorkerConfigurationError"
@@ -23,6 +25,7 @@ export class JobWorkerConfigurationError extends Data.TaggedError(
 
 export type DispatchResult = Data.TaggedEnum<{
   Empty: {}
+  Contended: {}
   Unresolved: {}
   Started: {
     readonly execution: Effect.Effect<void>

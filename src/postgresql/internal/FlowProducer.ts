@@ -12,6 +12,7 @@ import type {
   TransactionQuery
 } from "../PostgreSqlTransaction.js"
 import { relations } from "./FlowSchema.js"
+import { routeKey } from "./MixedRouting.js"
 import { insertOrCompare } from "./Producer.js"
 
 type RootBinding = typeof RootBinding.Type
@@ -25,7 +26,12 @@ const decodeBinding = Schema.decodeUnknownEffect(RootBinding, {
 })
 
 /** Experimental production port. Use the same adapter/configuration as the flow-aware worker. */
-export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: number) => {
+export const make = (
+  adapter: ApplicationAdapter,
+  mapping: Tables,
+  budget: number,
+  layout?: "mixed"
+) => {
   const { jobs, payloads, roots } = relations(mapping)
   const bind = <A, E, R>(
     query: TransactionQuery,
@@ -55,7 +61,19 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
             ) {
               return yield* new InvalidJobInput({ field: "catalog" })
             }
-            const result = yield* insertOrCompare(query, jobs, payloads, prepared, budget)
+            const result = yield* insertOrCompare(
+              query,
+              jobs,
+              payloads,
+              prepared,
+              budget,
+              layout === "mixed"
+                ? routeKey({
+                    _tag: root === undefined ? "Standalone" : "Root",
+                    catalog: prepared.catalog
+                  })
+                : undefined
+            )
             if (result._tag === "Inserted") {
               if (root !== undefined) {
                 yield* query.query(

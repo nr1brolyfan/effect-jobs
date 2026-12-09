@@ -6,9 +6,15 @@ import { JobLineage } from "../../JobOperators.js"
 import { EpochMillis, PersistedJobPolicy } from "../../JobPolicy.js"
 import type { TransactionQuery } from "../PostgreSqlTransaction.js"
 
-/** pg int8 is text by default; accept only exact bounded decimal integer values. */
-export const integer = (value: unknown): unknown =>
-  typeof value === "string" && /^(0|[1-9][0-9]*)$/.test(value) ? Number(value) : value
+/** pg int8 is text by default; native parsers can return an exact bigint instead. */
+export const integer = (value: unknown): unknown => {
+  if (typeof value === "bigint" && value >= 0n && value <= 9007199254740991n) {
+    return Number(value)
+  }
+  return typeof value === "string" && /^(0|[1-9][0-9]*)$/.test(value)
+    ? Number(value)
+    : value
+}
 // Keep the exact int8 spelling policy, then validate through the target Schema.
 export const Integer = Schema.Unknown.pipe(
   Schema.decode({
@@ -101,17 +107,16 @@ export const fromResult = <A>(result: Result.Result<A, Lifecycle.JobLifecycleErr
       )
   })
 const ClockRow = Schema.Struct({ now: Integer.pipe(Schema.decodeTo(EpochMillis)) })
+const decodeClockRow = Schema.decodeUnknownEffect(ClockRow)
+export const dbTimeSql =
+  "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint::text AS now"
+export const decodeDbTime = (rows: ReadonlyArray<unknown>) =>
+  decodeClockRow(rows[0]).pipe(
+    Effect.map((row) => row.now),
+    Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-artifact" }))
+  )
 export const dbTime = (query: TransactionQuery) =>
-  query
-    .query("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now")
-    .pipe(
-      Effect.flatMap((rows) =>
-        Schema.decodeUnknownEffect(ClockRow)(rows[0]).pipe(
-          Effect.map((row) => row.now),
-          Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-artifact" }))
-        )
-      )
-    )
+  query.query(dbTimeSql).pipe(Effect.flatMap(decodeDbTime))
 export const writeSnapshot = (
   query: TransactionQuery,
   jobs: string,
