@@ -27,6 +27,21 @@ export type ChildDefinitions = Readonly<
 >
 ```
 
+## ChildProgress
+
+One child's live lifecycle metadata in plan order, without its payload or result.
+
+```ts title="Type declaration"
+export interface ChildProgress {
+  readonly alias: string
+  readonly key: string
+  readonly state: typeof JobState.Type
+  readonly finalizedAttempts: number
+  readonly retryAt: number | null
+  readonly failureCode: FailureCode | null
+}
+```
+
 ## FlowDefinition
 
 A flow is not an ordinary `JobDefinition`, and cannot be registered with a plain worker or producer as an ordinary job.
@@ -45,6 +60,40 @@ export interface FlowDefinition<
   readonly children: Resolved<C>
   readonly join: JoinPolicy
 }
+```
+
+## FlowProgress
+
+One bounded storage snapshot. The root phase is distinct from its job state.
+
+```ts title="Type declaration"
+export interface FlowProgress {
+  readonly phase: typeof Phase.Type
+  readonly state: typeof RootState.Type
+  readonly updatedAt: number
+  readonly retryAt: number | null
+  readonly total: number
+  readonly settled: number
+  readonly children: ReadonlyArray<ChildProgress>
+}
+```
+
+## FlowProgressReadError
+
+Inspection failed without exposing raw storage errors or input values.
+
+```ts title="Type declaration"
+declare const FlowProgressReadError_base: new <A extends Record<string, any> = {}>(
+  args: import("effect/Types").VoidIfEmpty<{
+    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
+  }>
+) => import("effect/Cause").YieldableError & {
+  readonly _tag: "FlowProgressReadError"
+} & Readonly<A>
+
+export declare class FlowProgressReadError extends FlowProgressReadError_base<{
+  readonly reason: "invalid-request" | "invalid-artifact" | "unavailable"
+}> {}
 ```
 
 ## handlers

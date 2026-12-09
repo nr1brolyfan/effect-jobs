@@ -15,6 +15,7 @@ import * as FlowStorage from "./internal/Flow.js"
 import { makeFlowCleanup } from "./internal/FlowCleanup.js"
 import type { CleanupLimits as FlowCleanupLimits } from "./internal/FlowCleanup.js"
 import * as FlowProducer from "./internal/FlowProducer.js"
+import { makeFlowProgress } from "./internal/FlowProgress.js"
 import { readyFlow } from "./internal/FlowReadiness.js"
 import * as FlowSchema from "./internal/FlowSchema.js"
 import { makeCleanup, makeStore } from "./internal/Store.js"
@@ -48,7 +49,7 @@ const bindingFor = (flow: {
   readonly join: "allSettled" | "allSucceeded"
 }) => ({ name: flow.name, version: flow.version, join: flow.join })
 
-/** Compose a flow producer, bounded worker and cleanup over one PostgreSQL mapping.
+/** Compose a flow producer, bounded worker, live inspection and cleanup over one PostgreSQL mapping.
  * Performs read-only readiness checks; does not migrate, start workers, or own the pool.
  * `withTransaction` delegates to the configured adapter; `joinTransaction` requires an
  * exact active application handle. Their enqueue callback is valid only in that scope.
@@ -125,6 +126,8 @@ export const make = (options: Options) =>
       withTransaction,
       joinTransaction,
       worker,
+      /** Read one root and its live child metadata without a lease or result decoding. */
+      inspect: makeFlowProgress(adapter, relations),
       cleanup: makeCleanup(adapter, relations.jobs, relations).cleanup,
       cleanupFlows: makeFlowCleanup(adapter, mapping)
     })
