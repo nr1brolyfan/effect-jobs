@@ -444,6 +444,11 @@ if (packed) {
       })
       const inserted = await state()
       const [root] = inserted.jobs
+      const progress = async () => {
+        const reply = await request("GET", `/flow/progress?id=${root.jobId}`)
+        assert.ok(reply.value)
+        return reply.value
+      }
       assert.deepEqual(inserted.requests, [{ id: "report-1", jobId: root.jobId }])
       assert.deepEqual(await request("POST", "/flow/replay"), {
         value: { _tag: "AlreadyPresent", jobId: root.jobId }
@@ -468,6 +473,21 @@ if (packed) {
       const reopened = await state()
       assert.notEqual(reopened.epoch, ready.epoch)
       assert.deepEqual(reopened, { ...ready, epoch: reopened.epoch })
+      const live = await progress()
+      assert.equal(live.phase, "Collect")
+      assert.equal(live.state, "Pending")
+      assert.equal(live.settled, 1)
+      assert.deepEqual(live.children, [
+        {
+          alias: "part",
+          key: "double",
+          state: "Completed",
+          finalizedAttempts: 1,
+          retryAt: null,
+          failureCode: null
+        }
+      ])
+      assert.deepEqual(await state(), reopened)
       assert.equal((await request("POST", "/flow/drain-parent")).value.claimed, 1)
       const completed = await state()
       assert.deepEqual(
@@ -868,6 +888,16 @@ for (const scenario of [
         "Completed",
         "Dead"
       ])
+      const read = () => request("GET", `/flow/progress?id=${root}&join=${scenario.join}`)
+      const valid = await read()
+      assert.equal(valid._tag, "Success")
+      assert.equal(valid.success.phase, scenario.phase)
+      assert.equal(valid.success.settled, 2)
+      await request("POST", `/flow/flip-sealed-phase?id=${root}`)
+      assert.deepEqual(await read(), {
+        _tag: "Failure",
+        failure: { _tag: "FlowProgressReadError", reason: "invalid-artifact" }
+      })
     })
   })
 }
@@ -875,7 +905,16 @@ for (const scenario of [
 test("SQLite retains a child's retry lower bound and unsealed edge across restart", async () => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
-    await request("POST", "/flow/enqueue")
+    const root = (await request("POST", "/flow/enqueue")).success.jobId
+    const progress = async (id = root) => {
+      const result = await request("GET", `/flow/progress?id=${encodeURIComponent(id)}`)
+      assert.equal(result._tag, "Success")
+      return result.success
+    }
+    assert.equal(await progress("absent-root"), null)
+    assert.equal(await progress("\0"), null)
+    assert.equal(await progress(`${root}\0extra`), null)
+    assert.deepEqual((await progress()).children, [])
     await request("POST", "/flow/publish")
     const retried = await request("POST", "/flow/retry")
     assert.equal(retried.applied._tag, "Unknown")
@@ -891,6 +930,22 @@ test("SQLite retains a child's retry lower bound and unsealed edge across restar
       waiting.members.map((member) => member.outcome),
       [null, null]
     )
+    const waitingProgress = await progress()
+    assert.equal(waitingProgress.phase, "WaitingChildren")
+    assert.equal(waitingProgress.settled, 0)
+    assert.deepEqual(
+      waitingProgress.children.find((entry) => entry.state === "RetryScheduled"),
+      {
+        alias: "render",
+        key: waiting.members.find((member) => member.childJobId === child.jobId).childKey,
+        state: "RetryScheduled",
+        finalizedAttempts: 1,
+        retryAt: retried.retryNotBefore,
+        failureCode: "fixture_retry"
+      }
+    )
+    assert.equal(await progress(child.jobId), null)
+    assert.deepEqual(await request("GET", "/flow/state"), waiting)
     await restart()
     assert.equal((await request("POST", "/flow/drain-children")).claimed, 1)
     const resumed = await request("GET", "/flow/state")
@@ -904,6 +959,7 @@ test("SQLite retains a child's retry lower bound and unsealed edge across restar
       null
     )
     assert.equal(resumed.roots[0].phase, "WaitingChildren")
+    assert.equal((await progress()).settled, 1)
   })
 })
 

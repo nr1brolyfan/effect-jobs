@@ -19,7 +19,7 @@ export type CleanupLimits = FlowCleanupLimits
 
 ## make
 
-Compose a flow producer, bounded worker and cleanup over one PostgreSQL mapping. Performs read-only readiness checks; does not migrate, start workers, or own the pool. `withTransaction` delegates to the configured adapter; `joinTransaction` requires an exact active application handle. Their enqueue callback is valid only in that scope.
+Compose a flow producer, bounded worker, live inspection and cleanup over one PostgreSQL mapping. Performs read-only readiness checks; does not migrate, start workers, or own the pool. `withTransaction` delegates to the configured adapter; `joinTransaction` requires an exact active application handle. Their enqueue callback is valid only in that scope.
 
 ```ts title="Type declaration"
 export declare const make: (options: Options) => Effect.Effect<
@@ -114,6 +114,29 @@ export declare const make: (options: Options) => Effect.Effect<
         >
       }>,
       import("../JobWorker.js").JobWorkerConfigurationError,
+      never
+    >
+    /** Read one root and its live child metadata without a lease or result decoding. */
+    inspect: <
+      S extends Schema.Top,
+      C extends Readonly<
+        Record<
+          string,
+          {
+            readonly job: import("../Job.js").JobDefinition
+            readonly queue: import("../JobQueue.js").JobQueue
+            readonly policy?: import("../JobPolicy.js").JobPolicy
+            readonly result?: Schema.Top
+          }
+        >
+      >
+    >(
+      flow: FlowDefinition<S, string, number, C>,
+      id: string & import("effect/Brand").Brand<"effect-jobs/JobId">
+    ) => Effect.Effect<
+      | import("effect/Option").None<import("../JobFlow.js").FlowProgress>
+      | import("effect/Option").Some<import("../JobFlow.js").FlowProgress>,
+      import("../JobFlow.js").FlowProgressReadError,
       never
     >
     cleanup: (

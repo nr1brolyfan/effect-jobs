@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers"
-import { Effect, Match, Result, Schema } from "effect"
+import { Duration, Effect, Match, Option, Result, Schema } from "effect"
+import * as SqliteFlow from "../../../src/cloudflare/DurableObjectSqliteFlow.js"
 import * as Job from "../../../src/Job.js"
 import { define } from "../../../src/FailureCode.js"
 import * as JobFlow from "../../../src/JobFlow.js"
@@ -44,23 +45,25 @@ const respond = <A, E>(effect: Effect.Effect<A, E>) =>
       )
     )
   )
-const { parents, root, flow, producer } = Effect.runSync(
+const { parents, root, flow, strictFlow, producer } = Effect.runSync(
   Effect.gen(function* () {
     const parents = yield* Queue.make("flow-parents")
     const children = yield* Queue.make("flow-children")
     const root = yield* Job.make({ name: "flows.root", payload: Schema.String })
     const child = yield* Job.make({ name: "flows.child", payload: Schema.String })
-    const flow = yield* JobFlow.make({
+    const options = {
       name: root.name,
       payload: root.payload,
       children: {
         render: { job: child, queue: children, result: Schema.NumberFromString }
       }
-    })
+    }
+    const flow = yield* JobFlow.make(options)
+    const strictFlow = yield* JobFlow.make({ ...options, join: "allSucceeded" })
     const producer = yield* JobProducer.make("flows.submit").pipe(
       JobProducer.withSlot("root", root, { queue: parents })
     )
-    return { parents, root, flow, producer }
+    return { parents, root, flow, strictFlow, producer }
   })
 )
 
@@ -500,6 +503,21 @@ export class FlowProbe extends DurableObject<object> {
     const url = new URL(request.url)
     return Match.value(url.pathname).pipe(
       Match.when("/flow/state", () => Response.json(this.inspect())),
+      Match.when("/flow/progress", () =>
+        respond(
+          Effect.gen({ self: this }, function* () {
+            const id = yield* Schema.decodeUnknownEffect(JobId)(
+              url.searchParams.get("id")
+            )
+            const runtime = yield* SqliteFlow.make(this.ctx.storage, {
+              operationResponseBudget: Duration.millis(budget)
+            })
+            const definition =
+              url.searchParams.get("join") === "allSucceeded" ? strictFlow : flow
+            return Option.getOrNull(yield* runtime.inspect(definition, id))
+          })
+        )
+      ),
       Match.when("/flow/abort", async () =>
         Response.json(await Effect.runPromise(this.enqueue("abort")))
       ),
@@ -560,6 +578,14 @@ export class FlowProbe extends DurableObject<object> {
     const { sql } = storage
     return Match.value(url.pathname).pipe(
       Match.when("/flow/ready", () => respond(readyFlow(storage))),
+      Match.when("/flow/flip-sealed-phase", () => {
+        sql.exec(
+          `UPDATE flowRoots SET phase=CASE phase WHEN 'Collect' THEN 'JoinFailed' ELSE 'Collect' END
+          WHERE phase IN ('Collect','JoinFailed') AND parentJobId=?`,
+          url.searchParams.get("id")
+        )
+        return Response.json(null)
+      }),
       Match.when("/flow/disabled-constraint", () => {
         const foreignKeys = url.searchParams.get("guard") === "foreign-keys"
         sql.exec(

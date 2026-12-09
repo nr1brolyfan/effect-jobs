@@ -1,9 +1,10 @@
 import { DurableObject } from "cloudflare:workers"
-import { Duration, Effect, Match, Result, Schema } from "effect"
+import { Duration, Effect, Match, Option, Result, Schema } from "effect"
 import * as Sqlite from "effect-jobs/DurableObjectSqlite"
 import * as Flows from "effect-jobs/DurableObjectSqliteFlow"
 import * as Job from "effect-jobs/Job"
 import * as JobFlow from "effect-jobs/JobFlow"
+import { JobId } from "effect-jobs/JobId"
 import * as Queue from "effect-jobs/JobQueue"
 
 const options = { operationResponseBudget: Duration.millis(250) }
@@ -208,9 +209,21 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
 
   fetch(request: Request) {
     const storage = this.ctx.storage
-    return Match.value(new URL(request.url).pathname).pipe(
+    const url = new URL(request.url)
+    return Match.value(url.pathname).pipe(
       Match.when("/flow/ready", () =>
         reply(Flows.make(storage, options).pipe(Effect.asVoid))
+      ),
+      Match.when("/flow/progress", () =>
+        reply(
+          Effect.gen(function* () {
+            const id = yield* Schema.decodeUnknownEffect(JobId)(
+              url.searchParams.get("id")
+            )
+            const runtime = yield* Flows.make(storage, options)
+            return Option.getOrNull(yield* runtime.inspect(report, id))
+          })
+        )
       ),
       Match.when("/flow/migrate", () => {
         storage.transactionSync(() =>

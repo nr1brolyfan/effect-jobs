@@ -115,12 +115,27 @@ code); `Cancelled` is distinct. Picks are correlated by alias. Pages have both r
 encoded byte limits and may be short; only absence of a next cursor means end. Cursors
 are scoped to the parent, alias and sealed plan, and confer no authority.
 
-Proposed private-service read surface: `JobFlow.inspect(flow, parentJobId)` returns the
-phase and live counts, or an explicit missing outcome; `JobFlow.results(flow, parentJobId)`
-opens the paged reader only after join sealing, including an `allSucceeded` failure.
-Before sealing it reports not-ready, not an incomplete success result. Validate the
-expected flow contract before reading. The application owns admission and tenant
-authorization. No payloads in summary reads, metrics, cursors or wake messages. Large
+The experimental PostgreSQL and DO SQLite runtimes expose `inspect(flow, parentJobId)`
+without installing handlers. It returns an `Option`: `None` for a missing root,
+an ordinary/linked job ID, or a root of a different name, version or join policy.
+IDs containing NUL return `None` before contacting either backend; generated root
+IDs never contain NUL.
+Invalid input, inconsistent stored metadata and backend unavailability are typed
+read failures, not empty progress. `Some` contains the root's persisted phase and
+job state, counts (`total`, `settled`), and live child metadata ordered by the
+published plan. Each child has its alias, key, job state, finalized attempt count,
+safe failure code, and `retryAt` only while `RetryScheduled`. Timestamps use Unix
+epoch milliseconds. `updatedAt` refers to the root row, not the last child update.
+Before fan-out commits there are zero published children; a waiting parent can
+have active or retrying children. `Collect` does not mean the parent job itself
+has completed. The read uses one snapshot without locks on jobs or any writes;
+its size is bounded by the 128-child plan limit. A later call can see new progress
+or `None` after cleanup. Call it after application/producer commit.
+
+Inspection does not return input or result artifacts, grant permission to read,
+or take a worker lease. The application owns admission and tenant authorization.
+External paged access to sealed result values remains separate from inspection;
+`collect` continues to use its existing fenced reader. Large
 outputs belong in app-owned storage (e.g. R2); return a small reference and retain the
 object for at least as long as readers need it. Reuse bounded Schema codecs and explicit
 application-owned protection; a result Schema is not automatic encryption.

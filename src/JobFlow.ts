@@ -60,6 +60,9 @@ export interface FlowDefinition<
  */
 export type Results<C extends ChildDefinitions> = BoundResults<C>
 
+export { FlowProgressReadError } from "./internal/flow/Progress.js"
+export type { ChildProgress, FlowProgress } from "./internal/flow/Progress.js"
+
 /** Rejected declaration, without input values or Schema diagnostic data.
  * @category errors
  */

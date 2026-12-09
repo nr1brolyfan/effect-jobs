@@ -24,6 +24,7 @@ import { define } from "../../src/FailureCode.js"
 import * as Job from "../../src/Job.js"
 import * as JobFlow from "../../src/JobFlow.js"
 import { JobFailures } from "../../src/JobFailure.js"
+import { JobId } from "../../src/JobId.js"
 import * as Lifecycle from "../../src/JobLifecycle.js"
 import { decodeJobPayload } from "../../src/JobPayloadCodec.js"
 import { defaultPolicy } from "../../src/JobPolicy.js"
@@ -400,6 +401,29 @@ describe.skipIf(resource === undefined)(
           })
         )
       )
+      const progress = () => Effect.runPromise(pg.inspect(definition, root.jobId))
+      for (const raw of ["\0", `${root.jobId}\0extra`]) {
+        const id = Schema.decodeSync(JobId)(raw)
+        expect(await Effect.runPromise(pg.inspect(definition, id))).toEqual(Option.none())
+      }
+      expect(Option.getOrThrow(await progress())).toMatchObject({
+        phase: "FanOut",
+        state: "Pending",
+        total: 0,
+        settled: 0,
+        children: []
+      })
+      const otherVersion = await Effect.runPromise(
+        JobFlow.make({
+          name: parent.name,
+          version: 2,
+          payload: parent.payload,
+          children: { render: { job: child, queue: childQueue } }
+        })
+      )
+      expect(
+        Option.isNone(await Effect.runPromise(pg.inspect(otherVersion, root.jobId)))
+      ).toBe(true)
       const first = await makeWorker(pg)
       expect(
         await Effect.runPromise(first.drain(parentQueue, { maxJobs: 1 }))
@@ -422,6 +446,40 @@ describe.skipIf(resource === undefined)(
         state: "WaitingChildren",
         outcomes: ["Completed", null, "Dead"]
       })
+      const beforeInspection = await state(root.jobId)
+      expect(Option.getOrThrow(await progress())).toMatchObject({
+        phase: "WaitingChildren",
+        state: "WaitingChildren",
+        total: 3,
+        settled: 2,
+        children: [
+          {
+            alias: "render",
+            key: "ok",
+            state: "Completed",
+            finalizedAttempts: 1,
+            retryAt: null,
+            failureCode: null
+          },
+          {
+            alias: "render",
+            key: "limited",
+            state: "RetryScheduled",
+            finalizedAttempts: 1,
+            retryAt: floor,
+            failureCode: codes.rejected
+          },
+          {
+            alias: "render",
+            key: "rejected",
+            state: "Dead",
+            finalizedAttempts: 1,
+            retryAt: null,
+            failureCode: codes.rejected
+          }
+        ]
+      })
+      expect(await state(root.jobId)).toEqual(beforeInspection)
 
       const resumed = await makeWorker(await makePublic())
       expect(
@@ -454,6 +512,12 @@ describe.skipIf(resource === undefined)(
       expect(await state(root.jobId)).toMatchObject({
         state: "Completed",
         outcomes: ["Completed", "Completed", "Dead"]
+      })
+      expect(Option.getOrThrow(await progress())).toMatchObject({
+        phase: "Collect",
+        state: "Completed",
+        total: 3,
+        settled: 3
       })
     }, 15_000)
 
@@ -1443,8 +1507,71 @@ describe.skipIf(resource === undefined)(
         expect(
           await Effect.runPromise(store.reconcileFinalization(finish))
         ).toMatchObject({ _tag: "Applied" })
+
+        const pg = await makePublic()
+        const definition = await Effect.runPromise(
+          JobFlow.make({
+            name: parent.name,
+            payload: parent.payload,
+            join: policy,
+            children: { render: { job: child, queue: childQueue } }
+          })
+        )
+        const inspect = () => Effect.runPromise(pg.inspect(definition, root.id))
+        expect(Option.getOrThrow(await inspect())).toMatchObject({
+          phase: policy === "allSucceeded" ? "JoinFailed" : "Collect",
+          settled: 2
+        })
+        await pool.query(`UPDATE ${tables.roots} SET phase=$1 WHERE parent_job_id=$2`, [
+          policy === "allSucceeded" ? "Collect" : "JoinFailed",
+          root.id
+        ])
+        await expect(inspect()).rejects.toMatchObject({
+          _tag: "FlowProgressReadError",
+          reason: "invalid-artifact"
+        })
       }
     )
+
+    test("inspection distinguishes failed Collect from an impossible JoinFailed", async () => {
+      const pg = await makePublic()
+      const definition = await Effect.runPromise(
+        JobFlow.make({
+          name: parent.name,
+          payload: parent.payload,
+          join: "allSucceeded",
+          children: { render: { job: child, queue: childQueue } }
+        })
+      )
+      const root = await start("allSucceeded", 1)
+      await Effect.runPromise((await root.make()).write)
+      await Effect.runPromise(
+        store.finalize(input(await claimOne(childQueue.name, child.name)))
+      )
+      const read = () => Effect.runPromise(pg.inspect(definition, root.id))
+      expect(Option.getOrThrow(await read())).toMatchObject({
+        phase: "Collect",
+        state: "Pending",
+        settled: 1
+      })
+      const dead = Lifecycle.JobFinalizations.Dead({ code: codes.rejected })
+      await Effect.runPromise(
+        store.finalize(input(await claimOne(parentQueue.name, parent.name), dead))
+      )
+      expect(Option.getOrThrow(await read())).toMatchObject({
+        phase: "Collect",
+        state: "Dead",
+        settled: 1
+      })
+      await pool.query(
+        `UPDATE ${tables.roots} SET phase='JoinFailed' WHERE parent_job_id=$1`,
+        [root.id]
+      )
+      await expect(read()).rejects.toMatchObject({
+        _tag: "FlowProgressReadError",
+        reason: "invalid-artifact"
+      })
+    })
 
     test("refuses an expired parent lease without touching child storage", async () => {
       const root = await start("allSettled", 1)

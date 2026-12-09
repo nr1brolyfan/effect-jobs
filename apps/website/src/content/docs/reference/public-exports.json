@@ -33,7 +33,7 @@
   {
     "subpath": "effect-jobs/JobFlow",
     "filename": "src/JobFlow.ts",
-    "sha256": "ab0dc6065090261a234c8731d920487902743cb1d9af6d491ba45486bb666fb7",
+    "sha256": "ae030aaf937a46c1d9dcce8f63af4f0493c784da473e59cdeab4291cf9d4ef36",
     "symbols": [
       {
         "name": "ChildDefinitions",
@@ -42,10 +42,28 @@
         "description": "Fixed child routes, with an optional result Schema for each child contract."
       },
       {
+        "name": "ChildProgress",
+        "kind": "type",
+        "category": "models",
+        "description": "One child's live lifecycle metadata in plan order, without its payload or result."
+      },
+      {
         "name": "FlowDefinition",
         "kind": "type",
         "category": "models",
         "description": "A flow is not an ordinary `JobDefinition`, and cannot\nbe registered with a plain worker or producer as an ordinary job."
+      },
+      {
+        "name": "FlowProgress",
+        "kind": "type",
+        "category": "models",
+        "description": "One bounded storage snapshot. The root phase is distinct from its job state."
+      },
+      {
+        "name": "FlowProgressReadError",
+        "kind": "value + type",
+        "category": "errors",
+        "description": "Inspection failed without exposing raw storage errors or input values."
       },
       {
         "name": "handlers",
@@ -1462,7 +1480,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlFlow",
     "filename": "src/postgresql/PostgreSqlFlow.ts",
-    "sha256": "a1f3b05ce6489190429a3f3d3b278737199c5a47d9484c4688d2849b4937d0d4",
+    "sha256": "03503196597fe5bdd5560c2f7b45e6261ebabeb625161e515e41dcfea951e78b",
     "symbols": [
       {
         "name": "CleanupLimits",
@@ -1474,7 +1492,7 @@
         "name": "make",
         "kind": "value",
         "category": "constructors",
-        "description": "Compose a flow producer, bounded worker and cleanup over one PostgreSQL mapping.\nPerforms read-only readiness checks; does not migrate, start workers, or own the pool.\n`withTransaction` delegates to the configured adapter; `joinTransaction` requires an\nexact active application handle. Their enqueue callback is valid only in that scope."
+        "description": "Compose a flow producer, bounded worker, live inspection and cleanup over one PostgreSQL mapping.\nPerforms read-only readiness checks; does not migrate, start workers, or own the pool.\n`withTransaction` delegates to the configured adapter; `joinTransaction` requires an\nexact active application handle. Their enqueue callback is valid only in that scope."
       },
       {
         "name": "migration",
@@ -1744,7 +1762,7 @@
   {
     "subpath": "effect-jobs/DurableObjectSqliteFlow",
     "filename": "src/cloudflare/DurableObjectSqliteFlow.ts",
-    "sha256": "19a2240508aa821f7df92f8d27b2316ceeba77514e8cab700a1a07964dd30abf",
+    "sha256": "fbed963fe92b89331b78c648e6399478256a2f8d4d72eb0dd21465e01a38ee4e",
     "symbols": [
       {
         "name": "CleanupLimits",

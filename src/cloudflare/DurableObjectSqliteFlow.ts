@@ -10,6 +10,7 @@ import {
   type CleanupLimits as FlowCleanupLimits
 } from "../internal/do-sqlite/FlowCleanup.js"
 import { checkFlowLayout, readyFlow } from "../internal/do-sqlite/FlowReadiness.js"
+import { makeFlowProgress } from "../internal/do-sqlite/FlowProgress.js"
 import { makeFlowWorker } from "../internal/do-sqlite/FlowWorker.js"
 import {
   ddl as baseDdl,
@@ -103,6 +104,8 @@ export const make = (native: Storage, options: Options) =>
 
     return Object.freeze({
       withTransaction,
+      /** Read one root and its live child metadata without a lease or result decoding. */
+      inspect: makeFlowProgress(native.sql),
       worker: (installed: InstalledHandlers, options: WorkerOptions) =>
         makeFlowWorker(native, budget, installed, options),
       ...makeFlowCleanup(native)

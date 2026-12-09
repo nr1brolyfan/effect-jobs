@@ -72,6 +72,29 @@ export declare const make: (
         ),
       Exclude<R, import("effect/Scope").Scope>
     >
+    /** Read one root and its live child metadata without a lease or result decoding. */
+    inspect: <
+      S extends Schema.Top,
+      C extends Readonly<
+        Record<
+          string,
+          {
+            readonly job: import("../Job.js").JobDefinition
+            readonly queue: import("../JobQueue.js").JobQueue
+            readonly policy?: import("../JobPolicy.js").JobPolicy
+            readonly result?: Schema.Top
+          }
+        >
+      >
+    >(
+      flow: FlowDefinition<S, string, number, C>,
+      id: string & import("effect/Brand").Brand<"effect-jobs/JobId">
+    ) => Effect.Effect<
+      | import("effect/Option").None<import("../JobFlow.js").FlowProgress>
+      | import("effect/Option").Some<import("../JobFlow.js").FlowProgress>,
+      import("../JobFlow.js").FlowProgressReadError,
+      never
+    >
     worker: (
       installed: InstalledHandlers,
       options: WorkerOptions
