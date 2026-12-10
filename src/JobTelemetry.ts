@@ -1,5 +1,5 @@
 import type { HealthSample } from "./internal/telemetry/HealthModel.js"
-import { Cause, Clock, Effect, Exit, Match, Metric, Schema } from "effect"
+import { Cause, Clock, Effect, Exit, Match, Metric, References, Schema } from "effect"
 import { JobPolicyIncompatible } from "./JobContract.js"
 import { PositiveMillis } from "./JobPolicy.js"
 import { JobFailure } from "./JobFailure.js"
@@ -80,9 +80,10 @@ const UnknownCommit = Schema.Struct({
   commitKnowledge: Schema.Literal("Unknown")
 })
 
-export const classify = <A, E>(exit: Exit.Exit<A, E>): Outcome => {
+export const classify = <A, E>(exit: Exit.Exit<A, E>, phase: Phase): Outcome => {
   if (Exit.isSuccess(exit)) {
-    return Match.value(resultOf(exit.value)).pipe(
+    // Handler values do not encode lifecycle or persistence decisions.
+    return Match.value(phase === "handler" ? "none" : resultOf(exit.value)).pipe(
       Match.when("Retry", () => "retry" as const),
       Match.when("Dead", () => "dead" as const),
       Match.when("Isolate", () => "isolate" as const),
@@ -123,7 +124,8 @@ export const classify = <A, E>(exit: Exit.Exit<A, E>): Outcome => {
   }
   const [reason] = reasons
   if (reasons.length === 1 && reason !== undefined && Cause.isFailReason(reason)) {
-    if (reason.error instanceof Cause.TimeoutError) {
+    // A handler-local TimeoutError does not establish that the attempt expired.
+    if (phase !== "handler" && reason.error instanceof Cause.TimeoutError) {
       return "timeout"
     }
     if (Schema.is(UnknownCommit)(reason.error)) {
@@ -178,11 +180,13 @@ export const observe =
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
+        const spanAnnotations = yield* References.TracerSpanAnnotations
+        const spanLinks = yield* References.TracerSpanLinks
         let exit!: Exit.Exit<A, E>
         yield* Effect.gen(function* () {
-          const started = yield* Clock.currentTimeNanos
+          const started = yield* Clock.monotonicTimeNanos
           exit = yield* Effect.exit(restore(effect))
-          const ended = yield* Clock.currentTimeNanos
+          const ended = yield* Clock.monotonicTimeNanos
           const reasons = Exit.isFailure(exit) ? exit.cause.reasons : []
           const kinds = new Set(
             reasons.map((reason) =>
@@ -193,12 +197,13 @@ export const observe =
                   : "interrupted"
             )
           )
-          const outcome = classify(exit)
+          const outcome = classify(exit, phase)
           const fields = {
             "jobs.operation": operation,
             "jobs.phase": phase,
             "jobs.outcome": outcome,
-            "jobs.result": Exit.isSuccess(exit) ? resultOf(exit.value) : "none",
+            "jobs.result":
+              phase !== "handler" && Exit.isSuccess(exit) ? resultOf(exit.value) : "none",
             ...(reasons.length === 0
               ? {}
               : {
@@ -259,9 +264,21 @@ export const observe =
             degraded
               ? Effect.logWarning("effect-jobs operation completed")
               : Effect.logDebug("effect-jobs operation completed")
-          ).pipe(Effect.annotateLogs({ ...fields, ...diagnostic }))
+          ).pipe(
+            Effect.annotateLogs({ ...fields, ...diagnostic }),
+            Effect.provideService(References.CurrentLogAnnotations, {}),
+            Effect.provideService(References.CurrentLogSpans, [])
+          )
           // End our own span with void, restore the exact original Exit outside it.
-        }).pipe(Effect.withSpan(`effect-jobs.${operation}`))
+        }).pipe(
+          // Clear inherited attributes and links at span creation only. Any spans
+          // the wrapped effect creates still use its original tracing context.
+          Effect.provideService(References.TracerSpanAnnotations, spanAnnotations),
+          Effect.provideService(References.TracerSpanLinks, spanLinks),
+          Effect.withSpan(`effect-jobs.${operation}`),
+          Effect.provideService(References.TracerSpanAnnotations, {}),
+          Effect.provideService(References.TracerSpanLinks, [])
+        )
         return exit
       })
     ).pipe(Effect.flatMap((exit) => exit))
