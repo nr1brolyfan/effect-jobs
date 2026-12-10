@@ -6,6 +6,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Logger,
@@ -875,23 +876,41 @@ for (const phase of ["claim", "recovery", "finalize"] as const) {
 }
 
 for (const phase of ["claim", "recovery"] as const) {
-  it(`reports infrastructure ${phase} defects as Backoff without raw error leakage`, async () => {
-    await run(
-      Effect.gen(function* () {
-        const test = harness()
-        const worker = yield* make({
-          ...test.store,
-          ...(phase === "claim"
-            ? { claim: () => Effect.die("RAW_DEFECT_SENTINEL") }
-            : { recoverExpired: () => Effect.die("RAW_DEFECT_SENTINEL") })
+  const defect = Cause.die("RAW_DEFECT_SENTINEL")
+  it.each([
+    { source: "a defect", cause: defect, expected: "Backoff" },
+    {
+      source: "a defect mixed with interruption",
+      cause: Cause.combine(defect, Cause.interrupt()),
+      expected: "Backoff"
+    },
+    { source: "interruption only", cause: Cause.interrupt(), expected: "interrupt" }
+  ] as const)(
+    `reports infrastructure ${phase} with $source as $expected`,
+    async (scenario) => {
+      await run(
+        Effect.gen(function* () {
+          const test = harness()
+          const fail = () => Effect.failCause(scenario.cause)
+          const worker = yield* make({
+            ...test.store,
+            ...(phase === "claim" ? { claim: fail } : { recoverExpired: fail })
+          })
+          const exit = yield* drain(consumer()).pipe(
+            Effect.provideService(Worker.JobWorker, worker),
+            Effect.exit
+          )
+          if (scenario.expected === "interrupt") {
+            assert(Exit.isFailure(exit))
+            assert(Cause.hasInterruptsOnly(exit.cause))
+            return
+          }
+          assert(Exit.isSuccess(exit))
+          assert.deepEqual(exit.value, { _tag: "Backoff", phase, claimed: 0 })
         })
-        const result = yield* drain(consumer()).pipe(
-          Effect.provideService(Worker.JobWorker, worker)
-        )
-        assert.deepEqual(result, { _tag: "Backoff", phase, claimed: 0 })
-      })
-    )
-  })
+      )
+    }
+  )
 }
 
 it("keeps one attempt deadline across handler, write and reconciliation", async () => {
