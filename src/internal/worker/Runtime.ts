@@ -27,14 +27,10 @@ export interface RuntimeOptions {
   readonly claimOwnsResponseBudget?: true
 }
 
-const unavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.catchCause((cause) =>
-      Cause.hasInterrupts(cause)
-        ? Effect.interrupt
-        : Effect.fail(new JobWorkerUnavailable())
-    )
-  )
+const storageUnavailable = (cause: Cause.Cause<unknown>) =>
+  Cause.hasInterruptsOnly(cause)
+    ? Effect.interrupt
+    : Effect.fail(new JobWorkerUnavailable())
 
 /**
  * Captures store requirements R and validates the resolved catalog/budget.
@@ -272,9 +268,7 @@ export const makeWithHandlers = <E, R, F = never>(
                   return Effect.fail(reason.error)
                 }
               }
-              return Cause.hasInterrupts(cause)
-                ? Effect.interrupt
-                : Effect.fail(new JobWorkerUnavailable())
+              return storageUnavailable(cause)
             }
           )
         ),
@@ -296,7 +290,10 @@ export const makeWithHandlers = <E, R, F = never>(
             }
           }
           return recovered
-        }).pipe(observe("recover-expired", "maintenance"), unavailable)
+        }).pipe(
+          observe("recover-expired", "maintenance"),
+          Effect.catchCause(storageUnavailable)
+        )
     }
     return Object.freeze({ [WorkerCapability]: capability })
   })
