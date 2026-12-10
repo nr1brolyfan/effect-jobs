@@ -1,8 +1,9 @@
-import { Cause, Context, Effect, Exit, Layer, Schema } from "effect"
+import { Cause, Context, Effect, Exit, Layer, Schema, SchemaGetter } from "effect"
 import { describe, expect, it } from "vitest"
+import * as Job from "../../../src/Job.js"
 import * as Payload from "../../../src/JobPayload.js"
 import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec.js"
-import { hasEncryption } from "../../../src/internal/codec/EncryptedBoundary.js"
+import { encryptionBoundary } from "../../../src/internal/codec/EncryptedBoundary.js"
 
 const Envelope = Schema.Struct({ ciphertext: Schema.String, fingerprint: Schema.String })
 const codec: Payload.EncryptionCodec<string, typeof Envelope> = {
@@ -100,9 +101,11 @@ describe("lazy encrypted schema setup", () => {
 
   it("finishes link registration before success and preserves it through annotations and fields", () => {
     const encrypted = Effect.runSync(Payload.encrypted({ schema: Schema.String, codec }))
-    expect(hasEncryption(encrypted.ast)).toBe(true)
-    expect(hasEncryption(encrypted.annotate({ title: "copy" }).ast)).toBe(true)
-    expect(hasEncryption(encrypted.pipe(Schema.optionalKey).ast)).toBe(true)
+    expect(encryptionBoundary(encrypted.ast)).toBe("registered")
+    expect(encryptionBoundary(encrypted.annotate({ title: "copy" }).ast)).toBe(
+      "registered"
+    )
+    expect(encryptionBoundary(encrypted.pipe(Schema.optionalKey).ast)).toBe("registered")
     for (const schema of [
       encrypted,
       Schema.Struct({ value: encrypted.annotate({ title: "copy" }) }),
@@ -113,6 +116,110 @@ describe("lazy encrypted schema setup", () => {
       expectSetupFailure(failedSetup(schema), "nested-encryption")
     }
     expectSetupFailure(failedSetup(Schema.String, encrypted), "nested-encryption")
+  })
+
+  it("keeps the registered domain encoding links when replaying an optional encrypted field", async () => {
+    const encrypted = Effect.runSync(
+      Payload.encrypted({ schema: Schema.FiniteFromString, codec })
+    )
+    const payload = Schema.Struct({ value: encrypted.pipe(Schema.optionalKey) })
+    const stored = await Effect.runPromise(encodeJobPayload(payload, { value: 42 }))
+    expect(new TextDecoder().decode(stored.semanticProjectionBytes)).toBe(
+      '{"data":{"value":null},"protected":{"/value":"stable"}}'
+    )
+    expect(await Effect.runPromise(decodeJobPayload(payload, stored))).toEqual({
+      value: 42
+    })
+  })
+
+  it("uses only the fingerprint of a root-checked encrypted envelope", async () => {
+    const checkedEnvelope = Envelope.check(
+      Schema.makeFilter((value: typeof Envelope.Type) =>
+        value.ciphertext.startsWith("sealed-")
+      )
+    )
+    let seals = 0
+    let opens = 0
+    const encrypted = Effect.runSync(
+      Payload.encrypted({
+        schema: Schema.String,
+        codec: {
+          envelope: checkedEnvelope,
+          seal: () =>
+            Effect.succeed({ ciphertext: `sealed-${++seals}`, fingerprint: "stable" }),
+          open: () => {
+            opens++
+            return Effect.succeed("fixture")
+          }
+        }
+      })
+    )
+    const first = await Effect.runPromise(encodeJobPayload(encrypted, "fixture"))
+    const replay = await Effect.runPromise(encodeJobPayload(encrypted, "fixture"))
+    expect(first.payloadBytes).not.toEqual(replay.payloadBytes)
+    expect(new TextDecoder().decode(first.semanticProjectionBytes)).toBe(
+      '{"data":null,"protected":{"":"stable"}}'
+    )
+    expect(replay.semanticProjectionBytes).toEqual(first.semanticProjectionBytes)
+    expect(await Effect.runPromise(decodeJobPayload(encrypted, replay))).toBe("fixture")
+    const invalid = {
+      ...replay,
+      payloadBytes: new TextEncoder().encode(
+        '{"ciphertext":"invalid","fingerprint":"stable"}'
+      )
+    }
+    expect(
+      await Effect.runPromise(Effect.flip(decodeJobPayload(encrypted, invalid)))
+    ).toMatchObject({
+      _tag: "JobPayloadCodecError",
+      reason: "invalid-schema"
+    })
+    expect(opens).toBe(1)
+  })
+
+  it("rejects additional encoding links outside the registered encryption boundary", async () => {
+    const encrypted = Effect.runSync(Payload.encrypted({ schema: Schema.String, codec }))
+    const composed = Schema.String.pipe(
+      Schema.decodeTo(encrypted, {
+        decode: SchemaGetter.transform((value) => ({
+          ciphertext: value,
+          fingerprint: "stable"
+        })),
+        encode: SchemaGetter.transform((value) => value.ciphertext)
+      })
+    )
+    const definition = Job.make({
+      name: "encrypted-composition",
+      payload: Schema.Struct({ value: composed })
+    })
+    const definitionExit = await Effect.runPromiseExit(definition)
+    const codecExit = await Effect.runPromiseExit(encodeJobPayload(composed, "fixture"))
+    expect(definitionExit).toMatchObject({
+      _tag: "Failure",
+      cause: {
+        reasons: [
+          {
+            _tag: "Fail",
+            error: {
+              _tag: "InvalidJobDefinition",
+              schemaIssue: { reason: "unsupported-protection-boundary", path: "/value" }
+            }
+          }
+        ]
+      }
+    })
+    expect(codecExit).toMatchObject({
+      _tag: "Failure",
+      cause: {
+        reasons: [
+          {
+            _tag: "Fail",
+            error: { _tag: "JobPayloadCodecError", reason: "invalid-schema" }
+          }
+        ]
+      }
+    })
+    expectSetupFailure(failedSetup(composed), "nested-encryption")
   })
 
   it("rejects unsupported envelopes and suspended domains without evaluating recursion", () => {

@@ -11,7 +11,10 @@ import {
   SchemaGetter,
   SchemaIssue
 } from "effect"
-import { hasEncryption, registerEncryption } from "./internal/codec/EncryptedBoundary.js"
+import {
+  encryptionBoundary,
+  registerEncryption
+} from "./internal/codec/EncryptedBoundary.js"
 
 /**
  * Marks an application-owned, already-protected JSON representation. Requires an
@@ -34,8 +37,19 @@ import { hasEncryption, registerEncryption } from "./internal/codec/EncryptedBou
  *
  * @category schemas
  */
-const protectedPayload = <S extends Schema.Top>(schema: S): S["Rebuild"] =>
-  schema.annotate({ effectJobsProtectedPayload: true })
+const protectedPayload = <S extends Schema.Top>(schema: S): S["Rebuild"] => {
+  const ast = schema.ast
+  if (ast.checks === undefined) {
+    return schema.annotate({ effectJobsProtectedPayload: true })
+  }
+  // Effect annotates the last check on checked nodes. A protection marker
+  // belongs to the node and must survive projection to the encoded AST.
+  return schema.rebuild(
+    Object.assign(Object.create(Object.getPrototypeOf(ast)) as S["ast"], ast, {
+      annotations: { ...ast.annotations, effectJobsProtectedPayload: true }
+    })
+  )
+}
 
 export { protectedPayload as protected }
 
@@ -88,7 +102,10 @@ const inspectDomain = (
   ancestors = new Set<SchemaAST.AST>()
 ): Result.Result<void, InvalidEncryptedSchema> =>
   Result.gen(function* () {
-    if (hasEncryption(ast) || ast.annotations?.effectJobsProtectedPayload) {
+    if (
+      encryptionBoundary(ast) !== undefined ||
+      ast.annotations?.effectJobsProtectedPayload
+    ) {
       return yield* Result.fail(
         new InvalidEncryptedSchema({ reason: "nested-encryption" })
       )
@@ -240,13 +257,13 @@ export const encrypted = <
             )
           })
         )
-        const link = result.ast.encoding?.at(-1)
-        if (link === undefined) {
+        const encoding = result.ast.encoding
+        if (encoding === undefined) {
           return yield* Result.fail(
             new InvalidEncryptedSchema({ reason: "invalid-envelope" })
           )
         }
-        registerEncryption(link)
+        registerEncryption(encoding)
         return result
       })
     )
