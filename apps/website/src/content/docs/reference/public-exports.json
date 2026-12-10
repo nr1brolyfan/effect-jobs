@@ -650,7 +650,7 @@
   {
     "subpath": "effect-jobs/JobPayload",
     "filename": "src/JobPayload.ts",
-    "sha256": "812fd9926fb3521ab54271cdeb1570d57d98495d894c234e43ec365babf887d4",
+    "sha256": "74ec5b8e579c62bb5e0c99b1f84445280563b5cc84e0bf5946c07fdbf25837de",
     "symbols": [
       {
         "name": "encrypted",

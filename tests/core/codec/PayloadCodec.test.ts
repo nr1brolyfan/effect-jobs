@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { Context, Effect, Schema, SchemaGetter } from "effect"
+import { Cause, Context, Effect, Schema, SchemaGetter } from "effect"
 import { it } from "vitest"
 import { JobPayloadCodecError, type EncodedJobPayload } from "../../../src/JobContract.js"
 import * as JobPayload from "../../../src/JobPayload.js"
@@ -166,6 +166,61 @@ it("keeps overlapping transformed wire branches with the same protection replaya
   assert.notDeepEqual(first.payloadBytes, replay.payloadBytes)
   assert.deepEqual(first.semanticProjectionBytes, replay.semanticProjectionBytes)
   assert.deepEqual(await Effect.runPromise(decodeJobPayload(schema, first)), input)
+})
+
+it("preserves defects from an additional wire branch during projection", async () => {
+  const defect = new Error("wire branch check defect")
+  const Selected = Schema.Struct({ tag: Schema.Literal("selected"), value: Protected })
+  const Alternative = Schema.Struct({
+    tag: Schema.String.check(
+      Schema.makeFilter(() => {
+        throw defect
+      })
+    ).pipe(Schema.decodeTo(Schema.Literal("alternative"))),
+    value: Protected
+  })
+  const schema = Schema.Union([Selected, Alternative])
+  const input = { tag: "selected" as const, value: protectedValue() }
+  const retained = await Effect.runPromise(encodeJobPayload(Selected, input))
+
+  for (const exit of [
+    await Effect.runPromiseExit(encodeJobPayload(schema, input)),
+    await Effect.runPromiseExit(decodeJobPayload(schema, retained))
+  ]) {
+    assert.equal(exit._tag, "Failure")
+    assert.equal(exit.cause.reasons.length, 1)
+    const reason = exit.cause.reasons[0]!
+    assert(Cause.isDieReason(reason))
+    assert.equal(reason.defect, defect)
+  }
+})
+
+it("keeps a root-checked protection marker when a child changes representation", async () => {
+  const checked = JobPayload.protected(
+    Schema.Struct({
+      ciphertext: Schema.String,
+      fingerprint: Schema.FiniteFromString
+    }).check(
+      Schema.makeFilter(
+        (value: { readonly fingerprint: number }) => value.fingerprint > 0
+      )
+    )
+  )
+  const retained = artifact(
+    '{"ciphertext":"sealed","fingerprint":"1.5"}',
+    '{"data":null,"protected":{"":"1.5"}}'
+  )
+  const input = { ciphertext: "sealed", fingerprint: 1.5 }
+  assert.deepEqual(await Effect.runPromise(encodeJobPayload(checked, input)), retained)
+  assert.deepEqual(await Effect.runPromise(decodeJobPayload(checked, retained)), input)
+  await failure(
+    decodeJobPayload(checked, artifact('{"ciphertext":"sealed","fingerprint":"1.5"}')),
+    "projection-mismatch"
+  )
+  await failure(
+    encodeJobPayload(checked, { ...input, fingerprint: -1 }),
+    "invalid-schema"
+  )
 })
 
 it("preserves ordered protection for identity unions checked at the union or member", async () => {

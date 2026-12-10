@@ -1,10 +1,10 @@
-import { Effect, Result, Schema, SchemaAST } from "effect"
+import { Cause, Effect, Exit, Result, Schema, SchemaAST } from "effect"
 import {
   JobPayloadCodecError,
   maximumJobPayloadSchemaPathBytes,
   maximumProtectedJobPayloadSubtrees
 } from "../../JobContract.js"
-import { hasEncryption } from "./EncryptedBoundary.js"
+import { encryptionBoundary } from "./EncryptedBoundary.js"
 
 const marked = (ast: SchemaAST.AST) =>
   ast.annotations?.effectJobsProtectedPayload === true
@@ -77,8 +77,9 @@ const inspectDeclaration = (
     ) {
       return yield* Result.fail(schemaIssue(path, "recursive-schema"))
     }
-    if (yield* inspectSchema(path, () => hasEncryption(ast))) {
-      if (transformed || protectedParent) {
+    const encryption = yield* inspectSchema(path, () => encryptionBoundary(ast))
+    if (encryption !== undefined) {
+      if (encryption === "composed" || transformed || protectedParent) {
         return yield* Result.fail(schemaIssue(path, "unsupported-protection-boundary"))
       }
       // The helper validates its domain and owns this transformation.
@@ -299,8 +300,8 @@ export const project = (
   checkedUnions?: ReadonlySet<SchemaAST.Union>
 ) =>
   Effect.suspend(() => {
-    const inspect = <A>(read: () => A): Result.Result<A, JobPayloadCodecError> =>
-      Result.try({
+    const inspect = <A>(read: () => A): Effect.Effect<A, JobPayloadCodecError> =>
+      Effect.try({
         try: read,
         catch: (error) =>
           error instanceof JobPayloadCodecError
@@ -308,167 +309,155 @@ export const project = (
             : new JobPayloadCodecError({ reason: "invalid-schema" })
       })
     const protectedFields: Array<readonly [string, unknown]> = []
-    const visit = (
+    const visit = Effect.fnUntraced(function* (
       node: SchemaAST.AST,
       item: unknown,
       path: string
-    ): Result.Result<unknown, JobPayloadCodecError> =>
-      Result.gen(function* () {
-        const pathLength = yield* inspect(() => encoder.encode(path).byteLength)
-        if (pathLength > maximumJobPayloadSchemaPathBytes) {
-          return yield* Result.fail(
-            new JobPayloadCodecError({ reason: "schema-path-too-long" })
-          )
+    ): Effect.fn.Return<unknown, JobPayloadCodecError> {
+      const pathLength = yield* inspect(() => encoder.encode(path).byteLength)
+      if (pathLength > maximumJobPayloadSchemaPathBytes) {
+        return yield* new JobPayloadCodecError({ reason: "schema-path-too-long" })
+      }
+      if (yield* inspect(() => marked(node))) {
+        if (protectedFields.length >= maximumProtectedJobPayloadSubtrees) {
+          return yield* new JobPayloadCodecError({
+            reason: "too-many-protected-subtrees"
+          })
         }
-        if (yield* inspect(() => marked(node))) {
-          if (protectedFields.length >= maximumProtectedJobPayloadSubtrees) {
-            return yield* Result.fail(
-              new JobPayloadCodecError({ reason: "too-many-protected-subtrees" })
-            )
-          }
-          if (
-            item === null ||
-            typeof item !== "object" ||
-            (yield* inspect(() => Array.isArray(item))) ||
-            !(yield* inspect(() => Object.hasOwn(item, "fingerprint")))
-          ) {
-            return yield* Result.fail(
-              new JobPayloadCodecError({ reason: "invalid-protected-value" })
-            )
-          }
-          const fingerprint = yield* inspect(() =>
-            Object.getOwnPropertyDescriptor(item, "fingerprint")
-          )
-          const plain = yield* inspect(
-            () =>
-              Object.getPrototypeOf(item) === Object.prototype ||
-              Object.getPrototypeOf(item) === null
-          )
-          if (!plain) {
-            return yield* Result.fail(
-              new JobPayloadCodecError({ reason: "invalid-json-value" })
-            )
-          }
-          // A stateful foreign proxy can invalidate its earlier own-field claim.
-          // The former native property-access exception mapped to invalid-schema.
-          if (fingerprint === undefined) {
-            return yield* Result.fail(
-              new JobPayloadCodecError({ reason: "invalid-schema" })
-            )
-          }
-          if (!fingerprint.enumerable || !("value" in fingerprint)) {
-            return yield* Result.fail(
-              new JobPayloadCodecError({ reason: "invalid-json-value" })
-            )
-          }
-          protectedFields.push([path, fingerprint.value])
-          return null
+        if (
+          item === null ||
+          typeof item !== "object" ||
+          (yield* inspect(() => Array.isArray(item))) ||
+          !(yield* inspect(() => Object.hasOwn(item, "fingerprint")))
+        ) {
+          return yield* new JobPayloadCodecError({ reason: "invalid-protected-value" })
         }
-        const union = yield* inspect(() =>
-          SchemaAST.isUnion(node) ? { node, members: [...node.types] } : undefined
+        const fingerprint = yield* inspect(() =>
+          Object.getOwnPropertyDescriptor(item, "fingerprint")
         )
-        if (union !== undefined) {
-          const compare = checkedUnions?.has(union.node)
-          const start = protectedFields.length
-          let selected:
-            | { readonly data: unknown; readonly fields: typeof protectedFields }
-            | undefined
-          for (const member of union.members) {
-            const matches = yield* inspect(
-              () =>
-                Schema.decodeUnknownExit(Schema.make<Schema.Codec<unknown>>(member), {
-                  onExcessProperty: "error"
-                })(item)._tag === "Success"
-            )
-            if (!matches) {
-              continue
-            }
-            const data = yield* visit(member, item, path)
-            if (!compare) {
-              return data
-            }
-            // Candidate projections start with the same enclosing fields.
-            const fields = protectedFields.splice(start)
-            if (selected === undefined) {
-              selected = { data, fields }
-              continue
-            }
-            // The input is the same: agreement on protected paths also fixes
-            // which fingerprint values and public data enter the projection.
-            if (
-              selected.fields.length !== fields.length ||
-              selected.fields.some((field, index) => field[0] !== fields[index]?.[0])
-            ) {
-              return yield* Result.fail(
-                new JobPayloadCodecError({ reason: "invalid-schema" })
+        const plain = yield* inspect(
+          () =>
+            Object.getPrototypeOf(item) === Object.prototype ||
+            Object.getPrototypeOf(item) === null
+        )
+        if (!plain) {
+          return yield* new JobPayloadCodecError({ reason: "invalid-json-value" })
+        }
+        // A stateful foreign proxy can invalidate its earlier own-field claim.
+        // The former native property-access exception mapped to invalid-schema.
+        if (fingerprint === undefined) {
+          return yield* new JobPayloadCodecError({ reason: "invalid-schema" })
+        }
+        if (!fingerprint.enumerable || !("value" in fingerprint)) {
+          return yield* new JobPayloadCodecError({ reason: "invalid-json-value" })
+        }
+        protectedFields.push([path, fingerprint.value])
+        return null
+      }
+      const union = yield* inspect(() =>
+        SchemaAST.isUnion(node) ? { node, members: [...node.types] } : undefined
+      )
+      if (union !== undefined) {
+        const compare = checkedUnions?.has(union.node)
+        const start = protectedFields.length
+        let selected:
+          | { readonly data: unknown; readonly fields: typeof protectedFields }
+          | undefined
+        for (const member of union.members) {
+          const decode = yield* inspect(() =>
+            Schema.decodeUnknownEffect(Schema.make<Schema.Codec<unknown>>(member), {
+              onExcessProperty: "error"
+            })
+          )
+          const exit = yield* Effect.exit(Effect.suspend(() => decode(item)))
+          if (Exit.isFailure(exit)) {
+            // Only ordinary Schema failures are evidence against this variant.
+            const cause = exit.cause
+            if (cause.reasons.length === 0 || !cause.reasons.every(Cause.isFailReason)) {
+              return yield* Effect.failCause(
+                Cause.map(
+                  cause,
+                  () => new JobPayloadCodecError({ reason: "invalid-schema" })
+                )
               )
             }
+            continue
           }
+          const data = yield* visit(member, item, path)
+          if (!compare) {
+            return data
+          }
+          // Candidate projections start with the same enclosing fields.
+          const fields = protectedFields.splice(start)
           if (selected === undefined) {
-            return yield* Result.fail(
-              new JobPayloadCodecError({ reason: "invalid-schema" })
-            )
+            selected = { data, fields }
+            continue
           }
-          protectedFields.push(...selected.fields)
-          return selected.data
-        }
-        const arrays = yield* inspect(() => (SchemaAST.isArrays(node) ? node : undefined))
-        const array =
-          arrays === undefined
-            ? undefined
-            : yield* inspect(() => (Array.isArray(item) ? item : undefined))
-        if (arrays !== undefined && array !== undefined) {
-          const size = yield* inspect(() => array.length)
-          const projected: Array<unknown> = []
-          yield* inspect(() => (projected.length = size))
-          for (let index = 0; index < size; index++) {
-            // Keep native map's sparse-array semantics and stop at the first
-            // validation failure before inspecting a later application value.
-            if (!(yield* inspect(() => index in array))) {
-              continue
-            }
-            const entry: unknown = yield* inspect(() => array[index])
-            const member = yield* inspect(() => arrays.rest[0]!)
-            projected[index] = yield* visit(member, entry, `${path}/${index}`)
+          // The input is the same: agreement on protected paths also fixes
+          // which fingerprint values and public data enter the projection.
+          if (
+            selected.fields.length !== fields.length ||
+            selected.fields.some((field, index) => field[0] !== fields[index]?.[0])
+          ) {
+            return yield* new JobPayloadCodecError({ reason: "invalid-schema" })
           }
-          return projected
         }
-        const objects = yield* inspect(() =>
-          SchemaAST.isObjects(node) ? node : undefined
+        if (selected === undefined) {
+          return yield* new JobPayloadCodecError({ reason: "invalid-schema" })
+        }
+        protectedFields.push(...selected.fields)
+        return selected.data
+      }
+      const arrays = yield* inspect(() => (SchemaAST.isArrays(node) ? node : undefined))
+      const array =
+        arrays === undefined
+          ? undefined
+          : yield* inspect(() => (Array.isArray(item) ? item : undefined))
+      if (arrays !== undefined && array !== undefined) {
+        const size = yield* inspect(() => array.length)
+        const projected: Array<unknown> = []
+        yield* inspect(() => (projected.length = size))
+        for (let index = 0; index < size; index++) {
+          // Keep native map's sparse-array semantics and stop at the first
+          // validation failure before inspecting a later application value.
+          if (!(yield* inspect(() => index in array))) {
+            continue
+          }
+          const entry: unknown = yield* inspect(() => array[index])
+          const member = yield* inspect(() => arrays.rest[0]!)
+          projected[index] = yield* visit(member, entry, `${path}/${index}`)
+        }
+        return projected
+      }
+      const objects = yield* inspect(() => (SchemaAST.isObjects(node) ? node : undefined))
+      if (objects !== undefined && item !== null && typeof item === "object") {
+        const plain = yield* inspect(
+          () =>
+            Object.getPrototypeOf(item) === Object.prototype ||
+            Object.getPrototypeOf(item) === null
         )
-        if (objects !== undefined && item !== null && typeof item === "object") {
-          const plain = yield* inspect(
-            () =>
-              Object.getPrototypeOf(item) === Object.prototype ||
-              Object.getPrototypeOf(item) === null
-          )
-          if (!plain) {
-            return yield* Result.fail(
-              new JobPayloadCodecError({ reason: "invalid-json-value" })
-            )
-          }
-          const entries = yield* inspect(() => Object.entries(item))
-          const projected: Array<readonly [string, unknown]> = []
-          for (const entry of entries) {
-            const key = entry[0]
-            const property = yield* inspect(() =>
-              objects.propertySignatures.find((field) => field.name === key)
-            )
-            const value =
-              property === undefined
-                ? entry[1]
-                : yield* visit(property.type, entry[1], pointerChild(path, key))
-            projected.push([key, value])
-          }
-          return Object.fromEntries(projected)
+        if (!plain) {
+          return yield* new JobPayloadCodecError({ reason: "invalid-json-value" })
         }
-        return item
-      })
-    // Allocate counters and scratch for each execution, before entering Effects.
-    return Effect.fromResult(
-      Result.map(visit(ast, value, ""), (data) => ({
-        data,
-        protected: Object.fromEntries(protectedFields)
-      }))
-    )
+        const entries = yield* inspect(() => Object.entries(item))
+        const projected: Array<readonly [string, unknown]> = []
+        for (const entry of entries) {
+          const key = entry[0]
+          const property = yield* inspect(() =>
+            objects.propertySignatures.find((field) => field.name === key)
+          )
+          const value =
+            property === undefined
+              ? entry[1]
+              : yield* visit(property.type, entry[1], pointerChild(path, key))
+          projected.push([key, value])
+        }
+        return Object.fromEntries(projected)
+      }
+      return item
+    })
+    return Effect.map(visit(ast, value, ""), (data) => ({
+      data,
+      protected: Object.fromEntries(protectedFields)
+    }))
   })

@@ -14,6 +14,7 @@ import * as Runtime from "../worker/ProtocolWorker.js"
 import { JobPayloadCodecError } from "../../../src/JobContract.js"
 import type { EncodedJobPayload } from "../../../src/JobContract.js"
 import { harness } from "../worker/Harness.js"
+import { project } from "../../../src/internal/codec/ProtectedProjection.js"
 
 const providerDetail = "PRIVATE_PROVIDER_DETAIL"
 const releaseDefect = { fixture: "release-defect" }
@@ -104,6 +105,25 @@ const assertMixed = (exit: Exit.Exit<unknown, unknown>, kind: ReleaseKind) => {
   }
   return exit.cause
 }
+
+it("does not treat a mixed projection probe as a schema mismatch", async () => {
+  for (const kind of ["defect", "interrupt"] as const) {
+    const member = Schema.declareConstructor<string>()(
+      [],
+      () => () =>
+        mixedFailure(new SchemaIssue.Forbidden({ message: providerDetail }), kind)
+    )
+    const schema = Schema.Union([member, Schema.String])
+    const cause = assertMixed(
+      await Effect.runPromiseExit(project(schema.ast, "fixture")),
+      kind
+    )
+    const reason = cause.reasons[0]!
+    assert(Cause.isFailReason(reason))
+    assert(reason.error instanceof JobPayloadCodecError)
+    assert.equal(reason.error.reason, "invalid-schema")
+  }
+})
 
 for (const kind of ["defect", "interrupt"] as const) {
   const encrypted = (direction: "open" | "seal") =>
