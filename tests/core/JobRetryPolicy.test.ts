@@ -97,6 +97,34 @@ describe("pure retry descriptions and typed policy assembly", () => {
     expect((await Effect.runPromise(Policy.make({ retry }))).maxFinalizedAttempts).toBe(5)
   })
 
+  it.each([{ factor: null }, null])(
+    "defers malformed exponential options %j to typed assembly",
+    async (options) => {
+      const retry = Retry.exponential(
+        Duration.seconds(1),
+        options as unknown as { readonly factor?: number }
+      )
+      expect((await configurationFailure({ retry })).field).toBe("retry.factor")
+    }
+  )
+
+  it("defaults the factor for JavaScript options explicitly set to undefined", () => {
+    const delay = Duration.seconds(1)
+    const options = { factor: undefined } as unknown as { readonly factor?: number }
+    expect(resolved(Retry.exponential(delay, options))).toEqual(
+      resolved(Retry.exponential(delay))
+    )
+  })
+
+  it("rejects an explicit null cap in a JavaScript retry description", async () => {
+    const uncapped = Retry.exponential(Duration.seconds(1))
+    const retry = {
+      ...uncapped,
+      schedule: { ...uncapped.schedule, maxDelayMillis: null as unknown as number }
+    }
+    expect((await configurationFailure({ retry })).field).toBe("retry.maxDelay")
+  })
+
   it("progresses from the first retry and caps before sampling regardless of combinator order", () => {
     const retry = Retry.exponential(Duration.millis(3)).pipe(
       Retry.capped(Duration.millis(10)),

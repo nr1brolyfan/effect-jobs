@@ -93,6 +93,28 @@ describe("complete immutable policy with typed validation", () => {
       }
     }
   })
+  it("uses the same defaults for JavaScript options explicitly set to undefined", async () => {
+    const options = {
+      retry: undefined,
+      leaseDuration: undefined,
+      attemptTimeout: undefined,
+      maxStalledCount: undefined,
+      completedRetention: undefined,
+      deadRetention: undefined
+    } as unknown as JobPolicy.JobPolicyOptions
+    expect(await Effect.runPromise(JobPolicy.make(options))).toEqual(
+      JobPolicy.defaultPolicy
+    )
+  })
+  it.each([
+    "leaseDuration",
+    "attemptTimeout",
+    "maxStalledCount",
+    "completedRetention",
+    "deadRetention"
+  ])("rejects explicit null for %s instead of applying its default", async (field) => {
+    expect((await configurationFailure({ [field]: null })).field).toBe(field)
+  })
   it("accepts numeric edges without manual configuration tags", async () => {
     const policy = await Effect.runPromise(
       JobPolicy.make({
