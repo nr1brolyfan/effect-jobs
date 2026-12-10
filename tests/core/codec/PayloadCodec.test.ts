@@ -116,6 +116,85 @@ it("projects selected Union branches through structs, arrays and optional fields
   )
 })
 
+it("rejects overlapping transformed wire branches that disagree about protection", async () => {
+  const Private = Schema.Struct({
+    tag: Schema.String.pipe(Schema.decodeTo(Schema.Literal("private"))),
+    value: Protected
+  })
+  const Public = Schema.Struct({
+    tag: Schema.Literal("public"),
+    value: Schema.Struct(Protected.fields)
+  })
+  const payload = { tag: "public" as const, value: protectedValue("PRIVATE value") }
+  const choice = Schema.Union([Private, Public])
+
+  for (const schema of [choice, Schema.Union([Public, Private])]) {
+    await failure(encodeJobPayload(schema, payload), "invalid-schema")
+  }
+  const nested = Schema.Array(Schema.Struct({ value: choice.pipe(Schema.optionalKey) }))
+  await failure(encodeJobPayload(nested, [{}, { value: payload }]), "invalid-schema")
+
+  const ambiguousArtifact = artifact(
+    '{"tag":"public","value":{"ciphertext":"PRIVATE value","fingerprint":{"keyId":"fingerprint-key","value":"stable"}}}',
+    '{"data":{"tag":"public","value":null},"protected":{"/value":{"keyId":"fingerprint-key","value":"stable"}}}'
+  )
+  await failure(decodeJobPayload(choice, ambiguousArtifact), "invalid-schema")
+})
+
+it("keeps overlapping transformed wire branches with the same protection replayable", async () => {
+  const schema = Schema.Array(
+    Schema.Union([
+      Schema.Struct({
+        tag: Schema.String.pipe(Schema.decodeTo(Schema.Literal("first"))),
+        value: Protected
+      }),
+      Schema.Struct({ tag: Schema.Literal("second"), value: Protected })
+    ])
+  )
+  const input = Array.from({ length: 16 }, () => ({
+    tag: "second" as const,
+    value: protectedValue()
+  }))
+  const first = await Effect.runPromise(encodeJobPayload(schema, input))
+  const replay = await Effect.runPromise(
+    encodeJobPayload(
+      schema,
+      input.map((item) => ({ ...item, value: protectedValue("random-two") }))
+    )
+  )
+
+  assert.notDeepEqual(first.payloadBytes, replay.payloadBytes)
+  assert.deepEqual(first.semanticProjectionBytes, replay.semanticProjectionBytes)
+  assert.deepEqual(await Effect.runPromise(decodeJobPayload(schema, first)), input)
+})
+
+it("preserves ordered protection for identity unions checked at the union or member", async () => {
+  const Public = Schema.Struct(Protected.fields)
+  const check = Schema.makeFilter(
+    (value: typeof Protected.Type) => value.ciphertext.length > 0
+  )
+  const retained = artifact(
+    '{"ciphertext":"random-one","fingerprint":{"keyId":"fingerprint-key","value":"stable"}}',
+    '{"data":null,"protected":{"":{"keyId":"fingerprint-key","value":"stable"}}}'
+  )
+  for (const schema of [
+    Schema.Union([Protected, Public]).check(check),
+    Schema.Union([Protected.check(check), Public])
+  ]) {
+    const first = await Effect.runPromise(encodeJobPayload(schema, protectedValue()))
+    const replay = await Effect.runPromise(
+      encodeJobPayload(schema, protectedValue("random-two"))
+    )
+    assert.deepEqual(first, retained)
+    assert.notDeepEqual(first.payloadBytes, replay.payloadBytes)
+    assert.deepEqual(replay.semanticProjectionBytes, retained.semanticProjectionBytes)
+    assert.deepEqual(
+      await Effect.runPromise(decodeJobPayload(schema, retained)),
+      protectedValue()
+    )
+  }
+})
+
 it("requires own canonical fingerprints, ignores all other protected bytes, and escapes schema paths", async () => {
   const P = JobPayload.protected(Schema.Unknown)
   for (const fingerprint of [undefined, NaN, Infinity, 1n, new Date(), "\ud800"]) {

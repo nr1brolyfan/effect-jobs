@@ -37,8 +37,8 @@ const run = <A, E>(effect: Effect.Effect<A, E, DocumentKeys>) =>
 // writer could. A projection is semantic equality, never authenticity proof.
 const artifact = (wire: unknown) =>
   Effect.gen(function* () {
-    const ast = yield* prepareProjection(schema)
-    const projection = yield* project(ast, wire)
+    const { ast, checkedUnions } = yield* prepareProjection(schema)
+    const projection = yield* project(ast, wire, checkedUnions)
     return {
       formatVersion: 1 as const,
       payloadBytes: yield* canonicalBytes(wire, 65536, "payload-too-large"),

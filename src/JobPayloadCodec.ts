@@ -25,9 +25,10 @@ const strict = { onExcessProperty: "error" } as const
 const prepareCodecProjection = (schema: Schema.Top) =>
   prepareProjection(schema).pipe(
     Effect.mapError(
-      ({ reason }) =>
+      (issue) =>
         new JobPayloadCodecError({
-          reason: reason === "schema-path-too-long" ? reason : "invalid-schema"
+          reason:
+            issue.reason === "schema-path-too-long" ? issue.reason : "invalid-schema"
         })
     )
   )
@@ -37,6 +38,8 @@ const prepareCodecProjection = (schema: Schema.Top) =>
  * Structs, arrays, absent optional keys and unions are supported. Domain
  * transforms must have a JSON encoded side; transforms across protected markers,
  * recursive/custom shapes, records and tuples fail with invalid-schema.
+ * If a transformation leaves multiple matching wire branches, they must agree
+ * about which paths are protected.
  * Each returned buffer is owned independently by this execution. Receivers must
  * copy buffers before retaining them; readonly properties do not freeze bytes.
  * Requires the Schema's encoding services; failures are JobPayloadCodecError.
@@ -60,7 +63,7 @@ const prepareCodecProjection = (schema: Schema.Top) =>
 export const encodeJobPayload: JobPayloadEncoder = Effect.fnUntraced(function* <
   S extends Schema.Top
 >(schema: S, payload: S["Type"]) {
-  const ast = yield* prepareCodecProjection(schema)
+  const { ast, checkedUnions } = yield* prepareCodecProjection(schema)
   yield* checkDecodedContainers(payload)
   // Check own marker fields before Schema can rebuild inherited properties.
   yield* project(SchemaAST.toType(schema.ast), payload)
@@ -89,7 +92,7 @@ export const encodeJobPayload: JobPayloadEncoder = Effect.fnUntraced(function* <
       )
     )
   )
-  const projection = yield* project(ast, value)
+  const projection = yield* project(ast, value, checkedUnions)
   const semanticProjectionBytes = yield* canonicalBytes(
     projection,
     maximumJobSemanticProjectionBytes,
@@ -179,7 +182,7 @@ export const decodeJobPayload: JobPayloadDecoder = Effect.fnUntraced(function* <
   S extends Schema.Top
 >(schema: S, encoded: EncodedJobPayload) {
   const snapshot = yield* readArtifact(encoded)
-  const ast = yield* prepareCodecProjection(schema)
+  const { ast, checkedUnions } = yield* prepareCodecProjection(schema)
   const value = yield* parse(snapshot.payloadBytes)
   const payloadBytes = yield* canonicalBytes(
     value,
@@ -209,7 +212,7 @@ export const decodeJobPayload: JobPayloadDecoder = Effect.fnUntraced(function* <
       )
     )
   )
-  const projection = yield* project(ast, value)
+  const projection = yield* project(ast, value, checkedUnions)
   const projectionBytes = yield* canonicalBytes(
     projection,
     maximumJobSemanticProjectionBytes,

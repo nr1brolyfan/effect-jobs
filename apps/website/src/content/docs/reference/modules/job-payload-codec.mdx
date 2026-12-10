@@ -19,7 +19,7 @@ export declare const decodeJobPayload: JobPayloadDecoder
 
 ## encodeJobPayload
 
-Encodes the validated wire representation, not the decoded domain object. Structs, arrays, absent optional keys and unions are supported. Domain transforms must have a JSON encoded side; transforms across protected markers, recursive/custom shapes, records and tuples fail with invalid-schema. Each returned buffer is owned independently by this execution. Receivers must copy buffers before retaining them; readonly properties do not freeze bytes. Requires the Schema's encoding services; failures are JobPayloadCodecError. Finite fractional numbers are supported; NaN and infinities are rejected.
+Encodes the validated wire representation, not the decoded domain object. Structs, arrays, absent optional keys and unions are supported. Domain transforms must have a JSON encoded side; transforms across protected markers, recursive/custom shapes, records and tuples fail with invalid-schema. If a transformation leaves multiple matching wire branches, they must agree about which paths are protected. Each returned buffer is owned independently by this execution. Receivers must copy buffers before retaining them; readonly properties do not freeze bytes. Requires the Schema's encoding services; failures are JobPayloadCodecError. Finite fractional numbers are supported; NaN and infinities are rejected.
 
 ```ts title="Type declaration"
 export declare const encodeJobPayload: JobPayloadEncoder

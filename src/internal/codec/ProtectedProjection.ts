@@ -67,7 +67,8 @@ const inspectDeclaration = (
   transformed: boolean,
   protectedParent: boolean,
   ancestors: Set<SchemaAST.AST>,
-  encryptedPaths: Set<string>
+  encryptedPaths: Set<string>,
+  unions: Set<SchemaAST.Union>
 ): Result.Result<void, PayloadSchemaIssue> =>
   Result.gen(function* () {
     if (
@@ -89,7 +90,8 @@ const inspectDeclaration = (
         false,
         false,
         ancestors,
-        encryptedPaths
+        encryptedPaths,
+        unions
       )
     }
     const boundary =
@@ -106,14 +108,18 @@ const inspectDeclaration = (
         boundary,
         protectedParent || protectedHere,
         ancestors,
-        coverage
+        coverage,
+        unions
       )
 
     const node = yield* inspectSchema(path, () => {
       if (SchemaAST.isObjects(ast)) {
         return {
           kind: "object" as const,
-          fields: ast.propertySignatures.map(({ name, type }) => ({ name, type })),
+          fields: ast.propertySignatures.map((field) => ({
+            name: field.name,
+            type: field.type
+          })),
           indexed: ast.indexSignatures.length > 0
         }
       }
@@ -125,7 +131,7 @@ const inspectDeclaration = (
         }
       }
       if (SchemaAST.isUnion(ast)) {
-        return { kind: "union" as const, members: ast.types }
+        return { kind: "union" as const, union: ast }
       }
       if (SchemaAST.isDeclaration(ast)) {
         return {
@@ -155,8 +161,9 @@ const inspectDeclaration = (
         yield* child(node.item, arrayChild(path))
         break
       case "union": {
+        unions.add(node.union)
         let first: Set<string> | undefined
-        for (const member of node.members) {
+        for (const member of node.union.types) {
           const coverage = new Set<string>()
           yield* child(member, path, coverage)
           if (first === undefined) {
@@ -213,8 +220,10 @@ const checkStaticPaths = (
           return []
         }
         if (SchemaAST.isObjects(ast)) {
-          return ast.propertySignatures.flatMap(({ name, type }) =>
-            typeof name === "string" ? [[type, pointerChild(path, name)] as const] : []
+          return ast.propertySignatures.flatMap((field) =>
+            typeof field.name === "string"
+              ? [[field.type, pointerChild(path, field.name)] as const]
+              : []
           )
         }
         if (SchemaAST.isArrays(ast) && ast.rest[0] !== undefined) {
@@ -231,25 +240,64 @@ const checkStaticPaths = (
     }
   })
 
+const containsNode = (
+  ast: SchemaAST.AST,
+  predicate: (node: SchemaAST.AST) => boolean
+): boolean => {
+  if (predicate(ast)) {
+    return true
+  }
+  if (SchemaAST.isUnion(ast)) {
+    return ast.types.some((member) => containsNode(member, predicate))
+  }
+  if (SchemaAST.isObjects(ast)) {
+    return ast.propertySignatures.some((field) => containsNode(field.type, predicate))
+  }
+  return (
+    SchemaAST.isArrays(ast) && ast.rest.some((member) => containsNode(member, predicate))
+  )
+}
+
 export const prepareProjection = (schema: Schema.Top) =>
   Effect.suspend(() =>
     Effect.fromResult(
       Result.gen(function* () {
         const ast = yield* inspectSchema("", () => schema.ast)
-        yield* inspectDeclaration(ast, "", false, false, new Set(), new Set())
+        const unions = new Set<SchemaAST.Union>()
+        yield* inspectDeclaration(ast, "", false, false, new Set(), new Set(), unions)
         const encoded = yield* inspectSchema("", () => SchemaAST.toEncoded(ast))
-        yield* inspectDeclaration(encoded, "", false, false, new Set(), new Set())
+        yield* inspectDeclaration(encoded, "", false, false, new Set(), new Set(), unions)
         const decoded = yield* inspectSchema("", () => SchemaAST.toType(ast))
         yield* checkStaticPaths(decoded, "")
         if (encoded !== decoded) {
           yield* checkStaticPaths(encoded, "")
         }
-        return encoded
+        const checkedUnions = yield* inspectSchema("", () => {
+          const checked = new Set<SchemaAST.Union>()
+          for (const union of unions) {
+            const wire = SchemaAST.toEncoded(union)
+            // Effect can rebuild an identity union when flipping checks.
+            // Only check ambiguity when an encoding can change branch selection.
+            if (
+              SchemaAST.isUnion(wire) &&
+              containsNode(union, (node) => node.encoding !== undefined) &&
+              containsNode(wire, marked)
+            ) {
+              checked.add(wire)
+            }
+          }
+          return checked
+        })
+        return { ast: encoded, checkedUnions }
       })
     )
   )
 
-export const project = (ast: SchemaAST.AST, value: unknown) =>
+export const project = (
+  ast: SchemaAST.AST,
+  value: unknown,
+  checkedUnions?: ReadonlySet<SchemaAST.Union>
+) =>
   Effect.suspend(() => {
     const inspect = <A>(read: () => A): Result.Result<A, JobPayloadCodecError> =>
       Result.try({
@@ -259,7 +307,6 @@ export const project = (ast: SchemaAST.AST, value: unknown) =>
             ? error
             : new JobPayloadCodecError({ reason: "invalid-schema" })
       })
-    let count = 0
     const protectedFields: Array<readonly [string, unknown]> = []
     const visit = (
       node: SchemaAST.AST,
@@ -274,7 +321,7 @@ export const project = (ast: SchemaAST.AST, value: unknown) =>
           )
         }
         if (yield* inspect(() => marked(node))) {
-          if (++count > maximumProtectedJobPayloadSubtrees) {
+          if (protectedFields.length >= maximumProtectedJobPayloadSubtrees) {
             return yield* Result.fail(
               new JobPayloadCodecError({ reason: "too-many-protected-subtrees" })
             )
@@ -317,23 +364,53 @@ export const project = (ast: SchemaAST.AST, value: unknown) =>
           protectedFields.push([path, fingerprint.value])
           return null
         }
-        if (yield* inspect(() => SchemaAST.isUnion(node))) {
-          const branch = yield* inspect(() =>
-            SchemaAST.isUnion(node)
-              ? node.types.find(
-                  (member) =>
-                    Schema.decodeUnknownExit(Schema.make<Schema.Codec<unknown>>(member), {
-                      onExcessProperty: "error"
-                    })(item)._tag === "Success"
-                )
-              : undefined
-          )
-          if (branch === undefined) {
+        const union = yield* inspect(() =>
+          SchemaAST.isUnion(node) ? { node, members: [...node.types] } : undefined
+        )
+        if (union !== undefined) {
+          const compare = checkedUnions?.has(union.node)
+          const start = protectedFields.length
+          let selected:
+            | { readonly data: unknown; readonly fields: typeof protectedFields }
+            | undefined
+          for (const member of union.members) {
+            const matches = yield* inspect(
+              () =>
+                Schema.decodeUnknownExit(Schema.make<Schema.Codec<unknown>>(member), {
+                  onExcessProperty: "error"
+                })(item)._tag === "Success"
+            )
+            if (!matches) {
+              continue
+            }
+            const data = yield* visit(member, item, path)
+            if (!compare) {
+              return data
+            }
+            // Candidate projections start with the same enclosing fields.
+            const fields = protectedFields.splice(start)
+            if (selected === undefined) {
+              selected = { data, fields }
+              continue
+            }
+            // The input is the same: agreement on protected paths also fixes
+            // which fingerprint values and public data enter the projection.
+            if (
+              selected.fields.length !== fields.length ||
+              selected.fields.some((field, index) => field[0] !== fields[index]?.[0])
+            ) {
+              return yield* Result.fail(
+                new JobPayloadCodecError({ reason: "invalid-schema" })
+              )
+            }
+          }
+          if (selected === undefined) {
             return yield* Result.fail(
               new JobPayloadCodecError({ reason: "invalid-schema" })
             )
           }
-          return yield* visit(branch, item, path)
+          protectedFields.push(...selected.fields)
+          return selected.data
         }
         const arrays = yield* inspect(() => (SchemaAST.isArrays(node) ? node : undefined))
         const array =
