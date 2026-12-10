@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { Duration, Effect, Match, Option, Result, Schema } from "effect"
+import { Duration, Effect, Match, Metric, Option, Result, Schema } from "effect"
 import * as Sqlite from "effect-jobs/DurableObjectSqlite"
 import * as Flows from "effect-jobs/DurableObjectSqliteFlow"
 import * as Job from "effect-jobs/Job"
@@ -86,6 +86,29 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
         })
       )
     })
+  }
+
+  private startObserved(mode: "abort" | "lose" | "replay") {
+    return Effect.runPromise(
+      Effect.gen({ self: this }, function* () {
+        const result = yield* Effect.result(this.start(mode))
+        const metrics = yield* Metric.snapshot
+        const operations = metrics
+          .filter((sample) => sample.type === "Counter")
+          .map((sample) => ({
+            id: sample.id,
+            attributes: sample.attributes,
+            count: sample.state.count
+          }))
+        return Response.json({
+          ...Result.match(result, {
+            onSuccess: (value) => ({ value }),
+            onFailure: (error) => ({ error })
+          }),
+          operations
+        })
+      }).pipe(Effect.provideService(Metric.MetricRegistry, new Map()))
+    )
   }
 
   private worker(
@@ -237,10 +260,10 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
         )
         return Response.json(null)
       }),
-      Match.when("/flow/abort", () => reply(this.start("abort"))),
-      Match.when("/flow/start", () => reply(this.start("lose"))),
+      Match.when("/flow/abort", () => this.startObserved("abort")),
+      Match.when("/flow/start", () => this.startObserved("lose")),
       Match.when("/flow/start-alarmed", () => this.startAlarmed()),
-      Match.when("/flow/replay", () => reply(this.start("replay"))),
+      Match.when("/flow/replay", () => this.startObserved("replay")),
       Match.when("/flow/start-v2", () => reply(this.start("replay", reportV2))),
       Match.when("/flow/drain-parent", () => reply(this.drain("parent"))),
       Match.when("/flow/drain-children", () => reply(this.drain("child"))),

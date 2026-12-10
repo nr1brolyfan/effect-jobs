@@ -424,13 +424,26 @@ if (packed) {
     await withJobs(async (fixture) => {
       const { request, restart } = fixture
       const state = () => request("GET", "/flow/state")
+      const observed = (result) => [
+        {
+          id: "effect_jobs_operation_total",
+          count: 1,
+          attributes: {
+            "jobs.operation": "enqueue",
+            "jobs.phase": "provisional",
+            "jobs.outcome": "success",
+            "jobs.result": result
+          }
+        }
+      ]
       const empty = await request("GET", "/flow/ready")
       assert.deepEqual(empty.error, { _tag: "SqliteFlowNotReady", reason: "layout" })
       assert.deepEqual(await request("GET", "/flow/ready"), empty)
       await request("POST", "/flow/migrate")
       assert.deepEqual(await request("GET", "/flow/ready"), { value: null })
       assert.deepEqual(await request("POST", "/flow/abort"), {
-        error: "rollback-fixture"
+        error: "rollback-fixture",
+        operations: observed("Inserted")
       })
       const rolledBack = await state()
       assert.deepEqual(rolledBack.jobs, [])
@@ -442,6 +455,7 @@ if (packed) {
         _tag: "SqliteTransactionUnavailable",
         commitKnowledge: "Unknown"
       })
+      assert.deepEqual(lost.operations, observed("Inserted"))
       const inserted = await state()
       const [root] = inserted.jobs
       const progress = async () => {
@@ -451,7 +465,8 @@ if (packed) {
       }
       assert.deepEqual(inserted.requests, [{ id: "report-1", jobId: root.jobId }])
       assert.deepEqual(await request("POST", "/flow/replay"), {
-        value: { _tag: "AlreadyPresent", jobId: root.jobId }
+        value: { _tag: "AlreadyPresent", jobId: root.jobId },
+        operations: observed("AlreadyPresent")
       })
       assert.deepEqual(await state(), inserted)
 
