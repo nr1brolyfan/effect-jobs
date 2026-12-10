@@ -687,7 +687,7 @@
   {
     "subpath": "effect-jobs/JobPayloadCodec",
     "filename": "src/JobPayloadCodec.ts",
-    "sha256": "372185c6c33aec2f8d509f655469ef6a91d8b393d770c5d5e80a2436eda4afb9",
+    "sha256": "62f58c1ed22f49fce914b962af8d604ebbd2390b2e0c5342b8649d4d729dad96",
     "symbols": [
       {
         "name": "decodeJobPayload",
@@ -699,7 +699,7 @@
         "name": "encodeJobPayload",
         "kind": "value",
         "category": "encoding",
-        "description": "Encodes the validated wire representation, not the decoded domain object.\nStructs, arrays, absent optional keys and unions are supported. Domain\ntransforms must have a JSON encoded side; transforms across protected markers,\nrecursive/custom shapes, records and tuples fail with invalid-schema.\nEach returned buffer is owned independently by this execution. Receivers must\ncopy buffers before retaining them; readonly properties do not freeze bytes.\nRequires the Schema's encoding services; failures are JobPayloadCodecError.\nFinite fractional numbers are supported; NaN and infinities are rejected."
+        "description": "Encodes the validated wire representation, not the decoded domain object.\nStructs, arrays, absent optional keys and unions are supported. Domain\ntransforms must have a JSON encoded side; transforms across protected markers,\nrecursive/custom shapes, records and tuples fail with invalid-schema.\nIf a transformation leaves multiple matching wire branches, they must agree\nabout which paths are protected.\nEach returned buffer is owned independently by this execution. Receivers must\ncopy buffers before retaining them; readonly properties do not freeze bytes.\nRequires the Schema's encoding services; failures are JobPayloadCodecError.\nFinite fractional numbers are supported; NaN and infinities are rejected."
       }
     ]
   },
