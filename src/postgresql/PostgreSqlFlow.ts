@@ -4,6 +4,7 @@ import type { Duration } from "effect"
 import type { ChildDefinitions, FlowDefinition, InstalledHandlers } from "../JobFlow.js"
 import { PositiveMillis } from "../JobPolicy.js"
 import type { Options as WorkerOptions } from "../JobWorker.js"
+import { observe } from "../JobTelemetry.js"
 import { prepareRoot, type RootInput as FlowRootInput } from "../internal/flow/Root.js"
 import { makeWorker } from "../internal/flow/Worker.js"
 import { insertPreparing } from "../internal/JobTransaction.js"
@@ -80,7 +81,9 @@ export const make = (options: Options) =>
         tx: Transaction
       ) =>
       (input: RootInput<S["Type"]>) =>
-        insertPreparing(tx, prepareRoot(flow, input))
+        insertPreparing(tx, prepareRoot(flow, input)).pipe(
+          observe("enqueue", "provisional")
+        )
     type Enqueue<S extends Schema.Top, C extends ChildDefinitions> = ReturnType<
       typeof inTransaction<S, C>
     >
