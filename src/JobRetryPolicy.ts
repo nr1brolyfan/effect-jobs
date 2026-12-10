@@ -38,16 +38,19 @@ export const fixed = (delay: Duration.Duration): JobRetryPolicy =>
 export const exponential = (
   delay: Duration.Duration,
   options: { readonly factor?: number } = {}
-): JobRetryPolicy =>
-  new RetryPolicy(
+): JobRetryPolicy => {
+  // Keep malformed JavaScript options invalid until policy assembly.
+  const factor = options === null ? NaN : options.factor
+  return new RetryPolicy(
     Model.RetryDescription.Exponential({
       delayMillis: Model.durationMillis(delay),
-      factor: options.factor ?? 2,
+      factor: factor === undefined ? 2 : factor,
       maxDelayMillis: undefined,
       jitter: "None"
     }),
     3
   )
+}
 
 /** Cap the base delay before jitter, regardless of combinator order. */
 export const capped = (maxDelay: Duration.Duration) => {

@@ -131,7 +131,7 @@
   {
     "subpath": "effect-jobs/JobProducer",
     "filename": "src/JobProducer.ts",
-    "sha256": "7754d341651d75ea90ca932881c9c78b3bedecb11c0bd0518e35308df80d0373",
+    "sha256": "1ff7f516659a94ef8a48e7cca6aab05ee9da88f7d5cb7e6ab2bfed8582aaeefe",
     "symbols": [
       {
         "name": "Binding",
@@ -706,7 +706,7 @@
   {
     "subpath": "effect-jobs/JobPolicy",
     "filename": "src/JobPolicy.ts",
-    "sha256": "e418a6bded5a62c2e078df746bbfb9150aba1f198e66e5cdce253d85defa19ca",
+    "sha256": "3f736162c4349617882d1cdc9f6ac425e864cb0540299064938adab8d722a9ac",
     "symbols": [
       {
         "name": "defaultPolicy",
@@ -785,7 +785,7 @@
   {
     "subpath": "effect-jobs/JobRetryPolicy",
     "filename": "src/JobRetryPolicy.ts",
-    "sha256": "d87fb6ff5f9d8c5cb7e2ffa83d4cb2028f05f8116d2e00b2fc2fa19e76cc2d01",
+    "sha256": "6b9d78f48af00430a89e2ec59ea3492fe95ed1e5c8a0ff82b4ae6ebc452008c2",
     "symbols": [
       {
         "name": "capped",

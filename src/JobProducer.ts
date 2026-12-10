@@ -269,7 +269,8 @@ export const withSlot =
           "queues" in options
             ? { queues: Object.freeze(destinations) }
             : { queue: destinations[0]! }
-        const policy = snapshotPolicy(options.policy ?? defaultPolicy)
+        const { policy: configured = defaultPolicy } = options
+        const policy = snapshotPolicy(configured)
         if (!Schema.is(JobPolicy)(policy)) {
           return yield* new InvalidProducerBinding({ slot, field: "policy" })
         }

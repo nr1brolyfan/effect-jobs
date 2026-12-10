@@ -67,6 +67,33 @@ it("revalidates policy on each execution while preserving previously returned de
   expect(first.slots.execute.policy.maxFinalizedAttempts).toBe(3)
 })
 
+it("rejects an explicit null slot policy through Fail during setup", () => {
+  const pending = Producer.make("setup.run").pipe(
+    Producer.withSlot("execute", job, {
+      queue: Effect.runSync(Queue.make("setup")),
+      policy: null as unknown as Policy.JobPolicy
+    })
+  )
+  expect(Effect.runSync(Effect.flip(pending))).toEqual(
+    new Producer.InvalidProducerBinding({ slot: "execute", field: "policy" })
+  )
+})
+
+it("defaults slot policy when omitted or explicitly undefined from JavaScript", () => {
+  const queue = Effect.runSync(Queue.make("setup"))
+  const producer = Effect.runSync(
+    Producer.make("setup.run").pipe(
+      Producer.withSlot("omitted", job, { queue }),
+      Producer.withSlot("undefined", job, { queue, policy: undefined } as unknown as {
+        readonly queue: typeof queue
+        readonly policy?: Policy.JobPolicy
+      })
+    )
+  )
+  expect(producer.slots.omitted.policy).toEqual(Policy.defaultPolicy)
+  expect(producer.slots.undefined.policy).toEqual(Policy.defaultPolicy)
+})
+
 it("preserves caller getter defects in binding configuration", () => {
   const defect = new Error("synthetic caller getter")
   const pending = Producer.make("setup.run").pipe(
