@@ -29,9 +29,10 @@ for (const failure of ["none", "backfill", "migration"]) {
               ? Effect.die(stop)
               : Effect.succeed([])
           }
-          if (sql.startsWith("SELECT a.*")) {
+          if (sql.includes(`FROM "${schema}"."associations" a`)) {
             assert.ok(inTransaction)
             assert.ok(sql.includes("syntheticTenant"))
+            assert.ok(sql.includes("FOR UPDATE OF a,j"))
             assert.deepEqual(
               statements.slice(2, -1),
               migrations.map((m) => migrationCommand(m.sql))
