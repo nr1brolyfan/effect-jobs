@@ -66,6 +66,74 @@ it("emits exact canonical golden bytes, locale-independent keys, finite fraction
   }
 })
 
+it("validates the canonical zero against encoded-side checks before returning bytes", async () => {
+  const checked: Array<number> = []
+  const NegativeZero = Schema.Finite.check(
+    Schema.makeFilter((value) => {
+      checked.push(value)
+      return Object.is(value, -0)
+    })
+  )
+  const Payload = NegativeZero.pipe(
+    Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.transform(() => "domain"),
+      encode: SchemaGetter.transform(() => -0)
+    })
+  )
+  const encode = Schema.encodeEffect(Payload)
+  assert.equal(await Effect.runPromise(encode("domain")), -0)
+  checked.length = 0
+
+  const exit = await Effect.runPromiseExit(encodeJobPayload(Payload, "domain"))
+  assert.deepEqual(checked, [-0, 0])
+  assert.ok(exit._tag === "Failure")
+  assert.equal(exit.cause.reasons.length, 1)
+  const reason = exit.cause.reasons[0]!
+  assert.ok(Cause.isFailReason(reason))
+  assert.ok(reason.error instanceof JobPayloadCodecError)
+  assert.equal(reason.error.reason, "invalid-schema")
+})
+
+it("projects the branch selected by the persisted zero, with nonzero as a control", async () => {
+  const Envelope = Schema.Struct({
+    ciphertext: Schema.String,
+    fingerprint: Schema.String
+  })
+  const Payload = Schema.Union([
+    Schema.Struct({
+      amount: Schema.Finite.check(Schema.makeFilter((value) => !Object.is(value, 0))),
+      value: Envelope
+    }),
+    Schema.Struct({ amount: Schema.Finite, value: JobPayload.protected(Envelope) })
+  ])
+  const value = { ciphertext: "fixture", fingerprint: "stable" }
+  const canonicalZero = await Effect.runPromise(
+    encodeJobPayload(Payload, { amount: 0, value })
+  )
+  const rounded = await Effect.runPromise(
+    encodeJobPayload(Payload, { amount: -0, value })
+  )
+  assert.equal(
+    text(rounded.payloadBytes),
+    '{"amount":0,"value":{"ciphertext":"fixture","fingerprint":"stable"}}'
+  )
+  assert.equal(
+    text(rounded.semanticProjectionBytes),
+    '{"data":{"amount":0,"value":null},"protected":{"/value":"stable"}}'
+  )
+  assert.deepEqual(rounded, canonicalZero)
+  assert.deepEqual(await Effect.runPromise(decodeJobPayload(Payload, rounded)), {
+    amount: 0,
+    value
+  })
+
+  const nonzero = await Effect.runPromise(encodeJobPayload(Payload, { amount: 1, value }))
+  assert.equal(
+    text(nonzero.semanticProjectionBytes),
+    '{"data":{"amount":1,"value":{"ciphertext":"fixture","fingerprint":"stable"}},"protected":{}}'
+  )
+})
+
 it("projects selected Union branches through structs, arrays and optional fields (qualified auth regression)", async () => {
   const Item = Schema.Union([
     Schema.Struct({ tag: Schema.Literal("public"), value: Schema.String }),

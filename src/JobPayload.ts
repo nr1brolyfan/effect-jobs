@@ -149,9 +149,10 @@ const inspectDomain = (
     ancestors.delete(ast)
   })
 
+// Reject unsupported shapes and report whether the AST rules out all JSON values.
 const inspectEnvelope = (
   ast: SchemaAST.AST
-): Result.Result<void, InvalidEncryptedSchema> =>
+): Result.Result<boolean, InvalidEncryptedSchema> =>
   Result.gen(function* () {
     if (ast.encoding !== undefined || SchemaAST.isDeclaration(ast)) {
       return yield* Result.fail(
@@ -164,9 +165,17 @@ const inspectEnvelope = (
           new InvalidEncryptedSchema({ reason: "invalid-envelope" })
         )
       }
+      let mayEncodeJson = true
       for (const property of ast.propertySignatures) {
-        yield* inspectEnvelope(property.type)
+        const fieldMayEncodeJson = yield* inspectEnvelope(property.type)
+        if (
+          !SchemaAST.isOptional(property.type) &&
+          (typeof property.name === "symbol" || !fieldMayEncodeJson)
+        ) {
+          mayEncodeJson = false
+        }
       }
+      return mayEncodeJson
     }
     if (SchemaAST.isArrays(ast)) {
       if (ast.elements.length !== 0 || ast.rest.length !== 1) {
@@ -174,15 +183,29 @@ const inspectEnvelope = (
           new InvalidEncryptedSchema({ reason: "invalid-envelope" })
         )
       }
-      for (const rest of ast.rest) {
-        yield* inspectEnvelope(rest)
-      }
+      yield* inspectEnvelope(ast.rest[0]!)
+      // The empty array is JSON even if its item type has no JSON values.
+      return true
     }
     if (SchemaAST.isUnion(ast)) {
+      let mayEncodeJson = false
       for (const type of ast.types) {
-        yield* inspectEnvelope(type)
+        const memberMayEncodeJson = yield* inspectEnvelope(type)
+        mayEncodeJson ||= memberMayEncodeJson
       }
+      return mayEncodeJson
     }
+    // Report only statically impossible leaves; checks and actual values
+    // still go through Schema and the canonical codec.
+    return !(
+      SchemaAST.isBigInt(ast) ||
+      SchemaAST.isSymbol(ast) ||
+      SchemaAST.isUniqueSymbol(ast) ||
+      SchemaAST.isUndefined(ast) ||
+      SchemaAST.isVoid(ast) ||
+      SchemaAST.isNever(ast) ||
+      (SchemaAST.isLiteral(ast) && typeof ast.literal === "bigint")
+    )
   })
 
 /** Bind a decoded domain Schema to an app-owned encrypted JSON envelope.
@@ -222,11 +245,11 @@ export const encrypted = <
       Result.gen(function* () {
         yield* inspectDomain(schema.ast)
         yield* inspectDomain(envelope.ast)
-        yield* inspectEnvelope(envelope.ast)
         const envelopeAst = envelope.ast
+        const mayEncodeJson = yield* inspectEnvelope(envelopeAst)
         if (
+          !mayEncodeJson ||
           !SchemaAST.isObjects(envelopeAst) ||
-          envelopeAst.encoding !== undefined ||
           !envelopeAst.propertySignatures.some(
             (p) => p.name === "fingerprint" && p.type.context?.isOptional !== true
           )

@@ -247,6 +247,66 @@ describe("lazy encrypted schema setup", () => {
     }
   })
 
+  it.each([
+    ["required bigint fingerprint", Schema.Struct({ fingerprint: Schema.BigInt })],
+    [
+      "nested union with only non-JSON variants",
+      Schema.Struct({
+        fingerprint: Schema.String,
+        metadata: Schema.Struct({
+          value: Schema.Union([Schema.Literal(1n), Schema.Symbol])
+        })
+      })
+    ],
+    [
+      "required undefined field",
+      Schema.Struct({ fingerprint: Schema.String, value: Schema.Undefined })
+    ]
+  ] as const)("rejects an envelope with %s during lazy setup", (_label, envelope) => {
+    expectSetupFailure(failedSetup(Schema.String, envelope), "invalid-envelope")
+  })
+
+  it("allows JSON branches, omitted optional fields and runtime-validated values", async () => {
+    const envelope = Schema.Struct({
+      fingerprint: Schema.Union([Schema.String, Schema.BigInt]),
+      optional: Schema.String.pipe(Schema.optional),
+      metadata: Schema.Unknown,
+      items: Schema.Array(Schema.BigInt)
+    })
+    const encrypted = Effect.runSync(
+      Payload.encrypted({
+        schema: Schema.Boolean,
+        codec: {
+          envelope,
+          seal: (valid) =>
+            Effect.succeed({
+              fingerprint: "stable",
+              metadata: valid ? 1 : 1n,
+              items: []
+            }),
+          open: (value) => Effect.succeed(value.metadata === 1)
+        }
+      })
+    )
+    const stored = await Effect.runPromise(encodeJobPayload(encrypted, true))
+    expect(new TextDecoder().decode(stored.payloadBytes)).toBe(
+      '{"fingerprint":"stable","items":[],"metadata":1}'
+    )
+    expect(await Effect.runPromise(decodeJobPayload(encrypted, stored))).toBe(true)
+    const rejected = await Effect.runPromiseExit(encodeJobPayload(encrypted, false))
+    expect(rejected).toMatchObject({
+      _tag: "Failure",
+      cause: {
+        reasons: [
+          {
+            _tag: "Fail",
+            error: { _tag: "JobPayloadCodecError", reason: "invalid-json-value" }
+          }
+        ]
+      }
+    })
+  })
+
   it("uses fresh ancestor state for shared AST nodes and repeated executions", () => {
     const shared = Schema.Struct({ value: Schema.String })
     const setup = Payload.encrypted({
