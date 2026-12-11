@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Schema } from "effect"
+import { Cause, Effect, Exit, Metric, Schema } from "effect"
 import { PersistedJobPolicy } from "../../../src/JobPolicy.js"
 import { expect, it } from "vitest"
 import { ClaimResult } from "../../../src/JobStore.js"
@@ -109,5 +109,58 @@ it.each(failures)(
     }
     expect(transactions).toBe(2)
     expect(writes).toBe(1)
+  }
+)
+
+it.each(["acknowledged", "response lost"] as const)(
+  "counts a quarantined row only when commit is %s",
+  async (acknowledgement) => {
+    let writes = 0
+    const query: TransactionQuery = {
+      query: (sql) => {
+        if (sql.startsWith("SELECT floor")) {
+          return Effect.succeed([{ now }])
+        }
+        if (sql.startsWith("SELECT j.*")) {
+          return Effect.succeed([{ ...row(), last_failure_code: "x".repeat(129) }])
+        }
+        if (sql.startsWith("UPDATE") && sql.includes("state='Isolated'")) {
+          writes++
+          return Effect.succeed([])
+        }
+        return Effect.die("unexpected quarantine query")
+      }
+    }
+    const adapter: ApplicationAdapter = {
+      validate: () => Effect.succeed(query),
+      withTransaction: (body) => body({}),
+      ownedTransaction: (body) =>
+        Effect.suspend(() => {
+          const transaction = body(query)
+          return acknowledgement === "acknowledged"
+            ? transaction
+            : transaction.pipe(Effect.andThen(Effect.fail(unknown)))
+        })
+    }
+    const isolated = Metric.snapshot.pipe(
+      Effect.map((metrics) => {
+        const metric = metrics.find(
+          (entry) =>
+            entry.id === "effect_jobs_transition_total" &&
+            entry.attributes?.["jobs.state"] === "Isolated"
+        )
+        return metric?.type === "Counter" ? Number(metric.state.count) : 0
+      })
+    )
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const before = yield* isolated
+        const result = yield* makeStore(adapter, "jobs", "payloads", 10).claim(request)
+        const committed = acknowledgement === "acknowledged"
+        expect(result).toEqual(committed ? ClaimResult.Empty() : ClaimResult.Unknown())
+        expect(writes).toBe(1)
+        expect((yield* isolated) - before).toBe(committed ? 1 : 0)
+      })
+    )
   }
 )

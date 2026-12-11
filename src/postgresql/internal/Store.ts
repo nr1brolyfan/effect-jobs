@@ -259,13 +259,17 @@ const makeStorage = (
             const plan = yield* planLease(row, request.leaseToken, now)
             if (plan === undefined) {
               yield* quarantineClaim(query, row, now)
-              return Store.ClaimResult.Empty()
+              return undefined
             }
             return yield* writeLease(query, row, plan)
           })
         ),
         Store.ClaimResult.Unknown
       )
+      if (result === undefined) {
+        yield* confirmedTransition("Isolated")
+        return Store.ClaimResult.Empty()
+      }
       return yield* verifyClaim(result)
     })
   const claimIndexed: Store.JobStoreService<PostgreSqlError | ClaimContended>["claim"] = (
@@ -364,17 +368,20 @@ const makeStorage = (
                   return true
                 })
               )
-              if (!isolated) {
-                skipped.push(candidate.id)
-              }
               quarantined ||= isolated
               // Acknowledged quarantine cannot make a later preview ambiguous.
               mayHaveWritten = false
+              if (!isolated) {
+                skipped.push(candidate.id)
+              } else {
+                yield* confirmedTransition("Isolated")
+              }
               continue
             }
             if (selected._tag === "Quarantined") {
               quarantined = true
               mayHaveWritten = false
+              yield* confirmedTransition("Isolated")
               continue
             }
             // A miss consumes one short transaction; it never carries a lock into the next attempt.
