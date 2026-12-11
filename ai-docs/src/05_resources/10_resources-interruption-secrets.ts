@@ -1,7 +1,7 @@
 /**
  * @title Resources, secrets, and interruption
  */
-import { Effect, Fiber, Redacted, Schema } from "effect"
+import { Duration, Effect, Fiber, Redacted, Schema, type Cause } from "effect"
 
 declare const acquireSecret: Effect.Effect<Uint8Array>
 declare const verifySecret: (
@@ -21,18 +21,29 @@ export const verify = Effect.fnUntraced(function* () {
   )
 })
 
-declare const acquireLease: Effect.Effect<{ readonly id: string }>
-declare const useLease: (lease: { readonly id: string }) => Effect.Effect<string>
-declare const commitLease: (lease: { readonly id: string }) => Effect.Effect<void>
+interface Lease {
+  readonly id: string
+}
 
-export const leased = Effect.uninterruptibleMask((restore) =>
-  Effect.gen(function* () {
-    const lease = yield* acquireLease
-    // Long-running work remains interruptible; only the state transition is masked.
-    const result = yield* restore(useLease(lease))
-    yield* commitLease(lease)
-    return result
-  })
+// The adapter enforces the deadline during the borrow and owns partial acquisition.
+declare const acquireLease: (
+  budget: Duration.Duration
+) => Effect.Effect<Lease, Cause.TimeoutError>
+declare const useLease: (lease: Lease) => Effect.Effect<string>
+// The adapter bounds both calls. Release ends the borrow; it does not prove rollback.
+declare const commitLease: (lease: Lease) => Effect.Effect<void>
+declare const releaseLease: (lease: Lease) => Effect.Effect<void>
+
+export const leased = Effect.acquireUseRelease(
+  acquireLease(Duration.seconds(2)),
+  (lease) =>
+    Effect.gen(function* () {
+      const result = yield* useLease(lease)
+      // Only the finite state transition is masked; release still runs on interruption.
+      yield* commitLease(lease).pipe(Effect.uninterruptible)
+      return result
+    }),
+  releaseLease
 )
 
 declare const worker: Effect.Effect<number>
