@@ -12,6 +12,7 @@ import * as Lifecycle from "../../JobLifecycle.js"
 import { EpochMillis, maximumMillis } from "../../JobPolicy.js"
 import * as Storage from "../../JobStorage.js"
 import * as Store from "../../JobStore.js"
+import { NonDurableEnqueue } from "../EnqueueObservation.js"
 import { bytesEqual } from "../codec/CanonicalJson.js"
 import { PreparedArtifact } from "../lifecycle/Artifacts.js"
 import { FinalizationRequest } from "../lifecycle/FinalizationReceipt.js"
@@ -297,16 +298,20 @@ const make = Effect.gen(function* () {
   return Context.make(Storage.JobStorage, storage).pipe(
     Context.add(
       JobEnqueue,
-      JobEnqueue.of({
-        enqueue: () =>
-          Effect.fail(
-            new JobPersistenceError({
-              reason: "transaction-required",
-              commitKnowledge: "NotCommitted"
-            })
-          ),
-        enqueueStandalone: Effect.flatMap(insert)
-      })
+      Object.defineProperty(
+        JobEnqueue.of({
+          enqueue: () =>
+            Effect.fail(
+              new JobPersistenceError({
+                reason: "transaction-required",
+                commitKnowledge: "NotCommitted"
+              })
+            ),
+          enqueueStandalone: Effect.flatMap(insert)
+        }),
+        NonDurableEnqueue,
+        { value: true }
+      )
     )
   )
 })

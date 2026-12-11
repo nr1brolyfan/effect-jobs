@@ -11,6 +11,7 @@ import { JobId } from "./JobId.js"
 import { JobPolicy } from "./JobPolicy.js"
 import type { JobDefinition } from "./Job.js"
 import { decodeJobPayload } from "./JobPayloadCodec.js"
+import { NonDurableEnqueue } from "./internal/EnqueueObservation.js"
 import * as Memory from "./internal/testing/Memory.js"
 
 /** Prepared request metadata. The synthetic job ID is local to this recorder. */
@@ -126,10 +127,14 @@ export const layer = Layer.effectContext(
     ).pipe(
       Context.add(
         JobEnqueue,
-        JobEnqueue.of({
-          enqueue: (prepare) => record("joined", prepare),
-          enqueueStandalone: (prepare) => record("standalone", prepare)
-        })
+        Object.defineProperty(
+          JobEnqueue.of({
+            enqueue: (prepare) => record("joined", prepare),
+            enqueueStandalone: (prepare) => record("standalone", prepare)
+          }),
+          NonDurableEnqueue,
+          { value: true }
+        )
       )
     )
   })
