@@ -1,6 +1,7 @@
-import { Effect, Exit } from "effect"
+import { Effect } from "effect"
 import { expect, test } from "vitest"
 import { ready } from "../../../src/postgresql/internal/Readiness.js"
+import { PostgreSqlFailure } from "../../../src/postgresql/PostgreSqlTransaction.js"
 import type {
   ApplicationAdapter,
   TransactionQuery
@@ -81,6 +82,16 @@ const fixture = (change: string) => {
         }
         if (sql.includes("FROM pg_catalog.pg_index")) {
           return [
+            ...(change === "missing-producer-arbiter"
+              ? []
+              : [
+                  {
+                    columns: ["operation", "operation_id", "slot"],
+                    predicate: null,
+                    producer_candidate: true,
+                    immediate: true
+                  }
+                ]),
             {
               columns: ["queue", "kind", "version", "available_at", "id"],
               predicate: "state=ANYARRAY['Pending','RetryScheduled']"
@@ -112,18 +123,24 @@ test("mapped readiness is bounded introspection without DDL", async () => {
   expect(calls.every((sql) => sql.startsWith("SELECT"))).toBe(true)
 })
 test.each([
-  "missing-created-at",
-  "required-created-at",
-  "wrong-created-at-type",
-  "default-created-at",
-  "missing-column",
-  "not-null",
-  "non-text",
-  "cascade",
-  "foreign-target",
-  "missing-check",
-  "missing-index"
-])("readiness rejects %s lineage storage", async (change) => {
+  ["missing-created-at", "invalid-column-definition", "created-at"],
+  ["required-created-at", "invalid-column-definition", "created-at"],
+  ["wrong-created-at-type", "invalid-column-definition", "created-at"],
+  ["default-created-at", "invalid-column-definition", "created-at"],
+  ["missing-column", "invalid-column-definition", "lineage"],
+  ["not-null", "invalid-column-definition", "lineage"],
+  ["non-text", "invalid-column-definition", "lineage"],
+  ["cascade", "missing-required-constraint", "operator-lineage-and-state"],
+  ["foreign-target", "missing-required-constraint", "operator-lineage-and-state"],
+  ["missing-check", "missing-required-constraint", "operator-lineage-and-state"],
+  ["missing-index", "missing-required-index", "lineage"],
+  ["missing-producer-arbiter", "missing-required-constraint", "job-keys"]
+])("readiness rejects %s with %s (%s)", async (change, reason, check) => {
   const { program } = fixture(change)
-  expect(Exit.isFailure(await Effect.runPromiseExit(program))).toBe(true)
+  const failure = await Effect.runPromise(Effect.flip(program))
+  expect(failure).toBeInstanceOf(PostgreSqlFailure)
+  expect(failure).toMatchObject({
+    commitKnowledge: "NotCommitted",
+    readiness: { reason, check }
+  })
 })

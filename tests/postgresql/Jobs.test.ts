@@ -933,6 +933,39 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     }
     await Effect.runPromise(jobs.ready)
   })
+  test.each([
+    { layout: "as the only producer key", replaceCanonical: true },
+    { layout: "alongside the canonical producer key", replaceCanonical: false }
+  ])("readiness rejects a deferrable arbiter $layout", async (variant) => {
+    await Effect.runPromise(jobs.ready)
+    const table = "jobs_fixture.tasks"
+    const canonical = "tasks_operation_operation_id_slot_key"
+    const columns = "operation, operation_id, slot"
+    const deferred = variant.replaceCanonical
+      ? `UNIQUE (${columns}) DEFERRABLE INITIALLY DEFERRED`
+      : "UNIQUE (slot, operation_id, operation) INCLUDE (queue) DEFERRABLE INITIALLY IMMEDIATE"
+    await admin.query(`ALTER TABLE ${table}
+      ${variant.replaceCanonical ? `DROP CONSTRAINT ${canonical},` : ""}
+      ADD CONSTRAINT readiness_deferred_producer_key ${deferred}`)
+    try {
+      await expect(
+        observer.query(`INSERT INTO ${table}
+          (id, operation, operation_id, slot, queue, kind, version, policy, state, available_at, updated_at)
+          VALUES ('readiness-probe', 'fixture', 'probe', 'job', 'fixture', 'fixture', 1, '{}', 'Pending', 0, 0)
+          ON CONFLICT (${columns}) DO NOTHING`)
+      ).rejects.toMatchObject({ code: "55000" })
+      await expect(Effect.runPromise(jobs.ready)).rejects.toMatchObject({
+        _tag: "PostgreSqlFailure",
+        commitKnowledge: "NotCommitted",
+        readiness: { reason: "missing-required-constraint", check: "job-keys" }
+      })
+    } finally {
+      await admin.query(`ALTER TABLE ${table}
+        DROP CONSTRAINT readiness_deferred_producer_key
+        ${variant.replaceCanonical ? `, ADD CONSTRAINT ${canonical} UNIQUE (${columns})` : ""}`)
+    }
+    await Effect.runPromise(jobs.ready)
+  })
   test("real CHECK failures at each production INSERT boundary roll back invoice/job/payload/receipt", async () => {
     for (const id of ["fail-invoice", "fail-job", "fail-payload", "fail-receipt"]) {
       await clear()
