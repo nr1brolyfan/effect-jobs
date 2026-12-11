@@ -4,9 +4,9 @@ import { define } from "../../FailureCode.js"
 import type { EncodedJobPayload } from "../../JobContract.js"
 import { JobId } from "../../JobId.js"
 import type { JobAddress } from "../../JobIdentity.js"
-import type { JobSnapshot } from "../../JobLifecycle.js"
+import type { JobSnapshot, JobState } from "../../JobLifecycle.js"
 import { JobStoreProtocolError } from "../../JobStore.js"
-import { childOperation } from "../flow/Plan.js"
+import { ChildName, childOperation } from "../flow/Plan.js"
 import { reconcileUntil } from "../flow/ReconciliationWindow.js"
 import { decodeRoot, readRoot } from "./Flow.js"
 import { attemptSql, type Storage } from "./Storage.js"
@@ -20,6 +20,8 @@ const terminal = Schema.is(Terminal)
 const decodeLink = Schema.decodeUnknownResult(
   Schema.Struct({
     parentJobId: JobId,
+    alias: ChildName,
+    childKey: ChildName,
     resultRequired: Schema.Literals([0, 1]),
     outcome: Terminal.pipe(Schema.NullOr),
     sameResult: Schema.Literals([0, 1])
@@ -38,9 +40,11 @@ export const makeFlowSettlement = (
       const [row] = yield* attemptSql(() =>
         sql
           .exec(
-            `SELECT j.operation, j.operationId, m.parentJobId, m.resultRequired, m.outcome,
+            `SELECT j.operation, j.operationId, j.slot, r.parentJobId AS rootId,
+              m.parentJobId, m.alias, m.childKey, m.resultRequired, m.outcome,
          (m.resultFormat IS ? AND m.resultPayload IS ? AND m.resultProjection IS ?) AS sameResult
-       FROM jobs j LEFT JOIN flowMembers m ON m.childJobId=j.jobId WHERE j.jobId=?`,
+       FROM jobs j LEFT JOIN flowMembers m ON m.childJobId=j.jobId
+       LEFT JOIN flowRoots r ON r.parentJobId=j.jobId WHERE j.jobId=?`,
             expected?.formatVersion ?? null,
             expected?.payloadBytes ?? null,
             expected?.semanticProjectionBytes ?? null,
@@ -50,7 +54,8 @@ export const makeFlowSettlement = (
       )
       if (
         row === undefined ||
-        (row.operation === childOperation) !== (row.parentJobId !== null)
+        (row.operation === childOperation) !== (row.parentJobId !== null) ||
+        (row.rootId !== null) === (row.parentJobId !== null)
       ) {
         return yield* Result.fail(invalidArtifact())
       }
@@ -58,30 +63,38 @@ export const makeFlowSettlement = (
         return undefined
       }
       const link = yield* Result.mapError(decodeLink(row), invalidArtifact)
-      return row.operationId === link.parentJobId
+      return row.operationId === link.parentJobId &&
+        row.slot === `c${link.alias.length}.${link.alias}.${link.childKey}` &&
+        link.parentJobId !== id
         ? link
         : yield* Result.fail(invalidArtifact())
     })
 
+  const unsettledMember = (id: JobId) =>
+    Result.gen(function* () {
+      const link = yield* memberOf(id, undefined)
+      if (link !== undefined && (link.outcome !== null || link.sameResult !== 1)) {
+        return yield* Result.fail(invalidArtifact())
+      }
+      return link
+    })
+
   const settle = (
-    before: JobSnapshot,
-    after: JobSnapshot,
+    id: JobId,
+    state: typeof JobState.Type,
     now: number,
     result: EncodedJobPayload | undefined
   ) =>
     Result.gen(function* () {
-      const link = yield* memberOf(before.jobId, undefined)
+      const link = yield* unsettledMember(id)
       if (link === undefined) {
         return result === undefined ? undefined : yield* Result.fail(invalidInput())
       }
-      if (link.outcome !== null || link.sameResult !== 1) {
-        return yield* Result.fail(invalidArtifact())
-      }
-      const needsResult = after.state === "Completed" && link.resultRequired === 1
+      const needsResult = state === "Completed" && link.resultRequired === 1
       if (needsResult !== (result !== undefined)) {
         return yield* Result.fail(invalidInput())
       }
-      if (!terminal(after.state)) {
+      if (!terminal(state)) {
         return
       }
       const parent = yield* readRoot(sql, link.parentJobId)
@@ -98,12 +111,12 @@ export const makeFlowSettlement = (
           .exec(
             `UPDATE flowMembers SET outcome=?, resultFormat=?, resultPayload=?, resultProjection=?
          WHERE parentJobId=? AND childJobId=? AND outcome IS NULL RETURNING childJobId`,
-            after.state,
+            state,
             result?.formatVersion ?? null,
             result?.payloadBytes ?? null,
             result?.semanticProjectionBytes ?? null,
             link.parentJobId,
-            before.jobId
+            id
           )
           .toArray()
       )
@@ -163,6 +176,7 @@ export const makeFlowSettlement = (
       if (job.length !== 1 || flow.length !== 1) {
         return yield* Result.fail(invalidArtifact())
       }
+      return failed ? ("Dead" as const) : undefined
     })
 
   const matches = (row: JobSnapshot, result: EncodedJobPayload | undefined) =>
@@ -177,7 +191,8 @@ export const makeFlowSettlement = (
     })
 
   return makeStoreWithFinalization(native, budget, {
-    candidates: `EXISTS (SELECT 1 FROM flowRoots r WHERE r.parentJobId=j.jobId)
+    candidates: `j.operation='${childOperation}'
+      OR EXISTS (SELECT 1 FROM flowRoots r WHERE r.parentJobId=j.jobId)
       OR EXISTS (SELECT 1 FROM flowMembers m WHERE m.childJobId=j.jobId)`,
     ...(parent === undefined
       ? {}
@@ -186,21 +201,24 @@ export const makeFlowSettlement = (
             predicate: `AND (
           (j.queue=? AND j.name=? AND j.version=?
             AND EXISTS (SELECT 1 FROM flowRoots r WHERE r.parentJobId=j.jobId))
-          OR (j.operation=? AND EXISTS (
-            SELECT 1 FROM flowMembers m JOIN jobs p ON p.jobId=m.parentJobId
-            WHERE m.childJobId=j.jobId AND m.outcome IS NULL AND j.operationId=p.jobId
-              AND p.queue=? AND p.name=? AND p.version=?)))`,
+          OR EXISTS (
+            SELECT 1 FROM flowRoots r JOIN jobs p ON p.jobId=r.parentJobId
+            WHERE p.queue=? AND p.name=? AND p.version=?
+              AND r.parentJobId=COALESCE(
+                (SELECT m.parentJobId FROM flowMembers m WHERE m.childJobId=j.jobId),
+                CASE WHEN j.operation=? THEN j.operationId END)))`,
             params: [
               parent.queue,
               parent.name,
               parent.version,
-              childOperation,
               parent.queue,
               parent.name,
-              parent.version
+              parent.version,
+              childOperation
             ]
           }
         }),
+    checkClaimLink: (id) => Result.map(unsettledMember(id), () => undefined),
     settle,
     matches
   })

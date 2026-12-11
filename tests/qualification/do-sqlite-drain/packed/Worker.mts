@@ -159,6 +159,59 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
     )
   }
 
+  private drainObserved(role: "parent" | "child", drops: ReadonlyArray<number>) {
+    const storage = this.ctx.storage
+    const barriers: Array<{ ordinal: number; calls: number; dropped: boolean }> = []
+    const native: Flows.Storage = {
+      sql: storage.sql,
+      transaction: (body) => storage.transaction(body),
+      transactionSync: (body) => storage.transactionSync(body),
+      sync: async () => {
+        await storage.sync()
+        const ordinal = barriers.length + 1
+        const dropped = drops.includes(ordinal)
+        const { calls } = storage.sql.exec("SELECT COUNT(*) AS calls FROM calls").one()
+        if (typeof calls !== "number") throw new Error("expected call count")
+        barriers.push({ ordinal, calls, dropped })
+        if (dropped)
+          throw new Error("fixture loses the acknowledgement after storage.sync")
+      }
+    }
+    return reply(
+      Effect.gen({ self: this }, function* () {
+        const worker = yield* this.worker(native)
+        const value = yield* Effect.result(
+          worker.drain(role === "parent" ? parents : children, limits)
+        )
+        const metrics = yield* Metric.snapshot
+        return {
+          barriers,
+          drain: Result.match(value, {
+            onSuccess: (report) => report,
+            onFailure: (error) => error
+          }),
+          counters: metrics
+            .filter((sample) => sample.type === "Counter")
+            .filter(
+              (sample) =>
+                sample.id === "effect_jobs_transition_total" ||
+                sample.id === "effect_jobs_operation_total"
+            )
+            .map((sample) => ({
+              id: sample.id,
+              attributes: sample.attributes,
+              count: sample.state.count
+            }))
+        }
+      }).pipe(
+        Effect.provideService(Metric.CurrentMetricAttributes, {
+          fixture: "do-not-export"
+        }),
+        Effect.provideService(Metric.MetricRegistry, new Map())
+      )
+    )
+  }
+
   private async startAlarmed() {
     const storage = this.ctx.storage
     await storage.setAlarm(Date.now() + repairMillis)
@@ -269,6 +322,48 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
       Match.when("/flow/drain-children", () => reply(this.drain("child"))),
       Match.when("/flow/drain-parent-v2", () => reply(this.drain("parent", reportV2))),
       Match.when("/flow/drain-children-v2", () => reply(this.drain("child", reportV2))),
+      Match.whenOr("/flow/observe-parent", "/flow/observe-child", (path) =>
+        this.drainObserved(
+          path === "/flow/observe-parent" ? "parent" : "child",
+          url.searchParams.getAll("drop").map(Number)
+        )
+      ),
+      Match.when("/flow/corrupt-child", () => {
+        const mode = url.searchParams.get("mode")
+        storage.transactionSync(() => {
+          if (mode === "link" || mode === "corrupt-link") {
+            storage.sql.exec("UPDATE flowMembers SET childKey='wrong'")
+          }
+          if (mode !== "link") {
+            storage.sql.exec(
+              "UPDATE jobs SET policy='null' WHERE jobId IN (SELECT childJobId FROM flowMembers)"
+            )
+          }
+          if (mode === "expired") {
+            storage.sql.exec("UPDATE jobs SET leaseExpiresAt=1 WHERE state='Active'")
+          }
+        })
+        return Response.json(null)
+      }),
+      Match.when("/flow/lifecycle", () =>
+        Response.json(
+          storage.sql
+            .exec(
+              "SELECT jobId,state,lifecycleVersion,finalizedAttempts,stalledCount,leaseToken,lastFailureCode FROM jobs"
+            )
+            .toArray()
+        )
+      ),
+      Match.when("/flow/due", () =>
+        Response.json(
+          storage.sql
+            .exec(
+              `SELECT jobId FROM jobs WHERE state='Pending'
+           AND availableAt <= CAST(round(unixepoch('subsec') * 1000) AS INTEGER)`
+            )
+            .toArray()
+        )
+      ),
       Match.when("/flow/ordinary", () =>
         reply(
           Sqlite.makeStore(storage, 250).claim({

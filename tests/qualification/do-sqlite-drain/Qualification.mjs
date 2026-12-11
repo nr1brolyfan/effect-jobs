@@ -83,6 +83,186 @@ assert.ok(
   )
 )
 const script = bundle.outputFiles[0].text
+const registerPackedBoundaryTests = () => {
+  const transitions = (observed) =>
+    observed.counters
+      .filter((counter) => counter.id === "effect_jobs_transition_total")
+      .map((counter) => [counter.attributes, counter.count])
+  const operation = (observed, name, phase) =>
+    observed.counters
+      .filter((counter) => counter.id === "effect_jobs_operation_total")
+      .filter(
+        (counter) =>
+          counter.attributes["jobs.operation"] === name &&
+          counter.attributes["jobs.phase"] === phase
+      )
+      .map((counter) => [counter.attributes["jobs.result"], counter.count])
+  const waitUntilDue = async (request, jobId) => {
+    const deadline = performance.now() + deadlineMs
+    do {
+      const due = await request("GET", "/flow/due")
+      if (due.some((job) => job.jobId === jobId)) return
+      await delay(15)
+    } while (performance.now() < deadline)
+    assert.fail(`SQLite did not observe job ${jobId} as due`)
+  }
+  const parkedFlow = async (request) => {
+    await request("POST", "/flow/migrate")
+    const root = (await request("POST", "/flow/replay")).value.jobId
+    await waitUntilDue(request, root)
+    const published = (await request("POST", "/flow/observe-parent")).value
+    assert.equal(published.drain.claimed, 1)
+    assert.deepEqual(
+      transitions(published),
+      [],
+      "publication has no eligible state label"
+    )
+    const waiting = await request("GET", "/flow/state")
+    assert.equal(waiting.roots[0].phase, "WaitingChildren")
+    const child = waiting.edges[0].childJobId
+    await waitUntilDue(request, child)
+    return { root, child, waiting }
+  }
+
+  test("packed SQLite flow never dispatches a claim whose reconciliation barrier also fails", async () => {
+    await withJobs(async (fixture) => {
+      const { request } = fixture
+      const { child, waiting } = await parkedFlow(request)
+      const observed = (await request("POST", "/flow/observe-child?drop=2&drop=3")).value
+      assert.deepEqual(observed.barriers, [
+        { ordinal: 1, calls: 1, dropped: false },
+        { ordinal: 2, calls: 1, dropped: true },
+        { ordinal: 3, calls: 1, dropped: true }
+      ])
+      assert.deepEqual(observed.drain, {
+        _tag: "Backoff",
+        phase: "reconciliation",
+        claimed: 0
+      })
+      assert.deepEqual(operation(observed, "claim", "reconciliation"), [["Unknown", 1]])
+      const active = await request("GET", "/flow/state")
+      assert.deepEqual(active.calls, waiting.calls)
+      assert.deepEqual(active.edges, waiting.edges)
+      assert.equal(active.jobs.find((job) => job.jobId === child).state, "Active")
+      assert.equal((await request("POST", "/flow/drain-children")).value.claimed, 0)
+      assert.deepEqual(await request("GET", "/flow/state"), active)
+    })
+  })
+
+  for (const finalAck of ["acknowledged", "reconciled", "unknown"]) {
+    test(`packed SQLite flow preserves ${finalAck} terminal settlement and never replays`, async () => {
+      await withJobs(async (fixture) => {
+        const { request, restart } = fixture
+        const { root, child } = await parkedFlow(request)
+        const query =
+          finalAck === "acknowledged"
+            ? "?drop=2"
+            : finalAck === "reconciled"
+              ? "?drop=3"
+              : "?drop=3&drop=4"
+        const observed = (await request("POST", `/flow/observe-child${query}`)).value
+        assert.equal(observed.drain.claimed, 1)
+        assert.deepEqual(
+          transitions(observed),
+          finalAck === "acknowledged" ? [[{ "jobs.state": "Completed" }, 1]] : []
+        )
+        assert.deepEqual(
+          operation(observed, "claim", "reconciliation"),
+          finalAck === "acknowledged" ? [["Owned", 1]] : []
+        )
+        if (finalAck === "acknowledged") {
+          assert.deepEqual(
+            observed.barriers.map((barrier) => barrier.calls),
+            [1, 1, 1, 2]
+          )
+        }
+        assert.deepEqual(
+          operation(observed, "finalize", "reconciliation"),
+          finalAck === "acknowledged"
+            ? []
+            : [[finalAck === "reconciled" ? "Applied" : "Unknown", 1]]
+        )
+        const terminal = await request("GET", "/flow/state")
+        assert.deepEqual(terminal.edges, [
+          { childJobId: child, outcome: "Completed", result: '"42"' }
+        ])
+        assert.deepEqual(terminal.roots, [{ parentJobId: root, phase: "Collect" }])
+        assert.deepEqual(terminal.calls, [
+          { stage: "fanOut", value: 21 },
+          { stage: "child", value: 21 }
+        ])
+        const jobs = await request("GET", "/flow/lifecycle")
+        assert.deepEqual(
+          jobs.find((job) => job.jobId === child),
+          {
+            jobId: child,
+            state: "Completed",
+            lifecycleVersion: 2,
+            finalizedAttempts: 1,
+            stalledCount: 0,
+            leaseToken: null,
+            lastFailureCode: null
+          }
+        )
+        await restart()
+        assert.equal((await request("POST", "/flow/drain-children")).value.claimed, 0)
+        await waitUntilDue(request, root)
+        assert.equal((await request("POST", "/flow/drain-parent")).value.claimed, 1)
+        assert.deepEqual((await request("GET", "/flow/state")).calls, [
+          ...terminal.calls,
+          { stage: "collect", value: 63 }
+        ])
+      })
+    })
+  }
+
+  for (const mode of ["lifecycle", "expired", "link", "corrupt-link"]) {
+    test(`packed SQLite flow handles ${mode} corruption without inventing a result`, async () => {
+      await withJobs(async (fixture) => {
+        const { request } = fixture
+        const { root, child, waiting } = await parkedFlow(request)
+        if (mode === "expired") {
+          const lost = (await request("POST", "/flow/observe-child?drop=2&drop=3")).value
+          assert.equal(lost.drain.claimed, 0)
+        }
+        await request("POST", `/flow/corrupt-child?mode=${mode}`)
+        const drained = (await request("POST", "/flow/observe-child")).value
+        assert.equal(drained.drain.claimed, 0)
+        const after = await request("GET", "/flow/state")
+        assert.deepEqual(after.calls, waiting.calls)
+        if (mode === "link" || mode === "corrupt-link") {
+          assert.equal(drained.drain._tag, "Backoff")
+          assert.deepEqual(transitions(drained), [])
+          assert.deepEqual(after, waiting)
+          return
+        }
+        assert.equal(drained.drain.recovered, mode === "expired" ? 1 : 0)
+        assert.deepEqual(transitions(drained), [
+          [{ "jobs.state": "Isolated" }, 1],
+          [{ "jobs.state": "Dead" }, 1]
+        ])
+        assert.deepEqual(after.roots, [{ parentJobId: root, phase: "JoinFailed" }])
+        assert.deepEqual(after.edges, [
+          { childJobId: child, outcome: "Isolated", result: null }
+        ])
+        const jobs = await request("GET", "/flow/lifecycle")
+        assert.deepEqual(
+          jobs.find((job) => job.jobId === child),
+          {
+            jobId: child,
+            state: "Isolated",
+            lifecycleVersion: mode === "expired" ? 2 : 1,
+            finalizedAttempts: 0,
+            stalledCount: 0,
+            leaseToken: null,
+            lastFailureCode: null
+          }
+        )
+        assert.equal(jobs.find((job) => job.jobId === root).state, "Dead")
+      })
+    })
+  }
+}
 if (packed) {
   const inputs = Object.keys(bundle.metafile.inputs)
   assert(
@@ -271,6 +451,7 @@ const awaitSnapshot = async (read, accept, deadline) => {
 }
 
 if (packed) {
+  registerPackedBoundaryTests()
   test("packed SQLite flow claims children only for its installed parent version", async () => {
     await withJobs(async (fixture) => {
       const { request } = fixture
