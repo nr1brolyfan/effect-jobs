@@ -3,35 +3,56 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { promisify } from "node:util"
 import { resolve } from "node:path"
 
+interface ChildFailure extends Error {
+  readonly code?: number | string | null
+  readonly signal?: string | null
+  readonly stdout?: string
+  readonly stderr?: string
+}
+
 export const runQualification = async (
   name: string,
   entry: string,
-  env = process.env
+  env = process.env,
+  options: {
+    readonly executable?: string
+    readonly timeout?: number
+  } = {}
 ) => {
+  const { executable = process.execPath, timeout = 85_000 } = options
   const directory = resolve(".multica/test-continuation")
   await mkdir(directory, { recursive: true })
+  const log = resolve(directory, `${name}.log`)
+  const execution = promisify(execFile)(executable, [entry], {
+    env,
+    timeout,
+    maxBuffer: 32 * 1024 * 1024
+  })
+  let output: { stdout: string; stderr: string }
+  let failure: ChildFailure | undefined
   try {
-    const result = await promisify(execFile)(process.execPath, [entry], {
-      env,
-      timeout: 85_000,
-      maxBuffer: 32 * 1024 * 1024
-    })
-    await writeFile(resolve(directory, `${name}.log`), result.stdout + result.stderr)
-    return { exitCode: 0, ...result }
+    output = await execution
   } catch (error) {
-    const failure = error as Error & {
-      readonly stdout?: string
-      readonly stderr?: string
-      readonly code?: number
-    }
-    await writeFile(
-      resolve(directory, `${name}.log`),
-      (failure.stdout ?? "") + (failure.stderr ?? "")
-    )
-    return {
-      exitCode: failure.code ?? -1,
+    failure = error as ChildFailure
+    output = {
       stdout: failure.stdout ?? "",
       stderr: failure.stderr ?? ""
     }
   }
+  const { stdout, stderr } = output
+  const exitCode = failure === undefined ? 0 : failure.code
+  if (execution.child.killed || typeof exitCode !== "number") {
+    const reason =
+      typeof exitCode === "string"
+        ? exitCode
+        : execution.child.killed
+          ? `timed out after ${timeout} ms (sent SIGTERM)`
+          : `terminated by ${failure?.signal}`
+    const message = `${name}: ${executable} ${entry}: ${reason}; see ${log}`
+    const detail = failure === undefined ? "" : `${failure.message}\n`
+    await writeFile(log, `${message}\n${detail}${stdout}${stderr}`)
+    throw new Error(message, { cause: failure })
+  }
+  await writeFile(log, stdout + stderr)
+  return { exitCode, stdout, stderr }
 }

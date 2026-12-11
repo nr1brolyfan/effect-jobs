@@ -31,8 +31,24 @@ export const buildFixture = async (entry: string) => {
   }
 }
 
-export const serve = async (listener: RequestListener) => {
-  const server = createServer(listener)
+export const serve = async (
+  listener: (...args: Parameters<RequestListener>) => void | Promise<void>
+) => {
+  const pending = new Set<Promise<void>>()
+  let requestFailure: Error | undefined
+  const server = createServer((request, response) => {
+    const handled = Promise.resolve()
+      .then(() => listener(request, response))
+      .catch((cause: unknown) => {
+        requestFailure ??= new Error(
+          `Fixture request failed: ${request.method} ${request.url}`,
+          { cause }
+        )
+        response.destroy()
+      })
+      .finally(() => pending.delete(handled))
+    pending.add(handled)
+  })
   await new Promise<void>((done, reject) => {
     server.once("error", reject)
     server.listen(0, "127.0.0.1", done)
@@ -44,11 +60,16 @@ export const serve = async (listener: RequestListener) => {
   }
   return {
     origin: `http://127.0.0.1:${address.port}`,
-    close: () =>
-      new Promise<void>((done, reject) => {
+    close: async () => {
+      await new Promise<void>((done, reject) => {
         server.close((error) => (error ? reject(error) : done()))
         server.closeAllConnections()
       })
+      await Promise.all(pending)
+      if (requestFailure !== undefined) {
+        throw requestFailure
+      }
+    }
   }
 }
 
