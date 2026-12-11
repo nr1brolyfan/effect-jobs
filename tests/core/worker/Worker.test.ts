@@ -520,36 +520,57 @@ for (const tag of ["Unknown", "NotOwned"] as const) {
   })
 }
 
-it("releases only a confirmed insufficient lease and reports backoff, not idle", async () => {
-  await run(
-    Effect.gen(function* () {
-      const test = yield* seed()
-      const worker = yield* make({
-        ...test.store,
-        claim: (request) =>
-          test.store.claim(request).pipe(Effect.as(ClaimResult.Unknown())),
-        reconcileClaim: (token) =>
-          test.store.reconcileClaim(token).pipe(
-            Effect.map((result) => {
-              assert.equal(result._tag, "Owned")
-              return result._tag === "Owned"
-                ? ClaimReconciliation.InsufficientLease({
-                    ownership: result.claim.ownership
-                  })
-                : result
+it.each(["Applied", "Unknown"] as const)(
+  "backs off after one %s release of a confirmed insufficient lease",
+  async (releaseOutcome) => {
+    await run(
+      Effect.gen(function* () {
+        const test = yield* seed()
+        const worker = yield* make({
+          ...test.store,
+          claim: (request) =>
+            test.store.claim(request).pipe(Effect.as(ClaimResult.Unknown())),
+          reconcileClaim: (token) =>
+            test.store.reconcileClaim(token).pipe(
+              Effect.map((result) => {
+                assert.equal(result._tag, "Owned")
+                return result._tag === "Owned"
+                  ? ClaimReconciliation.InsufficientLease({
+                      ownership: result.claim.ownership
+                    })
+                  : result
+              })
+            ),
+          release: (ownership, phase) => {
+            assert.equal(phase, "BeforeExecution")
+            if (releaseOutcome === "Applied") {
+              return test.store.release(ownership, phase)
+            }
+            return Effect.sync(() => {
+              test.calls.releases++
+              return FinalizationResult.Unknown()
             })
-          )
+          }
+        })
+        const result = yield* drain(consumer()).pipe(
+          Effect.provideService(Worker.JobWorker, worker)
+        )
+        assert.equal(result._tag, "Backoff")
+        assert.equal(test.calls.claims.length, 1)
+        assert.deepEqual(test.calls.claimReconciliations, [
+          test.calls.claims[0]!.leaseToken
+        ])
+        assert.equal(test.calls.releases, 1)
+        assert.equal(test.calls.finalizations.length, 0)
+        assert.equal(
+          test.rows[0]!.snapshot.state,
+          releaseOutcome === "Applied" ? "Pending" : "Active"
+        )
+        assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 0)
       })
-      const result = yield* drain(consumer()).pipe(
-        Effect.provideService(Worker.JobWorker, worker)
-      )
-      assert.equal(result._tag, "Backoff")
-      assert.equal(test.calls.releases, 1)
-      assert.equal(test.rows[0]!.snapshot.state, "Pending")
-      assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 0)
-    })
-  )
-})
+    )
+  }
+)
 
 for (const phase of [
   "handler",

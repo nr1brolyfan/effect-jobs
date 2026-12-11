@@ -1,8 +1,7 @@
-import { Data, Effect, Match, Result, Schema } from "effect"
+import { Result, Schema } from "effect"
 import * as Lifecycle from "../../JobLifecycle.js"
 import * as Store from "../../JobStore.js"
 import { EpochMillis } from "../../JobPolicy.js"
-import type { JobPolicyIncompatible } from "../../JobContract.js"
 
 /** Read reconciliation is evidence of the exact original command, never permission to replay a handler. */
 export const inspectFinalization = (
@@ -81,83 +80,4 @@ export const inspectClaim = (
     return Lifecycle.usableLease(row, dbNow, operationResponseBudgetMillis)
       ? Store.ClaimReconciliation.Owned({ claim: observed })
       : Store.ClaimReconciliation.InsufficientLease({ ownership })
-  })
-
-export type ClaimResolution = Data.TaggedEnum<{
-  Ready: { readonly claim: Store.ClaimedJob }
-  Skipped: {}
-  Deferred: {}
-}>
-export const ClaimResolution = Data.taggedEnum<ClaimResolution>()
-
-/** One original-token read at most. Insufficient leases may be released ONLY before execution. */
-export const resolveClaim = <E, R>(
-  store: Store.JobStoreService<E, R>,
-  request: Store.ClaimRequest
-): Effect.Effect<
-  ClaimResolution,
-  E | Store.JobStoreProtocolError | Store.JobOwnershipLost | JobPolicyIncompatible,
-  R
-> =>
-  Effect.gen(function* () {
-    const result = yield* store.claim(request)
-    if (result._tag === "Claimed") {
-      return ClaimResolution.Ready({ claim: result.claim })
-    }
-    if (result._tag === "Empty") {
-      return ClaimResolution.Skipped()
-    }
-    const reconciled = yield* store.reconcileClaim(request.leaseToken)
-    return yield* Match.value(reconciled).pipe(
-      Match.tag("Owned", (owned) =>
-        Effect.succeed(ClaimResolution.Ready({ claim: owned.claim }))
-      ),
-      Match.tag("NotOwned", () => Effect.succeed(ClaimResolution.Skipped())),
-      Match.tag("Unknown", () => Effect.succeed(ClaimResolution.Deferred())),
-      Match.tag("InsufficientLease", (insufficient) =>
-        store
-          .release(insufficient.ownership, "BeforeExecution")
-          .pipe(
-            Effect.map((released) =>
-              released._tag === "Applied"
-                ? ClaimResolution.Skipped()
-                : ClaimResolution.Deferred()
-            )
-          )
-      ),
-      Match.exhaustive
-    )
-  })
-
-export type FinalizationResolution = "Applied" | "OwnershipLost" | "Deferred"
-/** One read and at most ONE identical finalization retry. Never retries execution or loops on Unknown. */
-export const resolveFinalization = <E, R>(
-  store: Store.JobStoreService<E, R>,
-  request: Store.FinalizationRequest
-): Effect.Effect<
-  FinalizationResolution,
-  E | Store.JobStoreProtocolError | Store.JobOwnershipLost,
-  R
-> =>
-  Effect.gen(function* () {
-    const result = yield* store.finalize(request)
-    if (result._tag === "Applied") {
-      return "Applied"
-    }
-    const reconciled = yield* store.reconcileFinalization(request)
-    return yield* Match.value(reconciled).pipe(
-      Match.tag("Applied", () => Effect.succeed("Applied" as const)),
-      Match.tag("OwnershipLost", () => Effect.succeed("OwnershipLost" as const)),
-      Match.tag("Unknown", () => Effect.succeed("Deferred" as const)),
-      Match.tag("StillOwned", () =>
-        store
-          .finalize(request)
-          .pipe(
-            Effect.map((repeated) =>
-              repeated._tag === "Applied" ? ("Applied" as const) : ("Deferred" as const)
-            )
-          )
-      ),
-      Match.exhaustive
-    )
   })
