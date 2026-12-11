@@ -1,5 +1,5 @@
 import * as NativeTransaction from "../persistence/NativeTransaction.js"
-import { Effect, Schema } from "effect"
+import { Effect, Match, Schema } from "effect"
 import { SqlClient } from "effect/sql/SqlClient"
 import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
@@ -8,7 +8,8 @@ import { JobId } from "effect-jobs/JobId"
 import {
   JobRepairCommand,
   JobRepairReceiptRequest,
-  JsonValue
+  JsonValue,
+  type JobRepairResult
 } from "@effect-jobs/playground-contracts/Repairs"
 import { PlaygroundError, JobsRead } from "@effect-jobs/playground-contracts/Services"
 import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
@@ -17,34 +18,69 @@ import * as Definitions from "../scenarios/Definitions.js"
 import * as Tables from "../persistence/authority/Schema.js"
 import { maxRetainedJobs } from "./Traffic.js"
 
+const requestId = "synthetic-corrected-showcase-v1"
+
+// Shared by the publication transaction and public admission. `s` is their
+// sandbox row, so proof from another generation cannot qualify this one.
+export const readiness = (schema: string) => {
+  const t = Tables.relations(schema)
+  return `EXISTS(SELECT 1 FROM ${t.associations} a JOIN ${t.jobs} j ON j.id=a.job_id WHERE a.sandbox_id=s.sandbox_id AND a.generation=s.generation AND j.kind='playground.synthetic-document-export' AND j.queue='playground-private' AND j.version=1 AND j.state='Completed')
+    AND EXISTS(SELECT 1 FROM "${schema}"."repair_receipts" r JOIN "${schema}"."job_problems" p ON p.sandbox_id=r.sandbox_id AND p.generation=r.generation AND p.root_job_id=r.receipt->'result'->'problem'->>'rootJobId'
+      JOIN ${t.jobs} original ON original.id=r.receipt->'result'->>'sourceJobId'
+      WHERE r.sandbox_id=s.sandbox_id AND r.generation=s.generation AND r.operation='Repair' AND r.request_id='${requestId}' AND r.receipt->'result'->>'_tag'='Committed' AND original.state='Dead' AND p.problem->>'state'='Resolved' AND p.problem->'resolution'->>'kind'='SuccessorCompleted'
+      AND EXISTS(SELECT 1 FROM "${schema}"."repair_audit" audit WHERE audit.sandbox_id=p.sandbox_id AND audit.generation=p.generation AND audit.root_job_id=p.root_job_id AND audit.fact->>'kind'='SuccessorCompleted'))`
+}
+
+const admissionOutcome = Match.type<JobRepairResult>().pipe(
+  Match.tag("Committed", () => "committed" as const),
+  Match.tag("Rejected", () => "rejected" as const),
+  Match.tag("OutcomeUnknown", () => "outcome-unknown" as const),
+  Match.exhaustive
+)
+
 // Trusted maintenance only. No route accepts this capability or caller-selected flags.
 // All state/attempt changes belong to producer + real worker + repair reconciliation.
 export const run = (schema: string, sandbox: SandboxView) =>
   Effect.gen(function* () {
+    const sql = yield* SqlClient
+    const t = Tables.relations(schema)
+    const ref = sandbox.ref
+    const control = `"${schema}"."demo_control"`
+    const inScope = `s.sandbox_id=$1 AND s.generation=$2 AND s.demo_owned
+      AND s.expires_at>floor(extract(epoch FROM clock_timestamp())*1000)::bigint
+      AND EXISTS(SELECT 1 FROM ${control} d WHERE d.singleton AND s.sandbox_id IN (d.current_id,d.candidate_id))`
+    const [scope] = yield* sql.unsafe<{ ready: boolean }>(
+      `SELECT (${readiness(schema)}) AS ready FROM ${t.sandboxes} s WHERE ${inScope}`,
+      [ref.sandboxId, ref.generation]
+    )
+    if (!scope) {
+      return "waiting" as const
+    }
+    if (scope.ready) {
+      return "ready" as const
+    }
+
     const definitions = yield* Definitions.Definitions
     const producer = definitions.ShowcaseProducer
-    const sql = yield* SqlClient
     const jobs = yield* PostgreSqlJobs
     const repairs = yield* SyntheticRepairs
     const read = yield* JobsRead
-    const t = Tables.relations(schema)
-    const ref = sandbox.ref
-    yield* NativeTransaction.withTransaction(
+    const owned = yield* NativeTransaction.withTransaction(
       sql,
       Effect.gen(function* () {
         const owned = yield* sql.unsafe(
-          `SELECT sandbox_id FROM ${t.sandboxes} WHERE sandbox_id=$1 AND generation=$2 AND demo_owned AND expires_at>floor(extract(epoch FROM clock_timestamp())*1000)::bigint FOR UPDATE`,
+          `SELECT s.sandbox_id FROM ${t.sandboxes} s WHERE ${inScope} FOR UPDATE OF s`,
           [ref.sandboxId, ref.generation]
         )
         if (owned.length !== 1) {
-          return yield* new PlaygroundError({ code: "not-found" })
+          return false
         }
         const existing = yield* sql.unsafe(
           `SELECT id FROM ${t.jobs} WHERE operation=$1 AND operation_id=$2 AND slot='encrypted-document'`,
           [producer.operation, `${ref.sandboxId}:${ref.generation}`]
         )
         if (existing.length) {
-          return
+          return true
         }
         const reserved = yield* sql.unsafe(
           `UPDATE ${t.sandboxes} SET retained_jobs=retained_jobs+1 WHERE sandbox_id=$1 AND retained_jobs<$2 RETURNING sandbox_id`,
@@ -89,11 +125,16 @@ export const run = (schema: string, sandbox: SandboxView) =>
             })
           ]
         )
+        return true
       })
     )
+    if (!owned) {
+      return "waiting" as const
+    }
+
     const request = yield* Schema.decodeUnknownEffect(JobRepairReceiptRequest)({
       sandbox: ref,
-      requestId: "synthetic-corrected-showcase-v1"
+      requestId
     })
     // Durable first admission absence is checked separately. Unknown receipt never permits replay.
     const admitted = yield* sql.unsafe(
@@ -101,21 +142,23 @@ export const run = (schema: string, sandbox: SandboxView) =>
       [ref.sandboxId, ref.generation, request.requestId]
     )
     if (admitted.length) {
-      return yield* repairs.receipt({ sandbox }, request)
+      return yield* repairs
+        .receipt({ sandbox }, request)
+        .pipe(Effect.map(admissionOutcome))
     }
     const rows = yield* sql.unsafe<{ id: string }>(
       `SELECT j.id FROM ${t.jobs} j JOIN ${t.associations} a ON a.job_id=j.id JOIN ${t.ledger} l ON l.job_id=j.id AND l.sandbox_id=a.sandbox_id AND l.generation=a.generation WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.state='Dead' AND j.kind='playground.welcome-email' AND NOT l.accepted AND j.last_failure_code IN ('fake_provider_terminal_rejected','fake_provider_retry_rejected') AND NOT EXISTS(SELECT 1 FROM "${schema}"."job_repair_members" m WHERE m.sandbox_id=a.sandbox_id AND m.generation=a.generation AND m.job_id=j.id) ORDER BY j.id COLLATE "C" LIMIT 1`,
       [ref.sandboxId, ref.generation]
     )
     if (!rows[0]) {
-      return
+      return "waiting" as const
     }
     const detail = yield* read.detail(
       { sandbox },
       { sandbox: ref, jobId: yield* Schema.decodeUnknownEffect(JobId)(rows[0].id) }
     )
     if (detail.payload._tag !== "Available" || detail.payload.encryption !== "None") {
-      return
+      return "waiting" as const
     }
     const old = yield* Schema.decodeUnknownEffect(Definitions.Payload)(
       detail.payload.encoded,
@@ -139,5 +182,5 @@ export const run = (schema: string, sandbox: SandboxView) =>
       },
       { onExcessProperty: "error" }
     )
-    return yield* repairs.execute({ sandbox }, command)
+    return yield* repairs.execute({ sandbox }, command).pipe(Effect.map(admissionOutcome))
   })

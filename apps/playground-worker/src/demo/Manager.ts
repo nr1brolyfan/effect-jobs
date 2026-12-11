@@ -13,6 +13,7 @@ import * as Definitions from "../scenarios/Definitions.js"
 import { relations } from "../persistence/authority/Schema.js"
 import * as RepairSchema from "../persistence/commands/RepairSchema.js"
 import * as Traffic from "./Traffic.js"
+import * as RepairShowcase from "./RepairShowcase.js"
 import * as Retry from "effect-jobs/JobRetryPolicy"
 
 export const limits = Object.freeze({
@@ -48,7 +49,7 @@ const DemoViewRow = Schema.Struct({
   })
 )
 
-export const current = (schema: string) =>
+export const current = (schema: string, requireShowcase = false) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient
     const t = relations(schema)
@@ -57,16 +58,14 @@ export const current = (schema: string) =>
       generation: string
       expires_at: string
     }>(
-      `SELECT s.* FROM "${schema}"."demo_control" d JOIN ${t.sandboxes} s ON s.sandbox_id=d.current_id WHERE s.demo_owned AND s.expires_at>${clock}`
+      `SELECT s.sandbox_id,s.generation,s.expires_at FROM "${schema}"."demo_control" d
+       JOIN ${t.sandboxes} s ON s.sandbox_id=d.current_id
+       WHERE s.demo_owned AND s.expires_at>${clock}${requireShowcase ? ` AND ${RepairShowcase.readiness(schema)}` : ""}`
     )
     if (!row) {
       return yield* new PlaygroundError({ code: "unavailable" })
     }
-    // Renew executor interest independently from viewer traffic: this is a live public demo.
-    yield* sql.unsafe(
-      `UPDATE ${t.sandboxes} SET viewer_until=expires_at WHERE sandbox_id=$1`,
-      [row.sandbox_id]
-    )
+    // The generator renews viewer_until for demo work independently of public reads.
     return yield* Schema.decodeUnknownEffect(DemoViewRow)(row)
   })
 
@@ -130,7 +129,7 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
     const t = relations(schema)
     const control = `"${schema}"."demo_control"`
     // Persisted control row serializes retries/restarts and makes seed/switch atomic.
-    return yield* NativeTransaction.withTransaction(
+    const result = yield* NativeTransaction.withTransaction(
       sql,
       Effect.gen(function* () {
         const [d] = yield* sql.unsafe<{
@@ -206,7 +205,7 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
           )
           // Do not accumulate generations when draining/cleanup is unavailable.
           if (size!.n >= 2) {
-            return { phase: "cleanup-blocked" }
+            return { phase: "cleanup-blocked" as const }
           }
           const id = `public-demo-${crypto.randomUUID()}`
           const expires = now + rotationMillis + 600_000
@@ -227,12 +226,13 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
             )
           }
           yield* sql.unsafe(`UPDATE ${control} SET candidate_id=$1 WHERE singleton`, [id])
-          return { phase: "preparing", id }
+          return { phase: "preparing" as const, id }
         }
         if (d!.candidate_id) {
           const states = yield* sql.unsafe<{ state: string; n: number }>(
-            `SELECT j.state,count(*)::int AS n FROM ${t.jobs} j JOIN ${t.associations} a ON a.job_id=j.id WHERE a.sandbox_id=$1 GROUP BY j.state`,
-            [d!.candidate_id]
+            `SELECT j.state,count(*)::int AS n FROM ${t.jobs} j JOIN ${t.associations} a ON a.job_id=j.id
+             WHERE a.sandbox_id=$1 AND j.operation=$2 GROUP BY j.state`,
+            [d!.candidate_id, Definitions.operation]
           )
           const ready =
             states.reduce((sum, row) => sum + row.n, 0) === limits.seedJobs &&
@@ -240,13 +240,30 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
               states.some((row) => row.state === state && row.n >= 6)
             )
           if (!ready) {
-            return { phase: "preparing", id: d!.candidate_id }
+            return { phase: "preparing" as const, id: d!.candidate_id }
+          }
+          const [candidate] = yield* sql.unsafe<{
+            sandbox_id: string
+            generation: string
+            expires_at: string
+            ready: boolean
+          }>(
+            `SELECT s.sandbox_id,s.generation,s.expires_at,(${RepairShowcase.readiness(schema)}) AS ready
+             FROM ${t.sandboxes} s WHERE s.sandbox_id=$1 AND s.demo_owned AND s.expires_at>${clock}`,
+            [d!.candidate_id]
+          )
+          if (!candidate) {
+            return { phase: "preparing" as const, id: d!.candidate_id }
+          }
+          if (!candidate.ready) {
+            const sandbox = yield* Schema.decodeUnknownEffect(DemoViewRow)(candidate)
+            return { phase: "prepare-showcase" as const, sandbox }
           }
           yield* sql.unsafe(
             `UPDATE ${control} SET current_id=candidate_id,candidate_id=NULL,rotate_at=$1,next_tick=$2,sequence=0 WHERE singleton`,
             [now + rotationMillis, now + limits.tickMillis]
           )
-          return { phase: "published", id: d!.candidate_id }
+          return { phase: "published" as const, id: d!.candidate_id }
         }
         if (d!.current_id && now >= Number(d!.next_tick)) {
           // Demo's DB cap is 20,000, so normalize v4 integer/v5 bigint to a number.
@@ -258,7 +275,7 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
           const batch = Traffic.batch(sequence)
           if (s!.retained_jobs + batch.jobs.length > limits.maxJobs) {
             yield* sql.unsafe(`UPDATE ${control} SET rotate_at=$1 WHERE singleton`, [now])
-            return { phase: "quota" }
+            return { phase: "quota" as const }
           }
           // Reproducible bursts of 1–3 jobs; delayed eligibility and visible retries.
           // Every alarm advances the durable slot; a missed alarm never backfills a burst.
@@ -276,9 +293,17 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
             `UPDATE ${control} SET sequence=sequence+1,next_tick=$1 WHERE singleton`,
             [now + batch.afterMillis]
           )
-          return { phase: "running" }
+          return { phase: "running" as const }
         }
-        return { phase: "waiting" }
+        return { phase: "waiting" as const }
       })
     )
+    if (result.phase !== "prepare-showcase") {
+      return result
+    }
+
+    // The repair capability owns separate admission and execution transactions.
+    // A later tick rechecks durable readiness under the control-row lock.
+    const showcase = yield* RepairShowcase.run(schema, result.sandbox)
+    return { phase: "preparing" as const, id: result.sandbox.ref.sandboxId, showcase }
   })
