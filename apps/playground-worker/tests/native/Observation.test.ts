@@ -39,20 +39,27 @@ const ready = api.beforeAll(
 const stack = api.beforeAll(Effect.andThen(ready, api.deploy(Stack)))
 const origin = process.env.ORIGIN!
 const snapshots: Record<string, ReadonlyArray<Observation.Observation>> = {}
-const read = () => Client.read(origin)
+const read = (remainingMillis?: number) => Client.read(origin, remainingMillis)
 const until = async (
   predicate: (rows: ReadonlyArray<Observation.Observation>) => boolean
 ) => {
-  const deadline = Date.now() + 18000
+  const deadline = performance.now() + 18_000
   while (true) {
-    const rows = await read()
-    if (predicate(rows)) {
-      return rows
-    }
-    if (Date.now() >= deadline) {
+    const remaining = deadline - performance.now()
+    if (remaining <= 0) {
       throw new Error("Native queue observation deadline")
     }
-    await Bun.sleep(100)
+    // The read-only RPC shares the queue's concurrency gate with the alarm.
+    const rows = await read(Math.ceil(remaining)).catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "TimeoutError") {
+        return undefined
+      }
+      throw error
+    })
+    if (rows !== undefined && performance.now() < deadline && predicate(rows)) {
+      return rows
+    }
+    await Bun.sleep(Math.min(100, Math.max(0, deadline - performance.now())))
   }
 }
 
