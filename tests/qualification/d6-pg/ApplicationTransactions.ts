@@ -1,5 +1,5 @@
 /** Application-owned pg manager. Not a library jobs or a copy of auth's executor. */
-import { Context, Data, Effect, Exit, Option } from "effect"
+import { Cause, Context, Data, Effect, Exit, Option } from "effect"
 import { Pool, type PoolClient, type QueryResultRow } from "pg"
 
 export class PgFailure extends Data.TaggedError("PgFailure")<{
@@ -124,8 +124,12 @@ export const transaction = <A, E, R>(
           // Stop admitting application queries before control/cleanup begins.
           state.active = false
           if (Exit.isFailure(exit)) {
-            yield* control("ROLLBACK", "NotCommitted")
-            return yield* exit
+            const rollback = yield* Effect.exit(control("ROLLBACK", "NotCommitted"))
+            return yield* Effect.failCause(
+              Exit.isFailure(rollback)
+                ? Cause.combine(exit.cause, rollback.cause)
+                : exit.cause
+            )
           }
           // A fault at the commit boundary is never a grant to replay.
           if (fault === "before-send") {

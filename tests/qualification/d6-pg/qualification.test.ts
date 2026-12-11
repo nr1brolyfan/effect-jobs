@@ -13,7 +13,7 @@ import {
 } from "effect"
 import { Pool, type PoolConfig } from "pg"
 import { readQualificationResource } from "../Resource.mjs"
-import { afterAll, beforeAll, describe, expect, test } from "vitest"
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest"
 import * as Job from "../../../src/Job.js"
 import * as Queue from "../../../src/JobQueue.js"
 import * as Producer from "../../../src/JobProducer.js"
@@ -291,6 +291,45 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
     ).toBe(true)
     expect(await counts("late")).toEqual(none)
   })
+  test("retains the body defect when rollback fails and discards the connection", async () => {
+    const rollbackPool = new Pool(runtimeConfig)
+    const rollbackSource = App.source(rollbackPool)
+    const client = await rollbackPool.connect()
+    vi.spyOn(rollbackPool, "connect").mockImplementationOnce(() =>
+      Promise.resolve(client)
+    )
+    const defect = new Error("body-defect")
+    try {
+      const exit = await Effect.runPromiseExit(
+        App.transaction(rollbackSource, (handle) =>
+          Effect.gen(function* () {
+            yield* handle.query("INSERT INTO d6_fixture.invoices VALUES ($1)", [
+              "failed-rollback"
+            ])
+            vi.spyOn(client, "query").mockImplementationOnce(() =>
+              Promise.reject(new Error("rollback transport failure"))
+            )
+            return yield* Effect.die(defect)
+          })
+        )
+      )
+      expect(Exit.isFailure(exit) && exit.cause.reasons).toEqual([
+        Cause.makeDieReason(defect),
+        Cause.makeFailReason(new App.PgFailure({ commitKnowledge: "NotCommitted" }))
+      ])
+      expect(rollbackSource.counters.sql).toEqual([
+        "BEGIN",
+        "SELECT pg_backend_pid() AS pid",
+        "INSERT INTO d6_fixture.invoices VALUES ($1)",
+        "ROLLBACK"
+      ])
+      expect(rollbackPool.totalCount).toBe(0)
+      expect(await counts("failed-rollback")).toEqual(none)
+    } finally {
+      await rollbackPool.end()
+    }
+  })
+
   test("joined inner success is provisional; exact source/connection, no independent control or borrow", async () => {
     const n = source.counters.borrows
     const s = source.counters.sql.length
