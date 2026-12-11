@@ -15,6 +15,7 @@ const sandbox = {
   ...Fixtures.sandbox,
   capabilities: {
     ...Fixtures.sandbox.capabilities,
+    resetSandbox: true,
     redriveJob: true,
     cancelJob: true,
     retryJob: true
@@ -43,10 +44,20 @@ const setup = () => {
   const controller = Atoms.make(sandbox)
   const calls: JobOperatorCommand[] = []
   const receipts: string[] = []
+  const resets: string[] = []
   const client: Client = {
     ...FixtureClient.client,
     describe: () => Effect.succeed(sandbox),
     detail: () => Effect.succeed(source),
+    reset: (request) =>
+      Effect.sync(() => {
+        resets.push(request.requestId)
+        return {
+          _tag: "OutcomeUnknown" as const,
+          previous: request.sandbox,
+          requestId: request.requestId
+        }
+      }),
     operate: (command) =>
       Effect.sync(() => {
         calls.push(command)
@@ -62,12 +73,12 @@ const setup = () => {
         return committed(calls[0]!)
       })
   }
-  return { controller, calls, receipts, client }
+  return { controller, calls, receipts, resets, client }
 }
 
 describe("Atoms operator request ownership", () => {
   it("retains one exact immutable unknown command and reconciles without replay", async () => {
-    const { controller, calls, receipts, client } = setup()
+    const { controller, calls, receipts, resets, client } = setup()
     await run(controller.select(source.job.jobId), client)
     await run(controller.operate("redrive", "redrive-a", true), client)
     const pending = controller.snapshot().pending
@@ -77,6 +88,7 @@ describe("Atoms operator request ownership", () => {
     expect(Object.isFrozen(calls[0]!.sandbox)).toBe(true)
     await run(controller.operate("redrive", "redrive-b", true), client)
     await run(controller.command("reset", "reset-a", "success", 1), client)
+    expect(resets).toEqual([])
     expect(calls).toHaveLength(1)
     expect(controller.snapshot().pending).toBe(pending)
     await run(controller.receipt, client)
@@ -87,6 +99,8 @@ describe("Atoms operator request ownership", () => {
     expect(controller.snapshot().detail?.job).toEqual(source.job)
     expect(controller.snapshot().notice).toContain("Handler success is not confirmed")
     expect(controller.snapshot().loading).toBe(false)
+    await run(controller.command("reset", "reset-control", "success", 1), client)
+    expect(resets).toEqual(["reset-control"])
     controller.dispose()
   })
   it("keeps pending identity on a mismatched receipt", async () => {
@@ -247,5 +261,45 @@ describe("Atoms operator request ownership", () => {
     expect(controller.snapshot().error).toBe("sandbox-expired")
     expect(controller.snapshot().notice).not.toContain("Redrive acknowledged")
     controller.dispose()
+  })
+  it("accepts an exact operator receipt while selection moves, preserving the new detail", async () => {
+    const { controller, calls, client } = setup()
+    const other = Schema.decodeSync(JobId)("other-selected-job")
+    try {
+      await run(
+        Effect.gen(function* () {
+          const entered = yield* Deferred.make<void>()
+          const release = yield* Deferred.make<void>()
+          const delayed: Client = {
+            ...client,
+            detail: (input) =>
+              Effect.succeed({ ...source, job: { ...source.job, jobId: input.jobId } }),
+            operatorReceipt: (request) =>
+              Effect.gen(function* () {
+                expect(request).toEqual({ sandbox: sandbox.ref, requestId: "receipt-a" })
+                yield* Deferred.succeed(entered, undefined)
+                yield* Deferred.await(release)
+                return committed(calls[0]!)
+              })
+          }
+          yield* Effect.gen(function* () {
+            yield* controller.select(source.job.jobId)
+            yield* controller.operate("redrive", "receipt-a", true)
+            const lookup = yield* Effect.forkChild(controller.receipt)
+            yield* Deferred.await(entered)
+            yield* controller.select(other)
+            yield* Deferred.succeed(release, undefined)
+            yield* Fiber.join(lookup)
+            expect(calls).toHaveLength(1)
+            expect(controller.snapshot().pending).toBeUndefined()
+            expect(controller.snapshot().detail?.job.jobId).toBe(other)
+            expect(controller.snapshot().notice).toContain("Redrive acknowledged")
+          }).pipe(Effect.provideService(JobsClient, delayed))
+        }),
+        client
+      )
+    } finally {
+      controller.dispose()
+    }
   })
 })

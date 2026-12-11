@@ -4,6 +4,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import type { Browser } from "@playwright/test"
 import type {} from "./BrowserEntry.js"
 
@@ -142,21 +143,28 @@ try {
   await page.getByRole("button", { name: "demo-job-01", exact: true }).click()
   const link = page.getByText("Identity & execution policy", { exact: true })
   await link.waitFor()
-  await link.focus()
+  const summary = await link.elementHandle()
+  assert(summary)
+  await summary.focus()
   const before = await page.evaluate(() => ({
     active: document.activeElement?.textContent,
     reads: window.jobsBrowserTest.requests().length
   }))
   await page.waitForFunction(
-    (reads) => window.jobsBrowserTest.requests().length > reads,
+    (reads) =>
+      window.jobsBrowserTest.requests().length > reads &&
+      !window.jobsBrowserTest.reading(),
     before.reads,
     { timeout: 8000 }
   )
-  await page.waitForFunction(
-    () => document.activeElement?.textContent === "Identity & execution policy",
-    null,
-    { timeout: 2000 }
+  // Give React its render opportunity after the read, then inspect the same node.
+  await page.evaluate(
+    () =>
+      new Promise<void>((complete) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => complete()))
+      })
   )
+  assert(await summary.evaluate((node) => document.activeElement === node))
   const after = await page.evaluate(() => ({
     activeTag: document.activeElement?.tagName
   }))
@@ -249,8 +257,12 @@ try {
   checks.push({ id: "poll-and-event-cleanup", result: "PASS" })
   assert.deepEqual(errors, [])
   const receipt = {
-    head: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
-    tree: execFileSync("git", ["rev-parse", "HEAD^{tree}"], { encoding: "utf8" }).trim(),
+    baseHead: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+    assets: {
+      fixture: createHash("sha256").update(fixture.script).digest("hex"),
+      browser: createHash("sha256").update(live.script).digest("hex"),
+      css: createHash("sha256").update(css).digest("hex")
+    },
     browser: browser.version(),
     playwright: require("@playwright/test/package.json").version,
     checks
@@ -261,10 +273,11 @@ try {
   )
   console.log(JSON.stringify(receipt, null, 2))
 } finally {
-  if (browser !== undefined) {
-    await browser.close()
+  try {
+    await browser?.close()
+  } finally {
+    await new Promise<void>((resolveClosed, reject) =>
+      server.close((error) => (error ? reject(error) : resolveClosed()))
+    )
   }
-  await new Promise<void>((resolveClosed, reject) =>
-    server.close((error) => (error ? reject(error) : resolveClosed()))
-  )
 }

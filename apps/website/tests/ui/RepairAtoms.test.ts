@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { Deferred, Effect, Fiber, Schema } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { JobId } from "effect-jobs/JobId"
 import {
   JobRepairCommand,
   JobResolutionCommand
@@ -168,29 +169,47 @@ describe("definitive repair acknowledgement read ownership", () => {
                           reason: "resolution-conflict" as const
                         }
                   }
-                  const acknowledgedProblem = {
+                  const observedAt = detail.job.updatedAt + 1
+                  const nextProblem = {
                     ...detail.problem!,
-                    state: "InProgress" as const,
-                    version: 1
+                    updatedAt: observedAt,
+                    version: sent.expectedResolutionVersion + 1
                   }
-                  return kind === "repair"
-                    ? {
-                        ...common,
-                        _tag: "Committed" as const,
-                        action: "redrive" as const,
-                        sourceJobId: detail.job.jobId,
-                        sourceState: "Dead" as const,
-                        sourceLifecycleVersion: detail.job.lifecycleVersion,
-                        resultJobId: detail.job.jobId,
-                        observedAt: detail.job.updatedAt,
-                        problem: acknowledgedProblem
+                  if ("jobId" in sent) {
+                    const successor = Schema.decodeSync(JobId)(`${sent.jobId}-successor`)
+                    return {
+                      ...common,
+                      _tag: "Committed" as const,
+                      action: sent.action,
+                      sourceJobId: sent.jobId,
+                      sourceState: sent.expectedState,
+                      sourceLifecycleVersion: sent.expectedLifecycleVersion,
+                      resultJobId: successor,
+                      observedAt,
+                      problem: {
+                        ...nextProblem,
+                        state: "InProgress" as const,
+                        activeSuccessorJobId: successor,
+                        outcomeKnowledge: "KnownFailure" as const,
+                        resolution: null
                       }
-                    : {
-                        ...common,
-                        _tag: "Committed" as const,
-                        problem: acknowledgedProblem,
-                        observedAt: detail.job.updatedAt
+                    }
+                  }
+                  return {
+                    ...common,
+                    _tag: "Committed" as const,
+                    observedAt,
+                    problem: {
+                      ...nextProblem,
+                      state: "Resolved" as const,
+                      resolution: {
+                        kind: "ManualClose" as const,
+                        reason: sent.reason,
+                        observedAt,
+                        successorJobId: nextProblem.activeSuccessorJobId
                       }
+                    }
+                  }
                 }
                 const send = (command: JobRepairCommand | JobResolutionCommand) =>
                   Effect.sync(() => {
@@ -229,10 +248,24 @@ describe("definitive repair acknowledgement read ownership", () => {
                     }),
                   repair: (command) => send(command) as ReturnType<Client["repair"]>,
                   resolve: (command) => send(command) as ReturnType<Client["resolve"]>,
-                  repairReceipt: () =>
-                    Effect.sync(definitive) as ReturnType<Client["repairReceipt"]>,
-                  resolutionReceipt: () =>
-                    Effect.sync(definitive) as ReturnType<Client["resolutionReceipt"]>
+                  repairReceipt: (request) =>
+                    Effect.sync(() => {
+                      expect(kind).toBe("repair")
+                      expect(request).toEqual({
+                        sandbox: sent!.sandbox,
+                        requestId: sent!.requestId
+                      })
+                      return definitive()
+                    }) as ReturnType<Client["repairReceipt"]>,
+                  resolutionReceipt: (request) =>
+                    Effect.sync(() => {
+                      expect(kind).toBe("resolution")
+                      expect(request).toEqual({
+                        sandbox: sent!.sandbox,
+                        requestId: sent!.requestId
+                      })
+                      return definitive()
+                    }) as ReturnType<Client["resolutionReceipt"]>
                 }
                 const provide = <A>(operation: Effect.Effect<A, never, JobsClient>) =>
                   operation.pipe(Effect.provideService(JobsClient, client))
@@ -279,6 +312,7 @@ describe("definitive repair acknowledgement read ownership", () => {
                 expect(state.snapshot().pending).toBeUndefined()
                 expect(state.snapshot().resultsCurrent).toBe(true)
                 expect(state.snapshot().page?.nextCursor).toBe("replacement-next")
+                expect(state.snapshot().detail?.problem).toEqual(detail.problem)
                 yield* Deferred.succeed(release, undefined)
                 yield* Fiber.join(slow)
                 expect(state.reading()).toBe(false)

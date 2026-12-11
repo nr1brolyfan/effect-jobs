@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { Effect, Schema } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { JobPage, type JobFilters } from "@effect-jobs/playground-contracts/Jobs"
@@ -16,7 +16,8 @@ const mapping = {
   associationsTable: "associations"
 }
 const position = {
-  version: 1 as const,
+  version: 2 as const,
+  view: "jobs" as const,
   sandbox: Fixtures.sandbox.ref,
   filters: {},
   after: "demo-job-a"
@@ -25,7 +26,12 @@ const codec = CursorCodec.of({
   encode: () => Effect.succeed("signed-next"),
   decode: () => Effect.succeed(position)
 })
-const read = (rows: unknown, filters: JobFilters = {}, cursor?: string) =>
+const read = (
+  rows: unknown,
+  filters: JobFilters = {},
+  cursor?: string,
+  execute = vi.fn(() => Effect.succeed(rows))
+) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const service = yield* Read.make(mapping)
@@ -40,7 +46,7 @@ const read = (rows: unknown, filters: JobFilters = {}, cursor?: string) =>
       )
     }).pipe(
       Effect.provideService(Definitions.Definitions, definitions),
-      Effect.provideService(Read.ReadDatabase, { execute: () => Effect.succeed(rows) }),
+      Effect.provideService(Read.ReadDatabase, { execute }),
       Effect.provideService(CursorCodec, codec),
       Effect.catchTags({ PlaygroundError: (error) => Effect.succeed(error.code) })
     )
@@ -66,25 +72,37 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
       "anchor",
       21
     ])
-    const filtered = query.text.slice(
-      query.text.indexOf("filtered AS ("),
-      query.text.indexOf(") SELECT", query.text.indexOf("filtered AS ("))
+    const totals = query.text.slice(
+      query.text.indexOf("totals AS ("),
+      query.text.indexOf("page AS (")
     )
-    expect(filtered).toContain("count(*)")
+    const page = query.text.slice(
+      query.text.indexOf("page AS ("),
+      query.text.indexOf("filtered AS (")
+    )
+    const filteredStart = query.text.indexOf("filtered AS (")
+    const filtered = query.text.slice(
+      filteredStart,
+      query.text.indexOf(") SELECT", filteredStart)
+    )
     expect(query.text).toContain("a.sandbox_id=$1 AND a.generation=$2")
     expect(query.text).toContain("(SELECT code FROM status)='ok'")
-    expect(filtered).toContain("j.state=$3")
-    expect(filtered).toContain("j.kind=$4")
+    for (const section of [page, filtered]) {
+      expect(section).toContain("FROM retained j")
+      expect(section).toContain("($3::text IS NULL OR j.state=$3)")
+      expect(section).toContain("($4::text IS NULL OR j.kind=$4)")
+    }
+    expect(page).toContain('j.id COLLATE "C">$5 COLLATE "C"')
+    expect(page).toContain('ORDER BY j.id COLLATE "C" LIMIT $6')
+    expect(filtered).toContain("count(*)")
     expect(filtered).not.toContain("$5")
-    const totals = query.text.slice(
-      query.text.indexOf(") SELECT", query.text.indexOf("filtered AS ("))
-    )
-    expect(totals).not.toContain("j.state=$3")
-    expect(totals).not.toContain("j.kind=$4")
+    expect(totals).toContain("'total',count(*)")
+    expect(totals).toContain("FROM retained j")
+    expect(totals).not.toMatch(/\$[3456]/)
+    expect(query.text).toContain("(SELECT stats FROM totals) AS stats")
     expect(query.text).toContain(
       '(SELECT n FROM filtered)::double precision AS "filteredTotal"'
     )
-    expect(query.text).toContain('j.id COLLATE "C">$5 COLLATE "C"')
     expect(query.text).not.toContain("OFFSET")
   })
 
@@ -144,6 +162,7 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
   )
 
   it("rejects foreign filter cursor before querying and refuses expired authority", async () => {
+    const execute = vi.fn(() => Effect.succeed([]))
     expect(
       await read(
         [
@@ -156,9 +175,11 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
           }
         ],
         { state: "Dead" },
-        "signed-cursor"
+        "signed-cursor",
+        execute
       )
     ).toBe("invalid-request")
+    expect(execute).not.toHaveBeenCalled()
     expect(
       await read([
         {
