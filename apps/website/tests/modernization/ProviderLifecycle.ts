@@ -11,30 +11,26 @@ await mkdir(evidence, { recursive: true })
 if (!process.argv.includes("--child")) {
   const directory = "apps/website/tests/modernization"
   const files = (await readdir(directory)).sort()
-  // Preserve the original complete 24-test, three-project host qualification.
-  // New adapter waves receive their own complete finite host lifetimes.
-  const originalE2e = new Set([
-    "Browser.e2e.ts",
-    "Dashboard.e2e.ts",
-    "Details.e2e.ts",
-    "Installed.e2e.ts"
-  ])
+  // Keep a combined three-project lifetime. Dashboard's three browser children
+  // run in their own partition so they do not share its 120-second budget.
+  const combinedE2e = new Set(["Browser.e2e.ts", "Details.e2e.ts", "Installed.e2e.ts"])
   const partitions = [
     files.filter(
       (file) =>
         file.endsWith(".unit.ts") ||
         file.endsWith(".browser.tsx") ||
-        originalE2e.has(file)
+        combinedE2e.has(file)
     ),
     ...files
-      .filter((file) => file.endsWith(".e2e.ts") && !originalE2e.has(file))
+      .filter((file) => file.endsWith(".e2e.ts") && !combinedE2e.has(file))
       .map((file) => [file])
   ].map((group) => group.map((file) => `${directory}/${file}`))
   const results = []
   for (const [index, partition] of partitions.entries()) {
-    let stdout = "",
-      stderr = "",
-      exitCode = 0
+    let stdout = ""
+    let stderr = ""
+    let exitCode: number | null = 0
+    let termination: string | null = null
     try {
       const result = await promisify(execFile)(
         process.execPath,
@@ -47,15 +43,25 @@ if (!process.argv.includes("--child")) {
       stdout = result.stdout
       stderr = result.stderr
     } catch (caught) {
-      const error = caught as Error & { stdout?: string; stderr?: string; code?: number }
+      const error = caught as Error & {
+        stdout?: string
+        stderr?: string
+        code?: number | string | null
+        signal?: string | null
+        killed?: boolean
+      }
       stdout = error.stdout ?? ""
       stderr = error.stderr ?? ""
-      exitCode = error.code ?? -1
+      exitCode = typeof error.code === "number" ? error.code : null
+      if (error.killed || error.signal || exitCode === null) {
+        termination = error.message
+      }
     }
     await writeFile(resolve(evidence, `provider-partition-${index}.log`), stdout + stderr)
     results.push({
       partition,
       exitCode,
+      termination,
       resourcesReleased: stdout.includes("PROVIDER_RESOURCES_RELEASED"),
       closeWarning: /close timed out|error during close/.test(stdout + stderr)
     })
@@ -65,7 +71,10 @@ if (!process.argv.includes("--child")) {
     JSON.stringify(results, null, 2) + "\n"
   )
   assert(
-    results.every((result) => result.resourcesReleased && !result.closeWarning),
+    results.every(
+      (result) =>
+        result.termination === null && result.resourcesReleased && !result.closeWarning
+    ),
     "Every complete partition must close resources and exit naturally within the unchanged bound"
   )
   console.log(

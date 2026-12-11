@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { afterAll, beforeAll, test } from "vitest"
 import { expect, type Browser, type Page } from "@playwright/test"
 import { launch, serveFixture } from "./FixtureServer.js"
@@ -16,17 +18,20 @@ beforeAll(async () => {
   }
 })
 afterAll(async () => {
-  await browser?.close()
-  await server?.close()
+  try {
+    await browser?.close()
+  } finally {
+    await server?.close()
+  }
 })
 
 const connected = (page: Page) =>
   expect(page.locator('.connection-status[data-connection="connected"]')).toBeVisible()
 const rows = (page: Page) => page.locator(".job-list tr")
 
-// Exact default, row identities, next cursor and state filter replace the stale
-// five-row assumption without claiming synthetic HTTP proves PG pagination.
-test("default page size is 20; opaque cursor and filtered rows survive reconciliation", async () => {
+// The component fixture uses row IDs as cursors. The built-client HTTP test
+// below separately checks that the browser treats server cursors as opaque.
+test("default page size is 20; current page and filtered rows survive reconciliation", async () => {
   const page = await browser.newPage()
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
@@ -76,6 +81,85 @@ test("default page size is 20; opaque cursor and filtered rows survive reconcili
     await page.evaluate(() => window.jobsBrowserTest.reconcile())
     await expect(page.locator(".connection-status")).toContainText("unavailable")
     await expect(rows(page)).toHaveCount(8)
+    assert.deepEqual(errors, [])
+  } finally {
+    await page.close()
+  }
+})
+
+test("the built client sends the exact opaque server cursor on next page and refresh", async () => {
+  const script = await readFile("apps/playground/dist/Client.js")
+  const css = await readFile("apps/playground/dist/Jobs.css")
+  const items = Array.from({ length: 21 }, (_, index) => ({
+    ...Fixtures.page.items[0]!,
+    jobId: `demo-job-${String(index + 1).padStart(2, "0")}`
+  }))
+  const cursor = "fixture-v1.eyJrIjoiMjAifQ.signature"
+  const sandbox = { ...Fixtures.sandbox, expiresAt: Date.now() + 120_000 }
+  const page = await browser.newPage()
+  const errors: string[] = []
+  page.on("pageerror", (error) => errors.push(error.message))
+  const expectCursorRead = async (button: string) => {
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/demo/jobs"
+      ),
+      page.getByRole("button", { name: button, exact: true }).click()
+    ])
+    assert.equal(new URL(response.url()).searchParams.get("cursor"), cursor, button)
+    assert.equal(response.status(), 200, button)
+  }
+  try {
+    await page.route("http://cursor.fixture/**", async (route) => {
+      const url = new URL(route.request().url())
+      if (url.pathname === "/demo") {
+        return route.fulfill({
+          contentType: "text/html",
+          body: '<!doctype html><link rel="stylesheet" href="/Jobs.css"><main id="jobs"></main><script type="module" src="/Client.js"></script>'
+        })
+      }
+      if (url.pathname === "/Client.js") {
+        return route.fulfill({ contentType: "text/javascript", body: script })
+      }
+      if (url.pathname === "/Jobs.css") {
+        return route.fulfill({ contentType: "text/css", body: css })
+      }
+      if (url.pathname === "/api/demo") {
+        return route.fulfill({ json: sandbox })
+      }
+      if (url.pathname === "/api/demo/jobs") {
+        const requested = url.searchParams.get("cursor")
+        if (
+          url.searchParams.get("limit") !== "20" ||
+          (requested !== null && requested !== cursor)
+        ) {
+          return route.fulfill({ status: 400, json: { code: "invalid-request" } })
+        }
+        return route.fulfill({
+          json: {
+            ...Fixtures.page,
+            sandbox: sandbox.ref,
+            items: requested === null ? items.slice(0, 20) : items.slice(20),
+            nextCursor: requested === null ? cursor : null,
+            filteredTotal: items.length,
+            stats: {
+              ...Fixtures.page.stats,
+              total: items.length,
+              Completed: items.length
+            }
+          }
+        })
+      }
+      return route.fulfill({ status: 404 })
+    })
+    await page.goto("http://cursor.fixture/demo")
+    await expect(rows(page)).toHaveCount(20)
+    await expect(rows(page).last()).toContainText(items[19]!.jobId)
+    await expectCursorRead("Next page")
+    await expect(rows(page)).toHaveCount(1)
+    await expect(rows(page).first()).toContainText(items[20]!.jobId)
+    await expectCursorRead("Refresh reads")
+    await expect(rows(page).first()).toContainText(items[20]!.jobId)
     assert.deepEqual(errors, [])
   } finally {
     await page.close()
