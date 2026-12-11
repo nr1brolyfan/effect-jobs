@@ -279,9 +279,11 @@ export const observe =
           Effect.provideService(References.TracerSpanAnnotations, {}),
           Effect.provideService(References.TracerSpanLinks, [])
         )
-        return exit
+        // Replay the Exit before restoring interruptibility: a pending interrupt
+        // can replace a successful handoff of the Exit and discard its defects.
+        return yield* exit
       })
-    ).pipe(Effect.flatMap((exit) => exit))
+    )
 
 const healthDepth = Metric.gauge("effect_jobs_health_rows")
 const healthAge = Metric.gauge("effect_jobs_health_oldest_age_seconds", {
