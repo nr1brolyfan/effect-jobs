@@ -186,7 +186,7 @@
   {
     "subpath": "effect-jobs/JobGroup",
     "filename": "src/JobGroup.ts",
-    "sha256": "644dfcc3c58165cc33c1714c63e2a6508a67bf4a1076bdcaaa954f5aa11e8dae",
+    "sha256": "71d7db36ce62336c2e8e1064f4c9160f953a7bc253efb9eef4537c78e79a46be",
     "symbols": [
       {
         "name": "BoundHandler",
@@ -271,7 +271,7 @@
   {
     "subpath": "effect-jobs/JobApi",
     "filename": "src/JobApi.ts",
-    "sha256": "51259d29e517a8c7a9e2ccfd4a01952d4490bf7656d68f99bee384a9d3b417fa",
+    "sha256": "3c8dd0f9455d3edc833d5dae1693b9e972a3036169a277c08e48053b1c4eb6d7",
     "symbols": [
       {
         "name": "addGroup",
@@ -1043,7 +1043,7 @@
   {
     "subpath": "effect-jobs/JobSchedule",
     "filename": "src/JobSchedule.ts",
-    "sha256": "cbeb4337bc72e726cdd7101c62b71392edf4dd9a6378641348a85387ed808a41",
+    "sha256": "1126b1e903585334eb4a70948b29cac4ccf4c8308c86ac50eae065be1bb4cbff",
     "symbols": [
       {
         "name": "JobSchedule",
