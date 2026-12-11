@@ -1,8 +1,11 @@
+// @effect-diagnostics unstableApiUsage:off
 import assert from "node:assert/strict"
-import { Effect, Exit, Layer, Schema } from "effect"
+import { Cause, Effect, Exit, Layer, Logger, References, Schema } from "effect"
+import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { JobId } from "effect-jobs/JobId"
 import { encodeJobPayload } from "effect-jobs/JobPayloadCodec"
 import { nextDelay, repairMillis } from "../src/Wake.js"
+import { handleIssue } from "../src/Issue.js"
 import {
   admitDevelopment,
   decodeRequest,
@@ -98,4 +101,183 @@ assert.notEqual(freshA.DeliverInvoice, freshB.DeliverInvoice)
 assert.notEqual(freshA.IssueInvoice, freshB.IssueInvoice)
 console.log(
   "lazy shared definitions, complete handler, database-relative delay, saturation/null/Idle repair and tenant boundary PASS"
+)
+
+const privateDetail = "synthetic-private-diagnostic"
+for (const test of [
+  {
+    mode: "prearm",
+    commit: "not-committed",
+    wake: "not-attempted",
+    status: 503,
+    phase: "prearm",
+    outcome: "response-prepared",
+    calls: ["prearm"]
+  },
+  {
+    mode: "stage",
+    commit: "not-committed",
+    wake: "not-attempted",
+    status: 503,
+    phase: "issue",
+    outcome: "response-prepared",
+    calls: ["prearm", "issue"]
+  },
+  {
+    mode: "commit",
+    commit: "unconfirmed",
+    wake: "not-attempted",
+    status: 503,
+    phase: "issue",
+    outcome: "response-prepared",
+    calls: ["prearm", "issue", "release"]
+  },
+  {
+    mode: "cleanup",
+    commit: "acknowledged",
+    wake: "not-attempted",
+    status: "no-response",
+    phase: "issue",
+    outcome: "failed",
+    calls: ["prearm", "issue", "release"]
+  },
+  {
+    mode: "wake",
+    commit: "acknowledged",
+    wake: "unconfirmed",
+    status: 200,
+    phase: "response",
+    outcome: "response-prepared",
+    calls: ["prearm", "issue", "release", "wake"]
+  },
+  {
+    mode: "interrupt",
+    commit: "acknowledged",
+    wake: "unconfirmed",
+    status: "no-response",
+    phase: "wake",
+    outcome: "interrupted",
+    calls: ["prearm", "issue", "release", "wake"]
+  },
+  {
+    mode: "success",
+    commit: "acknowledged",
+    wake: "acknowledged",
+    status: 200,
+    phase: "response",
+    outcome: "response-prepared",
+    calls: ["prearm", "issue", "release", "wake"]
+  }
+]) {
+  const calls: Array<string> = []
+  const captured: Array<unknown> = []
+  const issue = handleIssue(
+    () => ({
+      prearm: () =>
+        Effect.gen(function* () {
+          calls.push("prearm")
+          if (test.mode === "prearm") {
+            return yield* Effect.fail(privateDetail)
+          }
+        }),
+      wake: () =>
+        Effect.gen(function* () {
+          calls.push("wake")
+          if (test.mode === "wake") {
+            return yield* Effect.fail(privateDetail)
+          }
+          if (test.mode === "interrupt") {
+            return yield* Effect.interrupt
+          }
+        })
+    }),
+    (tenantId, input, reportCommit) =>
+      Effect.gen(function* () {
+        assert.equal(tenantId, "tenant-a")
+        assert.equal(input.requestId, privateDetail)
+        calls.push("issue")
+        if (test.mode === "stage") {
+          return yield* Effect.fail(privateDetail)
+        }
+        yield* Effect.addFinalizer(() =>
+          Effect.gen(function* () {
+            calls.push("release")
+            if (test.mode === "cleanup") {
+              return yield* Effect.die(privateDetail)
+            }
+          })
+        )
+        reportCommit("unconfirmed")
+        if (test.mode === "commit") {
+          return yield* Effect.fail(privateDetail)
+        }
+        reportCommit("acknowledged")
+        return { jobId: privateDetail }
+      })
+  )
+  const result = await Effect.runPromiseExit(
+    issue.pipe(
+      Effect.provideService(
+        HttpServerRequest.HttpServerRequest,
+        HttpServerRequest.fromWeb(
+          new Request("https://example.invalid/issue", {
+            method: "POST",
+            headers: { authorization: "Bearer development-alice" },
+            body: JSON.stringify({ invoiceId: "invoice-a", requestId: privateDetail })
+          })
+        )
+      ),
+      Effect.annotateLogs({ requestId: privateDetail }),
+      Effect.provide(
+        Logger.layer([
+          Logger.make((options) => {
+            captured.push({
+              message: options.message,
+              annotations: options.fiber.getRef(References.CurrentLogAnnotations),
+              reasons: options.cause.reasons
+            })
+          })
+        ])
+      )
+    )
+  )
+  assert.deepEqual(calls, test.calls, test.mode)
+  assert.deepEqual(
+    captured,
+    [
+      {
+        message: ["billing issue completed"],
+        annotations: {
+          phase: test.phase,
+          commit: test.commit,
+          wake: test.wake,
+          status: test.status,
+          outcome: test.outcome
+        },
+        reasons: []
+      }
+    ],
+    test.mode
+  )
+  if (Exit.isSuccess(result)) {
+    const response = HttpServerResponse.toWeb(result.value)
+    assert.equal(response.status, test.status)
+    assert.equal(
+      await response.text(),
+      test.status === 200 ? JSON.stringify({ jobId: privateDetail }) : ""
+    )
+  } else {
+    assert.equal(test.status, "no-response")
+    const [reason] = result.cause.reasons
+    assert.equal(result.cause.reasons.length, 1)
+    assert(reason)
+    assert(
+      test.mode === "interrupt"
+        ? Cause.isInterruptReason(reason)
+        : Cause.isDieReason(reason) && reason.defect === privateDetail
+    )
+  }
+}
+console.log(
+  "billing HTTP completion, commit knowledge, degraded wake and diagnostic redaction PASS"
 )

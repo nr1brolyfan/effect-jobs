@@ -1,9 +1,8 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Effect } from "effect"
 import { openInvocation } from "./Invocation.js"
-import { OperationUnconfirmed } from "./Domain.js"
 import { SharedConfig } from "./SharedConfig.js"
-import { makeWake } from "./Wake.js"
+import { makeWake, withinBillingCallbackDeadline } from "./Wake.js"
 
 import type { CallbackError } from "alchemy/Callback"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
@@ -31,13 +30,7 @@ export default BillingCoordinator.make(
             const hint = yield* invocation.observe
             return { result, hint }
           })
-        ).pipe(
-          Effect.timeoutOrElse({
-            duration: "12 seconds",
-            orElse: () => Effect.fail(new OperationUnconfirmed())
-          }),
-          Effect.mapError(() => new OperationUnconfirmed())
-        )
+        ).pipe(withinBillingCallbackDeadline)
       )
       return { prearm: () => wake.prearm, wake: () => wake.nudge }
     })

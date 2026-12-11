@@ -6,6 +6,8 @@ import { makeDevelopmentProvider } from "./DevelopmentProvider.mjs"
 const provider = makeDevelopmentProvider()
 const deliveries = provider.effects
 const database = process.env.EXAMPLE_TEST_DATABASE_URL
+const redirects = new Map()
+const redirectDestinations = []
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     modules: true,
@@ -19,7 +21,20 @@ const mf = new Miniflare(
     durableObjectsPersist: false,
     hyperdrives: database ? { PG: database } : {},
     outboundService: async (request) => {
-      assert.equal(new URL(request.url).hostname, "provider.invalid")
+      const url = new URL(request.url)
+      assert.equal(url.hostname, "provider.invalid")
+      if (url.pathname === "/false-success") {
+        redirectDestinations.push(request.method)
+        return new Response(null, { status: 204 })
+      }
+      const redirect = redirects.get(request.headers.get("idempotency-key"))
+      if (redirect) {
+        redirect.requests.push({ method: request.method, payload: await request.json() })
+        return new Response(null, {
+          status: redirect.status,
+          headers: { location: "/false-success" }
+        })
+      }
       return provider.accept(request)
     }
   })
@@ -30,6 +45,11 @@ const call = async (path, init) => {
   const body = await response.json()
   return { response, body }
 }
+const diagnostic = (outcome) => ({
+  annotations: { phase: "invocation", outcome },
+  messages: ["billing callback ended without completion"],
+  causes: 0
+})
 try {
   const development = makeDevelopmentProvider()
   const providerRequest = (body) =>
@@ -69,6 +89,7 @@ try {
   const delivered = (await call("fire")).body
   assert.equal(delivered.calls, 1)
   assert.equal(delivered.closed, 1)
+  assert.deepEqual(delivered.callbackDiagnostics, [])
   assert.equal(delivered.rows.length, 1)
   assert.notEqual(
     delivered.rows[0].version,
@@ -79,10 +100,25 @@ try {
   assert.equal(failed.calls, 2)
   assert.equal(failed.closed, 2)
   assert.equal(failed.rows.length, 1, "prearm remains on a failed drain")
+  assert.deepEqual(failed.callbackDiagnostics, [diagnostic("failed")])
   const interrupted = (await call("fire?mode=interrupt")).body
   assert.equal(interrupted.calls, 3)
   assert.equal(interrupted.closed, 3)
   assert.equal(interrupted.rows.length, 1)
+  assert.deepEqual(interrupted.callbackDiagnostics, [
+    diagnostic("failed"),
+    diagnostic("interrupted")
+  ])
+  const timeoutPrearm = (await call("prearm?owner=timeout")).body
+  const timeout = (await call("fire?owner=timeout&mode=timeout")).body
+  assert.equal(timeout.calls, 1)
+  assert.equal(timeout.closed, 1)
+  assert.equal(timeout.rows.length, 1)
+  assert.notEqual(timeout.rows[0].version, timeoutPrearm.rows[0].version)
+  assert.deepEqual(timeout.callbackDiagnostics, [diagnostic("timeout")])
+  receipts.push(
+    "billing callback failure, interruption and owning deadline diagnostics PASS"
+  )
   let parked
   for (let index = 0; index < 8; index++) {
     parked = (await call("fire?advance=3600000")).body
@@ -259,6 +295,35 @@ try {
       assert.equal(rows[0].state, "Completed")
       receipts.push(
         "real PostgreSQL saturated head: five-second recheck, then claim at due time PASS"
+      )
+      for (const status of [303, 307]) {
+        const request = await issue("invoice-a", `redirect-${status}`)
+        assert.equal(request.response.status, 200)
+        const { jobId } = request.body
+        const redirect = { status, requests: [] }
+        redirects.set(jobId, redirect)
+        await call("nudge?owner=pg")
+        await call("fire?owner=pg&mode=pg&advance=1000")
+        assert.deepEqual(
+          redirect.requests,
+          [{ method: "POST", payload: { tenantId: "tenant-a", invoiceId: "invoice-a" } }],
+          `${status}: provider must receive the original POST and durable key once`
+        )
+        assert.deepEqual(redirectDestinations, [], `${status}: never follow Location`)
+        assert.deepEqual(
+          (
+            await client.query(
+              "SELECT state, attempts_made::int AS attempts FROM alchemy_example.jobs WHERE id = $1",
+              [jobId],
+              { mode: "object" }
+            )
+          ).rows,
+          [{ state: "Active", attempts: 0 }],
+          `${status}: delivery remains unconfirmed and unfinalized`
+        )
+      }
+      receipts.push(
+        "workerd provider redirects 303/307 never followed; real PG jobs remain Active/0 PASS"
       )
     } finally {
       await client.end()

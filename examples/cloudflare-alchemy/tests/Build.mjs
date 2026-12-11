@@ -84,7 +84,7 @@ await build({
 })
 
 await build({
-  entryPoints: ["tests/Policy.ts", "tests/Cleanup.ts"],
+  entryPoints: ["tests/Policy.ts", "tests/Cleanup.ts", "tests/Commit.mjs"],
   outdir: ".toolchain",
   entryNames: "[name]",
   outExtension: { ".js": ".mjs" },

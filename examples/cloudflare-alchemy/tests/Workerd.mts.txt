@@ -1,13 +1,13 @@
 // Test-only foreign runtime harness. Production methods live in src/Coordinator.ts.
 import { DurableObject, env } from "cloudflare:workers"
-import { Cause, Clock, Context, Effect, Exit, Layer, Redacted } from "effect"
+import { Cause, Clock, Context, Effect, Exit, Layer, Logger, Redacted, References } from "effect"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { Self } from "alchemy/Self"
 import { makeDurableObjectBridge } from "alchemy-test/DurableObjectBridge"
 import { makeWorkerRuntimeContext } from "alchemy-test/WorkerRuntimeContext"
 import { initializeAlarmCallbacks, makeDurableObjectCallbackFactory, dispatchAlarmCallbacks } from "alchemy-test/AlarmCallback"
 import { DurableObjectState, fromDurableObjectState } from "alchemy-test/DurableObjectState"
-import { makeWake } from "../src/Wake.js"
+import { makeWake, withinBillingCallbackDeadline } from "../src/Wake.js"
 import { openInvocation } from "../src/Invocation.js"
 import { admitDevelopment, decodeRequest } from "../src/Domain.js"
 import { makeFlowProbe } from "./Flow.js"
@@ -53,6 +53,16 @@ export class Probe extends DurableObject {
     self.native = false
     self.calls = 0
     self.closed = 0
+    self.callbackDiagnostics = []
+    self.logger = Logger.make((options) => {
+      if (options.message[0] === "billing callback ended without completion") {
+        self.callbackDiagnostics.push({
+          annotations: options.fiber.getRef(References.CurrentLogAnnotations),
+          messages: options.message,
+          causes: options.cause.reasons.length
+        })
+      }
+    })
     self.runtime = {
       Type: "test/real-Alchemy-callbacks", id: "probe", env: {},
       get: () => Effect.undefined, set: () => Effect.die("unused"),
@@ -67,13 +77,14 @@ export class Probe extends DurableObject {
       yield* Effect.acquireRelease(Effect.sync(() => { self.calls++ }), () => Effect.sync(() => { self.closed++ }))
       if (self.mode === "error") return yield* Effect.fail(new Error("synthetic drain failure"))
       if (self.mode === "interrupt") return yield* Effect.interrupt
+      if (self.mode === "timeout") return yield* Effect.never
       if (self.mode === "pg") {
         const invocation = yield* openInvocation({ databaseUrl: Redacted.make(self.env.PG.connectionString), providerUrl: "https://provider.invalid/deliver" })
         self.observed = { result: yield* invocation.drain, hint: yield* invocation.observe }
         return self.observed
       }
       return { result: { _tag: "Idle", claimed: 0, recovered: 0 }, hint: { observedAt: 1000, nextAvailableAt: null, nextRecoveryAt: null, saturated: false } }
-    }).pipe(Effect.scoped))).finally(seal)
+    }).pipe(Effect.scoped, withinBillingCallbackDeadline))).finally(seal)
   }
   run(effect) {
     const self = this
@@ -83,6 +94,8 @@ export class Probe extends DurableObject {
       return yield* Effect.scoped(effect.pipe(
       Effect.provideService(RuntimeContext, self.runtime),
       Effect.provideService(DurableObjectState, fromDurableObjectState(self.state)),
+      Effect.annotateLogs({ private: "synthetic callback canary" }),
+      Effect.provide(Logger.layer([self.logger])),
       ...(self.native ? [] : [Effect.provideService(Clock.Clock, clock)])
     ))
     }))
@@ -141,7 +154,7 @@ export class Probe extends DurableObject {
     }
     const rows = self.state.storage.sql.exec("SELECT name FROM sqlite_master WHERE name = 'alchemy_alarm_callbacks'").toArray().length
       ? self.state.storage.sql.exec("SELECT id, version, attempts, parked, scheduled_at, retry_at FROM alchemy_alarm_callbacks").toArray() : []
-    return Response.json({ calls: self.calls, closed: self.closed, rows, transactions: self.transactions, alarm: await self.state.storage.getAlarm(), now: self.now, observed: self.observed })
+    return Response.json({ calls: self.calls, closed: self.closed, rows, transactions: self.transactions, alarm: await self.state.storage.getAlarm(), now: self.now, observed: self.observed, callbackDiagnostics: self.callbackDiagnostics })
   }
 }
 

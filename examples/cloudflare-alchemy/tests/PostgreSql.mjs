@@ -19,7 +19,8 @@ try {
     ".toolchain/Cleanup.mjs",
     "tests/Run.mjs",
     "tests/FullApp.mjs",
-    "tests/Flow.mjs"
+    "tests/Flow.mjs",
+    ".toolchain/Commit.mjs"
   ]) {
     const result = spawnSync("node", [script], {
       timeout: 120000,
@@ -60,9 +61,11 @@ try {
       { mode: "object" }
     )
   ).rows
-  assert.equal(rows.length, 2)
   assert(rows.every((row) => row.issued === true))
-  assert(rows.every((row) => row.state === "Completed"))
+  assert.deepEqual(
+    rows.map((row) => row.state).sort((a, b) => a.localeCompare(b)),
+    ["Active", "Active", "Completed", "Completed", "Pending"]
+  )
   assert.equal(
     (
       await admin.query(
