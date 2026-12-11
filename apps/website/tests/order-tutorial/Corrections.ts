@@ -48,7 +48,7 @@ for (const file of readdirSync(built, { recursive: true, encoding: "utf8" }).fil
   const signal = AbortSignal.timeout(10_000)
   let served: Buffer
   try {
-    const response = await fetch(origin + "/" + file, { signal })
+    const response: Response = await fetch(origin + "/" + file, { signal })
     assert.equal(response.status, 200)
     served = Buffer.from(await response.arrayBuffer())
   } catch (cause) {
