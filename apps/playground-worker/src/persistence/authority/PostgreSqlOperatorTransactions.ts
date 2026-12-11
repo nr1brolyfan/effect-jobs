@@ -19,6 +19,7 @@ import {
 import { CommandTransactionFailure } from "../commands/Transactions.js"
 import * as Mode from "./PrivateMode.js"
 import * as Tables from "./Schema.js"
+import * as CommandRows from "./CommandRows.js"
 
 const ScopeRow = Schema.Struct({
   sandbox_id: Schema.Unknown.pipe(Schema.optionalKey),
@@ -64,6 +65,13 @@ export const make = (schema: string) =>
             () => new CommandTransactionFailure({ commitKnowledge: "Unknown" })
           )
         )
+    const assertLive = (expiresAt: number) =>
+      Effect.gen(function* () {
+        const [clock] = yield* query(`SELECT ${dbTime} AS now`)
+        if (expiresAt <= (yield* CommandRows.decodeMillis(clock?.now))) {
+          return yield* fail("sandbox-expired")
+        }
+      })
     const lock = (access: SandboxAccess, ref: SandboxRef) =>
       Effect.gen(function* () {
         if (access.sandbox.ref.sandboxId !== ref.sandboxId) {
@@ -79,10 +87,8 @@ export const make = (schema: string) =>
         if (row.demo_owned === true) {
           return yield* fail("capability-unavailable")
         }
-        const [clock] = yield* query(`SELECT ${dbTime} AS now`)
-        if (Number(row.expires_at) <= Number(clock!.now)) {
-          return yield* fail("sandbox-expired")
-        }
+        const expiresAt = yield* CommandRows.decodeMillis(row.expires_at)
+        yield* assertLive(expiresAt)
         const current = yield* decode(ScopeRow, {
           sandbox_id: row.sandbox_id,
           generation: row.generation
@@ -90,7 +96,7 @@ export const make = (schema: string) =>
         if (ref.generation > current.generation) {
           return yield* fail("stale-generation")
         }
-        return { row, current }
+        return { expiresAt, current }
       })
     const receipt = (request: JobOperatorReceiptRequest) =>
       Effect.gen(function* () {
@@ -138,7 +144,7 @@ export const make = (schema: string) =>
             NativeTransaction.withTransaction(
               sql,
               Effect.gen(function* () {
-                const { current } = yield* lock(access, command.sandbox)
+                const { current, expiresAt } = yield* lock(access, command.sandbox)
                 const [prior] = yield* query(
                   `SELECT operator_command FROM ${t.admission} WHERE sandbox_id=$1 AND generation=$2 AND operation='Operator' AND request_id=$3`,
                   [
@@ -167,6 +173,7 @@ export const make = (schema: string) =>
                   `INSERT INTO ${t.admission}(sandbox_id,generation,operation,request_id,operator_command) VALUES ($1,$2,'Operator',$3,$4)`,
                   [current.sandboxId, current.generation, command.requestId, identity]
                 )
+                yield* assertLive(expiresAt)
                 return true
               })
             )
@@ -175,7 +182,7 @@ export const make = (schema: string) =>
             NativeTransaction.withTransaction(
               sql,
               Effect.gen(function* () {
-                const { row, current } = yield* lock(access, command.sandbox)
+                const { current, expiresAt } = yield* lock(access, command.sandbox)
                 const stored = yield* receipt(command)
                 if (stored && commandIdentity(stored.command) !== identity) {
                   return yield* fail("invalid-request")
@@ -184,10 +191,7 @@ export const make = (schema: string) =>
                   if (!sameRef(current, command.sandbox)) {
                     return yield* fail("stale-generation")
                   }
-                  const [clock] = yield* query(`SELECT ${dbTime} AS now`)
-                  if (Number(row.expires_at) <= Number(clock!.now)) {
-                    return yield* fail("sandbox-expired")
-                  }
+                  yield* assertLive(expiresAt)
                 })
                 let source: Readonly<Record<string, unknown>> | null | undefined
                 const scopedSource = Effect.gen(function* () {
