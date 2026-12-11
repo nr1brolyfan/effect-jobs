@@ -145,19 +145,29 @@ describe("hibernating live authority", () => {
     }
   )
 
-  it("does not consume dirty state or advance durable progress on interruption", async () => {
-    const probe = await setup({ alarm: now })
-    controls.recheck = Effect.failCause(
-      Cause.combine(Cause.interrupt(), Cause.die(canary))
-    )
-    const exit = await probe.alarmPass()
-    expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true)
-    expect(JSON.stringify(exit)).not.toContain(canary)
-    expect(probe.storage.has("live:completed")).toBe(false)
-    expect(probe.storage.get("dirty")).toBe(true)
-    expect(probe.closeCalls).toEqual([])
-    expect(probe.warnings).toEqual([])
-  })
+  it.each([
+    ["pure", Cause.interrupt(41), []],
+    [
+      "mixed",
+      Cause.combine(Cause.interrupt(41), Cause.die(canary)),
+      [[{ event: "playground.wake.failed", outcome: "mixed-interruption" }]]
+    ]
+  ] as const)(
+    "keeps dirty state and durable progress on %s interruption",
+    async (_kind, cause, warnings) => {
+      const probe = await setup({ alarm: now })
+      controls.recheck = Effect.failCause(cause)
+      const exit = await probe.alarmPass()
+      expect(
+        Exit.isFailure(exit) && exit.cause.reasons.map((reason) => reason._tag)
+      ).toEqual(cause.reasons.map((reason) => reason._tag))
+      expect(JSON.stringify(exit)).not.toContain(canary)
+      expect(probe.storage.has("live:completed")).toBe(false)
+      expect(probe.storage.get("dirty")).toBe(true)
+      expect(probe.closeCalls).toEqual([])
+      expect(probe.warnings).toEqual(warnings)
+    }
+  )
 
   it("keeps the existing viewer on timeout, then uses local expiry even without authority", async () => {
     const probe = await setup({ alarm: now, expiresAt: now + 3_000 })
