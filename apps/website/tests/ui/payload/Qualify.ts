@@ -1,64 +1,77 @@
-import { execFileSync } from "node:child_process"
-import { mkdirSync, readFileSync, writeFileSync, readdirSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createHash } from "node:crypto"
-// Synchronous bounded evidence collector. Failing/deferred gates stay explicit.
+// Bounded scoped payload qualification. Broader playground gates are reported too.
 
 const root = resolve(import.meta.dirname, "../../../../..")
 const output = resolve(root, ".multica/payload-evidence")
 mkdirSync(output, { recursive: true })
-const owned = [
-  ...readdirSync(resolve(root, "apps/playground/src/features/jobs/payload")).map(
-    (path) => `apps/playground/src/features/jobs/payload/${path}`
-  ),
-  ...readdirSync(import.meta.dirname)
-    .filter((path) => !path.startsWith("."))
-    .map((path) => `apps/website/tests/ui/payload/${path}`),
+const receiptPath = resolve(output, "qualification.json")
+rmSync(receiptPath, { force: true })
+const git = (...args: string[]) =>
+  execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 })
+const payloadFiles = git(
+  "ls-files",
+  "-z",
+  "--",
+  "apps/playground/src/features/jobs/payload",
+  "apps/website/tests/ui/payload"
+)
+  .split("\0")
+  .filter(Boolean)
+const cryptoFiles = [
   "packages/playground-contracts/src/SyntheticCryptoFixture.ts",
   "packages/playground-contracts/tests/SyntheticCryptoFixture.test.ts"
 ]
+const scopedFiles = [...payloadFiles, ...cryptoFiles]
 const hash = (path: string) =>
   createHash("sha256")
     .update(readFileSync(resolve(root, path)))
     .digest("hex")
 const inputs = Object.fromEntries(
   [
-    ...owned,
+    ...scopedFiles,
     "bun.lock",
     "package.json",
+    "apps/playground/package.json",
+    "apps/playground/vite.config.ts",
+    "apps/playground/tests/fixtures/BuildFixture.ts",
+    "apps/website/tests/modernization/FixtureServer.ts",
+    "packages/playground-contracts/package.json",
+    "packages/playground-contracts/src/Jobs.ts",
     "tsconfig.playground.json",
     ".oxlintrc.json",
     ".oxfmtrc.json"
   ].map((path) => [path, hash(path)])
 )
+const diffHash = () =>
+  createHash("sha256")
+    .update(git("diff", "--binary", "HEAD"))
+    .digest("hex")
+const head = git("rev-parse", "HEAD").trim()
+const headTree = git("rev-parse", "HEAD^{tree}").trim()
+const trackedDiffSha256 = diffHash()
 const run = (name: string, command: readonly [string, ...string[]], scope: string) => {
   const start = Date.now()
-  let exit = 0,
-    stdout = "",
-    stderr = ""
-  try {
-    stdout = execFileSync(command[0], command.slice(1), {
-      cwd: root,
-      encoding: "utf8",
-      timeout: 600000,
-      maxBuffer: 2 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "pipe"]
-    })
-  } catch (caught) {
-    const error = caught as { status?: number; stdout?: string; stderr?: string }
-    exit = error.status ?? -1
-    stdout = String(error.stdout ?? "")
-    stderr = String(error.stderr ?? "")
-  }
-  const log = stdout + stderr
-  writeFileSync(resolve(output, `${name}.log`), log.slice(0, 65536))
+  const child = spawnSync(command[0], command.slice(1), {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 600_000,
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"]
+  })
+  const log = `${child.error?.message ?? ""}\n${child.stdout ?? ""}\n${child.stderr ?? ""}`
+  writeFileSync(resolve(output, `${name}.log`), log)
   const result = {
     name,
     command,
     scope,
-    exit,
+    exit: child.error ? -1 : (child.status ?? -1),
+    signal: child.signal,
+    error: child.error?.message ?? null,
     millis: Date.now() - start,
-    logClipped: log.length > 65536
+    log: `${name}.log`
   }
   console.log(JSON.stringify(result))
   return result
@@ -73,11 +86,15 @@ const commands: Array<readonly [string, readonly [string, ...string[]], string]>
     ],
     "isolated real crypto"
   ],
-  ["playground-tests", ["bun", "run", "playground:test"], "contracts unit suites"],
+  [
+    "playground-tests",
+    ["bun", "run", "playground:test"],
+    "contracts and registered playground integration/unit suites"
+  ],
   [
     "isolated-types",
     ["node_modules/.bin/tsc", "-p", "apps/website/tests/ui/payload/tsconfig.json"],
-    "test-only future DTO shape and paths; not real shared registration"
+    "isolated payload source and fixture types using the registered JobDetail contract"
   ],
   [
     "fixture-build",
@@ -87,12 +104,12 @@ const commands: Array<readonly [string, readonly [string, ...string[]], string]>
   [
     "playground-build",
     ["bun", "run", "playground:build"],
-    "current production entry; panel not registered in entry"
+    "contracts, production playground client, canonical site and native Worker build"
   ],
   [
     "playground-check",
     ["bun", "run", "playground:check"],
-    "expected deferred: real DTO and module export unavailable"
+    "aggregate playground types; supplemental to the scoped payload check"
   ],
   [
     "fixture-lint",
@@ -111,19 +128,19 @@ const commands: Array<readonly [string, readonly [string, ...string[]], string]>
       "--deny-warnings",
       "--tsconfig",
       "apps/website/tests/ui/payload/tsconfig.json",
-      ...owned.filter((path) => !path.endsWith("json"))
+      ...scopedFiles.filter((path) => path.endsWith(".ts") || path.endsWith(".tsx"))
     ],
-    "full configured scoped lint; unresolved fixture export remains deferred"
+    "configured lint for payload sources and fixtures"
   ],
   [
     "playground-lint",
     ["bun", "run", "playground:lint"],
-    "aggregate inherited failures plus unavailable new registration"
+    "aggregate playground lint; supplemental to scoped lint"
   ],
   [
     "scoped-format",
-    ["node_modules/.bin/oxfmt", "--config", ".oxfmtrc.json", "--check", ...owned],
-    "all owned files"
+    ["node_modules/.bin/oxfmt", "--config", ".oxfmtrc.json", "--check", ...scopedFiles],
+    "payload sources and fixtures"
   ],
   ["diff-check", ["git", "diff", "--check"], "working diff"],
   [
@@ -138,31 +155,9 @@ for (const [path, before] of Object.entries(inputs)) {
     throw new Error(`Input changed during qualification: ${path}`)
   }
 }
-const receipt = {
-  result: results.every((result) => result.exit === 0)
-    ? "PASS"
-    : "PARTIAL_WITH_EXPLICIT_DEFERRED_GATES",
-  inputs,
-  results,
-  node: process.version,
-  bun: execFileSync("bun", ["--version"], { encoding: "utf8" }).trim(),
-  base: "46ad75d8297838703bd49b95eb4370e97080603d",
-  versions: {
-    effect: "4.0.5",
-    typescript: "7.0.2",
-    oxfmt: "0.71.0",
-    oxlint: "1.86.0",
-    react: "19.3.0",
-    stylex: "0.19.1",
-    baseUI: "1.9.0"
-  },
-  limits:
-    "No push/PR/preview/DB/container operations. Actual expiry integration, stored fixture seed and shared DTO/export gates belong to serial integration. No full CI PASS."
+if (git("rev-parse", "HEAD").trim() !== head || diffHash() !== trackedDiffSha256) {
+  throw new Error("Tracked checkout changed during qualification")
 }
-writeFileSync(
-  resolve(output, "qualification.json"),
-  JSON.stringify(receipt, null, 2) + "\n"
-)
 const required = [
   "fixture-tests",
   "playground-tests",
@@ -170,10 +165,43 @@ const required = [
   "fixture-build",
   "playground-build",
   "fixture-lint",
+  "scoped-lint",
   "scoped-format",
   "diff-check",
   "browser"
 ]
-if (results.some((result) => required.includes(result.name) && result.exit !== 0)) {
+const requiredFailed = results.some(
+  (result) => required.includes(result.name) && result.exit !== 0
+)
+const artifacts = Object.fromEntries(
+  [
+    ...(results.find((result) => result.name === "playground-build")?.exit === 0
+      ? ["apps/playground/dist/Client.js", "apps/playground/dist/Jobs.css"]
+      : []),
+    ...(results.find((result) => result.name === "browser")?.exit === 0
+      ? [".multica/payload-evidence/browser/receipt.json"]
+      : [])
+  ].map((path) => [path, hash(path)])
+)
+const receipt = {
+  result: requiredFailed
+    ? "FAIL"
+    : results.every((result) => result.exit === 0)
+      ? "PASS"
+      : "PARTIAL",
+  required,
+  inputs,
+  artifacts,
+  results,
+  node: process.version,
+  bun: execFileSync("bun", ["--version"], { encoding: "utf8" }).trim(),
+  head,
+  headTree,
+  trackedDiffSha256,
+  limits:
+    "Local build and isolated Chromium component. No real expiry, stored PostgreSQL payload, hosted checks or full CI qualification."
+}
+writeFileSync(receiptPath, JSON.stringify(receipt, null, 2) + "\n")
+if (requiredFailed) {
   process.exitCode = 1
 }

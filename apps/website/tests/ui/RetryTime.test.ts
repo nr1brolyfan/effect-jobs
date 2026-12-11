@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { countdown, exactTime } from "../../../playground/src/features/jobs/RetryTime.js"
+import { countdown } from "../../../playground/src/features/jobs/RetryTime.js"
+import { formatDateTime } from "../../../playground/src/ui/DateTimeFormat.js"
 
-describe("retry eligibility display", () => {
+// Historical arithmetic contract. The production details surface currently
+// renders the shared timestamp component and does not call countdown.
+describe("standalone retry countdown helper", () => {
   it("counts down from the persisted timestamp without rounding down early", () => {
     expect(countdown(38_001, 0)).toBe("In 39s")
     expect(countdown(38_000, 0)).toBe("In 38s")
@@ -9,14 +12,20 @@ describe("retry eligibility display", () => {
     expect(countdown(3_661_000, 0)).toBe("In 1h 1m 1s")
   })
   it("describes eligibility, never claiming that a worker has started", () => {
+    expect(countdown(1000, 999)).toBe("In 1s")
     expect(countdown(1000, 1000)).toBe("Eligible now · waiting for a worker")
     expect(countdown(1000, 2000)).toBe("Eligible now · waiting for a worker")
   })
-  it("formats the exact second and local timezone", () => {
-    const millis = Date.parse("2026-10-12T09:42:15Z")
-    const formatted = exactTime(millis)
-    expect(formatted).toContain(":15")
-    expect(formatted).toContain("2026")
-    expect(formatted).not.toBe(new Date(millis).toISOString())
+})
+
+it("preserves the retry availability instant in the shared timestamp formatter", () => {
+  const iso = "2026-10-12T09:42:15.123Z"
+  const formatted = formatDateTime(Date.parse(iso), {
+    locale: "en-GB",
+    timeZone: "Europe/Warsaw"
   })
+  expect(formatted?.compact).toContain("11:42:15")
+  expect(formatted?.local).toContain("11:42:15.123 GMT+02:00")
+  expect(formatted?.timeZone).toBe("Europe/Warsaw")
+  expect(formatted?.iso).toBe(iso)
 })

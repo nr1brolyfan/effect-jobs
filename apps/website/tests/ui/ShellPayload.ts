@@ -1,12 +1,17 @@
 import assert from "node:assert/strict"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
+import { JobId } from "effect-jobs/JobId"
 import * as Crypto from "../../../../packages/playground-contracts/dist/SyntheticCryptoFixture.js"
 import { createServer } from "node:http"
-import { readFileSync, mkdirSync, writeFileSync } from "node:fs"
+import { readFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { createHash } from "node:crypto"
 import * as Fixtures from "../../../../packages/playground-contracts/dist/Fixtures.js"
+import type {
+  JobDetail,
+  JobSummary
+} from "../../../../packages/playground-contracts/dist/Jobs.js"
 // Production browser FFI with synthetic HTTP only; never owner/runtime data.
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
@@ -19,27 +24,44 @@ const { WebSocketServer } = (await import(
 const assets = "apps/playground/dist"
 const output = resolve(".multica/shell-payload-evidence")
 mkdirSync(output, { recursive: true })
+rmSync(`${output}/receipt.json`, { force: true })
 const script = readFileSync(`${assets}/Client.js`)
 const css = readFileSync(`${assets}/Jobs.css`)
+const readableDocument = {
+  subject: "demo-customer",
+  tenant: "demo-tenant-a",
+  note: "shell-payload-fixture"
+} as const
 const sealedDocument = await Effect.runPromise(
-  Crypto.sealSyntheticDocument({
-    subject: "demo-customer",
-    tenant: "demo-tenant-a",
-    note: "shell-payload-fixture"
-  })
+  Crypto.sealSyntheticDocument(readableDocument)
 )
 const instant = Date.parse("2026-10-25T00:30:00.123Z")
 const sandbox = { ...Fixtures.sandbox, expiresAt: Date.now() + 3600000 }
-const jobs = Array.from({ length: 65 }, (_, n) => ({
-  ...Fixtures.page.items[0],
-  jobId: `synthetic-job-${String(n).padStart(3, "0")}`,
+const jobId = Schema.decodeUnknownSync(JobId)
+const jobs = Array.from({ length: 65 }, (_, n): JobSummary => ({
+  ...Fixtures.detail.job,
+  jobId: jobId(`synthetic-job-${String(n).padStart(3, "0")}`),
+  catalog: Crypto.syntheticDocumentCatalog,
   state: n < 25 ? "Completed" : "Dead",
+  availableAt: instant - 1000,
   updatedAt: instant,
   completedAt: instant
 }))
+const encoded = {
+  sandbox: sandbox.ref,
+  version: 1,
+  seed: 123,
+  sequence: 1,
+  behavior: "dead",
+  actor: readableDocument.subject,
+  tenant: readableDocument.tenant,
+  order: "demo-order-a",
+  document: sealedDocument
+} as const
 const stats = { ...Fixtures.page.stats, total: 65, Completed: 25, Dead: 40 }
 const errors: string[] = [],
   checks: string[] = []
+await using scope = new AsyncDisposableStack()
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost")
   res.setHeader(
@@ -74,21 +96,39 @@ const server = createServer((req, res) => {
   } else if (url.pathname === "/api/demo/jobs/detail") {
     const job = jobs.find((j) => j.jobId === url.searchParams.get("jobId"))
     res.setHeader("Content-Type", "application/json")
-    res.end(
-      JSON.stringify({
-        ...Fixtures.detail,
-        sandbox: sandbox.ref,
-        job,
-        payload: {
-          _tag: "Available",
-          formatVersion: 1,
-          catalog: Crypto.syntheticDocumentCatalog,
-          validation: "Valid",
-          encryption: "SyntheticDocumentV1",
-          encoded: { behavior: "success", document: sealedDocument }
-        }
-      })
-    )
+    if (
+      req.method !== "GET" ||
+      !job ||
+      url.searchParams.size !== 3 ||
+      url.searchParams.get("sandboxId") !== sandbox.ref.sandboxId ||
+      url.searchParams.get("generation") !== String(sandbox.ref.generation)
+    ) {
+      res.writeHead(404).end('{"code":"not-found"}')
+      return
+    }
+    const detail = {
+      ...Fixtures.detail,
+      sandbox: sandbox.ref,
+      job,
+      observation: {
+        source: "mock",
+        observedAt: job.updatedAt,
+        outcome: job.state === "Dead" ? "dead" : "success"
+      },
+      history: {
+        ...Fixtures.detail.history,
+        items: [{ _tag: "Snapshot", job, observedAt: job.updatedAt }]
+      },
+      payload: {
+        _tag: "Available",
+        formatVersion: 1,
+        catalog: job.catalog,
+        validation: "Valid",
+        encryption: "SyntheticDocumentV1",
+        encoded: { ...encoded, behavior: job.state === "Dead" ? "dead" : "success" }
+      }
+    } satisfies JobDetail
+    res.end(JSON.stringify(detail))
   } else if (url.pathname === "/demo") {
     res.setHeader("Content-Type", "text/html")
     res.end(
@@ -98,7 +138,24 @@ const server = createServer((req, res) => {
     res.writeHead(404).end()
   }
 })
+scope.defer(async () => {
+  if (!server.listening) {
+    return
+  }
+  await new Promise<void>((done, reject) => {
+    server.close((error) => (error ? reject(error) : done()))
+    server.closeAllConnections()
+  })
+})
 const signals = new WebSocketServer({ server })
+scope.defer(async () => {
+  for (const socket of signals.clients) {
+    socket.terminate()
+  }
+  await new Promise<void>((done, reject) =>
+    signals.close((error) => (error ? reject(error) : done()))
+  )
+})
 signals.on("connection", (socket) => {
   socket.send(
     JSON.stringify({
@@ -109,10 +166,13 @@ signals.on("connection", (socket) => {
     })
   )
 })
-await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
-let browser: import("@playwright/test").Browser | undefined
-try {
-  browser = await chromium.launch({ headless: true })
+await new Promise<void>((done, reject) => {
+  server.once("error", reject)
+  server.listen(0, "127.0.0.1", done)
+})
+const browser = await chromium.launch({ headless: true })
+scope.defer(() => browser.close())
+{
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
   await context.addInitScript(() => {
     window.copied = []
@@ -132,7 +192,7 @@ try {
   await page.getByRole("tab", { name: "Dead 40", exact: true }).click()
   await expect(page.locator(".job-list tr").first()).toContainText("Dead")
   const originalUrl = page.url()
-  const scope = await page.locator(".sandbox-scope").textContent()
+  const scopeLabel = await page.locator(".sandbox-scope").textContent()
   const controls = [
     page.getByRole("button", { name: "Playground workspace", exact: true }),
     page.locator(".sidebar-profile"),
@@ -181,7 +241,7 @@ try {
       "aria-selected",
       "true"
     )
-    assert.equal(await page.locator(".sandbox-scope").textContent(), scope)
+    assert.equal(await page.locator(".sandbox-scope").textContent(), scopeLabel)
   }
   assert.equal(await page.getByText("All data is synthetic.", { exact: true }).count(), 0)
   checks.push(
@@ -206,6 +266,10 @@ try {
     await expect(page.getByLabel("Readable payload", { exact: true })).toContainText(
       "shell-payload-fixture"
     )
+    assert.deepEqual(JSON.parse(await panel.locator("pre").innerText()), {
+      ...encoded,
+      document: readableDocument
+    })
     await expect(code).toHaveValue("")
     await page.getByRole("button", { name: "Copy payload", exact: true }).click()
     await expect(panel.getByRole("status")).toHaveText("Payload copied.")
@@ -217,6 +281,7 @@ try {
     await expect(page.getByLabel("Encoded payload", { exact: true })).toContainText(
       "ciphertext"
     )
+    assert.deepEqual(JSON.parse(await panel.locator("pre").innerText()), encoded)
   }
   for (const width of [1440, 1024, 390]) {
     await page.setViewportSize({ width, height: 1000 })
@@ -274,13 +339,15 @@ try {
     "production 1440/1024/390 shell, drawer and fullpage screenshots; drawer bounds/no overflow; single-row desktop unlock; wrong code, 123 via Enter, relock, exact displayed JSON copy"
   )
   assert.deepEqual(errors, [])
+  const browserVersion = browser.version()
+  await scope.disposeAsync()
   writeFileSync(
     `${output}/receipt.json`,
     JSON.stringify(
       {
         result: "PASS",
         scope: "production Client.js with synthetic HTTP/WS; no PG or owner preview",
-        browser: browser.version(),
+        browser: browserVersion,
         checks,
         errors,
         clientSha256: createHash("sha256").update(script).digest("hex"),
@@ -291,12 +358,4 @@ try {
     )
   )
   console.log(JSON.stringify({ result: "PASS", checks }))
-} finally {
-  await browser?.close()
-  await new Promise<void>((done, reject) =>
-    signals.close((error) => (error ? reject(error) : done()))
-  )
-  await new Promise<void>((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
 }

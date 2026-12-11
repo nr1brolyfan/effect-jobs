@@ -1,12 +1,10 @@
 import assert from "node:assert/strict"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
-import { createServer, type Server } from "node:http"
 import { createRequire } from "node:module"
 import { createHash } from "node:crypto"
-import type { Browser } from "@playwright/test"
 // Standalone tooling FFI; canonical Vite/StyleX build, complete retained browser oracle.
-const { buildFixture } = (await import(
+const { buildFixture, serve } = (await import(
   new URL("../../modernization/FixtureServer.ts", import.meta.url).href
 )) as typeof import("../../modernization/FixtureServer.js")
 const require = createRequire(resolve("apps/playground-worker/package.json"))
@@ -14,6 +12,7 @@ const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(".multica/payload-evidence/browser")
 await mkdir(output, { recursive: true })
+await rm(resolve(output, "receipt.json"), { force: true })
 const { script, css } = await buildFixture("apps/website/tests/ui/payload/Render.tsx")
 const inputs = {
   entry: "apps/website/tests/ui/payload/Render.tsx",
@@ -24,9 +23,20 @@ const hash = (bytes: string | Uint8Array) =>
 const axe = await readFile(require.resolve("axe-core/axe.min.js"))
 const errors: string[] = [],
   checks: string[] = []
-let server: Server | undefined, browser: Browser | undefined
-const requests: Array<{ method: string; url: string; body: string | null }> = [],
+const requests: Array<{
+    method: string
+    url: string
+    headers: Record<string, string>
+    body: string | null
+  }> = [],
   logs: string[] = []
+const note = "payload-browser-secret-synthetic"
+const hex = (start: number) =>
+  Array.from({ length: 32 }, (_, i) => (i + start).toString(16).padStart(2, "0")).join("")
+const encryptionKey = hex(1)
+const fingerprintKey = hex(101)
+const wrongKey = "01".repeat(32)
+const canaries = [note, encryptionKey, fingerprintKey, wrongKey]
 declare global {
   interface Window {
     persisted: Array<{ key: string; value: string }>
@@ -34,14 +44,13 @@ declare global {
     csp: string[]
     holdDecrypt: () => void
     decryptStarted: boolean
-    decryptFinished: Promise<void>
-    finishDecrypt: () => void
     releaseDecrypt: () => Promise<void>
     finishCopy: () => void
   }
 }
-try {
-  server = createServer((req, res) => {
+await using scope = new AsyncDisposableStack()
+{
+  const server = await serve((req, res) => {
     res.setHeader("Cache-Control", "no-store")
     if (req.url === "/Payload.js" || req.url === "/axe.js") {
       res.setHeader("Content-Type", "text/javascript")
@@ -60,13 +69,14 @@ try {
       )
     }
   })
-  await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done))
-  browser = await chromium.launch({
+  scope.defer(server.close)
+  const browser = await chromium.launch({
     headless: true,
     ...(process.env.UI_CHROMIUM_PATH
       ? { executablePath: process.env.UI_CHROMIUM_PATH }
       : {})
   })
+  scope.defer(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   page.setDefaultTimeout(5000)
   page.on("pageerror", (error) => errors.push(error.message))
@@ -75,6 +85,7 @@ try {
     requests.push({
       method: request.method(),
       url: request.url(),
+      headers: request.headers(),
       body: request.postData()
     })
   )
@@ -82,9 +93,12 @@ try {
     window.persisted = []
     window.copied = []
     window.csp = []
-    Object.defineProperty(Storage.prototype, "setItem", {
-      value: (key: string, value: string) => window.persisted.push({ key, value })
-    })
+    const setItem = Object.getOwnPropertyDescriptor(Storage.prototype, "setItem")!
+      .value as Storage["setItem"]
+    Storage.prototype.setItem = function (key, value) {
+      window.persisted.push({ key, value })
+      setItem.call(this, key, value)
+    }
     Object.defineProperty(navigator, "clipboard", {
       value: {
         writeText: async (text: string) => {
@@ -98,9 +112,6 @@ try {
     const original = crypto.subtle.decrypt.bind(crypto.subtle)
     window.holdDecrypt = () => {
       window.decryptStarted = false
-      window.decryptFinished = new Promise<void>((done) => {
-        window.finishDecrypt = done
-      })
       crypto.subtle.decrypt = (...args) => {
         window.decryptStarted = true
         return new Promise((resolve, reject) => {
@@ -110,25 +121,30 @@ try {
               resolve(await original(...args))
             } catch (error) {
               reject(error)
+              throw error
             }
-            window.finishDecrypt()
           }
         })
       }
     }
   })
-  await page.goto(
-    `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`
-  )
+  await page.goto(server.origin)
   const plain = page.getByLabel("Readable payload")
   const unlock = async () => {
     await page.getByLabel("Demo unlock code").fill("123")
     await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
-    await expect(plain).toContainText("payload-browser-secret-synthetic")
+    await expect(plain).toContainText(note)
   }
   const locked = async () => {
     await expect(plain).toHaveCount(0)
   }
+  const afterPaint = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done()))
+        )
+    )
   await expect(page.getByText(/Synthetic demo data only/)).toHaveCount(0)
   await expect(page.getByLabel("Demo unlock code")).toHaveAttribute(
     "placeholder",
@@ -152,19 +168,17 @@ try {
   await expect(plain).toContainText('"document": {')
   await expect(plain).not.toContainText('"ciphertext"')
   const copyDisplayed = async () => {
+    const before = await page.evaluate(() => window.copied.length)
     const displayed = await page
       .locator('section[aria-label="Job payload"] pre')
       .textContent()
     await page.getByRole("button", { name: "Copy payload", exact: true }).click()
     await expect(page.getByRole("status")).toHaveText("Payload copied.")
+    assert.equal(await page.evaluate(() => window.copied.length), before + 1)
     assert.equal(await page.evaluate(() => window.copied.at(-1)!), displayed)
   }
   await copyDisplayed()
-  assert.ok(
-    (await page.evaluate(() => window.copied.at(-1)!)).includes(
-      "payload-browser-secret-synthetic"
-    )
-  )
+  assert.ok((await page.evaluate(() => window.copied.at(-1)!)).includes(note))
   await page.getByRole("button", { name: "Relock", exact: true }).click()
   await copyDisplayed()
   assert.ok(
@@ -208,13 +222,11 @@ try {
     await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
     await expect.poll(() => page.evaluate(() => window.decryptStarted)).toBe(true)
     await page.getByRole("button", { name: action, exact: true }).click()
-    await page.evaluate(async () => {
-      await window.releaseDecrypt()
-      await window.decryptFinished
-    })
+    await page.evaluate(() => window.releaseDecrypt())
     if (action === "Close fixture") {
       await page.getByRole("button", { name: "Open fixture", exact: true }).click()
     }
+    await afterPaint()
     await locked()
     await expect(page.getByRole("status")).toContainText("Locked")
     await unlock()
@@ -239,27 +251,28 @@ try {
   await page.getByRole("button", { name: "Compatible private fixture" }).click()
   const enc = page.getByLabel("Local encryption key (hex)")
   const fp = page.getByLabel("Local fingerprint key (hex)")
-  await enc.fill("01".repeat(32))
-  await fp.fill("01".repeat(32))
+  for (const [encryption, fingerprint] of [
+    [wrongKey, fingerprintKey],
+    [encryptionKey, wrongKey]
+  ] as const) {
+    await enc.fill(encryption)
+    await fp.fill(fingerprint)
+    await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
+    await expect(page.getByRole("status")).toContainText("authentication failed")
+    await locked()
+    await expect(enc).toHaveValue("")
+    await expect(fp).toHaveValue("")
+  }
+  await enc.fill(encryptionKey)
+  await fp.fill(fingerprintKey)
   await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
-  await expect(page.getByRole("status")).toContainText("authentication failed")
-  await locked()
-  await expect(enc).toHaveValue("")
-  await expect(fp).toHaveValue("")
-  const hex = (start: number) =>
-    Array.from({ length: 32 }, (_, i) => (i + start).toString(16).padStart(2, "0")).join(
-      ""
-    )
-  await enc.fill(hex(1))
-  await fp.fill(hex(101))
-  await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
-  await expect(plain).toContainText("payload-browser-secret-synthetic")
+  await expect(plain).toContainText(note)
   if ((await page.getByRole("button", { name: "Copy payload" }).count()) === 0) {
     await page.getByRole("button", { name: "Change mode", exact: true }).click()
-    await enc.fill(hex(1))
-    await fp.fill(hex(101))
+    await enc.fill(encryptionKey)
+    await fp.fill(fingerprintKey)
     await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
-    await expect(plain).toContainText("payload-browser-secret-synthetic")
+    await expect(plain).toContainText(note)
   }
   await page.getByRole("button", { name: "Copy payload", exact: true }).click()
   await expect(page.getByRole("status")).toHaveText("Payload copied.")
@@ -294,7 +307,7 @@ try {
     ])
   assert.ok(tokenColors.length >= 3)
   checks.push(
-    "tamper/unsupported/missing remain locked; two locally supplied private keys; escaped JSON, compiled syntax colors and unencrypted copy"
+    "tamper/unsupported/missing remain locked; each private key independently required; escaped JSON, compiled syntax colors and unencrypted copy"
   )
   await page.getByRole("button", { name: "Open fixture", exact: true }).click()
   await unlock()
@@ -316,6 +329,7 @@ try {
   ).toBeDisabled()
   await page.getByRole("button", { name: "Relock", exact: true }).click()
   await page.evaluate(() => window.finishCopy())
+  await afterPaint()
   await expect(page.getByRole("status")).toHaveText("Locked.")
   checks.push(
     "accessible honest asynchronous clipboard failure/pending feedback; relock revokes stale completion"
@@ -377,22 +391,21 @@ try {
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0)
   assert.deepEqual(await page.evaluate(() => window.csp), [])
   assert.equal(await page.locator("style").count(), 0)
-  assert.ok(
-    requests.every(
-      (request) =>
-        request.method === "GET" && !request.body && !request.url.includes("secret")
+  assert(requests.some((request) => new URL(request.url).pathname === "/Payload.js"))
+  assert(requests.every((request) => request.method === "GET" && request.body === null))
+  const historyState = await page.evaluate(() => JSON.stringify(history.state))
+  for (const [sink, data] of Object.entries({ requests, logs, historyState })) {
+    assert(
+      canaries.every((canary) => !JSON.stringify(data).includes(canary)),
+      `Payload or private key in ${sink}`
     )
-  )
-  assert.ok(logs.every((log) => !log.includes("payload-browser-secret-synthetic")))
-  assert.ok(
-    !(await page.evaluate(() =>
-      JSON.stringify(history.state).includes("payload-browser-secret-synthetic")
-    ))
-  )
+  }
   assert.deepEqual(errors, [])
   checks.push(
-    "desktop/mobile axe, no horizontal overflow, extracted CSS/CSP, no plaintext/keys in storage/network/logs/history"
+    "desktop/mobile axe, overflow and extracted CSS/CSP; no DOM storage writes or residual entries; no fixture note or private-key canaries in observed HTTP requests, console or current history state"
   )
+  const browserVersion = browser.version()
+  await scope.disposeAsync()
   await writeFile(
     resolve(output, "receipt.json"),
     JSON.stringify(
@@ -403,7 +416,7 @@ try {
         inputs,
         scriptSha256: hash(script),
         cssSha256: hash(css),
-        browser: browser.version(),
+        browser: browserVersion,
         checks,
         errors
       },
@@ -411,12 +424,5 @@ try {
       2
     ) + "\n"
   )
-  console.log(JSON.stringify({ result: "PASS", checks, browser: browser.version() }))
-} finally {
-  await browser?.close()
-  if (server) {
-    await new Promise<void>((done, reject) =>
-      server!.close((error) => (error ? reject(error) : done()))
-    )
-  }
+  console.log(JSON.stringify({ result: "PASS", checks, browser: browserVersion }))
 }
