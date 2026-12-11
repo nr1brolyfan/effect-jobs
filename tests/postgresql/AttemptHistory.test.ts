@@ -169,6 +169,7 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
     })
     const scheduled = await enqueue("scheduled", preHistory)
     const previous = await claim(preHistory)
+    expect(previous.ownership.jobId).toBe(scheduled.jobId)
     const retryRequest = {
       ownership: previous.ownership,
       before: previous.snapshot,
@@ -177,6 +178,7 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
     await Effect.runPromise(preHistory.store.finalize(retryRequest))
     const active = await enqueue("active", preHistory)
     const held = await claim(preHistory)
+    expect(held.ownership.jobId).toBe(active.jobId)
     const pending = await enqueue("pending", preHistory)
     const ids = [scheduled.jobId, active.jobId, pending.jobId]
     const before = await Promise.all(ids.map(row))
@@ -548,13 +550,16 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
     for (const command of [retry, retry, complete]) {
       const writer = command === complete ? longer : jobs
       const owned = await claim(writer)
-      await Effect.runPromise(
-        writer.store.finalize({
-          ownership: owned.ownership,
-          before: owned.snapshot,
-          finalization: command
-        })
-      )
+      expect(owned.ownership.jobId).toBe(job.jobId)
+      expect(
+        await Effect.runPromise(
+          writer.store.finalize({
+            ownership: owned.ownership,
+            before: owned.snapshot,
+            finalization: command
+          })
+        )
+      ).toEqual({ _tag: "Applied" })
       if (command === retry) {
         await setDue(job.jobId)
       }
@@ -595,8 +600,19 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
     expect(last.nextCursor).toBeNull()
     await expireHistory(job.jobId, 2)
     expect(await read(first.nextCursor!)).toEqual({ entries: [], nextCursor: null })
+    const storedVersions = async () =>
+      (
+        await pool.query(
+          `SELECT lifecycle_version::int AS version FROM ${history}
+         WHERE job_id=$1 ORDER BY lifecycle_version`,
+          [job.jobId]
+        )
+      ).rows.map((event) => event.version)
+    expect(await storedVersions()).toEqual([2, 4, 6])
     expect(await Effect.runPromise(off.attemptHistory.cleanup(1))).toBe(1)
+    expect(await storedVersions()).toEqual([4, 6])
     expect(await Effect.runPromise(off.attemptHistory.cleanup(1))).toBe(1)
+    expect(await storedVersions()).toEqual([6])
     expect(await Effect.runPromise(off.attemptHistory.cleanup(1))).toBe(0)
     expect(await enqueue("timeline")).toEqual({
       _tag: "AlreadyPresent",

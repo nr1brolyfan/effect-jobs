@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { DateTime, Duration, Effect, Metric, Result, Schema } from "effect"
+import { Cause, DateTime, Duration, Effect, Exit, Metric, Schema } from "effect"
 import { Pool } from "pg"
 import { it } from "vitest"
 import { readQualificationResource } from "../qualification/Resource.mjs"
@@ -9,10 +9,15 @@ import * as Adapter from "./Adapter.js"
 import * as Jobs from "../../src/postgresql/PostgreSqlJobs.js"
 import * as Tables from "../../src/postgresql/PostgreSqlSchema.js"
 import * as Job from "../../src/Job.js"
+import * as Policy from "../../src/JobPolicy.js"
 import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
 import { JobFinalizations } from "../../src/JobLifecycle.js"
-import { PostgreSqlApplication } from "../../src/postgresql/PostgreSqlTransaction.js"
+import { JobStoreProtocolError } from "../../src/JobStore.js"
+import {
+  PostgreSqlApplication,
+  PostgreSqlFailure
+} from "../../src/postgresql/PostgreSqlTransaction.js"
 
 const directory = process.env.D6_RESOURCE_DIRECTORY
 it.skipIf(!directory)(
@@ -40,6 +45,7 @@ it.skipIf(!directory)(
       statement_timeout: 2000
     })
     const mapping = Tables.tables({ schema: "observability_fixture" })
+    const relations = Tables.relations(mapping)
     let created = false
     try {
       await pool.query("CREATE SCHEMA observability_fixture")
@@ -59,18 +65,21 @@ it.skipIf(!directory)(
           Producer.withSlot("run", unsupported, { queue })
         )
       )
-      const adapter = Adapter.make(App.source(pool))
+      const source = App.source(pool)
+      const adapter = Adapter.make(source)
       await Effect.runPromise(
         Effect.gen(function* () {
           const jobs = yield* Jobs.make({
             ...mapping,
             operationResponseBudget: Duration.millis(100)
           }).pipe(Effect.provideService(PostgreSqlApplication, adapter))
+          const policy = yield* Policy.make({ completedRetention: Duration.millis(1) })
           const input = (id: string) => ({
             payload: "SYNTHETIC_PRIVATE_PAYLOAD",
             operationId: id,
             slot: "run" as const,
-            availableAt: DateTime.makeUnsafe(1000)
+            availableAt: DateTime.makeUnsafe(1000),
+            policy
           })
           for (const id of ["one", "two", "three"]) {
             yield* jobs.withTransaction((tx) =>
@@ -111,13 +120,29 @@ it.skipIf(!directory)(
             finalization: JobFinalizations.Complete()
           })
           assert.equal(result._tag, "Applied")
-          const exact = yield* jobs.health.sample({
+          const jobId = claim.claim.ownership.jobId
+          // Verify the real finalization scheduled cleanup, then age the fixture.
+          const aged = yield* Effect.promise(() =>
+            pool.query(
+              `UPDATE ${relations.jobs} SET completed_at=1000, cleanup_at=1001
+               WHERE id=$1 AND cleanup_at=completed_at+1 RETURNING id`,
+              [jobId]
+            )
+          )
+          assert.deepEqual(aged.rows, [{ id: jobId }])
+          const request = {
             queue: queue.name,
             supportedCatalog: [catalog],
             limit: 500
-          })
+          }
+          const exact = yield* jobs.health.sample(request)
           assert.equal(exact.supported.count, 2)
           assert.equal(exact.supported.saturated, false)
+          assert.deepEqual(exact.cleanup, {
+            count: 1,
+            saturated: false,
+            oldestAt: 1001
+          })
           const metrics = yield* Metric.snapshot
           const transitions = metrics.filter(
             (metric) => metric.id === "effect_jobs_transition_total"
@@ -128,11 +153,95 @@ it.skipIf(!directory)(
             transitions[0]!.type === "Counter" && transitions[0]!.state.count,
             1
           )
-          // Invalid runtime input fails before SQL and does not replace the last healthy sample.
+          const healthMetrics = Metric.snapshot.pipe(
+            Effect.map((snapshot) =>
+              snapshot.filter((metric) => metric.id.startsWith("effect_jobs_health_"))
+            )
+          )
+          const lastHealthy = yield* healthMetrics
+          assert.equal(lastHealthy.length, 13)
+          const sampleTime = lastHealthy.find(
+            (metric) => metric.id === "effect_jobs_health_sample_time_seconds"
+          )
+          assert.equal(
+            sampleTime?.type === "Gauge" && sampleTime.state.value,
+            exact.sampledAt / 1000
+          )
+          const cleanupDepth = lastHealthy.find(
+            (metric) =>
+              metric.id === "effect_jobs_health_rows" &&
+              metric.attributes?.["jobs.backlog"] === "cleanup"
+          )
+          assert.equal(cleanupDepth?.type === "Gauge" && cleanupDepth.state.value, 1)
+          const borrows = source.counters.borrows
+          const statements = source.counters.sql.length
           const invalid = yield* jobs.health
-            .sample({ queue: queue.name, supportedCatalog: [catalog], limit: 501 })
-            .pipe(Effect.result)
-          assert.ok(Result.isFailure(invalid))
+            .sample({ ...request, limit: 501 })
+            .pipe(Effect.exit)
+          assert.ok(Exit.isFailure(invalid))
+          assert.equal(invalid.cause.reasons.length, 1)
+          const [invalidReason] = invalid.cause.reasons
+          assert.ok(invalidReason && Cause.isFailReason(invalidReason))
+          assert.ok(invalidReason.error instanceof JobStoreProtocolError)
+          assert.equal(invalidReason.error.reason, "invalid-input")
+          assert.equal(source.counters.borrows, borrows)
+          assert.equal(source.counters.sql.length, statements)
+          assert.deepEqual(yield* healthMetrics, lastHealthy)
+
+          // Fail the last real sample query after the three other buckets were read.
+          yield* Effect.promise(() =>
+            pool.query(
+              `ALTER TABLE ${relations.jobs} RENAME COLUMN cleanup_at TO hidden_cleanup_at`
+            )
+          )
+          const failed = yield* jobs.health
+            .sample(request)
+            .pipe(
+              Effect.exit,
+              Effect.ensuring(
+                Effect.promise(() =>
+                  pool.query(
+                    `ALTER TABLE ${relations.jobs} RENAME COLUMN hidden_cleanup_at TO cleanup_at`
+                  )
+                )
+              )
+            )
+          assert.ok(Exit.isFailure(failed))
+          assert.equal(failed.cause.reasons.length, 1)
+          const [failedReason] = failed.cause.reasons
+          assert.ok(failedReason && Cause.isFailReason(failedReason))
+          assert.ok(failedReason.error instanceof PostgreSqlFailure)
+          assert.equal(failedReason.error.commitKnowledge, "NotCommitted")
+          assert.deepEqual(
+            source.counters.sql
+              .slice(statements)
+              .filter((sql) => sql.includes(" AS oldest_at"))
+              .map((sql) => sql.split(" AS oldest_at")[0]),
+            [
+              "SELECT available_at",
+              "SELECT available_at",
+              "SELECT lease_expires_at",
+              "SELECT cleanup_at"
+            ]
+          )
+          assert.deepEqual(yield* healthMetrics, lastHealthy)
+
+          assert.equal(yield* jobs.cleanup.cleanup(1), 1)
+          const durable = yield* Effect.promise(() =>
+            pool.query(`SELECT id FROM ${relations.jobs} WHERE id=$1`, [jobId])
+          )
+          assert.deepEqual(durable.rows, [])
+          const after = yield* jobs.health.sample(request)
+          assert.deepEqual(after.cleanup, { count: 0, saturated: false, oldestAt: null })
+          const maintenance = (yield* Metric.snapshot).filter(
+            (metric) => metric.id === "effect_jobs_maintenance_rows_total"
+          )
+          assert.equal(maintenance.length, 1)
+          assert.deepEqual(maintenance[0]!.attributes, { "jobs.operation": "cleanup" })
+          assert.equal(
+            maintenance[0]!.type === "Counter" && maintenance[0]!.state.count,
+            1
+          )
         }).pipe(Effect.provideService(Metric.MetricRegistry, new Map()))
       )
     } finally {

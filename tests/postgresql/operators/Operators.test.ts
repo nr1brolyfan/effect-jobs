@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { randomUUID } from "node:crypto"
+import { setTimeout as delay } from "node:timers/promises"
 import { Pool } from "pg"
 import { Cause, Duration, Effect, Exit, Option, Result, Schema } from "effect"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
@@ -67,6 +68,20 @@ describe.skipIf(!configPath)(
       )
     const query = async (sql: string, values: unknown[] = []) =>
       (await pool.query(sql, values)).rows
+    const awaitBlockedBy = async (pid: number) => {
+      const deadline = performance.now() + 1000
+      do {
+        const blocked = await query(
+          `SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))`,
+          [pid]
+        )
+        if (blocked.length === 1) {
+          return
+        }
+        await delay(5)
+      } while (performance.now() < deadline)
+      throw new Error("Expected the operator to wait on the fixture's row lock")
+    }
     const makeJobs = (explicit: ApplicationAdapter) =>
       PostgreSqlJobs.make({
         ...mapping,
@@ -319,22 +334,43 @@ describe.skipIf(!configPath)(
             "SELECT xid::text FROM operators_fixture.receipts WHERE job_id=$1",
             [expected.jobId]
           ))[0]!
+          const [job] = yield* q.query(
+            `SELECT xmin::text AS xid FROM ${jobs} WHERE id=$1`,
+            [expected.jobId]
+          )
           expect(receipt.xid).toBe(xid)
+          expect(job?.xid).toBe(xid)
           return accepted
         })
       )
       expect(result.after.finalizedAttempts).toBe(0)
       const rollback = await seed()
+      const receiptId = randomUUID()
+      let stagedReceipt = false
       await expect(
         run((q) =>
           Effect.gen(function* () {
-            yield* operators.cancel(rollback)
+            const cancelled = yield* operators.cancel(rollback)
+            expect(cancelled.after.state).toBe("Cancelled")
             yield* q.query(
-              "INSERT INTO operators_fixture.receipts VALUES ('broken',NULL,1,1)"
+              "INSERT INTO operators_fixture.receipts VALUES ($1,$2,$3,txid_current())",
+              [receiptId, rollback.jobId, cancelled.after.updatedAt]
+            )
+            stagedReceipt = true
+            yield* q.query(
+              "INSERT INTO operators_fixture.receipts VALUES ($1,NULL,1,1)",
+              [randomUUID()]
             )
           })
         )
-      ).rejects.toThrow()
+      ).rejects.toMatchObject({
+        _tag: "PostgreSqlFailure",
+        commitKnowledge: "NotCommitted"
+      })
+      expect(stagedReceipt).toBe(true)
+      expect(
+        await query("SELECT id FROM operators_fixture.receipts WHERE id=$1", [receiptId])
+      ).toEqual([])
       expect(
         (
           await query(`SELECT state,lifecycle_version FROM ${jobs} WHERE id=$1`, [
@@ -608,38 +644,82 @@ describe.skipIf(!configPath)(
         run(() => operators.cancel(expected)),
         run(() => operators.cancel(expected))
       ])
-      expect(outcomes.filter((r) => r.status === "fulfilled")).toHaveLength(1)
-      await query(`UPDATE ${jobs} SET available_at=1 WHERE id=$1`, [expected.jobId])
-      const store = makeStore(adapter, jobs, payloads, 100)
-      const claim = await Effect.runPromise(
-        store.claim({
-          queue: "billing",
-          supportedCatalog: [catalog],
-          leaseToken: randomUUID()
-        })
+      expect(outcomes).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            status: "fulfilled",
+            value: expect.objectContaining({
+              jobId: expected.jobId,
+              beforeVersion: 0,
+              after: expect.objectContaining({ state: "Cancelled", lifecycleVersion: 1 })
+            })
+          }),
+          expect.objectContaining({
+            status: "rejected",
+            reason: expect.objectContaining({
+              _tag: "JobOperatorRejected",
+              reason: "state-version-conflict"
+            })
+          })
+        ])
       )
-      if (claim._tag === "Claimed") {
-        expect(claim.claim.snapshot.jobId).not.toBe(expected.jobId)
+      const control = await seed()
+      const queue = "cancel-race"
+      const request = {
+        queue,
+        supportedCatalog: [{ ...catalog, queue }],
+        leaseToken: randomUUID()
       }
-      expect(await Effect.runPromise(store.recoverExpired("billing", 100))).toBe(0)
+      await query(`UPDATE ${jobs} SET available_at=1,queue=$2 WHERE id=ANY($1::text[])`, [
+        [expected.jobId, control.jobId],
+        queue
+      ])
+      const store = makeStore(adapter, jobs, payloads, 100)
+      expect(await Effect.runPromise(store.claim(request))).toMatchObject({
+        _tag: "Claimed",
+        claim: { ownership: { jobId: control.jobId } }
+      })
+      expect(
+        await Effect.runPromise(store.claim({ ...request, leaseToken: randomUUID() }))
+      ).toEqual({ _tag: "Empty" })
+      expect(await Effect.runPromise(store.recoverExpired(queue, 100))).toBe(0)
       await Effect.runPromise(makeCleanup(adapter, jobs).cleanup(100))
       expect(
-        (await query(`SELECT state FROM ${jobs} WHERE id=$1`, [expected.jobId]))[0].state
-      ).toBe("Cancelled")
+        await query(`SELECT state,cleanup_at FROM ${jobs} WHERE id=$1`, [expected.jobId])
+      ).toEqual([{ state: "Cancelled", cleanup_at: null }])
     })
     test("worker-held Active row makes waiting cancel fail after lock with no state mutation", async () => {
       const expected = await seed()
       const held = await pool.connect()
-      await held.query("BEGIN")
-      await held.query(`SELECT id FROM ${jobs} WHERE id=$1 FOR UPDATE`, [expected.jobId])
-      const cancellation = run(() => operators.cancel(expected))
-      await held.query(
-        `UPDATE ${jobs} SET state='Active',lifecycle_version=1,lease_token=$2,lease_expires_at=updated_at+90000 WHERE id=$1`,
-        [expected.jobId, randomUUID()]
-      )
-      await held.query("COMMIT")
-      held.release()
-      await expect(cancellation).rejects.toThrow()
+      try {
+        const {
+          rows: [owner]
+        } = await held.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
+        await held.query("BEGIN")
+        await held.query(`SELECT id FROM ${jobs} WHERE id=$1 FOR UPDATE`, [
+          expected.jobId
+        ])
+        const cancellation = run(() => operators.cancel(expected)).then(
+          () => undefined,
+          (error: unknown) => error
+        )
+        await awaitBlockedBy(owner!.pid)
+        await held.query(
+          `UPDATE ${jobs} SET state='Active',lifecycle_version=1,lease_token=$2,lease_expires_at=updated_at+90000 WHERE id=$1`,
+          [expected.jobId, randomUUID()]
+        )
+        await held.query("COMMIT")
+        expect(await cancellation).toMatchObject({
+          _tag: "JobOperatorRejected",
+          reason: "state-version-conflict"
+        })
+      } finally {
+        try {
+          await held.query("ROLLBACK")
+        } finally {
+          held.release()
+        }
+      }
       expect(
         (
           await query(`SELECT state,lifecycle_version FROM ${jobs} WHERE id=$1`, [
@@ -649,7 +729,7 @@ describe.skipIf(!configPath)(
       ).toEqual({ state: "Active", lifecycle_version: "1" })
       await expect(
         run(() => operators.cancel({ ...expected, state: "Active", lifecycleVersion: 1 }))
-      ).rejects.toThrow()
+      ).rejects.toMatchObject({ _tag: "JobOperatorRejected", reason: "not-eligible" })
       // Restore only this fixture so recovery assertions elsewhere stay isolated.
       await query(
         `UPDATE ${jobs} SET state='Isolated',lease_token=NULL,lease_expires_at=NULL WHERE id=$1`,
@@ -846,24 +926,39 @@ describe.skipIf(!configPath)(
         )
       ).rejects.toThrow()
       const rollbackTuple = producer()
+      let stagedSuccessor: string | undefined
       await expect(
         run((q) =>
           Effect.gen(function* () {
-            yield* operators.correctedRedrive(definition, {
+            const staged = yield* operators.correctedRedrive(definition, {
               expected,
               producer: rollbackTuple,
               payload: { value: "rollback" }
             })
+            expect(staged.inserted).toBe(true)
+            expect(
+              yield* q.query(`SELECT job_id FROM ${payloads} WHERE job_id=$1`, [
+                staged.jobId
+              ])
+            ).toEqual([{ job_id: staged.jobId }])
+            stagedSuccessor = staged.jobId
             yield* q.query(
               "INSERT INTO operators_fixture.receipts VALUES ('broken',NULL,1,1)"
             )
           })
         )
-      ).rejects.toThrow()
+      ).rejects.toMatchObject({
+        _tag: "PostgreSqlFailure",
+        commitKnowledge: "NotCommitted"
+      })
+      expect(stagedSuccessor).toBeDefined()
       expect(
         await query(`SELECT id FROM ${jobs} WHERE operation_id=$1`, [
           rollbackTuple.operationId
         ])
+      ).toEqual([])
+      expect(
+        await query(`SELECT job_id FROM ${payloads} WHERE job_id=$1`, [stagedSuccessor])
       ).toEqual([])
       const lost = await Effect.runPromiseExit(
         App.transaction(
@@ -1028,22 +1123,38 @@ describe.skipIf(!configPath)(
           )
         )
       )
-      expect(outcomes.filter((r) => r.status === "fulfilled")).toHaveLength(1)
-      expect(outcomes.filter((r) => r.status === "rejected")).toHaveLength(1)
+      const winners = outcomes.filter((outcome) => outcome.status === "fulfilled")
+      const losers = outcomes.filter((outcome) => outcome.status === "rejected")
+      expect(winners).toHaveLength(1)
+      expect(losers).toHaveLength(1)
+      expect(losers[0]!.reason).toMatchObject({
+        _tag: "JobOperatorRejected",
+        reason: "lineage-conflict"
+      })
+      const winner = winners[0]!.value
+      expect(winner.inserted).toBe(true)
       const rows = await query(
-        `SELECT original_source_job_id,source_job_id,redrive_kind FROM ${jobs} WHERE operation_id=$1`,
+        `SELECT id,original_source_job_id,source_job_id,redrive_kind FROM ${jobs} WHERE operation_id=$1`,
         [tuple.operationId]
       )
-      expect(rows).toHaveLength(1)
-      expect([first.jobId, second.jobId]).toContain(rows[0].original_source_job_id)
-      expect(rows[0].source_job_id).toBe(rows[0].original_source_job_id)
-      expect(rows[0].redrive_kind).toBe("CorrectedRedrive")
+      expect([first.jobId, second.jobId]).toContain(winner.source.jobId)
+      expect(rows).toEqual([
+        {
+          id: winner.jobId,
+          original_source_job_id: winner.source.jobId,
+          source_job_id: winner.source.jobId,
+          redrive_kind: "CorrectedRedrive"
+        }
+      ])
     })
     test("source deletion winning the lock race refuses repair without a successor", async () => {
       const expected = await seed("Dead")
       const tuple = producer()
       const held = await pool.connect()
       try {
+        const {
+          rows: [owner]
+        } = await held.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
         await held.query("BEGIN")
         await held.query(`SELECT id FROM ${jobs} WHERE id=$1 FOR UPDATE`, [
           expected.jobId
@@ -1054,17 +1165,26 @@ describe.skipIf(!configPath)(
             producer: tuple,
             payload: { value: "fixed" }
           })
+        ).then(
+          () => undefined,
+          (error: unknown) => error
         )
-        const assertion = expect(outcome).rejects.toThrow()
+        await awaitBlockedBy(owner!.pid)
         await held.query(`DELETE FROM ${jobs} WHERE id=$1`, [expected.jobId])
         await held.query("COMMIT")
-        await assertion
+        expect(await outcome).toMatchObject({
+          _tag: "JobOperatorRejected",
+          reason: "not-found"
+        })
         expect(
           await query(`SELECT id FROM ${jobs} WHERE operation_id=$1`, [tuple.operationId])
         ).toEqual([])
       } finally {
-        await held.query("ROLLBACK")
-        held.release()
+        try {
+          await held.query("ROLLBACK")
+        } finally {
+          held.release()
+        }
       }
     })
     test("corrected rejection never repairs invalid metadata or accepts invalid replacement", async () => {

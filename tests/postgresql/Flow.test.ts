@@ -18,6 +18,7 @@ import {
   Option,
   Redacted,
   References,
+  Result,
   Schema,
   Tracer
 } from "effect"
@@ -51,7 +52,11 @@ import * as Policy from "../../src/JobPolicy.js"
 import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
 import * as Retry from "../../src/JobRetryPolicy.js"
-import type { ClaimedJob } from "../../src/JobStore.js"
+import {
+  FinalizationResult,
+  JobOwnershipLost,
+  type ClaimedJob
+} from "../../src/JobStore.js"
 import type { JobsTransactionClosed } from "../../src/JobTransaction.js"
 import { JobWorker } from "../../src/JobWorker.js"
 import { installedHandlers } from "../../src/internal/flow/Handlers.js"
@@ -75,7 +80,8 @@ import {
   PostgreSqlApplication,
   PostgreSqlFailure,
   PostgreSqlInvalidHandle,
-  type PostgreSqlError
+  type PostgreSqlError,
+  type TransactionQuery
 } from "../../src/postgresql/PostgreSqlTransaction.js"
 import { makeHistoryWriter } from "../../src/postgresql/internal/AttemptHistory.js"
 import * as Flow from "../../src/postgresql/internal/Flow.js"
@@ -3508,15 +3514,33 @@ describe.skipIf(resource === undefined)(
         encodeResult(ResultSchema, DateTime.makeUnsafe("2026-01-03T03:04:05Z"))
       )
       fault = "after-durable"
-      expect(await Effect.runPromise(store.finalize(body, encoded))).toMatchObject({
-        _tag: "Unknown"
-      })
-      expect(
-        await Effect.runPromise(store.reconcileFinalization(body, encoded))
-      ).toMatchObject({ _tag: "Applied" })
-      expect(
-        await Effect.runPromise(store.reconcileFinalization(body, wrong))
-      ).toMatchObject({ _tag: "Unknown" })
+      expect(await Effect.runPromise(store.finalize(body, encoded))).toEqual(
+        FinalizationResult.Unknown()
+      )
+      expect(await Effect.runPromise(store.reconcileFinalization(body, encoded))).toEqual(
+        FinalizationResult.Applied()
+      )
+      // Change each byte field independently so either missing comparison is detectable.
+      for (const mismatch of [
+        { ...encoded, payloadBytes: wrong.payloadBytes },
+        { ...encoded, semanticProjectionBytes: wrong.semanticProjectionBytes }
+      ]) {
+        expect(
+          await Effect.runPromise(store.reconcileFinalization(body, mismatch))
+        ).toEqual(FinalizationResult.Unknown())
+      }
+      const { rows: saved } = await pool.query(
+        `SELECT result_format, result_payload, result_projection FROM ${tables.members}
+         WHERE child_job_id=$1`,
+        [active.ownership.jobId]
+      )
+      expect(saved).toEqual([
+        {
+          result_format: encoded.formatVersion,
+          result_payload: Buffer.from(encoded.payloadBytes),
+          result_projection: Buffer.from(encoded.semanticProjectionBytes)
+        }
+      ])
       const remaining = await claimOne(childQueue.name, child.name)
       await Effect.runPromise(
         store.finalize(
@@ -3538,20 +3562,37 @@ describe.skipIf(resource === undefined)(
       ).rejects.toMatchObject({ reason: "invalid-request" })
       const next = await Effect.runPromise(reader.page({ ...spec, cursor }))
       expect(next.next).toBeUndefined()
-      expect([...first.entries, ...next.entries]).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            _tag: "Completed",
-            result: resultValue,
-            childJobId: active.ownership.jobId
-          }),
-          expect.objectContaining({
-            _tag: "Failed",
-            failureCode: codes.rejected,
-            childJobId: remaining.ownership.jobId
-          })
-        ])
+      const { rows: members } = await pool.query<{ child_job_id: string }>(
+        `SELECT child_job_id FROM ${tables.members} WHERE parent_job_id=$1 ORDER BY ordinal`,
+        [root.id]
       )
+      expect(members).toHaveLength(2)
+      expect(members.map((member) => member.child_job_id).sort()).toEqual(
+        [active.ownership.jobId, remaining.ownership.jobId].sort()
+      )
+      const completed = {
+        _tag: "Completed",
+        result: resultValue,
+        childJobId: active.ownership.jobId
+      }
+      const failed = {
+        _tag: "Failed",
+        state: "Dead",
+        failureCode: codes.rejected,
+        childJobId: remaining.ownership.jobId
+      }
+      expect(first.entries).toEqual([
+        {
+          ...(members[0]!.child_job_id === completed.childJobId ? completed : failed),
+          key: "0"
+        }
+      ])
+      expect(next.entries).toEqual([
+        {
+          ...(members[1]!.child_job_id === completed.childJobId ? completed : failed),
+          key: "1"
+        }
+      ])
     })
 
     test("refuses to invoke an ordinary handler on a flow root with the same catalog", async () => {
@@ -3653,19 +3694,49 @@ describe.skipIf(resource === undefined)(
         claimOne(childQueue.name, child.name),
         claimOne(childQueue.name, child.name)
       ])
+      expect(one.ownership.jobId).not.toBe(two.ownership.jobId)
       const results = await Effect.runPromise(
-        Effect.forEach(
-          [one, two, one],
-          (child) => store.finalize(input(child)).pipe(Effect.result),
-          { concurrency: "unbounded" }
-        )
-      )
-      expect(results.filter((result) => result._tag === "Success")).toHaveLength(2)
-      expect(results.filter((result) => result._tag === "Failure")).toEqual([
-        expect.objectContaining({
-          failure: expect.objectContaining({ _tag: "JobOwnershipLost" })
+        Effect.gen(function* () {
+          const allOpen = yield* Deferred.make<void>()
+          let opened = 0
+          const overlapping: typeof application = {
+            ...application,
+            ownedTransaction: <A, E, R>(
+              body: (query: TransactionQuery) => Effect.Effect<A, E, R>
+            ) =>
+              application.ownedTransaction((query) =>
+                Effect.gen(function* () {
+                  if (++opened === 3) {
+                    yield* Deferred.succeed(allOpen, undefined)
+                  }
+                  yield* Deferred.await(allOpen).pipe(
+                    Effect.timeout("2 seconds"),
+                    Effect.orDie
+                  )
+                  return yield* body(query)
+                })
+              )
+          }
+          const settling = makeStore(
+            overlapping,
+            tables.jobs,
+            tables.payloads,
+            100,
+            makeHistoryWriter(history, { mode: "all", ttlMillis: 60_000 }),
+            flows
+          )
+          // Each command has begun a real owned transaction before any can lock the root.
+          return yield* Effect.forEach(
+            [one, two, one],
+            (child) => settling.finalize(input(child)).pipe(Effect.result),
+            { concurrency: "unbounded" }
+          )
         })
-      ])
+      )
+      const applied = Result.succeed(FinalizationResult.Applied())
+      const lost = Result.fail(new JobOwnershipLost())
+      expect(results[1]).toEqual(applied)
+      expect([results[0], results[2]]).toEqual(expect.arrayContaining([applied, lost]))
       expect(await state(root.id)).toMatchObject({
         state: "Pending",
         phase: "Collect",
@@ -3681,14 +3752,21 @@ describe.skipIf(resource === undefined)(
       expect(await Effect.runPromise(publish.reconcile)).toMatchObject({
         _tag: "Applied"
       })
-      const log = await pool.query(`SELECT job_id,state,ordinal FROM ${history}`)
-      expect(log.rows).toHaveLength(2)
-      expect(log.rows.map((row) => row.job_id)).toEqual(
-        expect.arrayContaining([one.ownership.jobId, two.ownership.jobId])
+      const log = await pool.query(
+        `SELECT job_id,kind,state,ordinal::int,lifecycle_version::int FROM ${history}`
       )
-      expect(
-        log.rows.every((row) => row.state === "Completed" && Number(row.ordinal) === 1)
-      ).toBe(true)
+      expect(log.rows).toHaveLength(2)
+      expect(log.rows).toEqual(
+        expect.arrayContaining(
+          [one, two].map((owned) => ({
+            job_id: owned.ownership.jobId,
+            kind: "Finalization",
+            state: "Completed",
+            ordinal: 1,
+            lifecycle_version: owned.snapshot.lifecycleVersion + 1
+          }))
+        )
+      )
     })
 
     test("rolls back the entire batch if the final write fails, then accepts the same plan", async () => {
