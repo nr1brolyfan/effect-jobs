@@ -8,9 +8,7 @@ import { Integer } from "./Rows.js"
 
 const Request = Schema.Struct({
   queue: QueueName,
-  supportedCatalog: Schema.Array(JobAddress).pipe(
-    Schema.check(Schema.isMinLength(1), Schema.isMaxLength(500))
-  ),
+  supportedCatalog: Schema.Array(JobAddress).pipe(Schema.check(Schema.isMaxLength(500))),
   limit: BatchLimit
 })
 const Metadata = Schema.Struct({
