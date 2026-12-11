@@ -3,12 +3,16 @@ import { makeHealth } from "./internal/Health.js"
  * PostgreSQL storage and transaction bridge using application-owned connections.
  */
 import { JobOperators, type JobOperatorsService } from "../JobOperators.js"
-import { makeOperators } from "./internal/Operators.js"
+import * as Operators from "./internal/Operators.js"
 import { PostgreSqlFailure, PostgreSqlInvalidHandle } from "./PostgreSqlTransaction.js"
 import { Cause, type Duration, Context, Effect, Layer } from "effect"
 import { JobPersistenceError, JobEnqueue, type JobEnqueueService } from "../JobEnqueue.js"
 import type { JobsTransaction } from "../JobTransaction.js"
-import { PostgreSqlApplication, type PostgreSqlError } from "./PostgreSqlTransaction.js"
+import {
+  PostgreSqlApplication,
+  type PostgreSqlError,
+  type TransactionQuery
+} from "./PostgreSqlTransaction.js"
 import {
   PostgreSqlConfigurationError,
   attemptHistoryTableName,
@@ -283,16 +287,25 @@ export const make = (options: Options) =>
       catch: () => new PostgreSqlConfigurationError({ field: "attemptHistory" })
     })
     const history = capture.mode === "off" ? undefined : yield* historyRelation
-    const joinTransaction: Service["joinTransaction"] = (handle, body) =>
+    const withValidatedTransaction = <A, E, R>(
+      handle: unknown,
+      body: (
+        tx: JobsTransaction<PostgreSqlError>,
+        query: TransactionQuery
+      ) => Effect.Effect<A, E, R>
+    ) =>
       adapter.validate(handle).pipe(
         Effect.flatMap((query) =>
           withJoinedTransaction(
             (prepared) => insertOrCompare(query, jobs, payloads, prepared, budget),
-            (tx) =>
-              Effect.suspend(() => body(tx)).pipe(
-                Effect.provideService(JobEnqueue, transactionProducer(tx))
-              )
+            (tx) => body(tx, query)
           )
+        )
+      )
+    const joinTransaction: Service["joinTransaction"] = (handle, body) =>
+      withValidatedTransaction(handle, (tx) =>
+        Effect.suspend(() => body(tx)).pipe(
+          Effect.provideService(JobEnqueue, transactionProducer(tx))
         )
       )
     const producer: JobEnqueueService = {
@@ -339,7 +352,7 @@ export const make = (options: Options) =>
     }).pipe(
       Effect.mapError((error) => new PostgreSqlConfigurationError({ field: error.field }))
     )
-    const operators = makeOperators(adapter, jobs, payloads, budget)
+    const operators = Operators.makeOperators(adapter, jobs, payloads, budget)
     const neutral = neutralOperators(operators)
     const readiness = ready(adapter, jobs, payloads)
     return PostgreSqlJobs.of({
@@ -366,15 +379,33 @@ export const make = (options: Options) =>
       withTransaction: (body) =>
         adapter.withTransaction((handle) =>
           adapter.ambient === undefined
-            ? joinTransaction(handle, (tx) =>
-                body(tx).pipe(
+            ? withValidatedTransaction(handle, (tx, query) => {
+                const assertActive = tx[JobsTransactionTypeId].assertActive.pipe(
+                  Effect.mapError(
+                    () => new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
+                  )
+                )
+                // The application query checks its handle; this guard also closes the
+                // inner port when its callback exits, even if the outer handle is live.
+                const scoped = Operators.makeOperatorsWithQuery(
+                  assertActive.pipe(
+                    Effect.as<TransactionQuery>({
+                      query: (text, values) =>
+                        Effect.flatMap(assertActive, () => query.query(text, values))
+                    })
+                  ),
+                  jobs,
+                  payloads,
+                  budget
+                )
+                return body(tx).pipe(
                   Effect.provide(
                     Context.make(JobEnqueue, transactionProducer(tx)).pipe(
-                      Context.add(JobOperators, neutral)
+                      Context.add(JobOperators, neutralOperators(scoped))
                     )
                   )
                 )
-              )
+              })
             : adapter.ambient.pipe(
                 Effect.flatMap((query) =>
                   withJoinedTransaction(

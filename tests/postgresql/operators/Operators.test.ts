@@ -9,9 +9,13 @@ import { makeOperators } from "../../../src/postgresql/internal/Operators.js"
 import { makeStore, makeCleanup } from "../../../src/postgresql/internal/Store.js"
 import { snapshot, writeSnapshot } from "../../../src/postgresql/internal/Rows.js"
 import { insertOrCompare } from "../../../src/postgresql/internal/Producer.js"
-import { JobOperatorExpected } from "../../../src/JobOperators.js"
+import { JobOperatorExpected, JobOperators } from "../../../src/JobOperators.js"
 import type { JobOperatorsService } from "../../../src/JobOperators.js"
-import { PostgreSqlInvalidHandle } from "../../../src/postgresql/PostgreSqlTransaction.js"
+import * as PostgreSqlJobs from "../../../src/postgresql/PostgreSqlJobs.js"
+import {
+  PostgreSqlApplication,
+  PostgreSqlInvalidHandle
+} from "../../../src/postgresql/PostgreSqlTransaction.js"
 import type {
   ApplicationAdapter,
   PostgreSqlError,
@@ -63,6 +67,11 @@ describe.skipIf(!configPath)(
       )
     const query = async (sql: string, values: unknown[] = []) =>
       (await pool.query(sql, values)).rows
+    const makeJobs = (explicit: ApplicationAdapter) =>
+      PostgreSqlJobs.make({
+        ...mapping,
+        operationResponseBudget: Duration.millis(100)
+      }).pipe(Effect.provideService(PostgreSqlApplication, explicit))
     const seed = async (
       state: "Pending" | "RetryScheduled" | "Dead" | "Isolated" = "Pending",
       exhausted = false,
@@ -143,6 +152,158 @@ describe.skipIf(!configPath)(
       const row = (await query(`SELECT * FROM ${jobs} WHERE id=$1`, [expected.jobId]))[0]
       expect(row.cleanup_at).toBeNull()
       expect(row.completed_at).toBe(String(result.after.updatedAt))
+    })
+    test.each(["commit", "rollback"] as const)(
+      "public explicit withTransaction joins operator and receipt writes provisionally through outer %s",
+      async (outcome) => {
+        const fixture = Adapter.make(source)
+        const configured = await Effect.runPromise(makeJobs(fixture))
+        const cancel = await seed()
+        const retry = await seed("RetryScheduled")
+        const dead = await seed("Dead")
+        const receiptId = randomUUID()
+        const rolledBack = new Error("outer rollback")
+        const borrows = source.counters.borrows
+        const sqlCount = source.counters.sql.length
+        let successorIds: ReadonlyArray<string> = []
+        const exit = await Effect.runPromiseExit(
+          fixture.applicationTransaction((handle) =>
+            Effect.gen(function* () {
+              const results = yield* configured.withTransaction(() =>
+                Effect.gen(function* () {
+                  const scoped = yield* JobOperators
+                  yield* scoped.cancel(cancel)
+                  yield* scoped.retryNow(retry)
+                  const redrive = yield* scoped.redrive(definition, {
+                    expected: dead,
+                    producer: producer()
+                  })
+                  const corrected = yield* scoped.correctedRedrive(definition, {
+                    expected: dead,
+                    producer: producer(),
+                    payload: { value: "corrected" }
+                  })
+                  return { scoped, redrive, corrected }
+                })
+              )
+              successorIds = [results.redrive.jobId, results.corrected.jobId]
+              const beforeExpiredCall = source.counters.sql.length
+              const expired = yield* Effect.exit(
+                results.scoped.cancel(results.redrive.source)
+              )
+              expect(failure(expired)).toMatchObject({
+                value: { reason: "transaction-required", commitKnowledge: "NotCommitted" }
+              })
+              expect(source.counters.sql).toHaveLength(beforeExpiredCall)
+              yield* handle.query(
+                "INSERT INTO operators_fixture.receipts VALUES ($1,$2,$3,txid_current())",
+                [receiptId, results.redrive.jobId, results.redrive.dbNow]
+              )
+              const writes = yield* handle.query(
+                `SELECT xmin::text AS xid FROM ${jobs} WHERE id=ANY($1)
+                 UNION ALL SELECT xmin::text FROM ${payloads} WHERE job_id=ANY($2)`,
+                [[cancel.jobId, retry.jobId, ...successorIds], successorIds]
+              )
+              const [receipt] = yield* handle.query(
+                "SELECT xid::text FROM operators_fixture.receipts WHERE id=$1",
+                [receiptId]
+              )
+              expect(writes).toEqual(
+                Array.from({ length: 6 }, () => ({ xid: receipt!.xid }))
+              )
+              expect(
+                yield* Effect.promise(() =>
+                  query(`SELECT id FROM ${jobs} WHERE id=ANY($1)`, [successorIds])
+                )
+              ).toEqual([])
+              expect(
+                yield* Effect.promise(() =>
+                  query("SELECT id FROM operators_fixture.receipts WHERE id=$1", [
+                    receiptId
+                  ])
+                )
+              ).toEqual([])
+              if (outcome === "rollback") {
+                return yield* Effect.fail(rolledBack)
+              }
+            })
+          )
+        )
+        if (outcome === "rollback") {
+          expect(failure(exit)).toMatchObject({ value: rolledBack })
+        } else {
+          expect(Exit.isSuccess(exit)).toBe(true)
+        }
+        expect(source.counters.borrows - borrows).toBe(1)
+        expect(
+          source.counters.sql
+            .slice(sqlCount)
+            .filter((text) => /^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)/.test(text))
+        ).toEqual(["BEGIN", outcome === "commit" ? "COMMIT" : "ROLLBACK"])
+        expect(
+          await query(`SELECT lifecycle_version FROM ${jobs} WHERE id=ANY($1)`, [
+            [cancel.jobId, retry.jobId]
+          ])
+        ).toEqual(
+          Array.from({ length: 2 }, () => ({
+            lifecycle_version: outcome === "commit" ? "1" : "0"
+          }))
+        )
+        expect(
+          await query(`SELECT id FROM ${jobs} WHERE id=ANY($1)`, [successorIds])
+        ).toHaveLength(outcome === "commit" ? 2 : 0)
+        expect(
+          await query(`SELECT job_id FROM ${payloads} WHERE job_id=ANY($1)`, [
+            successorIds
+          ])
+        ).toHaveLength(outcome === "commit" ? 2 : 0)
+        expect(
+          await query("SELECT id FROM operators_fixture.receipts WHERE id=$1", [
+            receiptId
+          ])
+        ).toHaveLength(outcome === "commit" ? 1 : 0)
+      }
+    )
+    test("public explicit withTransaction rejects absent, expired and foreign handles before the body", async () => {
+      const fixture = Adapter.make(source)
+      const expired = await Effect.runPromise(
+        fixture.applicationTransaction(Effect.succeed)
+      )
+      const other = App.source(pool)
+      let callbacks = 0
+      await Effect.runPromise(
+        App.transaction(other, (foreign) =>
+          Effect.gen(function* () {
+            const sqlCount = source.counters.sql.length
+            yield* Effect.forEach(
+              [
+                { handle: undefined, reason: "unqualified-handle" },
+                { handle: expired, reason: "inactive-handle" },
+                { handle: foreign, reason: "foreign-source" }
+              ],
+              (testCase) =>
+                Effect.gen(function* () {
+                  const configured = yield* makeJobs({
+                    ...fixture,
+                    withTransaction: (body) => Effect.suspend(() => body(testCase.handle))
+                  })
+                  const exit = yield* Effect.exit(
+                    configured.withTransaction(() => {
+                      callbacks++
+                      return Effect.void
+                    })
+                  )
+                  expect(failure(exit)).toMatchObject({
+                    value: { _tag: "PostgreSqlInvalidHandle", reason: testCase.reason }
+                  })
+                }),
+              { discard: true }
+            )
+            expect(source.counters.sql).toHaveLength(sqlCount)
+          })
+        )
+      )
+      expect(callbacks).toBe(0)
     })
     test("cancel receipt composes on same xid and rollback undoes all writes", async () => {
       const expected = await seed("RetryScheduled")
@@ -497,14 +658,24 @@ describe.skipIf(!configPath)(
     })
     test("durable COMMIT response loss stays Unknown and exact receipt reconciles without replay", async () => {
       const expected = await seed()
+      const fixture = Adapter.make(source)
+      const configured = await Effect.runPromise(makeJobs(fixture))
+      let callbacks = 0
+      const borrows = source.counters.borrows
+      const sqlCount = source.counters.sql.length
       const outcome = await Effect.runPromiseExit(
         App.transaction(
           source,
-          () =>
+          (handle) =>
             Effect.gen(function* () {
-              const result = yield* operators.cancel(expected)
-              const q = yield* adapter.ambient!
-              yield* q.query(
+              const result = yield* configured.withTransaction(() =>
+                Effect.gen(function* () {
+                  callbacks++
+                  const scoped = yield* JobOperators
+                  return yield* scoped.cancel(expected)
+                })
+              )
+              yield* handle.query(
                 "INSERT INTO operators_fixture.receipts VALUES ($1,$2,$3,txid_current())",
                 ["unknown-receipt", expected.jobId, result.after.updatedAt]
               )
@@ -513,6 +684,9 @@ describe.skipIf(!configPath)(
         )
       )
       expect(failure(outcome)).toMatchObject({ value: { commitKnowledge: "Unknown" } })
+      expect(callbacks).toBe(1)
+      expect(source.counters.borrows - borrows).toBe(1)
+      expect(source.counters.sql.slice(sqlCount)).toHaveLength(7)
       expect(
         (
           await query(`SELECT state,lifecycle_version FROM ${jobs} WHERE id=$1`, [
