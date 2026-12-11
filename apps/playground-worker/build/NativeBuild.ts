@@ -21,8 +21,32 @@ const options = {
 const sidecar = Core.makeSidecarHandle(options)
 const run = <A>(effect: Core.TestEffect<A>) => Core.run(effect, options, scope, sidecar)
 const deploy = Core.makeDeploy(options, scope)
+
+// Keep the deadline active through body consumption. Abort on every exit so
+// probes that only inspect headers or reject a response release its body too.
+const probe = async <A>(
+  url: URL,
+  inspect: (response: Response) => A | Promise<A>,
+  options?: { readonly method?: string; readonly timeout?: number }
+) => {
+  const controller = new AbortController()
+  try {
+    const response = await fetch(url, {
+      method: options?.method ?? "GET",
+      redirect: "manual",
+      signal: AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(options?.timeout ?? 5000)
+      ])
+    })
+    return await inspect(response)
+  } finally {
+    controller.abort()
+  }
+}
+
 const verifyClosed = async () => {
-  const closed = await new Promise<boolean>((done) => {
+  const closed = await new Promise<boolean>((done, reject) => {
     const socket = connect({
       host: "127.0.0.1",
       port: Number(new URL(process.env.ORIGIN!).port)
@@ -31,7 +55,16 @@ const verifyClosed = async () => {
       socket.destroy()
       done(false)
     })
-    socket.once("error", () => done(true))
+    socket.once("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "ECONNREFUSED") {
+        done(true)
+      } else {
+        reject(error)
+      }
+    })
+    socket.setTimeout(1000, () => {
+      socket.destroy(new Error("Native HTTP teardown probe timed out"))
+    })
   })
   await writeFile(
     resolve(directory, "cleanup.json"),
@@ -53,8 +86,7 @@ try {
   let ready = false
   for (let attempt = 0; attempt < 50; attempt++) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(1000) })
-      if (response.status === 200) {
+      if (await probe(url, (response) => response.status === 200, { timeout: 1000 })) {
         ready = true
         break
       }
@@ -98,45 +130,49 @@ try {
     if (path === "/demo") {
       continue
     }
-    const response = await fetch(new URL(path, url), { redirect: "manual" })
-    if (response.status !== 200) {
-      throw new Error(`Native asset ${path}: ${response.status}`)
-    }
-    for (const header of [
-      "content-type",
-      "content-security-policy",
-      "cache-control",
-      "x-content-type-options"
-    ]) {
-      if (response.headers.get(header) !== entry.headers[header]) {
-        throw new Error(
-          `Native asset ${path}: mismatched ${header}: ${response.headers.get(header)}`
-        )
-      }
-    }
-    const digest = createHash("sha256")
-      .update(await response.bytes())
-      .digest("hex")
-    if (digest !== entry.sha256) {
-      throw new Error(`Native asset ${path}: mismatched body`)
-    }
-    receipts.push({
-      path,
-      status: response.status,
-      headers: Object.fromEntries(response.headers),
-      sha256: digest
-    })
+    receipts.push(
+      await probe(new URL(path, url), async (response) => {
+        if (response.status !== 200) {
+          throw new Error(`Native asset ${path}: ${response.status}`)
+        }
+        for (const header of [
+          "content-type",
+          "content-security-policy",
+          "cache-control",
+          "x-content-type-options"
+        ]) {
+          if (response.headers.get(header) !== entry.headers[header]) {
+            throw new Error(
+              `Native asset ${path}: mismatched ${header}: ${response.headers.get(header)}`
+            )
+          }
+        }
+        const digest = createHash("sha256")
+          .update(await response.bytes())
+          .digest("hex")
+        if (digest !== entry.sha256) {
+          throw new Error(`Native asset ${path}: mismatched body`)
+        }
+        return {
+          path,
+          status: response.status,
+          headers: Object.fromEntries(response.headers),
+          sha256: digest
+        }
+      })
+    )
   }
   for (const path of ["/docs/", "/docs/jobs/"]) {
-    const response = await fetch(new URL(path, url), { redirect: "manual" })
     const canonical = receipts.find((entry) => entry.path === path.slice(0, -1))!
-    if (
-      response.status !== 200 ||
-      response.headers.get("content-security-policy") !==
-        canonical.headers["content-security-policy"]
-    ) {
-      throw new Error(`Native trailing-slash alias ${path} changed its policy`)
-    }
+    await probe(new URL(path, url), (response) => {
+      if (
+        response.status !== 200 ||
+        response.headers.get("content-security-policy") !==
+          canonical.headers["content-security-policy"]
+      ) {
+        throw new Error(`Native trailing-slash alias ${path} changed its policy`)
+      }
+    })
   }
   for (const path of [
     ...controls,
@@ -146,14 +182,18 @@ try {
     "/demo.html",
     "/demo/foreign"
   ]) {
-    const response = await fetch(new URL(path, url), { redirect: "manual" })
-    if (response.status !== 404) {
+    if ((await probe(new URL(path, url), (response) => response.status)) !== 404) {
       throw new Error(`Reserved asset ${path} was exposed`)
     }
   }
-  const head = await fetch(new URL("/docs", url), { method: "HEAD" })
-  const post = await fetch(new URL("/docs", url), { method: "POST" })
-  if (head.status !== 200 || (await head.text()) !== "" || post.status !== 405) {
+  const docs = new URL("/docs", url)
+  const head = await probe(
+    docs,
+    async (response) => response.status === 200 && (await response.text()) === "",
+    { method: "HEAD" }
+  )
+  const post = await probe(docs, (response) => response.status, { method: "POST" })
+  if (!head || post !== 405) {
     throw new Error("Native asset method admission changed")
   }
   // Observe the actual provider state; never maintain a parallel binding forest.
