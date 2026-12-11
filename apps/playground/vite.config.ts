@@ -60,13 +60,13 @@ export default defineConfig((environment) => {
       lib: {
         entry: resolve(import.meta.dirname, entry),
         formats: ["es"],
-        fileName: name
+        fileName: name,
+        cssFileName: fixture || browser ? name : "Jobs"
       },
       cssCodeSplit: false,
       rolldownOptions: {
         output: {
           entryFileNames: `${name}.js`,
-          assetFileNames: "Jobs.[ext]",
           codeSplitting: false
         }
       }
