@@ -31,27 +31,30 @@ export interface Options {
   readonly operationTimeout: Duration.Duration
 }
 
-const controls = <A, E, R>(
-  effect: Effect.Effect<A, E | SqlError, R>
-): Effect.Effect<A, E | PostgreSqlFailure, R> =>
-  effect.pipe(
-    Effect.catchCause((cause) =>
-      Effect.failCause(
-        Cause.fromReasons<E | PostgreSqlFailure>(
-          cause.reasons.flatMap<Cause.Reason<E | PostgreSqlFailure>>((reason) => {
-            if (
-              (Cause.isFailReason(reason) && isSqlError(reason.error)) ||
-              (Cause.isDieReason(reason) && isSqlError(reason.defect))
-            ) {
-              return Cause.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
-                .reasons
-            }
-            return [reason as Cause.Reason<E>]
-          })
-        )
-      )
-    )
+// The pinned clients consume the command tag internally. These exact diagnostics
+// are emitted only by their checked COMMIT path when PostgreSQL replies ROLLBACK.
+// Neither ordinary SQLSTATE failures at COMMIT nor subsequent cleanup prove this.
+const acknowledgedCommitRollback = (driver: unknown, error: SqlError) => {
+  const reason = error.reason
+  if (
+    reason._tag !== "UnknownError" ||
+    !(reason.cause instanceof Error) ||
+    Object.getPrototypeOf(reason.cause) !== Error.prototype
+  ) {
+    return false
+  }
+  return (
+    (driver === "pg" &&
+      reason.operation === "commit" &&
+      reason.message === "PgClient: COMMIT rolled back an aborted transaction" &&
+      reason.cause.message === "COMMIT rolled back an aborted transaction") ||
+    (driver === "drizzle-postgres" &&
+      reason.operation === "transaction" &&
+      reason.message ===
+        "COMMIT rolled back the transaction, because a statement in it failed earlier and its error was caught. Nothing in the transaction was saved." &&
+      reason.cause.message === reason.message)
   )
+}
 
 /** Construct an adapter without borrowing connections or reading keys/env.
  * Ambient enqueue resolves this client's transactionService, with no fallback.
@@ -67,6 +70,7 @@ export const make = (options: Options): ApplicationAdapter => {
     throw new PostgreSqlConfigurationError({ field: "operationTimeout" })
   }
   const { client } = options
+  const driver = "driver" in client ? client.driver : undefined
   // Protect the native transaction and its direct transaction-control spans. Restore the host tracer
   // inside the callback: application spans retain their own failure semantics.
   // Controls still see the original Exit, including rollback/release failures.
@@ -130,48 +134,76 @@ export const make = (options: Options): ApplicationAdapter => {
           return protectedSpan
         }
       })
-      // Effect 4.1 promotes body Fail reasons to Die if a native finalizer fails.
-      // Capture the original body cause once, then restore only an exact matching
-      // prefix; preserve every additional control/release reason without replay.
-      let bodyCause: Cause.Cause<E> | undefined
-      return yield* client
+      // Capture the callback Exit before native controls and release can combine
+      // it with their own reasons. Keep the driver's interruptibility; project
+      // the settled cause under the mask even when the caller has interrupted.
+      let bodyExit: Exit.Exit<A, E> | undefined
+      const transaction = client
         .withTransaction(
           body.pipe(
-            Effect.tapCause((cause) =>
+            Effect.onExit((exit) =>
               Effect.sync(() => {
-                bodyCause = cause
+                bodyExit = exit
               })
             ),
             Effect.withTracer(host)
           )
         )
-        .pipe(
-          Effect.withTracer(tracer),
+        .pipe(Effect.withTracer(tracer))
+      return yield* Effect.uninterruptibleMask((restore) =>
+        restore(transaction).pipe(
           Effect.catchCause((cause) => {
-            const original = bodyCause
-            if (
-              original !== undefined &&
-              original.reasons.length <= cause.reasons.length &&
-              original.reasons.every((reason, index) => {
-                const current = cause.reasons[index]!
-                return (
-                  reason === current ||
-                  (Cause.isFailReason(reason) &&
-                    Cause.isDieReason(current) &&
-                    reason.error === current.defect)
+            const original =
+              bodyExit && Exit.isFailure(bodyExit) ? bodyExit.cause.reasons : []
+            // Effect 4.1 can promote a body Fail to Die when a finalizer dies.
+            const isBodyReason = (
+              reason: Cause.Reason<E>,
+              current: Cause.Reason<E | SqlError> | undefined
+            ) =>
+              reason === current ||
+              (current !== undefined &&
+                Cause.isFailReason(reason) &&
+                Cause.isDieReason(current) &&
+                reason.error === current.defect)
+            const hasBodyPrefix = original.every((reason, index) =>
+              isBodyReason(reason, cause.reasons[index])
+            )
+            // Combining with a finalizer can also deduplicate original reasons.
+            const lifecycle = hasBodyPrefix
+              ? cause.reasons.slice(original.length)
+              : cause.reasons.filter(
+                  (reason) =>
+                    !original.some((bodyReason) => isBodyReason(bodyReason, reason))
                 )
-              })
-            ) {
-              return Effect.failCause(
-                Cause.fromReasons<E | SqlError>([
-                  ...original.reasons,
-                  ...cause.reasons.slice(original.reasons.length)
-                ])
-              )
-            }
-            return Effect.failCause(cause)
+            return Effect.failCause(
+              Cause.fromReasons<E | PostgreSqlFailure>([
+                ...original,
+                ...lifecycle.map((reason, index): Cause.Reason<E | PostgreSqlFailure> => {
+                  const error = Cause.isFailReason(reason)
+                    ? reason.error
+                    : Cause.isDieReason(reason)
+                      ? reason.defect
+                      : undefined
+                  if (!isSqlError(error)) {
+                    return reason as Cause.Reason<E>
+                  }
+                  const rolledBack =
+                    index === 0 &&
+                    bodyExit !== undefined &&
+                    Exit.isSuccess(bodyExit) &&
+                    Cause.isFailReason(reason) &&
+                    acknowledgedCommitRollback(driver, error)
+                  return Cause.makeFailReason(
+                    new PostgreSqlFailure({
+                      commitKnowledge: rolledBack ? "NotCommitted" : "Unknown"
+                    })
+                  )
+                })
+              ])
+            )
           })
         )
+      )
     })
   const ambient: Effect.Effect<TransactionQuery, PostgreSqlError> = Effect.gen(
     function* () {
@@ -202,7 +234,15 @@ export const make = (options: Options): ApplicationAdapter => {
                 Effect.failCause(
                   Cause.map(
                     cause,
-                    () => new PostgreSqlFailure({ commitKnowledge: "NotCommitted" })
+                    (error) =>
+                      new PostgreSqlFailure({
+                        commitKnowledge:
+                          error.reason._tag === "ConnectionError" ||
+                          error.reason._tag === "StatementTimeoutError" ||
+                          error.reason._tag === "LockTimeoutError"
+                            ? "Unknown"
+                            : "NotCommitted"
+                      })
                   )
                 )
               ),
@@ -220,7 +260,7 @@ export const make = (options: Options): ApplicationAdapter => {
     Effect.gen(function* () {
       const active = yield* Effect.serviceOption(client.transactionService)
       const run = Effect.flatMap(ambient, (query) => Effect.suspend(() => body(query)))
-      return yield* Option.isSome(active) ? run : controls(ownedNative(run))
+      return yield* Option.isSome(active) ? run : ownedNative(run)
     })
   return {
     ambient,
@@ -234,16 +274,14 @@ export const make = (options: Options): ApplicationAdapter => {
         if (Option.isSome(active)) {
           return yield* new PostgreSqlInvalidHandle({ reason: "active-transaction" })
         }
-        return yield* controls(
-          ownedNative(
-            Effect.flatMap(ambient, (query) =>
-              Effect.suspend(() => body(query)).pipe(
-                Effect.timeoutOrElse({
-                  duration: operationTimeoutMillis,
-                  orElse: () =>
-                    Effect.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
-                })
-              )
+        return yield* ownedNative(
+          Effect.flatMap(ambient, (query) =>
+            Effect.suspend(() => body(query)).pipe(
+              Effect.timeoutOrElse({
+                duration: operationTimeoutMillis,
+                orElse: () =>
+                  Effect.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
+              })
             )
           )
         )
