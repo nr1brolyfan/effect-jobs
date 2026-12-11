@@ -40,7 +40,7 @@ try {
   })
   assert.equal(mutation.status, 404)
   console.log(
-    "PASS: actual workerd /docs without DB; hosted private routes and demo mutations denied"
+    "PASS: local workerd serves docs without a database and denies private routes and demo mutations"
   )
 } finally {
   await local.mf.dispose()

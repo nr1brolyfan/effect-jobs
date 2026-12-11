@@ -108,16 +108,17 @@ const workerSetup = Effect.gen(function* () {
     Layer.provide(HandlerLayer),
     Layer.provide(Layer.succeed(JobStorage.JobStorage, jobs.storage))
   )
+  const workerContext = yield* Layer.build(WorkerLayer)
   const processJobs = JobWorker.drain(OrdersQueue, {
     maxJobs: 20,
     recoveryLimit: 20
-  }).pipe(Effect.provide(WorkerLayer))
+  }).pipe(Effect.provide(workerContext))
   // #endregion execution
 
   return processJobs
 })
 
-// The caller explicitly evaluates placeOrder or processJobs.
+// The host keeps this scope open while evaluating placeOrder and processJobs.
 export const example = Effect.gen(function* () {
   const { placeOrder, rollbackOrder } = yield* apiSetup
   const processJobs = yield* workerSetup

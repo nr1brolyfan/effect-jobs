@@ -63,9 +63,10 @@ export const execution = `const WorkerLayer = JobWorker.layer(OrdersJobApi, {
   Layer.provide(HandlerLayer),
   Layer.provide(Layer.succeed(JobStorage.JobStorage, jobs.storage))
 )
+const workerContext = yield* Layer.build(WorkerLayer)
 const processJobs = JobWorker.drain(OrdersQueue, {
   maxJobs: 20, recoveryLimit: 20
-}).pipe(Effect.provide(WorkerLayer))`
+}).pipe(Effect.provide(workerContext))`
 
 const setupImport = 'import { orderJobDefinitions } from "./shared/jobs/orders.js"'
 

@@ -27,7 +27,12 @@ registerPlaybackHost("job-visual")
 interface Props {
   readonly variant: Variant
 }
-const playbackAtom = Atom.make({ step: 0, mode: "commit" as Outcome, playing: false })
+const playbackAtom = Atom.make({
+  step: 0,
+  mode: "commit" as Outcome,
+  playing: false,
+  revision: 0
+})
 const icons = {
   client: AppWindow,
   api: Braces,
@@ -55,10 +60,22 @@ function Icon(props: { readonly name: keyof typeof icons }) {
 function Illustration(props: Props) {
   const root = useRef<HTMLElement>(null)
   const [playback, setPlayback] = useAtom(playbackAtom)
+  const reset = (mode: Outcome) =>
+    setPlayback((current) => ({
+      step: 0,
+      mode,
+      playing: false,
+      revision: current.revision + 1
+    }))
   const environment = useVisibility(
     root,
-    () => setPlayback({ step: 0, mode: "commit", playing: false }),
-    () => setPlayback((current) => ({ ...current, playing: false }))
+    () => reset("commit"),
+    () =>
+      setPlayback((current) => ({
+        ...current,
+        playing: false,
+        revision: current.revision + 1
+      }))
   )
   const isOverview = props.variant === "overview"
   const isTransaction = props.variant === "transaction"
@@ -72,7 +89,6 @@ function Illustration(props: Props) {
   )
   const connections = connectionMap[props.variant]
   const enabled = props.variant !== "transaction" || playback.mode !== "rollback"
-  const reset = (mode: Outcome) => setPlayback({ step: 0, mode, playing: false })
   const step = () =>
     setPlayback((current) => ({
       ...current,
@@ -88,9 +104,12 @@ function Illustration(props: Props) {
   useGeometry(
     root,
     connections,
-    playback.step,
-    enabled,
-    playback.playing && environment.visible && !environment.reduced,
+    {
+      step: playback.step,
+      revision: playback.revision,
+      enabled,
+      running: playback.playing && environment.visible && !environment.reduced
+    },
     () =>
       setPlayback((current) => {
         const next = Math.min(maximum(props.variant), current.step + 1)

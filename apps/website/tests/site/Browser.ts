@@ -31,10 +31,11 @@ const server = createServer(async (request, response) => {
   response.end(Buffer.from(await result.arrayBuffer()))
 })
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
-const browser = await chromium.launch({ headless: true })
-const origin = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`
+let browser: import("@playwright/test").Browser | undefined
 const failures: string[] = []
 try {
+  const origin = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`
+  browser = await chromium.launch({ headless: true })
   // Parse the built artifact in Chromium: invalid paragraphs are repaired before
   // selectors run, so child structure (not `p p`) is the regression oracle.
   const artifactAudit = []
@@ -688,8 +689,11 @@ try {
   )
   throw error
 } finally {
-  await browser.close()
-  await new Promise<void>((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
+  try {
+    await browser?.close()
+  } finally {
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done()))
+    )
+  }
 }
