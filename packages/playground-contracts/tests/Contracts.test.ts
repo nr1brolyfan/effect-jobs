@@ -1,9 +1,22 @@
 import { describe, expect, it } from "vitest"
 import { Context, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { JobDetail, JobPage, ListJobs } from "../src/Jobs.js"
+import { JobId } from "effect-jobs/JobId"
+import {
+  JobDetail,
+  JobPage,
+  ListJobs,
+  type JobHistory,
+  type JobRelatedPage
+} from "../src/Jobs.js"
 import { ResetResult, ScenarioCommand, ScenarioResult } from "../src/Scenarios.js"
-import { Changes, JobsRead, Scenarios, toPublicError } from "../src/Services.js"
+import {
+  Changes,
+  JobsRead,
+  type PlaygroundError,
+  Scenarios,
+  toPublicError
+} from "../src/Services.js"
 import * as Fixtures from "../src/Fixtures.js"
 import * as MockLayer from "../src/MockLayer.js"
 import { ScenarioDefinitions, ScenarioDefinitionsLayer } from "../src/Definitions.js"
@@ -176,6 +189,90 @@ describe("frozen playground boundaries", () => {
       reconcile: true,
       hints: []
     })
+  })
+  it("uses the problem view for problem-only filters, retaining global stats", async () => {
+    await run(
+      Effect.gen(function* () {
+        const read = yield* JobsRead
+        for (const filters of [
+          { resolution: "Open" },
+          { needsAttention: true }
+        ] as const) {
+          const query = { ...request, filters, limit: 1 }
+          expect((yield* read.list(access, query).pipe(Effect.flip)).code).toBe(
+            "invalid-request"
+          )
+          expect(yield* read.problems(access, query)).toEqual({
+            ...Fixtures.page,
+            items: [],
+            filteredTotal: 0
+          })
+        }
+        for (const query of [
+          { ...request, limit: 0 },
+          { ...request, cursor: Fixtures.detail.job.jobId },
+          { ...request, filters: { state: "Completed" as const, unknown: true } }
+        ]) {
+          expect((yield* read.problems(access, query).pipe(Effect.flip)).code).toBe(
+            "invalid-request"
+          )
+        }
+        expect(yield* read.list(access, { ...request, limit: 1 })).toEqual(Fixtures.page)
+      })
+    )
+  })
+  it("validates and scopes retained history and related first pages", async () => {
+    await run(
+      Effect.gen(function* () {
+        const read = yield* JobsRead
+        const query = {
+          sandbox: request.sandbox,
+          jobId: Fixtures.detail.job.jobId,
+          limit: 1
+        }
+        const history = yield* read.history(access, query)
+        expect(history).toEqual({
+          coverage: "RetainedFacts",
+          attempts: null,
+          items: [
+            {
+              _tag: "Snapshot",
+              job: Fixtures.detail.job,
+              observedAt: Fixtures.detail.job.updatedAt
+            }
+          ],
+          nextCursor: null
+        })
+        expect(history).toEqual(
+          (yield* read.detail(access, {
+            sandbox: query.sandbox,
+            jobId: query.jobId
+          })).history
+        )
+        expect(yield* read.related(access, query)).toEqual({
+          items: [],
+          nextCursor: null
+        })
+        const missing = Schema.decodeUnknownSync(JobId)("missing")
+        for (const subread of [read.history, read.related]) {
+          for (const [input, context, code] of [
+            [{ ...query, jobId: missing }, access, "not-found"],
+            [
+              { ...query, sandbox: { ...query.sandbox, generation: 2 } },
+              access,
+              "stale-generation"
+            ],
+            [query, { sandbox: { ...access.sandbox, expiresAt: 0 } }, "sandbox-expired"],
+            [{ ...query, limit: 51 }, access, "invalid-request"],
+            [{ ...query, cursor: query.jobId }, access, "invalid-request"]
+          ] as const) {
+            const result: Effect.Effect<JobHistory | JobRelatedPage, PlaygroundError> =
+              subread(context, input)
+            expect((yield* result.pipe(Effect.flip)).code).toBe(code)
+          }
+        }
+      })
+    )
   })
   it("rejects foreign sandboxes, stale generations and expiry at equality", async () => {
     const foreign = Schema.decodeUnknownSync(ListJobs)({

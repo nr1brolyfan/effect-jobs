@@ -50,14 +50,20 @@ export const page = Schema.decodeUnknownSync(JobPage)(
   },
   { onExcessProperty: "error" }
 )
+const job = page.items[0]!
 export const detail = Schema.decodeUnknownSync(JobDetail)(
   {
     sandbox: sandbox.ref,
-    job: page.items[0],
+    job,
     createdAt: null,
     payload: { _tag: "Unavailable", reason: "not-stored" },
     result: { _tag: "Unavailable", reason: "not-stored" },
-    history: { coverage: "RetainedFacts", attempts: null, items: [], nextCursor: null },
+    history: {
+      coverage: "RetainedFacts",
+      attempts: null,
+      items: [{ _tag: "Snapshot", job, observedAt: job.updatedAt }],
+      nextCursor: null
+    },
     provider: null,
     lineage: null,
     problem: null,
