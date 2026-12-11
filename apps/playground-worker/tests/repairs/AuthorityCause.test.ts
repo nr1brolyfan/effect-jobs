@@ -13,6 +13,9 @@ import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import * as Authority from "../../src/persistence/authority/PostgreSqlAuthority.js"
+import * as OperatorTransactions from "../../src/persistence/authority/PostgreSqlOperatorTransactions.js"
+import * as RepairTransactions from "../../src/persistence/authority/PostgreSqlRepairTransactions.js"
+import { CommandTransactionFailure } from "../../src/persistence/commands/Transactions.js"
 import * as Documents from "../../src/scenarios/PrivateDocument.js"
 import { Application } from "../../src/server/Services.js"
 import * as Http from "../../src/server/HttpApplication.js"
@@ -81,11 +84,46 @@ const fixture = (
       Effect.provide(Layer.mock(JobEnqueue, {})),
       Effect.provide(Documents.keysLayer)
     )
-    return { authority: services.authority, statements }
+    return { authority: services.authority, sql, statements }
   })
 
 const operations = ["issue", "describe", "authenticate"] as const
 const access = { sandbox: Fixtures.sandbox }
+
+describe.each(["operator", "repair"] as const)("%s receipt transaction", (kind) => {
+  const defect = Cause.die({ reason: "sql fixture defect" })
+  const interrupted = Cause.interrupt(41)
+
+  it.each([defect, interrupted])("preserves mixed SQL failure reasons", async (other) => {
+    await runPromise(
+      Effect.gen(function* () {
+        const db = yield* fixture(Cause.combine(Cause.fail(sqlFailure()), other))
+        const request = { sandbox: Fixtures.sandbox.ref, requestId: "receipt-probe" }
+        const result = yield* Effect.gen(function* () {
+          if (kind === "operator") {
+            const transactions = yield* OperatorTransactions.make("authority_cause")
+            return yield* transactions.lookup(access, request).pipe(Effect.asVoid)
+          }
+          const transactions = yield* RepairTransactions.make("authority_cause")
+          return yield* transactions.lookup(access, request, "Repair").pipe(Effect.asVoid)
+        }).pipe(Effect.provideService(SqlClient.SqlClient, db.sql), Effect.exit)
+        expect(Exit.isFailure(result)).toBe(true)
+        if (Exit.isFailure(result)) {
+          expect(result.cause.reasons).toEqual([
+            Cause.makeFailReason(
+              new CommandTransactionFailure({ commitKnowledge: "Unknown" })
+            ),
+            ...other.reasons
+          ])
+          expect(result.cause.reasons[1]).toBe(other.reasons[0])
+        }
+        expect(db.statements.filter((text) => text === "BEGIN")).toHaveLength(1)
+        expect(db.statements.filter((text) => text === "ROLLBACK")).toHaveLength(1)
+        expect(db.statements).not.toContain("COMMIT")
+      })
+    )
+  })
+})
 
 describe("authority preserves bounded native failure reasons", () => {
   it("preserves expected domain codes together with rollback defects", async () => {
