@@ -14,7 +14,11 @@ export const layer = Layer.effect(
       send: (message) =>
         db
           .insert(syntheticMail)
-          .values(message)
+          .values({
+            deliveryKey: message.deliveryKey,
+            subject: message.subject,
+            body: message.body
+          })
           .onConflictDoNothing({ target: syntheticMail.deliveryKey })
           .pipe(
             Effect.asVoid,

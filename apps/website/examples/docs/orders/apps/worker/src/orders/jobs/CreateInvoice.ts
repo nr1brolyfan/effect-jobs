@@ -1,6 +1,6 @@
 // Native SQL APIs are intentionally pinned to Effect 4.1.3 by this checked example.
 // @effect-diagnostics unstableApiUsage:off
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Match } from "effect"
 import * as PgClient from "@effect/sql-pg/PgClient"
 import { eq } from "drizzle-orm"
 import * as Group from "effect-jobs/JobGroup"
@@ -11,10 +11,12 @@ import { invoices, orders } from "#database/schema"
 import { OrderJobs } from "#orders/contracts/jobs"
 
 import { WorkerDefinitions } from "#worker/orders/Definitions"
+import { classifyInvoiceQueryFailure } from "#worker/orders/jobs/InvoiceQueryFailure"
 
 const Codes = FailureCode.define({
   missing: "invoice_order_missing",
-  conflict: "invoice_handoff_conflict"
+  conflict: "invoice_handoff_conflict",
+  rejected: "invoice_handoff_rejected"
 })
 
 // #region handoff
@@ -71,22 +73,30 @@ export const InvoiceHandlerLayer = Layer.unwrap(
         Effect.fn("Orders.createInvoice")(function* (input) {
           // SQL control/commit failures are conservatively uncertain, never safe-retried.
           yield* createInvoice(input.payload.orderId).pipe(
-            Effect.catchTags({
-              EffectDrizzleQueryError: () => Effect.fail(JobFailures.OutcomeUnknown()),
-              JobsTransactionClosed: () => Effect.fail(JobFailures.OutcomeUnknown()),
-              InvalidOperationId: () =>
-                Effect.fail(JobFailures.Isolate({ code: Codes.conflict })),
-              JobPolicyIncompatible: () =>
-                Effect.fail(JobFailures.Isolate({ code: Codes.conflict })),
-              InvalidJobInput: () =>
-                Effect.fail(JobFailures.Isolate({ code: Codes.conflict })),
-              JobPayloadCodecError: () =>
-                Effect.fail(JobFailures.Isolate({ code: Codes.conflict })),
-              SqlError: () => Effect.fail(JobFailures.OutcomeUnknown()),
-              JobPersistenceError: () => Effect.fail(JobFailures.OutcomeUnknown()),
-              JobIntegrityConflict: () =>
-                Effect.fail(JobFailures.Isolate({ code: Codes.conflict }))
-            })
+            Effect.mapError((error) =>
+              Match.value(error).pipe(
+                Match.tagsExhaustive({
+                  // Only body queries carry Drizzle's wrapper. Native control or
+                  // cleanup failures must never be treated as that body rejection.
+                  EffectDrizzleQueryError: (failure) =>
+                    classifyInvoiceQueryFailure(failure.cause) === "permanent"
+                      ? JobFailures.Isolate({ code: Codes.rejected })
+                      : JobFailures.OutcomeUnknown(),
+                  JobsTransactionClosed: JobFailures.OutcomeUnknown,
+                  InvalidOperationId: () => JobFailures.Isolate({ code: Codes.conflict }),
+                  JobPolicyIncompatible: () =>
+                    JobFailures.Isolate({ code: Codes.conflict }),
+                  InvalidJobInput: () => JobFailures.Isolate({ code: Codes.conflict }),
+                  JobPayloadCodecError: () =>
+                    JobFailures.Isolate({ code: Codes.conflict }),
+                  SqlError: JobFailures.OutcomeUnknown,
+                  JobPersistenceError: JobFailures.OutcomeUnknown,
+                  JobIntegrityConflict: () =>
+                    JobFailures.Isolate({ code: Codes.conflict }),
+                  Isolate: (failure) => failure
+                })
+              )
+            )
           )
         })
       )

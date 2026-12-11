@@ -8,12 +8,20 @@ import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
 import * as JobWorker from "effect-jobs/JobWorker"
 import * as JobStorage from "effect-jobs/JobStorage"
 import * as JobPolling from "effect-jobs/JobPolling"
+import * as JobApi from "effect-jobs/JobApi"
 import { PersistenceLayer } from "#database/Database"
 import { OrderJobs, OrderJobsLayer, OrdersQueue } from "#orders/contracts/jobs"
+import {
+  InvoiceDeliveryJobs,
+  InvoiceDeliveryJobsLayer
+} from "#orders/contracts/invoice-delivery"
 import { WorkerDefinitionsLayer } from "#worker/orders/Definitions"
 import { ConfirmationHandlerLayer } from "#worker/orders/jobs/SendConfirmation"
 import { InvoiceHandlerLayer } from "#worker/orders/jobs/CreateInvoice"
-import { InvoiceDeliveryHandlerLayer } from "#worker/orders/jobs/SendInvoice"
+import {
+  InvoiceDeliveryHandlerLayer,
+  RecipientDeliveryHandlerLayer
+} from "#worker/orders/jobs/SendInvoice"
 import * as SyntheticMail from "#worker/orders/SyntheticMail"
 
 // #region confirmation-composition
@@ -44,15 +52,20 @@ export const drainConfirmations = JobWorker.drain(OrdersQueue, {
 export const WorkerLayer = Layer.unwrap(
   Effect.gen(function* () {
     const { ApplicationJobs } = yield* OrderJobs
+    const { RecipientDeliveryJobs } = yield* InvoiceDeliveryJobs
     const jobs = yield* PostgreSqlJobs.PostgreSqlJobs
+    const catalog = yield* Effect.succeed(ApplicationJobs).pipe(
+      JobApi.addGroup(RecipientDeliveryJobs)
+    )
 
-    return JobWorker.layer(ApplicationJobs, {
+    return JobWorker.layer(catalog, {
       queues: [{ queue: OrdersQueue, concurrency: 2 }]
     }).pipe(
       Layer.provide([
         ConfirmationHandlerLayer,
         InvoiceHandlerLayer,
-        InvoiceDeliveryHandlerLayer
+        InvoiceDeliveryHandlerLayer,
+        RecipientDeliveryHandlerLayer
       ]),
       Layer.provide(SyntheticMail.layer),
       Layer.provide(Layer.succeed(JobStorage.JobStorage, jobs.storage))
@@ -83,7 +96,7 @@ export const pollOrders = Effect.never.pipe(
 export const WorkerApplicationLayer = Layer.mergeAll(
   PersistenceLayer,
   WorkerDefinitionsLayer
-).pipe(Layer.provideMerge(OrderJobsLayer))
+).pipe(Layer.provideMerge(Layer.mergeAll(OrderJobsLayer, InvoiceDeliveryJobsLayer)))
 
 const ClientLayer = PgClient.layerConfig({
   url: Config.Redacted("DATABASE_URL"),

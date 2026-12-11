@@ -13,6 +13,7 @@ export class TransactionalEmails extends Context.Service<
       readonly deliveryKey: string
       readonly subject: string
       readonly body: string
+      readonly recipient?: string | undefined
     }) => Effect.Effect<void, EmailBusy | EmailUncertain>
   }
 >()("worker/orders/TransactionalEmails") {}
