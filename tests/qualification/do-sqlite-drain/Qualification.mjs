@@ -101,7 +101,9 @@ const registerPackedBoundaryTests = () => {
     const deadline = performance.now() + deadlineMs
     do {
       const due = await request("GET", "/flow/due")
-      if (due.some((job) => job.jobId === jobId)) return
+      if (due.some((job) => job.jobId === jobId)) {
+        return
+      }
       await delay(15)
     } while (performance.now() < deadline)
     assert.fail(`SQLite did not observe job ${jobId} as due`)

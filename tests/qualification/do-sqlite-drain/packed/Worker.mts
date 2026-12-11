@@ -171,10 +171,13 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
         const ordinal = barriers.length + 1
         const dropped = drops.includes(ordinal)
         const { calls } = storage.sql.exec("SELECT COUNT(*) AS calls FROM calls").one()
-        if (typeof calls !== "number") throw new Error("expected call count")
+        if (typeof calls !== "number") {
+          throw new Error("expected call count")
+        }
         barriers.push({ ordinal, calls, dropped })
-        if (dropped)
+        if (dropped) {
           throw new Error("fixture loses the acknowledgement after storage.sync")
+        }
       }
     }
     return reply(

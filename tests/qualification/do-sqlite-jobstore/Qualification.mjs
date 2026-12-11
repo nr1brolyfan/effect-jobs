@@ -824,7 +824,9 @@ test("a bounded recovery batch isolates corrupt expired metadata and recovers it
       seed(host, "recovery-healthy"),
       seed(host, "recovery-future")
     ])
-    for (const _id of ids) await claim(host, requestFor())
+    for (const _id of ids) {
+      await claim(host, requestFor())
+    }
     assert.equal(await host.call("/fixture-corrupt-policy", ids[0]), ids[0])
     const { count } = await host.call("/fixture-recover-at-boundary", ids)
     assert.equal(count, 2)
