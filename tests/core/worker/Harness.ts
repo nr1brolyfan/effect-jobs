@@ -141,7 +141,10 @@ export const harness = (
     finalize: (request) =>
       atomic((now) => {
         calls.finalizations.push(request)
-        const row = rows.find((row) => row.snapshot.jobId === request.ownership.jobId)!
+        const row = rows.find((row) => row.snapshot.jobId === request.ownership.jobId)
+        if (row === undefined || !snapshotEquals(row.snapshot, request.before)) {
+          return false
+        }
         const next = Lifecycle.finalize(
           row.snapshot,
           request.ownership,
@@ -163,9 +166,14 @@ export const harness = (
     reconcileFinalization: (request) =>
       atomic((now) => {
         calls.finalizationReconciliations.push(request)
-        const row = rows.find((row) => row.snapshot.jobId === request.ownership.jobId)!
+        const row = rows.find((row) => row.snapshot.jobId === request.ownership.jobId)
+        if (row === undefined) {
+          return FinalizationReconciliation.OwnershipLost()
+        }
         if (Lifecycle.isOwned(row.snapshot, request.ownership, now)) {
-          return FinalizationReconciliation.StillOwned()
+          return snapshotEquals(row.snapshot, request.before)
+            ? FinalizationReconciliation.StillOwned()
+            : FinalizationReconciliation.OwnershipLost()
         }
         const expected = Lifecycle.finalize(
           request.before,

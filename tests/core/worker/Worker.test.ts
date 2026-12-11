@@ -33,12 +33,13 @@ import { WorkerCapability } from "../../../src/internal/worker/Capability.js"
 import { withJoinedTransaction } from "../../../src/internal/JobTransaction.js"
 import { EnqueueResult } from "../../../src/JobContract.js"
 import { JobId } from "../../../src/JobId.js"
+import { JobFinalizations } from "../../../src/JobLifecycle.js"
 import {
   ClaimReconciliation,
   ClaimResult,
   FinalizationReconciliation,
   FinalizationResult,
-  type JobOwnershipLost
+  JobOwnershipLost
 } from "../../../src/JobStore.js"
 import { harness, policy } from "./Harness.js"
 import type { PreparedJob, HandlerInput } from "../../../src/JobContract.js"
@@ -180,6 +181,11 @@ for (const [name, failure, state] of [
         const row = test.rows[0]!.snapshot
         assert.equal(row.state, state)
         assert.equal(row.finalizedAttempts, name === "unknown" ? 0 : 1)
+        assert.equal(row.lastFailureCode, "code" in failure ? failure.code : null)
+        assert.deepEqual(
+          test.calls.finalizations.map((request) => request.finalization),
+          "code" in failure ? [failure] : []
+        )
         if (name === "retry") {
           assert.equal(row.availableAt - row.updatedAt, 5_000)
         }
@@ -236,10 +242,20 @@ for (const [name, outcome] of [
     await run(
       Effect.gen(function* () {
         const test = yield* seed()
-        const worker = yield* make(test.store, () => outcome)
+        let invocations = 0
+        const worker = yield* make(test.store, () =>
+          Effect.sync(() => {
+            invocations++
+          }).pipe(Effect.andThen(outcome))
+        )
         yield* drain(consumer(1)).pipe(Effect.provideService(Worker.JobWorker, worker))
+        assert.equal(invocations, 1)
+        assert.equal(test.calls.claims.length, 1)
         assert.equal(test.rows[0]!.snapshot.state, "Active")
+        assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 0)
+        assert.equal(test.rows[0]!.snapshot.lastFailureCode, null)
         assert.equal(test.calls.finalizations.length, 0)
+        assert.equal(test.calls.finalizationReconciliations.length, 0)
         assert.equal(test.calls.releases, 0)
       })
     )
@@ -428,6 +444,55 @@ it("reconciles response-lost applied writes with original ownership and exact tr
       assert.equal(test.calls.finalizations.length, 1)
       assert.equal(test.calls.finalizationReconciliations.length, 1)
       assert.equal(handlers, 1)
+      assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 1)
+    })
+  )
+})
+
+it("fences stale finalization snapshots even when the lease still matches", async () => {
+  await run(
+    Effect.gen(function* () {
+      const test = yield* seed()
+      const claimed = yield* test.store.claim({
+        queue: queue.name,
+        supportedCatalog: [definition.catalog],
+        leaseToken: "dead-beef"
+      })
+      assert.equal(claimed._tag, "Claimed")
+      const { snapshot, ownership } = claimed.claim
+      const request = {
+        before: snapshot,
+        ownership,
+        finalization: JobFinalizations.Complete()
+      }
+      const stale = {
+        ...request,
+        before: { ...snapshot, availableAt: snapshot.availableAt - 1 }
+      }
+      const exit = yield* Effect.exit(test.store.finalize(stale))
+      assert(Exit.isFailure(exit))
+      const [reason] = exit.cause.reasons
+      assert.equal(exit.cause.reasons.length, 1)
+      assert(reason !== undefined && Cause.isFailReason(reason))
+      assert(reason.error instanceof JobOwnershipLost)
+      assert.deepEqual(test.rows[0]!.snapshot, snapshot)
+      assert.deepEqual(
+        yield* test.store.reconcileFinalization(stale),
+        FinalizationReconciliation.OwnershipLost()
+      )
+      assert.deepEqual(
+        yield* test.store.reconcileFinalization(request),
+        FinalizationReconciliation.StillOwned()
+      )
+      assert.deepEqual(yield* test.store.finalize(request), FinalizationResult.Applied())
+      assert.deepEqual(
+        yield* test.store.reconcileFinalization(request),
+        FinalizationReconciliation.Applied()
+      )
+      assert.deepEqual(
+        yield* test.store.reconcileFinalization(stale),
+        FinalizationReconciliation.OwnershipLost()
+      )
       assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 1)
     })
   )
@@ -908,23 +973,59 @@ it("emits bounded logs, metrics attributes and spans without raw errors or durab
     Effect.gen(function* () {
       const test = yield* seed()
       const worker = yield* make(test.store, () => Effect.die("RAW_ERROR_SENTINEL"))
-      yield* drain(consumer(1)).pipe(
+      const metrics = yield* drain(consumer(1)).pipe(
+        Effect.andThen(Metric.snapshot),
         Effect.provideService(Worker.JobWorker, worker),
         Effect.provide(Logger.layer([logger])),
-        Effect.provideService(Tracer.Tracer, tracer)
+        Effect.provideService(Tracer.Tracer, tracer),
+        Effect.provideService(Metric.MetricRegistry, new Map()),
+        Effect.provideService(Metric.CurrentMetricAttributes, {
+          "request.id": "AMBIENT_METRIC_SENTINEL"
+        })
       )
-      const serialized = logs.join("\n") + inspect(spans)
+      const serialized =
+        logs.join("\n") +
+        inspect(
+          { spans, metrics },
+          {
+            depth: null,
+            maxArrayLength: null,
+            maxStringLength: null
+          }
+        )
       for (const secret of [
         "PAYLOAD_SENTINEL",
         "OPERATION_SENTINEL",
         "RAW_ERROR_SENTINEL",
+        "AMBIENT_METRIC_SENTINEL",
         test.calls.claims[0]!.leaseToken,
         test.rows[0]!.snapshot.jobId
       ]) {
         assert.equal(serialized.includes(secret), false)
       }
       assert.ok(logs.some((log) => log.includes('"jobs.cause_kind":"defect"')))
-      assert.ok(spans.every((span) => span.status._tag === "Ended"))
+      assert.equal(spans.filter((span) => span.name === "effect-jobs.execute").length, 1)
+      for (const span of spans) {
+        assert.equal(span.status._tag, "Ended")
+        assert.deepEqual(span.status.exit, Exit.void)
+      }
+      const handlerMetrics = metrics.filter(
+        (sample) =>
+          sample.id === "effect_jobs_operation_total" &&
+          sample.attributes?.["jobs.operation"] === "execute"
+      )
+      assert.equal(handlerMetrics.length, 1)
+      const [execution] = handlerMetrics
+      assert(execution?.type === "Counter")
+      assert.equal(execution.state.count, 1)
+      assert.deepEqual(execution.attributes, {
+        "jobs.operation": "execute",
+        "jobs.phase": "handler",
+        "jobs.outcome": "failure",
+        "jobs.result": "none",
+        "jobs.cause_kind": "defect",
+        "jobs.reason_count_bucket": "1"
+      })
       const allowed = new Set([
         "jobs.operation",
         "jobs.phase",
@@ -1054,8 +1155,12 @@ it("keeps one attempt deadline across handler, write and reconciliation", async 
       yield* TestClock.adjust(249)
       assert.equal(writes, 1)
       assert.equal(reconciles, 0)
+      assert.equal(fiber.pollUnsafe(), undefined)
       yield* TestClock.adjust(1)
-      yield* Fiber.join(fiber)
+      assert.deepEqual(
+        fiber.pollUnsafe(),
+        Exit.succeed({ _tag: "MoreWork", claimed: 1, recovered: 0 })
+      )
       assert.equal(test.rows[0]!.snapshot.state, "Active")
       yield* TestClock.adjust(500)
       assert.equal(writes, 1)
@@ -1139,20 +1244,50 @@ it("does not finalize a store-returned unsupported artifact even if that handler
     Effect.gen(function* () {
       const test = yield* seed()
       const prepared = test.rows[0]!.prepared as PreparedJob
-      test.rows[0]!.prepared = {
+      const unsupported = {
         ...prepared,
         catalog: { queue: queue.name, name: definition.name, version: 2 }
       }
       const registry = yield* JobRegistry
+      const invocations: string[] = []
       yield* registry.install({
-        catalog: { queue: queue.name, name: definition.name, version: 2 },
-        execute: () => Effect.die("must not dispatch")
+        catalog: unsupported.catalog,
+        execute: () =>
+          Effect.sync(() => {
+            invocations.push("unsupported")
+          }).pipe(Effect.andThen(Effect.die("must not dispatch")))
       })
-      const worker = yield* make(test.store)
-      yield* drain(consumer(1)).pipe(Effect.provideService(Worker.JobWorker, worker))
+      const worker = yield* make(
+        {
+          ...test.store,
+          claim: (request) =>
+            test.store.claim(request).pipe(
+              Effect.map((result) => {
+                assert.equal(result._tag, "Claimed")
+                return ClaimResult.Claimed({
+                  claim: { ...result.claim, prepared: unsupported }
+                })
+              })
+            )
+        },
+        () =>
+          Effect.sync(() => {
+            invocations.push("supported")
+          })
+      )
+      const result = yield* drain(consumer(1)).pipe(
+        Effect.provideService(Worker.JobWorker, worker)
+      )
+      assert.deepEqual(result, { _tag: "MoreWork", claimed: 1, recovered: 0 })
+      assert.deepEqual(
+        test.calls.claims.map((request) => request.supportedCatalog),
+        [[definition.catalog]]
+      )
+      assert.deepEqual(invocations, [])
       assert.equal(test.rows[0]!.snapshot.state, "Active")
       assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 0)
       assert.equal(test.calls.finalizations.length, 0)
+      assert.equal(test.calls.releases, 0)
     })
   )
 })
@@ -1233,22 +1368,24 @@ for (const boundary of ["validation", "handler", "finalization"] as const) {
           1,
           yield* Policy.make({ attemptTimeout: Duration.millis(50) })
         )
+        const entered = yield* Deferred.make<void>()
+        const hang = Deferred.succeed(entered, undefined).pipe(
+          Effect.andThen(Effect.never)
+        )
         let invoked = 0
         yield* Layer.build(
           definition.handlerLayer(
             () =>
               Effect.sync(() => {
                 invoked++
-              }).pipe(
-                Effect.andThen(boundary === "handler" ? Effect.never : Effect.void)
-              ),
-            boundary === "validation" ? () => Effect.never : Codec.decodeJobPayload
+              }).pipe(Effect.andThen(boundary === "handler" ? hang : Effect.void)),
+            boundary === "validation" ? () => hang : Codec.decodeJobPayload
           )
         )
         const worker = yield* Worker.make(
           {
             ...test.store,
-            ...(boundary === "finalization" ? { finalize: () => Effect.never } : {})
+            ...(boundary === "finalization" ? { finalize: () => hang } : {})
           },
           { catalog: [definition], operationResponseBudgetMillis: 100 }
         )
@@ -1256,9 +1393,14 @@ for (const boundary of ["validation", "handler", "finalization"] as const) {
           Effect.provideService(Worker.JobWorker, worker),
           Effect.forkChild
         )
-        yield* Effect.yieldNow
-        yield* TestClock.adjust(50)
-        yield* Fiber.join(fiber)
+        yield* Deferred.await(entered)
+        yield* TestClock.adjust(49)
+        assert.equal(fiber.pollUnsafe(), undefined)
+        yield* TestClock.adjust(1)
+        assert.deepEqual(
+          fiber.pollUnsafe(),
+          Exit.succeed({ _tag: "MoreWork", claimed: 1, recovered: 0 })
+        )
         assert.equal(invoked, boundary === "validation" ? 0 : 1)
         assert.equal(
           spans.filter((span) => span.name === "effect-jobs.invoke").length,

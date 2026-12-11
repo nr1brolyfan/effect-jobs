@@ -1,4 +1,5 @@
-import { Cause, Effect, Exit, Schema } from "effect"
+import assert from "node:assert/strict"
+import { Cause, Effect, Exit, Schema, SchemaGetter } from "effect"
 import { expect, test } from "vitest"
 import { makeOperators } from "../../../src/postgresql/internal/Operators.js"
 import {
@@ -7,13 +8,20 @@ import {
 } from "../../../src/postgresql/internal/Producer.js"
 import { JobOperatorExpected } from "../../../src/JobOperators.js"
 import { encodeJobPayload } from "../../../src/JobPayloadCodec.js"
+import { encrypted } from "../../../src/JobPayload.js"
 import { PostgreSqlInvalidHandle } from "../../../src/postgresql/PostgreSqlTransaction.js"
 import type {
   ApplicationAdapter,
   TransactionQuery
 } from "../../../src/postgresql/PostgreSqlTransaction.js"
 import { defaultPolicy, PersistedJobPolicy } from "../../../src/JobPolicy.js"
-import { DocumentKeys, EncryptedDocument, keys } from "../codec/EncryptedFixture.js"
+import {
+  Document,
+  DocumentEncryption,
+  DocumentKeys,
+  EncryptedDocument,
+  keys
+} from "../codec/EncryptedFixture.js"
 
 const expected = Schema.decodeSync(JobOperatorExpected)({
   jobId: "source",
@@ -59,22 +67,39 @@ const unavailable: ApplicationAdapter = {
 }
 const failure = <A, E>(exit: Exit.Exit<A, E>) =>
   Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : undefined
-const fixture = (source: Record<string, unknown> = row()) => {
+const expectRefusal = (
+  exit: Exit.Exit<unknown, unknown>,
+  tag: string,
+  reason: string
+) => {
+  assert(Exit.isFailure(exit))
+  expect(exit.cause.reasons).toMatchObject([
+    { _tag: "Fail", error: { _tag: tag, reason } }
+  ])
+}
+const fixture = (
+  source: Record<string, unknown> | null = row(),
+  events: string[] = []
+) => {
   const calls: Array<{ sql: string; values: ReadonlyArray<unknown> | undefined }> = []
   const query: TransactionQuery = {
     query: (sql, values) =>
       Effect.sync(() => {
         calls.push({ sql, values })
         if (sql.startsWith("SELECT *") || sql.startsWith("SELECT j.*")) {
-          return [source]
+          events.push("lock")
+          return source === null ? [] : [source]
         }
         if (sql.startsWith("SELECT floor")) {
+          events.push("DB time")
           return [{ now: "200" }]
         }
         if (sql.startsWith('INSERT INTO "jobs"')) {
+          events.push("insert job")
           return [{ id: values![0] }]
         }
         if (sql.startsWith('INSERT INTO "payloads"')) {
+          events.push("insert payload")
           return []
         }
         throw new Error("unexpected SQL")
@@ -94,6 +119,20 @@ const fixture = (source: Record<string, unknown> = row()) => {
 test.each(["unqualified-handle", "foreign-source", "inactive-handle"] as const)(
   "corrected redrive checks %s before preparing protected payload",
   async (reason) => {
+    let seals = 0
+    const payload = await Effect.runPromise(
+      encrypted({
+        schema: Document,
+        codec: {
+          ...DocumentEncryption,
+          seal: (value) =>
+            Effect.suspend(() => {
+              seals++
+              return DocumentEncryption.seal(value)
+            })
+        }
+      })
+    )
     const service = makeOperators(
       { ...unavailable, ambient: Effect.fail(new PostgreSqlInvalidHandle({ reason })) },
       '"jobs"',
@@ -103,13 +142,101 @@ test.each(["unqualified-handle", "foreign-source", "inactive-handle"] as const)(
     // Supply keys while checking the transaction error wins before codec work.
     const program = service
       .correctedRedrive(
-        { ...definition, payload: EncryptedDocument },
+        { ...definition, payload },
         { expected, producer, payload: { recipient: "fixture", total: 12n } }
       )
       .pipe(Effect.provideService(DocumentKeys, keys()))
-    expect(failure(await Effect.runPromiseExit(program))).toMatchObject({
-      value: { _tag: "PostgreSqlInvalidHandle", reason }
+    expectRefusal(await Effect.runPromiseExit(program), "PostgreSqlInvalidHandle", reason)
+    expect(seals).toBe(0)
+  }
+)
+
+test.each([
+  { reason: "not-found", source: null, request: { expected, producer } },
+  {
+    reason: "state-version-conflict",
+    source: { ...row(), lifecycle_version: 5 },
+    request: { expected, producer }
+  },
+  {
+    reason: "not-eligible",
+    source: { ...row(), state: "Completed" },
+    request: { expected: { ...expected, state: "Completed" as const }, producer }
+  },
+  {
+    reason: "invalid-artifact",
+    source: { ...row(), operation: "BAD" },
+    request: { expected, producer }
+  },
+  {
+    reason: "policy-incompatible",
+    source: {
+      ...row(),
+      policy: {
+        ...Schema.encodeSync(PersistedJobPolicy)(defaultPolicy),
+        leaseDurationMillis: defaultPolicy.attemptTimeoutMillis + 9
+      }
+    },
+    request: { expected, producer }
+  },
+  {
+    reason: "unsupported-catalog",
+    source: { ...row(), version: 2 },
+    request: { expected, producer }
+  },
+  {
+    reason: "invalid-input",
+    source: row(),
+    request: {
+      expected,
+      producer: { operation: "old", operationId: "source", slot: "old" }
+    }
+  },
+  { reason: null, source: row(), request: { expected, producer } }
+] as const)(
+  "corrected redrive locks and checks source authority before replacement codec: $reason",
+  async (scenario) => {
+    const events: string[] = []
+    const record = (phase: string) =>
+      SchemaGetter.transformEffect((value: string) =>
+        Effect.sync(() => {
+          events.push(phase)
+          return value
+        })
+      )
+    const payload = Schema.Struct({
+      value: Schema.String.pipe(
+        Schema.decodeTo(Schema.String, {
+          encode: record("encode"),
+          decode: record("decode")
+        })
+      )
     })
+    const { calls, service } = fixture(scenario.source, events)
+    const exit = await Effect.runPromiseExit(
+      service.correctedRedrive(
+        { ...definition, payload },
+        { ...scenario.request, payload: { value: "fixed" } }
+      )
+    )
+    expect(calls[0]).toEqual({
+      sql: 'SELECT * FROM "jobs" WHERE id=$1 FOR UPDATE',
+      values: [expected.jobId]
+    })
+    if (scenario.reason !== null) {
+      expectRefusal(exit, "JobOperatorRejected", scenario.reason)
+      expect(events).toEqual(["lock"])
+      return
+    }
+    expect(Exit.isSuccess(exit)).toBe(true)
+    expect(events).toEqual([
+      "lock",
+      "encode",
+      "decode",
+      "DB time",
+      "insert job",
+      "insert payload"
+    ])
   }
 )
 
