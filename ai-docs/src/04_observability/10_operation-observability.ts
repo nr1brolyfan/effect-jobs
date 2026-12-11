@@ -1,4 +1,3 @@
-import * as JobApi from "../../../src/JobApi.js"
 /**
  * Jobs operations already own safe terminal observations. The application owns
  * logger/tracer/exporter Layers, resources, finite transport/shutdown and sampling.
@@ -11,7 +10,7 @@ import { JobFailures } from "../../../src/JobFailure.js"
 import { define } from "../../../src/FailureCode.js"
 
 const codes = define({ temporarilyUnavailable: "temporarily_unavailable" })
-export const InvoiceHandlerLayer = Effect.gen(function* () {
+export const makeInvoiceHandlers = Effect.gen(function* () {
   const InvoiceJob = yield* Job.make({
     name: "invoice.generate",
     payload: Schema.Struct({ invoiceId: Schema.String })
@@ -20,11 +19,14 @@ export const InvoiceHandlerLayer = Effect.gen(function* () {
   // Expected failure classifies Retry. Do not attach payload, code, identity or Cause
   // to a span. Single expected Fail and mixed Cause have different meanings.
   const group = yield* Group.make("observability-invoices", { invoice: InvoiceJob })
-  return Group.handlers(group, (_handlers) =>
-    _handlers.handle("invoice", () =>
+  const InvoiceHandlerLayer = Group.handlers(group, (handlers) =>
+    handlers.handle("invoice", () =>
       Effect.fail(JobFailures.Retry({ code: codes.temporarilyUnavailable }))
     )
   )
+
+  // Use this same group reference in the catalog and its Layer at installation.
+  return { group, InvoiceHandlerLayer }
 })
 
 // Own jobs spans deliberately finish with Success(void), then restore the original

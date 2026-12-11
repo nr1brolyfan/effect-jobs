@@ -2,62 +2,81 @@
  * @title Persistence mutation boundaries
  *
  * The adapter owns commit knowledge and preserves transaction lifecycle failures.
- * Session issue and boundary rotation persist authority plus immutable evidence
- * references; revoke and revoke-all persist their terminal authority changes.
- * Every mutation also persists its focused receipt, required security audit,
- * and required durable jobs in the same terminal transaction. Unknown COMMIT outcomes are
- * resolved only through a read-only lookup of that operation's exact receipt;
- * receipt absence does not grant write authority. Replay is reserved for
- * failures proven NotCommitted and replay-safe.
+ * This registration fixture stages the domain writes, exact receipt and any
+ * required audit/job writes in one transaction. See the architecture decisions
+ * (D6) for the actual jobs transaction contract.
  */
-import { Effect, Exit, Match, Schema } from "effect"
-import { CommitKnowledge, RegistrationOutcomeUnknown } from "../fixtures/Auth.js"
+import { Cause, Effect, Exit, Option } from "effect"
+import {
+  RegistrationOutcomeUnknown,
+  type CreatedRegistration,
+  type RegistrationConflict,
+  type RegistrationUnavailable
+} from "../fixtures/Auth.js"
 
-export class TransactionUnavailable extends Schema.TaggedError<TransactionUnavailable>()(
-  "TransactionUnavailable",
-  { commitKnowledge: CommitKnowledge }
-) {}
-
-interface Transaction {
-  readonly execute: Effect.Effect<unknown, TransactionUnavailable>
-  readonly commit: Effect.Effect<void, TransactionUnavailable>
-  readonly rollback: Effect.Effect<void, TransactionUnavailable>
-  readonly release: Effect.Effect<void, TransactionUnavailable>
+export interface Transaction {
+  // Staging has no commit authority. Its typed failures refer to the uncommitted command.
+  readonly execute: Effect.Effect<
+    CreatedRegistration,
+    RegistrationConflict | RegistrationUnavailable
+  >
+  // Finite control calls. The driver reports a known outcome only with proof,
+  // and reports a lost acknowledgement as RegistrationOutcomeUnknown.
+  readonly commit: Effect.Effect<
+    void,
+    RegistrationUnavailable | RegistrationOutcomeUnknown
+  >
+  readonly rollback: Effect.Effect<void, RegistrationUnavailable>
+  // Release/discard is safe even if COMMIT was sent and the connection is unusable.
+  // Cleanup defects still reach the caller and do not establish rollback.
+  readonly release: Effect.Effect<void>
 }
 
-declare const acquire: Effect.Effect<Transaction, TransactionUnavailable>
+export const mutate = (acquire: Effect.Effect<Transaction, RegistrationUnavailable>) =>
+  Effect.acquireUseRelease(
+    acquire,
+    (transaction) =>
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          // Rollback belongs to staging failure, before COMMIT starts.
+          const value = yield* restore(transaction.execute).pipe(
+            Effect.onExit((exit) =>
+              Exit.isFailure(exit) ? transaction.rollback : Effect.void
+            )
+          )
+          const commit = yield* Effect.exit(restore(transaction.commit))
+          if (Exit.isSuccess(commit)) return value
 
-export const mutate = Effect.acquireUseRelease(
-  acquire,
-  (transaction) =>
-    Effect.gen(function* () {
-      const value = yield* transaction.execute
-      yield* transaction.commit
-      return value
-    }).pipe(
-      Effect.onExit((exit) =>
-        Exit.match(exit, {
-          onSuccess: () => Effect.void,
-          onFailure: () => transaction.rollback
+          // Interruption or a defect can leave no typed response. Keep the
+          // original reasons and explicitly record the unconfirmed outcome.
+          const cause = Cause.hasFails(commit.cause)
+            ? commit.cause
+            : Cause.combine(
+                commit.cause,
+                Cause.fail(new RegistrationOutcomeUnknown({ commitKnowledge: "Unknown" }))
+              )
+          return yield* Effect.failCause(cause)
         })
-      )
-    ),
-  (transaction) => transaction.release
-)
-
-export const projectMutationFailure = Match.type<TransactionUnavailable>().pipe(
-  Match.when(
-    { commitKnowledge: "Unknown" },
-    () => new RegistrationOutcomeUnknown({ commitKnowledge: "Unknown" })
-  ),
-  Match.orElse(
-    (failure) => new TransactionUnavailable({ commitKnowledge: failure.commitKnowledge })
+      ),
+    (transaction) => transaction.release
   )
-)
 
-/*
-// Avoid: timeout, interruption, or a lost response does not prove rollback.
-store.create(command).pipe(
-  Effect.mapError(() => new TransactionUnavailable({ commitKnowledge: "NotCommitted" }))
-)
-*/
+// A later caller may look up the exact operation's receipt, read-only. Missing
+// evidence leaves the outcome Unknown; only proven NotCommitted plus a separate
+// replay-safety contract permits another write.
+export const reconcile = <E, R>(
+  operationId: string,
+  readExactReceipt: (
+    operationId: string
+  ) => Effect.Effect<Option.Option<CreatedRegistration>, E, R>
+) =>
+  Effect.gen(function* () {
+    const unknown = new RegistrationOutcomeUnknown({ commitKnowledge: "Unknown" })
+    const receipt = yield* readExactReceipt(operationId).pipe(
+      Effect.mapError(() => unknown)
+    )
+    if (Option.isNone(receipt) || receipt.value.operationId !== operationId) {
+      return yield* unknown
+    }
+    return receipt.value
+  })
