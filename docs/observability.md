@@ -102,6 +102,10 @@ Warning. An Info threshold filters out Debug logs, including expected retries.
 The log threshold has no effect on metric collection. Query the jobs fields for
 degradation since operation spans finish with `Success(void)` for privacy.
 
+If a polling admission loop stops unexpectedly, the application logger receives
+`effect-jobs polling admission terminated unexpectedly` once for that loop.
+Closing the polling scope normally emits no such warning.
+
 ```ts
 import { Effect, References } from "effect"
 import type { JobQueue } from "effect-jobs/JobQueue"
