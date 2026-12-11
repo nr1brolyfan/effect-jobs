@@ -1,4 +1,4 @@
-import { Context, Data, Effect, Schema, Scope } from "effect"
+import { Context, Data, Effect, Schema, Scope, Tracer } from "effect"
 import type { HandlerInput, JobPayloadCodecError } from "../../JobContract.js"
 import type { JobFailure } from "../../JobFailure.js"
 import type { ChildDefinitions, FlowDefinition, Results } from "../../JobFlow.js"
@@ -122,13 +122,14 @@ export const install = <
     ) {
       return yield* new InvalidFlowHandlers({ reason: "invalid-handlers" })
     }
-    const context = Context.omit(Scope.Scope)(
-      yield* Effect.context<Exclude<RIn, Scope.Scope>>()
-    )
+    const context = Context.omit(
+      Scope.Scope,
+      Tracer.ParentSpan
+    )(yield* Effect.context<Exclude<RIn, Scope.Scope>>())
     const captured = <T, E>(effect: Effect.Effect<T, E, RIn>): Effect.Effect<T, E> =>
-      // The effect's input is checked against RIn above. The invocation owns Scope;
-      // the captured context supplies exactly the rest of that same generic union.
-      // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion -- TypeScript cannot reduce the nested generic Exclude of the same captured union to never.
+      // The invocation owns Scope and trace ancestry; the captured context supplies
+      // the remaining handler and codec dependencies.
+      // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion -- The generic requirement union does not express the trace parent supplied by the worker.
       Effect.scoped(effect).pipe(Effect.provide(context)) as Effect.Effect<T, E>
     const parent: FlowHandler = {
       catalog: Object.freeze({
