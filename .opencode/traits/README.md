@@ -12,7 +12,7 @@ Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the MCP process enviro
 
 The client calls Workers AI directly. It does not read `CLOUDFLARE_AI_GATEWAY_ID` or send the AI Gateway routing header.
 
-Clef is a decision model, not a text generator. The local generation adapter is unchanged: it uses OpenCode's existing authentication and supports non-streaming text and schema-requested JSON, not tools or streaming. Reverify its experimental generation endpoint after OpenCode API changes.
+Clef is a decision model, not a text generator. The local generation adapter sends authenticated HTTP requests to the running OpenCode background service. It supports non-streaming text and schema-requested JSON. Reverify its experimental generation endpoint after OpenCode API changes.
 
 After changing credentials or dependencies, reconnect **this project's** Traits server in OpenCode's `/mcps` interface. `opencode mcp list` reports the managed connection; a previous startup failure may remain until reconnecting. Startup and tool exposure alone do not prove provider requests or rule assessment work. Retry any failed `check_traits` call after reconnecting.
 
