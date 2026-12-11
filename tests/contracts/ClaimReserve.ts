@@ -16,6 +16,8 @@ interface ReserveFixture {
   readonly expectAccepted: (result: ClaimResult) => void
 }
 
+// Seed retained rows directly: normal enqueue rejects the 99 ms policy before
+// it can reach claim, which must also defend against an incompatible retained row.
 export const verifyClaimReserve = async (
   seed: (reserveMillis: 99 | 100) => Promise<ReserveFixture>
 ) => {

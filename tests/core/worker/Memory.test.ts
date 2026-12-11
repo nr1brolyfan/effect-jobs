@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { Clock, DateTime, Effect, Layer, Logger, Result, Schema } from "effect"
+import { Clock, DateTime, Duration, Effect, Layer, Logger, Result, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { it } from "vitest"
 import * as Codes from "../../../src/FailureCode.js"
@@ -11,7 +11,7 @@ import * as Api from "../../../src/JobApi.js"
 import * as Queue from "../../../src/JobQueue.js"
 import * as Producer from "../../../src/JobProducer.js"
 import { JobFailures, type JobFailure } from "../../../src/JobFailure.js"
-import { defaultPolicy } from "../../../src/JobPolicy.js"
+import * as Policy from "../../../src/JobPolicy.js"
 import { JobStorage } from "../../../src/JobStorage.js"
 import type { FinalizationRequest } from "../../../src/JobStore.js"
 import * as Worker from "../../../src/JobWorker.js"
@@ -193,7 +193,7 @@ it("recovers an unconfirmed attempt at lease expiry without consuming its attemp
       assert.equal((yield* drain()).claimed, 1)
       assert.deepEqual(attempts, [1])
       assert.equal(finalizations.length, 0)
-      yield* TestClock.adjust(defaultPolicy.leaseDurationMillis - 1)
+      yield* TestClock.adjust(Policy.defaultPolicy.leaseDurationMillis - 1)
       assert.deepEqual(yield* drain(), { _tag: "Idle", claimed: 0, recovered: 0 })
       assert.deepEqual(attempts, [1])
       yield* TestClock.adjust(1)
@@ -204,6 +204,125 @@ it("recovers an unconfirmed attempt at lease expiry without consuming its attemp
       assert.equal(request.before.finalizedAttempts, 0)
       assert.equal(request.before.stalledCount, 1)
       assert.equal(request.finalization._tag, "Complete")
+      assert.equal((yield* store.reconcileFinalization(request))._tag, "Applied")
+    })
+  )
+})
+
+it("records preparation at 99 ms, while public memory storage admits and claims at 100 ms", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { store, operationResponseBudgetMillis } = yield* JobStorage
+      assert.equal(operationResponseBudgetMillis, 100)
+      const policy = yield* Policy.make({
+        attemptTimeout: Duration.seconds(5),
+        leaseDuration: Duration.millis(5_099)
+      })
+      const input = {
+        queue: queue.name,
+        slot: "receipt",
+        operationId: "reserve",
+        payload: "first",
+        policy
+      } as const
+      yield* Effect.gen(function* () {
+        const first = yield* producer.enqueueStandalone(input)
+        const second = yield* producer.enqueueStandalone(input)
+        const records = yield* Testing.enqueuedOf(group.definitions.receipt)
+        assert.equal(first._tag, "Inserted")
+        assert.equal(second._tag, "Inserted")
+        assert.notEqual(first.jobId, second.jobId)
+        assert.deepEqual(
+          records.map((record) => record.jobId),
+          [first.jobId, second.jobId]
+        )
+        assert.deepEqual(
+          records.map((record) => record.policy),
+          [policy, policy]
+        )
+      }).pipe(Effect.provide(Testing.layer))
+
+      const rejected = yield* Effect.flip(producer.enqueueStandalone(input))
+      assert.equal(rejected._tag, "JobPolicyIncompatible")
+      assert.equal(rejected.reserveMillis, 99)
+      assert.equal(rejected.requiredMillis, 100)
+      const catalog = { queue: queue.name, name: "billing.receipt", version: 1 }
+      const request = { queue: queue.name, supportedCatalog: [catalog] }
+      assert.equal((yield* store.claim({ ...request, leaseToken: "a" }))._tag, "Empty")
+
+      const accepted = yield* producer.enqueueStandalone({
+        ...input,
+        policy: { ...policy, leaseDurationMillis: 5_100 }
+      })
+      assert.equal(accepted._tag, "Inserted")
+      const result = yield* store.claim({ ...request, leaseToken: "b" })
+      assert.equal(result._tag, "Claimed")
+      assert.equal(result.claim.snapshot.jobId, accepted.jobId)
+      assert.equal(result.claim.snapshot.state, "Active")
+      assert.equal(result.claim.ownership.leaseToken, "b")
+      assert.equal(result.claim.ownership.leaseExpiresAt, start + 5_100)
+      const owned = yield* store.reconcileClaim("b")
+      assert.equal(owned._tag, "Owned")
+      assert.deepEqual(owned.claim.snapshot, result.claim.snapshot)
+    })
+  )
+})
+
+it("distinguishes malformed commands from stale ownership without changing the claim", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { store } = yield* JobStorage
+      yield* producer.enqueueStandalone({
+        queue: queue.name,
+        slot: "receipt",
+        operationId: "commands",
+        payload: "sample"
+      })
+      const result = yield* store.claim({
+        queue: queue.name,
+        supportedCatalog: [{ queue: queue.name, name: "billing.receipt", version: 1 }],
+        leaseToken: "a"
+      })
+      assert.equal(result._tag, "Claimed")
+      const { ownership, snapshot } = result.claim
+      const request: FinalizationRequest = {
+        ownership,
+        before: snapshot,
+        finalization: Lifecycle.JobFinalizations.Complete()
+      }
+      const invalidRelease = yield* Effect.flip(
+        store.release(ownership, "Executing" as never)
+      )
+      const invalidFinalize = yield* Effect.flip(
+        store.finalize({
+          ...request,
+          finalization: { _tag: "Dead" } as never
+        })
+      )
+      const invalidBefore = yield* Effect.flip(
+        store.finalize({
+          ...request,
+          before: { ...snapshot, lifecycleVersion: -1 }
+        })
+      )
+      for (const error of [invalidRelease, invalidFinalize, invalidBefore]) {
+        assert.equal(error._tag, "JobStoreProtocolError")
+        assert.equal(error.reason, "invalid-input")
+      }
+
+      const stale = { ...ownership, leaseToken: "b" }
+      assert.equal(
+        (yield* Effect.flip(store.release(stale, "BeforeExecution")))._tag,
+        "JobOwnershipLost"
+      )
+      assert.equal(
+        (yield* Effect.flip(store.finalize({ ...request, ownership: stale })))._tag,
+        "JobOwnershipLost"
+      )
+      const owned = yield* store.reconcileClaim("a")
+      assert.equal(owned._tag, "Owned")
+      assert.deepEqual(owned.claim.snapshot, snapshot)
+      assert.equal((yield* store.finalize(request))._tag, "Applied")
       assert.equal((yield* store.reconcileFinalization(request))._tag, "Applied")
     })
   )
