@@ -98,9 +98,31 @@ describe("private operator transport after credential/CSRF admission", () => {
   })
   it("bounds actual bytes even without a trustworthy content length", async () => {
     const { calls, request, run } = setup()
-    expect((await run(request({ ...command, requestId: "x".repeat(5000) }))).status).toBe(
-      400
+    // Both bodies decode to the same valid command; only the byte count differs.
+    const json = JSON.stringify(command)
+    const atLimit = json.padEnd(4096, " ")
+    const oversized = new Request(request(command), {
+      method: "POST",
+      body: atLimit + " ",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: origin,
+        "Content-Length": "4096"
+      }
+    })
+    const rejected = await run(oversized)
+    expect(rejected.status).toBe(400)
+    expect(await rejected.json()).toEqual({ code: "invalid-request" })
+    expect(calls).toEqual([])
+
+    const accepted = await run(
+      new Request(request(command), { method: "POST", body: atLimit })
     )
-    expect(calls).toHaveLength(0)
+    expect(accepted.status).toBe(200)
+    expect(await accepted.json()).toMatchObject({
+      _tag: "Rejected",
+      reason: "terminal-state"
+    })
+    expect(calls).toEqual([command])
   })
 })

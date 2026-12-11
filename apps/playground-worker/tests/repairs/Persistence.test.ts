@@ -1,6 +1,6 @@
 import { runPromise } from "../scenarios/Setup.js"
 import { describe, expect, it } from "vitest"
-import { Duration, Cause, Effect, Exit, Layer, Schema } from "effect"
+import { Duration, Cause, Effect, Exit, Layer, Result, Schema } from "effect"
 import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
 import * as Storage from "effect-jobs/JobStorage"
 import * as PostgreSqlSchema from "effect-jobs/PostgreSqlSchema"
@@ -15,6 +15,7 @@ import {
 import { CommandTransactionFailure } from "../../src/persistence/commands/Transactions.js"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import * as Persistence from "../../src/persistence/commands/RepairPersistence.js"
+import * as Source from "../../src/persistence/commands/RepairSource.js"
 import * as Definitions from "../../src/scenarios/Definitions.js"
 import { keysLayer } from "../../src/scenarios/PrivateDocument.js"
 import * as Fixture from "./Fixtures.js"
@@ -37,6 +38,8 @@ const setup = (override: Partial<RepairTransaction> = {}) =>
     let coreCalls = 0,
       associations = 0
     const saved: RepairResult[] = []
+    // This fixture uses one sandbox and generation, as fixed by access.
+    const admitted = new Map<string, string>()
     const encoded = yield* Codec.encodeJobPayload(Definitions.Payload, Fixture.payload)
     const produced = Schema.decodeUnknownSync(JobRedriveResult)({
       source: { jobId: Fixture.sourceId, state: "Dead", lifecycleVersion: 2 },
@@ -73,7 +76,26 @@ const setup = (override: Partial<RepairTransaction> = {}) =>
       ...override
     }
     const transactions = Layer.mock(RepairTransactions, {
-      owned: (_access, _command, _digest, body) => body(tx),
+      owned: (_access, command, digest, body) =>
+        Effect.suspend(() => {
+          if (tx.stored) {
+            expect(digest).toBe(tx.stored.commandDigest)
+          }
+          if (tx.admission !== "Fresh") {
+            return body(tx)
+          }
+          const operation = "jobId" in command ? "Repair" : "Resolution"
+          const key = `${operation}:${command.requestId}`
+          const prior = admitted.get(key)
+          if (prior !== undefined) {
+            return body({
+              ...tx,
+              admission: prior === digest ? "Unresolved" : "Conflict"
+            })
+          }
+          admitted.set(key, digest)
+          return body(tx)
+        }),
       lookup: () => Effect.succeed(null)
     })
     const unexpected = () => Effect.die("Unexpected jobs operation")
@@ -190,12 +212,13 @@ describe("repair command protocol with isolated core/transaction ports", () => {
         }
         const app = yield* setup({
           admission: "Unresolved",
-          stored: { commandDigest: "a".repeat(64), result },
+          stored: { commandDigest: yield* Source.commandDigest(Fixture.command), result },
           source: () => Effect.die("Must not read source"),
           problem: () => Effect.die("Must not read problem")
         })
         expect(yield* app.service.execute(access, Fixture.command)).toEqual(result)
         expect(app.coreCalls()).toBe(0)
+        expect(app.associations()).toBe(0)
         expect(app.saved).toEqual([])
       })
     )
@@ -207,10 +230,8 @@ describe("repair command protocol with isolated core/transaction ports", () => {
           assertCurrent: Effect.fail(new PlaygroundError({ code: "sandbox-expired" }))
         })
         expect(
-          Exit.isFailure(
-            yield* Effect.exit(expired.service.execute(access, Fixture.command))
-          )
-        ).toBe(true)
+          yield* Effect.result(expired.service.execute(access, Fixture.command))
+        ).toEqual(Result.fail(expect.objectContaining({ code: "sandbox-expired" })))
         expect(expired.coreCalls()).toBe(0)
         const broken = yield* setup({
           associate: () =>
@@ -242,14 +263,30 @@ describe("repair command protocol with isolated core/transaction ports", () => {
           reason: "Investigation complete",
           action: "manual-close"
         })
-        expect(yield* app.service.resolve(access, input)).toMatchObject({
+        const refused = yield* app.service.resolve(access, input)
+        expect(refused).toEqual({
           _tag: "Rejected",
+          sandbox: input.sandbox,
+          requestId: input.requestId,
+          rootJobId: input.rootJobId,
           reason: "investigation-required"
         })
-        expect(
-          yield* app.service.resolve(access, { ...input, confirmUnknownOutcome: true })
-        ).toMatchObject({
+        const confirmed = {
+          ...input,
+          confirmUnknownOutcome: true
+        } satisfies JobResolutionCommand
+        expect(yield* app.service.resolve(access, confirmed)).toEqual({
+          ...refused,
+          reason: "request-conflict"
+        })
+        expect(app.saved).toEqual([refused])
+        const closed = yield* app.service.resolve(access, {
+          ...confirmed,
+          requestId: "confirmed-close"
+        })
+        expect(closed).toMatchObject({
           _tag: "Committed",
+          requestId: "confirmed-close",
           problem: {
             state: "Resolved",
             outcomeKnowledge: "Unknown",
@@ -258,6 +295,7 @@ describe("repair command protocol with isolated core/transaction ports", () => {
         })
         expect(app.coreCalls()).toBe(0)
         expect(app.associations()).toBe(0)
+        expect(app.saved).toEqual([refused, closed])
       })
     )
   })
