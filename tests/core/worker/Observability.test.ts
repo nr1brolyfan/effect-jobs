@@ -2,11 +2,13 @@ import assert from "node:assert/strict"
 import {
   Cause,
   Clock,
+  Deferred,
   Effect,
   Exit,
   Fiber,
   Logger,
   Metric,
+  Queue,
   References,
   Tracer
 } from "effect"
@@ -69,22 +71,57 @@ it("isolates labels and registry, uses annotations, balances in-flight on real i
     }
   })
   const registry = new Map()
+  const inFlight = Effect.map(Metric.snapshot, (samples) => {
+    const series = samples.filter(
+      (sample) => sample.id === "effect_jobs_execution_in_flight"
+    )
+    assert.equal(series.length, 1)
+    const [sample] = series
+    assert.ok(sample?.type === "Counter")
+    assert.deepEqual(sample.attributes ?? {}, {})
+    return sample.state.count
+  })
   await Effect.runPromise(
     Effect.gen(function* () {
-      const reused = Effect.void.pipe(observe("execute", "handler"), trackExecution)
-      yield* Effect.all([reused, reused], { concurrency: 2 })
-      const started = yield* Effect.forkChild(Effect.never.pipe(trackExecution))
-      yield* Effect.yieldNow
-      yield* Fiber.interrupt(started)
+      const entries = yield* Queue.unbounded<number>()
+      const finish = yield* Deferred.make<void>()
+      const reused = Effect.gen(function* () {
+        yield* Queue.offer(entries, yield* Effect.fiberId)
+        yield* Deferred.await(finish)
+      }).pipe(observe("execute", "handler"), trackExecution)
+      const first = yield* Effect.forkChild(reused)
+      const second = yield* Effect.forkChild(reused)
+      assert.deepEqual(
+        new Set([yield* Queue.take(entries), yield* Queue.take(entries)]),
+        new Set([first.id, second.id])
+      )
+      assert.equal(yield* inFlight, 2)
+      yield* Deferred.succeed(finish, undefined)
+      yield* Fiber.join(first)
+      yield* Fiber.join(second)
+      assert.equal(yield* inFlight, 0)
+
+      for (const tracked of [true, false]) {
+        const entered = yield* Deferred.make<void>()
+        const work = Deferred.succeed(entered, undefined).pipe(
+          Effect.andThen(Effect.never)
+        )
+        const fiber = yield* Effect.forkChild(tracked ? work.pipe(trackExecution) : work)
+        yield* Deferred.await(entered)
+        const live = yield* inFlight
+        yield* Fiber.interrupt(fiber)
+        const exit = yield* Fiber.await(fiber)
+        assert.ok(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
+        // The untracked control passes the old final-zero check.
+        assert.equal(yield* inFlight, 0)
+        assert.equal(live, tracked ? 1 : 0)
+      }
+
       const samples = yield* Metric.snapshot
       assert.ok(samples.length >= 3)
       for (const sample of samples) {
         assert.equal(sample.attributes?.["request.id"], undefined)
       }
-      const inflight = samples.find(
-        (sample) => sample.id === "effect_jobs_execution_in_flight"
-      )!
-      assert.equal(inflight.type === "Counter" && inflight.state.count, 0)
       const total = samples.filter(
         (sample) => sample.id === "effect_jobs_operation_total"
       )
