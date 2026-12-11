@@ -203,8 +203,18 @@ const makeStorage = (
           ? result
           : Store.ClaimResult.Unknown()
       ),
-      Effect.catchTags({
-        PostgreSqlFailure: () => Effect.succeed(Store.ClaimResult.Unknown())
+      Effect.catchCause((cause) => {
+        const [reason] = cause.reasons
+        if (
+          cause.reasons.length === 1 &&
+          reason !== undefined &&
+          Cause.isFailReason(reason) &&
+          reason.error instanceof PostgreSqlFailure
+        ) {
+          // A failed observation cannot settle an already acknowledged claim.
+          return Effect.succeed(Store.ClaimResult.Unknown())
+        }
+        return Effect.failCause(cause)
       })
     )
   }
