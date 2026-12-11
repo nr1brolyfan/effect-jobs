@@ -1,6 +1,7 @@
 import { Effect, Result, Schema } from "effect"
 import { BatchLimit, cleanupEligible } from "../../JobLifecycle.js"
 import { JobStoreProtocolError } from "../../JobStore.js"
+import { confirmedMaintenanceRows, observe } from "../../JobTelemetry.js"
 import { maximumChildren } from "../../internal/flow/Plan.js"
 import type { ApplicationAdapter } from "../PostgreSqlTransaction.js"
 import type { Tables } from "../PostgreSqlSchema.js"
@@ -25,7 +26,7 @@ export const makeFlowCleanup = (adapter: ApplicationAdapter, mapping: Tables) =>
       const limits = yield* decodeLimits(input).pipe(
         Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-input" }))
       )
-      return yield* adapter.ownedTransaction((query) =>
+      const result = yield* adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
           const now = yield* dbTime(query)
           const candidates = yield* query.query(
@@ -75,5 +76,9 @@ export const makeFlowCleanup = (adapter: ApplicationAdapter, mapping: Tables) =>
           return { rootsDeleted, membershipsDeleted } as const
         })
       )
-    })
+      // The maintenance counter counts job rows; cascaded memberships have
+      // their own bound and remain part of the caller's result.
+      yield* confirmedMaintenanceRows("cleanup", result.rootsDeleted)
+      return result
+    }).pipe(observe("cleanup", "committed"))
 }
