@@ -4,12 +4,14 @@ import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { pathToFileURL } from "node:url"
 import { resolve } from "node:path"
-import { createHash } from "node:crypto"
+import { WebSocketServer, type WebSocket } from "ws"
+import type { JobState } from "effect-jobs/JobLifecycle"
+import type { Runtime } from "../../../playground/src/features/jobs/Runtime.js"
 interface ObservedFiber {
   type: unknown
   alternate?: ObservedFiber | null
   memoizedProps?: {
-    runtime?: unknown
+    runtime?: Pick<Runtime, "reading">
     detail?: unknown
     now?: unknown
     blocked?: unknown
@@ -30,13 +32,14 @@ declare global {
   }
 }
 // Browser FFI regression against the built production UI; controlled HTTP/WebSocket.
-// Run: node apps/website/tests/ui/OperatorReappearance.browser.mjs . full|drawer
+// By default exercise both surfaces; an explicit surface selects a single replay.
 
 const repo = resolve(process.argv[2] ?? ".")
-const surface = process.argv[3] ?? "full"
-const Fixture = await import(
+const selected = process.argv[3]
+assert(selected === undefined || selected === "full" || selected === "drawer")
+const Fixture = (await import(
   pathToFileURL(`${repo}/packages/playground-contracts/dist/Fixtures.js`).href
-)
+)) as typeof import("../../../../packages/playground-contracts/dist/Fixtures.js")
 const require = createRequire(`${repo}/apps/playground-worker/package.json`)
 const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
@@ -47,10 +50,11 @@ const sandbox = {
     Object.keys(Fixture.sandbox.capabilities).map((k) => [k, true])
   )
 }
-let state = "Pending",
+let state: typeof JobState.Type = "Pending",
   version = 1,
   detailReads = 0,
   mutations = 0
+const observedAt = Date.now()
 const detail = () => ({
   ...Fixture.detail,
   job: {
@@ -58,7 +62,7 @@ const detail = () => ({
     state,
     completedAt: null,
     lifecycleVersion: version,
-    availableAt: Date.now() + 600000
+    availableAt: observedAt + 600000
   },
   lineage: {
     sourceJobId: "prior-root",
@@ -70,7 +74,7 @@ const detail = () => ({
     rootJobId: "prior-root",
     state: "InProgress",
     version: 1,
-    updatedAt: Date.now(),
+    updatedAt: observedAt,
     activeSuccessorJobId: Fixture.detail.job.jobId,
     outcomeKnowledge: "KnownFailure",
     resolution: null
@@ -84,13 +88,9 @@ const server = createServer((req, res) => {
   const path = new URL(req.url ?? "/", "http://localhost").pathname
   if (
     req.method === "POST" &&
-    [
-      "/api/jobs/operator",
-      "/api/jobs/repair",
-      "/api/jobs/resolution",
-      "/api/scenarios/run",
-      "/api/sandbox/reset"
-    ].includes(path)
+    path.startsWith("/api/") &&
+    path !== "/api/sandbox" &&
+    path !== "/api/sandbox/issue"
   ) {
     mutations++
   }
@@ -125,10 +125,10 @@ const server = createServer((req, res) => {
   res.statusCode = 404
   res.end('{"code":"not-found"}')
 })
-const sockets = new Set<import("node:stream").Duplex>()
+const signals = new WebSocketServer({ server })
 let sequence = 1
-const send = (socket: import("node:stream").Duplex, kind: string) => {
-  const message = Buffer.from(
+const send = (socket: WebSocket, kind: string) => {
+  socket.send(
     JSON.stringify({
       kind,
       sandbox: sandbox.ref,
@@ -136,153 +136,167 @@ const send = (socket: import("node:stream").Duplex, kind: string) => {
       sequence: sequence++
     })
   )
-  socket.write(
-    Buffer.concat([
-      message.length < 126
-        ? Buffer.from([0x81, message.length])
-        : Buffer.from([0x81, 126, message.length >> 8, message.length & 255]),
-      message
-    ])
-  )
 }
-server.on("upgrade", (req, socket) => {
-  const accept = createHash("sha1")
-    .update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
-    .digest("base64")
-  socket.write(
-    `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`
-  )
-  sockets.add(socket)
-  socket.on("close", () => sockets.delete(socket))
+signals.on("connection", (socket) => {
   send(socket, "ready")
-  socket.on("data", () => {})
 })
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
 let browser: import("@playwright/test").Browser | undefined
 try {
   browser = await chromium.launch({ headless: true })
-  const page = await browser.newPage()
-  await page.setViewportSize({ width: surface === "drawer" ? 390 : 1280, height: 1000 })
-  const errors: string[] = []
-  page.on("pageerror", (error) => errors.push(error.message))
-  // Observe the actual React instance across null rendering, without product hooks.
-  await page.addInitScript(() => {
-    window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
-      supportsFiber: true,
-      inject: () => 1,
-      onCommitFiberUnmount() {},
-      onCommitFiberRoot(_id, root) {
-        const visit = (fiber: ObservedFiber | null) => {
-          if (!fiber) {
-            return
+  for (const surface of selected === undefined ? ["full", "drawer"] : [selected]) {
+    state = "Pending"
+    version = 1
+    detailReads = 0
+    const page = await browser.newPage()
+    await page.setViewportSize({ width: surface === "drawer" ? 390 : 1280, height: 1000 })
+    const errors: string[] = []
+    page.on("pageerror", (error) => errors.push(error.message))
+    // Observe the actual React instance across null rendering, without product hooks.
+    await page.addInitScript(() => {
+      window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+        supportsFiber: true,
+        inject: () => 1,
+        onCommitFiberUnmount() {},
+        onCommitFiberRoot(_id, root) {
+          const visit = (fiber: ObservedFiber | null) => {
+            if (!fiber) {
+              return
+            }
+            const props = fiber.memoizedProps
+            if (
+              typeof fiber.type === "function" &&
+              props?.runtime &&
+              props.detail &&
+              typeof props.now === "number" &&
+              typeof props.blocked === "boolean"
+            ) {
+              window.operatorInstance = fiber
+            }
+            visit(fiber.child)
+            visit(fiber.sibling)
           }
-          const props = fiber.memoizedProps
-          if (
-            typeof fiber.type === "function" &&
-            props?.runtime &&
-            props.detail &&
-            typeof props.now === "number" &&
-            typeof props.blocked === "boolean"
-          ) {
-            window.operatorInstance = fiber
-          }
-          visit(fiber.child)
-          visit(fiber.sibling)
+          visit(root.current)
         }
-        visit(root.current)
       }
-    }
-  })
-  page.setDefaultTimeout(5000)
-  await page.goto(
-    `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/jobs`
-  )
-  try {
-    await page
-      .getByRole("button", { name: Fixture.detail.job.jobId, exact: true })
-      .click()
-  } catch (e) {
-    console.log(await page.locator("body").innerText())
-    throw e
-  }
-  if (surface === "full") {
-    await page.getByRole("button", { name: "Open full details", exact: true }).click()
-  }
-  const cancel = page.getByRole("button", { name: "Cancel job", exact: true })
-  await expect(cancel).toBeVisible()
-  await cancel.click()
-  await expect(
-    page.getByRole("button", { name: "Confirm action", exact: true })
-  ).toBeVisible()
-  await page.evaluate(() => {
-    window.initialOperatorInstance = window.operatorInstance
-  })
-  assert.equal(await page.evaluate(() => Boolean(window.initialOperatorInstance)), true)
-  const sameInstance = async () => {
-    assert.equal(
-      await page.evaluate(
-        () =>
-          window.operatorInstance === window.initialOperatorInstance ||
-          window.operatorInstance!.alternate === window.initialOperatorInstance
-      ),
-      true,
-      "OperatorControls must retain the same React instance"
-    )
-  }
-  const refresh = async (next: string) => {
-    state = next
-    version++
-    const before = detailReads
-    for (const socket of sockets) {
-      send(socket, "invalidate")
-    }
-    await expect.poll(() => detailReads).toBeGreaterThan(before)
-  }
-  await refresh("Active")
-  await expect(cancel).toHaveCount(0)
-  await expect(
-    page.getByRole("button", { name: "Confirm action", exact: true })
-  ).toHaveCount(0)
-  await sameInstance()
-  await refresh("RetryScheduled")
-  await expect(cancel).toBeVisible()
-  await sameInstance()
-  await expect(page.locator("dialog[open]")).toHaveCount(0)
-  assert.equal(mutations, 0, "live transitions must not mutate")
-  await cancel.click()
-  await expect(page.locator("dialog[open]")).toHaveCount(1)
-  await expect(
-    page.getByRole("button", { name: "Confirm action", exact: true })
-  ).toBeVisible()
-  assert.equal(mutations, 0, "fresh confirmation must not mutate before Confirm")
-  await page.getByRole("button", { name: "Keep current job", exact: true }).click()
-  await expect(page.locator("dialog[open]")).toHaveCount(0)
-  await page.getByRole("button", { name: "Retry now", exact: true }).click()
-  await expect(
-    page.getByRole("button", { name: "Confirm action", exact: true })
-  ).toBeVisible()
-  await expect(page.locator("dialog[open]")).toHaveCount(1)
-  assert.equal(mutations, 0, "Retry now confirmation must not mutate before Confirm")
-  assert.deepEqual(errors, [])
-  console.log(
-    JSON.stringify({
-      surface,
-      result: "PASS",
-      transition: "Pending -> Active -> RetryScheduled",
-      sameComponentInstance: true,
-      noStaleOrAutomaticDialog: true,
-      cancelConfirmationReopened: 1,
-      retryNowConfirmationWorks: true,
-      mutations,
-      detailReads
     })
-  )
-} finally {
-  await browser?.close()
-  for (const socket of sockets) {
-    socket.destroy()
+    page.setDefaultTimeout(5000)
+    await page.goto(
+      `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/jobs`
+    )
+    try {
+      await page
+        .getByRole("button", { name: Fixture.detail.job.jobId, exact: true })
+        .click()
+    } catch (e) {
+      console.log(await page.locator("body").innerText())
+      throw e
+    }
+    if (surface === "full") {
+      await page.getByRole("button", { name: "Open full details", exact: true }).click()
+    }
+    const cancel = page.getByRole("button", { name: "Cancel job", exact: true })
+    await expect(cancel).toBeVisible()
+    await cancel.click()
+    await expect(
+      page.getByRole("button", { name: "Confirm action", exact: true })
+    ).toBeVisible()
+    await page.evaluate(() => {
+      window.initialOperatorInstance = window.operatorInstance
+    })
+    assert.equal(await page.evaluate(() => Boolean(window.initialOperatorInstance)), true)
+    const sameInstance = async () => {
+      assert.equal(
+        await page.evaluate(
+          () =>
+            window.operatorInstance === window.initialOperatorInstance ||
+            window.operatorInstance!.alternate === window.initialOperatorInstance
+        ),
+        true,
+        "OperatorControls must retain the same React instance"
+      )
+    }
+    const refresh = async (next: typeof JobState.Type) => {
+      await page.waitForFunction(
+        () => window.operatorInstance?.memoizedProps?.runtime?.reading() === false
+      )
+      state = next
+      version++
+      const updated = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          url.pathname === "/api/jobs/detail" &&
+          url.searchParams.get("jobId") === Fixture.detail.job.jobId &&
+          url.searchParams.get("sandboxId") === sandbox.ref.sandboxId &&
+          url.searchParams.get("generation") === String(sandbox.ref.generation)
+        )
+      })
+      assert.equal(signals.clients.size, 1)
+      for (const socket of signals.clients) {
+        send(socket, "invalidate")
+      }
+      const response = await updated
+      assert(response.ok())
+      assert.equal(await response.finished(), null)
+      assert.deepEqual(await response.json(), detail())
+    }
+    await refresh("Active")
+    await expect(cancel).toHaveCount(0)
+    await expect(
+      page.getByRole("button", { name: "Confirm action", exact: true })
+    ).toHaveCount(0)
+    await sameInstance()
+    await refresh("RetryScheduled")
+    await expect(cancel).toBeVisible()
+    await sameInstance()
+    await expect(page.locator("dialog[open]")).toHaveCount(0)
+    assert.equal(mutations, 0, "live transitions must not mutate")
+    await cancel.click()
+    await expect(page.locator("dialog[open]")).toHaveCount(1)
+    await expect(
+      page.getByRole("button", { name: "Confirm action", exact: true })
+    ).toBeVisible()
+    assert.equal(mutations, 0, "fresh confirmation must not mutate before Confirm")
+    await page.getByRole("button", { name: "Keep current job", exact: true }).click()
+    await expect(page.locator("dialog[open]")).toHaveCount(0)
+    await page.getByRole("button", { name: "Retry now", exact: true }).click()
+    await expect(
+      page.getByRole("button", { name: "Confirm action", exact: true })
+    ).toBeVisible()
+    await expect(page.locator("dialog[open]")).toHaveCount(1)
+    assert.equal(mutations, 0, "Retry now confirmation must not mutate before Confirm")
+    assert.deepEqual(errors, [])
+    console.log(
+      JSON.stringify({
+        surface,
+        result: "PASS",
+        transition: "Pending -> Active -> RetryScheduled",
+        sameComponentInstance: true,
+        noStaleOrAutomaticDialog: true,
+        cancelConfirmationReopened: 1,
+        retryNowConfirmationWorks: true,
+        mutations,
+        detailReads
+      })
+    )
+    await page.close()
+    await expect.poll(() => signals.clients.size).toBe(0)
   }
-  await new Promise<void>((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
+} finally {
+  try {
+    await browser?.close()
+  } finally {
+    for (const socket of signals.clients) {
+      socket.terminate()
+    }
+    server.closeAllConnections()
+    await Promise.all([
+      new Promise<void>((done, reject) =>
+        signals.close((error) => (error ? reject(error) : done()))
+      ),
+      new Promise<void>((done, reject) =>
+        server.close((error) => (error ? reject(error) : done()))
+      )
+    ])
+  }
 }

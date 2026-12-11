@@ -1,10 +1,13 @@
 import { definitions } from "../../../../playground-worker/tests/scenarios/Setup.js"
 import { describe, expect, it } from "vitest"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import * as Codec from "effect-jobs/JobPayloadCodec"
+import { PersistedJobPolicy } from "effect-jobs/JobPolicy"
 import * as Definitions from "../../../../playground-worker/src/scenarios/Definitions.js"
 import { keysLayer } from "../../../../playground-worker/src/scenarios/PrivateDocument.js"
 import * as Projection from "../../../../playground-worker/src/server/read/JobDetailsProjection.js"
+import * as Read from "../../../../playground-worker/src/server/read/PostgreSqlRead.js"
+import * as Cursor from "../../../../playground-worker/src/server/read/CursorCodec.js"
 import * as Diff from "../../../../playground/src/features/jobs/repair/PayloadDiff.js"
 import * as Fixture from "../../../../playground-worker/tests/repairs/Fixtures.js"
 
@@ -92,12 +95,77 @@ describe("truthful allowlisted detail projection", () => {
         .correctedRedrive.reason
     ).toBe("encrypted-correction-unavailable")
   })
-  it("reports absent attempts and result without overriding persisted creation time", () => {
-    expect(Projection.retainedFields).toEqual({
-      result: { _tag: "Unavailable", reason: "not-stored" }
-    })
-    expect(Fixture.detail.history.attempts).toBeNull()
-  })
+  it.each([42, null])(
+    "maps persisted creation time %s and only retained execution facts",
+    async (createdAt) => {
+      const snapshot = Fixture.detail
+      const service = await Effect.runPromise(
+        Read.make({
+          schema: "repair_test",
+          jobsTable: "jobs",
+          sandboxesTable: "sandboxes",
+          associationsTable: "sandbox_jobs"
+        }).pipe(
+          Effect.provideService(Definitions.Definitions, definitions),
+          Effect.provideService(Cursor.CursorCodec, {
+            encode: () => Effect.die("Unexpected cursor encoding"),
+            decode: () => Effect.die("Unexpected cursor decoding")
+          }),
+          Effect.provideService(Read.ReadDatabase, {
+            execute: () =>
+              Effect.succeed([
+                {
+                  status: "ok",
+                  detail: {
+                    sandbox: snapshot.sandbox,
+                    job: snapshot.job,
+                    createdAt,
+                    producer: snapshot.producer,
+                    policy: Schema.encodeSync(PersistedJobPolicy)(snapshot.policy),
+                    relations: snapshot.relations,
+                    leaseObservation: null
+                  },
+                  problem: null,
+                  provider: null,
+                  lineage: null,
+                  format_version: null,
+                  payload: null,
+                  projection: null,
+                  related: [],
+                  history: []
+                }
+              ])
+          })
+        )
+      )
+      const projected = await Effect.runPromise(
+        service.detail(
+          {
+            sandbox: {
+              ref: Fixture.ref,
+              expiresAt: 100000,
+              capabilities: {
+                runScenario: false,
+                resetSandbox: false,
+                retryJob: false,
+                cancelJob: false,
+                redriveJob: false
+              }
+            }
+          },
+          { sandbox: Fixture.ref, jobId: Fixture.sourceId }
+        )
+      )
+      expect(projected.createdAt).toBe(createdAt)
+      expect(projected.result).toEqual({ _tag: "Unavailable", reason: "not-stored" })
+      expect(projected.history).toEqual({
+        coverage: "RetainedFacts",
+        attempts: null,
+        items: [],
+        nextCursor: null
+      })
+    }
+  )
   it("keeps encrypted correction unavailable when the original envelope is absent", () => {
     const detail = {
       job: {

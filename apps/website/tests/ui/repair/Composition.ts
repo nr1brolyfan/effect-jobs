@@ -1,4 +1,11 @@
 import { Schema } from "effect"
+import {
+  JobRepairCommand,
+  JobResolutionCommand,
+  JobRepairReceiptRequest,
+  JobRepairResult,
+  JobResolutionResult
+} from "@effect-jobs/playground-contracts/Repairs"
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
 import { connect } from "node:net"
@@ -45,11 +52,11 @@ const job = {
   lastFailureCode: "fake_provider_terminal_rejected"
 }
 const problem = {
-  rootJobId: job.jobId,
+  rootJobId: "review-root",
   state: "Open",
-  version: 0,
+  version: 3,
   updatedAt: job.updatedAt,
-  activeSuccessorJobId: null,
+  activeSuccessorJobId: job.jobId,
   outcomeKnowledge: "KnownFailure",
   resolution: null
 }
@@ -101,7 +108,11 @@ const detail = {
     invocations: 1,
     observedAt: null
   },
-  lineage: null,
+  lineage: {
+    sourceJobId: problem.rootJobId,
+    originalSourceJobId: problem.rootJobId,
+    kind: "Redrive"
+  },
   problem,
   related: { items: [], nextCursor: null },
   eligibility: {
@@ -127,16 +138,26 @@ const pageData = {
   attentionStats: { Open: 1, InProgress: 0, Resolved: 0, needsAttention: 1 }
 }
 
-const requests: Array<{ path: string; command: Record<string, unknown> }> = [],
+const strict = { onExcessProperty: "error" } as const
+const requests: Array<{
+    path: string
+    command: JobRepairCommand | JobResolutionCommand
+  }> = [],
   receipts: Array<{
     path: string
-    request: Record<string, unknown>
-    result: Record<string, unknown>
+    request: JobRepairReceiptRequest
+    result: JobRepairResult | JobResolutionResult
   }> = [],
   checks: unknown[] = [],
-  errors: string[] = []
-const committed = new Map()
-const server = createServer(async (req, res) => {
+  errors: unknown[] = []
+const committed = new Map<
+  string,
+  { path: string; result: JobRepairResult | JobResolutionResult }
+>()
+const handle = async (
+  req: import("node:http").IncomingMessage,
+  res: import("node:http").ServerResponse
+) => {
   const path = new URL(req.url ?? "/", "http://localhost").pathname
   if (path === "/Client.js" || path === "/Jobs.css") {
     res.setHeader("Content-Type", path.endsWith(".js") ? "text/javascript" : "text/css")
@@ -158,27 +179,37 @@ const server = createServer(async (req, res) => {
   } else if (path === "/api/jobs/detail") {
     res.end(JSON.stringify(detail))
   } else if (
-    path === "/api/jobs/repair" ||
-    path === "/api/jobs/resolution" ||
-    path.endsWith("/receipt")
+    req.method === "POST" &&
+    (path === "/api/jobs/repair" ||
+      path === "/api/jobs/resolution" ||
+      path === "/api/jobs/repair/receipt" ||
+      path === "/api/jobs/resolution/receipt")
   ) {
+    assert.equal(req.url, path)
+    assert.equal(req.headers["content-type"], "application/json")
     let body = ""
     for await (const chunk of req) {
       body += chunk
     }
-    const command = Schema.decodeUnknownSync(
-      Schema.Record(Schema.String, Schema.Unknown)
-    )(JSON.parse(body))
-    if (path.endsWith("/receipt")) {
-      const receipt = committed.get(command.requestId)
-      assert.ok(receipt)
-      assert.deepEqual(command.sandbox, receipt.sandbox)
-      receipts.push({ path, request: command, result: receipt })
-      res.end(JSON.stringify(receipt))
+    const raw: unknown = JSON.parse(body)
+    if (path === "/api/jobs/repair/receipt" || path === "/api/jobs/resolution/receipt") {
+      const request = Schema.decodeUnknownSync(JobRepairReceiptRequest, strict)(raw)
+      const stored = committed.get(request.requestId)
+      assert.equal(stored?.path, path, "receipt must address the same command kind")
+      assert(stored)
+      assert.deepEqual(request.sandbox, sandbox.ref)
+      receipts.push({ path, request, result: stored.result })
+      res.end(JSON.stringify(stored.result))
     } else {
+      const command =
+        path === "/api/jobs/resolution"
+          ? Schema.decodeUnknownSync(JobResolutionCommand, strict)(raw)
+          : Schema.decodeUnknownSync(JobRepairCommand, strict)(raw)
       requests.push({ path, command })
+      assert.deepEqual(command.sandbox, sandbox.ref)
+      assert(!committed.has(command.requestId), "duplicate command identity")
       const observedAt = Date.now()
-      const resolving = path === "/api/jobs/resolution"
+      const resolving = "rootJobId" in command
       const result = {
         _tag: "Committed",
         sandbox: command.sandbox,
@@ -186,7 +217,7 @@ const server = createServer(async (req, res) => {
         observedAt,
         problem: {
           ...problem,
-          version: 1,
+          version: problem.version + 1,
           state: resolving ? "Resolved" : "InProgress",
           activeSuccessorJobId: resolving ? null : "review-successor",
           resolution: resolving
@@ -211,8 +242,13 @@ const server = createServer(async (req, res) => {
               resultJobId: "review-successor"
             })
       }
-      committed.set(command.requestId, result)
-      res.end(
+      committed.set(command.requestId, {
+        path: `${path}/receipt`,
+        result: resolving
+          ? Schema.decodeUnknownSync(JobResolutionResult, strict)(result)
+          : Schema.decodeUnknownSync(JobRepairResult, strict)(result)
+      })
+      res.writeHead(202).end(
         JSON.stringify({
           _tag: "OutcomeUnknown",
           sandbox: command.sandbox,
@@ -224,6 +260,12 @@ const server = createServer(async (req, res) => {
     res.statusCode = 404
     res.end('{"code":"not-found"}')
   }
+}
+const server = createServer((req, res) => {
+  void handle(req, res).catch((error: unknown) => {
+    errors.push(error)
+    res.writeHead(500).end()
+  })
 })
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
 const port = (server.address() as import("node:net").AddressInfo).port
@@ -259,6 +301,7 @@ try {
       ["Reconcile applied effect", "reconcile-applied"]
     ] as const) {
       await open(surface)
+      const before = requests.length
       const trigger = page.getByRole("button", { name: triggerName, exact: true })
       for (const cancel of ["button", "Escape"]) {
         await trigger.click()
@@ -288,6 +331,7 @@ try {
           selectionRetained: true
         })
       }
+      assert.equal(requests.length, before, "cancelling confirmation must not submit")
       await trigger.click()
       const reason = page.getByLabel("Reason (synthetic context only)")
       await reason.click()
@@ -312,33 +356,49 @@ try {
         await expect(page.getByText("Changed: /behavior", { exact: true })).toBeVisible()
       }
       await expect(submit).toBeEnabled()
+      const commandPath = repairing ? "/api/jobs/repair" : "/api/jobs/resolution"
+      const accepted = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === commandPath &&
+          response.request().method() === "POST"
+      )
       await submit.click()
       const receiptButton = page.getByRole("button", {
         name: repairing ? "Check repair receipt" : "Check exact resolution receipt",
         exact: true
       })
-      await expect(receiptButton).toBeVisible()
-      const sent = requests.at(-1)
+      const acknowledgementLost = await accepted
+      assert.equal(acknowledgementLost.status(), 202)
+      await expect(receiptButton).toBeEnabled()
+      assert.equal(requests.length, before + 1)
+      const sent = requests[before]
       assert(sent)
+      assert.equal(sent.path, commandPath)
       assert.equal(sent.command.action, action)
       assert.equal(sent.command.reason, "Repair synthetic behavior")
       assert.deepEqual(sent.command.sandbox, sandbox.ref)
       assert(typeof sent.command.requestId === "string")
       assert.match(sent.command.requestId, /^[0-9a-f-]{36}$/u)
-      if (repairing) {
+      assert.deepEqual(await acknowledgementLost.json(), {
+        _tag: "OutcomeUnknown",
+        sandbox: sandbox.ref,
+        requestId: sent.command.requestId
+      })
+      assert.equal(sent.command.expectedResolutionVersion, problem.version)
+      if ("jobId" in sent.command) {
         assert.equal(sent.command.confirmDuplicateEffects, true)
+        assert.deepEqual(sent.command.investigation, { _tag: "KnownFailure" })
+        assert.equal(sent.command.expectedState, job.state)
         assert.equal(sent.command.expectedLifecycleVersion, job.lifecycleVersion)
         assert.equal(sent.command.jobId, job.jobId)
       } else {
         assert.equal(sent.command.rootJobId, problem.rootJobId)
       }
-      if (action === "corrected-redrive") {
-        assert.equal(
-          Schema.decodeUnknownSync(Schema.Struct({ behavior: Schema.String }))(
-            sent.command.payload
-          ).behavior,
-          "success"
-        )
+      if (sent.command.action === "corrected-redrive") {
+        assert.deepEqual(sent.command.payload, {
+          ...detail.payload.encoded,
+          behavior: "success"
+        })
       }
       await receiptButton.click()
       const acknowledgement =
@@ -354,7 +414,11 @@ try {
       await expect(receiptButton).toHaveCount(0)
       const receipt = receipts.at(-1)
       assert(receipt)
-      assert.equal(receipt.request.requestId, sent.command.requestId)
+      assert.equal(receipt.path, `${sent.path}/receipt`)
+      assert.deepEqual(receipt.request, {
+        sandbox: sandbox.ref,
+        requestId: sent.command.requestId
+      })
       assert.equal(receipt.result._tag, "Committed")
       assert.equal(requests.length, receipts.length)
       await expect(
@@ -399,10 +463,14 @@ try {
     })
   )
 } finally {
-  await browser?.close()
-  await new Promise<void>((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
+  try {
+    await browser?.close()
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done()))
+    )
+  }
   assert.equal(server.listening, false)
   assert.equal(browser?.isConnected() ?? false, false)
   const absent = await new Promise((done) => {

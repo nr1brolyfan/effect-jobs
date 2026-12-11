@@ -5,16 +5,20 @@ import { readFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { createHash } from "node:crypto"
+import { WebSocketServer } from "ws"
+import { Schema } from "effect"
+import { JobPage } from "@effect-jobs/playground-contracts/Jobs"
 import * as Fixtures from "../../../../packages/playground-contracts/dist/Fixtures.js"
 // Production browser FFI with synthetic HTTP only; never owner/runtime data.
 
+declare global {
+  interface Window {
+    consumedRetiredPage?: boolean
+  }
+}
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
-// Reuse the lockfile-pinned worker test dependency, never install a new package.
-const { WebSocketServer } = (await import(
-  new URL("../modernization/WebSocketFixture.ts", import.meta.url).href
-)) as typeof import("../modernization/WebSocketFixture.js")
 const baseline = process.argv.includes("--before")
 const assets = baseline ? ".multica/ux-base/apps/website/dist" : "apps/playground/dist"
 const output = resolve(`.multica/ux-evidence/${baseline ? "before" : "after"}`)
@@ -34,6 +38,8 @@ const stats = { ...Fixtures.page.stats, total: 65, Completed: 25, Dead: 40 }
 let delay = 0,
   fail = false,
   revoke = false
+let gateOldPage = false
+let oldPage: { response: import("node:http").ServerResponse; body: string } | undefined
 const requests: Array<Record<string, string>> = [],
   errors: string[] = [],
   checks: string[] = []
@@ -59,7 +65,14 @@ const server = createServer(async (req, res) => {
     const filtered = jobs.filter(
       (j) => !url.searchParams.get("state") || j.state === url.searchParams.get("state")
     )
-    const offset = Number(url.searchParams.get("cursor") ?? 0)
+    const cursor = url.searchParams.get("cursor")
+    const offset = cursor === null ? 0 : Number(/^anchor-(\d+)$/u.exec(cursor)?.[1])
+    if (!Number.isSafeInteger(offset)) {
+      res
+        .writeHead(400, { "Content-Type": "application/json" })
+        .end('{"code":"invalid-request"}')
+      return
+    }
     const limit = Number(url.searchParams.get("limit"))
     const page = {
       sandbox: sandbox.ref,
@@ -70,7 +83,19 @@ const server = createServer(async (req, res) => {
           ? { ...stats, total: 0, Completed: 0, Dead: 0 }
           : stats,
       items: sandbox.ref.generation > 1 ? [] : filtered.slice(offset, offset + limit),
-      nextCursor: offset + limit < filtered.length ? String(offset + limit) : null
+      nextCursor:
+        sandbox.ref.generation === 1 && offset + limit < filtered.length
+          ? `anchor-${offset + limit}`
+          : null
+    }
+    if (
+      gateOldPage &&
+      url.searchParams.get("state") === "Dead" &&
+      url.searchParams.get("generation") === "1"
+    ) {
+      gateOldPage = false
+      oldPage = { response: res, body: JSON.stringify(page) }
+      return
     }
     await new Promise((done) => setTimeout(done, delay))
     res.setHeader("Content-Type", "application/json")
@@ -111,6 +136,16 @@ try {
     locale: "en-GB"
   })
   const page = await context.newPage()
+  await page.addInitScript(() => {
+    const json: Response["json"] = Reflect.get(Response.prototype, "json")
+    Response.prototype.json = async function (this: Response) {
+      const body: unknown = await json.call(this)
+      if (this.headers.get("X-Retired-Page") === "1") {
+        window.consumedRetiredPage = true
+      }
+      return body
+    }
+  })
   page.on("pageerror", (error) => errors.push((error as Error).message))
   await page.goto(
     `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`
@@ -179,6 +214,12 @@ try {
     await expect(
       page.getByRole("button", { name: "Page 2", exact: true })
     ).toHaveAttribute("aria-current", "page")
+    assert(
+      requests.some(
+        (query) =>
+          query.state === "Dead" && query.cursor === "anchor-20" && query.limit === "20"
+      )
+    )
     await expect(pageTwo).toBeEnabled()
     await expect(pageTwo).toBeFocused()
     assert.equal(await page.evaluate(() => scrollY), pageScroll)
@@ -295,27 +336,72 @@ try {
       page.getByRole("dialog", { name: "Quick job details", exact: true })
     ).toContainText("Overview")
     await page.getByRole("button", { name: "Close job details", exact: true }).click()
-    delay = 1500
+    gateOldPage = true
+    const oldRequest = page.waitForRequest((request) => {
+      const url = new URL(request.url())
+      return url.pathname === "/api/demo/jobs" && url.searchParams.get("state") === "Dead"
+    })
     await page.getByRole("tab", { name: "Dead 40", exact: true }).click()
+    const pending = await oldRequest
+    assert.equal(pending.method(), "GET")
+    assert.deepEqual(Object.fromEntries(new URL(pending.url()).searchParams), {
+      sandboxId: sandbox.ref.sandboxId,
+      generation: "1",
+      state: "Dead",
+      limit: "20"
+    })
+    await expect.poll(() => oldPage !== undefined).toBe(true)
+    const gated = oldPage
+    assert(gated && !gated.response.writableEnded)
     await expect(page.locator(".results-count")).toHaveText("Loading…")
     await page.locator(".job-list .job-id").first().click()
     await expect(
       page.getByRole("dialog", { name: "Quick job details", exact: true })
     ).toBeVisible()
-    sandbox.ref = { ...sandbox.ref, generation: 2 }
-    // Reconciliation races the older server response; no fabricated atom state.
-    await page.evaluate(() => window.dispatchEvent(new Event("online")))
+    await expect(
+      page.locator('.connection-status[data-connection="connected"]')
+    ).toBeVisible()
+    assert.equal(signals.clients.size, 1)
+    for (const socket of signals.clients) {
+      socket.close(4003, "sandbox-expired")
+    }
+    await expect(page.locator(".connection-status")).toContainText("sandbox-expired")
     await expect(page.locator(".job-list tr")).toHaveCount(0)
     await expect(
       page.getByRole("dialog", { name: "Quick job details", exact: true })
     ).toBeHidden()
     await expect(page.locator(".stat-value").first()).toHaveText("—")
-    await expect(page.locator(".stat-value").first()).toHaveText("00")
-    await page.waitForTimeout(1700)
+    gated.response
+      .writeHead(200, {
+        "Content-Type": "application/json",
+        "X-Retired-Page": "1"
+      })
+      .end(gated.body)
+    const late = await pending.response()
+    assert(late && late.ok())
+    assert.equal(await late.finished(), null)
+    const retired = Schema.decodeUnknownSync(JobPage, { onExcessProperty: "error" })(
+      await late.json()
+    )
+    assert.deepEqual(retired.sandbox, sandbox.ref)
+    assert.equal(retired.items.length, 20)
+    assert.equal(retired.items[0]?.jobId, "synthetic-job-025")
+    await page.waitForFunction(() => window.consumedRetiredPage === true, undefined, {
+      timeout: 5000
+    })
+    await page.evaluate(
+      () =>
+        new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    )
+    await expect(page.locator(".connection-status")).toContainText("sandbox-expired")
     await expect(page.locator(".job-list tr")).toHaveCount(0)
+    await expect(page.locator(".stat-value").first()).toHaveText("—")
+    sandbox.ref = { ...sandbox.ref, generation: 2 }
+    await page.getByRole("button", { name: "Refresh reads", exact: true }).click()
+    await expect(page.locator(".sandbox-scope")).toContainText("generation 2")
     await expect(page.locator(".stat-value").first()).toHaveText("00")
     checks.push(
-      "generation change during delayed old HTTP clears rows/stats/details before replacement; late response cannot restore retired data"
+      "WS 4003 clears rows/stats/details before release of exact generation-1 Dead response; its 20 rows never republish, then HTTP discovers generation 2"
     )
   }
   assert.deepEqual(errors, [])
@@ -347,12 +433,18 @@ try {
   )
   throw error
 } finally {
-  await browser?.close()
-  for (const socket of signals.clients) {
-    socket.terminate()
+  try {
+    await browser?.close()
+  } finally {
+    for (const socket of signals.clients) {
+      socket.terminate()
+    }
+    await new Promise<void>((done, reject) =>
+      signals.close((error) => (error ? reject(error) : done()))
+    )
+    server.closeAllConnections()
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done()))
+    )
   }
-  await new Promise((done) => signals.close(done))
-  await new Promise<void>((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
 }

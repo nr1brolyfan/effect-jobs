@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { Effect, Exit, Schema } from "effect"
 import { Cursor } from "@effect-jobs/playground-contracts/Jobs"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import * as Codec from "../../../../playground-worker/src/server/read/CursorCodec.js"
 import * as Read from "../../../../playground-worker/src/server/read/PostgreSqlRead.js"
 import * as Fixture from "../../../../playground-worker/tests/repairs/Fixtures.js"
@@ -174,18 +175,36 @@ describe("scoped authenticated read positions", () => {
         )
       )
     ).toBe(true)
+    const current = { ...Fixture.ref, generation: 2 }
+    const request = {
+      sandbox: current,
+      filters: { resolution: "Open" },
+      limit: 25
+    } as const
+    const currentAccess = { sandbox: { ...access.sandbox, ref: current } }
+    expect(await Effect.runPromiseExit(service.problems(access, request))).toEqual(
+      Exit.fail(new PlaygroundError({ code: "stale-generation" }))
+    )
     expect(
-      Exit.isFailure(
-        await Effect.runPromiseExit(
-          service.problems(access, {
-            sandbox: { ...Fixture.ref, generation: 2 },
-            filters: {},
-            limit: 25
-          })
-        )
-      )
-    ).toBe(true)
+      await Effect.runPromiseExit(service.problems(currentAccess, { ...request, cursor }))
+    ).toEqual(Exit.fail(new PlaygroundError({ code: "invalid-request" })))
     expect(calls).toEqual([])
+    const currentCursor = await Effect.runPromise(
+      codec.encode({
+        version: 2,
+        view: "problems",
+        sandbox: current,
+        filters: request.filters,
+        after: "root-a"
+      })
+    )
+    const page = await Effect.runPromise(
+      service.problems(currentAccess, { ...request, cursor: currentCursor })
+    )
+    expect(page.sandbox).toEqual(current)
+    expect(calls.map((call) => call.values)).toEqual([
+      [current.sandboxId, current.generation, null, null, "Open", false, "root-a", 26]
+    ])
   })
   it("returns tombstones separately from lifecycle counts and preserves filteredTotal", async () => {
     const { service, calls } = await make()

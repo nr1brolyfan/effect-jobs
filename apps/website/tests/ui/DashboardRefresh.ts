@@ -5,6 +5,8 @@ import { readFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { createHash } from "node:crypto"
+import { performance } from "node:perf_hooks"
+import { limits } from "@effect-jobs/playground-contracts/Sandbox"
 import * as Fixtures from "../../../../packages/playground-contracts/dist/Fixtures.js"
 // Production browser FFI with synthetic HTTP only; never owner/runtime data.
 
@@ -32,8 +34,7 @@ const jobs = Array.from({ length: 65 }, (_, n) => ({
 }))
 const stats = { ...Fixtures.page.stats, total: 65, Completed: 50, Dead: 15 }
 let delay = 0,
-  fail = false,
-  revoke = false
+  fail = false
 const requests: Array<Record<string, string>> = [],
   errors: string[] = [],
   checks: string[] = []
@@ -54,15 +55,20 @@ const server = createServer(async (req, res) => {
     res.end(url.pathname.endsWith("js") ? script : css)
   } else if (url.pathname === "/api/demo") {
     res.setHeader("Content-Type", "application/json")
-    res
-      .writeHead(revoke ? 401 : 200)
-      .end(JSON.stringify(revoke ? { code: "sandbox-expired" } : sandbox))
+    res.end(JSON.stringify(sandbox))
   } else if (url.pathname === "/api/demo/jobs") {
     requests.push(Object.fromEntries(url.searchParams))
     const filtered = jobs.filter(
       (j) => !url.searchParams.get("state") || j.state === url.searchParams.get("state")
     )
-    const offset = Number(url.searchParams.get("cursor") ?? 0)
+    const cursor = url.searchParams.get("cursor")
+    const offset = cursor === null ? 0 : Number(/^anchor-(\d+)$/u.exec(cursor)?.[1])
+    if (!Number.isSafeInteger(offset)) {
+      res
+        .writeHead(400, { "Content-Type": "application/json" })
+        .end('{"code":"invalid-request"}')
+      return
+    }
     const limit = Number(url.searchParams.get("limit"))
     const page = {
       sandbox: sandbox.ref,
@@ -73,7 +79,7 @@ const server = createServer(async (req, res) => {
           ? { ...stats, total: 0, Completed: 0, Dead: 0 }
           : stats,
       items: sandbox.ref.generation > 1 ? [] : filtered.slice(offset, offset + limit),
-      nextCursor: offset + limit < filtered.length ? String(offset + limit) : null
+      nextCursor: offset + limit < filtered.length ? `anchor-${offset + limit}` : null
     }
     const failed = fail
     await new Promise((done) => setTimeout(done, delay))
@@ -95,15 +101,9 @@ const server = createServer(async (req, res) => {
   }
 })
 const signals = new WebSocketServer({ server })
-signals.on("connection", (socket) => {
-  socket.send(
-    JSON.stringify({
-      kind: "ready",
-      sandbox: sandbox.ref,
-      reason: "reconcile",
-      sequence: 1
-    })
-  )
+let connectedAt = 0
+signals.on("connection", () => {
+  connectedAt = performance.now()
 })
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
 let browser: import("@playwright/test").Browser | undefined
@@ -116,10 +116,22 @@ try {
     `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`
   )
   await expect(page.locator(".job-list tr")).toHaveCount(20)
+  await expect.poll(() => signals.clients.size).toBe(1)
+  const beforeReady = requests.length
+  for (const socket of signals.clients) {
+    socket.send(
+      JSON.stringify({
+        kind: "ready",
+        sandbox: sandbox.ref,
+        reason: "reconcile",
+        sequence: 1
+      })
+    )
+  }
   await expect(
     page.locator('.connection-status[data-connection="connected"]')
   ).toBeVisible()
-  await page.screenshot({ path: `${output}/desktop.png`, fullPage: true })
+  await expect.poll(() => requests.length).toBe(beforeReady + 1)
   const stableFocus = page.getByLabel("Rows per page", { exact: true })
   await stableFocus.focus()
   await page.evaluate(() => {
@@ -159,20 +171,34 @@ try {
     })
     record()
   })
+  // Change a rendered row while keeping totals stable. Require publication before
+  // the first periodic read is eligible, with no further user or visibility events.
   delay = 30
-  for (let cycle = 0; cycle < 24; cycle++) {
-    for (const socket of signals.clients) {
-      socket.send(
-        JSON.stringify({
-          kind: "invalidate",
-          sandbox: sandbox.ref,
-          reason: "reconcile",
-          sequence: cycle + 2
-        })
-      )
-    }
-    await page.waitForTimeout(300)
+  const beforeSignal = requests.length
+  const changedId = "synthetic-job-000-invalidation"
+  jobs[0] = { ...jobs[0]!, jobId: changedId }
+  assert.equal(signals.clients.size, 1)
+  for (const socket of signals.clients) {
+    socket.send(
+      JSON.stringify({
+        kind: "invalidate",
+        sandbox: sandbox.ref,
+        reason: "jobs-changed",
+        sequence: 2
+      })
+    )
   }
+  await expect(page.getByRole("button", { name: changedId, exact: true })).toBeVisible()
+  assert(
+    performance.now() - connectedAt < limits.reconciliationMillis,
+    "invalidation must publish before periodic reconciliation"
+  )
+  assert.equal(requests.length, beforeSignal + 1)
+  assert.deepEqual(requests.at(-1), {
+    sandboxId: sandbox.ref.sandboxId,
+    generation: String(sandbox.ref.generation),
+    limit: "20"
+  })
   const afterSignals = requests.length
   await expect
     .poll(() => requests.length, { timeout: 17000 })
@@ -181,13 +207,14 @@ try {
     window.observer.disconnect()
     return window.refreshChurn
   })
+  await page.screenshot({ path: `${output}/desktop.png`, fullPage: true })
   const beforeNavigation = await page.locator(".results-count").innerText()
   if (!baseline) {
     assert(churn.length > 0)
     assert.equal(
       new Set(churn.map((n) => JSON.stringify(n))).size,
       1,
-      "every transient background DOM snapshot must be stable"
+      `every transient background DOM snapshot must be stable: ${JSON.stringify(churn)}`
     )
     assert(
       churn.every(
@@ -200,7 +227,7 @@ try {
       )
     )
     checks.push(
-      "24 actual WS invalidations plus 3 actual periodic reconciliations; every observed DOM label/control/select/transport/focus/scroll/live region snapshot stable"
+      "scoped WS invalidation publishes its changed row before polling; 3 subsequent periodic reads retain observed DOM controls, focus, scroll and announcements"
     )
     await expect(page.getByRole("navigation", { name: "Pagination" })).toHaveAttribute(
       "aria-busy",
@@ -343,12 +370,20 @@ try {
     })
   )
 } finally {
-  await browser?.close()
-  for (const socket of signals.clients) {
-    socket.terminate()
+  try {
+    await browser?.close()
+  } finally {
+    for (const socket of signals.clients) {
+      socket.terminate()
+    }
+    server.closeAllConnections()
+    await Promise.all([
+      new Promise<void>((done, reject) =>
+        signals.close((error) => (error ? reject(error) : done()))
+      ),
+      new Promise<void>((done, reject) =>
+        server.close((error) => (error ? reject(error) : done()))
+      )
+    ])
   }
-  await new Promise((done) => signals.close(done))
-  await new Promise<void>((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
 }
