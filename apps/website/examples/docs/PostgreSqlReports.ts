@@ -7,9 +7,15 @@ import * as JobWorker from "effect-jobs/JobWorker"
 import * as JobStorage from "effect-jobs/JobStorage"
 import * as JobPolling from "effect-jobs/JobPolling"
 import { JobFailures } from "effect-jobs/JobFailure"
-import { Database, generatedReports } from "./DrizzleReportRequest.js"
+import type { JobId } from "effect-jobs/JobId"
+import {
+  Database,
+  generatedReports,
+  verifyReportOwnership
+} from "./DrizzleReportRequest.js"
 import {
   ReportHandlerLayer,
+  StandaloneReportHandlerLayer,
   ReportsQueue,
   type ReportPayload,
   ReportHandoff,
@@ -25,13 +31,14 @@ import {
 import * as NodeReportFiles from "./NodeReportFiles.js"
 
 // #region handoff
-export const recordGeneratedReport = (generatedJobId: string, payload: ReportPayload) =>
+export const recordGeneratedReport = (generatedJobId: JobId, payload: ReportPayload) =>
   Effect.gen(function* () {
     const { GeneratedReport } = yield* ReportDefinitions
     const db = yield* Database
     const jobs = yield* PostgreSqlJobs.PostgreSqlJobs
     yield* jobs.withTransaction(() =>
       Effect.gen(function* () {
+        yield* verifyReportOwnership(generatedJobId, payload)
         yield* db
           .insert(generatedReports)
           .values({ reportId: payload.reportId, generatedBy: generatedJobId })
@@ -51,6 +58,9 @@ export const recordGeneratedReport = (generatedJobId: string, payload: ReportPay
         Match.when({ _tag: "JobIntegrityConflict" }, () =>
           JobFailures.Isolate({ code: DeliveryCodes.conflict })
         ),
+        Match.when({ _tag: "ReportOwnershipRejected" }, () =>
+          JobFailures.Isolate({ code: DeliveryCodes.conflict })
+        ),
         Match.when({ commitKnowledge: "Unknown" }, () => JobFailures.OutcomeUnknown()),
         Match.orElse(() => JobFailures.Retry({ code: DeliveryCodes.handoff }))
       )
@@ -68,6 +78,18 @@ const ReportHandoffLayer = Layer.effect(
     const db = yield* Database
     const jobs = yield* PostgreSqlJobs.PostgreSqlJobs
     return ReportHandoff.of({
+      verifyOwnership: (jobId, payload) =>
+        verifyReportOwnership(jobId, payload).pipe(
+          Effect.provideService(PgClient.PgClient, client),
+          Effect.mapError((error) =>
+            Match.value(error).pipe(
+              Match.tag("ReportOwnershipRejected", () =>
+                JobFailures.Isolate({ code: DeliveryCodes.conflict })
+              ),
+              Match.orElse(() => JobFailures.Retry({ code: DeliveryCodes.handoff }))
+            )
+          )
+        ),
       record: (jobId, payload) =>
         recordGeneratedReport(jobId, payload).pipe(
           Effect.provideService(ReportDefinitions, definitions),
@@ -103,6 +125,11 @@ export const makeWorkerLayer = (jobs: PostgreSqlJobs.Service, directory: string)
         queues: [{ queue: ReportsQueue, concurrency: 2 }]
       }).pipe(
         Layer.provide(ReportHandlerLayer),
+        Layer.provide(
+          StandaloneReportHandlerLayer.pipe(
+            Layer.provide(NodeReportFiles.layer(`${directory}/standalone`))
+          )
+        ),
         Layer.provide(DeliveryHandlerLayer),
         Layer.provide(ReportHandoffLayer),
         Layer.provide(localDeliveryLayer(directory)),

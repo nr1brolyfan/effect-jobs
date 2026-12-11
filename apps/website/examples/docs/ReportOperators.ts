@@ -8,6 +8,7 @@ import type {
   JobRedriveResult
 } from "effect-jobs/JobOperators"
 import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
+import { verifyReportOwnership } from "./DrizzleReportRequest.js"
 import { ReportDefinitions, type ReportPayload } from "./ReportWorkflow.js"
 
 // The application implements these steps on the same PgClient. The example
@@ -107,6 +108,10 @@ export const correctedRedriveReport = (
         kind: "correctedRedrive",
         request: corrected
       })
+      // Confirmation is not a reservation. This example can repair a job only
+      // if the replacement preserves the report proven by its request receipt.
+      // Changing the report needs an application-owned artifact policy.
+      yield* verifyReportOwnership(request.expected.jobId, corrected.payload)
       const { GenerateReport } = yield* ReportDefinitions
       const operators = yield* JobOperators
       return yield* operators.correctedRedrive(GenerateReport, corrected)

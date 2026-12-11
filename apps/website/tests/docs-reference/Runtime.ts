@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
+import fs, { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { Effect, Layer, Schema, Exit, Cause } from "effect"
 import * as Codec from "effect-jobs/JobPayloadCodec"
 import * as Api from "effect-jobs/JobApi"
 import * as Worker from "effect-jobs/JobWorker"
 import * as Storage from "effect-jobs/JobStorage"
+import { JobId } from "effect-jobs/JobId"
 import * as Files from "../../examples/docs/NodeReportFiles.js"
 import {
   ReportDefinitions,
@@ -58,7 +59,7 @@ assert.equal(
 )
 assert.equal(renderReport(payload), 'product,units\r\n"a,""b",3\r\n"\'=SUM(A1)",1\r\n')
 const context = {
-  jobId: Schema.decodeSync((await import("effect-jobs/JobId")).JobId)("job-1"),
+  jobId: Schema.decodeSync(JobId)("job-1"),
   catalog: {
     queue: "reports",
     name: GenerateReport.name,
@@ -72,6 +73,7 @@ let handoffs = 0
 const HandoffLayer = Layer.succeed(
   ReportHandoff,
   ReportHandoff.of({
+    verifyOwnership: () => Effect.void,
     record: () =>
       Effect.sync(() => {
         handoffs++
@@ -101,6 +103,35 @@ try {
     renderReport(payload)
   )
   assert.deepEqual(await readdir(directory), ["report-1.csv"])
+  const cleanupDirectory = join(directory, "cleanup-control")
+  const originalRemove = fs.rm
+  let cleanupCalls = 0
+  fs.rm = async (path) => {
+    assert.match(String(path), /cleanup-control\/\.report-/)
+    cleanupCalls++
+    throw new Error("private cleanup path sentinel")
+  }
+  try {
+    const put = (reportId: string) =>
+      ReportStorage.use((storage) => storage.put(reportId, renderReport(payload))).pipe(
+        Effect.provide(Files.layer(cleanupDirectory))
+      )
+    await Effect.runPromise(put("report-1"))
+    assert.equal(
+      await readFile(join(cleanupDirectory, "report-1.csv"), "utf8"),
+      renderReport(payload)
+    )
+    await mkdir(join(cleanupDirectory, "blocked.csv"))
+    const failedRename = await Effect.runPromiseExit(put("blocked"))
+    assert(Exit.isFailure(failedRename))
+    assert.equal(failedRename.cause.reasons.length, 1)
+    const [reason] = failedRename.cause.reasons
+    assert(reason && Cause.isFailReason(reason))
+    assert(reason.error instanceof ReportStorageUnavailable)
+    assert.equal(cleanupCalls, 2)
+  } finally {
+    fs.rm = originalRemove
+  }
   const failed = await Effect.runPromiseExit(
     Effect.gen(function* () {
       const handlers = yield* GenerateJobs.handlers

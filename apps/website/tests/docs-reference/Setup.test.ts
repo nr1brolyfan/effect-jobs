@@ -44,6 +44,7 @@ it("shares one initialized report graph across handler installation and repeated
       Layer.succeed(
         ReportHandoff,
         ReportHandoff.of({
+          verifyOwnership: () => Effect.void,
           record: () =>
             Effect.sync(() => {
               handoffs++

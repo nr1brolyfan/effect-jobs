@@ -11,9 +11,11 @@ export const checkSnippets = () => {
   const regions = (text: string) => {
     const found = new Map<string, string>()
     let active: { readonly name: string; readonly start: number } | undefined
-    const lines = text.split("\n")
+    const lines = text.replaceAll("\r\n", "\n").split("\n")
     for (let i = 0; i < lines.length; i++) {
-      const marker = /^\s*\/\/ #(region|endregion) ([a-z][a-z0-9-]*)\s*$/.exec(lines[i]!)
+      const marker = /^\s*\/\/ #(region|endregion) ([A-Za-z][A-Za-z0-9_-]*)\s*$/.exec(
+        lines[i]!
+      )
       if (!marker) {
         continue
       }
@@ -61,33 +63,83 @@ export const checkSnippets = () => {
         return [file, extracted] as const
       })
   )
+  const checkEmbeds = (file: string, text: string) => {
+    const embeds = [...text.matchAll(/<CodeExample\b([^>]*?)\/>/g)]
+    for (const match of embeds) {
+      const props = new Map<string, string>()
+      const attributes = match[1]!
+      const attribute =
+        /\s+(sourcePath|region|appendRegion|beforeSourcePath|beforeRegion|role)\s*=\s*(?:"([^"]*)"|'([^']*)')/y
+      while (attributes.slice(attribute.lastIndex).trim() !== "") {
+        const prop = attribute.exec(attributes)
+        assert(prop, `${file}: expected a static CodeExample prop`)
+        const name = prop[1]!
+        assert(!props.has(name), `${file}: duplicate snippet prop ${name}`)
+        props.set(name, prop[2] ?? prop[3]!)
+      }
+      const source = props.get("sourcePath")
+      const before = props.get("beforeSourcePath")
+      const checkSource = (path: string | undefined, prop: string) => {
+        assert(path && files.has(path), `${file}: unknown canonical file (${prop})`)
+        return files.get(path)!
+      }
+      const checkRegion = (sourceRegions: ReadonlyMap<string, string>, prop: string) => {
+        const region = props.get(prop)
+        if (region !== undefined) {
+          assert(sourceRegions.has(region), `${file}: unknown canonical region (${prop})`)
+        }
+      }
+      const sourceRegions = checkSource(source, "sourcePath")
+      checkRegion(sourceRegions, "region")
+      checkRegion(sourceRegions, "appendRegion")
+      if (before !== undefined || props.has("beforeRegion")) {
+        checkRegion(checkSource(before, "beforeSourcePath"), "beforeRegion")
+      }
+    }
+    assert.equal(
+      (text.match(/<CodeExample\b/g) ?? []).length,
+      embeds.length,
+      `${file}: unrecognized snippet syntax`
+    )
+    return embeds.length
+  }
+  const control = `<CodeExample sourcePath="ReportWorkflow.ts" region="standalone" appendRegion="enqueue" beforeSourcePath="ReportOperators.ts" beforeRegion="actions" />`
+  assert.equal(checkEmbeds("control", control), 1)
+  for (const [old, replacement, expected] of [
+    ['region="standalone"', 'region="missing"', /canonical region \(region\)/],
+    [
+      'appendRegion="enqueue"',
+      'appendRegion="actions"',
+      /canonical region \(appendRegion\)/
+    ],
+    [
+      'beforeSourcePath="ReportOperators.ts"',
+      'beforeSourcePath="missing.ts"',
+      /canonical file \(beforeSourcePath\)/
+    ],
+    [
+      'beforeRegion="actions"',
+      'beforeRegion="standalone"',
+      /canonical region \(beforeRegion\)/
+    ],
+    ['beforeSourcePath="ReportOperators.ts"', "", /canonical file \(beforeSourcePath\)/],
+    [
+      'appendRegion="enqueue"',
+      'appendRegion={"enqueue"}',
+      /expected a static CodeExample prop/
+    ]
+  ] as const) {
+    assert.throws(
+      () => checkEmbeds("control", control.replace(old, replacement)),
+      expected
+    )
+  }
   let checked = 0
   for (const file of readdirSync(content, { recursive: true, encoding: "utf8" }).filter(
     (f) => f.endsWith(".mdx")
   )) {
     const text = readFileSync(join(content, file), "utf8")
-    for (const match of text.matchAll(/<CodeExample\b([^>]*?)\/>/g)) {
-      const attributes = [...match[1]!.matchAll(/(sourcePath|region)="([^"]+)"/g)]
-      const props = Object.fromEntries(attributes.map((m) => [m[1], m[2]]))
-      assert.equal(
-        attributes.length,
-        Object.keys(props).length,
-        "duplicate snippet props"
-      )
-      assert(files.has(props.sourcePath!), `${file}: unknown canonical file`)
-      if (props.region) {
-        assert(
-          files.get(props.sourcePath!)!.has(props.region),
-          `${file}: unknown canonical region`
-        )
-      }
-      checked++
-    }
-    assert.equal(
-      (text.match(/<CodeExample\b/g) ?? []).length,
-      [...text.matchAll(/<CodeExample\b([^>]*?)\/>/g)].length,
-      `${file}: unrecognized snippet syntax`
-    )
+    checked += checkEmbeds(file, text)
     if (file.startsWith("reference/")) {
       // Only audited, emitted declaration pages may use these fences. Reference.ts
       // --check compares their complete bytes to the fresh TypeScript emit.
@@ -113,7 +165,7 @@ export const checkSnippets = () => {
     JSON.stringify({ inventory, checked }, null, 2) + "\n"
   )
   console.log(
-    `${checked} canonical reference snippet embeds and ${inventory.length} source inventories checked; malformed region negative controls PASS`
+    `${checked} canonical reference snippet embeds and ${inventory.length} source inventories checked; malformed markers and renderer reference negative controls PASS`
   )
 }
 

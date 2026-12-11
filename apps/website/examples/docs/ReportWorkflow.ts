@@ -7,6 +7,7 @@ import * as JobRetryPolicy from "effect-jobs/JobRetryPolicy"
 import * as JobGroup from "effect-jobs/JobGroup"
 import * as JobApi from "effect-jobs/JobApi"
 import * as FailureCode from "effect-jobs/FailureCode"
+import type { JobId } from "effect-jobs/JobId"
 import { JobFailures, type JobFailure } from "effect-jobs/JobFailure"
 
 const reportIdPattern = /^[a-z0-9-]{1,64}$/
@@ -37,6 +38,13 @@ export const reportDefinitions = Effect.gen(function* () {
   const RequestReport = yield* JobProducer.make("report.request").pipe(
     JobProducer.withSlot("generate", GenerateReport, { queue: ReportsQueue })
   )
+  const GenerateStandaloneReport = yield* Job.make({
+    name: "report.generate-standalone",
+    payload: ReportPayload
+  })
+  const StandaloneReport = yield* JobProducer.make("report.standalone").pipe(
+    JobProducer.withSlot("generate", GenerateStandaloneReport, { queue: ReportsQueue })
+  )
 
   const DeliverReport = yield* Job.make({
     name: "report.deliver",
@@ -47,17 +55,23 @@ export const reportDefinitions = Effect.gen(function* () {
   )
 
   const GenerateJobs = yield* JobGroup.make("generate", { report: GenerateReport })
+  const StandaloneJobs = yield* JobGroup.make("standalone", {
+    report: GenerateStandaloneReport
+  })
   const DeliverJobs = yield* JobGroup.make("deliver", { report: DeliverReport })
   const ApplicationJobs = yield* JobApi.make("reports").pipe(
     JobApi.addGroup(GenerateJobs),
+    JobApi.addGroup(StandaloneJobs),
     JobApi.addGroup(DeliverJobs)
   )
   return {
     GenerateReport,
     RequestReport,
+    StandaloneReport,
     DeliverReport,
     GeneratedReport,
     GenerateJobs,
+    StandaloneJobs,
     DeliverJobs,
     ApplicationJobs
   }
@@ -98,14 +112,16 @@ export const enqueueReport = (operationId: string, payload: ReportPayload) =>
 // #region standalone
 export const enqueueStandaloneReport = (operationId: string, payload: ReportPayload) =>
   Effect.gen(function* () {
-    const { RequestReport } = yield* ReportDefinitions
-    return yield* RequestReport.enqueueStandalone({
+    const { StandaloneReport } = yield* ReportDefinitions
+    return yield* StandaloneReport.enqueueStandalone({
       slot: "generate",
       operationId,
       payload,
       policy: yield* ReportPolicy
     })
   })
+// This job writes standalone/<jobId>.csv. It creates no request receipt or
+// delivery job and cannot replace a request-owned report.
 // #endregion standalone
 
 export class ReportStorageUnavailable extends Schema.TaggedError<ReportStorageUnavailable>()(
@@ -142,12 +158,25 @@ export const Codes = FailureCode.define({
 export class ReportHandoff extends Context.Service<
   ReportHandoff,
   {
+    readonly verifyOwnership: (
+      generatedJobId: JobId,
+      payload: ReportPayload
+    ) => Effect.Effect<void, JobFailure>
     readonly record: (
-      generatedJobId: string,
+      generatedJobId: JobId,
       payload: ReportPayload
     ) => Effect.Effect<void, JobFailure>
   }
 >()("docs/ReportHandoff") {}
+
+const writeReport = (
+  reportStorage: ReportStorage["Service"],
+  key: string,
+  payload: ReportPayload
+) =>
+  reportStorage
+    .put(key, renderReport(payload))
+    .pipe(Effect.mapError(() => JobFailures.Retry({ code: Codes.storageUnavailable })))
 
 // #region handler
 export const ReportHandlerLayer = Layer.unwrap(
@@ -158,13 +187,8 @@ export const ReportHandlerLayer = Layer.unwrap(
         Effect.fn("Reports.generate")(function* (input) {
           const storage = yield* ReportStorage
           const handoff = yield* ReportHandoff
-          // Stable artifact key + immutable report input make retrying this write safe.
-          // The application must prevent reuse of reportId for a different report.
-          yield* storage
-            .put(input.payload.reportId, renderReport(input.payload))
-            .pipe(
-              Effect.mapError(() => JobFailures.Retry({ code: Codes.storageUnavailable }))
-            )
+          yield* handoff.verifyOwnership(input.context.jobId, input.payload)
+          yield* writeReport(storage, input.payload.reportId, input.payload)
           yield* handoff.record(input.context.jobId, input.payload)
         })
       )
@@ -173,6 +197,21 @@ export const ReportHandlerLayer = Layer.unwrap(
 )
 // Captures ReportStorage and ReportHandoff when installed; importing this file starts no work.
 // #endregion handler
+
+// Install with storage rooted in a private directory reserved for standalone jobs.
+export const StandaloneReportHandlerLayer = Layer.unwrap(
+  Effect.map(ReportDefinitions, (definitions) =>
+    JobGroup.handlers(definitions.StandaloneJobs, (handlers) =>
+      handlers.handle(
+        "report",
+        Effect.fn("Reports.generateStandalone")(function* (input) {
+          const storage = yield* ReportStorage
+          yield* writeReport(storage, input.context.jobId, input.payload)
+        })
+      )
+    )
+  )
+)
 
 // #region delivery
 
@@ -235,7 +274,8 @@ const MailCodes = FailureCode.define({
 
 export const toMailJobFailure = (error: MailError) =>
   Match.value(error).pipe(
-    Match.tag("ProviderBusy", ({ retryBeforeMillis }) => {
+    Match.tag("ProviderBusy", (failure) => {
+      const { retryBeforeMillis } = failure
       if (retryBeforeMillis === undefined) {
         return JobFailures.Retry({ code: MailCodes.busy })
       }
