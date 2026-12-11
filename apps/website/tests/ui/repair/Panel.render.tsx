@@ -31,6 +31,15 @@ function App() {
           job: { ...old.job, lifecycleVersion: old.job.lifecycleVersion + 1 }
         })),
       readonly: () => setReadOnly(true),
+      missingSource: (tenant: "demo-tenant-a" | undefined) => {
+        const { syntheticTenant: _, ...relations } = Fixture.detail.relations
+        setDetail({
+          ...Fixture.detail,
+          payload: { _tag: "Unavailable", reason: "not-stored" },
+          relations:
+            tenant === undefined ? relations : { ...relations, syntheticTenant: tenant }
+        })
+      },
       uncertain: () =>
         setDetail((old) => ({
           ...old,

@@ -81,11 +81,15 @@ const server = createServer(async (req, res) => {
   if (url.pathname === "/api/sandbox" || url.pathname === "/api/sandbox/issue") {
     return res.end(JSON.stringify(sandbox))
   }
-  if (url.pathname === "/api/jobs") {
+  const problems = url.pathname === "/api/jobs/problems"
+  if (url.pathname === "/api/jobs" || problems) {
     const q = Object.fromEntries(url.searchParams)
-    requests.push(q)
+    requests.push({ ...q, path: url.pathname })
     const filtered = jobs.filter(
-      (j) => (!q.state || j.state === q.state) && (!q.name || j.catalog.name === q.name)
+      (j) =>
+        (!q.state || j.state === q.state) &&
+        (!q.name || j.catalog.name === q.name) &&
+        (!problems || j.state === "Dead")
     )
     const offset = Number(q.cursor ?? 0),
       limit = Number(q.limit)
@@ -94,7 +98,22 @@ const server = createServer(async (req, res) => {
       sandbox: sandbox.ref,
       stats: stats(),
       filteredTotal: filtered.length,
-      items: filtered.slice(offset, offset + limit),
+      items: filtered.slice(offset, offset + limit).map((job) =>
+        problems
+          ? {
+              representative: job,
+              problem: {
+                rootJobId: job.jobId,
+                state: "Open",
+                version: 0,
+                updatedAt: job.updatedAt,
+                activeSuccessorJobId: null,
+                outcomeKnowledge: "KnownFailure",
+                resolution: null
+              }
+            }
+          : job
+      ),
       nextCursor: offset + limit < filtered.length ? String(offset + limit) : null
     }
     const failed = fail
@@ -136,9 +155,8 @@ try {
   const page = await browser.newPage()
   page.setDefaultTimeout(6000)
   page.on("pageerror", (e) => errors.push(e.message))
-  await page.goto(
-    `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/jobs`
-  )
+  const origin = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`
+  await page.goto(`${origin}/jobs`)
   await expect(page.locator(".job-list tr")).toHaveCount(20)
   await expect(page.locator(".connection-status")).toHaveAttribute(
     "data-connection",
@@ -278,22 +296,20 @@ try {
       page.getByRole("button", { name: "Apply filters", exact: true })
     ).toHaveCount(0)
     // Legacy links cannot silently constrain rows. Preserve the state tab parameter.
-    await page.goto(
-      `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/jobs?state=Dead&name=unknown.kind&due=true`
-    )
+    await page.goto(`${origin}/jobs?state=Dead&name=unknown.kind&due=true`)
     await expect(result).toHaveText("11 results")
     await expect(page.getByRole("tab", { name: /^Dead/ })).toHaveAttribute(
       "aria-selected",
       "true"
     )
-    assert.equal(new URL(page.url()).searchParams.get("kind"), null)
+    assert.equal(new URL(page.url()).searchParams.get("name"), null)
     assert.equal(new URL(page.url()).searchParams.get("due"), null)
     assert.equal(new URL(page.url()).searchParams.get("state"), "Dead")
     await select("Dead")
     await select("all")
-    assert(requests.every((q) => !q.kind && !q.due))
+    assert(requests.every((q) => !Object.hasOwn(q, "name") && !Object.hasOwn(q, "due")))
     checks.push(
-      "toolbar and wrapper absent; all status tabs and mobile keyboard navigation; legacy kind/due URL normalization preserves state parameter"
+      "toolbar and wrapper absent; all status tabs and mobile keyboard navigation; legacy name/due URL normalization preserves state parameter"
     )
     await page.setViewportSize({ width: 1440, height: 1000 })
     delay = 650
@@ -356,11 +372,45 @@ try {
     delay = 0
     await page.getByRole("button", { name: "Refresh reads", exact: true }).click()
     await expect(result).toHaveText("11 results")
+    const table = page.locator(".jobs-panel")
+    const listWidth = (await table.boundingBox())!.width
     const id = await page.locator(".job-id").first().textContent()
     await page.getByRole("button", { name: id!, exact: true }).click()
-    await expect(
-      page.getByRole("heading", { name: "Quick job details", exact: true })
-    ).toBeVisible()
+    const drawer = page.getByRole("dialog", { name: "Quick job details" })
+    await expect(drawer).toBeVisible()
+    const timestamp = drawer.getByRole("button", { name: /^Available: .*Show exact/ })
+    await timestamp.click()
+    const popover = page.getByRole("dialog", { name: "Available", exact: true })
+    await expect(popover.getByText("ISO 8601 · UTC")).toBeVisible()
+    const drawerElement = await drawer.elementHandle()
+    assert(drawerElement)
+    const selectedWidth = (await table.boundingBox())!.width
+    await expect
+      .poll(async () => ({
+        ...(await popover.evaluate((popup, owner) => {
+          const bounds = popup.getBoundingClientRect()
+          const x = bounds.left + bounds.width / 2
+          const y = bounds.top + bounds.height / 2
+          const ownerBounds = owner.getBoundingClientRect()
+          return {
+            popupHit: popup.contains(document.elementFromPoint(x, y)),
+            overlapsDrawer:
+              x >= ownerBounds.left &&
+              x < ownerBounds.right &&
+              y >= ownerBounds.top &&
+              y < ownerBounds.bottom
+          }
+        }, drawerElement)),
+        selectedWidth
+      }))
+      .toEqual({ popupHit: true, overlapsDrawer: true, selectedWidth: listWidth })
+    await page.keyboard.press("Escape")
+    await expect(popover).toHaveCount(0)
+    await expect(timestamp).toBeFocused()
+    await expect(drawer).toBeVisible()
+    checks.push(
+      "timestamp popup wins hit testing over the open drawer; drawer selection keeps the desktop list width"
+    )
     await page.getByRole("button", { name: "Open full details", exact: true }).click()
     await expect(
       page.getByRole("heading", { name: "Job details", exact: true })
@@ -380,8 +430,21 @@ try {
     await page.getByRole("tab", { name: /^All jobs/ }).click()
     await expect(result).toHaveText("76 results")
     await expect.poll(() => new URL(page.url()).searchParams.get("state")).toBe(null)
-    // Open again after clearing the restored state; Back must retain All jobs.
-    await page.locator(".job-id").first().click()
+    // Return to a genuinely different cursor page after clearing the status tab.
+    await page.getByLabel("Rows per page", { exact: true }).selectOption("20")
+    await expect(page.locator(".job-list tr")).toHaveCount(20)
+    await page.getByRole("button", { name: "Next page", exact: true }).click()
+    const opener = page.getByRole("button", { name: "synthetic-job-020", exact: true })
+    await expect(opener).toBeVisible()
+    // An older same-URL entry has no cursor anchor of its own.
+    await page.evaluate(() => {
+      history.pushState(null, "", location.href)
+      scrollTo(0, 300)
+    })
+    await opener.click()
+    await expect(drawer).toBeVisible()
+    const savedScroll = await page.evaluate(() => scrollY)
+    assert(savedScroll > 0)
     await page.getByRole("button", { name: "Open full details", exact: true }).click()
     await expect(
       page.getByRole("heading", { name: "Job details", exact: true })
@@ -392,6 +455,21 @@ try {
       "true"
     )
     await expect(result).toHaveText("76 results")
+    await expect(opener).toBeFocused()
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(savedScroll)
+    await expect.poll(() => requests.at(-1)?.cursor).toBe("20")
+    await page.goForward()
+    await expect(
+      page.getByRole("heading", { name: "Job details", exact: true })
+    ).toBeVisible()
+    await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
+    await expect(opener).toBeFocused()
+    assert.equal(new URL(page.url()).searchParams.get("view"), "jobs")
+    assert.equal(new URL(page.url()).searchParams.has("cursor"), false)
+    assert.equal(await page.evaluate(() => history.state), null)
+    await page.goBack()
+    await expect(page.locator(".job-id").first()).toHaveText("synthetic-job-000")
+    await expect.poll(() => requests.at(-1)?.cursor).toBe(undefined)
     await page.getByRole("button", { name: "Create jobs", exact: true }).click()
     await expect(page.getByLabel("Fake provider behavior", { exact: true })).toBeFocused()
     await expect(
@@ -405,7 +483,38 @@ try {
     await page.getByRole("button", { name: "Reset my sandbox", exact: true }).click()
     assert.match(confirmation, /Running jobs are not cancelled/)
     checks.push(
-      "20/50 rows; next/previous; loading and failed query honesty; live total update; stable background DOM/focus; details Back restores URL/tab; All clears status; create/reset safety"
+      "20/50 rows; next/previous; loading and failed query honesty; live total update; stable background DOM/focus; Back and Forward/Close restore cursor page, focus and scroll; unrelated same-URL Back uses the first page; All clears status; create/reset safety"
+    )
+    const resolution = page.getByLabel("Resolution", { exact: true })
+    for (const [option, key, value] of [
+      ["Open", "resolution", "Open"],
+      ["attention", "needsAttention", "true"]
+    ] as const) {
+      await resolution.selectOption(option)
+      await expect(result).toHaveText("11 results")
+      await expect.poll(() => new URL(page.url()).searchParams.get(key)).toBe(value)
+      const beforeReload = requests.length
+      await page.reload()
+      await expect(resolution).toHaveValue(option)
+      await expect(result).toHaveText("11 results")
+      assert(requests.slice(beforeReload).length > 0)
+      assert(
+        requests
+          .slice(beforeReload)
+          .every(
+            (query) =>
+              query.path === "/api/jobs/problems" &&
+              query[key] === value &&
+              query.cursor === undefined
+          )
+      )
+    }
+    await page.goto(`${origin}/jobs?resolution=Open&resolution=Open&needsAttention=false`)
+    await expect(resolution).toHaveValue("all")
+    await expect(result).toHaveText("76 results")
+    assert.equal(requests.at(-1)?.path, "/api/jobs")
+    checks.push(
+      "generated resolution and needs-attention URLs hydrate the problems API on reload; repeated or invalid values use executions"
     )
     for (const width of [1440, 1024, 390]) {
       assert(!heights[width]!.overflow)

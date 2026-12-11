@@ -12,7 +12,7 @@ const { buildFixture } = (await import(
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
-const output = resolve(".multica/focus-browser")
+const output = resolve(process.env.FOCUS_OUTPUT_DIRECTORY ?? ".multica/focus-browser")
 await mkdir(output, { recursive: true })
 const { script, css } = await buildFixture(
   "apps/website/tests/ui/details/Focus.render.tsx"
@@ -26,7 +26,9 @@ const hash = (bytes: string | Uint8Array) =>
 const axe = await readFile(require.resolve("axe-core/axe.min.js"))
 const errors: string[] = [],
   checks: string[] = []
+const failures: unknown[] = []
 let server: Server | undefined, browser: Browser | undefined
+let chromiumVersion: string | undefined
 declare global {
   interface Window {
     focusFixture: {
@@ -70,6 +72,7 @@ try {
       ? { executablePath: process.env.UI_CHROMIUM_PATH }
       : {})
   })
+  chromiumVersion = browser.version()
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   page.setDefaultTimeout(5000)
   page.on("pageerror", (error) => errors.push(error.message))
@@ -139,6 +142,7 @@ try {
   checks.push(
     "actual Dashboard live read refresh retains drawer identity and restores replacement opener"
   )
+  await page.evaluate(() => window.focusFixture.dispose())
   await page.goto(`${origin}/isolated`)
   const opener = page.getByRole("button", { name: "Inspect synthetic job" })
   await opener.click()
@@ -186,49 +190,54 @@ try {
   checks.push(
     "truly removed selected opener uses approved jobs fallback after Close; reopened slot is locked"
   )
-  assert.deepEqual(errors, [])
-  await writeFile(
-    resolve(output, "receipt.json"),
-    JSON.stringify(
-      {
-        result:
-          "PASS synthetic reads with actual Dashboard/Runtime; real PG/workerd NotTested",
-        checks,
-        inputs,
-        chromium: browser.version(),
-        scriptSha256: hash(script),
-        cssSha256: hash(css)
-      },
-      null,
-      2
-    ) + "\n"
-  )
-  console.log(JSON.stringify({ checks }, null, 2))
+} catch (error) {
+  failures.push(error)
 } finally {
-  if (browser) {
-    for (const context of browser.contexts()) {
-      for (const page of context.pages()) {
-        await page.evaluate(() => window.focusFixture?.dispose()).catch(() => {})
-      }
-    }
-    await browser.close()
-  }
-  if (server) {
-    await new Promise<void>((done, reject) =>
-      server!.close((error) => (error ? reject(error) : done()))
+  const disposals = await Promise.allSettled(
+    (browser?.contexts() ?? []).flatMap((context) =>
+      context.pages().map((page) => page.evaluate(() => window.focusFixture?.dispose()))
     )
-  }
-
-  await writeFile(
-    resolve(output, "cleanup.json"),
-    JSON.stringify(
-      {
-        browserClosed: true,
-        serverClosed: true,
-        scratchRemoved: true
-      },
-      null,
-      2
-    ) + "\n"
   )
+  const listener = server
+  const [closedBrowser, closedServer] = await Promise.allSettled([
+    browser?.close(),
+    listener &&
+      new Promise<void>((done, reject) =>
+        listener.close((error) => (error ? reject(error) : done()))
+      )
+  ])
+  for (const result of [...disposals, closedBrowser, closedServer]) {
+    if (result.status === "rejected") {
+      failures.push(result.reason)
+    }
+  }
 }
+if (failures.length > 0) {
+  throw new AggregateError(failures, "Focus browser check failed")
+}
+assert.deepEqual(errors, [])
+await writeFile(
+  resolve(output, "cleanup.json"),
+  JSON.stringify(
+    { browserClosed: true, serverClosed: true, scratchRemoved: true },
+    null,
+    2
+  ) + "\n"
+)
+await writeFile(
+  resolve(output, "receipt.json"),
+  JSON.stringify(
+    {
+      result:
+        "PASS synthetic reads with actual Dashboard/Runtime; real PG/workerd NotTested",
+      checks,
+      inputs,
+      chromium: chromiumVersion,
+      scriptSha256: hash(script),
+      cssSha256: hash(css)
+    },
+    null,
+    2
+  ) + "\n"
+)
+console.log(JSON.stringify({ checks }, null, 2))

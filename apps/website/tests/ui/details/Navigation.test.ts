@@ -1,5 +1,5 @@
 /* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Atom API is pinned to Effect 4.0.0. */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { Effect, Exit, Schema, Scope } from "effect"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
@@ -33,8 +33,8 @@ function browser(initial = "https://example.test/jobs") {
     emit,
     history: {
       pushState: (state: unknown, _unused: string, url?: string | URL | null) => {
-        states.push(state)
         entries.splice(index + 1)
+        states.push(state)
         entries.push(new URL(String(url), location.href).href)
         index++
         location.href = entries[index]!
@@ -44,12 +44,21 @@ function browser(initial = "https://example.test/jobs") {
         entries[index] = new URL(String(url), location.href).href
         location.href = entries[index]!
       },
-      back: () => {
+      back: (dispatch = true) => {
         if (index > 0) {
           index--
           location.href = entries[index]!
-          emit("popstate")
+          if (dispatch) {
+            emit("popstate")
+          }
         }
+      },
+      forward: () => {
+        if (index + 1 >= entries.length) {
+          return
+        }
+        location.href = entries[++index]!
+        emit("popstate")
       }
     },
     addEventListener: (type: string, listener: () => void) => {
@@ -64,12 +73,15 @@ function browser(initial = "https://example.test/jobs") {
 }
 
 describe("detail navigation in the existing Atom registry", () => {
-  it("retains only one valid state parameter for list requests", () => {
+  it("hydrates only single, valid shareable list filters", () => {
     for (const query of [
       "",
       "state=unknown",
       "state=Dead&state=Pending",
-      "kind=hidden&due=true"
+      "name=hidden&due=true",
+      "view=problems&generation=2&cursor=hidden",
+      "resolution=unknown&needsAttention=false",
+      "resolution=Open&resolution=Open&needsAttention=true&needsAttention=true"
     ]) {
       expect(
         Navigation.listStateFilters(new URL(`https://example.test/jobs?${query}`))
@@ -80,6 +92,16 @@ describe("detail navigation in the existing Atom registry", () => {
         new URL("https://example.test/jobs?state=Pending&name=hidden&due=true")
       )
     ).toEqual({ state: "Pending" })
+    expect(
+      Navigation.listStateFilters(
+        new URL("https://example.test/jobs?view=problems&state=Dead&resolution=Open")
+      )
+    ).toEqual({ state: "Dead", resolution: "Open" })
+    expect(
+      Navigation.listStateFilters(
+        new URL("https://example.test/demo?view=problems&needsAttention=true")
+      )
+    ).toEqual({ needsAttention: true })
   })
 
   it("parses encoded identities and refuses missing, repeated, foreign-mode or stale generations", () => {
@@ -142,6 +164,11 @@ describe("detail navigation in the existing Atom registry", () => {
       expect(registry.get(nav.route)._tag).toBe("List")
       expect(port.states.every((state) => state === null)).toBe(true)
       expect(port.location.href).not.toContain("cursor")
+      port.history.forward()
+      expect(port.location.href).toContain("/jobs/successor?generation=2")
+      nav.close()
+      expect(restored).toEqual([context, context])
+      expect(new URL(port.location.href).searchParams.get("state")).toBe("Dead")
       expect(relocks).toBeGreaterThanOrEqual(4)
     } finally {
       Effect.runSync(Scope.close(scope, Exit.void))
@@ -177,7 +204,7 @@ describe("detail navigation in the existing Atom registry", () => {
       }
       nav.syncList()
       expect(new URL(port.location.href).searchParams.get("state")).toBeNull()
-      expect(new URL(port.location.href).searchParams.get("kind")).toBeNull()
+      expect(new URL(port.location.href).searchParams.get("name")).toBeNull()
       expect(registry.get(nav.returnContext)?.filters).toEqual(current.filters)
       nav.openFull(jobId)
       const detailUrl = port.location.href
@@ -216,11 +243,14 @@ describe("detail navigation in the existing Atom registry", () => {
         expect(port.location.href).toBe(`https://example.test${path}?state=Dead#jobs`)
         nav.openFull(jobId)
         // Simulate a legacy history entry created before the toolbar was removed.
-        port.history.back()
-        port.history.replaceState(null, "", `${path}?state=Dead&name=hidden&due=1`)
+        port.history.back(false)
+        const entry = new URL(port.location.href)
+        entry.searchParams.set("name", "hidden")
+        entry.searchParams.set("due", "1")
+        port.history.replaceState(null, "", entry)
         port.emit("popstate")
         expect(new URL(port.location.href).searchParams.get("state")).toBe("Dead")
-        expect(new URL(port.location.href).searchParams.has("kind")).toBe(false)
+        expect(new URL(port.location.href).searchParams.has("name")).toBe(false)
         expect(new URL(port.location.href).searchParams.has("due")).toBe(false)
         expect(restored.at(-1)?.filters).toEqual({ state: "Dead" })
         expect(restored.at(-1)?.pageNumber).toBe(1)
@@ -231,6 +261,70 @@ describe("detail navigation in the existing Atom registry", () => {
       }
     }
   )
+
+  it("does not restore a saved page on an unrelated list entry with the same URL", () => {
+    const port = browser("https://example.test/jobs?generation=2&view=jobs&state=Dead")
+    port.history.pushState(null, "", port.location.href)
+    const registry = AtomRegistry.make()
+    const scope = Scope.makeUnsafe()
+    const restored: Array<Navigation.JobReturnContext | null> = []
+    const nav = Effect.runSync(
+      Navigation.make(registry, port, {
+        mode: "private",
+        sandbox: () => sandbox,
+        capture: () => context,
+        relock: () => undefined,
+        restore: (saved) => restored.push(saved)
+      }).pipe(Scope.provide(scope))
+    )
+    try {
+      nav.openFull(jobId)
+      port.history.back()
+      port.history.back()
+      expect(restored).toEqual([context, null])
+      expect(registry.get(nav.returnContext)).toBeNull()
+    } finally {
+      Effect.runSync(Scope.close(scope, Exit.void))
+      registry.dispose()
+    }
+  })
+
+  it("uses the landed list filters when the URL no longer matches the saved page", () => {
+    const port = browser()
+    const registry = AtomRegistry.make()
+    const scope = Scope.makeUnsafe()
+    const restore = vi.fn()
+    const nav = Effect.runSync(
+      Navigation.make(registry, port, {
+        mode: "private",
+        sandbox: () => sandbox,
+        capture: () => context,
+        relock: () => undefined,
+        restore
+      }).pipe(Scope.provide(scope))
+    )
+    try {
+      nav.openFull(jobId)
+      port.history.back(false)
+      const url = new URL(port.location.href)
+      url.searchParams.delete("state")
+      url.searchParams.set("view", "problems")
+      url.searchParams.set("resolution", "Open")
+      port.history.replaceState(null, "", url)
+      port.emit("popstate")
+      expect(restore).toHaveBeenCalledExactlyOnceWith(
+        null,
+        expect.stringContaining("Showing the first page")
+      )
+      expect(Navigation.listStateFilters(new URL(port.location.href))).toEqual({
+        resolution: "Open"
+      })
+      expect(registry.get(nav.returnContext)).toBeNull()
+    } finally {
+      Effect.runSync(Scope.close(scope, Exit.void))
+      registry.dispose()
+    }
+  })
 
   it("direct demo links return to demo and stale scopes clear anchors without retargeting jobs", () => {
     const port = browser("https://example.test/demo/jobs/source?generation=2")

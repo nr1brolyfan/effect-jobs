@@ -287,10 +287,8 @@ export const layout = stylex.create({
     alignItems: "start"
   },
   withDetail: {
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr) 360px",
-      "@media (max-width: 1200px)": "minmax(0, 1fr)"
-    }
+    // Details render in a portal, so selection leaves the list full width.
+    gridTemplateColumns: "minmax(0, 1fr)"
   },
   panel: {
     minWidth: 0,
