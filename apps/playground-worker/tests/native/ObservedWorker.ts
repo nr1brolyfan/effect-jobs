@@ -4,6 +4,10 @@ import { Effect } from "effect"
 import { HttpServerRequest } from "effect/http/HttpServerRequest"
 import * as Response from "effect/http/HttpServerResponse"
 import * as Application from "../../src/Worker.js"
+import * as Configuration from "../../src/cloudflare/Configuration.js"
+import * as Event from "../../src/execution/Event.js"
+import * as Definitions from "../../src/scenarios/Definitions.js"
+import * as NativeTransactionObservation from "./NativeTransactionObservation.js"
 import * as Observation from "./QueueObservation.js"
 
 export default Cloudflare.Worker(
@@ -29,6 +33,8 @@ export default Cloudflare.Worker(
     const application = yield* Application.implementation.pipe(
       Effect.provideService(Cloudflare.Worker.Self, observedWorker)
     )
+    const config = Configuration.database(yield* Configuration.configuration)
+    const definitions = yield* Definitions.make.pipe(Effect.orDie)
     const queues = yield* Effect.all([
       Application.Communications,
       Application.Media,
@@ -38,7 +44,17 @@ export default Cloudflare.Worker(
     return {
       fetch: Effect.gen(function* () {
         const request = yield* HttpServerRequest
-        if (new URL(request.url, "http://local").pathname === "/_integration/queues") {
+        const path = new URL(request.url, "http://local").pathname
+        if (path === "/_integration/native-transaction") {
+          const bytes = yield* Event.run(
+            config,
+            Effect.void,
+            NativeTransactionObservation.capture,
+            definitions
+          ).pipe(Effect.orDie)
+          return Response.text(bytes)
+        }
+        if (path === "/_integration/queues") {
           return Response.jsonUnsafe(
             yield* Effect.forEach(queues, (queue) => {
               // The fixture's export decorator adds this typed RPC to the exact
