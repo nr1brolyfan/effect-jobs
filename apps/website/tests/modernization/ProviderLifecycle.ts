@@ -10,23 +10,41 @@ const evidence = resolve(".multica/test-continuation")
 await mkdir(evidence, { recursive: true })
 if (!process.argv.includes("--child")) {
   const directory = "apps/website/tests/modernization"
-  const files = (await readdir(directory)).sort()
-  // Keep a combined three-project lifetime. Dashboard's three browser children
-  // run in their own partition so they do not share its 120-second budget.
-  const combinedE2e = new Set(["Browser.e2e.ts", "Details.e2e.ts", "Installed.e2e.ts"])
+  const files = (await readdir(directory))
+    .filter((file) => /\.(?:unit\.ts|e2e\.ts|browser\.tsx)$/.test(file))
+    .sort()
+  // The original 24 tests at 32b68b1 must share one three-project host.
+  const original = [
+    "Browser.e2e.ts",
+    "Dashboard.e2e.ts",
+    "Details.e2e.ts",
+    "Docs.unit.ts",
+    "Extraction.unit.ts",
+    "Field.browser.tsx",
+    "FormAtoms.browser.tsx",
+    "Installed.e2e.ts",
+    "StaticAssets.unit.ts",
+    "StatsChart.unit.ts",
+    "Theme.unit.ts"
+  ]
+  // Only the adapter wave added at 6eabbea has separate full host lifetimes.
+  const laterAdapters = [
+    "DateTime.e2e.ts",
+    "RepairAdapters.e2e.ts",
+    "RetainedAdapters.e2e.ts",
+    "RetainedComponents.e2e.ts",
+    "SiteAdapters.e2e.ts"
+  ]
+  for (const file of [...original, ...laterAdapters]) {
+    assert(files.includes(file), `Missing registered provider test module: ${file}`)
+  }
   const partitions = [
-    files.filter(
-      (file) =>
-        file.endsWith(".unit.ts") ||
-        file.endsWith(".browser.tsx") ||
-        combinedE2e.has(file)
-    ),
-    ...files
-      .filter((file) => file.endsWith(".e2e.ts") && !combinedE2e.has(file))
-      .map((file) => [file])
+    files.filter((file) => !laterAdapters.includes(file)),
+    ...laterAdapters.map((file) => [file])
   ].map((group) => group.map((file) => `${directory}/${file}`))
   const results = []
   for (const [index, partition] of partitions.entries()) {
+    const started = performance.now()
     let stdout = ""
     let stderr = ""
     let exitCode: number | null = 0
@@ -60,6 +78,7 @@ if (!process.argv.includes("--child")) {
     await writeFile(resolve(evidence, `provider-partition-${index}.log`), stdout + stderr)
     results.push({
       partition,
+      elapsedMillis: Math.round(performance.now() - started),
       exitCode,
       termination,
       resourcesReleased: stdout.includes("PROVIDER_RESOURCES_RELEASED"),
@@ -115,6 +134,15 @@ if (!process.argv.includes("--child")) {
     assert.deepEqual(result.unhandledErrors, [])
     for (const module of result.testModules) {
       assert.equal(module.state(), "passed", module.moduleId)
+      const tests = [...module.children.allTests()]
+      assert(tests.length > 0, `No tests ran in ${module.moduleId}`)
+      for (const test of tests) {
+        assert.equal(
+          test.result().state,
+          "passed",
+          `${module.moduleId}: ${test.fullName}`
+        )
+      }
     }
     assert.equal(process.exitCode ?? 0, 0)
   } catch (error) {

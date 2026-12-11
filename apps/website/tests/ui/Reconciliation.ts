@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
-import { readFile, mkdir, writeFile } from "node:fs/promises"
+import { copyFile, readFile, mkdir, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { execFileSync } from "node:child_process"
@@ -16,20 +16,27 @@ const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(".multica/ui-fixes/dx-browser")
 await mkdir(output, { recursive: true })
-const { buildFixture } = (await import(
-  new URL("../../../playground/tests/fixtures/BuildFixture.ts", import.meta.url).href
-)) as typeof import("../../../playground/tests/fixtures/BuildFixture.js")
-const fixture = await buildFixture(
-  resolve("apps/playground/tests/fixtures/FixtureEntry.ts"),
-  resolve(output, "fixture")
-)
-const live = await buildFixture(
-  resolve("apps/website/tests/ui/BrowserEntry.ts"),
-  resolve(output, "browser")
-)
-await writeFile(resolve(output, "FixtureEntry.js"), fixture.script)
-await writeFile(resolve(output, "BrowserEntry.js"), live.script)
-await writeFile(resolve(output, "Jobs.css"), Buffer.concat([fixture.css, live.css]))
+const fixtures = process.env.DASHBOARD_FIXTURES_DIRECTORY
+if (fixtures === undefined) {
+  const { buildFixture } = (await import(
+    new URL("../../../playground/tests/fixtures/BuildFixture.ts", import.meta.url).href
+  )) as typeof import("../../../playground/tests/fixtures/BuildFixture.js")
+  const fixture = await buildFixture(
+    resolve("apps/playground/tests/fixtures/FixtureEntry.ts"),
+    resolve(output, "fixture")
+  )
+  const live = await buildFixture(
+    resolve("apps/website/tests/ui/BrowserEntry.ts"),
+    resolve(output, "browser")
+  )
+  await writeFile(resolve(output, "FixtureEntry.js"), fixture.script)
+  await writeFile(resolve(output, "BrowserEntry.js"), live.script)
+  await writeFile(resolve(output, "Jobs.css"), Buffer.concat([fixture.css, live.css]))
+} else {
+  for (const file of ["FixtureEntry.js", "BrowserEntry.js", "Jobs.css"]) {
+    await copyFile(resolve(fixtures, file), resolve(output, file))
+  }
+}
 const css = await readFile(resolve(output, "Jobs.css"))
 const html = await readFile("apps/playground/tests/fixtures/Fixture.html", "utf8")
 const { guideAssets } = (await import(
@@ -259,8 +266,8 @@ try {
   const receipt = {
     baseHead: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     assets: {
-      fixture: createHash("sha256").update(fixture.script).digest("hex"),
-      browser: createHash("sha256").update(live.script).digest("hex"),
+      fixture: createHash("sha256").update(scripts["/FixtureEntry.js"]!).digest("hex"),
+      browser: createHash("sha256").update(scripts["/BrowserEntry.js"]!).digest("hex"),
       css: createHash("sha256").update(css).digest("hex")
     },
     browser: browser.version(),
