@@ -2,10 +2,15 @@ import { Match } from "effect"
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import * as stylex from "@stylexjs/stylex"
 import { Panel } from "../../../ui/Primitives.js"
+import * as RetryTime from "../RetryTime.js"
 import { PropertyGrid, Absent, DetailTime, formatDuration } from "./PropertyGrid.js"
 import { styles } from "./PropertyGrid.stylex.js"
 
-export function JobScheduling(props: { readonly detail: JobDetail }) {
+export function JobScheduling(props: {
+  readonly detail: JobDetail
+  readonly now: number
+}) {
+  const { job } = props.detail
   return (
     <Panel {...stylex.props(styles.panel)}>
       <h2 {...stylex.props(styles.heading)}>Scheduling</h2>
@@ -13,22 +18,22 @@ export function JobScheduling(props: { readonly detail: JobDetail }) {
         items={[
           {
             label: "Available",
-            value: <DetailTime value={props.detail.job.availableAt} label="Available" />
+            value: (
+              <>
+                <DetailTime value={job.availableAt} label="Available" />
+                {job.state === "RetryScheduled" && (
+                  <div>{RetryTime.countdown(job.availableAt, props.now)}</div>
+                )}
+              </>
+            )
           },
           {
             label: "Updated",
-            value: (
-              <DetailTime value={props.detail.job.updatedAt} label="Lifecycle updated" />
-            )
+            value: <DetailTime value={job.updatedAt} label="Lifecycle updated" />
           },
           {
             label: "Terminal at",
-            value: (
-              <DetailTime
-                value={props.detail.job.completedAt}
-                label="Terminal completion"
-              />
-            )
+            value: <DetailTime value={job.completedAt} label="Terminal completion" />
           },
           {
             label: "Created",

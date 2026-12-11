@@ -21,7 +21,13 @@ const encodedDocument = await Effect.runPromise(
     note: "Synthetic browser integration fixture"
   })
 )
-const summary = { ...Fixtures.detail.job, catalog: Crypto.syntheticDocumentCatalog }
+const summary = {
+  ...Fixtures.detail.job,
+  catalog: Crypto.syntheticDocumentCatalog,
+  state: "RetryScheduled",
+  availableAt: Date.now() + 60_000,
+  completedAt: null
+} satisfies JobDetail["job"]
 const detail = {
   ...Fixtures.detail,
   job: summary,
@@ -132,6 +138,7 @@ scope.defer(() => browser.close())
     const origin = new URL(server.origin)
     origin.hostname = host
     const start = requests.length
+    await page.clock.setFixedTime(new Date(summary.availableAt - 5_000))
     await page.goto(
       new URL(
         `/demo/jobs/${summary.jobId}?generation=${detail.sandbox.generation}`,
@@ -142,6 +149,14 @@ scope.defer(() => browser.close())
       page.getByRole("heading", { name: "Job details", exact: true })
     ).toBeVisible()
     await expect(page.getByLabel("Encoded payload", { exact: true })).toBeVisible()
+    await expect(page.getByText("In 5s", { exact: true })).toBeVisible()
+    await expect(
+      page.locator(`time[datetime="${new Date(summary.availableAt).toISOString()}"]`)
+    ).toBeVisible()
+    await page.clock.setFixedTime(new Date(summary.availableAt))
+    await expect(
+      page.getByText("Eligible now · waiting for a worker", { exact: true })
+    ).toBeVisible()
     assert(
       requests
         .slice(start)
@@ -199,6 +214,11 @@ scope.defer(() => browser.close())
     await expect(page.getByLabel("Readable payload", { exact: true })).toHaveCount(0)
     await page.getByRole("button", { name: summary.jobId, exact: true }).click()
     await expect(page.getByRole("dialog")).toBeVisible()
+    await expect(
+      page
+        .getByRole("dialog")
+        .getByText("Eligible now · waiting for a worker", { exact: true })
+    ).toBeVisible()
     assert.deepEqual(await copyDisplayed(), detail.payload.encoded)
     await page.getByLabel("Demo unlock code", { exact: true }).fill("123")
     await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
