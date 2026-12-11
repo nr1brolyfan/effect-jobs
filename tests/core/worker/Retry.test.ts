@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
-import { Duration, Effect, Layer, Schema } from "effect"
+import { Duration, Effect, Layer, Random, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { it } from "vitest"
+import { it, vi } from "vitest"
 import * as Job from "../definitions/ProtocolJob.js"
 import * as Queue from "../../../src/JobQueue.js"
 import * as Policy from "../../../src/JobPolicy.js"
@@ -29,6 +29,8 @@ it.each([
   { loss: "before-commit", jitter: "Full" },
   { loss: "after-commit", jitter: "Full" }
 ] as const)("samples $jitter once after response loss $loss", async (scenario) => {
+  const sample = 0.4
+  const nextDoubleUnsafe = vi.fn(() => sample)
   await Effect.runPromise(
     Effect.gen(function* () {
       const built = yield* Policy.make({
@@ -91,20 +93,24 @@ it.each([
       assert.equal(requests[0], test.calls.finalizationReconciliations[0])
       const command = requests[0]!.finalization
       assert(command._tag === "Retry")
-      assert(
-        command.jitterSample !== undefined &&
-          command.jitterSample >= 0 &&
-          command.jitterSample < 1
-      )
+      assert.equal(command.jitterSample, sample)
       const row = test.rows[0]!.snapshot
       assert.equal(row.state, "RetryScheduled")
       assert.equal(
         row.availableAt - row.updatedAt,
         scenario.jitter === "Full"
-          ? Math.floor(command.jitterSample * 1001)
-          : 800 + Math.floor(command.jitterSample * 401)
+          ? Math.floor(sample * 1001)
+          : 800 + Math.floor(sample * 401)
       )
       assert.equal(row.finalizedAttempts, 1)
-    }).pipe(Effect.provide(Layer.merge(Registry.layer, TestClock.layer())), Effect.scoped)
+    }).pipe(
+      Effect.provide(Layer.merge(Registry.layer, TestClock.layer())),
+      Effect.provideService(Random.Random, {
+        nextDoubleUnsafe,
+        nextIntUnsafe: () => assert.fail("retry jitter must draw a double")
+      }),
+      Effect.scoped
+    )
   )
+  assert.equal(nextDoubleUnsafe.mock.calls.length, 1)
 })
