@@ -9,6 +9,7 @@ export default defineConfig({
     alias: {
       pg: fileURLToPath(new URL("../../node_modules/pg/lib/index.js", import.meta.url)),
       "drizzle-orm/pg-core": require.resolve("drizzle-orm/pg-core"),
+      "drizzle-orm/postgres/effect": require.resolve("drizzle-orm/postgres/effect"),
       "drizzle-orm": require.resolve("drizzle-orm")
     }
   },

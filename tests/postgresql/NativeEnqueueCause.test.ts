@@ -1,4 +1,5 @@
 // @effect-diagnostics unstableApiUsage:off
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import {
   Cause,
@@ -15,21 +16,28 @@ import * as Pg from "@effect/sql-pg/PgClient"
 import { DrizzlePostgresClient } from "drizzle-orm/postgres/effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
-import * as Job from "../../../src/Job.js"
-import { JobEnqueue, JobPersistenceError } from "../../../src/JobEnqueue.js"
-import * as Producer from "../../../src/JobProducer.js"
-import * as Queue from "../../../src/JobQueue.js"
-import * as Jobs from "../../../src/postgresql/PostgreSqlJobs.js"
-import * as Native from "../../../src/postgresql/PostgreSqlNative.js"
-import * as Tables from "../../../src/postgresql/PostgreSqlSchema.js"
+import * as Job from "../../src/Job.js"
+import { JobEnqueue, JobPersistenceError } from "../../src/JobEnqueue.js"
+import * as Producer from "../../src/JobProducer.js"
+import * as Queue from "../../src/JobQueue.js"
+import * as Jobs from "../../src/postgresql/PostgreSqlJobs.js"
+import * as Native from "../../src/postgresql/PostgreSqlNative.js"
+import * as Tables from "../../src/postgresql/PostgreSqlSchema.js"
 import {
   PostgreSqlApplication,
   PostgreSqlFailure
-} from "../../../src/postgresql/PostgreSqlTransaction.js"
-import { dbTimeSql } from "../../../src/postgresql/internal/Rows.js"
+} from "../../src/postgresql/PostgreSqlTransaction.js"
+import { dbTimeSql } from "../../src/postgresql/internal/Rows.js"
+import { readQualificationResource } from "../qualification/Resource.mjs"
 
-const port = process.env.ENQUEUE_CAUSE_PG_PORT
-const url = Redacted.make(`postgresql://postgres@127.0.0.1:${port}/postgres`)
+const resource = process.env.D6_RESOURCE_DIRECTORY
+const configFile = process.env.OPERATORS_PG_CONFIG_FILE
+const Connection = Schema.Struct({
+  port: Schema.Int,
+  user: Schema.String,
+  password: Schema.String,
+  database: Schema.String
+})
 const queue = Effect.runSync(Queue.make("cause"))
 const job = Effect.runSync(Job.make({ name: "cause.write", payload: Schema.String }))
 const producer = Effect.runSync(
@@ -37,13 +45,23 @@ const producer = Effect.runSync(
 )
 const input = { operationId: "operation", slot: "write", payload: "value" } as const
 
-describe.skipIf(port === undefined)(
+describe.skipIf(resource === undefined || configFile === undefined)(
   "native enqueue commit knowledge on PostgreSQL",
   () => {
     it.each(["pg", "drizzle-postgres"] as const)(
       "%s: exercises the public producer paths",
       (driver) => {
-        const config = { url, maxConnections: 2 }
+        const owned = readQualificationResource(resource!)
+        const connection = Schema.decodeUnknownSync(Connection)(
+          JSON.parse(readFileSync(configFile!, "utf8"))
+        )
+        expect(connection.port).toBe(Number(owned.ports["5432/tcp"][0].HostPort))
+        const address = new URL("postgresql://127.0.0.1")
+        address.port = String(connection.port)
+        address.username = connection.user
+        address.password = connection.password
+        address.pathname = `/${connection.database}`
+        const config = { url: Redacted.make(address.href), maxConnections: 2 }
         const layer: Layer.Layer<SqlClient.SqlClient, SqlError> =
           driver === "pg" ? Pg.layer(config) : DrizzlePostgresClient.layer(config)
         return Effect.runPromise(
@@ -52,7 +70,7 @@ describe.skipIf(port === undefined)(
             expect(client.driver).toBe(driver)
             const bun = "bun" in process.versions ? process.versions.bun : undefined
             expect(bun ?? process.versions.node).toBe(bun ? "1.4.2" : "24.15.0")
-            expect(bun ? "bun" : "node").toBe(process.env.ENQUEUE_CAUSE_RUNTIME)
+            expect(bun ? "bun" : "node").toBe(process.env.PG_EXPECT_RUNTIME)
             expect(
               yield* client.unsafe(
                 "SELECT current_setting('server_version_num') AS version"
