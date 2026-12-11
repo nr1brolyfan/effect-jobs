@@ -10,6 +10,7 @@ import {
   Fiber,
   Layer,
   Logger,
+  Metric,
   Schema,
   Semaphore,
   Tracer
@@ -23,6 +24,7 @@ import * as Codec from "../../../src/JobPayloadCodec.js"
 import * as Payload from "../../../src/JobPayload.js"
 import * as Policy from "../../../src/JobPolicy.js"
 import { JobFailures } from "../../../src/JobFailure.js"
+import { JobPersistenceError } from "../../../src/JobEnqueue.js"
 import { JobRegistry, layer as registryLayer } from "../definitions/ProtocolRegistry.js"
 import * as Worker from "./ProtocolWorker.js"
 import { drain } from "./ProtocolWorker.js"
@@ -35,7 +37,8 @@ import {
   ClaimReconciliation,
   ClaimResult,
   FinalizationReconciliation,
-  FinalizationResult
+  FinalizationResult,
+  type JobOwnershipLost
 } from "../../../src/JobStore.js"
 import { harness, policy } from "./Harness.js"
 import type { PreparedJob, HandlerInput } from "../../../src/JobContract.js"
@@ -691,6 +694,113 @@ it("splits queue-scoped recovery into batches <=500 within the total budget", as
     })
   )
 })
+
+it.each([
+  { batch: "valid", outcome: "success", second: Effect.succeed(3), rows: 503 },
+  {
+    batch: "typed failure",
+    outcome: "failure",
+    second: Effect.fail("RECOVERY_FAILED"),
+    rows: 500
+  },
+  {
+    batch: "unknown commit",
+    outcome: "unknown",
+    second: Effect.fail(
+      new JobPersistenceError({ reason: "storage-failure", commitKnowledge: "Unknown" })
+    ),
+    rows: 500
+  },
+  { batch: "invalid count", outcome: "failure", second: Effect.succeed(6), rows: 500 },
+  {
+    batch: "mixed cause",
+    outcome: "failure",
+    second: Effect.failCause(
+      Cause.combine(Cause.die("RECOVERY_DEFECT"), Cause.interrupt())
+    ),
+    rows: 500
+  },
+  { batch: "timed out", outcome: "timeout", second: Effect.never, rows: 500 },
+  {
+    batch: "externally interrupted",
+    outcome: "interrupted",
+    second: Effect.never,
+    rows: 500
+  }
+] as const)(
+  "counts acknowledged recovery batches once (second batch: $batch)",
+  async (scenario) => {
+    const secondBatch: Effect.Effect<number, string | JobPersistenceError> =
+      scenario.second
+    await run(
+      Effect.gen(function* () {
+        const test = harness()
+        const enteredSecond = yield* Deferred.make<void>()
+        const limits: number[] = []
+        const worker = yield* make<JobOwnershipLost | string | JobPersistenceError>({
+          ...test.store,
+          recoverExpired: (queueName, limit) => {
+            assert.equal(queueName, queue.name)
+            limits.push(limit)
+            return limits.length === 1
+              ? Effect.succeed(limit)
+              : Deferred.succeed(enteredSecond, undefined).pipe(
+                  Effect.andThen(secondBatch)
+                )
+          }
+        })
+        const fiber = yield* drain(consumer(1, 1, 505)).pipe(
+          Effect.provideService(Worker.JobWorker, worker),
+          Effect.forkChild
+        )
+        yield* Deferred.await(enteredSecond)
+        if (scenario.outcome === "timeout") {
+          yield* TestClock.adjust(100)
+        }
+        if (scenario.outcome === "interrupted") {
+          yield* Fiber.interrupt(fiber)
+          const exit = yield* Fiber.await(fiber)
+          assert(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
+        } else {
+          assert.deepEqual(
+            yield* Fiber.join(fiber),
+            scenario.outcome === "success"
+              ? { _tag: "Idle", claimed: 0, recovered: 503 }
+              : { _tag: "Backoff", phase: "recovery", claimed: 0 }
+          )
+        }
+        assert.deepEqual(limits, [500, 5])
+        assert.equal(test.calls.claims.length, scenario.outcome === "success" ? 1 : 0)
+
+        const samples = yield* Metric.snapshot
+        const operations = samples.filter(
+          (sample) =>
+            sample.id === "effect_jobs_operation_total" &&
+            sample.attributes?.["jobs.operation"] === "recover-expired"
+        )
+        assert.equal(operations.length, 1)
+        const operation = operations[0]
+        assert(operation?.type === "Counter")
+        assert.equal(operation.state.count, 1)
+        assert.equal(operation.attributes?.["jobs.outcome"], scenario.outcome)
+
+        const rows = samples.filter(
+          (sample) => sample.id === "effect_jobs_maintenance_rows_total"
+        )
+        assert.equal(rows.length, 1, "expected one recovery row counter series")
+        const recovered = rows[0]
+        assert(recovered?.type === "Counter")
+        assert.deepEqual(recovered.attributes, { "jobs.operation": "recover-expired" })
+        assert.equal(recovered.state.count, scenario.rows)
+      }).pipe(
+        Effect.provideService(Metric.MetricRegistry, new Map()),
+        Effect.provideService(Metric.CurrentMetricAttributes, {
+          "request.id": "SYNTHETIC_REQUEST"
+        })
+      )
+    )
+  }
+)
 
 it("runs notification and protected OTP-style adapters on the SAME generic engine", async () => {
   await run(

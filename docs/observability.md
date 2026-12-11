@@ -92,6 +92,9 @@ count nor an external idempotency key. Health/telemetry performs no lifecycle re
 | `effect_jobs_health_oldest_age_seconds`  | `s`; jobs.backlog                                      | DB-sampled age of oldest candidate; -1 means no row; not zero age                                               |
 | `effect_jobs_health_sample_time_seconds` | `s`; none                                              | Last successful sample's DB epoch seconds; absent/stale is not healthy zero                                     |
 
+Recovery counts each acknowledged, validated batch even if a later batch
+fails or is interrupted. The operation outcome still describes the whole call.
+
 Operation logs use the constant message `effect-jobs operation completed` and put
 query fields in **annotations**. The `success`, `retry`, and `interrupted` outcomes
 use Debug. The `failure`, `unknown`, `timeout`, `isolate`, and `dead` outcomes use

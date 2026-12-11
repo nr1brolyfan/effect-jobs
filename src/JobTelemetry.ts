@@ -160,6 +160,18 @@ const maintained = Metric.counter("effect_jobs_maintenance_rows_total", {
 const isolated = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.provideService(Metric.CurrentMetricAttributes, {}))
 
+/** Count rows from an acknowledged maintenance result. */
+export const confirmedMaintenanceRows = (
+  operation: "cleanup" | "recover-expired",
+  count: number
+) =>
+  isolated(
+    Metric.update(
+      Metric.withAttributes(maintained, { "jobs.operation": operation }),
+      count
+    )
+  )
+
 /** Count only acknowledged native transitions, using the adapter's actual plan. */
 export const confirmedTransition = (
   state: "Completed" | "RetryScheduled" | "Dead" | "Isolated"
@@ -243,16 +255,11 @@ export const observe =
             )
           )
           if (
-            (operation === "cleanup" || operation === "recover-expired") &&
+            operation === "cleanup" &&
             Exit.isSuccess(exit) &&
             typeof exit.value === "number"
           ) {
-            yield* isolated(
-              Metric.update(
-                Metric.withAttributes(maintained, { "jobs.operation": operation }),
-                exit.value
-              )
-            )
+            yield* confirmedMaintenanceRows(operation, exit.value)
           }
           const degraded =
             outcome === "failure" ||
