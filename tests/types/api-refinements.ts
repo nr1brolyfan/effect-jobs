@@ -58,16 +58,21 @@ const input = {
   slot: "receipt" as const,
   payload: { recipient: "private", total: 1n }
 }
-export const joined: Effect.Effect<
-  EnqueueResult,
-  JobEnqueueError | JobPersistenceError,
-  JobEnqueue | DocumentKeys
-> = producer.enqueue(input)
-export const standalone: typeof joined = producer.enqueueStandalone(input)
-type ExpectFalse<T extends false> = T
-export type ServicesRemain = ExpectFalse<
-  typeof joined extends Effect.Effect<EnqueueResult, unknown, JobEnqueue> ? true : false
+export const joined = producer.enqueue(input)
+export const standalone = producer.enqueueStandalone(input)
+type Assert<T extends true> = T
+type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+export type JoinedContract = Assert<
+  Equal<
+    typeof joined,
+    Effect.Effect<
+      EnqueueResult,
+      JobEnqueueError | JobPersistenceError,
+      JobEnqueue | DocumentKeys
+    >
+  >
 >
+export type StandaloneContract = Assert<Equal<typeof standalone, typeof joined>>
 export const invalidPayload = producer.enqueue({
   ...input,
   // @ts-expect-error Domain input is not the persisted encrypted envelope.
