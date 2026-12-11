@@ -3856,9 +3856,15 @@ describe.skipIf(resource === undefined)(
       })
     })
 
-    test.each(["allSettled", "allSucceeded"] as const)(
-      "keeps retry nonterminal, waits for both children, and seals %s",
-      async (policy) => {
+    test.each([
+      { policy: "allSettled", responseLost: false },
+      { policy: "allSettled", responseLost: true },
+      { policy: "allSucceeded", responseLost: false },
+      { policy: "allSucceeded", responseLost: true }
+    ] as const)(
+      "keeps retry nonterminal and seals $policy with response lost $responseLost",
+      async (scenario) => {
+        const { policy, responseLost } = scenario
         const root = await start(policy, 2)
         const publish = await root.make()
         await Effect.runPromise(publish.write)
@@ -3881,11 +3887,15 @@ describe.skipIf(resource === undefined)(
           _tag: "Empty"
         })
 
-        fault = "after-durable"
+        fault = responseLost ? "after-durable" : undefined
         const finish = input(two)
-        expect(await Effect.runPromise(store.finalize(finish))).toMatchObject({
-          _tag: "Unknown"
-        })
+        const registry = new Map()
+        const settled = await Effect.runPromise(
+          store
+            .finalize(finish)
+            .pipe(Effect.provideService(Metric.MetricRegistry, registry))
+        )
+        expect(settled._tag).toBe(responseLost ? "Unknown" : "Applied")
         expect(await state(root.id)).toMatchObject(
           policy === "allSucceeded"
             ? {
@@ -3901,8 +3911,25 @@ describe.skipIf(resource === undefined)(
         expect(outcomes).toHaveLength(2)
         expect(outcomes).toEqual(expect.arrayContaining(["Completed", "Dead"]))
         expect(
-          await Effect.runPromise(store.reconcileFinalization(finish))
+          await Effect.runPromise(
+            store
+              .reconcileFinalization(finish)
+              .pipe(Effect.provideService(Metric.MetricRegistry, registry))
+          )
         ).toMatchObject({ _tag: "Applied" })
+        const transitions = await Effect.runPromise(
+          Metric.snapshot.pipe(Effect.provideService(Metric.MetricRegistry, registry))
+        )
+        const count = (state: "Completed" | "Dead") => {
+          const metric = transitions.find(
+            (entry) =>
+              entry.id === "effect_jobs_transition_total" &&
+              entry.attributes?.["jobs.state"] === state
+          )
+          return metric?.type === "Counter" ? metric.state.count : 0
+        }
+        expect(count("Completed")).toBe(responseLost ? 0 : 1)
+        expect(count("Dead")).toBe(!responseLost && policy === "allSucceeded" ? 1 : 0)
 
         const pg = await makePublic()
         const definition = await Effect.runPromise(

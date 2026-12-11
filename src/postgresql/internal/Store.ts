@@ -349,32 +349,41 @@ const makeStorage = (
                 Effect.gen(function* () {
                   const parent = yield* flow.lockParent(query, candidate.id, parentId)
                   if (parent === undefined) {
-                    return false
+                    return undefined
                   }
                   const [row] = yield* lockCandidate(query, candidate, parent.id)
                   if (row === undefined) {
-                    return false
+                    return undefined
                   }
                   const now = yield* dbTime(query)
                   if (
                     candidate.available_at > BigInt(now) ||
                     (yield* planLease(row, leaseToken, now)) !== undefined
                   ) {
-                    return false
+                    return undefined
                   }
                   writing()
                   yield* isolate(query, jobs, candidate.id, now)
-                  yield* flow.settle(query, parent, candidate.id, "Isolated", now)
-                  return true
+                  const parentTransition = yield* flow.settle(
+                    query,
+                    parent,
+                    candidate.id,
+                    "Isolated",
+                    now
+                  )
+                  return { parentTransition }
                 })
               )
-              quarantined ||= isolated
+              quarantined ||= isolated !== undefined
               // Acknowledged quarantine cannot make a later preview ambiguous.
               mayHaveWritten = false
-              if (!isolated) {
+              if (isolated === undefined) {
                 skipped.push(candidate.id)
               } else {
                 yield* confirmedTransition("Isolated")
+                if (isolated.parentTransition !== undefined) {
+                  yield* confirmedTransition(isolated.parentTransition)
+                }
               }
               continue
             }
@@ -495,6 +504,7 @@ const makeStorage = (
         return yield* inputError()
       }
       let confirmed: "Completed" | "RetryScheduled" | "Dead" | "Isolated" | undefined
+      let parentTransition: "Dead" | undefined
       return yield* unknownResult(
         adapter.ownedTransaction((query) =>
           Effect.gen(function* () {
@@ -538,7 +548,7 @@ const makeStorage = (
               const receipt = yield* Effect.fromResult(
                 Result.mapError(encodeFinalizationReceipt(request), inputError)
               )
-              yield* flow.settle(
+              parentTransition = yield* flow.settle(
                 query,
                 parent,
                 after.jobId,
@@ -561,10 +571,17 @@ const makeStorage = (
         ),
         Store.FinalizationResult.Unknown
       ).pipe(
-        Effect.tap((result) =>
-          result._tag === "Applied" && confirmed !== undefined
-            ? confirmedTransition(confirmed)
-            : Effect.void
+        Effect.tap(
+          Effect.fnUntraced(function* (result) {
+            if (result._tag === "Applied") {
+              if (confirmed !== undefined) {
+                yield* confirmedTransition(confirmed)
+              }
+              if (parentTransition !== undefined) {
+                yield* confirmedTransition(parentTransition)
+              }
+            }
+          })
         )
       )
     })
