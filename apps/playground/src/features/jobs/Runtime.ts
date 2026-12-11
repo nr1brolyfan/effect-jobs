@@ -2,7 +2,13 @@ import * as Atom from "effect/reactivity/Atom"
 import * as Navigation from "./details/Navigation.js"
 /* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Atom API is pinned to Effect 4.0.0. */
 import { Clock, Effect, Exit, Fiber, Scope } from "effect"
-import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import {
+  limits,
+  type SandboxRef,
+  type SandboxView
+} from "@effect-jobs/playground-contracts/Sandbox"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { sameSandbox } from "@effect-jobs/playground-contracts/LiveProtocol"
 import { JobsClient, type Client } from "./Adapter.js"
 import * as Atoms from "./Atoms.js"
 import * as Live from "../../live/BrowserLive.js"
@@ -25,6 +31,28 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
     state.registry.set(now, yield* Clock.currentTimeMillis)
     let closed = false
     let closing: Promise<void> | undefined
+    let revokedDemo: SandboxRef | undefined
+    const liveClient: Client =
+      options.demo && options.liveUrl
+        ? {
+            ...client,
+            describe: () =>
+              client.describe().pipe(
+                Effect.flatMap((view) =>
+                  Effect.gen(function* () {
+                    if (
+                      revokedDemo &&
+                      (sameSandbox(view.ref, revokedDemo) ||
+                        view.expiresAt <= (yield* Clock.currentTimeMillis))
+                    ) {
+                      return yield* new PlaygroundError({ code: "sandbox-expired" })
+                    }
+                    return view
+                  })
+                )
+              )
+          }
+        : client
     yield* Scope.addFinalizer(
       scope,
       Effect.sync(() => {
@@ -38,7 +66,7 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
       }
       return Effect.runPromiseExitWith(context)(
         operation.pipe(
-          Effect.provideService(JobsClient, client),
+          Effect.provideService(JobsClient, liveClient),
           Effect.catchCause(() =>
             Effect.sync(() => {
               if (closed) {
@@ -91,7 +119,9 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
             )
           }
           viewportPending = true
-          void run(state.refresh)
+          if (!revokedDemo) {
+            void run(state.refresh)
+          }
         }
       }).pipe(Scope.provide(scope))
     )
@@ -137,17 +167,17 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
               return
             }
             const current = state.registry.get(state.atoms.sandbox).ref
-            if (
-              current.sandboxId === identity.sandboxId &&
-              current.generation === identity.generation
-            ) {
+            if (sameSandbox(current, identity)) {
+              if (options.demo) {
+                revokedDemo = identity
+              }
               state.revokeAuthority("sandbox-expired")
             }
           },
           snapshot: (current) =>
             state
               .backgroundRefreshWhen(current)
-              .pipe(Effect.provideService(JobsClient, client)),
+              .pipe(Effect.provideService(JobsClient, liveClient)),
           render: () => undefined,
           connection: (connection) => state.connection(connection),
           unavailable: () => {
@@ -167,19 +197,53 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
       if (identity !== current) {
         liveIdentity = identity
         navigation.scopeChanged()
+        revokedDemo = undefined
         connect()
       }
     })
     let liveIdentity = `${sandbox.ref.sandboxId}:${sandbox.ref.generation}`
+    let stopDiscovery: (() => void) | undefined
     const reconcile = () => {
       const active =
         document.visibilityState !== "hidden" && window.navigator?.onLine !== false
+      if (!active) {
+        stopDiscovery?.()
+      }
       live?.setVisible(active)
       if (active && !options.liveUrl && !state.reading()) {
         void run(state.backgroundRefresh)
       }
+      if (active && revokedDemo && !stopDiscovery && !state.reading()) {
+        // The revoked socket remains terminal. Only discover a replacement via
+        // the authoritative demo read, at the existing reconciliation cadence.
+        let current = true
+        let fiber: Fiber.Fiber<void> | undefined
+        stopDiscovery = () => {
+          current = false
+          stopDiscovery = undefined
+          fiber?.interruptUnsafe()
+        }
+        fiber = runSync(
+          Effect.forkIn(
+            state
+              .backgroundRefreshWhen(() => current && !closed)
+              .pipe(
+                Effect.provideService(JobsClient, liveClient),
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    if (current) {
+                      stopDiscovery = undefined
+                    }
+                  })
+                )
+              ),
+            scope
+          )
+        )
+      }
     }
     const offline = () => {
+      stopDiscovery?.()
       live?.setVisible(false)
       state.connection(options.liveUrl ? "reconnecting" : "stale")
     }
@@ -203,10 +267,10 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
         scope
       )
     )
-    if (!options.liveUrl && options.poll !== false) {
+    if (options.liveUrl ? options.demo : options.poll !== false) {
       runSync(
         Effect.forkIn(
-          Effect.sleep("5 seconds").pipe(
+          Effect.sleep(limits.reconciliationMillis).pipe(
             Effect.andThen(Effect.sync(reconcile)),
             Effect.forever
           ),

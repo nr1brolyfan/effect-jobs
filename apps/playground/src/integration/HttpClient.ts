@@ -17,6 +17,9 @@ import { PlaygroundError, PublicError } from "@effect-jobs/playground-contracts/
 import type { Client } from "../features/jobs/Adapter.js"
 
 export const csrfCookieName = Cookies.names(location.origin, true).csrf
+const decodePublicError = Schema.decodeUnknownEffect(PublicError, {
+  onExcessProperty: "error"
+})
 const csrf = () =>
   document.cookie
     .split(";")
@@ -52,7 +55,7 @@ const request = <S extends Schema.Top & { readonly DecodingServices: never }>(
         ? Schema.decodeUnknownEffect(schema)(response.raw, {
             onExcessProperty: "error"
           }).pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
-        : Schema.decodeUnknownEffect(PublicError)(response.raw).pipe(
+        : decodePublicError(response.raw).pipe(
             Effect.mapError(() => new PlaygroundError({ code: "unavailable" })),
             Effect.flatMap((error) => Effect.fail(new PlaygroundError(error)))
           )
