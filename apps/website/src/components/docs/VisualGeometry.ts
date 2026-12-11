@@ -178,6 +178,10 @@ export const useGeometry = (
     let frame: number
     let previous: number | undefined
     const tick = (now: number) => {
+      // A frame already queued can run before React cleans up after disconnection.
+      if (!element.isConnected) {
+        return
+      }
       if (previous !== undefined) {
         progress.current += Math.min(now - previous, 100) / 1300
       }
