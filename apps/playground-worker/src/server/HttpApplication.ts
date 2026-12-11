@@ -5,7 +5,7 @@ import * as RepairHttp from "./commands/HttpRepairs.js"
 import * as OriginPolicy from "../OriginPolicy.js"
 import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
 import { Operators } from "@effect-jobs/playground-contracts/Operators"
-import { Cause, Effect, Redacted } from "effect"
+import { Effect, Redacted } from "effect"
 import {
   PlaygroundError,
   JobsRead,
@@ -15,6 +15,9 @@ import { routes } from "@effect-jobs/playground-contracts/Routes"
 import { Application } from "./Services.js"
 import * as Commands from "./commands/HttpCommands.js"
 import * as Read from "./read/HttpRead.js"
+import { recover, response } from "./HttpDiagnostics.js"
+
+export { response } from "./HttpDiagnostics.js"
 
 export const credentialCookie = Cookies.hosted.credential
 export const csrfCookie = Cookies.hosted.csrf
@@ -67,11 +70,6 @@ export const csrf = (request: Request, config: OriginPolicy.Config, issue = fals
         token === request.headers.get("X-Playground-CSRF")))
   )
 }
-export const response = (value: unknown, status = 200) =>
-  Response.json(value, {
-    status,
-    headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
-  })
 export const handle = (
   request: Request,
   configuredOrigin: string,
@@ -149,9 +147,11 @@ export const handle = (
     }
     const readOperation = readOperations[path]
     if (readOperation) {
-      return yield* Read.handle(access, request, readOperation).pipe(
-        Effect.provideService(JobsRead, app)
-      )
+      return {
+        dispatch: Read.handle(access, request, readOperation).pipe(
+          Effect.provideService(JobsRead, app)
+        )
+      }
     }
     const repairOperations: Record<string, RepairHttp.Operation> = {
       [routes.repair]: "repair",
@@ -164,9 +164,11 @@ export const handle = (
       if (!csrf(request, config)) {
         return yield* reject("invalid-request")
       }
-      return yield* RepairHttp.handle(access, request, repairOperation, origin).pipe(
-        Effect.provideService(Repairs, app.repairs)
-      )
+      return {
+        dispatch: RepairHttp.handle(access, request, repairOperation, origin).pipe(
+          Effect.provideService(Repairs, app.repairs)
+        )
+      }
     }
     const operations: Record<string, Commands.Operation> = {
       [routes.operator]: "operator",
@@ -183,31 +185,18 @@ export const handle = (
     if (!csrf(request, config)) {
       return yield* reject("invalid-request")
     }
-    return yield* Commands.handle(access, request, operation, origin).pipe(
-      Effect.provideService(Scenarios, app),
-      Effect.provideService(Operators, app)
-    )
+    return {
+      dispatch: Commands.handle(access, request, operation, origin).pipe(
+        Effect.provideService(Scenarios, app),
+        Effect.provideService(Operators, app)
+      )
+    }
   }).pipe(
-    Effect.catchCause((cause) => {
-      if (Cause.hasInterrupts(cause)) {
-        return Effect.failCause(cause)
-      }
-      const reason = cause.reasons.length === 1 ? cause.reasons[0] : undefined
-      const code =
-        reason && Cause.isFailReason(reason) && reason.error instanceof PlaygroundError
-          ? reason.error.code
-          : "unavailable"
-      const status = {
-        "invalid-request": 400,
-        "not-found": 404,
-        "sandbox-expired": 401,
-        "stale-generation": 409,
-        "limit-reached": 429,
-        "capability-unavailable": 501,
-        unavailable: 503
-      }[code]
-      return Effect.succeed(response({ code }, status))
-    })
+    recover("application", "admission"),
+    // Dispatched handlers own their failure boundary, including mixed interruption.
+    Effect.flatMap((result) =>
+      "dispatch" in result ? result.dispatch : Effect.succeed(result)
+    )
   )
 
 // workerd exposes a stream for an empty POST. Bound reading and cancellation separately.

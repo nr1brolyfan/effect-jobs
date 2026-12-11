@@ -8,6 +8,7 @@ import * as HttpBody from "effect/http/HttpBody"
 import type { LiveNamespace } from "./PostCommit.js"
 import { objectName } from "./PostCommit.js"
 import * as OriginPolicy from "../../OriginPolicy.js"
+import { reportFailure, reportInterrupted } from "../HttpDiagnostics.js"
 
 export type UpgradeNamespace = LiveNamespace
 
@@ -39,20 +40,30 @@ export const upgrade = (
   ) {
     return Effect.succeed(Response.json({ code: "invalid-request" }, { status: 400 }))
   }
-  return authorize(request).pipe(
-    Effect.flatMap((view) =>
-      Schema.decodeUnknownEffect(SandboxView)(view, { onExcessProperty: "error" })
-    ),
-    Effect.flatMap((view) =>
-      namespace
+  return Effect.suspend(() => {
+    let stage: "authority" | "authority-view" | "construct" | "forward" = "authority"
+    return Effect.gen(function* () {
+      const authorized = yield* authorize(request)
+      stage = "authority-view"
+      const view = yield* Schema.decodeUnknownEffect(SandboxView)(authorized, {
+        onExcessProperty: "error"
+      })
+      stage = "construct"
+      const forward = namespace
         .getByName(objectName(view.ref))
         .fetch(HttpRequest.fromWeb(request))
-        .pipe(Effect.map(HttpResponse.toWeb))
-    ),
-    Effect.catchCause((cause) =>
-      Cause.hasInterrupts(cause)
-        ? Effect.failCause(cause)
-        : Effect.succeed(Response.json({ code: "unavailable" }, { status: 503 }))
+      stage = "forward"
+      return HttpResponse.toWeb(yield* forward)
+    }).pipe(
+      Effect.onError((cause) => reportInterrupted("upgrade", stage, cause)),
+      Effect.catchCause((cause) => {
+        return Cause.hasInterrupts(cause)
+          ? Effect.failCause(cause)
+          : Effect.as(
+              reportFailure("upgrade", stage, cause),
+              Response.json({ code: "unavailable" }, { status: 503 })
+            )
+      })
     )
-  )
+  })
 }

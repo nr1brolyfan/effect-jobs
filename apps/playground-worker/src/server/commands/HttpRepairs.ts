@@ -1,4 +1,4 @@
-import { Cause, Effect, Match, Option, Schema } from "effect"
+import { Effect, Match, Schema } from "effect"
 import {
   Repairs,
   JobRepairCommand,
@@ -8,29 +8,13 @@ import {
   JobResolutionResult
 } from "@effect-jobs/playground-contracts/Repairs"
 import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
-import {
-  PlaygroundError,
-  toPublicError
-} from "@effect-jobs/playground-contracts/Services"
-import { LiveNotifications } from "../live/PostCommit.js"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { notifyCommitted } from "../live/PostCommit.js"
+import { commandResponse, recover } from "../HttpDiagnostics.js"
 
 export type Operation = "repair" | "repairReceipt" | "resolution" | "resolutionReceipt"
 export const maximumBodyBytes = 128 * 1024
 const invalid = () => new PlaygroundError({ code: "invalid-request" })
-const statuses = {
-  "invalid-request": 400,
-  "not-found": 404,
-  "sandbox-expired": 401,
-  "stale-generation": 409,
-  "limit-reached": 429,
-  "capability-unavailable": 501,
-  unavailable: 503
-} as const
-const response = (value: unknown, status = 200) =>
-  Response.json(value, {
-    status,
-    headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
-  })
 export const body = (request: Request) =>
   Effect.acquireUseRelease(
     Effect.sync(() => request.body?.getReader()),
@@ -132,39 +116,24 @@ export const handle = (
       ),
       Match.exhaustive
     )
-    const decoded =
-      operation === "repair" || operation === "repairReceipt"
-        ? yield* Schema.decodeUnknownEffect(JobRepairResult)(result, strict).pipe(
-            Effect.mapError(() => new PlaygroundError({ code: "unavailable" }))
-          )
-        : yield* Schema.decodeUnknownEffect(JobResolutionResult)(result, strict).pipe(
-            Effect.mapError(() => new PlaygroundError({ code: "unavailable" }))
-          )
-    if (
-      decoded._tag === "Committed" &&
-      (operation === "repair" || operation === "resolution")
-    ) {
-      const notifications = yield* Effect.serviceOption(LiveNotifications)
-      if (Option.isSome(notifications)) {
-        yield* notifications.value.committed(decoded.sandbox)
-      }
-    }
-    return response(decoded, decoded._tag === "OutcomeUnknown" ? 202 : 200)
-  }).pipe(
-    Effect.catchCause((cause) => {
-      if (Cause.hasInterrupts(cause)) {
-        return Effect.failCause(cause)
-      }
-      const single = cause.reasons.length === 1 ? cause.reasons[0] : undefined
-      if (
-        single &&
-        Cause.isFailReason(single) &&
-        single.error instanceof PlaygroundError
-      ) {
-        return Effect.succeed(
-          response(toPublicError(single.error), statuses[single.error.code])
+    return operation === "repair" || operation === "repairReceipt"
+      ? yield* Schema.decodeUnknownEffect(JobRepairResult)(result, strict).pipe(
+          Effect.mapError(() => new PlaygroundError({ code: "unavailable" }))
         )
+      : yield* Schema.decodeUnknownEffect(JobResolutionResult)(result, strict).pipe(
+          Effect.mapError(() => new PlaygroundError({ code: "unavailable" }))
+        )
+  }).pipe(
+    recover("repair", operation),
+    Effect.flatMap((result) => {
+      if (result instanceof Response) {
+        return Effect.succeed(result)
       }
-      return Effect.succeed(response({ code: "unavailable" }, 503))
+      const hint =
+        result._tag === "Committed" &&
+        (operation === "repair" || operation === "resolution")
+          ? notifyCommitted(result.sandbox)
+          : Effect.void
+      return Effect.andThen(hint, commandResponse("repair", operation, result))
     })
   )

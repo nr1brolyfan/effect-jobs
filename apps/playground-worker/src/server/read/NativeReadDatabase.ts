@@ -11,9 +11,11 @@ export const layerNoDeps = Layer.effect(
     const client = yield* SqlClient
     return ReadDatabase.of({
       execute: (query) =>
-        client
-          .unsafe(query.text, query.values)
-          .pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
+        client.unsafe(query.text, query.values).pipe(
+          // The SQL child span would capture query text and the raw exit before mapping.
+          Effect.withTracerEnabled(false),
+          Effect.mapError(() => new PlaygroundError({ code: "unavailable" }))
+        )
     })
   })
 )

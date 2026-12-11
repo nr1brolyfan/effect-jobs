@@ -1,5 +1,5 @@
-import { LiveNotifications } from "../live/PostCommit.js"
-import { Cause, Effect, Option, Schema } from "effect"
+import { notifyCommitted } from "../live/PostCommit.js"
+import { Effect, Schema } from "effect"
 import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
 import {
   ReceiptRequest,
@@ -8,21 +8,17 @@ import {
   ScenarioCommand,
   ScenarioResult
 } from "@effect-jobs/playground-contracts/Scenarios"
-import {
-  PlaygroundError,
-  Scenarios,
-  toPublicError
-} from "@effect-jobs/playground-contracts/Services"
-
-// Separate from the read budget: a stream cancel promise may never settle.
-export const bodyCleanupBudgetMillis = 100
-
+import { PlaygroundError, Scenarios } from "@effect-jobs/playground-contracts/Services"
 import {
   JobOperatorCommand,
   JobOperatorReceiptRequest,
   JobOperatorResult,
   Operators
 } from "@effect-jobs/playground-contracts/Operators"
+import { commandResponse, recover } from "../HttpDiagnostics.js"
+
+// Separate from the read budget: a stream cancel promise may never settle.
+export const bodyCleanupBudgetMillis = 100
 
 export type Operation =
   | "operator"
@@ -31,21 +27,7 @@ export type Operation =
   | "reset"
   | "scenarioReceipt"
   | "resetReceipt"
-const statuses = {
-  "invalid-request": 400,
-  "not-found": 404,
-  "sandbox-expired": 401,
-  "stale-generation": 409,
-  "limit-reached": 429,
-  "capability-unavailable": 501,
-  unavailable: 503
-} as const
 const invalid = () => new PlaygroundError({ code: "invalid-request" })
-const response = (value: unknown, status = 200) =>
-  Response.json(value, {
-    status,
-    headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
-  })
 
 // Fetch stream FFI: bound bytes even when Content-Length is absent/untruthful.
 // Release cancels unread input on overflow, failure, timeout or interruption.
@@ -138,67 +120,53 @@ export const handle = (
                 onExcessProperty: "error"
               }).pipe(Effect.mapError(invalid))
             )
-      const decoded = yield* Schema.decodeUnknownEffect(JobOperatorResult)(result, {
+      return yield* Schema.decodeUnknownEffect(JobOperatorResult)(result, {
         onExcessProperty: "error"
       }).pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
-      if (decoded._tag === "Committed") {
-        const notifications = yield* Effect.serviceOption(LiveNotifications)
-        if (Option.isSome(notifications)) {
-          yield* notifications.value.committed(decoded.sandbox)
-        }
-      }
-      return response(decoded, decoded._tag === "OutcomeUnknown" ? 202 : 200)
     }
     const service = yield* Scenarios
     if (operation === "run") {
       const command = yield* Schema.decodeUnknownEffect(ScenarioCommand)(raw, {
         onExcessProperty: "error"
       }).pipe(Effect.mapError(invalid))
-      const result = yield* Schema.decodeUnknownEffect(ScenarioResult)(
+      return yield* Schema.decodeUnknownEffect(ScenarioResult)(
         yield* service.run(access, command),
         { onExcessProperty: "error" }
       ).pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
-      return response(result, result._tag === "OutcomeUnknown" ? 202 : 200)
     }
     if (operation === "reset") {
       const command = yield* Schema.decodeUnknownEffect(ResetCommand)(raw, {
         onExcessProperty: "error"
       }).pipe(Effect.mapError(invalid))
-      const result = yield* Schema.decodeUnknownEffect(ResetResult)(
+      return yield* Schema.decodeUnknownEffect(ResetResult)(
         yield* service.reset(access, command),
         { onExcessProperty: "error" }
       ).pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
-      return response(result, result._tag === "OutcomeUnknown" ? 202 : 200)
     }
     const receipt = yield* Schema.decodeUnknownEffect(ReceiptRequest)(raw, {
       onExcessProperty: "error"
     }).pipe(Effect.mapError(invalid))
-    const result =
-      operation === "scenarioReceipt"
-        ? yield* Schema.decodeUnknownEffect(ScenarioResult)(
-            yield* service.scenarioReceipt(access, receipt),
-            { onExcessProperty: "error" }
-          ).pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
-        : yield* Schema.decodeUnknownEffect(ResetResult)(
-            yield* service.resetReceipt(access, receipt),
-            { onExcessProperty: "error" }
-          ).pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
-    return response(result, result._tag === "OutcomeUnknown" ? 202 : 200)
+    return operation === "scenarioReceipt"
+      ? yield* Schema.decodeUnknownEffect(ScenarioResult)(
+          yield* service.scenarioReceipt(access, receipt),
+          { onExcessProperty: "error" }
+        ).pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
+      : yield* Schema.decodeUnknownEffect(ResetResult)(
+          yield* service.resetReceipt(access, receipt),
+          { onExcessProperty: "error" }
+        ).pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
   }).pipe(
-    Effect.catchCause((cause) => {
-      if (Cause.hasInterrupts(cause)) {
-        return Effect.failCause(cause)
+    recover("command", operation),
+    Effect.flatMap((result) => {
+      if (result instanceof Response) {
+        return Effect.succeed(result)
       }
-      const reason = cause.reasons.length === 1 ? cause.reasons[0] : undefined
-      if (
-        reason !== undefined &&
-        Cause.isFailReason(reason) &&
-        reason.error._tag === "PlaygroundError"
-      ) {
-        return Effect.succeed(
-          response(toPublicError(reason.error), statuses[reason.error.code])
-        )
-      }
-      return Effect.succeed(response({ code: "unavailable" }, 503))
+      const hint =
+        result._tag === "Committed" &&
+        "sandbox" in result &&
+        (operation === "operator" || operation === "operatorReceipt")
+          ? notifyCommitted(result.sandbox)
+          : Effect.void
+      return Effect.andThen(hint, commandResponse("command", operation, result))
     })
   )
