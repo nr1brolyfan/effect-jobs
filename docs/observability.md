@@ -82,7 +82,7 @@ count nor an external idempotency key. Health/telemetry performs no lifecycle re
 
 | Additional name                          | OTLP unit / labels                                     | Interpretation                                                                                                  |
 | ---------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `effect_jobs_transition_total`           | `1`; jobs.state=Completed/RetryScheduled/Dead/Isolated | Actual PostgreSQL plan after acknowledged commit; lower bound, lost acknowledgements not reconstructed          |
+| `effect_jobs_transition_total`           | `1`; jobs.state=Completed/RetryScheduled/Dead/Isolated | PostgreSQL transitions after commit acknowledgement and Durable Object SQLite flow transitions after storage sync; lower bound, lost acknowledgements not reconstructed |
 | `effect_jobs_maintenance_rows_total`     | `1`; jobs.operation=cleanup/recover-expired            | Confirmed removed/recovered row counts, not invocation counts                                                   |
 | `effect_jobs_execution_in_flight`        | `1`; none                                              | Non-monotonic sum, balanced entry/exit per process registry; sum across workers                                 |
 | operation duration, permit-wait/dispatch | `ms`; operation labels above                           | Local semaphore wait; includes interrupted wait                                                                 |
