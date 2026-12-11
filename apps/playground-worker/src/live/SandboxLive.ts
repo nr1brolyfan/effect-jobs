@@ -242,7 +242,19 @@ export const implementation = Effect.gen(function* () {
         if (Exit.isFailure(admission)) {
           const cause = admission.cause
           if (Cause.hasInterrupts(cause)) {
-            return yield* Effect.interrupt
+            return yield* Effect.failCause(
+              Cause.fromReasons(
+                cause.reasons.map((reason) => {
+                  if (Cause.isInterruptReason(reason)) {
+                    return Cause.makeInterruptReason(reason.fiberId)
+                  }
+                  const unavailable = new PlaygroundError({ code: "unavailable" })
+                  return Cause.isFailReason(reason)
+                    ? Cause.makeFailReason(unavailable)
+                    : Cause.makeDieReason(unavailable)
+                })
+              )
+            )
           }
           const [reason] = cause.reasons
           if (

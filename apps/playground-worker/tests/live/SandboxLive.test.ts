@@ -92,12 +92,18 @@ describe("hibernating live authority", () => {
     expect(response.status).toBe(503)
     expect(await response.json()).toEqual({ code: "unavailable" })
 
-    controls.admission = Effect.failCause(
-      Cause.combine(Cause.interrupt(), Cause.die(canary))
-    )
-    const exit = await probe.fetch(request())
-    expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true)
-    expect(JSON.stringify(exit)).not.toContain(canary)
+    for (const cause of [
+      Cause.interrupt(41),
+      Cause.combine(Cause.interrupt(42), Cause.die(canary))
+    ]) {
+      controls.admission = Effect.failCause(cause)
+      const exit = await probe.fetch(request())
+      expect(
+        Exit.isFailure(exit) && exit.cause.reasons.map((reason) => reason._tag)
+      ).toEqual(cause.reasons.map((reason) => reason._tag))
+      expect(Exit.isFailure(exit) && exit.cause.reasons[0]).toEqual(cause.reasons[0])
+      expect(JSON.stringify(exit)).not.toContain(canary)
+    }
     expect(probe.messages).toEqual([])
   })
 
