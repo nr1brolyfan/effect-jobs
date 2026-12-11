@@ -9,16 +9,18 @@ import { addressKey, type FlowHandler, type JobHandler } from "../worker/Handler
 import { makePlan, type PlanBuilder, type PlanGroup } from "./Plan.js"
 import { bindResults, encodeResult, type FlowResultReadError } from "./Results.js"
 
-type ChildValue<C extends ChildDefinitions, K extends keyof C> = C[K] extends {
-  readonly result: infer S extends Schema.Top
+type ChildResultSchema<Child> = Child extends {
+  readonly result?: infer S extends Schema.Top
 }
-  ? S["Type"]
-  : void
-type ResultSchema<C extends ChildDefinitions> = {
-  [K in keyof C]: "result" extends keyof C[K]
-    ? Extract<C[K]["result"], Schema.Top>
-    : never
-}[keyof C]
+  ? S
+  : never
+// An optional declaration can still encode a result at runtime when the schema is present.
+type ChildValue<C extends ChildDefinitions, K extends keyof C> = [
+  ChildResultSchema<C[K]>
+] extends [never]
+  ? void
+  : ChildResultSchema<C[K]>["Type"]
+type ResultSchema<C extends ChildDefinitions> = ChildResultSchema<C[keyof C]>
 
 type ChildCallbacks<C extends ChildDefinitions> = {
   readonly [K in keyof C]: (
