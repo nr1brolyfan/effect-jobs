@@ -1,4 +1,15 @@
-import { Duration, Context, Deferred, Effect, Fiber, Layer, Schema } from "effect"
+import {
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schema,
+  Tracer
+} from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import * as Api from "../../../src/JobApi.js"
@@ -32,6 +43,78 @@ describe("immutable catalogs and complete installation", () => {
     expect(Object.isFrozen(a)).toBe(true)
     expect(Object.isFrozen(a.groups)).toBe(true)
     expect(Object.isFrozen(a.groups.first.definitions)).toBe(true)
+  })
+
+  it("uses structural group and job fields for catalog selection and worker dispatch", async () => {
+    class Definition {
+      get name() {
+        return one.name
+      }
+      version: number = one.version
+      get payload() {
+        return one.payload
+      }
+    }
+    class Declaration {
+      get name() {
+        return first.name
+      }
+      definitions = { run: new Definition() }
+      get handlers() {
+        return first.handlers
+      }
+    }
+    const declaration = new Declaration()
+    Object.defineProperty(declaration, "definitions", { enumerable: false })
+    const inputDefinitions = declaration.definitions
+    const catalog = Effect.runSync(Api.make("app").pipe(Api.addGroup(declaration)))
+    inputDefinitions.run.version = 2
+    declaration.definitions = { run: new Definition() }
+    const picked = Effect.runSync(Api.pick(catalog, ["first"]))
+    const snapshot = picked.groups.first
+    expect(snapshot.name).toBe("first")
+    expect(snapshot.handlers).toBe(first.handlers)
+    expect(snapshot.definitions.run).toEqual(one)
+    expect(snapshot.definitions.run.payload).toBe(one.payload)
+    expect(Object.isFrozen(snapshot)).toBe(true)
+    expect(Object.isFrozen(snapshot.definitions.run)).toBe(true)
+    expect(Object.isFrozen(inputDefinitions)).toBe(false)
+    const duplicate = Effect.runSync(Group.make("different", { run: one }))
+    expect(
+      Effect.runSync(Effect.succeed(catalog).pipe(Api.addGroup(duplicate), Effect.result))
+    ).toMatchObject({ _tag: "Failure", failure: { reason: "duplicate-contract" } })
+    const received: string[] = []
+    const handlers = Group.handlers(first, (h) =>
+      h.handle("run", (input) =>
+        Effect.sync(() => {
+          received.push(input.payload)
+        })
+      )
+    )
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const encoded = yield* Codec.encodeJobPayload(one.payload, "one")
+        const test = harness([
+          {
+            catalog: { queue: queue.name, name: one.name, version: one.version },
+            producer: { operation: "catalog", operationId: "structural", slot: "run" },
+            policy,
+            encoded
+          }
+        ])
+        const worker = yield* Worker.make(picked, { queues: [{ queue }] }).pipe(
+          Effect.provide(
+            Storage.layer({
+              store: test.store,
+              operationResponseBudget: Duration.millis(100)
+            })
+          )
+        )
+        yield* worker.drain(queue)
+        expect(test.rows[0]!.snapshot.state).toBe("Completed")
+      }).pipe(Effect.provide(Layer.mergeAll(handlers, TestClock.layer())))
+    )
+    expect(received).toEqual(["one"])
   })
 
   it("rejects duplicate names and cross-group contracts but permits aliases and versions", () => {
@@ -104,6 +187,14 @@ describe("immutable catalogs and complete installation", () => {
     ) {}
     let acquired = 0
     const received: string[] = []
+    const spans: Tracer.NativeSpan[] = []
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options)
+        spans.push(span)
+        return span
+      }
+    })
     const handlers = Group.handlers(first, (h) =>
       Effect.gen(function* () {
         acquired++
@@ -111,13 +202,13 @@ describe("immutable catalogs and complete installation", () => {
         const complete = h.handle("run", (input) =>
           Effect.sync(() => {
             received.push(dependency.value + input.payload)
-          })
+          }).pipe(Effect.withSpan("application-handler"))
         )
         expect(Object.isFrozen(h)).toBe(true)
         expect(Object.isFrozen(complete)).toBe(true)
         return complete
       })
-    )
+    ).pipe(Layer.withSpan("installation"))
     expect(acquired).toBe(0)
     expect(received).toEqual([])
     await Effect.runPromise(
@@ -142,15 +233,34 @@ describe("immutable catalogs and complete installation", () => {
           )
         )
         expect(received).toEqual([])
-        yield* worker.drain(queue)
+        yield* worker.drain(queue).pipe(Effect.withSpan("drain"))
         expect(acquired).toBe(1)
         expect(received).toEqual(["prefix:one", "prefix:one"])
       }).pipe(
         Effect.provide(handlers),
         Effect.provideService(Dependency, { value: "prefix:" }),
+        Effect.provideService(Tracer.Tracer, tracer),
         Effect.provide(TestClock.layer())
       )
     )
+    const installation = spans.find((span) => span.name === "installation")!
+    const executeSpans = spans.filter((span) => span.name === "effect-jobs.execute")
+    const invokeSpans = spans.filter((span) => span.name === "effect-jobs.invoke")
+    const handlerSpans = spans.filter((span) => span.name === "application-handler")
+    expect(installation.status._tag).toBe("Ended")
+    expect(executeSpans).toHaveLength(2)
+    expect(invokeSpans).toHaveLength(2)
+    expect(handlerSpans).toHaveLength(2)
+    for (const [index, invoke] of invokeSpans.entries()) {
+      expect(Option.getOrUndefined(invoke.parent)?.spanId).toBe(
+        executeSpans[index]!.spanId
+      )
+      expect(invoke.traceId).not.toBe(installation.traceId)
+      expect(Option.getOrUndefined(handlerSpans[index]!.parent)?.spanId).toBe(
+        invoke.spanId
+      )
+      expect(invoke.status).toMatchObject({ _tag: "Ended", exit: Exit.void })
+    }
   })
 
   it("fails incomplete, duplicate, unknown, foreign and forged builders in Layer E", async () => {

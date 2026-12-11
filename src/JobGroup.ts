@@ -2,7 +2,7 @@
 /* oxlint-disable effecttsgo/any-unknown-in-error-context -- Unknown is only the
  * existential upper bound for heterogeneous handlers inside acquisition. The
  * exported Layer infers concrete requirements, verified by service-negative tests. */
-import { Context, Data, Effect, Layer, Schema, Scope } from "effect"
+import { Context, Data, Effect, Layer, Schema, Scope, Tracer } from "effect"
 import type { EncodedJobPayload, HandlerInput, HandlerContext } from "./JobContract.js"
 import type { JobPayloadCodecError } from "./JobContract.js"
 import type { JobFailure } from "./JobFailure.js"
@@ -114,30 +114,33 @@ export const make = <const Name extends string, const D extends Definitions>(
       return yield* new InvalidJobGroup({ reason: "empty-group" })
     }
     const versions = new Map<string, Set<number>>()
+    const snapshotEntries: Array<readonly [string, JobDefinition]> = []
     for (const [alias, definition] of entries) {
+      if (typeof definition !== "object" || definition === null) {
+        return yield* new InvalidJobGroup({ reason: "invalid-definition", alias })
+      }
+      const { name, version, payload, ...properties } = definition
       if (
-        typeof definition !== "object" ||
-        definition === null ||
-        !Schema.is(JobName)(definition.name) ||
-        !Schema.is(JobVersion)(definition.version) ||
-        !Schema.isSchema(definition.payload)
+        !Schema.is(JobName)(name) ||
+        !Schema.is(JobVersion)(version) ||
+        !Schema.isSchema(payload)
       ) {
         return yield* new InvalidJobGroup({ reason: "invalid-definition", alias })
       }
-      const seen = versions.get(definition.name) ?? new Set<number>()
-      if (seen.has(definition.version)) {
+      const seen = versions.get(name) ?? new Set<number>()
+      if (seen.has(version)) {
         return yield* new InvalidJobGroup({ reason: "duplicate-contract", alias })
       }
-      seen.add(definition.version)
-      versions.set(definition.name, seen)
+      seen.add(version)
+      versions.set(name, seen)
+      // Contract fields can be inherited or non-enumerable. Keep the validated
+      // values as own fields and retain the original Schema.
+      snapshotEntries.push([
+        alias,
+        Object.freeze({ name, version, payload, ...properties })
+      ])
     }
-    // Snapshot declarations without freezing caller-owned objects. Schemas retain
-    // their native identity, annotations and encoding/decoding service contracts.
-    const snapshot = Object.freeze(
-      Object.fromEntries(
-        entries.map((entry) => [entry[0], Object.freeze({ ...entry[1] })])
-      )
-    ) as D
+    const snapshot = Object.freeze(Object.fromEntries(snapshotEntries)) as D
     const service = Context.Service<Handlers<Name, D>, InstalledHandlers<D>>(
       `effect-jobs/JobGroup/${name}/${sequence.value++}`
     )
@@ -256,7 +259,11 @@ const install = <I, D extends Definitions, H extends HandlersFrom<D>, E, R>(
   const acquisition = Effect.gen(function* () {
     // Heterogeneous records are erased only inside acquisition. The public
     // mapped types retain each payload and the union of all actual services.
-    const services = Context.omit(Scope.Scope)(yield* Effect.context<unknown>())
+    // Both scope and trace parent belong to each invocation.
+    const services = Context.omit(
+      Scope.Scope,
+      Tracer.ParentSpan
+    )(yield* Effect.context<unknown>())
     const implementations = yield* build
     const aliases = Object.keys(group.definitions)
     const supplied = Object.keys(implementations)
