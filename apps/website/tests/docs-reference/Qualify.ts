@@ -12,6 +12,8 @@ import {
   writeFileSync
 } from "node:fs"
 import { join, resolve } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
+import pg from "pg"
 import { publicModules } from "../../../../scripts/SourceExports.mjs"
 import { drizzleSource } from "../../../../tests/qualification/DrizzleSnapshot.mjs"
 // Finite source+current-packed qualification. No private env files or provider keys.
@@ -228,7 +230,7 @@ try {
   }
 
   // This gate owns only this exact container; never touches existing databases.
-  const startDatabase = () => {
+  const startDatabase = async () => {
     container = run("pg-start", "docker", [
       "run",
       "--rm",
@@ -248,35 +250,47 @@ try {
 
     assert.match(container, /^[a-f0-9]{64}$/)
     receipt.postgresImage = run("pg-image", "docker", ["inspect", "--format", "{{.Image}}", container])
-    const port = run("pg-port", "docker", ["port", container, "5432/tcp"]).split(":").at(-1)!
-    let ready = false
+    const binding = run("pg-port", "docker", ["port", container, "5432/tcp"])
+    const port = /^127\.0\.0\.1:(\d+)$/.exec(binding)?.[1]
+    assert(port && Number(port) > 0 && Number(port) <= 65535, "Expected one loopback PostgreSQL port")
+    // The consumer uses Docker's host port. Readiness inside the container
+    // alone does not establish that the published endpoint accepts queries.
+    const deadline = Date.now() + 30_000
 
-    for (let attempt = 0; attempt < 100; attempt++) {
-      if (
-        spawnSync("docker", ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], {
-          timeout: 2000,
-          stdio: "ignore"
-        }).status === 0
-      ) {
-        ready = true
-        break
+    while (true) {
+      const client = new pg.Client({
+        host: "127.0.0.1",
+        port: Number(port),
+        user: "postgres",
+        database: "postgres",
+        connectionTimeoutMillis: 1000,
+        query_timeout: 1000
+      })
+
+      try {
+        await client.connect()
+        await client.query("SELECT 1")
+
+        return port
+      } catch (error) {
+        if (Date.now() >= deadline) {
+          throw error
+        }
+      } finally {
+        await client.end()
       }
 
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+      await delay(100)
     }
-
-    assert(ready, "Disposable PG must become ready")
-
-    return port
   }
 
-  let port = startDatabase()
+  let port = await startDatabase()
 
   for (const runtime of ["node", "bun"]) {
     if (runtime === "bun") {
       run("pg-node-stop", "docker", ["stop", container!])
       container = undefined
-      port = startDatabase()
+      port = await startDatabase()
     }
 
     run(`postgresql-${runtime}`, runtime, ["PostgreSqlRuntime.ts"], consumer, {
@@ -285,7 +299,7 @@ try {
 
     run(`pg-report-stop-${runtime}`, "docker", ["stop", container!])
     container = undefined
-    port = startDatabase()
+    port = await startDatabase()
 
     run(`prototype-postgresql-${runtime}`, runtime, ["DrizzlePrototypePostgreSql.ts"], consumer, {
       DOCS_TEST_PG_PORT: port

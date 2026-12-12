@@ -157,6 +157,7 @@ try {
   await navigation.context().grantPermissions(["clipboard-read", "clipboard-write"])
   await navigation.goto(origin + "/docs")
   await navigation.getByRole("link", { name: "Getting Started", exact: true }).click()
+  await navigation.waitForLoadState("domcontentloaded")
   assert.equal(new URL(navigation.url()).pathname.replace(/\/$/, ""), "/docs")
   await expect(navigation.getByRole("heading", { level: 1 })).toHaveText("Getting Started")
   const headings = await navigation.locator(".sl-markdown-content h2").allTextContents()
