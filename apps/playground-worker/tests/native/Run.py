@@ -46,7 +46,6 @@ try:
     env.update(NATIVE_EVIDENCE_DIRECTORY=str(evidence.resolve()), PG_connectionString=f"postgres://native_application:{env['POSTGRES_PASSWORD']}@127.0.0.1:{port}/native_application", SCHEMA="native_application", ORIGIN=f"http://127.0.0.1:{http_port}", LOCAL_PREVIEW="true", LOCAL_PRIVATE="false" if "--public" in sys.argv else "true", ENCRYPTION_KEY=secrets.token_hex(32), FINGERPRINT_KEY=secrets.token_hex(32), CURSOR_KEY=secrets.token_hex(32), ASSET_DIRECTORY=str(assets.resolve()), ALCHEMY_TEST_DEV="1", ALCHEMY_TEST_STAGE="native_" + secrets.token_hex(6))
     for key in list(env):
         if key.startswith("CLOUDFLARE_"): del env[key]
-    env["PATH"] = "/home/itsbroly/.local/share/fnm/node-versions/v24.15.0/installation/bin:" + env["PATH"]
     source_paths = [*root.glob("apps/playground-worker/src/**/*.ts"), *cwd.glob("*.ts"), cwd / "tsconfig.json", pathlib.Path(__file__).resolve(), root / "bun.lock"]
     source_inputs = {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest() for path in source_paths}
     with (evidence / "application.log").open("w") as log:

@@ -1,83 +1,27 @@
-import pathlib,subprocess,datetime,json,os,secrets,time,signal,ctypes
+import pathlib,subprocess,datetime,json,os,secrets,time,tempfile
+from OwnedProcesses import ResourceCleanupError, run
 root=pathlib.Path(__file__).resolve().parents[4]; out=root/'.toolchain/qualification/backend/runtime'; out.mkdir(parents=True,exist_ok=True); base=out
 now=lambda:datetime.datetime.now(datetime.timezone.utc).isoformat()
 r={'issue':'UPVE-2533','start':now(),'commands':[],'hosted':'NotTested'};cid=None;private=out/'generated-config.json';password=secrets.token_hex(32)
-class ResourceCleanupError(RuntimeError):
- pass
-
-def process_table():
- # Linux start ticks prevent signalling a PID that has been recycled.
- rows={}
- for entry in pathlib.Path('/proc').iterdir():
-  if entry.name.isdecimal():
-   try:
-    fields=(entry/'stat').read_text().rsplit(')',1)[1].split()
-    rows[int(entry.name)]=(int(fields[1]),fields[19],fields[0])
-   except (FileNotFoundError,ProcessLookupError):pass
- return rows
-
 def call(args,env=None,timeout=60):
- # Calls are serial. Subreaping keeps detached native grandchildren owned here
- # after their Node parent exits, including Chromium crash handlers using setsid.
- libc=ctypes.CDLL(None,use_errno=True)
- if libc.prctl(36,1,0,0,0)!=0:raise OSError(ctypes.get_errno(),'subreaper setup failed')
- before=process_table();owned={};p=None;operation=None;result=None;cleanup=[]
- def discover():
-  table=process_table();parents={os.getpid()}
-  for _ in range(len(table)+1):
-   found={pid for pid,(ppid,ticks,_) in table.items() if ppid in parents and pid not in before}
-   if found<=parents:break
-   parents.update(found)
-  for pid in parents-{os.getpid()}:
-   if pid in table:owned.setdefault(pid,table[pid][1])
-  return table
- def alive():
-  table=discover()
-  return [pid for pid,ticks in owned.items() if pid in table and table[pid][1]==ticks]
- try:
-  p=subprocess.Popen(args,cwd=root,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,start_new_session=True)
-  owned[p.pid]=process_table()[p.pid][1]
-  deadline=time.monotonic()+timeout
-  while True:
-   discover()
-   remaining=deadline-time.monotonic()
-   if remaining<=0:raise subprocess.TimeoutExpired(args,timeout)
-   try:
-    stdout,stderr=p.communicate(timeout=min(.1,remaining))
-    result=subprocess.CompletedProcess(args,p.returncode,stdout,stderr);break
-   except subprocess.TimeoutExpired:pass
- except BaseException as error:operation=error
- finally:
-  try:
-   if alive():
-    for sig,bound in [(signal.SIGTERM,2),(signal.SIGKILL,3)]:
-     deadline=time.monotonic()+bound
-     while True:
-      live=alive()
-      if not live:break
-      if any(pid in before or pid==os.getpid() for pid in live):raise ResourceCleanupError('protected process in owned tree')
-      for pid in live:
-       # Recheck identity at the signal boundary. Only this call's descendants.
-       current=process_table().get(pid)
-       if current and current[1]==owned[pid] and current[2] not in ('Z','X'):
-        try:os.kill(pid,sig)
-        except ProcessLookupError:pass
-      if p is not None:p.poll()
-      for pid in live:
-       if p is not None and pid==p.pid:continue
-       try:os.waitpid(pid,os.WNOHANG)
-       except ChildProcessError:pass
-      if time.monotonic()>=deadline:break
-      time.sleep(.02)
-    if alive():raise ResourceCleanupError('owned processes remain')
-   if p is not None:p.communicate(timeout=1)
-  except BaseException as error:cleanup.append(type(error).__name__)
-  r.setdefault('process_cleanup',[]).append({'owned_pids':sorted(owned),'absent_verified':not cleanup,'errors':cleanup})
- if cleanup:
-  if operation:r['operation_failure_class']=type(operation).__name__
-  raise ResourceCleanupError('process cleanup failed') from operation
- if operation:raise operation
- return result
+    # Avoid pipe backpressure while the subreaper waits for detached children.
+    receipt = {}
+    with tempfile.TemporaryFile(mode='w+', dir=out) as stdout, tempfile.TemporaryFile(mode='w+', dir=out) as stderr:
+        try:
+            code = run(args, cwd=root, env=env, stdout=stdout, stderr=stderr, timeout=timeout, receipt=receipt)
+        except ResourceCleanupError as error:
+            if error.__cause__:
+                r['operation_failure_class'] = type(error.__cause__).__name__
+            raise
+        finally:
+            r.setdefault('process_cleanup', []).append({
+                'owned_pids': [row['pid'] for row in receipt.get('ownedProcesses', [])],
+                'absent_verified': receipt.get('absentVerified', False),
+                'errors': receipt.get('errors', [])
+            })
+        stdout.seek(0)
+        stderr.seek(0)
+        return subprocess.CompletedProcess(args, code, stdout.read(), stderr.read())
 def gate(name,args,env):
  start=now();p=call(args,env,360);text=p.stdout+p.stderr
  assert password not in text,'secret appeared in runtime output'
