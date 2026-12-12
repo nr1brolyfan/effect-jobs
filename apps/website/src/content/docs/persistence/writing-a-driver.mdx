@@ -1,0 +1,187 @@
+---
+title: Writing a storage driver
+description: Build a file-backed worker store, lose a commit reply and prove what happened when the database reopens.
+---
+
+import CodeExample from "../../../components/docs/CodeExample.astro"
+
+An invoice handler finishes. SQLite commits the completion, but the worker
+never receives the reply. What could a second process read from the file
+to tell whether that **specific write** succeeded?
+
+We'll build a driver around that question. The example uses Bun's synchronous
+SQLite transactions. It supports standalone submission and all six worker
+operations. It deliberately rejects enqueue inside an application transaction:
+that requires a [separate transaction integration](/docs/persistence/transactions).
+
+## Run the experiment
+
+From a checkout with the locked dependencies installed:
+
+```sh
+bun run workspace:prepare
+bun run qualify:docs:driver
+```
+
+Follow along in [Driver.ts](https://github.com/nr1brolyfan/effect-jobs/blob/main/apps/website/examples/docs/bun-sqlite/Driver.ts),
+[Delivery.ts](https://github.com/nr1brolyfan/effect-jobs/blob/main/apps/website/examples/docs/bun-sqlite/Delivery.ts)
+and [Check.ts](https://github.com/nr1brolyfan/effect-jobs/blob/main/apps/website/examples/docs/bun-sqlite/Check.ts).
+The command type-checks the example and uses disposable files. One test runs
+two Bun processes against a single due job. Another drops a successful
+finalization reply, then closes the connection and submits the same invoice
+again. The handler records `invoice-42` on the first run and nothing on the second.
+
+## Decide what your database owns
+
+`JobEnqueue` receives an Effect that prepares the job. Run it before taking
+the writer lock. Keep the payload and semantic projection as separate byte
+sequences. The worker decodes the payload; storage uses the projection to
+[recognize a repeated submission](/docs/persistence/deduplication).
+
+`JobStorage` gives the worker a [store](/docs/reference/modules/job-store)
+and a response budget. Build both sides over the same open connection.
+`database(path)` acquires it in a Scope; close that Scope after the drain.
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="install" />
+
+The invoice program depends on `JobEnqueue` and `JobStorage`. To move it
+from memory to a file, change the Layer you provide at the edge:
+
+<CodeExample sourcePath="bun-sqlite/Check.ts" region="swap" />
+
+The file holds three kinds of data per job:
+
+| Data                                                               | When it changes                                                                                  |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Producer identity, catalog, initial availability and encoded bytes | Once, on insert. A matching submission returns the original ID.                                  |
+| Lifecycle snapshot                                                 | On each transition. SQLite derives indexed state, due time, lease and expiry from this snapshot. |
+| Finalization receipt                                               | Written with the resulting snapshot. A new claim clears the old receipt.                         |
+
+<details>
+<summary>Table and selection indexes</summary>
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="schema" />
+
+</details>
+
+The unique key is `(operation, operationId, slot)`. Under the writer lock,
+compare the existing job name, version and projection **before** admitting
+a new policy. Changing a default timeout must not make a retry of an already
+accepted submission fail. A different payload under that identity conflicts.
+
+<details>
+<summary>Insert or return the existing ID</summary>
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="insert" />
+
+</details>
+
+## Draw the transaction boundary
+
+The example uses `BEGIN IMMEDIATE` even for reconciliation, so every decision
+sees a consistent row and SQLite time after acquiring the lock. The transaction
+callback is synchronous. It returns a value to commit or throws to roll back.
+Returning a failed `Result` directly would still be a normal return to Bun.
+
+<details>
+<summary>Turn a rejected plan into rollback</summary>
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="transaction" />
+
+</details>
+
+If settlement fails after the callback returns, the driver reports uncertainty.
+Use `NotCommitted` only with evidence of rollback or non-dispatch. Discard a
+connection left in a transaction. Keep external effects such as sending mail
+outside this boundary.
+
+## Follow a claim through a crash
+
+| Worker operation | Decision under the lock                                                                                                                 |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `claim`          | Select one due job for the requested queue and supported name/version. Save the caller's token and a fixed lease with the new snapshot. |
+| `reconcileClaim` | Read by that original token. Return `Owned` only if enough lease remains. Never select another job.                                     |
+| `release`        | Before execution, check the exact ownership and unexpired lease. Return the job without consuming an attempt.                           |
+| `recoverExpired` | For one queue, recover at most the requested 1–500 expired leases. Increment stalls, not finalized attempts. Commit the batch together. |
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="selection" />
+
+Use the [lifecycle plans](/docs/reference/modules/job-lifecycle) to compute
+the next snapshot. Your database must make selection and update atomic.
+Here, the SQLite writer lock prevents another process from winning between
+the `SELECT` and `UPDATE`. A database with concurrent writers needs an
+equivalent row lock or conditional write.
+
+<details>
+<summary>Claim and check the remaining time after commit</summary>
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="claim" />
+
+</details>
+
+SQLite supplies the timestamp. A monotonic timer measures time spent
+returning the claim. If the remaining lease cannot cover the handler timeout
+and [response budget](/docs/deep-dives/budgets), return `Unknown` and
+reconcile. Never extend the lease to make the check pass.
+
+<details>
+<summary>Recover at the expiry boundary</summary>
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="recover" />
+
+</details>
+
+## Answer the lost-reply question
+
+`finalize` compares the stored snapshot with the worker's pre-write snapshot.
+The lifecycle plan checks ownership and expiry. The same SQL update stores
+the new snapshot **and the command that produced it**.
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="finalize" />
+
+Why keep the command? A retry whose deadline has passed can end in `Dead`.
+An explicit `Dead` with the same failure code can produce the same row.
+The final state alone cannot tell those commands apart.
+
+`reconcileFinalization` reconstructs the expected transition using the stored
+write time. It checks both the resulting snapshot and the receipt. An unchanged,
+still-owned snapshot permits a bounded retry of the identical write. It never
+authorizes another handler invocation.
+
+<CodeExample sourcePath="bun-sqlite/Driver.ts" region="inspect" />
+
+To exercise that path, the example runs the real write and replaces only its
+reply. The worker still has to read the receipt from SQLite.
+
+<CodeExample sourcePath="bun-sqlite/Delivery.ts" region="lost-reply" />
+
+<details>
+<summary>Run the invoice handler with that storage</summary>
+
+<CodeExample sourcePath="bun-sqlite/Delivery.ts" region="drain" />
+
+</details>
+
+This covers a lost database acknowledgement. A process could still crash
+after sending mail but **before** recording completion. Use a provider
+idempotency key or a domain receipt for that separate failure window.
+
+## Check your own driver
+
+Run [`Testing.checkStorage`](/docs/reference/modules/testing#checkstorage)
+on a fresh, isolated store with a live clock and no competing workers. It
+writes jobs and waits for a real lease to expire. Supply your own Layer in
+place of `sqliteLayer(db)`:
+
+<CodeExample sourcePath="bun-sqlite/Check.ts" region="contract" />
+
+The same Effect runs against the in-memory implementation. It checks identity
+conflicts, supported versions, exclusive ownership, stale release, expiry,
+recovery counters and exact command evidence. A failed expectation names
+the check. The Effect has no dependency on a particular test runner.
+
+Add tests specific to your database: race independent connections, force
+commit failure, reopen after a write and exercise rollback of a whole batch.
+The shared checks cannot establish crash durability or prove that domain
+writes and enqueue use the same transaction. Flows, scheduling, operators
+and history also require their own integrations.

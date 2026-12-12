@@ -13,6 +13,17 @@ import type { JobDefinition } from "./Job.js"
 import { decodeJobPayload } from "./JobPayloadCodec.js"
 import { NonDurableEnqueue } from "./internal/EnqueueObservation.js"
 import * as Memory from "./internal/testing/Memory.js"
+import * as StorageChecks from "./internal/testing/StorageChecks.js"
+
+/**
+ * Run destructive standalone enqueue and worker contract checks against a fresh,
+ * isolated store with no other workers. Provide JobEnqueue and JobStorage together.
+ * Uses a live clock and waits one lease (response budget plus 1.25 seconds).
+ * A violated expectation dies with a named check; operational errors propagate.
+ * Does not certify crash durability, concurrent writers or joined transactions.
+ * @category testing
+ */
+export const checkStorage = StorageChecks.run
 
 /** Prepared request metadata. The synthetic job ID is local to this recorder. */
 export interface RecordedEnqueue extends Omit<PreparedJob, "encoded"> {

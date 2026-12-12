@@ -595,8 +595,14 @@
   {
     "subpath": "effect-jobs/testing",
     "filename": "src/Testing.ts",
-    "sha256": "057c0bb15dc467ecdb350c07573d4234e0483a24cf49e82b63ca2c828f33d34a",
+    "sha256": "27d79f965f00f34370b8b51d57ec8c836084b5db5e601ffb3a2af33e995d740f",
     "symbols": [
+      {
+        "name": "checkStorage",
+        "kind": "value",
+        "category": "testing",
+        "description": "Run destructive standalone enqueue and worker contract checks against a fresh,\nisolated store with no other workers. Provide JobEnqueue and JobStorage together.\nUses a live clock and waits one lease (response budget plus 1.25 seconds).\nA violated expectation dies with a named check; operational errors propagate.\nDoes not certify crash durability, concurrent writers or joined transactions."
+      },
       {
         "name": "DecodedEnqueue",
         "kind": "type",
