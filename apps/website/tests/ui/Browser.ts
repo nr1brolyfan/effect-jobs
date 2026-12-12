@@ -289,8 +289,13 @@ const focusableChartNodes: unknown[] = []
   await checkChart()
   await page.screenshot({ path: resolve(output, "mobile.png"), fullPage: true })
   checks.push("390px viewport without horizontal overflow, keyboard detail navigation")
-  await page.evaluate(() => window.jobsBrowserTest.generation())
-  await read()
+
+  await page.evaluate(() => {
+    window.jobsBrowserTest.generation()
+
+    return window.jobsBrowserTest.reconcile()
+  })
+
   await text(page.locator("main"), "generation 2")
   await expect(rows()).toHaveCount(0)
   assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().selected), undefined)
