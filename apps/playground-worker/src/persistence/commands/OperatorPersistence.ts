@@ -1,3 +1,4 @@
+import { operationSpan } from "../../OperationSpan.js"
 import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
 import { Cause, Effect, Layer, Schema } from "effect"
 import { JobOperators } from "effect-jobs/JobOperators"
@@ -65,7 +66,7 @@ export const make = Effect.gen(function* () {
   const transactions = yield* OperatorTransactions
   const operators = yield* JobOperators
   return Operators.of({
-    execute: Effect.fn("Operators.execute")(function* (access, input) {
+    execute: Effect.fnUntraced(function* (access, input) {
       const command = yield* decode(JobOperatorCommand, input)
       const reject = (reason: JobOperatorReason) => ({
         _tag: "Rejected" as const,
@@ -140,8 +141,8 @@ export const make = Effect.gen(function* () {
         return yield* fail("unavailable")
       }
       return result
-    }),
-    receipt: Effect.fn("Operators.receipt")(function* (access, input) {
+    }, operationSpan("Operators.execute")),
+    receipt: Effect.fnUntraced(function* (access, input) {
       const request = yield* decode(JobOperatorReceiptRequest, input)
       const stored = yield* transactions
         .lookup(access, request)
@@ -161,7 +162,7 @@ export const make = Effect.gen(function* () {
         return yield* fail("unavailable")
       }
       return stored.result
-    })
+    }, operationSpan("Operators.receipt"))
   })
 })
 export const layerNoDeps = Layer.effect(Operators, make)

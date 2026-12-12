@@ -34,6 +34,13 @@ or perform HTTP from a transaction, handler terminal callback or metric update.
 
 ## Signal and query contract
 
+`JobOperators.*` spans describe provisional calls; a successful call does not
+confirm commit. The playground's `Operators.execute` and `Operators.receipt`
+spans use `playground.outcome` to distinguish `Committed`, `Rejected` and
+`OutcomeUnknown` from a failed Effect. The event scope protects application
+SQL statement spans, including reads outside transactions. Caller-created
+spans remain the caller's responsibility.
+
 `effect_jobs_operation_total` is a monotonic count of entered operation boundaries;
 `effect_jobs_operation_duration_millis` is an explicit-bucket histogram in **ms**
 (OTLP unit `ms`). Elapsed time uses the Effect nanosecond clock; it is not DB time.
@@ -84,6 +91,7 @@ count nor an external idempotency key. Health/telemetry performs no lifecycle re
 | ---------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | `effect_jobs_transition_total`           | `1`; jobs.state=Completed/RetryScheduled/Dead/Isolated | PostgreSQL transitions after commit acknowledgement and Durable Object SQLite flow transitions after storage sync; lower bound, lost acknowledgements not reconstructed |
 | `effect_jobs_maintenance_rows_total`     | `1`; jobs.operation=cleanup/recover-expired            | Confirmed removed/recovered row counts, not invocation counts                                                   |
+| `effect_jobs_mixed_expiry_repair_total`  | `1`; none                                             | Scans that observed a broken child slot at an installed route head; repeat observations are possible            |
 | `effect_jobs_execution_in_flight`        | `1`; none                                              | Non-monotonic sum, balanced entry/exit per process registry; sum across workers                                 |
 | operation duration, permit-wait/dispatch | `ms`; operation labels above                           | Local semaphore wait; includes interrupted wait                                                                 |
 | `effect_jobs_scheduling_lag_millis`      | `ms`; none                                             | Validated claim updatedAt − availableAt, both from DB-time lifecycle data; no browser/process clock subtraction |
@@ -222,6 +230,10 @@ mapping and resource labels in the actual telemetry system before installing ale
   verify leases, DB/control timeouts, reporter ownership and application retention
   references before invoking bounded maintenance. Never reset a budget or replay
   Unknown writes merely to make a graph green.
+- Rising mixed expiry repair count: compare the stored child slot with the
+  membership and installed route. The scan skips that edge; the count does not
+  identify a job or authorize a write. Investigate using the storage owner's
+  read-only tooling.
 
 The application chooses SLO thresholds, pending duration, routing, retention and
 sampling. Start with disabled paging and validate synthetic controls, then choose

@@ -1,4 +1,5 @@
-import { definitions, runPromiseExit, runPromise } from "./Setup.js"
+import { definitions, runPromise } from "./Setup.js"
+import { captureTrace } from "../../../../tests/core/worker/CaptureTrace.js"
 import { Cause, Effect, Exit, Layer, Result, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Codec from "effect-jobs/JobPayloadCodec"
@@ -126,6 +127,28 @@ describe("deterministic application planning", () => {
       expect(
         await runPromise(Effect.flip(Plan.plan(input, sandbox.ref, 0)))
       ).toBeInstanceOf(Plan.InvalidScenario)
+    }
+  })
+  it("only exports the planner outcome for both accepted and invalid requests", async () => {
+    for (const count of [1, 11]) {
+      const requestId = "synthetic-private-plan"
+      const trace = await runPromise(
+        captureTrace(Plan.plan({ ...command, count, requestId }, sandbox.ref, 0))
+      )
+      expect(Exit.isSuccess(trace.exit)).toBe(count === 1)
+      expect(trace.spans.find((span) => span.name === "Playground.plan")).toMatchObject({
+        parentSpanId: trace.parent.spanId,
+        events: [],
+        attributes: [
+          {
+            key: "playground.outcome",
+            value: { stringValue: count === 1 ? "success" : "failure" }
+          }
+        ]
+      })
+      expect(trace.bytes).not.toContain(requestId)
+      expect(trace.bytes).not.toContain(sandbox.ref.sandboxId)
+      expect(trace.bytes).not.toMatch(/InvalidScenario|exception\.stacktrace/)
     }
   })
 
@@ -299,16 +322,30 @@ describe("encrypted consumer payload and installed handlers", () => {
         operationId: "mixed",
         slot: "welcome-email"
       }
-      const result = await runPromiseExit(
-        Handlers.execute("welcome-email")({
-          payload,
-          context: {
-            jobId,
-            catalog: definitions.catalogFor(definitions.WelcomeEmail),
-            producer,
-            nextFinalizationNumber: 1
-          }
-        }).pipe(Effect.provide(providerLayer))
+      const trace = await runPromise(
+        captureTrace(
+          Handlers.execute("welcome-email")({
+            payload,
+            context: {
+              jobId,
+              catalog: definitions.catalogFor(definitions.WelcomeEmail),
+              producer,
+              nextFinalizationNumber: 1
+            }
+          }).pipe(Effect.provide(providerLayer))
+        )
+      )
+      const result = trace.exit
+      expect(
+        trace.spans.find((span) => span.name === "Playground.execute")
+      ).toMatchObject({
+        parentSpanId: trace.parent.spanId,
+        events: [],
+        status: { code: 0 },
+        attributes: [{ key: "playground.outcome", value: { stringValue: "failure" } }]
+      })
+      expect(trace.bytes).not.toMatch(
+        /synthetic-defect|fake_provider_retry_rejected|exception\.stacktrace/
       )
       expect(Exit.isFailure(result)).toBe(true)
       if (Exit.isFailure(result)) {

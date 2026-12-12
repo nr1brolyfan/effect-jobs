@@ -465,9 +465,30 @@ api.test(
       return yield* Effect.die("Native lifecycle URL missing")
     }
     for (const path of ["/success", "/defect", "/interruption"]) {
-      const result = yield* HttpClient.get(
-        base.replace("localhost", "127.0.0.1") + path
-      ).pipe(Effect.flatMap((response) => response.text))
+      const request = HttpClient.get(base.replace("localhost", "127.0.0.1") + path).pipe(
+        Effect.flatMap((response) => response.text)
+      )
+      // Observe the actual query on a second connection. A failure before
+      // dispatch would also leave no session after the response.
+      const observeSleep = Effect.gen(function* () {
+        for (let attempt = 0; attempt < 150; attempt++) {
+          const active = yield* Effect.promise(() =>
+            pool.query<{ pid: number }>(
+              `SELECT pid FROM pg_stat_activity WHERE application_name='native-lifecycle-probe'
+             AND state='active' AND wait_event='PgSleep' AND query='SELECT pg_sleep(60)'`
+            )
+          )
+          if (active.rows.length === 1) {
+            return active.rows[0]!.pid
+          }
+          yield* Effect.sleep("10 millis")
+        }
+        return yield* Effect.die("Interrupted probe did not enter PostgreSQL sleep")
+      })
+      const [result, sleepingPid] = yield* Effect.all(
+        [request, path === "/interruption" ? observeSleep : Effect.undefined],
+        { concurrency: 2 }
+      )
       expect(result).toBe(path === "/success" ? "closed-success" : "closed-failure")
       const ended = performance.now()
       const remaining = yield* Effect.promise(() =>
@@ -501,6 +522,12 @@ api.test(
         })
       }
       expect(remaining.rows.length, `PG sessions still present after ${path}`).toBe(0)
+      if (sleepingPid !== undefined) {
+        const closed = yield* Effect.promise(() =>
+          pool.query("SELECT 1 FROM pg_stat_activity WHERE pid=$1", [sleepingPid])
+        )
+        expect(closed.rows).toHaveLength(0)
+      }
     }
   }),
   { timeout: 15000 }

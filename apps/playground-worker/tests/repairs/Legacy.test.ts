@@ -1,4 +1,5 @@
 import { runPromise } from "../scenarios/Setup.js"
+import { captureTrace } from "../../../../tests/core/worker/CaptureTrace.js"
 import { describe, expect, it } from "vitest"
 import { Cause, Effect, Exit, Layer, Schema } from "effect"
 import { JobOperators } from "effect-jobs/JobOperators"
@@ -138,10 +139,21 @@ it("reconciles a single portable Unknown and preserves a mixed failure with inte
   await runPromise(
     Effect.gen(function* () {
       const app = yield* make(null, () => Effect.fail(unknown))
-      expect(yield* app.service.execute(access, cancel)).toMatchObject({
-        _tag: "OutcomeUnknown",
-        requestId: cancel.requestId
+      const trace = yield* captureTrace(app.service.execute(access, cancel))
+      expect(trace.exit).toMatchObject({
+        _tag: "Success",
+        value: { _tag: "OutcomeUnknown", requestId: cancel.requestId }
       })
+      expect(trace.spans.find((span) => span.name === "Operators.execute")).toMatchObject(
+        {
+          parentSpanId: trace.parent.spanId,
+          events: [],
+          attributes: [
+            { key: "playground.outcome", value: { stringValue: "OutcomeUnknown" } }
+          ]
+        }
+      )
+      expect(trace.bytes).not.toContain(Fixture.sourceId)
       expect(app.saved).toEqual([])
 
       const mixed = Cause.fromReasons([
@@ -149,7 +161,17 @@ it("reconciles a single portable Unknown and preserves a mixed failure with inte
         Cause.makeInterruptReason(42)
       ])
       const interrupted = yield* make(null, () => Effect.failCause(mixed))
-      const exit = yield* Effect.exit(interrupted.service.execute(access, cancel))
+      const interruptedTrace = yield* captureTrace(
+        interrupted.service.execute(access, cancel)
+      )
+      const exit = interruptedTrace.exit
+      expect(interruptedTrace.bytes).not.toMatch(/storage-failure|exception\.stacktrace/)
+      expect(
+        interruptedTrace.spans.find((span) => span.name === "Operators.execute")
+      ).toMatchObject({
+        events: [],
+        attributes: [{ key: "playground.outcome", value: { stringValue: "failure" } }]
+      })
       expect(Exit.isFailure(exit)).toBe(true)
       if (Exit.isFailure(exit)) {
         expect(exit.cause.reasons).toHaveLength(2)

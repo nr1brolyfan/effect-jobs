@@ -24,6 +24,7 @@ import type {
 } from "../../../src/JobOperators.js"
 import { JobIntegrityConflict, JobPayloadCodecError } from "../../../src/JobContract.js"
 import { defaultPolicy } from "../../../src/JobPolicy.js"
+import { captureTrace } from "../worker/CaptureTrace.js"
 
 const expected = Schema.decodeSync(JobOperatorExpected)({
   jobId: "source",
@@ -127,6 +128,43 @@ const serviceFor = (
   redrive: () => Effect.failCause(cause)
 })
 afterEach(() => vi.restoreAllMocks())
+test.each(["defect", "mixed"])("explicit operator %s stays out of OTLP", async (mode) => {
+  const cause =
+    mode === "mixed"
+      ? Cause.combine(Cause.fail(failure), Cause.die(defect))
+      : Cause.die(defect)
+  const explicit: ApplicationAdapter = {
+    withTransaction: adapter.withTransaction,
+    ownedTransaction: adapter.ownedTransaction,
+    validate: () => Effect.succeed({ query: () => Effect.failCause(cause) })
+  }
+  const trace = await Effect.runPromise(
+    captureTrace(
+      Effect.gen(function* () {
+        const jobs = yield* Jobs.make(options)
+        return yield* jobs.withTransaction(() =>
+          Effect.flatMap(JobOperators, (operators) =>
+            operators.cancel({ ...expected, state: "Pending" })
+          )
+        )
+      }).pipe(Effect.provideService(PostgreSqlApplication, explicit))
+    )
+  )
+  expect(
+    Exit.isFailure(trace.exit) &&
+      trace.exit.cause.reasons.some(
+        (reason) => Cause.isDieReason(reason) && reason.defect === defect
+      )
+  ).toBe(true)
+  expect(trace.spans.find((span) => span.name === "JobOperators.cancel")).toMatchObject({
+    parentSpanId: trace.parent.spanId,
+    events: [],
+    status: { code: 0 },
+    attributes: [{ key: "jobs.outcome", value: { stringValue: "failure" } }]
+  })
+  expect(trace.bytes).not.toContain(defect.message)
+  expect(trace.bytes).not.toContain("exception.stacktrace")
+})
 for (const path of paths) {
   for (const method of methods) {
     test.each(cases)(`${path} ${method} preserves %s`, async (_name, original) => {
