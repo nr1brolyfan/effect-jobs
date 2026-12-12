@@ -166,11 +166,7 @@ try {
     const detail = await response.json()
     assert.ok(isDeepStrictEqual(detail.payload.encoded, encoded))
     assert.equal(detail.payload.encryption, "SyntheticDocumentV1")
-    assert.equal(detail.eligibility.correctedRedrive.enabled, false)
-
-    if (["Dead", "Isolated"].includes(detail.job.state)) {
-      assert.equal(detail.eligibility.correctedRedrive.reason, "encrypted-correction-unavailable")
-    }
+    assert.deepEqual(detail.eligibility.correctedRedrive, detail.eligibility.redrive)
 
     await page.goto(
       `${origin}/${prefix === "demo" ? "demo/jobs" : "jobs"}/${job.id}?generation=${sandbox.generation}`
@@ -178,19 +174,34 @@ try {
 
     await expect(page.getByLabel("Demo unlock code")).toBeVisible()
     await expect(page.locator('input[type="password"]')).toHaveCount(1)
-    await expect(page.getByLabel("Encoded payload")).toBeHidden()
-    await expect(page.getByLabel("Locally decrypted document")).toHaveCount(0)
+    const locked = page.getByLabel("Encoded payload")
+    const plain = page.getByLabel("Readable payload")
+    const correct = page.getByRole("button", { name: "Correct and redrive", exact: true })
+    await expect(locked).toBeVisible()
+    assert.deepEqual(JSON.parse(await locked.innerText()), encoded)
+    await expect(plain).toHaveCount(0)
+
+    if (prefix === "demo") {
+      await expect(correct).toHaveCount(0)
+    } else if (job.id === starter.id) {
+      assert.equal(detail.eligibility.correctedRedrive.enabled, true)
+      await expect(correct).toBeDisabled()
+    }
+
     const beforeUnlock = transmissions.length
     await page.getByLabel("Demo unlock code").fill("wrong")
     await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
-    await expect(page.getByRole("status").filter({ hasText: "Use demo code 123" })).toBeVisible()
-    await expect(page.getByLabel("Locally decrypted document")).toHaveCount(0)
+    await expect(page.getByRole("status").filter({ hasText: "authentication failed" })).toBeVisible()
+    await expect(plain).toHaveCount(0)
     await page.getByLabel("Demo unlock code").fill("123")
     await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
-    const plain = page.getByLabel("Locally decrypted document")
     await expect(plain).toBeVisible()
-    assert.ok(isDeepStrictEqual(JSON.parse(await plain.innerText()), expected))
+    assert.deepEqual(JSON.parse(await plain.innerText()), { ...encoded, document: expected })
     await expect(page.getByLabel("Demo unlock code")).toHaveValue("")
+
+    if (prefix === "jobs" && job.id === starter.id) {
+      await expect(correct).toBeEnabled()
+    }
 
     // Live reads may happen; unlock never introduces a mutation, key or plaintext.
     assert.ok(
@@ -204,18 +215,29 @@ try {
         )
     )
 
-    await page.getByText("Show encoded payload", { exact: true }).click()
-    await expect(page.getByLabel("Encoded payload")).toBeVisible()
+    await expect(locked).toHaveCount(0)
     await page.getByRole("button", { name: "Relock", exact: true }).click()
     await expect(plain).toHaveCount(0)
+    assert.deepEqual(JSON.parse(await locked.innerText()), encoded)
     await page.getByLabel("Demo unlock code").fill("123")
     await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
     await expect(plain).toBeVisible()
     await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
     await expect(plain).toHaveCount(0)
-    await page.getByLabel("Kind (exact)").fill(Fixture.syntheticDocumentCatalog.kind)
-    await page.getByRole("button", { name: "Apply filters", exact: true }).click()
-    await page.getByRole("button", { name: job.id, exact: true }).click()
+    const row = page.getByRole("button", { name: job.id, exact: true })
+    const next = page.getByRole("button", { name: "Next page", exact: true })
+    await expect(page.locator("button[data-job-id]").first()).toBeVisible()
+
+    for (let number = 2; !(await row.isVisible()) && number <= 5; number++) {
+      await next.click()
+
+      await expect(page.getByRole("button", { name: `Page ${number}`, exact: true })).toHaveAttribute(
+        "aria-current",
+        "page"
+      )
+    }
+
+    await row.click()
     await expect(page.getByRole("dialog")).toBeVisible()
     await expect(page.getByLabel("Demo unlock code")).toHaveValue("")
     await expect(plain).toHaveCount(0)
@@ -239,7 +261,7 @@ try {
     )
 
     report.checks.push(
-      `${prefix}/${host}: actual persisted bytes = HTTP envelope = locally authenticated plaintext; one code field; wrong code; encoded disclosure; close/navigation relock; no storage/log/transmission`
+      `${prefix}/${host}: actual persisted bytes = HTTP envelope = locally authenticated plaintext; one code field; wrong code; encoded/readable switch; close/navigation relock; no storage/log/transmission`
     )
   }
 
@@ -346,7 +368,7 @@ try {
   assert.deepEqual(errors, [])
 
   report.checks.push(
-    "public read-only and spoofed private mutation refusal; cross-sandbox detail refusal; real executor completed synthetic export; encrypted correction disabled"
+    "public read-only and spoofed private mutation refusal; cross-sandbox detail refusal; real executor completed synthetic export; private correction requires unlock"
   )
 
   report.runtime = { chromium: browser.version() }

@@ -28,5 +28,5 @@ The unchanged same-data redrive and displayed-payload copy behavior remain disti
 `SyntheticCorrection.test.ts` exercises real crypto and the server/client
 validation boundaries. `SyntheticCorrection.ts` and `SyntheticCorrection.mjs`
 qualify actual PostgreSQL 16.15, workerd, production drawer/fullpage and executor
-flows. `SyntheticCorrectionRun.py` provisions only a fresh owned resource with
+flows. `python3 apps/playground-worker/tests/integration/RepairRunOwned.py correction` provisions only a fresh owned resource with
 bounded logs and exact-ID cleanup; no owner preview configuration is read.
