@@ -45,6 +45,12 @@ the configured client and acknowledges its own commit when it succeeds.
 
 <CodeExample sourcePath="ReportWorkflow.ts" region="standalone" role="Producer" />
 
+Run standalone reports with `StandaloneReportHandlerLayer` in a separate,
+private storage directory keyed by job ID. A standalone job cannot claim a
+request-owned file. For a legacy report, verify its original request receipt
+and artifact ownership before recovery. Changed content needs a new, explicitly
+versioned artifact; a corrected redrive cannot overwrite the old one.
+
 ## Order submission and replay
 
 `placeOrder` validates external input and creates a new order. Its unique
