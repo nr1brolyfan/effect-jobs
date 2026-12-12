@@ -110,8 +110,9 @@ try {
   const open = async (jobId, mode) => {
     if (mode === "drawer") {
       await page.goto(origin + "/jobs")
-      await page.getByLabel("Kind (exact)").fill("playground.synthetic-document-export")
-      await page.getByRole("button", { name: "Apply filters", exact: true }).click()
+      const dead = page.getByRole("tab", { name: /^Dead/ })
+      await dead.click()
+      await expect(dead).toHaveAttribute("aria-selected", "true")
       await page.locator(`button[data-job-id="${jobId}"]`).click()
       await expect(page.getByRole("dialog", { name: "Quick job details" })).toBeVisible()
     } else {
@@ -259,9 +260,15 @@ try {
       { times: 1 }
     )
 
-    await page.getByRole("button", { name: "Submit repair", exact: true }).click()
-    await expect(page.getByRole("button", { name: "Check repair receipt", exact: true })).toBeVisible()
+    await Promise.all([
+      page.waitForEvent("requestfailed", (request) => request.url() === origin + "/api/jobs/repair"),
+      page.getByRole("button", { name: "Submit repair", exact: true }).click()
+    ])
+
+    const receiptButton = page.getByRole("button", { name: "Check repair receipt", exact: true })
+    await expect(receiptButton).toBeEnabled()
     assert.equal(committed._tag, "Committed")
+    assert.equal(committed.requestId, sent.requestId)
     assert.equal(committed.problem.state, "InProgress")
     assert.equal(committed.sourceJobId, jobId)
     assert.equal(sent.payload.document.note, undefined)
@@ -269,8 +276,15 @@ try {
     assert.equal(JSON.stringify(sent).includes(cfg.encryptionKey), false)
     assert.notDeepEqual(sent.payload.document.nonce, source.payload.encoded.document.nonce)
     assert.notEqual(sent.payload.document.fingerprint, source.payload.encoded.document.fingerprint)
-    await page.getByRole("button", { name: "Check repair receipt", exact: true }).click()
-    await expect(page.getByRole("button", { name: "Check repair receipt", exact: true })).toHaveCount(0)
+
+    const [receipt] = await Promise.all([
+      page.waitForResponse(origin + "/api/jobs/repair/receipt"),
+      receiptButton.click()
+    ])
+
+    assert.deepEqual(await receipt.json(), committed)
+    await expect(receiptButton).toHaveCount(0)
+    assert.equal(commandBodies.length, count + 1)
     // Replay is exact; conflicting request reuse fails, including fresh encryption randomness.
     assert.deepEqual(await post("/api/jobs/repair", sent), committed)
 
