@@ -34,7 +34,8 @@ the operation ID and availability for each occurrence.
 - `cron` uses five fields from Effect `Cron` and starts at the next match after
   registration. The default zone is UTC. With `Europe/Warsaw`, 09:00 follows the
   local calendar. A nonexistent 02:30 moves forward across the spring gap;
-  a repeated 02:30 uses the earlier instant. Use the same timezone data on all hosts.
+  a repeated 02:30 uses the earlier instant. If two matches resolve to the
+  same instant, they produce one job. Use the same timezone data on all hosts.
 
 Registration runs the producer's payload codec. Storage keeps the encoded
 template, semantic projection, catalog and policy. A later wake needs no
@@ -94,17 +95,16 @@ many durable schedules. The expression below controls **wake frequency**.
 The expressions in `register` control **when work is due**.
 
 ```ts
-// Inside the Effect-native Alchemy Worker initializer
-yield *
-  Cloudflare.Workers.cron("* * * * *", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const scheduler = yield* makeScheduler
-        yield* sweep(scheduler)
-        yield* drainInventory
-      }).pipe(Effect.provide(invocationLayer))
-    )
-  )
+// Yield this Effect in the Alchemy Worker initializer.
+const registerWake = Cloudflare.Workers.cron("* * * * *", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const scheduler = yield* makeScheduler
+      yield* sweep(scheduler)
+      yield* drainInventory
+    }).pipe(Effect.provide(invocationLayer))
+  ).pipe(Effect.tapCause(() => Effect.logError("Inventory wake failed")))
+)
 ```
 
 Provide `Cloudflare.Workers.CronEventSourceLive` to the initializer. Supply
@@ -143,8 +143,12 @@ up to 128 lowercase letters, digits, dots or hyphens. Revisions are integers
 from 1 through 2,147,483,647.
 
 ```ts
-const current = yield * scheduler.inspect("stock.west")
-yield * scheduler.cancel({ key: "stock.west", revision: 1 })
+const stopWest = Effect.gen(function* () {
+  const current = yield* scheduler.inspect("stock.west")
+  if (current?.revision === 1 && current.state === "Active") {
+    yield* scheduler.cancel({ key: "stock.west", revision: 1 })
+  }
+})
 ```
 
 Repeating an identical registration preserves the cursor and original bytes.

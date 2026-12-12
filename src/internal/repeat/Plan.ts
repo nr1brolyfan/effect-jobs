@@ -91,14 +91,69 @@ const sameDefinition = (a: Definition, b: Definition) =>
   Schema.toEquivalence(JobPolicy)(a.policy, b.policy) &&
   bytesEqual(a.encoded.semanticProjectionBytes, b.encoded.semanticProjectionBytes)
 
+type Calendar = Extract<Cadence, { cron: string }>
+
+// Cron.next/prev search in wall-clock order, which can differ from instant
+// order near a forward jump. Inside the affected window, merge normal matches
+// with skipped times shifted by the gap. Coincident matches are one instant.
+const calendarSlots = (rule: Calendar, now: number, due: boolean) => {
+  const cron = Cron.parseUnsafe(rule.cron, rule.timeZone, { onDstOverlap: "earlier" })
+  let next = Cron.next(cron, now).getTime()
+  let at = due ? Cron.prev(cron, now + 1).getTime() : now
+  if (rule.timeZone === "UTC") {
+    return { at, next }
+  }
+  const offset = (instant: number) =>
+    DateTime.zonedOffset(DateTime.makeZonedUnsafe(instant, { timeZone: rule.timeZone }))
+  let checkedUntil = -Infinity
+  for (const instant of [at, now, next]) {
+    if (instant < checkedUntil) {
+      continue
+    }
+    const before = offset(instant - 86_400_000)
+    const after = offset(instant)
+    const jump = after - before
+    if (jump <= 0 || offset(instant - jump) !== before) {
+      continue
+    }
+    // Locate the transition in a single jump, independent of downtime.
+    let low = instant - jump
+    let start = instant
+    while (start - low > 1) {
+      const mid = Math.floor((low + start) / 2)
+      if (offset(mid) === before) {
+        low = mid
+      } else {
+        start = mid
+      }
+    }
+    const end = start + jump
+    checkedUntil = end
+    for (const zone of [before, after]) {
+      const fixed = Cron.parseUnsafe(rule.cron, DateTime.zoneMakeOffset(zone))
+      if (now < end && next >= start) {
+        const upcoming = Cron.next(fixed, Math.max(now, start - 1)).getTime()
+        if (upcoming < end) {
+          next = Math.min(next, upcoming)
+        }
+      }
+      if (due && now >= start && at < end) {
+        const previous = Cron.prev(fixed, Math.min(now + 1, end)).getTime()
+        if (previous >= start) {
+          at = Math.max(at, previous)
+        }
+      }
+    }
+  }
+  return { at, next }
+}
+
 // Cron.next and prev are strict. Always supply an instant and explicit zone;
 // never let the host's clock or local timezone determine a slot.
-const calendar = (rule: Extract<Cadence, { cron: string }>, now: number, due: boolean) =>
+const calendar = (rule: Calendar, now: number, due: boolean) =>
   Result.try({
     try: () => {
-      const cron = Cron.parseUnsafe(rule.cron, rule.timeZone, { onDstOverlap: "earlier" })
-      const next = Cron.next(cron, now).getTime()
-      const at = due ? Cron.prev(cron, now + 1).getTime() : now
+      const { at, next } = calendarSlots(rule, now, due)
       if (
         !Number.isSafeInteger(next) ||
         next <= now ||

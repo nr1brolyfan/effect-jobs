@@ -109,14 +109,17 @@ checkInstalledGraph(directory)
 
 // Reuse the author's unchanged real-PG oracle against packed production bytes.
 // Only production imports change; runtime tests use public package exports.
-for (const pathName of [
-  "tests/qualification/Resource.mjs",
-  "tests/qualification/Resource.d.mts",
+const suites = [
   "tests/postgresql/Jobs.test.ts",
   "tests/postgresql/AttemptHistory.test.ts",
   "tests/postgresql/Repeat.test.ts",
+  "tests/core/codec/PayloadCodec.test.ts"
+]
+for (const pathName of [
+  "tests/qualification/Resource.mjs",
+  "tests/qualification/Resource.d.mts",
+  ...suites,
   "tests/core/codec/EncryptedFixture.ts",
-  "tests/core/codec/PayloadCodec.test.ts",
   "tests/postgresql/Adapter.ts",
   "tests/contracts/ClaimReserve.ts",
   "tests/qualification/d6-pg/ApplicationTransactions.ts",
@@ -151,7 +154,7 @@ symlinkSync(
 writeFileSync(
   join(directory, "vitest.config.ts"),
   `import { defineConfig } from "vitest/config"
-export default defineConfig({ test: { include: ["tests/postgresql/Jobs.test.ts", "tests/postgresql/AttemptHistory.test.ts", "tests/core/codec/PayloadCodec.test.ts"] } })\n`
+export default defineConfig({ test: { include: ${JSON.stringify(suites)} } })\n`
 )
 writeFileSync(
   join(directory, "types.ts"),

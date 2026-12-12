@@ -30,6 +30,14 @@ test("calendar coalescing uses local wall time with explicit DST overlap policy"
   // Effect moves a nonexistent wall time forward across the gap.
   const gap = Date.parse("2026-03-29T01:30:00Z")
   expect(Plan.first(rule, before)).toEqual(Result.succeed(gap))
+  const inside = Date.parse("2026-03-29T01:15:00Z")
+  expect(Plan.first(rule, inside)).toEqual(Result.succeed(gap))
+  expect(Plan.advance(rule, before, inside)).toEqual(
+    Result.succeed({ at: before, next: gap })
+  )
+  expect(Plan.advance({ ...rule, cron: "*/15 2 * * *" }, inside, inside)).toEqual(
+    Result.succeed({ at: inside, next: gap })
+  )
   expect(Plan.advance(rule, gap, gap)).toEqual(Result.succeed({ at: gap, next: after }))
   expect(Plan.advance(rule, before, after)).toEqual(
     Result.succeed({ at: after, next: after + 86_400_000 })
@@ -41,6 +49,25 @@ test("calendar coalescing uses local wall time with explicit DST overlap policy"
   expect(Result.isFailure(Plan.first({ ...rule, cron: "0 9 31 2 *" }, now))).toBe(true)
   expect(Result.isFailure(Plan.first({ ...rule, timeZone: "invalid/zone" }, now))).toBe(
     true
+  )
+})
+
+test("a half-hour gap orders a real 02:35 before a shifted 02:25", () => {
+  const rule = { cron: "25,35 2 * * *", timeZone: "Australia/Lord_Howe" }
+  const normal = Date.parse("2026-10-03T15:35:00Z")
+  const shifted = Date.parse("2026-10-03T15:55:00Z")
+  const tomorrow = Date.parse("2026-10-04T15:25:00Z")
+  expect(Plan.first(rule, Date.parse("2026-10-03T15:15:00Z"))).toEqual(
+    Result.succeed(normal)
+  )
+  expect(Plan.advance(rule, normal, normal)).toEqual(
+    Result.succeed({ at: normal, next: shifted })
+  )
+  expect(Plan.advance(rule, shifted, shifted)).toEqual(
+    Result.succeed({ at: shifted, next: tomorrow })
+  )
+  expect(Plan.advance(rule, normal, Date.parse("2026-10-03T16:10:00Z"))).toEqual(
+    Result.succeed({ at: shifted, next: tomorrow })
   )
 })
 
