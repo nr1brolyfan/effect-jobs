@@ -8,12 +8,14 @@ import { confirmedMaintenanceRows, observe } from "../../JobTelemetry.js"
 import { JobOwnership } from "../../JobLifecycle.js"
 import { addressKey, type FlowRuntime, type HandlerLookup } from "./Handler.js"
 import { JobPolicyIncompatible } from "../../JobContract.js"
+import { commitEvidence } from "../CommitKnowledge.js"
 import {
   ClaimContended,
   DispatchResult,
   JobWorkerConfigurationError,
   JobWorkerNotReady,
   JobWorkerUnavailable,
+  RecoveryUnavailable,
   WorkerCapability
 } from "./Capability.js"
 import { executionFor } from "./Execution.js"
@@ -273,34 +275,53 @@ export const makeWithHandlers = <E, R, F = never>(
           )
         ),
       recover: (queue, limit) =>
-        Effect.gen(function* () {
+        Effect.suspend(() => {
           let recovered = 0
-          for (let remaining = limit; remaining > 0;) {
-            const batch = Math.min(500, remaining)
-            const count = yield* Effect.uninterruptibleMask((restore) =>
-              Effect.gen(function* () {
-                const count = yield* restore(
-                  bound.recoverExpired(queue, batch).pipe(Effect.timeout(budget))
-                )
-                // Once the bounded response returns, validate and count it together.
-                if (!Number.isInteger(count) || count < 0 || count > batch) {
-                  return yield* new JobWorkerUnavailable()
-                }
-                yield* confirmedMaintenanceRows("recover-expired", count)
-                return count
-              })
-            )
-            recovered += count
-            remaining -= batch
-            if (count < batch) {
-              break
+          return Effect.gen(function* () {
+            for (let remaining = limit; remaining > 0;) {
+              const batch = Math.min(500, remaining)
+              const count = yield* Effect.uninterruptibleMask((restore) =>
+                Effect.gen(function* () {
+                  const count = yield* restore(
+                    bound.recoverExpired(queue, batch).pipe(Effect.timeout(budget))
+                  )
+                  // Once the bounded response returns, validate and count it together.
+                  if (!Number.isInteger(count) || count < 0 || count > batch) {
+                    return yield* new JobWorkerUnavailable()
+                  }
+                  yield* confirmedMaintenanceRows("recover-expired", count)
+                  return count
+                })
+              )
+              recovered += count
+              remaining -= batch
+              if (count < batch) {
+                break
+              }
             }
-          }
-          return recovered
-        }).pipe(
-          observe("recover-expired", "maintenance"),
-          Effect.catchCause(storageUnavailable)
-        )
+            return recovered
+          }).pipe(
+            observe("recover-expired", "maintenance"),
+            Effect.catchCause((cause) => {
+              if (Cause.hasInterruptsOnly(cause)) {
+                return Effect.interrupt
+              }
+              const [reason] = cause.reasons
+              const error =
+                cause.reasons.length === 1 && reason && Cause.isFailReason(reason)
+                  ? reason.error
+                  : undefined
+              return Effect.fail(
+                new RecoveryUnavailable({
+                  recovered,
+                  ...(error instanceof Cause.TimeoutError
+                    ? { commitKnowledge: "Unknown" as const }
+                    : commitEvidence(error))
+                })
+              )
+            })
+          )
+        })
     }
     return Object.freeze({ [WorkerCapability]: capability })
   })

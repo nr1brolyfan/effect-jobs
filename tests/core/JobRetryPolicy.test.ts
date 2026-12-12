@@ -366,8 +366,11 @@ describe("pure retry descriptions and typed policy assembly", () => {
     )
     const reloaded = JSON.parse(JSON.stringify(stored))
     expect(
-      value(Reconciliation.inspectFinalization(request, reloaded, now + 1))._tag
+      value(Reconciliation.inspectFinalization(request, reloaded, now + 1, request))._tag
     ).toBe("Applied")
+    expect(
+      value(Reconciliation.inspectFinalization(request, reloaded, now + 1))._tag
+    ).toBe("Unknown")
     expect(value(Reconciliation.inspectFinalization(request, before, now + 1))._tag).toBe(
       "StillOwned"
     )

@@ -189,6 +189,17 @@ policy. The number-only recovery/cleanup core ports cannot express an Unknown
 count: they fail with explicit Unknown commit knowledge, never fabricate zero or
 retry internally. Applications must not blindly replay these maintenance calls.
 
+A matching snapshot cannot distinguish `Dead` from an exhausted `Retry`, or
+different retry bounds and jitter samples. Without an exact receipt those
+commands reconcile to `Unknown` even if their computed row matches. Linked
+terminal writes additionally verify the membership receipt and result bytes.
+Optional attempt history is never a receipt. Only the unchanged, still-live
+pre-write ownership permits one identical finalization retry.
+
+On `Backoff`, `recovered` counts only acknowledged batches, even when `claimed`
+is zero. Optional `commitKnowledge` describes the failed recovery batch only.
+Timeout leaves its effect unknown. Polling backs off before a fresh fenced scan.
+
 Malformed snapshot rows are isolated in a bounded locked operation, never repaired
 into an executable payload. Encoded artifacts remain untrusted until the worker's
 existing structure/codec checks; malformed payloads can be fenced to Isolated.

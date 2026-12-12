@@ -2,13 +2,14 @@ import { Result, Schema } from "effect"
 import * as Lifecycle from "../../JobLifecycle.js"
 import * as Store from "../../JobStore.js"
 import { EpochMillis } from "../../JobPolicy.js"
+import { sameFinalizationRequest } from "./FinalizationReceipt.js"
 
-/** Read reconciliation is evidence of the exact original command, never permission to replay a handler. */
-export const inspectFinalization = (
+/** A matching row is only a candidate. Receipt-owning stores must still verify the command and any result bytes. */
+export const inspectTransition = (
   request: Store.FinalizationRequest,
   observed: unknown,
   dbNow: number
-): Result.Result<Store.FinalizationReconciliation, Lifecycle.JobLifecycleError> =>
+) =>
   Result.gen(function* () {
     const before = yield* Lifecycle.validateSnapshot(request.before)
     const originalOwnership = yield* Lifecycle.ownershipOf(before)
@@ -36,11 +37,36 @@ export const inspectFinalization = (
       Result.isSuccess(expected) &&
       Schema.toEquivalence(Lifecycle.JobSnapshot)(row, expected.success)
     ) {
-      return Store.FinalizationReconciliation.Applied()
+      return "MatchingSnapshot" as const
     }
     return Lifecycle.isOwned(row, request.ownership, dbNow) &&
       Schema.toEquivalence(Lifecycle.JobSnapshot)(row, before)
       ? Store.FinalizationReconciliation.StillOwned()
+      : Store.FinalizationReconciliation.OwnershipLost()
+  })
+
+/** Both Dead and Retry can yield Dead. Retry bounds and samples can also
+ * collapse to the same schedule. Neither command can be inferred from a row. */
+export const withoutReceipt = (request: Store.FinalizationRequest) =>
+  request.finalization._tag === "Retry" || request.finalization._tag === "Dead"
+    ? Store.FinalizationReconciliation.Unknown()
+    : Store.FinalizationReconciliation.Applied()
+
+export const inspectFinalization = (
+  request: Store.FinalizationRequest,
+  observed: unknown,
+  dbNow: number,
+  receipt?: Store.FinalizationRequest
+): Result.Result<Store.FinalizationReconciliation, Lifecycle.JobLifecycleError> =>
+  Result.map(inspectTransition(request, observed, dbNow), (status) => {
+    if (status !== "MatchingSnapshot") {
+      return status
+    }
+    if (receipt === undefined) {
+      return withoutReceipt(request)
+    }
+    return sameFinalizationRequest(receipt, request)
+      ? Store.FinalizationReconciliation.Applied()
       : Store.FinalizationReconciliation.OwnershipLost()
   })
 

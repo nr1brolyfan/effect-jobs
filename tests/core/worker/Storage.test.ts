@@ -2,6 +2,7 @@ import { Duration, Cause, Context, Effect, Exit, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Storage from "../../../src/JobStorage.js"
 import * as Store from "../../../src/JobStore.js"
+import { classify } from "../../../src/JobTelemetry.js"
 import { JobPolicyIncompatible } from "../../../src/JobContract.js"
 import { JobId } from "../../../src/JobId.js"
 import { JobFinalizations } from "../../../src/JobLifecycle.js"
@@ -48,6 +49,42 @@ const failing = <E>(error: E): Store.JobStoreService<E> => ({
 })
 
 describe("configured JobStorage", () => {
+  it.each(["PostgreSqlFailure", "SqliteStoreUnavailable", "CustomWriteError"])(
+    "retains only bounded recovery evidence from %s",
+    async (tag) => {
+      for (const commitKnowledge of ["Unknown", "NotCommitted", "invalid"]) {
+        const source = failing({
+          _tag: tag,
+          commitKnowledge,
+          detail: "PRIVATE_STORAGE_PROVIDER"
+        })
+        const configured = await Effect.runPromise(
+          Storage.make({
+            store: source,
+            operationResponseBudget: Duration.millis(100)
+          })
+        )
+        for (const store of [source, configured.store]) {
+          const exit = await Effect.runPromiseExit<number, unknown>(
+            store.recoverExpired(catalog.queue, 1)
+          )
+          expect(classify(exit, "maintenance")).toBe(
+            commitKnowledge === "Unknown" ? "unknown" : "failure"
+          )
+          if (store === configured.store) {
+            const reason = Exit.isFailure(exit) ? exit.cause.reasons[0] : undefined
+            expect(reason && Cause.isFailReason(reason) && reason.error).toEqual(
+              commitKnowledge === "Unknown" || commitKnowledge === "NotCommitted"
+                ? new Storage.JobStorageUnavailable({ commitKnowledge })
+                : new Storage.JobStorageUnavailable()
+            )
+            expect(JSON.stringify(exit)).not.toContain("PRIVATE_STORAGE_PROVIDER")
+            expect(JSON.stringify(exit)).not.toContain("invalid")
+          }
+        }
+      }
+    }
+  )
   it.each([0, -1, 1.5, Number.POSITIVE_INFINITY, 8_640_000_000_000_001])(
     "rejects invalid response budget %s before source activity",
     async (budget) => {

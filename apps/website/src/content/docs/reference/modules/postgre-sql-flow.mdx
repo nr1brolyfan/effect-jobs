@@ -96,6 +96,8 @@ export declare const make: (options: Options) => Effect.Effect<
               readonly _tag: "Backoff"
               readonly phase: "claim" | "recovery" | "reconciliation"
               readonly claimed: number
+              readonly recovered: number
+              readonly commitKnowledge?: "Unknown" | "NotCommitted"
               readonly reason?: "JobPolicyIncompatible"
             }
           | {

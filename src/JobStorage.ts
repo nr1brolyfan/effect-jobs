@@ -1,6 +1,7 @@
 /** Configured portable execution storage. Construction starts no database work. */
 import { Cause, Context, Data, Effect, Layer, Schema, type Duration } from "effect"
 import { durationMillis } from "./internal/policy/Retry.js"
+import { commitEvidence } from "./internal/CommitKnowledge.js"
 import { EpochMillis } from "./JobPolicy.js"
 import { JobPolicyIncompatible } from "./JobContract.js"
 import { JobOwnershipLost, JobStoreProtocolError } from "./JobStore.js"
@@ -14,9 +15,13 @@ export class JobStorageConfigurationError extends Data.TaggedError(
 }> {}
 
 /** Safe infrastructure failure. Does not prove that a dispatched write rolled back. */
-export class JobStorageUnavailable extends Data.TaggedError(
-  "JobStorageUnavailable"
-)<{}> {}
+export class JobStorageUnavailable extends Data.TaggedError("JobStorageUnavailable")<{
+  readonly commitKnowledge?: "Unknown" | "NotCommitted"
+}> {
+  constructor(details: { readonly commitKnowledge?: "Unknown" | "NotCommitted" } = {}) {
+    super(details)
+  }
+}
 
 /** Adapter input. The qualified store must use this same budget for admission. */
 export interface Options<E, R> {
@@ -36,7 +41,9 @@ export class JobStorage extends Context.Service<JobStorage, JobStorageService>()
 ) {}
 
 const protocolError = (error: unknown) =>
-  error instanceof JobStoreProtocolError ? error : new JobStorageUnavailable()
+  error instanceof JobStoreProtocolError
+    ? error
+    : new JobStorageUnavailable(commitEvidence(error))
 const ownershipError = (error: unknown) =>
   error instanceof JobOwnershipLost ? error : protocolError(error)
 const admissionError = (error: unknown) =>

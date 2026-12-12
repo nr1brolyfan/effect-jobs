@@ -307,7 +307,14 @@ persisted phase under the original ownership before running app code, uses the o
 bounded worker finalization protocol, and will not use an ordinary handler for a flow
 root in this mode. Linked terminal finalization and expiry recovery share root-first
 locking and settlement. Expiry recovery orders its bounded candidate set by root and
-rechecks eligibility under lock. Claim-time quarantine of linked invalid metadata fails
+rechecks eligibility under lock. When DB time moves back before lease expiry,
+the live row is skipped without isolation, settlement or recovery credit.
+Flow-only recovery covers flow members on the queue across parent versions;
+version-specific dispatch remains separate. Mixed recovery is restricted to
+installed routes. An inconsistent slot at the head of a verified installed
+route emits at most one `effect_jobs_mixed_expiry_repair_total` increment per
+scan, without mutating that edge or consuming a healthy candidate's place.
+Claim-time quarantine of linked invalid metadata fails
 closed in this slice: the claim transaction already holds the child lock. Add a separate
 root-first quarantine path before production qualification. Flow-specific readiness
 verifies the exact configured layout and ordinary readiness rejects it. Operator

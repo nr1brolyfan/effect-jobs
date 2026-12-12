@@ -512,7 +512,12 @@ for (const tag of ["Unknown", "NotOwned"] as const) {
         const result = yield* drain(consumer()).pipe(
           Effect.provideService(Worker.JobWorker, worker)
         )
-        assert.deepEqual(result, { _tag: "Backoff", phase: "reconciliation", claimed: 0 })
+        assert.deepEqual(result, {
+          _tag: "Backoff",
+          phase: "reconciliation",
+          claimed: 0,
+          recovered: 0
+        })
         assert.equal(test.calls.claims.length, 1)
         assert.equal(test.calls.finalizations.length, 0)
       })
@@ -852,7 +857,15 @@ it.each([
             yield* Fiber.join(fiber),
             scenario.outcome === "success"
               ? { _tag: "Idle", claimed: 0, recovered: 503 }
-              : { _tag: "Backoff", phase: "recovery", claimed: 0 }
+              : {
+                  _tag: "Backoff",
+                  phase: "recovery",
+                  claimed: 0,
+                  recovered: 500,
+                  ...(scenario.outcome === "unknown" || scenario.outcome === "timeout"
+                    ? { commitKnowledge: "Unknown" }
+                    : {})
+                }
           )
         }
         assert.deepEqual(limits, [500, 5])
@@ -1138,7 +1151,12 @@ for (const phase of ["claim", "recovery"] as const) {
             return
           }
           assert(Exit.isSuccess(exit))
-          assert.deepEqual(exit.value, { _tag: "Backoff", phase, claimed: 0 })
+          assert.deepEqual(exit.value, {
+            _tag: "Backoff",
+            phase,
+            claimed: 0,
+            recovered: 0
+          })
         })
       )
     }

@@ -3,6 +3,7 @@ import { Cause, Clock, Effect, Exit, Match, Metric, References, Schema } from "e
 import { JobPolicyIncompatible } from "./JobContract.js"
 import { PositiveMillis } from "./JobPolicy.js"
 import { JobFailure } from "./JobFailure.js"
+import { commitEvidence } from "./internal/CommitKnowledge.js"
 
 export type Operation =
   | "claim"
@@ -76,7 +77,13 @@ const resultOf = (value: unknown): (typeof resultTags)[number] | "none" => {
 }
 
 const UnknownCommit = Schema.Struct({
-  _tag: Schema.Literals(["PostgreSqlFailure", "JobPersistenceError"]),
+  _tag: Schema.Literals([
+    "PostgreSqlFailure",
+    "JobPersistenceError",
+    "JobStorageUnavailable",
+    "SqliteStoreUnavailable",
+    "SqliteTransactionUnavailable"
+  ]),
   commitKnowledge: Schema.Literal("Unknown")
 })
 
@@ -128,7 +135,11 @@ export const classify = <A, E>(exit: Exit.Exit<A, E>, phase: Phase): Outcome => 
     if (phase !== "handler" && reason.error instanceof Cause.TimeoutError) {
       return "timeout"
     }
-    if (Schema.is(UnknownCommit)(reason.error)) {
+    if (
+      Schema.is(UnknownCommit)(reason.error) ||
+      (phase === "maintenance" &&
+        commitEvidence(reason.error).commitKnowledge === "Unknown")
+    ) {
       return "unknown"
     }
     if (Schema.is(JobFailure)(reason.error)) {

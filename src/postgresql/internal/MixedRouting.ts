@@ -1,5 +1,5 @@
 /** Prototype: identify a route before leasing, and return the same evidence on reconciliation. */
-import { Effect, Result, Schema } from "effect"
+import { Effect, Metric, Result, Schema } from "effect"
 import { JobId } from "../../JobId.js"
 import { JobAddress } from "../../JobIdentity.js"
 import { EpochMillis } from "../../JobPolicy.js"
@@ -66,7 +66,15 @@ const decodeRows = <S extends Schema.Top>(row: S) => {
       Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-artifact" }))
     )
 }
-const decodeExpired = decodeRows(Expired)
+const decodeExpired = decodeRows(
+  Schema.Union([
+    Expired,
+    Schema.Struct({ id: Schema.Null, mixed_route_key: Schema.Null })
+  ])
+)
+const repairSignals = Metric.counter("effect_jobs_mixed_expiry_repair_total", {
+  incremental: true
+})
 
 export const claimedRoute = (claim: ClaimedJob) => {
   if (!(RouteId in claim)) {
@@ -209,11 +217,33 @@ export const makeMixedRouting = (
                AND j.state='Active' AND j.lease_expires_at <= $3 AND verified.identity_ok
             ORDER BY j.lease_expires_at,j.id LIMIT $4
           ) head ORDER BY head.lease_expires_at,head.id LIMIT $4
-        ) SELECT id,mixed_route_key FROM candidates
-          ORDER BY COALESCE(parent_job_id,id) COLLATE "C",id COLLATE "C"`,
+        ), repair AS (
+          SELECT 1 FROM jsonb_array_elements($1::jsonb) AS allowed(value)
+          CROSS JOIN LATERAL (
+            SELECT verified.identity_ok FROM ${relations.jobs} j ${verifiedRoute}
+            WHERE j.queue=$2 AND j.mixed_route_key=allowed.value
+              AND j.state='Active' AND j.lease_expires_at <= $3
+            ORDER BY j.lease_expires_at,j.id LIMIT 1
+          ) oldest WHERE NOT oldest.identity_ok LIMIT 1
+        ) SELECT id,mixed_route_key FROM (
+          SELECT * FROM candidates UNION ALL SELECT NULL,NULL,NULL,NULL FROM repair
+        ) observed ORDER BY COALESCE(parent_job_id,id) COLLATE "C",id COLLATE "C"`,
           [keys, queue, cutoff, limit]
         )
-        .pipe(Effect.flatMap(decodeExpired)),
+        .pipe(
+          Effect.flatMap(decodeExpired),
+          Effect.flatMap((rows) => {
+            // At most one signal per scan. A malformed head cannot consume
+            // the limit, fail the transaction or stop subsequent claims.
+            const candidates = rows.filter((row) => row.id !== null)
+            return rows.length === candidates.length
+              ? Effect.succeed(candidates)
+              : Metric.update(repairSignals, 1).pipe(
+                  Effect.provideService(Metric.CurrentMetricAttributes, {}),
+                  Effect.as(candidates)
+                )
+          })
+        ),
     attach: (claim: ClaimedJob, raw: unknown) =>
       Result.flatMap(
         Result.mapError(

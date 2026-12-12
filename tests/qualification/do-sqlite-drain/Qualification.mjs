@@ -139,6 +139,7 @@ const registerPackedBoundaryTests = () => {
       assert.deepEqual(observed.drain, {
         _tag: "Backoff",
         phase: "reconciliation",
+        recovered: 0,
         claimed: 0
       })
       assert.deepEqual(operation(observed, "claim", "reconciliation"), [["Unknown", 1]])

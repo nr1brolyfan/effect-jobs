@@ -163,6 +163,15 @@ it("limits finalized retries to three attempts using the fixed persisted delay",
         assert.equal(expected.finalizedAttempts, attempt)
         assert.equal(expected.stalledCount, 0)
         assert.equal((yield* store.reconcileFinalization(request))._tag, "Applied")
+        const alternative =
+          attempt === 3
+            ? Lifecycle.JobFinalizations.Dead({ code: busy })
+            : Lifecycle.JobFinalizations.Retry({ code: busy, retryBefore: now + 60_000 })
+        assert.equal(
+          (yield* store.reconcileFinalization({ ...request, finalization: alternative }))
+            ._tag,
+          "OwnershipLost"
+        )
         yield* TestClock.adjust(attempt === 3 ? 5_000 : 4_999)
         assert.deepEqual(yield* drain(), { _tag: "Idle", claimed: 0, recovered: 0 })
         assert.equal(attempts.length, attempt)

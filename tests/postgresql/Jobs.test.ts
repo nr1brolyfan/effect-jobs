@@ -871,8 +871,8 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     const produced = await enqueue(id, id, noRetries)
     const seen: number[] = []
     const code = FailureCodes.define({ busy: "provider_busy" }).busy
-    const handler = ({ context }: HandlerInput<{ readonly invoiceId: string }>) => {
-      seen.push(context.nextFinalizationNumber)
+    const handler = (input: HandlerInput<{ readonly invoiceId: string }>) => {
+      seen.push(input.context.nextFinalizationNumber)
       return Effect.fail(
         seen.length === 1 ? JobFailures.OutcomeUnknown() : JobFailures.Retry({ code })
       )
@@ -904,6 +904,36 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     await runWorker(handler)
     expect(seen).toEqual([1, 1])
   })
+  test.each(["Dead", "Retry"])(
+    "a standalone %s row cannot prove which terminal command ran",
+    async (tag) => {
+      await clear()
+      const policy = await Effect.runPromise(Policy.make({ retry: Retry.none }))
+      await enqueue("ambiguous", "ambiguous", policy)
+      const active = await claim()
+      const code = FailureCodes.define({ stopped: "provider_stopped" }).stopped
+      const command = (kind: string) => ({
+        ownership: active.ownership,
+        before: active.snapshot,
+        finalization:
+          kind === "Dead"
+            ? Lifecycle.JobFinalizations.Dead({ code })
+            : Lifecycle.JobFinalizations.Retry({ code })
+      })
+      expect(await Effect.runPromise(jobs.store.finalize(command(tag)))).toEqual({
+        _tag: "Applied"
+      })
+      for (const kind of ["Dead", "Retry"]) {
+        expect(
+          await Effect.runPromise(jobs.store.reconcileFinalization(command(kind)))
+        ).toEqual({ _tag: "Unknown" })
+      }
+      expect(await row("ambiguous")).toMatchObject({
+        state: "Dead",
+        last_failure_code: code
+      })
+    }
+  )
   test("explicit readiness validates relations/constraints/indexes; missing mapping fails finitely without DDL", async () => {
     await Effect.runPromise(jobs.ready)
     const missing = await Effect.runPromise(
@@ -1235,6 +1265,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       _tag: "Backoff",
       phase: "claim",
       claimed: 0,
+      recovered: 0,
       reason: "JobPolicyIncompatible"
     })
     expect(executions).toBe(0)
@@ -2161,7 +2192,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
             restarted.store.reconcileFinalization(finalizationRequest)
           )
         )._tag
-      ).toBe("Applied")
+      ).toBe("Unknown")
       expect((await row("backoff")).available_at).toBe(stored.available_at)
       expect((await Effect.runPromise(restarted.store.claim(request())))._tag).toBe(
         "Empty"
