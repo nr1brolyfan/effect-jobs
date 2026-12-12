@@ -1,4 +1,4 @@
-import { execFileSync, spawn, type ChildProcess } from "node:child_process"
+import { spawn, type ChildProcess } from "node:child_process"
 import { randomBytes, randomUUID } from "node:crypto"
 import * as Fs from "node:fs"
 import { join } from "node:path"
@@ -6,39 +6,8 @@ import { setTimeout as delay } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { Schema } from "effect"
 import pg from "pg"
+import * as Postgres from "../../qualification/DisposablePostgres.ts"
 import * as Scenario from "./Scenario.ts"
-
-const docker = (...args: string[]) =>
-  execFileSync("docker", args, {
-    encoding: "utf8",
-    timeout: 15000,
-    stdio: ["ignore", "pipe", "pipe"]
-  }).trim()
-
-const ownerLabel = "effect-jobs.crash.owner"
-
-const identity = {
-  Id: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
-  Config: Schema.Struct({ Labels: Schema.Record(Schema.String, Schema.String) })
-}
-
-const decodeOwner = Schema.decodeSync(Schema.fromJsonString(Schema.Struct(identity)))
-
-const decodeContainer = Schema.decodeSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      ...identity,
-      Image: Schema.String,
-      NetworkSettings: Schema.Struct({
-        Ports: Schema.Struct({
-          "5432/tcp": Schema.Tuple([
-            Schema.Struct({ HostIp: Schema.Literal("127.0.0.1"), HostPort: Schema.FiniteFromString })
-          ])
-        })
-      })
-    })
-  )
-)
 
 const decodeMessage = Schema.decodeUnknownOption(Scenario.Message)
 
@@ -58,36 +27,8 @@ export const createFixture = async () => {
   const privateFile = join(directory, "private.json")
   const password = randomBytes(24).toString("hex")
   const children = new Set<Child>()
-  let container: string | undefined
+  const container = Postgres.container(name, { "effect-jobs.crash.owner": token })
   let pool: pg.Pool | undefined
-
-  const removeContainer = () => {
-    let inspection
-
-    try {
-      inspection = decodeOwner(docker("inspect", "--format", "{{json .}}", container ?? name))
-    } catch (error) {
-      if (
-        !(
-          error instanceof Error &&
-          "status" in error &&
-          error.status === 1 &&
-          "stderr" in error &&
-          /No such (object|container)/.test(String(error.stderr))
-        )
-      ) {
-        throw new Error("Cannot establish owned container state")
-      }
-    }
-
-    if (inspection) {
-      if (inspection.Config.Labels[ownerLabel] !== token || (container && inspection.Id !== container)) {
-        throw new Error("Refusing foreign container removal")
-      }
-
-      docker("rm", "--force", "--volumes", inspection.Id)
-    }
-  }
 
   const signal = () => {
     for (const child of children) {
@@ -95,7 +36,7 @@ export const createFixture = async () => {
     }
 
     try {
-      removeContainer()
+      container.remove()
     } finally {
       process.exitCode = 1
     }
@@ -112,7 +53,7 @@ export const createFixture = async () => {
       }
     } finally {
       try {
-        removeContainer()
+        container.remove()
         removed = true
       } finally {
         for (const path of [environment, privateFile]) {
@@ -138,49 +79,17 @@ export const createFixture = async () => {
   process.once("SIGTERM", signal)
 
   try {
-    const image = docker("image", "inspect", "--format", "{{.Id}}", "postgres:16.15-alpine")
-
     Fs.writeFileSync(
       environment,
       `POSTGRES_USER=crash_admin\nPOSTGRES_DB=effect_jobs_crash\nPOSTGRES_PASSWORD=${password}\n`,
       { mode: 0o600 }
     )
 
-    container = docker(
-      "create",
-      "--pull=never",
-      "--name",
-      name,
-      "--label",
-      `${ownerLabel}=${token}`,
-      "--publish",
-      "127.0.0.1::5432",
-      "--cpus",
-      "2",
-      "--memory",
-      "1g",
-      "--shm-size",
-      "256m",
-      "--env-file",
-      environment,
-      "postgres:16.15-alpine"
-    )
-
-    docker("start", container)
-    const inspection = decodeContainer(docker("inspect", "--format", "{{json .}}", container))
-    const binding = inspection.NetworkSettings.Ports["5432/tcp"][0]
-
-    if (
-      inspection.Id !== container ||
-      inspection.Image !== image ||
-      inspection.Config.Labels[ownerLabel] !== token
-    ) {
-      throw new Error("Invalid container ownership/binding")
-    }
+    const { image, port } = container.start("postgres:16.15-alpine", environment)
 
     const connection = Scenario.Connection.make({
       host: "127.0.0.1",
-      port: binding.HostPort,
+      port,
       database: "effect_jobs_crash",
       password,
       idle_in_transaction_session_timeout: 5000
@@ -223,7 +132,7 @@ export const createFixture = async () => {
     Fs.writeFileSync(
       join(directory, "metadata.json"),
       JSON.stringify({
-        imageId: image,
+        imageId: image.Id,
         node: process.version,
         server: (await pool.query("SHOW server_version")).rows[0].server_version
       })

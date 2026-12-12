@@ -1,24 +1,46 @@
+import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-/* oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/unstable-api-usage -- Standalone JS load tooling uses the pinned native PgClient; exercised against disposable PostgreSQL. */
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import * as Fs from "node:fs"
+import { dirname, join } from "node:path"
 import { performance } from "node:perf_hooks"
 import { setTimeout as delay } from "node:timers/promises"
 import * as PgClient from "@effect/sql-pg/PgClient"
-import { Duration, Effect, Exit, Layer, ManagedRuntime, Redacted, References } from "effect"
+import { Duration, Effect, Exit, Layer, ManagedRuntime, Redacted, References, Schema } from "effect"
+import type { HandlerInput } from "effect-jobs/JobContract"
 import * as Group from "effect-jobs/JobGroup"
 import * as Policy from "effect-jobs/JobPolicy"
 import * as Storage from "effect-jobs/JobStorage"
+import type { FinalizationRequest } from "effect-jobs/JobStore"
 import * as Worker from "effect-jobs/JobWorker"
 import * as Jobs from "effect-jobs/PostgreSqlJobs"
 import * as Native from "effect-jobs/PostgreSqlNative"
 import * as Tables from "effect-jobs/PostgreSqlSchema"
 import { PostgreSqlApplication } from "effect-jobs/PostgreSqlTransaction"
 import pg from "pg"
-import * as Definitions from "./Definitions.mjs"
-import { Measurements, nextArrival, rates, healthChecks } from "./Support.mjs"
+import * as Definitions from "./Definitions.ts"
+import * as Support from "./Support.ts"
 
-const { options, directory, connection: target } = JSON.parse(readFileSync(process.argv[2], "utf8"))
+const decodeConfig = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      args: Schema.Array(Schema.String),
+      connection: Schema.Struct({
+        host: Schema.Literal("127.0.0.1"),
+        port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 })),
+        user: Schema.Literal("soak"),
+        database: Schema.Literal("effect_jobs_soak"),
+        password: Schema.String.check(Schema.isPattern(/^[a-f0-9]{48}$/))
+      })
+    })
+  )
+)
+
+const config = process.argv[2]
+assert(config)
+const directory = dirname(config)
+const { args, connection: target } = decodeConfig(Fs.readFileSync(config, "utf8"))
+const options = Support.parseOptions([...args])
+assert(options.run)
 
 // Explicit credentials/host/port/database: never select a target from environment variables.
 const connection = {
@@ -37,15 +59,32 @@ const bystander = new pg.Pool({
   application_name: "soak-bystander"
 })
 
-let runtime
+const runtime = ManagedRuntime.make(
+  PgClient.layer({
+    host: target.host,
+    port: target.port,
+    database: target.database,
+    username: "soak_runtime",
+    password: Redacted.make(target.password),
+    applicationName: "soak-workload",
+    maxConnections: options.poolSize,
+    connectTimeout: "3 seconds",
+    startupParameters: {
+      statement_timeout: "5000",
+      lock_timeout: "2000",
+      idle_in_transaction_session_timeout: "10000"
+    }
+  })
+)
+
 let running = false
 let producing = false
 let failed = false
 let stage = "startup"
-let window = new Measurements()
-const totals = new Measurements()
-const loops = []
-const workerRuntimes = []
+let window = new Support.Measurements()
+const totals = new Support.Measurements()
+const loops: Promise<void>[] = []
+const workerRuntimes: ManagedRuntime.ManagedRuntime<Worker.JobWorker, unknown>[] = []
 
 const stop = () => {
   failed = true
@@ -58,17 +97,17 @@ bystander.on("error", stop)
 process.once("SIGINT", stop)
 process.once("SIGTERM", stop)
 
-const count = (key, amount = 1) => {
+const count = (key: string, amount = 1) => {
   totals.count(key, amount)
   window.count(key, amount)
 }
 
-const record = (key, millis) => {
+const record = (key: string, millis: number) => {
   totals.record(key, millis)
   window.record(key, millis)
 }
 
-const guard = async (body) => {
+const guard = async (body: () => Promise<void>) => {
   try {
     await body()
   } catch {
@@ -76,19 +115,28 @@ const guard = async (body) => {
   }
 }
 
-const run = (effect) =>
+const run = <A, E>(effect: Effect.Effect<A, E, PgClient.PgClient>) =>
   runtime.runPromise(effect.pipe(Effect.provideService(References.MinimumLogLevel, "None")))
 
-const confirmed = new WeakSet()
+const confirmed = new WeakSet<FinalizationRequest>()
 
-const measured = (name, effect, request) =>
+const measured = <A extends number | { readonly _tag: string }, E, R>(
+  name: string,
+  effect: Effect.Effect<A, E, R>,
+  request?: FinalizationRequest
+) =>
   Effect.suspend(() => {
     const started = performance.now()
 
     return effect.pipe(
       Effect.onExit((exit) =>
         Effect.sync(() => {
-          const outcome = Exit.isSuccess(exit) ? (exit.value?._tag ?? "Success") : "Failure"
+          const outcome = Exit.isSuccess(exit)
+            ? typeof exit.value === "number"
+              ? "Success"
+              : exit.value._tag
+            : "Failure"
+
           count(`${name}.${outcome}`)
           record(`${name}.${outcome}`, performance.now() - started)
 
@@ -136,30 +184,12 @@ try {
     GRANT USAGE ON SCHEMA soak TO soak_runtime;
     GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA soak TO soak_runtime`)
 
-  runtime = ManagedRuntime.make(
-    PgClient.layer({
-      host: target.host,
-      port: target.port,
-      database: target.database,
-      username: "soak_runtime",
-      password: Redacted.make(target.password),
-      applicationName: "soak-workload",
-      maxConnections: options.poolSize,
-      connectTimeout: "3 seconds",
-      startupParameters: {
-        statement_timeout: "5000",
-        lock_timeout: "2000",
-        idle_in_transaction_session_timeout: "10000"
-      }
-    })
-  )
-
   const settings = await observer.query(`SELECT name,setting,unit FROM pg_settings WHERE name IN
     ('server_version','shared_buffers','max_connections','autovacuum','autovacuum_naptime',
      'autovacuum_vacuum_scale_factor','autovacuum_vacuum_threshold','autovacuum_vacuum_cost_limit',
      'autovacuum_vacuum_cost_delay','fsync','synchronous_commit') ORDER BY name`)
 
-  writeFileSync(join(directory, "postgres-settings.json"), JSON.stringify(settings.rows, null, 2))
+  Fs.writeFileSync(join(directory, "postgres-settings.json"), JSON.stringify(settings.rows, null, 2))
   stage = "composition"
   const client = await run(PgClient.PgClient)
   const native = Native.make({ client, operationTimeout: Duration.millis(5000) })
@@ -174,11 +204,16 @@ try {
   const setup = await run(Definitions.make(options))
   const { queues, routes, group, catalog, producers, churnPolicy } = setup
 
-  const enqueue = (sequence, policy, data = "x".repeat(options.payloadBytes), operation = "soak.load") => {
+  const enqueue = (
+    sequence: number,
+    policy: Policy.JobPolicy,
+    data = "x".repeat(options.payloadBytes),
+    operation: keyof typeof producers = "soak.load"
+  ) => {
     const index = sequence % routes.length
 
     return jobs.withTransaction((tx) =>
-      producers[operation][index].enqueueInTransaction(tx, {
+      producers[operation][index]!.enqueueInTransaction(tx, {
         operationId: String(sequence),
         slot: "work",
         payload: { data },
@@ -190,6 +225,8 @@ try {
   stage = "history"
 
   if (options.history > 0) {
+    assert.equal(Policy.defaultPolicy.completedRetention._tag, "Duration")
+
     const template = await run(
       enqueue(0, Policy.defaultPolicy, "h".repeat(options.payloadBytes), "soak.history")
     )
@@ -218,19 +255,17 @@ try {
   await observer.query("VACUUM (ANALYZE) soak.jobs")
   await observer.query("VACUUM (ANALYZE) soak.job_payloads")
 
-  const store = Object.fromEntries(
-    Object.entries(jobs.store).map(([name, operation]) => [
-      name,
-      (...args) =>
-        measured(
-          name,
-          operation(...args),
-          name === "finalize" || name === "reconcileFinalization" ? args[0] : undefined
-        )
-    ])
-  )
+  const store: typeof jobs.store = {
+    claim: (request) => measured("claim", jobs.store.claim(request)),
+    reconcileClaim: (token) => measured("reconcileClaim", jobs.store.reconcileClaim(token)),
+    release: (ownership, phase) => measured("release", jobs.store.release(ownership, phase)),
+    finalize: (request) => measured("finalize", jobs.store.finalize(request), request),
+    reconcileFinalization: (request) =>
+      measured("reconcileFinalization", jobs.store.reconcileFinalization(request), request),
+    recoverExpired: (queue, limit) => measured("recoverExpired", jobs.store.recoverExpired(queue, limit))
+  }
 
-  const handler = (index) => (input) =>
+  const handler = (index: number) => (input: HandlerInput<{ readonly data: string }>) =>
     Effect.sync(() => {
       createHash("sha256").update(input.payload.data).digest()
     }).pipe(Effect.andThen(Effect.sleep(index % 2 === 0 ? 5 : 15)))
@@ -293,8 +328,8 @@ try {
       window: window.snapshot()
     }
 
-    appendFileSync(join(directory, "samples.ndjson"), JSON.stringify(result) + "\n")
-    window = new Measurements()
+    Fs.appendFileSync(join(directory, "samples.ndjson"), JSON.stringify(result) + "\n")
+    window = new Support.Measurements()
 
     return result
   }
@@ -315,7 +350,7 @@ try {
         let previous = -1
 
         while (producing && running) {
-          const arrival = nextArrival(
+          const arrival = Support.nextArrival(
             performance.now(),
             start,
             lane,
@@ -403,7 +438,6 @@ try {
   const after = await sample()
   stage = "drain"
   const drainUntil = performance.now() + options.drainSeconds * 1000
-  let final = after
 
   while (running && performance.now() < drainUntil) {
     const outstanding = (
@@ -425,10 +459,10 @@ try {
   running = false
   await Promise.all(loops)
   stage = "final"
-  final = await sample()
+  const final = await sample()
 
   const durable = (
-    await observer.query(
+    await observer.query<{ state: string; count: number }>(
       "SELECT state,count(*)::integer AS count FROM soak.jobs GROUP BY state ORDER BY state"
     )
   ).rows
@@ -443,7 +477,7 @@ try {
     )
   ).rows[0].count
 
-  const checks = healthChecks({
+  const checks = Support.healthChecks({
     counters: totals.counters,
     durable,
     history,
@@ -453,7 +487,7 @@ try {
 
   const healthy = !failed && Object.values(checks).every(Boolean)
 
-  writeFileSync(
+  Fs.writeFileSync(
     join(directory, "summary.json"),
     JSON.stringify(
       {
@@ -461,7 +495,7 @@ try {
         healthy,
         checks,
         options,
-        offeredLoad: rates(before, after),
+        offeredLoad: Support.rates(before, after),
         before,
         after,
         final,
@@ -476,14 +510,14 @@ try {
     )
   )
 
-  console.log(JSON.stringify({ directory, healthy, checks, offeredLoad: rates(before, after) }))
+  console.log(JSON.stringify({ directory, healthy, checks, offeredLoad: Support.rates(before, after) }))
 
   if (!healthy) {
     process.exitCode = 1
   }
 } catch {
   stop()
-  writeFileSync(join(directory, "failure.json"), JSON.stringify({ status: "incomplete", stage }))
+  Fs.writeFileSync(join(directory, "failure.json"), JSON.stringify({ status: "incomplete", stage }))
   console.error(`Workload incomplete during ${stage}; raw provider errors omitted`)
   process.exitCode = 1
 } finally {
@@ -495,7 +529,7 @@ try {
     await worker.dispose()
   }
 
-  await runtime?.dispose()
+  await runtime.dispose()
   await bystander.end()
   await observer.end()
   process.removeListener("SIGINT", stop)

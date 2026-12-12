@@ -6,8 +6,9 @@ import * as Group from "effect-jobs/JobGroup"
 import * as Policy from "effect-jobs/JobPolicy"
 import * as Producer from "effect-jobs/JobProducer"
 import * as Queue from "effect-jobs/JobQueue"
+import type { Options } from "./Support.ts"
 
-export const make = (options) =>
+export const make = (options: Pick<Options, "queues" | "churnRetentionSeconds">) =>
   Effect.gen(function* () {
     const queues = yield* Effect.forEach(
       Array.from({ length: options.queues }, (_, index) => index),
@@ -31,10 +32,14 @@ export const make = (options) =>
     const group = yield* Group.make("soak", { kind0, kind1 })
     const catalog = yield* Api.make("soak").pipe(Api.addGroup(group))
 
-    const makeProducers = (operation) =>
-      Effect.forEach(routes, (route) =>
-        Producer.make(operation).pipe(Producer.withSlot("work", route.definition, { queue: route.queue }))
-      )
+    // Bind each concrete definition before collecting the heterogeneous routes.
+    const makeProducers = (operation: string) =>
+      Effect.forEach(queues, (queue) =>
+        Effect.all([
+          Producer.make(operation).pipe(Producer.withSlot("work", kind0, { queue })),
+          Producer.make(operation).pipe(Producer.withSlot("work", kind1, { queue }))
+        ])
+      ).pipe(Effect.map((pairs) => pairs.flat()))
 
     const producers = {
       "soak.load": yield* makeProducers("soak.load"),

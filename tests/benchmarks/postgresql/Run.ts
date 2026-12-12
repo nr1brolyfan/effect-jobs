@@ -1,19 +1,21 @@
-import { execFileSync, spawn, spawnSync } from "node:child_process"
-import { createHash, randomBytes, randomUUID } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
+import * as Child from "node:child_process"
+import * as Crypto from "node:crypto"
+import * as Fs from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { ownedContainer, parseOptions } from "./Support.mjs"
+import { publicModules } from "../../../scripts/SourceExports.ts"
+import * as Postgres from "../../qualification/DisposablePostgres.ts"
+import { parseOptions } from "./Support.ts"
 
 // Stream the complete tracked working-tree/index diff, including changes larger
 // than execFileSync's output buffer. Await child close on success, error or abort.
-const trackedDiffDigest = (cwd, signal) =>
-  new Promise((resolve, reject) => {
-    const hash = createHash("sha256")
+const trackedDiffDigest = (cwd: string, signal: AbortSignal) =>
+  new Promise<{ sha256: string; bytes: number }>((resolve, reject) => {
+    const hash = Crypto.createHash("sha256")
     let bytes = 0
-    let failure
+    let failure: Error | undefined
 
-    const diffProcess = spawn("git", ["diff", "HEAD"], {
+    const diffProcess = Child.spawn("git", ["diff", "HEAD"], {
       cwd,
       signal,
       timeout: 15000,
@@ -21,7 +23,7 @@ const trackedDiffDigest = (cwd, signal) =>
       stdio: ["ignore", "pipe", "pipe"]
     })
 
-    diffProcess.stdout.on("data", (chunk) => {
+    diffProcess.stdout.on("data", (chunk: Buffer) => {
       bytes += chunk.length
       hash.update(chunk)
     })
@@ -49,7 +51,8 @@ const trackedDiffDigest = (cwd, signal) =>
   })
 
 const root = fileURLToPath(new URL("../../../", import.meta.url))
-const options = parseOptions(process.argv.slice(2))
+const args = process.argv.slice(2)
+const options = parseOptions(args)
 
 if (!options.run) {
   console.log(
@@ -66,31 +69,24 @@ if (!options.run) {
     )
   )
 } else {
-  const docker = (...args) =>
-    execFileSync("docker", args, {
-      encoding: "utf8",
-      timeout: 15000,
-      stdio: ["ignore", "pipe", "pipe"]
-    }).trim()
-
-  mkdirSync("/tmp/opencode", { recursive: true })
-  const directory = mkdtempSync("/tmp/opencode/effect-jobs-soak-")
-  const token = randomUUID()
+  Fs.mkdirSync("/tmp/opencode", { recursive: true })
+  const directory = Fs.mkdtempSync("/tmp/opencode/effect-jobs-soak-")
+  const token = Crypto.randomUUID()
   const name = `effect-jobs-soak-${token}`
   const environment = join(directory, "postgres.env")
   const privateFile = join(directory, "private.json")
-  const password = randomBytes(24).toString("hex")
-  let container
-  let child
+  const password = Crypto.randomBytes(24).toString("hex")
+  const container = Postgres.container(name, { "effect-jobs.soak.owner": token })
+  let child: Child.ChildProcess | undefined
   let interrupted = false
   let completed = false
   let stage = "build"
   const metadataAbort = new AbortController()
 
-  const preparation = (label, command, args, cwd) => {
+  const preparation = (label: string, command: string, args: string[], cwd: string) => {
     stage = label
 
-    const result = spawnSync(command, args, {
+    const result = Child.spawnSync(command, args, {
       cwd,
       timeout: 120000,
       encoding: "utf8",
@@ -98,7 +94,7 @@ if (!options.run) {
     })
 
     const output = String(result.stdout ?? "") + String(result.stderr ?? "")
-    writeFileSync(join(directory, `${label}.log`), output.replaceAll(password, "[REDACTED]"))
+    Fs.writeFileSync(join(directory, `${label}.log`), output.replaceAll(password, "[REDACTED]"))
 
     if (result.error) {
       throw result.error
@@ -113,26 +109,6 @@ if (!options.run) {
     interrupted = true
     metadataAbort.abort()
     child?.kill("SIGTERM")
-  }
-
-  const removeOwned = () => {
-    let inspection
-
-    try {
-      inspection = JSON.parse(docker("inspect", container ?? name))[0]
-    } catch (error) {
-      if (!(error.status === 1 && /No such (object|container)/.test(String(error.stderr)))) {
-        throw new Error("Cannot establish cleanup ownership")
-      }
-    }
-
-    if (inspection) {
-      if (inspection.Config?.Labels?.["effect-jobs.soak.owner"] !== token) {
-        throw new Error("Foreign container")
-      }
-
-      docker("rm", "--force", "--volumes", inspection.Id)
-    }
   }
 
   process.once("SIGINT", stop)
@@ -152,12 +128,12 @@ if (!options.run) {
 
     stage = "installed-byte-check"
     const installed = fileURLToPath(new URL("node_modules/effect-jobs/", import.meta.url))
-    const current = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+    const current = publicModules(JSON.parse(Fs.readFileSync(join(root, "package.json"), "utf8")))
 
-    for (const target of Object.values(current.exports)) {
-      const path = target.import.slice(2)
+    for (const target of current) {
+      const path = target.import
 
-      if (!readFileSync(join(installed, path)).equals(readFileSync(join(root, path)))) {
+      if (!Fs.readFileSync(join(installed, path)).equals(Fs.readFileSync(join(root, path)))) {
         throw new Error("Installed benchmark library differs from current build")
       }
     }
@@ -168,20 +144,11 @@ if (!options.run) {
 
     stage = "image-inspect"
 
-    const image = JSON.parse(
-      docker(
-        "image",
-        "inspect",
-        "--format",
-        '{"Id":{{json .Id}},"RepoDigests":{{json .RepoDigests}}}',
-        options.image
-      )
-    )
-
-    const hash = (path) => createHash("sha256").update(readFileSync(path)).digest("hex")
+    const image = Postgres.inspectImage(options.image)
+    const hash = (path: string) => Crypto.createHash("sha256").update(Fs.readFileSync(path)).digest("hex")
     stage = "metadata-head"
 
-    const head = execFileSync("git", ["rev-parse", "HEAD"], {
+    const head = Child.execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: root,
       encoding: "utf8",
       timeout: 15000
@@ -192,10 +159,14 @@ if (!options.run) {
     stage = "metadata-harness-hashes"
 
     const harnessHashes = Object.fromEntries(
-      ["Run", "Support", "Definitions", "Workload"].map((name) => [
-        name,
-        hash(fileURLToPath(new URL(`${name}.mjs`, import.meta.url)))
-      ])
+      [
+        "Run",
+        "Support",
+        "Definitions",
+        "Workload",
+        "../../qualification/DisposablePostgres",
+        "../../../scripts/SourceExports"
+      ].map((name) => [name, hash(fileURLToPath(new URL(`${name}.ts`, import.meta.url)))])
     )
 
     stage = "metadata-runtime-hashes"
@@ -218,7 +189,7 @@ if (!options.run) {
     const dependencyLockSha256 = hash(fileURLToPath(new URL("package-lock.json", import.meta.url)))
     stage = "metadata-write"
 
-    writeFileSync(
+    Fs.writeFileSync(
       join(directory, "metadata.json"),
       JSON.stringify(
         {
@@ -241,47 +212,25 @@ if (!options.run) {
 
     stage = "container-create"
 
-    writeFileSync(
+    Fs.writeFileSync(
       environment,
       `POSTGRES_USER=soak\nPOSTGRES_DB=effect_jobs_soak\nPOSTGRES_PASSWORD=${password}\n`,
       { mode: 0o600 }
     )
 
-    container = docker(
-      "create",
-      "--pull=never",
-      "--name",
-      name,
-      "--label",
-      `effect-jobs.soak.owner=${token}`,
-      "--publish",
-      "127.0.0.1::5432",
-      "--cpus",
-      "2",
-      "--memory",
-      "1g",
-      "--shm-size",
-      "256m",
-      "--env-file",
-      environment,
-      options.image
-    )
+    const { port } = container.start(options.image, environment, image)
 
-    docker("start", container)
-    const inspection = JSON.parse(docker("inspect", container))[0]
-
-    if (!ownedContainer(inspection, token) || interrupted) {
+    if (interrupted) {
       throw new Error("Ownership or interruption")
     }
 
-    writeFileSync(
+    Fs.writeFileSync(
       privateFile,
       JSON.stringify({
-        options,
-        directory,
+        args,
         connection: {
           host: "127.0.0.1",
-          port: Number(inspection.NetworkSettings.Ports["5432/tcp"][0].HostPort),
+          port,
           user: "soak",
           database: "effect_jobs_soak",
           password
@@ -293,21 +242,22 @@ if (!options.run) {
     stage = "workload"
     console.log(`Owned soak started; artifacts: ${directory}`)
 
-    await new Promise((resolve, reject) => {
-      child = spawn(
+    await new Promise<void>((resolve, reject) => {
+      const workload = Child.spawn(
         process.execPath,
-        [fileURLToPath(new URL("Workload.mjs", import.meta.url)), privateFile],
+        [fileURLToPath(new URL("Workload.ts", import.meta.url)), privateFile],
         {
           cwd: root,
           stdio: ["ignore", "inherit", "inherit"]
         }
       )
 
+      child = workload
       const deadline = (options.durationSeconds + options.drainSeconds + 180) * 1000
-      const soft = setTimeout(() => child.kill("SIGTERM"), deadline)
-      const hard = setTimeout(() => child.kill("SIGKILL"), deadline + 5000)
+      const soft = setTimeout(() => workload.kill("SIGTERM"), deadline)
+      const hard = setTimeout(() => workload.kill("SIGKILL"), deadline + 5000)
 
-      const finish = (error) => {
+      const finish = (error?: Error) => {
         clearTimeout(soft)
         clearTimeout(hard)
 
@@ -328,14 +278,17 @@ if (!options.run) {
 
     completed = !interrupted
   } catch (error) {
-    writeFileSync(
+    Fs.writeFileSync(
       join(directory, "runner-failure.json"),
       JSON.stringify({
         status: "incomplete",
         stage,
         failureClass: error instanceof Error ? error.name : "Unknown",
-        exit: typeof error.status === "number" ? error.status : null,
-        code: typeof error.code === "string" ? error.code : null
+        exit:
+          error instanceof Error && "status" in error && typeof error.status === "number"
+            ? error.status
+            : null,
+        code: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : null
       })
     )
 
@@ -345,31 +298,29 @@ if (!options.run) {
     let removed = false
 
     try {
-      removeOwned()
+      container.remove()
       removed = true
     } catch {
       console.error(`Cleanup incomplete for owned container ${name}`)
       process.exitCode = 1
     }
 
-    writeFileSync(
+    for (const path of [environment, privateFile]) {
+      try {
+        Fs.rmSync(path, { force: true })
+      } catch {
+        process.exitCode = 1
+      }
+    }
+
+    Fs.writeFileSync(
       join(directory, "resource.json"),
       JSON.stringify({
-        container: container ?? name,
+        container: container.id ?? name,
         ownedContainerRemoved: removed,
         workloadCompleted: completed
       })
     )
-
-    for (const path of [environment, privateFile]) {
-      try {
-        unlinkSync(path)
-      } catch (error) {
-        if (error.code !== "ENOENT") {
-          process.exitCode = 1
-        }
-      }
-    }
 
     process.removeListener("SIGINT", stop)
     process.removeListener("SIGTERM", stop)

@@ -1,7 +1,9 @@
-import { createHistogram } from "node:perf_hooks"
+import { createHistogram, type RecordableHistogram } from "node:perf_hooks"
 import { parseArgs } from "node:util"
 
-export const parseOptions = (args) => {
+export type Options = ReturnType<typeof parseOptions>
+
+export const parseOptions = (args: string[]) => {
   const values = parseArgs({
     args,
     options: {
@@ -15,7 +17,12 @@ export const parseOptions = (args) => {
     }
   }).values
 
-  const integer = (key, fallback, min, max) => {
+  const integer = (
+    key: "duration" | "rate" | "history" | "workers",
+    fallback: number,
+    min: number,
+    max: number
+  ) => {
     const text = values[key] ?? String(fallback)
     const number = Number(text)
 
@@ -59,12 +66,12 @@ export const parseOptions = (args) => {
 }
 
 export class Measurements {
-  counters = {}
-  histograms = new Map()
-  count(key, amount = 1) {
+  readonly counters: Record<string, number> = {}
+  readonly histograms = new Map<string, RecordableHistogram>()
+  count(key: string, amount = 1) {
     this.counters[key] = (this.counters[key] ?? 0) + amount
   }
-  record(key, millis) {
+  record(key: string, millis: number) {
     let histogram = this.histograms.get(key)
 
     if (!histogram) {
@@ -78,22 +85,32 @@ export class Measurements {
     return {
       counters: { ...this.counters },
       latencyMillis: Object.fromEntries(
-        [...this.histograms].map(([name, h]) => [
-          name,
-          {
-            count: h.count,
-            p50: h.percentile(50) / 1000,
-            p95: h.percentile(95) / 1000,
-            p99: h.percentile(99) / 1000,
-            max: h.max / 1000
-          }
-        ])
+        [...this.histograms].map(
+          (entry) =>
+            [
+              entry[0],
+              {
+                count: entry[1].count,
+                p50: entry[1].percentile(50) / 1000,
+                p95: entry[1].percentile(95) / 1000,
+                p99: entry[1].percentile(99) / 1000,
+                max: entry[1].max / 1000
+              }
+            ] as const
+        )
       )
     }
   }
 }
 
-export const nextArrival = (now, start, lane, lanes, rate, previous) => {
+export const nextArrival = (
+  now: number,
+  start: number,
+  lane: number,
+  lanes: number,
+  rate: number,
+  previous: number
+) => {
   const interval = (1000 * lanes) / rate
   const first = start + (1000 * lane) / rate
   const slot = Math.max(previous + 1, Math.floor((now - first) / interval))
@@ -101,13 +118,14 @@ export const nextArrival = (now, start, lane, lanes, rate, previous) => {
   return { slot, due: first + slot * interval, missed: slot - previous - 1 }
 }
 
-export const ownedContainer = (inspection, token) =>
-  inspection.Config?.Labels?.["effect-jobs.soak.owner"] === token &&
-  inspection.NetworkSettings?.Ports?.["5432/tcp"]?.[0]?.HostIp === "127.0.0.1"
+interface Sample {
+  readonly elapsedMillis: number
+  readonly counters: Readonly<Record<string, number>>
+}
 
-export const rates = (before, after) => {
+export const rates = (before: Sample, after: Sample) => {
   const seconds = (after.elapsedMillis - before.elapsedMillis) / 1000
-  const difference = (name) => (after.counters[name] ?? 0) - (before.counters[name] ?? 0)
+  const difference = (name: string) => (after.counters[name] ?? 0) - (before.counters[name] ?? 0)
 
   return {
     seconds,
@@ -117,7 +135,13 @@ export const rates = (before, after) => {
   }
 }
 
-export const healthChecks = (entry) => {
+export const healthChecks = (entry: {
+  counters: Record<string, number>
+  durable: Array<{ state: string; count: number }>
+  history: number
+  orphanPayloads: number
+  options: Pick<Options, "history" | "durationSeconds" | "churnRetentionSeconds">
+}) => {
   const inserted = entry.counters["enqueue.Inserted"] ?? 0
   const deleted = entry.counters["cleanup.rows"] ?? 0
   const retained = entry.durable.reduce((sum, row) => sum + row.count, 0)
@@ -131,7 +155,7 @@ export const healthChecks = (entry) => {
     noOrphanPayloads: entry.orphanPayloads === 0,
     cleanupExercised: entry.options.durationSeconds <= entry.options.churnRetentionSeconds + 2 || deleted > 0,
     noOperationFailures: !Object.entries(entry.counters).some(
-      ([name, value]) => /\.(Failure|Unknown|Backoff)$/.test(name) && value > 0
+      (entry) => /\.(Failure|Unknown|Backoff)$/.test(entry[0]) && entry[1] > 0
     )
   }
 }

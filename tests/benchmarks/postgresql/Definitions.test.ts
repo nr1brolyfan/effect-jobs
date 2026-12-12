@@ -1,15 +1,16 @@
 import assert from "node:assert/strict"
 import { Duration, Effect, Layer, ManagedRuntime, Schema } from "effect"
-import { EnqueueResult } from "effect-jobs/JobContract"
+import { EnqueueResult, type PreparedJob } from "effect-jobs/JobContract"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import * as Group from "effect-jobs/JobGroup"
 import { JobId } from "effect-jobs/JobId"
 import * as Policy from "effect-jobs/JobPolicy"
 import * as Storage from "effect-jobs/JobStorage"
+import * as Store from "effect-jobs/JobStore"
 import * as Worker from "effect-jobs/JobWorker"
 import { test } from "vitest"
-import * as Definitions from "./Definitions.mjs"
-import { parseOptions } from "./Support.mjs"
+import * as Definitions from "./Definitions.ts"
+import { parseOptions } from "./Support.ts"
 
 const options = parseOptions(["--smoke"])
 
@@ -30,7 +31,8 @@ test("lazy soak setup shares queue-independent contracts and preserves producer 
 
   assert.equal(Object.keys(setup.group.definitions).length, options.kindsPerQueue)
   assert.equal(setup.routes.length, 4)
-  const prepared = []
+  const prepared: PreparedJob[] = []
+  const jobId = Schema.decodeSync(JobId)("synthetic-soak")
 
   const producerService = JobEnqueue.of({
     enqueue: () => Effect.die("Unexpected joined enqueue"),
@@ -38,15 +40,15 @@ test("lazy soak setup shares queue-independent contracts and preserves producer 
       Effect.map(prepare, (job) => {
         prepared.push(job)
 
-        return EnqueueResult.Inserted({
-          jobId: Schema.decodeSync(JobId)("synthetic-soak")
-        })
+        return EnqueueResult.Inserted({ jobId })
       })
   })
 
-  for (const operation of ["soak.load", "soak.history"]) {
+  for (const operation of ["soak.load", "soak.history"] as const) {
     for (const [index, producer] of setup.producers[operation].entries()) {
-      assert.equal(producer.slots.work.job.payload, setup.routes[index].definition.payload)
+      const route = setup.routes[index]
+      assert(route)
+      assert.equal(producer.slots.work.job.payload, route.definition.payload)
 
       await Effect.runPromise(
         producer
@@ -60,10 +62,11 @@ test("lazy soak setup shares queue-independent contracts and preserves producer 
       )
 
       const job = prepared.at(-1)
+      assert(job)
 
       assert.deepEqual(job.catalog, {
-        queue: setup.routes[index].queue.name,
-        name: setup.routes[index].definition.name,
+        queue: route.queue.name,
+        name: route.definition.name,
         version: 1
       })
 
@@ -78,7 +81,7 @@ test("lazy soak setup shares queue-independent contracts and preserves producer 
   }
 
   assert.equal(prepared.length, 8)
-  assert.equal(setup.churnPolicy.completedRetention.millis, 2000)
+  assert.deepEqual(setup.churnPolicy.completedRetention, { _tag: "Duration", millis: 2000 })
 
   assert.deepEqual(Policy.defaultPolicy.completedRetention, {
     _tag: "Duration",
@@ -92,21 +95,22 @@ test("lazy soak setup shares queue-independent contracts and preserves producer 
 
 test("catalog-backed soak workers recover only their queue and keep bounded claims", async () => {
   const setup = await Effect.runPromise(Definitions.make(options))
-  const calls = []
+  const recoveries: Array<{ queue: string; limit: number }> = []
+  const claims: Store.ClaimRequest[] = []
   const unexpected = () => Effect.die("Unexpected workload storage operation")
 
-  const store = {
+  const store: Store.JobStoreService = {
     recoverExpired: (queue, limit) =>
       Effect.sync(() => {
-        calls.push({ operation: "recover", queue, limit })
+        recoveries.push({ queue, limit })
 
         return 0
       }),
     claim: (request) =>
       Effect.sync(() => {
-        calls.push({ operation: "claim", request })
+        claims.push(request)
 
-        return { _tag: "Empty" }
+        return Store.ClaimResult.Empty()
       }),
     reconcileClaim: unexpected,
     release: unexpected,
@@ -128,26 +132,26 @@ test("catalog-backed soak workers recover only their queue and keep bounded clai
   )
 
   try {
-    assert.deepEqual(calls, [])
+    assert.equal(recoveries.length, 0)
+    assert.equal(claims.length, 0)
 
     for (const queue of setup.queues) {
       const result = await runtime.runPromise(Worker.drain(queue, { maxJobs: 20, recoveryLimit: 20 }))
       assert.equal(result._tag, "Idle")
     }
 
-    assert.deepEqual(
-      calls.filter((call) => call.operation === "recover"),
-      [
-        { operation: "recover", queue: "soak.q0", limit: 20 },
-        { operation: "recover", queue: "soak.q1", limit: 20 }
-      ]
-    )
+    assert.deepEqual(recoveries, [
+      { queue: "soak.q0", limit: 20 },
+      { queue: "soak.q1", limit: 20 }
+    ])
 
-    for (const call of calls.filter((call) => call.operation === "claim")) {
+    assert.deepEqual(new Set(claims.map((request) => request.queue)), new Set(["soak.q0", "soak.q1"]))
+
+    for (const request of claims) {
       assert.deepEqual(
-        call.request.supportedCatalog,
+        request.supportedCatalog,
         setup.definitions.map((job) => ({
-          queue: call.request.queue,
+          queue: request.queue,
           name: job.name,
           version: job.version
         }))

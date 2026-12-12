@@ -1,12 +1,12 @@
 import assert from "node:assert/strict"
-import { type ChildProcess, execFileSync, spawn } from "node:child_process"
+import { type ChildProcess, spawn } from "node:child_process"
 import { randomBytes, randomUUID } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
-import { Schema } from "effect"
 import pg from "pg"
+import * as Postgres from "../qualification/DisposablePostgres.ts"
 import { readQualificationResource } from "../qualification/Resource.ts"
 import { assertComplete } from "./MatrixReport.ts"
 
@@ -18,27 +18,7 @@ assert(
   "Usage: node tests/postgresql/Matrix.ts node|bun|all"
 )
 
-const docker = (...args: string[]) =>
-  execFileSync("docker", args, {
-    encoding: "utf8",
-    timeout: 15000,
-    stdio: ["ignore", "pipe", "pipe"]
-  }).trim()
-
 const image = "postgres:16.15-alpine"
-
-const decodeContainer = Schema.decodeSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      Id: Schema.String,
-      Image: Schema.String,
-      Config: Schema.Struct({ Labels: Schema.Record(Schema.String, Schema.String) }),
-      NetworkSettings: Schema.Struct({ Ports: Schema.JsonObject })
-    })
-  )
-)
-
-const inspect = (name: string) => decodeContainer(docker("inspect", "--format", "{{json .}}", name))
 
 mkdirSync("/tmp/opencode", { recursive: true })
 
@@ -75,31 +55,7 @@ for (const selected of runtime === "all" ? ["node", "bun"] : [runtime]) {
   process.once("SIGTERM", signal)
   let removed = false
 
-  const removeContainer = () => {
-    let actual
-
-    try {
-      actual = inspect(name)
-    } catch (error) {
-      if (
-        !(
-          error instanceof Error &&
-          "status" in error &&
-          error.status === 1 &&
-          "stderr" in error &&
-          /No such (object|container)/.test(String(error.stderr))
-        )
-      ) {
-        throw error
-      }
-    }
-
-    if (actual) {
-      assert.equal(actual.Config.Labels.owner, owner, "Refusing foreign container removal")
-      assert.equal(actual.Config.Labels.project, labels.project)
-      docker("rm", "--force", "--volumes", actual.Id)
-    }
-  }
+  const container = Postgres.container(name, labels)
 
   try {
     writeFileSync(
@@ -108,36 +64,16 @@ for (const selected of runtime === "all" ? ["node", "bun"] : [runtime]) {
       { mode: 0o600 }
     )
 
-    const container = docker(
-      "create",
-      "--pull=never",
-      "--name",
-      name,
-      ...Object.entries(labels).flatMap(([key, value]) => ["--label", `${key}=${value}`]),
-      "--publish",
-      "127.0.0.1::5432",
-      "--cpus",
-      "2",
-      "--memory",
-      "1g",
-      "--shm-size",
-      "256m",
-      "--env-file",
-      environment,
-      image
-    )
-
-    docker("start", container)
-    const actual = inspect(container)
+    const actual = container.start(image, environment)
 
     writeFileSync(
       join(directory, "ownership.json"),
       JSON.stringify({
-        container_id: container,
+        container_id: actual.id,
         labels,
         deadline: labels.deadline,
-        image: actual.Image,
-        ports: actual.NetworkSettings.Ports
+        image: actual.image.Id,
+        ports: actual.ports
       })
     )
 
@@ -222,7 +158,7 @@ for (const selected of runtime === "all" ? ["node", "bun"] : [runtime]) {
     console.log(`PASS: ${selected}, ${passed} tests, no skips; reports: ${evidence}`)
   } finally {
     try {
-      removeContainer()
+      container.remove()
       removed = true
     } finally {
       for (const path of [environment, operators]) {

@@ -25,7 +25,10 @@
         },
         "overrides": [
           {
-            "include": ["tests/integration/worker-crash/Scenario.ts"],
+            "include": [
+              "tests/integration/worker-crash/Scenario.ts",
+              "tests/benchmarks/postgresql/Workload.ts"
+            ],
             "options": {
               "allowedUnstableApis": ["@effect/sql-pg/PgClient#layer", "@effect/sql-pg/PgClient#PgClient"]
             }

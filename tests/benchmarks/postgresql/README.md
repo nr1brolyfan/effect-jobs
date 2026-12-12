@@ -16,7 +16,7 @@ npm ci --prefix tests/benchmarks/postgresql --ignore-scripts --no-audit --no-fun
 bun run test:soak
 # Built-library declaration/routing and bounded recovery check (no database).
 bun run build
-node node_modules/vitest/vitest.mjs run tests/benchmarks/postgresql/Definitions.test.mjs
+node node_modules/vitest/vitest.mjs run tests/benchmarks/postgresql/Definitions.test.ts
 # Plan only: no build, Docker calls or database connection.
 bun run soak:postgresql
 # 12-second wiring check, including short-retention cleanup.
