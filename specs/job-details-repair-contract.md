@@ -296,6 +296,20 @@ only exact read-only receipt lookup is allowed; missing receipt cannot authorize
 replay or a replacement ID. The problem stays unresolved. Post-commit hints
 activate workers/refresh reads only after acknowledged COMMIT.
 
+For the trusted demo, the acknowledged first insertion of the generation's
+unique encrypted showcase job reserves one repair dispatch. A later tick
+with that marker can only read the receipt, even before admission becomes
+visible. After ten minutes an unready candidate with a marker can retire
+through normal guarded cleanup. It cannot replace the published generation.
+
+When the same authenticated sandbox advances, the browser may keep the latest
+unresolved non-reset receipt reference (operation, sandbox generation and
+request ID) in memory, separately from current commands. Drop payloads, reasons
+and investigation data. A historical result updates acknowledgment only.
+Reset keeps its dedicated receipt path. Authority revocation is terminal for
+the current live session; a new session requires fresh admission. Temporary
+authority-read failure suspends viewer invalidations without proving revocation.
+
 ## Application-only problem resolution
 
 No new library state. Original remains Dead/Isolated, all global execution counts

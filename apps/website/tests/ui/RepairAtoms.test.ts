@@ -84,6 +84,35 @@ describe("registry-owned immutable repair uncertainty", () => {
       expect(sent).toHaveLength(1)
       expect(receipts).toEqual([sent[0]!.requestId])
       expect(state.snapshot().pending?.request.requestId).toBe(sent[0]!.requestId)
+      const ref = { ...Fixtures.sandbox.ref, generation: 2 }
+      await run(state.refresh, {
+        ...client,
+        describe: () => Effect.succeed({ ...Fixtures.sandbox, ref }),
+        list: () => Effect.succeed({ ...Fixtures.page, sandbox: ref, items: [] })
+      })
+      expect(state.snapshot().pending).toBeUndefined()
+      expect(state.snapshot().historical).toEqual({
+        kind: "repair",
+        request: { sandbox: detail.sandbox, requestId: sent[0]!.requestId }
+      })
+      await run(state.historicalReceipt, client)
+      expect(receipts).toEqual([sent[0]!.requestId, sent[0]!.requestId])
+      expect(state.snapshot().historical).toBeDefined()
+      const current = state.snapshot().page
+      await run(state.historicalReceipt, {
+        ...client,
+        repairReceipt: (request) =>
+          Effect.succeed({
+            ...request,
+            _tag: "Rejected",
+            jobId: detail.job.jobId,
+            reason: "resolution-conflict"
+          })
+      })
+      expect(state.snapshot().historical).toBeUndefined()
+      expect(state.snapshot().page).toBe(current)
+      expect(state.snapshot().sandbox.ref).toEqual(ref)
+      expect(sent).toHaveLength(1)
     } finally {
       state.dispose()
     }

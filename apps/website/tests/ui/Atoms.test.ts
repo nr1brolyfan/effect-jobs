@@ -444,6 +444,59 @@ describe("jobs atom authority", () => {
     expect(controller.snapshot().notice).toContain("Do not replay")
   })
 
+  it("fences historical acknowledgments across resets and clears references on revocation", async () => {
+    const controller = Atoms.make(capable)
+    const ref = { ...capable.ref, generation: 2 }
+    const client: Client = {
+      ...FixtureClient.client,
+      run: (command) =>
+        Effect.succeed({
+          _tag: "OutcomeUnknown",
+          requestId: command.requestId,
+          sandbox: command.sandbox
+        }),
+      describe: () => Effect.succeed({ ...capable, ref }),
+      list: () => Effect.succeed({ ...FixtureClient.page, sandbox: ref, items: [] })
+    }
+    await execute(controller.command("scenario", "original", "success", 1), client)
+    await execute(controller.refresh, client)
+    const previous = controller.snapshot().historical
+    expect(previous).toEqual({
+      kind: "scenario",
+      request: { sandbox: capable.ref, requestId: "original" }
+    })
+    await execute(controller.historicalReceipt, {
+      ...client,
+      scenarioReceipt: (request) =>
+        Effect.succeed({
+          ...request,
+          _tag: "Committed",
+          sandbox: ref,
+          jobIds: [Fixtures.detail.job.jobId]
+        })
+    })
+    expect(controller.snapshot().historical).toBe(previous)
+    expect(controller.snapshot().notice).toContain("unknown")
+    const current = { ...ref, generation: 3 }
+    await execute(controller.command("reset", "new-reset", "success", 1), {
+      ...client,
+      reset: (request) =>
+        Effect.succeed({
+          _tag: "Committed",
+          requestId: request.requestId,
+          previous: ref,
+          current
+        }),
+      describe: () => Effect.succeed({ ...capable, ref: current }),
+      list: () => Effect.succeed({ ...FixtureClient.page, sandbox: current, items: [] })
+    })
+    expect(controller.snapshot().sandbox.ref).toEqual(current)
+    expect(controller.snapshot().historical).toBe(previous)
+    controller.revokeAuthority("sandbox-expired")
+    expect(controller.snapshot().historical).toBeUndefined()
+    controller.dispose()
+  })
+
   it("hides old generation data on external reset while retaining filters", async () => {
     const controller = Atoms.make(Fixtures.sandbox)
     await execute(controller.filter({ state: "Dead" }))
