@@ -18,6 +18,7 @@ describe("identity boundaries", () => {
       expect(Schema.decodeSync(OperationId)(operationId)).toBe(operationId)
     }
   )
+
   it.each([
     ["", "utf8-length", 0],
     ["x".repeat(257), "utf8-length", 257],
@@ -33,14 +34,17 @@ describe("identity boundaries", () => {
     expect(Object.keys(failure as object)).not.toContain("value")
     expect(Schema.is(OperationId)(value)).toBe(false)
   })
+
   it("preserves producer values exactly and does not narrow application IDs", () => {
     const producer = { operation: "billing.issue", slot: "email", operationId: " é " }
     expect(Schema.decodeSync(ProducerIdentity)(producer)).toEqual(producer)
     expect("é").not.toBe("é")
   })
+
   it("validates retained catalog name and version bounds", () => {
     const valid = { queue: "a".repeat(64), name: "a".repeat(128), version: 32_767 }
     expect(Schema.is(JobAddress)(valid)).toBe(true)
+
     for (const invalid of [
       { ...valid, queue: "a".repeat(65) },
       { ...valid, name: "a".repeat(129) },
@@ -53,14 +57,12 @@ describe("identity boundaries", () => {
       expect(Schema.is(JobAddress)(invalid)).toBe(false)
     }
   })
+
   it("accepts length edges for producer declaration names", () => {
-    expect(() =>
-      validateProducerDeclaration({ operation: "a", slots: ["a", "a".repeat(128)] })
-    ).not.toThrow()
-    expect(() =>
-      validateProducerDeclaration({ operation: "a".repeat(128), slots: ["a.b-0"] })
-    ).not.toThrow()
+    expect(() => validateProducerDeclaration({ operation: "a", slots: ["a", "a".repeat(128)] })).not.toThrow()
+    expect(() => validateProducerDeclaration({ operation: "a".repeat(128), slots: ["a.b-0"] })).not.toThrow()
   })
+
   it.each(["", "a".repeat(129), "A", "a_b", "é", "a\n", "0a", " a"])(
     "reports actionable operation and indexed slot diagnostics",
     (value) => {
@@ -73,6 +75,7 @@ describe("identity boundaries", () => {
           expect.fail("must reject")
         } catch (error) {
           expect(error).toBeInstanceOf(JobDeclarationError)
+
           expect(error).toMatchObject({
             field,
             value,
@@ -82,12 +85,12 @@ describe("identity boundaries", () => {
       }
     }
   )
+
   it("accepts empty assembly but rejects duplicate slots at the declaration boundary", () => {
-    expect(() =>
-      validateProducerDeclaration({ operation: "ok", slots: [] })
-    ).not.toThrow()
-    expect(() =>
-      validateProducerDeclaration({ operation: "ok", slots: ["ok", "ok"] })
-    ).toThrow(JobDeclarationError)
+    expect(() => validateProducerDeclaration({ operation: "ok", slots: [] })).not.toThrow()
+
+    expect(() => validateProducerDeclaration({ operation: "ok", slots: ["ok", "ok"] })).toThrow(
+      JobDeclarationError
+    )
   })
 })

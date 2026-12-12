@@ -1,23 +1,27 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
-import { Deferred, Effect } from "effect"
-import { TestClock } from "effect/testing"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { limits } from "@effect-jobs/playground-contracts/Sandbox"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { makeServer } from "./ReadsFixtures.js"
+import { Deferred, Effect } from "effect"
+import { TestClock } from "effect/testing"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Runtime from "../../../playground/src/features/jobs/Runtime.js"
 import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
+import { makeServer } from "./ReadsFixtures.js"
 
 const browser = () => {
   const document = Object.assign(new EventTarget(), { visibilityState: "visible" })
+
   const window = Object.assign(new EventTarget(), {
     location: { href: "http://localhost:8787/jobs" },
     history: { pushState: () => {}, replaceState: () => {}, back: () => {} }
   })
+
   vi.stubGlobal("document", document)
   vi.stubGlobal("window", window)
+
   return { document, window }
 }
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })
@@ -27,19 +31,17 @@ describe("mounted Effect Scope", () => {
     const { document, window } = browser()
     const server = makeServer()
     server.keep(50)
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const runtime = yield* Runtime.scoped(server.client, Fixtures.sandbox)
         yield* TestClock.adjust(0)
         const observed: Array<unknown> = []
+
         const unsubscribe = runtime.registry.subscribe(runtime.stateAtom, (value) => {
-          observed.push([
-            value.loading,
-            value.resultsCurrent,
-            value.connection,
-            value.notice
-          ])
+          observed.push([value.loading, value.resultsCurrent, value.connection, value.notice])
         })
+
         const initialReadCount = server.requests.length
         yield* TestClock.adjust(999)
         expect(runtime.registry.get(runtime.now)).toBe(0)
@@ -49,16 +51,20 @@ describe("mounted Effect Scope", () => {
         expect(server.requests).toHaveLength(initialReadCount)
         yield* TestClock.adjust(1)
         expect(server.requests).toHaveLength(initialReadCount + 1)
+
         for (let cycle = 2; cycle <= 20; cycle++) {
           yield* TestClock.adjust(limits.reconciliationMillis)
           expect(server.requests).toHaveLength(initialReadCount + cycle)
           expect(runtime.snapshot().pagination).toMatchObject({ total: 50, pageCount: 3 })
         }
+
         unsubscribe()
         expect(observed.length).toBeGreaterThan(0)
+
         for (const value of observed) {
           expect(value).toEqual([false, true, "connected", ""])
         }
+
         window.dispatchEvent(new Event("offline"))
         expect(runtime.snapshot().connection).toBe("stale")
         window.dispatchEvent(new Event("online"))
@@ -79,19 +85,24 @@ describe("mounted Effect Scope", () => {
     const { document, window } = browser()
     let descriptions = 0
     let interruptions = 0
+
     let enter: () => void = () => {}
+
     const entered = new Promise<void>((resolve) => {
       enter = resolve
     })
+
     const client = {
       ...FixtureClient.client,
       describe: () =>
         Effect.gen(function* () {
           ++descriptions
           enter()
+
           return yield* Effect.never
         }).pipe(Effect.ensuring(Effect.sync(() => ++interruptions)))
     }
+
     const first = Runtime.make(client, Fixtures.sandbox)
     await entered
     expect(first.reading()).toBe(true)
@@ -111,6 +122,7 @@ describe("mounted Effect Scope", () => {
   it("owns and closes the WebSocket alongside HTTP reads", async () => {
     browser()
     const sockets: Array<{ close: ReturnType<typeof vi.fn> }> = []
+
     vi.stubGlobal(
       "WebSocket",
       class extends EventTarget {
@@ -122,6 +134,7 @@ describe("mounted Effect Scope", () => {
         }
       }
     )
+
     const runtime = Runtime.make(
       FixtureClient.client,
       { ...Fixtures.sandbox, expiresAt: Date.now() + 60_000 },
@@ -129,6 +142,7 @@ describe("mounted Effect Scope", () => {
         liveUrl: "ws://synthetic.test/changes"
       }
     )
+
     await runtime.run(runtime.refresh)
     expect(sockets).toHaveLength(1)
     await runtime.dispose()
@@ -155,6 +169,7 @@ describe("mounted Effect Scope", () => {
     const entered = Deferred.makeUnsafe<void>()
     const release = Deferred.makeUnsafe<void>()
     let delayed = false
+
     const client = {
       ...server.client,
       describe: () => Effect.succeed(sandbox),
@@ -166,14 +181,17 @@ describe("mounted Effect Scope", () => {
             )
           : server.client.list(request)
     }
+
     const runtime = Runtime.make(client, sandbox, {
       liveUrl: "ws://synthetic.test/changes"
     })
+
     try {
       await runtime.run(runtime.refresh)
       const before = runtime.snapshot()
       delayed = true
       server.insertFirst()
+
       sockets[0]!.onmessage!({
         data: JSON.stringify({
           kind: "ready",
@@ -182,6 +200,7 @@ describe("mounted Effect Scope", () => {
           sequence: 1
         })
       })
+
       await Effect.runPromise(Deferred.await(entered))
       expect(runtime.snapshot().page).toBe(before.page)
       expect(runtime.snapshot().stats).toBe(before.stats)
@@ -193,9 +212,7 @@ describe("mounted Effect Scope", () => {
       await vi.waitFor(() => expect(runtime.snapshot().stats?.total).toBe(66))
       expect(runtime.snapshot().page?.items[0]?.jobId).toBe("read-job--new")
       expect(runtime.snapshot().loading).toBe(false)
-      expect(sockets[0]!.send).toHaveBeenCalledWith(
-        JSON.stringify({ kind: "ack", sequence: 1 })
-      )
+      expect(sockets[0]!.send).toHaveBeenCalledWith(JSON.stringify({ kind: "ack", sequence: 1 }))
       const oldSocket = sockets[0]!
       oldSocket.onerror!()
       expect(runtime.snapshot().connection).toBe("reconnecting")
@@ -206,6 +223,7 @@ describe("mounted Effect Scope", () => {
       expect(runtime.snapshot().stats?.total).toBe(66)
       expect(runtime.snapshot().error).toBeUndefined()
       expect(runtime.snapshot().connection).toBe("reconnecting")
+
       sockets[1]!.onmessage!({
         data: JSON.stringify({
           kind: "ready",
@@ -214,6 +232,7 @@ describe("mounted Effect Scope", () => {
           sequence: 1
         })
       })
+
       expect(runtime.snapshot().connection).toBe("connected")
       expect(runtime.snapshot().loading).toBe(false)
     } finally {
@@ -242,13 +261,12 @@ describe("mounted Effect Scope", () => {
     const release = Deferred.makeUnsafe<void>()
     let delayed = false
     let expired = false
+
     const runtime = Runtime.make(
       {
         ...server.client,
         describe: () =>
-          expired
-            ? Effect.fail(new PlaygroundError({ code: "sandbox-expired" }))
-            : Effect.succeed(sandbox),
+          expired ? Effect.fail(new PlaygroundError({ code: "sandbox-expired" })) : Effect.succeed(sandbox),
         list: (request) =>
           delayed
             ? Deferred.succeed(entered, undefined).pipe(
@@ -260,6 +278,7 @@ describe("mounted Effect Scope", () => {
       sandbox,
       { liveUrl: "ws://synthetic.test/changes" }
     )
+
     try {
       await runtime.run(runtime.refresh)
       await runtime.run(runtime.next)
@@ -269,6 +288,7 @@ describe("mounted Effect Scope", () => {
       expired = true
       const event = Object.assign(new Event("close"), { code: 4003 })
       sockets[0]!.dispatchEvent(event)
+
       expect(runtime.snapshot()).toMatchObject({
         page: undefined,
         stats: undefined,
@@ -276,6 +296,7 @@ describe("mounted Effect Scope", () => {
         pagination: { pages: [1] },
         error: "sandbox-expired"
       })
+
       sockets[0]!.onclose!({ code: 4003 })
       await Effect.runPromise(Deferred.succeed(release, undefined))
       await old

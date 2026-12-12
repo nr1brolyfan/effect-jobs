@@ -31,15 +31,15 @@ export class InvalidJobQueue extends Data.TaggedError("InvalidJobQueue")<{
  *
  * @category constructors
  */
-export const make = <const Name extends string>(
-  name: Name
-): Effect.Effect<JobQueue<Name>, InvalidJobQueue> =>
+export const make = <const Name extends string>(name: Name): Effect.Effect<JobQueue<Name>, InvalidJobQueue> =>
   Effect.gen(function* () {
     if (!Schema.is(QueueName)(name)) {
       return yield* new InvalidJobQueue({
         expected: "1–64 ASCII characters matching ^[a-z][a-z0-9.-]*$"
       })
     }
+
     const queue: JobQueue<Name> = { [JobQueueTypeId]: JobQueueTypeId, name }
+
     return Object.freeze(queue)
   })

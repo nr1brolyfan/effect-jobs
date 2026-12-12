@@ -14,17 +14,22 @@ const mf = new Miniflare(
     outboundService: () => new Response("Outbound denied", { status: 403 })
   })
 )
+
 try {
   const native = await (await mf.dispatchFetch("https://probe.invalid/native")).json()
+
   assert.deepEqual(native, {
     noActive: "transaction-required",
     commitKnowledge: "NotCommitted"
   })
+
   const wake = await (await mf.dispatchFetch("https://probe.invalid/wake")).json()
+
   assert.deepEqual(wake, {
     result: { _tag: "Idle", claimed: 0, recovered: 0 },
     alarmSet: true
   })
+
   console.log(
     JSON.stringify({
       runtime: "local-workerd",

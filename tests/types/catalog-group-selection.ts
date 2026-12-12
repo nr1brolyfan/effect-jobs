@@ -1,28 +1,27 @@
 import { Effect, Layer, Schema } from "effect"
 import * as Api from "../../src/JobApi.js"
-import * as Group from "../../src/JobGroup.js"
-import * as Worker from "../../src/JobWorker.js"
-import * as Storage from "../../src/JobStorage.js"
-import * as Queue from "../../src/JobQueue.js"
 import type { HandlerContext } from "../../src/JobContract.js"
+import * as Group from "../../src/JobGroup.js"
+import * as Queue from "../../src/JobQueue.js"
+import * as Storage from "../../src/JobStorage.js"
+import * as Worker from "../../src/JobWorker.js"
 
-const a = Effect.runSync(
-  Group.make("a", { run: { name: "a", version: 1, payload: Schema.String } })
-)
-const b = Effect.runSync(
-  Group.make("b", { run: { name: "b", version: 1, payload: Schema.String } })
-)
+const a = Effect.runSync(Group.make("a", { run: { name: "a", version: 1, payload: Schema.String } }))
+const b = Effect.runSync(Group.make("b", { run: { name: "b", version: 1, payload: Schema.String } }))
 const api = Effect.runSync(Api.make("app").pipe(Api.addGroup(a), Api.addGroup(b)))
 const options = { queues: [{ queue: Effect.runSync(Queue.make("queue")) }] }
+
 const one = Group.handlers(a, (h) =>
   h.handle("run", (input) => {
     const payload: string = input.payload
     const context: HandlerContext = input.context
     void payload
     void context
+
     return Effect.void
   })
 )
+
 const two = Group.handlers(b, (h) => h.handle("run", () => Effect.void))
 export const literalOutput: Layer.Layer<
   Group.Handlers<"a", typeof a.definitions>,
@@ -36,9 +35,7 @@ export const literalKeepsOtherGroup: Layer.Layer<
 > = incomplete
 type ExpectFalse<T extends false> = T
 export type CannotDischargeOtherGroup = ExpectFalse<
-  typeof incomplete extends Layer.Layer<unknown, unknown, Storage.JobStorage>
-    ? true
-    : false
+  typeof incomplete extends Layer.Layer<unknown, unknown, Storage.JobStorage> ? true : false
 >
 export const complete: Layer.Layer<
   Worker.JobWorker,
@@ -76,6 +73,7 @@ void Api.pick(api, [selected])
 void Api.pick(api, variableLength)
 // @ts-expect-error Alternative tuples also do not prove every listed group is selected.
 void Api.pick(api, alternativeLists)
+
 export function narrowedSelection(name: "a" | "b") {
   return name === "a" ? Api.pick(api, [name]) : Api.pick(api, [name])
 }

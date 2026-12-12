@@ -23,11 +23,13 @@ const report = () => ({
 
 test("matrix accepts only complete successful reports", () => {
   expect(() => assertComplete(report(), "/repo/")).not.toThrow()
+
   for (const status of ["pending", "skipped", "todo", "failed"]) {
     const result = report()
     result.testResults[0].assertionResults[0].status = status
     expect(() => assertComplete(result, "/repo/")).toThrow()
   }
+
   const missing = report()
   missing.testResults.pop()
   expect(() => assertComplete(missing, "/repo/")).toThrow()

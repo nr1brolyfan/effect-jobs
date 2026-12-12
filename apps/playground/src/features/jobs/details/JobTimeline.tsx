@@ -1,10 +1,10 @@
-import { Match } from "effect"
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import * as stylex from "@stylexjs/stylex"
+import { Match } from "effect"
 import { Panel, Badge } from "../../../ui/Primitives.js"
+import { styles } from "./JobTimeline.stylex.js"
 import { PropertyGrid, Absent, DetailTime } from "./PropertyGrid.js"
 import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
-import { styles } from "./JobTimeline.stylex.js"
 
 export function JobTimeline(props: { readonly detail: JobDetail }) {
   return (
@@ -14,9 +14,7 @@ export function JobTimeline(props: { readonly detail: JobDetail }) {
         items={[
           {
             label: "Provider invocations",
-            value: props.detail.provider?.invocations ?? (
-              <Absent reason="Provider evidence unavailable" />
-            )
+            value: props.detail.provider?.invocations ?? <Absent reason="Provider evidence unavailable" />
           },
           {
             label: "Provider accepted",
@@ -56,19 +54,14 @@ export function JobTimeline(props: { readonly detail: JobDetail }) {
                   items={[
                     {
                       label: "Observed",
-                      value: (
-                        <DetailTime value={item.observedAt} label="Snapshot observed" />
-                      )
+                      value: <DetailTime value={item.observedAt} label="Snapshot observed" />
                     }
                   ]}
                 />
               </li>
             )),
             Match.tag("Operator", (item) => (
-              <li
-                key={`operator:${item.requestId}:${item.action}`}
-                {...stylex.props(styles.fact)}
-              >
+              <li key={`operator:${item.requestId}:${item.action}`} {...stylex.props(styles.fact)}>
                 <strong>Operator · {item.action}</strong>
                 <PropertyGrid
                   items={[
@@ -81,12 +74,7 @@ export function JobTimeline(props: { readonly detail: JobDetail }) {
                     { label: "Request", value: item.requestId, mono: true },
                     {
                       label: "Committed",
-                      value: (
-                        <DetailTime
-                          value={item.observedAt}
-                          label="Operator action committed"
-                        />
-                      )
+                      value: <DetailTime value={item.observedAt} label="Operator action committed" />
                     }
                   ]}
                 />
@@ -94,9 +82,7 @@ export function JobTimeline(props: { readonly detail: JobDetail }) {
             )),
             Match.tag("Resolution", (item) => (
               <li key={`resolution-position:${index}`} {...stylex.props(styles.fact)}>
-                <strong>
-                  Resolution · {item.state === "InProgress" ? "In progress" : item.state}
-                </strong>
+                <strong>Resolution · {item.state === "InProgress" ? "In progress" : item.state}</strong>
                 <PropertyGrid
                   items={[
                     { label: "Kind", value: item.kind },
@@ -107,9 +93,7 @@ export function JobTimeline(props: { readonly detail: JobDetail }) {
                     },
                     {
                       label: "Recorded",
-                      value: (
-                        <DetailTime value={item.observedAt} label="Resolution recorded" />
-                      )
+                      value: <DetailTime value={item.observedAt} label="Resolution recorded" />
                     }
                   ]}
                 />

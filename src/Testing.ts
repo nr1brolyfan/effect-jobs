@@ -1,19 +1,15 @@
 /** Runner-neutral helpers for producer and worker tests. */
 import { Context, Effect, Layer, Schema } from "effect"
-import { EnqueueResult } from "./JobContract.js"
-import type {
-  EncodedJobPayload,
-  JobPayloadCodecError,
-  PreparedJob
-} from "./JobContract.js"
-import { JobEnqueue, JobPersistenceError } from "./JobEnqueue.js"
-import { JobId } from "./JobId.js"
-import { JobPolicy } from "./JobPolicy.js"
-import type { JobDefinition } from "./Job.js"
-import { decodeJobPayload } from "./JobPayloadCodec.js"
 import { NonDurableEnqueue } from "./internal/EnqueueObservation.js"
 import * as Memory from "./internal/testing/Memory.js"
 import * as StorageChecks from "./internal/testing/StorageChecks.js"
+import type { JobDefinition } from "./Job.js"
+import { EnqueueResult } from "./JobContract.js"
+import type { EncodedJobPayload, JobPayloadCodecError, PreparedJob } from "./JobContract.js"
+import { JobEnqueue, JobPersistenceError } from "./JobEnqueue.js"
+import { JobId } from "./JobId.js"
+import { decodeJobPayload } from "./JobPayloadCodec.js"
+import { JobPolicy } from "./JobPolicy.js"
 
 /**
  * Run destructive standalone enqueue and worker contract checks against a fresh,
@@ -48,17 +44,14 @@ export class EnqueueRecorder extends Context.Service<
     readonly enqueued: Effect.Effect<ReadonlyArray<RecordedEnqueue>>
     readonly enqueuedOf: <S extends Schema.Top>(
       job: JobDefinition<S>
-    ) => Effect.Effect<
-      ReadonlyArray<DecodedEnqueue<S["Type"]>>,
-      JobPayloadCodecError,
-      S["DecodingServices"]
-    >
+    ) => Effect.Effect<ReadonlyArray<DecodedEnqueue<S["Type"]>>, JobPayloadCodecError, S["DecodingServices"]>
   }
 >()("effect-jobs/testing/EnqueueRecorder") {}
 
 const JoinedEnqueue = Context.Reference("effect-jobs/testing/JoinedEnqueue", {
   defaultValue: (): boolean => false
 })
+
 const decodeId = Schema.decodeSync(JobId)
 const decodePolicy = Schema.decodeEffect(JobPolicy, { onExcessProperty: "ignore" })
 
@@ -72,18 +65,22 @@ export const withJoinedEnqueue = Effect.provideService(JoinedEnqueue, true)
 export const layer = Layer.effectContext(
   Effect.sync(() => {
     const captures: Array<Capture> = []
+
     const record = Effect.fnUntraced(function* <E, R>(
       mode: RecordedEnqueue["mode"],
       prepare: Effect.Effect<PreparedJob, E, R>
     ) {
       const joined = yield* JoinedEnqueue
+
       if (joined !== (mode === "joined")) {
         return yield* new JobPersistenceError({
           reason: joined ? "active-transaction" : "transaction-required",
           commitKnowledge: "NotCommitted"
         })
       }
+
       const { encoded, policy, ...metadata } = yield* prepare
+
       const snapshot = yield* decodePolicy(policy).pipe(
         Effect.mapError(
           () =>
@@ -93,8 +90,10 @@ export const layer = Layer.effectContext(
             })
         )
       )
+
       return yield* Effect.sync(() => {
         const jobId = decodeId(`recorded-${captures.length + 1}`)
+
         captures.push({
           request: Object.freeze({
             ...metadata,
@@ -113,21 +112,21 @@ export const layer = Layer.effectContext(
             semanticProjectionBytes: new Uint8Array(encoded.semanticProjectionBytes)
           }
         })
+
         return EnqueueResult.Inserted({ jobId })
       })
     })
+
     return Context.make(
       EnqueueRecorder,
       EnqueueRecorder.of({
         enqueued: Effect.sync(() => captures.map((capture) => capture.request)),
-        enqueuedOf: Effect.fnUntraced(function* <S extends Schema.Top>(
-          job: JobDefinition<S>
-        ) {
+        enqueuedOf: Effect.fnUntraced(function* <S extends Schema.Top>(job: JobDefinition<S>) {
           const matches = captures.filter(
             (capture) =>
-              capture.request.catalog.name === job.name &&
-              capture.request.catalog.version === job.version
+              capture.request.catalog.name === job.name && capture.request.catalog.version === job.version
           )
+
           return yield* Effect.forEach(matches, (capture) =>
             decodeJobPayload(job.payload, capture.encoded).pipe(
               Effect.map((payload) => ({ ...capture.request, payload }))

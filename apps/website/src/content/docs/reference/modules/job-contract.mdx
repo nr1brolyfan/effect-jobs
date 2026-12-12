@@ -92,9 +92,7 @@ Typed enqueue validation failure exposing only the invalid field.
 
 ```ts title="Type declaration"
 declare const InvalidJobInput_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "InvalidJobInput"
 } & Readonly<A>
@@ -110,9 +108,7 @@ Same producer tuple with different kind/version or semantic payload. Propagate t
 
 ```ts title="Type declaration"
 declare const JobIntegrityConflict_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "JobIntegrityConflict"
 } & Readonly<A>
@@ -126,9 +122,7 @@ Bounded codec failure reason without raw payload or Schema diagnostic inputs.
 
 ```ts title="Type declaration"
 declare const JobPayloadCodecError_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "JobPayloadCodecError"
 } & Readonly<A>
@@ -184,9 +178,7 @@ The persisted or proposed policy cannot support the deployment's claim budget. R
 
 ```ts title="Type declaration"
 declare const JobPolicyIncompatible_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "JobPolicyIncompatible"
 } & Readonly<A>
@@ -195,10 +187,7 @@ export declare class JobPolicyIncompatible extends JobPolicyIncompatible_base<{
   readonly reserveMillis?: number
   readonly requiredMillis?: number
 }> {
-  constructor(details?: {
-    readonly reserveMillis?: number
-    readonly requiredMillis?: number
-  })
+  constructor(details?: { readonly reserveMillis?: number; readonly requiredMillis?: number })
 }
 ```
 

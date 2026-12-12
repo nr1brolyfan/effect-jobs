@@ -2,23 +2,15 @@
  * Encodes and validates bounded canonical payloads and protected semantic projections.
  */
 import { Cause, Effect, Result, Schema, SchemaAST } from "effect"
+import { bytesEqual, canonicalBytes, checkDecodedContainers } from "./internal/codec/CanonicalJson.js"
+import { prepareProjection, project } from "./internal/codec/ProtectedProjection.js"
 import {
   JobPayloadCodecError,
   jobPayloadFormatVersion,
   maximumJobPayloadBytes,
   maximumJobSemanticProjectionBytes
 } from "./JobContract.js"
-import type {
-  JobPayloadEncoder,
-  JobPayloadDecoder,
-  EncodedJobPayload
-} from "./JobContract.js"
-import {
-  bytesEqual,
-  canonicalBytes,
-  checkDecodedContainers
-} from "./internal/codec/CanonicalJson.js"
-import { prepareProjection, project } from "./internal/codec/ProtectedProjection.js"
+import type { JobPayloadEncoder, JobPayloadDecoder, EncodedJobPayload } from "./JobContract.js"
 
 const strict = { onExcessProperty: "error" } as const
 
@@ -27,8 +19,7 @@ const prepareCodecProjection = (schema: Schema.Top) =>
     Effect.mapError(
       (issue) =>
         new JobPayloadCodecError({
-          reason:
-            issue.reason === "schema-path-too-long" ? issue.reason : "invalid-schema"
+          reason: issue.reason === "schema-path-too-long" ? issue.reason : "invalid-schema"
         })
     )
   )
@@ -60,41 +51,39 @@ const prepareCodecProjection = (schema: Schema.Top) =>
  * @see {@link decodeJobPayload} for artifact validation and domain decoding
  * @category encoding
  */
-export const encodeJobPayload: JobPayloadEncoder = Effect.fnUntraced(function* <
-  S extends Schema.Top
->(schema: S, payload: S["Type"]) {
+export const encodeJobPayload: JobPayloadEncoder = Effect.fnUntraced(function* <S extends Schema.Top>(
+  schema: S,
+  payload: S["Type"]
+) {
   const { ast, checkedUnions } = yield* prepareCodecProjection(schema)
   yield* checkDecodedContainers(payload)
   // Check own marker fields before Schema can rebuild inherited properties.
   yield* project(SchemaAST.toType(schema.ast), payload)
+
   const encoded = yield* Schema.encodeEffect(
     schema,
     strict
   )(payload).pipe(
     Effect.catchCause((cause) =>
-      Effect.failCause(
-        Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" }))
-      )
+      Effect.failCause(Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" })))
     )
   )
-  const payloadBytes = yield* canonicalBytes(
-    encoded,
-    maximumJobPayloadBytes,
-    "payload-too-large"
-  )
+
+  const payloadBytes = yield* canonicalBytes(encoded, maximumJobPayloadBytes, "payload-too-large")
   // Canonicalization can change what wire checks and union selection observe.
   const value = yield* parse(payloadBytes)
+
   yield* Schema.decodeUnknownEffect(
     Schema.make<Schema.Codec<unknown>>(ast),
     strict
   )(value).pipe(
     Effect.catchCause((cause) =>
-      Effect.failCause(
-        Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" }))
-      )
+      Effect.failCause(Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" })))
     )
   )
+
   const projection = yield* project(ast, value, checkedUnions)
+
   const semanticProjectionBytes = yield* canonicalBytes(
     projection,
     maximumJobSemanticProjectionBytes,
@@ -102,6 +91,7 @@ export const encodeJobPayload: JobPayloadEncoder = Effect.fnUntraced(function* <
     // The representation envelope is not an application-data depth level.
     -1
   )
+
   return { formatVersion: jobPayloadFormatVersion, payloadBytes, semanticProjectionBytes }
 })
 
@@ -120,11 +110,11 @@ const readArtifact = (encoded: EncodedJobPayload) =>
               ? error
               : new JobPayloadCodecError({ reason: "invalid-encoding" })
         })
+
         if (!valid) {
-          return yield* Result.fail(
-            new JobPayloadCodecError({ reason: "invalid-encoding" })
-          )
+          return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-encoding" }))
         }
+
         const payloadLength = yield* Result.try({
           try: () => encoded.payloadBytes.byteLength,
           catch: (error) =>
@@ -132,11 +122,11 @@ const readArtifact = (encoded: EncodedJobPayload) =>
               ? error
               : new JobPayloadCodecError({ reason: "invalid-encoding" })
         })
+
         if (payloadLength > maximumJobPayloadBytes) {
-          return yield* Result.fail(
-            new JobPayloadCodecError({ reason: "payload-too-large" })
-          )
+          return yield* Result.fail(new JobPayloadCodecError({ reason: "payload-too-large" }))
         }
+
         const projectionLength = yield* Result.try({
           try: () => encoded.semanticProjectionBytes.byteLength,
           catch: (error) =>
@@ -144,11 +134,11 @@ const readArtifact = (encoded: EncodedJobPayload) =>
               ? error
               : new JobPayloadCodecError({ reason: "invalid-encoding" })
         })
+
         if (projectionLength > maximumJobSemanticProjectionBytes) {
-          return yield* Result.fail(
-            new JobPayloadCodecError({ reason: "projection-too-large" })
-          )
+          return yield* Result.fail(new JobPayloadCodecError({ reason: "projection-too-large" }))
         }
+
         // Snapshot before any application service can yield or mutate retained input.
         return yield* Result.try({
           try: () => ({
@@ -166,10 +156,7 @@ const readArtifact = (encoded: EncodedJobPayload) =>
 
 const parse = (bytes: Uint8Array) =>
   Effect.try({
-    try: (): unknown =>
-      JSON.parse(
-        new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes)
-      ),
+    try: (): unknown => JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes)),
     catch: () => new JobPayloadCodecError({ reason: "invalid-encoding" })
   })
 
@@ -180,60 +167,62 @@ const parse = (bytes: Uint8Array) =>
  *
  * @category decoding
  */
-export const decodeJobPayload: JobPayloadDecoder = Effect.fnUntraced(function* <
-  S extends Schema.Top
->(schema: S, encoded: EncodedJobPayload) {
+export const decodeJobPayload: JobPayloadDecoder = Effect.fnUntraced(function* <S extends Schema.Top>(
+  schema: S,
+  encoded: EncodedJobPayload
+) {
   const snapshot = yield* readArtifact(encoded)
   const { ast, checkedUnions } = yield* prepareCodecProjection(schema)
   const value = yield* parse(snapshot.payloadBytes)
-  const payloadBytes = yield* canonicalBytes(
-    value,
-    maximumJobPayloadBytes,
-    "payload-too-large"
-  )
+  const payloadBytes = yield* canonicalBytes(value, maximumJobPayloadBytes, "payload-too-large")
   const suppliedProjection = yield* parse(snapshot.semanticProjectionBytes)
+
   const suppliedBytes = yield* canonicalBytes(
     suppliedProjection,
     maximumJobSemanticProjectionBytes,
     "projection-too-large",
     -1
   )
+
   if (
     !bytesEqual(payloadBytes, snapshot.payloadBytes) ||
     !bytesEqual(suppliedBytes, snapshot.semanticProjectionBytes)
   ) {
     return yield* new JobPayloadCodecError({ reason: "invalid-encoding" })
   }
+
   yield* Schema.decodeUnknownEffect(
     Schema.make<Schema.Codec<unknown>>(ast),
     strict
   )(value).pipe(
     Effect.catchCause((cause) =>
-      Effect.failCause(
-        Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" }))
-      )
+      Effect.failCause(Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" })))
     )
   )
+
   const projection = yield* project(ast, value, checkedUnions)
+
   const projectionBytes = yield* canonicalBytes(
     projection,
     maximumJobSemanticProjectionBytes,
     "projection-too-large",
     -1
   )
+
   if (!bytesEqual(projectionBytes, snapshot.semanticProjectionBytes)) {
     return yield* new JobPayloadCodecError({ reason: "projection-mismatch" })
   }
+
   const decoded = yield* Schema.decodeUnknownEffect(
     schema,
     strict
   )(value).pipe(
     Effect.catchCause((cause) =>
-      Effect.failCause(
-        Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" }))
-      )
+      Effect.failCause(Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" })))
     )
   )
+
   yield* checkDecodedContainers(decoded)
+
   return decoded
 })

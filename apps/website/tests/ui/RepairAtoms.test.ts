@@ -1,14 +1,11 @@
-import { describe, expect, it } from "vitest"
-import { Deferred, Effect, Fiber, Schema } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { JobRepairCommand, JobResolutionCommand } from "@effect-jobs/playground-contracts/Repairs"
+import { Deferred, Effect, Fiber, Schema } from "effect"
 import { JobId } from "effect-jobs/JobId"
-import {
-  JobRepairCommand,
-  JobResolutionCommand
-} from "@effect-jobs/playground-contracts/Repairs"
-import * as Atoms from "../../../playground/src/features/jobs/Atoms.js"
+import { describe, expect, it } from "vitest"
 import { JobsClient, type Client } from "../../../playground/src/features/jobs/Adapter.js"
+import * as Atoms from "../../../playground/src/features/jobs/Atoms.js"
 import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
 
 const problem = {
@@ -20,6 +17,7 @@ const problem = {
   outcomeKnowledge: "Unknown",
   resolution: null
 }
+
 const detail = Schema.decodeUnknownSync(JobDetail)({
   ...Fixtures.detail,
   job: { ...Fixtures.detail.job, state: "Dead" },
@@ -29,19 +27,24 @@ const detail = Schema.decodeUnknownSync(JobDetail)({
     correctedRedrive: { enabled: true, reason: null }
   }
 })
+
 const run = <A>(effect: Effect.Effect<A, never, JobsClient>, client: Client) =>
   Effect.runPromise(effect.pipe(Effect.provideService(JobsClient, client)))
+
 describe("registry-owned immutable repair uncertainty", () => {
   it("retains definitive repair identity and payload through navigation and permits only exact receipt reads", async () => {
     const state = Atoms.make({ ...Fixtures.sandbox, expiresAt: Date.now() + 60000 })
+
     const sent: (typeof JobRepairCommand.Type)[] = [],
       receipts: string[] = []
+
     const client: Client = {
       ...FixtureClient.client,
       detail: () => Effect.succeed(detail),
       repair: (command) =>
         Effect.sync(() => {
           sent.push(command)
+
           return {
             _tag: "OutcomeUnknown" as const,
             sandbox: command.sandbox,
@@ -51,11 +54,14 @@ describe("registry-owned immutable repair uncertainty", () => {
       repairReceipt: (request) =>
         Effect.sync(() => {
           receipts.push(request.requestId)
+
           return { _tag: "OutcomeUnknown" as const, ...request }
         })
     }
+
     try {
       await run(state.select(detail.job.jobId), client)
+
       const input = Schema.decodeUnknownSync(JobRepairCommand)({
         sandbox: detail.sandbox,
         requestId: "panel-placeholder",
@@ -69,14 +75,13 @@ describe("registry-owned immutable repair uncertainty", () => {
         investigation: { _tag: "AcceptDuplicateRisk", reason: "Synthetic investigation" },
         payload: { behavior: "success" }
       })
+
       await run(state.repair(input), client)
       expect(sent).toHaveLength(1)
       expect(sent[0]!.requestId).not.toBe(input.requestId)
       expect(Object.isFrozen(sent[0])).toBe(true)
       expect(Object.isFrozen(sent[0]!.sandbox)).toBe(true)
-      expect(
-        sent[0]!.action === "corrected-redrive" && Object.isFrozen(sent[0]!.payload)
-      ).toBe(true)
+      expect(sent[0]!.action === "corrected-redrive" && Object.isFrozen(sent[0]!.payload)).toBe(true)
       state.closeDetail()
       await run(state.select(detail.job.jobId), client)
       await run(state.repair({ ...input, requestId: "new-unsafe-identity" }), client)
@@ -85,20 +90,25 @@ describe("registry-owned immutable repair uncertainty", () => {
       expect(receipts).toEqual([sent[0]!.requestId])
       expect(state.snapshot().pending?.request.requestId).toBe(sent[0]!.requestId)
       const ref = { ...Fixtures.sandbox.ref, generation: 2 }
+
       await run(state.refresh, {
         ...client,
         describe: () => Effect.succeed({ ...Fixtures.sandbox, ref }),
         list: () => Effect.succeed({ ...Fixtures.page, sandbox: ref, items: [] })
       })
+
       expect(state.snapshot().pending).toBeUndefined()
+
       expect(state.snapshot().historical).toEqual({
         kind: "repair",
         request: { sandbox: detail.sandbox, requestId: sent[0]!.requestId }
       })
+
       await run(state.historicalReceipt, client)
       expect(receipts).toEqual([sent[0]!.requestId, sent[0]!.requestId])
       expect(state.snapshot().historical).toBeDefined()
       const current = state.snapshot().page
+
       await run(state.historicalReceipt, {
         ...client,
         repairReceipt: (request) =>
@@ -109,6 +119,7 @@ describe("registry-owned immutable repair uncertainty", () => {
             reason: "resolution-conflict"
           })
       })
+
       expect(state.snapshot().historical).toBeUndefined()
       expect(state.snapshot().page).toBe(current)
       expect(state.snapshot().sandbox.ref).toEqual(ref)
@@ -117,10 +128,13 @@ describe("registry-owned immutable repair uncertainty", () => {
       state.dispose()
     }
   })
+
   it("keeps resolution uncertainty distinct from a repair receipt", async () => {
     const state = Atoms.make({ ...Fixtures.sandbox, expiresAt: Date.now() + 60000 })
+
     let resolutionReads = 0,
       repairReads = 0
+
     const client: Client = {
       ...FixtureClient.client,
       detail: () => Effect.succeed(detail),
@@ -133,6 +147,7 @@ describe("registry-owned immutable repair uncertainty", () => {
       resolutionReceipt: (request) =>
         Effect.sync(() => {
           resolutionReads++
+
           return { _tag: "OutcomeUnknown" as const, ...request }
         }),
       repairReceipt: () =>
@@ -141,8 +156,10 @@ describe("registry-owned immutable repair uncertainty", () => {
           throw new Error("wrong receipt port")
         })
     }
+
     try {
       await run(state.select(detail.job.jobId), client)
+
       const command = Schema.decodeUnknownSync(JobResolutionCommand)({
         sandbox: detail.sandbox,
         requestId: "panel-resolution",
@@ -152,6 +169,7 @@ describe("registry-owned immutable repair uncertainty", () => {
         reason: "Synthetic manual closure",
         confirmUnknownOutcome: true
       })
+
       await run(state.repair(command), client)
       expect(state.snapshot().pending?.kind).toBe("resolution")
       await run(state.receipt, client)
@@ -171,6 +189,7 @@ describe("definitive repair acknowledgement read ownership", () => {
           const sandbox = { ...Fixtures.sandbox, expiresAt: Date.now() + 60000 }
           const state = Atoms.make(sandbox)
           let writes = 0
+
           try {
             await Effect.runPromise(
               Effect.gen(function* () {
@@ -178,11 +197,14 @@ describe("definitive repair acknowledgement read ownership", () => {
                 const release = yield* Deferred.make<void>()
                 let listCalls = 0
                 let sent: JobRepairCommand | JobResolutionCommand | undefined
+
                 const definitive = () => {
                   if (!sent) {
                     throw new Error("no original request")
                   }
+
                   const common = { sandbox: sent.sandbox, requestId: sent.requestId }
+
                   if (outcome === "Rejected") {
                     return kind === "repair"
                       ? {
@@ -198,14 +220,18 @@ describe("definitive repair acknowledgement read ownership", () => {
                           reason: "resolution-conflict" as const
                         }
                   }
+
                   const observedAt = detail.job.updatedAt + 1
+
                   const nextProblem = {
                     ...detail.problem!,
                     updatedAt: observedAt,
                     version: sent.expectedResolutionVersion + 1
                   }
+
                   if ("jobId" in sent) {
                     const successor = Schema.decodeSync(JobId)(`${sent.jobId}-successor`)
+
                     return {
                       ...common,
                       _tag: "Committed" as const,
@@ -224,6 +250,7 @@ describe("definitive repair acknowledgement read ownership", () => {
                       }
                     }
                   }
+
                   return {
                     ...common,
                     _tag: "Committed" as const,
@@ -240,10 +267,12 @@ describe("definitive repair acknowledgement read ownership", () => {
                     }
                   }
                 }
+
                 const send = (command: JobRepairCommand | JobResolutionCommand) =>
                   Effect.sync(() => {
                     sent = command
                     writes++
+
                     return receipt
                       ? {
                           _tag: "OutcomeUnknown" as const,
@@ -252,6 +281,7 @@ describe("definitive repair acknowledgement read ownership", () => {
                         }
                       : definitive()
                   })
+
                 const client: Client = {
                   ...FixtureClient.client,
                   describe: () => Effect.succeed(sandbox),
@@ -259,20 +289,18 @@ describe("definitive repair acknowledgement read ownership", () => {
                   list: (request) =>
                     Effect.gen(function* () {
                       const call = ++listCalls
+
                       if (call === 2) {
                         yield* Deferred.succeed(entered, undefined)
                         yield* Deferred.await(release)
                       }
+
                       return {
                         ...Fixtures.page,
                         sandbox: request.sandbox,
                         items: [detail.job],
                         filteredTotal: 21,
-                        nextCursor: request.cursor
-                          ? null
-                          : call <= 2
-                            ? "old-next"
-                            : "replacement-next"
+                        nextCursor: request.cursor ? null : call <= 2 ? "old-next" : "replacement-next"
                       }
                     }),
                   repair: (command) => send(command) as ReturnType<Client["repair"]>,
@@ -280,29 +308,36 @@ describe("definitive repair acknowledgement read ownership", () => {
                   repairReceipt: (request) =>
                     Effect.sync(() => {
                       expect(kind).toBe("repair")
+
                       expect(request).toEqual({
                         sandbox: sent!.sandbox,
                         requestId: sent!.requestId
                       })
+
                       return definitive()
                     }) as ReturnType<Client["repairReceipt"]>,
                   resolutionReceipt: (request) =>
                     Effect.sync(() => {
                       expect(kind).toBe("resolution")
+
                       expect(request).toEqual({
                         sandbox: sent!.sandbox,
                         requestId: sent!.requestId
                       })
+
                       return definitive()
                     }) as ReturnType<Client["resolutionReceipt"]>
                 }
+
                 const provide = <A>(operation: Effect.Effect<A, never, JobsClient>) =>
                   operation.pipe(Effect.provideService(JobsClient, client))
+
                 yield* provide(state.refresh)
                 yield* provide(state.select(detail.job.jobId))
                 const slow = yield* Effect.forkChild(provide(state.refresh))
                 yield* Deferred.await(entered)
                 expect(state.snapshot().loading).toBe(true)
+
                 const command =
                   kind === "repair"
                     ? Schema.decodeUnknownSync(JobRepairCommand)({
@@ -326,17 +361,18 @@ describe("definitive repair acknowledgement read ownership", () => {
                         reason: "Synthetic closure",
                         confirmUnknownOutcome: true
                       })
+
                 yield* provide(state.repair(command))
+
                 if (receipt) {
-                  expect(state.snapshot().pending?.request.requestId).toBe(
-                    sent!.requestId
-                  )
+                  expect(state.snapshot().pending?.request.requestId).toBe(sent!.requestId)
                   expect(state.snapshot().loading).toBe(true)
                   expect(listCalls).toBe(2)
                   yield* provide(state.repair(command))
                   expect(writes).toBe(1)
                   yield* provide(state.receipt)
                 }
+
                 expect(state.snapshot().loading).toBe(false)
                 expect(state.snapshot().pending).toBeUndefined()
                 expect(state.snapshot().resultsCurrent).toBe(true)

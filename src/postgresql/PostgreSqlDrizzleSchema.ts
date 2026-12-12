@@ -17,24 +17,16 @@ import {
   text,
   unique
 } from "drizzle-orm/pg-core"
-import type {
-  PgTableFn,
-  PgBuildExtraConfigColumns,
-  IndexBuilder
-} from "drizzle-orm/pg-core"
-import {
-  attemptHistoryTableName,
-  indexPrefix,
-  tables,
-  type TableOptions
-} from "./PostgreSqlSchema.js"
+import type { PgTableFn, PgBuildExtraConfigColumns, IndexBuilder } from "drizzle-orm/pg-core"
 import type { PersistedJobPolicy } from "../JobPolicy.js"
+import { attemptHistoryTableName, indexPrefix, tables, type TableOptions } from "./PostgreSqlSchema.js"
 
 const bytes = customType<{ data: Uint8Array; driverData: Buffer }>({
   dataType: () => "bytea",
   toDriver: (value) => Buffer.from(value),
   fromDriver: (value) => new Uint8Array(value)
 })
+
 const makeJobsColumns = () => ({
   id: text("id").primaryKey(),
   operation: text("operation").notNull(),
@@ -61,12 +53,11 @@ const makeJobsColumns = () => ({
   sourceJobId: text("source_job_id"),
   redriveKind: text("redrive_kind")
 })
+
 /** Actual typed required jobs columns supplied to the extraIndexes callback.
  * @category models
  */
-export type JobsIndexColumns = PgBuildExtraConfigColumns<
-  ReturnType<typeof makeJobsColumns>
->
+export type JobsIndexColumns = PgBuildExtraConfigColumns<ReturnType<typeof makeJobsColumns>>
 /** Drizzle-only additive jobs indexes. The application owns unique schema-wide
  * names and migration generation. Runtime readiness and baseline SQL are unchanged.
  * @category models
@@ -85,9 +76,12 @@ export interface Options extends TableOptions {
  */
 export const makeJobTables = (options: Options = {}) => {
   const mapping = tables(options)
+
   const table: PgTableFn<string | undefined> =
     mapping.schema === "public" ? pgTable : pgSchema(mapping.schema).table
+
   const prefix = indexPrefix(mapping)
+
   const jobs = table(mapping.jobsTable, makeJobsColumns(), (j) => [
     check(
       `${prefix}_lineage`,
@@ -137,6 +131,7 @@ export const makeJobTables = (options: Options = {}) => {
       .where(sql`${j.state} IN ('Completed','Dead')`),
     ...(options.extraIndexes?.(j) ?? [])
   ])
+
   const payloads = table(
     mapping.payloadsTable,
     {
@@ -158,6 +153,7 @@ export const makeJobTables = (options: Options = {}) => {
       )
     ]
   )
+
   return Object.freeze({ mapping, jobs, payloads })
 }
 
@@ -167,8 +163,10 @@ export const makeJobTables = (options: Options = {}) => {
  */
 export const makeAttemptHistoryTable = (jobTables: ReturnType<typeof makeJobTables>) => {
   const { mapping, jobs } = jobTables
+
   const table: PgTableFn<string | undefined> =
     mapping.schema === "public" ? pgTable : pgSchema(mapping.schema).table
+
   return table(
     attemptHistoryTableName(mapping),
     {
@@ -189,11 +187,7 @@ export const makeAttemptHistoryTable = (jobTables: ReturnType<typeof makeJobTabl
         name: `${indexPrefix(mapping)}_attempt_pk`,
         columns: [h.jobId, h.lifecycleVersion]
       }),
-      index(`${indexPrefix(mapping)}_attempt_exp`).on(
-        h.expiresAt,
-        h.jobId,
-        h.lifecycleVersion
-      )
+      index(`${indexPrefix(mapping)}_attempt_exp`).on(h.expiresAt, h.jobId, h.lifecycleVersion)
     ]
   )
 }

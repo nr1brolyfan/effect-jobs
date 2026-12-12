@@ -9,10 +9,13 @@ export const classifyInvoiceQueryFailure = (cause: unknown) => {
   if (!Cause.isCause(cause) || cause.reasons.length !== 1) {
     return "unclassified"
   }
+
   const [reason] = cause.reasons
+
   if (!reason || !Cause.isFailReason(reason) || !isSqlError(reason.error)) {
     return "unclassified"
   }
+
   return Match.value(reason.error.reason).pipe(
     Match.tag(
       "AuthenticationError",

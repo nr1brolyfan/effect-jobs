@@ -84,9 +84,7 @@ Inspection failed without exposing raw storage errors or input values.
 
 ```ts title="Type declaration"
 declare const FlowProgressReadError_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "FlowProgressReadError"
 } & Readonly<A>
@@ -155,20 +153,14 @@ Rejected declaration, without input values or Schema diagnostic data.
 
 ```ts title="Type declaration"
 declare const InvalidFlowDefinition_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "InvalidFlowDefinition"
 } & Readonly<A>
 
 export declare class InvalidFlowDefinition extends InvalidFlowDefinition_base<{
   readonly reason:
-    | "invalid-declaration"
-    | "too-many-aliases"
-    | "nested-flow"
-    | "unsupported-schema"
-    | "conflicting-result"
+    "invalid-declaration" | "too-many-aliases" | "nested-flow" | "unsupported-schema" | "conflicting-result"
   readonly alias?: string
 }> {}
 ```

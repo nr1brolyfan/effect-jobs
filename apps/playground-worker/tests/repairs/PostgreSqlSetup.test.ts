@@ -14,36 +14,40 @@ for (const failure of ["none", "backfill", "migration"]) {
     let inTransaction = false
     let transactionCalls = 0
     const stop = new Error(failure === "none" ? "setup observed" : `${failure} failed`)
+
     // The fixture deliberately has no pool/jobs API: stop after setup.
     const client = {
       unsafe: (sql: string) =>
         Effect.suspend(() => {
           statements.push(sql)
+
           if (sql === "SHOW server_version") {
             return Effect.succeed([{ server_version: "16.15" }])
           }
+
           if (migrations.some((migration) => migrationCommand(migration.sql) === sql)) {
             assert.ok(inTransaction)
             assert.equal(sql, migrationCommand(migrations[statements.length - 3]!.sql))
-            return failure === "migration" && statements.length === 4
-              ? Effect.die(stop)
-              : Effect.succeed([])
+
+            return failure === "migration" && statements.length === 4 ? Effect.die(stop) : Effect.succeed([])
           }
+
           if (sql.includes(`FROM "${schema}"."associations" a`)) {
             assert.ok(inTransaction)
             assert.ok(sql.includes("syntheticTenant"))
             assert.ok(sql.includes("FOR UPDATE OF a,j"))
+
             assert.deepEqual(
               statements.slice(2, -1),
               migrations.map((m) => migrationCommand(m.sql))
             )
+
             return failure === "backfill" ? Effect.die(stop) : Effect.succeed([])
           }
-          assert.ok(
-            sql === `CREATE SCHEMA "${schema}"` ||
-              sql === `DROP SCHEMA "${schema}" CASCADE`
-          )
+
+          assert.ok(sql === `CREATE SCHEMA "${schema}"` || sql === `DROP SCHEMA "${schema}" CASCADE`)
           assert.equal(inTransaction, false)
+
           return Effect.succeed([])
         }),
       withTransaction: <A, E, R>(operation: Effect.Effect<A, E, R>) =>
@@ -59,6 +63,7 @@ for (const failure of ["none", "backfill", "migration"]) {
             })
         ).pipe(Effect.flatMap(() => Effect.die(stop)))
     } as unknown as Parameters<typeof qualify>[0]
+
     const exit = await Effect.runPromise(Effect.exit(qualify(client, schema)))
     assert.ok(Exit.isFailure(exit))
     assert.equal(Cause.squash(exit.cause), stop)
@@ -77,6 +82,7 @@ CREATE TABLE sample (value text);
 INSERT INTO sample VALUES ('quote''; backslash\\;'), ($text$dollar;value$text$);
 /* nested /* comment ; */ with $repair_sql_$ */
 DO $nested$ BEGIN RAISE NOTICE 'semicolon;'; END $nested$;`
+
   for (const original of [
     sql,
     ...Registry.migrations("repair_qualification_abcdef123456").map((m) => m.sql)
@@ -85,6 +91,7 @@ DO $nested$ BEGIN RAISE NOTICE 'semicolon;'; END $nested$;`
       /^DO (\$repair_block_*\$) BEGIN EXECUTE (\$repair_sql_*\$)([\s\S]*)\2; END \1 LANGUAGE plpgsql;$/u.exec(
         migrationCommand(original)
       )
+
     assert.ok(match)
     assert.equal(match[3], original)
     assert.ok(!original.includes(match[1]!))

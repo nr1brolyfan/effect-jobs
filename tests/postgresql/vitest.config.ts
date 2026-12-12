@@ -13,5 +13,8 @@ export default defineConfig({
       "drizzle-orm": require.resolve("drizzle-orm")
     }
   },
-  test: { include: ["tests/postgresql/**/*.test.ts"] }
+  test: {
+    pool: process.versions.bun ? "threads" : "forks",
+    include: ["tests/postgresql/**/*.test.ts"]
+  }
 })

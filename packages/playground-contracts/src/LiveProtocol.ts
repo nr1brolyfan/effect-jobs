@@ -6,9 +6,7 @@ export const Signal = Schema.Struct({
   kind: Schema.Literals(["ready", "invalidate"]),
   sandbox: SandboxRef,
   reason: Schema.Literals(["jobs-changed", "reconcile"]),
-  sequence: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }))
-  )
+  sequence: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })))
 })
 export const Ack = Schema.Struct({
   kind: Schema.Literal("ack"),

@@ -1,9 +1,9 @@
 /** Ambient transaction-only manual operators. Applications own authority and receipts. */
 import { Context, Data, Schema } from "effect"
 import type { Effect } from "effect"
-import type { JobPersistenceError } from "./JobEnqueue.js"
 import type { JobDefinition } from "./Job.js"
 import type { JobIntegrityConflict, JobPayloadCodecError } from "./JobContract.js"
+import type { JobPersistenceError } from "./JobEnqueue.js"
 import { JobId } from "./JobId.js"
 import { ProducerIdentity } from "./JobIdentity.js"
 import { Counter, JobSnapshot, JobState } from "./JobLifecycle.js"
@@ -47,9 +47,7 @@ export const JobLineage = Schema.Struct({
 }).pipe(
   Schema.check(
     Schema.makeFilter(
-      (lineage) =>
-        lineage.sourceJobId === null ||
-        lineage.sourceJobId === lineage.originalSourceJobId
+      (lineage) => lineage.sourceJobId === null || lineage.sourceJobId === lineage.originalSourceJobId
     )
   )
 )
@@ -111,7 +109,6 @@ export interface JobOperatorsService<E = never, R = never> {
   >
 }
 /** Trusted application composition, not caller authentication. @category services */
-export class JobOperators extends Context.Service<
-  JobOperators,
-  JobOperatorsService<JobPersistenceError>
->()("effect-jobs/JobOperators") {}
+export class JobOperators extends Context.Service<JobOperators, JobOperatorsService<JobPersistenceError>>()(
+  "effect-jobs/JobOperators"
+) {}

@@ -24,11 +24,7 @@ export class PostgreSqlFailure extends Data.TaggedError("PostgreSqlFailure")<{
       }
     | {
         readonly reason: "missing-required-constraint"
-        readonly check:
-          | "job-keys"
-          | "payload-key-and-cascade"
-          | "operator-lineage-and-state"
-          | "flow"
+        readonly check: "job-keys" | "payload-key-and-cascade" | "operator-lineage-and-state" | "flow"
       }
     | {
         readonly reason: "missing-required-index"
@@ -47,11 +43,7 @@ export class PostgreSqlFailure extends Data.TaggedError("PostgreSqlFailure")<{
  * @category errors
  */
 export class PostgreSqlInvalidHandle extends Data.TaggedError("PostgreSqlInvalidHandle")<{
-  readonly reason:
-    | "foreign-source"
-    | "unqualified-handle"
-    | "inactive-handle"
-    | "active-transaction"
+  readonly reason: "foreign-source" | "unqualified-handle" | "inactive-handle" | "active-transaction"
 }> {}
 /**
  * Sanitized persistence failure or rejected transaction handle.
@@ -102,7 +94,6 @@ export interface ApplicationAdapter {
  *
  * @category services
  */
-export class PostgreSqlApplication extends Context.Service<
-  PostgreSqlApplication,
-  ApplicationAdapter
->()("effect-jobs/PostgreSqlApplication") {}
+export class PostgreSqlApplication extends Context.Service<PostgreSqlApplication, ApplicationAdapter>()(
+  "effect-jobs/PostgreSqlApplication"
+) {}

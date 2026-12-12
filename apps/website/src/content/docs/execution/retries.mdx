@@ -48,11 +48,7 @@ The example treats a missing cutoff as an unrestricted cutoff under the retry
 policy. It validates a supplied epoch value before constructing a `DateTime.Utc`
 and chooses `Isolate` for invalid provider data.
 
-<CodeExample
-  sourcePath="ReportWorkflow.ts"
-  region="shared-failure-policy"
-  role="Consumer"
-/>
+<CodeExample sourcePath="ReportWorkflow.ts" region="shared-failure-policy" role="Consumer" />
 
 ## Store the policy once
 
@@ -72,11 +68,7 @@ field on the retry description. Three includes the first finalized attempt and
 allows at most two scheduled retries. Expired-lease recovery can invoke the handler
 again without consuming a finalized attempt.
 
-<CodeExample
-  sourcePath="ReportWorkflow.ts"
-  region="finalized-attempt-limit"
-  role="Producer"
-/>
+<CodeExample sourcePath="ReportWorkflow.ts" region="finalized-attempt-limit" role="Producer" />
 
 Use `JobRetryPolicy.none` for a single finalized attempt and no scheduled retries.
 Expired leases still follow `maxStalledCount`.

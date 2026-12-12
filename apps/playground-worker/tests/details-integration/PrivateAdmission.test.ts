@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest"
-import { Effect, Layer } from "effect"
-import { Application } from "../../src/server/Services.js"
 import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
-import * as Http from "../../src/server/HttpApplication.js"
+import { Effect, Layer } from "effect"
+import { describe, expect, it } from "vitest"
 import { LocalPrivate } from "../../src/persistence/authority/PrivateMode.js"
+import * as Http from "../../src/server/HttpApplication.js"
+import { Application } from "../../src/server/Services.js"
 
 // Every unimplemented service operation fails loudly if disabled admission calls it.
 describe("trusted private admission", () => {
@@ -36,6 +36,7 @@ describe("trusted private admission", () => {
             },
             body: '{"trusted":true}'
           })
+
           const response = await Effect.runPromise(
             Http.handle(request, "http://127.0.0.1:9123", () => true, true).pipe(
               Effect.provideService(LocalPrivate, enabled === true),
@@ -48,6 +49,7 @@ describe("trusted private admission", () => {
               )
             )
           )
+
           expect(response.status).toBe(404)
           expect(await response.json()).toEqual({ code: "not-found" })
         }

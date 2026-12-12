@@ -1,7 +1,4 @@
 {
   "extends": "../../../tsconfig.json",
-  "include": [
-    "./Focus.render.tsx",
-    "../../../../playground/src/features/jobs/details/JobDetailsDrawer.tsx"
-  ]
+  "include": ["./Focus.render.tsx", "../../../../playground/src/features/jobs/details/JobDetailsDrawer.tsx"]
 }

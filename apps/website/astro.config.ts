@@ -1,9 +1,9 @@
-import { defineConfig } from "astro/config"
 import react from "@astrojs/react"
-import type { Plugin } from "vite"
-import { unplugin as stylex } from "@stylexjs/unplugin"
-import starlight from "@astrojs/starlight"
 import sitemap from "@astrojs/sitemap"
+import starlight from "@astrojs/starlight"
+import { unplugin as stylex } from "@stylexjs/unplugin"
+import { defineConfig } from "astro/config"
+import type { Plugin } from "vite"
 import { productionAssets } from "./hosting/Assets.js"
 
 // Astro emits shared illustration CSS during prerender. Running extraction again
@@ -16,13 +16,16 @@ const extraction: Plugin = stylex.vite({
   unstable_moduleResolution: { type: "commonJS", rootDir: import.meta.dirname },
   cssInjectionTarget: (file: string) => /\/Playback\.[^/]+\.css$/.test(file)
 })
+
 const generateBundle = extraction.generateBundle
 const writeBundle = extraction.writeBundle
+
 extraction.generateBundle = function (options, bundle, isWrite) {
   if (this.environment.name === "prerender" && typeof generateBundle === "function") {
     return generateBundle.call(this, options, bundle, isWrite)
   }
 }
+
 extraction.writeBundle = function (options, bundle) {
   if (this.environment.name === "prerender" && typeof writeBundle === "function") {
     return writeBundle.call(this, options, bundle)
@@ -52,11 +55,11 @@ export default defineConfig({
     {
       name: "docs-preview-prefetch",
       hooks: {
-        "astro:config:setup": ({ command, updateConfig }) => {
+        "astro:config:setup": (setup) => {
           // Rendering a prefetched page can collect new StyleX rules and trigger
           // a dev-server reload while the pointer is still over the link.
-          if (command === "dev") {
-            updateConfig({ prefetch: false })
+          if (setup.command === "dev") {
+            setup.updateConfig({ prefetch: false })
           }
         }
       }
@@ -79,8 +82,7 @@ export default defineConfig({
           // Frames adds the 1px border to this inner radius: 9px outer panel.
           borderRadius: "8px",
           codeBackground: "#1c1c20",
-          codeFontFamily:
-            'ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace',
+          codeFontFamily: 'ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace',
           codeFontSize: "14px",
           codeLineHeight: "1.7",
           codePaddingBlock: "22px",

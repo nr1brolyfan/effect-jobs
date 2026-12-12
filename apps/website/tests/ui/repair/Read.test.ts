@@ -1,12 +1,11 @@
-import { describe, expect, it } from "vitest"
-import { Effect, Exit, Schema } from "effect"
 import { Cursor } from "@effect-jobs/playground-contracts/Jobs"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Effect, Exit, Schema } from "effect"
+import { describe, expect, it } from "vitest"
+import * as Definitions from "../../../../playground-worker/src/scenarios/Definitions.js"
 import * as Codec from "../../../../playground-worker/src/server/read/CursorCodec.js"
 import * as Read from "../../../../playground-worker/src/server/read/PostgreSqlRead.js"
 import * as Fixture from "../../../../playground-worker/tests/repairs/Fixtures.js"
-
-import * as Definitions from "../../../../playground-worker/src/scenarios/Definitions.js"
 import { definitions } from "../../../../playground-worker/tests/scenarios/Setup.js"
 
 const access = {
@@ -22,12 +21,14 @@ const access = {
     }
   }
 }
+
 const mapping = {
   schema: "repair_test",
   jobsTable: "jobs",
   sandboxesTable: "sandboxes",
   associationsTable: "sandbox_jobs"
 }
+
 const make = async () => {
   const key = await crypto.subtle.importKey(
     "raw",
@@ -36,8 +37,10 @@ const make = async () => {
     false,
     ["sign", "verify"]
   )
+
   const codec = Codec.make(key)
   const calls: Array<{ readonly text: string; readonly values: readonly unknown[] }> = []
+
   const rows = [
     {
       status: "ok",
@@ -61,6 +64,7 @@ const make = async () => {
       attentionStats: { Open: 7, InProgress: 0, Resolved: 0, needsAttention: 7 }
     }
   ]
+
   const service = await Effect.runPromise(
     Read.make(mapping).pipe(
       Effect.provideService(Definitions.Definitions, definitions),
@@ -69,17 +73,20 @@ const make = async () => {
         execute: (query) =>
           Effect.sync(() => {
             calls.push(query)
+
             return rows
           })
       })
     )
   )
+
   return { service, codec, calls }
 }
 
 describe("scoped authenticated read positions", () => {
   it("rejects changed signatures and preserves v2 purpose", async () => {
     const { codec } = await make()
+
     const cursor = await Effect.runPromise(
       codec.encode({
         version: 2,
@@ -89,20 +96,26 @@ describe("scoped authenticated read positions", () => {
         after: "fact-1"
       })
     )
+
     expect(await Effect.runPromise(codec.decode(cursor))).toMatchObject({
       view: "history",
       jobId: Fixture.sourceId
     })
+
     const parts = cursor.split(".")
+
     const changed = Schema.decodeSync(Cursor)(
       `${parts[0]}.${parts[1]![0] === "A" ? "B" : "A"}${parts[1]!.slice(1)}`
     )
+
     expect(Exit.isFailure(await Effect.runPromiseExit(codec.decode(changed)))).toBe(true)
   })
+
   it.each(["jobs", "history", "related"] as const)(
     "rejects %s cursor in problem paging before querying",
     async (view) => {
       const { codec, service, calls } = await make()
+
       const cursor = await Effect.runPromise(
         codec.encode(
           view === "jobs"
@@ -116,6 +129,7 @@ describe("scoped authenticated read positions", () => {
               }
         )
       )
+
       expect(
         Exit.isFailure(
           await Effect.runPromiseExit(
@@ -128,11 +142,14 @@ describe("scoped authenticated read positions", () => {
           )
         )
       ).toBe(true)
+
       expect(calls).toEqual([])
     }
   )
+
   it("binds resolution filters, generation and related job identity", async () => {
     const { codec, service, calls } = await make()
+
     const cursor = await Effect.runPromise(
       codec.encode({
         version: 2,
@@ -142,6 +159,7 @@ describe("scoped authenticated read positions", () => {
         after: "root-a"
       })
     )
+
     expect(
       Exit.isFailure(
         await Effect.runPromiseExit(
@@ -154,6 +172,7 @@ describe("scoped authenticated read positions", () => {
         )
       )
     ).toBe(true)
+
     const related = await Effect.runPromise(
       codec.encode({
         version: 2,
@@ -163,6 +182,7 @@ describe("scoped authenticated read positions", () => {
         after: "member-a"
       })
     )
+
     expect(
       Exit.isFailure(
         await Effect.runPromiseExit(
@@ -175,20 +195,27 @@ describe("scoped authenticated read positions", () => {
         )
       )
     ).toBe(true)
+
     const current = { ...Fixture.ref, generation: 2 }
+
     const request = {
       sandbox: current,
       filters: { resolution: "Open" },
       limit: 25
     } as const
+
     const currentAccess = { sandbox: { ...access.sandbox, ref: current } }
+
     expect(await Effect.runPromiseExit(service.problems(access, request))).toEqual(
       Exit.fail(new PlaygroundError({ code: "stale-generation" }))
     )
-    expect(
-      await Effect.runPromiseExit(service.problems(currentAccess, { ...request, cursor }))
-    ).toEqual(Exit.fail(new PlaygroundError({ code: "invalid-request" })))
+
+    expect(await Effect.runPromiseExit(service.problems(currentAccess, { ...request, cursor }))).toEqual(
+      Exit.fail(new PlaygroundError({ code: "invalid-request" }))
+    )
+
     expect(calls).toEqual([])
+
     const currentCursor = await Effect.runPromise(
       codec.encode({
         version: 2,
@@ -198,16 +225,21 @@ describe("scoped authenticated read positions", () => {
         after: "root-a"
       })
     )
+
     const page = await Effect.runPromise(
       service.problems(currentAccess, { ...request, cursor: currentCursor })
     )
+
     expect(page.sandbox).toEqual(current)
+
     expect(calls.map((call) => call.values)).toEqual([
       [current.sandboxId, current.generation, null, null, "Open", false, "root-a", 26]
     ])
   })
+
   it("returns tombstones separately from lifecycle counts and preserves filteredTotal", async () => {
     const { service, calls } = await make()
+
     const page = await Effect.runPromise(
       service.problems(access, {
         sandbox: Fixture.ref,
@@ -215,19 +247,11 @@ describe("scoped authenticated read positions", () => {
         limit: 25
       })
     )
+
     expect(page.items[0]?.representative).toBeNull()
     expect(page.filteredTotal).toBe(7)
     expect(page.stats.total).toBe(0)
     expect(page.attentionStats.needsAttention).toBe(7)
-    expect(calls[0]?.values).toEqual([
-      Fixture.ref.sandboxId,
-      1,
-      null,
-      null,
-      "Open",
-      true,
-      null,
-      26
-    ])
+    expect(calls[0]?.values).toEqual([Fixture.ref.sandboxId, 1, null, null, "Open", true, null, 26])
   })
 })

@@ -1,11 +1,11 @@
-import { definitions, runPromise } from "../scenarios/Setup.js"
-import { describe, expect, it } from "vitest"
+import * as Crypto from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
 import { Effect, Exit, Schema } from "effect"
 import * as Codec from "effect-jobs/JobPayloadCodec"
-import * as Crypto from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
+import { describe, expect, it } from "vitest"
+import * as Diff from "../../../playground/src/features/jobs/repair/PayloadDiff.js"
 import * as Source from "../../src/persistence/commands/RepairSource.js"
 import * as Projection from "../../src/server/read/JobDetailsProjection.js"
-import * as Diff from "../../../playground/src/features/jobs/repair/PayloadDiff.js"
+import { definitions, runPromise } from "../scenarios/Setup.js"
 import * as Fixture from "./Fixtures.js"
 
 describe("authenticated synthetic document correction", () => {
@@ -17,12 +17,11 @@ describe("authenticated synthetic document correction", () => {
           tenant: "demo-tenant-a",
           note: "before"
         }
+
         const original = { ...Fixture.payload, document }
-        const artifact = yield* Codec.encodeJobPayload(
-          definitions.SyntheticExportPayload,
-          original
-        )
+        const artifact = yield* Codec.encodeJobPayload(definitions.SyntheticExportPayload, original)
         const bytes = new Uint8Array(artifact.payloadBytes)
+
         const row = {
           ...Fixture.sourceRow,
           queue: definitions.catalogFor(definitions.SyntheticDocumentExport).queue,
@@ -33,34 +32,35 @@ describe("authenticated synthetic document correction", () => {
           projection: artifact.semanticProjectionBytes,
           relations: { ...Fixture.sourceRow.relations, syntheticTenant: original.tenant }
         }
+
         const changed = {
           ...original,
           behavior: "success" as const,
           document: { ...document, note: "after" }
         }
-        const wire = yield* Schema.encodeEffect(definitions.SyntheticExportPayload)(
-          changed
-        )
+
+        const wire = yield* Schema.encodeEffect(definitions.SyntheticExportPayload)(changed)
         const prepared = yield* Source.replacement(row, Fixture.ref, wire)
         expect(prepared._tag).toBe("Synthetic")
         expect(prepared.payload).toEqual(changed)
+
         expect(prepared.changes).toEqual([
           { kind: "Changed", path: "/behavior" },
           { kind: "Changed", path: "/document/note" }
         ])
+
         const stored = JSON.parse(new TextDecoder().decode(bytes))
         expect(wire.document.fingerprint).not.toBe(stored.document.fingerprint)
         expect(wire.document.nonce).not.toEqual(stored.document.nonce)
         expect(bytes).toEqual(artifact.payloadBytes)
+
         for (const invalid of [
           changed, // Plaintext command input is never accepted.
           {
             ...wire,
             document: {
               ...wire.document,
-              ciphertext: wire.document.ciphertext.map((byte, i) =>
-                i === 0 ? byte ^ 1 : byte
-              )
+              ciphertext: wire.document.ciphertext.map((byte, i) => (i === 0 ? byte ^ 1 : byte))
             }
           },
           { ...wire, document: { ...wire.document, fingerprint: "0".repeat(64) } },
@@ -68,20 +68,18 @@ describe("authenticated synthetic document correction", () => {
           { ...wire, tenant: "demo-tenant-b" },
           { ...wire, policy: {} }
         ]) {
-          expect(
-            Exit.isFailure(
-              yield* Effect.exit(Source.replacement(row, Fixture.ref, invalid))
-            )
-          ).toBe(true)
+          expect(Exit.isFailure(yield* Effect.exit(Source.replacement(row, Fixture.ref, invalid)))).toBe(true)
         }
-        const mismatched = yield* Schema.encodeEffect(definitions.SyntheticExportPayload)(
-          { ...changed, document: { ...document, tenant: "demo-tenant-b" } }
+
+        const mismatched = yield* Schema.encodeEffect(definitions.SyntheticExportPayload)({
+          ...changed,
+          document: { ...document, tenant: "demo-tenant-b" }
+        })
+
+        expect(Exit.isFailure(yield* Effect.exit(Source.replacement(row, Fixture.ref, mismatched)))).toBe(
+          true
         )
-        expect(
-          Exit.isFailure(
-            yield* Effect.exit(Source.replacement(row, Fixture.ref, mismatched))
-          )
-        ).toBe(true)
+
         expect(
           Exit.isFailure(
             yield* Effect.exit(
@@ -96,6 +94,7 @@ describe("authenticated synthetic document correction", () => {
             )
           )
         ).toBe(true)
+
         const detail = {
           ...Fixture.detail,
           job: {
@@ -103,13 +102,15 @@ describe("authenticated synthetic document correction", () => {
             catalog: definitions.catalogFor(definitions.SyntheticDocumentExport)
           }
         }
+
         const view = yield* Projection.payload(detail, row, definitions)
         expect(view._tag).toBe("Available")
         expect(JSON.stringify(view)).not.toContain('"note"')
+
         expect(
-          Projection.eligibility(detail, detail.problem, view, definitions)
-            .correctedRedrive.enabled
+          Projection.eligibility(detail, detail.problem, view, definitions).correctedRedrive.enabled
         ).toBe(true)
+
         expect(
           Projection.eligibility(
             detail,
@@ -121,9 +122,11 @@ describe("authenticated synthetic document correction", () => {
             definitions
           ).correctedRedrive.enabled
         ).toBe(false)
+
         const full = { ...detail, payload: view }
         const editor = JSON.stringify(changed)
         expect(Diff.parseReplacement(full, editor).valid).toBe(false)
+
         expect(Diff.parseReplacement(full, editor, document)).toMatchObject({
           valid: true,
           changes: [
@@ -131,6 +134,7 @@ describe("authenticated synthetic document correction", () => {
             { kind: "Changed", path: "/document/note" }
           ]
         })
+
         for (const bad of [
           { ...changed, document: { ...document, note: "x".repeat(257) } },
           { ...changed, document: { ...document, tenant: "demo-tenant-b" } },
@@ -141,17 +145,12 @@ describe("authenticated synthetic document correction", () => {
             document: { ...document, tenant: "demo-tenant-b" }
           }
         ]) {
-          expect(Diff.parseReplacement(full, JSON.stringify(bad), document).valid).toBe(
-            false
-          )
+          expect(Diff.parseReplacement(full, JSON.stringify(bad), document).valid).toBe(false)
         }
+
         expect(
-          Projection.eligibility(
-            { job: { ...detail.job, state: "Active" } },
-            null,
-            view,
-            definitions
-          ).correctedRedrive.enabled
+          Projection.eligibility({ job: { ...detail.job, state: "Active" } }, null, view, definitions)
+            .correctedRedrive.enabled
         ).toBe(false)
       })
     )

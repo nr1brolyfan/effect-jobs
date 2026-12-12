@@ -1,9 +1,9 @@
-import { tmpdir } from "node:os"
 // Public installed consumer, separate from source and optional PG evidence.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fences, jobDefinition } from "../tests/docs/readme/Visible.mjs"
 
@@ -34,24 +34,10 @@ writeFileSync(
     }
   })
 )
-run("install", "npm", [
-  "install",
-  "--strict-peer-deps",
-  "--ignore-scripts",
-  "--no-audit",
-  "--no-fund"
-])
-run("frozen-install", "npm", [
-  "ci",
-  "--strict-peer-deps",
-  "--ignore-scripts",
-  "--no-audit",
-  "--no-fund"
-])
+run("install", "npm", ["install", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"])
+run("frozen-install", "npm", ["ci", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"])
 run("tree", "npm", ["ls", "--all"])
-const manifest = JSON.parse(
-  readFileSync(join(consumer, "node_modules/effect-jobs/package.json"), "utf8")
-)
+const manifest = JSON.parse(readFileSync(join(consumer, "node_modules/effect-jobs/package.json"), "utf8"))
 assert.deepEqual(manifest, JSON.parse(readFileSync(join(root, "package.json"), "utf8")))
 const imports = Object.keys(manifest.exports)
   .filter((key) => key !== "./PostgreSqlDrizzleSchema")
@@ -85,10 +71,10 @@ assert.equal(started, 0)
 console.log("all non-Drizzle public imports without optional peers: zero import timers; private deep imports rejected; PASS")
 `
 )
-const smoke = readFileSync(
-  join(root, "tests/core/codec/portable-smoke.mjs"),
-  "utf8"
-).replace(/"\.\.\/\.\.\/\.\.\/dist\/([^"/]+)\.js"/g, '"effect-jobs/$1"')
+const smoke = readFileSync(join(root, "tests/core/codec/portable-smoke.mjs"), "utf8").replace(
+  /"\.\.\/\.\.\/\.\.\/dist\/([^"/]+)\.js"/g,
+  '"effect-jobs/$1"'
+)
 writeFileSync(join(consumer, "codec.mjs"), smoke)
 writeFileSync(
   join(consumer, "testing.mjs"),
@@ -139,12 +125,9 @@ writeFileSync(
       docsTypecheck: "PASS skipLibCheck:false",
       testing:
         "recorder assertions and standalone delayed enqueue/drain without pg, Drizzle or Vitest Node+Bun PASS",
-      worker:
-        "public installed execution/scoped shutdown/span and metric privacy PASS Node+Bun",
-      inertness:
-        "zero timer calls; optional pg/drizzle absent; production source has no environment reads",
-      codec:
-        "public installed protected Union/fractional projection/roundtrip/tamper rejection Node+Bun PASS"
+      worker: "public installed execution/scoped shutdown/span and metric privacy PASS Node+Bun",
+      inertness: "zero timer calls; optional pg/drizzle absent; production source has no environment reads",
+      codec: "public installed protected Union/fractional projection/roundtrip/tamper rejection Node+Bun PASS"
     },
     null,
     2

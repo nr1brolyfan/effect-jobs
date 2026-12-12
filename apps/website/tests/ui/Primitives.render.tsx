@@ -1,7 +1,9 @@
 import "../../../playground/src/styles/Jobs.css"
+import { useRef, useState } from "react"
 // Synthetic component fixture; no API, identity, or private data.
 import { createRoot } from "react-dom/client"
-import { useRef, useState } from "react"
+import { Pagination } from "../../../playground/src/ui/Pagination.js"
+import * as Popover from "../../../playground/src/ui/Popover.js"
 import {
   Button,
   Panel,
@@ -10,8 +12,6 @@ import {
   TabsTab,
   TabsPanel
 } from "../../../playground/src/ui/Primitives.js"
-import * as Popover from "../../../playground/src/ui/Popover.js"
-import { Pagination } from "../../../playground/src/ui/Pagination.js"
 
 function Fixture() {
   const button = useRef<HTMLButtonElement>(null)
@@ -27,6 +27,7 @@ function Fixture() {
   const [current, setCurrent] = useState(2)
   const [loading, setLoading] = useState(false)
   const [lastAction, setLastAction] = useState("none")
+
   return (
     <Panel ref={panel} aria-label="Primitive fixture">
       <h1>Shared job controls</h1>
@@ -106,15 +107,12 @@ function Fixture() {
           <Popover.Positioner>
             <Popover.Popup ref={popup}>
               <Popover.Title>Timestamp details</Popover.Title>
-              <Popover.Description>
-                Local and UTC timestamp, synthetic fixture.
-              </Popover.Description>
+              <Popover.Description>Local and UTC timestamp, synthetic fixture.</Popover.Description>
               <p>2026-10-12 16:00:01 Europe/Warsaw · UTC 14:00:01</p>
               <Popover.Close
                 onClick={() =>
                   setLastAction(
-                    trigger.current?.tagName === "BUTTON" &&
-                      popup.current?.tagName === "DIV"
+                    trigger.current?.tagName === "BUTTON" && popup.current?.tagName === "DIV"
                       ? "popover refs passed"
                       : "popover refs failed"
                   )
@@ -169,7 +167,9 @@ function Fixture() {
     </Panel>
   )
 }
+
 const root = document.getElementById("fixture")
+
 if (root) {
   createRoot(root).render(<Fixture />)
 }

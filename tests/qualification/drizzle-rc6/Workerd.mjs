@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
-import { build } from "esbuild"
 import { setTimeout } from "node:timers/promises"
+import { build } from "esbuild"
 import { Miniflare, convertV4MiniflareOptions } from "miniflare"
 
 const bundle = await build({
@@ -15,10 +15,12 @@ const bundle = await build({
   write: false,
   metafile: true
 })
+
 assert(
   Object.keys(bundle.metafile.inputs).some((path) => path.endsWith("/effect/cf.js")),
   "Worker must bundle the CF driver transport"
 )
+
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     modules: true,
@@ -31,25 +33,26 @@ const mf = new Miniflare(
     durableObjectsPersist: false
   })
 )
+
 try {
   const res = await mf.dispatchFetch("https://probe.invalid/produce")
   assert.equal(res.status, 200)
   assert.equal(await res.text(), "produced")
   let status
+
   for (let attempt = 0; attempt < 100; attempt++) {
     const response = await mf.dispatchFetch("https://probe.invalid/status")
     assert.equal(response.status, 200)
     status = await response.text()
+
     if (status === "drained") {
       break
     }
+
     await setTimeout(100)
   }
-  assert.equal(
-    status,
-    "drained",
-    "native alarm delivered and finalized jobs in PostgreSQL"
-  )
+
+  assert.equal(status, "drained", "native alarm delivered and finalized jobs in PostgreSQL")
 } finally {
   await mf.dispose()
 }

@@ -1,13 +1,13 @@
 // @effect-diagnostics unstableApiUsage:off
 // The native HTTP/SQL APIs are intentionally pinned to Effect 4.1.0.
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import type { HttpEffect } from "alchemy/Http"
+import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { Effect } from "effect"
+import CoordinatorLayer, { BillingCoordinator } from "./Coordinator.js"
 import { openInvocation } from "./Invocation.js"
 import { handleIssue } from "./Issue.js"
 import { SharedConfig } from "./SharedConfig.js"
-import CoordinatorLayer, { BillingCoordinator } from "./Coordinator.js"
-import type { HttpEffect } from "alchemy/Http"
-import type { RuntimeContext } from "alchemy/RuntimeContext"
 
 export class InvoiceApplication extends Cloudflare.Worker<
   InvoiceApplication,
@@ -22,6 +22,7 @@ export default InvoiceApplication.make(
   Effect.gen(function* () {
     const coordinators = yield* BillingCoordinator
     const config = yield* SharedConfig
+
     return {
       // A real traffic path bootstraps the dormant DO before accepting production.
       fetch: handleIssue(
@@ -29,6 +30,7 @@ export default InvoiceApplication.make(
         (tenantId, input, reportCommit) =>
           Effect.gen(function* () {
             const invocation = yield* openInvocation(config)
+
             return yield* invocation.issue(tenantId, input, reportCommit)
           })
       )

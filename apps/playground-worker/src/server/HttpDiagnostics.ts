@@ -17,14 +17,7 @@ export const response = (value: unknown, status = 200) =>
     headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
   })
 
-type Boundary =
-  | "application"
-  | "command"
-  | "repair"
-  | "read"
-  | "read-storage"
-  | "live-hint"
-  | "upgrade"
+type Boundary = "application" | "command" | "repair" | "read" | "read-storage" | "live-hint" | "upgrade"
 
 // Callers supply fixed operation and outcome labels, never request or provider data.
 export const diagnostic = (boundary: Boundary, operation: string, outcome: string) =>
@@ -35,6 +28,7 @@ export const diagnostic = (boundary: Boundary, operation: string, outcome: strin
 
 const singleFailure = <E>(cause: Cause.Cause<E>) => {
   const reason = cause.reasons.length === 1 ? cause.reasons[0] : undefined
+
   return reason !== undefined && Cause.isFailReason(reason) ? reason.error : undefined
 }
 
@@ -42,21 +36,21 @@ const causeOutcome = <E>(cause: Cause.Cause<E>) => {
   if (Cause.hasInterrupts(cause)) {
     return "mixed-interruption"
   }
+
   if (Cause.hasDies(cause)) {
     return "defect"
   }
+
   return cause.reasons.length === 1 ? "typed-failure" : "unexpected-cause"
 }
 
-export const reportFailure = <E>(
-  boundary: Boundary,
-  operation: string,
-  cause: Cause.Cause<E>
-) => {
+export const reportFailure = <E>(boundary: Boundary, operation: string, cause: Cause.Cause<E>) => {
   if (Cause.hasInterruptsOnly(cause)) {
     return Effect.void
   }
+
   const failure = singleFailure(cause)
+
   return diagnostic(
     boundary,
     operation,
@@ -65,11 +59,7 @@ export const reportFailure = <E>(
 }
 
 // Recovery may be skipped when an interrupted fiber runs a failing finalizer.
-export const reportInterrupted = <E>(
-  boundary: Boundary,
-  operation: string,
-  cause: Cause.Cause<E>
-) =>
+export const reportInterrupted = <E>(boundary: Boundary, operation: string, cause: Cause.Cause<E>) =>
   Cause.hasInterrupts(cause) ? reportFailure(boundary, operation, cause) : Effect.void
 
 export const recover =
@@ -81,14 +71,14 @@ export const recover =
         if (Cause.hasInterrupts(cause)) {
           return Effect.failCause(cause)
         }
+
         const failure = singleFailure(cause)
+
         if (failure instanceof PlaygroundError && failure.code !== "unavailable") {
           return Effect.succeed(response({ code: failure.code }, statuses[failure.code]))
         }
-        return Effect.as(
-          reportFailure(boundary, operation, cause),
-          response({ code: "unavailable" }, 503)
-        )
+
+        return Effect.as(reportFailure(boundary, operation, cause), response({ code: "unavailable" }, 503))
       })
     )
 

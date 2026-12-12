@@ -1,14 +1,11 @@
-import { DateTime, Data, Duration, Effect, Match, Schema } from "effect"
-import { operationSpan } from "../OperationSpan.js"
-import {
-  ScenarioCommand,
-  type ScenarioId
-} from "@effect-jobs/playground-contracts/Scenarios"
 import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import { ScenarioCommand, type ScenarioId } from "@effect-jobs/playground-contracts/Scenarios"
+import { DateTime, Data, Duration, Effect, Match, Schema } from "effect"
+import type { ProducerIdentity } from "effect-jobs/JobIdentity"
 import * as JobPolicy from "effect-jobs/JobPolicy"
 import * as Retry from "effect-jobs/JobRetryPolicy"
+import { operationSpan } from "../OperationSpan.js"
 import * as Definitions from "./Definitions.js"
-import type { ProducerIdentity } from "effect-jobs/JobIdentity"
 
 export class InvalidScenario extends Data.TaggedError("InvalidScenario")<{}> {}
 export interface PlannedJob {
@@ -20,6 +17,7 @@ export interface PlannedJob {
 }
 
 const workloads = Definitions.Workload.literals
+
 const behavior = (scenario: ScenarioId): Definitions.Behavior =>
   Match.value(scenario).pipe(
     Match.whenOr("delayed-success", "success", "deduplication", () => "success" as const),
@@ -44,6 +42,7 @@ export const plan = Effect.fnUntraced(function* (
   const command = yield* Schema.decodeUnknownEffect(ScenarioCommand)(input, {
     onExcessProperty: "error"
   }).pipe(Effect.mapError(() => new InvalidScenario()))
+
   if (
     command.sandbox.sandboxId !== authorized.sandboxId ||
     command.sandbox.generation !== authorized.generation ||
@@ -52,6 +51,7 @@ export const plan = Effect.fnUntraced(function* (
   ) {
     return yield* new InvalidScenario()
   }
+
   const bytes = new TextEncoder().encode(
     JSON.stringify([
       authorized.sandboxId,
@@ -60,11 +60,14 @@ export const plan = Effect.fnUntraced(function* (
       ...(namespace === undefined ? [] : [namespace])
     ])
   )
+
   const digest = yield* Effect.tryPromise({
     try: () => crypto.subtle.digest("SHA-256", bytes),
     catch: () => new InvalidScenario()
   })
+
   const operationId = `sandbox-request-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`
+
   return yield* Effect.forEach(
     Array.from({ length: command.count }, (_, index) => index),
     (index) =>
@@ -72,6 +75,7 @@ export const plan = Effect.fnUntraced(function* (
         const definitions = yield* Definitions.Definitions
 
         const workload = workloads[(seed + index) % workloads.length]!
+
         return {
           workload,
           payload: {
@@ -91,9 +95,7 @@ export const plan = Effect.fnUntraced(function* (
             slot: workload
           },
           policy: yield* JobPolicy.make(
-            command.scenario === "retry-then-success"
-              ? { retry: Retry.fixed(Duration.seconds(120)) }
-              : {}
+            command.scenario === "retry-then-success" ? { retry: Retry.fixed(Duration.seconds(120)) } : {}
           ),
           ...(availableAt === undefined ? {} : { availableAt })
         } satisfies PlannedJob
@@ -101,9 +103,7 @@ export const plan = Effect.fnUntraced(function* (
   )
 }, operationSpan("Playground.plan"))
 
-export const exportPayload = (
-  payload: Definitions.Payload
-): Definitions.ExportPayload => ({
+export const exportPayload = (payload: Definitions.Payload): Definitions.ExportPayload => ({
   ...payload,
   document: {
     subject: payload.actor,
@@ -119,24 +119,18 @@ export const enqueue = (job: PlannedJob) =>
   Effect.gen(function* () {
     const definitions = yield* Definitions.Definitions
     const producer = yield* definitions.makeProducer(job.policy)
+
     const input = {
       operationId: job.producer.operationId,
       policy: job.policy,
       payload: job.payload,
-      ...(job.availableAt === undefined
-        ? {}
-        : { availableAt: DateTime.makeUnsafe(job.availableAt) })
+      ...(job.availableAt === undefined ? {} : { availableAt: DateTime.makeUnsafe(job.availableAt) })
     }
+
     return yield* Match.value(job.workload).pipe(
-      Match.when("welcome-email", () =>
-        producer.enqueue({ ...input, slot: "welcome-email" })
-      ),
-      Match.when("image-processing", () =>
-        producer.enqueue({ ...input, slot: "image-processing" })
-      ),
-      Match.when("webhook-delivery", () =>
-        producer.enqueue({ ...input, slot: "webhook-delivery" })
-      ),
+      Match.when("welcome-email", () => producer.enqueue({ ...input, slot: "welcome-email" })),
+      Match.when("image-processing", () => producer.enqueue({ ...input, slot: "image-processing" })),
+      Match.when("webhook-delivery", () => producer.enqueue({ ...input, slot: "webhook-delivery" })),
       // All planner inputs are fixed synthetic data, including private sandboxes.
       // Keep the generic private-key catalog for existing artifacts and consumers.
       Match.when("private-data-export", () =>
@@ -146,12 +140,8 @@ export const enqueue = (job: PlannedJob) =>
           payload: exportPayload(job.payload)
         })
       ),
-      Match.when("catalog-sync", () =>
-        producer.enqueue({ ...input, slot: "catalog-sync" })
-      ),
-      Match.when("simulated-payment", () =>
-        producer.enqueue({ ...input, slot: "simulated-payment" })
-      ),
+      Match.when("catalog-sync", () => producer.enqueue({ ...input, slot: "catalog-sync" })),
+      Match.when("simulated-payment", () => producer.enqueue({ ...input, slot: "simulated-payment" })),
       Match.exhaustive
     )
   })

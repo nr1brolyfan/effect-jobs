@@ -1,4 +1,3 @@
-import { Effect, Match, Schema } from "effect"
 import {
   Repairs,
   JobRepairCommand,
@@ -9,8 +8,9 @@ import {
 } from "@effect-jobs/playground-contracts/Repairs"
 import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { notifyCommitted } from "../live/PostCommit.js"
+import { Effect, Match, Schema } from "effect"
 import { commandResponse, recover } from "../HttpDiagnostics.js"
+import { notifyCommitted } from "../live/PostCommit.js"
 
 export type Operation = "repair" | "repairReceipt" | "resolution" | "resolutionReceipt"
 export const maximumBodyBytes = 128 * 1024
@@ -24,31 +24,37 @@ export const body = (request: Request) =>
         : Effect.gen(function* () {
             const chunks: Uint8Array[] = []
             let size = 0
+
             for (;;) {
               const chunk = yield* Effect.tryPromise({
                 try: () => reader.read(),
                 catch: invalid
               })
+
               if (chunk.done) {
                 break
               }
+
               size += chunk.value.byteLength
+
               if (size > maximumBodyBytes) {
                 return yield* invalid()
               }
+
               chunks.push(chunk.value)
             }
+
             return yield* Effect.try({
               try: () => {
                 const bytes = new Uint8Array(size)
                 let offset = 0
+
                 for (const chunk of chunks) {
                   bytes.set(chunk, offset)
                   offset += chunk.byteLength
                 }
-                return JSON.parse(
-                  new TextDecoder("utf-8", { fatal: true }).decode(bytes)
-                ) as unknown
+
+                return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown
               },
               catch: invalid
             })
@@ -74,40 +80,35 @@ export const handle = (
 ) =>
   Effect.gen(function* () {
     const url = new URL(request.url)
+
     if (
       request.method !== "POST" ||
       request.url.length > 4096 ||
       url.search !== "" ||
       url.origin !== expectedOrigin ||
       request.headers.get("Origin") !== expectedOrigin ||
-      request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() !==
-        "application/json" ||
-      (request.headers.has("Sec-Fetch-Site") &&
-        request.headers.get("Sec-Fetch-Site") !== "same-origin")
+      request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() !== "application/json" ||
+      (request.headers.has("Sec-Fetch-Site") && request.headers.get("Sec-Fetch-Site") !== "same-origin")
     ) {
       return yield* invalid()
     }
+
     const service = yield* Repairs
     const raw = yield* body(request)
     const strict = { onExcessProperty: "error" } as const
-    const checked = <S extends Schema.Top & { readonly DecodingServices: never }>(
-      schema: S
-    ) => Schema.decodeUnknownEffect(schema)(raw, strict).pipe(Effect.mapError(invalid))
+
+    const checked = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S) =>
+      Schema.decodeUnknownEffect(schema)(raw, strict).pipe(Effect.mapError(invalid))
+
     const result = yield* Match.value(operation).pipe(
       Match.when("repair", () =>
-        checked(JobRepairCommand).pipe(
-          Effect.flatMap((input) => service.execute(access, input))
-        )
+        checked(JobRepairCommand).pipe(Effect.flatMap((input) => service.execute(access, input)))
       ),
       Match.when("repairReceipt", () =>
-        checked(JobRepairReceiptRequest).pipe(
-          Effect.flatMap((input) => service.receipt(access, input))
-        )
+        checked(JobRepairReceiptRequest).pipe(Effect.flatMap((input) => service.receipt(access, input)))
       ),
       Match.when("resolution", () =>
-        checked(JobResolutionCommand).pipe(
-          Effect.flatMap((input) => service.resolve(access, input))
-        )
+        checked(JobResolutionCommand).pipe(Effect.flatMap((input) => service.resolve(access, input)))
       ),
       Match.when("resolutionReceipt", () =>
         checked(JobRepairReceiptRequest).pipe(
@@ -116,6 +117,7 @@ export const handle = (
       ),
       Match.exhaustive
     )
+
     return operation === "repair" || operation === "repairReceipt"
       ? yield* Schema.decodeUnknownEffect(JobRepairResult)(result, strict).pipe(
           Effect.mapError(() => new PlaygroundError({ code: "unavailable" }))
@@ -129,11 +131,12 @@ export const handle = (
       if (result instanceof Response) {
         return Effect.succeed(result)
       }
+
       const hint =
-        result._tag === "Committed" &&
-        (operation === "repair" || operation === "resolution")
+        result._tag === "Committed" && (operation === "repair" || operation === "resolution")
           ? notifyCommitted(result.sandbox)
           : Effect.void
+
       return Effect.andThen(hint, commandResponse("repair", operation, result))
     })
   )

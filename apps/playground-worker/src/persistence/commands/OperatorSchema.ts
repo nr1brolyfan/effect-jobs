@@ -5,6 +5,7 @@ import { relations } from "../authority/Schema.js"
 export const proposal = (schema: string): string => {
   const t = relations(schema)
   const lineage = `"${schema}"."operator_redrives"`
+
   return `ALTER TABLE ${t.admission} ADD COLUMN operator_command text;
 ALTER TABLE ${t.admission} ADD CONSTRAINT operator_command_required
   CHECK ((operation='Operator') = (operator_command IS NOT NULL));

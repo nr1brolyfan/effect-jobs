@@ -15,9 +15,7 @@ Typed identifier failure; reports the violated rule without echoing the ID.
 
 ```ts title="Type declaration"
 declare const InvalidOperationId_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "InvalidOperationId"
 } & Readonly<A>
@@ -56,9 +54,7 @@ Declaration validation failure with an actionable field/name constraint.
 
 ```ts title="Type declaration"
 declare const JobDeclarationError_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "JobDeclarationError"
 } & Readonly<A>
@@ -123,10 +119,7 @@ export declare const ProducerIdentity: Schema.Struct<{
   readonly slot: Schema.String
 }>
 
-export interface ProducerIdentity<
-  Operation extends string = string,
-  Slot extends string = string
-> {
+export interface ProducerIdentity<Operation extends string = string, Slot extends string = string> {
   readonly operation: Operation
   readonly operationId: string
   readonly slot: Slot
@@ -154,9 +147,7 @@ export declare const SlotName: Schema.String
 Lazily validates Unicode scalars, absence of NUL and 1–256 UTF-8 bytes. Fails with InvalidOperationId without echoing the ID; never normalizes it.
 
 ```ts title="Type declaration"
-export declare const validateOperationId: (
-  value: string
-) => Effect.Effect<void, InvalidOperationId>
+export declare const validateOperationId: (value: string) => Effect.Effect<void, InvalidOperationId>
 ```
 
 ## validateProducerDeclaration

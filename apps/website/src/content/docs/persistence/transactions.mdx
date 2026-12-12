@@ -21,11 +21,7 @@ transaction boundary. `PlaceOrder.enqueue` joins the active transaction of
 that exact client. Providing `JobEnqueue` alone does not start a transaction.
 Inside the transaction the enqueue result is provisional until the outer commit.
 
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/PlaceOrder.ts"
-  region="request"
-  role="Producer"
-/>
+<CodeExample sourcePath="orders/apps/api/src/orders/PlaceOrder.ts" region="request" role="Producer" />
 
 <div className="ej-result">
   <span>RESULT</span>
@@ -159,17 +155,9 @@ same Effect Context.
 <details className="ej-setup">
 <summary>Show the checked composition and application schema</summary>
 
-<CodeExample
-  sourcePath="orders/packages/database/src/Database.ts"
-  region="setup"
-  role="Composition"
-/>
+<CodeExample sourcePath="orders/packages/database/src/Database.ts" region="setup" role="Composition" />
 
-<CodeExample
-  sourcePath="orders/packages/database/src/schema.ts"
-  region="schema"
-  role="Composition"
-/>
+<CodeExample sourcePath="orders/packages/database/src/schema.ts" region="schema" role="Composition" />
 
 Apply `migrationSql` from `packages/database/src/Migrations.ts` through your host
 migration tool before application startup. Migration DDL is separate from Drizzle

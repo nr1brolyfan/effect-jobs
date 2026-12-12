@@ -63,10 +63,9 @@ resolve every consumer to the root library, without manual node_modules aliases.
 The contracts qualification runner resolves ESM exports and checks their bytes;
 its independent packed consumer also installs with Bun.
 
-The shared Vitest registrar consumes `websiteProjects(playwright())` from the
-test slice: website-unit, website-e2e and website-browser. Existing workspace
-suites, exclusions, standalone Field/Theme guards, soak and PostgreSQL gates
-remain registered. The browser binaries must be installed before `verify`:
+The root [Vite+ config](../vite.config.ts) registers `workspace` alongside
+`website-unit`, `website-e2e` and `website-browser`. Run the following after
+building the site. Install the browser binaries before `verify`:
 
 ```sh
 bun run test:browser:install

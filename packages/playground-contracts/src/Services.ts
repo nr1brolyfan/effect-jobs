@@ -1,5 +1,5 @@
 import { Context, Effect, Redacted, Schema } from "effect"
-import type { SandboxAccess, SandboxView } from "./Sandbox.js"
+import type { ChangeBatch, ChangeRequest } from "./Changes.js"
 import type {
   JobDetail,
   JobDetailRequest,
@@ -10,6 +10,7 @@ import type {
   JobRelatedPage,
   JobDetailPageRequest
 } from "./Jobs.js"
+import type { SandboxAccess, SandboxView } from "./Sandbox.js"
 import type {
   ReceiptRequest,
   ResetCommand,
@@ -17,7 +18,6 @@ import type {
   ScenarioCommand,
   ScenarioResult
 } from "./Scenarios.js"
-import type { ChangeBatch, ChangeRequest } from "./Changes.js"
 
 export type PublicErrorCode = typeof PublicErrorCode.Type
 export const PublicErrorCode = Schema.Literals([
@@ -30,10 +30,9 @@ export const PublicErrorCode = Schema.Literals([
   "unavailable"
 ])
 export const PublicError = Schema.Struct({ code: PublicErrorCode })
-export class PlaygroundError extends Schema.TaggedError<PlaygroundError>()(
-  "PlaygroundError",
-  { code: PublicErrorCode }
-) {}
+export class PlaygroundError extends Schema.TaggedError<PlaygroundError>()("PlaygroundError", {
+  code: PublicErrorCode
+}) {}
 export const toPublicError = (error: PlaygroundError): typeof PublicError.Type => ({
   code: error.code
 })
@@ -49,18 +48,13 @@ export class SandboxAuthority extends Context.Service<
       credential: Redacted.Redacted<string>
     ) => Effect.Effect<SandboxAccess, PlaygroundError>
     // Creation/delivery of a new credential belongs to the HTTP boundary, never a DTO/log.
-    readonly describe: (
-      access: SandboxAccess
-    ) => Effect.Effect<SandboxView, PlaygroundError>
+    readonly describe: (access: SandboxAccess) => Effect.Effect<SandboxView, PlaygroundError>
   }
 >()("playground/SandboxAuthority") {}
 export class JobsRead extends Context.Service<
   JobsRead,
   {
-    readonly list: (
-      access: SandboxAccess,
-      request: ListJobs
-    ) => Effect.Effect<JobPage, PlaygroundError>
+    readonly list: (access: SandboxAccess, request: ListJobs) => Effect.Effect<JobPage, PlaygroundError>
     readonly problems: (
       access: SandboxAccess,
       request: ListJobs

@@ -1,10 +1,6 @@
 /** Captured handler port shared by group binding and the durable engine. */
 import type { Effect } from "effect"
-import type {
-  EncodedJobPayload,
-  HandlerContext,
-  JobPayloadCodecError
-} from "../../JobContract.js"
+import type { EncodedJobPayload, HandlerContext, JobPayloadCodecError } from "../../JobContract.js"
 import type { JobFailure } from "../../JobFailure.js"
 import type { JobAddress } from "../../JobIdentity.js"
 import type { JobOwnership } from "../../JobLifecycle.js"
@@ -15,12 +11,7 @@ import type {
   FinalizationResult
 } from "../../JobStore.js"
 import type { InvalidFlowPlan, PreparedChild } from "../flow/Plan.js"
-import type {
-  FlowResultReadError,
-  RawPage,
-  RawRequest,
-  ResultsReader
-} from "../flow/Results.js"
+import type { FlowResultReadError, RawPage, RawRequest, ResultsReader } from "../flow/Results.js"
 
 export interface JobHandler {
   readonly catalog: JobAddress
@@ -35,10 +26,7 @@ export interface FlowHandler {
   readonly fanOut: (
     encoded: EncodedJobPayload,
     context: HandlerContext
-  ) => Effect.Effect<
-    ReadonlyArray<PreparedChild>,
-    JobFailure | JobPayloadCodecError | InvalidFlowPlan
-  >
+  ) => Effect.Effect<ReadonlyArray<PreparedChild>, JobFailure | JobPayloadCodecError | InvalidFlowPlan>
   readonly collect: (
     encoded: EncodedJobPayload,
     context: HandlerContext,
@@ -47,9 +35,7 @@ export interface FlowHandler {
 }
 
 export interface FlowRuntime<E> {
-  readonly phase: (
-    ownership: JobOwnership
-  ) => Effect.Effect<"FanOut" | "Collect" | null, E>
+  readonly phase: (ownership: JobOwnership) => Effect.Effect<"FanOut" | "Collect" | null, E>
   readonly preparePublish: (
     ownership: JobOwnership,
     plan: ReadonlyArray<PreparedChild>
@@ -82,8 +68,5 @@ export interface HandlerLookup {
   readonly immutable?: true
   readonly find: (catalog: JobAddress) => JobHandler | FlowHandler | undefined
   /** Optional dispatch lookup for stores that return a persisted route with the claim. */
-  readonly findClaim?: (
-    catalog: JobAddress,
-    claim: ClaimedJob
-  ) => JobHandler | FlowHandler | undefined
+  readonly findClaim?: (catalog: JobAddress, claim: ClaimedJob) => JobHandler | FlowHandler | undefined
 }

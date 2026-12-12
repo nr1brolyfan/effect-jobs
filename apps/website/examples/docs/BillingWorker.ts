@@ -25,6 +25,7 @@ const GeneratePdf = Job.make({
 export const billingGroups = Effect.gen(function* () {
   const Emails = yield* JobGroup.make("billing-emails", { email: yield* SendReceipt })
   const Exports = yield* JobGroup.make("billing-exports", { pdf: yield* GeneratePdf })
+
   return { Emails, Exports }
 })
 
@@ -33,6 +34,7 @@ export const EmailWorkerLayer = Layer.unwrap(
     const EmailQueue = yield* JobQueue.make("billing-email")
     const { Emails } = yield* billingGroups
     const emailApi = yield* JobApi.make("email-worker").pipe(JobApi.addGroup(Emails))
+
     const EmailHandlers = JobGroup.handlers(Emails, (handlers) =>
       handlers.handle(
         "email",
@@ -43,8 +45,6 @@ export const EmailWorkerLayer = Layer.unwrap(
       )
     )
 
-    return JobWorker.layer(emailApi, { queues: [{ queue: EmailQueue }] }).pipe(
-      Layer.provide(EmailHandlers)
-    )
+    return JobWorker.layer(emailApi, { queues: [{ queue: EmailQueue }] }).pipe(Layer.provide(EmailHandlers))
   })
 )

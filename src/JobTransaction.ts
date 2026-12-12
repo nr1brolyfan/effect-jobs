@@ -3,6 +3,7 @@
  */
 import { Data } from "effect"
 import type { Effect } from "effect"
+import type { JobsTransactionTypeId } from "./internal/JobTransaction.js"
 import type {
   EnqueueResult,
   JobIntegrityConflict,
@@ -11,7 +12,6 @@ import type {
   InvalidJobInput,
   JobPayloadCodecError
 } from "./JobContract.js"
-import type { JobsTransactionTypeId } from "./internal/JobTransaction.js"
 import type { InvalidOperationId } from "./JobIdentity.js"
 
 /**

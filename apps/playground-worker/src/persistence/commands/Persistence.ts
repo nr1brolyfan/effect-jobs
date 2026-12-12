@@ -1,8 +1,3 @@
-import * as Definitions from "../../scenarios/Definitions.js"
-import { operationSpan } from "../../OperationSpan.js"
-import { Cause, Effect, Layer, Schema } from "effect"
-import { EpochMillis } from "effect-jobs/JobPolicy"
-import { JobPersistenceError, JobEnqueue } from "effect-jobs/JobEnqueue"
 import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
 import {
@@ -14,6 +9,11 @@ import {
 } from "@effect-jobs/playground-contracts/Scenarios"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
+import { Cause, Effect, Layer, Schema } from "effect"
+import { JobPersistenceError, JobEnqueue } from "effect-jobs/JobEnqueue"
+import { EpochMillis } from "effect-jobs/JobPolicy"
+import { operationSpan } from "../../OperationSpan.js"
+import * as Definitions from "../../scenarios/Definitions.js"
 import * as Plan from "../../scenarios/Plan.js"
 import { DocumentKeys } from "../../scenarios/PrivateDocument.js"
 import {
@@ -25,6 +25,7 @@ import {
 import type { CommandTransaction } from "./Transactions.js"
 
 const fail = (code: PublicErrorCode) => new PlaygroundError({ code })
+
 const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(
   schema: S,
   input: unknown,
@@ -33,6 +34,7 @@ const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(
   Schema.decodeUnknownEffect(schema)(input, { onExcessProperty: "error" }).pipe(
     Effect.mapError(() => fail(code))
   )
+
 // Only a single expected failure can authorize Unknown recovery. All lifecycle
 // reasons survive sanitization, including interruption and a fresh bounded Die.
 const sanitizeCause = (cause: Cause.Cause<unknown>) =>
@@ -41,20 +43,20 @@ const sanitizeCause = (cause: Cause.Cause<unknown>) =>
       if (Cause.isInterruptReason(reason)) {
         return reason
       }
+
       if (Cause.isDieReason(reason)) {
         return Cause.makeDieReason(new Error("Command persistence defect"))
       }
+
       return Cause.makeFailReason(
         fail(reason.error instanceof PlaygroundError ? reason.error.code : "unavailable")
       )
     })
   )
-const recoverMutation = <A>(
-  cause: Cause.Cause<unknown>,
-  unknown: A,
-  producer = false
-) => {
+
+const recoverMutation = <A>(cause: Cause.Cause<unknown>, unknown: A, producer = false) => {
   const reason = cause.reasons.length === 1 ? cause.reasons[0] : undefined
+
   if (
     reason !== undefined &&
     Cause.isFailReason(reason) &&
@@ -64,11 +66,11 @@ const recoverMutation = <A>(
   ) {
     return Effect.succeed(unknown)
   }
+
   return Effect.failCause(sanitizeCause(cause))
 }
 
-const sameRef = (a: SandboxRef, b: SandboxRef) =>
-  a.sandboxId === b.sandboxId && a.generation === b.generation
+const sameRef = (a: SandboxRef, b: SandboxRef) => a.sandboxId === b.sandboxId && a.generation === b.generation
 
 const guard = Effect.fnUntraced(function* (
   access: SandboxAccess,
@@ -78,19 +80,20 @@ const guard = Effect.fnUntraced(function* (
   const current = yield* decode(SandboxRef, tx.current, "unavailable")
   yield* decode(EpochMillis, tx.dbNow, "unavailable")
   yield* decode(EpochMillis, tx.expiresAt, "unavailable")
-  if (
-    current.sandboxId !== access.sandbox.ref.sandboxId ||
-    expected.sandboxId !== current.sandboxId
-  ) {
+
+  if (current.sandboxId !== access.sandbox.ref.sandboxId || expected.sandboxId !== current.sandboxId) {
     return yield* fail("not-found")
   }
+
   if (tx.expiresAt <= tx.dbNow) {
     return yield* fail("sandbox-expired")
   }
+
   // Receipt reads for an earlier reset are permitted; the owning write guard is later.
   if (expected.generation > current.generation) {
     return yield* fail("stale-generation")
   }
+
   return current
 })
 
@@ -100,12 +103,14 @@ const validateReceipt = Effect.fnUntraced(function* (
   operation: "Scenario" | "Reset"
 ) {
   const receipt = yield* decode(StoredReceipt, raw, "unavailable")
+
   const ref =
     receipt.result._tag === "Committed" && receipt._tag === "Scenario"
       ? receipt.result.sandbox
       : receipt._tag === "Reset"
         ? receipt.result.previous
         : receipt.command.sandbox
+
   if (
     receipt._tag !== operation ||
     receipt.result._tag !== "Committed" ||
@@ -116,12 +121,11 @@ const validateReceipt = Effect.fnUntraced(function* (
   ) {
     return yield* fail("unavailable")
   }
-  if (
-    receipt._tag === "Scenario" &&
-    receipt.result.jobIds.length !== receipt.command.count
-  ) {
+
+  if (receipt._tag === "Scenario" && receipt.result.jobIds.length !== receipt.command.count) {
     return yield* fail("unavailable")
   }
+
   return receipt
 })
 
@@ -131,26 +135,25 @@ export const make = Effect.gen(function* () {
   const transactions = yield* CommandTransactions
   const producer = yield* JobEnqueue
   const keys = yield* DocumentKeys
+
   const enqueue = (job: Plan.PlannedJob) =>
     Plan.enqueue(job)
       .pipe(Effect.provideService(Definitions.Definitions, definitions))
-      .pipe(
-        Effect.provideService(JobEnqueue, producer),
-        Effect.provideService(DocumentKeys, keys)
-      )
-  const run = Effect.fnUntraced(function* (
-    access: SandboxAccess,
-    input: ScenarioCommand
-  ) {
+      .pipe(Effect.provideService(JobEnqueue, producer), Effect.provideService(DocumentKeys, keys))
+
+  const run = Effect.fnUntraced(function* (access: SandboxAccess, input: ScenarioCommand) {
     const command = yield* decode(ScenarioCommand, input)
+
     // Planning has no writes. The seed is fixed server configuration, never client input.
     return yield* transactions
       .owned(access, command, "Scenario", (tx) =>
         Effect.gen(function* () {
           const current = yield* guard(access, command.sandbox, tx)
           const stored = yield* tx.receipt(command, "Scenario")
+
           if (stored !== null) {
             const receipt = yield* validateReceipt(stored, command, "Scenario")
+
             if (
               receipt._tag !== "Scenario" ||
               receipt.command.scenario !== command.scenario ||
@@ -158,11 +161,14 @@ export const make = Effect.gen(function* () {
             ) {
               return yield* fail("invalid-request")
             }
+
             return receipt.result
           }
+
           if (!sameRef(current, command.sandbox)) {
             return yield* fail("stale-generation")
           }
+
           if (tx.admission === "Unresolved") {
             return {
               _tag: "OutcomeUnknown" as const,
@@ -170,6 +176,7 @@ export const make = Effect.gen(function* () {
               requestId: command.requestId
             }
           }
+
           const jobs = yield* Plan.plan(
             command,
             current,
@@ -178,25 +185,29 @@ export const make = Effect.gen(function* () {
           )
             .pipe(Effect.provideService(Definitions.Definitions, definitions))
             .pipe(Effect.mapError(() => fail("invalid-request")))
+
           yield* tx.reserve(jobs.length)
+
           const jobIds = yield* Effect.forEach(
             jobs,
             Effect.fnUntraced(function* (job) {
               const produced = yield* enqueue(job)
+
               if (command.scenario === "deduplication") {
                 const duplicate = yield* enqueue(job)
-                if (
-                  duplicate.jobId !== produced.jobId ||
-                  duplicate._tag !== "AlreadyPresent"
-                ) {
+
+                if (duplicate.jobId !== produced.jobId || duplicate._tag !== "AlreadyPresent") {
                   return yield* fail("unavailable")
                 }
               }
+
               yield* tx.associate(produced.jobId, job)
+
               return produced.jobId
             }),
             { concurrency: 1 }
           )
+
           const result = yield* decode(
             ScenarioResult.members[0],
             {
@@ -207,12 +218,15 @@ export const make = Effect.gen(function* () {
             },
             "unavailable"
           )
+
           yield* tx.audit({
             operation: "Scenario",
             reason: "synthetic-scenario",
             count: jobs.length
           })
+
           yield* tx.saveReceipt({ _tag: "Scenario", command, result })
+
           return result
         })
       )
@@ -230,23 +244,30 @@ export const make = Effect.gen(function* () {
         )
       )
   }, operationSpan("Commands.persistScenario"))
+
   const reset = Effect.fnUntraced(function* (access: SandboxAccess, input: ResetCommand) {
     const command = yield* decode(ResetCommand, input)
+
     return yield* transactions
       .owned(access, command, "Reset", (tx) =>
         Effect.gen(function* () {
           const current = yield* guard(access, command.sandbox, tx)
           const stored = yield* tx.receipt(command, "Reset")
+
           if (stored !== null) {
             const receipt = yield* validateReceipt(stored, command, "Reset")
+
             if (receipt._tag !== "Reset") {
               return yield* fail("unavailable")
             }
+
             return receipt.result
           }
+
           if (!sameRef(current, command.sandbox)) {
             return yield* fail("stale-generation")
           }
+
           if (tx.admission === "Unresolved") {
             return {
               _tag: "OutcomeUnknown" as const,
@@ -254,10 +275,13 @@ export const make = Effect.gen(function* () {
               requestId: command.requestId
             }
           }
+
           if (current.generation === Number.MAX_SAFE_INTEGER) {
             return yield* fail("limit-reached")
           }
+
           const advanced = yield* tx.advanceGeneration(command.sandbox)
+
           const result = yield* decode(
             ResetResult,
             {
@@ -268,12 +292,15 @@ export const make = Effect.gen(function* () {
             },
             "unavailable"
           )
+
           yield* tx.audit({
             operation: "Reset",
             reason: "generation-revocation",
             count: 0
           })
+
           yield* tx.saveReceipt({ _tag: "Reset", command, result })
+
           return result
         })
       )
@@ -287,32 +314,36 @@ export const make = Effect.gen(function* () {
         )
       )
   }, operationSpan("Commands.persistReset"))
-  const lookup = (
-    operation: "Scenario" | "Reset",
-    access: SandboxAccess,
-    input: ReceiptRequest
-  ) =>
+
+  const lookup = (operation: "Scenario" | "Reset", access: SandboxAccess, input: ReceiptRequest) =>
     Effect.gen(function* () {
       const request = yield* decode(ReceiptRequest, input)
+
       if (request.sandbox.sandboxId !== access.sandbox.ref.sandboxId) {
         return yield* fail("not-found")
       }
+
       if (request.sandbox.generation > access.sandbox.ref.generation) {
         return yield* fail("stale-generation")
       }
+
       const raw = yield* transactions
         .lookup(access, request, operation)
         .pipe(Effect.catchCause((cause) => Effect.failCause(sanitizeCause(cause))))
+
       if (raw === null) {
         return null
       }
+
       return yield* validateReceipt(raw, request, operation)
     })
+
   return CommandPersistence.of({
     run,
     reset,
     scenarioReceipt: Effect.fnUntraced(function* (access, request) {
       const receipt = yield* lookup("Scenario", access, request)
+
       if (receipt === null) {
         return {
           _tag: "OutcomeUnknown" as const,
@@ -320,13 +351,16 @@ export const make = Effect.gen(function* () {
           requestId: request.requestId
         }
       }
+
       if (receipt._tag !== "Scenario") {
         return yield* fail("unavailable")
       }
+
       return receipt.result
     }, operationSpan("Commands.scenarioReceipt")),
     resetReceipt: Effect.fnUntraced(function* (access, request) {
       const receipt = yield* lookup("Reset", access, request)
+
       if (receipt === null) {
         return {
           _tag: "OutcomeUnknown" as const,
@@ -334,9 +368,11 @@ export const make = Effect.gen(function* () {
           requestId: request.requestId
         }
       }
+
       if (receipt._tag !== "Reset") {
         return yield* fail("unavailable")
       }
+
       return receipt.result
     }, operationSpan("Commands.resetReceipt"))
   })

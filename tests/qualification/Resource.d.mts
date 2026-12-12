@@ -7,6 +7,4 @@ export interface QualificationResource {
     readonly "5432/tcp": readonly [{ readonly HostIp: string; readonly HostPort: string }]
   }
 }
-export declare const readQualificationResource: (
-  directory: string
-) => QualificationResource
+export declare const readQualificationResource: (directory: string) => QualificationResource

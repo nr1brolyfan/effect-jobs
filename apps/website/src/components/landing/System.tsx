@@ -1,12 +1,12 @@
+import { RegistryProvider, useAtom } from "@effect/atom-react"
 /* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Effect 4.0.5 Atom/React API. */
 import * as stylex from "@stylexjs/stylex"
-import { styles } from "./LandingStyles.js"
-import { RegistryProvider, useAtom } from "@effect/atom-react"
 import { Match } from "effect"
 import * as Atom from "effect/reactivity/Atom"
 import { createElement, useEffect, useRef, useState } from "react"
-import { registerPlaybackHost } from "../illustrations/PlaybackHost.js"
 import { useVisibility } from "../illustrations/Playback.js"
+import { registerPlaybackHost } from "../illustrations/PlaybackHost.js"
+import { styles } from "./LandingStyles.js"
 import { frames, explanations, stateOf } from "./Storyboard.js"
 
 registerPlaybackHost("ej-job-system")
@@ -16,42 +16,49 @@ interface Props {
 }
 const reports = ["Monthly revenue", "Usage summary", "Invoice export", "Audit archive"]
 const playbackAtom = Atom.make({ frame: 0, selected: 0, playing: false })
+
 const escapeSource = (source: string) =>
   source.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 
 function Simulation(props: Props) {
   const root = useRef<HTMLElement>(null)
   const [playback, setPlayback] = useAtom(playbackAtom)
+
   const environment = useVisibility(
     root,
     () => setPlayback({ frame: 0, selected: 0, playing: false }),
     () => setPlayback((current) => ({ ...current, playing: false }))
   )
+
   const [announcement, setAnnouncement] = useState("")
   const { frame, selected } = playback
   const values: ReadonlyArray<string> = frames[frame]!
   const state = stateOf(values[selected]!)
-  const region =
-    state === "Pending" || state === "Awaiting request" ? "enqueue" : "handler"
+  const region = state === "Pending" || state === "Awaiting request" ? "enqueue" : "handler"
+
   const update = (next: typeof playback) => {
     setPlayback(next)
+
     setAnnouncement(
       `${reports[next.selected]}: ${stateOf(frames[next.frame]![next.selected]!)}. Step ${next.frame + 1} of ${frames.length}.`
     )
   }
-  const select = (index: number) =>
-    update({ ...playback, selected: index, playing: false })
+
+  const select = (index: number) => update({ ...playback, selected: index, playing: false })
+
   const workerLabel = (worker: number) => {
     const job = values.findIndex((value) => value === `Active:${worker}`)
+
     return job < 0 ? "ready" : `report 0${job + 1}`
   }
+
   const detail = (index: number) => {
     const value = values[index]!
+
     return Match.value(stateOf(value)).pipe(
       Match.when(
         "Active",
-        () =>
-          `Worker ${Number(value.split(":")[1]) + 1} · attempt ${index === 1 && frame >= 9 ? 2 : 1}`
+        () => `Worker ${Number(value.split(":")[1]) + 1} · attempt ${index === 1 && frame >= 9 ? 2 : 1}`
       ),
       Match.when("RetryScheduled", () => "Confirmed failure · waiting for stored delay"),
       Match.when("Completed", () => "Finalization confirmed"),
@@ -60,20 +67,26 @@ function Simulation(props: Props) {
       Match.exhaustive
     )
   }
+
   // Observation and one bounded timeout are browser FFI, owned by this React effect.
   const initialized = useRef(false)
+
   useEffect(() => {
     if (!environment.ready || initialized.current) {
       return
     }
+
     initialized.current = true
     setPlayback((current) => ({ ...current, playing: !environment.reduced }))
   }, [environment.ready, environment.reduced, setPlayback])
+
   const running = playback.playing && environment.visible && !environment.reduced
+
   useEffect(() => {
     if (!running || frame === frames.length - 1) {
       return
     }
+
     const timer = setTimeout(
       () =>
         setPlayback((current) => ({
@@ -83,8 +96,10 @@ function Simulation(props: Props) {
         })),
       2200
     )
+
     return () => clearTimeout(timer)
   }, [running, frame, setPlayback])
+
   return createElement(
     "ej-job-system",
     {
@@ -95,15 +110,11 @@ function Simulation(props: Props) {
     },
     <>
       <div
-        className={["system-heading", stylex.props(styles.systemHeading).className]
-          .filter(Boolean)
-          .join(" ")}
+        className={["system-heading", stylex.props(styles.systemHeading).className].filter(Boolean).join(" ")}
       >
         <div>
           <span
-            className={["tiny-mark", stylex.props(styles.tinyMark).className]
-              .filter(Boolean)
-              .join(" ")}
+            className={["tiny-mark", stylex.props(styles.tinyMark).className].filter(Boolean).join(" ")}
             aria-hidden="true"
           ></span>
           <strong {...stylex.props(styles.systemHeading2)}>reports</strong>
@@ -116,23 +127,13 @@ function Simulation(props: Props) {
             / execution map
           </span>
         </div>
-        <span
-          className={["simulation", stylex.props(styles.simulation).className]
-            .filter(Boolean)
-            .join(" ")}
-        >
+        <span className={["simulation", stylex.props(styles.simulation).className].filter(Boolean).join(" ")}>
           DETERMINISTIC ILLUSTRATION
         </span>
       </div>
-      <div
-        className={["system-body", stylex.props(styles.systemBody).className]
-          .filter(Boolean)
-          .join(" ")}
-      >
+      <div className={["system-body", stylex.props(styles.systemBody).className].filter(Boolean).join(" ")}>
         <div
-          className={["flow-header", stylex.props(styles.flowHeader).className]
-            .filter(Boolean)
-            .join(" ")}
+          className={["flow-header", stylex.props(styles.flowHeader).className].filter(Boolean).join(" ")}
           aria-hidden="true"
         >
           <span>01 / REQUESTS</span>
@@ -141,41 +142,30 @@ function Simulation(props: Props) {
           <span>04 / RESULT</span>
         </div>
         <div
-          className={["flow-map", stylex.props(styles.flowMap).className]
-            .filter(Boolean)
-            .join(" ")}
+          className={["flow-map", stylex.props(styles.flowMap).className].filter(Boolean).join(" ")}
           aria-hidden="true"
         >
           <div
-            className={["request-node", stylex.props(styles.resultNode).className]
-              .filter(Boolean)
-              .join(" ")}
+            className={["request-node", stylex.props(styles.resultNode).className].filter(Boolean).join(" ")}
           >
             API
             <br />
             <small {...stylex.props(styles.flowMap2)}>report requests</small>
           </div>
           <div
-            className={[
-              "wire",
-              stylex.props(running && styles.packet, styles.wire).className
-            ]
+            className={["wire", stylex.props(running && styles.packet, styles.wire).className]
               .filter(Boolean)
               .join(" ")}
           >
             <span {...stylex.props(styles.wire2)}>→</span>
           </div>
           <div
-            className={["queue-node", stylex.props(styles.resultNode2).className]
-              .filter(Boolean)
-              .join(" ")}
+            className={["queue-node", stylex.props(styles.resultNode2).className].filter(Boolean).join(" ")}
           >
             <span>PostgreSQL</span>
             <small {...stylex.props(styles.flowMap2)}>reports queue</small>
             <div
-              className={["queue-lines", stylex.props(styles.queueLines).className]
-                .filter(Boolean)
-                .join(" ")}
+              className={["queue-lines", stylex.props(styles.queueLines).className].filter(Boolean).join(" ")}
             >
               <i {...stylex.props(styles.queueLines2)}></i>
               <i {...stylex.props(styles.queueLines2)}></i>
@@ -184,19 +174,14 @@ function Simulation(props: Props) {
             </div>
           </div>
           <div
-            className={[
-              "wire",
-              stylex.props(running && styles.packet, styles.wire3).className
-            ]
+            className={["wire", stylex.props(running && styles.packet, styles.wire3).className]
               .filter(Boolean)
               .join(" ")}
           >
             <span {...stylex.props(styles.wire2)}>→</span>
           </div>
           <div
-            className={["worker-pair", stylex.props(styles.workerPair).className]
-              .filter(Boolean)
-              .join(" ")}
+            className={["worker-pair", stylex.props(styles.workerPair).className].filter(Boolean).join(" ")}
           >
             <div
               {...stylex.props(styles.resultNode3)}
@@ -232,47 +217,27 @@ function Simulation(props: Props) {
             </div>
           </div>
           <div
-            className={[
-              "wire",
-              stylex.props(running && styles.packet, styles.wire).className
-            ]
+            className={["wire", stylex.props(running && styles.packet, styles.wire).className]
               .filter(Boolean)
               .join(" ")}
           >
             <span {...stylex.props(styles.wire2)}>→</span>
           </div>
           <div
-            className={["result-node", stylex.props(styles.resultNode4).className]
-              .filter(Boolean)
-              .join(" ")}
+            className={["result-node", stylex.props(styles.resultNode4).className].filter(Boolean).join(" ")}
           >
             ✓<small {...stylex.props(styles.flowMap2)}>Completed</small>
           </div>
-          <div
-            className={["retry-wire", stylex.props(styles.retryWire).className]
-              .filter(Boolean)
-              .join(" ")}
-          >
-            ↶{" "}
-            <span {...stylex.props(styles.retryWire2)}>
-              RetryScheduled · wait until available
-            </span>
+          <div className={["retry-wire", stylex.props(styles.retryWire).className].filter(Boolean).join(" ")}>
+            ↶ <span {...stylex.props(styles.retryWire2)}>RetryScheduled · wait until available</span>
           </div>
         </div>
         <div
-          className={["job-and-code", stylex.props(styles.jobAndCode).className]
-            .filter(Boolean)
-            .join(" ")}
+          className={["job-and-code", stylex.props(styles.jobAndCode).className].filter(Boolean).join(" ")}
         >
-          <div
-            className={["jobs", stylex.props(styles.jobs).className]
-              .filter(Boolean)
-              .join(" ")}
-          >
+          <div className={["jobs", stylex.props(styles.jobs).className].filter(Boolean).join(" ")}>
             <div
-              className={["panel-label", stylex.props(styles.panelLabel).className]
-                .filter(Boolean)
-                .join(" ")}
+              className={["panel-label", stylex.props(styles.panelLabel).className].filter(Boolean).join(" ")}
             >
               <span>SELECT A REPORT</span>
               <span data-capacity>
@@ -284,10 +249,7 @@ function Simulation(props: Props) {
                 type="button"
                 className={[
                   "job",
-                  stylex.props(
-                    styles.element2,
-                    (selected === i) === true && styles.jobSelected
-                  ).className
+                  stylex.props(styles.element2, (selected === i) === true && styles.jobSelected).className
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -321,10 +283,8 @@ function Simulation(props: Props) {
                       stylex.props(
                         styles.state,
                         stateOf(values[i]!) === "Active" && styles.elementActiveSelected,
-                        stateOf(values[i]!) === "Completed" &&
-                          styles.elementCompletedSelected,
-                        stateOf(values[i]!) === "RetryScheduled" &&
-                          styles.elementRetryScheduledSelected
+                        stateOf(values[i]!) === "Completed" && styles.elementCompletedSelected,
+                        stateOf(values[i]!) === "RetryScheduled" && styles.elementRetryScheduledSelected
                       ).className
                     ]
                       .filter(Boolean)
@@ -337,11 +297,7 @@ function Simulation(props: Props) {
               </button>
             ))}
           </div>
-          <div
-            className={["code-panel", stylex.props(styles.codePanel).className]
-              .filter(Boolean)
-              .join(" ")}
-          >
+          <div className={["code-panel", stylex.props(styles.codePanel).className].filter(Boolean).join(" ")}>
             <div
               className={["panel-label", stylex.props(styles.panelLabel2).className]
                 .filter(Boolean)
@@ -370,16 +326,11 @@ function Simulation(props: Props) {
           </div>
         </div>
         <div
-          className={["playback", stylex.props(styles.playback).className]
-            .filter(Boolean)
-            .join(" ")}
+          className={["playback", stylex.props(styles.playback).className].filter(Boolean).join(" ")}
           hidden={!environment.ready}
         >
           <div
-            className={[
-              "playback-buttons",
-              stylex.props(styles.playbackButtons).className
-            ]
+            className={["playback-buttons", stylex.props(styles.playbackButtons).className]
               .filter(Boolean)
               .join(" ")}
           >
@@ -421,9 +372,7 @@ function Simulation(props: Props) {
           </span>
         </div>
         <p
-          className={["sr-only", stylex.props(styles.srOnly).className]
-            .filter(Boolean)
-            .join(" ")}
+          className={["sr-only", stylex.props(styles.srOnly).className].filter(Boolean).join(" ")}
           data-announcement
           aria-live="polite"
           aria-atomic="true"
@@ -448,20 +397,17 @@ function Simulation(props: Props) {
           .filter(Boolean)
           .join(" ")}
       >
-        <span {...stylex.props(styles.systemFootnote2)}>●</span> Four synthetic jobs. Two
-        worker slots. Select a report to inspect its current operation.
+        <span {...stylex.props(styles.systemFootnote2)}>●</span> Four synthetic jobs. Two worker slots. Select
+        a report to inspect its current operation.
       </div>
-      <p
-        className={["no-script", stylex.props(styles.noScript).className]
-          .filter(Boolean)
-          .join(" ")}
-      >
-        Pending → Active → Completed. A confirmed retry waits in RetryScheduled until due,
-        then can be claimed as Active again.
+      <p className={["no-script", stylex.props(styles.noScript).className].filter(Boolean).join(" ")}>
+        Pending → Active → Completed. A confirmed retry waits in RetryScheduled until due, then can be claimed
+        as Active again.
       </p>
     </>
   )
 }
+
 export default function System(props: Props) {
   return (
     <RegistryProvider>

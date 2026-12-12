@@ -1,8 +1,8 @@
 /** Queue-independent versioned domain contracts. Construction starts no work. */
 import { Data, Effect, Schema } from "effect"
-import { JobName, JobVersion } from "./JobIdentity.js"
 import type { PayloadSchemaIssue } from "./internal/codec/ProtectedProjection.js"
 import { prepareProjection } from "./internal/codec/ProtectedProjection.js"
+import { JobName, JobVersion } from "./JobIdentity.js"
 
 /**
  * Invalid static declaration. Schema issues include a stable reason and a bounded
@@ -70,11 +70,8 @@ export function make<
   readonly version?: Version | undefined
   readonly payload: Payload
 }): Effect.Effect<JobDefinition<Payload, Name, Version | 1>, InvalidJobDefinition>
-export function make<
-  Payload extends Schema.Top,
-  Name extends string,
-  Version extends number
->(options: {
+
+export function make<Payload extends Schema.Top, Name extends string, Version extends number>(options: {
   readonly name: Name
   readonly version?: Version | undefined
   readonly payload: Payload
@@ -85,14 +82,14 @@ export function make<
         expected: "name, version and payload Schema only"
       })
     }
+
     const name = options.name
     const configuredVersion = options.version
     const version = configuredVersion === undefined ? 1 : configuredVersion
     const payload = options.payload
+
     if (
-      Object.keys(options).some(
-        (key) => key !== "name" && key !== "version" && key !== "payload"
-      ) ||
+      Object.keys(options).some((key) => key !== "name" && key !== "version" && key !== "payload") ||
       !Schema.is(JobName)(name) ||
       !Schema.is(JobVersion)(version) ||
       !Schema.isSchema(payload)
@@ -101,6 +98,7 @@ export function make<
         expected: "name, version and payload Schema only"
       })
     }
+
     yield* prepareProjection(payload).pipe(
       Effect.mapError(
         (schemaIssue) =>
@@ -110,6 +108,7 @@ export function make<
           })
       )
     )
+
     return Object.freeze({ name, version, payload })
   })
 }

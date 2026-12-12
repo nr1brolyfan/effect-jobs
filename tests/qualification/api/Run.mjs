@@ -1,5 +1,3 @@
-/** Current packed public types plus real local encrypted-service runtime. */
-import { drizzleSource } from "../DrizzleSnapshot.mjs"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -7,12 +5,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { publicModules } from "../../../scripts/SourceExports.mjs"
+/** Current packed public types plus real local encrypted-service runtime. */
+import { drizzleSource } from "../DrizzleSnapshot.mjs"
 const root = resolve(import.meta.dirname, "../../..")
 const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE)
 const work = mkdtempSync(join(tmpdir(), "effect-jobs-public-api-"))
-process.once("exit", () =>
-  rmSync(join(work, "node_modules"), { recursive: true, force: true })
-)
+process.once("exit", () => rmSync(join(work, "node_modules"), { recursive: true, force: true }))
+
 const run = (name, command, args) => {
   const result = spawnSync(command, args, {
     cwd: work,
@@ -20,9 +19,11 @@ const run = (name, command, args) => {
     encoding: "utf8",
     maxBuffer: 4 * 1024 * 1024
   })
+
   writeFileSync(join(work, `${name}.log`), (result.stdout ?? "") + (result.stderr ?? ""))
   assert.equal(result.status, 0, `${name} failed; retained log ${work}`)
 }
+
 writeFileSync(
   join(work, "package.json"),
   JSON.stringify(
@@ -41,33 +42,41 @@ writeFileSync(
     2
   ) + "\n"
 )
+
 run("install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"])
+
 const sourceToPublic = new Map(
-  publicModules(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).map(
-    (module) => [
-      module.source.replace(/\.ts$/, ".js"),
-      module.subpath === "." ? "effect-jobs" : `effect-jobs/${module.name}`
-    ]
-  )
+  publicModules(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).map((module) => [
+    module.source.replace(/\.ts$/, ".js"),
+    module.subpath === "." ? "effect-jobs" : `effect-jobs/${module.name}`
+  ])
 )
+
 const publicImports = (code) =>
   code.replace(/"(?:\.\.\/)+(src\/[^"\n]+\.js)"/g, (_match, source) => {
     const specifier = sourceToPublic.get(source)
     assert(specifier, `Not a public source import: ${source}`)
+
     return JSON.stringify(specifier)
   })
+
 writeFileSync(
   join(work, "EncryptedFixture.mts"),
   publicImports(readFileSync(join(root, "tests/core/codec/EncryptedFixture.ts"), "utf8"))
 )
+
 writeFileSync(
   join(work, "ProducerBindings.mts"),
   publicImports(readFileSync(join(root, "tests/types/producer-bindings.ts"), "utf8"))
 )
-const types = publicImports(
-  readFileSync(join(root, "tests/types/api-refinements.ts"), "utf8")
-).replace('"../core/codec/EncryptedFixture.js"', '"./EncryptedFixture.mjs"')
+
+const types = publicImports(readFileSync(join(root, "tests/types/api-refinements.ts"), "utf8")).replace(
+  '"../core/codec/EncryptedFixture.js"',
+  '"./EncryptedFixture.mjs"'
+)
+
 writeFileSync(join(work, "Types.mts"), types)
+
 for (const [source, target] of [
   ["catalog", "CatalogTypes"],
   ["catalog-group-selection", "GroupSelectionTypes"],
@@ -84,24 +93,30 @@ for (const [source, target] of [
     publicImports(readFileSync(join(root, "tests/types/" + source + ".ts"), "utf8"))
   )
 }
+
 writeFileSync(
   join(work, "Retry.mts"),
   publicImports(readFileSync(join(root, "tests/types/retry-policy.ts"), "utf8"))
 )
+
 writeFileSync(
   join(work, "Operators.mts"),
   publicImports(readFileSync(join(root, "tests/types/operators.ts"), "utf8"))
 )
+
 writeFileSync(
   join(work, "Repairs.mts"),
   publicImports(readFileSync(join(root, "tests/types/repair-operators.ts"), "utf8"))
 )
+
 // Keep full strict upstream declaration checking for the non-Drizzle new API.
 const nonDrizzle = types
   .slice(0, types.indexOf("makeJobTables({"))
   .replace(/^import .*from "drizzle-orm(?:\/pg-core)?"\n/gm, "")
   .replace(/^import \{ makeJobTables \}.*\n/gm, "")
+
 writeFileSync(join(work, "Strict.mts"), nonDrizzle)
+
 writeFileSync(
   join(work, "Runtime.mts"),
   `import * as JobApi from "effect-jobs/JobApi"
@@ -259,6 +274,7 @@ assert.equal(missing._tag, "Failure")
 console.log("Installed new API literals/brands/defaults, local AES-GCM/HMAC service rotation and handler boundary PASS")
 `
 )
+
 const compilerOptions = {
   target: "ES2022",
   module: "NodeNext",
@@ -270,10 +286,12 @@ const compilerOptions = {
   types: ["node"],
   outDir: "compiled"
 }
+
 writeFileSync(
   join(work, "tsconfig.json"),
   JSON.stringify({ compilerOptions, include: ["*.mts"] }, null, 2) + "\n"
 )
+
 writeFileSync(
   join(work, "tsconfig.strict.json"),
   JSON.stringify(
@@ -300,19 +318,19 @@ writeFileSync(
     2
   ) + "\n"
 )
+
 run("public-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"])
-run("strict-core", "node", [
-  "node_modules/typescript/bin/tsc",
-  "-p",
-  "tsconfig.strict.json"
-])
+run("strict-core", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.strict.json"])
+
 // Negative controls compile the exact maintained fixture with expect-error lines
 // stripped. Each graph must reject removed APIs and invalid/incomplete builders.
 const catalogNegative = readFileSync(join(work, "CatalogTypes.mts"), "utf8").replace(
   /^.*@ts-expect-error.*\n/gm,
   ""
 )
+
 writeFileSync(join(work, "CatalogNegative.mts"), catalogNegative)
+
 writeFileSync(
   join(work, "tsconfig.negative.json"),
   JSON.stringify({
@@ -320,39 +338,34 @@ writeFileSync(
     include: ["CatalogNegative.mts"]
   })
 )
-const negative = spawnSync(
-  "node",
-  ["node_modules/typescript/bin/tsc", "-p", "tsconfig.negative.json"],
-  { cwd: work, timeout: 60000, encoding: "utf8" }
-)
-writeFileSync(
-  join(work, "catalog-negative.log"),
-  (negative.stdout ?? "") + (negative.stderr ?? "")
-)
+
+const negative = spawnSync("node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.negative.json"], {
+  cwd: work,
+  timeout: 60000,
+  encoding: "utf8"
+})
+
+writeFileSync(join(work, "catalog-negative.log"), (negative.stdout ?? "") + (negative.stderr ?? ""))
 assert.equal(negative.status, 1)
+
 const negativeDiagnostics = [
-  ...(negative.stdout ?? "").matchAll(
-    /^CatalogNegative\.mts\(\d+,\d+\): error TS(\d+):/gm
-  )
+  ...(negative.stdout ?? "").matchAll(/^CatalogNegative\.mts\(\d+,\d+\): error TS(\d+):/gm)
 ]
+
 assert.equal(negativeDiagnostics.length, 8)
-assert(
-  negativeDiagnostics.every((entry) =>
-    ["2322", "2339", "2739", "2345"].includes(entry[1])
-  )
-)
+assert(negativeDiagnostics.every((entry) => ["2322", "2339", "2739", "2345"].includes(entry[1])))
+
 for (const proof of ["toLayer", "JobApi", "Complete", "missing"]) {
   assert((negative.stdout ?? "").includes(proof), `Missing negative diagnostic ${proof}`)
 }
+
 // A selected catalog exposes only its actual groups. A dynamic group or a
 // selection whose precise membership is unknown cannot claim multiple services.
 writeFileSync(
   join(work, "GroupSelectionNegative.mts"),
-  readFileSync(join(work, "GroupSelectionTypes.mts"), "utf8").replace(
-    /^.*@ts-expect-error.*\n/gm,
-    ""
-  )
+  readFileSync(join(work, "GroupSelectionTypes.mts"), "utf8").replace(/^.*@ts-expect-error.*\n/gm, "")
 )
+
 writeFileSync(
   join(work, "tsconfig.group-selection-negative.json"),
   JSON.stringify({
@@ -360,6 +373,7 @@ writeFileSync(
     include: ["GroupSelectionNegative.mts"]
   })
 )
+
 const groupSelectionNegative = spawnSync(
   "node",
   [
@@ -372,16 +386,20 @@ const groupSelectionNegative = spawnSync(
   ],
   { cwd: work, timeout: 60000, encoding: "utf8" }
 )
+
 writeFileSync(
   join(work, "group-selection-negative.log"),
   (groupSelectionNegative.stdout ?? "") + (groupSelectionNegative.stderr ?? "")
 )
+
 assert.equal(groupSelectionNegative.status, 1)
+
 const selectionDiagnostics = [
   ...(groupSelectionNegative.stdout ?? "").matchAll(
     /^GroupSelectionNegative\.mts\(\d+,\d+\): error TS(\d+):/gm
   )
 ]
+
 assert.deepEqual(selectionDiagnostics.map((entry) => entry[1]).sort(), [
   "2322",
   "2339",
@@ -391,10 +409,13 @@ assert.deepEqual(selectionDiagnostics.map((entry) => entry[1]).sort(), [
   "2345",
   "2345"
 ])
+
 assert((groupSelectionNegative.stdout ?? "").includes("never"))
+
 for (const runtime of ["node", "bun"]) {
   run(`${runtime}-runtime`, runtime, ["compiled/Runtime.mjs"])
 }
+
 writeFileSync(
   join(work, "receipt.json"),
   JSON.stringify(
@@ -405,12 +426,12 @@ writeFileSync(
       groupSelectionControls:
         "PASS seven stripped selection/installation rejections; literal composition preserves missing services",
       strictCoreDeclarations: "PASS skipLibCheck:false",
-      drizzleDeclarations:
-        "skipLibCheck:true; full declarations audited separately by the native runner",
+      drizzleDeclarations: "skipLibCheck:true; full declarations audited separately by the native runner",
       runtimes: ["node", "bun"]
     },
     null,
     2
   ) + "\n"
 )
+
 console.log(`Packed new API qualification PASS; receipts ${work}`)

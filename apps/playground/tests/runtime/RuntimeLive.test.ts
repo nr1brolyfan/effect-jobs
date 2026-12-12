@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { SandboxId } from "@effect-jobs/playground-contracts/Sandbox"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import { Clock, Deferred, Effect, Exit, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { SandboxId } from "@effect-jobs/playground-contracts/Sandbox"
-import * as FixtureClient from "../fixtures/FixtureClient.js"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { JobsClient } from "../../src/features/jobs/Adapter.js"
 import * as Runtime from "../../src/features/jobs/Runtime.js"
+import * as FixtureClient from "../fixtures/FixtureClient.js"
 
 class Socket extends EventTarget {
   onmessage: ((event: { data: string }) => void) | null = null
@@ -40,6 +40,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe("live dashboard publication", () => {
   it("discovers a replacement demo after a terminal socket close, through reads only", async () => {
     const sockets: Socket[] = []
+
     vi.stubGlobal(
       "WebSocket",
       class extends Socket {
@@ -49,15 +50,19 @@ describe("live dashboard publication", () => {
         }
       }
     )
+
     const document = Object.assign(new EventTarget(), { visibilityState: "visible" })
+
     const window = Object.assign(new EventTarget(), {
       location: { href: "http://localhost:8787/demo" },
       navigator: { onLine: true },
       history: { pushState() {}, replaceState() {}, back() {} }
     })
+
     vi.stubGlobal("document", document)
     vi.stubGlobal("window", window)
     const original = { ...Fixtures.sandbox, expiresAt: 100_000 }
+
     const replacement = {
       ...original,
       ref: {
@@ -65,24 +70,26 @@ describe("live dashboard publication", () => {
         sandboxId: Schema.decodeSync(SandboxId)("replacement-demo")
       }
     }
+
     let advertised: typeof original | undefined = original
+
     const describe = vi.fn(() =>
       Effect.suspend(() =>
-        advertised
-          ? Effect.succeed(advertised)
-          : Effect.fail(new PlaygroundError({ code: "unavailable" }))
+        advertised ? Effect.succeed(advertised) : Effect.fail(new PlaygroundError({ code: "unavailable" }))
       )
     )
+
     const list = vi.fn((request: Parameters<typeof FixtureClient.client.list>[0]) =>
       Effect.succeed({ ...FixtureClient.page, sandbox: request.sandbox })
     )
+
     await Effect.runPromise(
       Effect.gen(function* () {
-        const runtime = yield* Runtime.scoped(
-          { ...FixtureClient.client, describe, list },
-          original,
-          { demo: true, liveUrl: "ws://synthetic.test/api/demo/changes" }
-        )
+        const runtime = yield* Runtime.scoped({ ...FixtureClient.client, describe, list }, original, {
+          demo: true,
+          liveUrl: "ws://synthetic.test/api/demo/changes"
+        })
+
         yield* TestClock.adjust(0)
         expect(runtime.snapshot().page?.sandbox).toEqual(original.ref)
         const readsBeforeRevocation = list.mock.calls.length
@@ -127,9 +134,11 @@ describe("live dashboard publication", () => {
       }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
     )
   })
+
   for (const replacementFails of [false, true]) {
     it(`discards the invalidated list before a replacement ${replacementFails ? "failure" : "success"}`, async () => {
       const sockets: Socket[] = []
+
       vi.stubGlobal(
         "WebSocket",
         class extends Socket {
@@ -139,10 +148,9 @@ describe("live dashboard publication", () => {
           }
         }
       )
-      vi.stubGlobal(
-        "document",
-        Object.assign(new EventTarget(), { visibilityState: "visible" })
-      )
+
+      vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }))
+
       vi.stubGlobal(
         "window",
         Object.assign(new EventTarget(), {
@@ -151,6 +159,7 @@ describe("live dashboard publication", () => {
           history: { pushState() {}, replaceState() {}, back() {} }
         })
       )
+
       await Effect.runPromise(
         Effect.gen(function* () {
           const scope = yield* Scope.make()
@@ -160,6 +169,7 @@ describe("live dashboard publication", () => {
           let hold = false
           let replacing = false
           const published: number[] = []
+
           const runtime = yield* Runtime.scoped(
             {
               ...FixtureClient.client,
@@ -167,6 +177,7 @@ describe("live dashboard publication", () => {
               list: () =>
                 Effect.gen(function* () {
                   const count = hold ? 12 : 13
+
                   if (hold) {
                     hold = false
                     replacing = true
@@ -175,6 +186,7 @@ describe("live dashboard publication", () => {
                   } else if (replacing && replacementFails) {
                     return yield* new PlaygroundError({ code: "unavailable" })
                   }
+
                   return {
                     ...FixtureClient.page,
                     items: FixtureClient.page.items.slice(0, count),
@@ -188,16 +200,19 @@ describe("live dashboard publication", () => {
               liveUrl: "ws://synthetic.test/changes"
             }
           ).pipe(Scope.provide(scope))
+
           yield* TestClock.adjust(0)
           sockets[0]!.signal(1)
           yield* TestClock.adjust(250)
           expect(runtime.snapshot().page?.filteredTotal).toBe(13)
           const previous = runtime.snapshot().page
+
           const unsubscribe = runtime.registry.subscribe(runtime.atoms.page, (page) => {
             if (page) {
               published.push(page.filteredTotal)
             }
           })
+
           hold = true
           sockets[0]!.signal(2)
           yield* TestClock.adjust(250)
@@ -210,9 +225,7 @@ describe("live dashboard publication", () => {
           yield* TestClock.adjust(250)
           expect(published).toEqual(replacementFails ? [] : [13])
           expect(runtime.snapshot().page?.filteredTotal).toBe(13)
-          expect(runtime.snapshot().connection).toBe(
-            replacementFails ? "stale" : "connected"
-          )
+          expect(runtime.snapshot().connection).toBe(replacementFails ? "stale" : "connected")
           unsubscribe()
           yield* Scope.close(scope, Exit.void)
           expect(sockets[0]!.closes).toBe(1)
@@ -220,9 +233,11 @@ describe("live dashboard publication", () => {
       )
     })
   }
+
   for (const transition of ["hidden", "unmount", "expiry", "generation"] as const) {
     it(`fences a late integrated list after ${transition}`, async () => {
       const sockets: Socket[] = []
+
       vi.stubGlobal(
         "WebSocket",
         class extends Socket {
@@ -232,8 +247,10 @@ describe("live dashboard publication", () => {
           }
         }
       )
+
       const document = Object.assign(new EventTarget(), { visibilityState: "visible" })
       vi.stubGlobal("document", document)
+
       vi.stubGlobal(
         "window",
         Object.assign(new EventTarget(), {
@@ -242,6 +259,7 @@ describe("live dashboard publication", () => {
           history: { pushState() {}, replaceState() {}, back() {} }
         })
       )
+
       await Effect.runPromise(
         Effect.gen(function* () {
           const scope = yield* Scope.make()
@@ -252,14 +270,17 @@ describe("live dashboard publication", () => {
           let generation = 1
           let descriptions = 0
           const published: number[] = []
+
           const client = {
             ...FixtureClient.client,
             describe: () =>
               Effect.gen(function* () {
                 descriptions++
+
                 if ((yield* Clock.currentTimeMillis) >= 100_000) {
                   return yield* new PlaygroundError({ code: "sandbox-expired" })
                 }
+
                 return {
                   ...Fixtures.sandbox,
                   ref: { ...Fixtures.sandbox.ref, generation },
@@ -269,11 +290,13 @@ describe("live dashboard publication", () => {
             list: (request: Parameters<typeof FixtureClient.client.list>[0]) =>
               Effect.gen(function* () {
                 const count = hold ? 12 : 13
+
                 if (hold) {
                   hold = false
                   yield* Deferred.succeed(entered, undefined)
                   yield* Deferred.await(release)
                 }
+
                 return {
                   ...FixtureClient.page,
                   sandbox: request.sandbox,
@@ -281,6 +304,7 @@ describe("live dashboard publication", () => {
                 }
               })
           }
+
           const runtime = yield* Runtime.scoped(
             client,
             {
@@ -289,39 +313,49 @@ describe("live dashboard publication", () => {
             },
             { liveUrl: "ws://synthetic.test/changes" }
           ).pipe(Scope.provide(scope))
+
           yield* TestClock.adjust(0)
           expect(runtime.snapshot().page?.filteredTotal).toBe(13)
+
           const unsubscribe = runtime.registry.subscribe(runtime.atoms.page, (page) => {
             if (page) {
               published.push(page.filteredTotal)
             }
           })
+
           hold = true
           sockets[0]!.signal(1)
           yield* TestClock.adjust(250)
           yield* Deferred.await(entered)
+
           if (transition === "hidden") {
             document.visibilityState = "hidden"
             document.dispatchEvent(new Event("visibilitychange"))
           }
+
           if (transition === "unmount") {
             yield* Scope.close(scope, Exit.void)
           }
+
           if (transition === "expiry") {
             yield* TestClock.adjust(100_000)
           }
+
           if (transition === "generation") {
             generation = 2
             yield* runtime.refresh.pipe(Effect.provideService(JobsClient, client))
             yield* TestClock.adjust(0)
             expect(runtime.snapshot().page?.sandbox.generation).toBe(2)
           }
+
           yield* Deferred.succeed(release, undefined)
           yield* TestClock.adjust(0)
           expect(published).not.toContain(12)
+
           if (transition === "unmount") {
             expect(() => runtime.snapshot()).toThrow("registry is disposed")
           }
+
           if (transition === "expiry") {
             expect(runtime.snapshot().error).toBe("sandbox-expired")
             expect(runtime.snapshot().page).toBeUndefined()
@@ -329,6 +363,7 @@ describe("live dashboard publication", () => {
             yield* TestClock.adjust(10_000)
             expect(descriptions).toBe(afterExpiry)
           }
+
           unsubscribe()
           yield* Scope.close(scope, Exit.void)
           expect(sockets[0]!.closes).toBe(1)

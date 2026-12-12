@@ -10,10 +10,9 @@ The foundation-owned root configuration registers three disjoint projects:
 
 Run `bun run test:website`. Run `bun run playground:check` and
 `bun run playground:lint` for the authored adapters and fixtures as well.
-The supported pins remain Vitest/browser-playwright 4.1.11, Playwright 1.56.1,
-Vite 8.3.4 and the application's declared StyleX plugin. Effect 4 TestClock and
-Scope tests use ordinary Vitest async boundaries; incompatible @effect/vitest 5
-registration is not implied.
+The [root manifest](../../../../package.json) pins Vite+, Vitest and its
+Playwright provider. Effect 4 TestClock and Scope tests use ordinary Vitest
+async boundaries.
 
 ## Canonical fixtures and lifetime
 
@@ -39,7 +38,7 @@ when their resource cleanup succeeds. Per-partition logs and resource receipts
 are written beneath `.toolchain/test-continuation`.
 
 The pinned StyleX HTTP-only configureServer hook remains enabled on real HTTP
-servers and omitted only on middleware hosts without httpServer. This preserves
+listeners and omitted on transform hosts that never listen. This preserves
 real extraction/browser CSS while avoiding a timer whose only release event is
 HTTP close. No force-exit, timeout extension, unref, GC or warning suppression is
 part of the proof.

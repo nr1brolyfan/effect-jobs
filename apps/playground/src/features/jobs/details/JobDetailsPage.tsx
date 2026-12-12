@@ -1,13 +1,13 @@
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import * as stylex from "@stylexjs/stylex"
 import type { JobId } from "effect-jobs/JobId"
 import type { ReactNode } from "react"
-import * as stylex from "@stylexjs/stylex"
 import { Button } from "../../../ui/Primitives.js"
+import { styles } from "./JobDetailsPage.stylex.js"
 import { JobMetadata, JobScheduling } from "./JobMetadata.js"
 import { JobOverview } from "./JobOverview.js"
-import { JobTimeline } from "./JobTimeline.js"
 import { JobRelatedJobs } from "./JobRelatedJobs.js"
-import { styles } from "./JobDetailsPage.stylex.js"
+import { JobTimeline } from "./JobTimeline.js"
 
 export interface JobDetailsProps {
   readonly detail: JobDetail
@@ -24,6 +24,7 @@ export const detailIdentityKey = (detail: JobDetail) =>
 
 export function JobDetailsPage(props: JobDetailsProps) {
   const { job } = props.detail
+
   return (
     <main aria-label="Job details" {...stylex.props(styles.page)}>
       <header {...stylex.props(styles.header)}>

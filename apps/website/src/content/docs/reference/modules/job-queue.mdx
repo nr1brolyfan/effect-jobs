@@ -15,9 +15,7 @@ Typed setup failure when the queue name violates QueueName.
 
 ```ts title="Type declaration"
 declare const InvalidJobQueue_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "InvalidJobQueue"
 } & Readonly<A>

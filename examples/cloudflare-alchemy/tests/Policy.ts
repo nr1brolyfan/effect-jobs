@@ -1,11 +1,9 @@
 // @effect-diagnostics unstableApiUsage:off
 import assert from "node:assert/strict"
 import { Cause, Effect, Exit, Layer, Logger, References, Schema } from "effect"
-import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { JobId } from "effect-jobs/JobId"
 import { encodeJobPayload } from "effect-jobs/JobPayloadCodec"
-import { nextDelay, repairMillis } from "../src/Wake.js"
-import { handleIssue } from "../src/Issue.js"
+import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import {
   admitDevelopment,
   decodeRequest,
@@ -15,24 +13,26 @@ import {
   Handlers,
   InvoiceDelivery
 } from "../src/Domain.js"
+import { handleIssue } from "../src/Issue.js"
+import { nextDelay, repairMillis } from "../src/Wake.js"
 const idle = { _tag: "Idle", claimed: 0, recovered: 0 } as const
+
 const empty = {
   observedAt: 500000,
   nextAvailableAt: null,
   nextRecoveryAt: null,
   saturated: false
 }
+
 assert.equal(nextDelay(idle, empty), repairMillis)
 assert.equal(nextDelay(idle, { ...empty, saturated: true }), 5000)
-assert.equal(
-  nextDelay(idle, { ...empty, saturated: true, nextAvailableAt: 502000 }),
-  2000
-)
+assert.equal(nextDelay(idle, { ...empty, saturated: true, nextAvailableAt: 502000 }), 2000)
 assert.equal(nextDelay(idle, { ...empty, saturated: true, nextRecoveryAt: 503000 }), 3000)
 assert.equal(nextDelay(idle, { ...empty, nextAvailableAt: 499999 }), 1000)
 assert.equal(nextDelay(idle, { ...empty, nextRecoveryAt: 505000 }), 5000)
 assert.equal(nextDelay(idle, { ...empty, nextAvailableAt: 900000 }), repairMillis)
 assert.equal(nextDelay({ _tag: "MoreWork", claimed: 4, recovered: 4 }, empty), 1000)
+
 assert.equal(
   nextDelay(
     { _tag: "Backoff", phase: "claim", claimed: 0 },
@@ -40,10 +40,9 @@ assert.equal(
   ),
   repairMillis
 )
-assert.equal(
-  await Effect.runPromise(admitDevelopment("Bearer development-alice")),
-  "tenant-a"
-)
+
+assert.equal(await Effect.runPromise(admitDevelopment("Bearer development-alice")), "tenant-a")
+
 assert(
   Exit.isFailure(
     await Effect.runPromiseExit(
@@ -51,8 +50,10 @@ assert(
     )
   )
 )
+
 assert(Effect.isEffect(definitions))
 let deliveryCalls = 0
+
 await Effect.runPromise(
   Effect.gen(function* () {
     const first = yield* Definitions
@@ -64,10 +65,12 @@ await Effect.runPromise(
     assert.equal(first.IssueInvoice.slots.deliver.queue.name, "billing")
     assert.deepEqual(first.BillingJobs.definitions.deliver, first.DeliverInvoice)
     const handlers = yield* first.BillingJobs.handlers
+
     const encoded = yield* encodeJobPayload(first.DeliverInvoice.payload, {
       tenantId: "tenant-a",
       invoiceId: "invoice-a"
     })
+
     yield* handlers.deliver(encoded, {
       jobId: yield* Schema.decodeEffect(JobId)("policy-handler"),
       catalog: { queue: "billing", name: first.DeliverInvoice.name, version: 1 },
@@ -94,16 +97,19 @@ await Effect.runPromise(
     Effect.provide(DefinitionsLayer)
   )
 )
+
 assert.equal(deliveryCalls, 1)
 const freshA = await Effect.runPromise(definitions)
 const freshB = await Effect.runPromise(definitions)
 assert.notEqual(freshA.DeliverInvoice, freshB.DeliverInvoice)
 assert.notEqual(freshA.IssueInvoice, freshB.IssueInvoice)
+
 console.log(
   "lazy shared definitions, complete handler, database-relative delay, saturation/null/Idle repair and tenant boundary PASS"
 )
 
 const privateDetail = "synthetic-private-diagnostic"
+
 for (const test of [
   {
     mode: "prearm",
@@ -171,11 +177,13 @@ for (const test of [
 ]) {
   const calls: Array<string> = []
   const captured: Array<unknown> = []
+
   const issue = handleIssue(
     () => ({
       prearm: () =>
         Effect.gen(function* () {
           calls.push("prearm")
+
           if (test.mode === "prearm") {
             return yield* Effect.fail(privateDetail)
           }
@@ -183,9 +191,11 @@ for (const test of [
       wake: () =>
         Effect.gen(function* () {
           calls.push("wake")
+
           if (test.mode === "wake") {
             return yield* Effect.fail(privateDetail)
           }
+
           if (test.mode === "interrupt") {
             return yield* Effect.interrupt
           }
@@ -196,25 +206,33 @@ for (const test of [
         assert.equal(tenantId, "tenant-a")
         assert.equal(input.requestId, privateDetail)
         calls.push("issue")
+
         if (test.mode === "stage") {
           return yield* Effect.fail(privateDetail)
         }
+
         yield* Effect.addFinalizer(() =>
           Effect.gen(function* () {
             calls.push("release")
+
             if (test.mode === "cleanup") {
               return yield* Effect.die(privateDetail)
             }
           })
         )
+
         reportCommit("unconfirmed")
+
         if (test.mode === "commit") {
           return yield* Effect.fail(privateDetail)
         }
+
         reportCommit("acknowledged")
+
         return { jobId: privateDetail }
       })
   )
+
   const result = await Effect.runPromiseExit(
     issue.pipe(
       Effect.provideService(
@@ -241,7 +259,9 @@ for (const test of [
       )
     )
   )
+
   assert.deepEqual(calls, test.calls, test.mode)
+
   assert.deepEqual(
     captured,
     [
@@ -259,18 +279,17 @@ for (const test of [
     ],
     test.mode
   )
+
   if (Exit.isSuccess(result)) {
     const response = HttpServerResponse.toWeb(result.value)
     assert.equal(response.status, test.status)
-    assert.equal(
-      await response.text(),
-      test.status === 200 ? JSON.stringify({ jobId: privateDetail }) : ""
-    )
+    assert.equal(await response.text(), test.status === 200 ? JSON.stringify({ jobId: privateDetail }) : "")
   } else {
     assert.equal(test.status, "no-response")
     const [reason] = result.cause.reasons
     assert.equal(result.cause.reasons.length, 1)
     assert(reason)
+
     assert(
       test.mode === "interrupt"
         ? Cause.isInterruptReason(reason)
@@ -278,6 +297,5 @@ for (const test of [
     )
   }
 }
-console.log(
-  "billing HTTP completion, commit knowledge, degraded wake and diagnostic redaction PASS"
-)
+
+console.log("billing HTTP completion, commit knowledge, degraded wake and diagnostic redaction PASS")

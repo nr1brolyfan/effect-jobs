@@ -1,16 +1,14 @@
 /** Configured portable execution storage. Construction starts no database work. */
 import { Cause, Context, Data, Effect, Layer, Schema, type Duration } from "effect"
-import { durationMillis } from "./internal/policy/Retry.js"
 import { commitEvidence } from "./internal/CommitKnowledge.js"
-import { EpochMillis } from "./JobPolicy.js"
+import { durationMillis } from "./internal/policy/Retry.js"
 import { JobPolicyIncompatible } from "./JobContract.js"
+import { EpochMillis } from "./JobPolicy.js"
 import { JobOwnershipLost, JobStoreProtocolError } from "./JobStore.js"
 import type { JobStoreService } from "./JobStore.js"
 
 /** Invalid storage configuration; no provider or payload values are retained. */
-export class JobStorageConfigurationError extends Data.TaggedError(
-  "JobStorageConfigurationError"
-)<{
+export class JobStorageConfigurationError extends Data.TaggedError("JobStorageConfigurationError")<{
   readonly field: "operationResponseBudget"
 }> {}
 
@@ -36,16 +34,13 @@ export interface JobStorageService {
 }
 
 /** Application-selected storage, independent of SQL peers and handler groups. */
-export class JobStorage extends Context.Service<JobStorage, JobStorageService>()(
-  "effect-jobs/JobStorage"
-) {}
+export class JobStorage extends Context.Service<JobStorage, JobStorageService>()("effect-jobs/JobStorage") {}
 
 const protocolError = (error: unknown) =>
-  error instanceof JobStoreProtocolError
-    ? error
-    : new JobStorageUnavailable(commitEvidence(error))
-const ownershipError = (error: unknown) =>
-  error instanceof JobOwnershipLost ? error : protocolError(error)
+  error instanceof JobStoreProtocolError ? error : new JobStorageUnavailable(commitEvidence(error))
+
+const ownershipError = (error: unknown) => (error instanceof JobOwnershipLost ? error : protocolError(error))
+
 const admissionError = (error: unknown) =>
   error instanceof JobPolicyIncompatible ? error : protocolError(error)
 
@@ -59,13 +54,16 @@ const admissionError = (error: unknown) =>
 export const make = <E, R>(options: Options<E, R>) =>
   Effect.gen(function* () {
     const budget = durationMillis(options.operationResponseBudget)
+
     if (!Schema.is(EpochMillis)(budget)) {
       return yield* new JobStorageConfigurationError({
         field: "operationResponseBudget"
       })
     }
+
     const source = options.store
     const services = yield* Effect.context<R>()
+
     const store = Object.freeze<JobStoreService<JobStorageUnavailable>>({
       claim: (request) =>
         Effect.suspend(() => source.claim(request)).pipe(
@@ -98,9 +96,9 @@ export const make = <E, R>(options: Options<E, R>) =>
           Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, protocolError)))
         )
     })
+
     return Object.freeze(JobStorage.of({ store, operationResponseBudgetMillis: budget }))
   })
 
 /** Provides captured storage; source requirements remain visible on the Layer. */
-export const layer = <E, R>(options: Options<E, R>) =>
-  Layer.effect(JobStorage, make(options))
+export const layer = <E, R>(options: Options<E, R>) => Layer.effect(JobStorage, make(options))

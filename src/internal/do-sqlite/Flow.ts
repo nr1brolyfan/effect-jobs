@@ -20,8 +20,10 @@ import { insertOrCompare, transactionWith } from "./Transaction.js"
 // SQLite can narrow and order due candidates without decoding every job policy.
 // The lifecycle codec and cleanupEligible still decide deletion authority.
 export const cleanupStates = "state IN ('Completed','Dead')"
+
 const retentionPath = (field: "_tag" | "millis") =>
   `CASE state WHEN 'Completed' THEN '$.completedRetention.${field}' ELSE '$.deadRetention.${field}' END`
+
 const millis = `json_extract(policy, ${retentionPath("millis")})`
 export const cleanupDue = `CASE WHEN json_valid(policy) THEN CASE
   WHEN json_extract(policy, ${retentionPath("_tag")}) = 'Duration'
@@ -61,15 +63,13 @@ export const flowDdl = `
 `
 
 const JoinPolicy = Schema.Literals(["allSettled", "allSucceeded"])
+
 const Root = Schema.Struct({
   joinPolicy: JoinPolicy,
   phase: Schema.Literals(["FanOut", "WaitingChildren", "Collect", "JoinFailed"]),
   publicationId: Schema.String.pipe(Schema.check(Schema.isUUID(4)), Schema.NullOr)
-}).pipe(
-  Schema.check(
-    Schema.makeFilter((row) => (row.phase === "FanOut") === (row.publicationId === null))
-  )
-)
+}).pipe(Schema.check(Schema.makeFilter((row) => (row.phase === "FanOut") === (row.publicationId === null))))
+
 export const decodeRoot = Schema.decodeUnknownResult(Root)
 export const readRoot = (sql: SqlStorage, id: JobId) =>
   Result.map(
@@ -93,13 +93,12 @@ const invalidArtifact = () => new JobStoreProtocolError({ reason: "invalid-artif
 export const rootTransaction = (join: typeof JoinPolicy.Type) =>
   transactionWith((sql, prepared, budget) =>
     Result.gen(function* () {
-      if (
-        !Schema.is(JoinPolicy)(join) ||
-        prepared.producer.operation === childOperation
-      ) {
+      if (!Schema.is(JoinPolicy)(join) || prepared.producer.operation === childOperation) {
         return yield* Result.fail(invalidInput())
       }
+
       const enqueued = yield* insertOrCompare(sql, prepared, budget)
+
       if (enqueued._tag === "Inserted") {
         yield* attemptSql(() =>
           sql.exec(
@@ -108,18 +107,21 @@ export const rootTransaction = (join: typeof JoinPolicy.Type) =>
             join
           )
         )
+
         return enqueued
       }
+
       const [row] = yield* attemptSql(() =>
         sql.exec("SELECT * FROM flowRoots WHERE parentJobId=?", enqueued.jobId).toArray()
       )
+
       if (row === undefined) {
         return yield* Result.fail(new JobIntegrityConflict())
       }
+
       const root = yield* Result.mapError(decodeRoot(row), invalidArtifact)
-      return root.joinPolicy === join
-        ? enqueued
-        : yield* Result.fail(new JobIntegrityConflict())
+
+      return root.joinPolicy === join ? enqueued : yield* Result.fail(new JobIntegrityConflict())
     })
   )
 
@@ -129,23 +131,20 @@ export const makePublication = (native: Storage, budget: number) => {
   const { sql } = native
   const { transact, sync } = workerTransactions(native)
 
-  return Effect.fnUntraced(function* (
-    claim: JobOwnership,
-    plan: ReadonlyArray<PreparedChild>
-  ) {
+  return Effect.fnUntraced(function* (claim: JobOwnership, plan: ReadonlyArray<PreparedChild>) {
     if (
       !Schema.is(JobOwnership)(claim) ||
       plan.length > maximumChildren ||
       plan.some(
-        (child) =>
-          child.producer.operation !== childOperation ||
-          child.producer.operationId !== claim.jobId
+        (child) => child.producer.operation !== childOperation || child.producer.operationId !== claim.jobId
       )
     ) {
       return yield* invalidInput()
     }
+
     const ownership = { ...claim }
     const publicationId = crypto.randomUUID()
+
     const children = plan.map((child) => ({
       ...child,
       jobId: decodeId(crypto.randomUUID()),
@@ -159,30 +158,35 @@ export const makePublication = (native: Storage, budget: number) => {
     const write = transact(() =>
       Result.gen(function* () {
         const row = yield* readRoot(sql, ownership.jobId)
+
         if (row === undefined || row.state !== "Active") {
           return yield* Result.fail(new JobOwnershipLost())
         }
+
         const root = yield* Result.mapError(decodeRoot(row), invalidArtifact)
         const before = yield* snapshot(row)
         const now = yield* storageTime(sql)
+
         if (root.phase !== "FanOut" || !isOwned(before, ownership, now)) {
           return yield* Result.fail(new JobOwnershipLost())
         }
+
         if (before.lifecycleVersion === Number.MAX_SAFE_INTEGER) {
           return yield* Result.fail(invalidArtifact())
         }
+
         for (const child of children) {
           const inserted = yield* insertOrCompare(sql, child, budget, {
             now,
             jobId: child.jobId
           }).pipe(
-            Result.mapError((error) =>
-              error._tag === "JobIntegrityConflict" ? invalidArtifact() : error
-            )
+            Result.mapError((error) => (error._tag === "JobIntegrityConflict" ? invalidArtifact() : error))
           )
+
           if (inserted._tag !== "Inserted") {
             return yield* Result.fail(invalidArtifact())
           }
+
           yield* attemptSql(() =>
             sql.exec(
               `INSERT INTO flowMembers (parentJobId,childJobId,alias,childKey,ordinal,resultRequired)
@@ -196,6 +200,7 @@ export const makePublication = (native: Storage, budget: number) => {
             )
           )
         }
+
         const updated = yield* attemptSql(() =>
           sql
             .exec(
@@ -213,9 +218,11 @@ export const makePublication = (native: Storage, budget: number) => {
             )
             .toArray()
         )
+
         if (updated.length !== 1) {
           return yield* Result.fail(new JobOwnershipLost())
         }
+
         const published = yield* attemptSql(() =>
           sql
             .exec(
@@ -227,6 +234,7 @@ export const makePublication = (native: Storage, budget: number) => {
             )
             .toArray()
         )
+
         if (published.length !== 1) {
           return yield* Result.fail(invalidArtifact())
         }
@@ -242,18 +250,24 @@ export const makePublication = (native: Storage, budget: number) => {
     const reconcile = transact(() =>
       Result.gen(function* () {
         const row = yield* readRoot(sql, ownership.jobId)
+
         if (row === undefined) {
           return FinalizationReconciliation.OwnershipLost()
         }
+
         const root = yield* Result.mapError(decodeRoot(row), invalidArtifact)
+
         if (root.publicationId === publicationId) {
           return FinalizationReconciliation.Applied()
         }
+
         if (root.phase !== "FanOut" || row.state !== "Active") {
           return FinalizationReconciliation.OwnershipLost()
         }
+
         const before = yield* snapshot(row)
         const now = yield* storageTime(sql)
+
         return isOwned(before, ownership, now)
           ? FinalizationReconciliation.StillOwned()
           : FinalizationReconciliation.OwnershipLost()
@@ -264,6 +278,7 @@ export const makePublication = (native: Storage, budget: number) => {
         SqliteStoreUnavailable: () => Effect.succeed(FinalizationReconciliation.Unknown())
       })
     )
+
     return { write, reconcile }
   })
 }

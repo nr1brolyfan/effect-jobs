@@ -1,8 +1,8 @@
+import { Generation } from "@effect-jobs/playground-contracts/Sandbox"
+import { RequestId } from "@effect-jobs/playground-contracts/Scenarios"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import { Effect, Schema } from "effect"
 import { EpochMillis } from "effect-jobs/JobPolicy"
-import { Generation } from "@effect-jobs/playground-contracts/Sandbox"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { RequestId } from "@effect-jobs/playground-contracts/Scenarios"
 import { StoredReceipt } from "../commands/Transactions.js"
 
 const maximumIntegerText = String(Number.MAX_SAFE_INTEGER)
@@ -15,9 +15,11 @@ export const decodeCount = Effect.fnUntraced(function* (
   if (typeof input === "number" && Number.isSafeInteger(input) && input >= 0) {
     return input
   }
+
   if (typeof input === "bigint" && input >= 0n && input <= 9_007_199_254_740_991n) {
     return Number(input)
   }
+
   if (
     typeof input === "string" &&
     input.length <= maximumIntegerText.length &&
@@ -26,6 +28,7 @@ export const decodeCount = Effect.fnUntraced(function* (
   ) {
     return Number(input)
   }
+
   return yield* new PlaygroundError({ code: "unavailable" })
 })
 
@@ -35,9 +38,7 @@ export const decodeMillis = (input: unknown): Effect.Effect<number, PlaygroundEr
     Effect.mapError(() => new PlaygroundError({ code: "unavailable" }))
   )
 
-export const decodeGeneration = (
-  input: unknown
-): Effect.Effect<number, PlaygroundError> =>
+export const decodeGeneration = (input: unknown): Effect.Effect<number, PlaygroundError> =>
   decodeCount(input).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Generation)),
     Effect.mapError(() => new PlaygroundError({ code: "unavailable" }))
@@ -49,6 +50,7 @@ export const decodeGeneration = (
 const ReceiptRows = Schema.Array(Schema.Struct({ receipt: StoredReceipt })).pipe(
   Schema.check(Schema.isMaxLength(1))
 )
+
 const AdmissionRows = Schema.Array(Schema.Struct({ request_id: RequestId })).pipe(
   Schema.check(Schema.isMaxLength(1))
 )

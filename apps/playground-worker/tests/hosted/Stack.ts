@@ -12,16 +12,21 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const stage = yield* Stage
     const run = yield* Config.String("HOSTED_RUN")
+
     if (!/^ej-qa-[a-f0-9]{24}$/.test(stage) || stage !== run) {
       return yield* Effect.die("Invalid qualification stage")
     }
+
     const environment = yield* CloudflareEnvironment.current
+
     if (environment.accountId !== Target.account) {
       return yield* Effect.die("Unexpected qualification account")
     }
+
     yield* Probe
     // Deploy only the checked client bytes from the static Astro provider.
     const directory = yield* Config.String("HOSTED_ASSETS")
+
     yield* Cloudflare.Worker("Docs", {
       name: `${stage}-docs`,
       tags: [stage],

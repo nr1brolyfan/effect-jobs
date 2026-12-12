@@ -64,10 +64,10 @@ rotation metadata during integration so no human-facing date remains raw ISO.
 Run from the repository root with isolated, lockfile-pinned dependencies:
 
 ```sh
-node_modules/.bin/vitest run apps/website/tests/ui/DateTimeFormat.test.ts apps/website/tests/ui/RetryTime.test.ts
+bun run vp test run apps/website/tests/ui/DateTimeFormat.test.ts apps/website/tests/ui/RetryTime.test.ts
 bun apps/website/tests/ui/DateTime.browser.ts
-node_modules/.bin/oxlint --deny-warnings apps/playground/src/ui/DateTime.tsx apps/playground/src/ui/DateTime.stylex.ts apps/playground/src/ui/DateTimeFormat.ts apps/website/tests/ui/DateTimeFormat.test.ts apps/website/tests/ui/DateTime.browser.ts
-node_modules/.bin/oxfmt --config .oxfmtrc.json --check apps/playground/src/ui/DateTime.tsx apps/playground/src/ui/DateTime.stylex.ts apps/playground/src/ui/DateTimeFormat.ts apps/website/tests/ui/DateTimeFormat.test.ts apps/website/tests/ui/DateTime.browser.ts apps/website/tests/ui/DateTime.md
+bun run effect-tsgo vp lint --deny-warnings apps/playground/src/ui/DateTime.tsx apps/playground/src/ui/DateTime.stylex.ts apps/playground/src/ui/DateTimeFormat.ts apps/website/tests/ui/DateTimeFormat.test.ts apps/website/tests/ui/DateTime.browser.ts
+bun run vp fmt --check apps/playground/src/ui/DateTime.tsx apps/playground/src/ui/DateTime.stylex.ts apps/playground/src/ui/DateTimeFormat.ts apps/website/tests/ui/DateTimeFormat.test.ts apps/website/tests/ui/DateTime.browser.ts apps/website/tests/ui/DateTime.md
 ```
 
 The formatter suite covers absence, zero, invalid numbers, seconds, millisecond
@@ -91,7 +91,7 @@ semantic `datetime`, normal weight, zero inset, matching date/local left edges,
 UI initial focus before advancing, so they exercise completed focus transitions.
 This is synthetic component evidence, not real backend or physical-device testing.
 
-Run `bun apps/website/tests/ui/Primitives.mjs` to verify default Popover behavior
+Run `bun run playground:test:primitives` to verify default Popover behavior
 and existing shared controls. Build contracts before the full production website:
 `bun run --filter @effect-jobs/playground-contracts build`, then
 `bun run playground:build`. Integrated Dashboard locations and real runtime/axe

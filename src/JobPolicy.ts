@@ -2,8 +2,8 @@
  * Resolves immutable execution and retention policy for durable storage.
  */
 import { Data, Duration, Effect, Result, Schema, SchemaGetter } from "effect"
-import type { JobRetryPolicy } from "./JobRetryPolicy.js"
 import * as Retry from "./internal/policy/Retry.js"
+import type { JobRetryPolicy } from "./JobRetryPolicy.js"
 
 /**
  * Upper bound for persisted durations and positive epoch-millisecond timestamps.
@@ -47,20 +47,21 @@ export const JobRetention = Schema.Union([
  * @category schemas
  */
 export const FixedDelayV1 = Retry.FixedDelayV1
+
 const PolicyStruct = Schema.Struct({
   leaseDurationMillis: PositiveMillis,
   attemptTimeoutMillis: PositiveMillis,
   maxFinalizedAttempts: Retry.AttemptLimit,
-  maxStalledCount: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: 0, maximum: 100 }))
-  ),
+  maxStalledCount: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
   retrySchedule: Retry.RetrySchedule,
   completedRetention: JobRetention,
   deadRetention: JobRetention
 })
+
 const OptionsObject = Schema.ObjectKeyword.pipe(
   Schema.check(Schema.makeFilter((value) => !Array.isArray(value)))
 )
+
 /**
  * Complete immutable policy resolved by make; the attempt limit counts finalizations.
  *
@@ -93,10 +94,12 @@ export const PersistedJobPolicy = Schema.Struct({
   Schema.decodeTo(JobPolicy, {
     decode: SchemaGetter.transform((stored) => {
       const { maxAttempts, ...policy } = stored
+
       return { ...policy, maxFinalizedAttempts: maxAttempts }
     }),
     encode: SchemaGetter.transform((resolved) => {
       const { maxFinalizedAttempts, ...policy } = resolved
+
       return { ...policy, maxAttempts: maxFinalizedAttempts }
     })
   })
@@ -124,6 +127,7 @@ export interface JobPolicyOptions {
 }
 
 const OptionalInput = Schema.Unknown.pipe(Schema.optional)
+
 const OptionsFields = Schema.Struct({
   retry: OptionalInput,
   leaseDuration: OptionalInput,
@@ -138,9 +142,7 @@ const OptionsFields = Schema.Struct({
  *
  * @category errors
  */
-export class JobPolicyConfigurationError extends Data.TaggedError(
-  "JobPolicyConfigurationError"
-)<{
+export class JobPolicyConfigurationError extends Data.TaggedError("JobPolicyConfigurationError")<{
   readonly field: JobPolicyConfigurationField
   readonly expected: string
 }> {}
@@ -154,18 +156,17 @@ export type JobPolicyConfigurationField =
   | "retry.maxDelay"
   | "retry.maxFinalizedAttempts"
 
-const positive = Effect.fnUntraced(function* (
-  n: number,
-  field: JobPolicyConfigurationField
-) {
+const positive = Effect.fnUntraced(function* (n: number, field: JobPolicyConfigurationField) {
   if (!Schema.is(PositiveMillis)(n)) {
     return yield* new JobPolicyConfigurationError({
       field,
       expected: `finite integer milliseconds in 1–${maximumMillis}`
     })
   }
+
   return n
 })
+
 const millis = (value: Duration.Duration, field: JobPolicyConfigurationField) =>
   positive(Retry.durationMillis(value), field)
 
@@ -174,9 +175,7 @@ const retention = Effect.fnUntraced(function* (
   field: JobPolicyConfigurationField
 ): Effect.fn.Return<JobRetention, JobPolicyConfigurationError> {
   return Object.freeze(
-    Duration.isDuration(value) &&
-      !Duration.isFinite(value) &&
-      Duration.toMillis(value) === Infinity
+    Duration.isDuration(value) && !Duration.isFinite(value) && Duration.toMillis(value) === Infinity
       ? { _tag: "Forever" }
       : { _tag: "Duration", millis: yield* millis(value, field) }
   )
@@ -188,24 +187,18 @@ const retrySchedule = Effect.fnUntraced(function* (
   const description = retry.schedule
   const delayMillis = yield* positive(description.delayMillis, "retry.delay")
   const maxDelay = description.maxDelayMillis
-  const maxDelayMillis = yield* positive(
-    maxDelay === undefined ? maximumMillis : maxDelay,
-    "retry.maxDelay"
-  )
+  const maxDelayMillis = yield* positive(maxDelay === undefined ? maximumMillis : maxDelay, "retry.maxDelay")
   const factor = description._tag === "Fixed" ? 1 : description.factor
-  if (
-    description._tag === "Exponential" &&
-    (!Schema.is(Retry.Factor)(factor) || factor === 1)
-  ) {
+
+  if (description._tag === "Exponential" && (!Schema.is(Retry.Factor)(factor) || factor === 1)) {
     return yield* new JobPolicyConfigurationError({
       field: "retry.factor",
       expected: "finite number greater than 1"
     })
   }
+
   return Object.freeze(
-    description._tag === "Fixed" &&
-      maxDelay === undefined &&
-      description.jitter === "None"
+    description._tag === "Fixed" && maxDelay === undefined && description.jitter === "None"
       ? Retry.FixedDelayV1.make({ delayMillis })
       : Retry.BackoffV1.make({
           delayMillis,
@@ -248,53 +241,60 @@ export const make = Effect.fnUntraced(function* (
 ): Effect.fn.Return<JobPolicy, JobPolicyConfigurationError> {
   if (
     !Schema.is(OptionsObject)(options) ||
-    Result.isFailure(
-      Schema.decodeResult(OptionsFields, { onExcessProperty: "error" })(options)
-    )
+    Result.isFailure(Schema.decodeResult(OptionsFields, { onExcessProperty: "error" })(options))
   ) {
     return yield* new JobPolicyConfigurationError({
       field: "options",
       expected: "an options object containing only supported policy fields"
     })
   }
+
   const retry = options.retry
+
   if (retry !== undefined && !Schema.is(Retry.RetryInput)(retry)) {
     return yield* new JobPolicyConfigurationError({
       field: "retry",
       expected: "a retry description built by JobRetryPolicy"
     })
   }
+
   const { leaseDuration = Duration.seconds(90) } = options
   const leaseDurationMillis = yield* millis(leaseDuration, "leaseDuration")
   const { attemptTimeout = Duration.seconds(30) } = options
   const attemptTimeoutMillis = yield* millis(attemptTimeout, "attemptTimeout")
+
   if (attemptTimeoutMillis >= leaseDurationMillis) {
     return yield* new JobPolicyConfigurationError({
       field: "attemptTimeout",
       expected: "strictly less than leaseDuration"
     })
   }
+
   const maxFinalizedAttempts =
     retry === undefined ? defaultPolicy.maxFinalizedAttempts : retry.maxFinalizedAttempts
+
   const { maxStalledCount = 1 } = options
+
   if (!Schema.is(Retry.AttemptLimit)(maxFinalizedAttempts)) {
     return yield* new JobPolicyConfigurationError({
       field: "retry.maxFinalizedAttempts",
       expected: "integer in 1–100"
     })
   }
+
   if (!Schema.is(PolicyStruct.fields.maxStalledCount)(maxStalledCount)) {
     return yield* new JobPolicyConfigurationError({
       field: "maxStalledCount",
       expected: "integer in 0–100"
     })
   }
-  const schedule =
-    retry === undefined ? defaultPolicy.retrySchedule : yield* retrySchedule(retry)
+
+  const schedule = retry === undefined ? defaultPolicy.retrySchedule : yield* retrySchedule(retry)
   const { completedRetention = Duration.days(90) } = options
   const completed = yield* retention(completedRetention, "completedRetention")
   const { deadRetention = Duration.infinity } = options
   const dead = yield* retention(deadRetention, "deadRetention")
+
   return Object.freeze({
     leaseDurationMillis,
     attemptTimeoutMillis,

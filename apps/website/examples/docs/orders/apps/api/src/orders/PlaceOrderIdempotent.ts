@@ -1,18 +1,14 @@
+import * as PgClient from "@effect/sql-pg/PgClient"
+import { eq } from "drizzle-orm"
 // Native SQL APIs are intentionally pinned to Effect 4.1.3 by this checked example.
 // @effect-diagnostics unstableApiUsage:off
 // Advanced application replay: validate retained business fields and keep a receipt.
 // #region imports
 import { Effect, Schema } from "effect"
-import * as PgClient from "@effect/sql-pg/PgClient"
-import { eq } from "drizzle-orm"
+import { ApiDefinitions } from "#api/orders/Definitions"
+import { OrderSubmission, OrderConflict, matchesSubmission } from "#api/orders/OrderSubmission"
 import { Database } from "#database/Database"
 import { orders, orderReceipts } from "#database/schema"
-import {
-  OrderSubmission,
-  OrderConflict,
-  matchesSubmission
-} from "#api/orders/OrderSubmission"
-import { ApiDefinitions } from "#api/orders/Definitions"
 
 // #endregion imports
 
@@ -74,11 +70,7 @@ export const readOrderReceipt = (operationId: string) =>
   Effect.gen(function* () {
     const db = yield* Database
 
-    return yield* db
-      .select()
-      .from(orderReceipts)
-      .where(eq(orderReceipts.operationId, operationId))
-      .limit(1)
+    return yield* db.select().from(orderReceipts).where(eq(orderReceipts.operationId, operationId)).limit(1)
   })
 // Absence does not establish NotCommitted or authorize replay.
 // #endregion reconcile

@@ -23,7 +23,9 @@ export function formatDateTime(
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return undefined
   }
+
   const date = new Date(value)
+
   if (!Number.isFinite(date.getTime())) {
     return undefined
   }
@@ -37,7 +39,9 @@ export function formatDateTime(
     minute: "2-digit",
     ...(seconds ? { second: "2-digit" } : {})
   })
+
   const zone = compact.resolvedOptions().timeZone
+
   const exact: Intl.DateTimeFormatOptions = {
     year: "numeric",
     month: "long",
@@ -49,6 +53,7 @@ export function formatDateTime(
     timeZoneName: "longOffset",
     hourCycle: "h23"
   }
+
   return {
     compact: compact.format(date),
     local: new Intl.DateTimeFormat(locale, { ...exact, timeZone: zone }).format(date),

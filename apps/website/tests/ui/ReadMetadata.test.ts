@@ -1,12 +1,11 @@
-import { describe, expect, it, vi } from "vitest"
-import { Effect, Schema } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { JobPage, type JobFilters } from "@effect-jobs/playground-contracts/Jobs"
+import { Effect, Schema } from "effect"
+import { describe, expect, it, vi } from "vitest"
 import * as Queries from "../../../playground-worker/src/persistence/read/Queries.js"
-import * as Read from "../../../playground-worker/src/server/read/PostgreSqlRead.js"
-import { CursorCodec } from "../../../playground-worker/src/server/read/CursorCodec.js"
-
 import * as Definitions from "../../../playground-worker/src/scenarios/Definitions.js"
+import { CursorCodec } from "../../../playground-worker/src/server/read/CursorCodec.js"
+import * as Read from "../../../playground-worker/src/server/read/PostgreSqlRead.js"
 import { definitions } from "../../../playground-worker/tests/scenarios/Setup.js"
 
 const mapping = {
@@ -15,6 +14,7 @@ const mapping = {
   sandboxesTable: "sandboxes",
   associationsTable: "associations"
 }
+
 const position = {
   version: 2 as const,
   view: "jobs" as const,
@@ -22,10 +22,12 @@ const position = {
   filters: {},
   after: "demo-job-a"
 }
+
 const codec = CursorCodec.of({
   encode: () => Effect.succeed("signed-next"),
   decode: () => Effect.succeed(position)
 })
+
 const read = (
   rows: unknown,
   filters: JobFilters = {},
@@ -35,6 +37,7 @@ const read = (
   Effect.runPromise(
     Effect.gen(function* () {
       const service = yield* Read.make(mapping)
+
       return yield* service.list(
         { sandbox: Fixtures.sandbox },
         {
@@ -64,6 +67,7 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
       { sandbox: Fixtures.sandbox.ref, filters, limit: 20 },
       "anchor"
     )
+
     expect(query.values).toEqual([
       Fixtures.sandbox.ref.sandboxId,
       1,
@@ -72,26 +76,20 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
       "anchor",
       21
     ])
-    const totals = query.text.slice(
-      query.text.indexOf("totals AS ("),
-      query.text.indexOf("page AS (")
-    )
-    const page = query.text.slice(
-      query.text.indexOf("page AS ("),
-      query.text.indexOf("filtered AS (")
-    )
+
+    const totals = query.text.slice(query.text.indexOf("totals AS ("), query.text.indexOf("page AS ("))
+    const page = query.text.slice(query.text.indexOf("page AS ("), query.text.indexOf("filtered AS ("))
     const filteredStart = query.text.indexOf("filtered AS (")
-    const filtered = query.text.slice(
-      filteredStart,
-      query.text.indexOf(") SELECT", filteredStart)
-    )
+    const filtered = query.text.slice(filteredStart, query.text.indexOf(") SELECT", filteredStart))
     expect(query.text).toContain("a.sandbox_id=$1 AND a.generation=$2")
     expect(query.text).toContain("(SELECT code FROM status)='ok'")
+
     for (const section of [page, filtered]) {
       expect(section).toContain("FROM retained j")
       expect(section).toContain("($3::text IS NULL OR j.state=$3)")
       expect(section).toContain("($4::text IS NULL OR j.kind=$4)")
     }
+
     expect(page).toContain('j.id COLLATE "C">$5 COLLATE "C"')
     expect(page).toContain('ORDER BY j.id COLLATE "C" LIMIT $6')
     expect(filtered).toContain("count(*)")
@@ -100,9 +98,7 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
     expect(totals).toContain("FROM retained j")
     expect(totals).not.toMatch(/\$[3456]/)
     expect(query.text).toContain("(SELECT stats FROM totals) AS stats")
-    expect(query.text).toContain(
-      '(SELECT n FROM filtered)::double precision AS "filteredTotal"'
-    )
+    expect(query.text).toContain('(SELECT n FROM filtered)::double precision AS "filteredTotal"')
     expect(query.text).not.toContain("OFFSET")
   })
 
@@ -120,6 +116,7 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
       {},
       "signed-cursor"
     )
+
     expect(result).toMatchObject({
       items: [],
       nextCursor: null,
@@ -127,6 +124,7 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
       attentionStats: Fixtures.page.attentionStats,
       stats: Fixtures.page.stats
     })
+
     expect(
       await read(
         [
@@ -147,6 +145,7 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
     "rejects invalid filteredTotal %s at contract and SQL-output boundaries",
     async (filteredTotal) => {
       expect(Schema.is(JobPage)({ ...Fixtures.page, filteredTotal })).toBe(false)
+
       expect(
         await read([
           {
@@ -163,6 +162,7 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
 
   it("rejects foreign filter cursor before querying and refuses expired authority", async () => {
     const execute = vi.fn(() => Effect.succeed([]))
+
     expect(
       await read(
         [
@@ -179,7 +179,9 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
         execute
       )
     ).toBe("invalid-request")
+
     expect(execute).not.toHaveBeenCalled()
+
     expect(
       await read([
         {
@@ -191,6 +193,7 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
         }
       ])
     ).toBe("sandbox-expired")
+
     expect(
       await read([
         {

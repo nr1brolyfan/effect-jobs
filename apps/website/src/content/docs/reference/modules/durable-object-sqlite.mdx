@@ -133,9 +133,7 @@ SQLite storage could not acknowledge the operation. Its commit status is unknown
 
 ```ts title="Type declaration"
 declare const SqliteStoreUnavailable_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "SqliteStoreUnavailable"
 } & Readonly<A>
@@ -151,9 +149,7 @@ The transaction callback has closed and its write capability can no longer be us
 
 ```ts title="Type declaration"
 declare const SqliteTransactionClosed_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "SqliteTransactionClosed"
 } & Readonly<A>
@@ -167,9 +163,7 @@ Native transaction settlement failed without a confirmed commit or rollback.
 
 ```ts title="Type declaration"
 declare const SqliteTransactionUnavailable_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "SqliteTransactionUnavailable"
 } & Readonly<A>
@@ -185,9 +179,7 @@ A SQLite statement failed inside the transaction, requiring rollback.
 
 ```ts title="Type declaration"
 declare const SqliteWriteFailed_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "SqliteWriteFailed"
 } & Readonly<A>
@@ -242,10 +234,7 @@ Run domain SQL and enqueue within one native SQLite Durable Object transaction. 
 export declare const withTransaction: <A, E, R>(
   native: TransactionStorage,
   operationResponseBudgetMillis: number,
-  body: (
-    transaction: JobsTransaction<WriteFailure>,
-    write: Write
-  ) => Effect.Effect<A, E, R>
+  body: (transaction: JobsTransaction<WriteFailure>, write: Write) => Effect.Effect<A, E, R>
 ) => Effect.Effect<
   A,
   E | SqliteTransactionUnavailable | RollbackFailure,

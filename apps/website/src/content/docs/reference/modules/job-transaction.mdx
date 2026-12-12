@@ -48,9 +48,7 @@ Typed failure when enqueue runs after its transaction callback has exited.
 
 ```ts title="Type declaration"
 declare const JobsTransactionClosed_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "JobsTransactionClosed"
 } & Readonly<A>

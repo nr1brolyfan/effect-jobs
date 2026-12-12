@@ -1,3 +1,7 @@
+// Adapted from shadcn-cssinjs (MIT); see Primitives.LICENSE and Primitives.md.
+import { Tabs as BaseTabs } from "@base-ui/react/tabs"
+import type { JobSummary } from "@effect-jobs/playground-contracts/Jobs"
+import * as stylex from "@stylexjs/stylex"
 import {
   LayoutGrid,
   BriefcaseBusiness,
@@ -25,9 +29,6 @@ import {
   Terminal,
   Globe
 } from "lucide-react"
-// Adapted from shadcn-cssinjs (MIT); see Primitives.LICENSE and Primitives.md.
-import { Tabs as BaseTabs } from "@base-ui/react/tabs"
-import * as stylex from "@stylexjs/stylex"
 import {
   cloneElement,
   forwardRef,
@@ -36,36 +37,35 @@ import {
   type ReactElement,
   type ReactNode
 } from "react"
-import type { JobSummary } from "@effect-jobs/playground-contracts/Jobs"
-import { stateLabels } from "./Theme.stylex.js"
 import { styles } from "./Primitives.stylex.js"
+import { stateLabels } from "./Theme.stylex.js"
 
 export type ButtonProps = ComponentPropsWithoutRef<"button"> & {
   readonly variant?: "primary" | "secondary" | "ghost"
 }
 
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  function Button(inputProps, ref) {
-    const { variant = "secondary", type = "button", className, ...props } = inputProps
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(inputProps, ref) {
+  const { variant = "secondary", type = "button", className, ...props } = inputProps
 
-    const styled = stylex.props(styles.button, styles[variant])
-    return (
-      <button
-        {...props}
-        {...styled}
-        className={[styled.className, className].filter(Boolean).join(" ")}
-        type={type}
-        ref={ref}
-      />
-    )
-  }
-)
+  const styled = stylex.props(styles.button, styles[variant])
+
+  return (
+    <button
+      {...props}
+      {...styled}
+      className={[styled.className, className].filter(Boolean).join(" ")}
+      type={type}
+      ref={ref}
+    />
+  )
+})
 
 export const Panel = forwardRef<HTMLElement, ComponentPropsWithoutRef<"section">>(
   function Panel(inputProps, ref) {
     const { className, ...props } = inputProps
 
     const styled = stylex.props(styles.panel)
+
     return (
       <section
         {...props}
@@ -77,10 +77,7 @@ export const Panel = forwardRef<HTMLElement, ComponentPropsWithoutRef<"section">
   }
 )
 
-export function Badge(props: {
-  readonly state: JobSummary["state"]
-  readonly children?: ReactNode
-}) {
+export function Badge(props: { readonly state: JobSummary["state"]; readonly children?: ReactNode }) {
   return (
     <span {...stylex.props(styles.badge, styles[props.state])}>
       <span {...stylex.props(styles.dot)} aria-hidden="true" />
@@ -99,23 +96,26 @@ export function Field(inputProps: {
   // Custom controls receive only the association; they must forward id to their
   // labelable input. Native controls get the same compiled focus/control styles.
   let control: ReactNode = cloneElement(inputProps.children, { id })
+
   if (
     inputProps.children.type === "input" ||
     inputProps.children.type === "select" ||
     inputProps.children.type === "textarea"
   ) {
     const native = inputProps.children as ReactElement<ComponentPropsWithoutRef<"input">>
+
     const styled = stylex.props(
       styles.control,
-      (native.props.type === "checkbox" || native.props.type === "radio") &&
-        styles.checkbox
+      (native.props.type === "checkbox" || native.props.type === "radio") && styles.checkbox
     )
+
     control = cloneElement(native, {
       id,
       className: [styled.className, native.props.className].filter(Boolean).join(" "),
       style: { ...styled.style, ...native.props.style }
     })
   }
+
   return (
     <div {...stylex.props(styles.field)}>
       <label {...stylex.props(styles.label)} htmlFor={id}>
@@ -154,9 +154,12 @@ const icons = {
   terminal: Terminal,
   globe: Globe
 } as const
+
 export type IconName = keyof typeof icons
+
 export function Icon(inputProps: { readonly name: IconName; readonly size?: number }) {
   const Component = icons[inputProps.name]
+
   return (
     <Component
       {...stylex.props(styles.icon)}
@@ -172,81 +175,74 @@ export function Icon(inputProps: { readonly name: IconName; readonly size?: numb
 export const TabsRoot = BaseTabs.Root
 export type TabsRootProps = BaseTabs.Root.Props
 export type TabsListProps = BaseTabs.List.Props & { readonly wrap?: boolean }
-export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
-  function TabsList(inputProps, ref) {
-    const { className, activateOnFocus = false, wrap = true, ...props } = inputProps
+export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(function TabsList(inputProps, ref) {
+  const { className, activateOnFocus = false, wrap = true, ...props } = inputProps
 
-    return (
-      <BaseTabs.List
-        {...props}
-        ref={ref}
-        activateOnFocus={activateOnFocus}
-        className={(state) =>
-          [
-            stylex.props(
-              styles.tabsList,
-              !wrap && styles.tabsNoWrap,
-              state.orientation === "vertical" && styles.tabsVertical
-            ).className,
-            typeof className === "function" ? className(state) : className
-          ]
-            .filter(Boolean)
-            .join(" ")
-        }
-      />
-    )
-  }
-)
+  return (
+    <BaseTabs.List
+      {...props}
+      ref={ref}
+      activateOnFocus={activateOnFocus}
+      className={(state) =>
+        [
+          stylex.props(
+            styles.tabsList,
+            !wrap && styles.tabsNoWrap,
+            state.orientation === "vertical" && styles.tabsVertical
+          ).className,
+          typeof className === "function" ? className(state) : className
+        ]
+          .filter(Boolean)
+          .join(" ")
+      }
+    />
+  )
+})
 
 export type TabsTabProps = BaseTabs.Tab.Props & { readonly count?: number }
-export const TabsTab = forwardRef<HTMLElement, TabsTabProps>(
-  function TabsTab(inputProps, ref) {
-    const { className, children, count, ...props } = inputProps
+export const TabsTab = forwardRef<HTMLElement, TabsTabProps>(function TabsTab(inputProps, ref) {
+  const { className, children, count, ...props } = inputProps
 
-    return (
-      <BaseTabs.Tab
-        {...props}
-        ref={ref}
-        className={(state) =>
-          [
-            stylex.props(styles.button, styles.tab, state.active && styles.tabActive)
-              .className,
-            typeof className === "function" ? className(state) : className
-          ]
-            .filter(Boolean)
-            .join(" ")
-        }
-      >
-        {children}
-        {count === undefined ? null : (
-          <>
-            {" "}
-            <span {...stylex.props(styles.tabCount)}>{count.toLocaleString()}</span>
-          </>
-        )}
-      </BaseTabs.Tab>
-    )
-  }
-)
+  return (
+    <BaseTabs.Tab
+      {...props}
+      ref={ref}
+      className={(state) =>
+        [
+          stylex.props(styles.button, styles.tab, state.active && styles.tabActive).className,
+          typeof className === "function" ? className(state) : className
+        ]
+          .filter(Boolean)
+          .join(" ")
+      }
+    >
+      {children}
+      {count === undefined ? null : (
+        <>
+          {" "}
+          <span {...stylex.props(styles.tabCount)}>{count.toLocaleString()}</span>
+        </>
+      )}
+    </BaseTabs.Tab>
+  )
+})
 
 export type TabsPanelProps = BaseTabs.Panel.Props
-export const TabsPanel = forwardRef<HTMLDivElement, TabsPanelProps>(
-  function TabsPanel(inputProps, ref) {
-    const { className, ...props } = inputProps
+export const TabsPanel = forwardRef<HTMLDivElement, TabsPanelProps>(function TabsPanel(inputProps, ref) {
+  const { className, ...props } = inputProps
 
-    return (
-      <BaseTabs.Panel
-        {...props}
-        ref={ref}
-        className={(state) =>
-          [
-            stylex.props(styles.tabsPanel).className,
-            typeof className === "function" ? className(state) : className
-          ]
-            .filter(Boolean)
-            .join(" ")
-        }
-      />
-    )
-  }
-)
+  return (
+    <BaseTabs.Panel
+      {...props}
+      ref={ref}
+      className={(state) =>
+        [
+          stylex.props(styles.tabsPanel).className,
+          typeof className === "function" ? className(state) : className
+        ]
+          .filter(Boolean)
+          .join(" ")
+      }
+    />
+  )
+})

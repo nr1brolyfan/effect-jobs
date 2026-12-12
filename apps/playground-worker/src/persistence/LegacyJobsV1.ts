@@ -6,6 +6,7 @@ export const migration = (mapping: Tables = tables()): string => {
   const { jobs, payloads } = relations(mapping)
   // Index names are table-local derivatives bounded below PostgreSQL's 63-byte limit.
   const prefix = indexPrefix(mapping)
+
   return `CREATE TABLE ${jobs} (
   id text PRIMARY KEY,
   operation text NOT NULL, operation_id text NOT NULL, slot text NOT NULL,

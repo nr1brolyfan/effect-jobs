@@ -1,15 +1,15 @@
+import * as PgClient from "@effect/sql-pg/PgClient"
+import * as Drizzle from "drizzle-orm/effect-postgres"
+import { integer, pgTable, text } from "drizzle-orm/pg-core"
 // Landing-owned, compile-checked composition. The host supplies one configured
 // PgClient, PostgreSqlJobs and an email adapter with mapped JobFailure outcomes.
 // @effect-diagnostics unstableApiUsage:off
 import { Context, Data, Effect, Layer } from "effect"
-import * as PgClient from "@effect/sql-pg/PgClient"
-import * as Drizzle from "drizzle-orm/effect-postgres"
-import { integer, pgTable, text } from "drizzle-orm/pg-core"
+import type { JobFailure } from "effect-jobs/JobFailure"
 import * as JobGroup from "effect-jobs/JobGroup"
 import * as JobStorage from "effect-jobs/JobStorage"
 import * as JobWorker from "effect-jobs/JobWorker"
 import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
-import type { JobFailure } from "effect-jobs/JobFailure"
 // #region setupImport
 import { orderJobDefinitions } from "./shared/jobs/orders.js"
 // #endregion setupImport
@@ -68,11 +68,13 @@ const apiSetup = Effect.gen(function* () {
     pg.withTransaction(
       Effect.gen(function* () {
         yield* db.insert(orders).values(input)
+
         yield* PlaceOrder.enqueue({
           slot: "send-confirmation",
           operationId: input.operationId,
           payload: { orderId: input.orderId }
         })
+
         return yield* new OrderRejected()
       })
     )
@@ -92,6 +94,7 @@ const workerSetup = Effect.gen(function* () {
     handlers.handle("confirmation", (input) =>
       Effect.gen(function* () {
         const emails = yield* TransactionalEmails
+
         yield* emails.send({
           deliveryKey: input.context.jobId,
           orderId: input.payload.orderId
@@ -104,11 +107,10 @@ const workerSetup = Effect.gen(function* () {
   // #region execution
   const WorkerLayer = JobWorker.layer(OrdersJobApi, {
     queues: [{ queue: OrdersQueue, concurrency: 2 }]
-  }).pipe(
-    Layer.provide(HandlerLayer),
-    Layer.provide(Layer.succeed(JobStorage.JobStorage, jobs.storage))
-  )
+  }).pipe(Layer.provide(HandlerLayer), Layer.provide(Layer.succeed(JobStorage.JobStorage, jobs.storage)))
+
   const workerContext = yield* Layer.build(WorkerLayer)
+
   const processJobs = JobWorker.drain(OrdersQueue, {
     maxJobs: 20,
     recoveryLimit: 20
@@ -122,5 +124,6 @@ const workerSetup = Effect.gen(function* () {
 export const example = Effect.gen(function* () {
   const { placeOrder, rollbackOrder } = yield* apiSetup
   const processJobs = yield* workerSetup
+
   return { placeOrder, rollbackOrder, processJobs }
 })

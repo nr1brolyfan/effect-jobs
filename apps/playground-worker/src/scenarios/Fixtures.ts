@@ -1,12 +1,13 @@
-import { Schema } from "effect"
-import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import { sandbox } from "@effect-jobs/playground-contracts/Fixtures"
+import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
+import { Schema } from "effect"
 import * as Policy from "effect-jobs/JobPolicy"
 import * as Definitions from "./Definitions.js"
-import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
 import { codes } from "./Handlers.js"
 
 const now = 1_800_000_000_000
+
 // Synthetic DTO fixtures only, never persisted lifecycle writes or observed history.
 // Unknown has Active state; delayed has Pending state and future availability.
 const profiles = [
@@ -37,6 +38,7 @@ const catalogs = [
   Catalogs.SimulatedPayment,
   Catalogs.SyntheticDocumentExport
 ]
+
 export const dashboard = profiles.map((profile, index) => ({
   label: profile.label,
   detail: Schema.decodeUnknownSync(JobDetail)(
@@ -49,15 +51,12 @@ export const dashboard = profiles.map((profile, index) => ({
         availableAt: profile.label === "delayed" ? now + 60_000 : now,
         updatedAt: now,
         completedAt:
-          profile.state === "Completed" ||
-          profile.state === "Dead" ||
-          profile.state === "Cancelled"
+          profile.state === "Completed" || profile.state === "Dead" || profile.state === "Cancelled"
             ? now
             : null,
         finalizedAttempts: profile.attempts,
         stalledCount: profile.stalls,
-        lifecycleVersion:
-          profile.label === "pending" || profile.label === "delayed" ? 0 : 2,
+        lifecycleVersion: profile.label === "pending" || profile.label === "delayed" ? 0 : 2,
         lastFailureCode: profile.code
       },
       createdAt: null,

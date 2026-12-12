@@ -14,12 +14,15 @@ export interface Query {
   readonly text: string
   readonly values: ReadonlyArray<unknown>
 }
+
 const identifier = (name: string) => {
   if (!/^[a-z_][a-z0-9_]{0,62}$/u.test(name)) {
     throw new Error("Invalid read mapping identifier")
   }
+
   return `"${name}"`
 }
+
 export const summary = `jsonb_build_object(
   'jobId',j.id,'catalog',jsonb_build_object('queue',j.queue,'name',j.kind,'version',j.version),
   'state',j.state,'availableAt',j.available_at,'updatedAt',j.updated_at,
@@ -38,12 +41,11 @@ export const make = (mapping: Mapping) => {
   const audit = `${schema}."repair_audit"`
   const receipts = `${schema}."command_receipts"`
   const ledger = `${schema}."provider_ledger"`
-  if (
-    new Set([mapping.jobsTable, mapping.sandboxesTable, mapping.associationsTable])
-      .size !== 3
-  ) {
+
+  if (new Set([mapping.jobsTable, mapping.sandboxesTable, mapping.associationsTable]).size !== 3) {
     throw new Error("Read mapping tables must differ")
   }
+
   // DB time and authority/data share a single statement snapshot. Reset/expiry
   // committed before statement start is visible; later commits reconcile next read.
   const authority = `WITH authority AS MATERIALIZED (
@@ -53,8 +55,10 @@ export const make = (mapping: Mapping) => {
   ), status AS (
     SELECT coalesce((SELECT status FROM authority),'sandbox-expired') AS code
   )`
+
   const scoped = `FROM ${associations} a JOIN ${jobs} j ON j.id=a.job_id
     WHERE a.sandbox_id=$1 AND a.generation=$2 AND (SELECT code FROM status)='ok'`
+
   const roots = `, retained AS MATERIALIZED (
     SELECT j.*,a.relations ${scoped}
   ), recorded AS MATERIALIZED (
@@ -87,6 +91,7 @@ export const make = (mapping: Mapping) => {
       'Resolved',count(*) FILTER(WHERE problem->>'state'='Resolved'),
       'needsAttention',count(*) FILTER(WHERE problem->>'state' IN ('Open','InProgress'))) AS stats FROM effective
   )`
+
   const totals = `, totals AS (
     SELECT jsonb_build_object('total',count(*),
       'Pending',count(*) FILTER(WHERE j.state='Pending'),
@@ -97,7 +102,9 @@ export const make = (mapping: Mapping) => {
       'Dead',count(*) FILTER(WHERE j.state='Dead'),
       'Isolated',count(*) FILTER(WHERE j.state='Isolated')) AS stats FROM retained j
   )`
+
   const refValues = (ref: SandboxRef) => [ref.sandboxId, ref.generation]
+
   const related = `SELECT m.job_id AS id,jsonb_build_object('jobId',m.job_id,'state',j.state,
       'kind',coalesce(j.redrive_kind,(SELECT CASE WHEN e.action='redrive' THEN 'Redrive' ELSE 'CorrectedRedrive' END FROM ${schema}."job_repairs" e WHERE e.sandbox_id=$1 AND e.generation=$2 AND e.result_job_id=m.job_id),
       (SELECT 'Redrive' FROM ${schema}."operator_redrives" e WHERE e.sandbox_id=$1 AND e.generation=$2 AND e.original_successor_job_id=m.job_id)),
@@ -106,6 +113,7 @@ export const make = (mapping: Mapping) => {
     WHERE m.sandbox_id=$1 AND m.generation=$2 AND m.root_job_id=coalesce(
       (SELECT root_job_id FROM ${members} WHERE sandbox_id=$1 AND generation=$2 AND job_id=$3),$3)
       AND m.job_id<>$3`
+
   const facts = `, facts AS MATERIALIZED (
     SELECT lpad(j.updated_at::text,15,'0')||':~snapshot' AS id,jsonb_build_object('_tag','Snapshot','job',${summary},'observedAt',j.updated_at) AS item
     FROM retained j WHERE j.id=$3
@@ -122,6 +130,7 @@ export const make = (mapping: Mapping) => {
     FROM ${audit} a WHERE a.sandbox_id=$1 AND a.generation=$2 AND a.root_job_id=coalesce(
       (SELECT root_job_id FROM ${members} WHERE sandbox_id=$1 AND generation=$2 AND job_id=$3),$3)
   )`
+
   // JSON can expand each control character to six bytes before the signed
   // cursor's base64url encoding. Escape only keys over budget, with at most
   // three UTF-8 bytes per request-ID UTF-16 unit. The 1024-character token
@@ -134,12 +143,14 @@ export const make = (mapping: Mapping) => {
       THEN '%'||lpad(to_hex(ascii(ch)),2,'0') ELSE ch END,'' ORDER BY n)
       FROM regexp_split_to_table(id,'') WITH ORDINALITY AS chars(ch,n))
     ELSE id END`
+
   const historyBoundary = `CASE WHEN left($4::text,1)='~' THEN
     (SELECT convert_from(string_agg(CASE WHEN left(token[1],1)='%'
       THEN decode(substr(token[1],2),'hex') ELSE convert_to(token[1],'UTF8') END,
       ''::bytea ORDER BY n),'UTF8')
       FROM regexp_matches(substr($4::text,2),'%[0-9a-f]{2}|[^%]','g') WITH ORDINALITY AS parts(token,n))
     ELSE $4::text END`
+
   return {
     list: (ref: SandboxRef, request: ListJobs, after: string | null): Query => ({
       text: `${authority}${roots}${totals}, page AS (

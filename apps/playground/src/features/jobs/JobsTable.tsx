@@ -1,26 +1,20 @@
-/* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
-import {
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-  type ColumnDef
-} from "@tanstack/react-table"
-import { useMemo } from "react"
 import type { JobSummary } from "@effect-jobs/playground-contracts/Jobs"
-import { DateTime } from "../../ui/DateTime.js"
-import { Badge, Icon } from "../../ui/Primitives.js"
-import { jobIcon, jobName } from "./Design.js"
 import { useAtomValue } from "@effect/atom-react"
 import * as stylex from "@stylexjs/stylex"
-import type { Runtime } from "./Runtime.js"
-import { classes } from "./DashboardClasses.js"
+/* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
+import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table"
+import { useMemo } from "react"
+import { DateTime } from "../../ui/DateTime.js"
+import { Badge, Icon } from "../../ui/Primitives.js"
 import { styles, layout } from "./Dashboard.stylex.js"
-export const JobsTable = (props: {
-  readonly runtime: Runtime
-  readonly data: ReadonlyArray<JobSummary>
-}) => {
+import { classes } from "./DashboardClasses.js"
+import { jobIcon, jobName } from "./Design.js"
+import type { Runtime } from "./Runtime.js"
+
+export const JobsTable = (props: { readonly runtime: Runtime; readonly data: ReadonlyArray<JobSummary> }) => {
   // oxlint-disable-next-line effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 has no stable subscription hook; preserve the shared Atom registry and cleanup.
   const selected = useAtomValue(props.runtime.atoms.selected)
+
   const columns = useMemo<ColumnDef<JobSummary>[]>(
     () => [
       {
@@ -86,9 +80,7 @@ export const JobsTable = (props: {
         id: "terminal",
         header: "Terminal",
         cell: (cell) => {
-          return (
-            <DateTime value={cell.row.original.completedAt} label="Terminal timestamp" />
-          )
+          return <DateTime value={cell.row.original.completedAt} label="Terminal timestamp" />
         }
       },
       {
@@ -99,7 +91,9 @@ export const JobsTable = (props: {
     ],
     [props.runtime, selected]
   )
+
   const rows = useMemo(() => [...props.data], [props.data])
+
   const table = useReactTable({
     data: rows,
     columns,
@@ -108,6 +102,7 @@ export const JobsTable = (props: {
     manualPagination: true,
     manualFiltering: true
   })
+
   return (
     <>
       <div {...classes("table-scroll")}>
@@ -130,8 +125,7 @@ export const JobsTable = (props: {
                 {...stylex.props(layout.row, selected === row.id && styles.selected)}
                 className={[
                   selected === row.id ? "selected" : "",
-                  stylex.props(layout.row, selected === row.id && styles.selected)
-                    .className
+                  stylex.props(layout.row, selected === row.id && styles.selected).className
                 ].join(" ")}
               >
                 {row.getVisibleCells().map((cell) => (
@@ -156,5 +150,6 @@ export const JobsTable = (props: {
 
 const JobCatalogIcon = (props: { readonly name: string }) => {
   const Component = jobIcon(props.name)
+
   return <Component size={18} strokeWidth={1.5} aria-hidden="true" focusable="false" />
 }

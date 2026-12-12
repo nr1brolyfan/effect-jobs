@@ -1,28 +1,18 @@
 // Finite filesystem/process FFI for an independent packed consumer; no PG or secrets.
 import assert from "node:assert/strict"
-import {
-  freezeInputs,
-  assertFrozen,
-  mutationControls
-} from "../qualification/FrozenInputs.mjs"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync
-} from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { freezeInputs, assertFrozen, mutationControls } from "../qualification/FrozenInputs.mjs"
 
 const root = resolve(import.meta.dirname, "../../../..")
 const evidence = join(root, ".toolchain/scenarios")
 mkdirSync(evidence, { recursive: true })
 const work = mkdtempSync(join(evidence, "packed-"))
 const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-scenarios-"))
+
 try {
   const run = (name, command, args, cwd = root) => {
     try {
@@ -32,16 +22,16 @@ try {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"]
       })
+
       writeFileSync(join(work, `${name}.log`), output)
+
       return output
     } catch (error) {
-      writeFileSync(
-        join(work, `${name}.log`),
-        `${error.stdout ?? ""}\n${error.stderr ?? ""}`
-      )
+      writeFileSync(join(work, `${name}.log`), `${error.stdout ?? ""}\n${error.stderr ?? ""}`)
       throw error
     }
   }
+
   const inputPaths = [
     "apps/playground-worker/src/scenarios",
     "apps/playground-worker/src/providers",
@@ -57,12 +47,14 @@ try {
     "tsconfig.build.json",
     "tsconfig.playground.json"
   ]
+
   const frozen = freezeInputs(root, inputPaths)
   const negativeControls = mutationControls(root)
   writeFileSync(join(work, "frozen-inputs.json"), JSON.stringify(frozen, null, 2))
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
   const previous = process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY
   process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY = join(work, "artifact")
+
   try {
     run("pack", "node", ["scripts/pack-release.mjs"])
   } finally {
@@ -72,27 +64,30 @@ try {
       process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY = previous
     }
   }
+
   const archive = join(work, "artifact", `effect-jobs-${manifest.version}.tgz`)
   const inventory = run("inventory", "tar", ["-tzf", archive]).trim().split("\n")
   assert(!inventory.some((path) => /(?:apps|packages|node_modules)\//.test(path)))
-  for (const path of inventory.filter(
-    (path) => path.startsWith("package/dist/") && !path.endsWith("/")
-  )) {
+
+  for (const path of inventory.filter((path) => path.startsWith("package/dist/") && !path.endsWith("/"))) {
     assert.deepEqual(
       execFileSync("tar", ["-xOf", archive, path], { timeout: 60_000 }),
       readFileSync(join(root, path.slice(8)))
     )
   }
+
   cpSync(join(root, "packages/playground-contracts"), join(consumer, "contracts"), {
     recursive: true,
     filter: (path) => !path.includes("node_modules") && !path.includes("qualification")
   })
+
   // Relocate only this disposable manifest's root dependency to the immutable pack.
   // All contract source/dist bytes remain the frozen foundation's actual bytes.
   const contractsManifestPath = join(consumer, "contracts/package.json")
   const contractsManifest = JSON.parse(readFileSync(contractsManifestPath, "utf8"))
   contractsManifest.dependencies["effect-jobs"] = `file:${archive}`
   writeFileSync(contractsManifestPath, JSON.stringify(contractsManifest, null, 2))
+
   writeFileSync(
     join(consumer, "package.json"),
     JSON.stringify(
@@ -112,12 +107,9 @@ try {
       2
     )
   )
-  run(
-    "install",
-    "npm",
-    ["install", "--ignore-scripts", "--no-audit", "--no-fund"],
-    consumer
-  )
+
+  run("install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], consumer)
+
   for (const directory of [
     "src/scenarios",
     "src/providers",
@@ -125,12 +117,11 @@ try {
     "src/persistence/authority/Schema.ts",
     "tests/scenarios"
   ]) {
-    cpSync(
-      join(root, "apps/playground-worker", directory),
-      join(consumer, "app", directory),
-      { recursive: true }
-    )
+    cpSync(join(root, "apps/playground-worker", directory), join(consumer, "app", directory), {
+      recursive: true
+    })
   }
+
   writeFileSync(
     join(consumer, "tsconfig.json"),
     JSON.stringify(
@@ -155,18 +146,10 @@ try {
       2
     )
   )
-  run(
-    "strict-types",
-    "node",
-    ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"],
-    consumer
-  )
-  run(
-    "tests",
-    "node",
-    ["node_modules/vitest/vitest.mjs", "run", "app/tests/scenarios"],
-    consumer
-  )
+
+  run("strict-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
+  run("tests", "node", ["node_modules/vitest/vitest.mjs", "run", "app/tests/scenarios"], consumer)
+
   writeFileSync(
     join(consumer, "Smoke.mjs"),
     `
@@ -203,9 +186,11 @@ await Effect.runPromise(Effect.gen(function* () {
 console.log("packed scenarios: encrypted typed payload and idempotent response-loss reconciliation PASS")
 `
   )
+
   for (const runtime of ["node", "bun"]) {
     run(`${runtime}-smoke`, runtime, ["Smoke.mjs"], consumer)
   }
+
   run(
     "browser",
     "bun",
@@ -219,7 +204,9 @@ console.log("packed scenarios: encrypted typed payload and idempotent response-l
     ],
     consumer
   )
+
   assertFrozen(frozen, freezeInputs(root, inputPaths))
+
   const receipt = {
     head: run("head", "git", ["rev-parse", "HEAD"]).trim(),
     provenance: frozen,
@@ -247,7 +234,9 @@ console.log("packed scenarios: encrypted typed payload and idempotent response-l
     ],
     consumer
   }
+
   writeFileSync(join(work, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
+
   console.log(
     JSON.stringify(
       {

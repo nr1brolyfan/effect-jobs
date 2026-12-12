@@ -1,24 +1,25 @@
-import * as Definitions from "../../src/scenarios/Definitions.js"
-import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 // Qualification FFI: new owned config only; no resource acquisition on import.
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
 import { randomBytes } from "node:crypto"
-import { Cause, Effect, Redacted } from "effect"
-import * as Reactivity from "effect/reactivity/Reactivity"
+import { readFileSync, writeFileSync } from "node:fs"
 import * as Pg from "@effect/sql-pg/PgClient"
+import { Cause, Effect, Redacted } from "effect"
+import * as Drain from "effect-jobs/JobWorker"
+import * as Reactivity from "effect/reactivity/Reactivity"
 import { SqlClient } from "effect/sql/SqlClient"
-import * as Qualification from "../repairs/PostgreSqlQualification.js"
-import * as Migrations from "../../src/persistence/MigrationRegistry.js"
+import * as DemoHttp from "../../src/demo/Http.js"
+import * as Manager from "../../src/demo/Manager.js"
 import * as Event from "../../src/execution/Event.js"
 import * as Executor from "../../src/execution/Executor.js"
-import * as Drain from "effect-jobs/JobWorker"
-import * as Manager from "../../src/demo/Manager.js"
-import * as DemoHttp from "../../src/demo/Http.js"
+import * as Migrations from "../../src/persistence/MigrationRegistry.js"
+import * as Definitions from "../../src/scenarios/Definitions.js"
+import * as Qualification from "../repairs/PostgreSqlQualification.js"
+import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 
 const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG!, "utf8"))
 const directory = process.env.D6_RESOURCE_DIRECTORY!
 const url = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
+
 const report: {
   checks: string[]
   stage: string
@@ -30,6 +31,7 @@ const report: {
   stage: "original app qualification",
   success: false
 }
+
 // PostgreSQL metadata only, never SQL, provider messages, credentials or payloads.
 export const safeFailure = (error: unknown) => {
   const failure = error as {
@@ -38,7 +40,9 @@ export const safeFailure = (error: unknown) => {
       cause?: { code?: string; position?: string; routine?: string; constraint?: string }
     }
   }
+
   const reason = failure?.reason
+
   return {
     reason: reason?._tag,
     code: reason?.cause?.code,
@@ -47,6 +51,7 @@ export const safeFailure = (error: unknown) => {
     constraint: reason?.cause?.constraint
   }
 }
+
 const native = Effect.scoped(
   Effect.gen(function* () {
     const client = yield* Pg.make({
@@ -56,23 +61,26 @@ const native = Effect.scoped(
       prepare: false,
       connectTimeout: "2 seconds"
     })
+
     const result = yield* Qualification.qualify(
       client,
       `repair_qualification_${randomBytes(6).toString("hex")}`
     )
+
     report.checks.push(...result.checks)
   })
 ).pipe(Effect.provide(Reactivity.layer), Effect.timeout("3 minutes"))
 
 export const prepareRecorded = async () => {
   const config: Event.Config = { ...cfg, connectionString: url, localPrivate: true }
+
   const run = <A, E>(body: Parameters<typeof Event.run<A, E>>[2]) =>
     Effect.runPromise(
-      Event.run(config, Effect.void, body, eventDefinitions).pipe(
-        Effect.timeout("30 seconds")
-      )
+      Event.run(config, Effect.void, body, eventDefinitions).pipe(Effect.timeout("30 seconds"))
     )
+
   report.stage = "fresh mapped app migrations"
+
   await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
@@ -81,13 +89,16 @@ export const prepareRecorded = async () => {
           maxConnections: 1,
           prepare: false
         })
+
         yield* client.unsafe(`CREATE SCHEMA "${cfg.schema}"`)
+
         yield* client.withTransaction(
           Effect.gen(function* () {
             for (const migration of Migrations.migrations(cfg.schema)) {
               report.stage = `fresh app migration ${migration.id}`
               yield* client.unsafe(Qualification.migrationCommand(migration.sql))
             }
+
             yield* Migrations.backfillSyntheticTenants(cfg.schema).pipe(
               Effect.provideService(SqlClient, client),
               Effect.provideService(Definitions.Definitions, eventDefinitions)
@@ -97,9 +108,11 @@ export const prepareRecorded = async () => {
       })
     ).pipe(Effect.provide(Reactivity.layer))
   )
+
   report.stage = "actual trusted demo seed and handlers"
   const seeded = await run(Manager.tick(cfg.schema))
   assert.equal(seeded.phase, "preparing")
+
   const drain = Effect.gen(function* () {
     for (const queue of Executor.queues) {
       yield* Drain.drain(queue, {
@@ -108,6 +121,7 @@ export const prepareRecorded = async () => {
       })
     }
   })
+
   // Finite bounded drains, not sleep/polling or fabricated lifecycle changes.
   await run(drain)
   await run(drain)
@@ -126,14 +140,14 @@ export const prepareRecorded = async () => {
   const sandbox = await run(Manager.current(cfg.schema))
   const ready = await run(DemoHttp.readyCurrent(cfg.schema))
   assert.deepEqual(ready.ref, sandbox.ref)
-  report.checks.push(
-    "actual native encrypted seed/worker/corrected successor/audited resolution"
-  )
+  report.checks.push("actual native encrypted seed/worker/corrected successor/audited resolution")
+
   return sandbox
 }
 
 export const drainRecorded = () => {
   const config: Event.Config = { ...cfg, connectionString: url, localPrivate: true }
+
   return Effect.runPromise(
     Event.run(
       config,
@@ -145,9 +159,8 @@ export const drainRecorded = () => {
             recoveryLimit: Executor.limits.recoveryLimit
           })
         }
-        const Reconcile = yield* Effect.promise(
-          () => import("../../src/execution/RepairReconciliation.js")
-        )
+
+        const Reconcile = yield* Effect.promise(() => import("../../src/execution/RepairReconciliation.js"))
         yield* Reconcile.run(cfg.schema, { limit: 50 })
       }),
       eventDefinitions
@@ -163,15 +176,14 @@ if (process.env.REPAIR_PREPARE_ONLY !== "true") {
   } catch (error) {
     const cause = Cause.isCause(error) ? error : undefined
     report.sqlFailure = safeFailure(error)
+
     report.failureTags = cause
       ? cause.reasons.map((reason) => reason._tag)
       : [error instanceof Error ? error.name : "Unknown"]
+
     console.log(JSON.stringify(report))
     process.exitCode = 1
   } finally {
-    writeFileSync(
-      `${directory}/app-pg-receipt.json`,
-      JSON.stringify(report, null, 2) + "\n"
-    )
+    writeFileSync(`${directory}/app-pg-receipt.json`, JSON.stringify(report, null, 2) + "\n")
   }
 }

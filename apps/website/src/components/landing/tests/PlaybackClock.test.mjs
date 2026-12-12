@@ -14,6 +14,7 @@ test("countdown starts full, drains, then the next actual phase starts full", ()
   assert.equal(clock.phase, 1)
   assert.equal(clock.ratio, 1)
 })
+
 test("pause preserves remaining time; resume never restarts a phase", () => {
   const clock = new PlaybackClock(workerStages)
   clock.seek(1)
@@ -30,8 +31,10 @@ test("pause preserves remaining time; resume never restarts a phase", () => {
   assert.equal(clock.phase, 2)
   assert.equal(clock.ratio, 1)
 })
+
 test("all manual seeks reset their own clock and pause, including rapid repeated seeks", () => {
   const clock = new PlaybackClock(workerStages)
+
   for (let index = 0; index < 1000; index++) {
     const phase = index % workerStages.length
     clock.seek(phase)
@@ -42,11 +45,14 @@ test("all manual seeks reset their own clock and pause, including rapid repeated
     assert.equal(clock.phase, phase)
   }
 })
+
 test("terminal states are finite, idle source stays readable, replay is a fresh clock", () => {
   const clock = new PlaybackClock(transactionStages)
+
   for (let index = 0; index < 3; index++) {
     clock.advance(2200)
   }
+
   assert.equal(clock.terminal, true)
   assert.equal(clock.ratio, 0)
   assert.equal(clock.focused, false)

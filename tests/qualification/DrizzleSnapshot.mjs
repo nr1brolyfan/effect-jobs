@@ -24,25 +24,25 @@ export const checkInstalledGraph = (directory, peers = {}) => {
   const lock = JSON.parse(readFileSync(join(directory, "package-lock.json"), "utf8"))
   const expected = { effect: effectVersion, "drizzle-orm": drizzleVersion, ...peers }
   const resolved = {}
+
   for (const [name, pin] of Object.entries(expected)) {
-    const paths = Object.keys(lock.packages).filter((p) =>
-      p.endsWith(`node_modules/${name}`)
-    )
+    const paths = Object.keys(lock.packages).filter((p) => p.endsWith(`node_modules/${name}`))
     assert.deepEqual(paths, [`node_modules/${name}`], `single physical ${name}`)
-    const installed = JSON.parse(
-      readFileSync(join(directory, "node_modules", name, "package.json"), "utf8")
-    )
+    const installed = JSON.parse(readFileSync(join(directory, "node_modules", name, "package.json"), "utf8"))
     assert.equal(installed.version, pin, `actual resolved ${name}`)
     assert.equal(lock.packages[paths[0]].version, pin)
+
     if (name === "drizzle-orm") {
       assert.equal(lock.packages[paths[0]].resolved, drizzleSource)
       assert.equal(lock.packages[paths[0]].integrity, drizzleIntegrity)
     }
+
     resolved[name] = {
       version: installed.version,
       resolved: lock.packages[paths[0]].resolved,
       integrity: lock.packages[paths[0]].integrity
     }
   }
+
   return resolved
 }

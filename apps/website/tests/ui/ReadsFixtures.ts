@@ -1,8 +1,8 @@
-import { Effect, Schema } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import { JobId } from "effect-jobs/JobId"
 import { JobPage, type ListJobs } from "@effect-jobs/playground-contracts/Jobs"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Effect, Schema } from "effect"
+import { JobId } from "effect-jobs/JobId"
 import type { Client } from "../../../playground/src/features/jobs/Adapter.js"
 import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
 
@@ -16,23 +16,24 @@ export const makeServer = () => {
     completedAt: null,
     finalizedAttempts: 0
   }))
+
   const requests: Array<ListJobs> = []
+
   const client: Client = {
     ...FixtureClient.client,
     list: (request) =>
       Effect.sync(() => {
         requests.push(request)
+
         const filtered = items.filter(
           (job) =>
-            (request.filters.state === undefined ||
-              job.state === request.filters.state) &&
-            (request.filters.name === undefined ||
-              job.catalog.name === request.filters.name)
+            (request.filters.state === undefined || job.state === request.filters.state) &&
+            (request.filters.name === undefined || job.catalog.name === request.filters.name)
         )
-        const remaining = filtered.filter(
-          (job) => request.cursor === undefined || job.jobId > request.cursor
-        )
+
+        const remaining = filtered.filter((job) => request.cursor === undefined || job.jobId > request.cursor)
         const visible = remaining.slice(0, request.limit)
+
         return Schema.decodeSync(JobPage)({
           sandbox: request.sandbox,
           items: visible,
@@ -53,11 +54,13 @@ export const makeServer = () => {
       }),
     detail: (request) => {
       const job = items.find((item) => item.jobId === request.jobId)
+
       return job === undefined
         ? Effect.fail(new PlaygroundError({ code: "not-found" }))
         : Effect.succeed({ ...Fixtures.detail, sandbox: request.sandbox, job })
     }
   }
+
   return {
     client,
     requests,
@@ -68,10 +71,7 @@ export const makeServer = () => {
       items = items.slice(1)
     },
     insertFirst: () => {
-      items = [
-        { ...items[0]!, jobId: Schema.decodeSync(JobId)("read-job--new") },
-        ...items
-      ]
+      items = [{ ...items[0]!, jobId: Schema.decodeSync(JobId)("read-job--new") }, ...items]
     }
   }
 }

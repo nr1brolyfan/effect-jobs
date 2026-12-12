@@ -8,6 +8,7 @@ import { PlaygroundError } from "./Services.js"
 
 export type JobOperatorAction = typeof JobOperatorAction.Type
 export const JobOperatorAction = Schema.Literals(["retry-now", "cancel", "redrive"])
+
 const guard = {
   sandbox: SandboxRef,
   requestId: RequestId,
@@ -15,6 +16,7 @@ const guard = {
   expectedState: JobState,
   expectedLifecycleVersion: Counter
 }
+
 export type JobOperatorCommand = typeof JobOperatorCommand.Type
 export const JobOperatorCommand = Schema.Union([
   Schema.Struct({ ...guard, action: Schema.Literals(["retry-now", "cancel"]) }),
@@ -66,10 +68,7 @@ export const JobOperatorResult = Schema.Union([
   }),
   Schema.TaggedStruct("OutcomeUnknown", { sandbox: SandboxRef, requestId: RequestId })
 ])
-export const matchesCommandResult = (
-  command: JobOperatorCommand,
-  result: JobOperatorResult
-): boolean =>
+export const matchesCommandResult = (command: JobOperatorCommand, result: JobOperatorResult): boolean =>
   result.sandbox.sandboxId === command.sandbox.sandboxId &&
   result.sandbox.generation === command.sandbox.generation &&
   result.requestId === command.requestId &&
@@ -85,10 +84,12 @@ export const JobOperatorReceiptRequest = Schema.Struct({
   sandbox: SandboxRef,
   requestId: RequestId
 })
+
 const eligibility = Schema.Struct({
   enabled: Schema.Boolean,
   reason: JobOperatorReason.pipe(Schema.NullOr)
 })
+
 export type JobOperatorEligibility = typeof JobOperatorEligibility.Type
 export const JobOperatorEligibility = Schema.Struct({
   retryNow: eligibility,

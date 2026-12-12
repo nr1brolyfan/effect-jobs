@@ -19,13 +19,13 @@
   },
   "scripts": {
     "check": "tsc -p tsconfig.json",
-    "build": "vite build",
+    "build": "vp build",
     "build:fixtures": "node build.ts --fixtures"
   },
   "devDependencies": {
     "@stylexjs/unplugin": "0.19.1",
     "unplugin": "2.3.11",
-    "vite": "8.3.4",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0"
   }

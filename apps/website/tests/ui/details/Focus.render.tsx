@@ -1,16 +1,17 @@
 import "../../../../playground/src/styles/Jobs.css"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { Effect } from "effect"
 import { useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { JobDetailsDrawer } from "../../../../playground/src/features/jobs/details/JobDetailsDrawer.js"
-import { Effect } from "effect"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import * as FixtureClient from "../../../../playground/tests/fixtures/FixtureClient.js"
 import * as Mount from "../../../../playground/src/features/jobs/Mount.js"
+import * as FixtureClient from "../../../../playground/tests/fixtures/FixtureClient.js"
 // Browser-test FFI: synthetic reads exercise the actual Dashboard/Runtime wiring.
 // No HTTP/PG fixture qualification, credentials, or mutations are claimed here.
 
 let releases: Array<() => void> = []
 let hold = true
+
 const mountDashboard = () => {
   const mounted = Mount.mount(
     document.getElementById("fixture")!,
@@ -23,10 +24,9 @@ const mountDashboard = () => {
               const release = () =>
                 resolve({
                   ...Fixtures.detail,
-                  job: FixtureClient.page.items.find(
-                    (job) => job.jobId === request.jobId
-                  )!
+                  job: FixtureClient.page.items.find((job) => job.jobId === request.jobId)!
                 })
+
               if (hold) {
                 releases.push(release)
               } else {
@@ -38,10 +38,12 @@ const mountDashboard = () => {
     { ...Fixtures.sandbox, expiresAt: Date.now() + 600_000 },
     { demo: true, poll: false }
   )
-  const focusEvents: Array<{ tag: string; jobId: string | null; text: string | null }> =
-    []
+
+  const focusEvents: Array<{ tag: string; jobId: string | null; text: string | null }> = []
+
   document.addEventListener("focusin", (event) => {
     const target = event.target
+
     if (target instanceof HTMLElement) {
       focusEvents.push({
         tag: target.tagName,
@@ -50,6 +52,7 @@ const mountDashboard = () => {
       })
     }
   })
+
   Object.assign(window, {
     focusFixture: {
       pending: () => releases.length,
@@ -57,6 +60,7 @@ const mountDashboard = () => {
         hold = false
         const pending = releases
         releases = []
+
         for (const release of pending) {
           release()
         }
@@ -73,6 +77,7 @@ function IsolatedDrawer() {
   const [revision, setRevision] = useState(0)
   const [visible, setVisible] = useState(true)
   const [snapshot, setSnapshot] = useState(Fixtures.detail)
+
   useEffect(() => {
     Object.assign(window, {
       focusFixture: {
@@ -83,15 +88,12 @@ function IsolatedDrawer() {
       }
     })
   }, [])
+
   return (
     <main>
       <button data-jobs-focus-fallback="">Jobs list</button>
       {visible && (
-        <button
-          key={revision}
-          data-job-id={Fixtures.detail.job.jobId}
-          onClick={() => setOpen(true)}
-        >
+        <button key={revision} data-job-id={Fixtures.detail.job.jobId} onClick={() => setOpen(true)}>
           Inspect synthetic job
         </button>
       )}
@@ -109,20 +111,24 @@ function IsolatedDrawer() {
     </main>
   )
 }
+
 function VolatileSlot() {
   const [unlocked, setUnlocked] = useState(false)
+
   useEffect(
     () => () => {
       document.documentElement.dataset.closedSlot = "true"
     },
     []
   )
+
   return (
     <button onClick={() => setUnlocked(!unlocked)}>
       {unlocked ? "Synthetic unlocked" : "Synthetic locked"}
     </button>
   )
 }
+
 if (location.pathname === "/isolated") {
   createRoot(document.getElementById("fixture")!).render(<IsolatedDrawer />)
 } else {

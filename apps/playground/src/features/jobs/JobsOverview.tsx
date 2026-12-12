@@ -1,18 +1,21 @@
 /* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
 import { useAtomValue } from "@effect/atom-react"
-import type { Runtime } from "./Runtime.js"
-import { classes } from "./DashboardClasses.js"
 import { Icon } from "../../ui/Primitives.js"
+import { classes } from "./DashboardClasses.js"
+import type { Runtime } from "./Runtime.js"
 import { StatsChart } from "./StatsChart.js"
+
 export const JobsOverview = (props: { readonly runtime: Runtime }) => {
   const stats = useAtomValue(props.runtime.atoms.stats)
   const page = useAtomValue(props.runtime.atoms.page)
+
   const totals = [
     stats?.total,
     stats ? stats.Pending + stats.RetryScheduled + stats.Active : undefined,
     stats?.Completed,
     page?.attentionStats.needsAttention
   ]
+
   return (
     <div {...classes("jobs-overview")}>
       <div {...classes("stats-grid")} aria-label="All jobs statistics">

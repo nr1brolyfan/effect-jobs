@@ -1,15 +1,15 @@
-import { Effect, Layer, Match } from "effect"
 import { eq } from "drizzle-orm"
-import * as Group from "effect-jobs/JobGroup"
+import { Effect, Layer, Match } from "effect"
 import * as FailureCode from "effect-jobs/FailureCode"
 import { JobFailures } from "effect-jobs/JobFailure"
+import * as Group from "effect-jobs/JobGroup"
 import { Database } from "#database/Database"
 import { invoices } from "#database/schema"
-import { OrderJobs } from "#orders/contracts/jobs"
 import { InvoiceDeliveryJobs } from "#orders/contracts/invoice-delivery"
-import { TransactionalEmails } from "#worker/orders/TransactionalEmails"
+import { OrderJobs } from "#orders/contracts/jobs"
 import { EmailCodes } from "#worker/orders/jobs/EmailCodes"
 import { classifyInvoiceQueryFailure } from "#worker/orders/jobs/InvoiceQueryFailure"
+import { TransactionalEmails } from "#worker/orders/TransactionalEmails"
 
 const Codes = FailureCode.define({
   missing: "invoice_missing",
@@ -63,17 +63,13 @@ const sendInvoice = Effect.fn("Orders.sendInvoice")(function* (input: {
 
 export const InvoiceDeliveryHandlerLayer = Layer.unwrap(
   Effect.map(OrderJobs, (jobs) =>
-    Group.handlers(jobs.DeliveryJobs, (handlers) =>
-      handlers.handle("delivery", sendInvoice)
-    )
+    Group.handlers(jobs.DeliveryJobs, (handlers) => handlers.handle("delivery", sendInvoice))
   )
 )
 // #endregion handler
 
 export const RecipientDeliveryHandlerLayer = Layer.unwrap(
   Effect.map(InvoiceDeliveryJobs, (jobs) =>
-    Group.handlers(jobs.RecipientDeliveryJobs, (handlers) =>
-      handlers.handle("delivery", sendInvoice)
-    )
+    Group.handlers(jobs.RecipientDeliveryJobs, (handlers) => handlers.handle("delivery", sendInvoice))
   )
 )

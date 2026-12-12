@@ -22,13 +22,9 @@ import {
 } from "./Storage.js"
 
 /** The transaction callback has closed and its write capability can no longer be used. */
-export class SqliteTransactionClosed extends Data.TaggedError(
-  "SqliteTransactionClosed"
-)<{}> {}
+export class SqliteTransactionClosed extends Data.TaggedError("SqliteTransactionClosed")<{}> {}
 /** Native transaction settlement failed without a confirmed commit or rollback. */
-export class SqliteTransactionUnavailable extends Data.TaggedError(
-  "SqliteTransactionUnavailable"
-)<{
+export class SqliteTransactionUnavailable extends Data.TaggedError("SqliteTransactionUnavailable")<{
   readonly commitKnowledge: "Unknown"
 }> {}
 /** A SQLite statement failed inside the transaction, requiring rollback. */
@@ -46,6 +42,7 @@ export const insertOrCompare = (
 ) =>
   Result.gen(function* () {
     const { producer, catalog, encoded } = prepared
+
     const [existing] = yield* attemptSql(() =>
       sql
         .exec<{
@@ -64,10 +61,12 @@ export const insertOrCompare = (
         )
         .toArray()
     )
+
     if (existing !== undefined) {
       if (existing.sameProjection === null) {
         return yield* Result.fail(invalidArtifact())
       }
+
       if (
         existing.name !== catalog.name ||
         existing.version !== catalog.version ||
@@ -75,26 +74,27 @@ export const insertOrCompare = (
       ) {
         return yield* Result.fail(new JobIntegrityConflict())
       }
+
       const jobId = yield* Result.mapError(decodeJobId(existing.jobId), invalidArtifact)
+
       return EnqueueResult.AlreadyPresent({ jobId })
     }
 
     const now = publication?.now ?? (yield* storageTime(sql))
-    const incompatible = incompatiblePolicy(
-      prepared.policy,
-      now,
-      operationResponseBudgetMillis
-    )
+    const incompatible = incompatiblePolicy(prepared.policy, now, operationResponseBudgetMillis)
+
     if (incompatible !== undefined) {
       return yield* Result.fail(incompatible)
     }
+
     const jobId =
-      publication?.jobId ??
-      (yield* Result.mapError(decodeJobId(crypto.randomUUID()), invalidArtifact))
+      publication?.jobId ?? (yield* Result.mapError(decodeJobId(crypto.randomUUID()), invalidArtifact))
+
     const policy = yield* Result.mapError(
       encodePolicy(prepared.policy),
       () => new JobStoreProtocolError({ reason: "invalid-input" })
     )
+
     yield* attemptSql(() =>
       sql.exec(
         `INSERT INTO jobs (jobId, queue, name, version, operation, operationId, slot,
@@ -115,6 +115,7 @@ export const insertOrCompare = (
         now
       )
     )
+
     yield* attemptSql(() =>
       sql.exec(
         "INSERT INTO payloads (jobId, formatVersion, payload, projection) VALUES (?, ?, ?, ?)",
@@ -124,6 +125,7 @@ export const insertOrCompare = (
         encoded.semanticProjectionBytes
       )
     )
+
     return EnqueueResult.Inserted({ jobId })
   })
 
@@ -135,33 +137,36 @@ const joined = <A, E, R>(
   sql: SqlStorage,
   operationResponseBudgetMillis: number,
   insert: typeof insertOrCompare,
-  body: (
-    transaction: JobsTransaction<WriteFailure>,
-    write: Write
-  ) => Effect.Effect<A, E, R>
+  body: (transaction: JobsTransaction<WriteFailure>, write: Write) => Effect.Effect<A, E, R>
 ) =>
   Effect.suspend(() => {
     let active = true
     let doomed: RollbackFailure | undefined
     let writeDefect: { readonly value: unknown } | undefined
+
     const dieOnWriteDefect = (value: unknown) => {
       writeDefect ??= { value }
+
       return Effect.die(value)
     }
+
     const whileWritable = <B, F>(run: () => Effect.Effect<B, F>) =>
       Effect.suspend((): Effect.Effect<B, F | WriteFailure> => {
         if (!active) {
           return Effect.fail(new SqliteTransactionClosed())
         }
+
         if (writeDefect !== undefined) {
           return Effect.die(writeDefect.value)
         }
+
         return doomed === undefined ? run() : Effect.fail(doomed)
       })
 
     // Application writes use the native cursor shape. Mark SQL faults at the
     // actual call, even if application code catches the native exception.
     let sqlFailure: { readonly error: unknown } | undefined
+
     const trackSqlFault = <B>(run: () => B): B => {
       try {
         return run()
@@ -171,24 +176,26 @@ const joined = <A, E, R>(
         throw error
       }
     }
+
     const trackedSql: SqlStorage = {
       exec<Row extends JobRow>(...args: Parameters<SqlStorage["exec"]>) {
         const cursor = trackSqlFault(() => sql.exec<Row>(...args))
+
         return {
           toArray: () => trackSqlFault(() => cursor.toArray()),
           one: () => trackSqlFault(() => cursor.one())
         }
       }
     }
+
     const write: Write = (action) =>
       whileWritable(() => {
         try {
           const value = action(trackedSql)
+
           return doomed === undefined ? Effect.succeed(value) : Effect.fail(doomed)
         } catch (defect) {
-          return sqlFailure !== undefined &&
-            Object.is(sqlFailure.error, defect) &&
-            doomed !== undefined
+          return sqlFailure !== undefined && Object.is(sqlFailure.error, defect) && doomed !== undefined
             ? Effect.fail(doomed)
             : dieOnWriteDefect(defect)
         }
@@ -196,32 +203,35 @@ const joined = <A, E, R>(
 
     return withJoinedTransaction(
       (prepared) =>
-        whileWritable(
-          (): Effect.Effect<EnqueueResult, RollbackFailure | JobPolicyIncompatible> => {
-            try {
-              const result = insert(sql, prepared, operationResponseBudgetMillis)
-              if (Result.isSuccess(result)) {
-                return Effect.succeed(result.success)
-              }
-              const failure = result.failure
-              // Admission rejects before either insert and can be handled in place.
-              if (failure._tag === "JobPolicyIncompatible") {
-                return Effect.fail(failure)
-              }
-              doomed =
-                failure instanceof SqliteSqlFault ? new SqliteWriteFailed() : failure
-              return Effect.fail(doomed)
-            } catch (defect) {
-              return dieOnWriteDefect(defect)
+        whileWritable((): Effect.Effect<EnqueueResult, RollbackFailure | JobPolicyIncompatible> => {
+          try {
+            const result = insert(sql, prepared, operationResponseBudgetMillis)
+
+            if (Result.isSuccess(result)) {
+              return Effect.succeed(result.success)
             }
+
+            const failure = result.failure
+
+            // Admission rejects before either insert and can be handled in place.
+            if (failure._tag === "JobPolicyIncompatible") {
+              return Effect.fail(failure)
+            }
+
+            doomed = failure instanceof SqliteSqlFault ? new SqliteWriteFailed() : failure
+
+            return Effect.fail(doomed)
+          } catch (defect) {
+            return dieOnWriteDefect(defect)
           }
-        ),
+        }),
       (transaction) => body(transaction, write)
     ).pipe(
       Effect.flatMap((value) => {
         if (writeDefect !== undefined) {
           return Effect.die(writeDefect.value)
         }
+
         return doomed === undefined ? Effect.succeed(value) : Effect.fail(doomed)
       }),
       Effect.ensuring(
@@ -238,10 +248,7 @@ const runTransaction = <A, E, R>(
   native: TransactionStorage,
   operationResponseBudgetMillis: number,
   insert: typeof insertOrCompare,
-  body: (
-    transaction: JobsTransaction<WriteFailure>,
-    write: Write
-  ) => Effect.Effect<A, E, R>
+  body: (transaction: JobsTransaction<WriteFailure>, write: Write) => Effect.Effect<A, E, R>
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -255,10 +262,13 @@ const runTransaction = <A, E, R>(
       yield* Effect.addFinalizer(() =>
         Effect.gen(function* () {
           cancelled = true
+
           if (owner !== undefined) {
             yield* Fiber.interrupt(owner)
           }
+
           const pending = settlement
+
           if (pending !== undefined) {
             yield* Effect.promise(() =>
               pending.then(
@@ -270,33 +280,33 @@ const runTransaction = <A, E, R>(
         })
       )
 
-      return yield* Effect.callback<
-        A,
-        E | RollbackFailure | SqliteTransactionUnavailable
-      >((resume) => {
+      return yield* Effect.callback<A, E | RollbackFailure | SqliteTransactionUnavailable>((resume) => {
         let rollback: Exit.Failure<A, E | RollbackFailure> | undefined
+
         const reject = (reason: unknown) => {
           resume(
             rollback !== undefined && reason === rollback
               ? Effect.failCause(rollback.cause)
-              : Effect.fail(
-                  new SqliteTransactionUnavailable({ commitKnowledge: "Unknown" })
-                )
+              : Effect.fail(new SqliteTransactionUnavailable({ commitKnowledge: "Unknown" }))
           )
         }
+
         try {
           settlement = native.transaction(() => {
             if (cancelled) {
               return Promise.reject(new SqliteTransactionClosed())
             }
+
             return new Promise<A>((resolve, rejectBody) => {
               const fiber = Effect.runForkWith(context)(
                 Effect.withFiber((fiber) => {
                   owner = fiber
+
                   return joined(native.sql, operationResponseBudgetMillis, insert, body)
                 }),
                 { scheduler }
               )
+
               fiber.addObserver((exit) => {
                 if (Exit.isSuccess(exit)) {
                   resolve(exit.value)
@@ -307,6 +317,7 @@ const runTransaction = <A, E, R>(
               })
             })
           })
+
           settlement.then((value) => resume(Effect.succeed(value)), reject)
         } catch (error) {
           reject(error)
@@ -320,10 +331,7 @@ export const transactionWith =
   <A, E, R>(
     native: TransactionStorage,
     operationResponseBudgetMillis: number,
-    body: (
-      transaction: JobsTransaction<WriteFailure>,
-      write: Write
-    ) => Effect.Effect<A, E, R>
+    body: (transaction: JobsTransaction<WriteFailure>, write: Write) => Effect.Effect<A, E, R>
   ) =>
     runTransaction(native, operationResponseBudgetMillis, insert, body)
 

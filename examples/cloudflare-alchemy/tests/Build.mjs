@@ -1,15 +1,16 @@
-// @effect-diagnostics unstableApiUsage:off
-// Test-only bundling provides the pinned Effect 4.1.0 Node platform services.
-import { build } from "esbuild"
-import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown"
-import { NodeServices } from "@effect/platform-node"
-import { Effect } from "effect"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, resolve } from "node:path"
+import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown"
+import { NodeServices } from "@effect/platform-node"
+import { Effect } from "effect"
+// @effect-diagnostics unstableApiUsage:off
+// Test-only bundling provides the pinned Effect 4.1.0 Node platform services.
+import { build } from "esbuild"
 const require = createRequire(import.meta.url)
 const cf = resolve(dirname(require.resolve("@alchemy.run/cloudflare")), "..")
 mkdirSync(".toolchain", { recursive: true })
+
 // Bundle actual installed callback/storage code. Internal imports are confined to tests.
 const runtimeOptions = {
   entryPoints: ["tests/Workerd.mts.txt"],
@@ -27,13 +28,11 @@ const runtimeOptions = {
     "alchemy-test/AlarmCallback": resolve(cf, "src/Workers/AlarmCallback.ts"),
     "alchemy-test/WorkerBridge": resolve(cf, "src/Workers/WorkerBridge.ts"),
     "alchemy-test/DurableObjectBridge": resolve(cf, "src/Workers/DurableObjectBridge.ts"),
-    "alchemy-test/WorkerRuntimeContext": resolve(
-      cf,
-      "src/Workers/WorkerRuntimeContext.ts"
-    ),
+    "alchemy-test/WorkerRuntimeContext": resolve(cf, "src/Workers/WorkerRuntimeContext.ts"),
     "alchemy-test/DurableObjectState": resolve(cf, "src/Workers/DurableObjectState.ts")
   }
 }
+
 await build(runtimeOptions)
 // Exercise the same Cloudflare bundler pipeline as Alchemy's Worker provider,
 // including nodejs_compat plugins; the generic Node bundler leaves createRequire
@@ -41,9 +40,11 @@ await build(runtimeOptions)
 // generated .mts entry preserves the original fixture bytes and relative imports.
 const fullAppEntry = resolve(".toolchain/FullApp.mts")
 writeFileSync(fullAppEntry, readFileSync("tests/FullApp.mts.txt"))
+
 const applicationBundle = await Effect.runPromise(
   Effect.gen(function* () {
     const bundler = yield* WorkerBundle
+
     return yield* bundler.build({
       id: "InvoiceApplication",
       main: fullAppEntry,

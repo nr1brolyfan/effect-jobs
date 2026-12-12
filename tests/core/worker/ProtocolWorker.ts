@@ -1,10 +1,10 @@
 /** Protocol fixtures use the engine directly, not a legacy public constructor. */
 import { Effect, Layer } from "effect"
-import { JobRegistry } from "../definitions/ProtocolRegistry.js"
-import type { JobStoreService } from "../../../src/JobStore.js"
-import { JobWorker } from "../../../src/JobWorker.js"
 import { makeWithHandlers } from "../../../src/internal/worker/Runtime.js"
 import type { RuntimeOptions } from "../../../src/internal/worker/Runtime.js"
+import type { JobStoreService } from "../../../src/JobStore.js"
+import { JobWorker } from "../../../src/JobWorker.js"
+import { JobRegistry } from "../definitions/ProtocolRegistry.js"
 
 export {
   JobWorker,
@@ -20,6 +20,7 @@ export const make = Effect.fnUntraced(function* <E, R>(
   options: RuntimeOptions
 ) {
   const handlers = yield* JobRegistry
+
   return yield* makeWithHandlers(store, options, handlers)
 })
 

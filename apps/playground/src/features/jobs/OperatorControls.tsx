@@ -1,19 +1,20 @@
-import { useFormAtom } from "./FormAtoms.js"
-import { useEffect, useRef } from "react"
-import * as stylex from "@stylexjs/stylex"
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import type { JobOperatorAction } from "@effect-jobs/playground-contracts/Operators"
 import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import * as stylex from "@stylexjs/stylex"
+import { useEffect, useRef } from "react"
 import { Button } from "../../ui/Primitives.js"
-import type { Runtime } from "./Runtime.js"
-import * as Eligibility from "./OperatorEligibility.js"
+import { useFormAtom } from "./FormAtoms.js"
 import { styles } from "./OperatorControls.stylex.js"
+import * as Eligibility from "./OperatorEligibility.js"
+import type { Runtime } from "./Runtime.js"
 
 const labels = {
   "retry-now": "Retry now",
   cancel: "Cancel job",
   redrive: "Redrive as new job"
 } as const
+
 export const OperatorControls = (props: {
   readonly runtime: Runtime
   readonly detail: JobDetail
@@ -25,37 +26,47 @@ export const OperatorControls = (props: {
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
   const available = Eligibility.eligibility(props.detail, props.sandbox, props.now)
+
   const actionApplicable =
     action === "cancel"
       ? available.cancel.enabled
       : action === "retry-now"
         ? available.retryNow.enabled
         : action === "redrive" && available.redrive.enabled
+
   useEffect(() => {
     if (action !== undefined && !actionApplicable) {
       setAction(undefined)
+
       return
     }
+
     const element = dialog.current
+
     if (action !== undefined && element && !element.open) {
       element.showModal()
     }
+
     return () => {
       if (element?.open) {
         element.close()
       }
     }
   }, [action, actionApplicable])
+
   const dismiss = () => {
     dialog.current?.close()
     setAction(undefined)
     trigger.current?.focus({ preventScroll: true })
   }
+
   const confirm = () => {
     if (action === undefined || props.blocked) {
       return
     }
+
     const state = props.runtime.snapshot()
+
     if (
       state.detail?.job.jobId !== props.detail.job.jobId ||
       state.detail.job.lifecycleVersion !== props.detail.job.lifecycleVersion ||
@@ -63,16 +74,18 @@ export const OperatorControls = (props: {
       state.sandbox.ref.generation !== props.sandbox.ref.generation
     ) {
       dismiss()
+
       return
     }
-    void props.runtime.run(
-      props.runtime.operate(action, crypto.randomUUID(), action === "redrive")
-    )
+
+    void props.runtime.run(props.runtime.operate(action, crypto.randomUUID(), action === "redrive"))
     dismiss()
   }
+
   if (!available.retryNow.enabled && !available.cancel.enabled) {
     return null
   }
+
   return (
     <section {...stylex.props(styles.panel)} aria-label="Job operators">
       <div {...stylex.props(styles.actions)}>
@@ -83,6 +96,7 @@ export const OperatorControls = (props: {
               : value === "cancel"
                 ? available.cancel
                 : available.redrive
+
           return entry.enabled ? (
             <Button
               key={value}
@@ -127,9 +141,7 @@ export const OperatorControls = (props: {
             Keep current job
           </Button>
           <Button disabled={props.blocked} onClick={confirm}>
-            {action === "redrive"
-              ? "Confirm possible duplicate effects"
-              : "Confirm action"}
+            {action === "redrive" ? "Confirm possible duplicate effects" : "Confirm action"}
           </Button>
         </div>
       </dialog>

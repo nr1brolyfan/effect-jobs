@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { JobId } from "effect-jobs/JobId"
-import { SandboxRef } from "./Sandbox.js"
 import { Cursor } from "./Jobs.js"
+import { SandboxRef } from "./Sandbox.js"
 
 // Hint only: reconcile authoritative reads after gaps, reconnects and periodically.
 export type Invalidation = typeof Invalidation.Type

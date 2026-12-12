@@ -1,9 +1,9 @@
 /** Pure immutable catalogs of job contracts. Imports and assembly start no work. */
 import { Context, Data, Effect, Pipeable, Schema } from "effect"
+import type { IsUnion, SingleKey } from "./internal/DeclarationTypes.js"
 import type { JobDefinition } from "./Job.js"
 import type { Definitions, InstalledHandlers } from "./JobGroup.js"
 import { OperationName, JobName, JobVersion } from "./JobIdentity.js"
-import type { IsUnion, SingleKey } from "./internal/DeclarationTypes.js"
 
 /** Existential group view; concrete catalogs preserve each original group type. */
 export interface Group {
@@ -31,10 +31,7 @@ export interface JobApi<Name extends string, G extends Groups> extends Pipeable.
   readonly groups: G
 }
 
-const assemble = <Name extends string, G extends Groups>(
-  name: Name,
-  groups: G
-): JobApi<Name, G> =>
+const assemble = <Name extends string, G extends Groups>(name: Name, groups: G): JobApi<Name, G> =>
   Object.freeze({
     name,
     groups,
@@ -44,13 +41,12 @@ const assemble = <Name extends string, G extends Groups>(
   })
 
 /** Starts an empty catalog. Workers require at least one runnable definition. */
-export const make = <const Name extends string>(
-  name: Name
-): Effect.Effect<JobApi<Name, {}>, InvalidJobApi> =>
+export const make = <const Name extends string>(name: Name): Effect.Effect<JobApi<Name, {}>, InvalidJobApi> =>
   Effect.gen(function* () {
     if (!Schema.is(OperationName)(name)) {
       return yield* new InvalidJobApi({ reason: "invalid-name" })
     }
+
     return assemble(name, Object.freeze({}))
   })
 
@@ -60,62 +56,62 @@ export const addGroup =
   <Name extends string, Existing extends Groups, E, R>(
     setup: Effect.Effect<JobApi<Name, Existing>, E, R> &
       ([Extract<G["name"], keyof NoInfer<Existing>>] extends [never] ? unknown : never)
-  ): Effect.Effect<
-    JobApi<Name, Existing & { readonly [K in G["name"]]: G }>,
-    E | InvalidJobApi,
-    R
-  > =>
+  ): Effect.Effect<JobApi<Name, Existing & { readonly [K in G["name"]]: G }>, E | InvalidJobApi, R> =>
     Effect.flatMap(setup, (self) =>
       Effect.gen(function* () {
         if (typeof group !== "object" || group === null) {
           return yield* new InvalidJobApi({ reason: "invalid-group" })
         }
+
         const { name, definitions, handlers, ...properties } = group
-        if (
-          typeof definitions !== "object" ||
-          definitions === null ||
-          !Context.isKey(handlers)
-        ) {
+
+        if (typeof definitions !== "object" || definitions === null || !Context.isKey(handlers)) {
           return yield* new InvalidJobApi({ reason: "invalid-group" })
         }
+
         if (!Schema.is(OperationName)(name)) {
           return yield* new InvalidJobApi({ reason: "invalid-name" })
         }
+
         if (Object.hasOwn(self.groups, name)) {
           return yield* new InvalidJobApi({ reason: "duplicate-group" })
         }
+
         const entries = Object.entries(definitions)
+
         if (entries.length === 0) {
           return yield* new InvalidJobApi({ reason: "invalid-group" })
         }
-        const prior = Object.values(self.groups).flatMap((entry) =>
-          Object.values(entry.definitions)
-        )
+
+        const prior = Object.values(self.groups).flatMap((entry) => Object.values(entry.definitions))
         const snapshotEntries: Array<readonly [string, JobDefinition]> = []
+
         for (const [alias, definition] of entries) {
           if (typeof definition !== "object" || definition === null) {
             return yield* new InvalidJobApi({ reason: "invalid-group" })
           }
+
           const { name: jobName, version, payload, ...jobProperties } = definition
-          if (
-            !Schema.is(JobName)(jobName) ||
-            !Schema.is(JobVersion)(version) ||
-            !Schema.isSchema(payload)
-          ) {
+
+          if (!Schema.is(JobName)(jobName) || !Schema.is(JobVersion)(version) || !Schema.isSchema(payload)) {
             return yield* new InvalidJobApi({ reason: "invalid-group" })
           }
+
           if (prior.some((job) => job.name === jobName && job.version === version)) {
             return yield* new InvalidJobApi({ reason: "duplicate-contract" })
           }
+
           const snapshot = Object.freeze({
             name: jobName,
             version,
             payload,
             ...jobProperties
           })
+
           prior.push(snapshot)
           snapshotEntries.push([alias, snapshot])
         }
+
         // Retain structural contract fields even when a spread would skip them.
         const snapshot: Group = Object.freeze({
           name,
@@ -123,10 +119,11 @@ export const addGroup =
           handlers,
           ...properties
         })
-        return assemble(
-          self.name,
-          Object.freeze({ ...self.groups, [name]: snapshot as G })
-        ) as JobApi<Name, Existing & { readonly [K in G["name"]]: G }>
+
+        return assemble(self.name, Object.freeze({ ...self.groups, [name]: snapshot as G })) as JobApi<
+          Name,
+          Existing & { readonly [K in G["name"]]: G }
+        >
       })
     )
 
@@ -145,18 +142,19 @@ export const pick = <
       : never)
 ): Effect.Effect<JobApi<Name, Pick<G, Names[number]>>, InvalidJobApi> => {
   const requested = [...names]
+
   return Effect.gen(function* () {
     const selected = new Map<keyof G & string, Group>()
+
     for (const name of requested) {
       if (typeof name !== "string" || !Object.hasOwn(self.groups, name)) {
         return yield* new InvalidJobApi({ reason: "unknown-group" })
       }
+
       selected.set(name, self.groups[name]!)
     }
-    return assemble(
-      self.name,
-      Object.freeze(Object.fromEntries(selected)) as Pick<G, Names[number]>
-    )
+
+    return assemble(self.name, Object.freeze(Object.fromEntries(selected)) as Pick<G, Names[number]>)
   })
 }
 

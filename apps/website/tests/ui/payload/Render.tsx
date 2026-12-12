@@ -1,9 +1,9 @@
 import "../../../../playground/src/styles/Jobs.css"
+import * as Crypto from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
+import { Effect } from "effect"
 import { StrictMode, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { Effect } from "effect"
 import { JobPayloadPanel } from "../../../../playground/src/features/jobs/payload/JobPayloadPanel.js"
-import * as Crypto from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
 import type { JobDetail } from "./Jobs.compile.js"
 
 const encrypted = await Effect.runPromise(
@@ -13,6 +13,7 @@ const encrypted = await Effect.runPromise(
     note: "payload-browser-secret-synthetic"
   })
 )
+
 const original = {
   sandbox: { sandboxId: "fixture-sandbox", generation: 1 },
   job: { jobId: "fixture-job" },
@@ -31,6 +32,7 @@ const Harness = () => {
   const [detail, setDetail] = useState(original)
   const [identity, setIdentity] = useState("demo:1:fixture-job")
   const [shown, setShown] = useState(true)
+
   return (
     <>
       <h1>Isolated payload qualification</h1>
@@ -47,9 +49,7 @@ const Harness = () => {
       <button
         onClick={() =>
           setIdentity((value) =>
-            value === "demo:1:fixture-job"
-              ? "private:1:fixture-job"
-              : "demo:1:fixture-job"
+            value === "demo:1:fixture-job" ? "private:1:fixture-job" : "demo:1:fixture-job"
           )
         }
       >
@@ -181,6 +181,7 @@ const Harness = () => {
     </>
   )
 }
+
 createRoot(document.getElementById("fixture")!).render(
   <StrictMode>
     <Harness />

@@ -2,9 +2,8 @@
  * Maps application handler failures to bounded durable execution outcomes.
  */
 import { Data, Schema, type DateTime } from "effect"
-import { JobInstant } from "./internal/Time.js"
-
 import { FailureCode } from "./FailureCode.js"
+import { JobInstant } from "./internal/Time.js"
 export { FailureCode } from "./FailureCode.js"
 
 /**
@@ -39,6 +38,7 @@ const failures = Data.taggedEnum<JobFailure>()
 export class InvalidJobFailure extends Data.TaggedError("InvalidJobFailure")<{
   readonly field: "retryNotBefore" | "retryBefore"
 }> {}
+
 const checked = <A extends JobFailure>(value: A): A => {
   if (
     value._tag === "Retry" &&
@@ -47,6 +47,7 @@ const checked = <A extends JobFailure>(value: A): A => {
   ) {
     throw new InvalidJobFailure({ field: "retryNotBefore" })
   }
+
   if (
     value._tag === "Retry" &&
     value.retryBefore !== undefined &&
@@ -54,8 +55,10 @@ const checked = <A extends JobFailure>(value: A): A => {
   ) {
     throw new InvalidJobFailure({ field: "retryBefore" })
   }
+
   return Object.freeze(value)
 }
+
 /**
  * Frozen outcome factories taking validated codes; invalid retry instants throw InvalidJobFailure.
  * Map domain errors with ordinary Effect composition before installing handlers.

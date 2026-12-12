@@ -3,21 +3,16 @@
 // Checked examples: run against an empty qualification database, outside a worker.
 // #region imports
 import assert from "node:assert/strict"
-import { Effect, Result } from "effect"
 import * as PgClient from "@effect/sql-pg/PgClient"
-import { OrderJobs } from "#orders/contracts/jobs"
+import { Effect, Result } from "effect"
 import * as JobProducer from "effect-jobs/JobProducer"
-import { OrdersQueue } from "#orders/contracts/jobs"
 import { ApiDefinitions } from "#api/orders/Definitions"
-import { placeOrderWithInvoice } from "#api/orders/PlaceOrderWithInvoice"
+import { initialDelivery, deliberateResend, customerCopy, accountantCopy } from "#api/orders/InvoiceDelivery"
 import { placeOrder } from "#api/orders/PlaceOrder"
 import { placeOrderIdempotent } from "#api/orders/PlaceOrderIdempotent"
-import {
-  initialDelivery,
-  deliberateResend,
-  customerCopy,
-  accountantCopy
-} from "#api/orders/InvoiceDelivery"
+import { placeOrderWithInvoice } from "#api/orders/PlaceOrderWithInvoice"
+import { OrderJobs } from "#orders/contracts/jobs"
+import { OrdersQueue } from "#orders/contracts/jobs"
 // #endregion imports
 
 // #region two-consequences
@@ -28,6 +23,7 @@ export const twoConsequences = Effect.gen(function* () {
     sku: "book",
     quantity: 1
   })
+
   assert.equal(result.confirmation._tag, "Inserted")
   assert.equal(result.invoice._tag, "Inserted")
   // One submission, two slots: distinct generated IDs, no execution order.
@@ -43,6 +39,7 @@ export const matchingReplay = Effect.gen(function* () {
     sku: "book",
     quantity: 1
   }
+
   const first = yield* placeOrderWithInvoice(input)
   const replay = yield* placeOrderWithInvoice(input)
   assert.equal(first.confirmation._tag, "Inserted")
@@ -62,6 +59,7 @@ export const businessConflict = Effect.gen(function* () {
     sku: "book",
     quantity: 1
   }
+
   yield* placeOrderWithInvoice(input)
   // Same operation and queued orderId, but different business quantity.
   const exit = yield* placeOrderWithInvoice({ ...input, quantity: 2 }).pipe(Effect.result)
@@ -79,9 +77,8 @@ export const payloadConflict = Effect.gen(function* () {
   const { PlaceOrderWithInvoice } = yield* ApiDefinitions
   const pg = yield* PgClient.PgClient
   const input = { operationId: "example-payload", payload: { orderId: "order-a" } }
-  yield* pg.withTransaction(
-    PlaceOrderWithInvoice.enqueue({ ...input, slot: "send-confirmation" })
-  )
+  yield* pg.withTransaction(PlaceOrderWithInvoice.enqueue({ ...input, slot: "send-confirmation" }))
+
   const exit = yield* pg
     .withTransaction(
       PlaceOrderWithInvoice.enqueue({
@@ -91,6 +88,7 @@ export const payloadConflict = Effect.gen(function* () {
       })
     )
     .pipe(Effect.result)
+
   // Same tuple, different payload: rollback, not a second job.
   assert(Result.isFailure(exit))
   assert.equal(exit.failure._tag, "JobIntegrityConflict")
@@ -103,6 +101,7 @@ export const catalogConflict = Effect.gen(function* () {
   const { SendInvoice } = yield* OrderJobs
   const pg = yield* PgClient.PgClient
   const operationId = "example-catalog"
+
   yield* pg.withTransaction(
     PlaceOrderWithInvoice.enqueue({
       slot: "send-confirmation",
@@ -110,10 +109,12 @@ export const catalogConflict = Effect.gen(function* () {
       payload: { orderId: "order-a" }
     })
   )
+
   // A new deployment may change the slot contract; retained content still conflicts.
   const changedProducer = yield* JobProducer.make("order.place").pipe(
     JobProducer.withSlot("send-confirmation", SendInvoice, { queue: OrdersQueue })
   )
+
   const exit = yield* pg
     .withTransaction(
       changedProducer.enqueue({
@@ -123,6 +124,7 @@ export const catalogConflict = Effect.gen(function* () {
       })
     )
     .pipe(Effect.result)
+
   assert(Result.isFailure(exit))
   assert.equal(exit.failure._tag, "JobIntegrityConflict")
 })
@@ -131,10 +133,12 @@ export const catalogConflict = Effect.gen(function* () {
 // #region delivery-reasons
 export const deliveryReasons = Effect.gen(function* () {
   const pg = yield* PgClient.PgClient
+
   // Different operations for initial/resend; distinct slots for recipient copies.
   const results = yield* pg.withTransaction(
     Effect.all([initialDelivery, deliberateResend, customerCopy, accountantCopy])
   )
+
   assert(results.every((result) => result._tag === "Inserted"))
   assert.equal(new Set(results.map((result) => result.jobId)).size, 4)
   const replay = yield* pg.withTransaction(initialDelivery)
@@ -151,6 +155,7 @@ export const duplicateCreate = Effect.gen(function* () {
     sku: "book",
     quantity: 1
   }
+
   const first = yield* placeOrder(input)
   assert.equal(first._tag, "Inserted")
   const duplicate = yield* placeOrder(input).pipe(Effect.result)
@@ -168,14 +173,13 @@ export const idempotentSubmissionReplay = Effect.gen(function* () {
     sku: "book",
     quantity: 1
   }
+
   const first = yield* placeOrderIdempotent(input)
   const replay = yield* placeOrderIdempotent(input)
   assert.equal(first._tag, "Inserted")
   assert.equal(replay._tag, "AlreadyPresent")
   assert.equal(replay.jobId, first.jobId)
-  const changed = yield* placeOrderIdempotent({ ...input, quantity: 2 }).pipe(
-    Effect.result
-  )
+  const changed = yield* placeOrderIdempotent({ ...input, quantity: 2 }).pipe(Effect.result)
   assert(Result.isFailure(changed))
   assert.equal(changed.failure._tag, "OrderConflict")
 })

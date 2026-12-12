@@ -1,16 +1,14 @@
-import { Match } from "effect"
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import * as stylex from "@stylexjs/stylex"
+import { Match } from "effect"
 import { Panel } from "../../../ui/Primitives.js"
 import * as RetryTime from "../RetryTime.js"
 import { PropertyGrid, Absent, DetailTime, formatDuration } from "./PropertyGrid.js"
 import { styles } from "./PropertyGrid.stylex.js"
 
-export function JobScheduling(props: {
-  readonly detail: JobDetail
-  readonly now: number
-}) {
+export function JobScheduling(props: { readonly detail: JobDetail; readonly now: number }) {
   const { job } = props.detail
+
   return (
     <Panel {...stylex.props(styles.panel)}>
       <h2 {...stylex.props(styles.heading)}>Scheduling</h2>
@@ -47,12 +45,11 @@ export function JobScheduling(props: {
 
 export function JobMetadata(inputProps: { readonly detail: JobDetail }) {
   const { job, producer, policy } = inputProps.detail
+
   return (
     <Panel {...stylex.props(styles.panel)}>
       <details>
-        <summary {...stylex.props(styles.sectionSummary)}>
-          Identity & execution policy
-        </summary>
+        <summary {...stylex.props(styles.sectionSummary)}>Identity & execution policy</summary>
         <div {...stylex.props(styles.advanced)}>
           <section {...stylex.props(styles.section)}>
             <h2 {...stylex.props(styles.heading)}>Identity</h2>
@@ -84,10 +81,7 @@ export function JobMetadata(inputProps: { readonly detail: JobDetail }) {
                   value: formatDuration(policy.leaseDurationMillis)
                 },
                 {
-                  label:
-                    policy.retrySchedule._tag === "FixedDelayV1"
-                      ? "Retry delay"
-                      : "Retry base delay",
+                  label: policy.retrySchedule._tag === "FixedDelayV1" ? "Retry delay" : "Retry base delay",
                   value: formatDuration(policy.retrySchedule.delayMillis)
                 },
                 ...(policy.retrySchedule._tag === "FixedDelayV1"

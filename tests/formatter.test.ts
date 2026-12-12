@@ -1,24 +1,41 @@
 import { spawnSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 
 it("keeps Markdown policy explicit and runtime exclusions disjoint from tracked files", () => {
-  const config: { readonly ignorePatterns: ReadonlyArray<string> } = JSON.parse(
-    readFileSync(new URL("../.oxfmtrc.json", import.meta.url), "utf8")
-  )
-  expect(config.ignorePatterns).toEqual([
-    "**/*.md",
-    "**/.alchemy/**",
-    "**/.wrangler/**",
-    "**/node_modules/**",
-    "**/dist/**",
-    "**/coverage/**",
-    "**/.toolchain/**",
-    "**/bun.lock"
-  ])
+  const directory = mkdtempSync(join(root, "formatter-probe-"))
+
+  try {
+    const invalid = "const   x=1;"
+    writeFileSync(join(directory, "guide.md"), "# Heading    \n")
+
+    for (const name of [".alchemy", ".wrangler", "node_modules", "dist", "coverage", ".toolchain"]) {
+      mkdirSync(join(directory, name))
+      writeFileSync(join(directory, name, "generated.ts"), invalid)
+    }
+
+    const check = () =>
+      spawnSync(join(root, "node_modules/.bin/vp"), ["fmt", "--check", directory], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 10000
+      })
+
+    const source = join(directory, "source.ts")
+    writeFileSync(source, "export const x = 1\n")
+    const clean = check()
+    expect(clean.status, clean.stdout + clean.stderr).toBe(0)
+    writeFileSync(source, invalid)
+    const dirty = check()
+    expect(dirty.status).toBe(1)
+    expect(dirty.stdout + dirty.stderr).toContain("source.ts")
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 
   // Git is an intentional test-tool FFI boundary, not application logic.
   const result = spawnSync("git", ["ls-files", "-z"], {
@@ -26,8 +43,9 @@ it("keeps Markdown policy explicit and runtime exclusions disjoint from tracked 
     encoding: "utf8",
     timeout: 10_000
   })
+
   expect(result.error).toBeUndefined()
   expect(result.status, result.stderr).toBe(0)
   const runtime = /(^|\/)(\.toolchain|\.alchemy|\.wrangler|node_modules|coverage|dist)\//
   expect(result.stdout.split("\0").filter((path) => runtime.test(path))).toEqual([])
-})
+}, 25000)

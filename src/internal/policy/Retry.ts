@@ -33,12 +33,8 @@ export const maximumMillis = 253_402_300_799_999
 export const PositiveMillis = Schema.Int.pipe(
   Schema.check(Schema.isBetween({ minimum: 1, maximum: maximumMillis }))
 )
-export const AttemptLimit = Schema.Int.pipe(
-  Schema.check(Schema.isBetween({ minimum: 1, maximum: 100 }))
-)
-export const Factor = Schema.Number.pipe(
-  Schema.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(1))
-)
+export const AttemptLimit = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 100 })))
+export const Factor = Schema.Number.pipe(Schema.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(1)))
 export const JitterSample = Schema.Number.pipe(
   Schema.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0), Schema.isLessThan(1))
 )
@@ -61,9 +57,7 @@ export const durationMillis = (value: Duration.Duration): number =>
     : Duration.match(value, {
         onMillis: (n) => n,
         onNanos: (nanos) =>
-          nanos % 1_000_000n === 0n &&
-          nanos > 0n &&
-          nanos <= BigInt(maximumMillis) * 1_000_000n
+          nanos % 1_000_000n === 0n && nanos > 0n && nanos <= BigInt(maximumMillis) * 1_000_000n
             ? Number(nanos / 1_000_000n)
             : NaN,
         onInfinity: () => Infinity,
@@ -79,29 +73,28 @@ export const delay = (
   if (schedule._tag === "FixedDelayV1") {
     return schedule.delayMillis
   }
+
   // Saturate before multiplying: even a huge finite factor cannot overflow.
   let limit = Math.min(schedule.delayMillis, schedule.maxDelayMillis)
-  for (
-    let index = 1;
-    index < finalizedAttempts && limit < schedule.maxDelayMillis;
-    index++
-  ) {
+
+  for (let index = 1; index < finalizedAttempts && limit < schedule.maxDelayMillis; index++) {
     limit =
-      limit >= schedule.maxDelayMillis / schedule.factor
-        ? schedule.maxDelayMillis
-        : limit * schedule.factor
+      limit >= schedule.maxDelayMillis / schedule.factor ? schedule.maxDelayMillis : limit * schedule.factor
   }
+
   limit = Math.floor(limit)
+
   if (schedule.jitter === "None") {
     return limit
   }
+
   // Full is the original stored algorithm. Never reinterpret existing rows.
   // Proportional bounds use exact integer arithmetic before sampling, not a
   // final clamp that would concentrate samples at the cap.
   const lower = schedule.jitter === "Full" ? 0 : Number((BigInt(limit) * 4n + 4n) / 5n)
+
   const upper =
-    schedule.jitter === "Full"
-      ? limit
-      : Math.min(schedule.maxDelayMillis, Number((BigInt(limit) * 6n) / 5n))
+    schedule.jitter === "Full" ? limit : Math.min(schedule.maxDelayMillis, Number((BigInt(limit) * 6n) / 5n))
+
   return lower + Math.min(upper - lower, Math.floor(jitterSample! * (upper - lower + 1)))
 }

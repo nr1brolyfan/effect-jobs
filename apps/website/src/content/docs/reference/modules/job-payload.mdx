@@ -23,12 +23,7 @@ export declare const encrypted: <
   readonly schema: S
   readonly codec: EncryptionCodec<S["Encoded"], Envelope, RE, RD>
 }) => Effect.Effect<
-  Schema.Codec<
-    S["Type"],
-    Envelope["Encoded"],
-    S["DecodingServices"] | RD,
-    S["EncodingServices"] | RE
-  >,
+  Schema.Codec<S["Type"], Envelope["Encoded"], S["DecodingServices"] | RD, S["EncodingServices"] | RE>,
   InvalidEncryptedSchema
 >
 ```
@@ -38,19 +33,10 @@ export declare const encrypted: <
 Application codec over the domain's encoded representation. The envelope must be an identity JSON schema with an own fingerprint field. Seal/open resolve application services lazily; keys are validated by application Layers at startup. Fingerprints must use stable keyed semantics independent of encryption randomness. No cryptographic implementation or authenticated context binding is supplied.
 
 ```ts title="Type declaration"
-export interface EncryptionCodec<
-  Encoded,
-  Envelope extends Schema.Codec<unknown>,
-  RE = never,
-  RD = never
-> {
+export interface EncryptionCodec<Encoded, Envelope extends Schema.Codec<unknown>, RE = never, RD = never> {
   readonly envelope: Envelope
-  readonly seal: (
-    value: Encoded
-  ) => Effect.Effect<Envelope["Type"], JobEncryptionError, RE>
-  readonly open: (
-    value: Envelope["Type"]
-  ) => Effect.Effect<Encoded, JobEncryptionError, RD>
+  readonly seal: (value: Encoded) => Effect.Effect<Envelope["Type"], JobEncryptionError, RE>
+  readonly open: (value: Envelope["Type"]) => Effect.Effect<Encoded, JobEncryptionError, RD>
 }
 ```
 
@@ -60,9 +46,7 @@ Actionable unsupported schema configuration, without domain values.
 
 ```ts title="Type declaration"
 declare const InvalidEncryptedSchema_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => Cause.YieldableError & {
   readonly _tag: "InvalidEncryptedSchema"
 } & Readonly<A>
@@ -78,9 +62,7 @@ Bounded codec failure. Provider details, plaintext and keys must stay private.
 
 ```ts title="Type declaration"
 declare const JobEncryptionError_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => Cause.YieldableError & {
   readonly _tag: "JobEncryptionError"
 } & Readonly<A>

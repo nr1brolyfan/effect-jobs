@@ -19,12 +19,8 @@ export interface Keyring {
   readonly encryption: Readonly<Record<string, Uint8Array>>
   readonly fingerprint: Uint8Array
 }
-export class DocumentKeys extends Context.Service<DocumentKeys, Keyring>()(
-  "fixture/DocumentKeys"
-) {}
-export class PersonalKeys extends Context.Service<PersonalKeys, Keyring>()(
-  "fixture/PersonalKeys"
-) {}
+export class DocumentKeys extends Context.Service<DocumentKeys, Keyring>()("fixture/DocumentKeys") {}
+export class PersonalKeys extends Context.Service<PersonalKeys, Keyring>()("fixture/PersonalKeys") {}
 export class InvalidKeys extends Data.TaggedError("InvalidKeys")<{}> {}
 
 export const keys = (active = "one", namespace = 1): Keyring => ({
@@ -39,18 +35,17 @@ export const keysLayer = (config: Keyring) =>
   Layer.effect(
     DocumentKeys,
     Effect.gen(function* () {
-      if (
-        config.encryption[config.active]?.byteLength !== 32 ||
-        config.fingerprint.byteLength !== 32
-      ) {
+      if (config.encryption[config.active]?.byteLength !== 32 || config.fingerprint.byteLength !== 32) {
         return yield* new InvalidKeys()
       }
+
       return config
     })
   )
 
 const canonical = (value: typeof Document.Encoded) =>
   JSON.stringify({ recipient: value.recipient, total: value.total })
+
 const seal = (ring: Keyring, value: typeof Document.Encoded) =>
   Effect.try({
     try: () => {
@@ -58,46 +53,47 @@ const seal = (ring: Keyring, value: typeof Document.Encoded) =>
       const nonce = randomBytes(12)
       const cipher = createCipheriv("aes-256-gcm", ring.encryption[ring.active]!, nonce)
       const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()])
+
       return {
         keyId: ring.active,
         nonce: nonce.toString("base64"),
         ciphertext: ciphertext.toString("base64"),
         tag: cipher.getAuthTag().toString("base64"),
-        fingerprint: createHmac("sha256", ring.fingerprint)
-          .update(plaintext)
-          .digest("hex")
+        fingerprint: createHmac("sha256", ring.fingerprint).update(plaintext).digest("hex")
       }
     },
     catch: () => new Payload.JobEncryptionError()
   })
+
 const open = (ring: Keyring, envelope: typeof Envelope.Type) =>
   Effect.try({
     try: () => {
       const key = ring.encryption[envelope.keyId]
+
       if (!key) {
         throw new Error("invalid fixture key")
       }
-      const cipher = createDecipheriv(
-        "aes-256-gcm",
-        key,
-        Buffer.from(envelope.nonce, "base64")
-      )
+
+      const cipher = createDecipheriv("aes-256-gcm", key, Buffer.from(envelope.nonce, "base64"))
       cipher.setAuthTag(Buffer.from(envelope.tag, "base64"))
+
       const plaintext = Buffer.concat([
         cipher.update(Buffer.from(envelope.ciphertext, "base64")),
         cipher.final()
       ]).toString("utf8")
-      const expected = createHmac("sha256", ring.fingerprint)
-        .update(plaintext)
-        .digest("hex")
+
+      const expected = createHmac("sha256", ring.fingerprint).update(plaintext).digest("hex")
+
       if (expected !== envelope.fingerprint) {
         throw new Error("invalid fixture fingerprint")
       }
+
       // Schema owns validation after this untrusted decoded JSON boundary.
       return JSON.parse(plaintext) as typeof Document.Encoded
     },
     catch: () => new Payload.JobEncryptionError()
   })
+
 export const DocumentEncryption: Payload.EncryptionCodec<
   typeof Document.Encoded,
   typeof Envelope,

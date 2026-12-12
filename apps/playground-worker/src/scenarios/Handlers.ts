@@ -1,10 +1,10 @@
-import { operationSpan } from "../OperationSpan.js"
-import * as Group from "effect-jobs/JobGroup"
 import { Cause, Effect, Layer, Match } from "effect"
 import * as FailureCode from "effect-jobs/FailureCode"
-import { JobFailures } from "effect-jobs/JobFailure"
 import type { HandlerInput } from "effect-jobs/JobContract"
+import { JobFailures } from "effect-jobs/JobFailure"
+import * as Group from "effect-jobs/JobGroup"
 import * as Codec from "effect-jobs/JobPayloadCodec"
+import { operationSpan } from "../OperationSpan.js"
 import { FakeProvider, type ProviderFailure } from "../providers/FakeProvider.js"
 import * as Definitions from "./Definitions.js"
 
@@ -17,19 +17,11 @@ export const codes = FailureCode.define({
   codec: "scenario_codec_invalid"
 })
 export const toJobFailure = Match.type<ProviderFailure>().pipe(
-  Match.when({ _tag: "RetryRejected" }, () =>
-    JobFailures.Retry({ code: codes.rejected })
-  ),
-  Match.when({ _tag: "TerminalRejected" }, () =>
-    JobFailures.Dead({ code: codes.terminal })
-  ),
-  Match.when({ _tag: "InvariantViolation" }, () =>
-    JobFailures.Isolate({ code: codes.invariant })
-  ),
+  Match.when({ _tag: "RetryRejected" }, () => JobFailures.Retry({ code: codes.rejected })),
+  Match.when({ _tag: "TerminalRejected" }, () => JobFailures.Dead({ code: codes.terminal })),
+  Match.when({ _tag: "InvariantViolation" }, () => JobFailures.Isolate({ code: codes.invariant })),
   Match.when({ _tag: "ResponseLost" }, () => JobFailures.OutcomeUnknown()),
-  Match.when({ _tag: "PayloadConflict" }, () =>
-    JobFailures.Isolate({ code: codes.conflict })
-  ),
+  Match.when({ _tag: "PayloadConflict" }, () => JobFailures.Isolate({ code: codes.conflict })),
   Match.when({ _tag: "LedgerFull" }, () => JobFailures.Dead({ code: codes.capacity })),
   Match.exhaustive
 )
@@ -37,16 +29,13 @@ export const toJobFailure = Match.type<ProviderFailure>().pipe(
 export const execute = (workload: Exclude<Definitions.Workload, "private-data-export">) =>
   Effect.fnUntraced(function* (input: HandlerInput<Definitions.Payload>) {
     const provider = yield* FakeProvider
-    const encoded = yield* Codec.encodeJobPayload(
-      Definitions.Payload,
-      input.payload
-    ).pipe(
+
+    const encoded = yield* Codec.encodeJobPayload(Definitions.Payload, input.payload).pipe(
       Effect.catchCause((cause) =>
-        Effect.failCause(
-          Cause.map(cause, () => JobFailures.Isolate({ code: codes.codec }))
-        )
+        Effect.failCause(Cause.map(cause, () => JobFailures.Isolate({ code: codes.codec })))
       )
     )
+
     yield* provider
       .execute({
         sandbox: input.payload.sandbox,
@@ -55,31 +44,27 @@ export const execute = (workload: Exclude<Definitions.Workload, "private-data-ex
         behavior: input.payload.behavior,
         semanticProjection: encoded.semanticProjectionBytes
       })
-      .pipe(
-        Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, toJobFailure)))
-      )
+      .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, toJobFailure))))
   }, operationSpan("Playground.execute"))
 
-export const executeExport = Effect.fnUntraced(function* (
-  input: HandlerInput<Definitions.ExportPayload>
-) {
+export const executeExport = Effect.fnUntraced(function* (input: HandlerInput<Definitions.ExportPayload>) {
   const definitions = yield* Definitions.Definitions
 
   const provider = yield* FakeProvider
+
   if (
     input.payload.document.subject !== input.payload.actor ||
     input.payload.document.tenant !== input.payload.tenant
   ) {
     return yield* Effect.fail(JobFailures.Isolate({ code: codes.invariant }))
   }
-  const encoded = yield* Codec.encodeJobPayload(
-    definitions.ExportPayload,
-    input.payload
-  ).pipe(
+
+  const encoded = yield* Codec.encodeJobPayload(definitions.ExportPayload, input.payload).pipe(
     Effect.catchCause((cause) =>
       Effect.failCause(Cause.map(cause, () => JobFailures.Isolate({ code: codes.codec })))
     )
   )
+
   yield* provider
     .execute({
       sandbox: input.payload.sandbox,
@@ -97,20 +82,20 @@ export const executeSyntheticExport = Effect.fnUntraced(function* (
   const definitions = yield* Definitions.Definitions
 
   const provider = yield* FakeProvider
+
   if (
     input.payload.document.subject !== input.payload.actor ||
     input.payload.document.tenant !== input.payload.tenant
   ) {
     return yield* Effect.fail(JobFailures.Isolate({ code: codes.invariant }))
   }
-  const encoded = yield* Codec.encodeJobPayload(
-    definitions.SyntheticExportPayload,
-    input.payload
-  ).pipe(
+
+  const encoded = yield* Codec.encodeJobPayload(definitions.SyntheticExportPayload, input.payload).pipe(
     Effect.catchCause((cause) =>
       Effect.failCause(Cause.map(cause, () => JobFailures.Isolate({ code: codes.codec })))
     )
   )
+
   yield* provider
     .execute({
       sandbox: input.payload.sandbox,

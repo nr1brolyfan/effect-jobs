@@ -14,7 +14,9 @@ export const relations = (schema: string) => {
   if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema)) {
     throw new Error("Invalid playground schema")
   }
+
   const table = (name: string) => `"${schema}"."${name}"`
+
   return {
     sandboxes: table(relationNames.sandboxes),
     associations: table(relationNames.associations),
@@ -25,8 +27,10 @@ export const relations = (schema: string) => {
     jobs: table(relationNames.jobs)
   }
 }
+
 export const proposal = (schema: string) => {
   const t = relations(schema)
+
   return `CREATE TABLE ${t.sandboxes} (
     sandbox_id text PRIMARY KEY,
     generation bigint NOT NULL CHECK (generation BETWEEN 1 AND 9007199254740991),

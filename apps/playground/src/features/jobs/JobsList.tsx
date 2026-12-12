@@ -1,15 +1,15 @@
+import type { JobSummary } from "@effect-jobs/playground-contracts/Jobs"
 /* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
 import { useAtomValue } from "@effect/atom-react"
 import * as stylex from "@stylexjs/stylex"
-import type { Runtime } from "./Runtime.js"
-import { classes } from "./DashboardClasses.js"
-import { layout } from "./Dashboard.stylex.js"
 import { useLayoutEffect } from "react"
-import type { JobSummary } from "@effect-jobs/playground-contracts/Jobs"
-import { Icon, TabsRoot, TabsList, TabsTab, TabsPanel } from "../../ui/Primitives.js"
 import { Pagination } from "../../ui/Pagination.js"
+import { Icon, TabsRoot, TabsList, TabsTab, TabsPanel } from "../../ui/Primitives.js"
 import { stateOrder, stateLabels } from "../../ui/Theme.stylex.js"
+import { layout } from "./Dashboard.stylex.js"
+import { classes } from "./DashboardClasses.js"
 import { JobsTable } from "./JobsTable.js"
+import type { Runtime } from "./Runtime.js"
 
 export const JobsList = (props: { readonly runtime: Runtime }) => {
   const query = useAtomValue(props.runtime.views.query)
@@ -17,24 +17,15 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
   const status = useAtomValue(props.runtime.views.status)
   const stats = useAtomValue(props.runtime.atoms.stats)
   const state = { ...query, ...list, ...status }
-  useLayoutEffect(
-    () => props.runtime.restoreViewport(),
-    [props.runtime, state.resultsCurrent, state.page]
-  )
+  useLayoutEffect(() => props.runtime.restoreViewport(), [props.runtime, state.resultsCurrent, state.page])
+
   return (
-    <section
-      data-jobs-focus-fallback
-      tabIndex={-1}
-      {...classes("jobs-panel")}
-      aria-label="Jobs list"
-    >
+    <section data-jobs-focus-fallback tabIndex={-1} {...classes("jobs-panel")} aria-label="Jobs list">
       <div {...classes("panel-heading")}>
         <h2 {...stylex.props(layout.heading)}>Jobs</h2>
         <span
           role="status"
-          className={["results-count", stylex.props(layout.resultsLabel).className].join(
-            " "
-          )}
+          className={["results-count", stylex.props(layout.resultsLabel).className].join(" ")}
         >
           {state.page && state.resultsCurrent
             ? `${state.page.filteredTotal} ${state.page.filteredTotal === 1 ? "result" : "results"}${state.error ? " · stale" : ""}`
@@ -55,11 +46,7 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
         }}
       >
         <TabsList wrap={false} aria-label="Job states" {...classes("state-tabs")}>
-          <TabsTab
-            value="all"
-            {...classes("state-tab")}
-            {...(stats ? { count: stats.total } : {})}
-          >
+          <TabsTab value="all" {...classes("state-tab")} {...(stats ? { count: stats.total } : {})}>
             All jobs
           </TabsTab>
           {stateOrder.map((tab) => (
@@ -89,13 +76,9 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
               {...state.pagination}
               current={state.displayedQuery?.pageNumber ?? state.pagination.current}
               hasPrevious={
-                state.displayedQuery
-                  ? state.displayedQuery.pageNumber > 1
-                  : state.pagination.hasPrevious
+                state.displayedQuery ? state.displayedQuery.pageNumber > 1 : state.pagination.hasPrevious
               }
-              hasNext={
-                state.page ? state.page.nextCursor !== null : state.pagination.hasNext
-              }
+              hasNext={state.page ? state.page.nextCursor !== null : state.pagination.hasNext}
               disabled={state.error === "sandbox-expired"}
               busy={state.loading}
               onPage={(n) => void props.runtime.run(props.runtime.goTo(n))}
@@ -111,9 +94,7 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
                 value={state.pageSize}
                 disabled={state.error === "sandbox-expired"}
                 onChange={(event) =>
-                  void props.runtime.run(
-                    props.runtime.setPageSize(Number(event.target.value) as 20 | 50)
-                  )
+                  void props.runtime.run(props.runtime.setPageSize(Number(event.target.value) as 20 | 50))
                 }
               >
                 <option value="20">20</option>

@@ -53,12 +53,15 @@ export const define = <const Codes extends Readonly<Record<string, string>>>(
   const validated = Object.fromEntries(
     Object.entries(codes).map(([entry, value]) => {
       const result = parse(value)
+
       if (Result.isFailure(result)) {
         throw new InvalidFailureCode({ entry, expected: result.failure.expected })
       }
+
       return [entry, result.success]
     })
   )
+
   // Every value was decoded above; the cast preserves the input's literal keys/values.
   return Object.freeze(validated) as {
     readonly [K in keyof Codes]: Codes[K] & FailureCode

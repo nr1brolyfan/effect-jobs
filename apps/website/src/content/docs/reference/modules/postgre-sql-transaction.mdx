@@ -58,9 +58,7 @@ Sanitized adapter failure. Unknown commit knowledge must stay unknown; never att
 
 ```ts title="Type declaration"
 declare const PostgreSqlFailure_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "PostgreSqlFailure"
 } & Readonly<A>
@@ -79,8 +77,7 @@ export declare class PostgreSqlFailure extends PostgreSqlFailure_base<{
       }
     | {
         readonly reason: "missing-required-constraint"
-        readonly check:
-          "job-keys" | "payload-key-and-cascade" | "operator-lineage-and-state" | "flow"
+        readonly check: "job-keys" | "payload-key-and-cascade" | "operator-lineage-and-state" | "flow"
       }
     | {
         readonly reason: "missing-required-index"
@@ -97,16 +94,13 @@ Typed rejection of foreign, unqualified, inactive or ambient transaction handles
 
 ```ts title="Type declaration"
 declare const PostgreSqlInvalidHandle_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "PostgreSqlInvalidHandle"
 } & Readonly<A>
 
 export declare class PostgreSqlInvalidHandle extends PostgreSqlInvalidHandle_base<{
-  readonly reason:
-    "foreign-source" | "unqualified-handle" | "inactive-handle" | "active-transaction"
+  readonly reason: "foreign-source" | "unqualified-handle" | "inactive-handle" | "active-transaction"
 }> {}
 ```
 

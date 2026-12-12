@@ -1,10 +1,10 @@
-/* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
 import * as stylex from "@stylexjs/stylex"
 import type { ReactNode, RefObject } from "react"
 import { Button, Icon } from "../../ui/Primitives.js"
 import type { IconName } from "../../ui/Primitives.js"
-import { classes } from "./DashboardClasses.js"
 import { layout } from "./Dashboard.stylex.js"
+import { classes } from "./DashboardClasses.js"
+
 const navigation: ReadonlyArray<readonly [string, IconName]> = [
   ["Overview", "grid"],
   ["Background Jobs", "jobs"],
@@ -30,11 +30,7 @@ export const DashboardLayout = (props: {
           <span {...stylex.props(layout.sublabel)}>Developer console</span>
         </div>
       </div>
-      <Button
-        variant="ghost"
-        {...classes("workspace-switcher")}
-        aria-label="Playground workspace"
-      >
+      <Button variant="ghost" {...classes("workspace-switcher")} aria-label="Playground workspace">
         <span {...classes("workspace-avatar")}>P</span>
         <span {...stylex.props(layout.controlText)}>
           <strong>Playground</strong>
@@ -50,9 +46,7 @@ export const DashboardLayout = (props: {
             {...classes(`sidebar-item${label === "Background Jobs" ? " active" : ""}`)}
             disabled={label !== "Background Jobs"}
             aria-current={label === "Background Jobs" ? "page" : undefined}
-            title={
-              label === "Background Jobs" ? undefined : "Not available in this playground"
-            }
+            title={label === "Background Jobs" ? undefined : "Not available in this playground"}
           >
             <Icon name={icon} />
             {label}
@@ -62,11 +56,7 @@ export const DashboardLayout = (props: {
       <Button
         variant="ghost"
         {...classes("sidebar-profile")}
-        aria-label={
-          props.demo
-            ? "Demo viewer · Public · read only"
-            : "Demo admin · Isolated sandbox"
-        }
+        aria-label={props.demo ? "Demo viewer · Public · read only" : "Demo admin · Isolated sandbox"}
       >
         <span {...classes("profile-avatar")}>DA</span>
         <span {...stylex.props(layout.desktop, layout.controlText)}>
@@ -88,11 +78,7 @@ export const DashboardLayout = (props: {
             Workspace
           </Button>
           <Icon name="chevron" />
-          <Button
-            variant="ghost"
-            {...stylex.props(layout.breadcrumbButton)}
-            aria-current="page"
-          >
+          <Button variant="ghost" {...stylex.props(layout.breadcrumbButton)} aria-current="page">
             Background Jobs
           </Button>
         </nav>
@@ -110,12 +96,12 @@ export const DashboardLayout = (props: {
                 onClick={() => {
                   if (props.scenariosPanel.current) {
                     props.scenariosPanel.current.open = true
+
                     props.scenariosPanel.current.scrollIntoView({
-                      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-                        ? "instant"
-                        : "smooth",
+                      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
                       block: "center"
                     })
+
                     props.scenarioControl.current?.focus({ preventScroll: true })
                   }
                 }}

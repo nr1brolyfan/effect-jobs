@@ -1,27 +1,21 @@
 // Platform and native SQL APIs are intentionally pinned to Effect 4.1.3 here.
 // @effect-diagnostics unstableApiUsage:off
 import { pathToFileURL } from "node:url"
-import { Duration, Config, Effect, Layer, Match } from "effect"
-import * as PgClient from "@effect/sql-pg/PgClient"
 import { NodeRuntime } from "@effect/platform-node"
-import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
-import * as JobWorker from "effect-jobs/JobWorker"
-import * as JobStorage from "effect-jobs/JobStorage"
-import * as JobPolling from "effect-jobs/JobPolling"
+import * as PgClient from "@effect/sql-pg/PgClient"
+import { Duration, Config, Effect, Layer, Match } from "effect"
 import * as JobApi from "effect-jobs/JobApi"
+import * as JobPolling from "effect-jobs/JobPolling"
+import * as JobStorage from "effect-jobs/JobStorage"
+import * as JobWorker from "effect-jobs/JobWorker"
+import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
 import { PersistenceLayer } from "#database/Database"
+import { InvoiceDeliveryJobs, InvoiceDeliveryJobsLayer } from "#orders/contracts/invoice-delivery"
 import { OrderJobs, OrderJobsLayer, OrdersQueue } from "#orders/contracts/jobs"
-import {
-  InvoiceDeliveryJobs,
-  InvoiceDeliveryJobsLayer
-} from "#orders/contracts/invoice-delivery"
 import { WorkerDefinitionsLayer } from "#worker/orders/Definitions"
-import { ConfirmationHandlerLayer } from "#worker/orders/jobs/SendConfirmation"
 import { InvoiceHandlerLayer } from "#worker/orders/jobs/CreateInvoice"
-import {
-  InvoiceDeliveryHandlerLayer,
-  RecipientDeliveryHandlerLayer
-} from "#worker/orders/jobs/SendInvoice"
+import { ConfirmationHandlerLayer } from "#worker/orders/jobs/SendConfirmation"
+import { InvoiceDeliveryHandlerLayer, RecipientDeliveryHandlerLayer } from "#worker/orders/jobs/SendInvoice"
 import * as SyntheticMail from "#worker/orders/SyntheticMail"
 
 // #region confirmation-composition
@@ -54,9 +48,7 @@ export const WorkerLayer = Layer.unwrap(
     const { ApplicationJobs } = yield* OrderJobs
     const { RecipientDeliveryJobs } = yield* InvoiceDeliveryJobs
     const jobs = yield* PostgreSqlJobs.PostgreSqlJobs
-    const catalog = yield* Effect.succeed(ApplicationJobs).pipe(
-      JobApi.addGroup(RecipientDeliveryJobs)
-    )
+    const catalog = yield* Effect.succeed(ApplicationJobs).pipe(JobApi.addGroup(RecipientDeliveryJobs))
 
     return JobWorker.layer(catalog, {
       queues: [{ queue: OrdersQueue, concurrency: 2 }]
@@ -93,10 +85,9 @@ export const pollOrders = Effect.never.pipe(
 )
 // #endregion polling
 
-export const WorkerApplicationLayer = Layer.mergeAll(
-  PersistenceLayer,
-  WorkerDefinitionsLayer
-).pipe(Layer.provideMerge(Layer.mergeAll(OrderJobsLayer, InvoiceDeliveryJobsLayer)))
+export const WorkerApplicationLayer = Layer.mergeAll(PersistenceLayer, WorkerDefinitionsLayer).pipe(
+  Layer.provideMerge(Layer.mergeAll(OrderJobsLayer, InvoiceDeliveryJobsLayer))
+)
 
 const ClientLayer = PgClient.layerConfig({
   url: Config.Redacted("DATABASE_URL"),
@@ -108,11 +99,12 @@ const ClientLayer = PgClient.layerConfig({
     idle_in_transaction_session_timeout: "5000"
   })
 })
+
 const program = Effect.gen(function* () {
-  const mode = yield* Config.Literals(
-    ["confirmation", "drain", "poll"],
-    "WORKER_MODE"
-  ).pipe(Config.withDefault("drain"))
+  const mode = yield* Config.Literals(["confirmation", "drain", "poll"], "WORKER_MODE").pipe(
+    Config.withDefault("drain")
+  )
+
   return yield* Match.value(mode).pipe(
     Match.when("poll", () => pollOrders),
     Match.when("confirmation", () => drainConfirmations),

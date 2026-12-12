@@ -1,8 +1,8 @@
 // Adapted from shadcn-cssinjs (MIT); see Primitives.LICENSE and Primitives.md.
 import * as stylex from "@stylexjs/stylex"
 import { Fragment } from "react"
-import { Button, Icon } from "./Primitives.js"
 import { styles } from "./Pagination.stylex.js"
+import { Button, Icon } from "./Primitives.js"
 
 export interface PaginationProps {
   readonly current: number
@@ -33,13 +33,13 @@ export function Pagination(props: PaginationProps) {
 
   const known = [...new Set(pages)].sort((a, b) => a - b)
   const index = known.indexOf(current)
+
   // Omit only entries that actually exist in known cursor history. Numeric gaps
   // alone never imply that unknown pages can be reached.
   const visible = known.flatMap((page, i) =>
-    i === 0 || i === known.length - 1 || Math.abs(i - index) <= 1
-      ? [{ page, index: i }]
-      : []
+    i === 0 || i === known.length - 1 || Math.abs(i - index) <= 1 ? [{ page, index: i }] : []
   )
+
   return (
     <nav {...stylex.props(styles.root)} aria-label="Pagination" aria-busy={busy}>
       <ul {...stylex.props(styles.list)}>

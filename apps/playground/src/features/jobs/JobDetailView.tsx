@@ -1,17 +1,18 @@
 /* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
 import { useAtomValue } from "@effect/atom-react"
 import * as stylex from "@stylexjs/stylex"
-import type { Runtime } from "./Runtime.js"
-import { styles } from "./Dashboard.stylex.js"
 import { useLayoutEffect, useRef } from "react"
 import { Button } from "../../ui/Primitives.js"
+import { styles } from "./Dashboard.stylex.js"
 import { JobDetailsDrawer } from "./details/JobDetailsDrawer.js"
 import { JobDetailsPage } from "./details/JobDetailsPage.js"
-import { SyntheticDocumentSession } from "./payload/SyntheticDocumentSession.js"
-import { JobPayloadPanel } from "./payload/JobPayloadPanel.js"
-import { JobRepairPanel } from "./repair/JobRepairPanel.js"
-import * as OperatorEligibility from "./OperatorEligibility.js"
 import { OperatorControls } from "./OperatorControls.js"
+import * as OperatorEligibility from "./OperatorEligibility.js"
+import { JobPayloadPanel } from "./payload/JobPayloadPanel.js"
+import { SyntheticDocumentSession } from "./payload/SyntheticDocumentSession.js"
+import { JobRepairPanel } from "./repair/JobRepairPanel.js"
+import type { Runtime } from "./Runtime.js"
+
 export const JobDetailView = (props: {
   readonly runtime: Runtime
   readonly demo: boolean
@@ -25,26 +26,24 @@ export const JobDetailView = (props: {
   const now = useAtomValue(props.runtime.now)
   const state = { ...detailState, ...commands, sandbox }
   const close = props.close
-  const unavailable =
-    state.busy || state.pending !== undefined || sandbox.expiresAt <= now
-  const fullDetailFocus = useRef<{ identity: string; focused: boolean } | undefined>(
-    undefined
-  )
+  const unavailable = state.busy || state.pending !== undefined || sandbox.expiresAt <= now
+  const fullDetailFocus = useRef<{ identity: string; focused: boolean } | undefined>(undefined)
+
   useLayoutEffect(() => {
     if (route._tag !== "Detail") {
       fullDetailFocus.current = undefined
+
       return
     }
-    const identity = JSON.stringify([
-      route.mode,
-      state.sandbox.ref.sandboxId,
-      route.generation,
-      route.jobId
-    ])
+
+    const identity = JSON.stringify([route.mode, state.sandbox.ref.sandboxId, route.generation, route.jobId])
+
     if (fullDetailFocus.current?.identity !== identity) {
       fullDetailFocus.current = { identity, focused: false }
     }
+
     const detail = state.detail
+
     if (
       fullDetailFocus.current.focused ||
       state.sandbox.expiresAt <= now ||
@@ -57,20 +56,20 @@ export const JobDetailView = (props: {
     ) {
       return
     }
+
     const heading = document.querySelector<HTMLElement>("[data-job-details-heading]")
+
     if (heading) {
       heading.focus({ preventScroll: true })
       fullDetailFocus.current.focused = true
     }
   }, [route, state.selected, state.detail, state.detailError, state.sandbox, now])
+
   const detail = state.detail
   const identity = `${props.demo ? "demo" : "private"}:${state.sandbox.ref.sandboxId}:${state.sandbox.ref.generation}:${detail?.job.jobId}`
-  const repairActions = detail
-    ? OperatorEligibility.repairApplicability(detail, props.demo)
-    : undefined
-  const operatorActions = detail
-    ? OperatorEligibility.eligibility(detail, state.sandbox, now)
-    : undefined
+  const repairActions = detail ? OperatorEligibility.repairApplicability(detail, props.demo) : undefined
+  const operatorActions = detail ? OperatorEligibility.eligibility(detail, state.sandbox, now) : undefined
+
   const hasActions =
     repairActions &&
     (repairActions.redrive ||
@@ -78,14 +77,14 @@ export const JobDetailView = (props: {
       repairActions.resolve ||
       operatorActions?.retryNow.enabled ||
       operatorActions?.cancel.enabled)
+
   const detailProps = detail
     ? {
         detail,
         now,
         onClose: close,
         onOpenFull: () => props.runtime.navigation.openFull(detail.job.jobId),
-        onRelated: (jobId: typeof detail.job.jobId) =>
-          props.runtime.navigation.openFull(jobId),
+        onRelated: (jobId: typeof detail.job.jobId) => props.runtime.navigation.openFull(jobId),
         payloadSlot: (
           <JobPayloadPanel
             key={identity}
@@ -114,20 +113,13 @@ export const JobDetailView = (props: {
                   state.sandbox.expiresAt <= now
                 }
                 pending={state.pending?.kind === "repair" ? state.pending.command : null}
-                onSubmit={(command) =>
-                  void props.runtime.run(props.runtime.repair(command))
-                }
+                onSubmit={(command) => void props.runtime.run(props.runtime.repair(command))}
                 onReceipt={() => void props.runtime.run(props.runtime.receipt)}
-                onResolve={(command) =>
-                  void props.runtime.run(props.runtime.repair(command))
-                }
+                onResolve={(command) => void props.runtime.run(props.runtime.repair(command))}
               />
               {state.notice && <p role="status">{state.notice}</p>}
               {state.pending && state.pending.kind !== "repair" && (
-                <Button
-                  disabled={state.busy}
-                  onClick={() => void props.runtime.run(props.runtime.receipt)}
-                >
+                <Button disabled={state.busy} onClick={() => void props.runtime.run(props.runtime.receipt)}>
                   Check exact {state.pending.kind} receipt
                 </Button>
               )}
@@ -135,13 +127,12 @@ export const JobDetailView = (props: {
           ) : null
       }
     : undefined
+
   if (props.full) {
     return (
       <main>
         {route._tag === "Detail" && detailProps && state.sandbox.expiresAt > now ? (
-          <SyntheticDocumentSession
-            key={JSON.stringify([identity, "page", detail?.payload])}
-          >
+          <SyntheticDocumentSession key={JSON.stringify([identity, "page", detail?.payload])}>
             <JobDetailsPage {...detailProps} />
           </SyntheticDocumentSession>
         ) : (
@@ -159,10 +150,7 @@ export const JobDetailView = (props: {
           </>
         )}
         {state.pending && (
-          <Button
-            disabled={state.busy}
-            onClick={() => void props.runtime.run(props.runtime.receipt)}
-          >
+          <Button disabled={state.busy} onClick={() => void props.runtime.run(props.runtime.receipt)}>
             Check exact request receipt
           </Button>
         )}

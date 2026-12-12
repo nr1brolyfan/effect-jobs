@@ -1,11 +1,11 @@
-import { definitions } from "../scenarios/Setup.js"
+import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { JobRepairCommand, JobProblem } from "@effect-jobs/playground-contracts/Repairs"
+import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import { Schema } from "effect"
 import { JobId } from "effect-jobs/JobId"
 import * as Policy from "effect-jobs/JobPolicy"
-import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
-import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
-import { JobRepairCommand, JobProblem } from "@effect-jobs/playground-contracts/Repairs"
 import * as Definitions from "../../src/scenarios/Definitions.js"
+import { definitions } from "../scenarios/Setup.js"
 
 // Explicit synthetic test shapes, no lifecycle qualification or stored history.
 export const ref = Schema.decodeSync(SandboxRef)({

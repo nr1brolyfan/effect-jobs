@@ -1,4 +1,3 @@
-import * as JobApi from "../../../src/JobApi.js"
 import assert from "node:assert/strict"
 import {
   Duration,
@@ -16,22 +15,20 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { it } from "vitest"
-import * as Job from "../definitions/ProtocolJob.js"
-import * as Queue from "../../../src/JobQueue.js"
+import * as JobApi from "../../../src/JobApi.js"
 import * as Group from "../../../src/JobGroup.js"
 import * as Codec from "../../../src/JobPayloadCodec.js"
-import * as Worker from "../../../src/JobWorker.js"
-import * as Storage from "../../../src/JobStorage.js"
 import * as Polling from "../../../src/JobPolling.js"
-import { harness, policy } from "./Harness.js"
-import {
-  ClaimReconciliation,
-  ClaimResult,
-  JobOwnershipLost
-} from "../../../src/JobStore.js"
+import * as Queue from "../../../src/JobQueue.js"
+import * as Storage from "../../../src/JobStorage.js"
+import { ClaimReconciliation, ClaimResult, JobOwnershipLost } from "../../../src/JobStore.js"
 import type { JobStoreService } from "../../../src/JobStore.js"
+import * as Worker from "../../../src/JobWorker.js"
+import * as Job from "../definitions/ProtocolJob.js"
+import { harness, policy } from "./Harness.js"
 
 const queue = Effect.runSync(Queue.make("polling"))
+
 const job = Effect.runSync(
   Job.make({
     queue,
@@ -41,16 +38,17 @@ const job = Effect.runSync(
     encodePayload: Codec.encodeJobPayload
   })
 )
+
 const group = Effect.runSync(Group.make("polling", { neutral: job }))
-const handlers = Group.handlers(group, (_handlers) =>
-  _handlers.handle("neutral", () => Effect.void)
-)
+const handlers = Group.handlers(group, (_handlers) => _handlers.handle("neutral", () => Effect.void))
 const pollingOptions = { maxJobs: 2, recoveryLimit: 1 }
+
 const random = (value: number) =>
   Effect.provideService(Random.Random, {
     nextDoubleUnsafe: () => value,
     nextIntUnsafe: () => Math.floor(value * 2 ** 32)
   })
+
 const run = <A, E>(program: Effect.Effect<A, E, Scope.Scope>, value = 0) =>
   Effect.runPromise(
     program.pipe(
@@ -59,26 +57,18 @@ const run = <A, E>(program: Effect.Effect<A, E, Scope.Scope>, value = 0) =>
       Effect.scoped
     )
   )
+
 const make = (store: JobStoreService<unknown>) =>
   Worker.make(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
     queues: [{ queue, concurrency: 2 }]
   }).pipe(
     Effect.provide(
-      Layer.mergeAll(
-        Storage.layer({ store, operationResponseBudget: Duration.millis(100) }),
-        handlers
-      )
+      Layer.mergeAll(Storage.layer({ store, operationResponseBudget: Duration.millis(100) }), handlers)
     )
   )
-const start = (
-  worker: Worker.JobWorkerService,
-  options: Polling.Options = pollingOptions
-) =>
-  Layer.build(
-    Polling.layer([queue], options).pipe(
-      Layer.provide(Layer.succeed(Worker.JobWorker, worker))
-    )
-  )
+
+const start = (worker: Worker.JobWorkerService, options: Polling.Options = pollingOptions) =>
+  Layer.build(Polling.layer([queue], options).pipe(Layer.provide(Layer.succeed(Worker.JobWorker, worker))))
 
 it("performs one recovery and one empty claim, idles, and closes all polling work", async () => {
   await run(
@@ -106,12 +96,14 @@ it.each(["defect", "scope cancellation"] as const)(
   async (termination) => {
     const logs: Array<ReturnType<typeof Logger.formatStructured.log>> = []
     const logger = Logger.make((entry) => logs.push(Logger.formatStructured.log(entry)))
+
     await run(
       Effect.gen(function* () {
         const test = harness()
         const worker = yield* make(test.store)
         const scope = yield* Scope.fork(yield* Scope.Scope)
         let idleSleeps = 0
+
         yield* Scope.provide(scope)(start(worker)).pipe(
           Effect.provide(Logger.layer([logger])),
           Effect.provideService(References.MinimumLogLevel, "Info"),
@@ -119,22 +111,27 @@ it.each(["defect", "scope cancellation"] as const)(
           Effect.provideService(Random.Random, {
             nextDoubleUnsafe: () => {
               idleSleeps++
+
               if (termination === "defect") {
                 throw new Error("PRIVATE_POLLING_DEFECT")
               }
+
               return 0
             },
             nextIntUnsafe: () => 0
           })
         )
+
         yield* Effect.yieldNow
         assert.equal(idleSleeps, 1)
         assert.equal(test.calls.claims.length, 1)
         assert.equal(logs.length, termination === "defect" ? 1 : 0)
+
         if (termination === "defect") {
           yield* TestClock.adjust(60_000)
           assert.equal(test.calls.claims.length, 1)
         }
+
         yield* Scope.close(scope, Exit.void)
         yield* TestClock.adjust(60_000)
         assert.equal(test.calls.claims.length, 1)
@@ -143,17 +140,11 @@ it.each(["defect", "scope cancellation"] as const)(
         assert.equal(test.calls.finalizations.length, 0)
       })
     )
+
     assert.deepEqual(
       logs.map((entry) => [entry.level, entry.message, entry.annotations, entry.cause]),
       termination === "defect"
-        ? [
-            [
-              "WARN",
-              "effect-jobs polling admission terminated unexpectedly",
-              {},
-              undefined
-            ]
-          ]
+        ? [["WARN", "effect-jobs polling admission terminated unexpectedly", {}, undefined]]
         : []
     )
   }
@@ -164,6 +155,7 @@ it("preserves capped claim backoff while retrying recovery at the default thresh
     Effect.gen(function* () {
       const test = harness()
       let claims = 0
+
       const worker = yield* make({
         ...test.store,
         claim: () =>
@@ -171,8 +163,10 @@ it("preserves capped claim backoff while retrying recovery at the default thresh
             claims++
           }).pipe(Effect.andThen(Effect.fail("RAW_PROVIDER_SENTINEL")))
       })
+
       yield* start(worker)
       yield* Effect.yieldNow
+
       for (const [delay, recoveries] of [
         [800, 1],
         [1600, 1],
@@ -187,11 +181,13 @@ it("preserves capped claim backoff while retrying recovery at the default thresh
         assert.equal(claims, before)
         yield* TestClock.adjust(1)
         assert.equal(claims, before + 1)
+
         assert.deepEqual(
           test.calls.recoveries,
           Array.from({ length: recoveries }, () => 1)
         )
       }
+
       assert.equal(claims, 8)
     })
   )
@@ -207,8 +203,10 @@ it.each(["claim", "reconciliation"] as const)(
           attemptTimeoutMillis: 100,
           leaseDurationMillis: 500
         }
+
         const catalog = job.catalog
         const encoded = yield* Codec.encodeJobPayload(job.payload, { value: "recover" })
+
         const test = harness(
           ["first", "second"].map((operationId) => ({
             catalog,
@@ -217,38 +215,45 @@ it.each(["claim", "reconciliation"] as const)(
             encoded
           }))
         )
+
         const request = {
           queue: queue.name,
           supportedCatalog: [catalog]
         }
+
         for (let i = 0; i < 2; i++) {
           const claimed = yield* test.store.claim({
             ...request,
             leaseToken: globalThis.crypto.randomUUID()
           })
+
           assert.equal(claimed._tag, "Claimed")
         }
+
         let claims = 0
         let reconciliations = 0
+
         const worker = yield* make({
           ...test.store,
           claim: () =>
             Effect.suspend(() => {
               claims++
-              return phase === "claim"
-                ? Effect.fail("RAW_CLAIM")
-                : Effect.succeed(ClaimResult.Unknown())
+
+              return phase === "claim" ? Effect.fail("RAW_CLAIM") : Effect.succeed(ClaimResult.Unknown())
             }),
           reconcileClaim: () =>
             Effect.suspend(() => {
               reconciliations++
+
               return Effect.fail("RAW_RECONCILIATION")
             })
         })
+
         yield* start(worker, {
           ...pollingOptions,
           recoveryRetryInterval: Duration.millis(801)
         })
+
         yield* Effect.yieldNow
         assert.deepEqual(test.calls.recoveries, [1])
         yield* TestClock.adjust(800)
@@ -256,18 +261,22 @@ it.each(["claim", "reconciliation"] as const)(
         assert.deepEqual(test.calls.recoveries, [1])
         yield* TestClock.adjust(1599)
         assert.equal(claims, 2)
+
         assert.deepEqual(
-          test.rows.map(({ snapshot }) => snapshot.state),
+          test.rows.map((observation) => observation.snapshot.state),
           ["Active", "Active"]
         )
+
         yield* TestClock.adjust(1)
         assert.equal(claims, 3)
         assert.equal(reconciliations, phase === "reconciliation" ? 3 : 0)
         assert.deepEqual(test.calls.recoveries, [1, 1])
+
         assert.deepEqual(
-          test.rows.map(({ snapshot }) => snapshot.state),
+          test.rows.map((observation) => observation.snapshot.state),
           ["Pending", "Active"]
         )
+
         assert.equal(test.calls.releases, 0)
         assert.equal(test.calls.finalizations.length, 0)
       })
@@ -281,6 +290,7 @@ it.each(["claim", "reconciliation"] as const)(
     await run(
       Effect.gen(function* () {
         const encoded = yield* Codec.encodeJobPayload(job.payload, { value: "recover" })
+
         const test = harness(
           ["first", "second"].map((operationId) => ({
             catalog: job.catalog,
@@ -289,42 +299,48 @@ it.each(["claim", "reconciliation"] as const)(
             encoded
           }))
         )
+
         for (let i = 0; i < test.rows.length; i++) {
           const result = yield* test.store.claim({
             queue: queue.name,
             supportedCatalog: [job.catalog],
             leaseToken: globalThis.crypto.randomUUID()
           })
+
           assert.equal(result._tag, "Claimed")
         }
 
         const events: Array<string> = []
         const limits: Array<number> = []
         const claimEvents = phase === "claim" ? ["claim"] : ["claim", "reconcile"]
+
         const worker = yield* make({
           ...test.store,
           recoverExpired: (name, limit) =>
             Effect.gen(function* () {
               events.push("recover")
               limits.push(limit)
+
               if (limits.length === 2) {
                 return yield* Effect.fail("temporary recovery failure")
               }
+
               return yield* test.store.recoverExpired(name, limit)
             }),
           claim: () =>
             Effect.suspend(() => {
               events.push("claim")
-              return phase === "claim"
-                ? Effect.fail("claim failure")
-                : Effect.succeed(ClaimResult.Unknown())
+
+              return phase === "claim" ? Effect.fail("claim failure") : Effect.succeed(ClaimResult.Unknown())
             }),
           reconcileClaim: () =>
             Effect.sync(() => {
               events.push("reconcile")
+
               return ClaimReconciliation.Unknown()
             })
         })
+
         const scope = yield* Scope.make()
         yield* Scope.provide(scope)(start(worker))
         yield* Effect.yieldNow
@@ -341,18 +357,23 @@ it.each(["claim", "reconciliation"] as const)(
         ] as const) {
           yield* TestClock.adjust(delay - 1)
           assert.deepEqual(events, [])
+
           assert.deepEqual(
-            test.rows.map(({ snapshot }) => snapshot.state),
+            test.rows.map((observation) => observation.snapshot.state),
             ["Active", "Active"]
           )
+
           yield* TestClock.adjust(1)
           assert.deepEqual(events.splice(0), expected)
         }
+
         assert.deepEqual(limits, [1, 1, 1])
+
         assert.deepEqual(
-          test.rows.map(({ snapshot }) => snapshot.state),
+          test.rows.map((observation) => observation.snapshot.state),
           ["Pending", "Active"]
         )
+
         yield* TestClock.adjust(23_999)
         assert.deepEqual(events, [])
         yield* TestClock.adjust(1)
@@ -374,17 +395,21 @@ it("resets backoff after Empty and applies upper polling jitter", async () => {
     Effect.gen(function* () {
       const test = harness()
       let claims = 0
+
       const worker = yield* make({
         ...test.store,
         claim: (request) =>
           Effect.gen(function* () {
             claims++
+
             if (claims === 1 || claims === 3) {
               return yield* Effect.fail("RAW_PROVIDER_SENTINEL")
             }
+
             return yield* test.store.claim(request)
           })
       })
+
       yield* start(worker)
       yield* Effect.yieldNow
       yield* TestClock.adjust(1199)
@@ -409,11 +434,13 @@ it("backs off failed recovery, then resets the following claim failure to the in
       const test = harness()
       let claims = 0
       let recoveries = 0
+
       const worker = yield* make({
         ...test.store,
         recoverExpired: () =>
           Effect.suspend(() => {
             recoveries++
+
             return recoveries <= 3 ? Effect.fail("RAW_RECOVERY") : Effect.succeed(0)
           }),
         claim: () =>
@@ -421,12 +448,15 @@ it("backs off failed recovery, then resets the following claim failure to the in
             claims++
           }).pipe(Effect.andThen(Effect.fail("RAW_CLAIM")))
       })
+
       yield* start(worker)
       yield* Effect.yieldNow
       assert.equal(claims, 0)
+
       for (const delay of [800, 1600, 3200]) {
         yield* TestClock.adjust(delay)
       }
+
       assert.equal(recoveries, 4)
       assert.equal(claims, 1)
       yield* TestClock.adjust(799)
@@ -443,34 +473,35 @@ it("validates every plan queue before spawning loops and rejects invalid polling
     Effect.gen(function* () {
       const test = harness()
       const worker = yield* make(test.store)
-      const mixed = [queue, Effect.runSync(Queue.make("missing"))]
+      const mixed = [queue, yield* Queue.make("missing")]
+
       const failed = yield* Layer.build(
-        Polling.layer(mixed, pollingOptions).pipe(
-          Layer.provide(Layer.succeed(Worker.JobWorker, worker))
-        )
+        Polling.layer(mixed, pollingOptions).pipe(Layer.provide(Layer.succeed(Worker.JobWorker, worker)))
       ).pipe(Effect.result)
+
       assert.equal(failed._tag, "Failure")
       assert.equal(test.calls.claims.length, 0)
+
       for (const queues of [[], [queue, queue]]) {
         const result = yield* Layer.build(
-          Polling.layer(queues).pipe(
-            Layer.provide(Layer.succeed(Worker.JobWorker, worker))
-          )
+          Polling.layer(queues).pipe(Layer.provide(Layer.succeed(Worker.JobWorker, worker)))
         ).pipe(Effect.result)
+
         assert.equal(result._tag, "Failure")
       }
+
       for (const options of [
         { maxJobs: 0 },
         { recoveryLimit: 10_001 },
         { ...pollingOptions, concurrency: 8 }
       ]) {
         const result = yield* Layer.build(
-          Polling.layer([queue], options).pipe(
-            Layer.provide(Layer.succeed(Worker.JobWorker, worker))
-          )
+          Polling.layer([queue], options).pipe(Layer.provide(Layer.succeed(Worker.JobWorker, worker)))
         ).pipe(Effect.result)
+
         assert.equal(result._tag, "Failure")
       }
+
       for (const options of [
         { recoveryRetryInterval: Duration.zero },
         { recoveryRetryInterval: Duration.millis(-1) },
@@ -481,14 +512,10 @@ it("validates every plan queue before spawning loops and rejects invalid polling
         { recoveryRetryInterval: 30_000 },
         { recoveryRetryIntervalMillis: 30_000 }
       ]) {
-        const result = yield* start(worker, options as Polling.Options).pipe(
-          Effect.result
-        )
-        assert.deepEqual(
-          result,
-          Result.fail(new Worker.JobWorkerConfigurationError({ field: "polling" }))
-        )
+        const result = yield* start(worker, options as Polling.Options).pipe(Effect.result)
+        assert.deepEqual(result, Result.fail(new Worker.JobWorkerConfigurationError({ field: "polling" })))
       }
+
       for (const idlePollMillis of [0, -1, 0.5, Infinity]) {
         const result = yield* Layer.build(
           Polling.layer([queue], {
@@ -496,8 +523,10 @@ it("validates every plan queue before spawning loops and rejects invalid polling
             idlePoll: Duration.millis(idlePollMillis)
           }).pipe(Layer.provide(Layer.succeed(Worker.JobWorker, worker)))
         ).pipe(Effect.result)
+
         assert.equal(result._tag, "Failure")
       }
+
       for (const shutdownGraceMillis of [-1, 0.5, 300_001, Infinity]) {
         const result = yield* Layer.build(
           Polling.layer([queue], {
@@ -505,8 +534,10 @@ it("validates every plan queue before spawning loops and rejects invalid polling
             shutdownGrace: Duration.millis(shutdownGraceMillis)
           }).pipe(Layer.provide(Layer.succeed(Worker.JobWorker, worker)))
         ).pipe(Effect.result)
+
         assert.equal(result._tag, "Failure")
       }
+
       assert.equal(test.calls.claims.length, 0)
       assert.equal(test.calls.recoveries.length, 0)
     })
@@ -525,10 +556,7 @@ it("runs parallel plans on independent runtime capabilities without a global cat
       yield* Effect.yieldNow
       assert.equal(first.calls.claims.length, 1)
       assert.equal(second.calls.claims.length, 1)
-      assert.notEqual(
-        first.calls.claims[0]!.leaseToken,
-        second.calls.claims[0]!.leaseToken
-      )
+      assert.notEqual(first.calls.claims[0]!.leaseToken, second.calls.claims[0]!.leaseToken)
       yield* TestClock.adjust(800)
       assert.equal(first.calls.claims.length, 2)
       assert.equal(second.calls.claims.length, 2)
@@ -540,32 +568,31 @@ it("captures provider requirements once at worker construction, not as ambient p
   class Connection extends Context.Service<Connection, { readonly marker: string }>()(
     "tests/worker/connection"
   ) {}
+
   await run(
     Effect.gen(function* () {
       const test = harness()
+
       const store: JobStoreService<JobOwnershipLost, Connection> = {
         ...test.store,
         claim: (request) =>
           Effect.gen(function* () {
             const connection = yield* Connection
             assert.equal(connection.marker, "borrowed")
+
             return yield* test.store.claim(request)
           })
       }
-      const worker = yield* Worker.make(
-        Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-        {
-          queues: [{ queue, concurrency: 2 }]
-        }
-      ).pipe(
+
+      const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+        queues: [{ queue, concurrency: 2 }]
+      }).pipe(
         Effect.provide(
-          Layer.mergeAll(
-            Storage.layer({ store, operationResponseBudget: Duration.millis(100) }),
-            handlers
-          )
+          Layer.mergeAll(Storage.layer({ store, operationResponseBudget: Duration.millis(100) }), handlers)
         ),
         Effect.provideService(Connection, { marker: "borrowed" })
       )
+
       yield* start(worker)
       yield* Effect.yieldNow
       assert.equal(test.calls.claims.length, 1)
@@ -577,6 +604,7 @@ it("zero grace interrupts active executions and never releases after execution b
   await run(
     Effect.gen(function* () {
       const encoded = yield* Codec.encodeJobPayload(job.payload, { value: "value" })
+
       const test = harness(
         Array.from({ length: 4 }, (_, index) => ({
           catalog: job.catalog,
@@ -585,9 +613,11 @@ it("zero grace interrupts active executions and never releases after execution b
           encoded
         }))
       )
+
       const reached = yield* Deferred.make<void>()
       let handlers = 0
       let stopped = 0
+
       const activeHandlers = Group.handlers(group, (_handlers) =>
         _handlers.handle("neutral", () =>
           Effect.sync(() => {
@@ -603,12 +633,10 @@ it("zero grace interrupts active executions and never releases after execution b
           )
         )
       )
-      const worker = yield* Worker.make(
-        Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-        {
-          queues: [{ queue, concurrency: 2 }]
-        }
-      ).pipe(
+
+      const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+        queues: [{ queue, concurrency: 2 }]
+      }).pipe(
         Effect.provide(
           Layer.mergeAll(
             Storage.layer({
@@ -619,14 +647,15 @@ it("zero grace interrupts active executions and never releases after execution b
           )
         )
       )
+
       const scope = yield* Scope.make()
-      yield* Scope.provide(scope)(
-        start(worker, { ...pollingOptions, shutdownGrace: Duration.millis(0) })
-      )
+      yield* Scope.provide(scope)(start(worker, { ...pollingOptions, shutdownGrace: Duration.millis(0) }))
       yield* Deferred.await(reached)
+
       for (let index = 0; index < 10; index++) {
         yield* Effect.yieldNow
       }
+
       assert.equal(handlers, 2)
       assert.equal(test.calls.claims.length, 2)
       yield* Scope.close(scope, Exit.void)
@@ -644,6 +673,7 @@ it("recovers between finite backlog drains and construction/imports are cold", a
   await run(
     Effect.gen(function* () {
       const encoded = yield* Codec.encodeJobPayload(job.payload, { value: "value" })
+
       const test = harness(
         Array.from({ length: 6 }, (_, index) => ({
           catalog: job.catalog,
@@ -652,13 +682,16 @@ it("recovers between finite backlog drains and construction/imports are cold", a
           encoded
         }))
       )
+
       const worker = yield* make(test.store)
       assert.equal(test.calls.claims.length, 0)
       assert.equal(test.calls.recoveries.length, 0)
       yield* start(worker)
+
       for (let index = 0; index < 50; index++) {
         yield* Effect.yieldNow
       }
+
       assert.ok(test.rows.every((row) => row.snapshot.state === "Completed"))
       assert.equal(test.calls.claims.length, 7)
       assert.deepEqual(test.calls.recoveries, [1, 1, 1, 1])

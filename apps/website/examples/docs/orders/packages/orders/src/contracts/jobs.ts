@@ -1,24 +1,20 @@
 // #region shared-contract
 import { Context, Duration, Effect, Layer, Schema } from "effect"
 import * as Job from "effect-jobs/Job"
-import * as JobQueue from "effect-jobs/JobQueue"
-import * as JobGroup from "effect-jobs/JobGroup"
 import * as JobApi from "effect-jobs/JobApi"
+import * as JobGroup from "effect-jobs/JobGroup"
 import * as JobPolicy from "effect-jobs/JobPolicy"
+import * as JobQueue from "effect-jobs/JobQueue"
 import * as JobRetryPolicy from "effect-jobs/JobRetryPolicy"
 import { shortIdentifierPattern } from "#orders/contracts/identifier-patterns"
 
 export const OrderPolicy = JobPolicy.make({
-  retry: JobRetryPolicy.fixed(Duration.seconds(5)).pipe(
-    JobRetryPolicy.maxFinalizedAttempts(3)
-  )
+  retry: JobRetryPolicy.fixed(Duration.seconds(5)).pipe(JobRetryPolicy.maxFinalizedAttempts(3))
 })
 
 export const OrdersQueue = Effect.runSync(JobQueue.make("orders"))
 
-export const OrderId = Schema.String.pipe(
-  Schema.check(Schema.isPattern(shortIdentifierPattern))
-)
+export const OrderId = Schema.String.pipe(Schema.check(Schema.isPattern(shortIdentifierPattern)))
 
 export const SendOrderConfirmation = Job.make({
   name: "orders.send-confirmation",
@@ -45,14 +41,14 @@ export const orderJobs = Effect.gen(function* () {
   const ConfirmationJobs = yield* JobGroup.make("confirmation", { confirmation })
   const InvoiceJobs = yield* JobGroup.make("invoice", { invoice })
   const DeliveryJobs = yield* JobGroup.make("delivery", { delivery })
-  const ConfirmationApi = yield* JobApi.make("confirmations").pipe(
-    JobApi.addGroup(ConfirmationJobs)
-  )
+  const ConfirmationApi = yield* JobApi.make("confirmations").pipe(JobApi.addGroup(ConfirmationJobs))
+
   const ApplicationJobs = yield* JobApi.make("orders").pipe(
     JobApi.addGroup(ConfirmationJobs),
     JobApi.addGroup(InvoiceJobs),
     JobApi.addGroup(DeliveryJobs)
   )
+
   return {
     ConfirmationJobs,
     InvoiceJobs,
@@ -64,8 +60,7 @@ export const orderJobs = Effect.gen(function* () {
     SendInvoice: delivery
   }
 })
-export class OrderJobs extends Context.Service<
-  OrderJobs,
-  Effect.Success<typeof orderJobs>
->()("orders/OrderJobs") {}
+export class OrderJobs extends Context.Service<OrderJobs, Effect.Success<typeof orderJobs>>()(
+  "orders/OrderJobs"
+) {}
 export const OrderJobsLayer = Layer.effect(OrderJobs, orderJobs)

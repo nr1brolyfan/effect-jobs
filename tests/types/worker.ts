@@ -1,30 +1,31 @@
-import * as JobApi from "../../src/JobApi.js"
 import { Duration, Context, Effect, Layer, Schema } from "effect"
 import * as Job from "../../src/Job.js"
-import * as Queue from "../../src/JobQueue.js"
+import * as JobApi from "../../src/JobApi.js"
 import * as Group from "../../src/JobGroup.js"
-import * as Worker from "../../src/JobWorker.js"
-import * as Storage from "../../src/JobStorage.js"
 import * as Polling from "../../src/JobPolling.js"
+import * as Queue from "../../src/JobQueue.js"
+import * as Storage from "../../src/JobStorage.js"
 import type { JobStoreService } from "../../src/JobStore.js"
+import * as Worker from "../../src/JobWorker.js"
 
-class Provider extends Context.Service<
-  Provider,
-  { readonly read: Effect.Effect<void> }
->()("types/worker/provider") {}
-class HandlerDependency extends Context.Service<
-  HandlerDependency,
-  { readonly send: Effect.Effect<void> }
->()("types/worker/handler") {}
+class Provider extends Context.Service<Provider, { readonly read: Effect.Effect<void> }>()(
+  "types/worker/provider"
+) {}
+class HandlerDependency extends Context.Service<HandlerDependency, { readonly send: Effect.Effect<void> }>()(
+  "types/worker/handler"
+) {}
 declare const store: JobStoreService<string, Provider>
 const queue = Effect.runSync(Queue.make("types"))
+
 const definition = Effect.runSync(
   Job.make({
     name: "message",
     payload: Schema.Struct({ text: Schema.String })
   })
 )
+
 const group = Effect.runSync(Group.make("typed-worker", { message: definition }))
+
 const installed: Layer.Layer<
   Group.Handlers<"typed-worker", typeof group.definitions>,
   Group.JobGroupConfigurationError,
@@ -47,8 +48,10 @@ const installed: Layer.Layer<
     })
   )
 )
+
 void installed
 const storage = { store, operationResponseBudget: Duration.millis(100) }
+
 const made: Effect.Effect<
   Worker.JobWorkerService,
   Worker.JobWorkerConfigurationError,
@@ -56,7 +59,9 @@ const made: Effect.Effect<
 > = Worker.make(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
   queues: [{ queue }]
 })
+
 void made
+
 const built: Layer.Layer<
   Worker.JobWorker,
   Worker.JobWorkerConfigurationError,
@@ -64,6 +69,7 @@ const built: Layer.Layer<
 > = Worker.layer(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
   queues: [{ queue }]
 })
+
 void built
 export const capturedStorage: Layer.Layer<
   Storage.JobStorage,
@@ -75,17 +81,21 @@ export const composed: Effect.Effect<
   Worker.JobWorkerConfigurationError | Storage.JobStorageConfigurationError,
   Provider | Group.Handlers<"typed-worker", typeof group.definitions>
 > = made.pipe(Effect.provide(capturedStorage))
+
 const drained: Effect.Effect<
   Worker.DrainResult,
   Worker.JobWorkerNotReady | Worker.JobWorkerConfigurationError,
   Worker.JobWorker
 > = Worker.drain(queue)
+
 void drained
+
 const polling: Layer.Layer<
   never,
   Worker.JobWorkerNotReady | Worker.JobWorkerConfigurationError,
   Worker.JobWorker
 > = Polling.layer([queue], { shutdownGrace: Duration.millis(1000) })
+
 void polling
 export const explicitStorage = Worker.make(
   Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
@@ -101,6 +111,7 @@ Polling.layer([queue], { classifyError: () => "Retry" })
 Polling.layer([queue], { beforeExecutionBoundary: Effect.void })
 // @ts-expect-error Drain concurrency is fixed at worker construction.
 export const perDrainConcurrency = Worker.drain(queue, { concurrency: 2 })
+
 Polling.layer([
   // @ts-expect-error Polling accepts queues, not consumer/plan configurations.
   { queue, localConcurrency: 2, claimLimitPerRun: 10, recoveryLimitPerRun: 10 }

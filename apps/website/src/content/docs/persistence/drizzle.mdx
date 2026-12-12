@@ -36,11 +36,7 @@ operationResponseBudget })`.
 The shared order example builds the Drizzle `Database` service and jobs producer
 once from that same client. Application writes use Drizzle query builders.
 
-<CodeExample
-  sourcePath="orders/packages/database/src/Database.ts"
-  region="setup"
-  role="Composition"
-/>
+<CodeExample sourcePath="orders/packages/database/src/Database.ts" region="setup" role="Composition" />
 
 Reuse the same configured client Layer reference. Separately building a client
 with equal options does not establish transaction identity. Joining jobs adds

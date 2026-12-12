@@ -1,41 +1,49 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { Effect, Exit, Scope } from "effect"
 import { TestClock } from "effect/testing"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import * as FixtureClient from "../fixtures/FixtureClient.js"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Runtime from "../../src/features/jobs/Runtime.js"
+import * as FixtureClient from "../fixtures/FixtureClient.js"
 
 const browser = () => {
   const document = Object.assign(new EventTarget(), { visibilityState: "visible" })
+
   const window = Object.assign(new EventTarget(), {
     location: { href: "http://localhost:8787/jobs" },
     navigator: { onLine: true },
     history: { pushState: () => {}, replaceState: () => {}, back: () => {} }
   })
+
   vi.stubGlobal("document", document)
   vi.stubGlobal("window", window)
+
   return { document, window }
 }
+
 afterEach(() => vi.unstubAllGlobals())
 
 describe("Effect-native dashboard lifetime", () => {
   it("drives periodic reads/clock through TestClock and releases the registry on parent close", async () => {
     const platform = browser()
     let descriptions = 0
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const scope = yield* Scope.make()
+
         const runtime = yield* Runtime.scoped(
           {
             ...FixtureClient.client,
             describe: () =>
               Effect.sync(() => {
                 descriptions++
+
                 return Fixtures.sandbox
               })
           },
           Fixtures.sandbox
         ).pipe(Scope.provide(scope))
+
         yield* TestClock.adjust(0)
         expect(descriptions).toBe(1)
         yield* TestClock.adjust(5_000)
@@ -78,14 +86,17 @@ describe("Effect-native dashboard lifetime", () => {
       }
     }
     vi.stubGlobal("WebSocket", Socket)
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const scope = yield* Scope.make()
+
         const runtime = yield* Runtime.scoped(
           FixtureClient.client,
           { ...Fixtures.sandbox, expiresAt: 100_000 },
           { liveUrl: "ws://synthetic.test/changes" }
         ).pipe(Scope.provide(scope))
+
         yield* TestClock.adjust(0)
         expect(sockets).toHaveLength(1)
         platform.window.navigator.onLine = false
@@ -103,6 +114,7 @@ describe("Effect-native dashboard lifetime", () => {
       }).pipe(Effect.provide(TestClock.layer()))
     )
   })
+
   it("reconciles a generation rotation discovered by the live read without waiting for the next poll", async () => {
     browser()
     class Socket extends EventTarget {
@@ -114,9 +126,11 @@ describe("Effect-native dashboard lifetime", () => {
     }
     vi.stubGlobal("WebSocket", Socket)
     let generation = 1
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const scope = yield* Scope.make()
+
         const runtime = yield* Runtime.scoped(
           {
             ...FixtureClient.client,
@@ -126,12 +140,12 @@ describe("Effect-native dashboard lifetime", () => {
                 ref: { ...Fixtures.sandbox.ref, generation },
                 expiresAt: 100_000
               })),
-            list: (request) =>
-              Effect.succeed({ ...FixtureClient.page, sandbox: request.sandbox })
+            list: (request) => Effect.succeed({ ...FixtureClient.page, sandbox: request.sandbox })
           },
           { ...Fixtures.sandbox, expiresAt: 100_000 },
           { liveUrl: "ws://synthetic.test/changes" }
         ).pipe(Scope.provide(scope))
+
         yield* TestClock.adjust(0)
         expect(runtime.snapshot().page?.sandbox.generation).toBe(1)
         generation = 2

@@ -39,20 +39,20 @@ export const checkFlowLayout = (sql: SqlStorage) =>
         )
         .toArray()
     )
+
     if (
       rows.length !== expected.size ||
-      !rows.every(
-        (row) => typeof row.sql === "string" && expected.has(canonical(row.sql))
-      )
+      !rows.every((row) => typeof row.sql === "string" && expected.has(canonical(row.sql)))
     ) {
       return yield* Result.fail(new SqliteFlowNotReady({ reason: "layout" }))
     }
-    const { foreign_keys } = yield* attemptSql(() =>
-      sql.exec("PRAGMA foreign_keys").one()
-    )
+
+    const { foreign_keys } = yield* attemptSql(() => sql.exec("PRAGMA foreign_keys").one())
+
     const { ignore_check_constraints } = yield* attemptSql(() =>
       sql.exec("PRAGMA ignore_check_constraints").one()
     )
+
     if (foreign_keys !== 1 || ignore_check_constraints !== 0) {
       return yield* Result.fail(new SqliteFlowNotReady({ reason: "constraints" }))
     }
@@ -60,5 +60,6 @@ export const checkFlowLayout = (sql: SqlStorage) =>
 
 export const readyFlow = (native: Storage) => {
   const { transact } = workerTransactions(native)
+
   return transact(() => checkFlowLayout(native.sql)).pipe(Effect.asVoid)
 }

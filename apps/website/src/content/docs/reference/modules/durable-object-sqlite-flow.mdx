@@ -56,10 +56,7 @@ export declare const make: (
     >
     withTransaction: <S extends Schema.Top, C extends ChildDefinitions, A, E, R>(
       flow: FlowDefinition<S, string, number, C>,
-      body: (
-        enqueue: ReturnType<typeof enqueueFor<S, C>>,
-        write: Write
-      ) => Effect.Effect<A, E, R>
+      body: (enqueue: ReturnType<typeof enqueueFor<S, C>>, write: Write) => Effect.Effect<A, E, R>
     ) => Effect.Effect<
       A,
       | E
@@ -122,8 +119,7 @@ export declare const make: (
               readonly claimed: number
               readonly recovered: number
             },
-          | import("../JobWorker.js").JobWorkerConfigurationError
-          | import("../JobWorker.js").JobWorkerNotReady,
+          import("../JobWorker.js").JobWorkerConfigurationError | import("../JobWorker.js").JobWorkerNotReady,
           never
         >
       }>,
@@ -164,9 +160,7 @@ Invalid flow runtime configuration.
 
 ```ts title="Type declaration"
 declare const SqliteFlowConfigurationError_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "SqliteFlowConfigurationError"
 } & Readonly<A>
@@ -180,9 +174,7 @@ export declare class SqliteFlowConfigurationError extends SqliteFlowConfiguratio
 
 ```ts title="Type declaration"
 declare const SqliteFlowNotReady_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "SqliteFlowNotReady"
 } & Readonly<A>
@@ -198,9 +190,7 @@ SQLite storage could not acknowledge the operation. Its commit status is unknown
 
 ```ts title="Type declaration"
 declare const SqliteStoreUnavailable_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "SqliteStoreUnavailable"
 } & Readonly<A>
@@ -216,9 +206,7 @@ The transaction callback has closed and its write capability can no longer be us
 
 ```ts title="Type declaration"
 declare const SqliteTransactionClosed_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "SqliteTransactionClosed"
 } & Readonly<A>
@@ -232,9 +220,7 @@ Native transaction settlement failed without a confirmed commit or rollback.
 
 ```ts title="Type declaration"
 declare const SqliteTransactionUnavailable_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "SqliteTransactionUnavailable"
 } & Readonly<A>
@@ -250,9 +236,7 @@ A SQLite statement failed inside the transaction, requiring rollback.
 
 ```ts title="Type declaration"
 declare const SqliteWriteFailed_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "SqliteWriteFailed"
 } & Readonly<A>

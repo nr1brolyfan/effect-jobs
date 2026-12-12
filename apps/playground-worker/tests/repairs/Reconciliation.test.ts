@@ -14,6 +14,7 @@ describe("one durable chain problem", () => {
         )
       ).toBe(Fixture.problem))
   }
+
   for (const state of ["Dead", "Isolated", "Cancelled"] as const) {
     it(`reopens ${state} once and preserves root/tip`, () => {
       const next = Reconciliation.effectiveProblem(
@@ -21,6 +22,7 @@ describe("one durable chain problem", () => {
         { jobId: Fixture.successorId, state, lifecycleVersion: 1 },
         1100
       )
+
       expect(next).toMatchObject({
         state: "Open",
         rootJobId: Fixture.sourceId,
@@ -28,6 +30,7 @@ describe("one durable chain problem", () => {
         version: 2,
         resolution: null
       })
+
       expect(
         Reconciliation.effectiveProblem(
           next,
@@ -37,38 +40,34 @@ describe("one durable chain problem", () => {
       ).toBe(next)
     })
   }
+
   it("resolves only a completed current known-failure successor", () => {
     const current = {
       jobId: Fixture.successorId,
       state: "Completed" as const,
       lifecycleVersion: 1
     }
-    expect(Reconciliation.effectiveProblem(Fixture.problem, current, 1100)).toMatchObject(
-      {
-        state: "Resolved",
-        version: 2,
-        resolution: { kind: "SuccessorCompleted", reason: null }
-      }
-    )
+
+    expect(Reconciliation.effectiveProblem(Fixture.problem, current, 1100)).toMatchObject({
+      state: "Resolved",
+      version: 2,
+      resolution: { kind: "SuccessorCompleted", reason: null }
+    })
+
     expect(
-      Reconciliation.effectiveProblem(
-        { ...Fixture.problem, outcomeKnowledge: "Unknown" },
-        current,
-        1100
-      )
+      Reconciliation.effectiveProblem({ ...Fixture.problem, outcomeKnowledge: "Unknown" }, current, 1100)
     ).toMatchObject({ state: "Open", outcomeKnowledge: "Unknown", resolution: null })
+
     expect(
-      Reconciliation.effectiveProblem(
-        Fixture.problem,
-        { ...current, jobId: Fixture.sourceId },
-        1100
-      )
+      Reconciliation.effectiveProblem(Fixture.problem, { ...current, jobId: Fixture.sourceId }, 1100)
     ).toBe(Fixture.problem)
+
     expect(Reconciliation.effectiveProblem(Fixture.problem, null, 1100)).toMatchObject({
       state: "Open",
       resolution: null
     })
   })
+
   it("does not reopen an already resolved/manual closed chain", () => {
     const closed = {
       ...Fixture.problem,
@@ -80,6 +79,7 @@ describe("one durable chain problem", () => {
         successorJobId: Fixture.successorId
       }
     }
+
     expect(
       Reconciliation.effectiveProblem(
         closed,
@@ -87,8 +87,10 @@ describe("one durable chain problem", () => {
         1100
       )
     ).toBe(closed)
+
     expect(Reconciliation.effectiveProblem(closed, null, 1100)).toBe(closed)
   })
+
   it("refuses stale ancestor, competing repair, resolved and version mismatches", () => {
     expect(
       Persistence.refuseProblem(Fixture.problem, {
@@ -96,13 +98,16 @@ describe("one durable chain problem", () => {
         expectedResolutionVersion: 1
       })
     ).toBe("repair-in-progress")
+
     const failed = { ...Fixture.problem, state: "Open" as const, version: 2 }
+
     expect(
       Persistence.refuseProblem(failed, {
         ...Fixture.command,
         expectedResolutionVersion: 2
       })
     ).toBe("resolution-conflict")
+
     expect(
       Persistence.refuseProblem(failed, {
         ...Fixture.command,
@@ -110,6 +115,7 @@ describe("one durable chain problem", () => {
         expectedResolutionVersion: 2
       })
     ).toBeNull()
+
     expect(
       Persistence.refuseProblem(
         { ...failed, state: "Resolved" },

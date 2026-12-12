@@ -28,6 +28,7 @@ const callbacks = {
   collect: () => Effect.void,
   children: { render: () => Render, notify: () => Effect.asVoid(Notify) }
 }
+
 const installed = Flow.handlers(flow, queue, callbacks)
 type Assert<T extends true> = T
 export type PreservedServices = Assert<

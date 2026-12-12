@@ -1,6 +1,15 @@
 import { Buffer } from "node:buffer"
 import { Effect, Result, Schema } from "effect"
 import { define } from "../../FailureCode.js"
+import { bytesEqual } from "../../internal/codec/CanonicalJson.js"
+import { ChildName, childOperation, maximumChildren, type PreparedChild } from "../../internal/flow/Plan.js"
+import { reconcileUntil } from "../../internal/flow/ReconciliationWindow.js"
+import { FlowResultReadError, maximumResultPage, ResultArtifact } from "../../internal/flow/Results.js"
+import type { RawPage, RawRequest } from "../../internal/flow/Results.js"
+import {
+  decodeFinalizationReceipt,
+  sameFinalizationRequest
+} from "../../internal/lifecycle/FinalizationReceipt.js"
 import { JobPolicyIncompatible } from "../../JobContract.js"
 import type { EncodedJobPayload } from "../../JobContract.js"
 import { FailureCode } from "../../JobFailure.js"
@@ -9,24 +18,6 @@ import { JobAddress } from "../../JobIdentity.js"
 import * as Lifecycle from "../../JobLifecycle.js"
 import { EpochMillis, maximumMillis, PersistedJobPolicy } from "../../JobPolicy.js"
 import * as Store from "../../JobStore.js"
-import {
-  ChildName,
-  childOperation,
-  maximumChildren,
-  type PreparedChild
-} from "../../internal/flow/Plan.js"
-import {
-  FlowResultReadError,
-  maximumResultPage,
-  ResultArtifact
-} from "../../internal/flow/Results.js"
-import type { RawPage, RawRequest } from "../../internal/flow/Results.js"
-import { bytesEqual } from "../../internal/codec/CanonicalJson.js"
-import { reconcileUntil } from "../../internal/flow/ReconciliationWindow.js"
-import {
-  decodeFinalizationReceipt,
-  sameFinalizationRequest
-} from "../../internal/lifecycle/FinalizationReceipt.js"
 import type { Tables } from "../PostgreSqlSchema.js"
 import type { ApplicationAdapter, TransactionQuery } from "../PostgreSqlTransaction.js"
 import { matchesChildIdentity, relations } from "./FlowSchema.js"
@@ -35,43 +26,39 @@ import { dbTime, fromResult, Integer, snapshot, writeSnapshot } from "./Rows.js"
 import { unknownResult } from "./Store.js"
 
 const Phase = Schema.Literals(["FanOut", "WaitingChildren", "Collect", "JoinFailed"])
+
 const Root = Schema.Struct({
   phase: Phase,
   join_policy: Schema.Literals(["allSettled", "allSucceeded"]),
   publication_id: Schema.String.pipe(Schema.check(Schema.isUUID(4)), Schema.NullOr)
-}).pipe(
-  Schema.check(
-    Schema.makeFilter((row) => (row.phase === "FanOut") === (row.publication_id === null))
-  )
-)
+}).pipe(Schema.check(Schema.makeFilter((row) => (row.phase === "FanOut") === (row.publication_id === null))))
+
 const Membership = Schema.Struct({ parent_job_id: JobId })
 const Join = Schema.Struct({ pending: Schema.Boolean, failed: Schema.Boolean })
 const Observation = Schema.Struct({ now: Integer.pipe(Schema.decodeTo(EpochMillis)) })
+
 const ResultRequest = Schema.Struct({
   child: ChildName,
-  after: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: -1, maximum: maximumChildren - 1 }))
-  ),
-  limit: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: 1, maximum: maximumResultPage }))
-  )
+  after: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: -1, maximum: maximumChildren - 1 }))),
+  limit: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: maximumResultPage })))
 })
+
 const ResultRow = Schema.Struct({
   child_job_id: JobId,
   child_key: ChildName,
   member_identity_ok: Schema.Boolean,
-  ordinal: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: 0, maximum: maximumChildren - 1 }))
-  ),
+  ordinal: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: maximumChildren - 1 }))),
   outcome: Schema.Literals(["Completed", "Dead", "Isolated", "Cancelled"]),
   state: Lifecycle.JobState,
   last_failure_code: FailureCode.pipe(Schema.NullOr),
   result_required: Schema.Boolean
 })
-const artifactError = () =>
-  new Store.JobStoreProtocolError({ reason: "invalid-artifact" })
+
+const artifactError = () => new Store.JobStoreProtocolError({ reason: "invalid-artifact" })
+
 const decodeRow = <S extends Schema.Top>(schema: S, row: unknown) =>
   Schema.decodeUnknownEffect(schema)(row).pipe(Effect.mapError(artifactError))
+
 const codes = define({ childFailed: "flow_child_failed" })
 
 const nextVersion = (row: Lifecycle.JobSnapshot) =>
@@ -81,17 +68,15 @@ const nextVersion = (row: Lifecycle.JobSnapshot) =>
 
 /** Isolated PostgreSQL flow operations. Not installed by the ordinary store. All
  * linked mutations must use the flow capability once the feature is exposed. */
-export const make = (
-  adapter: ApplicationAdapter,
-  mapping: Tables,
-  budget: number,
-  layout?: "mixed"
-) => {
+export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: number, layout?: "mixed") => {
   const { jobs, payloads, roots, members } = relations(mapping)
+
   const claimFilter = `AND (EXISTS (SELECT 1 FROM ${roots} r WHERE r.parent_job_id=j.id)
      OR EXISTS (SELECT 1 FROM ${members} m WHERE m.child_job_id=j.id))`
+
   const claimScope = (parent: JobAddress, params: Array<unknown>) => {
     const last = params.push(parent.queue, parent.name, parent.version, childOperation)
+
     return `AND (
       (j.queue=$${last - 3} AND j.kind=$${last - 2} AND j.version=$${last - 1}
         AND EXISTS (SELECT 1 FROM ${roots} r WHERE r.parent_job_id=j.id))
@@ -100,13 +85,12 @@ export const make = (
         WHERE m.child_job_id=j.id AND m.outcome IS NULL AND j.operation_id=p.id
           AND p.queue=$${last - 3} AND p.kind=$${last - 2} AND p.version=$${last - 1})))`
   }
+
   const lockJob = (query: TransactionQuery, jobId: JobId, skipLocked = false) =>
     query
-      .query(
-        `SELECT * FROM ${jobs} WHERE id=$1 FOR UPDATE${skipLocked ? " SKIP LOCKED" : ""}`,
-        [jobId]
-      )
+      .query(`SELECT * FROM ${jobs} WHERE id=$1 FOR UPDATE${skipLocked ? " SKIP LOCKED" : ""}`, [jobId])
       .pipe(Effect.map((rows) => rows[0]))
+
   // Read only after locking the root job in a separate statement: a prior statement's
   // READ COMMITTED snapshot can predate the writer that released that root lock.
   const readRoot = (query: TransactionQuery, jobId: JobId) =>
@@ -120,20 +104,21 @@ export const make = (
   ) {
     const ownership = { ...claim }
     const publication = yield* Effect.sync(() => globalThis.crypto.randomUUID())
+
     const rows = yield* Effect.forEach(plan, (child) =>
       Effect.gen(function* () {
         if (child.producer.operationId !== ownership.jobId) {
           return yield* new Store.JobStoreProtocolError({ reason: "invalid-input" })
         }
-        if (
-          child.policy.leaseDurationMillis - child.policy.attemptTimeoutMillis <
-          budget
-        ) {
+
+        if (child.policy.leaseDurationMillis - child.policy.attemptTimeoutMillis < budget) {
           return yield* new JobPolicyIncompatible()
         }
+
         const policy = yield* Schema.encodeEffect(PersistedJobPolicy)(child.policy).pipe(
           Effect.mapError(() => new JobPolicyIncompatible())
         )
+
         return {
           id: globalThis.crypto.randomUUID(),
           alias: child.alias,
@@ -147,34 +132,37 @@ export const make = (
           result_required: child.resultRequired,
           format_version: child.encoded.formatVersion,
           payload_hex: Buffer.from(child.encoded.payloadBytes).toString("hex"),
-          projection_hex: Buffer.from(child.encoded.semanticProjectionBytes).toString(
-            "hex"
-          )
+          projection_hex: Buffer.from(child.encoded.semanticProjectionBytes).toString("hex")
         }
       })
     )
-    const longestLease = plan.reduce(
-      (max, child) => Math.max(max, child.policy.leaseDurationMillis),
-      0
-    )
+
+    const longestLease = plan.reduce((max, child) => Math.max(max, child.policy.leaseDurationMillis), 0)
+
     // Frozen command inputs, including exact artifact bytes and IDs, for identical retry.
     const write = unknownResult(
       adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
           const row = yield* lockJob(query, ownership.jobId)
+
           if (row === undefined || row.state !== "Active") {
             return yield* new Store.JobOwnershipLost()
           }
+
           const before = yield* fromResult(snapshot(row))
           const root = yield* readRoot(query, ownership.jobId)
           const now = yield* dbTime(query)
+
           if (root.phase !== "FanOut" || !Lifecycle.isOwned(before, ownership, now)) {
             return yield* new Store.JobOwnershipLost()
           }
+
           if (longestLease > maximumMillis - now) {
             return yield* new JobPolicyIncompatible()
           }
+
           const version = yield* nextVersion(before)
+
           if (rows.length > 0) {
             const parent =
               layout === "mixed"
@@ -184,6 +172,7 @@ export const make = (
                     version: row.version
                   })
                 : undefined
+
             const batch = JSON.stringify(
               parent === undefined
                 ? rows
@@ -201,6 +190,7 @@ export const make = (
                     })
                   }))
             )
+
             const inserted = yield* query.query(
               `WITH input AS (
                 SELECT * FROM jsonb_to_recordset($1::jsonb) AS p(
@@ -223,20 +213,18 @@ export const make = (
               RETURNING child_job_id`,
               [batch, childOperation, ownership.jobId, now]
             )
+
             if (inserted.length !== rows.length) {
               return yield* artifactError()
             }
           }
+
           yield* query.query(
             `UPDATE ${jobs} SET state=$2,lease_token=NULL,lease_expires_at=NULL,
               lifecycle_version=$3,available_at=$4,updated_at=$4 WHERE id=$1`,
-            [
-              ownership.jobId,
-              rows.length === 0 ? "Pending" : "WaitingChildren",
-              version,
-              now
-            ]
+            [ownership.jobId, rows.length === 0 ? "Pending" : "WaitingChildren", version, now]
           )
+
           yield* query.query(
             `UPDATE ${roots} SET phase=$2,publication_id=$3,reconcile_until=$4 WHERE parent_job_id=$1`,
             [
@@ -246,11 +234,13 @@ export const make = (
               reconcileUntil(now, budget)
             ]
           )
+
           return Store.FinalizationResult.Applied()
         })
       ),
       Store.FinalizationResult.Unknown
     )
+
     const reconcile = unknownResult(
       adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
@@ -260,18 +250,24 @@ export const make = (
               FROM ${jobs} j JOIN ${roots} r ON r.parent_job_id=j.id WHERE j.id=$1`,
             [ownership.jobId]
           ))[0]
+
           if (row === undefined) {
             return Store.FinalizationReconciliation.OwnershipLost()
           }
+
           const root = yield* decodeRow(Root, row)
+
           if (root.publication_id === publication) {
             return Store.FinalizationReconciliation.Applied()
           }
+
           if (root.phase !== "FanOut" || row.state !== "Active") {
             return Store.FinalizationReconciliation.OwnershipLost()
           }
+
           const before = yield* fromResult(snapshot(row))
           const observation = yield* decodeRow(Observation, row)
+
           return Lifecycle.isOwned(before, ownership, observation.now)
             ? Store.FinalizationReconciliation.StillOwned()
             : Store.FinalizationReconciliation.OwnershipLost()
@@ -279,38 +275,42 @@ export const make = (
       ),
       Store.FinalizationReconciliation.Unknown
     )
+
     return { write, reconcile }
   })
 
-  const phaseOf = (
-    row: Record<string, unknown> | undefined,
-    ownership: Lifecycle.JobOwnership
-  ) =>
+  const phaseOf = (row: Record<string, unknown> | undefined, ownership: Lifecycle.JobOwnership) =>
     Effect.gen(function* () {
       if (row === undefined || row.state !== "Active") {
         return yield* new Store.JobOwnershipLost()
       }
+
       const before = yield* fromResult(snapshot(row))
       const observation = yield* decodeRow(Observation, row)
+
       if (!Lifecycle.isOwned(before, ownership, observation.now)) {
         return yield* new Store.JobOwnershipLost()
       }
+
       const child = row.operation === childOperation
-      if (
-        child !== Schema.is(JobId)(row.member_of) ||
-        (child && row.child_identity_ok !== true)
-      ) {
+
+      if (child !== Schema.is(JobId)(row.member_of) || (child && row.child_identity_ok !== true)) {
         return yield* artifactError()
       }
+
       if (row.phase === null) {
         return null
       }
+
       const root = yield* decodeRow(Root, row)
+
       if (root.phase === "FanOut" || root.phase === "Collect") {
         return root.phase
       }
+
       return yield* artifactError()
     })
+
   const phase = (ownership: Lifecycle.JobOwnership) =>
     adapter.ownedTransaction((query) =>
       query
@@ -331,6 +331,7 @@ export const make = (
       payloadBytes: row.result_payload,
       semanticProjectionBytes: row.result_projection
     })
+
   const settlementMatches = Effect.fnUntraced(function* (
     query: TransactionQuery,
     request: Store.FinalizationRequest,
@@ -343,22 +344,29 @@ export const make = (
         WHERE m.child_job_id=$1 AND m.outcome=$2 AND ${matchesChildIdentity}`,
       [request.ownership.jobId, outcome]
     )
+
     if (row === undefined || row.finalization_receipt === null) {
       return false
     }
+
     const original = yield* Effect.fromResult(
       Result.mapError(decodeFinalizationReceipt(row.finalization_receipt), artifactError)
     )
+
     if (!sameFinalizationRequest(original, request)) {
       return false
     }
+
     if (expected === undefined) {
       return row.result_format === null
     }
+
     if (row.result_format === null) {
       return false
     }
+
     const actual = yield* readResult(row)
+
     return (
       actual.formatVersion === expected.formatVersion &&
       bytesEqual(actual.payloadBytes, expected.payloadBytes) &&
@@ -366,15 +374,11 @@ export const make = (
     )
   })
 
-  const readPage = Effect.fnUntraced(function* (
-    ownership: Lifecycle.JobOwnership,
-    input: RawRequest
-  ) {
+  const readPage = Effect.fnUntraced(function* (ownership: Lifecycle.JobOwnership, input: RawRequest) {
     const request = yield* Schema.decodeUnknownEffect(ResultRequest, {
       onExcessProperty: "error"
-    })(input).pipe(
-      Effect.mapError(() => new FlowResultReadError({ reason: "invalid-request" }))
-    )
+    })(input).pipe(Effect.mapError(() => new FlowResultReadError({ reason: "invalid-request" })))
+
     return yield* adapter
       .ownedTransaction((query) =>
         Effect.gen(function* () {
@@ -411,12 +415,15 @@ export const make = (
               ownership.leaseExpiresAt
             ]
           )
+
           if ((yield* phaseOf(rows[0], ownership)) !== "Collect") {
             return yield* new FlowResultReadError({ reason: "unavailable" })
           }
+
           if (rows[0]?.child_job_id === null) {
             return { rows: [], more: false } satisfies RawPage
           }
+
           const entries = yield* Effect.forEach(rows.slice(0, request.limit), (row) =>
             Effect.gen(function* () {
               const member = yield* decodeRow(ResultRow, {
@@ -424,8 +431,9 @@ export const make = (
                 state: row.child_state,
                 last_failure_code: row.child_failure_code
               })
-              const wantedResult =
-                member.outcome === "Completed" && member.result_required
+
+              const wantedResult = member.outcome === "Completed" && member.result_required
+
               if (
                 !member.member_identity_ok ||
                 member.outcome !== member.state ||
@@ -433,6 +441,7 @@ export const make = (
               ) {
                 return yield* artifactError()
               }
+
               return {
                 childJobId: member.child_job_id,
                 key: member.child_key,
@@ -443,6 +452,7 @@ export const make = (
               }
             })
           )
+
           return { rows: entries, more: rows.length > request.limit } satisfies RawPage
         })
       )
@@ -451,23 +461,18 @@ export const make = (
           error instanceof FlowResultReadError
             ? error
             : new FlowResultReadError({
-                reason:
-                  error instanceof Store.JobStoreProtocolError
-                    ? "invalid-artifact"
-                    : "unavailable"
+                reason: error instanceof Store.JobStoreProtocolError ? "invalid-artifact" : "unavailable"
               })
         )
       )
   })
 
   const memberOf = Effect.fnUntraced(function* (query: TransactionQuery, childId: JobId) {
-    const link = (yield* query.query(
-      `SELECT parent_job_id FROM ${members} WHERE child_job_id=$1`,
-      [childId]
-    ))[0]
-    return link === undefined
-      ? undefined
-      : (yield* decodeRow(Membership, link)).parent_job_id
+    const link = (yield* query.query(`SELECT parent_job_id FROM ${members} WHERE child_job_id=$1`, [
+      childId
+    ]))[0]
+
+    return link === undefined ? undefined : (yield* decodeRow(Membership, link)).parent_job_id
   })
 
   // The caller must take this lock before locking a linked child's row.
@@ -477,13 +482,17 @@ export const make = (
     expectedParent?: JobId
   ) {
     const id = yield* memberOf(query, childId)
+
     if (id === undefined || (expectedParent !== undefined && id !== expectedParent)) {
       return undefined
     }
+
     const job = yield* lockJob(query, id, expectedParent !== undefined)
+
     if (job === undefined) {
       return undefined
     }
+
     return { id, job, flow: yield* readRoot(query, id) }
   })
 
@@ -514,9 +523,11 @@ export const make = (
     receipt?: string
   ) {
     const { id, job, flow } = parent
+
     if (job.state !== "WaitingChildren" || flow.phase !== "WaitingChildren") {
       return yield* artifactError()
     }
+
     const updated = yield* query.query(
       `UPDATE ${members} m SET outcome=$3,result_format=$4::integer,result_payload=$5,result_projection=$6,finalization_receipt=$7
         FROM ${jobs} j WHERE m.parent_job_id=$1 AND m.child_job_id=$2 AND m.outcome IS NULL
@@ -532,13 +543,16 @@ export const make = (
         receipt ?? null
       ]
     )
+
     if (updated.length !== 1) {
       return yield* artifactError()
     }
+
     yield* query.query(
       `UPDATE ${roots} SET reconcile_until=GREATEST(COALESCE(reconcile_until,0),$2) WHERE parent_job_id=$1`,
       [id, reconcileUntil(now, budget)]
     )
+
     const join = yield* decodeRow(
       Join,
       (yield* query.query(
@@ -547,12 +561,15 @@ export const make = (
         [id]
       ))[0]
     )
+
     if (join.pending) {
       return
     }
+
     const resume = yield* fromResult(snapshot({ ...job, state: "Pending" }))
     const lifecycleVersion = yield* nextVersion(resume)
     const failed = flow.join_policy === "allSucceeded" && join.failed
+
     yield* writeSnapshot(query, jobs, {
       ...resume,
       state: failed ? "Dead" : "Pending",
@@ -562,10 +579,12 @@ export const make = (
       lastFailureCode: failed ? codes.childFailed : resume.lastFailureCode,
       lifecycleVersion
     })
+
     yield* query.query(`UPDATE ${roots} SET phase=$2 WHERE parent_job_id=$1`, [
       id,
       failed ? "JoinFailed" : "Collect"
     ])
+
     return failed ? ("Dead" as const) : undefined
   })
 

@@ -25,14 +25,10 @@ export const check: Effect.Effect<
 > = corrected
 type False<T extends false> = T
 export type EncodingRemains = False<
-  typeof corrected extends Effect.Effect<unknown, unknown, Connection | Decoder>
-    ? true
-    : false
+  typeof corrected extends Effect.Effect<unknown, unknown, Connection | Decoder> ? true : false
 >
 export type DecodingRemains = False<
-  typeof corrected extends Effect.Effect<unknown, unknown, Connection | Encoder>
-    ? true
-    : false
+  typeof corrected extends Effect.Effect<unknown, unknown, Connection | Encoder> ? true : false
 >
 export const wrongPayload = service.correctedRedrive(definition, {
   ...request,

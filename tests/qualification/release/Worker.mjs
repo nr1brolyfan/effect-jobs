@@ -1,33 +1,23 @@
-import * as JobApi from "effect-jobs/JobApi"
 import assert from "node:assert/strict"
 import { inspect } from "node:util"
-import {
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Logger,
-  Metric,
-  Result,
-  Schema,
-  Scope,
-  Tracer
-} from "effect"
-import { TestClock } from "effect/testing"
+import { Duration, Effect, Exit, Layer, Logger, Metric, Result, Schema, Scope, Tracer } from "effect"
 import * as Job from "effect-jobs/Job"
-import * as Queue from "effect-jobs/JobQueue"
-import * as Policy from "effect-jobs/JobPolicy"
-import * as Codec from "effect-jobs/JobPayloadCodec"
+import * as JobApi from "effect-jobs/JobApi"
 import * as Group from "effect-jobs/JobGroup"
-import * as Worker from "effect-jobs/JobWorker"
-import * as Storage from "effect-jobs/JobStorage"
-import * as Polling from "effect-jobs/JobPolling"
-import * as Lifecycle from "effect-jobs/JobLifecycle"
-import * as Store from "effect-jobs/JobStore"
 import { JobId } from "effect-jobs/JobId"
+import * as Lifecycle from "effect-jobs/JobLifecycle"
+import * as Codec from "effect-jobs/JobPayloadCodec"
+import * as Policy from "effect-jobs/JobPolicy"
+import * as Polling from "effect-jobs/JobPolling"
+import * as Queue from "effect-jobs/JobQueue"
+import * as Storage from "effect-jobs/JobStorage"
+import * as Store from "effect-jobs/JobStore"
+import * as Worker from "effect-jobs/JobWorker"
+import { TestClock } from "effect/testing"
 
 const sentinel = "PRIVATE_INSTALLED_PAYLOAD"
 const queue = Effect.runSync(Queue.make("installed"))
+
 const definition = Effect.runSync(
   Job.make({
     name: "neutral",
@@ -35,28 +25,34 @@ const definition = Effect.runSync(
     payload: Schema.Struct({ value: Schema.String })
   })
 )
+
 const group = Effect.runSync(Group.make("installed", { neutral: definition }))
 const catalog = { queue: queue.name, name: definition.name, version: definition.version }
 const limits = { maxJobs: 1, recoveryLimit: 1 }
 const policy = Policy.defaultPolicy
 const spans = []
+
 const tracer = Tracer.make({
   span(options) {
     const span = new Tracer.NativeSpan(options)
     spans.push(span)
+
     return span
   }
 })
+
 const tokens = []
 let claims = 0
 let finalized = false
 let executions = 0
+
 await Effect.runPromise(
   Effect.scoped(
     Effect.gen(function* () {
       const encoded = yield* Codec.encodeJobPayload(definition.payload, {
         value: sentinel
       })
+
       const snapshot = Result.getOrThrow(
         Lifecycle.claim(
           {
@@ -78,6 +74,7 @@ await Effect.runPromise(
           100
         )
       )
+
       const ownership = Result.getOrThrow(Lifecycle.ownershipOf(snapshot))
 
       const prepared = {
@@ -90,12 +87,14 @@ await Effect.runPromise(
         policy,
         encoded
       }
+
       /** @type {import("effect-jobs/JobStore").JobStoreService} */
       const store = {
         claim: (request) =>
           Effect.sync(() => {
             tokens.push(request.leaseToken)
             claims++
+
             return claims === 1
               ? Store.ClaimResult.Claimed({
                   claim: {
@@ -109,6 +108,7 @@ await Effect.runPromise(
         finalize: () =>
           Effect.sync(() => {
             finalized = true
+
             return Store.FinalizationResult.Applied()
           }),
         recoverExpired: () => Effect.succeed(0),
@@ -116,6 +116,7 @@ await Effect.runPromise(
         release: () => Effect.die("unexpected release"),
         reconcileFinalization: () => Effect.die("unexpected finalization reconciliation")
       }
+
       const handlers = Group.handlers(group, (_handlers) =>
         _handlers.handle("neutral", (input) =>
           Effect.sync(() => {
@@ -124,30 +125,26 @@ await Effect.runPromise(
           })
         )
       )
-      const worker = yield* Worker.make(
-        Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-        { queues: [{ queue }] }
-      ).pipe(
+
+      const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+        queues: [{ queue }]
+      }).pipe(
         Effect.provide(
-          Layer.mergeAll(
-            Storage.layer({ store, operationResponseBudget: Duration.millis(100) }),
-            handlers
-          )
+          Layer.mergeAll(Storage.layer({ store, operationResponseBudget: Duration.millis(100) }), handlers)
         )
       )
-      yield* Worker.drain(queue, limits).pipe(
-        Effect.provideService(Worker.JobWorker, worker)
-      )
+
+      yield* Worker.drain(queue, limits).pipe(Effect.provideService(Worker.JobWorker, worker))
       assert.equal(executions, 1)
       assert.equal(finalized, true)
       const scope = yield* Scope.make()
+
       yield* Scope.provide(scope)(
         Layer.build(
-          Polling.layer([queue], limits).pipe(
-            Layer.provide(Layer.succeed(Worker.JobWorker, worker))
-          )
+          Polling.layer([queue], limits).pipe(Layer.provide(Layer.succeed(Worker.JobWorker, worker)))
         )
       )
+
       yield* Effect.yieldNow
       assert(claims > 1)
       yield* Scope.close(scope, Exit.void)
@@ -155,6 +152,7 @@ await Effect.runPromise(
       yield* TestClock.adjust(60000)
       assert.equal(claims, stopped)
       const metrics = yield* Metric.snapshot
+
       const visible = inspect(
         {
           spans: spans.map((span) => ({
@@ -166,6 +164,7 @@ await Effect.runPromise(
         },
         { depth: null }
       )
+
       for (const secret of [
         sentinel,
         "PRIVATE_INSTALLED_JOB",
@@ -175,6 +174,7 @@ await Effect.runPromise(
       ]) {
         assert.equal(visible.includes(secret), false)
       }
+
       const claimSpan = spans.find((span) => span.name === "effect-jobs.claim")
       assert.deepEqual(claimSpan.status.exit, Exit.succeed(undefined))
     }).pipe(
@@ -183,6 +183,5 @@ await Effect.runPromise(
     )
   )
 )
-console.log(
-  "Installed public worker execution, scoped polling shutdown and span/metric privacy PASS"
-)
+
+console.log("Installed public worker execution, scoped polling shutdown and span/metric privacy PASS")

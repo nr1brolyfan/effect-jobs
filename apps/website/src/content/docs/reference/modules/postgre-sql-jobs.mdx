@@ -105,9 +105,7 @@ export interface AttemptHistoryService {
   readonly read: (
     request: AttemptHistoryRead
   ) => Effect.Effect<AttemptHistoryPage, PostgreSqlError | JobStoreProtocolError>
-  readonly cleanup: (
-    limit: number
-  ) => Effect.Effect<number, PostgreSqlError | JobStoreProtocolError>
+  readonly cleanup: (limit: number) => Effect.Effect<number, PostgreSqlError | JobStoreProtocolError>
 }
 ```
 
@@ -144,11 +142,7 @@ export declare const makeRepeatable: (
   options: Schema.TableOptions & {
     readonly operationResponseBudget: Duration.Duration
   }
-) => Effect.Effect<
-  Service,
-  Schema.PostgreSqlConfigurationError | JobRepeatError,
-  PostgreSqlApplication
->
+) => Effect.Effect<Service, Schema.PostgreSqlConfigurationError | JobRepeatError, PostgreSqlApplication>
 ```
 
 ## Options
@@ -169,11 +163,7 @@ export interface Options extends TableOptions {
 Context service produced by make or layerNoDeps; construction starts no SQL.
 
 ```ts title="Type declaration"
-declare const PostgreSqlJobs_base: Context.ServiceClass<
-  PostgreSqlJobs,
-  "effect-jobs/PostgreSqlJobs",
-  Service
->
+declare const PostgreSqlJobs_base: Context.ServiceClass<PostgreSqlJobs, "effect-jobs/PostgreSqlJobs", Service>
 
 export declare class PostgreSqlJobs extends PostgreSqlJobs_base {}
 ```

@@ -1,13 +1,14 @@
-import { describe, expect, it } from "vitest"
-import { Effect } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import * as Atoms from "../../src/features/jobs/Atoms.js"
+import { Effect } from "effect"
+import { describe, expect, it } from "vitest"
 import { JobsClient } from "../../src/features/jobs/Adapter.js"
+import * as Atoms from "../../src/features/jobs/Atoms.js"
 import * as FixtureClient from "../fixtures/FixtureClient.js"
 
 describe("independent Atom views", () => {
   it("keeps list/query/stats quiet during detail, command and connection changes", async () => {
     const state = Atoms.make(Fixtures.sandbox)
+
     const notifications = {
       list: 0,
       query: 0,
@@ -16,6 +17,7 @@ describe("independent Atom views", () => {
       commands: 0,
       status: 0
     }
+
     const unsubs = [
       state.registry.subscribe(state.views.list, () => {
         notifications.list++
@@ -36,24 +38,23 @@ describe("independent Atom views", () => {
         notifications.status++
       })
     ]
+
     try {
-      await Effect.runPromise(
-        state.refresh.pipe(Effect.provideService(JobsClient, FixtureClient.client))
-      )
+      await Effect.runPromise(state.refresh.pipe(Effect.provideService(JobsClient, FixtureClient.client)))
       const before = { ...notifications }
       state.registry.set(state.atoms.selected, FixtureClient.page.items[0]!.jobId)
       state.registry.set(state.atoms.notice, "Receipt lookup required; never replay")
       state.connection("reconnecting")
+
       expect(notifications).toEqual({
         ...before,
         detail: before.detail + 1,
         commands: before.commands + 1,
         status: before.status + 1
       })
+
       expect(state.registry.get(state.views.query).resultsCurrent).toBe(true)
-      expect(state.snapshot().pagination).toEqual(
-        state.registry.get(state.views.list).pagination
-      )
+      expect(state.snapshot().pagination).toEqual(state.registry.get(state.views.list).pagination)
     } finally {
       unsubs.forEach((unsubscribe) => unsubscribe())
       state.dispose()
@@ -64,9 +65,11 @@ describe("independent Atom views", () => {
     const first = Atoms.make(Fixtures.sandbox)
     const second = Atoms.make(Fixtures.sandbox)
     let observed = 0
+
     const unsubscribe = second.registry.subscribe(second.views.commands, () => {
       observed++
     })
+
     first.registry.set(first.atoms.notice, "private receipt")
     first.registry.set(first.atoms.filters, { state: "Dead" })
     expect(observed).toBe(0)

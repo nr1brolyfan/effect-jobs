@@ -1,5 +1,3 @@
-import { Context, Effect, Layer, Schema } from "effect"
-import type { JobId } from "effect-jobs/JobId"
 import type { SandboxAccess, SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import {
   ResetCommand,
@@ -9,6 +7,8 @@ import {
 } from "@effect-jobs/playground-contracts/Scenarios"
 import type { ReceiptRequest } from "@effect-jobs/playground-contracts/Scenarios"
 import { PlaygroundError, Scenarios } from "@effect-jobs/playground-contracts/Services"
+import { Context, Effect, Layer, Schema } from "effect"
+import type { JobId } from "effect-jobs/JobId"
 import type { PlannedJob } from "../../scenarios/Plan.js"
 
 export type StoredReceipt = typeof StoredReceipt.Type
@@ -40,16 +40,9 @@ export interface CommandTransaction {
     operation: "Scenario" | "Reset"
   ) => Effect.Effect<StoredReceipt | null, StoreError>
   readonly reserve: (count: number) => Effect.Effect<void, StoreError>
-  readonly associate: (
-    jobId: JobId,
-    job: PlannedJob
-  ) => Effect.Effect<void, CommandTransactionFailure>
-  readonly advanceGeneration: (
-    expected: SandboxRef
-  ) => Effect.Effect<SandboxRef, StoreError>
-  readonly saveReceipt: (
-    receipt: StoredReceipt
-  ) => Effect.Effect<void, CommandTransactionFailure>
+  readonly associate: (jobId: JobId, job: PlannedJob) => Effect.Effect<void, CommandTransactionFailure>
+  readonly advanceGeneration: (expected: SandboxRef) => Effect.Effect<SandboxRef, StoreError>
+  readonly saveReceipt: (receipt: StoredReceipt) => Effect.Effect<void, CommandTransactionFailure>
   readonly audit: (entry: {
     readonly operation: "Scenario" | "Reset"
     readonly reason: "synthetic-scenario" | "generation-revocation"
@@ -75,14 +68,12 @@ export class CommandTransactions extends Context.Service<
   }
 >()("playground/CommandTransactions") {}
 
-export class CommandPersistence extends Context.Service<
-  CommandPersistence,
-  typeof Scenarios.Service
->()("playground/CommandPersistence") {}
+export class CommandPersistence extends Context.Service<CommandPersistence, typeof Scenarios.Service>()(
+  "playground/CommandPersistence"
+) {}
 
 // Explicit default while authority/transaction persistence remains unqualified.
-const unavailable = () =>
-  Effect.fail(new PlaygroundError({ code: "capability-unavailable" }))
+const unavailable = () => Effect.fail(new PlaygroundError({ code: "capability-unavailable" }))
 export const unavailableLayer = Layer.succeed(
   CommandPersistence,
   CommandPersistence.of({

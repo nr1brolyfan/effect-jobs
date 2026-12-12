@@ -1,8 +1,7 @@
 // Node subprocess/filesystem FFI is confined to this finite qualification runner.
 import assert from "node:assert/strict"
-import { fileURLToPath } from "node:url"
-import { createHash } from "node:crypto"
 import { execFileSync, spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import {
   cpSync,
   mkdirSync,
@@ -13,13 +12,15 @@ import {
   realpathSync,
   writeFileSync
 } from "node:fs"
-import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { tmpdir } from "node:os"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
+import { fileURLToPath } from "node:url"
 
 const root = resolve(import.meta.dirname, "../../..")
 const evidence = join(root, ".toolchain/playground")
 mkdirSync(evidence, { recursive: true })
 const work = mkdtempSync(join(evidence, "packed-"))
+
 const run = (name: string, command: string, args: string[], cwd = root): string => {
   const result = spawnSync(command, args, {
     cwd,
@@ -27,28 +28,36 @@ const run = (name: string, command: string, args: string[], cwd = root): string 
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"]
   })
+
   const log = join(work, `${name}.log`)
   writeFileSync(log, `${result.stdout ?? ""}${result.stderr ? `\n${result.stderr}` : ""}`)
+
   if (result.error || result.status !== 0) {
     throw new Error(
       `${name}: ${command} failed (${result.signal ?? result.status ?? "spawn error"}); see ${log}`,
       { cause: result.error }
     )
   }
+
   return result.stdout
 }
+
 const exportTarget = (subpath: string, entry: unknown): string => {
   assert(subpath === "." || /^\.\/[A-Za-z][A-Za-z0-9]*$/.test(subpath))
   assert(entry !== null && typeof entry === "object" && "import" in entry)
   assert(typeof entry.import === "string")
   assert(/^\.\/dist\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.js$/.test(entry.import))
+
   return entry.import
 }
+
 assert.equal(exportTarget(".", { import: "./dist/index.js" }), "./dist/index.js")
+
 assert.equal(
   exportTarget("./PostgreSqlJobs", { import: "./dist/postgresql/PostgreSqlJobs.js" }),
   "./dist/postgresql/PostgreSqlJobs.js"
 )
+
 for (const target of [
   "./dist/../outside.js",
   "../outside.js",
@@ -61,42 +70,44 @@ for (const target of [
 ]) {
   assert.throws(() => exportTarget("./Job", { import: target }))
 }
-assert.throws(() =>
-  exportTarget("./postgresql/internal/Store", { import: "./dist/index.js" })
-)
+
+assert.throws(() => exportTarget("./postgresql/internal/Store", { import: "./dist/index.js" }))
 assert.throws(() => exportTarget("./Job", { import: undefined }))
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 assert.equal(manifest.name, "effect-jobs")
 assert.equal(manifest.private, false)
 assert.equal(manifest.dependencies, undefined)
 const outputRoot = realpathSync(join(root, "dist"))
+
 for (const entry of Object.entries(manifest.exports)) {
   const subpath = entry[0]
   const target = realpathSync(resolve(root, exportTarget(subpath, entry[1])))
   const outputPath = relative(outputRoot, target)
   assert(outputPath !== "" && !isAbsolute(outputPath))
   assert(outputPath !== ".." && !outputPath.startsWith(`..${sep}`))
+
   const installed = fileURLToPath(
-    import.meta.resolve(
-      subpath === "." ? "effect-jobs" : `effect-jobs/${subpath.slice(2)}`
-    )
+    import.meta.resolve(subpath === "." ? "effect-jobs" : `effect-jobs/${subpath.slice(2)}`)
   )
+
   assert.equal(
     readFileSync(installed, "utf8"),
     readFileSync(target, "utf8"),
     "Refresh the root file dependency after build"
   )
 }
+
 assert.equal(
-  realpathSync(
-    fileURLToPath(import.meta.resolve("@effect-jobs/playground-contracts/Jobs"))
-  ),
+  realpathSync(fileURLToPath(import.meta.resolve("@effect-jobs/playground-contracts/Jobs"))),
   realpathSync(join(root, "packages/playground-contracts/dist/Jobs.js"))
 )
+
 const suppliedArchive = process.env.EFFECT_JOBS_ARCHIVE
+
 if (suppliedArchive === undefined) {
   const previousDirectory = process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY
   process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY = join(work, "artifact")
+
   try {
     run("pack", "node", ["scripts/pack-release.mjs"])
   } finally {
@@ -107,12 +118,15 @@ if (suppliedArchive === undefined) {
     }
   }
 }
+
 const archive =
   suppliedArchive === undefined
     ? join(work, "artifact", `effect-jobs-${manifest.version}.tgz`)
     : realpathSync(resolve(root, suppliedArchive))
+
 const entries = run("inventory", "tar", ["-tzf", archive]).trim().split("\n")
 assert.equal(new Set(entries).size, entries.length, "Duplicate archive paths")
+
 assert(
   entries.every((entry) =>
     /^package\/(dist\/|specs\/|docs\/observability(?:-checklist)?\.md$|package.json$|README.md$|CHANGELOG.md$|LICENSE$)/.test(
@@ -120,23 +134,24 @@ assert(
     )
   )
 )
+
 assert(!entries.some((entry) => /(?:apps|packages|node_modules)\//.test(entry)))
-const packedManifest = JSON.parse(
-  run("manifest", "tar", ["-xOf", archive, "package/package.json"])
-)
+const packedManifest = JSON.parse(run("manifest", "tar", ["-xOf", archive, "package/package.json"]))
 assert.deepEqual(packedManifest, manifest)
-const packedOutput = entries.filter(
-  (entry) => entry.startsWith("package/dist/") && !entry.endsWith("/")
-)
+const packedOutput = entries.filter((entry) => entry.startsWith("package/dist/") && !entry.endsWith("/"))
+
 const expectedOutput = readdirSync(outputRoot, { recursive: true, withFileTypes: true })
   .filter((entry) => !entry.isDirectory())
   .map((entry) => {
     assert(entry.isFile(), `Expected regular dist file: ${entry.name}`)
     const path = relative(outputRoot, join(entry.parentPath, entry.name))
+
     return `package/dist/${path.split(sep).join("/")}`
   })
+
 const packedPaths = new Set(packedOutput)
 const expectedPaths = new Set(expectedOutput)
+
 assert.deepEqual(
   {
     missing: expectedOutput.filter((path) => !packedPaths.has(path)).sort(),
@@ -145,6 +160,7 @@ assert.deepEqual(
   { missing: [], unexpected: [] },
   "Archive dist inventory differs from the built library"
 )
+
 for (const entry of packedOutput) {
   assert.deepEqual(
     execFileSync("tar", ["-xOf", archive, entry], { timeout: 60_000 }),
@@ -152,8 +168,10 @@ for (const entry of packedOutput) {
     `Archive bytes differ for ${entry}`
   )
 }
+
 const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-playground-"))
 process.once("exit", () => rmSync(consumer, { recursive: true, force: true }))
+
 writeFileSync(
   join(consumer, "package.json"),
   JSON.stringify(
@@ -171,10 +189,13 @@ writeFileSync(
     2
   )
 )
+
 run("install", "bun", ["install", "--ignore-scripts"], consumer)
+
 cpSync(join(root, "packages/playground-contracts/src"), join(consumer, "src"), {
   recursive: true
 })
+
 writeFileSync(
   join(consumer, "tsconfig.json"),
   JSON.stringify(
@@ -198,7 +219,9 @@ writeFileSync(
     2
   )
 )
+
 run("types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
+
 writeFileSync(
   join(consumer, "Smoke.ts"),
   `
@@ -232,15 +255,18 @@ assert.equal(changes.mode, "poll-only")
 console.log("packed contracts: strict types, real library codec, absent jobs peers, mock reads PASS")
 `
 )
+
 for (const runtime of ["node", "bun"]) {
   run(`${runtime}-smoke`, runtime, ["Smoke.ts"], consumer)
 }
+
 run(
   "browser",
   "bun",
   ["build", "src/Jobs.ts", "src/Definitions.ts", "--target=browser", "--outdir=browser"],
   consumer
 )
+
 const inputPaths = run("input-paths", "git", [
   "ls-files",
   "-z",
@@ -257,6 +283,7 @@ const inputPaths = run("input-paths", "git", [
 ])
   .split("\0")
   .filter(Boolean)
+
 const receipt = {
   head: run("head", "git", ["rev-parse", "HEAD"]).trim(),
   indexTree: run("tree", "git", ["write-tree"]).trim(),
@@ -293,5 +320,6 @@ const receipt = {
   ],
   consumer
 }
+
 writeFileSync(join(work, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
 console.log(JSON.stringify(receipt, null, 2))

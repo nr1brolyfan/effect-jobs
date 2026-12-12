@@ -1,9 +1,10 @@
-import { relations } from "./Schema.js"
 import { maxRetainedJobs } from "../../demo/Traffic.js"
+import { relations } from "./Schema.js"
 
 // Additive migration; historical descriptors and all retained rows remain intact.
 export const proposal = (schema: string) => {
   const t = relations(schema)
+
   // v3's check references retained_jobs AND demo_owned, so PostgreSQL names it sandboxes_check.
   return `ALTER TABLE ${t.sandboxes} DROP CONSTRAINT sandboxes_check;
     ALTER TABLE ${t.sandboxes} ALTER COLUMN retained_jobs TYPE bigint;

@@ -13,8 +13,10 @@ it("conforms to the claim reserve boundary in the in-memory worker fixture", asy
         leaseDuration: Duration.millis(5_000 + reserveMillis)
       })
     )
+
     const catalog = { queue: "reserve", name: "claim", version: 1 }
     const encoded = await Effect.runPromise(Codec.encodeJobPayload(Schema.String, "test"))
+
     const fixture = harness([
       {
         policy,
@@ -23,12 +25,13 @@ it("conforms to the claim reserve boundary in the in-memory worker fixture", asy
         producer: { operation: "reserve", operationId: "claim", slot: "run" }
       }
     ])
+
     return {
       catalog,
-      claim: (request) =>
-        Effect.runPromise(fixture.store.claim(request).pipe(Effect.result)),
+      claim: (request) => Effect.runPromise(fixture.store.claim(request).pipe(Effect.result)),
       read: async () => {
         const snapshot = fixture.rows[0]!.snapshot
+
         return { state: snapshot.state, leaseToken: snapshot.leaseToken, snapshot }
       },
       expectAccepted: (result) => expect(result._tag).toBe("Claimed")

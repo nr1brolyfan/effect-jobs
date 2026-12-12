@@ -1,16 +1,15 @@
 import { Result, Schema } from "effect"
 import * as Contract from "../../JobContract.js"
 import { JobAddress, ProducerIdentity } from "../../JobIdentity.js"
-import { EpochMillis, JobPolicy } from "../../JobPolicy.js"
 import * as Lifecycle from "../../JobLifecycle.js"
+import { EpochMillis, JobPolicy } from "../../JobPolicy.js"
 import { JobStoreProtocolError, type ClaimedJob } from "../../JobStore.js"
 
 const bytes = (maximum: number) =>
   Schema.instanceOf(Uint8Array).pipe(
-    Schema.check(
-      Schema.makeFilter((value) => value.byteLength > 0 && value.byteLength <= maximum)
-    )
+    Schema.check(Schema.makeFilter((value) => value.byteLength > 0 && value.byteLength <= maximum))
   )
+
 export const PreparedArtifact = Schema.Struct({
   catalog: JobAddress,
   producer: ProducerIdentity,
@@ -30,24 +29,24 @@ export const validateClaimArtifact = (
     const fail = () => new JobStoreProtocolError({ reason: "invalid-artifact" })
     const row = yield* Result.mapError(Lifecycle.validateSnapshot(claim.snapshot), fail)
     const ownership = yield* Result.mapError(Lifecycle.ownershipOf(row), fail)
+
     const suppliedOwnership = yield* Result.mapError(
-      Schema.decodeResult(Lifecycle.JobOwnership, { onExcessProperty: "error" })(
-        claim.ownership
-      ),
+      Schema.decodeResult(Lifecycle.JobOwnership, { onExcessProperty: "error" })(claim.ownership),
       fail
     )
+
     const prepared = yield* Result.mapError(
-      Schema.decodeUnknownResult(PreparedArtifact, { onExcessProperty: "error" })(
-        claim.prepared
-      ),
+      Schema.decodeUnknownResult(PreparedArtifact, { onExcessProperty: "error" })(claim.prepared),
       fail
     )
+
     if (
       !Schema.toEquivalence(Lifecycle.JobOwnership)(ownership, suppliedOwnership) ||
       !Schema.toEquivalence(JobPolicy)(row.policy, prepared.policy)
     ) {
       return yield* Result.fail(fail())
     }
+
     return Object.freeze({
       catalog: Object.freeze(prepared.catalog),
       producer: Object.freeze(prepared.producer),
@@ -57,9 +56,7 @@ export const validateClaimArtifact = (
         completedRetention: Object.freeze(prepared.policy.completedRetention),
         deadRetention: Object.freeze(prepared.policy.deadRetention)
       }),
-      ...(prepared.availableAt === undefined
-        ? {}
-        : { availableAt: prepared.availableAt }),
+      ...(prepared.availableAt === undefined ? {} : { availableAt: prepared.availableAt }),
       encoded: Object.freeze({
         ...prepared.encoded,
         payloadBytes: new Uint8Array(prepared.encoded.payloadBytes),

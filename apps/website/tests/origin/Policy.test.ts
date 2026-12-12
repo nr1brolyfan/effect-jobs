@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import * as OriginPolicy from "../../../playground-worker/src/OriginPolicy.js"
 
 const aliases = ["http://localhost:8787", "http://127.0.0.1:8787"]
+
 const forbidden = [
   "http://localhost:8788",
   "http://127.0.0.1:8788",
@@ -26,18 +27,22 @@ describe("explicit origin policy", () => {
     "resolves both aliases from trusted %s without cross-origin POST/WS",
     (configuredOrigin) => {
       const policy = OriginPolicy.make({ configuredOrigin, localPreview: true })
+
       for (const origin of aliases) {
         expect(policy.resolve(origin)).toBe(origin)
         expect(policy.matches(origin, origin)).toBe(true)
         expect(policy.matches(origin, null)).toBe(false)
+
         for (const other of aliases.filter((alias) => alias !== origin)) {
           expect(policy.matches(origin, other)).toBe(false)
         }
+
         for (const other of forbidden) {
           expect(policy.matches(origin, other)).toBe(false)
           expect(policy.matches(other, origin)).toBe(false)
         }
       }
+
       for (const origin of forbidden) {
         expect(policy.resolve(origin)).toBeUndefined()
         expect(policy.matches(origin, origin)).toBe(false)
@@ -59,6 +64,7 @@ describe("explicit origin policy", () => {
     "x".repeat(4097)
   ])("fails closed for invalid preview configuration %s", (configuredOrigin) => {
     const policy = OriginPolicy.make({ configuredOrigin, localPreview: true })
+
     for (const origin of [...aliases, configuredOrigin, "https://example.test"]) {
       expect(policy.resolve(origin)).toBeUndefined()
       expect(policy.matches(origin, origin)).toBe(false)
@@ -71,6 +77,7 @@ describe("explicit origin policy", () => {
       const policy = OriginPolicy.make({ configuredOrigin, localPreview: false })
       expect(policy.resolve(configuredOrigin)).toBe(configuredOrigin)
       expect(policy.matches(configuredOrigin, configuredOrigin)).toBe(true)
+
       for (const origin of [
         ...aliases,
         ...forbidden,
@@ -93,6 +100,7 @@ describe("explicit origin policy", () => {
   ])("disables malformed or HTTP hosted config %s", (configuredOrigin) => {
     const policy = OriginPolicy.make({ configuredOrigin, localPreview: false })
     expect(policy.resolve(configuredOrigin)).toBeUndefined()
+
     for (const origin of aliases) {
       expect(policy.resolve(origin)).toBeUndefined()
     }
@@ -100,8 +108,6 @@ describe("explicit origin policy", () => {
 
   it.each([1, 65535])("accepts explicit valid port boundary %s", (port) => {
     const origin = `http://localhost:${port}`
-    expect(
-      OriginPolicy.make({ configuredOrigin: origin, localPreview: true }).resolve(origin)
-    ).toBe(origin)
+    expect(OriginPolicy.make({ configuredOrigin: origin, localPreview: true }).resolve(origin)).toBe(origin)
   })
 })

@@ -1,49 +1,14 @@
 # Sandbox live invalidations
 
-This independent slice exports browser transport, a Cloudflare Durable Object
-factory, an HTTP upgrade adapter and a best effort post-commit notification Layer.
-It is not wired into the shared registrars. PostgreSQL and authenticated HTTP
-reads remain authoritative. Wire messages contain only sandbox/generation,
-sequence and an invalidation reason; they never contain job payloads or execution
-results. The local `Signal` schema is transport-owned; frozen shared contracts
-are unchanged. It broadly invalidates mounted job views within one sandbox.
+`BrowserLive` consumes hints from the Worker's `SandboxLive` Durable Object.
+The [Worker](../../../playground-worker/src/Worker.ts) binds its `LIVE`
+namespace to the upgrade adapter and the post-commit notifier. PostgreSQL
+and authorized HTTP reads remain authoritative. Hints contain only scope,
+sequence and invalidation reason, never job payloads or execution results.
 
-## Serial integration proposals
-
-The foundation owner should apply these additions, with the relevant slice owners:
-
-1. Add `live: "/api/live"` to the website route registrar. Bind GET to
-   `Upgrade.upgrade(request, websiteOrigin, liveNamespace, authorize)`.
-   `authorize` must use the app-owned HttpOnly cookie and `SandboxAuthority`,
-   never URL/body sandbox identity. Origin must be the exact configured website
-   origin. Both the public adapter and DO validate admission.
-2. In the worker registrar import `DurableObject` from `cloudflare:workers` and
-   export `SandboxLive = makeDurableObject(options, DurableObject)`. Provide
-   `options.authorize(request, env)` and `options.isCurrent(ref, env)` as bounded
-   Effect programs backed by current sandbox authority. The latter must reject
-   expired/revoked/old-generation sandboxes. Return only `SandboxView`, without
-   credentials. They must not perform lifecycle writes or query decrypted data.
-   CF-specific type declarations belong to the serial runtime/SDK owner.
-3. Bind a private `LIVE` Durable Object namespace to `SandboxLive` in the
-   Alchemy/CF descriptor; route objects by `PostCommit.objectName(ref)`. Add the
-   required DO class migration under serial ownership. This proposal does not
-   select resources, a billing SKU or authorize provisioning/deployment.
-4. Provide `PostCommit.layer(liveNamespace)` as `LiveNotifications`. The
-   scenario/transaction owner calls `committed(ref)` only after acknowledged
-   outer commit or exact receipt reconciliation proving commit. Never call it
-   after joined enqueue, handler start, an unknown outcome or rollback.
-   No generic library hook exists for enqueue/claim/finalize/recovery; those
-   integrations remain app/executor-owner proposals. Notification failure must
-   not change a committed operation's response or authorize replay.
-5. UI mounts `BrowserLive.start({ sandbox, url, snapshot, render, unavailable })`,
-   with the same-origin live URL and an authorized HTTP snapshot Effect. Snapshot
-   must include all currently affected list/detail views and replace current data.
-   Bind `setVisible(!document.hidden)` to visibility/mount changes, call `dispose`
-   on unmount, and construct a new instance after reset/generation changes.
-   `BrowserLive.scoped` also provides an Effect Scope-owned lifetime.
-6. Register focused tests: `vitest run apps/website/tests/live`. Current app
-   skeleton builds do not import these modules; include the actual live browser
-   graph and worker factory when integrating entrypoints.
+Bind visibility changes to the current session, dispose it on unmount and
+create a new instance after a generation change. A snapshot replaces the
+active list and detail views.
 
 ## Ordering, limits and costs
 
@@ -81,30 +46,14 @@ diagnostics mixed into snapshot truth.
 
 ## Local qualification
 
-Run the ordinary playground type/lint/build gates and focused Vitest tests.
-Use task-local disposable dependencies for the finite workerd/browser probe:
-
 ```sh
-npm install --prefix .toolchain/live-probe --ignore-scripts --no-audit --no-fund miniflare@5.20261006.1-alpha playwright@1.64.0
-node .toolchain/live-probe/node_modules/playwright/cli.js install chromium
-node apps/website/tests/live/Qualify.mjs .toolchain/live-probe/node_modules
-bun run playground:qualify
-node apps/website/tests/live/Packed.mjs .toolchain/playground/packed-REPLACE/receipt.json
+bun run vp test run apps/playground-worker/tests/live apps/playground/tests/runtime
+bun run test:playground:native
 ```
 
-The probe uses real workerd WebSocket callbacks, RPC, alarms and forced hibernation
-eviction with a real Chromium client. Authority and HTTP snapshot data are
-explicit synthetic fixtures. All fixture/control routes are test-only. It verifies
-reconnect, missing hints, hibernation attachment restoration, bursts, origin/scope
-denial, expiry, viewer-driven read/alarm shutdown, viewer cap and slow clients.
-It stops its browser, local HTTP server and workerd before returning. The packed
-runner extends a completed foundation receipt outside repository ancestry and
-checks the actual live modules against installed library bytes, strict types,
-Node/Bun imports and browser bundles without workspace aliases/backend peers.
-
-Not qualified: hosted CF/Alchemy deployment, production cookie authority,
-real PostgreSQL snapshots, actual post-commit hook integration, network partitions,
-multi-object fleet cost/load or distributed revocation propagation.
+See the [local playground guide](../../../../docs/playground.md) for the full
+integration harness. Local tests do not establish hosted fleet costs or behavior
+during distributed partitions.
 
 Runtime API references: [Cloudflare state and hibernation API](https://developers.cloudflare.com/durable-objects/api/state/)
 and [hibernation server example](https://developers.cloudflare.com/durable-objects/examples/websocket-hibernation-server/).

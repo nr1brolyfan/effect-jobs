@@ -2,7 +2,6 @@
  * Validates catalog and producer identities without normalizing operation IDs.
  */
 import { Data, Effect, Result, Schema } from "effect"
-
 import { declaration, name } from "./internal/ProducerDeclaration.js"
 export { JobDeclarationError, nameFormat } from "./internal/ProducerDeclaration.js"
 
@@ -39,9 +38,7 @@ export const SlotName = name(128)
  *
  * @category schemas
  */
-export const JobVersion = Schema.Int.pipe(
-  Schema.check(Schema.isBetween({ minimum: 1, maximum: 32_767 }))
-)
+export const JobVersion = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 32_767 })))
 
 /**
  * Queue/name/version Schema and literal-preserving structural identity.
@@ -69,13 +66,16 @@ export interface JobAddress<
 }
 
 const utf8 = new TextEncoder()
+
 const validScalars = (value: string): boolean => {
   for (const scalar of value) {
     const code = scalar.codePointAt(0)!
+
     if (code >= 0xd800 && code <= 0xdfff) {
       return false
     }
   }
+
   return true
 }
 
@@ -93,13 +93,17 @@ const operationIdError = (value: string): InvalidOperationId | undefined => {
   if (typeof value !== "string" || !validScalars(value)) {
     return new InvalidOperationId({ rule: "unicode-scalars" })
   }
+
   if (value.includes("\u0000")) {
     return new InvalidOperationId({ rule: "no-nul" })
   }
+
   const byteLength = utf8.encode(value).byteLength
+
   if (byteLength < 1 || byteLength > 256) {
     return new InvalidOperationId({ rule: "utf8-length", byteLength })
   }
+
   return undefined
 }
 
@@ -109,11 +113,10 @@ const operationIdError = (value: string): InvalidOperationId | undefined => {
  *
  * @category operations
  */
-export const validateOperationId = (
-  value: string
-): Effect.Effect<void, InvalidOperationId> =>
+export const validateOperationId = (value: string): Effect.Effect<void, InvalidOperationId> =>
   Effect.suspend(() => {
     const error = operationIdError(value)
+
     return error === undefined ? Effect.void : Effect.fail(error)
   })
 
@@ -141,10 +144,7 @@ export const ProducerIdentity = Schema.Struct({
  *
  * @category models
  */
-export interface ProducerIdentity<
-  Operation extends string = string,
-  Slot extends string = string
-> {
+export interface ProducerIdentity<Operation extends string = string, Slot extends string = string> {
   readonly operation: Operation
   readonly operationId: string
   readonly slot: Slot
@@ -161,6 +161,7 @@ export const validateProducerDeclaration = (input: {
   readonly slots: ReadonlyArray<string>
 }): void => {
   const result = declaration(input)
+
   if (Result.isFailure(result)) {
     throw result.failure
   }

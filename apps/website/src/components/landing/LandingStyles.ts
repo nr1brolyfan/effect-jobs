@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex"
 
 const workerPulse = stylex.keyframes({ "50%": { opacity: 0.48 } })
+
 const packet = stylex.keyframes({
   from: { transform: "translateX(0)", opacity: 0 },
   "30%": { opacity: 1 },

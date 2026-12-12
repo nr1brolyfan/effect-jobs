@@ -41,6 +41,7 @@ export const exponential = (
 ): JobRetryPolicy => {
   // Keep malformed JavaScript options invalid until policy assembly.
   const factor = options === null ? NaN : options.factor
+
   return new RetryPolicy(
     Model.RetryDescription.Exponential({
       delayMillis: Model.durationMillis(delay),
@@ -55,6 +56,7 @@ export const exponential = (
 /** Cap the base delay before jitter, regardless of combinator order. */
 export const capped = (maxDelay: Duration.Duration) => {
   const maxDelayMillis = Model.durationMillis(maxDelay)
+
   return (self: JobRetryPolicy): JobRetryPolicy =>
     new RetryPolicy({ ...self.schedule, maxDelayMillis }, self.maxFinalizedAttempts)
 }
@@ -63,10 +65,7 @@ export const capped = (maxDelay: Duration.Duration) => {
 export const jittered =
   () =>
   (self: JobRetryPolicy): JobRetryPolicy =>
-    new RetryPolicy(
-      { ...self.schedule, jitter: "ProportionalV1" },
-      self.maxFinalizedAttempts
-    )
+    new RetryPolicy({ ...self.schedule, jitter: "ProportionalV1" }, self.maxFinalizedAttempts)
 
 /** Maximum finalized attempts including the first, 1–100; 1 disables retries. */
 export const maxFinalizedAttempts =

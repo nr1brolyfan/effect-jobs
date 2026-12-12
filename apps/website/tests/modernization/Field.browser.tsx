@@ -1,12 +1,7 @@
-import { afterEach, expect, test } from "vitest"
 import { createElement, type ReactElement } from "react"
+import { afterEach, expect, test } from "vitest"
 import { page, userEvent } from "vitest/browser"
-import {
-  Button,
-  Icon,
-  Field,
-  type IconName
-} from "../../../playground/src/ui/Primitives.js"
+import { Button, Icon, Field, type IconName } from "../../../playground/src/ui/Primitives.js"
 import { mount } from "./BrowserMount.js"
 
 let mounted: Awaited<ReturnType<typeof mount>> | undefined
@@ -24,18 +19,17 @@ const field = (label: string, control: ReactElement<{ id?: string }>) => (
 
 const associations = (container: HTMLElement) => {
   const labels = Array.from(container.querySelectorAll("label"), (label) => label.htmlFor)
-  const controls = Array.from(
-    container.querySelectorAll("input, select, textarea"),
-    (control) => control.id
-  )
+  const controls = Array.from(container.querySelectorAll("input, select, textarea"), (control) => control.id)
   expect(labels).toEqual(controls)
   expect(controls.every((id) => id.length > 0)).toBe(true)
   expect(new Set(controls).size).toBe(controls.length)
+
   return controls
 }
 
 test("Field associates generated native and custom controls with unique labels", async () => {
   const CustomControl = (props: { readonly id?: string }) => <input id={props.id} />
+
   mounted = await mount(
     <form>
       {field("Search", <input defaultValue="kept" />)}
@@ -49,6 +43,7 @@ test("Field associates generated native and custom controls with unique labels",
       {field("Custom", createElement(CustomControl))}
     </form>
   )
+
   expect(associations(mounted.container)).toHaveLength(4)
   expect(mounted.container.querySelector("input")?.value).toBe("kept")
   expect(mounted.container.querySelector("textarea")?.value).toBe("notes")
@@ -68,6 +63,7 @@ test("Field preserves explicit id and native checkbox props", async () => {
       />
     )
   )
+
   expect(associations(mounted.container)).toEqual(["due-jobs"])
   const input = mounted.container.querySelector("input")!
   expect(input.type).toBe("checkbox")
@@ -79,6 +75,7 @@ test("Field preserves explicit id and native checkbox props", async () => {
 
 test("decorative icon preserves the button's accessible name and keyboard activation", async () => {
   let clicks = 0
+
   mounted = await mount(
     <Button
       onClick={() => {
@@ -89,6 +86,7 @@ test("decorative icon preserves the button's accessible name and keyboard activa
       Refresh reads
     </Button>
   )
+
   const button = page.getByRole("button", { name: "Refresh reads", exact: true })
   await expect.element(button).toBeVisible()
   const svg = mounted.container.querySelector("svg")!
@@ -139,8 +137,10 @@ test("all public icon names render named Lucide graphics with decorative semanti
       <Icon name="refresh" size={32} />
     </div>
   )
+
   const graphics = Array.from(mounted.container.querySelectorAll("svg"))
   expect(graphics).toHaveLength(iconCases.length + 1)
+
   for (const [index, [, lucide]] of iconCases.entries()) {
     const svg = graphics[index]!
     expect(svg.classList.contains(`lucide-${lucide}`)).toBe(true)
@@ -151,6 +151,7 @@ test("all public icon names render named Lucide graphics with decorative semanti
     expect(svg.getAttribute("focusable")).toBe("false")
     expect(svg.children.length).toBeGreaterThan(0)
   }
+
   expect(graphics.at(-1)!.getAttribute("width")).toBe("32")
   expect(graphics.at(-1)!.getAttribute("height")).toBe("32")
 })

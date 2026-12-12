@@ -1,5 +1,5 @@
-import * as Alchemy from "alchemy"
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Alchemy from "alchemy"
 import * as Output from "alchemy/Output"
 import { Effect } from "effect"
 import Worker from "./src/Worker.js"
@@ -9,6 +9,7 @@ export default Alchemy.Stack(
   { providers: Cloudflare.providers(), state: Alchemy.localState() },
   Effect.gen(function* () {
     const worker = yield* Worker
+
     return {
       url: worker.url,
       namespaces: worker.durableObjectNamespaces.pipe(

@@ -19,11 +19,7 @@ export declare const addGroup: <const G extends Group>(
 ) => <Name extends string, Existing extends Groups, E, R>(
   setup: Effect.Effect<JobApi<Name, Existing>, E, R> &
     ([Extract<G["name"], keyof NoInfer<Existing>>] extends [never] ? unknown : never)
-) => Effect.Effect<
-  JobApi<Name, Existing & { readonly [K in G["name"]]: G }>,
-  E | InvalidJobApi,
-  R
->
+) => Effect.Effect<JobApi<Name, Existing & { readonly [K in G["name"]]: G }>, E | InvalidJobApi, R>
 ```
 
 ## Group
@@ -64,20 +60,14 @@ Invalid catalog assembly; diagnostics never include payloads.
 
 ```ts title="Type declaration"
 declare const InvalidJobApi_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "InvalidJobApi"
 } & Readonly<A>
 
 export declare class InvalidJobApi extends InvalidJobApi_base<{
   readonly reason:
-    | "invalid-name"
-    | "duplicate-group"
-    | "duplicate-contract"
-    | "invalid-group"
-    | "unknown-group"
+    "invalid-name" | "duplicate-group" | "duplicate-contract" | "invalid-group" | "unknown-group"
 }> {}
 ```
 

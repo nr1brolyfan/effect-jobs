@@ -14,11 +14,7 @@ description: Public TypeScript declarations for effect-jobs/JobEnqueue.
 Configured application storage; provided by a qualified persistence Layer.
 
 ```ts title="Type declaration"
-declare const JobEnqueue_base: Context.ServiceClass<
-  JobEnqueue,
-  "effect-jobs/JobEnqueue",
-  JobEnqueueService
->
+declare const JobEnqueue_base: Context.ServiceClass<JobEnqueue, "effect-jobs/JobEnqueue", JobEnqueueService>
 
 export declare class JobEnqueue extends JobEnqueue_base {}
 ```
@@ -33,22 +29,14 @@ export interface JobEnqueueService {
     prepared: Effect.Effect<PreparedJob, E, R>
   ) => Effect.Effect<
     EnqueueResult,
-    | E
-    | JobPersistenceError
-    | JobIntegrityConflict
-    | JobPolicyIncompatible
-    | JobsTransactionClosed,
+    E | JobPersistenceError | JobIntegrityConflict | JobPolicyIncompatible | JobsTransactionClosed,
     R
   >
   readonly enqueueStandalone: <E, R>(
     prepared: Effect.Effect<PreparedJob, E, R>
   ) => Effect.Effect<
     EnqueueResult,
-    | E
-    | JobPersistenceError
-    | JobIntegrityConflict
-    | JobPolicyIncompatible
-    | JobsTransactionClosed,
+    E | JobPersistenceError | JobIntegrityConflict | JobPolicyIncompatible | JobsTransactionClosed,
     R
   >
 }
@@ -60,19 +48,13 @@ Safe persistence failure preserving commit knowledge and transaction misuse. No 
 
 ```ts title="Type declaration"
 declare const JobPersistenceError_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "JobPersistenceError"
 } & Readonly<A>
 
 export declare class JobPersistenceError extends JobPersistenceError_base<{
-  readonly reason:
-    | "transaction-required"
-    | "active-transaction"
-    | "unqualified-storage"
-    | "storage-failure"
+  readonly reason: "transaction-required" | "active-transaction" | "unqualified-storage" | "storage-failure"
   readonly commitKnowledge: "NotCommitted" | "Unknown"
 }> {}
 ```

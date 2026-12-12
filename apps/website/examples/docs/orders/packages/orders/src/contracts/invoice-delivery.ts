@@ -15,13 +15,12 @@ const invoiceDeliveryJobs = Effect.gen(function* () {
   const RecipientDeliveryJobs = yield* JobGroup.make("recipient-delivery", {
     delivery: SendInvoice
   })
+
   return { SendInvoice, RecipientDeliveryJobs }
 })
+
 export class InvoiceDeliveryJobs extends Context.Service<
   InvoiceDeliveryJobs,
   Effect.Success<typeof invoiceDeliveryJobs>
 >()("orders/InvoiceDeliveryJobs") {}
-export const InvoiceDeliveryJobsLayer = Layer.effect(
-  InvoiceDeliveryJobs,
-  invoiceDeliveryJobs
-)
+export const InvoiceDeliveryJobsLayer = Layer.effect(InvoiceDeliveryJobs, invoiceDeliveryJobs)

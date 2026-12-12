@@ -47,15 +47,20 @@ export class PlaybackClock {
     if (this.paused || this.terminal) {
       return false
     }
+
     this.elapsed = Math.min(this.duration, this.elapsed + delta)
+
     if (this.remaining > 0) {
       return false
     }
+
     this.phase++
     this.elapsed = 0
+
     if (this.terminal) {
       this.focused = false
     }
+
     return true
   }
   seek(phase: number) {

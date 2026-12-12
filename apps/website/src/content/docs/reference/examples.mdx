@@ -57,10 +57,7 @@ Each role composes its own startup with the shared `PersistenceLayer`.
 
 ## Complete shared contract
 
-<CodeExample
-  sourcePath="orders/packages/orders/src/contracts/jobs.ts"
-  role="Shared contract"
-/>
+<CodeExample sourcePath="orders/packages/orders/src/contracts/jobs.ts" role="Shared contract" />
 
 `(operation, operationId, slot)` locates retained job evidence. Matching job name,
 version, payload format and semantic payload return the original ID. Changes to
@@ -71,30 +68,18 @@ window. Whole-operation safety additionally needs the unique order and receipt.
 
 <CodeExample sourcePath="orders/apps/api/src/orders/PlaceOrder.ts" role="Producer" />
 
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/Orders.ts"
-  role="Producer without effect-jobs"
-/>
+<CodeExample sourcePath="orders/apps/api/src/orders/Orders.ts" role="Producer without effect-jobs" />
 
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/TransactionalEmails.ts"
-  role="Application service"
-/>
+<CodeExample sourcePath="orders/apps/api/src/orders/TransactionalEmails.ts" role="Application service" />
 
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/OrderSubmission.ts"
-  role="Producer contract"
-/>
+<CodeExample sourcePath="orders/apps/api/src/orders/OrderSubmission.ts" role="Producer contract" />
 
 <CodeExample
   sourcePath="orders/apps/api/src/orders/PlaceOrderIdempotent.ts"
   role="Advanced idempotent producer"
 />
 
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/PlaceOrderWithInvoice.ts"
-  role="Producer"
-/>
+<CodeExample sourcePath="orders/apps/api/src/orders/PlaceOrderWithInvoice.ts" role="Producer" />
 
 <CodeExample sourcePath="orders/packages/database/src/schema.ts" role="Composition" />
 
@@ -104,25 +89,13 @@ an application-owned cleanup policy. This example supplies no automatic cleanup.
 
 ## Consumer implementation
 
-<CodeExample
-  sourcePath="orders/apps/worker/src/orders/jobs/SendConfirmation.ts"
-  role="Consumer"
-/>
+<CodeExample sourcePath="orders/apps/worker/src/orders/jobs/SendConfirmation.ts" role="Consumer" />
 
-<CodeExample
-  sourcePath="orders/apps/worker/src/orders/jobs/CreateInvoice.ts"
-  role="Consumer + producer"
-/>
+<CodeExample sourcePath="orders/apps/worker/src/orders/jobs/CreateInvoice.ts" role="Consumer + producer" />
 
-<CodeExample
-  sourcePath="orders/apps/worker/src/orders/jobs/SendInvoice.ts"
-  role="Consumer"
-/>
+<CodeExample sourcePath="orders/apps/worker/src/orders/jobs/SendInvoice.ts" role="Consumer" />
 
-<CodeExample
-  sourcePath="orders/apps/worker/src/orders/SyntheticMail.ts"
-  role="Composition"
-/>
+<CodeExample sourcePath="orders/apps/worker/src/orders/SyntheticMail.ts" role="Composition" />
 
 The local adapter records an immutable synthetic message under the stable job ID.
 Invoice content explicitly says **SYNTHETIC PDF STAND-IN**; no real PDF, email,

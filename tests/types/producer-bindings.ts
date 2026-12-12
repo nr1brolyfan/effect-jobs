@@ -1,30 +1,33 @@
 import { Context, Duration, Effect, Schema } from "effect"
-import type * as Repeat from "../../src/JobRepeat.js"
 import * as Job from "../../src/Job.js"
-import * as Queue from "../../src/JobQueue.js"
-import * as Policy from "../../src/JobPolicy.js"
-import * as Producer from "../../src/JobProducer.js"
 import type { EnqueueResult } from "../../src/JobContract.js"
-import type { JobEnqueueError } from "../../src/JobTransaction.js"
 import type { JobPersistenceError } from "../../src/JobEnqueue.js"
 import type { JobEnqueue } from "../../src/JobEnqueue.js"
+import * as Policy from "../../src/JobPolicy.js"
+import * as Producer from "../../src/JobProducer.js"
+import * as Queue from "../../src/JobQueue.js"
+import type * as Repeat from "../../src/JobRepeat.js"
+import type { JobEnqueueError } from "../../src/JobTransaction.js"
 
 class Encoding extends Context.Service<Encoding, {}>()("types/Encoding") {}
 declare const schema: Schema.Codec<{ readonly total: number }, string, never, Encoding>
 const queue = Effect.runSync(Queue.make("billing"))
 const required = Effect.runSync(Job.make({ name: "invoice.generate", payload: schema }))
+
 const defaulted = Effect.runSync(
   Job.make({
     name: "invoice.send",
     payload: Schema.Struct({ recipient: Schema.String })
   })
 )
+
 const dynamic = Effect.runSync(
   Job.make({
     name: "invoice.dynamic",
     payload: Schema.String
   })
 )
+
 const producer = Effect.runSync(
   Producer.make("invoice.create").pipe(
     Producer.withSlot("generate", required, { queue }),
@@ -36,50 +39,51 @@ const producer = Effect.runSync(
     Producer.withSlot("dynamic", dynamic, { queue })
   )
 )
+
 const bound = producer.enqueue({
   slot: "generate",
   operationId: "one",
   payload: { total: 1 },
   policy: Policy.defaultPolicy
 })
-const services: Effect.Effect<
-  EnqueueResult,
-  JobEnqueueError | JobPersistenceError,
-  Encoding | JobEnqueue
-> = bound
+
+const services: Effect.Effect<EnqueueResult, JobEnqueueError | JobPersistenceError, Encoding | JobEnqueue> =
+  bound
+
 type Assert<T extends true> = T
-type Equal<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 declare const scheduler: Repeat.Service
 const rule = { key: "invoices", revision: 1, every: Duration.hours(1) }
+
 const registration = scheduler.register(producer, rule, {
   slot: "generate",
   payload: { total: 42 }
 })
-export type RegistrationNeedsEncoding = Assert<
-  Equal<Effect.Services<typeof registration>, Encoding>
->
+
+export type RegistrationNeedsEncoding = Assert<Equal<Effect.Services<typeof registration>, Encoding>>
+
 const wrongRepeatPayload = scheduler.register(producer, rule, {
   slot: "generate",
   // @ts-expect-error generation and delivery payloads are not interchangeable
   payload: { recipient: "other" }
 })
+
 const ownedId = scheduler.register(producer, rule, {
   slot: "dynamic",
   payload: "ok",
   // @ts-expect-error the operation ID is assigned by the schedule
   operationId: "mine"
 })
+
 const wrongRepeatRoute = scheduler.register(producer, rule, {
   slot: "dynamic",
   payload: "ok",
   // @ts-expect-error fixed queue is not selectable
   queue: "billing"
 })
+
 void [wrongRepeatPayload, ownedId, wrongRepeatRoute]
-export type EncodingIsPreserved = Assert<
-  Equal<Effect.Services<typeof bound>, Encoding | JobEnqueue>
->
+export type EncodingIsPreserved = Assert<Equal<Effect.Services<typeof bound>, Encoding | JobEnqueue>>
 export const case1 = producer.enqueue({
   // @ts-expect-error unknown slot
   slot: "unknown",
@@ -149,6 +153,7 @@ const optionalOptions = Effect.runSync(
     payload: Schema.String
   })
 )
+
 // @ts-expect-error Pure contracts expose no production methods
 export const optionalOptionsMissingPolicy = optionalOptions.enqueue({
   producer: { operation: "invoice.create", operationId: "one", slot: "dynamic" },

@@ -1,10 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type {
-  CallbackFactory,
-  CallbackStatus,
-  CallbackOptions,
-  CallbackError
-} from "alchemy/Callback"
+import type { CallbackFactory, CallbackStatus, CallbackOptions, CallbackError } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { Effect, Exit, Schema } from "effect"
 
@@ -28,10 +23,7 @@ export interface ObservedQueue {
 
 // Decorate only a test Worker's real native export. The original constructor,
 // callback registration, retry policy, delivery and schedule/cancel are retained.
-export const decorate = (
-  name: (typeof names)[number],
-  value: Cloudflare.DurableObjectExport
-) => ({
+export const decorate = (name: (typeof names)[number], value: Cloudflare.DurableObjectExport) => ({
   ...value,
   constructor: value.constructor.pipe(
     Effect.map((initialize) =>
@@ -39,9 +31,11 @@ export const decorate = (
         const state = yield* Cloudflare.DurableObjectState
         const runtime = yield* RuntimeContext
         const nativeFactory = runtime.makeCallback
+
         if (!nativeFactory) {
           return yield* Effect.die("Native callback factory missing")
         }
+
         const increment = (key: string) =>
           state.storage.transaction(
             Effect.gen(function* () {
@@ -49,13 +43,11 @@ export const decorate = (
               yield* state.storage.put(`fixture:${key}`, count + 1)
             })
           )
+
         let status:
-          | (() => Effect.Effect<
-              CallbackStatus | undefined,
-              CallbackError,
-              RuntimeContext
-            >)
+          | (() => Effect.Effect<CallbackStatus | undefined, CallbackError, RuntimeContext>)
           | undefined
+
         const makeCallback: CallbackFactory = <Payload, E, R>(
           callbackName: string,
           handler: (payload: Payload) => Effect.Effect<unknown, E, R>,
@@ -65,9 +57,7 @@ export const decorate = (
             callbackName,
             (payload: Payload) =>
               Effect.andThen(increment("calls"), handler(payload)).pipe(
-                Effect.onExit((exit) =>
-                  Exit.isFailure(exit) ? increment("failures") : Effect.void
-                )
+                Effect.onExit((exit) => (Exit.isFailure(exit) ? increment("failures") : Effect.void))
               ),
             options
           ).pipe(
@@ -79,18 +69,20 @@ export const decorate = (
               })
             )
           )
+
         const shape = yield* initialize.pipe(
           Effect.provideService(RuntimeContext, { ...runtime, makeCallback })
         )
+
         // Native DurableObjectExport deliberately erases non-handler RPC shapes.
         // This fixture decorates only the four known production queue exports.
         const queue = shape as typeof shape & {
           readonly activate: () => Effect.Effect<void>
         }
+
         return {
           ...shape,
-          activate: () =>
-            queue.activate().pipe(Effect.andThen(increment("activations")), Effect.orDie),
+          activate: () => queue.activate().pipe(Effect.andThen(increment("activations")), Effect.orDie),
           observe: () =>
             state
               .blockConcurrencyWhile(() =>
@@ -98,11 +90,12 @@ export const decorate = (
                   if (!status) {
                     return yield* Effect.die("Queue callback was not registered")
                   }
+
                   const current = yield* status().pipe(Effect.orDie)
+
                   return {
                     name,
-                    activations:
-                      (yield* state.storage.get<number>("fixture:activations")) ?? 0,
+                    activations: (yield* state.storage.get<number>("fixture:activations")) ?? 0,
                     calls: (yield* state.storage.get<number>("fixture:calls")) ?? 0,
                     failures: (yield* state.storage.get<number>("fixture:failures")) ?? 0,
                     alarm: yield* state.storage.getAlarm(),

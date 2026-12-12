@@ -20,24 +20,7 @@
 }
 
 /* Starlight adds prose spacing to adjacent blocks. */
-.wd.wd
-  :where(
-    div,
-    section,
-    header,
-    dl,
-    dt,
-    dd,
-    figcaption,
-    span,
-    svg,
-    button,
-    code,
-    strong,
-    b,
-    i,
-    small
-  ) {
+.wd.wd :where(div, section, header, dl, dt, dd, figcaption, span, svg, button, code, strong, b, i, small) {
   margin: 0;
 }
 .wd-settings {

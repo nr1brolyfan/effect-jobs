@@ -13,10 +13,7 @@ for (const entry of [
   "Ux"
 ]) {
   test(`${entry}: retain full production-browser behavior and negative controls`, async () => {
-    const result = await runQualification(
-      entry.replaceAll("/", "-"),
-      `apps/website/tests/ui/${entry}.ts`
-    )
+    const result = await runQualification(entry.replaceAll("/", "-"), `apps/website/tests/ui/${entry}.ts`)
     assert.equal(result.exitCode, 0, result.stderr)
   })
 }

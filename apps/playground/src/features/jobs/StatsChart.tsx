@@ -1,18 +1,18 @@
-import * as stylex from "@stylexjs/stylex"
 import type { JobStats } from "@effect-jobs/playground-contracts/Jobs"
+import * as stylex from "@stylexjs/stylex"
 import { useId } from "react"
 import { Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts"
 import { stateColors, stateLabels, stateOrder } from "../../ui/Theme.stylex.js"
 import { styles, stateDots } from "./StatsChart.stylex.js"
 
 const countFormat = new Intl.NumberFormat("en")
-const percentage = (count: number, total: number) =>
-  `${total === 0 ? 0 : Math.round((count / total) * 100)}%`
+const percentage = (count: number, total: number) => `${total === 0 ? 0 : Math.round((count / total) * 100)}%`
 
 /** The caller supplies global API statistics, independent of the visible job page. */
 export const StatsChart = (props: { readonly stats: JobStats | undefined }) => {
   const stats = props.stats
   const headingId = useId()
+
   const data = stateOrder.map((state) => ({
     state,
     name: stateLabels[state],
@@ -57,15 +57,16 @@ export const StatsChart = (props: { readonly stats: JobStats | undefined }) => {
                     isAnimationActive={false}
                     content={(tooltip) => {
                       const item = tooltip.payload?.[0]
+
                       if (!tooltip.active || typeof item?.value !== "number") {
                         return null
                       }
+
                       return (
                         <div {...stylex.props(styles.tooltip)}>
                           <strong>{item.name}</strong>
                           <span>
-                            {countFormat.format(item.value)} jobs ·{" "}
-                            {percentage(item.value, stats.total)}
+                            {countFormat.format(item.value)} jobs · {percentage(item.value, stats.total)}
                           </span>
                         </div>
                       )
@@ -88,10 +89,7 @@ export const StatsChart = (props: { readonly stats: JobStats | undefined }) => {
           {data.map((item) => {
             return (
               <li key={item.state} {...stylex.props(styles.row)}>
-                <span
-                  {...stylex.props(styles.dot, stateDots[item.state])}
-                  aria-hidden="true"
-                />
+                <span {...stylex.props(styles.dot, stateDots[item.state])} aria-hidden="true" />
                 <span {...stylex.props(styles.stateLabel)}>{item.name}</span>
                 <strong {...stylex.props(styles.count)}>
                   {stats === undefined ? "—" : countFormat.format(item.value)}

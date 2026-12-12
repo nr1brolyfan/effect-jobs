@@ -13,56 +13,63 @@ import { PostgreSqlFailure } from "effect-jobs/PostgreSqlTransaction"
  */
 export const qualifyRollback = (url, Pg, tag, installedVersion) => {
   const options = { url: Redacted.make(url), maxConnections: 1 }
+
   return Effect.runPromise(
     Effect.gen(function* () {
       const observer = yield* tag
       yield* observer.unsafe("CREATE TABLE rollback_marker (marker int primary key)")
+
       yield* Effect.gen(function* () {
         const writer = yield* tag
         assert.notEqual(observer, writer)
+
         const adapter = Native.make({
           client: writer,
           operationTimeout: Duration.seconds(10)
         })
+
         const domainError = new Error("typed application failure")
+
         for (const expire of [false, true]) {
           let calls = 0
+
           const exit = yield* Effect.exit(
             adapter.ownedTransaction((query) =>
               Effect.gen(function* () {
                 calls++
                 const [{ pid }] = yield* query.query("select pg_backend_pid() as pid")
                 yield* query.query("INSERT INTO rollback_marker VALUES (1)")
+
                 const count = observer.unsafe(
                   "select count(*)::int as n from pg_stat_activity where pid=$1",
                   [pid]
                 )
+
                 assert.equal((yield* count)[0].n, 1)
+
                 if (expire) {
-                  yield* query.query(
-                    "set local idle_in_transaction_session_timeout='150ms'"
-                  )
+                  yield* query.query("set local idle_in_transaction_session_timeout='150ms'")
                   // An independent session must actually observe disconnection before
                   // releasing the body. A fixed delay alone is not this oracle.
                   const deadline = performance.now() + 5000
+
                   while ((yield* count)[0].n !== 0) {
                     assert(performance.now() < deadline, "idle session did not close")
                     yield* Effect.sleep("25 millis")
                   }
                 }
+
                 return yield* Effect.fail(domainError)
               })
             )
           )
+
           assert.equal(calls, 1)
-          assert.equal(
-            (yield* observer.unsafe("SELECT count(*)::int AS n FROM rollback_marker"))[0]
-              .n,
-            0
-          )
+          assert.equal((yield* observer.unsafe("SELECT count(*)::int AS n FROM rollback_marker"))[0].n, 0)
           assert(Exit.isFailure(exit))
           const reasons = exit.cause.reasons
           assert(Cause.isFailReason(reasons[0]) && reasons[0].error === domainError)
+
           if (!expire) {
             assert.equal(reasons.length, 1, "acknowledged rollback adds no uncertainty")
             console.log("Acknowledged ROLLBACK control PASS")

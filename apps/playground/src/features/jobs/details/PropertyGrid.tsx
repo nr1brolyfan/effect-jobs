@@ -1,5 +1,5 @@
-import type { ReactNode } from "react"
 import * as stylex from "@stylexjs/stylex"
+import type { ReactNode } from "react"
 import { DateTime } from "../../../ui/DateTime.js"
 import { styles } from "./PropertyGrid.stylex.js"
 
@@ -16,9 +16,7 @@ export function PropertyGrid(props: { readonly items: readonly Property[] }) {
         return (
           <div key={item.label} {...stylex.props(styles.row)}>
             <dt {...stylex.props(styles.term)}>{item.label}</dt>
-            <dd {...stylex.props(styles.value, item.mono && styles.mono)}>
-              {item.value}
-            </dd>
+            <dd {...stylex.props(styles.value, item.mono && styles.mono)}>{item.value}</dd>
           </div>
         )
       })}
@@ -54,10 +52,12 @@ export function formatDuration(millis: number): string {
     [60_000, "min"],
     [1_000, "s"]
   ] as const
+
   for (const [scale, unit] of units) {
     if (millis >= scale && millis % scale === 0) {
       return `${millis / scale} ${unit}`
     }
   }
+
   return millis >= 1_000 ? `${millis / 1_000} s` : `${millis} ms`
 }

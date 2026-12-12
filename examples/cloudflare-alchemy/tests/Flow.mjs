@@ -16,6 +16,7 @@ const { jobs } = Schema.relations(mapping)
 const prefix = Schema.indexPrefix(mapping)
 const roots = `"${mapping.schema}"."${prefix}_flows"`
 const members = `"${mapping.schema}"."${prefix}_flow_members"`
+
 const admin = createPool({
   url: database,
   connectTimeout: 2000,
@@ -25,12 +26,14 @@ const admin = createPool({
 
 try {
   await admin.query(`CREATE SCHEMA "${mapping.schema}"`)
+
   try {
     // The pinned driver runs one statement per query. Keep the migration's DO block whole.
     const ddl = Flow.migration(mapping)
     const blockEnd = "$effect_jobs_flow$;"
     assert(ddl.includes(blockEnd))
     const boundary = ddl.indexOf(blockEnd) + blockEnd.length
+
     for (const statement of [
       ...Schema.migration(mapping).split(";"),
       ddl.slice(0, boundary),
@@ -38,12 +41,14 @@ try {
     ].filter((sql) => sql.trim())) {
       await admin.query(statement)
     }
+
     await admin.query(`CREATE TABLE alchemy_flow_probe.calls (
       ordinal bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
       stage text NOT NULL, job_id text NOT NULL, value int NOT NULL
     )`)
 
     const script = readFileSync(".toolchain/worker.mjs", "utf8")
+
     const run = async (storagePath) => {
       const start = () =>
         new Miniflare(
@@ -58,17 +63,23 @@ try {
             hyperdrives: { PG: database }
           })
         )
+
       let mf = start()
+
       try {
         const call = async (path) => {
           const response = await mf.dispatchFetch(`https://example.invalid/${path}`, {
             method: "POST"
           })
+
           assert.equal(response.status, 200)
+
           return response.json()
         }
+
         const root = await call("flow-start")
         assert.equal(root._tag, "Inserted")
+
         const read = async () =>
           (
             await admin.query(
@@ -85,13 +96,17 @@ try {
               { mode: "object" }
             )
           ).rows[0]
+
         const awaitState = async (state, deadline) => {
           let snapshot = await read()
+
           while (snapshot.state !== state && Date.now() < deadline) {
             await delay(100)
             snapshot = await read()
           }
+
           assert.equal(snapshot.state, state, JSON.stringify(snapshot))
+
           return snapshot
         }
 
@@ -99,16 +114,20 @@ try {
         assert.equal(fanOut.phase, "WaitingChildren")
         assert.equal(fanOut.unleased, true)
         const [[a], [b]] = fanOut.children
+
         assert.deepEqual(fanOut.children, [
           [a, "Pending", null],
           [b, "Pending", null]
         ])
+
         const published = [["fan-out", root.jobId, 3]]
         assert.deepEqual(fanOut.calls, published)
+
         const settled = [
           [a, "Completed", "Completed"],
           [b, "Completed", "Completed"]
         ]
+
         const assertChildCalls = (calls) => {
           assert.deepEqual(
             new Map(calls.map(([stage, id, value]) => [id, [stage, value]])),
@@ -134,22 +153,22 @@ try {
           assert.deepEqual(completed.calls.slice(0, 1), published)
           assertChildCalls(completed.calls.slice(1, 3))
           assert.deepEqual(completed.calls[3], ["collect", root.jobId, 14])
+
           console.log(
             "native Alchemy/workerd alarms resumed both PostgreSQL flow queues after restart, with no request or repeated handlers PASS"
           )
+
           return
         }
 
         const first = await call("flow-child")
         assert.equal(first.result.claimed, 1)
-        assert(
-          first.alarm > Date.now() + 30_000,
-          "Idle must keep the finite repair alarm"
-        )
+        assert(first.alarm > Date.now() + 30_000, "Idle must keep the finite repair alarm")
         const waiting = await read()
         assert.equal(waiting.state, "WaitingChildren")
         assert.equal(waiting.phase, "WaitingChildren")
         assert.equal(waiting.unleased, true)
+
         assert.deepEqual(
           waiting.children
             .map((entry) => entry.slice(1))
@@ -179,6 +198,7 @@ try {
         assert.equal(completed.unleased, true)
         assert.deepEqual(completed.children, ready.children)
         assert.deepEqual(completed.calls, [...ready.calls, ["collect", root.jobId, 14]])
+
         console.log(
           "native Alchemy/workerd repair alarm completed a PostgreSQL flow after the last child's wake was omitted; collect once with both typed results PASS"
         )
@@ -186,10 +206,13 @@ try {
         await mf?.dispose()
       }
     }
+
     const persist = await mkdtemp(join(tmpdir(), "effect-jobs-worker-restart-"))
+
     try {
       // Disjoint queues and DO instances; overlap the two native repair waits.
       const results = await Promise.allSettled([run(), run(persist)])
+
       for (const result of results) {
         if (result.status === "rejected") {
           throw result.reason

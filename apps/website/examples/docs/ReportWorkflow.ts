@@ -1,14 +1,14 @@
 import { Context, DateTime, Match, Duration, Effect, Layer, Schema } from "effect"
-import * as Job from "effect-jobs/Job"
-import * as JobQueue from "effect-jobs/JobQueue"
-import * as JobProducer from "effect-jobs/JobProducer"
-import * as JobPolicy from "effect-jobs/JobPolicy"
-import * as JobRetryPolicy from "effect-jobs/JobRetryPolicy"
-import * as JobGroup from "effect-jobs/JobGroup"
-import * as JobApi from "effect-jobs/JobApi"
 import * as FailureCode from "effect-jobs/FailureCode"
-import type { JobId } from "effect-jobs/JobId"
+import * as Job from "effect-jobs/Job"
+import * as JobApi from "effect-jobs/JobApi"
 import { JobFailures, type JobFailure } from "effect-jobs/JobFailure"
+import * as JobGroup from "effect-jobs/JobGroup"
+import type { JobId } from "effect-jobs/JobId"
+import * as JobPolicy from "effect-jobs/JobPolicy"
+import * as JobProducer from "effect-jobs/JobProducer"
+import * as JobQueue from "effect-jobs/JobQueue"
+import * as JobRetryPolicy from "effect-jobs/JobRetryPolicy"
 
 const reportIdPattern = /^[a-z0-9-]{1,64}$/
 
@@ -21,9 +21,7 @@ export const ReportPayload = Schema.Struct({
   rows: Schema.Array(
     Schema.Struct({
       product: Schema.String,
-      units: Schema.Int.pipe(
-        Schema.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 }))
-      )
+      units: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 })))
     })
   ).pipe(Schema.check(Schema.isMaxLength(100)))
 })
@@ -38,10 +36,12 @@ export const reportDefinitions = Effect.gen(function* () {
   const RequestReport = yield* JobProducer.make("report.request").pipe(
     JobProducer.withSlot("generate", GenerateReport, { queue: ReportsQueue })
   )
+
   const GenerateStandaloneReport = yield* Job.make({
     name: "report.generate-standalone",
     payload: ReportPayload
   })
+
   const StandaloneReport = yield* JobProducer.make("report.standalone").pipe(
     JobProducer.withSlot("generate", GenerateStandaloneReport, { queue: ReportsQueue })
   )
@@ -50,20 +50,25 @@ export const reportDefinitions = Effect.gen(function* () {
     name: "report.deliver",
     payload: ReportPayload
   })
+
   const GeneratedReport = yield* JobProducer.make("report.generated").pipe(
     JobProducer.withSlot("deliver", DeliverReport, { queue: ReportsQueue })
   )
 
   const GenerateJobs = yield* JobGroup.make("generate", { report: GenerateReport })
+
   const StandaloneJobs = yield* JobGroup.make("standalone", {
     report: GenerateStandaloneReport
   })
+
   const DeliverJobs = yield* JobGroup.make("deliver", { report: DeliverReport })
+
   const ApplicationJobs = yield* JobApi.make("reports").pipe(
     JobApi.addGroup(GenerateJobs),
     JobApi.addGroup(StandaloneJobs),
     JobApi.addGroup(DeliverJobs)
   )
+
   return {
     GenerateReport,
     RequestReport,
@@ -83,9 +88,7 @@ export class ReportDefinitions extends Context.Service<
 export const ReportDefinitionsLayer = Layer.effect(ReportDefinitions, reportDefinitions)
 
 export const ReportPolicy = JobPolicy.make({
-  retry: JobRetryPolicy.fixed(Duration.seconds(5)).pipe(
-    JobRetryPolicy.maxFinalizedAttempts(3)
-  ),
+  retry: JobRetryPolicy.fixed(Duration.seconds(5)).pipe(JobRetryPolicy.maxFinalizedAttempts(3)),
   completedRetention: Duration.days(90), // From Completed; cleanup also respects app references.
   deadRetention: Duration.infinity // Keep Dead jobs until an explicit application decision.
 })
@@ -95,6 +98,7 @@ export const ReportPolicy = JobPolicy.make({
 export const enqueueReport = (operationId: string, payload: ReportPayload) =>
   Effect.gen(function* () {
     const { RequestReport } = yield* ReportDefinitions
+
     return yield* RequestReport.enqueue({
       slot: "generate",
       operationId,
@@ -113,6 +117,7 @@ export const enqueueReport = (operationId: string, payload: ReportPayload) =>
 export const enqueueStandaloneReport = (operationId: string, payload: ReportPayload) =>
   Effect.gen(function* () {
     const { StandaloneReport } = yield* ReportDefinitions
+
     return yield* StandaloneReport.enqueueStandalone({
       slot: "generate",
       operationId,
@@ -133,23 +138,19 @@ export class ReportStorageUnavailable extends Schema.TaggedError<ReportStorageUn
 export class ReportStorage extends Context.Service<
   ReportStorage,
   {
-    readonly put: (
-      reportId: string,
-      csv: string
-    ) => Effect.Effect<void, ReportStorageUnavailable>
+    readonly put: (reportId: string, csv: string) => Effect.Effect<void, ReportStorageUnavailable>
   }
 >()("docs/ReportStorage") {}
 
 // RFC-style CSV escaping; prefix spreadsheet formula initiators for exported text.
 const cell = (value: string) => {
   const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+
   return `"${safe.replaceAll('"', '""')}"`
 }
+
 export const renderReport = (payload: ReportPayload): string =>
-  [
-    "product,units",
-    ...payload.rows.map((row) => `${cell(row.product)},${row.units}`)
-  ].join("\r\n") + "\r\n"
+  ["product,units", ...payload.rows.map((row) => `${cell(row.product)},${row.units}`)].join("\r\n") + "\r\n"
 
 export const Codes = FailureCode.define({
   storageUnavailable: "report_storage_unavailable"
@@ -162,18 +163,11 @@ export class ReportHandoff extends Context.Service<
       generatedJobId: JobId,
       payload: ReportPayload
     ) => Effect.Effect<void, JobFailure>
-    readonly record: (
-      generatedJobId: JobId,
-      payload: ReportPayload
-    ) => Effect.Effect<void, JobFailure>
+    readonly record: (generatedJobId: JobId, payload: ReportPayload) => Effect.Effect<void, JobFailure>
   }
 >()("docs/ReportHandoff") {}
 
-const writeReport = (
-  reportStorage: ReportStorage["Service"],
-  key: string,
-  payload: ReportPayload
-) =>
+const writeReport = (reportStorage: ReportStorage["Service"], key: string, payload: ReportPayload) =>
   reportStorage
     .put(key, renderReport(payload))
     .pipe(Effect.mapError(() => JobFailures.Retry({ code: Codes.storageUnavailable })))
@@ -215,20 +209,12 @@ export const StandaloneReportHandlerLayer = Layer.unwrap(
 
 // #region delivery
 
-export class DeliveryBusy extends Schema.TaggedError<DeliveryBusy>()(
-  "DeliveryBusy",
-  {}
-) {}
-export class DeliveryUncertain extends Schema.TaggedError<DeliveryUncertain>()(
-  "DeliveryUncertain",
-  {}
-) {}
+export class DeliveryBusy extends Schema.TaggedError<DeliveryBusy>()("DeliveryBusy", {}) {}
+export class DeliveryUncertain extends Schema.TaggedError<DeliveryUncertain>()("DeliveryUncertain", {}) {}
 export class ReportDelivery extends Context.Service<
   ReportDelivery,
   {
-    readonly send: (
-      payload: ReportPayload
-    ) => Effect.Effect<void, DeliveryBusy | DeliveryUncertain>
+    readonly send: (payload: ReportPayload) => Effect.Effect<void, DeliveryBusy | DeliveryUncertain>
   }
 >()("docs/ReportDelivery") {}
 
@@ -244,10 +230,10 @@ export const DeliveryHandlerLayer = Layer.unwrap(
         "report",
         Effect.fn("Reports.deliver")(function* (input) {
           const delivery = yield* ReportDelivery
+
           yield* delivery.send(input.payload).pipe(
             Effect.catchTags({
-              DeliveryBusy: () =>
-                Effect.fail(JobFailures.Retry({ code: DeliveryCodes.busy })),
+              DeliveryBusy: () => Effect.fail(JobFailures.Retry({ code: DeliveryCodes.busy })),
               DeliveryUncertain: () => Effect.fail(JobFailures.OutcomeUnknown())
             })
           )
@@ -276,12 +262,15 @@ export const toMailJobFailure = (error: MailError) =>
   Match.value(error).pipe(
     Match.tag("ProviderBusy", (failure) => {
       const { retryBeforeMillis } = failure
+
       if (retryBeforeMillis === undefined) {
         return JobFailures.Retry({ code: MailCodes.busy })
       }
+
       if (!Schema.is(JobPolicy.EpochMillis)(retryBeforeMillis)) {
         return JobFailures.Isolate({ code: MailCodes.invalidCutoff })
       }
+
       return JobFailures.Retry({
         code: MailCodes.busy,
         retryBefore: DateTime.makeUnsafe(retryBeforeMillis)
@@ -295,17 +284,13 @@ export const mailHandlers = (mail: {
   readonly sendConfirmation: (orderId: string) => Effect.Effect<void, MailError>
   readonly sendInvoice: (orderId: string) => Effect.Effect<void, MailError>
 }) => ({
-  confirmation: (orderId: string) =>
-    mail.sendConfirmation(orderId).pipe(Effect.mapError(toMailJobFailure)),
-  invoice: (orderId: string) =>
-    mail.sendInvoice(orderId).pipe(Effect.mapError(toMailJobFailure))
+  confirmation: (orderId: string) => mail.sendConfirmation(orderId).pipe(Effect.mapError(toMailJobFailure)),
+  invoice: (orderId: string) => mail.sendInvoice(orderId).pipe(Effect.mapError(toMailJobFailure))
 })
 // #endregion shared-failure-policy
 
 // #region finalized-attempt-limit
 export const threeFinalizedAttempts = JobPolicy.make({
-  retry: JobRetryPolicy.fixed(Duration.seconds(5)).pipe(
-    JobRetryPolicy.maxFinalizedAttempts(3)
-  )
+  retry: JobRetryPolicy.fixed(Duration.seconds(5)).pipe(JobRetryPolicy.maxFinalizedAttempts(3))
 })
 // #endregion finalized-attempt-limit

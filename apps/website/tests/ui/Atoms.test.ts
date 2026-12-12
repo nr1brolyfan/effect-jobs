@@ -1,12 +1,11 @@
-import { describe, expect, it } from "vitest"
-import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
-import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
+import { describe, expect, it } from "vitest"
 import { JobsClient, type Client } from "../../../playground/src/features/jobs/Adapter.js"
 import * as Atoms from "../../../playground/src/features/jobs/Atoms.js"
 import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
-
 import { makeServer } from "./ReadsFixtures.js"
 
 const capable = {
@@ -17,10 +16,9 @@ const capable = {
     resetSandbox: true
   }
 }
-const execute = <A, E>(
-  operation: Effect.Effect<A, E, JobsClient>,
-  client: Client = FixtureClient.client
-) => Effect.runPromise(operation.pipe(Effect.provide(Layer.succeed(JobsClient, client))))
+
+const execute = <A, E>(operation: Effect.Effect<A, E, JobsClient>, client: Client = FixtureClient.client) =>
+  Effect.runPromise(operation.pipe(Effect.provide(Layer.succeed(JobsClient, client))))
 
 describe("jobs atom authority", () => {
   it("reads authoritative filters from the registry and keeps mounted registries independent", async () => {
@@ -40,11 +38,13 @@ describe("jobs atom authority", () => {
       ...Fixtures.sandbox,
       ref: { sandboxId: "public-demo-replacement", generation: 1 }
     })
+
     const client: Client = {
       ...FixtureClient.client,
       describe: () => Effect.succeed(next),
       list: () => Effect.succeed({ ...FixtureClient.page, sandbox: next.ref })
     }
+
     const privateView = Atoms.make(Fixtures.sandbox)
     await execute(privateView.refresh, client)
     expect(privateView.snapshot().error).toBe("not-found")
@@ -54,14 +54,17 @@ describe("jobs atom authority", () => {
     expect(publicView.snapshot().page?.sandbox).toEqual(next.ref)
     expect(publicView.snapshot().connection).toBe("connected")
   })
+
   it("publishes an in-flight detail while repeated same-selection reads reconcile", async () => {
     const controller = Atoms.make(Fixtures.sandbox)
     const jobId = FixtureClient.page.items[0]!.jobId
     let details = 0
+
     await execute(
       Effect.gen(function* () {
         const entered = yield* Deferred.make<void>()
         const release = yield* Deferred.make<void>()
+
         const client: Client = {
           ...FixtureClient.client,
           detail: (request) =>
@@ -69,9 +72,11 @@ describe("jobs atom authority", () => {
               ++details
               yield* Deferred.succeed(entered, undefined)
               yield* Deferred.await(release)
+
               return yield* FixtureClient.client.detail(request)
             })
         }
+
         yield* Effect.gen(function* () {
           const first = yield* Effect.forkChild(controller.select(jobId))
           yield* Deferred.await(entered)
@@ -94,17 +99,20 @@ describe("jobs atom authority", () => {
 
   it("releases actual read activity when an interrupted read ends", async () => {
     const controller = Atoms.make(Fixtures.sandbox)
+
     await execute(
       Effect.gen(function* () {
         const entered = yield* Deferred.make<void>()
+
         const client: Client = {
           ...FixtureClient.client,
-          describe: () =>
-            Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never))
+          describe: () => Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never))
         }
+
         const read = yield* Effect.forkChild(
           controller.refresh.pipe(Effect.provideService(JobsClient, client))
         )
+
         yield* Deferred.await(entered)
         expect(controller.reading()).toBe(true)
         yield* Fiber.interrupt(read)
@@ -120,10 +128,12 @@ describe("jobs atom authority", () => {
     async (revocation) => {
       const controller = Atoms.make(Fixtures.sandbox)
       const jobId = FixtureClient.page.items[0]!.jobId
+
       await execute(
         Effect.gen(function* () {
           const entered = yield* Deferred.make<void>()
           const release = yield* Deferred.make<void>()
+
           const old = yield* Effect.forkChild(
             controller.select(jobId).pipe(
               Effect.provideService(JobsClient, {
@@ -136,19 +146,21 @@ describe("jobs atom authority", () => {
               })
             )
           )
+
           yield* Deferred.await(entered)
+
           if (revocation === "dispose") {
             controller.dispose()
           } else if (revocation === "expiry") {
             yield* controller.refresh.pipe(
               Effect.provideService(JobsClient, {
                 ...FixtureClient.client,
-                describe: () =>
-                  Effect.fail(new PlaygroundError({ code: "sandbox-expired" }))
+                describe: () => Effect.fail(new PlaygroundError({ code: "sandbox-expired" }))
               })
             )
           } else {
             const ref = { ...Fixtures.sandbox.ref, generation: 2 }
+
             yield* controller.refresh.pipe(
               Effect.provideService(JobsClient, {
                 ...FixtureClient.client,
@@ -165,8 +177,10 @@ describe("jobs atom authority", () => {
               })
             )
           }
+
           yield* Deferred.succeed(release, undefined)
           yield* Fiber.join(old)
+
           if (revocation === "dispose") {
             expect(() => controller.snapshot()).toThrow("registry is disposed")
           } else {
@@ -185,14 +199,17 @@ describe("jobs atom authority", () => {
       const jobId = FixtureClient.page.items[0]!.jobId
       let descriptions = 0
       let resets = 0
+
       await execute(
         Effect.gen(function* () {
           const entered = yield* Deferred.make<void>()
           const release = yield* Deferred.make<void>()
+
           const committed = (request: Parameters<Client["reset"]>[0]) =>
             Effect.gen(function* () {
               yield* Deferred.succeed(entered, undefined)
               yield* Deferred.await(release)
+
               return {
                 _tag: "Committed" as const,
                 previous: request.sandbox,
@@ -200,10 +217,12 @@ describe("jobs atom authority", () => {
                 requestId: request.requestId
               }
             })
+
           const client: Client = {
             ...FixtureClient.client,
             reset: (request) => {
               ++resets
+
               return via === "command"
                 ? committed(request)
                 : Effect.succeed({
@@ -227,15 +246,18 @@ describe("jobs atom authority", () => {
                 job: { ...Fixtures.detail.job, jobId: request.jobId }
               })
           }
+
           yield* Effect.gen(function* () {
             if (via === "receipt") {
               yield* controller.command("reset", "historical-reset", "success", 1)
             }
+
             const old = yield* Effect.forkChild(
               via === "command"
                 ? controller.command("reset", "historical-reset", "success", 1)
                 : controller.receipt
             )
+
             yield* Deferred.await(entered)
             yield* controller.filter({ state: "Dead" })
             yield* controller.select(jobId)
@@ -268,18 +290,17 @@ describe("jobs atom authority", () => {
     const before = controller.snapshot()
     const job = before.page?.items[0]
     expect(job).toBeDefined()
+
     if (job === undefined) {
       return
     }
+
     await execute(controller.select(job.jobId), server.client)
     await execute(controller.refresh, server.client)
     expect(controller.snapshot().cursor).toBe(before.cursor)
     expect(controller.snapshot().pageNumber).toBe(2)
     expect(controller.snapshot().selected).toBe(job.jobId)
-    await execute(
-      controller.filter({ state: "Pending", name: "playground.scenario" }),
-      server.client
-    )
+    await execute(controller.filter({ state: "Pending", name: "playground.scenario" }), server.client)
     expect(controller.snapshot().cursor).toBeUndefined()
     expect(controller.snapshot().page?.items).toHaveLength(20)
     expect(controller.snapshot().selected).toBe(job.jobId)
@@ -293,31 +314,38 @@ describe("jobs atom authority", () => {
     await execute(controller.refresh, server.client)
     await execute(controller.next, server.client)
     const cursor = controller.snapshot().cursor
+
     await execute(controller.refresh, {
       ...server.client,
       list: () => Effect.fail(new PlaygroundError({ code: "invalid-request" }))
     })
+
     expect(controller.snapshot()).toMatchObject({
       cursor,
       connection: "stale",
       error: "invalid-request",
       pageNumber: 2
     })
+
     await execute(controller.first, server.client)
+
     expect(controller.snapshot()).toMatchObject({
       connection: "connected",
       pageNumber: 1
     })
+
     expect(controller.snapshot().cursor).toBeUndefined()
   })
 
   it("drops an older list response arriving after a filter change", async () => {
     const controller = Atoms.make(Fixtures.sandbox)
+
     await execute(
       Effect.gen(function* () {
         const waiting = yield* Deferred.make<void>()
         const entered = yield* Deferred.make<void>()
         let calls = 0
+
         const client: Client = {
           ...FixtureClient.client,
           list: (request) =>
@@ -326,9 +354,11 @@ describe("jobs atom authority", () => {
                 yield* Deferred.succeed(entered, undefined)
                 yield* Deferred.await(waiting)
               }
+
               return yield* FixtureClient.client.list(request)
             })
         }
+
         yield* Effect.gen(function* () {
           const old = yield* Effect.forkChild(controller.refresh)
           yield* Deferred.await(entered)
@@ -338,19 +368,20 @@ describe("jobs atom authority", () => {
         }).pipe(Effect.provide(Layer.succeed(JobsClient, client)))
       })
     )
-    expect(
-      controller.snapshot().page?.items.every((job) => job.state === "Isolated")
-    ).toBe(true)
+
+    expect(controller.snapshot().page?.items.every((job) => job.state === "Isolated")).toBe(true)
   })
 
   it("drops an older detail response after selecting another job", async () => {
     const controller = Atoms.make(Fixtures.sandbox)
     const a = FixtureClient.page.items[0]!
     const b = FixtureClient.page.items[1]!
+
     await execute(
       Effect.gen(function* () {
         const entered = yield* Deferred.make<void>()
         const release = yield* Deferred.make<void>()
+
         const client: Client = {
           ...FixtureClient.client,
           detail: (request) =>
@@ -359,9 +390,11 @@ describe("jobs atom authority", () => {
                 yield* Deferred.succeed(entered, undefined)
                 yield* Deferred.await(release)
               }
+
               return yield* FixtureClient.client.detail(request)
             })
         }
+
         yield* Effect.gen(function* () {
           const old = yield* Effect.forkChild(controller.select(a.jobId))
           yield* Deferred.await(entered)
@@ -371,18 +404,22 @@ describe("jobs atom authority", () => {
         }).pipe(Effect.provide(Layer.succeed(JobsClient, client)))
       })
     )
+
     expect(controller.snapshot().detail?.job.jobId).toBe(b.jobId)
   })
 
   it("never sends disabled commands or pretends mock success", async () => {
     let sent = 0
+
     const client = {
       ...FixtureClient.client,
       run: () => {
         ++sent
+
         return Effect.fail(new PlaygroundError({ code: "capability-unavailable" }))
       }
     }
+
     const controller = Atoms.make(Fixtures.sandbox)
     await execute(controller.command("scenario", "request", "success", 1), client)
     expect(sent).toBe(0)
@@ -392,11 +429,13 @@ describe("jobs atom authority", () => {
   it("retains an unknown request, forbids replay and reconciles only its receipt", async () => {
     let sent = 0
     let receiptId = ""
+
     const client: Client = {
       ...FixtureClient.client,
       describe: () => Effect.succeed(capable),
       run: (command) => {
         ++sent
+
         return Effect.succeed({
           _tag: "OutcomeUnknown",
           sandbox: command.sandbox,
@@ -405,20 +444,20 @@ describe("jobs atom authority", () => {
       },
       scenarioReceipt: (request) => {
         receiptId = request.requestId
+
         return Effect.fail(new PlaygroundError({ code: "not-found" }))
       }
     }
+
     const controller = Atoms.make(capable)
-    await execute(
-      controller.command("scenario", "exact-request", "unknown-outcome", 1),
-      client
-    )
+    await execute(controller.command("scenario", "exact-request", "unknown-outcome", 1), client)
     await execute(controller.command("scenario", "another", "success", 1), client)
     await execute(controller.receipt, client)
     expect(sent).toBe(1)
     expect(receiptId).toBe("exact-request")
     expect(controller.snapshot().pending?.request.requestId).toBe("exact-request")
     expect(controller.snapshot().notice).toContain("does not authorize replay")
+
     await execute(controller.receipt, {
       ...client,
       scenarioReceipt: (request) =>
@@ -428,6 +467,7 @@ describe("jobs atom authority", () => {
           jobIds: [Fixtures.detail.job.jobId]
         })
     })
+
     expect(controller.snapshot().pending).toBeUndefined()
     expect(controller.snapshot().notice).toContain("Handler success is not confirmed")
   })
@@ -436,10 +476,12 @@ describe("jobs atom authority", () => {
     const controller = Atoms.make(capable)
     await execute(controller.command("scenario", "bad", "success", 11))
     expect(controller.snapshot().pending).toBeUndefined()
+
     await execute(controller.command("scenario", "sent", "success", 1), {
       ...FixtureClient.client,
       run: () => Effect.fail(new PlaygroundError({ code: "unavailable" }))
     })
+
     expect(controller.snapshot().pending?.request.requestId).toBe("sent")
     expect(controller.snapshot().notice).toContain("Do not replay")
   })
@@ -447,6 +489,7 @@ describe("jobs atom authority", () => {
   it("fences historical acknowledgments across resets and clears references on revocation", async () => {
     const controller = Atoms.make(capable)
     const ref = { ...capable.ref, generation: 2 }
+
     const client: Client = {
       ...FixtureClient.client,
       run: (command) =>
@@ -458,13 +501,16 @@ describe("jobs atom authority", () => {
       describe: () => Effect.succeed({ ...capable, ref }),
       list: () => Effect.succeed({ ...FixtureClient.page, sandbox: ref, items: [] })
     }
+
     await execute(controller.command("scenario", "original", "success", 1), client)
     await execute(controller.refresh, client)
     const previous = controller.snapshot().historical
+
     expect(previous).toEqual({
       kind: "scenario",
       request: { sandbox: capable.ref, requestId: "original" }
     })
+
     await execute(controller.historicalReceipt, {
       ...client,
       scenarioReceipt: (request) =>
@@ -475,9 +521,11 @@ describe("jobs atom authority", () => {
           jobIds: [Fixtures.detail.job.jobId]
         })
     })
+
     expect(controller.snapshot().historical).toBe(previous)
     expect(controller.snapshot().notice).toContain("unknown")
     const current = { ...ref, generation: 3 }
+
     await execute(controller.command("reset", "new-reset", "success", 1), {
       ...client,
       reset: (request) =>
@@ -490,6 +538,7 @@ describe("jobs atom authority", () => {
       describe: () => Effect.succeed({ ...capable, ref: current }),
       list: () => Effect.succeed({ ...FixtureClient.page, sandbox: current, items: [] })
     })
+
     expect(controller.snapshot().sandbox.ref).toEqual(current)
     expect(controller.snapshot().historical).toBe(previous)
     controller.revokeAuthority("sandbox-expired")
@@ -502,6 +551,7 @@ describe("jobs atom authority", () => {
     await execute(controller.filter({ state: "Dead" }))
     await execute(controller.select(FixtureClient.page.items[0]!.jobId))
     const ref = { ...Fixtures.sandbox.ref, generation: 2 }
+
     await execute(controller.refresh, {
       ...FixtureClient.client,
       describe: () => Effect.succeed({ ...Fixtures.sandbox, ref }),
@@ -515,6 +565,7 @@ describe("jobs atom authority", () => {
           stats: Fixtures.page.stats
         })
     })
+
     expect(controller.snapshot().filters).toEqual({ state: "Dead" })
     expect(controller.snapshot().selected).toBeUndefined()
     expect(controller.snapshot().detail).toBeUndefined()
@@ -524,11 +575,14 @@ describe("jobs atom authority", () => {
 
   it("revokes old data immediately after acknowledged reset even if describe fails", async () => {
     const controller = Atoms.make(capable)
+
     await execute(controller.refresh, {
       ...FixtureClient.client,
       describe: () => Effect.succeed(capable)
     })
+
     await execute(controller.select(FixtureClient.page.items[0]!.jobId))
+
     await execute(controller.command("reset", "reset-request", "success", 1), {
       ...FixtureClient.client,
       reset: (command) =>
@@ -540,6 +594,7 @@ describe("jobs atom authority", () => {
         }),
       describe: () => Effect.fail(new PlaygroundError({ code: "unavailable" }))
     })
+
     expect(controller.snapshot().page).toBeUndefined()
     expect(controller.snapshot().detail).toBeUndefined()
     expect(controller.snapshot().selected).toBeUndefined()
@@ -548,6 +603,7 @@ describe("jobs atom authority", () => {
 
   it("rejects foreign-sandbox reads and excess metadata without exposing raw input", async () => {
     const controller = Atoms.make(Fixtures.sandbox)
+
     await execute(controller.refresh, {
       ...FixtureClient.client,
       list: () =>
@@ -556,11 +612,14 @@ describe("jobs atom authority", () => {
           sandbox: { ...Fixtures.sandbox.ref, generation: 3 }
         })
     })
+
     expect(controller.snapshot().error).toBe("stale-generation")
+
     await execute(controller.refresh, {
       ...FixtureClient.client,
       list: () => Effect.succeed({ ...Fixtures.page, payload: "secret-marker" })
     })
+
     expect(controller.snapshot().error).toBe("unavailable")
     expect(JSON.stringify(controller.snapshot())).not.toContain("secret-marker")
   })
@@ -575,10 +634,12 @@ describe("jobs atom authority", () => {
   it("does not release another operation's busy slot on duplicate commands or receipt clicks", async () => {
     const controller = Atoms.make(capable)
     let sent = 0
+
     await execute(
       Effect.gen(function* () {
         const entered = yield* Deferred.make<void>()
         const release = yield* Deferred.make<void>()
+
         const client: Client = {
           ...FixtureClient.client,
           run: (command) =>
@@ -586,6 +647,7 @@ describe("jobs atom authority", () => {
               ++sent
               yield* Deferred.succeed(entered, undefined)
               yield* Deferred.await(release)
+
               return {
                 _tag: "OutcomeUnknown" as const,
                 sandbox: command.sandbox,
@@ -593,10 +655,9 @@ describe("jobs atom authority", () => {
               }
             })
         }
+
         yield* Effect.gen(function* () {
-          const first = yield* Effect.forkChild(
-            controller.command("scenario", "one", "success", 1)
-          )
+          const first = yield* Effect.forkChild(controller.command("scenario", "one", "success", 1))
           yield* Deferred.await(entered)
           yield* controller.command("scenario", "two", "success", 1)
           yield* controller.receipt
@@ -606,6 +667,7 @@ describe("jobs atom authority", () => {
         }).pipe(Effect.provide(Layer.succeed(JobsClient, client)))
       })
     )
+
     expect(sent).toBe(1)
     expect(controller.snapshot().busy).toBe(false)
     expect(controller.snapshot().pending?.request.requestId).toBe("one")
@@ -615,10 +677,12 @@ describe("jobs atom authority", () => {
     const controller = Atoms.make(Fixtures.sandbox)
     await execute(controller.refresh)
     await execute(controller.select(FixtureClient.page.items[0]!.jobId))
+
     await execute(controller.refresh, {
       ...FixtureClient.client,
       describe: () => Effect.fail(new PlaygroundError({ code: "sandbox-expired" }))
     })
+
     expect(controller.snapshot().page).toBeUndefined()
     expect(controller.snapshot().detail).toBeUndefined()
     expect(controller.snapshot().error).toBe("sandbox-expired")

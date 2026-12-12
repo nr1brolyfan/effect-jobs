@@ -51,11 +51,7 @@ Expect `order-1`, `Completed` and `Order confirmation`. The basic create path do
 
 The Orders example builds a worker with handlers and storage. It can process a bounded batch or poll continuously. Polling acquires its lifetime from the surrounding Effect Scope.
 
-<CodeExample
-  sourcePath="orders/apps/worker/src/main.ts"
-  region="composition"
-  role="Worker composition"
-/>
+<CodeExample sourcePath="orders/apps/worker/src/main.ts" region="composition" role="Worker composition" />
 
 ```sh
 WORKER_MODE=poll bun --conditions=development apps/worker/src/main.ts

@@ -15,10 +15,7 @@ export default function WorkerDrainVisual() {
   const [limits, setLimits] = useState(initialLimits)
   const [step, setStep] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const { frames, peak, durationSeconds, jobsPerMinute } = useMemo(
-    () => drainTrace(limits),
-    [limits]
-  )
+  const { frames, peak, durationSeconds, jobsPerMinute } = useMemo(() => drainTrace(limits), [limits])
   const current = frames[step] ?? frames[0]!
   const last = frames.length - 1
   const ended = step === last
@@ -33,7 +30,9 @@ export default function WorkerDrainVisual() {
     if (!playing || ended) {
       return
     }
+
     const timer = window.setTimeout(() => setStep(step + 1), step <= 2 ? 850 : 500)
+
     return () => window.clearTimeout(timer)
   }, [ended, playing, step, frames])
 
@@ -46,13 +45,13 @@ export default function WorkerDrainVisual() {
   return (
     <figure className="wd" aria-label="Simulated PostgreSQL worker drain">
       <div className="wd-settings" role="group" aria-label="Drain settings">
-        {fields.map(({ name, label, max }) => (
+        {fields.map((field) => (
           <LabSlider
-            key={name}
-            label={label}
-            max={max}
-            value={limits[name]}
-            onChange={(value) => change(name, value)}
+            key={field.name}
+            label={field.label}
+            max={field.max}
+            value={limits[field.name]}
+            onChange={(value) => change(field.name, value)}
           />
         ))}
       </div>
@@ -92,9 +91,10 @@ export default function WorkerDrainVisual() {
         <div className="wd-workers">
           {current.workers.map((worker, index) => {
             const running = worker.slots.filter((job) => job?.phase === "run").length
+
             const finished =
-              (worker.started === limits.maxJobs || ended) &&
-              worker.slots.every((job) => job === null)
+              (worker.started === limits.maxJobs || ended) && worker.slots.every((job) => job === null)
+
             return (
               <div key={index} className="wd-worker-row">
                 <div className="wd-link" aria-hidden="true">
@@ -103,11 +103,7 @@ export default function WorkerDrainVisual() {
                     <div
                       className="wd-flight"
                       key={`${step}-${packet.kind}-${packet.text}`}
-                      data-direction={
-                        packet.kind === "claim" || packet.kind === "recovered"
-                          ? "out"
-                          : "back"
-                      }
+                      data-direction={packet.kind === "claim" || packet.kind === "recovered" ? "out" : "back"}
                       data-kind={packet.kind}
                       style={{
                         top: `calc(var(--wd-junction) + ${(position - (worker.packets.length - 1) / 2) * 24}px)`
@@ -227,6 +223,7 @@ export default function WorkerDrainVisual() {
             if (ended) {
               setStep(0)
             }
+
             setPlaying(ended || !playing)
           }}
           onNext={() => {

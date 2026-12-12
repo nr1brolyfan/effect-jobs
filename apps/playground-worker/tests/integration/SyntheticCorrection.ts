@@ -1,23 +1,18 @@
-import { definitions as eventDefinitions } from "../scenarios/Setup.js"
+import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 // @effect-diagnostics unstableApiUsage:off
 // Finite real-PG qualification helpers. No resource acquisition on import.
 import { Effect, Schema } from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
-import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import * as Producer from "effect-jobs/JobProducer"
 import * as Codec from "effect-jobs/JobPayloadCodec"
-import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
-import * as Definitions from "../../src/scenarios/Definitions.js"
+import * as Producer from "effect-jobs/JobProducer"
+import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
+import { SqlClient } from "effect/sql/SqlClient"
 import * as Event from "../../src/execution/Event.js"
+import * as Definitions from "../../src/scenarios/Definitions.js"
+import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 export { prepareRecorded, drainRecorded } from "./RepairPg.js"
 
-export const seed = (
-  config: Event.Config,
-  input: unknown,
-  behavior: Definitions.Behavior,
-  note: string
-) =>
+export const seed = (config: Event.Config, input: unknown, behavior: Definitions.Behavior, note: string) =>
   Effect.runPromise(
     Event.run(
       config,
@@ -27,6 +22,7 @@ export const seed = (
         const ref = yield* Schema.decodeUnknownEffect(SandboxRef)(input)
         const sql = yield* SqlClient
         const jobs = yield* PostgreSqlJobs
+
         return yield* sql.withTransaction(
           Effect.gen(function* () {
             const payload: Definitions.SyntheticExportPayload = {
@@ -40,16 +36,17 @@ export const seed = (
               order: "demo-order-a",
               document: { subject: "demo-customer", tenant: "demo-tenant-a", note }
             }
-            const producer = yield* Producer.make(
-              "playground.correction-qualification"
-            ).pipe(
+
+            const producer = yield* Producer.make("playground.correction-qualification").pipe(
               Producer.withSlot("document", definitions.SyntheticDocumentExport, {
                 queue: definitions.PrivateDataQueue
               })
             )
+
             const result = yield* producer
               .enqueue({ operationId: crypto.randomUUID(), slot: "document", payload })
               .pipe(Effect.provideService(JobEnqueue, jobs.producer))
+
             yield* sql.unsafe(
               `INSERT INTO "${config.schema}".associations(sandbox_id,generation,job_id,relations) VALUES($1,$2,$3,$4::jsonb)`,
               [
@@ -63,10 +60,12 @@ export const seed = (
                 })
               ]
             )
+
             yield* sql.unsafe(
               `UPDATE "${config.schema}".sandboxes SET retained_jobs=retained_jobs+1 WHERE sandbox_id=$1`,
               [ref.sandboxId]
             )
+
             return result.jobId
           })
         )

@@ -66,11 +66,7 @@ export const attemptSql = <A>(run: () => A): Result.Result<A, SqliteSqlFault> =>
 export const checkOrdinaryLayout = (sql: SqlStorage) =>
   Result.flatMap(
     attemptSql(() =>
-      sql
-        .exec(
-          "SELECT 1 FROM sqlite_schema WHERE name IN ('flowRoots','flowMembers') LIMIT 1"
-        )
-        .toArray()
+      sql.exec("SELECT 1 FROM sqlite_schema WHERE name IN ('flowRoots','flowMembers') LIMIT 1").toArray()
     ),
     (rows) =>
       rows.length === 0
@@ -81,12 +77,9 @@ export const checkOrdinaryLayout = (sql: SqlStorage) =>
 export const storageTime = (sql: SqlStorage) =>
   Result.gen(function* () {
     const { now } = yield* attemptSql(() =>
-      sql
-        .exec<{ now: SqlValue }>(
-          "SELECT CAST(round(unixepoch('subsec') * 1000) AS INTEGER) AS now"
-        )
-        .one()
+      sql.exec<{ now: SqlValue }>("SELECT CAST(round(unixepoch('subsec') * 1000) AS INTEGER) AS now").one()
     )
+
     return Schema.is(EpochMillis)(now)
       ? now
       : yield* Result.fail(new JobStoreProtocolError({ reason: "invalid-artifact" }))
@@ -94,20 +87,19 @@ export const storageTime = (sql: SqlStorage) =>
 
 // Admission and claim share the same lease constraints. Claim rechecks them
 // against its own SQLite time and the worker's current response budget.
-export const incompatiblePolicy = (
-  policy: JobPolicy,
-  now: number,
-  operationResponseBudgetMillis: number
-) => {
+export const incompatiblePolicy = (policy: JobPolicy, now: number, operationResponseBudgetMillis: number) => {
   const reserveMillis = policy.leaseDurationMillis - policy.attemptTimeoutMillis
+
   if (reserveMillis < operationResponseBudgetMillis) {
     return new JobPolicyIncompatible({
       reserveMillis,
       requiredMillis: operationResponseBudgetMillis
     })
   }
+
   if (policy.leaseDurationMillis > maximumMillis - now) {
     return new JobPolicyIncompatible()
   }
+
   return undefined
 }

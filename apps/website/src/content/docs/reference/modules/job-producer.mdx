@@ -59,9 +59,7 @@ Invalid static slot configuration; diagnostics expose only declaration names.
 
 ```ts title="Type declaration"
 declare const InvalidProducerBinding_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "InvalidProducerBinding"
 } & Readonly<A>
@@ -77,8 +75,7 @@ export declare class InvalidProducerBinding extends InvalidProducerBinding_base<
 Immutable operation declaration and typed production methods; no transaction ownership on joined enqueue.
 
 ```ts title="Type declaration"
-export interface JobProducer<Operation extends string, D extends Bindings>
-  extends Pipeable.Pipeable {
+export interface JobProducer<Operation extends string, D extends Bindings> extends Pipeable.Pipeable {
   readonly operation: Operation
   readonly slots: D
   /** Joins the configured client's active transaction. Providing JobEnqueue alone
@@ -111,11 +108,7 @@ export interface JobProducer<Operation extends string, D extends Bindings>
     input: Input<D, K> & {
       readonly slot: K
     }
-  ) => Effect.Effect<
-    EnqueueResult,
-    E | JobEnqueueError,
-    R | D[K]["job"]["payload"]["EncodingServices"]
-  >
+  ) => Effect.Effect<EnqueueResult, E | JobEnqueueError, R | D[K]["job"]["payload"]["EncodingServices"]>
 }
 ```
 

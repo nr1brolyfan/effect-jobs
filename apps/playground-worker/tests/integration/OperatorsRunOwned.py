@@ -44,7 +44,12 @@ try:
     testenv.update(OPERATORS_PG_CONFIG_FILE=str(private), PLAYGROUND_PRIVATE_CONFIG=str(private), PLAYGROUND_EVIDENCE_DIRECTORY=str(evidence))
     for runtime in ['node', 'bun']:
         with (evidence / (runtime + '-library-pg.log')).open('w') as log:
-            result = subprocess.run([runtime, 'node_modules/vitest/vitest.mjs', 'run', 'tests/postgresql/operators'], cwd=root, env=testenv, stdout=log, stderr=log, timeout=120)
+            # Share the pg.Pool constructor with the transaction fixture, even
+            # when its independent dependency tree has already been installed.
+            result = subprocess.run([runtime, 'node_modules/vitest/vitest.mjs', 'run',
+                                     '--config', 'tests/postgresql/vitest.config.ts',
+                                     'tests/postgresql/operators'],
+                                    cwd=root, env=testenv, stdout=log, stderr=log, timeout=120)
         if result.returncode != 0:
             raise RuntimeError(runtime + ' library operator PG tests failed')
     with (evidence / 'runtime.log').open('w') as log:

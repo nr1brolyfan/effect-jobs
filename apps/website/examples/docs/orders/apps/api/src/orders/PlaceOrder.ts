@@ -1,20 +1,17 @@
+import * as PgClient from "@effect/sql-pg/PgClient"
 // Native SQL APIs are intentionally pinned to Effect 4.1.3 by this checked example.
 // @effect-diagnostics unstableApiUsage:off
 // #region imports
 import { Effect, Schema } from "effect"
-import * as PgClient from "@effect/sql-pg/PgClient"
-import { Database } from "#database/Database"
-import { orders } from "#database/schema"
 import { ApiDefinitions } from "#api/orders/Definitions"
 import { OrderSubmission } from "#api/orders/OrderSubmission"
+import { Database } from "#database/Database"
+import { orders } from "#database/schema"
 // #endregion imports
 
 // #region operation
 // Built once by ApiDefinitionsLayer from the shared OrderJobs service.
-export const PlaceOrderDefinition = Effect.map(
-  ApiDefinitions,
-  (definitions) => definitions.PlaceOrder
-)
+export const PlaceOrderDefinition = Effect.map(ApiDefinitions, (definitions) => definitions.PlaceOrder)
 // #endregion operation
 
 // #region request

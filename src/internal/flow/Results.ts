@@ -20,8 +20,7 @@ export const ResultArtifact = Schema.Struct({
       (value) =>
         value.payloadBytes.byteLength > 0 &&
         value.semanticProjectionBytes.byteLength > 0 &&
-        value.payloadBytes.byteLength + value.semanticProjectionBytes.byteLength <=
-          maximumResultBytes
+        value.payloadBytes.byteLength + value.semanticProjectionBytes.byteLength <= maximumResultBytes
     )
   )
 )
@@ -59,6 +58,7 @@ const CursorTypeId: unique symbol = Symbol("effect-jobs/flow/ResultCursor")
 interface Cursor {
   readonly [CursorTypeId]: typeof CursorTypeId
 }
+
 const decodePageRequest = Schema.decodeUnknownEffect(
   Schema.Struct({
     child: Schema.String,
@@ -72,9 +72,7 @@ const decodePageRequest = Schema.decodeUnknownEffect(
 )
 
 type ResultSchema = Schema.Top | undefined
-type Value<S extends ResultSchema> =
-  | NonNullable<S>["Type"]
-  | (undefined extends S ? undefined : never)
+type Value<S extends ResultSchema> = NonNullable<S>["Type"] | (undefined extends S ? undefined : never)
 type Outcome<A> = Data.TaggedEnum<{
   Completed: { readonly childJobId: JobId; readonly key: string; readonly result: A }
   Failed: {
@@ -103,9 +101,7 @@ export interface ResultsReader {
   >
 }
 
-type ResultBindings = Readonly<
-  Record<string, { readonly job: JobDefinition; readonly result?: Schema.Top }>
->
+type ResultBindings = Readonly<Record<string, { readonly job: JobDefinition; readonly result?: Schema.Top }>>
 type SchemaFor<C extends ResultBindings, K extends keyof C> = K extends keyof C
   ? "result" extends keyof C[K]
     ? Extract<C[K]["result"], ResultSchema>
@@ -138,12 +134,16 @@ export const bindResults = <const C extends ResultBindings>(
       const input = yield* decodePageRequest(request).pipe(
         Effect.mapError(() => new FlowResultReadError({ reason: "invalid-request" }))
       )
+
       const child = children[input.child]
+
       if (child === undefined || !Object.hasOwn(children, input.child)) {
         return yield* new FlowResultReadError({ reason: "invalid-request" })
       }
+
       // SchemaFor only removes the optional constraint field for an alias without it.
       const result = child.result as SchemaFor<C, typeof request.child>
+
       return yield* reader.page({
         child: input.child,
         result,
@@ -151,6 +151,7 @@ export const bindResults = <const C extends ResultBindings>(
         ...(input.cursor === undefined ? {} : { cursor: input.cursor })
       })
     })
+
   return { page }
 }
 
@@ -159,27 +160,30 @@ export const bindResults = <const C extends ResultBindings>(
 export const makeReader = (
   read: (request: RawRequest) => Effect.Effect<RawPage, FlowResultReadError>
 ): ResultsReader => {
-  const cursors = new WeakMap<
-    object,
-    { readonly child: string; readonly ordinal: number }
-  >()
+  const cursors = new WeakMap<object, { readonly child: string; readonly ordinal: number }>()
+
   const page: ResultsReader["page"] = (request) =>
     Effect.gen(function* () {
       const child = request.child
       const from = request.cursor === undefined ? undefined : cursors.get(request.cursor)
+
       if (request.cursor !== undefined && from?.child !== child) {
         return yield* new FlowResultReadError({ reason: "invalid-request" })
       }
+
       const schema = request.result
       const raw = yield* read({ child, after: from?.ordinal ?? -1, limit: request.limit })
+
       const entries = yield* Effect.forEach(raw.rows, (row) =>
         Effect.gen(function* () {
           type A = Value<typeof schema>
           const outcomes = Outcome<A>()
           const identity = { childJobId: row.childJobId, key: row.key }
+
           if (row.outcome === "Cancelled") {
             return outcomes.Cancelled(identity)
           }
+
           if (row.outcome !== "Completed") {
             return outcomes.Failed({
               ...identity,
@@ -187,24 +191,32 @@ export const makeReader = (
               failureCode: row.failureCode
             })
           }
+
           if ((schema === undefined) !== (row.encoded === null)) {
             return yield* new FlowResultReadError({ reason: "invalid-artifact" })
           }
+
           // The paired guard above enforces the generic resultless/result-bearing contract.
           const result =
             schema !== undefined && row.encoded !== null
               ? yield* decodeJobPayload(schema, row.encoded)
               : undefined
+
           return outcomes.Completed({ ...identity, result: result as A })
         })
       )
+
       const last = raw.rows.at(-1)
+
       if (!raw.more || last === undefined) {
         return { entries, next: undefined }
       }
+
       const next = Object.freeze<Cursor>({ [CursorTypeId]: CursorTypeId })
       cursors.set(next, { child, ordinal: last.ordinal })
+
       return { entries, next }
     })
+
   return { page }
 }

@@ -1,10 +1,10 @@
 import "../../../playground/src/styles/Jobs.css"
-import { Effect } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Effect } from "effect"
 import { JobsClient, type Client } from "../../../playground/src/features/jobs/Adapter.js"
-import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
 import * as Mount from "../../../playground/src/features/jobs/Mount.js"
+import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
 
 // Browser-test harness only. Commands below return scripted test observations,
 // never durable execution. The production registrar must not import this module.
@@ -16,6 +16,7 @@ let updated = false
 let describeDelay = 0
 let descriptions = 0
 const commands = new URLSearchParams(window.location.search).has("commands")
+
 const sandbox = () => ({
   ...Fixtures.sandbox,
   ref: { ...Fixtures.sandbox.ref, generation },
@@ -25,10 +26,12 @@ const sandbox = () => ({
     resetSandbox: commands
   }
 })
+
 const client: Client = {
   ...FixtureClient.client,
   describe: () => {
     ++descriptions
+
     return (
       mode === "expired"
         ? Effect.fail(new PlaygroundError({ code: "sandbox-expired" }))
@@ -37,12 +40,15 @@ const client: Client = {
   },
   list: (request) => {
     requests.push(request.cursor ?? "first")
+
     if (mode === "error") {
       return Effect.fail(new PlaygroundError({ code: "unavailable" }))
     }
+
     if (mode === "invalid-cursor") {
       return Effect.fail(new PlaygroundError({ code: "invalid-request" }))
     }
+
     if (mode === "empty" || generation > 1) {
       return Effect.succeed({
         sandbox: request.sandbox,
@@ -62,33 +68,30 @@ const client: Client = {
         }
       })
     }
+
     const items = Array.from({ length: 43 }, (_, index) => {
-      const state = (["Pending", "Active", "Completed", "Dead", "Isolated"] as const)[
-        index % 5
-      ]!
+      const state = (["Pending", "Active", "Completed", "Dead", "Isolated"] as const)[index % 5]!
+
       return {
         ...FixtureClient.page.items[0]!,
-        jobId:
-          `demo-job-${String(index + 1).padStart(2, "0")}` as typeof Fixtures.detail.job.jobId,
+        jobId: `demo-job-${String(index + 1).padStart(2, "0")}` as typeof Fixtures.detail.job.jobId,
         state: updated && index === 20 ? ("Completed" as const) : state,
         finalizedAttempts: updated && index === 20 ? 1 : state === "Pending" ? 0 : 1,
         completedAt:
-          state === "Completed" || state === "Dead" || (updated && index === 20)
-            ? 1_700_000_001_000
-            : null,
-        lifecycleVersion:
-          FixtureClient.page.items[0]!.lifecycleVersion +
-          (updated && index === 20 ? 1 : 0)
+          state === "Completed" || state === "Dead" || (updated && index === 20) ? 1_700_000_001_000 : null,
+        lifecycleVersion: FixtureClient.page.items[0]!.lifecycleVersion + (updated && index === 20 ? 1 : 0)
       }
     })
+
     const filtered = items.filter(
       (job) => request.filters.state === undefined || request.filters.state === job.state
     )
+
     const start =
-      request.cursor === undefined
-        ? 0
-        : filtered.findIndex((job) => job.jobId === request.cursor) + 1
+      request.cursor === undefined ? 0 : filtered.findIndex((job) => job.jobId === request.cursor) + 1
+
     const visible = filtered.slice(start, start + request.limit)
+
     return Effect.succeed({
       ...FixtureClient.page,
       items: visible,
@@ -109,6 +112,7 @@ const client: Client = {
   },
   run: (command) => {
     ++runs
+
     return Effect.succeed({
       _tag: "OutcomeUnknown",
       sandbox: command.sandbox,
@@ -118,6 +122,7 @@ const client: Client = {
   scenarioReceipt: () => Effect.fail(new PlaygroundError({ code: "not-found" })),
   reset: (command) => {
     ++generation
+
     return Effect.succeed({
       _tag: "Committed",
       previous: command.sandbox,
@@ -126,22 +131,23 @@ const client: Client = {
     })
   }
 }
+
 const root = document.getElementById("jobs")
+
 if (root === null) {
   throw new Error("Missing test mount")
 }
+
 const mounted = Mount.mount(root, client, sandbox(), {
   poll: new URLSearchParams(window.location.search).has("poll"),
   demo: window.location.pathname === "/demo"
 })
+
 const browserTest = {
   mode: (next: typeof mode) => {
     mode = next
   },
-  reconcile: () =>
-    Effect.runPromise(
-      mounted.runtime.refresh.pipe(Effect.provideService(JobsClient, client))
-    ),
+  reconcile: () => Effect.runPromise(mounted.runtime.refresh.pipe(Effect.provideService(JobsClient, client))),
   next: () => mounted.runtime.run(mounted.runtime.next),
   generation: () => {
     ++generation
@@ -162,6 +168,7 @@ const browserTest = {
   },
   dispose: mounted.dispose
 }
+
 declare global {
   interface Window {
     readonly jobsBrowserTest: typeof browserTest

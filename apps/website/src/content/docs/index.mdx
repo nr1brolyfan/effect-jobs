@@ -124,11 +124,7 @@ imports `JobProducer` and the shared contract, without importing a worker or pro
 <details className="ej-setup">
 <summary>Producer imports</summary>
 
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/PlaceOrder.ts"
-  region="imports"
-  role="Producer"
-/>
+<CodeExample sourcePath="orders/apps/api/src/orders/PlaceOrder.ts" region="imports" role="Producer" />
 
 </details>
 
@@ -148,11 +144,7 @@ Before saving anything, we need to check the incoming submission.
 `OrderSubmission` validates that input. `OperationId`
 comes from `effect-jobs/JobIdentity`; the order ID uses the shared contract schema.
 
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/OrderSubmission.ts"
-  region="submission"
-  role="Producer"
-/>
+<CodeExample sourcePath="orders/apps/api/src/orders/OrderSubmission.ts" region="submission" role="Producer" />
 
 Now replace the direct email call with an enqueue. We decode the input, then
 save the order and its confirmation job together.
@@ -160,11 +152,7 @@ Drizzle builds the application queries; **`PgClient.withTransaction` owns the
 transaction**. Enqueue joins that exact client's ambient transaction and Effect
 Context. Database and jobs services are composed once, outside the request.
 
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/PlaceOrder.ts"
-  region="request"
-  role="Producer"
-/>
+<CodeExample sourcePath="orders/apps/api/src/orders/PlaceOrder.ts" region="request" role="Producer" />
 
 This use case creates a **new order**. The unique `operationId` constraint
 rejects a repeated submission, even with identical input. The whole transaction
@@ -272,11 +260,7 @@ Copy the [Orders example](https://github.com/nr1brolyfan/effect-jobs/tree/main/a
 bun add --exact effect-jobs
 ```
 
-<CodeExample
-  sourcePath="orders/packages/database/src/Database.ts"
-  region="setup"
-  role="Composition"
-/>
+<CodeExample sourcePath="orders/packages/database/src/Database.ts" region="setup" role="Composition" />
 
 The API and worker compose startup separately over `PersistenceLayer`. In the
 API, a single scoped `PgClient` supplies both Drizzle and jobs so the order,
@@ -284,11 +268,7 @@ job and receipt can share one `PgClient.withTransaction` transaction. Each
 process owns its pool lifetime and finite acquisition, control and release
 deadlines.
 
-<CodeExample
-  sourcePath="orders/packages/database/src/schema.ts"
-  region="schema"
-  role="Composition"
-/>
+<CodeExample sourcePath="orders/packages/database/src/schema.ts" region="schema" role="Composition" />
 
 Apply `migrationSql` from `packages/database/src/Migrations.ts` through your
 migration tool before starting either role. This is migration DDL; application
@@ -302,17 +282,9 @@ The example uses package import aliases: `#orders` for shared contracts,
 `#database` for persistence, and `#api/orders` and `#worker/orders` for each role's
 order code. They are configured in `package.json`, not in the job library:
 
-<Code
-  code={JSON.stringify({ imports: orderProject.imports }, null, 2)}
-  lang="json"
-  title="package.json"
-/>
+<Code code={JSON.stringify({ imports: orderProject.imports }, null, 2)} lang="json" title="package.json" />
 
-<CodeExample
-  sourcePath="orders/apps/api/src/main.ts"
-  region="composition"
-  role="Composition"
-/>
+<CodeExample sourcePath="orders/apps/api/src/main.ts" region="composition" role="Composition" />
 
 Use the `development` condition to run the TypeScript sources directly:
 
@@ -560,20 +532,12 @@ The first worker installed only the confirmation handler and exposed a one-shot
 drain. This version installs the invoice creation and delivery handlers too.
 It keeps the bounded drain and adds a long-lived polling option.
 
-<CodeExample
-  sourcePath="orders/apps/worker/src/main.ts"
-  region="composition"
-  role="Composition"
-/>
+<CodeExample sourcePath="orders/apps/worker/src/main.ts" region="composition" role="Composition" />
 
 Use the same worker Layer for continuous polling. In this standalone process,
 `Effect.never` keeps the scope open until shutdown.
 
-<CodeExample
-  sourcePath="orders/apps/worker/src/main.ts"
-  region="polling"
-  role="Composition"
-/>
+<CodeExample sourcePath="orders/apps/worker/src/main.ts" region="polling" role="Composition" />
 
 Run it in its own process or compose the roles in one host; two apps illustrate deployment
 choices, not mandatory microservices. A bounded drain may observe empty before a

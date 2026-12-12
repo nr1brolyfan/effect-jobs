@@ -1,20 +1,22 @@
 import { Duration, Cause, Context, Effect, Exit, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Storage from "../../../src/JobStorage.js"
-import * as Store from "../../../src/JobStore.js"
-import { classify } from "../../../src/JobTelemetry.js"
 import { JobPolicyIncompatible } from "../../../src/JobContract.js"
 import { JobId } from "../../../src/JobId.js"
 import { JobFinalizations } from "../../../src/JobLifecycle.js"
 import { defaultPolicy } from "../../../src/JobPolicy.js"
+import * as Storage from "../../../src/JobStorage.js"
+import * as Store from "../../../src/JobStore.js"
+import { classify } from "../../../src/JobTelemetry.js"
 import { harness } from "./Harness.js"
 
 const catalog = { queue: "storage-test", name: "fixture", version: 1 }
+
 const request: Store.ClaimRequest = {
   queue: catalog.queue,
   supportedCatalog: [catalog],
   leaseToken: "original-token"
 }
+
 const before = harness([
   {
     catalog,
@@ -27,6 +29,7 @@ const before = harness([
     }
   }
 ]).rows[0]!.snapshot
+
 // Forward-only mock inputs, not evidence of valid durable ownership or transitions.
 const owner = {
   jobId: Schema.decodeSync(JobId)("storage-test"),
@@ -34,11 +37,13 @@ const owner = {
   lifecycleVersion: 1,
   leaseExpiresAt: 10000
 }
+
 const finalization: Store.FinalizationRequest = {
   ownership: owner,
   before,
   finalization: JobFinalizations.Complete()
 }
+
 const failing = <E>(error: E): Store.JobStoreService<E> => ({
   claim: () => Effect.fail(error),
   reconcileClaim: () => Effect.fail(error),
@@ -58,26 +63,27 @@ describe("configured JobStorage", () => {
           commitKnowledge,
           detail: "PRIVATE_STORAGE_PROVIDER"
         })
+
         const configured = await Effect.runPromise(
           Storage.make({
             store: source,
             operationResponseBudget: Duration.millis(100)
           })
         )
+
         for (const store of [source, configured.store]) {
-          const exit = await Effect.runPromiseExit<number, unknown>(
-            store.recoverExpired(catalog.queue, 1)
-          )
-          expect(classify(exit, "maintenance")).toBe(
-            commitKnowledge === "Unknown" ? "unknown" : "failure"
-          )
+          const exit = await Effect.runPromiseExit<number, unknown>(store.recoverExpired(catalog.queue, 1))
+          expect(classify(exit, "maintenance")).toBe(commitKnowledge === "Unknown" ? "unknown" : "failure")
+
           if (store === configured.store) {
             const reason = Exit.isFailure(exit) ? exit.cause.reasons[0] : undefined
+
             expect(reason && Cause.isFailReason(reason) && reason.error).toEqual(
               commitKnowledge === "Unknown" || commitKnowledge === "NotCommitted"
                 ? new Storage.JobStorageUnavailable({ commitKnowledge })
                 : new Storage.JobStorageUnavailable()
             )
+
             expect(JSON.stringify(exit)).not.toContain("PRIVATE_STORAGE_PROVIDER")
             expect(JSON.stringify(exit)).not.toContain("invalid")
           }
@@ -85,16 +91,19 @@ describe("configured JobStorage", () => {
       }
     }
   )
+
   it.each([0, -1, 1.5, Number.POSITIVE_INFINITY, 8_640_000_000_000_001])(
     "rejects invalid response budget %s before source activity",
     async (budget) => {
       const source = harness()
+
       const result = await Effect.runPromise(
         Storage.make({
           store: source.store,
           operationResponseBudget: Duration.millis(budget)
         }).pipe(Effect.result)
       )
+
       expect(result).toMatchObject({
         _tag: "Failure",
         failure: {
@@ -102,6 +111,7 @@ describe("configured JobStorage", () => {
           field: "operationResponseBudget"
         }
       })
+
       expect(source.calls.claims).toHaveLength(0)
       expect(source.calls.recoveries).toHaveLength(0)
     }
@@ -116,11 +126,14 @@ describe("configured JobStorage", () => {
     const unknownClaim = Store.ClaimReconciliation.Unknown()
     const unknownWrite = Store.FinalizationResult.Unknown()
     const unknownFinalization = Store.FinalizationReconciliation.Unknown()
+
     const record = <A>(input: unknown, value: A) =>
       Effect.map(Provider, (provider) => {
         seen.push([provider.marker, input])
+
         return value
       })
+
     const source: Store.JobStoreService<never, Provider> = {
       claim: (input) => record(input, empty),
       reconcileClaim: (token) => record(token, unknownClaim),
@@ -129,31 +142,30 @@ describe("configured JobStorage", () => {
       reconcileFinalization: (input) => record(input, unknownFinalization),
       recoverExpired: (queue, limit) => record([queue, limit], 3)
     }
+
     const options = { store: source, operationResponseBudget: Duration.millis(100) }
+
     const configured = await Effect.runPromise(
       Storage.make(options).pipe(Effect.provideService(Provider, { marker: "captured" }))
     )
+
     options.operationResponseBudget = Duration.millis(200)
     expect(seen).toHaveLength(0)
     expect(configured.operationResponseBudgetMillis).toBe(100)
     expect(Object.isFrozen(configured)).toBe(true)
     expect(Object.isFrozen(configured.store)).toBe(true)
+
     await Effect.runPromise(
       Effect.gen(function* () {
         expect(yield* configured.store.claim(request)).toBe(empty)
-        expect(yield* configured.store.reconcileClaim(request.leaseToken)).toBe(
-          unknownClaim
-        )
-        expect(yield* configured.store.release(owner, "BeforeExecution")).toBe(
-          unknownWrite
-        )
+        expect(yield* configured.store.reconcileClaim(request.leaseToken)).toBe(unknownClaim)
+        expect(yield* configured.store.release(owner, "BeforeExecution")).toBe(unknownWrite)
         expect(yield* configured.store.finalize(finalization)).toBe(unknownWrite)
-        expect(yield* configured.store.reconcileFinalization(finalization)).toBe(
-          unknownFinalization
-        )
+        expect(yield* configured.store.reconcileFinalization(finalization)).toBe(unknownFinalization)
         expect(yield* configured.store.recoverExpired(catalog.queue, 4)).toBe(3)
       }).pipe(Effect.provideService(Provider, { marker: "later" }))
     )
+
     expect(seen).toEqual([
       ["captured", request],
       ["captured", request.leaseToken],
@@ -167,10 +179,13 @@ describe("configured JobStorage", () => {
   it("sanitizes only provider failures without changing the original port or replaying writes", async () => {
     const privateError = { detail: "PRIVATE_STORAGE_PROVIDER" }
     const source = failing(privateError)
+
     const configured = await Effect.runPromise(
       Storage.make({ store: source, operationResponseBudget: Duration.millis(100) })
     )
+
     expect(await Effect.runPromise(Effect.flip(source.claim(request)))).toBe(privateError)
+
     const operations: ReadonlyArray<
       Effect.Effect<
         unknown,
@@ -187,19 +202,24 @@ describe("configured JobStorage", () => {
       configured.store.reconcileFinalization(finalization),
       configured.store.recoverExpired(catalog.queue, 1)
     ]
+
     for (const operation of operations) {
       const exit = await Effect.runPromiseExit(operation)
       expect(Exit.isFailure(exit)).toBe(true)
+
       if (Exit.isFailure(exit)) {
         const reason = exit.cause.reasons[0]!
         expect(Cause.isFailReason(reason)).toBe(true)
+
         if (Cause.isFailReason(reason)) {
           expect(reason.error).toBeInstanceOf(Storage.JobStorageUnavailable)
           expect(JSON.stringify(reason.error)).not.toContain("PRIVATE_STORAGE_PROVIDER")
         }
       }
     }
+
     let writes = 0
+
     const store = {
       ...source,
       finalize: () =>
@@ -207,9 +227,11 @@ describe("configured JobStorage", () => {
           writes++
         }).pipe(Effect.andThen(Effect.fail(privateError)))
     }
+
     const bounded = await Effect.runPromise(
       Storage.make({ store, operationResponseBudget: Duration.millis(100) })
     )
+
     await Effect.runPromiseExit(bounded.store.finalize(finalization))
     expect(writes).toBe(1)
   })
@@ -218,61 +240,68 @@ describe("configured JobStorage", () => {
     const protocol = new Store.JobStoreProtocolError({ reason: "invalid-input" })
     const ownership = new Store.JobOwnershipLost()
     const admission = new JobPolicyIncompatible()
+
     const configured = await Effect.runPromise(
       Storage.make({
         store: failing(protocol),
         operationResponseBudget: Duration.millis(100)
       })
     )
-    expect(
-      await Effect.runPromise(Effect.flip(configured.store.reconcileClaim("token")))
-    ).toBe(protocol)
+
+    expect(await Effect.runPromise(Effect.flip(configured.store.reconcileClaim("token")))).toBe(protocol)
+
     const fenced = await Effect.runPromise(
       Storage.make({
         store: failing(ownership),
         operationResponseBudget: Duration.millis(100)
       })
     )
-    expect(
-      await Effect.runPromise(Effect.flip(fenced.store.release(owner, "BeforeExecution")))
-    ).toBe(ownership)
-    expect(
-      await Effect.runPromise(Effect.flip(fenced.store.finalize(finalization)))
-    ).toBe(ownership)
+
+    expect(await Effect.runPromise(Effect.flip(fenced.store.release(owner, "BeforeExecution")))).toBe(
+      ownership
+    )
+
+    expect(await Effect.runPromise(Effect.flip(fenced.store.finalize(finalization)))).toBe(ownership)
+
     const rejected = await Effect.runPromise(
       Storage.make({
         store: failing(admission),
         operationResponseBudget: Duration.millis(100)
       })
     )
-    expect(await Effect.runPromise(Effect.flip(rejected.store.claim(request)))).toBe(
-      admission
-    )
+
+    expect(await Effect.runPromise(Effect.flip(rejected.store.claim(request)))).toBe(admission)
   })
 
   it("preserves defects, interruptions and mixed causes across the safe typed-error boundary", async () => {
     const defect = { private: "defect-marker" }
     const provider = { private: "provider-marker" }
+
     for (const effect of [
       Effect.die(defect),
       Effect.interrupt,
       Effect.failCause(Cause.combine(Cause.fail(provider), Cause.die(defect)))
     ]) {
       const store = { ...failing(provider), finalize: () => effect }
+
       const configured = await Effect.runPromise(
         Storage.make({ store, operationResponseBudget: Duration.millis(100) })
       )
+
       const original = await Effect.runPromiseExit(effect)
       const actual = await Effect.runPromiseExit(configured.store.finalize(finalization))
       expect(Exit.isFailure(original) && Exit.isFailure(actual)).toBe(true)
+
       if (Exit.isFailure(original) && Exit.isFailure(actual)) {
         expect(actual.cause.reasons.map((reason) => reason._tag)).toEqual(
           original.cause.reasons.map((reason) => reason._tag)
         )
+
         for (const reason of actual.cause.reasons) {
           if (Cause.isDieReason(reason)) {
             expect(reason.defect).toBe(defect)
           }
+
           if (Cause.isFailReason(reason)) {
             expect(reason.error).toBeInstanceOf(Storage.JobStorageUnavailable)
           }
@@ -285,15 +314,18 @@ describe("configured JobStorage", () => {
     class Source extends Context.Service<Source, {}>()("tests/storage/Source") {}
     let acquired = 0
     let released = 0
+
     const source: Store.JobStoreService<Store.JobOwnershipLost, Source> = {
       ...harness().store,
       claim: () => Effect.as(Source, Store.ClaimResult.Empty())
     }
+
     const provider = Layer.effect(
       Source,
       Effect.acquireRelease(
         Effect.sync(() => {
           acquired++
+
           return {}
         }),
         () =>
@@ -302,10 +334,12 @@ describe("configured JobStorage", () => {
           })
       )
     )
+
     const configured = Storage.layer({
       store: source,
       operationResponseBudget: Duration.millis(100)
     }).pipe(Layer.provide(provider))
+
     const result = await Effect.runPromiseExit(
       Effect.scoped(
         Effect.gen(function* () {
@@ -315,10 +349,12 @@ describe("configured JobStorage", () => {
           yield* storage.store.claim(request)
           expect(acquired).toBe(1)
           expect(released).toBe(0)
+
           return yield* Effect.fail("application-exit")
         })
       )
     )
+
     expect(Exit.isFailure(result)).toBe(true)
     expect(acquired).toBe(1)
     expect(released).toBe(1)

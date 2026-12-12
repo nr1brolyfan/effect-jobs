@@ -1,44 +1,15 @@
-import { makeHealth } from "./internal/Health.js"
+import { Cause, type Duration, Context, Effect, Layer } from "effect"
+import { insertPreparing, JobsTransactionTypeId, withJoinedTransaction } from "../internal/JobTransaction.js"
+import { durationMillis } from "../internal/policy/Retry.js"
+import { JobPersistenceError, JobEnqueue, type JobEnqueueService } from "../JobEnqueue.js"
 /**
  * PostgreSQL storage and transaction bridge using application-owned connections.
  */
 import { JobOperators, type JobOperatorsService } from "../JobOperators.js"
-import * as Operators from "./internal/Operators.js"
-import { PostgreSqlFailure, PostgreSqlInvalidHandle } from "./PostgreSqlTransaction.js"
-import { Cause, type Duration, Context, Effect, Layer } from "effect"
-import { JobPersistenceError, JobEnqueue, type JobEnqueueService } from "../JobEnqueue.js"
-import type { JobsTransaction } from "../JobTransaction.js"
-import {
-  PostgreSqlApplication,
-  type PostgreSqlError,
-  type TransactionQuery
-} from "./PostgreSqlTransaction.js"
-import {
-  PostgreSqlConfigurationError,
-  attemptHistoryTableName,
-  relations,
-  tables,
-  type TableOptions,
-  type Tables
-} from "./PostgreSqlSchema.js"
-import {
-  JobStoreProtocolError,
-  type JobCleanupService,
-  type JobStoreService
-} from "../JobStore.js"
-import {
-  insertPreparing,
-  JobsTransactionTypeId,
-  withJoinedTransaction
-} from "../internal/JobTransaction.js"
-import { insertOrCompare } from "./internal/Producer.js"
-import { makeCleanup, makeStore } from "./internal/Store.js"
-import { ready } from "./internal/Readiness.js"
-import { durationMillis } from "../internal/policy/Retry.js"
-import * as Storage from "../JobStorage.js"
 import * as Schedule from "../JobSchedule.js"
-import { makeSchedule } from "./internal/Schedule.js"
-export { makeRepeatable } from "./internal/Repeatable.js"
+import * as Storage from "../JobStorage.js"
+import { JobStoreProtocolError, type JobCleanupService, type JobStoreService } from "../JobStore.js"
+import type { JobsTransaction } from "../JobTransaction.js"
 import {
   captureSettings,
   makeAttemptHistory,
@@ -47,6 +18,27 @@ import {
   type AttemptHistoryCapture,
   type AttemptHistoryService
 } from "./internal/AttemptHistory.js"
+import { makeHealth } from "./internal/Health.js"
+import * as Operators from "./internal/Operators.js"
+import { insertOrCompare } from "./internal/Producer.js"
+import { ready } from "./internal/Readiness.js"
+import { makeSchedule } from "./internal/Schedule.js"
+import { makeCleanup, makeStore } from "./internal/Store.js"
+import {
+  PostgreSqlConfigurationError,
+  attemptHistoryTableName,
+  relations,
+  tables,
+  type TableOptions,
+  type Tables
+} from "./PostgreSqlSchema.js"
+import { PostgreSqlFailure, PostgreSqlInvalidHandle } from "./PostgreSqlTransaction.js"
+import {
+  PostgreSqlApplication,
+  type PostgreSqlError,
+  type TransactionQuery
+} from "./PostgreSqlTransaction.js"
+export { makeRepeatable } from "./internal/Repeatable.js"
 
 export type {
   AttemptHistoryCapture,
@@ -67,8 +59,7 @@ const persistenceError = (error: PostgreSqlError): JobPersistenceError =>
           : error.reason === "inactive-handle"
             ? "transaction-required"
             : "unqualified-storage",
-    commitKnowledge:
-      error._tag === "PostgreSqlFailure" ? error.commitKnowledge : "NotCommitted"
+    commitKnowledge: error._tag === "PostgreSqlFailure" ? error.commitKnowledge : "NotCommitted"
   })
 
 /** Translate only native persistence Fail reasons; preserve all other Cause reasons. */
@@ -80,11 +71,11 @@ const neutralProducer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
           cause.reasons.map((reason) => {
             if (
               Cause.isFailReason(reason) &&
-              (reason.error instanceof PostgreSqlFailure ||
-                reason.error instanceof PostgreSqlInvalidHandle)
+              (reason.error instanceof PostgreSqlFailure || reason.error instanceof PostgreSqlInvalidHandle)
             ) {
               return Cause.makeFailReason(persistenceError(reason.error))
             }
+
             // The two native Fail variants were exhausted above. Defects/interruption
             // are retained by identity, and arbitrary application errors stay generic.
             return reason as Cause.Reason<Exclude<E, PostgreSqlError>>
@@ -95,9 +86,7 @@ const neutralProducer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   )
 
 /** Ambient production inside a bridge is bound to its validated callback invocation. */
-const transactionProducer = (
-  tx: JobsTransaction<PostgreSqlError>
-): JobEnqueueService => ({
+const transactionProducer = (tx: JobsTransaction<PostgreSqlError>): JobEnqueueService => ({
   enqueue: (prepared) => insertPreparing(tx, prepared).pipe(neutralProducer),
   enqueueStandalone: () =>
     tx[JobsTransactionTypeId].assertActive.pipe(
@@ -122,8 +111,7 @@ const neutralOperators = (
         Effect.catchCause((cause) =>
           Effect.failCause(
             Cause.map(cause, (error) =>
-              error instanceof PostgreSqlFailure ||
-              error instanceof PostgreSqlInvalidHandle
+              error instanceof PostgreSqlFailure || error instanceof PostgreSqlInvalidHandle
                 ? persistenceError(error)
                 : error
             )
@@ -137,8 +125,7 @@ const neutralOperators = (
         Effect.catchCause((cause) =>
           Effect.failCause(
             Cause.map(cause, (error) =>
-              error instanceof PostgreSqlFailure ||
-              error instanceof PostgreSqlInvalidHandle
+              error instanceof PostgreSqlFailure || error instanceof PostgreSqlInvalidHandle
                 ? persistenceError(error)
                 : error
             )
@@ -152,8 +139,7 @@ const neutralOperators = (
         Effect.catchCause((cause) =>
           Effect.failCause(
             Cause.map(cause, (error) =>
-              error instanceof PostgreSqlFailure ||
-              error instanceof PostgreSqlInvalidHandle
+              error instanceof PostgreSqlFailure || error instanceof PostgreSqlInvalidHandle
                 ? persistenceError(error)
                 : error
             )
@@ -167,8 +153,7 @@ const neutralOperators = (
         Effect.catchCause((cause) =>
           Effect.failCause(
             Cause.map(cause, (error) =>
-              error instanceof PostgreSqlFailure ||
-              error instanceof PostgreSqlInvalidHandle
+              error instanceof PostgreSqlFailure || error instanceof PostgreSqlInvalidHandle
                 ? persistenceError(error)
                 : error
             )
@@ -275,25 +260,27 @@ export class PostgreSqlJobs extends Context.Service<PostgreSqlJobs, Service>()(
 export const make = (options: Options) =>
   Effect.gen(function* () {
     const adapter = yield* PostgreSqlApplication
+
     const mapping = yield* Effect.try({
       try: () => tables(options),
       catch: (error) => error as PostgreSqlConfigurationError
     })
+
     const operationResponseBudget = options.operationResponseBudget
     const budget = durationMillis(operationResponseBudget)
     const { jobs, payloads } = relations(mapping)
     const capture = yield* captureSettings(options.attemptHistory)
+
     const historyRelation = Effect.try({
       try: () => `"${mapping.schema}"."${attemptHistoryTableName(mapping)}"`,
       catch: () => new PostgreSqlConfigurationError({ field: "attemptHistory" })
     })
+
     const history = capture.mode === "off" ? undefined : yield* historyRelation
+
     const withValidatedTransaction = <A, E, R>(
       handle: unknown,
-      body: (
-        tx: JobsTransaction<PostgreSqlError>,
-        query: TransactionQuery
-      ) => Effect.Effect<A, E, R>
+      body: (tx: JobsTransaction<PostgreSqlError>, query: TransactionQuery) => Effect.Effect<A, E, R>
     ) =>
       adapter.validate(handle).pipe(
         Effect.flatMap((query) =>
@@ -303,12 +290,12 @@ export const make = (options: Options) =>
           )
         )
       )
+
     const joinTransaction: Service["joinTransaction"] = (handle, body) =>
       withValidatedTransaction(handle, (tx) =>
-        Effect.suspend(() => body(tx)).pipe(
-          Effect.provideService(JobEnqueue, transactionProducer(tx))
-        )
+        Effect.suspend(() => body(tx)).pipe(Effect.provideService(JobEnqueue, transactionProducer(tx)))
       )
+
     const producer: JobEnqueueService = {
       enqueue: (prepared) =>
         Effect.gen(function* () {
@@ -318,44 +305,44 @@ export const make = (options: Options) =>
               commitKnowledge: "NotCommitted"
             })
           }
+
           const query = yield* adapter.ambient.pipe(
-            Effect.catchCause((cause) =>
-              Effect.failCause(Cause.map(cause, persistenceError))
-            )
+            Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, persistenceError)))
           )
+
           const value = yield* prepared
-          return yield* insertOrCompare(query, jobs, payloads, value, budget).pipe(
-            neutralProducer
-          )
+
+          return yield* insertOrCompare(query, jobs, payloads, value, budget).pipe(neutralProducer)
         }),
       enqueueStandalone: (prepared) =>
         adapter
           .ownedTransaction((query) =>
             Effect.gen(function* () {
               const value = yield* prepared
+
               return yield* insertOrCompare(query, jobs, payloads, value, budget)
             })
           )
           .pipe(neutralProducer)
     }
+
     const store = makeStore(
       adapter,
       jobs,
       payloads,
       budget,
-      history === undefined || capture.mode === "off"
-        ? undefined
-        : makeHistoryWriter(history, capture)
+      history === undefined || capture.mode === "off" ? undefined : makeHistoryWriter(history, capture)
     )
+
     const storage = yield* Storage.make({
       store,
       operationResponseBudget
-    }).pipe(
-      Effect.mapError((error) => new PostgreSqlConfigurationError({ field: error.field }))
-    )
+    }).pipe(Effect.mapError((error) => new PostgreSqlConfigurationError({ field: error.field })))
+
     const operators = Operators.makeOperators(adapter, jobs, payloads, budget)
     const neutral = neutralOperators(operators)
     const readiness = ready(adapter, jobs, payloads)
+
     return PostgreSqlJobs.of({
       operationResponseBudgetMillis: budget,
       storage,
@@ -367,9 +354,7 @@ export const make = (options: Options) =>
           : readiness.pipe(Effect.andThen(readyHistory(adapter, jobs, history))),
       attemptHistory: makeAttemptHistory(
         adapter,
-        historyRelation.pipe(
-          Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-input" }))
-        )
+        historyRelation.pipe(Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-input" })))
       ),
       tables: mapping,
       store,
@@ -382,23 +367,22 @@ export const make = (options: Options) =>
           adapter.ambient === undefined
             ? withValidatedTransaction(handle, (tx, query) => {
                 const assertActive = tx[JobsTransactionTypeId].assertActive.pipe(
-                  Effect.mapError(
-                    () => new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
-                  )
+                  Effect.mapError(() => new PostgreSqlInvalidHandle({ reason: "inactive-handle" }))
                 )
+
                 // The application query checks its handle; this guard also closes the
                 // inner port when its callback exits, even if the outer handle is live.
                 const scoped = Operators.makeOperatorsWithQuery(
                   assertActive.pipe(
                     Effect.as<TransactionQuery>({
-                      query: (text, values) =>
-                        Effect.flatMap(assertActive, () => query.query(text, values))
+                      query: (text, values) => Effect.flatMap(assertActive, () => query.query(text, values))
                     })
                   ),
                   jobs,
                   payloads,
                   budget
                 )
+
                 return body(tx).pipe(
                   Effect.provide(
                     Context.make(JobEnqueue, transactionProducer(tx)).pipe(
@@ -410,8 +394,7 @@ export const make = (options: Options) =>
             : adapter.ambient.pipe(
                 Effect.flatMap((query) =>
                   withJoinedTransaction(
-                    (prepared) =>
-                      insertOrCompare(query, jobs, payloads, prepared, budget),
+                    (prepared) => insertOrCompare(query, jobs, payloads, prepared, budget),
                     (tx) =>
                       body(tx).pipe(
                         Effect.provide(

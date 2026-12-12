@@ -1,6 +1,6 @@
+import type { Server } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import type { Server } from "node:http"
 
 export interface FixtureSocket {
   send: (data: string) => void

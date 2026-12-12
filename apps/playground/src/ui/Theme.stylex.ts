@@ -1,5 +1,5 @@
-import * as stylex from "@stylexjs/stylex"
 import type { JobSummary } from "@effect-jobs/playground-contracts/Jobs"
+import * as stylex from "@stylexjs/stylex"
 
 export const stateOrder = [
   "Completed",

@@ -7,23 +7,19 @@ import { releaseImports } from "../../scripts/release-imports.mjs"
 
 const root = resolve(import.meta.dirname, "../..")
 
-test("obsolete registry/consumer/plan concepts are not public package subpaths", async () => {
+void test("obsolete registry/consumer/plan concepts are not public package subpaths", async () => {
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-  for (const name of [
-    "JobRegistry",
-    "JobConsumer",
-    "JobPlan",
-    "JobWorkerRuntime",
-    "PollingJobWorker"
-  ]) {
+
+  for (const name of ["JobRegistry", "JobConsumer", "JobPlan", "JobWorkerRuntime", "PollingJobWorker"]) {
     assert.equal(Object.hasOwn(manifest.exports, `./${name}`), false)
+
     await assert.rejects(import(`effect-jobs/${name}`), {
       code: "ERR_PACKAGE_PATH_NOT_EXPORTED"
     })
   }
 })
 
-test("archive graph ignores comments and literal prose, and parses import syntax", () => {
+void test("archive graph ignores comments and literal prose, and parses import syntax", () => {
   const result = releaseImports([
     {
       filename: "Job.js",
@@ -53,8 +49,9 @@ export { Job as Other } from "actual-export"
 `
     }
   ])
+
   assert.deepEqual(
-    result.map(({ imports }) => imports),
+    result.map((entry) => entry.imports),
     [
       [
         "effect",
@@ -70,22 +67,26 @@ export { Job as Other } from "actual-export"
   )
 })
 
-test("release guard still rejects actual disallowed imports", () => {
+void test("release guard still rejects actual disallowed imports", () => {
   const scratch = join(root, ".toolchain")
   mkdirSync(scratch, { recursive: true })
   const directory = mkdtempSync(join(scratch, "release-import-regression-"))
+
   try {
     const packageDirectory = join(directory, "package")
     mkdirSync(join(packageDirectory, "dist"), { recursive: true })
     const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
     writeFileSync(join(packageDirectory, "package.json"), JSON.stringify(manifest))
+
     for (const target of Object.values(manifest.exports)) {
       for (const filename of Object.values(target)) {
         mkdirSync(resolve(packageDirectory, filename, ".."), { recursive: true })
         writeFileSync(join(packageDirectory, filename), "export {}\n")
       }
     }
+
     const archive = join(directory, "fixture.tgz")
+
     for (const source of [
       'import "effect-jobs/Job"',
       'export * from "not-allowed"',
@@ -96,6 +97,7 @@ test("release guard still rejects actual disallowed imports", () => {
     ]) {
       const filename = source.includes("type T") ? "Job.d.ts" : "Job.js"
       writeFileSync(join(packageDirectory, "dist", filename), source)
+
       execFileSync(
         "tar",
         [
@@ -110,19 +112,23 @@ test("release guard still rejects actual disallowed imports", () => {
         ],
         { timeout: 60000 }
       )
+
       const result = spawnSync("node", ["scripts/check-release.mjs"], {
         cwd: root,
         env: { ...process.env, EFFECT_JOBS_ARCHIVE: archive },
         encoding: "utf8",
         timeout: 60000
       })
+
       assert.equal(result.status, 1)
+
       assert.match(
         result.stderr,
         source.includes("./missing.js")
           ? /Missing relative import \.\/missing\.js/
           : /Unexpected dependency (effect-jobs\/Job|not-allowed)/
       )
+
       writeFileSync(join(packageDirectory, "dist", filename), "export {}\n")
     }
   } finally {
