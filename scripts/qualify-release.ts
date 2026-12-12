@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { readFileSync, writeFileSync } from "node:fs"
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import manifest from "../package.json" with { type: "json" }
 import * as Visible from "../tests/docs/readme/Visible.ts"
@@ -82,22 +82,15 @@ console.log("all non-Drizzle public imports without optional peers: zero import 
 `
 )
 
-const smoke = readFileSync(join(root, "tests/core/codec/portable-smoke.mjs"), "utf8").replace(
+const smoke = readFileSync(join(root, "tests/core/codec/portable-smoke.ts"), "utf8").replace(
   /"\.\.\/\.\.\/\.\.\/dist\/([^"/]+)\.js"/g,
   '"effect-jobs/$1"'
 )
 
-writeFileSync(join(consumer, "codec.mjs"), smoke)
-
-writeFileSync(
-  join(consumer, "testing.mjs"),
-  readFileSync(join(root, "tests/qualification/release/Testing.mjs"))
-)
-
-writeFileSync(
-  join(consumer, "worker.mjs"),
-  readFileSync(join(root, "tests/qualification/release/Worker.mjs"))
-)
+assert(!smoke.includes("../../../dist/"), "Unmapped source checkout import in installed codec smoke")
+writeFileSync(join(consumer, "codec.ts"), smoke)
+copyFileSync(join(root, "tests/qualification/release/Testing.ts"), join(consumer, "testing.ts"))
+copyFileSync(join(root, "tests/qualification/release/Worker.ts"), join(consumer, "worker.ts"))
 
 const readme = readFileSync(join(root, "README.md"), "utf8")
 const definition = Visible.fences(readme).find((block) => block[1] === "ts")?.[2]
@@ -118,11 +111,13 @@ writeFileSync(
       moduleResolution: "NodeNext",
       strict: true,
       exactOptionalPropertyTypes: true,
+      noUncheckedIndexedAccess: true,
+      verbatimModuleSyntax: true,
       skipLibCheck: false,
       noEmit: true,
       types: ["node"]
     },
-    include: ["*.mts"]
+    include: ["*.mts", "*.ts"]
   })
 )
 
@@ -130,9 +125,9 @@ run("docs-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.js
 
 for (const runtime of ["node", "bun"]) {
   run(`${runtime}-inert`, runtime, ["inert.mjs"])
-  run(`${runtime}-codec`, runtime, ["codec.mjs"])
-  run(`${runtime}-testing`, runtime, ["testing.mjs"])
-  run(`${runtime}-worker`, runtime, ["worker.mjs"])
+  run(`${runtime}-codec`, runtime, ["codec.ts"])
+  run(`${runtime}-testing`, runtime, ["testing.ts"])
+  run(`${runtime}-worker`, runtime, ["worker.ts"])
 }
 
 writeFileSync(

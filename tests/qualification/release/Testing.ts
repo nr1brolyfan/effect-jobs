@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { DateTime, Effect, Layer, Schema } from "effect"
 import * as Job from "effect-jobs/Job"
 import * as JobApi from "effect-jobs/JobApi"
+import type { HandlerInput } from "effect-jobs/JobContract"
 import * as Group from "effect-jobs/JobGroup"
 import * as Producer from "effect-jobs/JobProducer"
 import * as Queue from "effect-jobs/JobQueue"
@@ -26,6 +27,7 @@ await Effect.runPromise(
 
     const captures = yield* Testing.enqueuedOf(job)
     assert.equal(captures.length, 1)
+    assert(captures[0])
     assert.equal(captures[0].jobId, result.jobId)
     assert.equal(DateTime.toEpochMillis(captures[0].payload), DateTime.toEpochMillis(payload))
   }).pipe(Effect.provide(Testing.layer))
@@ -43,7 +45,7 @@ await Effect.runPromise(
 
     const group = yield* Group.make("installed", { receipt: job })
     const api = yield* JobApi.make("testing").pipe(JobApi.addGroup(group))
-    const seen = []
+    const seen: Array<HandlerInput<string>> = []
 
     const worker = yield* Worker.make(api, { queues: [{ queue }] }).pipe(
       Effect.provide(
@@ -67,10 +69,11 @@ await Effect.runPromise(
     })
 
     assert.equal((yield* drain).claimed, 0)
-    assert.deepEqual(seen, [])
+    assert.equal(seen.length, 0)
     yield* TestClock.adjust("1 second")
     assert.deepEqual(yield* drain, { _tag: "Idle", claimed: 1, recovered: 0 })
     assert.equal(seen.length, 1)
+    assert(seen[0])
     assert.equal(seen[0].payload, "sample")
     assert.equal(seen[0].context.jobId, enqueued.jobId)
     assert.equal((yield* drain).claimed, 0)

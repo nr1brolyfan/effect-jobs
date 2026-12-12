@@ -30,7 +30,7 @@ const group = Effect.runSync(Group.make("installed", { neutral: definition }))
 const catalog = { queue: queue.name, name: definition.name, version: definition.version }
 const limits = { maxJobs: 1, recoveryLimit: 1 }
 const policy = Policy.defaultPolicy
-const spans = []
+const spans: Tracer.NativeSpan[] = []
 
 const tracer = Tracer.make({
   span(options) {
@@ -41,7 +41,7 @@ const tracer = Tracer.make({
   }
 })
 
-const tokens = []
+const tokens: string[] = []
 let claims = 0
 let finalized = false
 let executions = 0
@@ -56,7 +56,7 @@ await Effect.runPromise(
       const snapshot = Result.getOrThrow(
         Lifecycle.claim(
           {
-            jobId: Schema.decodeSync(JobId)("PRIVATE_INSTALLED_JOB"),
+            jobId: JobId.make("PRIVATE_INSTALLED_JOB"),
             policy,
             state: "Pending",
             availableAt: 100000,
@@ -88,8 +88,7 @@ await Effect.runPromise(
         encoded
       }
 
-      /** @type {import("effect-jobs/JobStore").JobStoreService} */
-      const store = {
+      const store: Store.JobStoreService = {
         claim: (request) =>
           Effect.sync(() => {
             tokens.push(request.leaseToken)
@@ -176,6 +175,8 @@ await Effect.runPromise(
       }
 
       const claimSpan = spans.find((span) => span.name === "effect-jobs.claim")
+      assert(claimSpan)
+      assert.equal(claimSpan.status._tag, "Ended")
       assert.deepEqual(claimSpan.status.exit, Exit.succeed(undefined))
     }).pipe(
       Effect.provide(Layer.mergeAll(TestClock.layer(), Logger.layer([]))),

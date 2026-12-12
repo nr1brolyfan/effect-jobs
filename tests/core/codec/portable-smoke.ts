@@ -1,6 +1,6 @@
 // Direct built-module qualification, NOT an installed/public-subpath test.
-// Run after build: node tests/core/codec/portable-smoke.mjs
-//                  bun tests/core/codec/portable-smoke.mjs
+// Run after build: node tests/core/codec/portable-smoke.ts
+//                  bun tests/core/codec/portable-smoke.ts
 import assert from "node:assert/strict"
 import { Effect, Schema } from "effect"
 import { JobPayloadCodecError } from "../../../dist/JobContract.js"
@@ -20,7 +20,7 @@ const Payload = Schema.Union([
   })
 ])
 
-const input = {
+const input: typeof Payload.Type = {
   kind: "secret",
   value: { ciphertext: "one", fingerprint: "stable" },
   amount: 1.5
