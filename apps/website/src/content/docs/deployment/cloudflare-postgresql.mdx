@@ -67,6 +67,8 @@ return HttpServerResponse.jsonUnsafe(result)
 
 ## Wake path
 
+For [repeatable jobs](/docs/execution/repeatable-jobs), use an Alchemy Cron Trigger to call the PostgreSQL scheduler on a bounded invocation. The coordinator's ordinary queue hints do not include future schedule cursors.
+
 `src/Coordinator.ts` gives each callback a scoped invocation. It drains a finite batch and observes the database for the next due job or expired lease. If the post-commit signal is lost, the repair wake can still pick up committed work. An unconfirmed PostgreSQL commit is a separate problem: reconcile the operation receipt before attempting another write.
 
 ## Keep the API Worker small

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import {
   Cause,
   Context,
+  DateTime,
   Duration,
   Effect,
   Exit,
@@ -104,6 +105,69 @@ describe.skipIf(resource === undefined || configFile === undefined)(
             )
             const empty = [{ jobs: 0, payloads: 0 }]
             const written = [{ jobs: 1, payloads: 1 }]
+
+            for (const statement of Tables.repeatableMigration(mapping).split(";")) {
+              if (statement.trim()) {
+                yield* client.unsafe(statement)
+              }
+            }
+            const scheduler = yield* Jobs.makeRepeatable(jobsOptions).pipe(
+              Effect.provideService(PostgreSqlApplication, native)
+            )
+            const status = yield* scheduler.register(
+              producer,
+              {
+                key: "daily",
+                revision: 1,
+                every: Duration.days(1),
+                firstAt: DateTime.makeUnsafe(1)
+              },
+              { slot: "write", payload: "scheduled" }
+            )
+            const rejected = yield* client.withTransaction(
+              Effect.flip(scheduler.cancel(status))
+            )
+            expect(rejected).toMatchObject({
+              reason: "active-transaction",
+              commitKnowledge: "NotCommitted"
+            })
+            yield* client.unsafe(
+              `ALTER TABLE ${schema}.${Tables.repeatableTableName(mapping)} ADD CHECK (next_at=1)`
+            )
+            expect(yield* scheduler.tick({ limit: 1 })).toMatchObject([
+              { _tag: "Failed", error: { commitKnowledge: "NotCommitted" } }
+            ])
+            // The real cursor UPDATE fails. Simulate losing the rollback reply too.
+            const rollbackFailure = Cause.fail(
+              new SqlError({
+                reason: new ConnectionError({
+                  cause: "lost rollback",
+                  operation: "rollback"
+                })
+              })
+            )
+            const lostRollback = Native.make({
+              client: {
+                ...client,
+                withTransaction: (body) =>
+                  client
+                    .withTransaction(body)
+                    .pipe(
+                      Effect.catchCause((cause) =>
+                        Effect.failCause(Cause.combine(cause, rollbackFailure))
+                      )
+                    )
+              },
+              operationTimeout: Duration.seconds(2)
+            })
+            const uncertain = yield* Jobs.makeRepeatable(jobsOptions).pipe(
+              Effect.provideService(PostgreSqlApplication, lostRollback)
+            )
+            expect(yield* uncertain.tick({ limit: 1 })).toMatchObject([
+              { _tag: "Failed", error: { commitKnowledge: "Unknown" } }
+            ])
+            expect(yield* count).toEqual(empty)
+            expect((yield* scheduler.cancel(status)).state).toBe("Cancelled")
 
             let calls = 0
             const rejectedCommit = yield* Effect.exit(

@@ -184,6 +184,71 @@ const claim = async (host, request) => {
   return result.claim
 }
 const recover = (host, queue, limit) => host.call("/recover", { queue, limit })
+test("repeatable: bounded SQLite reads and durable rotation across 5000 due keys", () =>
+  withStore(async (host) => {
+    const first = await host.call("/repeat", "backlog")
+    assert.equal(first.key, "bad0001")
+    assert.equal(first.outcome, "Failed")
+    await host.restart()
+    const next = await host.call("/repeat", "resume")
+    assert.equal(next.key, "bad0002")
+    const tail = await host.call("/repeat", "tail")
+    assert.equal(tail.key, "bad5000")
+    const wrapped = await host.call("/repeat", "resume")
+    assert.equal(wrapped.key, first.key)
+    for (const page of [first, next, tail, wrapped]) {
+      console.log(page.key, "rowsRead", page.reads)
+      assert.ok(page.reads > 0 && page.reads < 100, `rowsRead: ${page.reads}`)
+    }
+  }))
+test("repeatable: calendar registration survives workerd restart in the named zone", () =>
+  withStore(async (host) => {
+    const before = (await host.state()).now
+    const first = await host.call("/repeat", "calendar")
+    assert.ok(Date.parse(first.nextAt) > before)
+    const local = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Warsaw",
+      hour: "2-digit",
+      minute: "2-digit"
+    })
+    assert.equal(local.format(Date.parse(first.nextAt)), "09:00")
+    await host.restart()
+    assert.deepEqual(await host.call("/repeat", "calendar"), first)
+  }))
+test("repeatable: concurrent wakeups across a restart publish one claimable job", () =>
+  withStore(async (host) => {
+    const registered = await host.call("/repeat", "register")
+    await host.restart()
+    const results = (
+      await Promise.all([host.call("/repeat", "tick"), host.call("/repeat", "tick")])
+    ).flat()
+    const published = results.filter((item) => item._tag === "Enqueued")
+    assert.equal(published.length, 1)
+    assert.equal(published[0].scheduledFor, registered.nextAt)
+    const claimed = await claim(host, requestFor())
+    assert.equal(claimed.ownership.jobId, published[0].jobId)
+    assert.equal(
+      claimed.prepared.producer.operationId,
+      `repeat:invoice:1:${Date.parse(registered.nextAt)}`
+    )
+    assert.equal((await host.call("/repeat", "cancel")).state, "Cancelled")
+    await host.restart()
+    assert.deepEqual(await host.call("/repeat", "tick"), [])
+  }))
+
+test("repeatable: fenced rollback, lost publication sync and restart", () =>
+  withStore(async (host) => {
+    await host.call("/repeat", "register")
+    const [rejected] = await host.call("/repeat", "rollback")
+    assert.equal(rejected._tag, "Failed")
+    assert.equal((await host.state()).rows.length, 0)
+    const [lost] = await host.call("/repeat", "lose")
+    assert.equal(lost._tag, "Failed")
+    assert.equal(lost.error.commitKnowledge, "Unknown")
+    await host.restart()
+    assert.deepEqual(await host.call("/repeat", "tick"), [])
+    assert.equal((await host.state()).rows.length, 1)
+  }))
 const finalization = (claimed, command = { _tag: "Complete" }) => ({
   ownership: claimed.ownership,
   before: claimed.snapshot,

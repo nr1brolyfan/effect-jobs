@@ -3,6 +3,7 @@
  */
 import { Data } from "effect"
 import { createHash } from "node:crypto"
+import { maximumMillis } from "../JobPolicy.js"
 
 /**
  * Thrown for invalid table configuration or returned for invalid storage budget.
@@ -85,6 +86,32 @@ export const relations = (mapping: Tables) => {
  */
 export const indexPrefix = (mapping: Tables): string =>
   `${mapping.jobsTable.slice(0, 32)}_${createHash("sha256").update(mapping.jobsTable).digest("hex").slice(0, 16)}`
+
+/** Name of the optional schedule relation. Independent of ordinary job retention. */
+export const repeatableTableName = (mapping: Tables): string => {
+  const checked = tables(mapping)
+  const name = `${indexPrefix(checked)}_repeat`
+  if (name === checked.jobsTable || name === checked.payloadsTable) {
+    throw new PostgreSqlConfigurationError({ field: "jobsTable" })
+  }
+  return name
+}
+
+/** Add repeatable jobs to an ordinary mapping. Run once in an application migration. */
+export const repeatableMigration = (mapping: Tables = tables()): string => {
+  const name = repeatableTableName(mapping)
+  const relation = `"${mapping.schema}"."${name}"`
+  return `CREATE TABLE ${relation} (
+    key text COLLATE "C" PRIMARY KEY CHECK (key ~ '^[a-z][a-z0-9.-]{0,127}$'),
+    revision integer NOT NULL CHECK (revision > 0),
+    definition text,
+    next_at bigint CHECK (next_at BETWEEN 1 AND ${maximumMillis}),
+    turn bigint NOT NULL DEFAULT 0,
+    CHECK (definition IS NOT NULL OR next_at IS NULL)
+  );
+  CREATE INDEX "${name}_due" ON ${relation}(next_at,key) WHERE next_at IS NOT NULL;
+  CREATE INDEX "${name}_turn" ON ${relation}(turn);`
+}
 const lineagePresence = `(original_source_job_id IS NULL AND source_job_id IS NULL AND redrive_kind IS NULL)
     OR (original_source_job_id IS NOT NULL AND redrive_kind IS NOT NULL)`
 const lineageConstraints = (

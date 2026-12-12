@@ -135,6 +135,22 @@ export declare const make: (
 ) => Effect.Effect<Service, PostgreSqlConfigurationError, PostgreSqlApplication>
 ```
 
+## makeRepeatable
+
+Explicit scheduler for an ordinary jobs mapping with repeatableMigration applied. No loop or DDL.
+
+```ts title="Type declaration"
+export declare const makeRepeatable: (
+  options: Schema.TableOptions & {
+    readonly operationResponseBudget: Duration.Duration
+  }
+) => Effect.Effect<
+  Service,
+  Schema.PostgreSqlConfigurationError | JobRepeatError,
+  PostgreSqlApplication
+>
+```
+
 ## Options
 
 Storage mapping and its single positive operation response budget.

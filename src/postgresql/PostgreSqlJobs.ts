@@ -38,6 +38,7 @@ import { durationMillis } from "../internal/policy/Retry.js"
 import * as Storage from "../JobStorage.js"
 import * as Schedule from "../JobSchedule.js"
 import { makeSchedule } from "./internal/Schedule.js"
+export { makeRepeatable } from "./internal/Repeatable.js"
 import {
   captureSettings,
   makeAttemptHistory,

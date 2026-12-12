@@ -102,6 +102,10 @@
       {
         "title": "JobSchedule",
         "href": "/docs/reference/modules/job-schedule"
+      },
+      {
+        "title": "JobRepeat",
+        "href": "/docs/reference/modules/job-repeat"
       }
     ]
   },

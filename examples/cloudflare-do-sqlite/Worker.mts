@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { Data, Duration, Effect, Layer, Schema } from "effect"
+import { Data, DateTime, Duration, Effect, Layer, Schema } from "effect"
 import * as Sqlite from "effect-jobs/DurableObjectSqlite"
 import * as Job from "effect-jobs/Job"
 import * as JobApi from "effect-jobs/JobApi"
@@ -29,16 +29,20 @@ const decodeCommand = Schema.decodeUnknownEffect(
 
 class InjectedRollback extends Data.TaggedError("InjectedRollback")<{}> {}
 
-const { api, group, producer, queue } = Effect.runSync(
+const { api, group, producer, reports, queue } = Effect.runSync(
   Effect.gen(function* () {
     const queue = yield* JobQueue.make("invoices")
     const record = yield* Job.make({ name: "invoice.record", payload: Invoice })
     const producer = yield* JobProducer.make("invoice.issue").pipe(
       JobProducer.withSlot("record", record, { queue })
     )
-    const group = yield* JobGroup.make("invoices", { record })
+    const snapshot = yield* Job.make({ name: "invoice.snapshot", payload: Schema.String })
+    const reports = yield* JobProducer.make("invoice.audit").pipe(
+      JobProducer.withSlot("snapshot", snapshot, { queue })
+    )
+    const group = yield* JobGroup.make("invoices", { record, snapshot })
     const api = yield* JobApi.make("invoice-example").pipe(JobApi.addGroup(group))
-    return { api, group, producer, queue }
+    return { api, group, producer, reports, queue }
   })
 )
 
@@ -48,7 +52,13 @@ export class InvoiceJobs extends DurableObject<Bindings> {
     // The application runs its migrations on the target object's own storage.
     ctx.storage.transactionSync(() => {
       ctx.storage.sql.exec(Sqlite.ddl)
+      ctx.storage.sql.exec(Sqlite.repeatableDdl)
       ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS invoice_snapshots (
+          jobId TEXT PRIMARY KEY NOT NULL,
+          label TEXT NOT NULL,
+          invoiceCount INTEGER NOT NULL
+        ) STRICT;
         CREATE TABLE IF NOT EXISTS invoices (
           operationId TEXT PRIMARY KEY NOT NULL,
           invoiceId TEXT NOT NULL,
@@ -104,20 +114,83 @@ export class InvoiceJobs extends DurableObject<Bindings> {
     )
   }
 
+  private scheduler() {
+    return Sqlite.makeRepeatable(this.ctx.storage, {
+      operationResponseBudget: Duration.millis(responseBudgetMillis)
+    })
+  }
+
+  // Deployment/setup only. Obsolete definitions must not block a wake.
+  setup() {
+    return Effect.runPromise(
+      this.scheduler().pipe(
+        Effect.flatMap((schedule) =>
+          schedule.register(
+            reports,
+            {
+              key: "daily-count",
+              revision: 1,
+              every: Duration.days(1),
+              firstAt: DateTime.makeUnsafe("2026-01-01T09:00:00Z")
+            },
+            { slot: "snapshot", payload: "daily" }
+          )
+        ),
+        Effect.asVoid
+      )
+    )
+  }
+
+  wake() {
+    const storage = this.ctx.storage
+    const drain = this.drain()
+    const scheduler = this.scheduler()
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const schedule = yield* scheduler
+        const outcomes = yield* schedule.tick({ limit: 4 })
+        // Drain even on an empty tick: the last invocation could have stopped after commit.
+        const result = yield* drain
+        const failed = outcomes.find((item) => item._tag === "Failed")
+        if (failed) {
+          return yield* failed.error
+        }
+        return {
+          claimed: result.claimed,
+          snapshots: storage.sql
+            .exec(
+              "SELECT label,invoiceCount FROM invoice_snapshots ORDER BY rowid DESC LIMIT 2"
+            )
+            .toArray()
+        }
+      })
+    )
+  }
+
   private drain() {
     const storage = this.ctx.storage
     const handlers = JobGroup.handlers(group, (builder) =>
       Effect.succeed(
-        builder.handle("record", (input) =>
-          Effect.sync(() => {
-            storage.sql.exec(
-              "INSERT INTO recorded_invoices VALUES (?, ?, ?) ON CONFLICT(jobId) DO NOTHING",
-              input.context.jobId,
-              input.payload.invoiceId,
-              input.payload.amountCents
-            )
-          })
-        )
+        builder
+          .handle("record", (input) =>
+            Effect.sync(() => {
+              storage.sql.exec(
+                "INSERT INTO recorded_invoices VALUES (?, ?, ?) ON CONFLICT(jobId) DO NOTHING",
+                input.context.jobId,
+                input.payload.invoiceId,
+                input.payload.amountCents
+              )
+            })
+          )
+          .handle("snapshot", (input) =>
+            Effect.sync(() => {
+              storage.sql.exec(
+                "INSERT OR IGNORE INTO invoice_snapshots SELECT ?, ?, count(*) FROM invoices",
+                input.context.jobId,
+                input.payload
+              )
+            })
+          )
       )
     )
     const jobs = JobStorage.layer({
@@ -181,6 +254,19 @@ export class InvoiceJobs extends DurableObject<Bindings> {
 }
 
 export default {
-  fetch: (request: Request, env: Bindings) =>
-    env.INVOICES.getByName("invoice-example").fetch(request)
+  async scheduled(_controller: ScheduledController, env: Bindings) {
+    await env.INVOICES.getByName("invoice-example").wake()
+  },
+  async fetch(request: Request, env: Bindings) {
+    const invoices = env.INVOICES.getByName("invoice-example")
+    // Local qualification only. Do not expose schedule controls publicly.
+    if (request.method === "POST" && new URL(request.url).pathname === "/setup") {
+      await invoices.setup()
+      return Response.json({ registered: true })
+    }
+    if (request.method === "POST" && new URL(request.url).pathname === "/tick") {
+      return Response.json(await invoices.wake())
+    }
+    return invoices.fetch(request)
+  }
 }

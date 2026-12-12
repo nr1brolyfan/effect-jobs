@@ -4,6 +4,7 @@ export const assertComplete = (result, root) => {
   assert.equal(result.success, true)
   const expected = [
     "tests/postgresql/Jobs.test.ts",
+    "tests/postgresql/Repeat.test.ts",
     "tests/postgresql/CreationTime.test.ts",
     "tests/postgresql/AttemptHistory.test.ts",
     "tests/postgresql/Flow.test.ts",

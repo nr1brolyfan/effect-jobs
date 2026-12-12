@@ -1,4 +1,5 @@
-import { Context, Effect, Schema } from "effect"
+import { Context, Duration, Effect, Schema } from "effect"
+import type * as Repeat from "../../src/JobRepeat.js"
 import * as Job from "../../src/Job.js"
 import * as Queue from "../../src/JobQueue.js"
 import * as Policy from "../../src/JobPolicy.js"
@@ -49,6 +50,33 @@ const services: Effect.Effect<
 type Assert<T extends true> = T
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+declare const scheduler: Repeat.Service
+const rule = { key: "invoices", revision: 1, every: Duration.hours(1) }
+const registration = scheduler.register(producer, rule, {
+  slot: "generate",
+  payload: { total: 42 }
+})
+export type RegistrationNeedsEncoding = Assert<
+  Equal<Effect.Services<typeof registration>, Encoding>
+>
+const wrongRepeatPayload = scheduler.register(producer, rule, {
+  slot: "generate",
+  // @ts-expect-error generation and delivery payloads are not interchangeable
+  payload: { recipient: "other" }
+})
+const ownedId = scheduler.register(producer, rule, {
+  slot: "dynamic",
+  payload: "ok",
+  // @ts-expect-error the operation ID is assigned by the schedule
+  operationId: "mine"
+})
+const wrongRepeatRoute = scheduler.register(producer, rule, {
+  slot: "dynamic",
+  payload: "ok",
+  // @ts-expect-error fixed queue is not selectable
+  queue: "billing"
+})
+void [wrongRepeatPayload, ownedId, wrongRepeatRoute]
 export type EncodingIsPreserved = Assert<
   Equal<Effect.Services<typeof bound>, Encoding | JobEnqueue>
 >

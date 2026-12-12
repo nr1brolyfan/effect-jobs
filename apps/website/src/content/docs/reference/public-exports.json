@@ -131,7 +131,7 @@
   {
     "subpath": "effect-jobs/JobProducer",
     "filename": "src/JobProducer.ts",
-    "sha256": "cd16c367ef0499127a44bb995b4e62ede7e92b49ecc1f482aec90c805b646b4f",
+    "sha256": "dbc4a2b4d033c12396409536a42b020c7838afed15351e0386b927e8bf53427c",
     "symbols": [
       {
         "name": "Binding",
@@ -1120,6 +1120,67 @@
     ]
   },
   {
+    "subpath": "effect-jobs/JobRepeat",
+    "filename": "src/JobRepeat.ts",
+    "sha256": "b0ec3a9a8b9fac160f64aa63666a78ac7fbf5139e04a1edb42c8f1e2c2c5c87c",
+    "symbols": [
+      {
+        "name": "Identity",
+        "kind": "type",
+        "category": "contract",
+        "description": "One store-wide key. Increase revision to replace a definition or resume after cancellation."
+      },
+      {
+        "name": "JobRepeat",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Optional service for applications that inject a scheduler through a Layer."
+      },
+      {
+        "name": "JobRepeatError",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "A missing acknowledgement is not proof of rollback. Observe durable state before retrying."
+      },
+      {
+        "name": "occurrence",
+        "kind": "value",
+        "category": "contract",
+        "description": "Read the nominal slot from a handler's producer operation ID. This is metadata,\nnot proof of origin: reserve `repeat:` for the scheduler on participating producers."
+      },
+      {
+        "name": "Options",
+        "kind": "type",
+        "category": "contract",
+        "description": "Intervals default to one period after registration. Five-field Effect cron defaults to UTC."
+      },
+      {
+        "name": "Outcome",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Each selected key settles independently. Superseded candidates enqueue nothing.\nConstructors and matchers for one bounded sweep."
+      },
+      {
+        "name": "Service",
+        "kind": "type",
+        "category": "contract",
+        "description": "Configure once per store or invocation. No operation starts a background task."
+      },
+      {
+        "name": "Status",
+        "kind": "type",
+        "category": "contract",
+        "description": "Schedule metadata only. No encoded payloads, private keys or provider diagnostics."
+      },
+      {
+        "name": "Template",
+        "kind": "type",
+        "category": "contract",
+        "description": "Slot, route, payload and optional policy. The scheduler owns identity and availability."
+      }
+    ]
+  },
+  {
     "subpath": "effect-jobs/JobLifecycle",
     "filename": "src/JobLifecycle.ts",
     "sha256": "f6a21783cd0f3809cac9c22326050caa3a00fd1fed731584712fefca9c9399a2",
@@ -1413,7 +1474,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlJobs",
     "filename": "src/postgresql/PostgreSqlJobs.ts",
-    "sha256": "87690980ce0f3e18246605a440160722ad99b4d42717389630913d1af27f8cf0",
+    "sha256": "2868429b8418485e4f909a08726ba2b9c12ae0579dcffa712bfb0cf261e40f81",
     "symbols": [
       {
         "name": "AttemptHistoryCapture",
@@ -1462,6 +1523,12 @@
         "kind": "value",
         "category": "constructors",
         "description": "Captures PostgreSqlApplication and validates mapping/budget. Fails with\nPostgreSqlConfigurationError; performs no borrowing, readiness SQL, DDL,\nworker startup or pool shutdown. Invoke jobs.ready explicitly before use."
+      },
+      {
+        "name": "makeRepeatable",
+        "kind": "value",
+        "category": "contract",
+        "description": "Explicit scheduler for an ordinary jobs mapping with repeatableMigration applied. No loop or DDL."
       },
       {
         "name": "Options",
@@ -1628,7 +1695,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlSchema",
     "filename": "src/postgresql/PostgreSqlSchema.ts",
-    "sha256": "ad98cdbb8c41f7a68339dd1608706daf1f2455c28610311ab575b7faae7e293c",
+    "sha256": "389a0515c3acebc44a4c2e233eab835e1ea9688607be1c08224464ae0412acf7",
     "symbols": [
       {
         "name": "attemptHistoryMigration",
@@ -1685,6 +1752,18 @@
         "description": "Returns quoted qualified relation names after validating the mapping.\nNever interpolate producer or catalog values as identifiers."
       },
       {
+        "name": "repeatableMigration",
+        "kind": "value",
+        "category": "contract",
+        "description": "Add repeatable jobs to an ordinary mapping. Run once in an application migration."
+      },
+      {
+        "name": "repeatableTableName",
+        "kind": "value",
+        "category": "contract",
+        "description": "Name of the optional schedule relation. Independent of ordinary job retention."
+      },
+      {
         "name": "TableOptions",
         "kind": "type",
         "category": "models",
@@ -1738,7 +1817,7 @@
   {
     "subpath": "effect-jobs/DurableObjectSqlite",
     "filename": "src/cloudflare/DurableObjectSqlite.ts",
-    "sha256": "f109d0aae84713b76f4ec5ead666c9bd1d9868e580235d9ed0dd3133390c700f",
+    "sha256": "5bfc78275747cad279e8c9d0909ffebf1b6da3942449b5bc1b343610196dcbf2",
     "symbols": [
       {
         "name": "ddl",
@@ -1747,10 +1826,22 @@
         "description": "SQLite DDL for application-owned migrations. Importing the module runs no SQL."
       },
       {
+        "name": "makeRepeatable",
+        "kind": "value",
+        "category": "contract",
+        "description": "Same-object scheduler. Owns transactionSync and awaits sync before acknowledging writes."
+      },
+      {
         "name": "makeStore",
         "kind": "value",
         "category": "contract",
         "description": "Adapt one object's storage for ordinary jobs. Construction runs no SQL."
+      },
+      {
+        "name": "repeatableDdl",
+        "kind": "value",
+        "category": "contract",
+        "description": "Apply alongside the ordinary jobs DDL inside each participating object."
       },
       {
         "name": "SqliteStoreUnavailable",

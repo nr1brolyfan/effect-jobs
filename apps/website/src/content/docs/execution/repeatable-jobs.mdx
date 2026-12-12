@@ -1,0 +1,170 @@
+---
+title: Repeatable jobs
+description: Schedule ordinary jobs on a fixed grid or local calendar. Wake the same durable scheduler from a VPS or a Cloudflare Worker.
+---
+
+import CodeExample from "../../../components/docs/CodeExample.astro"
+
+The west warehouse updates stock every 15 minutes. Its last refresh was at
+09:00. Your server restarts at 09:47. The next `tick` produces **one job for
+09:45** and leaves 10:00 due next. It skips 09:15 and 09:30. Neither the
+restart nor a slow handler moves the grid.
+
+There are three independent actions:
+
+1. **Register** a producer slot, payload and cadence in durable storage.
+2. **Wake** the scheduler and call `tick` to enqueue due work.
+3. **Run** an ordinary worker for that queue. Its retries, leases and recovery apply to each occurrence separately.
+
+Use `availableAt` for a single delayed job and [retry policy](/docs/execution/retries)
+for another attempt at the _same_ job. Repeatable jobs can overlap: a new
+occurrence does not wait for the previous one to finish.
+
+## Register two schedules
+
+Both storage adapters expose the same [scheduler service](/docs/reference/modules/job-repeat).
+Here the producer defines the allowed queue and payload. The scheduler supplies
+the operation ID and availability for each occurrence.
+
+<CodeExample sourcePath="Repeats.ts" region="registration" />
+
+- `every` is a positive whole number of milliseconds expressed as an Effect
+  `Duration`. Omit `firstAt` to start one period after registration. Supply a
+  fixed UTC instant to align replicas to a known grid. A past anchor is eligible immediately.
+- `cron` uses five fields from Effect `Cron` and starts at the next match after
+  registration. The default zone is UTC. With `Europe/Warsaw`, 09:00 follows the
+  local calendar. A nonexistent 02:30 moves forward across the spring gap;
+  a repeated 02:30 uses the earlier instant. If two matches resolve to the
+  same instant, they produce one job. Use the same timezone data on all hosts.
+
+Registration runs the producer's payload codec. Storage keeps the encoded
+template, semantic projection, catalog and policy. A later wake needs no
+encoding services. Keep decryption keys available for the lifetime of the
+template **and** any outstanding jobs. Use a new revision to rotate the template.
+
+## Wake a bounded batch
+
+<CodeExample sourcePath="Repeats.ts" region="sweep" />
+
+`limit` is 1–500 schedules, not handler calls or a wall-clock deadline. All
+schedules in this store share the sweep, across queues. A failed page read or
+rotation fails `tick`. After selection, each key has a separate transaction:
+
+| Outcome    | What happened                                                                                                                                             |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Enqueued` | The job and next cursor committed together. `scheduledFor` is the nominal instant; `jobId` identifies the job.                                            |
+| `Skipped`  | The selected revision or cursor changed, or storage time no longer finds it due.                                                                          |
+| `Failed`   | Check `error.reason` and `error.commitKnowledge`. `Unknown` may mean both writes committed. Let a later tick read the cursor; never enqueue a substitute. |
+
+Two hosts may wake together. Each checks the revision and cursor under the
+same lock as the enqueue. An advanced cursor prevents another publication of
+that slot even after job cleanup. A failing key rotates behind its peers, so
+another schedule can progress even at `limit: 1`.
+
+The handler can read `JobRepeat.occurrence(input.context.producer.operationId)`
+from `effect-jobs/JobRepeat` for the key, revision and nominal time. Reserve the
+`repeat:` operation ID prefix on participating producers. This metadata is
+not authorization. [Make external effects idempotent](/docs/persistence/deduplication):
+the handler can run again after a crash.
+
+## Pick a wake source
+
+### VPS or container with PostgreSQL
+
+Apply the optional migration once on the same ordinary jobs mapping as your
+worker. Use its response budget and the application's scoped PostgreSQL client.
+No changes to existing job tables or the flow layout are required. Use a separate
+ordinary mapping for schedules, not a flow or mixed mapping.
+
+<CodeExample sourcePath="Repeats.ts" region="postgres" />
+
+Run `register(scheduler)` in a separate deployment step. A stale deployment
+then reports a revision conflict without stopping other schedules. Call scheduler
+operations outside application transactions: the PostgreSQL adapter needs
+its own transaction and rejects an active one before writing.
+
+Run this Effect as the process's supervised main task, or fork it in the
+application Scope and supervise the fiber. Its first sweep runs immediately.
+Shutdown interrupts the loop before closing the pool.
+
+<CodeExample sourcePath="Repeats.ts" region="vps" />
+
+Run [JobPolling](/docs/deployment/postgresql) for the `inventory` queue in
+the same service or another process. A scheduler replica can restart without
+transferring a timer or electing a leader.
+
+### Cloudflare Worker with PostgreSQL
+
+Use Alchemy to wake the Worker periodically. One Cron Trigger can service
+many durable schedules. The expression below controls **wake frequency**.
+The expressions in `register` control **when work is due**.
+
+```ts
+// Yield this Effect in the Alchemy Worker initializer.
+const registerWake = Cloudflare.Workers.cron("* * * * *", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const scheduler = yield* makeScheduler
+      yield* sweep(scheduler)
+      yield* drainInventory
+    }).pipe(Effect.provide(invocationLayer))
+  ).pipe(Effect.tapCause(() => Effect.logError("Inventory wake failed")))
+)
+```
+
+Provide `Cloudflare.Workers.CronEventSourceLive` to the initializer. Supply
+your [invocation-scoped Hyperdrive client](/docs/deployment/cloudflare-postgresql)
+and worker dependencies through `invocationLayer`. Register during deployment
+or an explicit setup invocation. `drainInventory` is your bounded worker
+drain; run it even on an empty page to pick up earlier commits and retries.
+If another service drains, keep its independent repair wake. Report callback
+failures in your application: the Alchemy Effect event source catches them.
+Keep batch size and operation timeouts within the invocation budget.
+
+### Cloudflare Worker with Durable Object SQLite
+
+Each object owns a different database. Send every wake for one schedule to
+the **same named object**. Apply `Sqlite.repeatableDdl` alongside `Sqlite.ddl`
+inside it, then use `yield* Sqlite.makeRepeatable(this.ctx.storage, {
+operationResponseBudget: Duration.millis(250) })`. The scheduler publishes
+inside `transactionSync` and awaits `storage.sync()` before reporting success.
+
+The [Alchemy invoice example](https://github.com/nr1brolyfan/effect-jobs/tree/main/examples/cloudflare-do-sqlite)
+uses an async Worker. Configure `crons: ["* * * * *"]` on `Cloudflare.Worker`
+and call `setup()` from a trusted deployment step. Forward `scheduled` to
+the object's `wake()` RPC. Its local test calls
+the same RPC twice without waiting for the platform clock.
+
+For finer timing, a single application-owned alarm can use `scheduler.observe`
+to compute `nextAt - observedAt` in storage time. Combine that delay with the
+worker's [availability and recovery hints](/docs/reference/modules/job-schedule).
+Arm a finite repair wake before doing work and recheck after registration or
+an earlier deadline. An empty queue does not mean an empty schedule. For many
+objects, the application must know which objects to wake.
+
+## Change or stop a schedule
+
+Keys are unique per store, start with a lowercase ASCII letter and contain
+up to 128 lowercase letters, digits, dots or hyphens. Revisions are integers
+from 1 through 2,147,483,647.
+
+```ts
+const stopWest = Effect.gen(function* () {
+  const current = yield* scheduler.inspect("stock.west")
+  if (current?.revision === 1 && current.state === "Active") {
+    yield* scheduler.cancel(current)
+  }
+})
+```
+
+Repeating an identical registration preserves the cursor and original bytes.
+Changing payload, policy, route or cadence at the same revision fails.
+Increase the revision to replace a definition. An unchanged cadence keeps
+the outstanding slot; a changed cadence starts a new grid. An older deployment
+cannot overwrite the newer revision.
+
+Removing a line of code does not cancel a schedule. `cancel` targets exactly
+the named revision, erases its template and leaves a `Cancelled` record to
+block stale registrations. Use a higher revision to restart it. Cancellation
+does not retract jobs already committed. `inspect` returns `null` for an
+unknown key and `Exhausted` when no next instant fits the supported time range.

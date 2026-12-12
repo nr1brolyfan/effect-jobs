@@ -49,6 +49,7 @@ The scenario starts a local Worker and exercises these requests, then shuts it d
 1. `POST /issue` with `{ "operationId": "commit", "payload": { "invoiceId": "sample-invoice", "amountCents": 4200 } }`. An independent `GET /inspect?operationId=commit` shows the invoice and its `Pending` job.
 2. `POST /drain`. A separate inspection shows `Completed` and one local delivery recording. The next drain returns `Idle`.
 3. Repeat `/issue` with a different operation ID and `failAfterWrites: true`. Inspection confirms neither the invoice nor its job was written. The prior operation stays intact.
+4. `POST /setup` registers the daily snapshot. `POST /tick` invokes the same `wake()` RPC as a scheduled Worker event. It publishes the latest daily invoice snapshot and drains it. A second wake before the next deadline leaves one snapshot. See [repeatable jobs](/docs/execution/repeatable-jobs) for the optional `repeatableDdl` and Alchemy Cron Trigger setup.
 
 On a hosted stack, keep the SQLite class export and binding on the intended Worker and verify the same behavior with an isolated object. Use an application-owned operation receipt if an invoice response can be lost. It is separate from the worker store's last exact finalization evidence; that evidence isn't a retry history and has no separate TTL.
 

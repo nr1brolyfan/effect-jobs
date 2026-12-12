@@ -101,6 +101,22 @@ export declare const relations: (mapping: Tables) => {
 }
 ```
 
+## repeatableMigration
+
+Add repeatable jobs to an ordinary mapping. Run once in an application migration.
+
+```ts title="Type declaration"
+export declare const repeatableMigration: (mapping?: Tables) => string
+```
+
+## repeatableTableName
+
+Name of the optional schedule relation. Independent of ordinary job retention.
+
+```ts title="Type declaration"
+export declare const repeatableTableName: (mapping: Tables) => string
+```
+
 ## TableOptions
 
 Optional lowercase PostgreSQL identifiers; defaults to public.jobs/job_payloads.

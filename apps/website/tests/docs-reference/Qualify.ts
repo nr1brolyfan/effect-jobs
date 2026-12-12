@@ -67,6 +67,7 @@ assert.deepEqual(Object.keys(sourceHashes), [
   "PostgreSqlReports.ts",
   "ReceiptJob.ts",
   "ReceiptValidation.ts",
+  "Repeats.ts",
   "ReportOperators.ts",
   "ReportWorkflow.ts",
   "RunReports.ts"

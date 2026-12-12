@@ -12,6 +12,10 @@
       "types": "./dist/Testing.d.ts",
       "import": "./dist/Testing.js"
     },
+    "./JobRepeat": {
+      "types": "./dist/JobRepeat.d.ts",
+      "import": "./dist/JobRepeat.js"
+    },
     "./JobSchedule": {
       "types": "./dist/JobSchedule.d.ts",
       "import": "./dist/JobSchedule.js"
