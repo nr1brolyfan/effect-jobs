@@ -1,7 +1,3 @@
-import { Cause, Context, Effect, Layer, Schema } from "effect"
-import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
-import { PostgreSqlFailure } from "effect-jobs/PostgreSqlTransaction"
-import type { JobId } from "effect-jobs/JobId"
 import {
   Repairs,
   JobRepairCommand,
@@ -10,12 +6,17 @@ import {
   JobRepairResult,
   JobResolutionResult
 } from "@effect-jobs/playground-contracts/Repairs"
-import type {
-  JobProblem,
-  JobRepairReason
-} from "@effect-jobs/playground-contracts/Repairs"
+import type { JobProblem, JobRepairReason } from "@effect-jobs/playground-contracts/Repairs"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
+import { Cause, Context, Effect, Layer, Schema } from "effect"
+import type { JobId } from "effect-jobs/JobId"
+import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
+import { PostgreSqlFailure } from "effect-jobs/PostgreSqlTransaction"
+import * as Definitions from "../../scenarios/Definitions.js"
+import { DocumentKeys } from "../../scenarios/PrivateDocument.js"
+import * as OperatorSource from "./OperatorSource.js"
+import * as Source from "./RepairSource.js"
 import {
   RepairTransactions,
   SyntheticRepairTransactions,
@@ -23,16 +24,9 @@ import {
   type RepairResult
 } from "./RepairTransactions.js"
 import { CommandTransactionFailure } from "./Transactions.js"
-import * as Source from "./RepairSource.js"
-import * as OperatorSource from "./OperatorSource.js"
-import * as Definitions from "../../scenarios/Definitions.js"
-import { DocumentKeys } from "../../scenarios/PrivateDocument.js"
 
 const fail = (code: PublicErrorCode) => new PlaygroundError({ code })
-const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(
-  schema: S,
-  input: unknown
-) =>
+const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S, input: unknown) =>
   Effect.suspend(() => Effect.fromResult(Source.canonicalJson(input, 131072))).pipe(
     Effect.flatMap((text) =>
       Effect.try({
@@ -40,9 +34,7 @@ const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(
         catch: () => fail("invalid-request")
       })
     ),
-    Effect.flatMap((snapshot) =>
-      Schema.decodeUnknownEffect(schema)(snapshot, { onExcessProperty: "error" })
-    ),
+    Effect.flatMap((snapshot) => Schema.decodeUnknownEffect(schema)(snapshot, { onExcessProperty: "error" })),
     Effect.mapError(() => fail("invalid-request"))
   )
 const unknown = (request: JobRepairReceiptRequest) => ({
@@ -50,36 +42,32 @@ const unknown = (request: JobRepairReceiptRequest) => ({
   sandbox: request.sandbox,
   requestId: request.requestId
 })
-export const recover =
-  (request: JobRepairReceiptRequest) => (cause: Cause.Cause<unknown>) => {
-    const reason = cause.reasons.length === 1 ? cause.reasons[0] : undefined
-    if (
-      reason &&
-      Cause.isFailReason(reason) &&
-      (reason.error instanceof CommandTransactionFailure ||
-        reason.error instanceof PostgreSqlFailure) &&
-      reason.error.commitKnowledge === "Unknown"
-    ) {
-      return Effect.succeed(unknown(request))
-    }
-    return Effect.failCause(
-      Cause.fromReasons(
-        cause.reasons.map((reason): Cause.Reason<PlaygroundError> => {
-          if (Cause.isInterruptReason(reason)) {
-            return reason
-          }
-          if (Cause.isDieReason(reason)) {
-            return Cause.makeDieReason(new Error("Repair persistence defect"))
-          }
-          return Cause.makeFailReason(
-            reason.error instanceof PlaygroundError
-              ? fail(reason.error.code)
-              : fail("unavailable")
-          )
-        })
-      )
-    )
+export const recover = (request: JobRepairReceiptRequest) => (cause: Cause.Cause<unknown>) => {
+  const reason = cause.reasons.length === 1 ? cause.reasons[0] : undefined
+  if (
+    reason &&
+    Cause.isFailReason(reason) &&
+    (reason.error instanceof CommandTransactionFailure || reason.error instanceof PostgreSqlFailure) &&
+    reason.error.commitKnowledge === "Unknown"
+  ) {
+    return Effect.succeed(unknown(request))
   }
+  return Effect.failCause(
+    Cause.fromReasons(
+      cause.reasons.map((reason): Cause.Reason<PlaygroundError> => {
+        if (Cause.isInterruptReason(reason)) {
+          return reason
+        }
+        if (Cause.isDieReason(reason)) {
+          return Cause.makeDieReason(new Error("Repair persistence defect"))
+        }
+        return Cause.makeFailReason(
+          reason.error instanceof PlaygroundError ? fail(reason.error.code) : fail("unavailable")
+        )
+      })
+    )
+  )
+}
 export const implicitProblem = (
   rootJobId: JobId,
   updatedAt: number,
@@ -93,10 +81,7 @@ export const implicitProblem = (
   outcomeKnowledge,
   resolution: null
 })
-export const refuseProblem = (
-  problem: JobProblem,
-  command: JobRepairCommand
-): JobRepairReason | null => {
+export const refuseProblem = (problem: JobProblem, command: JobRepairCommand): JobRepairReason | null => {
   if (problem.version !== command.expectedResolutionVersion) {
     return "resolution-conflict"
   }
@@ -158,10 +143,7 @@ const makeService = (transactions: typeof RepairTransactions.Service) =>
               const stored = yield* tx.problem()
               const source = yield* tx.source()
               const operate = Effect.gen(function* () {
-                if (
-                  !stored &&
-                  (!source || !["Dead", "Isolated"].includes(String(source.state)))
-                ) {
+                if (!stored && (!source || !["Dead", "Isolated"].includes(String(source.state)))) {
                   return reject("not-found")
                 }
                 const problem =
@@ -236,18 +218,15 @@ const makeService = (transactions: typeof RepairTransactions.Service) =>
                   const definitions = yield* Definitions.Definitions
 
                   if (command.action === "corrected-redrive") {
-                    const prepared = yield* Source.replacement(
-                      source,
-                      command.sandbox,
-                      command.payload
-                    )
+                    const prepared = yield* Source.replacement(source, command.sandbox, command.payload)
                     changes = prepared.changes
                     yield* tx.assertCurrent
                     if (prepared._tag === "Synthetic") {
-                      return yield* jobs.operators.correctedRedrive(
-                        definitions.SyntheticDocumentExport,
-                        { expected, producer, payload: prepared.payload }
-                      )
+                      return yield* jobs.operators.correctedRedrive(definitions.SyntheticDocumentExport, {
+                        expected,
+                        producer,
+                        payload: prepared.payload
+                      })
                     }
                     return yield* jobs.operators.correctedRedrive(
                       {
@@ -258,15 +237,15 @@ const makeService = (transactions: typeof RepairTransactions.Service) =>
                       { expected, producer, payload: prepared.payload }
                     )
                   }
-                  const definition = yield* OperatorSource.validate(
-                    source,
-                    command.sandbox
-                  ).pipe(Effect.provideService(DocumentKeys, keys))
+                  const definition = yield* OperatorSource.validate(source, command.sandbox).pipe(
+                    Effect.provideService(DocumentKeys, keys)
+                  )
                   yield* tx.assertCurrent
                   return yield* jobs.operators
-                    .redrive<
-                      typeof Definitions.Payload | Definitions.Setup["ExportPayload"]
-                    >(definition, { expected, producer })
+                    .redrive<typeof Definitions.Payload | Definitions.Setup["ExportPayload"]>(definition, {
+                      expected,
+                      producer
+                    })
                     .pipe(Effect.provideService(DocumentKeys, keys))
                 })
                 // Fresh immutable admission cannot have prior app acceptance. A matching
@@ -281,9 +260,7 @@ const makeService = (transactions: typeof RepairTransactions.Service) =>
                   updatedAt: produced.dbNow,
                   activeSuccessorJobId: produced.jobId,
                   outcomeKnowledge:
-                    problem.outcomeKnowledge === "Unknown" && problem.version > 0
-                      ? "Unknown"
-                      : knowledge,
+                    problem.outcomeKnowledge === "Unknown" && problem.version > 0 ? "Unknown" : knowledge,
                   resolution: null
                 }
                 yield* tx.associate(produced.jobId, next)
@@ -321,19 +298,13 @@ const makeService = (transactions: typeof RepairTransactions.Service) =>
                 })
               )
               const result = yield* operate
-              if (
-                result._tag !== "OutcomeUnknown" &&
-                (!repair || result._tag === "Rejected")
-              ) {
+              if (result._tag !== "OutcomeUnknown" && (!repair || result._tag === "Rejected")) {
                 yield* tx.save(result)
               }
               return result
             })
           )
-          .pipe(
-            Effect.catchCause(recover(command)),
-            Effect.provideService(Definitions.Definitions, setup)
-          )
+          .pipe(Effect.catchCause(recover(command)), Effect.provideService(Definitions.Definitions, setup))
       })
     return Repairs.of({
       execute: (access, input) =>
@@ -372,10 +343,9 @@ export const make = Effect.gen(function* () {
   return yield* makeService(yield* RepairTransactions)
 })
 export const layerNoDeps = Layer.effect(Repairs, make)
-export class SyntheticRepairs extends Context.Service<
-  SyntheticRepairs,
-  typeof Repairs.Service
->()("playground/SyntheticRepairs") {}
+export class SyntheticRepairs extends Context.Service<SyntheticRepairs, typeof Repairs.Service>()(
+  "playground/SyntheticRepairs"
+) {}
 export const syntheticLayerNoDeps = Layer.effect(
   SyntheticRepairs,
   Effect.gen(function* () {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
-import { Miniflare, convertV4MiniflareOptions } from "miniflare"
 import { createPool } from "drizzle-orm/postgres/client"
+import { Miniflare, convertV4MiniflareOptions } from "miniflare"
 import { makeDevelopmentProvider } from "./DevelopmentProvider.mjs"
 const provider = makeDevelopmentProvider()
 const deliveries = provider.effects
@@ -78,9 +78,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
   assert.deepEqual(bridge, { acquired: 3, released: 3 })
-  receipts.push(
-    "actual Alchemy DurableObjectBridge RPC/callback invocation Scope cleanup PASS"
-  )
+  receipts.push("actual Alchemy DurableObjectBridge RPC/callback invocation Scope cleanup PASS")
   const prearm = (await call("prearm")).body
   assert.equal(prearm.rows.length, 1)
   assert(prearm.alarm)
@@ -91,11 +89,7 @@ try {
   assert.equal(delivered.closed, 1)
   assert.deepEqual(delivered.callbackDiagnostics, [])
   assert.equal(delivered.rows.length, 1)
-  assert.notEqual(
-    delivered.rows[0].version,
-    prearm.rows[0].version,
-    "same-ID replacement must survive ack"
-  )
+  assert.notEqual(delivered.rows[0].version, prearm.rows[0].version, "same-ID replacement must survive ack")
   const failed = (await call("fire?mode=error")).body
   assert.equal(failed.calls, 2)
   assert.equal(failed.closed, 2)
@@ -105,10 +99,7 @@ try {
   assert.equal(interrupted.calls, 3)
   assert.equal(interrupted.closed, 3)
   assert.equal(interrupted.rows.length, 1)
-  assert.deepEqual(interrupted.callbackDiagnostics, [
-    diagnostic("failed"),
-    diagnostic("interrupted")
-  ])
+  assert.deepEqual(interrupted.callbackDiagnostics, [diagnostic("failed"), diagnostic("interrupted")])
   const timeoutPrearm = (await call("prearm?owner=timeout")).body
   const timeout = (await call("fire?owner=timeout&mode=timeout")).body
   assert.equal(timeout.calls, 1)
@@ -116,9 +107,7 @@ try {
   assert.equal(timeout.rows.length, 1)
   assert.notEqual(timeout.rows[0].version, timeoutPrearm.rows[0].version)
   assert.deepEqual(timeout.callbackDiagnostics, [diagnostic("timeout")])
-  receipts.push(
-    "billing callback failure, interruption and owning deadline diagnostics PASS"
-  )
+  receipts.push("billing callback failure, interruption and owning deadline diagnostics PASS")
   let parked
   for (let index = 0; index < 8; index++) {
     parked = (await call("fire?advance=3600000")).body
@@ -127,11 +116,7 @@ try {
   assert.equal(parked.rows[0].parked, 1)
   assert.equal(parked.rows[0].attempts, 8)
   const recovered = (await call("fire?advance=3600000")).body
-  assert.equal(
-    recovered.calls,
-    parked.calls + 1,
-    "parked callbacks retain hourly recovery"
-  )
+  assert.equal(recovered.calls, parked.calls + 1, "parked callbacks retain hourly recovery")
   assert.equal(recovered.closed, recovered.calls)
   receipts.push(
     "real Alchemy SQLite schedule/replacement/ack/error/interruption/bounded metadata/parking/recovery PASS"
@@ -145,34 +130,18 @@ try {
     traffic = (await call("traffic?owner=traffic")).body
     assert.equal(traffic.rows.length, 1)
     assert.equal(traffic.closed, traffic.calls)
-    assert(
-      traffic.alarm <= base + index * 500 + 1000,
-      "traffic cannot postpone an earlier effective wake"
-    )
-    assert.equal(
-      traffic.calls,
-      Math.floor(index / 2),
-      "callback executes DURING uninterrupted traffic"
-    )
+    assert(traffic.alarm <= base + index * 500 + 1000, "traffic cannot postpone an earlier effective wake")
+    assert.equal(traffic.calls, Math.floor(index / 2), "callback executes DURING uninterrupted traffic")
   }
-  receipts.push(
-    `sustained 240 nudges / 120 seconds: ${traffic.calls} callbacks during traffic PASS`
-  )
+  receipts.push(`sustained 240 nudges / 120 seconds: ${traffic.calls} callbacks during traffic PASS`)
   for (const kind of ["prearm-nudge", "nudge-prearm", "nudges", "nudges-reverse"]) {
     const owner = "race-" + kind
     const raced = (await call(`race?owner=${owner}&kind=${kind}`)).body
     assert.equal(raced.alarm, base + 1000, kind)
     assert.equal(raced.rows.length, 1)
     const groups = Map.groupBy(raced.transactions, (event) => event.transaction)
-    assert(
-      !groups.has(null),
-      "every real callback SQL read/write belongs to a native transaction"
-    )
-    assert.equal(
-      groups.size,
-      2,
-      "two whole check/update operations, not separate read/write transactions"
-    )
+    assert(!groups.has(null), "every real callback SQL read/write belongs to a native transaction")
+    assert.equal(groups.size, 2, "two whole check/update operations, not separate read/write transactions")
     for (const events of groups.values()) {
       assert.equal(events[0].operation, "read")
       if (events.some((event) => event.operation === "write")) {
@@ -184,11 +153,7 @@ try {
     }
     const replay = (await call(`nudge?owner=${owner}`)).body
     assert.equal(replay.alarm, raced.alarm)
-    assert.equal(
-      replay.rows[0].version,
-      raced.rows[0].version,
-      "replay does not replace an earlier wake"
-    )
+    assert.equal(replay.rows[0].version, raced.rows[0].version, "replay does not replace an earlier wake")
     const repeated = (await call(`race?owner=${owner}&kind=${kind}`)).body
     assert.equal(repeated.alarm, raced.alarm)
     assert.equal(repeated.rows[0].version, raced.rows[0].version)
@@ -211,10 +176,7 @@ try {
   receipts.push("actual native workerd alarm delivery PASS")
   for (const [credential, data] of [
     ["invalid", { invoiceId: "invoice-a", requestId: "request-a" }],
-    [
-      "Bearer development-alice",
-      { tenantId: "tenant-b", invoiceId: "invoice-b", requestId: "request-a" }
-    ]
+    ["Bearer development-alice", { tenantId: "tenant-b", invoiceId: "invoice-b", requestId: "request-a" }]
   ]) {
     assert.equal(
       (
@@ -293,9 +255,7 @@ try {
         { mode: "object" }
       )
       assert.equal(rows[0].state, "Completed")
-      receipts.push(
-        "real PostgreSQL saturated head: five-second recheck, then claim at due time PASS"
-      )
+      receipts.push("real PostgreSQL saturated head: five-second recheck, then claim at due time PASS")
       for (const status of [303, 307]) {
         const request = await issue("invoice-a", `redirect-${status}`)
         assert.equal(request.response.status, 200)
@@ -322,9 +282,7 @@ try {
           `${status}: delivery remains unconfirmed and unfinalized`
         )
       }
-      receipts.push(
-        "workerd provider redirects 303/307 never followed; real PG jobs remain Active/0 PASS"
-      )
+      receipts.push("workerd provider redirects 303/307 never followed; real PG jobs remain Active/0 PASS")
     } finally {
       await client.end()
     }
@@ -334,9 +292,7 @@ try {
       "maintained invocation real PG atomic production/receipt dedup/cross-tenant lookup and workerd bounded drain PASS"
     )
   } else {
-    receipts.push(
-      "real PG example integration NotTested: EXAMPLE_TEST_DATABASE_URL absent"
-    )
+    receipts.push("real PG example integration NotTested: EXAMPLE_TEST_DATABASE_URL absent")
   }
   writeFileSync(
     ".toolchain/runtime-receipt.json",

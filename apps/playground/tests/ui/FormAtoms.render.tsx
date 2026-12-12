@@ -1,19 +1,19 @@
 /* oxlint-disable effecttsgo/unstable-api-usage -- Qualify the exact owner-selected Effect4 Atom integration. */
 import "../../src/styles/Jobs.css"
-import { StrictMode, Profiler, useRef } from "react"
-import { createRoot } from "react-dom/client"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import * as Crypto from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
 import { RegistryContext } from "@effect/atom-react"
 import { Effect } from "effect"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import * as Crypto from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
-import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { StrictMode, Profiler, useRef } from "react"
+import { createRoot } from "react-dom/client"
 import { useFormAtom } from "../../src/features/jobs/FormAtoms.js"
+import { JobsList } from "../../src/features/jobs/JobsList.js"
+import { JobPayloadPanel } from "../../src/features/jobs/payload/JobPayloadPanel.js"
 import {
   SyntheticDocumentSession,
   useSyntheticDocumentSession
 } from "../../src/features/jobs/payload/SyntheticDocumentSession.js"
-import { JobPayloadPanel } from "../../src/features/jobs/payload/JobPayloadPanel.js"
-import { JobsList } from "../../src/features/jobs/JobsList.js"
 import * as Runtime from "../../src/features/jobs/Runtime.js"
 import * as FixtureClient from "../fixtures/FixtureClient.js"
 
@@ -73,9 +73,7 @@ createRoot(window.document.getElementById("list")!).render(
 )
 const SessionProbe = () => {
   const session = useSyntheticDocumentSession()
-  return (
-    <output aria-label="Session document">{session?.document?.note ?? "locked"}</output>
-  )
+  return <output aria-label="Session document">{session?.document?.note ?? "locked"}</output>
 }
 const Field = (props: { readonly name: string }) => {
   const [value, setValue] = useFormAtom("")
@@ -106,9 +104,7 @@ const Harness = () => {
       </button>
       <button onClick={() => setShown(true)}>Open detail</button>
       <button onClick={() => setGeneration(generation + 1)}>Change generation</button>
-      <button onClick={() => stale.current?.("stale-write")}>
-        Complete old callback
-      </button>
+      <button onClick={() => stale.current?.("stale-write")}>Complete old callback</button>
       {shown && (
         <SyntheticDocumentSession key={generation}>
           <Field name="First" />

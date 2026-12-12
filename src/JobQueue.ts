@@ -31,9 +31,7 @@ export class InvalidJobQueue extends Data.TaggedError("InvalidJobQueue")<{
  *
  * @category constructors
  */
-export const make = <const Name extends string>(
-  name: Name
-): Effect.Effect<JobQueue<Name>, InvalidJobQueue> =>
+export const make = <const Name extends string>(name: Name): Effect.Effect<JobQueue<Name>, InvalidJobQueue> =>
   Effect.gen(function* () {
     if (!Schema.is(QueueName)(name)) {
       return yield* new InvalidJobQueue({

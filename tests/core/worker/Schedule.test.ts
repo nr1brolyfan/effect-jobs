@@ -1,14 +1,11 @@
 import { Cause, Context, Effect, Exit, Layer, Option, Schema, Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import * as JobApi from "../../../src/JobApi.js"
-import * as Schedule from "../../../src/JobSchedule.js"
 import * as Group from "../../../src/JobGroup.js"
 import * as Queue from "../../../src/JobQueue.js"
+import * as Schedule from "../../../src/JobSchedule.js"
 import { makeSchedule } from "../../../src/postgresql/internal/Schedule.js"
-import type {
-  ApplicationAdapter,
-  TransactionQuery
-} from "../../../src/postgresql/PostgreSqlTransaction.js"
+import type { ApplicationAdapter, TransactionQuery } from "../../../src/postgresql/PostgreSqlTransaction.js"
 
 const queue = Effect.runSync(Queue.make("schedule"))
 const group = Effect.runSync(
@@ -34,10 +31,7 @@ const row = (
   available_at: availableAt,
   recovery_at: recoveryAt
 })
-const fixture = (
-  rows: ReadonlyArray<Record<string, unknown>>,
-  beforeQuery: () => void = () => {}
-) => {
+const fixture = (rows: ReadonlyArray<Record<string, unknown>>, beforeQuery: () => void = () => {}) => {
   const queries: Array<{ text: string; values: ReadonlyArray<unknown> | undefined }> = []
   let transactions = 0
   const query: TransactionQuery = {
@@ -83,12 +77,8 @@ describe("JobSchedule observations", () => {
     expect(test.queries[0]!.values).toEqual([queue.name, 3])
     expect(test.queries[0]!.text).toContain("clock_timestamp()")
     expect(test.queries[0]!.text).toContain("ORDER BY available_at,id LIMIT $2")
-    expect(test.queries[0]!.text).not.toMatch(
-      /\b(?:UPDATE|DELETE|INSERT|TRUNCATE|FOR|LOCK)\b/u
-    )
-    expect(test.queries[0]!.text).not.toMatch(
-      /payload|projection|operation_id|lease_token/u
-    )
+    expect(test.queries[0]!.text).not.toMatch(/\b(?:UPDATE|DELETE|INSERT|TRUNCATE|FOR|LOCK)\b/u)
+    expect(test.queries[0]!.text).not.toMatch(/payload|projection|operation_id|lease_token/u)
   })
 
   it("marks a head filled by unsupported versions as inconclusive, without scanning past the bound", async () => {
@@ -166,9 +156,7 @@ describe("JobSchedule observations", () => {
   })
 
   it("observes a group's contracts with default bounds and without installing handlers", async () => {
-    class Source extends Context.Service<Source, { readonly value: number }>()(
-      "tests/schedule/Source"
-    ) {}
+    class Source extends Context.Service<Source, { readonly value: number }>()("tests/schedule/Source") {}
     const seen: Schedule.Request[] = []
     const reader: Schedule.Reader<never, Source> = {
       read: (input) =>
@@ -186,9 +174,7 @@ describe("JobSchedule observations", () => {
       Schedule.make(reader).pipe(Effect.provideService(Source, { value: 1234 }))
     )
     const observed = await Effect.runPromise(
-      Schedule.observe(group, queue).pipe(
-        Effect.provideService(Schedule.JobSchedule, source)
-      )
+      Schedule.observe(group, queue).pipe(Effect.provideService(Schedule.JobSchedule, source))
     )
     expect(observed.observedAt).toBe(1234)
     expect(seen).toEqual([{ queue: queue.name, supportedCatalog: [catalog], limit: 100 }])
@@ -230,9 +216,7 @@ describe("JobSchedule observations", () => {
     await Effect.runPromise(
       Effect.gen(function* () {
         expect(parents).toEqual([])
-        const observed = Schedule.observe(group, queue).pipe(
-          Effect.provideService(Source, { value: 5678 })
-        )
+        const observed = Schedule.observe(group, queue).pipe(Effect.provideService(Source, { value: 5678 }))
         const invocation = yield* Effect.gen(function* () {
           const span = yield* Effect.currentSpan.pipe(Effect.orDie)
           expect((yield* observed).observedAt).toBe(1234)
@@ -281,9 +265,7 @@ describe("JobSchedule observations", () => {
     const api = Effect.runSync(JobApi.make("empty-schedule"))
     const test = fixture([row("supported", 2, "900", "800"), row("supported", 2, "901")])
     const observed = await Effect.runPromise(
-      Schedule.observe(api, queue, { limit: 1 }).pipe(
-        Effect.provide(Schedule.layer(test.reader))
-      )
+      Schedule.observe(api, queue, { limit: 1 }).pipe(Effect.provide(Schedule.layer(test.reader)))
     )
     expect(observed).toEqual({
       observedAt: 1000,
@@ -309,9 +291,7 @@ describe("JobSchedule observations", () => {
     )
     const test = fixture([row("report-499", 1, "1200")])
     const observed = await Effect.runPromise(
-      Schedule.observe(api, queue, { limit: 1 }).pipe(
-        Effect.provide(Schedule.layer(test.reader))
-      )
+      Schedule.observe(api, queue, { limit: 1 }).pipe(Effect.provide(Schedule.layer(test.reader)))
     )
     expect(observed.nextAvailableAt).toBe(1200)
     expect(test.queries[0]!.values).toEqual([queue.name, 2])
@@ -360,13 +340,10 @@ describe("JobSchedule observations", () => {
         }
         for (const reason of exit.cause.reasons) {
           if (Cause.isFailReason(reason)) {
-            expect(
-              reason.error === protocol ||
-                reason.error instanceof Schedule.JobScheduleUnavailable
-            ).toBe(true)
-            expect(JSON.stringify(reason.error)).not.toContain(
-              "PRIVATE_SCHEDULE_PROVIDER"
+            expect(reason.error === protocol || reason.error instanceof Schedule.JobScheduleUnavailable).toBe(
+              true
             )
+            expect(JSON.stringify(reason.error)).not.toContain("PRIVATE_SCHEDULE_PROVIDER")
           }
           if (Cause.isDieReason(reason)) {
             expect(reason.defect).toBe(defect)

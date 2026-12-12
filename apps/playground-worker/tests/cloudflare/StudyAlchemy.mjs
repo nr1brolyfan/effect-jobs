@@ -29,8 +29,7 @@ console.log(
       callbackExport: "PASS",
       snapshots,
       deployment: "NotTested",
-      alarmOwnership:
-        "Alchemy owns native alarm when callbacks are used; native PoC is a separate host"
+      alarmOwnership: "Alchemy owns native alarm when callbacks are used; native PoC is a separate host"
     },
     null,
     2

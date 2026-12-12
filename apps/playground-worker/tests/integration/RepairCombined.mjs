@@ -1,8 +1,8 @@
 // Foreground real PG/workerd/production browser slice; no HTTP fixture replacement.
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
-import { Pool } from "pg"
 import { chromium, expect } from "@playwright/test"
+import { Pool } from "pg"
 import { createLocal } from "./Local.ts"
 
 const directory = process.env.D6_RESOURCE_DIRECTORY
@@ -32,9 +32,7 @@ try {
     [sandbox.ref.sandboxId]
   )
   assert.equal(repair.receipt.result._tag, "Committed")
-  report.checks.push(
-    "stored encrypted fixture and actual successful trusted repair receipt"
-  )
+  report.checks.push("stored encrypted fixture and actual successful trusted repair receipt")
   report.stage = "actual workerd PG admission"
   local = await createLocal(cfg, { https: false, localPrivate: true })
   if (!missingOnly && !remainingOnly) {
@@ -48,14 +46,10 @@ try {
       const detail = await response.json()
       assert.equal(detail.payload.encryption, "SyntheticDocumentV1")
       assert.equal(detail.job.state, "Completed")
-      const [artifact] = await query(
-        `SELECT payload FROM "${cfg.schema}".job_payloads WHERE job_id=$1`,
-        [encrypted.id]
-      )
-      assert.deepEqual(
-        detail.payload.encoded,
-        JSON.parse(Buffer.from(artifact.payload).toString("utf8"))
-      )
+      const [artifact] = await query(`SELECT payload FROM "${cfg.schema}".job_payloads WHERE job_id=$1`, [
+        encrypted.id
+      ])
+      assert.deepEqual(detail.payload.encoded, JSON.parse(Buffer.from(artifact.payload).toString("utf8")))
       assert.equal(
         (
           await local.mf.dispatchFetch(`${origin}/api/demo/jobs/repair`, {
@@ -67,26 +61,20 @@ try {
         404
       )
     }
-    report.checks.push(
-      "actual stored payload byte identity on both aliases; public mutation refusal"
-    )
+    report.checks.push("actual stored payload byte identity on both aliases; public mutation refusal")
   }
   report.stage = "production browser stored decrypt and navigation"
   browser = await chromium.launch({ headless: true })
   const context = await browser.newContext()
   const page = await context.newPage()
   const requests = []
-  page.on("request", (request) =>
-    requests.push({ url: request.url(), method: request.method() })
-  )
+  page.on("request", (request) => requests.push({ url: request.url(), method: request.method() }))
   const errors = []
   page.on("pageerror", () => errors.push("pageerror"))
   if (!missingOnly && !remainingOnly) {
     for (const host of ["127.0.0.1", "localhost"]) {
       const origin = local.origin.replace("127.0.0.1", host)
-      await page.goto(
-        `${origin}/demo/jobs/${encrypted.id}?generation=${sandbox.ref.generation}`
-      )
+      await page.goto(`${origin}/demo/jobs/${encrypted.id}?generation=${sandbox.ref.generation}`)
       await page.getByLabel("Demo unlock code").waitFor({ timeout: 15000 })
       await page.getByLabel("Demo unlock code").fill("wrong")
       await page.getByRole("button", { name: "Unlock locally" }).click()
@@ -96,18 +84,14 @@ try {
       await page.getByLabel("Readable payload").waitFor()
       await page.getByRole("button", { name: "Relock" }).click()
       assert.equal(await page.getByLabel("Readable payload").count(), 0)
-      assert.deepEqual(
-        await page.evaluate(() => [localStorage.length, sessionStorage.length]),
-        [0, 0]
-      )
+      assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
     }
     assert.deepEqual(errors, [])
     assert.ok(requests.every((request) => request.method === "GET"))
     assert.ok(
       requests.every(
         (request) =>
-          !request.url.includes("Synthetic%20encrypted") &&
-          !request.url.includes(cfg.encryptionKey)
+          !request.url.includes("Synthetic%20encrypted") && !request.url.includes(cfg.encryptionKey)
       )
     )
     report.checks.push(
@@ -117,10 +101,7 @@ try {
   report.runtime = { chromium: browser.version() }
   const origin = local.origin
   const scenario = async (name, run) => {
-    if (
-      selectedGroup &&
-      !selectedGroup.split(",").some((group) => name.includes(group))
-    ) {
+    if (selectedGroup && !selectedGroup.split(",").some((group) => name.includes(group))) {
       return
     }
     report.stage = name
@@ -131,10 +112,7 @@ try {
       report.failures.push({
         stage: name,
         failureClass: error instanceof Error ? error.name : "Unknown",
-        site:
-          error instanceof Error
-            ? error.stack?.match(/RepairCombined\.mjs:\d+:\d+/)?.[0]
-            : undefined
+        site: error instanceof Error ? error.stack?.match(/RepairCombined\.mjs:\d+:\d+/)?.[0] : undefined
       })
     }
   }
@@ -157,19 +135,13 @@ try {
       report.stage = "stored drawer Escape and focus"
       await page.keyboard.press("Escape")
       await expect(page.getByRole("dialog")).toHaveCount(0)
-      await expect(
-        page.getByRole("button", { name: selectedId, exact: true })
-      ).toBeFocused()
+      await expect(page.getByRole("button", { name: selectedId, exact: true })).toBeFocused()
       await page.getByRole("button", { name: selectedId, exact: true }).click()
       report.stage = "stored drawer full details"
       await page.getByRole("button", { name: "Open full details", exact: true }).click()
-      await expect(
-        page.getByRole("heading", { name: "Job details", exact: true })
-      ).toBeVisible()
+      await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
       await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
-      await expect(
-        page.getByRole("button", { name: selectedId, exact: true })
-      ).toBeFocused()
+      await expect(page.getByRole("button", { name: selectedId, exact: true })).toBeFocused()
       await page.setViewportSize({ width: 390, height: 844 })
       await page.getByRole("button", { name: selectedId, exact: true }).click()
       await page.getByRole("button", { name: "Close job details", exact: true }).click()
@@ -190,20 +162,17 @@ try {
     }
     if (!remainingOnly) {
       report.stage = "stored ciphertext tamper, relock and generation fencing"
-      const [original] = await query(
-        `SELECT payload FROM "${cfg.schema}".job_payloads WHERE job_id=$1`,
-        [encrypted.id]
-      )
+      const [original] = await query(`SELECT payload FROM "${cfg.schema}".job_payloads WHERE job_id=$1`, [
+        encrypted.id
+      ])
       const tampered = JSON.parse(Buffer.from(original.payload).toString("utf8"))
       tampered.document.ciphertext[0] ^= 1
       try {
-        await query(
-          `UPDATE "${cfg.schema}".job_payloads SET payload=$2 WHERE job_id=$1`,
-          [encrypted.id, Buffer.from(JSON.stringify(tampered))]
-        )
-        await page.goto(
-          `${origin}/demo/jobs/${encrypted.id}?generation=${sandbox.ref.generation}`
-        )
+        await query(`UPDATE "${cfg.schema}".job_payloads SET payload=$2 WHERE job_id=$1`, [
+          encrypted.id,
+          Buffer.from(JSON.stringify(tampered))
+        ])
+        await page.goto(`${origin}/demo/jobs/${encrypted.id}?generation=${sandbox.ref.generation}`)
         await page.getByLabel("Demo unlock code").fill("123")
         await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
         await expect(
@@ -213,10 +182,10 @@ try {
         ).toBeVisible()
         await expect(page.getByLabel("Readable payload")).toHaveCount(0)
       } finally {
-        await query(
-          `UPDATE "${cfg.schema}".job_payloads SET payload=$2 WHERE job_id=$1`,
-          [encrypted.id, original.payload]
-        )
+        await query(`UPDATE "${cfg.schema}".job_payloads SET payload=$2 WHERE job_id=$1`, [
+          encrypted.id,
+          original.payload
+        ])
       }
       await page.reload()
       await page.getByLabel("Demo unlock code").fill("123")
@@ -224,9 +193,7 @@ try {
       await expect(page.getByLabel("Readable payload")).toBeVisible()
       await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
       await expect(page.getByLabel("Readable payload")).toHaveCount(0)
-      await page.goto(
-        `${origin}/demo/jobs/${encrypted.id}?generation=${sandbox.ref.generation + 1}`
-      )
+      await page.goto(`${origin}/demo/jobs/${encrypted.id}?generation=${sandbox.ref.generation + 1}`)
       await expect(page.getByLabel("Demo unlock code")).toHaveCount(0)
       report.checks.push(
         "actual stored ciphertext tamper rejects; original bytes restored; navigation relock and stale generation"
@@ -239,170 +206,126 @@ try {
     }
   }
   if (remainingOnly) {
-    await scenario(
-      "actual stored page/cursor/scroll/full/browser Back preservation",
-      async () => {
-        await page.goto(`${origin}/demo`)
-        await expect(page.getByRole("table", { name: "Background jobs" })).toBeVisible()
-        await page.getByLabel("Rows per page").selectOption("20")
-        const nextResponse = page.waitForResponse((response) => {
-          const url = new URL(response.url())
-          return (
-            url.pathname === "/api/demo/jobs" &&
-            url.searchParams.has("cursor") &&
-            response.status() === 200
-          )
-        })
-        await page.getByRole("button", { name: "Next page", exact: true }).click()
-        const response = await nextResponse
-        const cursor = new URL(response.url()).searchParams.get("cursor")
-        assert.ok(cursor)
-        await expect(
-          page.getByRole("button", { name: "Page 2", exact: true })
-        ).toHaveAttribute("aria-current", "page")
-        const id = await page.locator("button[data-job-id]").first().innerText()
-        await page.getByRole("button", { name: id, exact: true }).click()
-        await expect(page.getByRole("dialog")).toBeVisible()
-        await page.evaluate(() => window.scrollTo(0, 300))
-        const scrollY = await page.evaluate(() => window.scrollY)
-        assert.ok(scrollY > 0)
-        await page.getByRole("button", { name: "Open full details", exact: true }).click()
-        await expect(
-          page.getByRole("heading", { name: "Job details", exact: true })
-        ).toBeVisible()
-        const returnedResponse = page.waitForResponse((response) => {
-          const url = new URL(response.url())
-          return (
-            url.pathname === "/api/demo/jobs" &&
-            url.searchParams.get("cursor") === cursor &&
-            response.status() === 200
-          )
-        })
-        await page.goBack()
-        await returnedResponse
-        await expect(
-          page.getByRole("button", { name: "Page 2", exact: true })
-        ).toHaveAttribute("aria-current", "page")
-        await expect(page.getByLabel("Rows per page")).toHaveValue("20")
-        await expect(page.getByRole("button", { name: id, exact: true })).toBeFocused()
-        await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollY)
-        assert.equal(new URL(page.url()).searchParams.get("view"), "jobs")
-      }
-    )
-    await scenario(
-      "actual stored problem view/filter/full/related/Back preservation",
-      async () => {
-        await page.goto(`${origin}/demo`)
-        await page.getByLabel("Resolution", { exact: true }).selectOption("Resolved")
-        await page.getByLabel("Kind (exact)").fill("playground.welcome-email")
-        await page.getByRole("button", { name: "Apply filters", exact: true }).click()
-        await expect(page.locator("button[data-job-id]").first()).toBeVisible()
-        const id = await page.locator("button[data-job-id]").first().innerText()
-        await page.getByRole("button", { name: id, exact: true }).click()
-        await page.getByRole("button", { name: "Open full details", exact: true }).click()
-        await expect(
-          page.getByRole("heading", { name: "Job details", exact: true })
-        ).toBeVisible()
-        const related = page.getByRole("button", { name: /^Open related job / }).first()
-        const relatedId = (await related.getAttribute("aria-label")).slice(
-          "Open related job ".length
+    await scenario("actual stored page/cursor/scroll/full/browser Back preservation", async () => {
+      await page.goto(`${origin}/demo`)
+      await expect(page.getByRole("table", { name: "Background jobs" })).toBeVisible()
+      await page.getByLabel("Rows per page").selectOption("20")
+      const nextResponse = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          url.pathname === "/api/demo/jobs" && url.searchParams.has("cursor") && response.status() === 200
         )
-        await related.click()
-        await expect
-          .poll(() => new URL(page.url()).pathname)
-          .toBe(`/demo/jobs/${relatedId}`)
-        await expect(
-          page.getByRole("heading", { name: "Job details", exact: true })
-        ).toBeVisible()
-        await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
-        await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue(
-          "Resolved"
+      })
+      await page.getByRole("button", { name: "Next page", exact: true }).click()
+      const response = await nextResponse
+      const cursor = new URL(response.url()).searchParams.get("cursor")
+      assert.ok(cursor)
+      await expect(page.getByRole("button", { name: "Page 2", exact: true })).toHaveAttribute(
+        "aria-current",
+        "page"
+      )
+      const id = await page.locator("button[data-job-id]").first().innerText()
+      await page.getByRole("button", { name: id, exact: true }).click()
+      await expect(page.getByRole("dialog")).toBeVisible()
+      await page.evaluate(() => window.scrollTo(0, 300))
+      const scrollY = await page.evaluate(() => window.scrollY)
+      assert.ok(scrollY > 0)
+      await page.getByRole("button", { name: "Open full details", exact: true }).click()
+      await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
+      const returnedResponse = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          url.pathname === "/api/demo/jobs" &&
+          url.searchParams.get("cursor") === cursor &&
+          response.status() === 200
         )
-        await expect(page.getByLabel("Kind (exact)")).toHaveValue(
-          "playground.welcome-email"
-        )
-        assert.equal(new URL(page.url()).searchParams.get("view"), "problems")
-        await expect(page.getByRole("button", { name: id, exact: true })).toBeFocused()
+      })
+      await page.goBack()
+      await returnedResponse
+      await expect(page.getByRole("button", { name: "Page 2", exact: true })).toHaveAttribute(
+        "aria-current",
+        "page"
+      )
+      await expect(page.getByLabel("Rows per page")).toHaveValue("20")
+      await expect(page.getByRole("button", { name: id, exact: true })).toBeFocused()
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollY)
+      assert.equal(new URL(page.url()).searchParams.get("view"), "jobs")
+    })
+    await scenario("actual stored problem view/filter/full/related/Back preservation", async () => {
+      await page.goto(`${origin}/demo`)
+      await page.getByLabel("Resolution", { exact: true }).selectOption("Resolved")
+      await page.getByLabel("Kind (exact)").fill("playground.welcome-email")
+      await page.getByRole("button", { name: "Apply filters", exact: true }).click()
+      await expect(page.locator("button[data-job-id]").first()).toBeVisible()
+      const id = await page.locator("button[data-job-id]").first().innerText()
+      await page.getByRole("button", { name: id, exact: true }).click()
+      await page.getByRole("button", { name: "Open full details", exact: true }).click()
+      await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
+      const related = page.getByRole("button", { name: /^Open related job / }).first()
+      const relatedId = (await related.getAttribute("aria-label")).slice("Open related job ".length)
+      await related.click()
+      await expect.poll(() => new URL(page.url()).pathname).toBe(`/demo/jobs/${relatedId}`)
+      await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
+      await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
+      await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("Resolved")
+      await expect(page.getByLabel("Kind (exact)")).toHaveValue("playground.welcome-email")
+      assert.equal(new URL(page.url()).searchParams.get("view"), "problems")
+      await expect(page.getByRole("button", { name: id, exact: true })).toBeFocused()
+    })
+    await scenario("actual stored direct link/mobile/full/Back safe fallback", async () => {
+      const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } })
+      try {
+        const tab = await mobile.newPage()
+        await tab.goto(`${origin}/demo/jobs/${encrypted.id}?generation=${sandbox.ref.generation}`)
+        await expect(tab.getByLabel("Demo unlock code")).toBeVisible()
+        await tab.getByRole("button", { name: "Back to jobs", exact: true }).click()
+        await expect(tab.getByRole("table", { name: "Background jobs" })).toBeVisible()
+        await expect(tab.locator("[data-jobs-focus-fallback]")).toBeFocused()
+        const id = await tab.locator("button[data-job-id]").first().innerText()
+        await tab.getByRole("button", { name: id, exact: true }).click()
+        await expect(tab.getByRole("dialog")).toBeVisible()
+        await tab.getByRole("button", { name: "Open full details", exact: true }).click()
+        await expect(tab.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
+        await tab.getByRole("button", { name: "Back to jobs", exact: true }).click()
+        await expect(tab.getByRole("button", { name: id, exact: true })).toBeFocused()
+      } finally {
+        await mobile.close()
       }
-    )
-    await scenario(
-      "actual stored direct link/mobile/full/Back safe fallback",
-      async () => {
-        const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } })
-        try {
-          const tab = await mobile.newPage()
-          await tab.goto(
-            `${origin}/demo/jobs/${encrypted.id}?generation=${sandbox.ref.generation}`
-          )
-          await expect(tab.getByLabel("Demo unlock code")).toBeVisible()
-          await tab.getByRole("button", { name: "Back to jobs", exact: true }).click()
-          await expect(tab.getByRole("table", { name: "Background jobs" })).toBeVisible()
-          await expect(tab.locator("[data-jobs-focus-fallback]")).toBeFocused()
-          const id = await tab.locator("button[data-job-id]").first().innerText()
-          await tab.getByRole("button", { name: id, exact: true }).click()
-          await expect(tab.getByRole("dialog")).toBeVisible()
-          await tab
-            .getByRole("button", { name: "Open full details", exact: true })
-            .click()
-          await expect(
-            tab.getByRole("heading", { name: "Job details", exact: true })
-          ).toBeVisible()
-          await tab.getByRole("button", { name: "Back to jobs", exact: true }).click()
-          await expect(tab.getByRole("button", { name: id, exact: true })).toBeFocused()
-        } finally {
-          await mobile.close()
-        }
-      }
-    )
-    await scenario(
-      "actual stored live read retains dialog and restores exact identity",
-      async () => {
-        await page.goto(`${origin}/demo`)
-        const id = await page.locator("button[data-job-id]").first().innerText()
-        await page.getByRole("button", { name: id, exact: true }).click()
-        await expect(page.getByRole("dialog")).toBeVisible()
-        const dialog = await page.getByRole("dialog").elementHandle()
-        const refreshed = page.waitForResponse(
-          (response) =>
-            new URL(response.url()).pathname === "/api/demo/jobs" &&
-            response.status() === 200
-        )
-        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
-        await refreshed
-        await expect(page.getByRole("dialog")).toBeVisible()
-        assert.equal(await dialog.evaluate((node) => node.isConnected), true)
-        await page.keyboard.press("Escape")
-        await expect(page.getByRole("dialog")).toHaveCount(0)
-        await expect(page.getByRole("button", { name: id, exact: true })).toBeFocused()
-      }
-    )
+    })
+    await scenario("actual stored live read retains dialog and restores exact identity", async () => {
+      await page.goto(`${origin}/demo`)
+      const id = await page.locator("button[data-job-id]").first().innerText()
+      await page.getByRole("button", { name: id, exact: true }).click()
+      await expect(page.getByRole("dialog")).toBeVisible()
+      const dialog = await page.getByRole("dialog").elementHandle()
+      const refreshed = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/demo/jobs" && response.status() === 200
+      )
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      await refreshed
+      await expect(page.getByRole("dialog")).toBeVisible()
+      assert.equal(await dialog.evaluate((node) => node.isConnected), true)
+      await page.keyboard.press("Escape")
+      await expect(page.getByRole("dialog")).toHaveCount(0)
+      await expect(page.getByRole("button", { name: id, exact: true })).toBeFocused()
+    })
     await scenario("actual stored state-filter full/Back preservation", async () => {
       await page.goto(`${origin}/demo`)
       await page.getByRole("tab", { name: /^Completed/ }).click()
       await page.getByRole("button", { name: "Apply filters", exact: true }).click()
-      await expect(page.getByRole("tab", { name: /^Completed/ })).toHaveAttribute(
-        "aria-selected",
-        "true"
-      )
+      await expect(page.getByRole("tab", { name: /^Completed/ })).toHaveAttribute("aria-selected", "true")
       const id = await page.locator("button[data-job-id]").first().innerText()
       await page.getByRole("button", { name: id, exact: true }).click()
       await page.getByRole("button", { name: "Open full details", exact: true }).click()
-      await expect(
-        page.getByRole("heading", { name: "Job details", exact: true })
-      ).toBeVisible()
+      await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
       await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
-      await expect(page.getByRole("tab", { name: /^Completed/ })).toHaveAttribute(
-        "aria-selected",
-        "true"
-      )
+      await expect(page.getByRole("tab", { name: /^Completed/ })).toHaveAttribute("aria-selected", "true")
       await expect(page.getByRole("button", { name: id, exact: true })).toBeFocused()
     })
     await scenario(
       "actual stored in-flight real decrypt/navigation/new identity fences completion",
       async () => {
-        await page.goto(
-          `${origin}/demo/jobs/${encrypted.id}?generation=${sandbox.ref.generation}`
-        )
+        await page.goto(`${origin}/demo/jobs/${encrypted.id}?generation=${sandbox.ref.generation}`)
         await expect(page.getByLabel("Demo unlock code")).toBeVisible()
         // Hold the real Web Crypto completion, never substitute ciphertext or HTTP.
         await page.evaluate(() => {
@@ -422,9 +345,7 @@ try {
         })
         await page.getByLabel("Demo unlock code").fill("123")
         await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
-        await expect
-          .poll(() => page.evaluate(() => window.__repairDecrypt.entered))
-          .toBe(true)
+        await expect.poll(() => page.evaluate(() => window.__repairDecrypt.entered)).toBe(true)
         await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
         await expect(page.getByRole("table", { name: "Background jobs" })).toBeVisible()
         const id = await page.locator("button[data-job-id]").first().innerText()
@@ -432,9 +353,7 @@ try {
         await page.getByRole("button", { name: id, exact: true }).click()
         await expect(page.getByRole("dialog")).toBeVisible()
         await page.evaluate(() => window.__repairDecrypt.release())
-        await expect
-          .poll(() => page.evaluate(() => window.__repairDecrypt.finished))
-          .toBe(true)
+        await expect.poll(() => page.evaluate(() => window.__repairDecrypt.finished)).toBe(true)
         await expect(page.getByLabel("Readable payload")).toHaveCount(0)
         await page.keyboard.press("Escape")
         // Reopen original identity without full document reload; old completion stays revoked.
@@ -450,61 +369,45 @@ try {
           crypto.subtle.decrypt = window.__repairDecrypt.original
           delete window.__repairDecrypt
         })
-        assert.deepEqual(
-          await page.evaluate(() => [localStorage.length, sessionStorage.length]),
-          [0, 0]
-        )
+        assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
       }
     )
-    await scenario(
-      "actual stored browser expiry removes unlocked content and prevents remount",
-      async () => {
-        const expiredContext = await browser.newContext()
-        try {
-          const tab = await expiredContext.newPage()
-          await tab.clock.install({ time: new Date() })
-          await tab.goto(
-            `${origin}/demo/jobs/${encrypted.id}?generation=${sandbox.ref.generation}`
-          )
-          await tab.getByLabel("Demo unlock code").fill("123")
-          await tab.getByRole("button", { name: "Unlock locally", exact: true }).click()
-          await expect(tab.getByLabel("Readable payload")).toBeVisible()
-          // Advance only browser time beyond the actual stored admission expiry.
-          // DB time, authority, history and production bundle remain unchanged.
-          const advance =
-            sandbox.expiresAt - (await tab.evaluate(() => Date.now())) + 2000
-          assert.ok(advance > 0)
-          await tab.clock.fastForward(advance)
-          await expect(tab.getByLabel("Readable payload")).toHaveCount(0)
-          await expect(tab.getByLabel("Demo unlock code")).toHaveCount(0)
-          await tab.getByRole("button", { name: "Back to jobs", exact: true }).click()
-          await expect(tab.getByLabel("Readable payload")).toHaveCount(0)
-          assert.deepEqual(
-            await tab.evaluate(() => [localStorage.length, sessionStorage.length]),
-            [0, 0]
-          )
-          report.expiryMethod =
-            "bounded browser-clock advance past actual PG sandbox.expiresAt; natural DB-time expiry not retested"
-        } finally {
-          await expiredContext.close()
-        }
+    await scenario("actual stored browser expiry removes unlocked content and prevents remount", async () => {
+      const expiredContext = await browser.newContext()
+      try {
+        const tab = await expiredContext.newPage()
+        await tab.clock.install({ time: new Date() })
+        await tab.goto(`${origin}/demo/jobs/${encrypted.id}?generation=${sandbox.ref.generation}`)
+        await tab.getByLabel("Demo unlock code").fill("123")
+        await tab.getByRole("button", { name: "Unlock locally", exact: true }).click()
+        await expect(tab.getByLabel("Readable payload")).toBeVisible()
+        // Advance only browser time beyond the actual stored admission expiry.
+        // DB time, authority, history and production bundle remain unchanged.
+        const advance = sandbox.expiresAt - (await tab.evaluate(() => Date.now())) + 2000
+        assert.ok(advance > 0)
+        await tab.clock.fastForward(advance)
+        await expect(tab.getByLabel("Readable payload")).toHaveCount(0)
+        await expect(tab.getByLabel("Demo unlock code")).toHaveCount(0)
+        await tab.getByRole("button", { name: "Back to jobs", exact: true }).click()
+        await expect(tab.getByLabel("Readable payload")).toHaveCount(0)
+        assert.deepEqual(await tab.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
+        report.expiryMethod =
+          "bounded browser-clock advance past actual PG sandbox.expiresAt; natural DB-time expiry not retested"
+      } finally {
+        await expiredContext.close()
       }
-    )
+    })
     assert.deepEqual(errors, [])
     assert.ok(requests.every((request) => request.method === "GET"))
     assert.ok(requests.every((request) => !request.url.includes(cfg.encryptionKey)))
-    report.checks.push(
-      "remaining browser groups: no page errors, mutations or private key transmission"
-    )
+    report.checks.push("remaining browser groups: no page errors, mutations or private key transmission")
   }
   if (!remainingOnly) {
     report.stage = "trusted private browser correction and actual reconciliation"
     const privateContext = await browser.newContext()
     const privatePage = await privateContext.newPage()
     await privatePage.goto(`${origin}/jobs`)
-    await expect(
-      privatePage.getByRole("table", { name: "Background jobs" })
-    ).toBeVisible()
+    await expect(privatePage.getByRole("table", { name: "Background jobs" })).toBeVisible()
     const cookies = await privateContext.cookies()
     const token = cookies.find((cookie) => cookie.name.includes("csrf")).value
     const post = async (path, body) => {
@@ -535,26 +438,18 @@ try {
     )
     assert.ok(known)
     await privatePage.goto(`${origin}/jobs/${known.id}?generation=${ref.generation}`)
-    await privatePage
-      .getByRole("button", { name: "Correct and redrive", exact: true })
-      .click()
+    await privatePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
     await privatePage
       .getByLabel("Reason (synthetic context only)")
       .fill("Recorded browser qualification correction")
-    await privatePage
-      .getByLabel("Investigation", { exact: true })
-      .selectOption("KnownFailure")
+    await privatePage.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
     await privatePage.getByLabel("I confirm possible duplicate effects").check()
     const editor = privatePage.getByLabel("Validated synthetic replacement JSON")
     const payload = JSON.parse(await editor.inputValue())
     await editor.fill("{}")
-    await expect(
-      privatePage.getByRole("button", { name: "Submit repair", exact: true })
-    ).toBeDisabled()
+    await expect(privatePage.getByRole("button", { name: "Submit repair", exact: true })).toBeDisabled()
     await editor.fill(JSON.stringify({ ...payload, behavior: "success" }))
-    await expect(
-      privatePage.getByText("Changed: /behavior", { exact: true })
-    ).toBeVisible()
+    await expect(privatePage.getByText("Changed: /behavior", { exact: true })).toBeVisible()
     await privatePage.getByRole("button", { name: "Submit repair", exact: true }).click()
     await expect(privatePage.getByRole("dialog")).toHaveCount(0)
     await runtime.drainRecorded()
@@ -574,10 +469,9 @@ try {
     )
     assert.equal(resolved.state, "Dead")
     assert.equal(resolved.problem.state, "Resolved")
-    const [successor] = await query(
-      `SELECT state FROM "${cfg.schema}".jobs WHERE id=$1`,
-      [resolved.problem.activeSuccessorJobId]
-    )
+    const [successor] = await query(`SELECT state FROM "${cfg.schema}".jobs WHERE id=$1`, [
+      resolved.problem.activeSuccessorJobId
+    ])
     assert.equal(successor.state, "Completed")
     report.checks.push(
       "private actual browser invalid schema/diff/corrected repair -> actual worker Completed and separate Resolved; source remains Dead"
@@ -601,13 +495,9 @@ try {
     await privatePage
       .getByLabel("Reason (synthetic context only)")
       .fill("Explicit synthetic investigation closure")
-    await expect(
-      privatePage.getByRole("button", { name: "Record resolution", exact: true })
-    ).toBeDisabled()
+    await expect(privatePage.getByRole("button", { name: "Record resolution", exact: true })).toBeDisabled()
     await privatePage.getByLabel("I acknowledge unresolved external effects").check()
-    await privatePage
-      .getByRole("button", { name: "Record resolution", exact: true })
-      .click()
+    await privatePage.getByRole("button", { name: "Record resolution", exact: true }).click()
     await expect(privatePage.getByRole("dialog")).toHaveCount(0)
     await privatePage.reload()
     await expect(privatePage.getByLabel("Job overview")).toContainText("Resolved")
@@ -719,9 +609,6 @@ try {
   }
   await pool.end()
   report.servicesClosed = true
-  writeFileSync(
-    `${directory}/combined-receipt.json`,
-    JSON.stringify(report, null, 2) + "\n"
-  )
+  writeFileSync(`${directory}/combined-receipt.json`, JSON.stringify(report, null, 2) + "\n")
   console.log(JSON.stringify(report))
 }

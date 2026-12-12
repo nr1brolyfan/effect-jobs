@@ -13,11 +13,7 @@ export const maximumPlanBytes = 512 * 1024
 export const childOperation = "effect-jobs.flow-child"
 
 export const ChildName = Schema.String.pipe(
-  Schema.check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(60),
-    Schema.isPattern(/^[a-z0-9][a-z0-9.-]*$/u)
-  )
+  Schema.check(Schema.isMinLength(1), Schema.isMaxLength(60), Schema.isPattern(/^[a-z0-9][a-z0-9.-]*$/u))
 )
 
 const decodeItems = Schema.decodeUnknownEffect(

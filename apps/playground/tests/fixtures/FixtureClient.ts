@@ -1,15 +1,13 @@
-import { Effect, Match, Schema } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { JobDetail, JobPage } from "@effect-jobs/playground-contracts/Jobs"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Effect, Match, Schema } from "effect"
 import type { Client } from "../../src/features/jobs/Adapter.js"
 
 // UI-only metadata. No durable enqueue, reset, provider or authority implementation.
 const items = Array.from({ length: 13 }, (_, index) => {
-  const state =
-    (["Pending", "Active", "Completed", "Dead", "Isolated"] as const)[index % 5] ??
-    "Pending"
+  const state = (["Pending", "Active", "Completed", "Dead", "Isolated"] as const)[index % 5] ?? "Pending"
   return {
     ...Fixtures.detail.job,
     jobId: `demo-job-${String(index + 1).padStart(2, "0")}`,
@@ -49,17 +47,14 @@ const check = (ref: SandboxRef) =>
 export const client: Client = {
   source: "mock",
   repair: () => Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
-  repairReceipt: () =>
-    Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
+  repairReceipt: () => Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
   resolve: () => Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
-  resolutionReceipt: () =>
-    Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
+  resolutionReceipt: () => Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
   problems: () => Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
   history: () => Effect.succeed(Fixtures.detail.history),
   related: () => Effect.succeed(Fixtures.detail.related),
   operate: () => Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
-  operatorReceipt: () =>
-    Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
+  operatorReceipt: () => Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
   describe: () => Effect.succeed(Fixtures.sandbox),
   list: (request) =>
     Effect.gen(function* () {
@@ -67,13 +62,10 @@ export const client: Client = {
       const filtered = page.items.filter(
         (job) =>
           (request.filters.state === undefined || job.state === request.filters.state) &&
-          (request.filters.name === undefined ||
-            job.catalog.name === request.filters.name)
+          (request.filters.name === undefined || job.catalog.name === request.filters.name)
       )
       const start =
-        request.cursor === undefined
-          ? 0
-          : filtered.findIndex((job) => job.jobId === request.cursor) + 1
+        request.cursor === undefined ? 0 : filtered.findIndex((job) => job.jobId === request.cursor) + 1
       if (request.cursor !== undefined && start === 0) {
         return yield* new PlaygroundError({ code: "invalid-request" })
       }
@@ -84,8 +76,7 @@ export const client: Client = {
         filteredTotal: filtered.length,
         stats: page.stats,
         attentionStats: page.attentionStats,
-        nextCursor:
-          start + request.limit < filtered.length ? (visible.at(-1)?.jobId ?? null) : null
+        nextCursor: start + request.limit < filtered.length ? (visible.at(-1)?.jobId ?? null) : null
       }
     }),
   detail: (request) =>
@@ -107,12 +98,7 @@ export const client: Client = {
               Match.when("Dead", () => "dead" as const),
               Match.when("Isolated", () => "isolated" as const),
               Match.when("Pending", () => "retry" as const),
-              Match.whenOr(
-                "Completed",
-                "RetryScheduled",
-                "Cancelled",
-                () => "success" as const
-              ),
+              Match.whenOr("Completed", "RetryScheduled", "Cancelled", () => "success" as const),
               Match.exhaustive
             )
           }

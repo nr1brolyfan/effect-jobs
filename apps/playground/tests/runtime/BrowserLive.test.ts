@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { Deferred, Effect, Logger, References } from "effect"
 import { TestClock } from "effect/testing"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { describe, expect, it } from "vitest"
 import * as Live from "../../src/live/BrowserLive.js"
 
 class Socket extends EventTarget {

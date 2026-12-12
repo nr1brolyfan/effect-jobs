@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { Effect, Exit, Scope } from "effect"
 import { TestClock } from "effect/testing"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import * as FixtureClient from "../fixtures/FixtureClient.js"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Runtime from "../../src/features/jobs/Runtime.js"
+import * as FixtureClient from "../fixtures/FixtureClient.js"
 
 const browser = () => {
   const document = Object.assign(new EventTarget(), { visibilityState: "visible" })
@@ -126,8 +126,7 @@ describe("Effect-native dashboard lifetime", () => {
                 ref: { ...Fixtures.sandbox.ref, generation },
                 expiresAt: 100_000
               })),
-            list: (request) =>
-              Effect.succeed({ ...FixtureClient.page, sandbox: request.sandbox })
+            list: (request) => Effect.succeed({ ...FixtureClient.page, sandbox: request.sandbox })
           },
           { ...Fixtures.sandbox, expiresAt: 100_000 },
           { liveUrl: "ws://synthetic.test/changes" }

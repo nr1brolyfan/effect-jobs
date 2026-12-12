@@ -1,14 +1,14 @@
-import type {} from "../modernization/BrowserObservations.js"
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
+import { createHash } from "node:crypto"
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import { createHash } from "node:crypto"
-import { WebSocketServer } from "ws"
-import { Schema } from "effect"
 import { JobPage } from "@effect-jobs/playground-contracts/Jobs"
+import { Schema } from "effect"
+import { WebSocketServer } from "ws"
 import * as Fixtures from "../../../../packages/playground-contracts/dist/Fixtures.js"
+import type {} from "../modernization/BrowserObservations.js"
 // Production browser FFI with synthetic HTTP only; never owner/runtime data.
 
 declare global {
@@ -17,8 +17,7 @@ declare global {
   }
 }
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const baseline = process.argv.includes("--before")
 const assets = baseline ? ".toolchain/ux-base/apps/website/dist" : "apps/playground/dist"
 const output = resolve(`.toolchain/ux-evidence/${baseline ? "before" : "after"}`)
@@ -50,16 +49,11 @@ const server = createServer(async (req, res) => {
     "default-src 'self'; connect-src 'self'; script-src 'self'; style-src 'self'"
   )
   if (url.pathname === "/Client.js" || url.pathname === "/Jobs.css") {
-    res.setHeader(
-      "Content-Type",
-      url.pathname.endsWith("js") ? "text/javascript" : "text/css"
-    )
+    res.setHeader("Content-Type", url.pathname.endsWith("js") ? "text/javascript" : "text/css")
     res.end(url.pathname.endsWith("js") ? script : css)
   } else if (url.pathname === "/api/demo") {
     res.setHeader("Content-Type", "application/json")
-    res
-      .writeHead(revoke ? 401 : 200)
-      .end(JSON.stringify(revoke ? { code: "sandbox-expired" } : sandbox))
+    res.writeHead(revoke ? 401 : 200).end(JSON.stringify(revoke ? { code: "sandbox-expired" } : sandbox))
   } else if (url.pathname === "/api/demo/jobs") {
     requests.push(Object.fromEntries(url.searchParams))
     const filtered = jobs.filter(
@@ -68,9 +62,7 @@ const server = createServer(async (req, res) => {
     const cursor = url.searchParams.get("cursor")
     const offset = cursor === null ? 0 : Number(/^anchor-(\d+)$/u.exec(cursor)?.[1])
     if (!Number.isSafeInteger(offset)) {
-      res
-        .writeHead(400, { "Content-Type": "application/json" })
-        .end('{"code":"invalid-request"}')
+      res.writeHead(400, { "Content-Type": "application/json" }).end('{"code":"invalid-request"}')
       return
     }
     const limit = Number(url.searchParams.get("limit"))
@@ -78,15 +70,10 @@ const server = createServer(async (req, res) => {
       sandbox: sandbox.ref,
       attentionStats: Fixtures.page.attentionStats,
       filteredTotal: sandbox.ref.generation > 1 ? 0 : filtered.length,
-      stats:
-        sandbox.ref.generation > 1
-          ? { ...stats, total: 0, Completed: 0, Dead: 0 }
-          : stats,
+      stats: sandbox.ref.generation > 1 ? { ...stats, total: 0, Completed: 0, Dead: 0 } : stats,
       items: sandbox.ref.generation > 1 ? [] : filtered.slice(offset, offset + limit),
       nextCursor:
-        sandbox.ref.generation === 1 && offset + limit < filtered.length
-          ? `anchor-${offset + limit}`
-          : null
+        sandbox.ref.generation === 1 && offset + limit < filtered.length ? `anchor-${offset + limit}` : null
     }
     if (
       gateOldPage &&
@@ -99,9 +86,7 @@ const server = createServer(async (req, res) => {
     }
     await new Promise((done) => setTimeout(done, delay))
     res.setHeader("Content-Type", "application/json")
-    res
-      .writeHead(fail ? 503 : 200)
-      .end(JSON.stringify(fail ? { code: "unavailable" } : page))
+    res.writeHead(fail ? 503 : 200).end(JSON.stringify(fail ? { code: "unavailable" } : page))
   } else if (url.pathname === "/api/demo/jobs/detail") {
     const job = jobs.find((j) => j.jobId === url.searchParams.get("jobId"))
     res.setHeader("Content-Type", "application/json")
@@ -147,22 +132,15 @@ try {
     }
   })
   page.on("pageerror", (error) => errors.push((error as Error).message))
-  await page.goto(
-    `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`
-  )
-  await expect(
-    page.locator('.connection-status[data-connection="connected"]')
-  ).toBeVisible()
+  await page.goto(`http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`)
+  await expect(page.locator('.connection-status[data-connection="connected"]')).toBeVisible()
   await expect(page.locator(".job-list tr")).toHaveCount(baseline ? 5 : 20)
   await page.screenshot({ path: `${output}/desktop.png`, fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.screenshot({ path: `${output}/mobile.png`, fullPage: true })
   if (!baseline) {
     await page.setViewportSize({ width: 1440, height: 1000 })
-    assert.equal(
-      await page.getByRole("button", { name: "Create jobs", exact: true }).count(),
-      0
-    )
+    assert.equal(await page.getByRole("button", { name: "Create jobs", exact: true }).count(), 0)
     assert.equal(await page.locator(".scenario-panel").count(), 0)
     await expect(page.getByRole("tab", { name: "Dead 40", exact: true })).toBeVisible()
     await page.evaluate(() => {
@@ -194,8 +172,7 @@ try {
     assert(
       await page.evaluate(
         () =>
-          window.uxNodes.every((n) => n!.isConnected) &&
-          window.uxMutations.every((s) => s === window.uxStats)
+          window.uxNodes.every((n) => n!.isConnected) && window.uxMutations.every((s) => s === window.uxStats)
       )
     )
     checks.push(
@@ -208,26 +185,20 @@ try {
     await page.keyboard.press("Enter")
     await expect(page.locator(".results-count")).toHaveText("Loading…")
     const pageScroll = await page.evaluate(() => scrollY)
-    await expect(page.locator(".job-list .job-id").first()).toHaveText(
-      "synthetic-job-045"
+    await expect(page.locator(".job-list .job-id").first()).toHaveText("synthetic-job-045")
+    await expect(page.getByRole("button", { name: "Page 2", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page"
     )
-    await expect(
-      page.getByRole("button", { name: "Page 2", exact: true })
-    ).toHaveAttribute("aria-current", "page")
     assert(
-      requests.some(
-        (query) =>
-          query.state === "Dead" && query.cursor === "anchor-20" && query.limit === "20"
-      )
+      requests.some((query) => query.state === "Dead" && query.cursor === "anchor-20" && query.limit === "20")
     )
     await expect(pageTwo).toBeEnabled()
     await expect(pageTwo).toBeFocused()
     assert.equal(await page.evaluate(() => scrollY), pageScroll)
     await page.getByRole("button", { name: "Previous page", exact: true }).click()
     await page.getByLabel("Rows per page", { exact: true }).focus()
-    await expect(page.locator(".job-list .job-id").first()).toHaveText(
-      "synthetic-job-025"
-    )
+    await expect(page.locator(".job-list .job-id").first()).toHaveText("synthetic-job-025")
     await expect(page.getByLabel("Rows per page", { exact: true })).toBeFocused()
     checks.push(
       "keyboard numbered-page focus and scroll restore after temporary disable; moving focus during loading is respected"
@@ -235,9 +206,7 @@ try {
     delay = 0
     await page.getByLabel("Rows per page", { exact: true }).selectOption("50")
     await expect(page.locator(".job-list tr")).toHaveCount(40)
-    await expect(
-      page.getByRole("button", { name: "Next page", exact: true })
-    ).toBeDisabled()
+    await expect(page.getByRole("button", { name: "Next page", exact: true })).toBeDisabled()
     checks.push(
       "real neighboring cursor history and back navigation; 20/50 resets; global tab counts independent of page"
     )
@@ -262,9 +231,7 @@ try {
     )
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 })
-      assert(
-        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
-      )
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       await page.evaluate(readFileSync(require.resolve("axe-core/axe.min.js"), "utf8"))
       const violations = await page.evaluate(async () =>
         (
@@ -286,9 +253,7 @@ try {
     })
     const mobile = await touch.newPage()
     mobile.on("pageerror", (error) => errors.push((error as Error).message))
-    await mobile.goto(
-      `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`
-    )
+    await mobile.goto(`http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`)
     await expect(mobile.locator(".job-list tr")).toHaveCount(20)
     const touchTrigger = mobile.locator(".updated-cell button").first()
     await touchTrigger.tap()
@@ -296,10 +261,7 @@ try {
     await expect(touchPopup).toBeVisible()
     const triggerBox = await touchTrigger.boundingBox()
     const popupBox = await touchPopup.boundingBox()
-    assert.equal(
-      await touchPopup.getByRole("button", { name: "Close", exact: true }).count(),
-      0
-    )
+    assert.equal(await touchPopup.getByRole("button", { name: "Close", exact: true }).count(), 0)
     assert(triggerBox!.height >= 44)
     assert(popupBox!.x >= 0 && popupBox!.x + popupBox!.width <= 390)
     await mobile.screenshot({ path: `${output}/timestamp-touch.png`, fullPage: false })
@@ -327,14 +289,12 @@ try {
       "failed replacement stays explicitly previous, recovery works; authority expiry clears private-capable rows/stats"
     )
     revoke = false
-    await page.goto(
-      `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`
-    )
+    await page.goto(`http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`)
     await expect(page.locator(".job-list tr")).toHaveCount(20)
     await page.locator(".job-list .job-id").first().click()
-    await expect(
-      page.getByRole("dialog", { name: "Quick job details", exact: true })
-    ).toContainText("Overview")
+    await expect(page.getByRole("dialog", { name: "Quick job details", exact: true })).toContainText(
+      "Overview"
+    )
     await page.getByRole("button", { name: "Close job details", exact: true }).click()
     gateOldPage = true
     const oldRequest = page.waitForRequest((request) => {
@@ -355,21 +315,15 @@ try {
     assert(gated && !gated.response.writableEnded)
     await expect(page.locator(".results-count")).toHaveText("Loading…")
     await page.locator(".job-list .job-id").first().click()
-    await expect(
-      page.getByRole("dialog", { name: "Quick job details", exact: true })
-    ).toBeVisible()
-    await expect(
-      page.locator('.connection-status[data-connection="connected"]')
-    ).toBeVisible()
+    await expect(page.getByRole("dialog", { name: "Quick job details", exact: true })).toBeVisible()
+    await expect(page.locator('.connection-status[data-connection="connected"]')).toBeVisible()
     assert.equal(signals.clients.size, 1)
     for (const socket of signals.clients) {
       socket.close(4003, "sandbox-expired")
     }
     await expect(page.locator(".connection-status")).toContainText("sandbox-expired")
     await expect(page.locator(".job-list tr")).toHaveCount(0)
-    await expect(
-      page.getByRole("dialog", { name: "Quick job details", exact: true })
-    ).toBeHidden()
+    await expect(page.getByRole("dialog", { name: "Quick job details", exact: true })).toBeHidden()
     await expect(page.locator(".stat-value").first()).toHaveText("—")
     gated.response
       .writeHead(200, {
@@ -380,19 +334,14 @@ try {
     const late = await pending.response()
     assert(late && late.ok())
     assert.equal(await late.finished(), null)
-    const retired = Schema.decodeUnknownSync(JobPage, { onExcessProperty: "error" })(
-      await late.json()
-    )
+    const retired = Schema.decodeUnknownSync(JobPage, { onExcessProperty: "error" })(await late.json())
     assert.deepEqual(retired.sandbox, sandbox.ref)
     assert.equal(retired.items.length, 20)
     assert.equal(retired.items[0]?.jobId, "synthetic-job-025")
     await page.waitForFunction(() => window.consumedRetiredPage === true, undefined, {
       timeout: 5000
     })
-    await page.evaluate(
-      () =>
-        new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
-    )
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
     await expect(page.locator(".connection-status")).toContainText("sandbox-expired")
     await expect(page.locator(".job-list tr")).toHaveCount(0)
     await expect(page.locator(".stat-value").first()).toHaveText("—")
@@ -439,12 +388,8 @@ try {
     for (const socket of signals.clients) {
       socket.terminate()
     }
-    await new Promise<void>((done, reject) =>
-      signals.close((error) => (error ? reject(error) : done()))
-    )
+    await new Promise<void>((done, reject) => signals.close((error) => (error ? reject(error) : done())))
     server.closeAllConnections()
-    await new Promise<void>((done, reject) =>
-      server.close((error) => (error ? reject(error) : done()))
-    )
+    await new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
   }
 }

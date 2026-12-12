@@ -1,19 +1,18 @@
-import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
-import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
-import { JobRepairCommand } from "@effect-jobs/playground-contracts/Repairs"
-import { Effect, Schema } from "effect"
-import * as Crypto from "../../../../../packages/playground-contracts/dist/SyntheticCryptoFixture.js"
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
+import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { JobRepairCommand } from "@effect-jobs/playground-contracts/Repairs"
+import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import { Effect, Schema } from "effect"
 import { WebSocketServer } from "ws"
 import * as Fixture from "../../../../../packages/playground-contracts/dist/Fixtures.js"
+import * as Crypto from "../../../../../packages/playground-contracts/dist/SyntheticCryptoFixture.js"
 // Production components/CSS against controlled HTTP snapshots; real PG is qualified separately.
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = ".toolchain/task/applicability"
 mkdirSync(output, { recursive: true })
 const labels: readonly [string, string, string, string, string, string] = [
@@ -33,10 +32,7 @@ const script = readFileSync("apps/playground/dist/Client.js")
 const css = readFileSync("apps/playground/dist/Jobs.css")
 const html =
   '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/Jobs.css"></head><body><main id="jobs"></main><script type="module" src="/Client.js"></script></body></html>'
-const handle = async (
-  req: import("node:http").IncomingMessage,
-  res: import("node:http").ServerResponse
-) => {
+const handle = async (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => {
   const path = new URL(req.url ?? "/", "http://localhost").pathname
   if (path === "/Client.js" || path === "/Jobs.css") {
     res.setHeader("Content-Type", path.endsWith("js") ? "text/javascript" : "text/css")
@@ -44,12 +40,7 @@ const handle = async (
     res.end(path === "/Client.js" ? script : css)
     return
   }
-  if (
-    path === "/jobs" ||
-    path.startsWith("/jobs/") ||
-    path === "/demo" ||
-    path.startsWith("/demo/jobs/")
-  ) {
+  if (path === "/jobs" || path.startsWith("/jobs/") || path === "/demo" || path.startsWith("/demo/jobs/")) {
     res.setHeader("Content-Type", "text/html")
     res.end(html)
     return
@@ -118,9 +109,7 @@ let currentCase = "browser launch"
 try {
   browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH
-      ? { executablePath: process.env.UI_CHROMIUM_PATH }
-      : {})
+    ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
   })
   const page = await browser.newPage()
   page.setDefaultTimeout(4000)
@@ -138,8 +127,7 @@ try {
       for (const resolution of [null, "Open", "InProgress", "Resolved"]) {
         currentCase = `${publicMode ? "public" : "private"} ${state} ${resolution ?? "no problem"}`
         const repairing =
-          (state === "Dead" || state === "Isolated") &&
-          (resolution === null || resolution === "Open")
+          (state === "Dead" || state === "Isolated") && (resolution === null || resolution === "Open")
         const problem = resolution
           ? {
               rootJobId: Fixture.detail.job.jobId,
@@ -175,9 +163,7 @@ try {
           job: {
             ...Fixture.detail.job,
             state,
-            completedAt: ["Completed", "Dead", "Cancelled"].includes(state)
-              ? Date.now()
-              : null,
+            completedAt: ["Completed", "Dead", "Cancelled"].includes(state) ? Date.now() : null,
             availableAt: Date.now() + 600000
           },
           problem,
@@ -201,9 +187,7 @@ try {
         await row.click()
         for (const surface of ["drawer", "full"]) {
           if (surface === "full") {
-            await page
-              .getByRole("button", { name: "Open full details", exact: true })
-              .click()
+            await page.getByRole("button", { name: "Open full details", exact: true }).click()
           }
           await expect(
             page.getByRole("heading", {
@@ -214,9 +198,9 @@ try {
           for (const width of [1280, 390]) {
             await page.setViewportSize({ width, height: 1000 })
             for (const label of labels) {
-              await expect(
-                page.getByRole("button", { name: label, exact: true })
-              ).toHaveCount(expected.includes(label) ? 1 : 0)
+              await expect(page.getByRole("button", { name: label, exact: true })).toHaveCount(
+                expected.includes(label) ? 1 : 0
+              )
             }
             await expect(page.getByRole("region", { name: "Job operators" })).toHaveCount(
               expected.includes(labels[0]!) || expected.includes(labels[1]!) ? 1 : 0
@@ -224,9 +208,7 @@ try {
             await expect(
               page.getByRole("region", { name: "Repair and resolution", exact: true })
             ).toHaveCount(expected.some((l) => labels.slice(2).includes(l)) ? 1 : 0)
-            await expect(page.locator("dt").filter({ hasText: /^Result$/ })).toHaveCount(
-              0
-            )
+            await expect(page.locator("dt").filter({ hasText: /^Result$/ })).toHaveCount(0)
             checks.push({
               width,
               publicMode,
@@ -244,9 +226,7 @@ try {
   currentCase = "encrypted repair applicability and in-flight request"
   sandbox = Schema.decodeUnknownSync(SandboxView)({
     ...sandbox,
-    capabilities: Object.fromEntries(
-      Object.keys(sandbox.capabilities).map((k) => [k, true])
-    )
+    capabilities: Object.fromEntries(Object.keys(sandbox.capabilities).map((k) => [k, true]))
   })
   const document = await Effect.runPromise(
     Crypto.sealSyntheticDocument({
@@ -287,17 +267,13 @@ try {
       }
     }
   })
-  await page.goto(
-    `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/jobs`
-  )
+  await page.goto(`http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/jobs`)
   await page.getByRole("button", { name: "Refresh reads", exact: true }).click()
   await page.getByRole("button", { name: detail.job.jobId, exact: true }).click()
   const correct = page.getByRole("button", { name: "Correct and redrive", exact: true })
   await expect(correct).toBeVisible()
   await expect(correct).toBeDisabled()
-  await expect(
-    page.getByText("Unlock the payload to correct and redrive.", { exact: true })
-  ).toBeVisible()
+  await expect(page.getByText("Unlock the payload to correct and redrive.", { exact: true })).toBeVisible()
   await page.getByLabel("Demo unlock code", { exact: true }).fill("123")
   await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
   await expect(correct).toBeEnabled()
@@ -313,9 +289,7 @@ try {
   await page.getByRole("button", { name: "Copy payload", exact: true }).click()
   await expect(page.getByText("Clipboard unavailable.", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Redrive as new job", exact: true }).click()
-  await page
-    .getByLabel("Reason (synthetic context only)")
-    .fill("Busy applicability fixture")
+  await page.getByLabel("Reason (synthetic context only)").fill("Busy applicability fixture")
   await page.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
   await page.getByLabel("I confirm possible duplicate effects").check()
   await page.getByRole("button", { name: "Submit repair", exact: true }).click()
@@ -335,24 +309,14 @@ try {
     investigation: { _tag: "KnownFailure" },
     reason: "Busy applicability fixture"
   } satisfies JobRepairCommand)
-  await expect(
-    page.getByRole("button", { name: "Redrive as new job", exact: true })
-  ).toBeVisible()
-  await expect(
-    page.getByRole("button", { name: "Redrive as new job", exact: true })
-  ).toBeDisabled()
-  await expect(
-    page.getByRole("button", { name: "Close problem", exact: true })
-  ).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Redrive as new job", exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Redrive as new job", exact: true })).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Close problem", exact: true })).toBeDisabled()
   await expect(correct).toBeVisible()
-  await expect(
-    page.getByRole("button", { name: "Check repair receipt", exact: true })
-  ).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Check repair receipt", exact: true })).toBeDisabled()
   assert.equal(mutations.length, 1)
   mutationGate.release()
-  await expect(
-    page.getByRole("button", { name: "Redrive as new job", exact: true })
-  ).toBeEnabled()
+  await expect(page.getByRole("button", { name: "Redrive as new job", exact: true })).toBeEnabled()
   await expect(page.getByRole("status").filter({ hasText: "not-eligible" })).toBeVisible()
   assert.equal(mutations.length, 1)
   checks.push({
@@ -380,12 +344,8 @@ try {
     }
     server.closeAllConnections()
     await Promise.all([
-      new Promise<void>((done, reject) =>
-        signals.close((error) => (error ? reject(error) : done()))
-      ),
-      new Promise<void>((done, reject) =>
-        server.close((error) => (error ? reject(error) : done()))
-      )
+      new Promise<void>((done, reject) => signals.close((error) => (error ? reject(error) : done()))),
+      new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
     ])
   }
 }

@@ -1,31 +1,22 @@
-import * as NativeTransaction from "../persistence/NativeTransaction.js"
-import * as Queue from "effect-jobs/JobQueue"
-import * as JobApi from "effect-jobs/JobApi"
-// @effect-diagnostics unstableApiUsage:off
-import {
-  Clock,
-  Context,
-  Effect,
-  Match,
-  Layer,
-  Schema,
-  SchemaGetter,
-  SchemaParser
-} from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
-import * as Worker from "effect-jobs/JobWorker"
-import * as Storage from "effect-jobs/JobStorage"
-import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
 import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+// @effect-diagnostics unstableApiUsage:off
+import { Clock, Context, Effect, Match, Layer, Schema, SchemaGetter, SchemaParser } from "effect"
+import * as JobApi from "effect-jobs/JobApi"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import * as Traffic from "../scenarios/PrivateTraffic.js"
-import * as Definitions from "../scenarios/Definitions.js"
-import * as Handlers from "../scenarios/Handlers.js"
-import * as Provider from "./PostgreSqlProvider.js"
+import * as Queue from "effect-jobs/JobQueue"
+import * as Storage from "effect-jobs/JobStorage"
+import * as Worker from "effect-jobs/JobWorker"
+import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
+import { SqlClient } from "effect/sql/SqlClient"
+import { WakeAlarm } from "../cloudflare/WakeCycle.js"
 import * as Mode from "../persistence/authority/PrivateMode.js"
 import * as Tables from "../persistence/authority/Schema.js"
+import * as NativeTransaction from "../persistence/NativeTransaction.js"
+import * as Definitions from "../scenarios/Definitions.js"
+import * as Handlers from "../scenarios/Handlers.js"
+import * as Traffic from "../scenarios/PrivateTraffic.js"
+import * as Provider from "./PostgreSqlProvider.js"
 import * as RepairReconciliation from "./RepairReconciliation.js"
-import { WakeAlarm } from "../cloudflare/WakeCycle.js"
 
 const ScopeRow = Schema.Struct({
   sandbox_id: Schema.Unknown.pipe(Schema.optionalKey),
@@ -65,22 +56,15 @@ export class ExecutionHints extends Context.Service<
     readonly reconcile: Effect.Effect<void>
   }
 >()("playground/ExecutionHints") {}
-export class ExecutionDeadline extends Schema.TaggedError<ExecutionDeadline>()(
-  "ExecutionDeadline",
-  {}
-) {}
+export class ExecutionDeadline extends Schema.TaggedError<ExecutionDeadline>()("ExecutionDeadline", {}) {}
 
-export const queues = Object.freeze(
-  queueNames.map((name) => Effect.runSync(Queue.make(name)))
-)
+export const queues = Object.freeze(queueNames.map((name) => Effect.runSync(Queue.make(name))))
 export const workerLayerNoDeps = (schema: string) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const definitions = yield* Definitions.Definitions
       const jobs = yield* PostgreSqlJobs
-      const api = yield* JobApi.make(definitions.group.name).pipe(
-        JobApi.addGroup(definitions.group)
-      )
+      const api = yield* JobApi.make(definitions.group.name).pipe(JobApi.addGroup(definitions.group))
       return Worker.layer(api, {
         queues: queues.map((queue) => ({ queue, concurrency: limits.concurrency }))
       }).pipe(
@@ -118,15 +102,12 @@ export const snapshot = (schema: string, queue: QueueName) =>
     )
     const now = Number(row!.now)
     return {
-      activeMillis:
-        row!.active_until === null ? 0 : Math.max(0, Number(row!.active_until) - now),
+      activeMillis: row!.active_until === null ? 0 : Math.max(0, Number(row!.active_until) - now),
       nextMillis: Math.max(
         0,
         Math.min(
           limits.repairMillis,
-          ...[row!.due, row!.recovery, row!.generate]
-            .filter((n) => n !== null)
-            .map((n) => Number(n) - now)
+          ...[row!.due, row!.recovery, row!.generate].filter((n) => n !== null).map((n) => Number(n) - now)
         )
       )
     }
@@ -141,16 +122,12 @@ export const generate = (schema: string) =>
     const retainedMaximum = Mode.retainedMaximum(local)
     const admissionMaximum = Mode.admissionMaximum(local)
     const jobs = yield* PostgreSqlJobs
-    const traffic = yield* Traffic.make(schema).pipe(
-      Effect.provideService(JobEnqueue, jobs.producer)
-    )
+    const traffic = yield* Traffic.make(schema).pipe(Effect.provideService(JobEnqueue, jobs.producer))
     const t = Tables.relations(schema)
     return yield* NativeTransaction.withTransaction(
       sql,
       Effect.gen(function* () {
-        const rows = yield* sql.unsafe<
-          Record<string, unknown>
-        >(`SELECT s.* FROM ${t.sandboxes} s
+        const rows = yield* sql.unsafe<Record<string, unknown>>(`SELECT s.* FROM ${t.sandboxes} s
       WHERE NOT demo_owned AND expires_at>floor(extract(epoch FROM clock_timestamp())*1000)::bigint
       AND viewer_until>floor(extract(epoch FROM clock_timestamp())*1000)::bigint
       AND next_generation_at<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint AND retained_jobs<${retainedMaximum} AND (SELECT count(*) FROM ${t.admission} WHERE sandbox_id=s.sandbox_id)<${admissionMaximum}

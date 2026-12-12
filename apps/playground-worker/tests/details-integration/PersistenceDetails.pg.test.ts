@@ -1,21 +1,21 @@
 /* oxlint-disable effecttsgo/unstable-api-usage -- Exercise the application's pinned native PostgreSQL driver. */
 import { createHash } from "node:crypto"
+import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import * as Pg from "@effect/sql-pg/PgClient"
 import { Effect, Logger, Redacted, References, Result, Schema } from "effect"
-import * as Reactivity from "effect/reactivity/Reactivity"
-import { SqlClient } from "effect/sql/SqlClient"
 import { JobId } from "effect-jobs/JobId"
 import type { JobAddress } from "effect-jobs/JobIdentity"
 import * as Codec from "effect-jobs/JobPayloadCodec"
 import { defaultPolicy, PersistedJobPolicy } from "effect-jobs/JobPolicy"
-import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import * as Reactivity from "effect/reactivity/Reactivity"
+import { SqlClient } from "effect/sql/SqlClient"
 import { expect, it } from "vitest"
 import * as Event from "../../src/execution/Event.js"
-import * as Migrations from "../../src/persistence/MigrationRegistry.js"
 import * as AuthoritySchema from "../../src/persistence/authority/Schema.js"
+import * as Migrations from "../../src/persistence/MigrationRegistry.js"
 import * as Definitions from "../../src/scenarios/Definitions.js"
-import { Application } from "../../src/server/Services.js"
 import * as Cursor from "../../src/server/read/CursorCodec.js"
+import { Application } from "../../src/server/Services.js"
 import { migrationCommand } from "../repairs/PostgreSqlQualification.js"
 import { definitions } from "../scenarios/Setup.js"
 
@@ -61,9 +61,7 @@ const withDatabase = <A, E>(
           connectTimeout: "2 seconds",
           startupParameters: { statement_timeout: "5000", lock_timeout: "2000" }
         })
-        const [version] = yield* client.unsafe<{ server_version: string }>(
-          "SHOW server_version"
-        )
+        const [version] = yield* client.unsafe<{ server_version: string }>("SHOW server_version")
         expect(version?.server_version).toMatch(/^16\./)
         const schema = `persistence_${crypto.randomUUID().replaceAll("-", "")}`
         yield* Effect.acquireRelease(client.unsafe(`CREATE SCHEMA "${schema}"`), () =>
@@ -132,17 +130,10 @@ const fixtureFor = (client: Pg.PgClient & SqlClient, schema: string) => {
         `INSERT INTO ${tables.admission}(sandbox_id,generation,operation,request_id,operator_command) VALUES($1,$2,$3,$4,$5)`,
         [...key, operation === "Operator" ? JSON.stringify(command) : null]
       )
-      yield* client.unsafe(
-        `INSERT INTO ${tables.receipts} VALUES($1,$2,$3,$4,$5::jsonb)`,
-        [
-          ...key,
-          JSON.stringify(
-            operation === "Operator"
-              ? { command, result }
-              : { _tag: operation, command, result }
-          )
-        ]
-      )
+      yield* client.unsafe(`INSERT INTO ${tables.receipts} VALUES($1,$2,$3,$4,$5::jsonb)`, [
+        ...key,
+        JSON.stringify(operation === "Operator" ? { command, result } : { _tag: operation, command, result })
+      ])
     })
   const snapshot = (table: string) =>
     client.unsafe(`SELECT row_to_json(t)::text AS row FROM ${table} t ORDER BY 1`)
@@ -151,8 +142,7 @@ const fixtureFor = (client: Pg.PgClient & SqlClient, schema: string) => {
     tables,
     schema,
     applyMigrations,
-    migrate: (from: number, through: number) =>
-      client.withTransaction(applyMigrations(from, through)),
+    migrate: (from: number, through: number) => client.withTransaction(applyMigrations(from, through)),
     addSandbox,
     accessSandbox,
     addJob,
@@ -240,11 +230,9 @@ pgTest(
               requestId: missing.requestId,
               _tag: "OutcomeUnknown"
             })
-            expect(
-              yield* Effect.result(
-                app.scenarioReceipt(access, { ...request, sandbox: other })
-              )
-            ).toEqual(Result.fail(expect.objectContaining({ code: "not-found" })))
+            expect(yield* Effect.result(app.scenarioReceipt(access, { ...request, sandbox: other }))).toEqual(
+              Result.fail(expect.objectContaining({ code: "not-found" }))
+            )
             expect(
               yield* Effect.result(
                 app.resetReceipt(access, {
@@ -264,10 +252,9 @@ pgTest(
           Effect.gen(function* () {
             const app = yield* Application
             const access = yield* app.authenticate(Redacted.make(credential))
-            yield* db.client.unsafe(
-              `UPDATE ${db.tables.sandboxes} SET expires_at=1 WHERE sandbox_id=$1`,
-              [sandbox.sandboxId]
-            )
+            yield* db.client.unsafe(`UPDATE ${db.tables.sandboxes} SET expires_at=1 WHERE sandbox_id=$1`, [
+              sandbox.sandboxId
+            ])
             expect(yield* Effect.result(app.scenarioReceipt(access, request))).toEqual(
               Result.fail(expect.objectContaining({ code: "sandbox-expired" }))
             )
@@ -371,9 +358,7 @@ pgTest(
             const access = yield* app.authenticate(Redacted.make(credential))
             const detail = yield* app.detail(access, { sandbox, jobId })
             expect(
-              detail.history.items.map((row) =>
-                row._tag === "Operator" ? row.requestId : row._tag
-              )
+              detail.history.items.map((row) => (row._tag === "Operator" ? row.requestId : row._tag))
             ).toEqual([...ids, "Snapshot"])
             const first = yield* app.history(access, query)
             expect(first.items).toMatchObject([{ requestId: wide }])
@@ -383,9 +368,7 @@ pgTest(
           })
         )
         // A compact anchor still works after its retained fact disappears.
-        yield* db.client.unsafe(`DELETE FROM ${db.tables.receipts} WHERE request_id=$1`, [
-          wide
-        ])
+        yield* db.client.unsafe(`DELETE FROM ${db.tables.receipts} WHERE request_id=$1`, [wide])
         const key = yield* Effect.promise(() =>
           crypto.subtle.importKey(
             "raw",
@@ -468,16 +451,11 @@ pgTest(
                 )
                 if (index !== 53) {
                   const bytes = index === 50 ? wrongGeneration : valid
-                  yield* db.client.unsafe(
-                    `INSERT INTO ${db.tables.payloads} VALUES ($1,1,$2,$3)`,
-                    [
-                      id,
-                      Buffer.from(bytes.payloadBytes),
-                      Buffer.from(
-                        index === 54 ? new Uint8Array([0]) : bytes.semanticProjectionBytes
-                      )
-                    ]
-                  )
+                  yield* db.client.unsafe(`INSERT INTO ${db.tables.payloads} VALUES ($1,1,$2,$3)`, [
+                    id,
+                    Buffer.from(bytes.payloadBytes),
+                    Buffer.from(index === 54 ? new Uint8Array([0]) : bytes.semanticProjectionBytes)
+                  ])
                 }
               }
             })
@@ -503,17 +481,13 @@ pgTest(
           expect(
             Result.isFailure(
               yield* Effect.result(
-                db.client.withTransaction(
-                  hook.pipe(Effect.andThen(Effect.fail("synthetic setup rollback")))
-                )
+                db.client.withTransaction(hook.pipe(Effect.andThen(Effect.fail("synthetic setup rollback"))))
               )
             )
           ).toBe(true)
           expect(yield* db.snapshot(db.tables.associations)).toEqual(associationsBefore)
           logs.length = 0
-          yield* db.client.withTransaction(
-            db.applyMigrations(5, 7).pipe(Effect.andThen(hook))
-          )
+          yield* db.client.withTransaction(db.applyMigrations(5, 7).pipe(Effect.andThen(hook)))
           expect(logs).toEqual([
             {
               message: ["Synthetic tenant backfill skipped invalid or missing evidence"],
@@ -567,10 +541,10 @@ pgTest(
           const resultJobId = makeJobId(crypto.randomUUID())
           yield* db.addJob(sourceJobId, sandbox)
           yield* db.addJob(resultJobId, sandbox)
-          yield* db.client.unsafe(
-            `UPDATE ${db.tables.jobs} SET state='Dead',completed_at=$2 WHERE id=$1`,
-            [sourceJobId, timestamp]
-          )
+          yield* db.client.unsafe(`UPDATE ${db.tables.jobs} SET state='Dead',completed_at=$2 WHERE id=$1`, [
+            sourceJobId,
+            timestamp
+          ])
           const requestId = "historical-redrive"
           const command = {
             sandbox,
@@ -599,14 +573,7 @@ pgTest(
             `INSERT INTO "${db.schema}"."operator_redrives"
              (sandbox_id,generation,request_id,source_job_id,source_state,source_lifecycle_version,successor_job_id,observed_at)
              VALUES ($1,$2,$3,$4,'Dead',0,$5,$6)`,
-            [
-              sandbox.sandboxId,
-              sandbox.generation,
-              requestId,
-              sourceJobId,
-              resultJobId,
-              timestamp
-            ]
+            [sandbox.sandboxId, sandbox.generation, requestId, sourceJobId, resultJobId, timestamp]
           )
           const snapshot = Effect.forEach(
             [db.tables.admission, db.tables.receipts, db.tables.associations],
@@ -614,10 +581,7 @@ pgTest(
           )
           const before = yield* snapshot
           const changeTime = (time: number) =>
-            db.client.unsafe(
-              `UPDATE "${db.schema}"."operator_redrives" SET observed_at=$1`,
-              [time]
-            )
+            db.client.unsafe(`UPDATE "${db.schema}"."operator_redrives" SET observed_at=$1`, [time])
           const audit = db.client.unsafe(Migrations.auditRedriveTimes(db.schema))
           yield* changeTime(timestamp - 1)
           expect(yield* audit).toEqual([{ mismatches: 1n }])

@@ -1,18 +1,15 @@
+import * as PgClient from "@effect/sql-pg/PgClient"
 // Native SQL APIs are intentionally pinned to @effect/sql-pg 4.1.3.
 // @effect-diagnostics unstableApiUsage:off
 import { Duration, Effect, Layer, Match } from "effect"
-import * as PgClient from "@effect/sql-pg/PgClient"
-import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
-import * as JobWorker from "effect-jobs/JobWorker"
-import * as JobStorage from "effect-jobs/JobStorage"
-import * as JobPolling from "effect-jobs/JobPolling"
 import { JobFailures } from "effect-jobs/JobFailure"
 import type { JobId } from "effect-jobs/JobId"
-import {
-  Database,
-  generatedReports,
-  verifyReportOwnership
-} from "./DrizzleReportRequest.js"
+import * as JobPolling from "effect-jobs/JobPolling"
+import * as JobStorage from "effect-jobs/JobStorage"
+import * as JobWorker from "effect-jobs/JobWorker"
+import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
+import { Database, generatedReports, verifyReportOwnership } from "./DrizzleReportRequest.js"
+import * as NodeReportFiles from "./NodeReportFiles.js"
 import {
   ReportHandlerLayer,
   StandaloneReportHandlerLayer,
@@ -28,7 +25,6 @@ import {
   renderReport,
   ReportStorage
 } from "./ReportWorkflow.js"
-import * as NodeReportFiles from "./NodeReportFiles.js"
 
 // #region handoff
 export const recordGeneratedReport = (generatedJobId: JobId, payload: ReportPayload) =>
@@ -110,9 +106,7 @@ const localDeliveryLayer = (directory: string) =>
       const storage = yield* ReportStorage
       return ReportDelivery.of({
         send: (payload) =>
-          storage
-            .put(payload.reportId, renderReport(payload))
-            .pipe(Effect.mapError(() => new DeliveryBusy()))
+          storage.put(payload.reportId, renderReport(payload)).pipe(Effect.mapError(() => new DeliveryBusy()))
       })
     })
   ).pipe(Layer.provide(NodeReportFiles.layer(`${directory}/delivered`)))
@@ -126,9 +120,7 @@ export const makeWorkerLayer = (jobs: PostgreSqlJobs.Service, directory: string)
       }).pipe(
         Layer.provide(ReportHandlerLayer),
         Layer.provide(
-          StandaloneReportHandlerLayer.pipe(
-            Layer.provide(NodeReportFiles.layer(`${directory}/standalone`))
-          )
+          StandaloneReportHandlerLayer.pipe(Layer.provide(NodeReportFiles.layer(`${directory}/standalone`)))
         ),
         Layer.provide(DeliveryHandlerLayer),
         Layer.provide(ReportHandoffLayer),

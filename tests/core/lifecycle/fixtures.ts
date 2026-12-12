@@ -2,8 +2,8 @@ import { Duration, Effect, Result, Schema } from "effect"
 import { JobId } from "../../../src/JobId.js"
 import * as Lifecycle from "../../../src/JobLifecycle.js"
 import * as Policy from "../../../src/JobPolicy.js"
-import type * as Store from "../../../src/JobStore.js"
 import * as Retry from "../../../src/JobRetryPolicy.js"
+import type * as Store from "../../../src/JobStore.js"
 
 export const now = 100_000
 export const token = "abcd-1234"
@@ -15,9 +15,7 @@ export const policy = Effect.runSync(
     completedRetention: Duration.millis(10)
   })
 )
-export const pending = (
-  overrides: Partial<Lifecycle.JobSnapshot> = {}
-): Lifecycle.JobSnapshot => ({
+export const pending = (overrides: Partial<Lifecycle.JobSnapshot> = {}): Lifecycle.JobSnapshot => ({
   jobId: Schema.decodeSync(JobId)("job-1"),
   policy,
   state: "Pending",
@@ -32,9 +30,7 @@ export const pending = (
   lastFailureCode: null,
   ...overrides
 })
-export const active = (
-  overrides: Partial<Lifecycle.JobSnapshot> = {}
-): Lifecycle.JobSnapshot => ({
+export const active = (overrides: Partial<Lifecycle.JobSnapshot> = {}): Lifecycle.JobSnapshot => ({
   ...Result.getOrThrow(Lifecycle.claim(pending(), token, now, 10)),
   ...overrides
 })

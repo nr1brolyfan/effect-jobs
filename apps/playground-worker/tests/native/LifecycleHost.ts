@@ -1,17 +1,17 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Clock, Effect } from "effect"
 import type { CallbackError, CallbackFactory } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
+import { Clock, Effect } from "effect"
 import * as HttpRequest from "effect/http/HttpServerRequest"
 import { HttpServerRequest } from "effect/http/HttpServerRequest"
 import * as Response from "effect/http/HttpServerResponse"
 // @effect-diagnostics unstableApiUsage:off
 import { SqlClient } from "effect/sql/SqlClient"
-import * as Definitions from "../../src/scenarios/Definitions.js"
 import * as Configuration from "../../src/cloudflare/Configuration.js"
+import * as DurableWake from "../../src/cloudflare/DurableWake.js"
 import * as Event from "../../src/execution/Event.js"
 import * as Live from "../../src/live/SandboxLive.js"
-import * as DurableWake from "../../src/cloudflare/DurableWake.js"
+import * as Definitions from "../../src/scenarios/Definitions.js"
 
 // Only this fixture exposes diagnostics. It executes the exact production
 // Event.run and DurableWake modules inside native workerd, with real PG.
@@ -34,10 +34,7 @@ class WakeProbe extends Cloudflare.DurableObject<WakeProbe>()(
       )
       return {
         start: () => wake.earlier(Date.now() + 50).pipe(Effect.orDie),
-        passes: () =>
-          state.storage
-            .get<number>("passes")
-            .pipe(Effect.provideService(RuntimeContext, runtime))
+        passes: () => state.storage.get<number>("passes").pipe(Effect.provideService(RuntimeContext, runtime))
       }
     })
   })
@@ -59,9 +56,7 @@ class FailureProbe extends Cloudflare.DurableObject<FailureProbe>()(
         start: () => wake.earlier(Date.now() + 50).pipe(Effect.orDie),
         cancel: () => wake.clear.pipe(Effect.orDie),
         attempts: () =>
-          state.storage
-            .get<number>("attempts")
-            .pipe(Effect.provideService(RuntimeContext, runtime))
+          state.storage.get<number>("attempts").pipe(Effect.provideService(RuntimeContext, runtime))
       }
     })
   })
@@ -76,10 +71,7 @@ class ApplicationLiveProbe extends Cloudflare.DurableObject<ApplicationLiveProbe
       if (nativeFactory === undefined) {
         return yield* Effect.die("Native callback factory missing")
       }
-      const cancellation = new Map<
-        string,
-        Effect.Effect<void, CallbackError, RuntimeContext>
-      >()
+      const cancellation = new Map<string, Effect.Effect<void, CallbackError, RuntimeContext>>()
       // Capture the real handle without replacing its registration or delivery.
       // This fixture alone can cancel maintenance to create a genuine idle window.
       const makeCallback: CallbackFactory = (name, handler, options) =>
@@ -98,9 +90,9 @@ class ApplicationLiveProbe extends Cloudflare.DurableObject<ApplicationLiveProbe
         ...shape,
         activation: () => Effect.succeed(activation),
         pause: () =>
-          Effect.suspend(
-            () => cancellation.get("live") ?? Effect.die("Live callback handle missing")
-          ).pipe(Effect.provideService(RuntimeContext, runtime))
+          Effect.suspend(() => cancellation.get("live") ?? Effect.die("Live callback handle missing")).pipe(
+            Effect.provideService(RuntimeContext, runtime)
+          )
       }
     })
   })
@@ -156,9 +148,7 @@ export default Cloudflare.Worker(
           Effect.void,
           Effect.gen(function* () {
             const sql = yield* SqlClient
-            yield* sql.unsafe(
-              path === "/interruption" ? "SELECT pg_sleep(60)" : "SELECT 1"
-            )
+            yield* sql.unsafe(path === "/interruption" ? "SELECT pg_sleep(60)" : "SELECT 1")
             if (path === "/defect") {
               return yield* Effect.die("synthetic lifecycle defect")
             }

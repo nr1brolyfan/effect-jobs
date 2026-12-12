@@ -3,18 +3,12 @@ import { readFile } from "node:fs/promises"
 import { test } from "vitest"
 import { JobState } from "../../../../src/JobLifecycle.js"
 
-const theme = await readFile(
-  new URL("../../../playground/src/ui/Theme.stylex.ts", import.meta.url),
-  "utf8"
-)
+const theme = await readFile(new URL("../../../playground/src/ui/Theme.stylex.ts", import.meta.url), "utf8")
 // Source literals let the contrast checks run before foundation has
 // installed React/StyleX. These checks do not qualify compilation or DOM behavior.
 const literals = (source: string): Record<string, string> =>
   Object.fromEntries(
-    [...source.matchAll(/(\w+):\s*"(#[0-9a-f]{6})"/g)].map((match) => [
-      match[1]!,
-      match[2]!
-    ])
+    [...source.matchAll(/(\w+):\s*"(#[0-9a-f]{6})"/g)].map((match) => [match[1]!, match[2]!])
   )
 const palette = literals(theme)
 const luminance = (hex: string) => {

@@ -1,14 +1,13 @@
+import { createInterface } from "node:readline"
 // @effect-diagnostics anyUnknownInErrorContext:off
 // Standalone test-host FFI: Core's upstream error channel is any.
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Core from "@alchemy.run/test/Core"
 import { Effect, Exit, Scope } from "effect"
-import { createInterface } from "node:readline"
 import ProductionStack from "../../alchemy.run.js"
 import ObservationStack from "../native/ObservationStack.js"
 
-const Stack =
-  process.env.NATIVE_HOST_OBSERVE === "true" ? ObservationStack : ProductionStack
+const Stack = process.env.NATIVE_HOST_OBSERVE === "true" ? ObservationStack : ProductionStack
 
 const scope = Scope.makeUnsafe("sequential")
 const options = {

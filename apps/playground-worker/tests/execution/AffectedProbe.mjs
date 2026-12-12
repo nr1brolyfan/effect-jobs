@@ -1,30 +1,27 @@
 // Affected original PG assertions only: provider outcomes/ledger and executor wakes.
 // Reset, quota, authority and interruption receipts are reused for unchanged inputs.
 import assert from "node:assert/strict"
-import { Duration, Effect, Exit, Layer, Redacted } from "effect"
-import * as Reactivity from "effect/reactivity/Reactivity"
 import * as Pg from "@effect/sql-pg/PgClient"
-import { SqlClient } from "effect/sql/SqlClient"
-import * as Native from "effect-jobs/PostgreSqlNative"
-import * as Jobs from "effect-jobs/PostgreSqlJobs"
-import { PostgreSqlApplication } from "effect-jobs/PostgreSqlTransaction"
+import { Duration, Effect, Exit, Layer, Redacted } from "effect"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import * as Policy from "effect-jobs/JobPolicy"
 import * as Codec from "effect-jobs/JobPayloadCodec"
+import * as Policy from "effect-jobs/JobPolicy"
+import * as Retry from "effect-jobs/JobRetryPolicy"
+import * as Jobs from "effect-jobs/PostgreSqlJobs"
+import * as Native from "effect-jobs/PostgreSqlNative"
+import { PostgreSqlApplication } from "effect-jobs/PostgreSqlTransaction"
+import * as Reactivity from "effect/reactivity/Reactivity"
+import { SqlClient } from "effect/sql/SqlClient"
+import { WakeAlarm } from "../../src/cloudflare/WakeCycle.js"
+import * as Application from "../../src/execution/Application.js"
+import * as Executor from "../../src/execution/Executor.js"
+import * as Provider from "../../src/execution/PostgreSqlProvider.js"
 import * as Authority from "../../src/persistence/authority/PostgreSqlAuthority.js"
 import * as Persistence from "../../src/persistence/commands/Persistence.js"
-import {
-  CommandPersistence,
-  CommandTransactions
-} from "../../src/persistence/commands/Transactions.js"
-import * as Provider from "../../src/execution/PostgreSqlProvider.js"
-import * as Executor from "../../src/execution/Executor.js"
-import * as Application from "../../src/execution/Application.js"
+import { CommandPersistence, CommandTransactions } from "../../src/persistence/commands/Transactions.js"
 import * as Definitions from "../../src/scenarios/Definitions.js"
 import * as Plan from "../../src/scenarios/Plan.js"
 import * as Documents from "../../src/scenarios/PrivateDocument.js"
-import { WakeAlarm } from "../../src/cloudflare/WakeCycle.js"
-import * as Retry from "effect-jobs/JobRetryPolicy"
 
 /**
  * @param {string} url
@@ -62,9 +59,7 @@ export const probe = (url, schema, alarm, checks = []) =>
         Effect.provideService(CommandTransactions, services.transactions),
         Effect.provideService(JobEnqueue, jobs.producer)
       )
-      const provider = yield* Provider.make(schema).pipe(
-        Effect.provideService(SqlClient, client)
-      )
+      const provider = yield* Provider.make(schema).pipe(Effect.provideService(SqlClient, client))
       const issue = () => services.authority.issue()
       const authenticate = (issued) => services.authority.authenticate(issued.credential)
       const a = yield* issue()
@@ -74,9 +69,7 @@ export const probe = (url, schema, alarm, checks = []) =>
       const run = (requestId, scenario = "success", count = 1) =>
         command.run(access, { sandbox: current(), requestId, scenario, count })
       const queryJob = (id) =>
-        sql(`SELECT * FROM ${schema}.jobs WHERE id=$1`, [id]).pipe(
-          Effect.map((rows) => rows[0])
-        )
+        sql(`SELECT * FROM ${schema}.jobs WHERE id=$1`, [id]).pipe(Effect.map((rows) => rows[0]))
       const shortPolicy = yield* Policy.make({
         leaseDuration: Duration.millis(1800),
         attemptTimeout: Duration.millis(200),
@@ -96,14 +89,14 @@ export const probe = (url, schema, alarm, checks = []) =>
               policy: shortPolicy,
               payload: { ...job.payload, behavior }
             })
-            yield* sql(
-              `UPDATE ${schema}.sandboxes SET retained_jobs=retained_jobs+1 WHERE sandbox_id=$1`,
-              [current().sandboxId]
-            )
-            yield* sql(
-              `INSERT INTO ${schema}.associations VALUES ($1,$2,$3,'{}'::jsonb)`,
-              [current().sandboxId, current().generation, produced.jobId]
-            )
+            yield* sql(`UPDATE ${schema}.sandboxes SET retained_jobs=retained_jobs+1 WHERE sandbox_id=$1`, [
+              current().sandboxId
+            ])
+            yield* sql(`INSERT INTO ${schema}.associations VALUES ($1,$2,$3,'{}'::jsonb)`, [
+              current().sandboxId,
+              current().generation,
+              produced.jobId
+            ])
             return {
               jobId: produced.jobId,
               job: { ...job, payload: { ...job.payload, behavior } }
@@ -138,16 +131,11 @@ export const probe = (url, schema, alarm, checks = []) =>
           })
         )
 
-      const beforeInitial = (yield* sql(
-        `SELECT count(*)::int AS n FROM ${schema}.jobs`
-      ))[0].n
+      const beforeInitial = (yield* sql(`SELECT count(*)::int AS n FROM ${schema}.jobs`))[0].n
       const initial = yield* run("dedup", "deduplication", 6)
       assert.equal(initial._tag, "Committed")
       assert.deepEqual(yield* run("dedup", "deduplication", 6), initial)
-      assert.equal(
-        (yield* sql(`SELECT count(*)::int AS n FROM ${schema}.jobs`))[0].n,
-        beforeInitial + 6
-      )
+      assert.equal((yield* sql(`SELECT count(*)::int AS n FROM ${schema}.jobs`))[0].n, beforeInitial + 6)
       assert.deepEqual(
         Executor.queues.map((queue) => queue.name),
         Executor.queueNames
@@ -156,9 +144,9 @@ export const probe = (url, schema, alarm, checks = []) =>
         yield* wake(queue)
       }
       assert(
-        (yield* sql(`SELECT state FROM ${schema}.jobs WHERE id=ANY($1::text[])`, [
-          initial.jobIds
-        ])).every((r) => r.state === "Completed")
+        (yield* sql(`SELECT state FROM ${schema}.jobs WHERE id=ANY($1::text[])`, [initial.jobIds])).every(
+          (r) => r.state === "Completed"
+        )
       )
       assert.equal(
         (yield* sql(
@@ -181,9 +169,7 @@ export const probe = (url, schema, alarm, checks = []) =>
       yield* wake()
       assert.equal((yield* queryJob(retry.jobId)).state, "Completed")
       const now = Number(
-        (yield* sql(
-          "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now"
-        ))[0].now
+        (yield* sql("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now"))[0].now
       )
       const delayed = yield* produce("delay", "success", now + 700)
       yield* wake()
@@ -200,10 +186,7 @@ export const probe = (url, schema, alarm, checks = []) =>
         concurrency: 2
       })
       assert.equal(raced.length, 2)
-      const entry = (yield* sql(
-        `SELECT * FROM ${schema}.provider_ledger WHERE job_id=$1`,
-        [lost.jobId]
-      ))[0]
+      const entry = (yield* sql(`SELECT * FROM ${schema}.provider_ledger WHERE job_id=$1`, [lost.jobId]))[0]
       assert.equal(entry.accepted, true)
       assert.equal(entry.invocations, 3)
       yield* wake()
@@ -227,9 +210,7 @@ export const probe = (url, schema, alarm, checks = []) =>
       yield* wake()
       assert.equal((yield* queryJob(dead.jobId)).state, "Dead")
       assert.equal((yield* queryJob(isolated.jobId)).state, "Isolated")
-      checks.push(
-        "real OutcomeUnknown retains ownership until recovery; durable dead/isolated handlers"
-      )
+      checks.push("real OutcomeUnknown retains ownership until recovery; durable dead/isolated handlers")
       const recovering = yield* produce("recover")
       const old = yield* jobs.store.claim({
         queue: definitions.catalogFor(definitions.WelcomeEmail).queue,
@@ -258,25 +239,15 @@ export const probe = (url, schema, alarm, checks = []) =>
       yield* services.authority.describe(access)
       yield* wake()
       assert.equal((yield* queryJob(paused.jobId)).state, "Completed")
-      yield* sql(
-        `UPDATE ${schema}.sandboxes SET next_generation_at=0 WHERE sandbox_id=$1`,
-        [current().sandboxId]
-      )
-      const beforeCount = (yield* sql(`SELECT count(*)::int AS n FROM ${schema}.jobs`))[0]
-        .n
+      yield* sql(`UPDATE ${schema}.sandboxes SET next_generation_at=0 WHERE sandbox_id=$1`, [
+        current().sandboxId
+      ])
+      const beforeCount = (yield* sql(`SELECT count(*)::int AS n FROM ${schema}.jobs`))[0].n
       yield* wake()
-      assert.equal(
-        (yield* sql(`SELECT count(*)::int AS n FROM ${schema}.jobs`))[0].n,
-        beforeCount + 1
-      )
+      assert.equal((yield* sql(`SELECT count(*)::int AS n FROM ${schema}.jobs`))[0].n, beforeCount + 1)
       yield* wake()
-      assert.equal(
-        (yield* sql(`SELECT count(*)::int AS n FROM ${schema}.jobs`))[0].n,
-        beforeCount + 1
-      )
-      checks.push(
-        "unattended global retirement, describe reactivation, bounded due generation"
-      )
+      assert.equal((yield* sql(`SELECT count(*)::int AS n FROM ${schema}.jobs`))[0].n, beforeCount + 1)
+      checks.push("unattended global retirement, describe reactivation, bounded due generation")
 
       return { status: "PASS", checks, hosted: "NotTested", scheduledAlarm: "NotTested" }
     }).pipe(Effect.provide(Documents.keysLayer), Effect.provide(Definitions.layer))

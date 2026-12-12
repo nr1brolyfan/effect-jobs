@@ -1,30 +1,12 @@
 // @effect-diagnostics unstableApiUsage:off
 import assert from "node:assert/strict"
-import {
-  Cause,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Logger,
-  Metric,
-  References,
-  Tracer
-} from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Logger, Metric, References, Tracer } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
-import {
-  Otlp,
-  OtlpExporter,
-  type OtlpLogger,
-  type OtlpMetrics,
-  type OtlpTracer
-} from "effect/observability"
+import { Otlp, OtlpExporter, type OtlpLogger, type OtlpMetrics, type OtlpTracer } from "effect/observability"
 import { expect, it } from "vitest"
 import { observe } from "../../../src/JobTelemetry.js"
 
-type SignalFrame = Partial<
-  OtlpLogger.LogsData & OtlpMetrics.MetricsData & OtlpTracer.TraceData
->
+type SignalFrame = Partial<OtlpLogger.LogsData & OtlpMetrics.MetricsData & OtlpTracer.TraceData>
 
 it("keeps ambient request metadata off owned OTLP records and preserves caller context", async () => {
   const bodies: Uint8Array[] = []
@@ -83,9 +65,7 @@ it("keeps ambient request metadata off owned OTLP records and preserves caller c
   const frames = bodies.map((body) => JSON.parse(decoder.decode(body)) as SignalFrame)
   const spans = frames.flatMap(
     (frame) =>
-      frame.resourceSpans?.flatMap((resource) =>
-        resource.scopeSpans.flatMap((scope) => scope.spans)
-      ) ?? []
+      frame.resourceSpans?.flatMap((resource) => resource.scopeSpans.flatMap((scope) => scope.spans)) ?? []
   )
   const logs = frames.flatMap(
     (frame) =>
@@ -95,19 +75,14 @@ it("keeps ambient request metadata off owned OTLP records and preserves caller c
   )
   const metrics = frames.flatMap(
     (frame) =>
-      frame.resourceMetrics?.flatMap((resource) =>
-        resource.scopeMetrics.flatMap((scope) => scope.metrics)
-      ) ?? []
+      frame.resourceMetrics?.flatMap((resource) => resource.scopeMetrics.flatMap((scope) => scope.metrics)) ??
+      []
   )
   const jobsSpan = spans.find((span) => span.name === "effect-jobs.execute")
   const caller = spans.find((span) => span.name === "application.caller")
   const handler = spans.find((span) => span.name === "application.handler")
-  const jobsLog = logs.find(
-    (log) => log.body?.stringValue === "effect-jobs operation completed"
-  )
-  const appLog = logs.find(
-    (log) => log.body?.stringValue === "application inside handler"
-  )
+  const jobsLog = logs.find((log) => log.body?.stringValue === "effect-jobs operation completed")
+  const appLog = logs.find((log) => log.body?.stringValue === "application inside handler")
   const jobsMetrics = metrics.filter((metric) => metric.name.startsWith("effect_jobs_"))
   const appMetrics = metrics.filter((metric) => metric.name === "application_control")
 
@@ -124,10 +99,7 @@ it("keeps ambient request metadata off owned OTLP records and preserves caller c
   expect(JSON.stringify(appLog)).toContain("SYNTHETIC_LOG_SPAN")
   expect(JSON.stringify(appMetrics)).toContain("SYNTHETIC_METRIC_ATTRIBUTE")
   expect(jobsMetrics.map((metric) => metric.name)).toEqual(
-    expect.arrayContaining([
-      "effect_jobs_operation_total",
-      "effect_jobs_operation_duration_millis"
-    ])
+    expect.arrayContaining(["effect_jobs_operation_total", "effect_jobs_operation_duration_millis"])
   )
   for (const [record, canary] of [
     [jobsSpan, "SYNTHETIC_SPAN_ANNOTATION"],
@@ -154,112 +126,107 @@ it("keeps ambient request metadata off owned OTLP records and preserves caller c
 it.each([
   { finalizerDefects: true, outcome: "failure", kind: "mixed", count: "2" },
   { finalizerDefects: false, outcome: "interrupted", kind: "interrupted", count: "1" }
-])(
-  "preserves external interruption with finalizerDefects=$finalizerDefects",
-  async (scenario) => {
-    const defect = new Error("SYNTHETIC_FINALIZER_DEFECT")
-    const ambient = { "request.id": "SYNTHETIC_INTERRUPTED_REQUEST" }
-    const spans: Tracer.NativeSpan[] = []
-    const logs: Array<ReturnType<typeof Logger.formatStructured.log>> = []
-    const tracer = Tracer.make({
-      span(options) {
-        const span = new Tracer.NativeSpan(options)
-        spans.push(span)
-        return span
-      }
-    })
-    const logger = Logger.make((event) => logs.push(Logger.formatStructured.log(event)))
-
-    const { baseline, observed, interruptor, samples } = await Effect.runPromise(
-      Effect.gen(function* () {
-        const run = Effect.fnUntraced(function* (instrument: boolean) {
-          const entered = yield* Deferred.make<number>()
-          const finalizedBy: number[] = []
-          const work = Effect.gen(function* () {
-            expect(yield* Metric.CurrentMetricAttributes).toBe(ambient)
-            yield* Deferred.succeed(entered, yield* Effect.fiberId)
-            return yield* Effect.never
-          }).pipe(
-            Effect.onExit((exit) =>
-              Effect.gen(function* () {
-                assert.ok(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
-                expect(yield* Metric.CurrentMetricAttributes).toBe(ambient)
-                finalizedBy.push(yield* Effect.fiberId)
-                if (scenario.finalizerDefects) {
-                  return yield* Effect.die(defect)
-                }
-              })
-            )
-          )
-          const fiber = yield* Effect.forkChild(
-            instrument ? work.pipe(observe("execute", "handler")) : work
-          )
-          expect(yield* Deferred.await(entered)).toBe(fiber.id)
-          yield* Fiber.interrupt(fiber)
-          const exit = yield* Fiber.await(fiber)
-          expect(finalizedBy).toEqual([fiber.id])
-          return exit
-        })
-
-        return {
-          interruptor: yield* Effect.fiberId,
-          baseline: yield* run(false),
-          observed: yield* run(true),
-          samples: yield* Metric.snapshot
-        }
-      }).pipe(
-        Effect.withTracer(tracer),
-        Effect.provide(Logger.layer([logger])),
-        Effect.provideService(References.MinimumLogLevel, "Debug"),
-        Effect.provideService(Metric.MetricRegistry, new Map()),
-        Effect.provideService(Metric.CurrentMetricAttributes, ambient)
-      )
-    )
-
-    for (const exit of [baseline, observed]) {
-      assert.ok(Exit.isFailure(exit))
-      expect(Cause.interruptors(exit.cause)).toEqual(new Set([interruptor]))
-      expect(exit.cause.reasons.map((reason) => reason._tag)).toEqual(
-        scenario.finalizerDefects ? ["Interrupt", "Die"] : ["Interrupt"]
-      )
-      if (scenario.finalizerDefects) {
-        expect(exit.cause.reasons.find(Cause.isDieReason)?.defect).toBe(defect)
-      }
+])("preserves external interruption with finalizerDefects=$finalizerDefects", async (scenario) => {
+  const defect = new Error("SYNTHETIC_FINALIZER_DEFECT")
+  const ambient = { "request.id": "SYNTHETIC_INTERRUPTED_REQUEST" }
+  const spans: Tracer.NativeSpan[] = []
+  const logs: Array<ReturnType<typeof Logger.formatStructured.log>> = []
+  const tracer = Tracer.make({
+    span(options) {
+      const span = new Tracer.NativeSpan(options)
+      spans.push(span)
+      return span
     }
+  })
+  const logger = Logger.make((event) => logs.push(Logger.formatStructured.log(event)))
 
-    const fields = {
-      "jobs.operation": "execute",
-      "jobs.phase": "handler",
-      "jobs.outcome": scenario.outcome,
-      "jobs.result": "none",
-      "jobs.cause_kind": scenario.kind,
-      "jobs.reason_count_bucket": scenario.count
-    }
-    expect(spans).toHaveLength(1)
-    const [span] = spans
-    assert.ok(span?.status._tag === "Ended")
-    expect(span.name).toBe("effect-jobs.execute")
-    expect(span.status.exit).toEqual(Exit.void)
-    expect(Object.fromEntries(span.attributes)).toEqual(fields)
-    expect(logs).toHaveLength(1)
-    expect(logs[0]).toMatchObject({
-      message: "effect-jobs operation completed",
-      annotations: fields
-    })
-    expect(samples).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: "effect_jobs_operation_total",
-          attributes: fields
-        }),
-        expect.objectContaining({
-          id: "effect_jobs_operation_duration_millis",
-          attributes: { ...fields, unit: "ms" }
-        })
-      ])
+  const { baseline, observed, interruptor, samples } = await Effect.runPromise(
+    Effect.gen(function* () {
+      const run = Effect.fnUntraced(function* (instrument: boolean) {
+        const entered = yield* Deferred.make<number>()
+        const finalizedBy: number[] = []
+        const work = Effect.gen(function* () {
+          expect(yield* Metric.CurrentMetricAttributes).toBe(ambient)
+          yield* Deferred.succeed(entered, yield* Effect.fiberId)
+          return yield* Effect.never
+        }).pipe(
+          Effect.onExit((exit) =>
+            Effect.gen(function* () {
+              assert.ok(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
+              expect(yield* Metric.CurrentMetricAttributes).toBe(ambient)
+              finalizedBy.push(yield* Effect.fiberId)
+              if (scenario.finalizerDefects) {
+                return yield* Effect.die(defect)
+              }
+            })
+          )
+        )
+        const fiber = yield* Effect.forkChild(instrument ? work.pipe(observe("execute", "handler")) : work)
+        expect(yield* Deferred.await(entered)).toBe(fiber.id)
+        yield* Fiber.interrupt(fiber)
+        const exit = yield* Fiber.await(fiber)
+        expect(finalizedBy).toEqual([fiber.id])
+        return exit
+      })
+
+      return {
+        interruptor: yield* Effect.fiberId,
+        baseline: yield* run(false),
+        observed: yield* run(true),
+        samples: yield* Metric.snapshot
+      }
+    }).pipe(
+      Effect.withTracer(tracer),
+      Effect.provide(Logger.layer([logger])),
+      Effect.provideService(References.MinimumLogLevel, "Debug"),
+      Effect.provideService(Metric.MetricRegistry, new Map()),
+      Effect.provideService(Metric.CurrentMetricAttributes, ambient)
     )
-    const recorded = JSON.stringify({ logs, samples })
-    expect(recorded).not.toContain(defect.message)
-    expect(recorded).not.toContain(ambient["request.id"])
+  )
+
+  for (const exit of [baseline, observed]) {
+    assert.ok(Exit.isFailure(exit))
+    expect(Cause.interruptors(exit.cause)).toEqual(new Set([interruptor]))
+    expect(exit.cause.reasons.map((reason) => reason._tag)).toEqual(
+      scenario.finalizerDefects ? ["Interrupt", "Die"] : ["Interrupt"]
+    )
+    if (scenario.finalizerDefects) {
+      expect(exit.cause.reasons.find(Cause.isDieReason)?.defect).toBe(defect)
+    }
   }
-)
+
+  const fields = {
+    "jobs.operation": "execute",
+    "jobs.phase": "handler",
+    "jobs.outcome": scenario.outcome,
+    "jobs.result": "none",
+    "jobs.cause_kind": scenario.kind,
+    "jobs.reason_count_bucket": scenario.count
+  }
+  expect(spans).toHaveLength(1)
+  const [span] = spans
+  assert.ok(span?.status._tag === "Ended")
+  expect(span.name).toBe("effect-jobs.execute")
+  expect(span.status.exit).toEqual(Exit.void)
+  expect(Object.fromEntries(span.attributes)).toEqual(fields)
+  expect(logs).toHaveLength(1)
+  expect(logs[0]).toMatchObject({
+    message: "effect-jobs operation completed",
+    annotations: fields
+  })
+  expect(samples).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: "effect_jobs_operation_total",
+        attributes: fields
+      }),
+      expect.objectContaining({
+        id: "effect_jobs_operation_duration_millis",
+        attributes: { ...fields, unit: "ms" }
+      })
+    ])
+  )
+  const recorded = JSON.stringify({ logs, samples })
+  expect(recorded).not.toContain(defect.message)
+  expect(recorded).not.toContain(ambient["request.id"])
+})

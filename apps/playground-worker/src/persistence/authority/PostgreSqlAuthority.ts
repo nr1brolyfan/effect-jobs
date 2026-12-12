@@ -1,28 +1,22 @@
+import { SandboxView, limits } from "@effect-jobs/playground-contracts/Sandbox"
+import type { SandboxAccess, SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
-import * as NativeTransaction from "../NativeTransaction.js"
+import { SandboxAuthority, PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import * as Pg from "@effect/sql-pg/PgClient"
+import { and, eq } from "drizzle-orm"
+import * as Drizzle from "drizzle-orm/effect-postgres"
 // The application supplies the exact PgClient's SqlClient service and native adapter.
 // @effect-diagnostics unstableApiUsage:off
 import { Cause, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { SqlClient } from "effect/sql/SqlClient"
-import * as Pg from "@effect/sql-pg/PgClient"
-import * as Drizzle from "drizzle-orm/effect-postgres"
-import { and, eq } from "drizzle-orm"
-import { controls } from "./TransactionControls.js"
-import {
-  SandboxAuthority,
-  PlaygroundError
-} from "@effect-jobs/playground-contracts/Services"
-import { SandboxView, limits } from "@effect-jobs/playground-contracts/Sandbox"
-import type { SandboxAccess, SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
-import {
-  CommandTransactions,
-  CommandTransactionFailure
-} from "../commands/Transactions.js"
-import * as Tables from "./Schema.js"
-import * as Mode from "./PrivateMode.js"
 import * as Traffic from "../../scenarios/PrivateTraffic.js"
-import * as CommandTables from "./CommandTables.js"
+import { CommandTransactions, CommandTransactionFailure } from "../commands/Transactions.js"
+import * as NativeTransaction from "../NativeTransaction.js"
 import * as CommandRows from "./CommandRows.js"
+import * as CommandTables from "./CommandTables.js"
+import * as Mode from "./PrivateMode.js"
+import * as Tables from "./Schema.js"
+import { controls } from "./TransactionControls.js"
 
 export const viewerMillis = 15_000
 const dbTime = "floor(extract(epoch FROM clock_timestamp())*1000)::bigint"
@@ -31,9 +25,7 @@ const digest = (value: string) =>
   Effect.tryPromise({
     try: async () =>
       Array.from(
-        new Uint8Array(
-          await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))
-        ),
+        new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))),
         (byte) => byte.toString(16).padStart(2, "0")
       ).join(""),
     catch: () => fail("unavailable")
@@ -74,9 +66,7 @@ export const make = (schema: string, client: Pg.PgClient) =>
     if (!Object.is(client, sql)) {
       return yield* new CommandTransactionFailure({ commitKnowledge: "NotCommitted" })
     }
-    const db = yield* Drizzle.makeWithDefaults().pipe(
-      Effect.provideService(Pg.PgClient, client)
-    )
+    const db = yield* Drizzle.makeWithDefaults().pipe(Effect.provideService(Pg.PgClient, client))
     const tables = CommandTables.make(schema)
     const local = yield* Mode.LocalPrivate
     const retainedMaximum = Mode.retainedMaximum(local)
@@ -89,10 +79,7 @@ export const make = (schema: string, client: Pg.PgClient) =>
         .pipe(
           Effect.catchCause((cause) =>
             Effect.failCause(
-              Cause.map(
-                cause,
-                () => new CommandTransactionFailure({ commitKnowledge: "Unknown" })
-              )
+              Cause.map(cause, () => new CommandTransactionFailure({ commitKnowledge: "Unknown" }))
             )
           )
         )
@@ -134,10 +121,7 @@ export const make = (schema: string, client: Pg.PgClient) =>
       )
     const locked = (id: string) =>
       Effect.gen(function* () {
-        const rows = yield* query(
-          `SELECT * FROM ${t.sandboxes} WHERE sandbox_id=$1 FOR UPDATE`,
-          [id]
-        )
+        const rows = yield* query(`SELECT * FROM ${t.sandboxes} WHERE sandbox_id=$1 FOR UPDATE`, [id])
         const dbNow = yield* now
         return rows.map((row) => ({ ...row, db_now: dbNow }))
       })
@@ -176,11 +160,7 @@ export const make = (schema: string, client: Pg.PgClient) =>
                   return Cause.makeDieReason(new Error("Sandbox authority defect"))
                 }
                 return Cause.makeFailReason(
-                  fail(
-                    reason.error instanceof PlaygroundError
-                      ? reason.error.code
-                      : "unavailable"
-                  )
+                  fail(reason.error instanceof PlaygroundError ? reason.error.code : "unavailable")
                 )
               })
             )
@@ -191,10 +171,7 @@ export const make = (schema: string, client: Pg.PgClient) =>
       NativeTransaction.withTransaction(
         sql,
         Effect.gen(function* () {
-          const row = yield* guard(
-            yield* locked(access.sandbox.ref.sandboxId),
-            access.sandbox.ref
-          )
+          const row = yield* guard(yield* locked(access.sandbox.ref.sandboxId), access.sandbox.ref)
           yield* query(
             `UPDATE ${t.sandboxes} SET viewer_until=LEAST(expires_at,$2::bigint+$3::bigint) WHERE sandbox_id=$1`,
             [row.sandbox_id, row.db_now, viewerMillis]
@@ -212,10 +189,7 @@ export const make = (schema: string, client: Pg.PgClient) =>
               })
             )
           }
-          const result = yield* view(
-            (yield* described(access.sandbox.ref.sandboxId))[0]!,
-            local
-          )
+          const result = yield* view((yield* described(access.sandbox.ref.sandboxId))[0]!, local)
           yield* assertLive(row.expires_at)
           return result
         })
@@ -238,10 +212,7 @@ export const make = (schema: string, client: Pg.PgClient) =>
         VALUES ($1,1,${dbTime}+$3::bigint,$2,${dbTime}+$4::bigint,${dbTime}+5000) RETURNING *,${dbTime} AS db_now`,
                 [id, hash, limits.sandboxLifetimeMillis, viewerMillis]
               )
-              yield* traffic.ensure(
-                (yield* view(rows[0]!, local)).ref,
-                Number(rows[0]!.db_now)
-              )
+              yield* traffic.ensure((yield* view(rows[0]!, local)).ref, Number(rows[0]!.db_now))
               const [created] = yield* described(id)
               const sandbox = yield* view(created!, local)
               yield* assertLive(sandbox.expiresAt)
@@ -338,8 +309,7 @@ export const make = (schema: string, client: Pg.PgClient) =>
                     .onConflictDoNothing()
                     .returning({ request_id: tables.admission.requestId })
                 )
-                const fresh =
-                  (yield* CommandRows.decodeAdmissionRows(inserted)).length === 1
+                const fresh = (yield* CommandRows.decodeAdmissionRows(inserted)).length === 1
                 if (fresh) {
                   yield* assertLive(admitted.expires_at)
                 }
@@ -408,8 +378,7 @@ export const make = (schema: string, client: Pg.PgClient) =>
                       if (
                         (yield* CommandRows.decodeCount(capacity?.retained_jobs)) >
                           retainedMaximum - Traffic.starterCount ||
-                        (yield* CommandRows.decodeCount(capacity?.admissions)) >=
-                          admissionMaximum
+                        (yield* CommandRows.decodeCount(capacity?.admissions)) >= admissionMaximum
                       ) {
                         return yield* fail("limit-reached")
                       }

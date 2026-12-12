@@ -1,11 +1,11 @@
 // Finite real Chromium/network qualification; synthetic loopback data only.
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { resolve } from "node:path"
 import { createHash } from "node:crypto"
-import { build } from "vite"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { createServer } from "node:http"
+import { resolve } from "node:path"
 import { chromium, type Browser } from "playwright"
+import { build } from "vite"
 import type {} from "./HttpClient.render.js"
 
 const output = resolve(".toolchain/http-cancellation")
@@ -63,10 +63,7 @@ try {
   await Promise.race([
     closed.promise,
     new Promise<never>((_resolve, reject) => {
-      watchdog = setTimeout(
-        () => reject(new Error("native body connection did not close")),
-        5_000
-      )
+      watchdog = setTimeout(() => reject(new Error("native body connection did not close")), 5_000)
     })
   ])
   clearTimeout(watchdog)
@@ -92,14 +89,10 @@ try {
       2
     ) + "\n"
   )
-  console.log(
-    "PASS: Chromium interruption aborts actual HTTP body, closes network and publishes no result"
-  )
+  console.log("PASS: Chromium interruption aborts actual HTTP body, closes network and publishes no result")
 } finally {
   clearTimeout(watchdog)
   await browser?.close()
   server.closeAllConnections()
-  await new Promise<void>((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
+  await new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
 }

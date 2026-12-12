@@ -1,15 +1,11 @@
 import { Context, DateTime, Effect, Schema, SchemaGetter } from "effect"
 import { expect, it } from "vitest"
+import { makePlan, maximumChildren, maximumPlanBytes } from "../../../src/internal/flow/Plan.js"
 import * as Job from "../../../src/Job.js"
 import { JobId } from "../../../src/JobId.js"
 import { SlotName } from "../../../src/JobIdentity.js"
 import { defaultPolicy } from "../../../src/JobPolicy.js"
 import * as JobQueue from "../../../src/JobQueue.js"
-import {
-  makePlan,
-  maximumChildren,
-  maximumPlanBytes
-} from "../../../src/internal/flow/Plan.js"
 
 const parentId = Schema.decodeSync(JobId)("parent-a")
 const renderDate = DateTime.makeUnsafe("2026-12-01T00:00:00.000Z")
@@ -57,13 +53,13 @@ it("prepares an empty plan or a complete ordered plan with stable identities and
         { operation: "effect-jobs.flow-child", operationId: parentId, slot: "c1.a.b.c" },
         { operation: "effect-jobs.flow-child", operationId: parentId, slot: "c1.a.c" }
       ])
-      expect((yield* prepare(parentId, groups)).map((child) => child.producer)).toEqual(
-        producers
-      )
+      expect((yield* prepare(parentId, groups)).map((child) => child.producer)).toEqual(producers)
       const decoder = new TextDecoder()
-      expect(children.map((child) => decoder.decode(child.encoded.payloadBytes))).toEqual(
-        ['"2026-12-01T00:00:00.000Z"', '"render"', '"also render"']
-      )
+      expect(children.map((child) => decoder.decode(child.encoded.payloadBytes))).toEqual([
+        '"2026-12-01T00:00:00.000Z"',
+        '"render"',
+        '"also render"'
+      ])
     })
   ))
 
@@ -118,9 +114,7 @@ it("enforces alias/payload correlation statically and validates values at runtim
       expect(yield* prepare(parentId, [badPayload]).pipe(Effect.result)).toMatchObject({
         failure: { _tag: "JobPayloadCodecError" }
       })
-      const badKey = builder.group("a", [
-        { key: "confidential\n", payload: "confidential" }
-      ])
+      const badKey = builder.group("a", [{ key: "confidential\n", payload: "confidential" }])
       const result = yield* prepare(parentId, [badKey]).pipe(Effect.result)
       expect(result).toMatchObject({ failure: { reason: "invalid-items" } })
       expect(JSON.stringify(result)).not.toContain("confidential")
@@ -144,9 +138,7 @@ it("accepts the exact row ceiling and the longest membership slot, but not one e
       expect(total[0]?.producer.slot).toHaveLength(125)
       expect(Schema.is(SlotName)(total[0]?.producer.slot)).toBe(true)
       expect(
-        yield* prepare(parentId, [builder.group("a.b", [...rows, ...rows])]).pipe(
-          Effect.result
-        )
+        yield* prepare(parentId, [builder.group("a.b", [...rows, ...rows])]).pipe(Effect.result)
       ).toMatchObject({
         failure: { reason: "too-many-children" }
       })
@@ -160,18 +152,14 @@ it("accepts the exact row ceiling and the longest membership slot, but not one e
   ))
 
 it("counts encoded UTF-8 bytes and stops encoding after the first over-budget child", () => {
-  class Encoding extends Context.Service<Encoding, (text: string) => string>()(
-    "tests/flow/Encoding"
-  ) {}
+  class Encoding extends Context.Service<Encoding, (text: string) => string>()("tests/flow/Encoding") {}
   return Effect.runPromise(
     Effect.gen(function* () {
       const bindings = yield* fixture
       const payload = Schema.String.pipe(
         Schema.decodeTo(Schema.String, {
           decode: SchemaGetter.passthrough(),
-          encode: SchemaGetter.transformEffect((text) =>
-            Effect.map(Encoding, (encode) => encode(text))
-          )
+          encode: SchemaGetter.transformEffect((text) => Effect.map(Encoding, (encode) => encode(text)))
         })
       )
       const job = yield* Job.make({ name: "reports.encode", payload })
@@ -187,9 +175,7 @@ it("counts encoded UTF-8 bytes and stops encoding after the first over-budget ch
         encoded++
         return text
       }
-      const children = yield* prepare(parentId, [four]).pipe(
-        Effect.provideService(Encoding, record)
-      )
+      const children = yield* prepare(parentId, [four]).pipe(Effect.provideService(Encoding, record))
       const bytes = children.reduce(
         (sum, child) =>
           sum +

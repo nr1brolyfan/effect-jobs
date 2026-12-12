@@ -1,17 +1,13 @@
 /** Experimental same-object parent–child flows. The application owns routing,
  * migrations and scheduling. Do not mix ordinary jobs with this layout. */
 import { Data, Effect, Schema, type Duration } from "effect"
-import type { ChildDefinitions, FlowDefinition, InstalledHandlers } from "../JobFlow.js"
-import { PositiveMillis } from "../JobPolicy.js"
-import { observe } from "../JobTelemetry.js"
-import type { Options as WorkerOptions } from "../JobWorker.js"
 import { flowDdl, rootTransaction } from "../internal/do-sqlite/Flow.js"
 import {
   makeFlowCleanup,
   type CleanupLimits as FlowCleanupLimits
 } from "../internal/do-sqlite/FlowCleanup.js"
-import { checkFlowLayout, readyFlow } from "../internal/do-sqlite/FlowReadiness.js"
 import { makeFlowProgress } from "../internal/do-sqlite/FlowProgress.js"
+import { checkFlowLayout, readyFlow } from "../internal/do-sqlite/FlowReadiness.js"
 import { makeFlowWorker } from "../internal/do-sqlite/FlowWorker.js"
 import {
   ddl as baseDdl,
@@ -23,6 +19,10 @@ import { SqliteTransactionUnavailable } from "../internal/do-sqlite/Transaction.
 import { prepareRoot, type RootInput as FlowRootInput } from "../internal/flow/Root.js"
 import { insertPreparing } from "../internal/JobTransaction.js"
 import { durationMillis } from "../internal/policy/Retry.js"
+import type { ChildDefinitions, FlowDefinition, InstalledHandlers } from "../JobFlow.js"
+import { PositiveMillis } from "../JobPolicy.js"
+import { observe } from "../JobTelemetry.js"
+import type { Options as WorkerOptions } from "../JobWorker.js"
 
 export { SqliteFlowNotReady } from "../internal/do-sqlite/FlowReadiness.js"
 export { SqliteStoreUnavailable } from "../internal/do-sqlite/Store.js"
@@ -44,9 +44,7 @@ export type RootInput<Payload> = FlowRootInput<Payload>
 export type CleanupLimits = FlowCleanupLimits
 
 /** Invalid flow runtime configuration. @category errors */
-export class SqliteFlowConfigurationError extends Data.TaggedError(
-  "SqliteFlowConfigurationError"
-)<{
+export class SqliteFlowConfigurationError extends Data.TaggedError("SqliteFlowConfigurationError")<{
   readonly field: "operationResponseBudget"
 }> {}
 
@@ -79,25 +77,19 @@ export const make = (native: Storage, options: Options) =>
       return yield* new SqliteFlowConfigurationError({ field: "operationResponseBudget" })
     }
     yield* readyFlow(native)
-    const unavailable = () =>
-      new SqliteTransactionUnavailable({ commitKnowledge: "Unknown" })
+    const unavailable = () => new SqliteTransactionUnavailable({ commitKnowledge: "Unknown" })
     const acknowledge = Effect.tryPromise({
       try: () => native.sync(),
       catch: unavailable
     })
     const withTransaction = <S extends Schema.Top, C extends ChildDefinitions, A, E, R>(
       flow: FlowDefinition<S, string, number, C>,
-      body: (
-        enqueue: ReturnType<typeof enqueueFor<S, C>>,
-        write: Write
-      ) => Effect.Effect<A, E, R>
+      body: (enqueue: ReturnType<typeof enqueueFor<S, C>>, write: Write) => Effect.Effect<A, E, R>
     ) =>
       rootTransaction(flow.join)(native, budget, (tx, write) =>
         Effect.gen(function* () {
           yield* Effect.fromResult(checkFlowLayout(native.sql)).pipe(
-            Effect.mapError((error) =>
-              error instanceof SqliteSqlFault ? unavailable() : error
-            )
+            Effect.mapError((error) => (error instanceof SqliteSqlFault ? unavailable() : error))
           )
           return yield* body(enqueueFor(flow, tx), write)
         })

@@ -6,8 +6,7 @@ import {
 } from "../../JobContract.js"
 import { encryptionBoundary } from "./EncryptedBoundary.js"
 
-const marked = (ast: SchemaAST.AST) =>
-  ast.annotations?.effectJobsProtectedPayload === true
+const marked = (ast: SchemaAST.AST) => ast.annotations?.effectJobsProtectedPayload === true
 const encoder = new TextEncoder()
 
 const pointerChild = (path: string, key: string) =>
@@ -31,10 +30,7 @@ export interface PayloadSchemaIssue {
     | "schema-path-too-long"
 }
 
-const schemaIssue = (
-  path: string,
-  reason: PayloadSchemaIssue["reason"]
-): PayloadSchemaIssue => {
+const schemaIssue = (path: string, reason: PayloadSchemaIssue["reason"]): PayloadSchemaIssue => {
   const display = declarationPath(path)
   let safePath = ""
   let bytes = 0
@@ -54,10 +50,7 @@ const schemaIssue = (
 
 // Native AST reflection can throw on a foreign Schema. Keep the diagnostic
 // declaration-only, including in that failure path.
-const inspectSchema = <A>(
-  path: string,
-  read: () => A
-): Result.Result<A, PayloadSchemaIssue> =>
+const inspectSchema = <A>(path: string, read: () => A): Result.Result<A, PayloadSchemaIssue> =>
   Result.try({ try: read, catch: () => schemaIssue(path, "invalid-ast") })
 
 /** Validate shapes and compare encryption coverage before any Schema effects run. */
@@ -71,10 +64,7 @@ const inspectDeclaration = (
   unions: Set<SchemaAST.Union>
 ): Result.Result<void, PayloadSchemaIssue> =>
   Result.gen(function* () {
-    if (
-      ancestors.has(ast) ||
-      (yield* inspectSchema(path, () => SchemaAST.isSuspend(ast)))
-    ) {
+    if (ancestors.has(ast) || (yield* inspectSchema(path, () => SchemaAST.isSuspend(ast)))) {
       return yield* Result.fail(schemaIssue(path, "recursive-schema"))
     }
     const encryption = yield* inspectSchema(path, () => encryptionBoundary(ast))
@@ -85,33 +75,16 @@ const inspectDeclaration = (
       // The helper validates its domain and owns this transformation.
       encryptedPaths.add(path)
       const encoded = yield* inspectSchema(path, () => SchemaAST.toEncoded(ast))
-      return yield* inspectDeclaration(
-        encoded,
-        path,
-        false,
-        false,
-        ancestors,
-        encryptedPaths,
-        unions
-      )
+      return yield* inspectDeclaration(encoded, path, false, false, ancestors, encryptedPaths, unions)
     }
-    const boundary =
-      transformed || (yield* inspectSchema(path, () => ast.encoding !== undefined))
+    const boundary = transformed || (yield* inspectSchema(path, () => ast.encoding !== undefined))
     const protectedHere = yield* inspectSchema(path, () => marked(ast))
     if (protectedHere && (boundary || protectedParent)) {
       return yield* Result.fail(schemaIssue(path, "unsupported-protection-boundary"))
     }
     ancestors.add(ast)
     const child = (node: SchemaAST.AST, at: string, coverage = encryptedPaths) =>
-      inspectDeclaration(
-        node,
-        at,
-        boundary,
-        protectedParent || protectedHere,
-        ancestors,
-        coverage,
-        unions
-      )
+      inspectDeclaration(node, at, boundary, protectedParent || protectedHere, ancestors, coverage, unions)
 
     const node = yield* inspectSchema(path, () => {
       if (SchemaAST.isObjects(ast)) {
@@ -127,8 +100,7 @@ const inspectDeclaration = (
       if (SchemaAST.isArrays(ast)) {
         return {
           kind: "array" as const,
-          item:
-            ast.elements.length === 0 && ast.rest.length === 1 ? ast.rest[0] : undefined
+          item: ast.elements.length === 0 && ast.rest.length === 1 ? ast.rest[0] : undefined
         }
       }
       if (SchemaAST.isUnion(ast)) {
@@ -169,13 +141,8 @@ const inspectDeclaration = (
           yield* child(member, path, coverage)
           if (first === undefined) {
             first = coverage
-          } else if (
-            first.size !== coverage.size ||
-            [...first].some((key) => !coverage.has(key))
-          ) {
-            return yield* Result.fail(
-              schemaIssue(path, "inconsistent-encryption-coverage")
-            )
+          } else if (first.size !== coverage.size || [...first].some((key) => !coverage.has(key))) {
+            return yield* Result.fail(schemaIssue(path, "inconsistent-encryption-coverage"))
           }
         }
         for (const key of first ?? []) {
@@ -192,10 +159,7 @@ const inspectDeclaration = (
         }
         break
     }
-    const encodedChildren = yield* inspectSchema(
-      path,
-      () => ast.encoding?.map((link) => link.to) ?? []
-    )
+    const encodedChildren = yield* inspectSchema(path, () => ast.encoding?.map((link) => link.to) ?? [])
     for (const node of encodedChildren) {
       yield* child(node, path)
     }
@@ -204,47 +168,34 @@ const inspectDeclaration = (
 
 // Follow the same paths as runtime projection. A one-digit array index is the
 // shortest possible segment. Runtime still checks each actual index it visits.
-const checkStaticPaths = (
-  ast: SchemaAST.AST,
-  path: string
-): Result.Result<void, PayloadSchemaIssue> =>
+const checkStaticPaths = (ast: SchemaAST.AST, path: string): Result.Result<void, PayloadSchemaIssue> =>
   Result.gen(function* () {
-    if (
-      encoder.encode(declarationPath(path)).byteLength > maximumJobPayloadSchemaPathBytes
-    ) {
+    if (encoder.encode(declarationPath(path)).byteLength > maximumJobPayloadSchemaPathBytes) {
       return yield* Result.fail(schemaIssue(path, "schema-path-too-long"))
     }
-    const children = yield* inspectSchema(
-      path,
-      (): ReadonlyArray<readonly [SchemaAST.AST, string]> => {
-        if (marked(ast)) {
-          return []
-        }
-        if (SchemaAST.isObjects(ast)) {
-          return ast.propertySignatures.flatMap((field) =>
-            typeof field.name === "string"
-              ? [[field.type, pointerChild(path, field.name)] as const]
-              : []
-          )
-        }
-        if (SchemaAST.isArrays(ast) && ast.rest[0] !== undefined) {
-          return [[ast.rest[0], arrayChild(path)]]
-        }
-        if (SchemaAST.isUnion(ast)) {
-          return ast.types.map((member) => [member, path])
-        }
+    const children = yield* inspectSchema(path, (): ReadonlyArray<readonly [SchemaAST.AST, string]> => {
+      if (marked(ast)) {
         return []
       }
-    )
+      if (SchemaAST.isObjects(ast)) {
+        return ast.propertySignatures.flatMap((field) =>
+          typeof field.name === "string" ? [[field.type, pointerChild(path, field.name)] as const] : []
+        )
+      }
+      if (SchemaAST.isArrays(ast) && ast.rest[0] !== undefined) {
+        return [[ast.rest[0], arrayChild(path)]]
+      }
+      if (SchemaAST.isUnion(ast)) {
+        return ast.types.map((member) => [member, path])
+      }
+      return []
+    })
     for (const [node, at] of children) {
       yield* checkStaticPaths(node, at)
     }
   })
 
-const containsNode = (
-  ast: SchemaAST.AST,
-  predicate: (node: SchemaAST.AST) => boolean
-): boolean => {
+const containsNode = (ast: SchemaAST.AST, predicate: (node: SchemaAST.AST) => boolean): boolean => {
   if (predicate(ast)) {
     return true
   }
@@ -254,9 +205,7 @@ const containsNode = (
   if (SchemaAST.isObjects(ast)) {
     return ast.propertySignatures.some((field) => containsNode(field.type, predicate))
   }
-  return (
-    SchemaAST.isArrays(ast) && ast.rest.some((member) => containsNode(member, predicate))
-  )
+  return SchemaAST.isArrays(ast) && ast.rest.some((member) => containsNode(member, predicate))
 }
 
 export const prepareProjection = (schema: Schema.Top) =>
@@ -294,11 +243,7 @@ export const prepareProjection = (schema: Schema.Top) =>
     )
   )
 
-export const project = (
-  ast: SchemaAST.AST,
-  value: unknown,
-  checkedUnions?: ReadonlySet<SchemaAST.Union>
-) =>
+export const project = (ast: SchemaAST.AST, value: unknown, checkedUnions?: ReadonlySet<SchemaAST.Union>) =>
   Effect.suspend(() => {
     const inspect = <A>(read: () => A): Effect.Effect<A, JobPayloadCodecError> =>
       Effect.try({
@@ -332,13 +277,9 @@ export const project = (
         ) {
           return yield* new JobPayloadCodecError({ reason: "invalid-protected-value" })
         }
-        const fingerprint = yield* inspect(() =>
-          Object.getOwnPropertyDescriptor(item, "fingerprint")
-        )
+        const fingerprint = yield* inspect(() => Object.getOwnPropertyDescriptor(item, "fingerprint"))
         const plain = yield* inspect(
-          () =>
-            Object.getPrototypeOf(item) === Object.prototype ||
-            Object.getPrototypeOf(item) === null
+          () => Object.getPrototypeOf(item) === Object.prototype || Object.getPrototypeOf(item) === null
         )
         if (!plain) {
           return yield* new JobPayloadCodecError({ reason: "invalid-json-value" })
@@ -360,9 +301,7 @@ export const project = (
       if (union !== undefined) {
         const compare = checkedUnions?.has(union.node)
         const start = protectedFields.length
-        let selected:
-          | { readonly data: unknown; readonly fields: typeof protectedFields }
-          | undefined
+        let selected: { readonly data: unknown; readonly fields: typeof protectedFields } | undefined
         for (const member of union.members) {
           const decode = yield* inspect(() =>
             Schema.decodeUnknownEffect(Schema.make<Schema.Codec<unknown>>(member), {
@@ -375,10 +314,7 @@ export const project = (
             const cause = exit.cause
             if (cause.reasons.length === 0 || !cause.reasons.every(Cause.isFailReason)) {
               return yield* Effect.failCause(
-                Cause.map(
-                  cause,
-                  () => new JobPayloadCodecError({ reason: "invalid-schema" })
-                )
+                Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" }))
               )
             }
             continue
@@ -410,9 +346,7 @@ export const project = (
       }
       const arrays = yield* inspect(() => (SchemaAST.isArrays(node) ? node : undefined))
       const array =
-        arrays === undefined
-          ? undefined
-          : yield* inspect(() => (Array.isArray(item) ? item : undefined))
+        arrays === undefined ? undefined : yield* inspect(() => (Array.isArray(item) ? item : undefined))
       if (arrays !== undefined && array !== undefined) {
         const size = yield* inspect(() => array.length)
         const projected: Array<unknown> = []
@@ -432,9 +366,7 @@ export const project = (
       const objects = yield* inspect(() => (SchemaAST.isObjects(node) ? node : undefined))
       if (objects !== undefined && item !== null && typeof item === "object") {
         const plain = yield* inspect(
-          () =>
-            Object.getPrototypeOf(item) === Object.prototype ||
-            Object.getPrototypeOf(item) === null
+          () => Object.getPrototypeOf(item) === Object.prototype || Object.getPrototypeOf(item) === null
         )
         if (!plain) {
           return yield* new JobPayloadCodecError({ reason: "invalid-json-value" })
@@ -447,9 +379,7 @@ export const project = (
             objects.propertySignatures.find((field) => field.name === key)
           )
           const value =
-            property === undefined
-              ? entry[1]
-              : yield* visit(property.type, entry[1], pointerChild(path, key))
+            property === undefined ? entry[1] : yield* visit(property.type, entry[1], pointerChild(path, key))
           projected.push([key, value])
         }
         return Object.fromEntries(projected)

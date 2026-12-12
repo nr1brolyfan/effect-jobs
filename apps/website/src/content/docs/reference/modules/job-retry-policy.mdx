@@ -14,9 +14,7 @@ description: Public TypeScript declarations for effect-jobs/JobRetryPolicy.
 Cap the base delay before jitter, regardless of combinator order.
 
 ```ts title="Type declaration"
-export declare const capped: (
-  maxDelay: Duration.Duration
-) => (self: JobRetryPolicy) => JobRetryPolicy
+export declare const capped: (maxDelay: Duration.Duration) => (self: JobRetryPolicy) => JobRetryPolicy
 ```
 
 ## exponential
@@ -65,9 +63,7 @@ export interface JobRetryPolicy extends Pipeable.Pipeable {
 Maximum finalized attempts including the first, 1–100; 1 disables retries.
 
 ```ts title="Type declaration"
-export declare const maxFinalizedAttempts: (
-  count: number
-) => (self: JobRetryPolicy) => JobRetryPolicy
+export declare const maxFinalizedAttempts: (count: number) => (self: JobRetryPolicy) => JobRetryPolicy
 ```
 
 ## none

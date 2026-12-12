@@ -1,20 +1,16 @@
 import type { Effect, Types } from "effect"
 import type { JobPayloadCodecError } from "effect-jobs/JobContract"
 import * as Codec from "effect-jobs/JobPayloadCodec"
-import type { DocumentKeys } from "../../src/scenarios/PrivateDocument.js"
 import * as Definitions from "../../src/scenarios/Definitions.js"
+import type { DocumentKeys } from "../../src/scenarios/PrivateDocument.js"
 
 declare const definitions: Definitions.Setup
 declare const payload: Definitions.ExportPayload
 export const encoded = Codec.encodeJobPayload(definitions.ExportPayload, payload)
 
 type Assert<T extends true> = T
-export type EncodingKeys = Assert<
-  Types.Equals<Effect.Services<typeof encoded>, DocumentKeys>
->
-export type EncodingError = Assert<
-  Types.Equals<Effect.Error<typeof encoded>, JobPayloadCodecError>
->
+export type EncodingKeys = Assert<Types.Equals<Effect.Services<typeof encoded>, DocumentKeys>>
+export type EncodingError = Assert<Types.Equals<Effect.Error<typeof encoded>, JobPayloadCodecError>>
 
 export const invalidSlot = definitions.Producer.enqueue({
   operationId: "synthetic",

@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { SandboxId } from "@effect-jobs/playground-contracts/Sandbox"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import { Clock, Deferred, Effect, Exit, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { SandboxId } from "@effect-jobs/playground-contracts/Sandbox"
-import * as FixtureClient from "../fixtures/FixtureClient.js"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { JobsClient } from "../../src/features/jobs/Adapter.js"
 import * as Runtime from "../../src/features/jobs/Runtime.js"
+import * as FixtureClient from "../fixtures/FixtureClient.js"
 
 class Socket extends EventTarget {
   onmessage: ((event: { data: string }) => void) | null = null
@@ -68,9 +68,7 @@ describe("live dashboard publication", () => {
     let advertised: typeof original | undefined = original
     const describe = vi.fn(() =>
       Effect.suspend(() =>
-        advertised
-          ? Effect.succeed(advertised)
-          : Effect.fail(new PlaygroundError({ code: "unavailable" }))
+        advertised ? Effect.succeed(advertised) : Effect.fail(new PlaygroundError({ code: "unavailable" }))
       )
     )
     const list = vi.fn((request: Parameters<typeof FixtureClient.client.list>[0]) =>
@@ -78,11 +76,10 @@ describe("live dashboard publication", () => {
     )
     await Effect.runPromise(
       Effect.gen(function* () {
-        const runtime = yield* Runtime.scoped(
-          { ...FixtureClient.client, describe, list },
-          original,
-          { demo: true, liveUrl: "ws://synthetic.test/api/demo/changes" }
-        )
+        const runtime = yield* Runtime.scoped({ ...FixtureClient.client, describe, list }, original, {
+          demo: true,
+          liveUrl: "ws://synthetic.test/api/demo/changes"
+        })
         yield* TestClock.adjust(0)
         expect(runtime.snapshot().page?.sandbox).toEqual(original.ref)
         const readsBeforeRevocation = list.mock.calls.length
@@ -139,10 +136,7 @@ describe("live dashboard publication", () => {
           }
         }
       )
-      vi.stubGlobal(
-        "document",
-        Object.assign(new EventTarget(), { visibilityState: "visible" })
-      )
+      vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }))
       vi.stubGlobal(
         "window",
         Object.assign(new EventTarget(), {
@@ -210,9 +204,7 @@ describe("live dashboard publication", () => {
           yield* TestClock.adjust(250)
           expect(published).toEqual(replacementFails ? [] : [13])
           expect(runtime.snapshot().page?.filteredTotal).toBe(13)
-          expect(runtime.snapshot().connection).toBe(
-            replacementFails ? "stale" : "connected"
-          )
+          expect(runtime.snapshot().connection).toBe(replacementFails ? "stale" : "connected")
           unsubscribe()
           yield* Scope.close(scope, Exit.void)
           expect(sockets[0]!.closes).toBe(1)

@@ -1,18 +1,10 @@
 import { Deferred, Effect, Fiber, Latch, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import {
-  EnqueueResult,
-  JobIntegrityConflict,
-  type PreparedJob
-} from "../../src/JobContract.js"
+import { insertPrepared, insertPreparing, withJoinedTransaction } from "../../src/internal/JobTransaction.js"
+import { EnqueueResult, JobIntegrityConflict, type PreparedJob } from "../../src/JobContract.js"
 import { JobId } from "../../src/JobId.js"
 import * as JobPolicy from "../../src/JobPolicy.js"
 import { JobsTransactionClosed, type JobsTransaction } from "../../src/JobTransaction.js"
-import {
-  insertPrepared,
-  insertPreparing,
-  withJoinedTransaction
-} from "../../src/internal/JobTransaction.js"
 
 const prepared: PreparedJob = {
   catalog: { queue: "billing", name: "email", version: 1 },
@@ -197,9 +189,10 @@ describe("internal callback-scoped capability", () => {
         })
       )
     )
-    expect(
-      await Effect.runPromise(insertPrepared(escaped!, prepared).pipe(Effect.result))
-    ).toMatchObject({ _tag: "Failure", failure: { _tag: "JobsTransactionClosed" } })
+    expect(await Effect.runPromise(insertPrepared(escaped!, prepared).pipe(Effect.result))).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "JobsTransactionClosed" }
+    })
     expect(calls).toBe(0)
   })
   it("allocates independent lifetimes on every execution of a join Effect", async () => {
@@ -217,9 +210,10 @@ describe("internal callback-scoped capability", () => {
     expect(handles).toHaveLength(2)
     expect(handles[0]).not.toBe(handles[1])
     for (const handle of handles) {
-      expect(
-        await Effect.runPromise(insertPrepared(handle, prepared).pipe(Effect.result))
-      ).toMatchObject({ _tag: "Failure", failure: { _tag: "JobsTransactionClosed" } })
+      expect(await Effect.runPromise(insertPrepared(handle, prepared).pipe(Effect.result))).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "JobsTransactionClosed" }
+      })
     }
   })
 })

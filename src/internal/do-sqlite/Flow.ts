@@ -65,11 +65,7 @@ const Root = Schema.Struct({
   joinPolicy: JoinPolicy,
   phase: Schema.Literals(["FanOut", "WaitingChildren", "Collect", "JoinFailed"]),
   publicationId: Schema.String.pipe(Schema.check(Schema.isUUID(4)), Schema.NullOr)
-}).pipe(
-  Schema.check(
-    Schema.makeFilter((row) => (row.phase === "FanOut") === (row.publicationId === null))
-  )
-)
+}).pipe(Schema.check(Schema.makeFilter((row) => (row.phase === "FanOut") === (row.publicationId === null))))
 export const decodeRoot = Schema.decodeUnknownResult(Root)
 export const readRoot = (sql: SqlStorage, id: JobId) =>
   Result.map(
@@ -93,10 +89,7 @@ const invalidArtifact = () => new JobStoreProtocolError({ reason: "invalid-artif
 export const rootTransaction = (join: typeof JoinPolicy.Type) =>
   transactionWith((sql, prepared, budget) =>
     Result.gen(function* () {
-      if (
-        !Schema.is(JoinPolicy)(join) ||
-        prepared.producer.operation === childOperation
-      ) {
+      if (!Schema.is(JoinPolicy)(join) || prepared.producer.operation === childOperation) {
         return yield* Result.fail(invalidInput())
       }
       const enqueued = yield* insertOrCompare(sql, prepared, budget)
@@ -117,9 +110,7 @@ export const rootTransaction = (join: typeof JoinPolicy.Type) =>
         return yield* Result.fail(new JobIntegrityConflict())
       }
       const root = yield* Result.mapError(decodeRoot(row), invalidArtifact)
-      return root.joinPolicy === join
-        ? enqueued
-        : yield* Result.fail(new JobIntegrityConflict())
+      return root.joinPolicy === join ? enqueued : yield* Result.fail(new JobIntegrityConflict())
     })
   )
 
@@ -129,17 +120,12 @@ export const makePublication = (native: Storage, budget: number) => {
   const { sql } = native
   const { transact, sync } = workerTransactions(native)
 
-  return Effect.fnUntraced(function* (
-    claim: JobOwnership,
-    plan: ReadonlyArray<PreparedChild>
-  ) {
+  return Effect.fnUntraced(function* (claim: JobOwnership, plan: ReadonlyArray<PreparedChild>) {
     if (
       !Schema.is(JobOwnership)(claim) ||
       plan.length > maximumChildren ||
       plan.some(
-        (child) =>
-          child.producer.operation !== childOperation ||
-          child.producer.operationId !== claim.jobId
+        (child) => child.producer.operation !== childOperation || child.producer.operationId !== claim.jobId
       )
     ) {
       return yield* invalidInput()
@@ -176,9 +162,7 @@ export const makePublication = (native: Storage, budget: number) => {
             now,
             jobId: child.jobId
           }).pipe(
-            Result.mapError((error) =>
-              error._tag === "JobIntegrityConflict" ? invalidArtifact() : error
-            )
+            Result.mapError((error) => (error._tag === "JobIntegrityConflict" ? invalidArtifact() : error))
           )
           if (inserted._tag !== "Inserted") {
             return yield* Result.fail(invalidArtifact())

@@ -21,11 +21,10 @@ for (const entry of [
       response.end(body)
     })
     try {
-      const result = await runQualification(
-        entry.replaceAll("/", "-"),
-        `apps/website/tests/${entry}.ts`,
-        { ...process.env, DOCS_CORRECTIONS_URL: server.origin }
-      )
+      const result = await runQualification(entry.replaceAll("/", "-"), `apps/website/tests/${entry}.ts`, {
+        ...process.env,
+        DOCS_CORRECTIONS_URL: server.origin
+      })
       assert.equal(result.exitCode, 0, result.stderr)
     } finally {
       await server.close()

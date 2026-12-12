@@ -1,32 +1,20 @@
 import { Effect, Exit, Match, References, Result, Schema } from "effect"
-import type { JobDefinition } from "../../Job.js"
-import type {
-  JobOperatorsService,
-  JobCorrectedRedriveRequest,
-  JobLineage
-} from "../../JobOperators.js"
-import {
-  JobOperatorExpected,
-  JobOperatorRejected,
-  JobRedriveRequest
-} from "../../JobOperators.js"
-import * as Lifecycle from "../../JobLifecycle.js"
-import { ProducerIdentity } from "../../JobIdentity.js"
-import { decodeJobPayload, encodeJobPayload } from "../../JobPayloadCodec.js"
+import { childOperation } from "../../internal/flow/Plan.js"
 import { PreparedArtifact } from "../../internal/lifecycle/Artifacts.js"
-import { PostgreSqlInvalidHandle } from "../PostgreSqlTransaction.js"
-import type {
-  ApplicationAdapter,
-  PostgreSqlError,
-  TransactionQuery
-} from "../PostgreSqlTransaction.js"
-import { dbTime, snapshot, integer, lineage } from "./Rows.js"
+import type { JobDefinition } from "../../Job.js"
+import { JobPolicyIncompatible } from "../../JobContract.js"
+import { ProducerIdentity } from "../../JobIdentity.js"
+import * as Lifecycle from "../../JobLifecycle.js"
+import type { JobOperatorsService, JobCorrectedRedriveRequest, JobLineage } from "../../JobOperators.js"
+import { JobOperatorExpected, JobOperatorRejected, JobRedriveRequest } from "../../JobOperators.js"
+import { decodeJobPayload, encodeJobPayload } from "../../JobPayloadCodec.js"
 import { EpochMillis } from "../../JobPolicy.js"
 import { PostgreSqlConfigurationError } from "../PostgreSqlSchema.js"
-import { insertOrCompareAt } from "./Producer.js"
-import { JobPolicyIncompatible } from "../../JobContract.js"
-import { childOperation } from "../../internal/flow/Plan.js"
+import { PostgreSqlInvalidHandle } from "../PostgreSqlTransaction.js"
+import type { ApplicationAdapter, PostgreSqlError, TransactionQuery } from "../PostgreSqlTransaction.js"
 import type { FlowRelations } from "./FlowSchema.js"
+import { insertOrCompareAt } from "./Producer.js"
+import { dbTime, snapshot, integer, lineage } from "./Rows.js"
 
 // Named Effect.fn spans normally receive the full failed Exit. These
 // operations are provisional; even a successful call is not a commit.
@@ -44,10 +32,7 @@ const operatorSpan =
           Effect.exit,
           Effect.flatMap((result) => {
             exit = result
-            return Effect.annotateCurrentSpan(
-              "jobs.outcome",
-              Exit.isSuccess(result) ? "success" : "failure"
-            )
+            return Effect.annotateCurrentSpan("jobs.outcome", Exit.isSuccess(result) ? "success" : "failure")
           }),
           Effect.withSpan(`JobOperators.${action}`),
           Effect.provideService(References.TracerSpanAnnotations, {}),
@@ -57,8 +42,7 @@ const operatorSpan =
       })
     )
 
-const reject = (reason: JobOperatorRejected["reason"]) =>
-  new JobOperatorRejected({ reason })
+const reject = (reason: JobOperatorRejected["reason"]) => new JobOperatorRejected({ reason })
 const strict = { onExcessProperty: "error" } as const
 const planResult = <A>(result: Result.Result<A, Lifecycle.JobLifecycleError>) =>
   Result.match(result, {
@@ -69,12 +53,7 @@ const planResult = <A>(result: Result.Result<A, Lifecycle.JobLifecycleError>) =>
           Match.value(error.reason).pipe(
             Match.when("invalid-snapshot", () => "invalid-artifact" as const),
             Match.when("invalid-command", () => "invalid-input" as const),
-            Match.whenOr(
-              "state-version-conflict",
-              "already-due",
-              "arithmetic-bound",
-              (reason) => reason
-            ),
+            Match.whenOr("state-version-conflict", "already-due", "arithmetic-bound", (reason) => reason),
             Match.whenOr(
               "not-eligible",
               "ownership-lost",
@@ -95,8 +74,7 @@ export const makeOperators = (
   flow?: FlowRelations
 ): JobOperatorsService<PostgreSqlError> =>
   makeOperatorsWithQuery(
-    adapter.ambient ??
-      Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" })),
+    adapter.ambient ?? Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" })),
     jobs,
     payloads,
     operationResponseBudgetMillis,
@@ -114,11 +92,7 @@ export const makeOperatorsWithQuery = (
   if (!Schema.is(EpochMillis)(operationResponseBudgetMillis)) {
     throw new PostgreSqlConfigurationError({ field: "operationResponseBudgetMillis" })
   }
-  const lock = (
-    query: TransactionQuery,
-    expected: JobOperatorExpected,
-    artifact: boolean
-  ) =>
+  const lock = (query: TransactionQuery, expected: JobOperatorExpected, artifact: boolean) =>
     Effect.gen(function* () {
       const row = (yield* query.query(
         artifact
@@ -237,15 +211,10 @@ export const makeOperatorsWithQuery = (
           slot: row.slot
         },
         policy: before.policy,
-        ...(row.initial_available_at === null
-          ? {}
-          : { availableAt: integer(row.initial_available_at) })
+        ...(row.initial_available_at === null ? {} : { availableAt: integer(row.initial_available_at) })
       }).pipe(Effect.mapError(() => reject("invalid-artifact")))
       // Routing comes from the locked source, not the current producer deployment.
-      if (
-        metadata.catalog.name !== definition.name ||
-        metadata.catalog.version !== definition.version
-      ) {
+      if (metadata.catalog.name !== definition.name || metadata.catalog.version !== definition.version) {
         return yield* reject("unsupported-catalog")
       }
       if (Schema.toEquivalence(ProducerIdentity)(metadata.producer, request.producer)) {
@@ -261,14 +230,9 @@ export const makeOperatorsWithQuery = (
             strict
           )({
             formatVersion: row.format_version,
-            payloadBytes:
-              row.payload instanceof Uint8Array
-                ? new Uint8Array(row.payload)
-                : row.payload,
+            payloadBytes: row.payload instanceof Uint8Array ? new Uint8Array(row.payload) : row.payload,
             semanticProjectionBytes:
-              row.projection instanceof Uint8Array
-                ? new Uint8Array(row.projection)
-                : row.projection
+              row.projection instanceof Uint8Array ? new Uint8Array(row.projection) : row.projection
           }).pipe(Effect.mapError(() => reject("invalid-artifact")))
       // Both forms authenticate canonical projection and decode with the exact definition.
       yield* decodeJobPayload(definition.payload, encoded)

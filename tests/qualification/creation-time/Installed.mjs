@@ -1,10 +1,10 @@
-// Normal npm-installed artifact consumer; strict checking stays enabled.
-import { drizzleSource } from "../DrizzleSnapshot.mjs"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve, join } from "node:path"
+// Normal npm-installed artifact consumer; strict checking stays enabled.
+import { drizzleSource } from "../DrizzleSnapshot.mjs"
 
 const root = resolve(import.meta.dirname, "../../..")
 const out = resolve(root, ".toolchain/creation-time")
@@ -41,10 +41,7 @@ writeFileSync(
     2
   ) + "\n"
 )
-assert.equal(
-  run("install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"]),
-  0
-)
+assert.equal(run("install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"]), 0)
 writeFileSync(
   join(work, "Consumer.mts"),
   `
@@ -97,10 +94,7 @@ writeFileSync(
   join(work, "tsconfig.json"),
   JSON.stringify({ compilerOptions, include: ["Consumer.mts"] }, null, 2)
 )
-assert.equal(
-  run("strict-core", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"]),
-  0
-)
+assert.equal(run("strict-core", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"]), 0)
 for (const runtime of ["node", "bun"]) {
   assert.equal(run(runtime + "-core-runtime", runtime, ["compiled/Consumer.mjs"]), 0)
   assert.equal(run(runtime + "-drizzle-runtime", runtime, ["Drizzle.mts"]), 0)
@@ -141,9 +135,7 @@ writeFileSync(
       strictCore: "PASS",
       drizzleConsumer: "PASS (skipLibCheck:true)",
       foreignDeclarations:
-        foreignExit === 0
-          ? "PASS"
-          : "FAIL: retained upstream strict declaration errors; no suppression"
+        foreignExit === 0 ? "PASS" : "FAIL: retained upstream strict declaration errors; no suppression"
     },
     null,
     2

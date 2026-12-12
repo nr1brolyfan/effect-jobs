@@ -1,11 +1,11 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import * as Api from "../../src/JobApi.js"
-import * as Group from "../../src/JobGroup.js"
-import * as Worker from "../../src/JobWorker.js"
-import * as Storage from "../../src/JobStorage.js"
-import * as Queue from "../../src/JobQueue.js"
 import type { HandlerContext } from "../../src/JobContract.js"
 import type { JobFailure } from "../../src/JobFailure.js"
+import * as Group from "../../src/JobGroup.js"
+import * as Queue from "../../src/JobQueue.js"
+import * as Storage from "../../src/JobStorage.js"
+import * as Worker from "../../src/JobWorker.js"
 
 class Setup extends Context.Service<Setup, {}>()("types/catalog/Setup") {}
 class Invocation extends Context.Service<Invocation, {}>()("types/catalog/Invocation") {}
@@ -17,9 +17,7 @@ const a = Effect.runSync(
     other: { name: "other", version: 1, payload: Schema.String }
   })
 )
-const b = Effect.runSync(
-  Group.make("b", { run: { name: "b", version: 1, payload: Schema.Int } })
-)
+const b = Effect.runSync(Group.make("b", { run: { name: "b", version: 1, payload: Schema.Int } }))
 const api = Effect.runSync(Api.make("app").pipe(Api.addGroup(a), Api.addGroup(b)))
 const handlers = Group.handlers(a, (h) =>
   Effect.gen(function* () {
@@ -50,9 +48,7 @@ export const channels: Layer.Layer<
 > = handlers
 type ExpectFalse<T extends false> = T
 export type KeepsSetup = ExpectFalse<
-  typeof handlers extends Layer.Layer<unknown, unknown, Invocation | Decode>
-    ? true
-    : false
+  typeof handlers extends Layer.Layer<unknown, unknown, Invocation | Decode> ? true : false
 >
 export type KeepsInvocation = ExpectFalse<
   typeof handlers extends Layer.Layer<unknown, unknown, Setup | Decode> ? true : false
@@ -61,11 +57,7 @@ export type KeepsDecode = ExpectFalse<
   typeof handlers extends Layer.Layer<unknown, unknown, Setup | Invocation> ? true : false
 >
 export type KeepsBuildError = ExpectFalse<
-  typeof handlers extends Layer.Layer<
-    unknown,
-    Group.JobGroupConfigurationError,
-    Setup | Invocation | Decode
-  >
+  typeof handlers extends Layer.Layer<unknown, Group.JobGroupConfigurationError, Setup | Invocation | Decode>
     ? true
     : false
 >
@@ -73,11 +65,7 @@ const worker = Worker.layer(api, {
   queues: [{ queue: Effect.runSync(Queue.make("queue")) }]
 }).pipe(Layer.provide(handlers))
 export type KeepsMissingGroup = ExpectFalse<
-  typeof worker extends Layer.Layer<
-    unknown,
-    unknown,
-    Storage.JobStorage | Setup | Invocation | Decode
-  >
+  typeof worker extends Layer.Layer<unknown, unknown, Storage.JobStorage | Setup | Invocation | Decode>
     ? true
     : false
 >
@@ -122,21 +110,14 @@ export function genericHandler<R>(
 
 export const genericBuildChannels: <E, R>(
   effect: Effect.Effect<void, E, R>
-) => Layer.Layer<
-  Group.Handlers<"b", typeof b.definitions>,
-  E | Group.JobGroupConfigurationError,
-  R
-> = generic
+) => Layer.Layer<Group.Handlers<"b", typeof b.definitions>, E | Group.JobGroupConfigurationError, R> = generic
 export const genericInvocationChannels: <R>(
   handler: (input: {
     readonly payload: number
     readonly context: HandlerContext
   }) => Effect.Effect<void, JobFailure, R>
-) => Layer.Layer<
-  Group.Handlers<"b", typeof b.definitions>,
-  Group.JobGroupConfigurationError,
-  R
-> = genericHandler
+) => Layer.Layer<Group.Handlers<"b", typeof b.definitions>, Group.JobGroupConfigurationError, R> =
+  genericHandler
 declare const selected: typeof api | Api.JobApi<"empty", {}>
 export const unionWorker = Worker.make(selected, {
   queues: [{ queue: Effect.runSync(Queue.make("union")) }]
@@ -144,9 +125,7 @@ export const unionWorker = Worker.make(selected, {
 export const unionChannels: Effect.Effect<
   Worker.JobWorkerService,
   Worker.JobWorkerConfigurationError,
-  | Storage.JobStorage
-  | Group.Handlers<"a", typeof a.definitions>
-  | Group.Handlers<"b", typeof b.definitions>
+  Storage.JobStorage | Group.Handlers<"a", typeof a.definitions> | Group.Handlers<"b", typeof b.definitions>
 > = unionWorker
 export type UnionRequiresEveryPossibleGroup = ExpectFalse<
   typeof unionWorker extends Effect.Effect<

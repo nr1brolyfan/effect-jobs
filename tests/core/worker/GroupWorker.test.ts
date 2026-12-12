@@ -1,16 +1,16 @@
-import * as JobApi from "../../../src/JobApi.js"
 import { Duration, Deferred, Effect, Fiber, Layer, Logger, Schema } from "effect"
-import { describe, expect, it } from "vitest"
 import { TestClock } from "effect/testing"
+import { describe, expect, it } from "vitest"
+import { drainWithOptions } from "../../../src/internal/worker/Drain.js"
+import { makeWithHandlers } from "../../../src/internal/worker/Runtime.js"
+import * as JobApi from "../../../src/JobApi.js"
 import * as Group from "../../../src/JobGroup.js"
-import * as Queue from "../../../src/JobQueue.js"
+import type { JobAddress } from "../../../src/JobIdentity.js"
 import * as Codec from "../../../src/JobPayloadCodec.js"
+import * as Queue from "../../../src/JobQueue.js"
+import * as Storage from "../../../src/JobStorage.js"
 import { FinalizationResult, ClaimResult } from "../../../src/JobStore.js"
 import * as Worker from "../../../src/JobWorker.js"
-import * as Storage from "../../../src/JobStorage.js"
-import { makeWithHandlers } from "../../../src/internal/worker/Runtime.js"
-import { drainWithOptions } from "../../../src/internal/worker/Drain.js"
-import type { JobAddress } from "../../../src/JobIdentity.js"
 import { harness, policy } from "./Harness.js"
 
 const queue = Effect.runSync(Queue.make("billing"))
@@ -148,9 +148,7 @@ describe("group-backed worker construction", () => {
         for (const destination of [queue, other]) {
           const claim = yield* test.store.claim({
             queue: destination.name,
-            supportedCatalog: [
-              { queue: destination.name, name: definition.name, version: 1 }
-            ],
+            supportedCatalog: [{ queue: destination.name, name: definition.name, version: 1 }],
             leaseToken: globalThis.crypto.randomUUID()
           })
           expect(claim._tag).toBe("Claimed")
@@ -179,9 +177,7 @@ describe("group-backed worker construction", () => {
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
-            Group.handlers(group, (_handlers) =>
-              _handlers.handle("receipt", () => Effect.void)
-            ),
+            Group.handlers(group, (_handlers) => _handlers.handle("receipt", () => Effect.void)),
             TestClock.layer(),
             Logger.layer([])
           )
@@ -210,10 +206,7 @@ describe("group-backed worker construction", () => {
         expect(test.calls.claims).toHaveLength(0)
         expect(test.calls.recoveries).toHaveLength(0)
         const drained = yield* worker.drain(queue)
-        expect(test.rows.map((row) => row.snapshot.state)).toEqual([
-          "Completed",
-          "Completed"
-        ])
+        expect(test.rows.map((row) => row.snapshot.state)).toEqual(["Completed", "Completed"])
         return drained
       }).pipe(
         Effect.provide(
@@ -296,21 +289,16 @@ describe("group-backed worker construction", () => {
     async (concurrency) => {
       const test = harness()
       const result = await Effect.runPromise(
-        Worker.make(
-          Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-          {
-            queues: [{ queue, concurrency }]
-          }
-        ).pipe(
+        Worker.make(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
+          queues: [{ queue, concurrency }]
+        }).pipe(
           Effect.provide(
             Layer.mergeAll(
               Storage.layer({
                 store: test.store,
                 operationResponseBudget: Duration.millis(100)
               }),
-              Group.handlers(group, (_handlers) =>
-                _handlers.handle("receipt", () => Effect.void)
-              )
+              Group.handlers(group, (_handlers) => _handlers.handle("receipt", () => Effect.void))
             )
           ),
           Effect.result
@@ -325,21 +313,16 @@ describe("group-backed worker construction", () => {
   it("rejects repeated or empty queue configuration", async () => {
     for (const queues of [[], [{ queue }, { queue }]]) {
       const result = await Effect.runPromise(
-        Worker.make(
-          Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-          {
-            queues
-          }
-        ).pipe(
+        Worker.make(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
+          queues
+        }).pipe(
           Effect.provide(
             Layer.mergeAll(
               Storage.layer({
                 store: harness().store,
                 operationResponseBudget: Duration.millis(100)
               }),
-              Group.handlers(group, (_handlers) =>
-                _handlers.handle("receipt", () => Effect.void)
-              )
+              Group.handlers(group, (_handlers) => _handlers.handle("receipt", () => Effect.void))
             )
           ),
           Effect.result
@@ -377,18 +360,12 @@ describe("group-backed worker construction", () => {
           const result = yield* worker.drain(queue, limits).pipe(Effect.result)
           expect(result).toMatchObject({ _tag: "Failure", failure: { field: "drain" } })
         }
-        const foreign = yield* worker
-          .drain(Effect.runSync(Queue.make("other")))
-          .pipe(Effect.result)
+        const foreign = yield* worker.drain(Effect.runSync(Queue.make("other"))).pipe(Effect.result)
         expect(foreign).toMatchObject({ _tag: "Failure", failure: { field: "queues" } })
         expect(test.calls.claims).toHaveLength(0)
         expect(test.calls.recoveries).toHaveLength(0)
       }).pipe(
-        Effect.provide(
-          Group.handlers(group, (_handlers) =>
-            _handlers.handle("receipt", () => Effect.void)
-          )
-        )
+        Effect.provide(Group.handlers(group, (_handlers) => _handlers.handle("receipt", () => Effect.void)))
       )
     )
   })
@@ -420,11 +397,7 @@ describe("group-backed worker construction", () => {
         expect(test.calls.claims).toHaveLength(1)
         expect(test.calls.recoveries).toEqual([500])
       }).pipe(
-        Effect.provide(
-          Group.handlers(group, (_handlers) =>
-            _handlers.handle("receipt", () => Effect.void)
-          )
-        )
+        Effect.provide(Group.handlers(group, (_handlers) => _handlers.handle("receipt", () => Effect.void)))
       )
     )
   })
@@ -444,9 +417,7 @@ describe("group-backed worker construction", () => {
               store: {
                 ...test.store,
                 finalize: (request) =>
-                  test.store
-                    .finalize(request)
-                    .pipe(Effect.as(FinalizationResult.Unknown()))
+                  test.store.finalize(request).pipe(Effect.as(FinalizationResult.Unknown()))
               }
             })
           )

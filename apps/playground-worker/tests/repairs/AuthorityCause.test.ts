@@ -1,33 +1,29 @@
-import { runPromise } from "../scenarios/Setup.js"
-// @effect-diagnostics unstableApiUsage:off
-// Exercise pinned native SQL transactions with a deterministic, finite driver.
-import { describe, expect, it } from "vitest"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import * as PgClient from "@effect/sql-pg/PgClient"
 import { Cause, Effect, Exit, Layer, Redacted, Stream } from "effect"
+import { JobEnqueue } from "effect-jobs/JobEnqueue"
+import * as Reactivity from "effect/reactivity/Reactivity"
 import * as SqlClient from "effect/sql/SqlClient"
 import type { Connection } from "effect/sql/SqlConnection"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
-import * as Reactivity from "effect/reactivity/Reactivity"
-import * as PgClient from "@effect/sql-pg/PgClient"
-import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+// @effect-diagnostics unstableApiUsage:off
+// Exercise pinned native SQL transactions with a deterministic, finite driver.
+import { describe, expect, it } from "vitest"
 import * as Authority from "../../src/persistence/authority/PostgreSqlAuthority.js"
 import * as OperatorTransactions from "../../src/persistence/authority/PostgreSqlOperatorTransactions.js"
 import * as RepairTransactions from "../../src/persistence/authority/PostgreSqlRepairTransactions.js"
+import { LocalPrivate } from "../../src/persistence/authority/PrivateMode.js"
 import { CommandTransactionFailure } from "../../src/persistence/commands/Transactions.js"
 import * as Documents from "../../src/scenarios/PrivateDocument.js"
-import { Application } from "../../src/server/Services.js"
 import * as Http from "../../src/server/HttpApplication.js"
-import { LocalPrivate } from "../../src/persistence/authority/PrivateMode.js"
+import { Application } from "../../src/server/Services.js"
+import { runPromise } from "../scenarios/Setup.js"
 
 const sqlFailure = () =>
   new SqlError({ reason: new ConnectionError({ cause: "private-provider-diagnostic" }) })
-const fixture = (
-  failure?: Cause.Cause<SqlError>,
-  rollbackFails = false,
-  failInTraffic = false
-) =>
+const fixture = (failure?: Cause.Cause<SqlError>, rollbackFails = false, failInTraffic = false) =>
   Effect.gen(function* () {
     const statements: string[] = []
     const row = {
@@ -110,9 +106,7 @@ describe.each(["operator", "repair"] as const)("%s receipt transaction", (kind) 
         expect(Exit.isFailure(result)).toBe(true)
         if (Exit.isFailure(result)) {
           expect(result.cause.reasons).toEqual([
-            Cause.makeFailReason(
-              new CommandTransactionFailure({ commitKnowledge: "Unknown" })
-            ),
+            Cause.makeFailReason(new CommandTransactionFailure({ commitKnowledge: "Unknown" })),
             ...other.reasons
           ])
           expect(result.cause.reasons[1]).toBe(other.reasons[0])
@@ -140,10 +134,7 @@ describe("authority preserves bounded native failure reasons", () => {
         )
         expect(Exit.isFailure(result)).toBe(true)
         if (Exit.isFailure(result)) {
-          expect(result.cause.reasons.map((reason) => reason._tag)).toEqual([
-            "Fail",
-            "Die"
-          ])
+          expect(result.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail", "Die"])
           const first = result.cause.reasons[0]!
           if (Cause.isFailReason(first)) {
             expect(first.error).toEqual(new PlaygroundError({ code: "stale-generation" }))
@@ -188,82 +179,65 @@ describe("authority preserves bounded native failure reasons", () => {
         () => Cause.combine(Cause.fail(sqlFailure()), Cause.interrupt(41)),
         ["Fail", "Interrupt"]
       ]
-    ] as const)(
-      `${operation} retains %s structure and bounded diagnostics`,
-      async (_name, make, tags) => {
-        await runPromise(
-          Effect.gen(function* () {
-            const original = make()
-            const db = yield* fixture(original)
-            const result = yield* Effect.exit(
-              operation === "issue"
-                ? db.authority.issue().pipe(Effect.asVoid)
-                : operation === "describe"
-                  ? db.authority.describe(access).pipe(Effect.asVoid)
-                  : db.authority
-                      .authenticate(Redacted.make("a".repeat(64)))
-                      .pipe(Effect.asVoid)
-            )
-            expect(Exit.isFailure(result)).toBe(true)
-            if (Exit.isFailure(result)) {
-              expect(result.cause.reasons.map((reason) => reason._tag)).toEqual(tags)
-              for (const reason of result.cause.reasons) {
-                if (Cause.isFailReason(reason)) {
-                  expect(reason.error).toEqual(
-                    new PlaygroundError({ code: "unavailable" })
-                  )
-                }
-                if (Cause.isDieReason(reason)) {
-                  expect(reason.defect).toEqual(new Error("Sandbox authority defect"))
-                }
-                if (Cause.isInterruptReason(reason)) {
-                  expect(reason).toBe(original.reasons.find(Cause.isInterruptReason))
-                }
+    ] as const)(`${operation} retains %s structure and bounded diagnostics`, async (_name, make, tags) => {
+      await runPromise(
+        Effect.gen(function* () {
+          const original = make()
+          const db = yield* fixture(original)
+          const result = yield* Effect.exit(
+            operation === "issue"
+              ? db.authority.issue().pipe(Effect.asVoid)
+              : operation === "describe"
+                ? db.authority.describe(access).pipe(Effect.asVoid)
+                : db.authority.authenticate(Redacted.make("a".repeat(64))).pipe(Effect.asVoid)
+          )
+          expect(Exit.isFailure(result)).toBe(true)
+          if (Exit.isFailure(result)) {
+            expect(result.cause.reasons.map((reason) => reason._tag)).toEqual(tags)
+            for (const reason of result.cause.reasons) {
+              if (Cause.isFailReason(reason)) {
+                expect(reason.error).toEqual(new PlaygroundError({ code: "unavailable" }))
               }
-              expect(JSON.stringify(result.cause)).not.toContain("private-")
+              if (Cause.isDieReason(reason)) {
+                expect(reason.defect).toEqual(new Error("Sandbox authority defect"))
+              }
+              if (Cause.isInterruptReason(reason)) {
+                expect(reason).toBe(original.reasons.find(Cause.isInterruptReason))
+              }
             }
-            expect(db.statements.filter((text) => text === "BEGIN")).toHaveLength(
-              operation === "authenticate" ? 0 : 1
-            )
-          })
-        )
-      }
-    )
+            expect(JSON.stringify(result.cause)).not.toContain("private-")
+          }
+          expect(db.statements.filter((text) => text === "BEGIN")).toHaveLength(
+            operation === "authenticate" ? 0 : 1
+          )
+        })
+      )
+    })
   }
 
   it.each([
     ["Die", Cause.die("private-traffic-defect")],
     ["Interrupt", Cause.interrupt(41)]
-  ] as const)(
-    "describe preserves Fail+%s during private traffic refresh",
-    async (tag, other) => {
-      await runPromise(
-        Effect.gen(function* () {
-          const db = yield* fixture(
-            Cause.combine(Cause.fail(sqlFailure()), other),
-            false,
-            true
+  ] as const)("describe preserves Fail+%s during private traffic refresh", async (tag, other) => {
+    await runPromise(
+      Effect.gen(function* () {
+        const db = yield* fixture(Cause.combine(Cause.fail(sqlFailure()), other), false, true)
+        const result = yield* Effect.exit(db.authority.describe(access))
+        expect(Exit.isFailure(result)).toBe(true)
+        if (Exit.isFailure(result)) {
+          const [failure] = result.cause.reasons
+          expect(result.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail", tag])
+          expect(failure && Cause.isFailReason(failure) && failure.error).toEqual(
+            new PlaygroundError({ code: "unavailable" })
           )
-          const result = yield* Effect.exit(db.authority.describe(access))
-          expect(Exit.isFailure(result)).toBe(true)
-          if (Exit.isFailure(result)) {
-            const [failure] = result.cause.reasons
-            expect(result.cause.reasons.map((reason) => reason._tag)).toEqual([
-              "Fail",
-              tag
-            ])
-            expect(failure && Cause.isFailReason(failure) && failure.error).toEqual(
-              new PlaygroundError({ code: "unavailable" })
-            )
-            expect(JSON.stringify(result.cause)).not.toContain("private-")
-          }
-          expect(db.statements.filter((text) => text === "BEGIN")).toHaveLength(1)
-          expect(db.statements.filter((text) => text === "ROLLBACK")).toHaveLength(1)
-          expect(db.statements).not.toContain("COMMIT")
-        })
-      )
-    }
-  )
+          expect(JSON.stringify(result.cause)).not.toContain("private-")
+        }
+        expect(db.statements.filter((text) => text === "BEGIN")).toHaveLength(1)
+        expect(db.statements.filter((text) => text === "ROLLBACK")).toHaveLength(1)
+        expect(db.statements).not.toContain("COMMIT")
+      })
+    )
+  })
 
   it.each(["issue", "describe"] as const)(
     "%s retains native rollback Die and HTTP exports only unavailable",
@@ -278,10 +252,7 @@ describe("authority preserves bounded native failure reasons", () => {
           const result = yield* Effect.exit(execute())
           expect(Exit.isFailure(result)).toBe(true)
           if (Exit.isFailure(result)) {
-            expect(result.cause.reasons.map((reason) => reason._tag)).toEqual([
-              "Fail",
-              "Die"
-            ])
+            expect(result.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail", "Die"])
           }
           expect(db.statements.filter((text) => text === "ROLLBACK")).toHaveLength(1)
           const repairs = yield* Repairs.pipe(Effect.provide(Layer.mock(Repairs, {})))

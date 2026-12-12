@@ -1,10 +1,7 @@
 import { Context, Effect, Schema } from "effect"
 
 export class EmailBusy extends Schema.TaggedError<EmailBusy>()("EmailBusy", {}) {}
-export class EmailUncertain extends Schema.TaggedError<EmailUncertain>()(
-  "EmailUncertain",
-  {}
-) {}
+export class EmailUncertain extends Schema.TaggedError<EmailUncertain>()("EmailUncertain", {}) {}
 
 export class TransactionalEmails extends Context.Service<
   TransactionalEmails,

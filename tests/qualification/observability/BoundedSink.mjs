@@ -2,9 +2,7 @@
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-const require = createRequire(
-  resolve(process.env.OBS_CONSUMER_ROOT ?? ".", "package.json")
-)
+const require = createRequire(resolve(process.env.OBS_CONSUMER_ROOT ?? ".", "package.json"))
 const load = (name) => import(pathToFileURL(require.resolve(name)).href)
 const { Context, Effect, Fiber, Logger, Metric, Queue, Tracer } = await load("effect")
 const { HttpClient, HttpClientResponse } = await load("effect/http")
@@ -30,11 +28,7 @@ const delivery = Metric.counter("synthetic_telemetry_delivery_total", {
 
 export const make = (urls) =>
   Effect.gen(function* () {
-    const context = Context.add(
-      yield* Effect.context(),
-      Metric.CurrentMetricAttributes,
-      {}
-    )
+    const context = Context.add(yield* Effect.context(), Metric.CurrentMetricAttributes, {})
     const queue = yield* Queue.dropping(limits.queueItems)
     const stats = {
       admitted: 0,
@@ -60,8 +54,7 @@ export const make = (urls) =>
     }
     const captures = []
     const accepted = []
-    const count = (outcome) =>
-      Metric.withAttributes(admission, { outcome }).updateUnsafe(1, context)
+    const count = (outcome) => Metric.withAttributes(admission, { outcome }).updateUnsafe(1, context)
     const source = () => {
       if (stats.closed || stats.sourcePending >= limits.sourceRecords) {
         stats.droppedSource++
@@ -75,9 +68,7 @@ export const make = (urls) =>
     const client = HttpClient.make((request) =>
       Effect.sync(() => {
         const allowed =
-          request.url === urls.traces ||
-          request.url === urls.logs ||
-          request.url === urls.metrics
+          request.url === urls.traces || request.url === urls.logs || request.url === urls.metrics
         if (!allowed) {
           throw new Error("Synthetic sink rejected an unconfigured endpoint")
         }
@@ -85,26 +76,18 @@ export const make = (urls) =>
         // Native maxBatchSize is a threshold. Release the actual number of records
         // in a coalesced frame, even when the threshold is one. Bodies here come
         // only from the pinned JSON serializer and our bounded synthetic sources.
-        if (
-          body !== undefined &&
-          (request.url === urls.traces || request.url === urls.logs)
-        ) {
+        if (body !== undefined && (request.url === urls.traces || request.url === urls.logs)) {
           const data = JSON.parse(Buffer.from(body).toString("utf8"))
           const records =
             request.url === urls.traces
               ? data.resourceSpans.reduce(
                   (sum, resource) =>
-                    sum +
-                    resource.scopeSpans.reduce((n, scope) => n + scope.spans.length, 0),
+                    sum + resource.scopeSpans.reduce((n, scope) => n + scope.spans.length, 0),
                   0
                 )
               : data.resourceLogs.reduce(
                   (sum, resource) =>
-                    sum +
-                    resource.scopeLogs.reduce(
-                      (n, scope) => n + scope.logRecords.length,
-                      0
-                    ),
+                    sum + resource.scopeLogs.reduce((n, scope) => n + scope.logRecords.length, 0),
                   0
                 )
           stats.sourcePending = Math.max(0, stats.sourcePending - records)
@@ -171,10 +154,7 @@ export const make = (urls) =>
           Effect.sync(() => {
             if (status._tag === "Some" && status.value >= 200 && status.value < 300) {
               stats.delivered++
-              Metric.withAttributes(delivery, { outcome: "delivered" }).updateUnsafe(
-                1,
-                context
-              )
+              Metric.withAttributes(delivery, { outcome: "delivered" }).updateUnsafe(1, context)
               if (accepted.length < limits.captureItems) {
                 accepted.push({ url: item.url, status: status.value })
               }
@@ -189,10 +169,7 @@ export const make = (urls) =>
         Effect.catch(() =>
           Effect.sync(() => {
             stats.failed++
-            Metric.withAttributes(delivery, { outcome: "transport-failed" }).updateUnsafe(
-              1,
-              context
-            )
+            Metric.withAttributes(delivery, { outcome: "transport-failed" }).updateUnsafe(1, context)
           })
         ),
         Effect.ensuring(

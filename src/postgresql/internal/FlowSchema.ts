@@ -17,11 +17,7 @@ export const relations = (mapping: Schema.Tables) => {
   const prefix = Schema.indexPrefix(checked)
   const roots = `${prefix}_flows`
   const members = `${prefix}_flow_members`
-  if (
-    [roots, members].some(
-      (name) => name === checked.jobsTable || name === checked.payloadsTable
-    )
-  ) {
+  if ([roots, members].some((name) => name === checked.jobsTable || name === checked.payloadsTable)) {
     throw new PostgreSqlConfigurationError({ field: "jobsTable" })
   }
   return {

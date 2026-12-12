@@ -1,18 +1,6 @@
-import {
-  DateTime,
-  Cause,
-  Context,
-  Effect,
-  Exit,
-  Layer,
-  Schema,
-  SchemaGetter
-} from "effect"
+import { DateTime, Cause, Context, Effect, Exit, Layer, Schema, SchemaGetter } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Job from "./ProtocolJob.js"
-import * as JobProducer from "../../../src/JobProducer.js"
-import * as JobQueue from "../../../src/JobQueue.js"
-import * as JobRegistry from "./ProtocolRegistry.js"
+import { withJoinedTransaction } from "../../../src/internal/JobTransaction.js"
 import {
   EnqueueResult,
   JobPayloadCodecError,
@@ -31,8 +19,11 @@ import {
   validateOperationId
 } from "../../../src/JobIdentity.js"
 import * as JobPolicy from "../../../src/JobPolicy.js"
+import * as JobProducer from "../../../src/JobProducer.js"
+import * as JobQueue from "../../../src/JobQueue.js"
 import type { JobsTransaction, JobEnqueueError } from "../../../src/JobTransaction.js"
-import { withJoinedTransaction } from "../../../src/internal/JobTransaction.js"
+import * as Job from "./ProtocolJob.js"
+import * as JobRegistry from "./ProtocolRegistry.js"
 
 const queue = Effect.runSync(JobQueue.make("billing"))
 const policy = JobPolicy.defaultPolicy
@@ -115,9 +106,7 @@ describe("immutable declarations", () => {
 
   it("preserves exact IDs and validates queue/catalog boundaries", () => {
     expect(Schema.decodeSync(OperationId)(" Opé ")).toBe(" Opé ")
-    expect(Effect.runSync(Effect.flip(JobQueue.make("Bad")))).toBeInstanceOf(
-      JobQueue.InvalidJobQueue
-    )
+    expect(Effect.runSync(Effect.flip(JobQueue.make("Bad")))).toBeInstanceOf(JobQueue.InvalidJobQueue)
     expect(Effect.runSync(Effect.flip(JobQueue.make("x".repeat(65))))).toBeInstanceOf(
       JobQueue.InvalidJobQueue
     )
@@ -204,8 +193,7 @@ describe("explicit transaction enqueue", () => {
           prepared = value
           return Effect.succeed(EnqueueResult.Inserted({ jobId }))
         },
-        (tx) =>
-          job.enqueueInTransaction(tx, { ...input, availableAt: DateTime.makeUnsafe(12) })
+        (tx) => job.enqueueInTransaction(tx, { ...input, availableAt: DateTime.makeUnsafe(12) })
       )
     )
     expect(result).toEqual(EnqueueResult.Inserted({ jobId }))
@@ -266,10 +254,7 @@ describe("explicit transaction enqueue", () => {
         },
         "producer"
       ],
-      [
-        { ...input, payload: "ok", policy: { ...policy, maxFinalizedAttempts: 0 } },
-        "policy"
-      ],
+      [{ ...input, payload: "ok", policy: { ...policy, maxFinalizedAttempts: 0 } }, "policy"],
       [{ ...input, payload: "ok", availableAt: DateTime.makeUnsafe(0) }, "availableAt"]
     ] as const) {
       const error = await Effect.runPromise(
@@ -297,8 +282,7 @@ describe("explicit transaction enqueue", () => {
         name: "test",
         version: 1,
         payload: Schema.String,
-        encodePayload: () =>
-          Effect.fail(new JobPayloadCodecError({ reason: "invalid-schema" }))
+        encodePayload: () => Effect.fail(new JobPayloadCodecError({ reason: "invalid-schema" }))
       })
     )
     const error = await Effect.runPromise(
@@ -329,10 +313,7 @@ describe("explicit transaction enqueue", () => {
   it("escaped and deferred enqueues cannot call a closed jobs", async () => {
     let escaped: JobsTransaction | undefined
     let deferred:
-      | Effect.Effect<
-          import("../../../src/JobContract.js").EnqueueResult,
-          JobEnqueueError
-        >
+      | Effect.Effect<import("../../../src/JobContract.js").EnqueueResult, JobEnqueueError>
       | undefined
     let calls = 0
     await Effect.runPromise(
@@ -348,9 +329,7 @@ describe("explicit transaction enqueue", () => {
           })
       )
     )
-    expect(
-      await Effect.runPromise(failure(job.enqueueInTransaction(escaped!, input)))
-    ).toMatchObject({
+    expect(await Effect.runPromise(failure(job.enqueueInTransaction(escaped!, input)))).toMatchObject({
       _tag: "JobsTransactionClosed",
       reason: "callback-exited"
     })
@@ -362,10 +341,9 @@ describe("explicit transaction enqueue", () => {
 })
 
 describe("local registry and Layer dependencies", () => {
-  class HandlerService extends Context.Service<
-    HandlerService,
-    { readonly amount: number }
-  >()("tests/definitions/HandlerService") {}
+  class HandlerService extends Context.Service<HandlerService, { readonly amount: number }>()(
+    "tests/definitions/HandlerService"
+  ) {}
 
   it("carries Schema encoding services and captures independent decoding services", async () => {
     class Encoding extends Context.Service<Encoding, { readonly prefix: string }>()(
@@ -430,12 +408,7 @@ describe("local registry and Layer dependencies", () => {
           .find(definition.catalog)!
           .execute(encoded, { ...context, catalog: definition.catalog })
       }).pipe(
-        Effect.provide(
-          Layer.merge(
-            JobRegistry.layer,
-            installation.pipe(Layer.provide(JobRegistry.layer))
-          )
-        )
+        Effect.provide(Layer.merge(JobRegistry.layer, installation.pipe(Layer.provide(JobRegistry.layer))))
       )
     )
     expect(received).toBe("encoded:payload:decoded")
@@ -450,11 +423,7 @@ describe("local registry and Layer dependencies", () => {
     const second = job.handlerLayer(() => Effect.void, decode)
     const error = await Effect.runPromise(
       failure(
-        Effect.void.pipe(
-          Effect.provide(
-            Layer.merge(first, second).pipe(Layer.provide(JobRegistry.layer))
-          )
-        )
+        Effect.void.pipe(Effect.provide(Layer.merge(first, second).pipe(Layer.provide(JobRegistry.layer))))
       )
     )
     expect(error).toBeInstanceOf(JobRegistry.DuplicateJobHandler)
@@ -465,12 +434,7 @@ describe("local registry and Layer dependencies", () => {
           const registry = yield* JobRegistry.JobRegistry
           return yield* Effect.exit(registry.find(job.catalog)!.execute(encoded, context))
         }).pipe(
-          Effect.provide(
-            Layer.merge(
-              JobRegistry.layer,
-              installation.pipe(Layer.provide(JobRegistry.layer))
-            )
-          )
+          Effect.provide(Layer.merge(JobRegistry.layer, installation.pipe(Layer.provide(JobRegistry.layer))))
         )
       )
       expect(Exit.isFailure(exit)).toBe(true)
@@ -502,12 +466,7 @@ describe("local registry and Layer dependencies", () => {
         const registry = yield* JobRegistry.JobRegistry
         yield* registry.find(job.catalog)!.execute(encoded, context)
       }).pipe(
-        Effect.provide(
-          Layer.merge(
-            JobRegistry.layer,
-            installation.pipe(Layer.provide(JobRegistry.layer))
-          )
-        )
+        Effect.provide(Layer.merge(JobRegistry.layer, installation.pipe(Layer.provide(JobRegistry.layer))))
       )
     )
     expect(received).toEqual({ payload: { amount: 1.5 }, context })
@@ -527,12 +486,7 @@ describe("local registry and Layer dependencies", () => {
     })
     const result = await Effect.runPromise(
       program.pipe(
-        Effect.provide(
-          Layer.merge(
-            JobRegistry.layer,
-            installation.pipe(Layer.provide(JobRegistry.layer))
-          )
-        )
+        Effect.provide(Layer.merge(JobRegistry.layer, installation.pipe(Layer.provide(JobRegistry.layer))))
       )
     )
     expect(result).toEqual(new JobPayloadCodecError({ reason: "projection-mismatch" }))
@@ -541,16 +495,11 @@ describe("local registry and Layer dependencies", () => {
       Schema.decodeEffect(schema)({ amount: 1 }).pipe(
         Effect.mapError(() => new JobPayloadCodecError({ reason: "invalid-schema" }))
       )
-    const mapped = job.handlerLayer(
-      () => Effect.fail(JobFailures.OutcomeUnknown()),
-      decode
-    )
+    const mapped = job.handlerLayer(() => Effect.fail(JobFailures.OutcomeUnknown()), decode)
     expect(
       await Effect.runPromise(
         program.pipe(
-          Effect.provide(
-            Layer.merge(JobRegistry.layer, mapped.pipe(Layer.provide(JobRegistry.layer)))
-          )
+          Effect.provide(Layer.merge(JobRegistry.layer, mapped.pipe(Layer.provide(JobRegistry.layer))))
         )
       )
     ).toEqual(JobFailures.OutcomeUnknown())
@@ -592,9 +541,9 @@ describe("local registry and Layer dependencies", () => {
     await Effect.runPromise(install)
     expect(
       await Effect.runPromise(
-        Effect.map(JobRegistry.JobRegistry, (registry) =>
-          registry.find(job.catalog)
-        ).pipe(Effect.provide(JobRegistry.layer))
+        Effect.map(JobRegistry.JobRegistry, (registry) => registry.find(job.catalog)).pipe(
+          Effect.provide(JobRegistry.layer)
+        )
       )
     ).toBeUndefined()
   })
@@ -621,9 +570,7 @@ describe("local registry and Layer dependencies", () => {
         encodePayload: encode
       })
     )
-    expect(
-      await Effect.runPromise(failure(JobRegistry.catalog(job, duplicate)))
-    ).toMatchObject({
+    expect(await Effect.runPromise(failure(JobRegistry.catalog(job, duplicate)))).toMatchObject({
       _tag: "DuplicateJobCatalogEntry",
       queue: job.catalog.queue,
       name: job.catalog.name,

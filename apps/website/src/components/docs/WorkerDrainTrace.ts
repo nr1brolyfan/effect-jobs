@@ -103,8 +103,7 @@ export function drainTrace(limits: Limits) {
     }
     done = workers.every(
       (worker) =>
-        (worker.started === limits.maxJobs || pending === 0) &&
-        worker.slots.every((slot) => slot === null)
+        (worker.started === limits.maxJobs || pending === 0) && worker.slots.every((slot) => slot === null)
     )
     if (done) {
       durationSeconds = tick * tickSeconds

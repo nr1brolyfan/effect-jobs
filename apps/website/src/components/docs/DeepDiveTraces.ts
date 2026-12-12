@@ -58,8 +58,7 @@ const retry: Trace = {
         },
         {
           label: "t = 3 s · worker restarts",
-          detail:
-            "A is gone. Worker B can read the same row, but an early drain can't claim J07 before 7 s.",
+          detail: "A is gone. Worker B can read the same row, but an early drain can't claim J07 before 7 s.",
           nodes: [
             ["J07", "RetryScheduled", "7 s", "1", "—"],
             ["B", "Too early to claim"],
@@ -142,8 +141,7 @@ const outcomes: Trace = {
         outcomeClaim,
         {
           label: "Provider rejects the request",
-          detail:
-            "The response establishes that no message was accepted. The handler reports Retry.",
+          detail: "The response establishes that no message was accepted. The handler reports Retry.",
           nodes: [
             ["J19 · Active", "0"],
             ["Finalizing", "Retry"],
@@ -171,8 +169,7 @@ const outcomes: Trace = {
         outcomeClaim,
         {
           label: "Provider rejects an invalid address",
-          detail:
-            "Repeating the same request won't repair the address. The handler reports Dead.",
+          detail: "Repeating the same request won't repair the address. The handler reports Dead.",
           nodes: [
             ["J19 · Active", "0"],
             ["Finalizing", "Dead"],
@@ -244,8 +241,7 @@ const outcomes: Trace = {
 
 const rolloutStart: TraceFrame = {
   label: "Existing deployment",
-  detail:
-    "Two v1 jobs still need execution. One of them is currently waiting for its retry time.",
+  detail: "Two v1 jobs still need execution. One of them is currently waiting for its retry time.",
   nodes: [["v1"], ["v1", "v1: 2 · v2: 0"], ["v1"]]
 }
 const migrations: Trace = {
@@ -266,14 +262,12 @@ const migrations: Trace = {
         rolloutStart,
         {
           label: "Apply compatible DDL, if required",
-          detail:
-            "The migration changes the storage layout. It does not rewrite v1 jobs.",
+          detail: "The migration changes the storage layout. It does not rewrite v1 jobs.",
           nodes: [["v1"], ["v1 + additive change", "v1: 2 · v2: 0"], ["v1"]]
         },
         {
           label: "Install both handlers",
-          detail:
-            "Roll out workers with support for v1 and v2 before switching the producer.",
+          detail: "Roll out workers with support for v1 and v2 before switching the producer.",
           nodes: [["v1"], ["v1 + additive change", "v1: 2 · v2: 0"], ["v1 + v2"]]
         },
         {
@@ -395,8 +389,7 @@ const encryption: Trace = {
         protectionSeal,
         {
           label: "K1 disappears while J31 is pending",
-          detail:
-            "The row still carries a K1 envelope. A new seal key does not rewrite old ciphertext.",
+          detail: "The row still carries a K1 envelope. A new seal key does not rewrite old ciphertext.",
           nodes: [
             ["New notes seal with K2", "K2"],
             ["J31 · Pending", "Envelope · K1", "Fingerprint F1"],

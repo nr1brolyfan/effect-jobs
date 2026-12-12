@@ -1,15 +1,14 @@
 import assert from "node:assert/strict"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
-import { resolve } from "node:path"
-import { createRequire } from "node:module"
 import { createHash } from "node:crypto"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
 // Standalone tooling FFI; canonical Vite/StyleX build, complete retained browser oracle.
 const { buildFixture, serve } = (await import(
   new URL("../../modernization/FixtureServer.ts", import.meta.url).href
 )) as typeof import("../../modernization/FixtureServer.js")
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(".toolchain/payload-evidence/browser")
 await mkdir(output, { recursive: true })
 await rm(resolve(output, "receipt.json"), { force: true })
@@ -18,8 +17,7 @@ const inputs = {
   entry: "apps/website/tests/ui/payload/Render.tsx",
   compiler: "canonical Vite"
 }
-const hash = (bytes: string | Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex")
+const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 const axe = await readFile(require.resolve("axe-core/axe.min.js"))
 const errors: string[] = [],
   checks: string[] = []
@@ -72,9 +70,7 @@ await using scope = new AsyncDisposableStack()
   scope.defer(server.close)
   const browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH
-      ? { executablePath: process.env.UI_CHROMIUM_PATH }
-      : {})
+    ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
   })
   scope.defer(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
@@ -93,8 +89,7 @@ await using scope = new AsyncDisposableStack()
     window.persisted = []
     window.copied = []
     window.csp = []
-    const setItem = Object.getOwnPropertyDescriptor(Storage.prototype, "setItem")!
-      .value as Storage["setItem"]
+    const setItem = Object.getOwnPropertyDescriptor(Storage.prototype, "setItem")!.value as Storage["setItem"]
     Storage.prototype.setItem = function (key, value) {
       window.persisted.push({ key, value })
       setItem.call(this, key, value)
@@ -106,9 +101,7 @@ await using scope = new AsyncDisposableStack()
         }
       }
     })
-    document.addEventListener("securitypolicyviolation", (event) =>
-      window.csp.push(event.violatedDirective)
-    )
+    document.addEventListener("securitypolicyviolation", (event) => window.csp.push(event.violatedDirective))
     const original = crypto.subtle.decrypt.bind(crypto.subtle)
     window.holdDecrypt = () => {
       window.decryptStarted = false
@@ -140,21 +133,13 @@ await using scope = new AsyncDisposableStack()
   }
   const afterPaint = () =>
     page.evaluate(
-      () =>
-        new Promise<void>((done) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => done()))
-        )
+      () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
     )
   await expect(page.getByText(/Synthetic demo data only/)).toHaveCount(0)
-  await expect(page.getByLabel("Demo unlock code")).toHaveAttribute(
-    "placeholder",
-    "Demo code: 123"
-  )
+  await expect(page.getByLabel("Demo unlock code")).toHaveAttribute("placeholder", "Demo code: 123")
   await expect(page.locator("details")).toHaveCount(0)
   await expect(page.getByText(/Shape validation does not verify/)).toHaveCount(0)
-  await expect(
-    page.getByText(/Schema 1 · Valid|^Encoded JSON$|Readable JSON ·/)
-  ).toHaveCount(0)
+  await expect(page.getByText(/Schema 1 · Valid|^Encoded JSON$|Readable JSON ·/)).toHaveCount(0)
   await page.getByLabel("Demo unlock code").fill("321")
   await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
   await expect(page.getByRole("status")).toContainText("authentication failed")
@@ -169,9 +154,7 @@ await using scope = new AsyncDisposableStack()
   await expect(plain).not.toContainText('"ciphertext"')
   const copyDisplayed = async () => {
     const before = await page.evaluate(() => window.copied.length)
-    const displayed = await page
-      .locator('section[aria-label="Job payload"] pre')
-      .textContent()
+    const displayed = await page.locator('section[aria-label="Job payload"] pre').textContent()
     await page.getByRole("button", { name: "Copy payload", exact: true }).click()
     await expect(page.getByRole("status")).toHaveText("Payload copied.")
     assert.equal(await page.evaluate(() => window.copied.length), before + 1)
@@ -181,16 +164,12 @@ await using scope = new AsyncDisposableStack()
   assert.ok((await page.evaluate(() => window.copied.at(-1)!)).includes(note))
   await page.getByRole("button", { name: "Relock", exact: true }).click()
   await copyDisplayed()
-  assert.ok(
-    JSON.parse(await page.evaluate(() => window.copied.at(-1)!)).document.ciphertext
-  )
+  assert.ok(JSON.parse(await page.evaluate(() => window.copied.at(-1)!)).document.ciphertext)
   await page.getByRole("button", { name: "Change mode", exact: true }).click()
   await locked()
   await unlock()
   await copyDisplayed()
-  checks.push(
-    "synthetic displayed JSON copying in both modes; encoded after relock; no explanatory hint DOM"
-  )
+  checks.push("synthetic displayed JSON copying in both modes; encoded after relock; no explanatory hint DOM")
   for (const action of ["Relock", "Change mode", "Change generation", "Change job"]) {
     if ((await plain.count()) === 0) {
       await unlock()
@@ -242,9 +221,7 @@ await using scope = new AsyncDisposableStack()
   await locked()
   await page.getByRole("button", { name: "Unsupported fixture" }).click()
   await expect(page.getByText(/Unlock unavailable: unsupported/)).toBeVisible()
-  await expect(
-    page.getByRole("button", { name: "Unlock locally", exact: true })
-  ).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Unlock locally", exact: true })).toHaveCount(0)
   await page.getByRole("button", { name: "Missing fixture" }).click()
   await expect(page.getByLabel("Payload unavailable: not stored.")).toHaveText("—")
   await expect(page.getByRole("button", { name: "Copy payload" })).toHaveCount(0)
@@ -276,9 +253,7 @@ await using scope = new AsyncDisposableStack()
   }
   await page.getByRole("button", { name: "Copy payload", exact: true }).click()
   await expect(page.getByRole("status")).toHaveText("Payload copied.")
-  assert.ok(
-    JSON.parse(await page.evaluate(() => window.copied.at(-1)!)).document.ciphertext
-  )
+  assert.ok(JSON.parse(await page.evaluate(() => window.copied.at(-1)!)).document.ciphertext)
   assert.equal(
     await plain.evaluate((node) =>
       node.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true }))
@@ -290,9 +265,7 @@ await using scope = new AsyncDisposableStack()
   )
   await page.getByRole("button", { name: "Relock", exact: true }).click()
   await page.getByRole("button", { name: "Plain fixture" }).click()
-  await expect(page.getByLabel("Encoded payload")).toContainText(
-    "<script>never-execute</script>"
-  )
+  await expect(page.getByLabel("Encoded payload")).toContainText("<script>never-execute</script>")
   assert.equal(await page.locator("script").count(), 1)
   if ((await page.getByRole("button", { name: "Copy payload" }).count()) === 0) {
     await page.getByRole("button", { name: "Change mode", exact: true }).click()
@@ -302,9 +275,7 @@ await using scope = new AsyncDisposableStack()
   const tokenColors = await page
     .getByLabel("Encoded payload")
     .locator("span")
-    .evaluateAll((nodes) => [
-      ...new Set(nodes.map((node) => getComputedStyle(node).color))
-    ])
+    .evaluateAll((nodes) => [...new Set(nodes.map((node) => getComputedStyle(node).color))])
   assert.ok(tokenColors.length >= 3)
   checks.push(
     "tamper/unsupported/missing remain locked; each private key independently required; escaped JSON, compiled syntax colors and unencrypted copy"
@@ -324,9 +295,7 @@ await using scope = new AsyncDisposableStack()
   })
   await page.getByRole("button", { name: "Copy payload", exact: true }).click()
   await expect(page.getByRole("status")).toHaveText("Copying payload…")
-  await expect(
-    page.getByRole("button", { name: "Copy payload", exact: true })
-  ).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Copy payload", exact: true })).toBeDisabled()
   await page.getByRole("button", { name: "Relock", exact: true }).click()
   await page.evaluate(() => window.finishCopy())
   await afterPaint()
@@ -365,27 +334,19 @@ await using scope = new AsyncDisposableStack()
   assert.equal(borders.length, 2)
   assert.ok(
     borders.every(
-      (border) =>
-        border.width === "1px" &&
-        border.style === "solid" &&
-        border.color === "rgb(55, 68, 49)"
+      (border) => border.width === "1px" && border.style === "solid" && border.color === "rgb(55, 68, 49)"
     )
   )
   assert.equal(
     await page
-      .locator(
-        'section[aria-label="Job payload"] [style], section[aria-label="Job payload"][style]'
-      )
+      .locator('section[aria-label="Job payload"] [style], section[aria-label="Job payload"][style]')
       .count(),
     0
   )
   await page.screenshot({ path: resolve(output, "desktop.png"), fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   await audit()
-  assert.equal(
-    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-    true
-  )
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   await page.screenshot({ path: resolve(output, "mobile.png"), fullPage: true })
   assert.deepEqual(await page.evaluate(() => window.persisted), [])
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0)
@@ -411,8 +372,7 @@ await using scope = new AsyncDisposableStack()
     JSON.stringify(
       {
         result: "PASS",
-        scope:
-          "isolated component with synthetic test detail; not recorded PG demo qualification",
+        scope: "isolated component with synthetic test detail; not recorded PG demo qualification",
         inputs,
         scriptSha256: hash(script),
         cssSha256: hash(css),

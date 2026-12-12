@@ -1,4 +1,5 @@
 import { Context, Effect } from "effect"
+import type { JobPolicyIncompatible } from "../../src/JobContract.js"
 import type { JobFinalization } from "../../src/JobLifecycle.js"
 import type {
   JobStoreService,
@@ -9,11 +10,8 @@ import type {
   FinalizationResult
 } from "../../src/JobStore.js"
 import type { ClaimRequest, FinalizationRequest } from "../../src/JobStore.js"
-import type { JobPolicyIncompatible } from "../../src/JobContract.js"
 
-export class Connection extends Context.Service<Connection, {}>()(
-  "tests/lifecycle/Connection"
-) {}
+export class Connection extends Context.Service<Connection, {}>()("tests/lifecycle/Connection") {}
 declare const store: JobStoreService<"provider-failure", Connection>
 declare const cleanup: JobCleanupService<"cleanup-failure", Connection>
 declare const claim: ClaimRequest
@@ -30,11 +28,8 @@ export const finalized: Effect.Effect<
 > = store.finalize(finalization)
 export const reconciledClaim = store.reconcileClaim(claim.leaseToken)
 export const reconciledFinalization = store.reconcileFinalization(finalization)
-export const cleaned: Effect.Effect<
-  number,
-  "cleanup-failure" | JobStoreProtocolError,
-  Connection
-> = cleanup.cleanup(100)
+export const cleaned: Effect.Effect<number, "cleanup-failure" | JobStoreProtocolError, Connection> =
+  cleanup.cleanup(100)
 type ExpectFalse<A extends false> = A
 export type MissingRequirement = ExpectFalse<
   typeof reconciledClaim extends Effect.Effect<unknown, unknown> ? true : false

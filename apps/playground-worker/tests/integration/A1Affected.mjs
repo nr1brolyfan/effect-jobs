@@ -2,8 +2,8 @@
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { Pool } from "pg"
 import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
+import { Pool } from "pg"
 import { createLocal } from "./Local.ts"
 const root = resolve(import.meta.dirname, "../../../..")
 const evidence = resolve(root, ".toolchain/integration")
@@ -95,9 +95,7 @@ try {
   await sql(`UPDATE "${schema}".sandboxes SET viewer_until=1`)
   await until(
     async () =>
-      (await (await dispatch("/_integration/queues")).json()).every(
-        (queue) => queue.alarm === null
-      ),
+      (await (await dispatch("/_integration/queues")).json()).every((queue) => queue.alarm === null),
     "all shared queues did not retire",
     8000
   )
@@ -125,14 +123,10 @@ try {
   assert(resumed.every((queue) => queue.alarm !== null))
   assert(resumed.every((queue, i) => queue.activations > retired[i].activations))
   report.observations.resumed = resumed
-  await sql(`UPDATE "${schema}".sandboxes SET expires_at=1 WHERE sandbox_id=$1`, [
-    b.sandbox.ref.sandboxId
-  ])
+  await sql(`UPDATE "${schema}".sandboxes SET expires_at=1 WHERE sandbox_id=$1`, [b.sandbox.ref.sandboxId])
   assert.equal((await describe(b)).status, 401)
   assert.equal((await dispatch(query(b), { headers: { Cookie: b.cookie } })).status, 401)
-  check(
-    "global last-viewer retirement / describe resumes ALL four queues / DB-time expiry"
-  )
+  check("global last-viewer retirement / describe resumes ALL four queues / DB-time expiry")
   report.status = "PASS"
 } catch (error) {
   report.status = "FAIL"

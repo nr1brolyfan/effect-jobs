@@ -1,6 +1,6 @@
-import { defineConfig } from "vite"
-import { unplugin as stylex } from "@stylexjs/unplugin"
 import { relative, resolve } from "node:path"
+import { unplugin as stylex } from "@stylexjs/unplugin"
+import { defineConfig } from "vite"
 
 // Standard Vite compilation directly from TypeScript; no generated source mirror.
 export default defineConfig((environment) => {
@@ -26,9 +26,7 @@ export default defineConfig((environment) => {
           const repository = resolve(import.meta.dirname, "../..")
           const modules = Array.from(this.getModuleIds())
             .filter(
-              (path) =>
-                path.startsWith(repository + "/apps/") ||
-                path.startsWith(repository + "/packages/")
+              (path) => path.startsWith(repository + "/apps/") || path.startsWith(repository + "/packages/")
             )
             .map((path) => relative(repository, path))
             .sort()
@@ -49,9 +47,7 @@ export default defineConfig((environment) => {
       }
     ],
     define: {
-      "process.env.NODE_ENV": JSON.stringify(
-        fixture || browser ? "development" : "production"
-      )
+      "process.env.NODE_ENV": JSON.stringify(fixture || browser ? "development" : "production")
     },
     build: {
       outDir: process.env.UI_BUILD_DIRECTORY ?? "dist",

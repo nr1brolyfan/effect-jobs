@@ -1,21 +1,21 @@
-import * as NativeTransaction from "../persistence/NativeTransaction.js"
-import { Effect, Match, Schema } from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
-import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
-import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import * as Policy from "effect-jobs/JobPolicy"
-import { JobId } from "effect-jobs/JobId"
 import {
   JobRepairCommand,
   JobRepairReceiptRequest,
   JsonValue,
   type JobRepairResult
 } from "@effect-jobs/playground-contracts/Repairs"
-import { PlaygroundError, JobsRead } from "@effect-jobs/playground-contracts/Services"
 import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
-import { SyntheticRepairs } from "../persistence/commands/RepairPersistence.js"
-import * as Definitions from "../scenarios/Definitions.js"
+import { PlaygroundError, JobsRead } from "@effect-jobs/playground-contracts/Services"
+import { Effect, Match, Schema } from "effect"
+import { JobEnqueue } from "effect-jobs/JobEnqueue"
+import { JobId } from "effect-jobs/JobId"
+import * as Policy from "effect-jobs/JobPolicy"
+import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
+import { SqlClient } from "effect/sql/SqlClient"
 import * as Tables from "../persistence/authority/Schema.js"
+import { SyntheticRepairs } from "../persistence/commands/RepairPersistence.js"
+import * as NativeTransaction from "../persistence/NativeTransaction.js"
+import * as Definitions from "../scenarios/Definitions.js"
 import { maxRetainedJobs } from "./Traffic.js"
 
 const requestId = "synthetic-corrected-showcase-v1"
@@ -146,9 +146,7 @@ export const run = (schema: string, sandbox: SandboxView) =>
       sandbox: ref,
       requestId
     })
-    const lookup = repairs
-      .receipt({ sandbox }, request)
-      .pipe(Effect.map(admissionOutcome))
+    const lookup = repairs.receipt({ sandbox }, request).pipe(Effect.map(admissionOutcome))
     const admitted = yield* sql.unsafe(
       `SELECT request_id FROM "${schema}"."repair_admission" WHERE sandbox_id=$1 AND generation=$2 AND operation='Repair' AND request_id=$3`,
       [ref.sandboxId, ref.generation, request.requestId]
@@ -170,10 +168,9 @@ export const run = (schema: string, sandbox: SandboxView) =>
     if (detail.payload._tag !== "Available" || detail.payload.encryption !== "None") {
       return "waiting" as const
     }
-    const old = yield* Schema.decodeUnknownEffect(Definitions.Payload)(
-      detail.payload.encoded,
-      { onExcessProperty: "error" }
-    )
+    const old = yield* Schema.decodeUnknownEffect(Definitions.Payload)(detail.payload.encoded, {
+      onExcessProperty: "error"
+    })
     const command = yield* Schema.decodeUnknownEffect(JobRepairCommand)(
       {
         ...request,

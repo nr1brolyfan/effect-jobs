@@ -1,10 +1,10 @@
 /** Worker service and construction. Execution remains explicit and scoped. */
 import { Context, Layer } from "effect"
-import type { JobApi, Groups } from "./JobApi.js"
 import { WorkerCapability } from "./internal/worker/Capability.js"
 import type { RuntimeCapability } from "./internal/worker/Capability.js"
 import * as GroupWorker from "./internal/worker/GroupWorker.js"
 import type { Options } from "./internal/worker/GroupWorker.js"
+import type { JobApi, Groups } from "./JobApi.js"
 
 /**
  * Runs bounded recovery and claims with concurrency fixed at worker construction.
@@ -54,9 +54,7 @@ export interface JobWorkerService {
 }
 
 /** Application-composed worker service; construction starts no execution. */
-export class JobWorker extends Context.Service<JobWorker, JobWorkerService>()(
-  "effect-jobs/JobWorker"
-) {}
+export class JobWorker extends Context.Service<JobWorker, JobWorkerService>()("effect-jobs/JobWorker") {}
 
 /** Requires installed handlers for every group in the supplied JobApi and configures queue concurrency before use. */
 export const make = GroupWorker.make

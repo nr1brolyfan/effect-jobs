@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import { Cause, Effect, Exit, Schema } from "effect"
 import { maximumMillis } from "effect-jobs/JobPolicy"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { StoredReceipt } from "../../src/persistence/commands/Transactions.js"
+import { describe, expect, it } from "vitest"
 import * as Rows from "../../src/persistence/authority/CommandRows.js"
+import { StoredReceipt } from "../../src/persistence/commands/Transactions.js"
 
 const assertUnavailable = async (effect: Effect.Effect<unknown, PlaygroundError>) => {
   const exit = await Effect.runPromiseExit(effect)
@@ -60,21 +60,15 @@ const malformedIntegers: ReadonlyArray<unknown> = [
 ]
 
 describe("command persisted integer decoding", () => {
-  it.each([0, 1, Number.MAX_SAFE_INTEGER])(
-    "accepts exact count %s in native forms",
-    async (value) => {
-      for (const input of [value, BigInt(value), String(value)]) {
-        expect(await Effect.runPromise(Rows.decodeCount(input))).toBe(value)
-      }
+  it.each([0, 1, Number.MAX_SAFE_INTEGER])("accepts exact count %s in native forms", async (value) => {
+    for (const input of [value, BigInt(value), String(value)]) {
+      expect(await Effect.runPromise(Rows.decodeCount(input))).toBe(value)
     }
-  )
+  })
 
-  it.each(malformedIntegers)(
-    "rejects malformed count %# in the bounded typed channel",
-    async (input) => {
-      await assertUnavailable(Rows.decodeCount(input))
-    }
-  )
+  it.each(malformedIntegers)("rejects malformed count %# in the bounded typed channel", async (input) => {
+    await assertUnavailable(Rows.decodeCount(input))
+  })
 
   it("uses EpochMillis bounds for all native timestamp forms", async () => {
     for (const value of [1, maximumMillis]) {
@@ -141,9 +135,7 @@ describe("command persisted receipt decoding", () => {
     const canonical = Schema.decodeUnknownSync(StoredReceipt)(input, {
       onExcessProperty: "error"
     })
-    expect(await Effect.runPromise(Rows.decodeReceiptRows([{ receipt: input }]))).toEqual(
-      canonical
-    )
+    expect(await Effect.runPromise(Rows.decodeReceiptRows([{ receipt: input }]))).toEqual(canonical)
   })
 
   it.each([
@@ -164,12 +156,9 @@ describe("command persisted receipt decoding", () => {
       ...reset,
       result: { ...reset.result, current: { ...sandbox, sandboxId: "different" } }
     }
-  ])(
-    "rejects invalid receipt %# without payload diagnostics or NULL fallback",
-    async (input) => {
-      await assertUnavailable(Rows.decodeReceiptRows([{ receipt: input }]))
-    }
-  )
+  ])("rejects invalid receipt %# without payload diagnostics or NULL fallback", async (input) => {
+    await assertUnavailable(Rows.decodeReceiptRows([{ receipt: input }]))
+  })
 })
 
 describe("command compiled projection decoding", () => {
@@ -178,9 +167,7 @@ describe("command compiled projection decoding", () => {
     const canonical = Schema.decodeUnknownSync(StoredReceipt)(scenario, {
       onExcessProperty: "error"
     })
-    expect(
-      await Effect.runPromise(Rows.decodeReceiptRows([{ receipt: scenario }]))
-    ).toEqual(canonical)
+    expect(await Effect.runPromise(Rows.decodeReceiptRows([{ receipt: scenario }]))).toEqual(canonical)
   })
 
   it.each([
@@ -202,9 +189,9 @@ describe("command compiled projection decoding", () => {
   it("decodes physical request_id columns without identifier normalization", async () => {
     expect(await Effect.runPromise(Rows.decodeAdmissionRows([]))).toEqual([])
     for (const requestId of ["request", " request ", "e\u0301", "é"]) {
-      expect(
-        await Effect.runPromise(Rows.decodeAdmissionRows([{ request_id: requestId }]))
-      ).toEqual([{ request_id: requestId }])
+      expect(await Effect.runPromise(Rows.decodeAdmissionRows([{ request_id: requestId }]))).toEqual([
+        { request_id: requestId }
+      ])
     }
   })
 

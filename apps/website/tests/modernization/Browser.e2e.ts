@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import { afterAll, beforeAll, test } from "vitest"
 import { expect, type Browser, type Page } from "@playwright/test"
-import { launch, serveFixture } from "./FixtureServer.js"
+import { afterAll, beforeAll, test } from "vitest"
 import type {} from "../ui/BrowserEntry.js"
+import { launch, serveFixture } from "./FixtureServer.js"
 
 let browser: Browser
 let server: Awaited<ReturnType<typeof serveFixture>>
@@ -39,38 +39,24 @@ test("default page size is 20; current page and filtered rows survive reconcilia
     await page.goto(server.origin + "/jobs")
     await connected(page)
     await expect(rows(page)).toHaveCount(20)
-    await expect(
-      page.getByRole("button", { name: "demo-job-01", exact: true })
-    ).toBeVisible()
-    await expect(
-      page.getByRole("button", { name: "demo-job-20", exact: true })
-    ).toBeVisible()
-    await expect(
-      page.getByRole("button", { name: "demo-job-21", exact: true })
-    ).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "demo-job-01", exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "demo-job-20", exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "demo-job-21", exact: true })).toHaveCount(0)
     await page.getByRole("button", { name: "Next page", exact: true }).click()
     await connected(page)
     await expect(rows(page)).toHaveCount(20)
-    await expect(rows(page).first().locator("button[data-job-id]")).toHaveText(
-      "demo-job-21"
-    )
+    await expect(rows(page).first().locator("button[data-job-id]")).toHaveText("demo-job-21")
     const cursor = await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor)
     await page.evaluate(() => {
       window.jobsBrowserTest.update()
       return window.jobsBrowserTest.reconcile()
     })
     await expect(rows(page).first()).toContainText("Completed")
-    assert.equal(
-      await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor),
-      cursor
-    )
+    assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor), cursor)
     await page.evaluate(() => window.jobsBrowserTest.mode("invalid-cursor"))
     await page.evaluate(() => window.jobsBrowserTest.reconcile())
     await expect(page.locator(".connection-status")).toContainText("invalid-request")
-    assert.equal(
-      await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor),
-      cursor
-    )
+    assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor), cursor)
     await page.evaluate(() => window.jobsBrowserTest.mode("normal"))
     await page.getByRole("button", { name: "First page", exact: true }).click()
     await connected(page)
@@ -101,9 +87,7 @@ test("the built client sends the exact opaque server cursor on next page and ref
   page.on("pageerror", (error) => errors.push(error.message))
   const expectCursorRead = async (button: string) => {
     const [response] = await Promise.all([
-      page.waitForResponse(
-        (response) => new URL(response.url()).pathname === "/api/demo/jobs"
-      ),
+      page.waitForResponse((response) => new URL(response.url()).pathname === "/api/demo/jobs"),
       page.getByRole("button", { name: button, exact: true }).click()
     ])
     assert.equal(new URL(response.url()).searchParams.get("cursor"), cursor, button)
@@ -129,10 +113,7 @@ test("the built client sends the exact opaque server cursor on next page and ref
       }
       if (url.pathname === "/api/demo/jobs") {
         const requested = url.searchParams.get("cursor")
-        if (
-          url.searchParams.get("limit") !== "20" ||
-          (requested !== null && requested !== cursor)
-        ) {
+        if (url.searchParams.get("limit") !== "20" || (requested !== null && requested !== cursor)) {
           return route.fulfill({ status: 400, json: { code: "invalid-request" } })
         }
         return route.fulfill({
@@ -177,15 +158,9 @@ test("unknown command outcome and absent receipt never replay the write", async 
     await page.getByRole("button", { name: "Run scenario", exact: true }).click()
     const launcher = page.getByRole("region", { name: "Scenario launcher" })
     await expect(launcher).toContainText("Outcome unknown. Do not replay")
-    await expect(
-      page.getByRole("button", { name: "Run scenario", exact: true })
-    ).toBeDisabled()
-    await expect(
-      page.getByRole("button", { name: "Reset my sandbox", exact: true })
-    ).toBeDisabled()
-    await page
-      .getByRole("button", { name: "Check exact request receipt", exact: true })
-      .click()
+    await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeDisabled()
+    await expect(page.getByRole("button", { name: "Reset my sandbox", exact: true })).toBeDisabled()
+    await page.getByRole("button", { name: "Check exact request receipt", exact: true }).click()
     await expect(launcher).toContainText("Absence does not authorize replay")
     await page.evaluate(() => {
       window.dispatchEvent(new Event("online"))
@@ -193,9 +168,7 @@ test("unknown command outcome and absent receipt never replay the write", async 
     })
     await page.evaluate(() => window.jobsBrowserTest.reconcile())
     assert.equal(await page.evaluate(() => window.jobsBrowserTest.runs()), 1)
-    await expect(
-      page.getByRole("button", { name: "Run scenario", exact: true })
-    ).toBeDisabled()
+    await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeDisabled()
   } finally {
     await page.close()
   }
@@ -248,9 +221,7 @@ test("Escape/Close restore row focus; eviction uses the safe list fallback", asy
     await connected(page)
     const row = page.getByRole("button", { name: "demo-job-02", exact: true })
     await row.click()
-    await expect(
-      page.getByRole("button", { name: "Close job details", exact: true })
-    ).toBeFocused()
+    await expect(page.getByRole("button", { name: "Close job details", exact: true })).toBeFocused()
     await page.keyboard.press("Escape")
     await expect(row).toBeFocused()
     await row.click()
@@ -262,9 +233,7 @@ test("Escape/Close restore row focus; eviction uses the safe list fallback", asy
     await page.keyboard.press("Escape")
     await expect(page.getByRole("dialog")).toHaveCount(0)
     await expect(
-      page
-        .getByRole("region", { name: "Jobs list", exact: true })
-        .getByRole("tab", { name: /^All jobs/ })
+      page.getByRole("region", { name: "Jobs list", exact: true }).getByRole("tab", { name: /^All jobs/ })
     ).toBeFocused()
   } finally {
     await page.close()

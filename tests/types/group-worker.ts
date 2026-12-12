@@ -1,10 +1,10 @@
-import * as JobApi from "../../src/JobApi.js"
 import { Duration, Context, Effect, Schema } from "effect"
+import * as JobApi from "../../src/JobApi.js"
 import * as Group from "../../src/JobGroup.js"
 import * as Queue from "../../src/JobQueue.js"
-import * as Worker from "../../src/JobWorker.js"
 import * as Storage from "../../src/JobStorage.js"
 import type { JobStoreService } from "../../src/JobStore.js"
+import * as Worker from "../../src/JobWorker.js"
 
 class Database extends Context.Service<Database, {}>()("types/group-worker/Database") {}
 declare const store: JobStoreService<"provider-error", Database>
@@ -13,12 +13,9 @@ const definitions = {
 } as const
 const group = Effect.runSync(Group.make("billing-worker", definitions))
 const queue = Effect.runSync(Queue.make("billing"))
-export const made = Worker.make(
-  Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-  {
-    queues: [{ queue, concurrency: 2 }]
-  }
-)
+export const made = Worker.make(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
+  queues: [{ queue, concurrency: 2 }]
+})
 export const storage = Storage.layer({
   store,
   operationResponseBudget: Duration.millis(100)
@@ -30,11 +27,7 @@ export type GroupIsRequired = ExpectFalse<
   typeof made extends Effect.Effect<unknown, unknown, Storage.JobStorage> ? true : false
 >
 export type ConfiguredStorageIsRequired = ExpectFalse<
-  typeof made extends Effect.Effect<
-    unknown,
-    unknown,
-    Group.Handlers<"billing-worker", typeof definitions>
-  >
+  typeof made extends Effect.Effect<unknown, unknown, Group.Handlers<"billing-worker", typeof definitions>>
     ? true
     : false
 >

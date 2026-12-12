@@ -29,14 +29,7 @@ try {
   )
   execFileSync(
     "npm",
-    [
-      "install",
-      "--ignore-scripts",
-      "--omit=optional",
-      "--strict-peer-deps",
-      "--no-audit",
-      "--no-fund"
-    ],
+    ["install", "--ignore-scripts", "--omit=optional", "--strict-peer-deps", "--no-audit", "--no-fund"],
     {
       cwd: consumer,
       env,
@@ -79,12 +72,7 @@ try {
   )
   execFileSync(
     process.execPath,
-    [
-      "--test",
-      "--test-force-exit",
-      "--test-timeout=20000",
-      join(fixture, "Atomicity.mjs")
-    ],
+    ["--test", "--test-force-exit", "--test-timeout=20000", join(fixture, "Atomicity.mjs")],
     {
       cwd: consumer,
       env: { ...env, JOBS_DO_SQLITE_PACKED_CONSUMER: consumer },

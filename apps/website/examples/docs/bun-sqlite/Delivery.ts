@@ -29,8 +29,7 @@ export const delivery = Effect.gen(function* () {
     ...storage,
     store: {
       ...storage.store,
-      finalize: (request) =>
-        storage.store.finalize(request).pipe(Effect.as(FinalizationResult.Unknown())),
+      finalize: (request) => storage.store.finalize(request).pipe(Effect.as(FinalizationResult.Unknown())),
       reconcileFinalization: (request) =>
         storage.store.reconcileFinalization(request).pipe(
           Effect.tap((result) =>
@@ -56,9 +55,7 @@ export const delivery = Effect.gen(function* () {
     Effect.provide(handlers),
     Effect.provideService(JobStorage, lostReply)
   )
-  yield* Worker.drain(queue, { maxJobs: 2 }).pipe(
-    Effect.provideService(Worker.JobWorker, worker)
-  )
+  yield* Worker.drain(queue, { maxJobs: 2 }).pipe(Effect.provideService(Worker.JobWorker, worker))
   return { delivered, receipts }
   // #endregion drain
 })

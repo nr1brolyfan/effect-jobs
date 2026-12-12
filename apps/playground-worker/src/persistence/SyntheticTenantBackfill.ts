@@ -1,20 +1,18 @@
+import { ApplicationRelations } from "@effect-jobs/playground-contracts/Jobs"
+import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import { Effect, Option, Schema } from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
-import * as Codec from "effect-jobs/JobPayloadCodec"
 import { JobId } from "effect-jobs/JobId"
 import { JobAddress } from "effect-jobs/JobIdentity"
-import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
-import { ApplicationRelations } from "@effect-jobs/playground-contracts/Jobs"
+import * as Codec from "effect-jobs/JobPayloadCodec"
+import { SqlClient } from "effect/sql/SqlClient"
 import * as Definitions from "../scenarios/Definitions.js"
-import * as Source from "./commands/RepairSource.js"
 import { relations } from "./authority/Schema.js"
+import * as Source from "./commands/RepairSource.js"
 
 const decodeScope = Schema.decodeUnknownEffect(
   SandboxRef.pipe(Schema.encodeKeys({ sandboxId: "sandbox_id" }))
 )
-const decodeCatalog = Schema.decodeUnknownEffect(
-  JobAddress.pipe(Schema.encodeKeys({ name: "kind" }))
-)
+const decodeCatalog = Schema.decodeUnknownEffect(JobAddress.pipe(Schema.encodeKeys({ name: "kind" })))
 const decodeJobId = Schema.decodeUnknownEffect(JobId)
 const decodeRelations = Schema.decodeUnknownEffect(ApplicationRelations, {
   onExcessProperty: "error"
@@ -86,8 +84,8 @@ export const run = (schema: string) =>
       }
     }
     if (skipped > 0) {
-      yield* Effect.logWarning(
-        "Synthetic tenant backfill skipped invalid or missing evidence"
-      ).pipe(Effect.annotateLogs({ skipped }))
+      yield* Effect.logWarning("Synthetic tenant backfill skipped invalid or missing evidence").pipe(
+        Effect.annotateLogs({ skipped })
+      )
     }
   })

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
-import { Pool } from "pg"
 import { chromium } from "@playwright/test"
+import { Pool } from "pg"
 import { createLocal } from "./Local.ts"
 const { migrations } = await import(process.env.D6_RESOURCE_DIRECTORY + "/Migrations.mjs")
 const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
@@ -112,9 +112,7 @@ try {
   })
   await until(() => changed > 0, "browser post-commit invalidation")
   await page.evaluate(() =>
-    window.__taskSockets.forEach((socket) =>
-      socket.close(1000, "task reconnection probe")
-    )
+    window.__taskSockets.forEach((socket) => socket.close(1000, "task reconnection probe"))
   )
   await until(() => ready >= 2, "browser reconnect ready")
   await context.close()
@@ -191,9 +189,6 @@ try {
   await local?.mf.dispose()
   await pool.end()
   report.servicesClosed = true
-  writeFileSync(
-    process.env.D6_RESOURCE_DIRECTORY + "/focused-receipt.json",
-    JSON.stringify(report, null, 2)
-  )
+  writeFileSync(process.env.D6_RESOURCE_DIRECTORY + "/focused-receipt.json", JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report))
 }

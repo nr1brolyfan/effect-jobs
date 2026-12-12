@@ -1,7 +1,6 @@
-import * as JobApi from "../../src/JobApi.js"
-import * as FailureCodes from "../../src/FailureCode.js"
-import { readFileSync, writeFileSync } from "node:fs"
 import { randomBytes, randomUUID } from "node:crypto"
+import { readFileSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import {
   Cause,
   DateTime,
@@ -18,14 +17,27 @@ import {
   Tracer
 } from "effect"
 import type { PoolConfig } from "pg"
-import { Pool } from "../qualification/d6-pg/PgDriver.js"
 import { beforeAll, afterAll, describe, expect, test } from "vitest"
+import * as FailureCodes from "../../src/FailureCode.js"
 import * as Job from "../../src/Job.js"
-import * as Queue from "../../src/JobQueue.js"
-import * as Producer from "../../src/JobProducer.js"
-import * as Policy from "../../src/JobPolicy.js"
-import * as Retry from "../../src/JobRetryPolicy.js"
+import * as JobApi from "../../src/JobApi.js"
+import type { HandlerInput, EnqueueResult } from "../../src/JobContract.js"
+import { JobEnqueue } from "../../src/JobEnqueue.js"
+import type { JobPersistenceError } from "../../src/JobEnqueue.js"
+import { JobFailures, type JobFailure } from "../../src/JobFailure.js"
+import * as Group from "../../src/JobGroup.js"
 import * as Lifecycle from "../../src/JobLifecycle.js"
+import * as Payload from "../../src/JobPayload.js"
+import * as Policy from "../../src/JobPolicy.js"
+import * as Polling from "../../src/JobPolling.js"
+import * as Producer from "../../src/JobProducer.js"
+import * as Queue from "../../src/JobQueue.js"
+import * as Retry from "../../src/JobRetryPolicy.js"
+import * as Schedule from "../../src/JobSchedule.js"
+import * as Storage from "../../src/JobStorage.js"
+import type { ClaimedJob } from "../../src/JobStore.js"
+import type { JobsTransaction, JobEnqueueError } from "../../src/JobTransaction.js"
+import * as Worker from "../../src/JobWorker.js"
 import * as Jobs from "../../src/postgresql/PostgreSqlJobs.js"
 import * as Tables from "../../src/postgresql/PostgreSqlSchema.js"
 import {
@@ -33,27 +45,12 @@ import {
   PostgreSqlFailure,
   PostgreSqlInvalidHandle
 } from "../../src/postgresql/PostgreSqlTransaction.js"
-import type {
-  ApplicationAdapter,
-  PostgreSqlError
-} from "../../src/postgresql/PostgreSqlTransaction.js"
-import * as Payload from "../../src/JobPayload.js"
-import * as Worker from "../../src/JobWorker.js"
-import * as Storage from "../../src/JobStorage.js"
-import * as Schedule from "../../src/JobSchedule.js"
-import * as Polling from "../../src/JobPolling.js"
-import { JobFailures, type JobFailure } from "../../src/JobFailure.js"
-import type { HandlerInput, EnqueueResult } from "../../src/JobContract.js"
-import { readQualificationResource } from "../qualification/Resource.mjs"
-import type { ClaimedJob } from "../../src/JobStore.js"
-import type { JobsTransaction, JobEnqueueError } from "../../src/JobTransaction.js"
-import * as App from "../qualification/d6-pg/ApplicationTransactions.js"
-import * as Adapter from "./Adapter.js"
-import { createRequire } from "node:module"
-import { JobEnqueue } from "../../src/JobEnqueue.js"
-import type { JobPersistenceError } from "../../src/JobEnqueue.js"
-import * as Group from "../../src/JobGroup.js"
+import type { ApplicationAdapter, PostgreSqlError } from "../../src/postgresql/PostgreSqlTransaction.js"
 import { verifyClaimReserve } from "../contracts/ClaimReserve.js"
+import * as App from "../qualification/d6-pg/ApplicationTransactions.js"
+import { Pool } from "../qualification/d6-pg/PgDriver.js"
+import { readQualificationResource } from "../qualification/Resource.mjs"
+import * as Adapter from "./Adapter.js"
 
 const directory = process.env.D6_RESOURCE_DIRECTORY
 const queue = Effect.runSync(Queue.make("billing"))
@@ -198,9 +195,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
         ).rows[0]
         expect(cleanup).toEqual({ schemas: 0, roles: 0 })
         expect(
-          source?.counters.sql.filter((s) =>
-            /^(CREATE|ALTER|DROP|TRUNCATE|SAVEPOINT)/.test(s)
-          )
+          source?.counters.sql.filter((s) => /^(CREATE|ALTER|DROP|TRUNCATE|SAVEPOINT)/.test(s))
         ).toHaveLength(0)
         if (process.env.PG_EVIDENCE_FILE) {
           writeFileSync(
@@ -213,11 +208,8 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
                 driver: "8.23.0",
                 borrows: source?.counters.borrows,
                 sql: source?.counters.sql.length,
-                ddl: source?.counters.sql.filter((s) =>
-                  /^(CREATE|ALTER|DROP|TRUNCATE)/.test(s)
-                ).length,
-                savepoints: source?.counters.sql.filter((s) => s.startsWith("SAVEPOINT"))
-                  .length,
+                ddl: source?.counters.sql.filter((s) => /^(CREATE|ALTER|DROP|TRUNCATE)/.test(s)).length,
+                savepoints: source?.counters.sql.filter((s) => s.startsWith("SAVEPOINT")).length,
                 cleanup,
                 tempRestored: tempRemoved,
                 boundaries
@@ -234,13 +226,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
   }, 30000)
   const enqueue = (id: string, value = id, configured = policy, at?: number) =>
     Effect.runPromise(
-      jobs.withTransaction((tx) =>
-        makeProducer(configured).enqueueInTransaction(tx, input(id, value, at))
-      )
+      jobs.withTransaction((tx) => makeProducer(configured).enqueueInTransaction(tx, input(id, value, at)))
     )
   const row = async (id: string) =>
-    (await observer.query("SELECT * FROM jobs_fixture.tasks WHERE operation_id=$1", [id]))
-      .rows[0]
+    (await observer.query("SELECT * FROM jobs_fixture.tasks WHERE operation_id=$1", [id])).rows[0]
   const claim = async (): Promise<ClaimedJob> => {
     const result = await Effect.runPromise(jobs.store.claim(request()))
     expect(result._tag).toBe("Claimed")
@@ -269,27 +258,19 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       })
     )
   const runWorker = (
-    execute: (
-      input: HandlerInput<{ readonly invoiceId: string }>
-    ) => Effect.Effect<void, JobFailure>
+    execute: (input: HandlerInput<{ readonly invoiceId: string }>) => Effect.Effect<void, JobFailure>
   ) =>
     Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const worker = yield* Worker.make(
-            Effect.runSync(
-              JobApi.make(workerGroup.name).pipe(JobApi.addGroup(workerGroup))
-            ),
+            Effect.runSync(JobApi.make(workerGroup.name).pipe(JobApi.addGroup(workerGroup))),
             {
               queues: [{ queue }]
             }
           ).pipe(
             Effect.provideService(Storage.JobStorage, jobs.storage),
-            Effect.provide(
-              Group.handlers(workerGroup, (_handlers) =>
-                _handlers.handle("generate", execute)
-              )
-            )
+            Effect.provide(Group.handlers(workerGroup, (_handlers) => _handlers.handle("generate", execute)))
           )
           return yield* worker.drain(queue, { maxJobs: 1, recoveryLimit: 1 })
         })
@@ -302,11 +283,8 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
   }
   const serverNow = async () =>
     Number(
-      (
-        await observer.query(
-          "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now"
-        )
-      ).rows[0].now
+      (await observer.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now"))
+        .rows[0].now
     )
 
   test("dispatches complete catalogs with repeated aliases and versions on several queues", async () => {
@@ -318,15 +296,9 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     const b = Effect.runSync(Group.make("catalog-b", { run: next }))
     const c = Effect.runSync(Group.make("catalog-c", { run: other }))
     const api = Effect.runSync(
-      JobApi.make("application").pipe(
-        JobApi.addGroup(a),
-        JobApi.addGroup(b),
-        JobApi.addGroup(c)
-      )
+      JobApi.make("application").pipe(JobApi.addGroup(a), JobApi.addGroup(b), JobApi.addGroup(c))
     )
-    const configured = Effect.runSync(
-      Policy.make({ retry: Retry.fixed(Duration.millis(1)) })
-    )
+    const configured = Effect.runSync(Policy.make({ retry: Retry.fixed(Duration.millis(1)) }))
     for (const job of [definition, next, other]) {
       const producer = Effect.runSync(
         Producer.make("catalog.dispatch").pipe(
@@ -393,15 +365,11 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     expect(seen).toHaveLength(6)
     expect(new Set(seen).size).toBe(6)
     const rows = (
-      await observer.query(
-        "SELECT state, attempts_made::int AS attempts_made FROM jobs_fixture.tasks"
-      )
+      await observer.query("SELECT state, attempts_made::int AS attempts_made FROM jobs_fixture.tasks")
     ).rows
     expect(rows).toHaveLength(6)
     expect(rows.every((row) => row.state === "Completed")).toBe(true)
-    expect(rows.map((row) => row.attempts_made).sort((a, b) => a - b)).toEqual([
-      1, 1, 1, 1, 1, 2
-    ])
+    expect(rows.map((row) => row.attempts_made).sort((a, b) => a - b)).toEqual([1, 1, 1, 1, 1, 2])
   })
 
   test("read-only schedule hints use one DB clock, bound unsupported heads and isolate queue recovery", async () => {
@@ -474,9 +442,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     await observer.query(
       "UPDATE jobs_fixture.tasks SET lease_expires_at=1 WHERE operation_id='schedule-other'"
     )
-    const beforeRows = (
-      await observer.query("SELECT * FROM jobs_fixture.tasks ORDER BY id")
-    ).rows
+    const beforeRows = (await observer.query("SELECT * FROM jobs_fixture.tasks ORDER BY id")).rows
     const beforeRead = source.counters.sql.length
     const clockBefore = await serverNow()
     const small = await Effect.runPromise(
@@ -488,9 +454,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       saturated: true
     })
     const full = await Effect.runPromise(
-      Schedule.observe(workerGroup, queue, { limit: 500 }).pipe(
-        Effect.provide(Schedule.layer(jobs.schedule))
-      )
+      Schedule.observe(workerGroup, queue, { limit: 500 }).pipe(Effect.provide(Schedule.layer(jobs.schedule)))
     )
     const clockAfter = await serverNow()
     expect(full.observedAt).toBeGreaterThanOrEqual(clockBefore)
@@ -498,16 +462,9 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     expect(full.nextAvailableAt).toBe(Number((await row("schedule-retry")).available_at))
     expect(full.nextRecoveryAt).toBe(active.ownership.leaseExpiresAt)
     expect(full.saturated).toBe(false)
-    expect(Object.keys(full).sort()).toEqual([
-      "nextAvailableAt",
-      "nextRecoveryAt",
-      "observedAt",
-      "saturated"
-    ])
+    expect(Object.keys(full).sort()).toEqual(["nextAvailableAt", "nextRecoveryAt", "observedAt", "saturated"])
     expect(JSON.stringify(full)).not.toContain("PRIVATE_SCHEDULE_PAYLOAD")
-    expect(
-      (await observer.query("SELECT * FROM jobs_fixture.tasks ORDER BY id")).rows
-    ).toEqual(beforeRows)
+    expect((await observer.query("SELECT * FROM jobs_fixture.tasks ORDER BY id")).rows).toEqual(beforeRows)
     expect(
       source.counters.sql
         .slice(beforeRead)
@@ -517,20 +474,13 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
 
   test("the worker catalog observes a future report that a billing-only read misses", async () => {
     await clear()
-    const report = Effect.runSync(
-      Job.make({ name: "report.generate", payload: Schema.String })
-    )
+    const report = Effect.runSync(Job.make({ name: "report.generate", payload: Schema.String }))
     const reports = Effect.runSync(Group.make("reports", { report }))
     const api = Effect.runSync(
-      JobApi.make("billing-and-reports").pipe(
-        JobApi.addGroup(workerGroup),
-        JobApi.addGroup(reports)
-      )
+      JobApi.make("billing-and-reports").pipe(JobApi.addGroup(workerGroup), JobApi.addGroup(reports))
     )
     const producer = Effect.runSync(
-      Producer.make("reports.request").pipe(
-        Producer.withSlot("report", report, { queue, policy })
-      )
+      Producer.make("reports.request").pipe(Producer.withSlot("report", report, { queue, policy }))
     )
     const due = (await serverNow()) + 10_000
     await Effect.runPromise(
@@ -554,9 +504,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
             Group.handlers(workerGroup, (h) =>
               h.handle("generate", () => Effect.die("unexpected invoice claim"))
             ),
-            Group.handlers(reports, (h) =>
-              h.handle("report", () => Effect.die("report is not yet due"))
-            )
+            Group.handlers(reports, (h) => h.handle("report", () => Effect.die("report is not yet due")))
           )
         )
       )
@@ -566,9 +514,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     const billing = await Effect.runPromise(
       Schedule.observe(workerGroup, queue).pipe(Effect.provide(schedule))
     )
-    const combined = await Effect.runPromise(
-      Schedule.observe(api, queue).pipe(Effect.provide(schedule))
-    )
+    const combined = await Effect.runPromise(Schedule.observe(api, queue).pipe(Effect.provide(schedule)))
     expect(billing).toMatchObject({ nextAvailableAt: null, saturated: false })
     expect(combined).toMatchObject({ nextAvailableAt: due, saturated: false })
     expect(due - combined.observedAt).toBeGreaterThan(0)
@@ -583,9 +529,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       { ...request, limit: 501 },
       { ...request, supportedCatalog: [{ ...catalog, queue: "other" }] }
     ]) {
-      expect(
-        await Effect.runPromise(jobs.schedule.read(invalid).pipe(Effect.result))
-      ).toMatchObject({
+      expect(await Effect.runPromise(jobs.schedule.read(invalid).pipe(Effect.result))).toMatchObject({
         _tag: "Failure",
         failure: { _tag: "JobScheduleProtocolError", reason: "invalid-input" }
       })
@@ -593,9 +537,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     expect(source.counters.borrows).toBe(borrows)
     expect(source.counters.sql).toHaveLength(sql)
     expect(
-      await Effect.runPromise(
-        jobs.withTransaction(() => jobs.schedule.read(request)).pipe(Effect.result)
-      )
+      await Effect.runPromise(jobs.withTransaction(() => jobs.schedule.read(request)).pipe(Effect.result))
     ).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "PostgreSqlInvalidHandle", reason: "active-transaction" }
@@ -612,9 +554,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
             const reached = yield* Deferred.make<void>()
             const finish = yield* Deferred.make<void>()
             const worker = Worker.layer(
-              Effect.runSync(
-                JobApi.make(workerGroup.name).pipe(JobApi.addGroup(workerGroup))
-              ),
+              Effect.runSync(JobApi.make(workerGroup.name).pipe(JobApi.addGroup(workerGroup))),
               { queues: [{ queue }] }
             ).pipe(
               Layer.provide(
@@ -622,9 +562,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
                   Layer.succeed(Storage.JobStorage, jobs.storage),
                   Group.handlers(workerGroup, (_handlers) =>
                     _handlers.handle("generate", () =>
-                      Deferred.succeed(reached, undefined).pipe(
-                        Effect.andThen(Deferred.await(finish))
-                      )
+                      Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(finish)))
                     )
                   )
                 )
@@ -672,9 +610,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     ).pipe(
       Layer.provideMerge(jobsLayer),
       Layer.provide(
-        Group.handlers(workerGroup, (_handlers) =>
-          _handlers.handle("generate", () => Effect.void)
-        )
+        Group.handlers(workerGroup, (_handlers) => _handlers.handle("generate", () => Effect.void))
       )
     )
     expect(source.counters.borrows).toBe(borrows)
@@ -683,39 +619,32 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
         const configured = yield* Jobs.PostgreSqlJobs
         const storage = yield* Storage.JobStorage
         expect(storage).toBe(configured.storage)
-        expect(storage.operationResponseBudgetMillis).toBe(
-          configured.operationResponseBudgetMillis
-        )
+        expect(storage.operationResponseBudgetMillis).toBe(configured.operationResponseBudgetMillis)
         expect(source.counters.borrows).toBe(borrows)
         const hint = yield* Schedule.observe(workerGroup, queue)
         expect(hint.nextAvailableAt).not.toBeNull()
         expect(hint.nextRecoveryAt).toBeNull()
-        expect(
-          yield* Worker.drain(queue, { maxJobs: 1, recoveryLimit: 1 })
-        ).toMatchObject({ _tag: "MoreWork", claimed: 1 })
+        expect(yield* Worker.drain(queue, { maxJobs: 1, recoveryLimit: 1 })).toMatchObject({
+          _tag: "MoreWork",
+          claimed: 1
+        })
       }).pipe(Effect.provide(workerLayer))
     )
     expect((await row("storage-service")).state).toBe("Completed")
   })
   test("actual pinned runtime/server and no runtime DDL, savepoint or pool ownership", async () => {
     expect(version.split(" ")[0]).toBe("16.15")
-    expect(process.versions.bun === undefined ? "node" : "bun").toBe(
-      process.env.PG_EXPECT_RUNTIME
-    )
+    expect(process.versions.bun === undefined ? "node" : "bun").toBe(process.env.PG_EXPECT_RUNTIME)
     expect(process.versions.bun ?? process.version).toBe(
       process.versions.bun === undefined ? "v24.15.0" : "1.4.2"
     )
     expect(
-      JSON.parse(
-        readFileSync(createRequire(import.meta.url).resolve("pg/package.json"), "utf8")
-      ).version
+      JSON.parse(readFileSync(createRequire(import.meta.url).resolve("pg/package.json"), "utf8")).version
     ).toBe("8.23.0")
     const before = source.counters.borrows
     await make(adapter)
     expect(source.counters.borrows).toBe(before)
-    expect(
-      source.counters.sql.some((s) => /^(CREATE|ALTER|DROP|TRUNCATE|SAVEPOINT)/.test(s))
-    ).toBe(false)
+    expect(source.counters.sql.some((s) => /^(CREATE|ALTER|DROP|TRUNCATE|SAVEPOINT)/.test(s))).toBe(false)
     expect((await pool.query("SELECT 1 AS n")).rows[0].n).toBe(1)
     for (const sql of [
       "CREATE TABLE jobs_fixture.denied (id int)",
@@ -731,14 +660,12 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       adapter.applicationTransaction((handle) =>
         jobs.joinTransaction(handle, (tx) =>
           Effect.gen(function* () {
-            yield* handle.query("INSERT INTO jobs_fixture.invoices(id) VALUES ($1)", [
-              "atomic"
-            ])
+            yield* handle.query("INSERT INTO jobs_fixture.invoices(id) VALUES ($1)", ["atomic"])
             const produced = yield* producer.enqueueInTransaction(tx, input("atomic"))
-            yield* handle.query(
-              "INSERT INTO jobs_fixture.receipts(id,job_id) VALUES ($1,$2)",
-              ["atomic", produced.jobId]
-            )
+            yield* handle.query("INSERT INTO jobs_fixture.receipts(id,job_id) VALUES ($1,$2)", [
+              "atomic",
+              produced.jobId
+            ])
             return produced
           })
         )
@@ -746,15 +673,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     )
     expect((await row("atomic")).id).toBe(result.jobId)
     const stored = (
-      await observer.query("SELECT * FROM jobs_fixture.task_artifacts WHERE job_id=$1", [
-        result.jobId
-      ])
+      await observer.query("SELECT * FROM jobs_fixture.task_artifacts WHERE job_id=$1", [result.jobId])
     ).rows[0]
     expect(new TextDecoder().decode(stored.payload)).toBe('{"invoiceId":"atomic"}')
-    expect(
-      (await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.receipts"))
-        .rows[0].n
-    ).toBe(1)
+    expect((await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.receipts")).rows[0].n).toBe(1)
   })
   test("recovery locks and changes only expired rows in the requested queue", async () => {
     await clear()
@@ -767,9 +689,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     const first = await Effect.runPromise(
       jobs.withTransaction(() => producer.enqueue(input("recover-billing")))
     )
-    const second = await Effect.runPromise(
-      jobs.withTransaction(() => other.enqueue(input("recover-other")))
-    )
+    const second = await Effect.runPromise(jobs.withTransaction(() => other.enqueue(input("recover-other"))))
     expect((await Effect.runPromise(jobs.store.claim(request())))._tag).toBe("Claimed")
     expect(
       (
@@ -782,10 +702,9 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
         )
       )._tag
     ).toBe("Claimed")
-    await observer.query(
-      "UPDATE jobs_fixture.tasks SET lease_expires_at=1 WHERE id=ANY($1::text[])",
-      [[first.jobId, second.jobId]]
-    )
+    await observer.query("UPDATE jobs_fixture.tasks SET lease_expires_at=1 WHERE id=ANY($1::text[])", [
+      [first.jobId, second.jobId]
+    ])
     const before = await row("recover-other")
     expect(await Effect.runPromise(jobs.store.recoverExpired(queue.name, 1))).toBe(1)
     expect((await row("recover-billing")).state).toBe("Pending")
@@ -803,10 +722,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
           Effect.gen(function* () {
             yield* handle.query("INSERT INTO jobs_fixture.invoices(id) VALUES ($1)", [id])
             const result = yield* producer.enqueueInTransaction(tx, input(id))
-            yield* handle.query(
-              "INSERT INTO jobs_fixture.receipts(id,job_id) VALUES ($1,$2)",
-              [id, result.jobId]
-            )
+            yield* handle.query("INSERT INTO jobs_fixture.receipts(id,job_id) VALUES ($1,$2)", [
+              id,
+              result.jobId
+            ])
             return result
           })
         )
@@ -819,9 +738,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
         expect(value.context.jobId).toBe(produced.jobId)
         seen.push(value.context.nextFinalizationNumber)
         if (seen.length === 1) {
-          return Effect.fail(
-            JobFailures.Retry({ code: FailureCodes.define({ value: "temporary" }).value })
-          )
+          return Effect.fail(JobFailures.Retry({ code: FailureCodes.define({ value: "temporary" }).value }))
         }
         if (seen.length === 2) {
           return Effect.fail(JobFailures.OutcomeUnknown())
@@ -832,19 +749,13 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     const retry = await row(id)
     expect(retry.state).toBe("RetryScheduled")
     expect(Number(retry.available_at) - Number(retry.updated_at)).toBe(5000)
-    await observer.query("UPDATE jobs_fixture.tasks SET available_at=1 WHERE id=$1", [
-      produced.jobId
-    ])
+    await observer.query("UPDATE jobs_fixture.tasks SET available_at=1 WHERE id=$1", [produced.jobId])
     await runWorker(execute)
     expect(await row(id)).toMatchObject({ state: "Active" })
     expect(Number((await row(id)).attempts_made)).toBe(1)
-    await observer.query("UPDATE jobs_fixture.tasks SET lease_expires_at=1 WHERE id=$1", [
-      produced.jobId
-    ])
+    await observer.query("UPDATE jobs_fixture.tasks SET lease_expires_at=1 WHERE id=$1", [produced.jobId])
     expect(await Effect.runPromise(jobs.store.recoverExpired(queue.name, 1))).toBe(1)
-    await observer.query("UPDATE jobs_fixture.tasks SET available_at=1 WHERE id=$1", [
-      produced.jobId
-    ])
+    await observer.query("UPDATE jobs_fixture.tasks SET available_at=1 WHERE id=$1", [produced.jobId])
     await runWorker(execute)
     expect(seen).toEqual([1, 2, 2])
     expect(await row(id)).toMatchObject({ state: "Completed" })
@@ -855,27 +766,22 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     expect(await Effect.runPromise(jobs.cleanup.cleanup(1))).toBe(1)
     expect(
       (
-        await observer.query(
-          "SELECT count(*)::int AS n FROM jobs_fixture.task_artifacts WHERE job_id=$1",
-          [produced.jobId]
-        )
+        await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.task_artifacts WHERE job_id=$1", [
+          produced.jobId
+        ])
       ).rows[0].n
     ).toBe(0)
   })
   test("Retry.none disables scheduled retries while unknown outcomes still recover once", async () => {
     await clear()
     const id = "retry-none"
-    const noRetries = await Effect.runPromise(
-      Policy.make({ retry: Retry.none, maxStalledCount: 1 })
-    )
+    const noRetries = await Effect.runPromise(Policy.make({ retry: Retry.none, maxStalledCount: 1 }))
     const produced = await enqueue(id, id, noRetries)
     const seen: number[] = []
     const code = FailureCodes.define({ busy: "provider_busy" }).busy
     const handler = (input: HandlerInput<{ readonly invoiceId: string }>) => {
       seen.push(input.context.nextFinalizationNumber)
-      return Effect.fail(
-        seen.length === 1 ? JobFailures.OutcomeUnknown() : JobFailures.Retry({ code })
-      )
+      return Effect.fail(seen.length === 1 ? JobFailures.OutcomeUnknown() : JobFailures.Retry({ code }))
     }
     await runWorker(handler)
     const uncertain = await row(id)
@@ -884,9 +790,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     expect(Number(uncertain.stalled_count)).toBe(0)
     expect(seen).toEqual([1])
 
-    await observer.query("UPDATE jobs_fixture.tasks SET lease_expires_at=1 WHERE id=$1", [
-      produced.jobId
-    ])
+    await observer.query("UPDATE jobs_fixture.tasks SET lease_expires_at=1 WHERE id=$1", [produced.jobId])
     expect(await Effect.runPromise(jobs.store.recoverExpired(queue.name, 1))).toBe(1)
     const recovered = await row(id)
     expect(recovered.state).toBe("Pending")
@@ -904,36 +808,33 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     await runWorker(handler)
     expect(seen).toEqual([1, 1])
   })
-  test.each(["Dead", "Retry"])(
-    "a standalone %s row cannot prove which terminal command ran",
-    async (tag) => {
-      await clear()
-      const policy = await Effect.runPromise(Policy.make({ retry: Retry.none }))
-      await enqueue("ambiguous", "ambiguous", policy)
-      const active = await claim()
-      const code = FailureCodes.define({ stopped: "provider_stopped" }).stopped
-      const command = (kind: string) => ({
-        ownership: active.ownership,
-        before: active.snapshot,
-        finalization:
-          kind === "Dead"
-            ? Lifecycle.JobFinalizations.Dead({ code })
-            : Lifecycle.JobFinalizations.Retry({ code })
-      })
-      expect(await Effect.runPromise(jobs.store.finalize(command(tag)))).toEqual({
-        _tag: "Applied"
-      })
-      for (const kind of ["Dead", "Retry"]) {
-        expect(
-          await Effect.runPromise(jobs.store.reconcileFinalization(command(kind)))
-        ).toEqual({ _tag: "Unknown" })
-      }
-      expect(await row("ambiguous")).toMatchObject({
-        state: "Dead",
-        last_failure_code: code
+  test.each(["Dead", "Retry"])("a standalone %s row cannot prove which terminal command ran", async (tag) => {
+    await clear()
+    const policy = await Effect.runPromise(Policy.make({ retry: Retry.none }))
+    await enqueue("ambiguous", "ambiguous", policy)
+    const active = await claim()
+    const code = FailureCodes.define({ stopped: "provider_stopped" }).stopped
+    const command = (kind: string) => ({
+      ownership: active.ownership,
+      before: active.snapshot,
+      finalization:
+        kind === "Dead"
+          ? Lifecycle.JobFinalizations.Dead({ code })
+          : Lifecycle.JobFinalizations.Retry({ code })
+    })
+    expect(await Effect.runPromise(jobs.store.finalize(command(tag)))).toEqual({
+      _tag: "Applied"
+    })
+    for (const kind of ["Dead", "Retry"]) {
+      expect(await Effect.runPromise(jobs.store.reconcileFinalization(command(kind)))).toEqual({
+        _tag: "Unknown"
       })
     }
-  )
+    expect(await row("ambiguous")).toMatchObject({
+      state: "Dead",
+      last_failure_code: code
+    })
+  })
   test("explicit readiness validates relations/constraints/indexes; missing mapping fails finitely without DDL", async () => {
     await Effect.runPromise(jobs.ready)
     const missing = await Effect.runPromise(
@@ -1008,35 +909,19 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
               calls++
               yield* handle.query("INSERT INTO jobs_fixture.invoices VALUES ($1)", [id])
               const created = yield* producer.enqueueInTransaction(tx, input(id))
-              yield* handle.query("INSERT INTO jobs_fixture.receipts VALUES ($1,$2)", [
-                id,
-                created.jobId
-              ])
+              yield* handle.query("INSERT INTO jobs_fixture.receipts VALUES ($1,$2)", [id, created.jobId])
             })
           )
         )
       )
       expect(Exit.isFailure(exit)).toBe(true)
       expect(calls).toBe(1)
+      expect((await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.invoices")).rows[0].n).toBe(0)
+      expect((await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.tasks")).rows[0].n).toBe(0)
       expect(
-        (await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.invoices"))
-          .rows[0].n
+        (await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.task_artifacts")).rows[0].n
       ).toBe(0)
-      expect(
-        (await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.tasks"))
-          .rows[0].n
-      ).toBe(0)
-      expect(
-        (
-          await observer.query(
-            "SELECT count(*)::int AS n FROM jobs_fixture.task_artifacts"
-          )
-        ).rows[0].n
-      ).toBe(0)
-      expect(
-        (await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.receipts"))
-          .rows[0].n
-      ).toBe(0)
+      expect((await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.receipts")).rows[0].n).toBe(0)
     }
   })
   test("protected semantic fingerprints exclude encryption randomness without overwriting stored bytes", async () => {
@@ -1046,9 +931,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
         name: "invoice.private",
         version: 1,
         payload: Schema.Struct({
-          secret: Payload.protected(
-            Schema.Struct({ envelope: Schema.String, fingerprint: Schema.String })
-          )
+          secret: Payload.protected(Schema.Struct({ envelope: Schema.String, fingerprint: Schema.String }))
         })
       })
     )
@@ -1068,17 +951,15 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
         )
       )
     const first = await produce("random-ciphertext-a", "stable-keyed-fingerprint")
-    expect(
-      await produce("random-ciphertext-b", "stable-keyed-fingerprint")
-    ).toMatchObject({ _tag: "AlreadyPresent", jobId: first.jobId })
-    await expect(
-      produce("random-ciphertext-c", "different-keyed-fingerprint")
-    ).rejects.toMatchObject({ _tag: "JobIntegrityConflict" })
+    expect(await produce("random-ciphertext-b", "stable-keyed-fingerprint")).toMatchObject({
+      _tag: "AlreadyPresent",
+      jobId: first.jobId
+    })
+    await expect(produce("random-ciphertext-c", "different-keyed-fingerprint")).rejects.toMatchObject({
+      _tag: "JobIntegrityConflict"
+    })
     const stored = (
-      await observer.query(
-        "SELECT payload FROM jobs_fixture.task_artifacts WHERE job_id=$1",
-        [first.jobId]
-      )
+      await observer.query("SELECT payload FROM jobs_fixture.task_artifacts WHERE job_id=$1", [first.jobId])
     ).rows[0]
     expect(new TextDecoder().decode(stored.payload)).toContain("random-ciphertext-a")
   })
@@ -1091,17 +972,11 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
         adapter.applicationTransaction((handle) =>
           jobs.joinTransaction(handle, (tx) =>
             Effect.gen(function* () {
-              yield* handle.query(
-                "INSERT INTO jobs_fixture.invoices VALUES ('rolled-back')"
-              )
-              const created = yield* producer.enqueueInTransaction(
-                tx,
-                input("rolled-back")
-              )
-              yield* handle.query(
-                "INSERT INTO jobs_fixture.receipts VALUES ('rolled-back',$1)",
-                [created.jobId]
-              )
+              yield* handle.query("INSERT INTO jobs_fixture.invoices VALUES ('rolled-back')")
+              const created = yield* producer.enqueueInTransaction(tx, input("rolled-back"))
+              yield* handle.query("INSERT INTO jobs_fixture.receipts VALUES ('rolled-back',$1)", [
+                created.jobId
+              ])
               return yield* Effect.fail(failure)
             })
           )
@@ -1111,10 +986,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     expect(Exit.isFailure(exit)).toBe(true)
     expect(source.counters.borrows - before).toBe(1)
     expect(await row("rolled-back")).toBeUndefined()
-    expect(
-      (await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.invoices"))
-        .rows[0].n
-    ).toBe(0)
+    expect((await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.invoices")).rows[0].n).toBe(0)
   })
   test("conforms to the claim reserve boundary on real PostgreSQL", async () => {
     await verifyClaimReserve(async (reserveMillis) => {
@@ -1157,8 +1029,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       })
       return {
         catalog,
-        claim: (claimRequest) =>
-          Effect.runPromise(measured.store.claim(claimRequest).pipe(Effect.result)),
+        claim: (claimRequest) => Effect.runPromise(measured.store.claim(claimRequest).pipe(Effect.result)),
         read: async () => {
           const snapshot = await row(id)
           return { state: snapshot.state, leaseToken: snapshot.lease_token, snapshot }
@@ -1212,9 +1083,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     )
     for (let attempt = 0; attempt < 2; attempt++) {
       statements.length = 0
-      expect(
-        await Effect.runPromise(incompatible.store.claim(request()).pipe(Effect.result))
-      ).toMatchObject({
+      expect(await Effect.runPromise(incompatible.store.claim(request()).pipe(Effect.result))).toMatchObject({
         _tag: "Failure",
         failure: {
           _tag: "JobPolicyIncompatible",
@@ -1224,9 +1093,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       })
       expect(statements).toEqual([
         expect.stringContaining("clock_timestamp()"),
-        expect.stringContaining(
-          "ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED"
-        )
+        expect.stringContaining("ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED")
       ])
     }
 
@@ -1250,9 +1117,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     )
     const result = await Effect.runPromise(
       Effect.gen(function* () {
-        const api = yield* JobApi.make(workerGroup.name).pipe(
-          JobApi.addGroup(workerGroup)
-        )
+        const api = yield* JobApi.make(workerGroup.name).pipe(JobApi.addGroup(workerGroup))
         const worker = yield* Worker.make(api, { queues: [{ queue }] })
         return yield* worker.drain(queue)
       }).pipe(
@@ -1287,12 +1152,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       )
     ).toBe(true)
     const telemetry = JSON.stringify([logs, spans.map((span) => [...span.attributes])])
-    for (const secret of [
-      head.jobId,
-      tail.id,
-      "retained-head",
-      "PRIVATE_RESERVE_PAYLOAD"
-    ]) {
+    for (const secret of [head.jobId, tail.id, "retained-head", "PRIVATE_RESERVE_PAYLOAD"]) {
       expect(telemetry).not.toContain(secret)
     }
     const priorBudget = await Effect.runPromise(
@@ -1302,15 +1162,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     )
     const restored = await Effect.runPromise(
       Effect.gen(function* () {
-        const api = yield* JobApi.make(workerGroup.name).pipe(
-          JobApi.addGroup(workerGroup)
-        )
+        const api = yield* JobApi.make(workerGroup.name).pipe(JobApi.addGroup(workerGroup))
         const worker = yield* Worker.make(api, { queues: [{ queue }] })
         return yield* worker.drain(queue, { maxJobs: 1 })
-      }).pipe(
-        Effect.provide(handlers),
-        Effect.provideService(Storage.JobStorage, priorBudget.storage)
-      )
+      }).pipe(Effect.provide(handlers), Effect.provideService(Storage.JobStorage, priorBudget.storage))
     )
     expect(restored).toMatchObject({ _tag: "MoreWork", claimed: 1 })
     expect(executions).toBe(1)
@@ -1320,14 +1175,8 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
 
   test("the documented preflight blocks even future outstanding work", async () => {
     await clear()
-    const spec = readFileSync(
-      new URL("../../specs/postgresql-jobs.md", import.meta.url),
-      "utf8"
-    )
-    const sql = spec
-      .split("<!-- response-budget-preflight -->")[1]
-      ?.split("```sql\n")[1]
-      ?.split("```")[0]
+    const spec = readFileSync(new URL("../../specs/postgresql-jobs.md", import.meta.url), "utf8")
+    const sql = spec.split("<!-- response-budget-preflight -->")[1]?.split("```sql\n")[1]?.split("```")[0]
     expect(sql).toBeDefined()
     const tight = await Effect.runPromise(
       Policy.make({
@@ -1432,10 +1281,9 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
         redrive_kind: mode
       })
       const artifact = (
-        await observer.query(
-          "SELECT payload FROM jobs_fixture.task_artifacts WHERE job_id=$1",
-          [result.jobId]
-        )
+        await observer.query("SELECT payload FROM jobs_fixture.task_artifacts WHERE job_id=$1", [
+          result.jobId
+        ])
       ).rows[0]
       expect(artifact.payload.toString("utf8")).toBe(
         JSON.stringify({ invoiceId: mode === "Redrive" ? "original" : "corrected" })
@@ -1470,9 +1318,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     for (const reserve of [99, 100, 101]) {
       const configured = await Effect.runPromise(
         Policy.make({
-          leaseDuration: Duration.millis(
-            Policy.defaultPolicy.attemptTimeoutMillis + reserve
-          )
+          leaseDuration: Duration.millis(Policy.defaultPolicy.attemptTimeoutMillis + reserve)
         })
       )
       const route = Effect.runSync(
@@ -1487,14 +1333,9 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
           operationId,
           payload: { invoiceId: "same" }
         } as const
-        const produce: Effect.Effect<
-          EnqueueResult,
-          JobEnqueueError | JobPersistenceError | PostgreSqlError
-        > =
+        const produce: Effect.Effect<EnqueueResult, JobEnqueueError | JobPersistenceError | PostgreSqlError> =
           mode === "standalone"
-            ? route
-                .enqueueStandalone(input)
-                .pipe(Effect.provideService(JobEnqueue, jobs.producer))
+            ? route.enqueueStandalone(input).pipe(Effect.provideService(JobEnqueue, jobs.producer))
             : mode === "explicit"
               ? jobs.withTransaction((tx) => route.enqueueInTransaction(tx, input))
               : jobs.withTransaction(() => route.enqueue(input))
@@ -1514,15 +1355,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       }
     }
     expect(
-      (await observer.query("SELECT count(*)::int AS count FROM jobs_fixture.tasks"))
-        .rows[0].count
+      (await observer.query("SELECT count(*)::int AS count FROM jobs_fixture.tasks")).rows[0].count
     ).toBe(6)
     expect(
-      (
-        await observer.query(
-          "SELECT count(*)::int AS count FROM jobs_fixture.task_artifacts"
-        )
-      ).rows[0].count
+      (await observer.query("SELECT count(*)::int AS count FROM jobs_fixture.task_artifacts")).rows[0].count
     ).toBe(6)
   })
 
@@ -1539,14 +1375,9 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       const configured = { ...policy, maxFinalizedAttempts: 7 }
       const produce = (
         command: Producer.Input<typeof selectable.slots, "generate">
-      ): Effect.Effect<
-        EnqueueResult,
-        JobEnqueueError | JobPersistenceError | PostgreSqlError
-      > =>
+      ): Effect.Effect<EnqueueResult, JobEnqueueError | JobPersistenceError | PostgreSqlError> =>
         method === "enqueueStandalone"
-          ? selectable
-              .enqueueStandalone(command)
-              .pipe(Effect.provideService(JobEnqueue, jobs.producer))
+          ? selectable.enqueueStandalone(command).pipe(Effect.provideService(JobEnqueue, jobs.producer))
           : method === "enqueue"
             ? jobs.withTransaction(() => selectable.enqueue(command))
             : jobs.withTransaction((tx) => selectable.enqueueInTransaction(tx, command))
@@ -1559,13 +1390,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       )
       const before = await row("overrides")
       expect(before.queue).toBe(priority.name)
-      expect(before.policy).toEqual(
-        Schema.encodeSync(Policy.PersistedJobPolicy)(configured)
-      )
-      const artifacts = await observer.query(
-        "SELECT * FROM jobs_fixture.task_artifacts WHERE job_id=$1",
-        [first.jobId]
-      )
+      expect(before.policy).toEqual(Schema.encodeSync(Policy.PersistedJobPolicy)(configured))
+      const artifacts = await observer.query("SELECT * FROM jobs_fixture.task_artifacts WHERE job_id=$1", [
+        first.jobId
+      ])
       // Both an omitted policy and a valid but admission-incompatible replacement
       // retain the first configuration instead of moving or revalidating old work.
       for (const command of [
@@ -1585,12 +1413,8 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
         })
         expect(await row("overrides")).toEqual(before)
         expect(
-          (
-            await observer.query(
-              "SELECT * FROM jobs_fixture.task_artifacts WHERE job_id=$1",
-              [first.jobId]
-            )
-          ).rows
+          (await observer.query("SELECT * FROM jobs_fixture.task_artifacts WHERE job_id=$1", [first.jobId]))
+            .rows
         ).toEqual(artifacts.rows)
       }
       expect(await Effect.runPromise(jobs.store.claim(request()))).toMatchObject({
@@ -1679,8 +1503,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       commitKnowledge: "NotCommitted"
     })
     expect(
-      (await observer.query("SELECT * FROM jobs_fixture.invoices WHERE id='conflict'"))
-        .rows
+      (await observer.query("SELECT * FROM jobs_fixture.invoices WHERE id='conflict'")).rows
     ).toHaveLength(0)
     expect(await row("duplicate")).toEqual(before)
   })
@@ -1693,9 +1516,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       ["a", "b"].map((v) =>
         Effect.runPromise(
           Effect.exit(
-            jobs.withTransaction((tx) =>
-              producer.enqueueInTransaction(tx, input("conflicting-race", v))
-            )
+            jobs.withTransaction((tx) => producer.enqueueInTransaction(tx, input("conflicting-race", v)))
           )
         )
       )
@@ -1739,10 +1560,9 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       })
     )
     expect(Number(before.initial_available_at)).toBe(winner === 0 ? 1 : 2)
-    const artifacts = await observer.query(
-      "SELECT * FROM jobs_fixture.task_artifacts WHERE job_id=$1",
-      [results[0]!.jobId]
-    )
+    const artifacts = await observer.query("SELECT * FROM jobs_fixture.task_artifacts WHERE job_id=$1", [
+      results[0]!.jobId
+    ])
     for (const route of routes) {
       expect(
         await Effect.runPromise(
@@ -1759,37 +1579,25 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     }
     expect(await row("routing-race")).toEqual(before)
     expect(
-      (
-        await observer.query(
-          "SELECT * FROM jobs_fixture.task_artifacts WHERE job_id=$1",
-          [results[0]!.jobId]
-        )
-      ).rows
+      (await observer.query("SELECT * FROM jobs_fixture.task_artifacts WHERE job_id=$1", [results[0]!.jobId]))
+        .rows
     ).toEqual(artifacts.rows)
   })
   test("omitted availability comes from database time; future/unsupported tuples remain untouched", async () => {
     await clear()
     const before = Number(
-      (
-        await observer.query(
-          "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS n"
-        )
-      ).rows[0].n
+      (await observer.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS n")).rows[0]
+        .n
     )
     await enqueue("db-time")
     const after = Number(
-      (
-        await observer.query(
-          "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS n"
-        )
-      ).rows[0].n
+      (await observer.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS n")).rows[0]
+        .n
     )
     expect(Number((await row("db-time")).available_at)).toBeGreaterThanOrEqual(before)
     expect(Number((await row("db-time")).available_at)).toBeLessThanOrEqual(after)
     await enqueue("future", "future", policy, after + 100000)
-    await observer.query(
-      "UPDATE jobs_fixture.tasks SET version=2 WHERE operation_id='db-time'"
-    )
+    await observer.query("UPDATE jobs_fixture.tasks SET version=2 WHERE operation_id='db-time'")
     expect(await Effect.runPromise(jobs.store.claim(request()))).toEqual({
       _tag: "Empty"
     })
@@ -1802,9 +1610,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     const results = await Promise.all([claim(), claim(), claim()])
     expect(new Set(results.map((c) => c.ownership.jobId)).size).toBe(3)
     expect(
-      results.every(
-        (c) => c.snapshot.finalizedAttempts === 0 && c.snapshot.lifecycleVersion === 1
-      )
+      results.every((c) => c.snapshot.finalizedAttempts === 0 && c.snapshot.lifecycleVersion === 1)
     ).toBe(true)
   })
   test("a separately held head-row lock is actually skipped instead of waited on", async () => {
@@ -1814,9 +1620,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     const client = await observer.connect()
     try {
       await client.query("BEGIN")
-      await client.query("SELECT id FROM jobs_fixture.tasks WHERE id=$1 FOR UPDATE", [
-        head.jobId
-      ])
+      await client.query("SELECT id FROM jobs_fixture.tasks WHERE id=$1 FOR UPDATE", [head.jobId])
       expect((await claim()).ownership.jobId).toBe(other.jobId)
       expect((await row("locked-head")).state).toBe("Pending")
     } finally {
@@ -1827,12 +1631,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
   test("due equality and immediate neighbors use one genuine PostgreSQL-time snapshot", async () => {
     for (const delta of [-1, 0, 1]) {
       await clear()
-      const inserted = await enqueue(
-        `due-${delta}`,
-        `due-${delta}`,
-        policy,
-        Policy.maximumMillis
-      )
+      const inserted = await enqueue(`due-${delta}`, `due-${delta}`, policy, Policy.maximumMillis)
       let sampled = 0
       const controlled: ApplicationAdapter = {
         ...adapter,
@@ -1846,10 +1645,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
                       sampled = Number(rows[0]?.now)
                       // Fixture DML only, after the production time read and before selection.
                       // Neither the production SQL nor the clock result is replaced or mocked.
-                      return query.query(
-                        "UPDATE jobs_fixture.tasks SET available_at=$2 WHERE id=$1",
-                        [inserted.jobId, sampled + delta]
-                      )
+                      return query.query("UPDATE jobs_fixture.tasks SET available_at=$2 WHERE id=$1", [
+                        inserted.jobId,
+                        sampled + delta
+                      ])
                     }
                     return Effect.void
                   })
@@ -1883,10 +1682,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       const setup = await serverNow()
       const target = [-1, 0, 1][i % 3]!
       const expiry = setup + lag + target
-      await observer.query(
-        "UPDATE jobs_fixture.tasks SET lease_expires_at=$2 WHERE id=$1",
-        [claimed.ownership.jobId, expiry]
-      )
+      await observer.query("UPDATE jobs_fixture.tasks SET lease_expires_at=$2 WHERE id=$1", [
+        claimed.ownership.jobId,
+        expiry
+      ])
       const before = { ...claimed.snapshot, leaseExpiresAt: expiry }
       const ownership = { ...claimed.ownership, leaseExpiresAt: expiry }
       let now = 0
@@ -1949,10 +1748,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
                   Effect.tap((rows) => {
                     if (sql.includes(" AS now") && sampled === 0) {
                       sampled = Number(rows[0]?.now)
-                      return query.query(
-                        "UPDATE jobs_fixture.tasks SET lease_expires_at=$2 WHERE id=$1",
-                        [claimed.ownership.jobId, sampled + delta]
-                      )
+                      return query.query("UPDATE jobs_fixture.tasks SET lease_expires_at=$2 WHERE id=$1", [
+                        claimed.ownership.jobId,
+                        sampled + delta
+                      ])
                     }
                     return Effect.void
                   })
@@ -1961,12 +1760,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
           )
       }
       const controlledJobs = await make(controlled)
-      expect(
-        await Effect.runPromise(controlledJobs.store.recoverExpired(queue.name, 1))
-      ).toBe(delta <= 0 ? 1 : 0)
-      expect((await row(`recovery-boundary-${delta}`)).state).toBe(
-        delta <= 0 ? "Pending" : "Active"
+      expect(await Effect.runPromise(controlledJobs.store.recoverExpired(queue.name, 1))).toBe(
+        delta <= 0 ? 1 : 0
       )
+      expect((await row(`recovery-boundary-${delta}`)).state).toBe(delta <= 0 ? "Pending" : "Active")
       boundaries.push({
         operation: "recovery",
         expiry: sampled + delta,
@@ -1986,10 +1783,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       const target = [-1, 0, 1][i % 3]!
       const reserve = claimed.snapshot.policy.attemptTimeoutMillis + 100
       const expiry = setup + reserve + lag + target
-      await observer.query(
-        "UPDATE jobs_fixture.tasks SET lease_expires_at=$2 WHERE id=$1",
-        [claimed.ownership.jobId, expiry]
-      )
+      await observer.query("UPDATE jobs_fixture.tasks SET lease_expires_at=$2 WHERE id=$1", [
+        claimed.ownership.jobId,
+        expiry
+      ])
       let now = 0
       const measured: ApplicationAdapter = {
         ...adapter,
@@ -2010,9 +1807,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
           )
       }
       const measuredJobs = await make(measured)
-      const result = await Effect.runPromise(
-        measuredJobs.store.reconcileClaim(claimed.ownership.leaseToken)
-      )
+      const result = await Effect.runPromise(measuredJobs.store.reconcileClaim(claimed.ownership.leaseToken))
       const delta = expiry - now - reserve
       expect(now).toBeGreaterThan(0)
       expect(result._tag).toBe(delta >= 0 ? "Owned" : "InsufficientLease")
@@ -2033,8 +1828,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       const claimed = await claim()
       const setup = await serverNow()
       const target = [-1, 0, 1][i % 3]!
-      const retryBefore =
-        setup + claimed.snapshot.policy.retrySchedule.delayMillis + lag + target
+      const retryBefore = setup + claimed.snapshot.policy.retrySchedule.delayMillis + lag + target
       let now = 0
       const measured: ApplicationAdapter = {
         ...adapter,
@@ -2069,9 +1863,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       const next = now + claimed.snapshot.policy.retrySchedule.delayMillis
       const delta = retryBefore - next
       expect(now).toBeGreaterThan(0)
-      expect((await row(`retry-boundary-${i}`)).state).toBe(
-        delta <= 0 ? "Dead" : "RetryScheduled"
-      )
+      expect((await row(`retry-boundary-${i}`)).state).toBe(delta <= 0 ? "Dead" : "RetryScheduled")
       if (delta >= -1 && delta <= 1) {
         observed.add(delta)
         boundaries.push({
@@ -2131,9 +1923,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     expect(await Effect.runPromise(jobs.store.claim(request()))).toEqual({
       _tag: "Empty"
     })
-    await observer.query(
-      "UPDATE jobs_fixture.tasks SET available_at=1 WHERE operation_id='retry'"
-    )
+    await observer.query("UPDATE jobs_fixture.tasks SET available_at=1 WHERE operation_id='retry'")
     await finish(await claim(), {
       _tag: "Retry",
       code: FailureCodes.define({ value: "temporary" }).value
@@ -2173,34 +1963,20 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
         ownedTransaction: (body) =>
           adapter
             .ownedTransaction(body)
-            .pipe(
-              Effect.flatMap(() =>
-                Effect.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
-              )
-            )
+            .pipe(Effect.flatMap(() => Effect.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))))
       })
-      expect(
-        (await Effect.runPromise(responseLost.store.finalize(finalizationRequest)))._tag
-      ).toBe("Unknown")
+      expect((await Effect.runPromise(responseLost.store.finalize(finalizationRequest)))._tag).toBe("Unknown")
       const stored = await row("backoff")
       expect(stored.state).toBe("RetryScheduled")
       expect(Number(stored.available_at) - Number(stored.updated_at)).toBe(expectedDelay)
       const restarted = await make(adapter)
-      expect(
-        (
-          await Effect.runPromise(
-            restarted.store.reconcileFinalization(finalizationRequest)
-          )
-        )._tag
-      ).toBe("Unknown")
+      expect((await Effect.runPromise(restarted.store.reconcileFinalization(finalizationRequest)))._tag).toBe(
+        "Unknown"
+      )
       expect((await row("backoff")).available_at).toBe(stored.available_at)
-      expect((await Effect.runPromise(restarted.store.claim(request())))._tag).toBe(
-        "Empty"
-      )
+      expect((await Effect.runPromise(restarted.store.claim(request())))._tag).toBe("Empty")
       // Advance only this owned fixture's due time; don't wait minutes in real time.
-      await observer.query(
-        "UPDATE jobs_fixture.tasks SET available_at=1 WHERE operation_id='backoff'"
-      )
+      await observer.query("UPDATE jobs_fixture.tasks SET available_at=1 WHERE operation_id='backoff'")
       claimed = await claim()
     }
     await finish(claimed)
@@ -2208,9 +1984,9 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
   })
   test("PostgreSQL rejects duplicate schema-wide custom index names; library owns no automatic migration", async () => {
     const name = `${Tables.indexPrefix(mapping)}_due`
-    await expect(
-      admin.query(`CREATE INDEX "${name}" ON jobs_fixture.tasks (state)`)
-    ).rejects.toMatchObject({ code: "42P07" })
+    await expect(admin.query(`CREATE INDEX "${name}" ON jobs_fixture.tasks (state)`)).rejects.toMatchObject({
+      code: "42P07"
+    })
   })
   test("persisted 128-character historic failure codes decode without current catalog membership", async () => {
     await clear()
@@ -2238,9 +2014,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     await clear()
     const inserted = await enqueue("malformed")
     await enqueue("healthy")
-    await observer.query("UPDATE jobs_fixture.tasks SET available_at=1 WHERE id=$1", [
-      inserted.jobId
-    ])
+    await observer.query("UPDATE jobs_fixture.tasks SET available_at=1 WHERE id=$1", [inserted.jobId])
     await observer.query(
       "UPDATE jobs_fixture.task_artifacts SET payload=convert_to('{','UTF8') WHERE job_id=$1",
       [inserted.jobId]
@@ -2260,9 +2034,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       await clear()
       await enqueue(`fault-${fault}`)
       let remaining = 1
-      const faulted = await make(
-        Adapter.make(source, () => (remaining-- > 0 ? fault : undefined))
-      )
+      const faulted = await make(Adapter.make(source, () => (remaining-- > 0 ? fault : undefined)))
       const token = randomUUID()
       expect(await Effect.runPromise(faulted.store.claim(request(token)))).toEqual({
         _tag: "Unknown"
@@ -2292,14 +2064,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       await enqueue(`release-${fault}`)
       const released = await claim()
       remaining = 1
-      expect(
-        await Effect.runPromise(
-          faulted.store.release(released.ownership, "BeforeExecution")
-        )
-      ).toEqual({ _tag: "Unknown" })
-      expect((await row(`release-${fault}`)).state).toBe(
-        fault === "after-durable" ? "Pending" : "Active"
-      )
+      expect(await Effect.runPromise(faulted.store.release(released.ownership, "BeforeExecution"))).toEqual({
+        _tag: "Unknown"
+      })
+      expect((await row(`release-${fault}`)).state).toBe(fault === "after-durable" ? "Pending" : "Active")
     }
   })
   test("unknown recovery/cleanup are explicit errors, not fabricated counts or replay", async () => {
@@ -2307,20 +2075,16 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       await clear()
       await enqueue(`recovery-${fault}`)
       const claimed = await claim()
-      await observer.query(
-        "UPDATE jobs_fixture.tasks SET lease_expires_at=1 WHERE id=$1",
-        [claimed.ownership.jobId]
-      )
+      await observer.query("UPDATE jobs_fixture.tasks SET lease_expires_at=1 WHERE id=$1", [
+        claimed.ownership.jobId
+      ])
       let remaining = 1
-      const faulted = await make(
-        Adapter.make(source, () => (remaining-- > 0 ? fault : undefined))
-      )
-      await expect(
-        Effect.runPromise(faulted.store.recoverExpired(queue.name, 1))
-      ).rejects.toMatchObject({ _tag: "PostgreSqlFailure", commitKnowledge: "Unknown" })
-      expect(Number((await row(`recovery-${fault}`)).stalled_count)).toBe(
-        fault === "after-durable" ? 1 : 0
-      )
+      const faulted = await make(Adapter.make(source, () => (remaining-- > 0 ? fault : undefined)))
+      await expect(Effect.runPromise(faulted.store.recoverExpired(queue.name, 1))).rejects.toMatchObject({
+        _tag: "PostgreSqlFailure",
+        commitKnowledge: "Unknown"
+      })
+      expect(Number((await row(`recovery-${fault}`)).stalled_count)).toBe(fault === "after-durable" ? 1 : 0)
       await clear()
       await enqueue(`cleanup-${fault}`)
       await finish(await claim())
@@ -2380,23 +2144,18 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     expect(await Effect.runPromise(jobs.cleanup.cleanup(1))).toBe(1)
     expect(await Effect.runPromise(jobs.cleanup.cleanup(500))).toBe(1)
     expect(
-      (
-        await observer.query(
-          "SELECT operation_id FROM jobs_fixture.tasks ORDER BY operation_id"
-        )
-      ).rows.map((r) => r.operation_id)
+      (await observer.query("SELECT operation_id FROM jobs_fixture.tasks ORDER BY operation_id")).rows.map(
+        (r) => r.operation_id
+      )
     ).toEqual(["active", "forever", "isolated", "pending"])
     expect(
-      (await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.task_artifacts"))
-        .rows[0].n
+      (await observer.query("SELECT count(*)::int AS n FROM jobs_fixture.task_artifacts")).rows[0].n
     ).toBe(4)
   })
   test("explicit scoped handles expire; foreign source rejected without borrowing; store rejects joined owner", async () => {
     await clear()
     let saved:
-      | JobsTransaction<
-          import("../../src/postgresql/PostgreSqlTransaction.js").PostgreSqlError
-        >
+      | JobsTransaction<import("../../src/postgresql/PostgreSqlTransaction.js").PostgreSqlError>
       | undefined
     await Effect.runPromise(
       adapter.applicationTransaction((handle) =>
@@ -2408,18 +2167,14 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       )
     )
     await expect(
-      Effect.runPromise(
-        producer.enqueueInTransaction(saved!, input("expired-capability"))
-      )
+      Effect.runPromise(producer.enqueueInTransaction(saved!, input("expired-capability")))
     ).rejects.toMatchObject({ _tag: "JobsTransactionClosed" })
     const foreign = Adapter.make(App.source(pool))
     const other = await make(foreign)
     const before = source.counters.borrows
     await expect(
       Effect.runPromise(
-        adapter.applicationTransaction((handle) =>
-          other.joinTransaction(handle, () => Effect.void)
-        )
+        adapter.applicationTransaction((handle) => other.joinTransaction(handle, () => Effect.void))
       )
     ).rejects.toMatchObject({ _tag: "PostgreSqlInvalidHandle", reason: "foreign-source" })
     expect(source.counters.borrows - before).toBe(1)
@@ -2441,9 +2196,9 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     await expect(
       Effect.runPromise(jobs.store.claim({ ...request(), supportedCatalog: [] }))
     ).rejects.toMatchObject({ _tag: "JobStoreProtocolError" })
-    await expect(
-      Effect.runPromise(jobs.store.recoverExpired(queue.name, 501))
-    ).rejects.toMatchObject({ _tag: "JobStoreProtocolError" })
+    await expect(Effect.runPromise(jobs.store.recoverExpired(queue.name, 501))).rejects.toMatchObject({
+      _tag: "JobStoreProtocolError"
+    })
     expect(source.counters.borrows).toBe(before)
     const clients = await Promise.all(Array.from({ length: 4 }, () => pool.connect()))
     try {
@@ -2463,9 +2218,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
           .applicationTransaction((handle) =>
             jobs.joinTransaction(handle, (tx) =>
               Effect.gen(function* () {
-                yield* handle.query(
-                  "INSERT INTO jobs_fixture.invoices VALUES ('interrupted')"
-                )
+                yield* handle.query("INSERT INTO jobs_fixture.invoices VALUES ('interrupted')")
                 yield* producer.enqueueInTransaction(tx, input("interrupted"))
                 yield* Deferred.succeed(ready, undefined)
                 return yield* Effect.never
@@ -2483,11 +2236,9 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       throw new Error("Expected the joined transaction to be interrupted")
     }
     expect(exit.cause.reasons).toEqual([Cause.makeInterruptReason(interruptor)])
-    expect(
-      source.counters.sql
-        .slice(sqlBefore)
-        .filter((text) => /^(COMMIT|ROLLBACK)$/.test(text))
-    ).toEqual(["ROLLBACK"])
+    expect(source.counters.sql.slice(sqlBefore).filter((text) => /^(COMMIT|ROLLBACK)$/.test(text))).toEqual([
+      "ROLLBACK"
+    ])
     const durable = await observer.query(`SELECT
       (SELECT count(*)::int FROM jobs_fixture.invoices) AS invoices,
       (SELECT count(*)::int FROM jobs_fixture.tasks) AS jobs,

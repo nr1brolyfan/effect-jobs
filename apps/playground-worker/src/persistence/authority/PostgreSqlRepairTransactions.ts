@@ -1,11 +1,3 @@
-import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
-import * as NativeTransaction from "../NativeTransaction.js"
-// @effect-diagnostics unstableApiUsage:off
-import { Cause, Effect, Layer, Option, Schema, SchemaGetter, SchemaParser } from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
-import { controls } from "./TransactionControls.js"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { SandboxRef, type SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
 import {
   JobRepairCommand,
   JobResolutionCommand,
@@ -14,6 +6,14 @@ import {
   JobResolutionResult,
   type JobProblem
 } from "@effect-jobs/playground-contracts/Repairs"
+import { SandboxRef, type SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
+import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+// @effect-diagnostics unstableApiUsage:off
+import { Cause, Effect, Layer, Option, Schema, SchemaGetter, SchemaParser } from "effect"
+import { SqlClient } from "effect/sql/SqlClient"
+import * as Reconciliation from "../../execution/RepairReconciliation.js"
+import * as RepairSchema from "../commands/RepairSchema.js"
 import {
   RepairTransactions,
   SyntheticRepairTransactions,
@@ -21,9 +21,9 @@ import {
   type RepairCommand
 } from "../commands/RepairTransactions.js"
 import { CommandTransactionFailure } from "../commands/Transactions.js"
-import * as RepairSchema from "../commands/RepairSchema.js"
-import * as Reconciliation from "../../execution/RepairReconciliation.js"
+import * as NativeTransaction from "../NativeTransaction.js"
 import * as Mode from "./PrivateMode.js"
+import { controls } from "./TransactionControls.js"
 
 const ScopeRow = Schema.Struct({
   sandbox_id: Schema.Unknown.pipe(Schema.optionalKey),
@@ -41,13 +41,9 @@ const ScopeRow = Schema.Struct({
 )
 
 const fail = (code: PublicErrorCode) => new PlaygroundError({ code })
-const sameRef = (a: SandboxRef, b: SandboxRef) =>
-  a.sandboxId === b.sandboxId && a.generation === b.generation
+const sameRef = (a: SandboxRef, b: SandboxRef) => a.sandboxId === b.sandboxId && a.generation === b.generation
 const clock = "floor(extract(epoch FROM clock_timestamp())*1000)::bigint"
-const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(
-  schema: S,
-  input: unknown
-) =>
+const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S, input: unknown) =>
   Schema.decodeUnknownEffect(schema)(input, { onExcessProperty: "error" }).pipe(
     Effect.mapError(() => fail("unavailable"))
   )
@@ -62,20 +58,15 @@ const makeAdapter = (schema: string, category: "LocalOperator" | "SyntheticSeed"
     const query = (text: string, values: ReadonlyArray<unknown> = []) =>
       sql
         .unsafe<Record<string, unknown>>(text, values)
-        .pipe(
-          Effect.mapError(
-            () => new CommandTransactionFailure({ commitKnowledge: "Unknown" })
-          )
-        )
+        .pipe(Effect.mapError(() => new CommandTransactionFailure({ commitKnowledge: "Unknown" })))
     const lock = (access: SandboxAccess, ref: SandboxRef) =>
       Effect.gen(function* () {
         if (access.sandbox.ref.sandboxId !== ref.sandboxId) {
           return yield* fail("not-found")
         }
-        const [row] = yield* query(
-          `SELECT * FROM ${t.sandboxes} WHERE sandbox_id=$1 FOR UPDATE`,
-          [ref.sandboxId]
-        )
+        const [row] = yield* query(`SELECT * FROM ${t.sandboxes} WHERE sandbox_id=$1 FOR UPDATE`, [
+          ref.sandboxId
+        ])
         if (!row) {
           return yield* fail("not-found")
         }
@@ -98,28 +89,17 @@ const makeAdapter = (schema: string, category: "LocalOperator" | "SyntheticSeed"
         }
         return { row, current }
       })
-    const lookup = (
-      request: JobRepairReceiptRequest,
-      operation: "Repair" | "Resolution"
-    ) =>
+    const lookup = (request: JobRepairReceiptRequest, operation: "Repair" | "Resolution") =>
       Effect.gen(function* () {
         const [row] = yield* query(
           `SELECT receipt,command_digest FROM ${t.receipts} WHERE sandbox_id=$1 AND generation=$2 AND operation=$3 AND request_id=$4`,
-          [
-            request.sandbox.sandboxId,
-            request.sandbox.generation,
-            operation,
-            request.requestId
-          ]
+          [request.sandbox.sandboxId, request.sandbox.generation, operation, request.requestId]
         )
         if (!row) {
           return null
         }
         const stored = yield* decode(StoredRepairReceipt, row.receipt)
-        yield* decode(
-          operation === "Repair" ? JobRepairResult : JobResolutionResult,
-          stored.result
-        )
+        yield* decode(operation === "Repair" ? JobRepairResult : JobResolutionResult, stored.result)
         if (
           stored.commandDigest !== row.command_digest ||
           !sameRef(stored.result.sandbox, request.sandbox) ||
@@ -160,8 +140,7 @@ const makeAdapter = (schema: string, category: "LocalOperator" | "SyntheticSeed"
                   args
                 )
                 if (prior) {
-                  return prior.command_digest === digest &&
-                    prior.actor_category === category
+                  return prior.command_digest === digest && prior.actor_category === category
                     ? ("Unresolved" as const)
                     : ("Conflict" as const)
                 }
@@ -172,8 +151,7 @@ const makeAdapter = (schema: string, category: "LocalOperator" | "SyntheticSeed"
                   `SELECT (SELECT count(*) FROM ${t.admission} WHERE sandbox_id=$1)+(SELECT count(*) FROM "${schema}"."command_admission" WHERE sandbox_id=$1) AS n`,
                   [ref.sandboxId]
                 )
-                const maximum =
-                  category === "SyntheticSeed" ? 40000 : Mode.admissionMaximum(local)
+                const maximum = category === "SyntheticSeed" ? 40000 : Mode.admissionMaximum(local)
                 if (Number(budget!.n) >= maximum) {
                   return yield* fail("limit-reached")
                 }
@@ -194,8 +172,7 @@ const makeAdapter = (schema: string, category: "LocalOperator" | "SyntheticSeed"
               sql,
               Effect.gen(function* () {
                 const { current, row } = yield* lock(access, ref)
-                const stored =
-                  admission === "Conflict" ? null : yield* lookup(command, operation)
+                const stored = admission === "Conflict" ? null : yield* lookup(command, operation)
                 if (stored && stored.commandDigest !== digest) {
                   return yield* fail("unavailable")
                 }
@@ -262,11 +239,7 @@ const makeAdapter = (schema: string, category: "LocalOperator" | "SyntheticSeed"
             LEFT JOIN ${t.payloads} p ON p.job_id=j.id
             LEFT JOIN ${t.ledger} l ON l.sandbox_id=a.sandbox_id AND l.generation=a.generation AND l.job_id=j.id
             WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.id=$3 FOR UPDATE OF j`,
-                    [
-                      ref.sandboxId,
-                      ref.generation,
-                      repair ? command.jobId : command.rootJobId
-                    ]
+                    [ref.sandboxId, ref.generation, repair ? command.jobId : command.rootJobId]
                   )
                   source = found ?? null
                   return source
@@ -288,9 +261,7 @@ const makeAdapter = (schema: string, category: "LocalOperator" | "SyntheticSeed"
                   admission,
                   stored,
                   assertCurrent,
-                  now: query(`SELECT ${clock} AS now`).pipe(
-                    Effect.map((rows) => Number(rows[0]!.now))
-                  ),
+                  now: query(`SELECT ${clock} AS now`).pipe(Effect.map((rows) => Number(rows[0]!.now))),
                   source: () => loadSource,
                   problem: () => loadProblem,
                   associate: (resultJobId, next) =>
@@ -314,13 +285,11 @@ const makeAdapter = (schema: string, category: "LocalOperator" | "SyntheticSeed"
                         !child ||
                         child.original_source_job_id !== command.jobId ||
                         child.source_job_id !== command.jobId ||
-                        child.redrive_kind !==
-                          (command.action === "redrive" ? "Redrive" : "CorrectedRedrive")
+                        child.redrive_kind !== (command.action === "redrive" ? "Redrive" : "CorrectedRedrive")
                       ) {
                         return yield* fail("unavailable")
                       }
-                      const maximum =
-                        category === "SyntheticSeed" ? 20000 : Mode.retainedMaximum(local)
+                      const maximum = category === "SyntheticSeed" ? 20000 : Mode.retainedMaximum(local)
                       const reserved = yield* query(
                         `UPDATE ${t.sandboxes} SET retained_jobs=retained_jobs+1 WHERE sandbox_id=$1 AND retained_jobs<$2 RETURNING sandbox_id`,
                         [ref.sandboxId, maximum]
@@ -330,12 +299,7 @@ const makeAdapter = (schema: string, category: "LocalOperator" | "SyntheticSeed"
                       }
                       yield* query(
                         `INSERT INTO ${t.associations}(sandbox_id,generation,job_id,relations) VALUES($1,$2,$3,$4::jsonb)`,
-                        [
-                          ref.sandboxId,
-                          ref.generation,
-                          resultJobId,
-                          JSON.stringify(original.relations)
-                        ]
+                        [ref.sandboxId, ref.generation, resultJobId, JSON.stringify(original.relations)]
                       )
                       yield* materialize(next)
                       for (const jobId of [command.jobId, resultJobId]) {
@@ -356,16 +320,12 @@ const makeAdapter = (schema: string, category: "LocalOperator" | "SyntheticSeed"
                       ) {
                         return yield* fail("unavailable")
                       }
-                      yield* decode(
-                        repair ? JobRepairResult : JobResolutionResult,
-                        accepted
-                      )
+                      yield* decode(repair ? JobRepairResult : JobResolutionResult, accepted)
                       if (
                         accepted._tag === "Rejected" &&
                         (repair
                           ? !("jobId" in accepted) || accepted.jobId !== command.jobId
-                          : !("rootJobId" in accepted) ||
-                            accepted.rootJobId !== command.rootJobId)
+                          : !("rootJobId" in accepted) || accepted.rootJobId !== command.rootJobId)
                       ) {
                         return yield* fail("unavailable")
                       }
@@ -432,10 +392,7 @@ const makeAdapter = (schema: string, category: "LocalOperator" | "SyntheticSeed"
                                 _tag: "Resolution",
                                 rootJobId: root,
                                 state: "Resolved",
-                                kind:
-                                  "problem" in accepted
-                                    ? accepted.problem.resolution?.kind
-                                    : null,
+                                kind: "problem" in accepted ? accepted.problem.resolution?.kind : null,
                                 reason: command.reason,
                                 observedAt: accepted.observedAt
                               }
@@ -487,7 +444,6 @@ const makeAdapter = (schema: string, category: "LocalOperator" | "SyntheticSeed"
     })
   })
 export const make = (schema: string) => makeAdapter(schema, "LocalOperator")
-export const layerNoDeps = (schema: string) =>
-  Layer.effect(RepairTransactions, make(schema))
+export const layerNoDeps = (schema: string) => Layer.effect(RepairTransactions, make(schema))
 export const syntheticLayerNoDeps = (schema: string) =>
   Layer.effect(SyntheticRepairTransactions, makeAdapter(schema, "SyntheticSeed"))

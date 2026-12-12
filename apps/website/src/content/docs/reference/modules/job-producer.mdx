@@ -77,8 +77,7 @@ export declare class InvalidProducerBinding extends InvalidProducerBinding_base<
 Immutable operation declaration and typed production methods; no transaction ownership on joined enqueue.
 
 ```ts title="Type declaration"
-export interface JobProducer<Operation extends string, D extends Bindings>
-  extends Pipeable.Pipeable {
+export interface JobProducer<Operation extends string, D extends Bindings> extends Pipeable.Pipeable {
   readonly operation: Operation
   readonly slots: D
   /** Joins the configured client's active transaction. Providing JobEnqueue alone
@@ -111,11 +110,7 @@ export interface JobProducer<Operation extends string, D extends Bindings>
     input: Input<D, K> & {
       readonly slot: K
     }
-  ) => Effect.Effect<
-    EnqueueResult,
-    E | JobEnqueueError,
-    R | D[K]["job"]["payload"]["EncodingServices"]
-  >
+  ) => Effect.Effect<EnqueueResult, E | JobEnqueueError, R | D[K]["job"]["payload"]["EncodingServices"]>
 }
 ```
 

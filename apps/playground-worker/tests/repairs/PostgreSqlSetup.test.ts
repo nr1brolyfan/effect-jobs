@@ -25,9 +25,7 @@ for (const failure of ["none", "backfill", "migration"]) {
           if (migrations.some((migration) => migrationCommand(migration.sql) === sql)) {
             assert.ok(inTransaction)
             assert.equal(sql, migrationCommand(migrations[statements.length - 3]!.sql))
-            return failure === "migration" && statements.length === 4
-              ? Effect.die(stop)
-              : Effect.succeed([])
+            return failure === "migration" && statements.length === 4 ? Effect.die(stop) : Effect.succeed([])
           }
           if (sql.includes(`FROM "${schema}"."associations" a`)) {
             assert.ok(inTransaction)
@@ -39,10 +37,7 @@ for (const failure of ["none", "backfill", "migration"]) {
             )
             return failure === "backfill" ? Effect.die(stop) : Effect.succeed([])
           }
-          assert.ok(
-            sql === `CREATE SCHEMA "${schema}"` ||
-              sql === `DROP SCHEMA "${schema}" CASCADE`
-          )
+          assert.ok(sql === `CREATE SCHEMA "${schema}"` || sql === `DROP SCHEMA "${schema}" CASCADE`)
           assert.equal(inTransaction, false)
           return Effect.succeed([])
         }),

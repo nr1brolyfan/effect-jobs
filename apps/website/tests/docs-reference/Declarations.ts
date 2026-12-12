@@ -2,12 +2,8 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { isClassDeclaration, isTypeQueryNode, isVariableDeclaration } from "typescript/unstable/ast"
 import { API, SymbolFlags, type Checker, type Symbol } from "typescript/unstable/sync"
-import {
-  isClassDeclaration,
-  isTypeQueryNode,
-  isVariableDeclaration
-} from "typescript/unstable/ast"
 
 const resolveAlias = (checker: Checker, symbol: Symbol) =>
   symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
@@ -73,18 +69,14 @@ export const openDeclarations = (root: string) => {
               // A re-export or `const make: typeof Other.make` is useful only if readers can see the target.
               if (node.type && isTypeQueryNode(node.type)) {
                 const referenced = checker.getSymbolAtLocation(node.type.exprName)
-                for (const item of referenced
-                  ? resolveAlias(checker, referenced).declarations
-                  : []) {
+                for (const item of referenced ? resolveAlias(checker, referenced).declarations : []) {
                   if (!item.path.startsWith(`${emit}/`)) {
                     continue
                   }
                   const original = item.resolve()
                   if (original && original !== node) {
                     resolved.add(
-                      isVariableDeclaration(original)
-                        ? original.parent.parent.getText()
-                        : original.getText()
+                      isVariableDeclaration(original) ? original.parent.parent.getText() : original.getText()
                     )
                   }
                 }

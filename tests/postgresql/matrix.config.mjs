@@ -14,16 +14,11 @@ export default defineConfig({
       "drizzle-orm/postgres/effect": fileURLToPath(
         new URL("./node_modules/drizzle-orm/postgres/effect.js", import.meta.url)
       ),
-      "drizzle-orm": fileURLToPath(
-        new URL("./node_modules/drizzle-orm/index.js", import.meta.url)
-      )
+      "drizzle-orm": fileURLToPath(new URL("./node_modules/drizzle-orm/index.js", import.meta.url))
     }
   },
   test: {
-    include: [
-      "tests/postgresql/**/*.test.ts",
-      "tests/qualification/d6-pg/qualification.test.ts"
-    ],
+    include: ["tests/postgresql/**/*.test.ts", "tests/qualification/d6-pg/qualification.test.ts"],
     // Backend and D6 revoke/restore database-wide PUBLIC TEMP privileges.
     fileParallelism: false
   }

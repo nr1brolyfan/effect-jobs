@@ -1,11 +1,11 @@
 // Foreground, disposable PG/workerd/browser qualification of the refresh integration.
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
-import { resolve } from "node:path"
 import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import { chromium, expect } from "@playwright/test"
 import { Effect } from "effect"
 import { Pool } from "pg"
-import { chromium, expect } from "@playwright/test"
 import { createLocal } from "./Local.ts"
 const evidence = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
 const { migrations } = await import(`${evidence}/Migrations.mjs`)
@@ -27,20 +27,14 @@ let local,
 const table = (name) => `"${cfg.schema}"."${name}"`
 const status = () => page.locator(".results-count")
 const connected = () =>
-  expect(page.locator(".connection-status")).toHaveAttribute(
-    "data-connection",
-    "connected"
-  )
+  expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "connected")
 const query = async (extra = {}) =>
   page.evaluate(async (extra) => {
     const response = await fetch("/api/jobs?" + new URLSearchParams(extra))
     return { status: response.status, body: await response.json() }
   }, extra)
 try {
-  assert.match(
-    (await pool.query("SHOW server_version")).rows[0].server_version,
-    /^16\.15/
-  )
+  assert.match((await pool.query("SHOW server_version")).rows[0].server_version, /^16\.15/)
   await pool.query(`CREATE SCHEMA "${cfg.schema}"`)
   for (const migration of migrations(cfg.schema)) {
     await pool.query(migration.sql)
@@ -112,20 +106,12 @@ try {
   const ref = view.ref
   // Freeze only this disposable sandbox's app-owned generation schedule. Existing
   // auto-job associations are removed before the finite controlled membership fixture.
-  await pool.query(
-    `UPDATE ${table("sandboxes")} SET next_generation_at=9000000000000 WHERE sandbox_id=$1`,
-    [ref.sandboxId]
-  )
-  await pool.query(`DELETE FROM ${table("provider_ledger")} WHERE sandbox_id=$1`, [
+  await pool.query(`UPDATE ${table("sandboxes")} SET next_generation_at=9000000000000 WHERE sandbox_id=$1`, [
     ref.sandboxId
   ])
-  await pool.query(`DELETE FROM ${table("associations")} WHERE sandbox_id=$1`, [
-    ref.sandboxId
-  ])
-  await pool.query(
-    `UPDATE ${table("sandboxes")} SET retained_jobs=0 WHERE sandbox_id=$1`,
-    [ref.sandboxId]
-  )
+  await pool.query(`DELETE FROM ${table("provider_ledger")} WHERE sandbox_id=$1`, [ref.sandboxId])
+  await pool.query(`DELETE FROM ${table("associations")} WHERE sandbox_id=$1`, [ref.sandboxId])
+  await pool.query(`UPDATE ${table("sandboxes")} SET retained_jobs=0 WHERE sandbox_id=$1`, [ref.sandboxId])
   const ids = await Effect.runPromise(seed(cfg, ref, 51))
   await Effect.runPromise(seed(cfg, ref, 5, 1))
   const arrival = ids[0]
@@ -155,9 +141,7 @@ try {
   assert.equal(second.body.items.length, 20)
   assert.equal(third.body.items.length, 10)
   assert.equal(
-    new Set(
-      [...first.body.items, ...second.body.items, ...third.body.items].map((j) => j.jobId)
-    ).size,
+    new Set([...first.body.items, ...second.body.items, ...third.body.items].map((j) => j.jobId)).size,
     50
   )
   const unfiltered = await query({
@@ -202,23 +186,17 @@ try {
       window.refreshObserved.push({
         label: document.querySelector(".results-count").textContent,
         connection: document.querySelector(".connection-status").textContent,
-        controls: [
-          ...document.querySelectorAll(".pagination button,.pagination select")
-        ].map((n) => [
+        controls: [...document.querySelectorAll(".pagination button,.pagination select")].map((n) => [
           n.disabled,
           n.getAttribute("aria-disabled"),
           n.getAttribute("aria-current")
         ]),
         size: document.querySelector(".pagination select").value,
-        busy: document
-          .querySelector("nav[aria-label=Pagination]")
-          .getAttribute("aria-busy"),
+        busy: document.querySelector("nav[aria-label=Pagination]").getAttribute("aria-busy"),
         focus: document.activeElement === window.refreshFocus,
         scroll: scrollY === window.refreshScroll,
         mounted: window.refreshNodes.every((n) => n.isConnected),
-        announcements: [...document.querySelectorAll("[role=status]")].map(
-          (n) => n.textContent
-        )
+        announcements: [...document.querySelectorAll("[role=status]")].map((n) => n.textContent)
       })
     window.refreshObserver = new MutationObserver(record)
     window.refreshObserver.observe(document.querySelector(".jobs-app"), {
@@ -241,19 +219,10 @@ try {
   })
   observations.push(...stable)
   assert(stable.length > 1)
-  assert.equal(
-    new Set(stable.map((n) => JSON.stringify(n))).size,
-    1,
-    "transient background DOM churn"
-  )
+  assert.equal(new Set(stable.map((n) => JSON.stringify(n))).size, 1, "transient background DOM churn")
   assert(
     stable.every(
-      (n) =>
-        n.focus &&
-        n.scroll &&
-        n.mounted &&
-        n.connection === "connected" &&
-        n.busy === "false"
+      (n) => n.focus && n.scroll && n.mounted && n.connection === "connected" && n.busy === "false"
     )
   )
   assert(frames > startFrames + 5 && sockets === startSockets)
@@ -297,26 +266,22 @@ try {
   await expect(page.locator(".job-list tr")).toHaveCount(1)
   const beforeShrink = requestedQueries.length
   // Membership removal is app-owned SQL; never manufacture lifecycle outcomes.
-  await pool.query(
-    `DELETE FROM ${table("associations")} WHERE sandbox_id=$1 AND job_id=ANY($2::text[])`,
-    [ref.sandboxId, ids.slice(5)]
-  )
+  await pool.query(`DELETE FROM ${table("associations")} WHERE sandbox_id=$1 AND job_id=ANY($2::text[])`, [
+    ref.sandboxId,
+    ids.slice(5)
+  ])
   await expect(page.getByRole("button", { name: "Page 1", exact: true })).toHaveAttribute(
     "aria-current",
     "page"
   )
   await expect(status()).toContainText("5 results")
   const shrinkQueries = requestedQueries.slice(beforeShrink)
-  assert.equal(
-    shrinkQueries.filter((q) => !q.cursor).length,
-    1,
-    "exactly one first-page recovery"
-  )
+  assert.equal(shrinkQueries.filter((q) => !q.cursor).length, 1, "exactly one first-page recovery")
   assert(shrinkQueries.at(-2).cursor && !shrinkQueries.at(-1).cursor)
-  await pool.query(
-    `DELETE FROM ${table("associations")} WHERE sandbox_id=$1 AND job_id=ANY($2::text[])`,
-    [ref.sandboxId, ids.slice(0, 5)]
-  )
+  await pool.query(`DELETE FROM ${table("associations")} WHERE sandbox_id=$1 AND job_id=ANY($2::text[])`, [
+    ref.sandboxId,
+    ids.slice(0, 5)
+  ])
   await expect(status()).toContainText("0 results")
   await expect(page.locator(".job-list tr")).toHaveCount(0)
   assert.equal((await query(params)).body.stats.total, 5)
@@ -324,9 +289,7 @@ try {
     "latest visible numbered neighbor works; pre-anchor arrival live count51, first reveals it; 20/50 count; page2 shrink normalizes atomically to5/first and empty0 with independent global5"
   )
 
-  await page
-    .getByLabel("Kind (exact)", { exact: true })
-    .fill("playground.image-processing")
+  await page.getByLabel("Kind (exact)", { exact: true }).fill("playground.image-processing")
   await page.getByRole("button", { name: "Apply filters", exact: true }).click()
   await expect(page.locator(".job-list tr")).toHaveCount(5)
   const timestamp = page.locator(".updated-cell button").first()
@@ -376,30 +339,20 @@ try {
       ws.close(1000, "qualification disconnect")
     }
   })
-  await expect(page.locator(".connection-status")).toHaveAttribute(
-    "data-connection",
-    "reconnecting"
-  )
+  await expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "reconnecting")
   await context.setOffline(false)
   await connected()
   assert(sockets > beforeDisconnect)
-  checks.push(
-    "real transport disconnect displays reconnecting and admitted new WS restores connected"
-  )
+  checks.push("real transport disconnect displays reconnecting and admitted new WS restores connected")
   // Generation and auth are real persisted authority changes, with no fabricated rows.
-  await pool.query(
-    `UPDATE ${table("sandboxes")} SET generation=generation+1 WHERE sandbox_id=$1`,
-    [ref.sandboxId]
-  )
-  await expect(page.locator(".job-list tr")).toHaveCount(0)
-  assert.equal((await query(params)).status, 409)
-  await pool.query(`UPDATE ${table("sandboxes")} SET expires_at=1 WHERE sandbox_id=$1`, [
+  await pool.query(`UPDATE ${table("sandboxes")} SET generation=generation+1 WHERE sandbox_id=$1`, [
     ref.sandboxId
   ])
+  await expect(page.locator(".job-list tr")).toHaveCount(0)
+  assert.equal((await query(params)).status, 409)
+  await pool.query(`UPDATE ${table("sandboxes")} SET expires_at=1 WHERE sandbox_id=$1`, [ref.sandboxId])
   await page.getByRole("button", { name: "Refresh reads", exact: true }).click()
-  await expect(
-    page.getByRole("button", { name: "Recover session", exact: true })
-  ).toBeVisible()
+  await expect(page.getByRole("button", { name: "Recover session", exact: true })).toBeVisible()
   await expect(page.locator(".job-list tr")).toHaveCount(0)
   assert.equal((await query(params)).status, 401)
   checks.push("real generation fencing409 and DB-time auth expiry401 clear retained rows")
@@ -445,17 +398,11 @@ try {
   console.log(JSON.stringify({ result: "PASS", checks, sockets, frames, reads }))
 } catch (error) {
   if (page) {
-    await page
-      .screenshot({ path: `${evidence}/failure.png`, fullPage: true })
-      .catch(() => {})
+    await page.screenshot({ path: `${evidence}/failure.png`, fullPage: true }).catch(() => {})
   }
   writeFileSync(
     `${evidence}/failure-diagnostics.json`,
-    JSON.stringify(
-      { checks, network, errors, cspErrors, observations, failure: error.message },
-      null,
-      2
-    )
+    JSON.stringify({ checks, network, errors, cspErrors, observations, failure: error.message }, null, 2)
   )
   console.error(
     JSON.stringify({

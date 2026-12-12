@@ -10,8 +10,8 @@ import * as Policy from "effect-jobs/JobPolicy"
 import * as Producer from "effect-jobs/JobProducer"
 import * as Queue from "effect-jobs/JobQueue"
 import * as Testing from "effect-jobs/testing"
-import { claim, database, producerLayer, release, sqliteLayer } from "./Driver.js"
 import { delivery } from "./Delivery.js"
+import { claim, database, producerLayer, release, sqliteLayer } from "./Driver.js"
 
 const definitions = Effect.runSync(
   Effect.gen(function* () {
@@ -88,11 +88,7 @@ if (process.argv[2] === "--claim") {
     const scope = Scope.makeUnsafe()
     try {
       const db = await Effect.runPromise(database(filename).pipe(Scope.provide(scope)))
-      const insert = (
-        operationId: string,
-        payload: string,
-        policy = Policy.defaultPolicy
-      ) =>
+      const insert = (operationId: string, payload: string, policy = Policy.defaultPolicy) =>
         definitions.producer
           .enqueueStandalone({ slot: "generate", operationId, payload, policy })
           .pipe(Effect.provide(producerLayer(db)))
@@ -111,9 +107,7 @@ if (process.argv[2] === "--claim") {
       assert.deepEqual(duplicate, { _tag: "AlreadyPresent", jobId: first.jobId })
       const conflict = await Effect.runPromise(Effect.flip(insert("one", "different")))
       assert.equal(conflict._tag, "JobIntegrityConflict")
-      const incompatible = await Effect.runPromise(
-        Effect.flip(insert("two", "sales", tooShort))
-      )
+      const incompatible = await Effect.runPromise(Effect.flip(insert("two", "sales", tooShort)))
       assert.equal(incompatible._tag, "JobPolicyIncompatible")
 
       db.exec("BEGIN")
@@ -121,9 +115,7 @@ if (process.argv[2] === "--claim") {
         const rejected = await Effect.runPromise(
           Effect.gen(function* () {
             const service = yield* JobEnqueue
-            return yield* Effect.flip(
-              service.enqueueStandalone(Effect.die("must not prepare"))
-            )
+            return yield* Effect.flip(service.enqueueStandalone(Effect.die("must not prepare")))
           }).pipe(Effect.provide(producerLayer(db)))
         )
         assert.equal(rejected._tag, "JobPersistenceError")
@@ -142,23 +134,16 @@ if (process.argv[2] === "--claim") {
         WHEN NEW.operationId = 'commit-rejected'
         BEGIN INSERT INTO child VALUES (42); END;
       `)
-      const failedCommit = await Effect.runPromise(
-        Effect.flip(insert("commit-rejected", "sales"))
-      )
+      const failedCommit = await Effect.runPromise(Effect.flip(insert("commit-rejected", "sales")))
       assert.equal(failedCommit._tag, "JobPersistenceError")
       assert.equal(failedCommit.commitKnowledge, "Unknown")
       assert.equal(db.inTransaction, false)
-      assert.equal(
-        db.query("SELECT id FROM jobs WHERE operationId = 'commit-rejected'").get(),
-        null
-      )
+      assert.equal(db.query("SELECT id FROM jobs WHERE operationId = 'commit-rejected'").get(), null)
 
       const unsupported = await Effect.runPromise(
         claim(db)({
           ...request(),
-          supportedCatalog: [
-            { ...definitions.catalog, version: definitions.catalog.version + 1 }
-          ]
+          supportedCatalog: [{ ...definitions.catalog, version: definitions.catalog.version + 1 }]
         })
       )
       assert.equal(unsupported._tag, "Empty")
@@ -172,10 +157,7 @@ if (process.argv[2] === "--claim") {
       children.push(...readyFiles.map(startClaim))
       const deadline = performance.now() + 5000
       while (!readyFiles.every(existsSync)) {
-        assert(
-          performance.now() < deadline,
-          "both independent Bun processes must be ready"
-        )
+        assert(performance.now() < deadline, "both independent Bun processes must be ready")
         await Bun.sleep(5)
       }
       db.exec("BEGIN IMMEDIATE")
@@ -201,64 +183,39 @@ if (process.argv[2] === "--claim") {
         .query<{ snapshot: string }, [string]>("SELECT snapshot FROM jobs WHERE id = ?")
         .get(first.jobId)
       assert(stored)
-      const active = Schema.decodeSync(Schema.fromJsonString(Lifecycle.JobSnapshot))(
-        stored.snapshot
-      )
+      const active = Schema.decodeSync(Schema.fromJsonString(Lifecycle.JobSnapshot))(stored.snapshot)
       const afterRace = sqliteNow.get()?.now
       assert(afterRace && active.updatedAt >= beforeRace && active.updatedAt <= afterRace)
       const owner = Effect.runSync(Effect.fromResult(Lifecycle.ownershipOf(active)))
-      assert.equal(
-        active.policy.leaseDurationMillis,
-        Policy.defaultPolicy.leaseDurationMillis
-      )
-      assert.equal(
-        owner.leaseExpiresAt - active.updatedAt,
-        active.policy.leaseDurationMillis
-      )
+      assert.equal(active.policy.leaseDurationMillis, Policy.defaultPolicy.leaseDurationMillis)
+      assert.equal(owner.leaseExpiresAt - active.updatedAt, active.policy.leaseDurationMillis)
       assert.equal(Lifecycle.isOwned(active, owner, owner.leaseExpiresAt - 1), true)
       assert.equal(Lifecycle.isOwned(active, owner, owner.leaseExpiresAt), false)
-      assert.equal(
-        (await Effect.runPromise(release(db)(owner, "BeforeExecution")))._tag,
-        "Applied"
-      )
+      assert.equal((await Effect.runPromise(release(db)(owner, "BeforeExecution")))._tag, "Applied")
 
       const reclaimed = await Effect.runPromise(claim(db)(request()))
       assert.equal(reclaimed._tag, "Claimed")
       assert.equal(reclaimed.claim.snapshot.finalizedAttempts, 0)
       assert.notEqual(reclaimed.claim.ownership.leaseToken, owner.leaseToken)
-      const stale = await Effect.runPromise(
-        Effect.flip(release(db)(owner, "BeforeExecution"))
-      )
+      const stale = await Effect.runPromise(Effect.flip(release(db)(owner, "BeforeExecution")))
       assert.equal(stale._tag, "JobOwnershipLost")
       const wrongVersion = {
         ...reclaimed.claim.ownership,
         lifecycleVersion: owner.lifecycleVersion
       }
       assert.equal(
-        (
-          await Effect.runPromise(
-            Effect.flip(release(db)(wrongVersion, "BeforeExecution"))
-          )
-        )._tag,
+        (await Effect.runPromise(Effect.flip(release(db)(wrongVersion, "BeforeExecution"))))._tag,
         "JobOwnershipLost"
       )
 
-      const exact = await Effect.runPromise(
-        insert("two", "sales", policyWithReserve(250))
-      )
+      const exact = await Effect.runPromise(insert("two", "sales", policyWithReserve(250)))
       assert.equal(exact._tag, "Inserted")
       const original = request()
       const unknown = await Effect.runPromise(claim(db)(original))
-      assert.equal(
-        unknown._tag,
-        "Unknown",
-        "elapsed response time consumes the exact initial reserve"
-      )
+      assert.equal(unknown._tag, "Unknown", "elapsed response time consumes the exact initial reserve")
       assert.equal(
         db
-          .query<{ leaseToken: string }, [string]>(
-            "SELECT leaseToken FROM jobs WHERE id = ?"
-          )
+          .query<{ leaseToken: string }, [string]>("SELECT leaseToken FROM jobs WHERE id = ?")
           .get(exact.jobId)?.leaseToken,
         original.leaseToken
       )
@@ -269,9 +226,7 @@ if (process.argv[2] === "--claim") {
       Effect.scoped(
         Effect.map(
           database(filename),
-          (db) =>
-            db.query<{ count: number }, []>("SELECT count(*) AS count FROM jobs").get()
-              ?.count
+          (db) => db.query<{ count: number }, []>("SELECT count(*) AS count FROM jobs").get()?.count
         )
       )
     )

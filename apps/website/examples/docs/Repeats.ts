@@ -1,5 +1,5 @@
-import { DateTime, Duration, Effect, Schedule, Schema } from "effect"
 import * as PgClient from "@effect/sql-pg/PgClient"
+import { DateTime, Duration, Effect, Schedule, Schema } from "effect"
 import * as Job from "effect-jobs/Job"
 import * as Producer from "effect-jobs/JobProducer"
 import * as Queue from "effect-jobs/JobQueue"
@@ -36,9 +36,7 @@ export const register = (scheduler: Repeat.Service) =>
       name: "stock.refresh",
       payload: Schema.Struct({ warehouse: Schema.String })
     })
-    const stock = yield* Producer.make("stock.check").pipe(
-      Producer.withSlot("refresh", refresh, { queue })
-    )
+    const stock = yield* Producer.make("stock.check").pipe(Producer.withSlot("refresh", refresh, { queue }))
     yield* scheduler.register(
       stock,
       {

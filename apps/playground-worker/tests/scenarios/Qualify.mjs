@@ -1,22 +1,11 @@
 // Finite filesystem/process FFI for an independent packed consumer; no PG or secrets.
 import assert from "node:assert/strict"
-import {
-  freezeInputs,
-  assertFrozen,
-  mutationControls
-} from "../qualification/FrozenInputs.mjs"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync
-} from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { freezeInputs, assertFrozen, mutationControls } from "../qualification/FrozenInputs.mjs"
 
 const root = resolve(import.meta.dirname, "../../../..")
 const evidence = join(root, ".toolchain/scenarios")
@@ -35,10 +24,7 @@ try {
       writeFileSync(join(work, `${name}.log`), output)
       return output
     } catch (error) {
-      writeFileSync(
-        join(work, `${name}.log`),
-        `${error.stdout ?? ""}\n${error.stderr ?? ""}`
-      )
+      writeFileSync(join(work, `${name}.log`), `${error.stdout ?? ""}\n${error.stderr ?? ""}`)
       throw error
     }
   }
@@ -75,9 +61,7 @@ try {
   const archive = join(work, "artifact", `effect-jobs-${manifest.version}.tgz`)
   const inventory = run("inventory", "tar", ["-tzf", archive]).trim().split("\n")
   assert(!inventory.some((path) => /(?:apps|packages|node_modules)\//.test(path)))
-  for (const path of inventory.filter(
-    (path) => path.startsWith("package/dist/") && !path.endsWith("/")
-  )) {
+  for (const path of inventory.filter((path) => path.startsWith("package/dist/") && !path.endsWith("/"))) {
     assert.deepEqual(
       execFileSync("tar", ["-xOf", archive, path], { timeout: 60_000 }),
       readFileSync(join(root, path.slice(8)))
@@ -112,12 +96,7 @@ try {
       2
     )
   )
-  run(
-    "install",
-    "npm",
-    ["install", "--ignore-scripts", "--no-audit", "--no-fund"],
-    consumer
-  )
+  run("install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], consumer)
   for (const directory of [
     "src/scenarios",
     "src/providers",
@@ -125,11 +104,9 @@ try {
     "src/persistence/authority/Schema.ts",
     "tests/scenarios"
   ]) {
-    cpSync(
-      join(root, "apps/playground-worker", directory),
-      join(consumer, "app", directory),
-      { recursive: true }
-    )
+    cpSync(join(root, "apps/playground-worker", directory), join(consumer, "app", directory), {
+      recursive: true
+    })
   }
   writeFileSync(
     join(consumer, "tsconfig.json"),
@@ -155,18 +132,8 @@ try {
       2
     )
   )
-  run(
-    "strict-types",
-    "node",
-    ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"],
-    consumer
-  )
-  run(
-    "tests",
-    "node",
-    ["node_modules/vitest/vitest.mjs", "run", "app/tests/scenarios"],
-    consumer
-  )
+  run("strict-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
+  run("tests", "node", ["node_modules/vitest/vitest.mjs", "run", "app/tests/scenarios"], consumer)
   writeFileSync(
     join(consumer, "Smoke.mjs"),
     `

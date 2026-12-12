@@ -1,28 +1,14 @@
+import { RegistryProvider, useAtom } from "@effect/atom-react"
 /* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Effect 4.0.5 Atom/React API. */
 import * as stylex from "@stylexjs/stylex"
-import { styles } from "./VisualStyles.js"
-import { RegistryProvider, useAtom } from "@effect/atom-react"
 import * as Atom from "effect/reactivity/Atom"
+import { Braces, Database, Bot, Mail, FileText, ReceiptText, AppWindow } from "lucide-react"
 import { createElement, useId, useRef } from "react"
-import {
-  Braces,
-  Database,
-  Bot,
-  Mail,
-  FileText,
-  ReceiptText,
-  AppWindow
-} from "lucide-react"
-import { registerPlaybackHost } from "../illustrations/PlaybackHost.js"
 import { useVisibility } from "../illustrations/Playback.js"
+import { registerPlaybackHost } from "../illustrations/PlaybackHost.js"
 import { useGeometry, connectionMap } from "./VisualGeometry.js"
-import {
-  maximum,
-  presentation,
-  descriptions,
-  type Variant,
-  type Outcome
-} from "./VisualState.js"
+import { maximum, presentation, descriptions, type Variant, type Outcome } from "./VisualState.js"
+import { styles } from "./VisualStyles.js"
 registerPlaybackHost("job-visual")
 interface Props {
   readonly variant: Variant
@@ -48,8 +34,7 @@ function Icon(props: { readonly name: keyof typeof icons }) {
     <Component
       className={[
         "jv-icon",
-        stylex.props(styles.icon, props.name === "database" && styles.databaseIcon)
-          .className
+        stylex.props(styles.icon, props.name === "database" && styles.databaseIcon).className
       ].join(" ")}
       size={28}
       strokeWidth={1.5}
@@ -132,18 +117,13 @@ function Illustration(props: Props) {
     >
       {props.variant === "transaction" && (
         <div
-          className={["jv-modes", stylex.props(styles.modes).className]
-            .filter(Boolean)
-            .join(" ")}
+          className={["jv-modes", stylex.props(styles.modes).className].filter(Boolean).join(" ")}
           role="group"
           aria-label="Transaction outcome"
           hidden={!environment.ready}
         >
           <button
-            {...stylex.props(
-              styles.element3,
-              (playback.mode === "commit") === true && styles.modesSelected
-            )}
+            {...stylex.props(styles.element3, (playback.mode === "commit") === true && styles.modesSelected)}
             type="button"
             data-mode="commit"
             onClick={() => reset("commit")}
@@ -180,26 +160,12 @@ function Illustration(props: Props) {
           .join(" ")}
       >
         <svg
-          className={["jv-wires", stylex.props(styles.wires).className]
-            .filter(Boolean)
-            .join(" ")}
+          className={["jv-wires", stylex.props(styles.wires).className].filter(Boolean).join(" ")}
           aria-hidden="true"
         >
           <defs>
-            <marker
-              id={marker}
-              markerWidth="7"
-              markerHeight="7"
-              refX="6"
-              refY="3.5"
-              orient="auto"
-            >
-              <path
-                d="M0 0 7 3.5 0 7"
-                fill="none"
-                stroke="context-stroke"
-                strokeWidth="1"
-              />
+            <marker id={marker} markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+              <path d="M0 0 7 3.5 0 7" fill="none" stroke="context-stroke" strokeWidth="1" />
             </marker>
           </defs>
           {connections.map((connection) => {
@@ -207,16 +173,10 @@ function Illustration(props: Props) {
             return (
               <g key={connection.id}>
                 <path
-                  className={["jv-wire", stylex.props(styles.wire).className]
-                    .filter(Boolean)
-                    .join(" ")}
+                  className={["jv-wire", stylex.props(styles.wire).className].filter(Boolean).join(" ")}
                   data-connection={connection.id}
                   data-active={enabled && playback.step >= connection.at}
-                  stroke={
-                    enabled && playback.step >= connection.at
-                      ? connection.color
-                      : "#646b77"
-                  }
+                  stroke={enabled && playback.step >= connection.at ? connection.color : "#646b77"}
                   markerEnd={`url(#${marker})`}
                 />
                 <g className="jv-packet" data-packet={connection.id} opacity="0">
@@ -244,8 +204,7 @@ function Illustration(props: Props) {
             <div
               className={[
                 "jv-node jv-client jv-blue",
-                stylex.props(styles.database, view.nodes["client"] && styles.nodeSelected)
-                  .className
+                stylex.props(styles.database, view.nodes["client"] && styles.nodeSelected).className
               ]
                 .filter(Boolean)
                 .join(" ")}
@@ -260,9 +219,8 @@ function Illustration(props: Props) {
                   "jv-status",
                   stylex.props(
                     styles.status,
-                    ["201 Created", "Completed", "Sent", "Done"].includes(
-                      view.labels["response"] ?? ""
-                    ) === true && styles.checkSelected
+                    ["201 Created", "Completed", "Sent", "Done"].includes(view.labels["response"] ?? "") ===
+                      true && styles.checkSelected
                   ).className
                 ]
                   .filter(Boolean)
@@ -278,8 +236,7 @@ function Illustration(props: Props) {
             <div
               className={[
                 "jv-node jv-api jv-blue",
-                stylex.props(styles.database, view.nodes["api"] && styles.nodeSelected)
-                  .className
+                stylex.props(styles.database, view.nodes["api"] && styles.nodeSelected).className
               ]
                 .filter(Boolean)
                 .join(" ")}
@@ -293,33 +250,23 @@ function Illustration(props: Props) {
               </span>
             </div>
             <div
-              className={["jv-database", stylex.props(styles.database2).className]
-                .filter(Boolean)
-                .join(" ")}
+              className={["jv-database", stylex.props(styles.database2).className].filter(Boolean).join(" ")}
               data-node="database"
               data-active={view.nodes["database"] ?? false}
             >
               <div
-                className={["jv-db-title", stylex.props(styles.dbTitle).className]
-                  .filter(Boolean)
-                  .join(" ")}
+                className={["jv-db-title", stylex.props(styles.dbTitle).className].filter(Boolean).join(" ")}
               >
                 <Icon name="database" />
                 <strong {...stylex.props(styles.element4)}>PostgreSQL</strong>
               </div>
-              <div
-                className={["jv-table", stylex.props(styles.table).className]
-                  .filter(Boolean)
-                  .join(" ")}
-              >
+              <div className={["jv-table", stylex.props(styles.table).className].filter(Boolean).join(" ")}>
                 <span {...stylex.props(styles.table2)}>orders</span>
                 <div
                   className={[
                     "jv-row",
-                    stylex.props(
-                      styles.row,
-                      (view.nodes["order"] ?? false) === true && styles.rowSelected
-                    ).className
+                    stylex.props(styles.row, (view.nodes["order"] ?? false) === true && styles.rowSelected)
+                      .className
                   ]
                     .filter(Boolean)
                     .join(" ")}
@@ -336,9 +283,7 @@ function Illustration(props: Props) {
                     {view.labels["order"]}
                   </span>
                   <span
-                    className={["jv-check", stylex.props(styles.check).className]
-                      .filter(Boolean)
-                      .join(" ")}
+                    className={["jv-check", stylex.props(styles.check).className].filter(Boolean).join(" ")}
                     data-label="orderState"
                     data-done={["201 Created", "Completed", "Sent", "Done"].includes(
                       view.labels["orderState"] ?? ""
@@ -348,19 +293,13 @@ function Illustration(props: Props) {
                   </span>
                 </div>
               </div>
-              <div
-                className={["jv-table", stylex.props(styles.table3).className]
-                  .filter(Boolean)
-                  .join(" ")}
-              >
+              <div className={["jv-table", stylex.props(styles.table3).className].filter(Boolean).join(" ")}>
                 <span {...stylex.props(styles.table2)}>jobs</span>
                 <div
                   className={[
                     "jv-row jv-amber",
-                    stylex.props(
-                      styles.row,
-                      (view.nodes["job"] ?? false) === true && styles.rowSelected
-                    ).className
+                    stylex.props(styles.row, (view.nodes["job"] ?? false) === true && styles.rowSelected)
+                      .className
                   ]
                     .filter(Boolean)
                     .join(" ")}
@@ -448,9 +387,8 @@ function Illustration(props: Props) {
                   "jv-status",
                   stylex.props(
                     styles.status,
-                    ["201 Created", "Completed", "Sent", "Done"].includes(
-                      view.labels["emailState"] ?? ""
-                    ) === true && styles.checkSelected
+                    ["201 Created", "Completed", "Sent", "Done"].includes(view.labels["emailState"] ?? "") ===
+                      true && styles.checkSelected
                   ).className
                 ]
                   .filter(Boolean)
@@ -468,19 +406,14 @@ function Illustration(props: Props) {
         {props.variant === "transaction" && (
           <>
             <div
-              className={[
-                "jv-database jv-transaction-box",
-                stylex.props(styles.database5).className
-              ]
+              className={["jv-database jv-transaction-box", stylex.props(styles.database5).className]
                 .filter(Boolean)
                 .join(" ")}
               data-node="transaction"
               data-active={view.nodes["transaction"] ?? false}
             >
               <div
-                className={["jv-db-title", stylex.props(styles.dbTitle).className]
-                  .filter(Boolean)
-                  .join(" ")}
+                className={["jv-db-title", stylex.props(styles.dbTitle).className].filter(Boolean).join(" ")}
               >
                 <Icon name="database" />
                 <strong {...stylex.props(styles.element4)}>PostgreSQL</strong>
@@ -501,10 +434,7 @@ function Illustration(props: Props) {
                 data-result={view.result}
               >
                 <div
-                  className={[
-                    "jv-boundary-title",
-                    stylex.props(styles.boundaryTitle).className
-                  ]
+                  className={["jv-boundary-title", stylex.props(styles.boundaryTitle).className]
                     .filter(Boolean)
                     .join(" ")}
                 >
@@ -550,9 +480,7 @@ function Illustration(props: Props) {
                     {view.labels["order"]}
                   </span>
                   <span
-                    className={["jv-check", stylex.props(styles.check).className]
-                      .filter(Boolean)
-                      .join(" ")}
+                    className={["jv-check", stylex.props(styles.check).className].filter(Boolean).join(" ")}
                     data-label="orderState"
                     data-done={["201 Created", "Completed", "Sent", "Done"].includes(
                       view.labels["orderState"] ?? ""
@@ -588,9 +516,7 @@ function Illustration(props: Props) {
                     {view.labels["job"]}
                   </span>
                   <span
-                    className={["jv-check", stylex.props(styles.check).className]
-                      .filter(Boolean)
-                      .join(" ")}
+                    className={["jv-check", stylex.props(styles.check).className].filter(Boolean).join(" ")}
                     data-label="jobState"
                     data-done={["201 Created", "Completed", "Sent", "Done"].includes(
                       view.labels["jobState"] ?? ""
@@ -773,34 +699,22 @@ function Illustration(props: Props) {
         )}
       </div>
       <div
-        className={["jv-controls", stylex.props(styles.controls).className]
-          .filter(Boolean)
-          .join(" ")}
+        className={["jv-controls", stylex.props(styles.controls).className].filter(Boolean).join(" ")}
         hidden={!environment.ready}
       >
         <span
-          className={["jv-progress", stylex.props(styles.progress).className]
-            .filter(Boolean)
-            .join(" ")}
+          className={["jv-progress", stylex.props(styles.progress).className].filter(Boolean).join(" ")}
           role="status"
           aria-live="polite"
           data-label="progress"
-          data-done={["201 Created", "Completed", "Sent", "Done"].includes(
-            view.labels["progress"] ?? ""
-          )}
+          data-done={["201 Created", "Completed", "Sent", "Done"].includes(view.labels["progress"] ?? "")}
         >
           {view.labels["progress"]}
         </span>
-        <div
-          className={["jv-buttons", stylex.props(styles.modes2).className]
-            .filter(Boolean)
-            .join(" ")}
-        >
+        <div className={["jv-buttons", stylex.props(styles.modes2).className].filter(Boolean).join(" ")}>
           <button
             type="button"
-            className={["jv-step", stylex.props(styles.element7).className]
-              .filter(Boolean)
-              .join(" ")}
+            className={["jv-step", stylex.props(styles.element7).className].filter(Boolean).join(" ")}
             data-action="step"
             disabled={playback.step === maximum(props.variant)}
             onClick={step}
@@ -812,25 +726,17 @@ function Illustration(props: Props) {
           </button>
           <button
             type="button"
-            className={["jv-play", stylex.props(styles.element8).className]
-              .filter(Boolean)
-              .join(" ")}
+            className={["jv-play", stylex.props(styles.element8).className].filter(Boolean).join(" ")}
             data-action="play"
             disabled={environment.reduced}
             aria-pressed={playback.playing}
             onClick={toggle}
           >
-            {playback.playing
-              ? "Pause"
-              : playback.step === maximum(props.variant)
-                ? "Replay"
-                : "Play"}
+            {playback.playing ? "Pause" : playback.step === maximum(props.variant) ? "Replay" : "Play"}
           </button>
           <button
             type="button"
-            className={["jv-reset", stylex.props(styles.element9).className]
-              .filter(Boolean)
-              .join(" ")}
+            className={["jv-reset", stylex.props(styles.element9).className].filter(Boolean).join(" ")}
             data-action="reset"
             onClick={() => reset(playback.mode)}
             aria-label="Reset illustration"
@@ -840,11 +746,7 @@ function Illustration(props: Props) {
           </button>
         </div>
       </div>
-      <p
-        className={["jv-static", stylex.props(styles.static).className]
-          .filter(Boolean)
-          .join(" ")}
-      >
+      <p className={["jv-static", stylex.props(styles.static).className].filter(Boolean).join(" ")}>
         {props.variant === "overview"
           ? "The customer gets a response after commit, without waiting for email."
           : props.variant === "transaction"

@@ -20,8 +20,7 @@ export const ResultArtifact = Schema.Struct({
       (value) =>
         value.payloadBytes.byteLength > 0 &&
         value.semanticProjectionBytes.byteLength > 0 &&
-        value.payloadBytes.byteLength + value.semanticProjectionBytes.byteLength <=
-          maximumResultBytes
+        value.payloadBytes.byteLength + value.semanticProjectionBytes.byteLength <= maximumResultBytes
     )
   )
 )
@@ -72,9 +71,7 @@ const decodePageRequest = Schema.decodeUnknownEffect(
 )
 
 type ResultSchema = Schema.Top | undefined
-type Value<S extends ResultSchema> =
-  | NonNullable<S>["Type"]
-  | (undefined extends S ? undefined : never)
+type Value<S extends ResultSchema> = NonNullable<S>["Type"] | (undefined extends S ? undefined : never)
 type Outcome<A> = Data.TaggedEnum<{
   Completed: { readonly childJobId: JobId; readonly key: string; readonly result: A }
   Failed: {
@@ -103,9 +100,7 @@ export interface ResultsReader {
   >
 }
 
-type ResultBindings = Readonly<
-  Record<string, { readonly job: JobDefinition; readonly result?: Schema.Top }>
->
+type ResultBindings = Readonly<Record<string, { readonly job: JobDefinition; readonly result?: Schema.Top }>>
 type SchemaFor<C extends ResultBindings, K extends keyof C> = K extends keyof C
   ? "result" extends keyof C[K]
     ? Extract<C[K]["result"], ResultSchema>
@@ -159,10 +154,7 @@ export const bindResults = <const C extends ResultBindings>(
 export const makeReader = (
   read: (request: RawRequest) => Effect.Effect<RawPage, FlowResultReadError>
 ): ResultsReader => {
-  const cursors = new WeakMap<
-    object,
-    { readonly child: string; readonly ordinal: number }
-  >()
+  const cursors = new WeakMap<object, { readonly child: string; readonly ordinal: number }>()
   const page: ResultsReader["page"] = (request) =>
     Effect.gen(function* () {
       const child = request.child

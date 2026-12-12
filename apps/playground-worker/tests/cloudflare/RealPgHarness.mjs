@@ -2,9 +2,9 @@
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import { Effect } from "effect"
-import { Pool } from "pg"
 import * as Tables from "effect-jobs/PostgreSqlSchema"
 import { Miniflare, convertV4MiniflareOptions } from "miniflare"
+import { Pool } from "pg"
 import { probe } from "./RealPgProbe.mjs"
 const config = JSON.parse(readFileSync(process.env.CF_PRIVATE_CONFIG, "utf8"))
 const evidence = process.env.CF_EVIDENCE
@@ -103,9 +103,6 @@ try {
   }
   await admin.end()
   report.finishedAt = new Date().toISOString()
-  writeFileSync(
-    `${evidence}/${runtime}-receipt.json`,
-    JSON.stringify(report, null, 2) + "\n"
-  )
+  writeFileSync(`${evidence}/${runtime}-receipt.json`, JSON.stringify(report, null, 2) + "\n")
   console.log(JSON.stringify(report))
 }

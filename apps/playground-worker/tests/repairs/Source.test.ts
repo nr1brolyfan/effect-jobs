@@ -1,9 +1,9 @@
-import { definitions, runPromiseExit, runPromise } from "../scenarios/Setup.js"
-import { describe, expect, it } from "vitest"
 import { Cause, Effect, Exit, Result } from "effect"
 import * as Codec from "effect-jobs/JobPayloadCodec"
-import * as Definitions from "../../src/scenarios/Definitions.js"
+import { describe, expect, it } from "vitest"
 import * as Source from "../../src/persistence/commands/RepairSource.js"
+import * as Definitions from "../../src/scenarios/Definitions.js"
+import { definitions, runPromiseExit, runPromise } from "../scenarios/Setup.js"
 import * as Fixture from "./Fixtures.js"
 
 describe("complete immutable repair admission", () => {
@@ -11,9 +11,7 @@ describe("complete immutable repair admission", () => {
     expect(Result.getOrThrow(Source.canonicalJson({ z: 1.5, a: [true, null, -0] }))).toBe(
       '{"a":[true,null,0],"z":1.5}'
     )
-    expect(Source.canonicalJson({ b: 2, a: 1 })).toEqual(
-      Source.canonicalJson({ a: 1, b: 2 })
-    )
+    expect(Source.canonicalJson({ b: 2, a: 1 })).toEqual(Source.canonicalJson({ a: 1, b: 2 }))
   })
   it("rejects cycles, depth, size, invalid Unicode, exotic properties and containers without invoking getters", () => {
     const cycle: { self?: unknown } = {}
@@ -91,9 +89,10 @@ describe("complete immutable repair admission", () => {
     const digest = Source.digestJson(input)
     input.value = 2
     const expected = await runPromise(Source.digestJson({ value: 2 }))
-    expect(
-      await runPromise(Effect.all([digest, digest], { concurrency: "unbounded" }))
-    ).toEqual([expected, expected])
+    expect(await runPromise(Effect.all([digest, digest], { concurrency: "unbounded" }))).toEqual([
+      expected,
+      expected
+    ])
     const invalidArtifact = await runPromiseExit(Source.artifact({ format_version: 2 }))
     expect(Exit.isFailure(invalidArtifact)).toBe(true)
     const bytes = new Uint8Array([1, 2])
@@ -116,9 +115,7 @@ describe("complete immutable repair admission", () => {
       { action: "redrive" as const },
       { payload: { ...Fixture.payload, behavior: "retry-then-success" } }
     ]) {
-      expect(
-        await runPromise(Source.digestJson({ ...Fixture.command, ...delta }))
-      ).not.toBe(baseline)
+      expect(await runPromise(Source.digestJson({ ...Fixture.command, ...delta }))).not.toBe(baseline)
     }
     const identity = await runPromise(Source.producerIdentity(Fixture.command))
     expect(identity.operation).toBe("playground.repair")
@@ -138,11 +135,9 @@ describe("server source authority and validation", () => {
     ]) {
       const row = { ...Fixture.sourceRow, ...delta }
       expect(Source.knownFailure(row)).toBe(false)
-      expect(
-        Exit.isFailure(
-          await runPromise(Effect.exit(Source.investigate(row, Fixture.command)))
-        )
-      ).toBe(true)
+      expect(Exit.isFailure(await runPromise(Effect.exit(Source.investigate(row, Fixture.command))))).toBe(
+        true
+      )
     }
     expect(
       await runPromise(
@@ -160,10 +155,7 @@ describe("server source authority and validation", () => {
   it("validates replacement, fixed scope and invariants and recomputes paths", async () => {
     await runPromise(
       Effect.gen(function* () {
-        const encoded = yield* Codec.encodeJobPayload(
-          Definitions.Payload,
-          Fixture.payload
-        )
+        const encoded = yield* Codec.encodeJobPayload(Definitions.Payload, Fixture.payload)
         const row = {
           ...Fixture.sourceRow,
           format_version: 1,
@@ -187,16 +179,12 @@ describe("server source authority and validation", () => {
         ]) {
           expect(
             Exit.isFailure(
-              yield* Effect.exit(
-                Source.replacement(row, Fixture.ref, { ...Fixture.payload, ...delta })
-              )
+              yield* Effect.exit(Source.replacement(row, Fixture.ref, { ...Fixture.payload, ...delta }))
             )
           ).toBe(true)
         }
         const corrupt = { ...row, projection: new TextEncoder().encode("{}") }
-        expect(
-          (yield* Source.replacement(corrupt, Fixture.ref, Fixture.payload)).changes
-        ).toBeNull()
+        expect((yield* Source.replacement(corrupt, Fixture.ref, Fixture.payload)).changes).toBeNull()
         expect(
           Exit.isFailure(
             yield* Effect.exit(

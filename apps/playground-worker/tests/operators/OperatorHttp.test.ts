@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest"
-import { Effect, Layer } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { Operators } from "@effect-jobs/playground-contracts/Operators"
 import { Scenarios } from "@effect-jobs/playground-contracts/Services"
+import { Effect, Layer } from "effect"
+import { describe, expect, it } from "vitest"
 import * as Http from "../../src/server/commands/HttpCommands.js"
 
 const origin = "https://playground.example"
@@ -54,9 +54,7 @@ const setup = () => {
     })
   const run = (req: Request, operation: Http.Operation = "operator") =>
     Effect.runPromise(
-      Http.handle({ sandbox: Fixtures.sandbox }, req, operation, origin).pipe(
-        Effect.provide(layer)
-      )
+      Http.handle({ sandbox: Fixtures.sandbox }, req, operation, origin).pipe(Effect.provide(layer))
     )
   return { calls, request, run }
 }
@@ -115,9 +113,7 @@ describe("private operator transport after credential/CSRF admission", () => {
     expect(await rejected.json()).toEqual({ code: "invalid-request" })
     expect(calls).toEqual([])
 
-    const accepted = await run(
-      new Request(request(command), { method: "POST", body: atLimit })
-    )
+    const accepted = await run(new Request(request(command), { method: "POST", body: atLimit }))
     expect(accepted.status).toBe(200)
     expect(await accepted.json()).toMatchObject({
       _tag: "Rejected",

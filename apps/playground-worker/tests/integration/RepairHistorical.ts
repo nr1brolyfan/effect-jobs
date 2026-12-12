@@ -1,15 +1,15 @@
-import * as Definitions from "../../src/scenarios/Definitions.js"
-import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 // Qualification FFI: exact historical source produces receipts/state; fresh config only.
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
 import { randomBytes } from "node:crypto"
-import { Effect, Redacted, Schema } from "effect"
+import { readFileSync, writeFileSync } from "node:fs"
 import * as Pg from "@effect/sql-pg/PgClient"
+import { Effect, Redacted, Schema } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
 import { SqlClient } from "effect/sql/SqlClient"
 import * as Migrations from "../../src/persistence/MigrationRegistry.js"
+import * as Definitions from "../../src/scenarios/Definitions.js"
 import * as Qualification from "../repairs/PostgreSqlQualification.js"
+import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 
 class HistoricalPopulationFailure extends Schema.TaggedError<HistoricalPopulationFailure>()(
   "HistoricalPopulationFailure",
@@ -139,16 +139,10 @@ try {
             )
             const expected = original.get(key)!
             assert.ok(expected)
-            const retained = Object.fromEntries(
-              Object.keys(expected).map((key) => [key, row[key]])
-            )
+            const retained = Object.fromEntries(Object.keys(expected).map((key) => [key, row[key]]))
             if (name === "associations") {
               const relations = { ...(retained.relations as Record<string, unknown>) }
-              assert.ok(
-                ["demo-tenant-a", "demo-tenant-b"].includes(
-                  String(relations.syntheticTenant)
-                )
-              )
+              assert.ok(["demo-tenant-a", "demo-tenant-b"].includes(String(relations.syntheticTenant)))
               delete relations.syntheticTenant
               retained.relations = relations
             }
@@ -162,10 +156,9 @@ try {
           original_source_job_id: string
           source_job_id: string
           redrive_kind: string
-        }>(
-          `SELECT original_source_job_id,source_job_id,redrive_kind FROM ${table("jobs")} WHERE id=$1`,
-          [populated.resultJobId]
-        )
+        }>(`SELECT original_source_job_id,source_job_id,redrive_kind FROM ${table("jobs")} WHERE id=$1`, [
+          populated.resultJobId
+        ])
         assert.deepEqual(child, {
           original_source_job_id: populated.sourceJobId,
           source_job_id: populated.sourceJobId,
@@ -173,9 +166,7 @@ try {
         })
         const [problem] = yield* client.unsafe<{
           problem: { rootJobId: string; state: string; outcomeKnowledge: string }
-        }>(`SELECT problem FROM ${table("job_problems")} WHERE root_job_id=$1`, [
-          populated.sourceJobId
-        ])
+        }>(`SELECT problem FROM ${table("job_problems")} WHERE root_job_id=$1`, [populated.sourceJobId])
         assert.equal(problem!.problem.rootJobId, populated.sourceJobId)
         assert.equal(problem!.problem.state, "InProgress")
         assert.equal(problem!.problem.outcomeKnowledge, "Unknown")
@@ -186,16 +177,13 @@ try {
         report.stage = "historical scoped source deletion and no child cascade"
         yield* client.withTransaction(
           Effect.gen(function* () {
-            yield* client.unsafe(
-              `DELETE FROM ${table("provider_ledger")} WHERE job_id=$1`,
-              [populated.sourceJobId]
-            )
+            yield* client.unsafe(`DELETE FROM ${table("provider_ledger")} WHERE job_id=$1`, [
+              populated.sourceJobId
+            ])
             yield* client.unsafe(`DELETE FROM ${table("associations")} WHERE job_id=$1`, [
               populated.sourceJobId
             ])
-            yield* client.unsafe(`DELETE FROM ${table("jobs")} WHERE id=$1`, [
-              populated.sourceJobId
-            ])
+            yield* client.unsafe(`DELETE FROM ${table("jobs")} WHERE id=$1`, [populated.sourceJobId])
           })
         )
         const [edge] = yield* client.unsafe<Record<string, unknown>>(
@@ -212,31 +200,27 @@ try {
         const [retained] = yield* client.unsafe<{
           source_job_id: string | null
           original_source_job_id: string
-        }>(
-          `SELECT source_job_id,original_source_job_id FROM ${table("jobs")} WHERE id=$1`,
-          [populated.resultJobId]
-        )
+        }>(`SELECT source_job_id,original_source_job_id FROM ${table("jobs")} WHERE id=$1`, [
+          populated.resultJobId
+        ])
         assert.equal(retained!.source_job_id, null)
         assert.equal(retained!.original_source_job_id, populated.sourceJobId)
         assert.equal(
-          (yield* client.unsafe(
-            `SELECT job_id FROM ${table("job_payloads")} WHERE job_id=$1`,
-            [populated.sourceJobId]
-          )).length,
+          (yield* client.unsafe(`SELECT job_id FROM ${table("job_payloads")} WHERE job_id=$1`, [
+            populated.sourceJobId
+          ])).length,
           0
         )
         assert.equal(
-          (yield* client.unsafe(
-            `SELECT job_id FROM ${table("job_payloads")} WHERE job_id=$1`,
-            [populated.resultJobId]
-          )).length,
+          (yield* client.unsafe(`SELECT job_id FROM ${table("job_payloads")} WHERE job_id=$1`, [
+            populated.resultJobId
+          ])).length,
           1
         )
         assert.deepEqual(
-          yield* client.unsafe(
-            `SELECT receipt FROM ${table("command_receipts")} WHERE request_id=$1`,
-            [populated.requestId]
-          ),
+          yield* client.unsafe(`SELECT receipt FROM ${table("command_receipts")} WHERE request_id=$1`, [
+            populated.requestId
+          ]),
           receiptBefore
         )
         report.checks.push(
@@ -250,9 +234,6 @@ try {
   report.failureClass = error instanceof Error ? error.name : "Unknown"
   process.exitCode = 1
 } finally {
-  writeFileSync(
-    `${directory}/historical-receipt.json`,
-    JSON.stringify(report, null, 2) + "\n"
-  )
+  writeFileSync(`${directory}/historical-receipt.json`, JSON.stringify(report, null, 2) + "\n")
   console.log(JSON.stringify(report))
 }

@@ -1,10 +1,10 @@
 /** Prototype: identify a route before leasing, and return the same evidence on reconciliation. */
 import { Effect, Metric, Result, Schema } from "effect"
+import { ChildName, childOperation } from "../../internal/flow/Plan.js"
 import { JobId } from "../../JobId.js"
 import { JobAddress } from "../../JobIdentity.js"
 import { EpochMillis } from "../../JobPolicy.js"
 import { JobStoreProtocolError, type ClaimedJob } from "../../JobStore.js"
-import { ChildName, childOperation } from "../../internal/flow/Plan.js"
 import type { TransactionQuery } from "../PostgreSqlTransaction.js"
 import { matchesChildIdentity, type FlowRelations } from "./FlowSchema.js"
 import { Integer } from "./Rows.js"
@@ -62,15 +62,10 @@ const decodeRows = <S extends Schema.Top>(row: S) => {
     onExcessProperty: "error"
   })
   return (rows: unknown) =>
-    decode(rows).pipe(
-      Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-artifact" }))
-    )
+    decode(rows).pipe(Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-artifact" })))
 }
 const decodeExpired = decodeRows(
-  Schema.Union([
-    Expired,
-    Schema.Struct({ id: Schema.Null, mixed_route_key: Schema.Null })
-  ])
+  Schema.Union([Expired, Schema.Struct({ id: Schema.Null, mixed_route_key: Schema.Null })])
 )
 const repairSignals = Metric.counter("effect_jobs_mixed_expiry_repair_total", {
   incremental: true
@@ -146,12 +141,7 @@ export const makeMixedRouting = (
     matches,
     projection: `,CASE WHEN ${matches} THEN route.value END AS mixed_route`,
     keysFor,
-    selectCandidate: (
-      query: TransactionQuery,
-      queue: string,
-      keys: string,
-      skipped: ReadonlyArray<string>
-    ) =>
+    selectCandidate: (query: TransactionQuery, queue: string, keys: string, skipped: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         // The materialized single ID drives LockRows. Keep the candidate on a
         // lock miss, and sample the clock only after the locked row is returned.
@@ -199,13 +189,7 @@ export const makeMixedRouting = (
         )
         return { candidate, lockedAt, row }
       }),
-    expired: (
-      query: TransactionQuery,
-      queue: string,
-      cutoff: number,
-      limit: number,
-      keys: string
-    ) =>
+    expired: (query: TransactionQuery, queue: string, cutoff: number, limit: number, keys: string) =>
       query
         .query(
           `WITH candidates AS MATERIALIZED (
@@ -246,10 +230,7 @@ export const makeMixedRouting = (
         ),
     attach: (claim: ClaimedJob, raw: unknown) =>
       Result.flatMap(
-        Result.mapError(
-          decodeRoute(raw),
-          () => new JobStoreProtocolError({ reason: "invalid-artifact" })
-        ),
+        Result.mapError(decodeRoute(raw), () => new JobStoreProtocolError({ reason: "invalid-artifact" })),
         (route) =>
           installed.get(route.catalog.queue)?.has(routeKey(route))
             ? Result.succeed({ ...claim, [RouteId]: route })

@@ -1,9 +1,9 @@
 import { Cause, Context, Effect, Exit, Layer, Schema, SchemaGetter } from "effect"
 import { describe, expect, it } from "vitest"
+import { encryptionBoundary } from "../../../src/internal/codec/EncryptedBoundary.js"
 import * as Job from "../../../src/Job.js"
 import * as Payload from "../../../src/JobPayload.js"
 import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec.js"
-import { encryptionBoundary } from "../../../src/internal/codec/EncryptedBoundary.js"
 
 const Envelope = Schema.Struct({ ciphertext: Schema.String, fingerprint: Schema.String })
 const codec: Payload.EncryptionCodec<string, typeof Envelope> = {
@@ -102,9 +102,7 @@ describe("lazy encrypted schema setup", () => {
   it("finishes link registration before success and preserves it through annotations and fields", () => {
     const encrypted = Effect.runSync(Payload.encrypted({ schema: Schema.String, codec }))
     expect(encryptionBoundary(encrypted.ast)).toBe("registered")
-    expect(encryptionBoundary(encrypted.annotate({ title: "copy" }).ast)).toBe(
-      "registered"
-    )
+    expect(encryptionBoundary(encrypted.annotate({ title: "copy" }).ast)).toBe("registered")
     expect(encryptionBoundary(encrypted.pipe(Schema.optionalKey).ast)).toBe("registered")
     for (const schema of [
       encrypted,
@@ -119,9 +117,7 @@ describe("lazy encrypted schema setup", () => {
   })
 
   it("keeps the registered domain encoding links when replaying an optional encrypted field", async () => {
-    const encrypted = Effect.runSync(
-      Payload.encrypted({ schema: Schema.FiniteFromString, codec })
-    )
+    const encrypted = Effect.runSync(Payload.encrypted({ schema: Schema.FiniteFromString, codec }))
     const payload = Schema.Struct({ value: encrypted.pipe(Schema.optionalKey) })
     const stored = await Effect.runPromise(encodeJobPayload(payload, { value: 42 }))
     expect(new TextDecoder().decode(stored.semanticProjectionBytes)).toBe(
@@ -134,9 +130,7 @@ describe("lazy encrypted schema setup", () => {
 
   it("uses only the fingerprint of a root-checked encrypted envelope", async () => {
     const checkedEnvelope = Envelope.check(
-      Schema.makeFilter((value: typeof Envelope.Type) =>
-        value.ciphertext.startsWith("sealed-")
-      )
+      Schema.makeFilter((value: typeof Envelope.Type) => value.ciphertext.startsWith("sealed-"))
     )
     let seals = 0
     let opens = 0
@@ -145,8 +139,7 @@ describe("lazy encrypted schema setup", () => {
         schema: Schema.String,
         codec: {
           envelope: checkedEnvelope,
-          seal: () =>
-            Effect.succeed({ ciphertext: `sealed-${++seals}`, fingerprint: "stable" }),
+          seal: () => Effect.succeed({ ciphertext: `sealed-${++seals}`, fingerprint: "stable" }),
           open: () => {
             opens++
             return Effect.succeed("fixture")
@@ -164,13 +157,9 @@ describe("lazy encrypted schema setup", () => {
     expect(await Effect.runPromise(decodeJobPayload(encrypted, replay))).toBe("fixture")
     const invalid = {
       ...replay,
-      payloadBytes: new TextEncoder().encode(
-        '{"ciphertext":"invalid","fingerprint":"stable"}'
-      )
+      payloadBytes: new TextEncoder().encode('{"ciphertext":"invalid","fingerprint":"stable"}')
     }
-    expect(
-      await Effect.runPromise(Effect.flip(decodeJobPayload(encrypted, invalid)))
-    ).toMatchObject({
+    expect(await Effect.runPromise(Effect.flip(decodeJobPayload(encrypted, invalid)))).toMatchObject({
       _tag: "JobPayloadCodecError",
       reason: "invalid-schema"
     })
@@ -258,10 +247,7 @@ describe("lazy encrypted schema setup", () => {
         })
       })
     ],
-    [
-      "required undefined field",
-      Schema.Struct({ fingerprint: Schema.String, value: Schema.Undefined })
-    ]
+    ["required undefined field", Schema.Struct({ fingerprint: Schema.String, value: Schema.Undefined })]
   ] as const)("rejects an envelope with %s during lazy setup", (_label, envelope) => {
     expectSetupFailure(failedSetup(Schema.String, envelope), "invalid-envelope")
   })
@@ -322,9 +308,7 @@ describe("lazy encrypted schema setup", () => {
   })
 
   it("constructs without key lookup and leaves services to encoding and decoding", async () => {
-    class Keys extends Context.Service<Keys, { readonly prefix: string }>()(
-      "setup/Keys"
-    ) {}
+    class Keys extends Context.Service<Keys, { readonly prefix: string }>()("setup/Keys") {}
     let operations = 0
     const configured = {
       envelope: Envelope,
@@ -339,22 +323,16 @@ describe("lazy encrypted schema setup", () => {
           return value.ciphertext.slice(keys.prefix.length)
         })
     }
-    const encrypted = Effect.runSync(
-      Payload.encrypted({ schema: Schema.String, codec: configured })
-    )
+    const encrypted = Effect.runSync(Payload.encrypted({ schema: Schema.String, codec: configured }))
     expect(operations).toBe(0)
     const keys = Layer.succeed(Keys, { prefix: "sealed:" })
-    const artifact = await Effect.runPromise(
-      encodeJobPayload(encrypted, "domain").pipe(Effect.provide(keys))
-    )
+    const artifact = await Effect.runPromise(encodeJobPayload(encrypted, "domain").pipe(Effect.provide(keys)))
     expect(new TextDecoder().decode(artifact.payloadBytes)).toBe(
       '{"ciphertext":"sealed:domain","fingerprint":"stable"}'
     )
-    expect(
-      await Effect.runPromise(
-        decodeJobPayload(encrypted, artifact).pipe(Effect.provide(keys))
-      )
-    ).toBe("domain")
+    expect(await Effect.runPromise(decodeJobPayload(encrypted, artifact).pipe(Effect.provide(keys)))).toBe(
+      "domain"
+    )
     expect(operations).toBe(2)
   })
 })

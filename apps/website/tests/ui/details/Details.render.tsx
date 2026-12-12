@@ -1,15 +1,15 @@
 import "../../../../playground/src/styles/Jobs.css"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 /* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Atom API is pinned to Effect 4.0.0. */
 // Isolated frozen-contract fixture; NOT a shared runtime DTO or API response.
 import { RegistryContext, useAtomValue } from "@effect/atom-react"
-import { useEffect, useLayoutEffect, useState } from "react"
-import { createRoot } from "react-dom/client"
 import { Effect, Schema, Scope } from "effect"
+import { JobId } from "effect-jobs/JobId"
 import * as Atom from "effect/reactivity/Atom"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
-import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
-import { JobId } from "effect-jobs/JobId"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { useEffect, useLayoutEffect, useState } from "react"
+import { createRoot } from "react-dom/client"
 import { JobDetailsDrawer } from "../../../../playground/src/features/jobs/details/JobDetailsDrawer.js"
 import { JobDetailsPage } from "../../../../playground/src/features/jobs/details/JobDetailsPage.js"
 import * as Navigation from "../../../../playground/src/features/jobs/details/Navigation.js"
@@ -167,8 +167,7 @@ function Fixture() {
       : {
           detail: detail(jobId),
           now: Fixtures.detail.job.updatedAt,
-          onClose: () =>
-            route._tag === "Detail" ? nav.close() : registry.set(selected, null),
+          onClose: () => (route._tag === "Detail" ? nav.close() : registry.set(selected, null)),
           onOpenFull: () => nav.openFull(jobId),
           onRelated: nav.related,
           payloadSlot: <VolatilePayload />,

@@ -25,8 +25,7 @@ export type BoundHandler = (
 Schema decoding requirements of every contract in the group.
 
 ```ts title="Type declaration"
-export type DecodingServices<D extends Definitions> =
-  D[keyof D]["payload"]["DecodingServices"]
+export type DecodingServices<D extends Definitions> = D[keyof D]["payload"]["DecodingServices"]
 ```
 
 ## Definitions
@@ -42,25 +41,15 @@ export type Definitions = Readonly<Record<string, JobDefinition>>
 Immutable builder. A union alias cannot prove that every possible member ran.
 
 ```ts title="Type declaration"
-export interface HandlerBuilder<
-  D extends Definitions,
-  Remaining extends keyof D,
-  R = never
-> {
+export interface HandlerBuilder<D extends Definitions, Remaining extends keyof D, R = never> {
   readonly [BuilderTypeId]: {
     readonly remaining: Remaining
     readonly services: R
   }
   readonly handle: <const K extends Remaining & string, Requirements>(
     alias: K,
-    handler: (
-      input: HandlerInput<D[K]["payload"]["Type"]>
-    ) => Effect.Effect<void, JobFailure, Requirements>
-  ) => HandlerBuilder<
-    D,
-    SingleKey<K> extends never ? Remaining : Exclude<Remaining, K>,
-    R | Requirements
-  >
+    handler: (input: HandlerInput<D[K]["payload"]["Type"]>) => Effect.Effect<void, JobFailure, Requirements>
+  ) => HandlerBuilder<D, SingleKey<K> extends never ? Remaining : Exclude<Remaining, K>, R | Requirements>
 }
 ```
 
@@ -146,8 +135,7 @@ declare const InvalidJobGroup_base: new <A extends Record<string, any> = {}>(
 } & Readonly<A>
 
 export declare class InvalidJobGroup extends InvalidJobGroup_base<{
-  readonly reason:
-    "invalid-name" | "empty-group" | "invalid-definition" | "duplicate-contract"
+  readonly reason: "invalid-name" | "empty-group" | "invalid-definition" | "duplicate-contract"
   readonly alias?: string
 }> {}
 ```

@@ -1,11 +1,11 @@
-import { definitions, runPromise } from "../scenarios/Setup.js"
-import { describe, expect, it } from "vitest"
+import * as Crypto from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
 import { Effect, Exit, Schema } from "effect"
 import * as Codec from "effect-jobs/JobPayloadCodec"
-import * as Crypto from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
+import { describe, expect, it } from "vitest"
+import * as Diff from "../../../playground/src/features/jobs/repair/PayloadDiff.js"
 import * as Source from "../../src/persistence/commands/RepairSource.js"
 import * as Projection from "../../src/server/read/JobDetailsProjection.js"
-import * as Diff from "../../../playground/src/features/jobs/repair/PayloadDiff.js"
+import { definitions, runPromise } from "../scenarios/Setup.js"
 import * as Fixture from "./Fixtures.js"
 
 describe("authenticated synthetic document correction", () => {
@@ -18,10 +18,7 @@ describe("authenticated synthetic document correction", () => {
           note: "before"
         }
         const original = { ...Fixture.payload, document }
-        const artifact = yield* Codec.encodeJobPayload(
-          definitions.SyntheticExportPayload,
-          original
-        )
+        const artifact = yield* Codec.encodeJobPayload(definitions.SyntheticExportPayload, original)
         const bytes = new Uint8Array(artifact.payloadBytes)
         const row = {
           ...Fixture.sourceRow,
@@ -38,9 +35,7 @@ describe("authenticated synthetic document correction", () => {
           behavior: "success" as const,
           document: { ...document, note: "after" }
         }
-        const wire = yield* Schema.encodeEffect(definitions.SyntheticExportPayload)(
-          changed
-        )
+        const wire = yield* Schema.encodeEffect(definitions.SyntheticExportPayload)(changed)
         const prepared = yield* Source.replacement(row, Fixture.ref, wire)
         expect(prepared._tag).toBe("Synthetic")
         expect(prepared.payload).toEqual(changed)
@@ -58,9 +53,7 @@ describe("authenticated synthetic document correction", () => {
             ...wire,
             document: {
               ...wire.document,
-              ciphertext: wire.document.ciphertext.map((byte, i) =>
-                i === 0 ? byte ^ 1 : byte
-              )
+              ciphertext: wire.document.ciphertext.map((byte, i) => (i === 0 ? byte ^ 1 : byte))
             }
           },
           { ...wire, document: { ...wire.document, fingerprint: "0".repeat(64) } },
@@ -68,20 +61,15 @@ describe("authenticated synthetic document correction", () => {
           { ...wire, tenant: "demo-tenant-b" },
           { ...wire, policy: {} }
         ]) {
-          expect(
-            Exit.isFailure(
-              yield* Effect.exit(Source.replacement(row, Fixture.ref, invalid))
-            )
-          ).toBe(true)
+          expect(Exit.isFailure(yield* Effect.exit(Source.replacement(row, Fixture.ref, invalid)))).toBe(true)
         }
-        const mismatched = yield* Schema.encodeEffect(definitions.SyntheticExportPayload)(
-          { ...changed, document: { ...document, tenant: "demo-tenant-b" } }
+        const mismatched = yield* Schema.encodeEffect(definitions.SyntheticExportPayload)({
+          ...changed,
+          document: { ...document, tenant: "demo-tenant-b" }
+        })
+        expect(Exit.isFailure(yield* Effect.exit(Source.replacement(row, Fixture.ref, mismatched)))).toBe(
+          true
         )
-        expect(
-          Exit.isFailure(
-            yield* Effect.exit(Source.replacement(row, Fixture.ref, mismatched))
-          )
-        ).toBe(true)
         expect(
           Exit.isFailure(
             yield* Effect.exit(
@@ -107,8 +95,7 @@ describe("authenticated synthetic document correction", () => {
         expect(view._tag).toBe("Available")
         expect(JSON.stringify(view)).not.toContain('"note"')
         expect(
-          Projection.eligibility(detail, detail.problem, view, definitions)
-            .correctedRedrive.enabled
+          Projection.eligibility(detail, detail.problem, view, definitions).correctedRedrive.enabled
         ).toBe(true)
         expect(
           Projection.eligibility(
@@ -141,17 +128,11 @@ describe("authenticated synthetic document correction", () => {
             document: { ...document, tenant: "demo-tenant-b" }
           }
         ]) {
-          expect(Diff.parseReplacement(full, JSON.stringify(bad), document).valid).toBe(
-            false
-          )
+          expect(Diff.parseReplacement(full, JSON.stringify(bad), document).valid).toBe(false)
         }
         expect(
-          Projection.eligibility(
-            { job: { ...detail.job, state: "Active" } },
-            null,
-            view,
-            definitions
-          ).correctedRedrive.enabled
+          Projection.eligibility({ job: { ...detail.job, state: "Active" } }, null, view, definitions)
+            .correctedRedrive.enabled
         ).toBe(false)
       })
     )

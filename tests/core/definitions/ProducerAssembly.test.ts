@@ -1,14 +1,14 @@
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
+import { withJoinedTransaction } from "../../../src/internal/JobTransaction.js"
 import * as Job from "../../../src/Job.js"
+import { EnqueueResult, type PreparedJob } from "../../../src/JobContract.js"
+import { JobEnqueue } from "../../../src/JobEnqueue.js"
+import { JobId } from "../../../src/JobId.js"
+import { JobDeclarationError } from "../../../src/JobIdentity.js"
+import * as Policy from "../../../src/JobPolicy.js"
 import * as Producer from "../../../src/JobProducer.js"
 import * as Queue from "../../../src/JobQueue.js"
-import * as Policy from "../../../src/JobPolicy.js"
-import { JobDeclarationError } from "../../../src/JobIdentity.js"
-import { JobEnqueue } from "../../../src/JobEnqueue.js"
-import { EnqueueResult, type PreparedJob } from "../../../src/JobContract.js"
-import { JobId } from "../../../src/JobId.js"
-import { withJoinedTransaction } from "../../../src/internal/JobTransaction.js"
 
 const queue = Effect.runSync(Queue.make("emails"))
 const job = Effect.runSync(Job.make({ name: "email.send", payload: Schema.String }))
@@ -17,15 +17,9 @@ const jobId = Schema.decodeSync(JobId)("assembly-result")
 describe("immutable pipeable producer assembly", () => {
   it("permits empty declarations and branches without changing earlier producers", () => {
     const empty = Effect.runSync(Producer.make("campaign.deliver"))
-    const emails = Effect.runSync(
-      Effect.succeed(empty).pipe(Producer.withSlot("email", job, { queue }))
-    )
-    const both = Effect.runSync(
-      Effect.succeed(emails).pipe(Producer.withSlot("audit", job, { queue }))
-    )
-    const alternative = Effect.runSync(
-      Effect.succeed(empty).pipe(Producer.withSlot("sms", job, { queue }))
-    )
+    const emails = Effect.runSync(Effect.succeed(empty).pipe(Producer.withSlot("email", job, { queue })))
+    const both = Effect.runSync(Effect.succeed(emails).pipe(Producer.withSlot("audit", job, { queue })))
+    const alternative = Effect.runSync(Effect.succeed(empty).pipe(Producer.withSlot("sms", job, { queue })))
     expect(empty.operation).toBe("campaign.deliver")
     expect(Object.keys(empty.slots)).toEqual([])
     expect(Object.keys(emails.slots)).toEqual(["email"])
@@ -106,9 +100,7 @@ describe("immutable pipeable producer assembly", () => {
   it.each(["", "Bad", "a!", "a".repeat(129)])("rejects declaration name %j", (name) => {
     expect(() => Effect.runSync(Producer.make(name))).toThrow(JobDeclarationError)
     expect(() =>
-      Effect.runSync(
-        Producer.make("valid").pipe(Producer.withSlot(name as "email", job, { queue }))
-      )
+      Effect.runSync(Producer.make("valid").pipe(Producer.withSlot(name as "email", job, { queue })))
     ).toThrow(JobDeclarationError)
   })
 
@@ -147,9 +139,9 @@ describe("immutable pipeable producer assembly", () => {
   })
 
   it("does not expose a compatibility record constructor", () => {
-    expect(() =>
-      Effect.runSync(Producer.make({ operation: "valid", slots: {} } as never))
-    ).toThrow(JobDeclarationError)
+    expect(() => Effect.runSync(Producer.make({ operation: "valid", slots: {} } as never))).toThrow(
+      JobDeclarationError
+    )
   })
 
   it("rejects runtime enqueue on an empty declaration on all three paths", async () => {
@@ -167,9 +159,7 @@ describe("immutable pipeable producer assembly", () => {
     })
     const effects = [
       empty.enqueue(input).pipe(Effect.provideService(JobEnqueue, enqueueService)),
-      empty
-        .enqueueStandalone(input)
-        .pipe(Effect.provideService(JobEnqueue, enqueueService)),
+      empty.enqueueStandalone(input).pipe(Effect.provideService(JobEnqueue, enqueueService)),
       withJoinedTransaction(insert, (tx) => empty.enqueueInTransaction(tx, input))
     ]
     for (const effect of effects) {

@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers"
 import { Effect } from "effect"
-import { probe } from "./Probe.mjs"
 import { WakeUnavailable } from "../../src/cloudflare/WakeCycle.js"
+import { probe } from "./Probe.mjs"
 export class Probe extends DurableObject {
   async fetch() {
     return this.ctx.blockConcurrencyWhile(async () => {

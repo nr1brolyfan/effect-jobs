@@ -1,11 +1,11 @@
 import "../../../../playground/src/styles/Jobs.css"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { Effect } from "effect"
 import { useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { JobDetailsDrawer } from "../../../../playground/src/features/jobs/details/JobDetailsDrawer.js"
-import { Effect } from "effect"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import * as FixtureClient from "../../../../playground/tests/fixtures/FixtureClient.js"
 import * as Mount from "../../../../playground/src/features/jobs/Mount.js"
+import * as FixtureClient from "../../../../playground/tests/fixtures/FixtureClient.js"
 // Browser-test FFI: synthetic reads exercise the actual Dashboard/Runtime wiring.
 // No HTTP/PG fixture qualification, credentials, or mutations are claimed here.
 
@@ -23,9 +23,7 @@ const mountDashboard = () => {
               const release = () =>
                 resolve({
                   ...Fixtures.detail,
-                  job: FixtureClient.page.items.find(
-                    (job) => job.jobId === request.jobId
-                  )!
+                  job: FixtureClient.page.items.find((job) => job.jobId === request.jobId)!
                 })
               if (hold) {
                 releases.push(release)
@@ -38,8 +36,7 @@ const mountDashboard = () => {
     { ...Fixtures.sandbox, expiresAt: Date.now() + 600_000 },
     { demo: true, poll: false }
   )
-  const focusEvents: Array<{ tag: string; jobId: string | null; text: string | null }> =
-    []
+  const focusEvents: Array<{ tag: string; jobId: string | null; text: string | null }> = []
   document.addEventListener("focusin", (event) => {
     const target = event.target
     if (target instanceof HTMLElement) {
@@ -87,11 +84,7 @@ function IsolatedDrawer() {
     <main>
       <button data-jobs-focus-fallback="">Jobs list</button>
       {visible && (
-        <button
-          key={revision}
-          data-job-id={Fixtures.detail.job.jobId}
-          onClick={() => setOpen(true)}
-        >
+        <button key={revision} data-job-id={Fixtures.detail.job.jobId} onClick={() => setOpen(true)}>
           Inspect synthetic job
         </button>
       )}

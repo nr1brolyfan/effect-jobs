@@ -1,15 +1,15 @@
 /** Portable declarations for versioned fan-out/join contracts. */
 import { Data, Effect, Schema } from "effect"
+import { prepareProjection } from "./internal/codec/ProtectedProjection.js"
+import { install } from "./internal/flow/Handlers.js"
+import type { InstalledHandlers as Installed } from "./internal/flow/Handlers.js"
+import { ChildName, maximumChildren } from "./internal/flow/Plan.js"
+import type { BoundResults } from "./internal/flow/Results.js"
 import type { JobDefinition } from "./Job.js"
 import { JobName, JobVersion, QueueName } from "./JobIdentity.js"
 import { defaultPolicy, JobPolicy } from "./JobPolicy.js"
 import * as Queue from "./JobQueue.js"
 import type { JobQueue } from "./JobQueue.js"
-import { prepareProjection } from "./internal/codec/ProtectedProjection.js"
-import { ChildName, maximumChildren } from "./internal/flow/Plan.js"
-import type { BoundResults } from "./internal/flow/Results.js"
-import { install } from "./internal/flow/Handlers.js"
-import type { InstalledHandlers as Installed } from "./internal/flow/Handlers.js"
 
 /** Fixed child routes, with an optional result Schema for each child contract.
  * @category models
@@ -140,33 +140,23 @@ export const make = <
         if (child.job.name === config.name && child.job.version === version) {
           return yield* new InvalidFlowDefinition({ reason: "nested-flow", alias })
         }
-        const versions =
-          jobResults.get(child.job.name) ?? new Map<number, Schema.Top | undefined>()
-        if (
-          versions.has(child.job.version) &&
-          versions.get(child.job.version) !== child.result
-        ) {
+        const versions = jobResults.get(child.job.name) ?? new Map<number, Schema.Top | undefined>()
+        if (versions.has(child.job.version) && versions.get(child.job.version) !== child.result) {
           return yield* new InvalidFlowDefinition({ reason: "conflicting-result", alias })
         }
         versions.set(child.job.version, child.result)
         jobResults.set(child.job.name, versions)
         yield* prepareProjection(child.job.payload).pipe(
-          Effect.mapError(
-            () => new InvalidFlowDefinition({ reason: "unsupported-schema", alias })
-          )
+          Effect.mapError(() => new InvalidFlowDefinition({ reason: "unsupported-schema", alias }))
         )
         if (child.result !== undefined) {
           yield* prepareProjection(child.result).pipe(
-            Effect.mapError(
-              () => new InvalidFlowDefinition({ reason: "unsupported-schema", alias })
-            )
+            Effect.mapError(() => new InvalidFlowDefinition({ reason: "unsupported-schema", alias }))
           )
         }
         const policy = child.policy ?? defaultPolicy
         const queue = yield* Queue.make(child.queue.name).pipe(
-          Effect.mapError(
-            () => new InvalidFlowDefinition({ reason: "invalid-declaration", alias })
-          )
+          Effect.mapError(() => new InvalidFlowDefinition({ reason: "invalid-declaration", alias }))
         )
         return [
           alias,

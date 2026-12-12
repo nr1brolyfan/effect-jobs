@@ -1,9 +1,4 @@
-export type JobState =
-  | "Awaiting request"
-  | "Pending"
-  | "Active"
-  | "RetryScheduled"
-  | "Completed"
+export type JobState = "Awaiting request" | "Pending" | "Active" | "RetryScheduled" | "Completed"
 export const frames = [
   ["Pending", "Awaiting request", "Awaiting request", "Awaiting request"],
   ["Active:0", "Pending", "Awaiting request", "Awaiting request"],
@@ -19,8 +14,7 @@ export const frames = [
   ["Completed", "Completed", "Completed", "Completed"]
 ] as const
 export const explanations = {
-  "Awaiting request":
-    "The next synthetic request has not arrived. No job has been enqueued.",
+  "Awaiting request": "The next synthetic request has not arrived. No job has been enqueued.",
   Pending: "The job is persisted. A free worker slot can claim it when it is due.",
   Active:
     "A worker is executing the handler. The worker owns durable finalization; the handler does not acknowledge its own job.",

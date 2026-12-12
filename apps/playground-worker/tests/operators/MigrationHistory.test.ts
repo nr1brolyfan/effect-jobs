@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { migrations } from "../../src/persistence/MigrationRegistry.js"
 import * as OperatorSchema from "../../src/persistence/commands/OperatorSchema.js"
+import { migrations } from "../../src/persistence/MigrationRegistry.js"
 
 describe("immutable historical playground migration bytes", () => {
   it("retains exact v1/v2/v3 checksums across independently named schemas", () => {

@@ -1,19 +1,16 @@
 // Foreground tooling owns the collector PID, synthetic metric store and all children.
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
+import { mkdirSync, openSync, closeSync, readFileSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { createRequire } from "node:module"
-import { mkdirSync, openSync, closeSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 
 const output = resolve(process.env.OBS_OUTPUT ?? ".toolchain/observability/export")
 mkdirSync(output, { recursive: true })
-const service =
-  process.env.MOTEL_PACKAGE ??
-  "/home/pc/.bun/install/global/node_modules/@kitlangton/motel"
+const service = process.env.MOTEL_PACKAGE ?? "/home/pc/.bun/install/global/node_modules/@kitlangton/motel"
 assert.equal(
-  createRequire(resolve(service, "package.json"))(resolve(service, "package.json"))
-    .version,
+  createRequire(resolve(service, "package.json"))(resolve(service, "package.json")).version,
   "0.2.0"
 )
 const reserved = createServer()
@@ -31,9 +28,7 @@ const metricServer = createServer(async (request, response) => {
     metrics.push(JSON.parse(Buffer.concat(chunks).toString("utf8")))
     response.writeHead(200, { "content-type": "application/json" }).end("{}")
   } else if (request.url === "/query") {
-    response
-      .writeHead(200, { "content-type": "application/json" })
-      .end(JSON.stringify(metrics))
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(metrics))
   } else {
     response.writeHead(404).end()
   }
@@ -53,9 +48,7 @@ const child = spawn("bun", [resolve(service, "src/server.ts")], {
   stdio: ["ignore", log, log]
 })
 closeSync(log)
-const completion = new Promise((ok) =>
-  child.once("exit", (code, signal) => ok({ code, signal }))
-)
+const completion = new Promise((ok) => child.once("exit", (code, signal) => ok({ code, signal })))
 const receipt = {
   pid: child.pid,
   base,
@@ -97,14 +90,10 @@ try {
     assert.equal(code, 0, `${runtime} consumer`)
     assert.ok(JSON.parse(readFileSync(target)).captures.length >= 3)
     const sustainedTarget = resolve(output, `${runtime}-sustained.json`)
-    const sustained = spawn(
-      runtime,
-      ["tests/qualification/observability/Sustained.mjs"],
-      {
-        env: { ...process.env, OBS_RECEIPT: sustainedTarget },
-        stdio: "inherit"
-      }
-    )
+    const sustained = spawn(runtime, ["tests/qualification/observability/Sustained.mjs"], {
+      env: { ...process.env, OBS_RECEIPT: sustainedTarget },
+      stdio: "inherit"
+    })
     const sustainedTimer = setTimeout(() => sustained.kill("SIGTERM"), 20000)
     const sustainedCode = await new Promise((ok) => sustained.once("exit", ok))
     clearTimeout(sustainedTimer)
@@ -112,24 +101,18 @@ try {
     assert.equal(JSON.parse(readFileSync(sustainedTarget)).cases.length, 2)
   }
   const spans = await json(`${base}/api/spans/search?service=jobs-synthetic`)
-  const logs = await json(
-    `${base}/api/logs/search?service=jobs-synthetic&attr.debug.session=observability`
-  )
+  const logs = await json(`${base}/api/logs/search?service=jobs-synthetic&attr.debug.session=observability`)
   const storedMetrics = await json(`${metricBase}/query`)
   writeFileSync(
     resolve(output, "queried.json"),
     JSON.stringify({ spans, logs, metrics: storedMetrics }, null, 2)
   )
   const spanText = JSON.stringify(spans)
-  assert.ok(
-    spanText.includes("sql.transaction") && spanText.includes("application.positive")
-  )
+  assert.ok(spanText.includes("sql.transaction") && spanText.includes("application.positive"))
   assert.ok(JSON.stringify(logs).includes("synthetic query control"))
   assert.ok(JSON.stringify(storedMetrics).includes("effect_jobs_operation_total"))
   assert.ok(
-    !JSON.stringify({ spans, logs, metrics: storedMetrics }).includes(
-      "SYNTHETIC_NATIVE_CONTROL_CANARY"
-    )
+    !JSON.stringify({ spans, logs, metrics: storedMetrics }).includes("SYNTHETIC_NATIVE_CONTROL_CANARY")
   )
   receipt.storedQuery = "PASS"
   receipt.status = "PASS"

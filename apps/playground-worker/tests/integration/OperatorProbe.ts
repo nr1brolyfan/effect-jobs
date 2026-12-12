@@ -1,25 +1,25 @@
-import * as OperatorAuthority from "../../src/persistence/authority/PostgreSqlOperatorTransactions.js"
-import * as OperatorPersistence from "../../src/persistence/commands/OperatorPersistence.js"
-import { OperatorTransactions } from "../../src/persistence/commands/OperatorTransactions.js"
-import { CommandTransactionFailure } from "../../src/persistence/commands/Transactions.js"
-import { definitions as eventDefinitions } from "../scenarios/Setup.js"
-// Qualification fixtures use public lifecycle ports; application SQL only owns associations.
-// @effect-diagnostics unstableApiUsage:off
-import { Duration, Effect, Redacted, Schema } from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
-import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
-import { FailureCode } from "effect-jobs/FailureCode"
-import * as Policy from "effect-jobs/JobPolicy"
-import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import type {
   JobOperatorCommand,
   JobOperatorReceiptRequest
 } from "@effect-jobs/playground-contracts/Operators"
-import { Application } from "../../src/server/Services.js"
-import * as Event from "../../src/execution/Event.js"
-import * as Plan from "../../src/scenarios/Plan.js"
-import * as Definitions from "../../src/scenarios/Definitions.js"
+import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+// Qualification fixtures use public lifecycle ports; application SQL only owns associations.
+// @effect-diagnostics unstableApiUsage:off
+import { Duration, Effect, Redacted, Schema } from "effect"
+import { FailureCode } from "effect-jobs/FailureCode"
+import * as Policy from "effect-jobs/JobPolicy"
 import * as Retry from "effect-jobs/JobRetryPolicy"
+import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
+import { SqlClient } from "effect/sql/SqlClient"
+import * as Event from "../../src/execution/Event.js"
+import * as OperatorAuthority from "../../src/persistence/authority/PostgreSqlOperatorTransactions.js"
+import * as OperatorPersistence from "../../src/persistence/commands/OperatorPersistence.js"
+import { OperatorTransactions } from "../../src/persistence/commands/OperatorTransactions.js"
+import { CommandTransactionFailure } from "../../src/persistence/commands/Transactions.js"
+import * as Definitions from "../../src/scenarios/Definitions.js"
+import * as Plan from "../../src/scenarios/Plan.js"
+import { Application } from "../../src/server/Services.js"
+import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 export const seed = (
   config: Event.Config,
   ref: SandboxRef,
@@ -53,10 +53,11 @@ export const seed = (
             ...job!,
             policy: yield* Policy.make({ retry: Retry.fixed(Duration.seconds(600)) })
           })
-          yield* sql.unsafe(
-            `INSERT INTO "${config.schema}".associations VALUES ($1,$2,$3,'{}'::jsonb)`,
-            [ref.sandboxId, ref.generation, result.jobId]
-          )
+          yield* sql.unsafe(`INSERT INTO "${config.schema}".associations VALUES ($1,$2,$3,'{}'::jsonb)`, [
+            ref.sandboxId,
+            ref.generation,
+            result.jobId
+          ])
           yield* sql.unsafe(
             `UPDATE "${config.schema}".sandboxes SET retained_jobs=retained_jobs+1 WHERE sandbox_id=$1`,
             [ref.sandboxId]
@@ -99,48 +100,30 @@ export const seed = (
     }),
     eventDefinitions
   )
-export const execute = (
-  config: Event.Config,
-  credential: string,
-  command: JobOperatorCommand
-) =>
+export const execute = (config: Event.Config, credential: string, command: JobOperatorCommand) =>
   Event.run(
     config,
     Effect.void,
     Effect.gen(function* () {
       const app = yield* Application
-      return yield* app.execute(
-        yield* app.authenticate(Redacted.make(credential)),
-        command
-      )
+      return yield* app.execute(yield* app.authenticate(Redacted.make(credential)), command)
     }),
     eventDefinitions
   )
-export const lookup = (
-  config: Event.Config,
-  credential: string,
-  request: JobOperatorReceiptRequest
-) =>
+export const lookup = (config: Event.Config, credential: string, request: JobOperatorReceiptRequest) =>
   Event.run(
     config,
     Effect.void,
     Effect.gen(function* () {
       const app = yield* Application
-      return yield* app.receipt(
-        yield* app.authenticate(Redacted.make(credential)),
-        request
-      )
+      return yield* app.receipt(yield* app.authenticate(Redacted.make(credential)), request)
     }),
     eventDefinitions
   )
 
 // Synthetic lost owning COMMIT response after the real native transaction resolves.
 // This tests reconciliation, not a network/server-crash guarantee.
-export const lostCommit = (
-  config: Event.Config,
-  credential: string,
-  command: JobOperatorCommand
-) =>
+export const lostCommit = (config: Event.Config, credential: string, command: JobOperatorCommand) =>
   Event.run(
     config,
     Effect.void,
@@ -156,9 +139,7 @@ export const lostCommit = (
               .owned(access, command, body)
               .pipe(
                 Effect.flatMap(() =>
-                  Effect.fail(
-                    new CommandTransactionFailure({ commitKnowledge: "Unknown" })
-                  )
+                  Effect.fail(new CommandTransactionFailure({ commitKnowledge: "Unknown" }))
                 )
               )
         })

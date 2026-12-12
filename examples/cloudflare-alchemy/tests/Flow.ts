@@ -2,7 +2,6 @@
 // Test-only flow on its own PostgreSQL mapping. The DO stores only the wake.
 import { DurableObjectState } from "@alchemy.run/cloudflare/Workers/DurableObjectState"
 import { Clock, Duration, Effect, Schema, type Redacted } from "effect"
-import * as Reactivity from "effect/reactivity/Reactivity"
 import * as Job from "effect-jobs/Job"
 import { JobFailures } from "effect-jobs/JobFailure"
 import * as JobFlow from "effect-jobs/JobFlow"
@@ -10,6 +9,7 @@ import * as Queue from "effect-jobs/JobQueue"
 import * as Flow from "effect-jobs/PostgreSqlFlow"
 import * as Native from "effect-jobs/PostgreSqlNative"
 import { PostgreSqlApplication } from "effect-jobs/PostgreSqlTransaction"
+import * as Reactivity from "effect/reactivity/Reactivity"
 import * as PostgresClient from "../src/PostgresClient.js"
 import { makeWake } from "../src/Wake.js"
 
@@ -60,9 +60,7 @@ export const makeFlowProbe = (
           ),
         children: {
           double: (input) =>
-            record("child", input.context.jobId, input.payload).pipe(
-              Effect.as(input.payload * 2)
-            )
+            record("child", input.context.jobId, input.payload).pipe(Effect.as(input.payload * 2))
         },
         collect: (input, results) =>
           Effect.gen(function* () {
@@ -89,8 +87,7 @@ export const makeFlowProbe = (
           const limits = { maxJobs: 2, recoveryLimit: 2 }
           // Children first: the initial alarm publishes the plan, then yields with
           // both children still pending. The next alarm can drain both queues.
-          const childResult =
-            scenario === "restart" ? yield* worker.drain(children, limits) : undefined
+          const childResult = scenario === "restart" ? yield* worker.drain(children, limits) : undefined
           const parentResult = yield* worker.drain(parents, limits)
           const result =
             childResult?._tag === "Backoff" ||

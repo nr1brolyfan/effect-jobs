@@ -2,24 +2,12 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync
-} from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import {
-  freezeInputs,
-  assertFrozen,
-  mutationControls
-} from "../qualification/FrozenInputs.mjs"
+import { freezeInputs, assertFrozen, mutationControls } from "../qualification/FrozenInputs.mjs"
 const root = resolve(import.meta.dirname, "../../../..")
-const evidence =
-  process.env.EXECUTOR_EVIDENCE ?? join(root, ".toolchain/executor-evidence")
+const evidence = process.env.EXECUTOR_EVIDENCE ?? join(root, ".toolchain/executor-evidence")
 mkdirSync(evidence, { recursive: true })
 const inputPaths = [
   "apps/playground-worker/src",
@@ -53,10 +41,7 @@ try {
       writeFileSync(join(evidence, `${label}.log`), output)
       return output
     } catch (error) {
-      writeFileSync(
-        join(evidence, `${label}.log`),
-        String(error.stdout ?? "") + String(error.stderr ?? "")
-      )
+      writeFileSync(join(evidence, `${label}.log`), String(error.stdout ?? "") + String(error.stderr ?? ""))
       throw new Error(label + " failed; see sanitized build log")
     }
   }
@@ -66,15 +51,10 @@ try {
   const inventory = run("inventory", "tar", ["-tzf", archive]).trim().split("\n")
   assert(
     !inventory.some(
-      (path) =>
-        path.includes("/apps/") ||
-        path.includes("/packages/") ||
-        path.includes("/node_modules/")
+      (path) => path.includes("/apps/") || path.includes("/packages/") || path.includes("/node_modules/")
     )
   )
-  for (const path of inventory.filter(
-    (path) => path.startsWith("package/dist/") && !path.endsWith("/")
-  )) {
+  for (const path of inventory.filter((path) => path.startsWith("package/dist/") && !path.endsWith("/"))) {
     assert.deepEqual(
       execFileSync("tar", ["-xOf", archive, path], { timeout: 60000 }),
       readFileSync(join(root, path.slice(8)))
@@ -85,9 +65,7 @@ try {
     recursive: true,
     filter: (path) => !path.includes("node_modules") && !path.includes("qualification")
   })
-  const contract = JSON.parse(
-    readFileSync(join(consumer, "contracts/package.json"), "utf8")
-  )
+  const contract = JSON.parse(readFileSync(join(consumer, "contracts/package.json"), "utf8"))
   contract.dependencies["effect-jobs"] = `file:${archive}`
   writeFileSync(join(consumer, "contracts/package.json"), JSON.stringify(contract))
   writeFileSync(
@@ -108,12 +86,7 @@ try {
       }
     })
   )
-  run(
-    "consumer-install",
-    "npm",
-    ["install", "--ignore-scripts", "--no-audit", "--no-fund"],
-    consumer
-  )
+  run("consumer-install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], consumer)
   // Copy actual transitive application modules with their original relative topology.
   for (const path of [
     "apps/playground-worker/src",
@@ -128,19 +101,14 @@ try {
       join(
         root,
         "apps/playground-worker/tests/execution",
-        name === "Probe.mjs" && process.env.EXECUTOR_FOCUSED === "1"
-          ? "AffectedProbe.mjs"
-          : name
+        name === "Probe.mjs" && process.env.EXECUTOR_FOCUSED === "1" ? "AffectedProbe.mjs" : name
       ),
       join(consumer, name)
     )
     const target = join(consumer, name)
     writeFileSync(
       target,
-      readFileSync(target, "utf8").replaceAll(
-        "../../src/",
-        "./dist/playground-worker/src/"
-      )
+      readFileSync(target, "utf8").replaceAll("../../src/", "./dist/playground-worker/src/")
     )
   }
   writeFileSync(
@@ -174,12 +142,7 @@ try {
       ]
     })
   )
-  run(
-    "strict-types",
-    "node",
-    ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"],
-    consumer
-  )
+  run("strict-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
   run(
     "worker-bundle",
     "node_modules/.bin/esbuild",
@@ -197,10 +160,10 @@ try {
   for (const name of ["RealPgProbe.mjs", "RealPgWorker.mjs", "RealPgHarness.mjs"]) {
     writeFileSync(
       join(consumer, name),
-      readFileSync(
-        join(root, "apps/playground-worker/tests/cloudflare", name),
-        "utf8"
-      ).replaceAll("../../src/", "./dist/playground-worker/src/")
+      readFileSync(join(root, "apps/playground-worker/tests/cloudflare", name), "utf8").replaceAll(
+        "../../src/",
+        "./dist/playground-worker/src/"
+      )
     )
   }
   run(
@@ -233,12 +196,7 @@ try {
         realPgWorkerSha256: hash(join(consumer, "RealPgWorker.js")),
         node: process.version,
         bun: run("bun-version", "bun", ["--version"]).trim(),
-        workerd: run(
-          "workerd-version",
-          "node_modules/.bin/workerd",
-          ["--version"],
-          consumer
-        ).trim()
+        workerd: run("workerd-version", "node_modules/.bin/workerd", ["--version"], consumer).trim()
       },
       null,
       2
@@ -247,9 +205,6 @@ try {
   console.log(JSON.stringify({ consumer, prepared: true }))
 } catch (error) {
   rmSync(consumer, { recursive: true, force: true })
-  writeFileSync(
-    join(evidence, "prepare-cleanup.json"),
-    JSON.stringify({ consumer, removed: true })
-  )
+  writeFileSync(join(evidence, "prepare-cleanup.json"), JSON.stringify({ consumer, removed: true }))
   throw error
 }

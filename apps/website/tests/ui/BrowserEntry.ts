@@ -1,10 +1,10 @@
 import "../../../playground/src/styles/Jobs.css"
-import { Effect } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Effect } from "effect"
 import { JobsClient, type Client } from "../../../playground/src/features/jobs/Adapter.js"
-import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
 import * as Mount from "../../../playground/src/features/jobs/Mount.js"
+import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
 
 // Browser-test harness only. Commands below return scripted test observations,
 // never durable execution. The production registrar must not import this module.
@@ -63,31 +63,22 @@ const client: Client = {
       })
     }
     const items = Array.from({ length: 43 }, (_, index) => {
-      const state = (["Pending", "Active", "Completed", "Dead", "Isolated"] as const)[
-        index % 5
-      ]!
+      const state = (["Pending", "Active", "Completed", "Dead", "Isolated"] as const)[index % 5]!
       return {
         ...FixtureClient.page.items[0]!,
-        jobId:
-          `demo-job-${String(index + 1).padStart(2, "0")}` as typeof Fixtures.detail.job.jobId,
+        jobId: `demo-job-${String(index + 1).padStart(2, "0")}` as typeof Fixtures.detail.job.jobId,
         state: updated && index === 20 ? ("Completed" as const) : state,
         finalizedAttempts: updated && index === 20 ? 1 : state === "Pending" ? 0 : 1,
         completedAt:
-          state === "Completed" || state === "Dead" || (updated && index === 20)
-            ? 1_700_000_001_000
-            : null,
-        lifecycleVersion:
-          FixtureClient.page.items[0]!.lifecycleVersion +
-          (updated && index === 20 ? 1 : 0)
+          state === "Completed" || state === "Dead" || (updated && index === 20) ? 1_700_000_001_000 : null,
+        lifecycleVersion: FixtureClient.page.items[0]!.lifecycleVersion + (updated && index === 20 ? 1 : 0)
       }
     })
     const filtered = items.filter(
       (job) => request.filters.state === undefined || request.filters.state === job.state
     )
     const start =
-      request.cursor === undefined
-        ? 0
-        : filtered.findIndex((job) => job.jobId === request.cursor) + 1
+      request.cursor === undefined ? 0 : filtered.findIndex((job) => job.jobId === request.cursor) + 1
     const visible = filtered.slice(start, start + request.limit)
     return Effect.succeed({
       ...FixtureClient.page,
@@ -138,10 +129,7 @@ const browserTest = {
   mode: (next: typeof mode) => {
     mode = next
   },
-  reconcile: () =>
-    Effect.runPromise(
-      mounted.runtime.refresh.pipe(Effect.provideService(JobsClient, client))
-    ),
+  reconcile: () => Effect.runPromise(mounted.runtime.refresh.pipe(Effect.provideService(JobsClient, client))),
   next: () => mounted.runtime.run(mounted.runtime.next),
   generation: () => {
     ++generation

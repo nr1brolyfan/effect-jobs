@@ -1,18 +1,14 @@
-import { test } from "vitest"
 import assert from "node:assert/strict"
 import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises"
-import { pathToFileURL } from "node:url"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
+import { test } from "vitest"
 import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.js"
-import {
-  extractRegion,
-  extractExample
-} from "../../src/components/docs/ExtractExample.js"
+import { extractRegion, extractExample } from "../../src/components/docs/ExtractExample.js"
 
 test("source regions fail closed for absent, duplicate, reversed or unclosed markers", () => {
-  const source =
-    "before\n// #region handler\nchecked source\n// #endregion handler\nafter"
+  const source = "before\n// #region handler\nchecked source\n// #endregion handler\nafter"
   assert.equal(extractRegion(source, "handler"), "checked source")
   assert.equal(extractRegion(source), source)
   for (const input of [
@@ -61,14 +57,8 @@ test("static serving keeps dashboard policy, reserves APIs and serves docs with 
     assert.equal(request("/demo.html").status, 404)
     assert.equal(request("/missing").status, 404)
     assert.equal(await request("/demo").text(), "Read only")
-    assert.match(
-      request("/Client.js").headers.get("Content-Security-Policy") ?? "",
-      /script-src 'self'/
-    )
-    assert.match(
-      request("/docs").headers.get("Content-Security-Policy") ?? "",
-      /object-src 'none'/
-    )
+    assert.match(request("/Client.js").headers.get("Content-Security-Policy") ?? "", /script-src 'self'/)
+    assert.match(request("/docs").headers.get("Content-Security-Policy") ?? "", /object-src 'none'/)
     assert.equal(request("/.env").status, 404)
   } finally {
     await rm(directory, { recursive: true, force: true })
@@ -86,10 +76,7 @@ test("source extraction uses the configured root after bundling and rejects trav
     await writeFile(join(directory, "Private.ts"), "private")
     await symlink(join(directory, "Private.ts"), join(directory, "examples/Escape.ts"))
     const root = pathToFileURL(join(directory, "examples/"))
-    assert.equal(
-      await extractExample("Checked.ts", "ready", root),
-      "export const ready = true"
-    )
+    assert.equal(await extractExample("Checked.ts", "ready", root), "export const ready = true")
     await assert.rejects(extractExample("../Private.ts", undefined, root), /escapes/)
     await assert.rejects(extractExample("Escape.ts", undefined, root), /escapes/)
     await assert.rejects(extractExample("Checked.ts", "missing", root), /marker pair/)

@@ -1,22 +1,19 @@
-// @effect-diagnostics unstableApiUsage:off
-import { describe, expect, it } from "vitest"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { liveLimits } from "@effect-jobs/playground-contracts/LiveProtocol"
+import { limits } from "@effect-jobs/playground-contracts/Sandbox"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import { Cause, Effect, Exit } from "effect"
 import * as HttpResponse from "effect/http/HttpServerResponse"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import { limits } from "@effect-jobs/playground-contracts/Sandbox"
-import { liveLimits } from "@effect-jobs/playground-contracts/LiveProtocol"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+// @effect-diagnostics unstableApiUsage:off
+import { describe, expect, it } from "vitest"
 import { controls, setupLive } from "./NativeLiveUnit.js"
 
 const now = 1_800_000_000_000
 const ref = Fixtures.sandbox.ref
-const setup = (options: Omit<Parameters<typeof setupLive>[0], "now"> = {}) =>
-  setupLive({ ...options, now })
+const setup = (options: Omit<Parameters<typeof setupLive>[0], "now"> = {}) => setupLive({ ...options, now })
 type Probe = Awaited<ReturnType<typeof setup>>
 const ack = (probe: Probe, sequence: number) =>
-  probe.run(
-    probe.object.webSocketMessage(probe.socket, JSON.stringify({ kind: "ack", sequence }))
-  )
+  probe.run(probe.object.webSocketMessage(probe.socket, JSON.stringify({ kind: "ack", sequence })))
 const request = (path = "/api/changes", origin = "https://example.test") =>
   new Request(`https://example.test${path}`, {
     headers: { Origin: origin, Upgrade: "websocket", Cookie: "__Host-playground=unit" }
@@ -29,10 +26,7 @@ const failures = [
   {
     channel: "mixed",
     effect: Effect.failCause(
-      Cause.combine(
-        Cause.fail(new PlaygroundError({ code: "sandbox-expired" })),
-        Cause.die(canary)
-      )
+      Cause.combine(Cause.fail(new PlaygroundError({ code: "sandbox-expired" })), Cause.die(canary))
     )
   }
 ]
@@ -41,9 +35,7 @@ const holdAuthority = () => {
   const entered = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
   return {
-    effect: Effect.sync(() => entered.resolve()).pipe(
-      Effect.andThen(Effect.promise(() => release.promise))
-    ),
+    effect: Effect.sync(() => entered.resolve()).pipe(Effect.andThen(Effect.promise(() => release.promise))),
     entered: entered.promise,
     release: release.resolve
   }
@@ -68,14 +60,10 @@ describe("hibernating live authority", () => {
   it("uses the demo readiness path and refuses a foreign Origin before authority", async () => {
     const probe = await setup({ viewers: false })
     expect(
-      Effect.runSync(
-        await probe.fetch(request("/api/demo/changes", "https://foreign.test"))
-      ).status
+      Effect.runSync(await probe.fetch(request("/api/demo/changes", "https://foreign.test"))).status
     ).toBe(400)
     expect(controls.authorizations).toBe(0)
-    const response = HttpResponse.toWeb(
-      Effect.runSync(await probe.fetch(request("/api/demo/changes")))
-    )
+    const response = HttpResponse.toWeb(Effect.runSync(await probe.fetch(request("/api/demo/changes"))))
     expect(controls.authorizations).toBe(1)
     expect(response.status).toBe(503)
     expect(await response.json()).toEqual({ code: "unavailable" })
@@ -92,15 +80,12 @@ describe("hibernating live authority", () => {
     expect(response.status).toBe(503)
     expect(await response.json()).toEqual({ code: "unavailable" })
 
-    for (const cause of [
-      Cause.interrupt(41),
-      Cause.combine(Cause.interrupt(42), Cause.die(canary))
-    ]) {
+    for (const cause of [Cause.interrupt(41), Cause.combine(Cause.interrupt(42), Cause.die(canary))]) {
       controls.admission = Effect.failCause(cause)
       const exit = await probe.fetch(request())
-      expect(
-        Exit.isFailure(exit) && exit.cause.reasons.map((reason) => reason._tag)
-      ).toEqual(cause.reasons.map((reason) => reason._tag))
+      expect(Exit.isFailure(exit) && exit.cause.reasons.map((reason) => reason._tag)).toEqual(
+        cause.reasons.map((reason) => reason._tag)
+      )
       expect(Exit.isFailure(exit) && exit.cause.reasons[0]).toEqual(cause.reasons[0])
       expect(JSON.stringify(exit)).not.toContain(canary)
     }
@@ -127,29 +112,26 @@ describe("hibernating live authority", () => {
     expect(probe.messages).toEqual([])
   })
 
-  it.each(failures)(
-    "keeps viewers and dirty work on a $channel recheck failure",
-    async (failure) => {
-      const probe = await setup({ alarm: now })
-      controls.recheck = failure.effect
-      expect(Exit.isSuccess(await probe.alarmPass())).toBe(true)
-      expect(probe.storage.get("dirty")).toBe(true)
-      expect(probe.messages).toEqual([])
-      expect(probe.closeCalls).toEqual([])
-      expect(probe.alarm()).toBe(now + limits.reconciliationMillis)
-      expect(probe.warnings).toEqual([["Sandbox live authority check unavailable"]])
-      controls.recheck = undefined
-      await probe.advance(limits.reconciliationMillis)
-      expect(Exit.isSuccess(await probe.alarmPass())).toBe(true)
-      expect(JSON.parse(probe.messages[0]!)).toEqual({
-        kind: "invalidate",
-        sandbox: ref,
-        reason: "jobs-changed",
-        sequence: 2
-      })
-      expect(probe.storage.get("dirty")).toBe(false)
-    }
-  )
+  it.each(failures)("keeps viewers and dirty work on a $channel recheck failure", async (failure) => {
+    const probe = await setup({ alarm: now })
+    controls.recheck = failure.effect
+    expect(Exit.isSuccess(await probe.alarmPass())).toBe(true)
+    expect(probe.storage.get("dirty")).toBe(true)
+    expect(probe.messages).toEqual([])
+    expect(probe.closeCalls).toEqual([])
+    expect(probe.alarm()).toBe(now + limits.reconciliationMillis)
+    expect(probe.warnings).toEqual([["Sandbox live authority check unavailable"]])
+    controls.recheck = undefined
+    await probe.advance(limits.reconciliationMillis)
+    expect(Exit.isSuccess(await probe.alarmPass())).toBe(true)
+    expect(JSON.parse(probe.messages[0]!)).toEqual({
+      kind: "invalidate",
+      sandbox: ref,
+      reason: "jobs-changed",
+      sequence: 2
+    })
+    expect(probe.storage.get("dirty")).toBe(false)
+  })
 
   it.each([
     ["pure", Cause.interrupt(41), []],
@@ -158,22 +140,19 @@ describe("hibernating live authority", () => {
       Cause.combine(Cause.interrupt(41), Cause.die(canary)),
       [[{ event: "playground.wake.failed", outcome: "mixed-interruption" }]]
     ]
-  ] as const)(
-    "keeps dirty state and durable progress on %s interruption",
-    async (_kind, cause, warnings) => {
-      const probe = await setup({ alarm: now })
-      controls.recheck = Effect.failCause(cause)
-      const exit = await probe.alarmPass()
-      expect(
-        Exit.isFailure(exit) && exit.cause.reasons.map((reason) => reason._tag)
-      ).toEqual(cause.reasons.map((reason) => reason._tag))
-      expect(JSON.stringify(exit)).not.toContain(canary)
-      expect(probe.storage.has("live:completed")).toBe(false)
-      expect(probe.storage.get("dirty")).toBe(true)
-      expect(probe.closeCalls).toEqual([])
-      expect(probe.warnings).toEqual(warnings)
-    }
-  )
+  ] as const)("keeps dirty state and durable progress on %s interruption", async (_kind, cause, warnings) => {
+    const probe = await setup({ alarm: now })
+    controls.recheck = Effect.failCause(cause)
+    const exit = await probe.alarmPass()
+    expect(Exit.isFailure(exit) && exit.cause.reasons.map((reason) => reason._tag)).toEqual(
+      cause.reasons.map((reason) => reason._tag)
+    )
+    expect(JSON.stringify(exit)).not.toContain(canary)
+    expect(probe.storage.has("live:completed")).toBe(false)
+    expect(probe.storage.get("dirty")).toBe(true)
+    expect(probe.closeCalls).toEqual([])
+    expect(probe.warnings).toEqual(warnings)
+  })
 
   it("keeps the existing viewer on timeout, then uses local expiry even without authority", async () => {
     const probe = await setup({ alarm: now, expiresAt: now + 3_000 })
@@ -234,9 +213,7 @@ describe("hibernating live ACK and close", () => {
   it("coalesces matching commits without postponing an earlier alarm or accepting a foreign generation", async () => {
     const probe = await setup({ alarm: now + 100 })
     await probe.run(probe.object.notifyCommitted(ref))
-    await probe.run(
-      probe.object.notifyCommitted({ ...ref, generation: ref.generation + 1 })
-    )
+    await probe.run(probe.object.notifyCommitted({ ...ref, generation: ref.generation + 1 }))
     expect(probe.events).toEqual(["dirty:true"])
     expect(probe.alarm()).toBe(now + 100)
   })
@@ -264,19 +241,16 @@ describe("hibernating live ACK and close", () => {
     }
   )
 
-  it.each([-1, 0, 1])(
-    "classifies a matching ACK at deadline %+dms before alarm dispatch",
-    async (offset) => {
-      const probe = await setup({
-        alarm: now + 100,
-        pending: true,
-        sentAt: now - liveLimits.ackMillis - offset
-      })
-      await ack(probe, 1)
-      expect(probe.closes).toEqual(offset < 0 ? [] : [4008])
-      expect(probe.attachment()).toMatchObject({ sequence: 1, pending: offset >= 0 })
-    }
-  )
+  it.each([-1, 0, 1])("classifies a matching ACK at deadline %+dms before alarm dispatch", async (offset) => {
+    const probe = await setup({
+      alarm: now + 100,
+      pending: true,
+      sentAt: now - liveLimits.ackMillis - offset
+    })
+    await ack(probe, 1)
+    expect(probe.closes).toEqual(offset < 0 ? [] : [4008])
+    expect(probe.attachment()).toMatchObject({ sequence: 1, pending: offset >= 0 })
+  })
 
   it("resamples time after a suspended recheck and fences an ACK queued behind the alarm", async () => {
     const probe = await setup({
@@ -367,9 +341,7 @@ describe("hibernating live ACK and close", () => {
   it("fixture rejects sends after local close and records only one close frame", async () => {
     const probe = await setup()
     await probe.run(probe.socket.close(4008, "unit"))
-    await expect(probe.run(probe.socket.send("must not be delivered"))).rejects.toThrow(
-      TypeError
-    )
+    await expect(probe.run(probe.socket.send("must not be delivered"))).rejects.toThrow(TypeError)
     await probe.run(probe.socket.close(4003, "unit"))
     expect(probe.closeCalls).toEqual([4008, 4003])
     expect(probe.closes).toEqual([4008])

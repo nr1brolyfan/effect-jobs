@@ -161,9 +161,7 @@ export class JobPolicyIncompatible extends Data.TaggedError("JobPolicyIncompatib
   readonly reserveMillis?: number
   readonly requiredMillis?: number
 }> {
-  constructor(
-    details: { readonly reserveMillis?: number; readonly requiredMillis?: number } = {}
-  ) {
+  constructor(details: { readonly reserveMillis?: number; readonly requiredMillis?: number } = {}) {
     super(details)
   }
 }

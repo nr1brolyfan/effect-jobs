@@ -1,7 +1,7 @@
-import { expect, test } from "vitest"
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core"
-import * as Storage from "../../../src/postgresql/PostgreSqlSchema.js"
+import { expect, test } from "vitest"
 import { makeJobTables } from "../../../src/postgresql/PostgreSqlDrizzleSchema.js"
+import * as Storage from "../../../src/postgresql/PostgreSqlSchema.js"
 
 test.each([
   {},
@@ -29,14 +29,10 @@ test.each([
   expect(additive).not.toContain("CASCADE")
   expect(additive).not.toContain("UPDATE")
   const dialect = new PgDialect()
-  const checks = config.checks.filter((c) =>
-    /_(lineage|edge_kind|edge_id|edge_live)$/.test(c.name)
-  )
+  const checks = config.checks.filter((c) => /_(lineage|edge_kind|edge_id|edge_live)$/.test(c.name))
   const prefix = Storage.indexPrefix(mapping)
   expect(checks.map((check) => check.name).sort()).toEqual(
-    ["lineage", "edge_kind", "edge_id", "edge_live"]
-      .map((suffix) => `${prefix}_${suffix}`)
-      .sort()
+    ["lineage", "edge_kind", "edge_id", "edge_live"].map((suffix) => `${prefix}_${suffix}`).sort()
   )
   for (const check of checks) {
     expect(Buffer.byteLength(check.name)).toBeLessThanOrEqual(63)

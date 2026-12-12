@@ -1,9 +1,3 @@
-import { operationSpan } from "../../OperationSpan.js"
-import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
-import { Cause, Effect, Layer, Schema } from "effect"
-import { JobOperators } from "effect-jobs/JobOperators"
-import { JobPersistenceError } from "effect-jobs/JobEnqueue"
-import { PostgreSqlFailure } from "effect-jobs/PostgreSqlTransaction"
 import {
   Operators,
   JobOperatorCommand,
@@ -13,15 +7,18 @@ import {
   matchesCommandResult
 } from "@effect-jobs/playground-contracts/Operators"
 import type { JobOperatorReason } from "@effect-jobs/playground-contracts/Operators"
+import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Cause, Effect, Layer, Schema } from "effect"
+import { JobPersistenceError } from "effect-jobs/JobEnqueue"
+import { JobOperators } from "effect-jobs/JobOperators"
+import { PostgreSqlFailure } from "effect-jobs/PostgreSqlTransaction"
+import { operationSpan } from "../../OperationSpan.js"
 import { OperatorTransactions } from "./OperatorTransactions.js"
 import { CommandTransactionFailure } from "./Transactions.js"
 
 const fail = (code: PublicErrorCode) => new PlaygroundError({ code })
-const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(
-  schema: S,
-  input: unknown
-) =>
+const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S, input: unknown) =>
   Schema.decodeUnknownEffect(schema)(input, { onExcessProperty: "error" }).pipe(
     Effect.mapError(() => fail("invalid-request"))
   )
@@ -54,9 +51,7 @@ const recover = (request: JobOperatorReceiptRequest) => (cause: Cause.Cause<unkn
           return Cause.makeDieReason(new Error("Operator persistence defect"))
         }
         return Cause.makeFailReason(
-          reason.error instanceof PlaygroundError
-            ? fail(reason.error.code)
-            : fail("unavailable")
+          reason.error instanceof PlaygroundError ? fail(reason.error.code) : fail("unavailable")
         )
       })
     )
@@ -144,9 +139,7 @@ export const make = Effect.gen(function* () {
     }, operationSpan("Operators.execute")),
     receipt: Effect.fnUntraced(function* (access, input) {
       const request = yield* decode(JobOperatorReceiptRequest, input)
-      const stored = yield* transactions
-        .lookup(access, request)
-        .pipe(Effect.catchCause(recover(request)))
+      const stored = yield* transactions.lookup(access, request).pipe(Effect.catchCause(recover(request)))
       if (stored === null) {
         return unknown(request)
       }

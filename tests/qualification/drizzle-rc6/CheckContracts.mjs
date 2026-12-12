@@ -34,15 +34,10 @@ const expected = [
   ["badQueueObject", "TS2322"],
   ["missingQueueChoice", "TS2345"]
 ]
-const diagnostics = negative.stdout
-  .split("\n")
-  .filter((line) => /error TS\d+:/.test(line))
+const diagnostics = negative.stdout.split("\n").filter((line) => /error TS\d+:/.test(line))
 assert.equal(diagnostics.length, expected.length, negative.stdout)
 for (const [i, [marker, code]] of expected.entries()) {
   const location = /^Negative\.mts\((\d+),\d+\): error (TS\d+):/.exec(diagnostics[i])
-  assert(
-    location && lines[Number(location[1]) - 1].includes(marker) && location[2] === code,
-    diagnostics[i]
-  )
+  assert(location && lines[Number(location[1]) - 1].includes(marker) && location[2] === code, diagnostics[i])
 }
 console.log("Bundled driver strict contracts + nine unsuppressed negative controls PASS")

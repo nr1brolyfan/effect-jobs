@@ -1,13 +1,4 @@
-import {
-  Mail,
-  Image,
-  Webhook,
-  Upload,
-  Layers,
-  ShieldCheck,
-  Terminal,
-  type LucideIcon
-} from "lucide-react"
+import { Mail, Image, Webhook, Upload, Layers, ShieldCheck, Terminal, type LucideIcon } from "lucide-react"
 
 export const jobIcon = (name: string): LucideIcon => {
   if (name.includes("email") || name.includes("welcome")) {
@@ -31,8 +22,7 @@ export const jobIcon = (name: string): LucideIcon => {
   return Terminal
 }
 
-export const jobName = (name: string) =>
-  name.split(".").at(-1)?.replaceAll(/[-_]/g, " ") ?? name
+export const jobName = (name: string) => name.split(".").at(-1)?.replaceAll(/[-_]/g, " ") ?? name
 
 export const compactTime = (millis: number) =>
   new Intl.DateTimeFormat("en", {

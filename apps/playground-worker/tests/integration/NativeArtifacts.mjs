@@ -32,16 +32,9 @@ export const collectNativeHost = (directory) => {
   const receipt = JSON.parse(readFileSync(cleanup, "utf8"))
   assert.equal(receipt.code, 0, "Native host must exit successfully")
   assert.equal(receipt.httpClosed, true, "Native host HTTP must close")
-  assert.ok(
-    Object.keys(receipt.artifactHashes).length > 0,
-    "Executed host modules required"
-  )
+  assert.ok(Object.keys(receipt.artifactHashes).length > 0, "Executed host modules required")
   for (const [path, expected] of Object.entries(receipt.artifactHashes)) {
-    assert.equal(
-      hash(resolve(directory, path)),
-      expected,
-      "Executed host module hash mismatch"
-    )
+    assert.equal(hash(resolve(directory, path)), expected, "Executed host module hash mismatch")
   }
   return { directory, cleanupSha256: hash(cleanup), moduleHashes: receipt.artifactHashes }
 }
@@ -49,9 +42,7 @@ export const collectNativeHost = (directory) => {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   console.log(
     JSON.stringify(
-      process.argv[2] === "--host"
-        ? collectNativeHost(process.argv[3])
-        : collectNativeBuild(process.cwd())
+      process.argv[2] === "--host" ? collectNativeHost(process.argv[3]) : collectNativeBuild(process.cwd())
     )
   )
 }

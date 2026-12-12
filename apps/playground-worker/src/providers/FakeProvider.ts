@@ -1,6 +1,6 @@
+import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import { Context, Data, Effect } from "effect"
 import type { ProducerIdentity } from "effect-jobs/JobIdentity"
-import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import type { Behavior, ProviderWorkload } from "../scenarios/Definitions.js"
 
 export class RetryRejected extends Data.TaggedError("RetryRejected")<{}> {}
@@ -35,9 +35,7 @@ export interface LedgerObservation {
 }
 export interface FakeProviderService {
   readonly execute: (command: ProviderCommand) => Effect.Effect<void, ProviderFailure>
-  readonly inspect: (
-    identity: ProviderIdentity
-  ) => Effect.Effect<LedgerObservation | undefined>
+  readonly inspect: (identity: ProviderIdentity) => Effect.Effect<LedgerObservation | undefined>
 }
 export class FakeProvider extends Context.Service<FakeProvider, FakeProviderService>()(
   "playground/FakeProvider"

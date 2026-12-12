@@ -1,9 +1,9 @@
-import { randomBytes, randomUUID } from "node:crypto"
 import { execFileSync, spawn } from "node:child_process"
+import { randomBytes, randomUUID } from "node:crypto"
 import { mkdirSync, mkdtempSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { fileURLToPath } from "node:url"
 import { setTimeout as delay } from "node:timers/promises"
+import { fileURLToPath } from "node:url"
 import pg from "pg"
 import { migration } from "./Scenario.mjs"
 
@@ -30,9 +30,7 @@ export const createFixture = async () => {
     try {
       inspection = JSON.parse(docker("inspect", container ?? name))[0]
     } catch (error) {
-      if (
-        !(error.status === 1 && /No such (object|container)/.test(String(error.stderr)))
-      ) {
+      if (!(error.status === 1 && /No such (object|container)/.test(String(error.stderr)))) {
         throw new Error("Cannot establish owned container state")
       }
     }
@@ -111,10 +109,7 @@ export const createFixture = async () => {
     docker("start", container)
     const inspection = JSON.parse(docker("inspect", container))[0]
     const binding = inspection.NetworkSettings.Ports["5432/tcp"][0]
-    if (
-      inspection.Config?.Labels?.["effect-jobs.crash.owner"] !== token ||
-      binding.HostIp !== "127.0.0.1"
-    ) {
+    if (inspection.Config?.Labels?.["effect-jobs.crash.owner"] !== token || binding.HostIp !== "127.0.0.1") {
       throw new Error("Invalid container ownership/binding")
     }
     const connection = {
@@ -160,11 +155,7 @@ export const createFixture = async () => {
       const messages = []
       const process = spawn(
         globalThis.process.execPath,
-        [
-          fileURLToPath(new URL("Worker.mjs", import.meta.url)),
-          privateFile,
-          hold ? "hold" : "complete"
-        ],
+        [fileURLToPath(new URL("Worker.mjs", import.meta.url)), privateFile, hold ? "hold" : "complete"],
         {
           stdio: ["ignore", "ignore", "ignore", "ipc"]
         }

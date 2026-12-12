@@ -1,10 +1,10 @@
 import { DateTime, Duration, Context, Effect, Schema } from "effect"
+import type { EnqueueResult } from "../../src/JobContract.js"
+import type { JobEnqueue, JobPersistenceError } from "../../src/JobEnqueue.js"
+import * as Policy from "../../src/JobPolicy.js"
 import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
-import * as Policy from "../../src/JobPolicy.js"
-import type { EnqueueResult } from "../../src/JobContract.js"
 import type { JobEnqueueError, JobsTransaction } from "../../src/JobTransaction.js"
-import type { JobEnqueue, JobPersistenceError } from "../../src/JobEnqueue.js"
 
 class Keys extends Context.Service<Keys, {}>()("types/producer/Keys") {}
 class Database extends Context.Service<Database, {}>()("types/producer/Database") {}
@@ -40,18 +40,11 @@ const producer = Effect.runSync(
       },
       { queue }
     ),
-    Producer.withSlot(
-      "private",
-      { name: "billing.private", version: 1, payload: privatePayload },
-      { queue }
-    )
+    Producer.withSlot("private", { name: "billing.private", version: 1, payload: privatePayload }, { queue })
   )
 )
-export const ordinary: Effect.Effect<
-  EnqueueResult,
-  JobEnqueueError | JobPersistenceError,
-  JobEnqueue
-> = producer.enqueue({ slot: "public", operationId: "one", payload: { id: "one" } })
+export const ordinary: Effect.Effect<EnqueueResult, JobEnqueueError | JobPersistenceError, JobEnqueue> =
+  producer.enqueue({ slot: "public", operationId: "one", payload: { id: "one" } })
 
 export const operationLiteral: "billing.issue" = producer.operation
 export const publicKind: "billing.public" = producer.slots.public.job.name
@@ -70,11 +63,7 @@ Producer.withSlot("bad-policy", producer.slots.public.job, {
 })
 export const withAnother = Effect.runSync(
   Effect.succeed(producer).pipe(
-    Producer.withSlot(
-      "number",
-      { name: "billing.number", version: 1, payload: Schema.Finite },
-      { queue }
-    )
+    Producer.withSlot("number", { name: "billing.number", version: 1, payload: Schema.Finite }, { queue })
   )
 )
 
@@ -100,20 +89,15 @@ export const encrypted = producer.enqueue({
   operationId: "one",
   payload: "private"
 })
-export const explicit: Effect.Effect<
-  EnqueueResult,
-  JobEnqueueError | "database-error",
-  Keys | Database
-> = producer.enqueueInTransaction(tx, {
-  slot: "private",
-  operationId: "one",
-  payload: "private"
-})
+export const explicit: Effect.Effect<EnqueueResult, JobEnqueueError | "database-error", Keys | Database> =
+  producer.enqueueInTransaction(tx, {
+    slot: "private",
+    operationId: "one",
+    payload: "private"
+  })
 type ExpectFalse<T extends false> = T
 export type EncryptionIsRequired = ExpectFalse<
-  typeof encrypted extends Effect.Effect<EnqueueResult, unknown, JobEnqueue>
-    ? true
-    : false
+  typeof encrypted extends Effect.Effect<EnqueueResult, unknown, JobEnqueue> ? true : false
 >
 export const wrongPayload = producer.enqueue({
   slot: "public",
@@ -445,14 +429,8 @@ export const routeCase34 = mixed.enqueueInTransaction(tx, {
 })
 
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
-export const exactSelectedServices: Equal<
-  Effect.Services<typeof selected>,
-  JobEnqueue | Keys
-> = true
-export const exactExplicitServices: Equal<
-  Effect.Services<typeof selectedExplicit>,
-  Database | Keys
-> = true
+export const exactSelectedServices: Equal<Effect.Services<typeof selected>, JobEnqueue | Keys> = true
+export const exactExplicitServices: Equal<Effect.Services<typeof selectedExplicit>, Database | Keys> = true
 export const exactExplicitErrors: Equal<
   Effect.Error<typeof selectedExplicit>,
   JobEnqueueError | "database-error"
@@ -502,9 +480,7 @@ Producer.withSlot(numericPatternSlot, producer.slots.public.job, { queue })
 
 // These independently erase a different part of the slot's enqueue input.
 declare const widenedRouting: Producer.Routing
-declare const widenedJob:
-  | typeof producer.slots.public.job
-  | typeof producer.slots.private.job
+declare const widenedJob: typeof producer.slots.public.job | typeof producer.slots.private.job
 declare const widenedQueue: Queue.JobQueue
 declare const unionQueue: Queue.JobQueue<"billing" | "priority">
 // @ts-expect-error The binding must know whether enqueue requires a queue.
@@ -536,9 +512,7 @@ export const narrowSetup = (slot: "public" | "private", routing: Producer.Routin
   })
 
 // An erased Codec can come from one branch even though its annotation admits both.
-const choosePayload = (
-  numeric: boolean
-): Schema.Codec<string | number, string | number> =>
+const choosePayload = (numeric: boolean): Schema.Codec<string | number, string | number> =>
   numeric ? Schema.Int : Schema.String
 Producer.withSlot(
   "widened",

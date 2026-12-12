@@ -20,8 +20,7 @@ const sources = join(root, "apps/website/examples/docs/orders")
 const scratch = join(root, ".toolchain/order-tutorial")
 mkdirSync(scratch, { recursive: true })
 const work = mkdtempSync(join(scratch, "run-"))
-const hash = (value: string | Uint8Array) =>
-  createHash("sha256").update(value).digest("hex")
+const hash = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex")
 const hashes = () =>
   Object.fromEntries(
     readdirSync(sources, { recursive: true, encoding: "utf8" })
@@ -72,9 +71,7 @@ const run = (
   if (required) {
     assert.equal(result.status, 0, `${name} failed; see ${join(work, `${name}.log`)}`)
   }
-  console.log(
-    `${name} ${result.status === 0 ? "PASS" : "FAIL (unwaived; continuing independent gates)"}`
-  )
+  console.log(`${name} ${result.status === 0 ? "PASS" : "FAIL (unwaived; continuing independent gates)"}`)
   return result.stdout.trim()
 }
 let container: string | undefined
@@ -99,12 +96,7 @@ try {
   run(
     "source-diagnostics",
     "node",
-    [
-      "node_modules/typescript/bin/tsc",
-      "-p",
-      "apps/website/examples/docs/orders/tsconfig.json",
-      "--noEmit"
-    ],
+    ["node_modules/typescript/bin/tsc", "-p", "apps/website/examples/docs/orders/tsconfig.json", "--noEmit"],
     root,
     {},
     false
@@ -124,9 +116,7 @@ try {
         noEmit: true,
         paths: {
           ...Object.fromEntries(
-            publicModules(
-              JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-            ).map((module) => [
+            publicModules(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).map((module) => [
               module.subpath === "." ? "effect-jobs" : `effect-jobs/${module.name}`,
               [join(root, module.source)]
             ])
@@ -138,11 +128,7 @@ try {
       include: [join(sources, "**/*.ts")]
     })
   )
-  run("source-types", "node", [
-    "node_modules/typescript/bin/tsc",
-    "-p",
-    join(work, "tsconfig.source.json")
-  ])
+  run("source-types", "node", ["node_modules/typescript/bin/tsc", "-p", join(work, "tsconfig.source.json")])
   consumer = mkdtempSync(join(tmpdir(), "effect-jobs-order-consumer-"))
   for (const entry of ["apps", "packages", "package.json", "tsconfig.json"]) {
     cpSync(join(sources, entry), join(consumer, entry), { recursive: true })
@@ -161,19 +147,12 @@ try {
     ],
     consumer
   )
-  run(
-    "install-frozen",
-    "npm",
-    ["ci", "--ignore-scripts", "--no-audit", "--no-fund"],
-    consumer
-  )
+  run("install-frozen", "npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], consumer)
   run("peers", "npm", ["ls", "--all"], consumer)
   const lock = readFileSync(join(consumer, "package-lock.json"), "utf8")
   writeFileSync(join(work, "consumer-package-lock.json"), lock)
   assert.deepEqual(
-    Object.keys(JSON.parse(lock).packages).filter((path) =>
-      path.endsWith("node_modules/effect")
-    ),
+    Object.keys(JSON.parse(lock).packages).filter((path) => path.endsWith("node_modules/effect")),
     ["node_modules/effect"],
     "The installed example and package must share one Effect runtime"
   )
@@ -224,10 +203,7 @@ try {
     )
     return readFileSync(importLog, "utf8")
   }
-  const graph = importGraph(
-    "producer-imports",
-    "./dist/apps/api/src/orders/PlaceOrderWithInvoice.js"
-  )
+  const graph = importGraph("producer-imports", "./dist/apps/api/src/orders/PlaceOrderWithInvoice.js")
   assert(
     !/\/apps\/worker\/|SyntheticMail|SendConfirmation|NodeRuntime/.test(graph),
     "Producer must not load consumer/mail/runtime composition"
@@ -241,17 +217,11 @@ try {
     /\/apps\/api\//
   )
   assert.doesNotMatch(
-    importGraph(
-      "invoice-handler-imports",
-      "./dist/apps/worker/src/orders/jobs/SendInvoice.js"
-    ),
+    importGraph("invoice-handler-imports", "./dist/apps/worker/src/orders/jobs/SendInvoice.js"),
     /SendConfirmation/
   )
   assert.doesNotMatch(
-    importGraph(
-      "mail-provider-imports",
-      "./dist/apps/worker/src/orders/SyntheticMail.js"
-    ),
+    importGraph("mail-provider-imports", "./dist/apps/worker/src/orders/SyntheticMail.js"),
     /\/jobs\/(?:SendConfirmation|EmailCodes)\.js/
   )
   const startDatabase = (runtime: string) => {
@@ -278,17 +248,14 @@ try {
       "{{.Image}}",
       container
     ])
-    const port = run(`pg-${runtime}-port`, "docker", ["port", container, "5432/tcp"])
-      .split(":")
-      .at(-1)!
+    const port = run(`pg-${runtime}-port`, "docker", ["port", container, "5432/tcp"]).split(":").at(-1)!
     let ready = false
     for (let i = 0; i < 100; i++) {
       if (
-        spawnSync(
-          "docker",
-          ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
-          { timeout: 2000, stdio: "ignore" }
-        ).status === 0
+        spawnSync("docker", ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], {
+          timeout: 2000,
+          stdio: "ignore"
+        }).status === 0
       ) {
         ready = true
         break
@@ -328,16 +295,13 @@ try {
     }
   }
   try {
-    receipt.sourceUnchanged =
-      JSON.stringify(receipt.sourceHashes) === JSON.stringify(hashes())
+    receipt.sourceUnchanged = JSON.stringify(receipt.sourceHashes) === JSON.stringify(hashes())
     assert(receipt.sourceUnchanged)
   } catch (error) {
     failures.push(error)
   }
   receipt.status =
-    failures.length === 0 && receipt.results.every((r) => r.status === 0)
-      ? "PASS"
-      : "INCOMPLETE"
+    failures.length === 0 && receipt.results.every((r) => r.status === 0) ? "PASS" : "INCOMPLETE"
   writeFileSync(join(work, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
   console.log(`Evidence: ${work}`)
 }

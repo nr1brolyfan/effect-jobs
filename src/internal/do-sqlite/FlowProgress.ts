@@ -55,9 +55,7 @@ export const makeFlowProgress = (sql: SqlStorage) =>
               maximumChildren + 1
             )
             .toArray()
-        ).pipe(
-          Result.mapError(() => new FlowProgressReadError({ reason: "unavailable" }))
-        )
+        ).pipe(Result.mapError(() => new FlowProgressReadError({ reason: "unavailable" })))
         const rows = yield* decodeRows(raw).pipe(
           Result.mapError(() => new FlowProgressReadError({ reason: "invalid-artifact" }))
         )

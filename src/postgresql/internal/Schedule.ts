@@ -1,8 +1,8 @@
 import { Effect, Result, Schema } from "effect"
-import * as Schedule from "../../JobSchedule.js"
 import { JobAddress, JobName, JobVersion, QueueName } from "../../JobIdentity.js"
 import { BatchLimit } from "../../JobLifecycle.js"
 import { EpochMillis } from "../../JobPolicy.js"
+import * as Schedule from "../../JobSchedule.js"
 import type { ApplicationAdapter, PostgreSqlError } from "../PostgreSqlTransaction.js"
 import { Integer } from "./Rows.js"
 
@@ -20,8 +20,7 @@ const Pending = Schema.Struct({
   version: Integer.pipe(Schema.decodeTo(JobVersion)),
   availableAt: Integer.pipe(Schema.decodeTo(EpochMillis))
 }).pipe(Schema.encodeKeys({ availableAt: "available_at" }))
-const invalidObservation = () =>
-  new Schedule.JobScheduleProtocolError({ reason: "invalid-observation" })
+const invalidObservation = () => new Schedule.JobScheduleProtocolError({ reason: "invalid-observation" })
 
 /** One read-only SQL snapshot. LIMIT bounds returned metadata, not total query work;
  * the qualified application's statement/operation deadline bounds source latency. */
@@ -34,9 +33,7 @@ export const makeSchedule = (
       const decoded = Schema.decodeResult(Request, { onExcessProperty: "error" })(input)
       if (
         Result.isFailure(decoded) ||
-        !decoded.success.supportedCatalog.every(
-          (entry) => entry.queue === decoded.success.queue
-        )
+        !decoded.success.supportedCatalog.every((entry) => entry.queue === decoded.success.queue)
       ) {
         return yield* new Schedule.JobScheduleProtocolError({ reason: "invalid-input" })
       }

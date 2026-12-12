@@ -18,6 +18,10 @@ import {
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { define } from "../../../src/FailureCode.js"
+import { installedHandlers } from "../../../src/internal/flow/Handlers.js"
+import { drainWithOptions } from "../../../src/internal/worker/Drain.js"
+import { addressKey, type FlowRuntime } from "../../../src/internal/worker/Handler.js"
+import { makeWithHandlers } from "../../../src/internal/worker/Runtime.js"
 import * as Job from "../../../src/Job.js"
 import { JobPersistenceError } from "../../../src/JobEnqueue.js"
 import { JobFailures } from "../../../src/JobFailure.js"
@@ -27,10 +31,6 @@ import * as JobQueue from "../../../src/JobQueue.js"
 import { FinalizationResult } from "../../../src/JobStore.js"
 import { classify, observe, trackExecution } from "../../../src/JobTelemetry.js"
 import { JobWorker } from "../../../src/JobWorker.js"
-import { installedHandlers } from "../../../src/internal/flow/Handlers.js"
-import { drainWithOptions } from "../../../src/internal/worker/Drain.js"
-import { addressKey, type FlowRuntime } from "../../../src/internal/worker/Handler.js"
-import { makeWithHandlers } from "../../../src/internal/worker/Runtime.js"
 import { PostgreSqlFailure } from "../../../src/postgresql/PostgreSqlTransaction.js"
 import { harness, policy } from "./Harness.js"
 
@@ -43,11 +43,8 @@ it("parents every flow callback span to its worker invocation after startup ends
       return span
     }
   })
-  class FlowDependency extends Context.Service<FlowDependency, string>()(
-    "tests/flow/FlowDependency"
-  ) {}
-  const application = (phase: string) =>
-    FlowDependency.pipe(Effect.withSpan(`app.${phase}`))
+  class FlowDependency extends Context.Service<FlowDependency, string>()("tests/flow/FlowDependency") {}
+  const application = (phase: string) => FlowDependency.pipe(Effect.withSpan(`app.${phase}`))
   const phases = ["fan-out", "child", "collect"] as const
 
   await Effect.runPromise(
@@ -66,17 +63,12 @@ it("parents every flow callback span to its worker invocation after startup ends
           ),
         children: { child: () => application("child") },
         collect: () => application("collect").pipe(Effect.asVoid)
-      }).pipe(
-        Effect.provideService(FlowDependency, "captured service"),
-        Effect.withSpan("app.startup")
-      )
+      }).pipe(Effect.provideService(FlowDependency, "captured service"), Effect.withSpan("app.startup"))
       expect(spans.find((span) => span.name === "app.startup")?.status._tag).toBe("Ended")
 
       const installation = installedHandlers(installed)!
       const child = installation.children[0]!.handler.catalog
-      const handlers = new Map(
-        installation.handlers.map((entry) => [addressKey(entry.catalog), entry])
-      )
+      const handlers = new Map(installation.handlers.map((entry) => [addressKey(entry.catalog), entry]))
       const encoded = yield* encodeJobPayload(Schema.String, "input")
       // Seed one claim per phase; the worker does the dispatch and runs the callbacks.
       const store = harness(
@@ -92,18 +84,17 @@ it("parents every flow callback span to its worker invocation after startup ends
         [store.rows[2]!.snapshot.jobId, "Collect"]
       ] as const)
       const unexpected = () => Effect.die("unexpected flow storage call")
-      const flowPort: FlowRuntime<Effect.Error<ReturnType<typeof store.store.finalize>>> =
-        {
-          phase: (ownership) => Effect.succeed(parentPhases.get(ownership.jobId) ?? null),
-          preparePublish: () =>
-            Effect.succeed({
-              write: Effect.succeed(FinalizationResult.Applied()),
-              reconcile: unexpected()
-            }),
-          readPage: unexpected,
-          finalizeResult: store.store.finalize,
-          reconcileResult: unexpected
-        }
+      const flowPort: FlowRuntime<Effect.Error<ReturnType<typeof store.store.finalize>>> = {
+        phase: (ownership) => Effect.succeed(parentPhases.get(ownership.jobId) ?? null),
+        preparePublish: () =>
+          Effect.succeed({
+            write: Effect.succeed(FinalizationResult.Applied()),
+            reconcile: unexpected()
+          }),
+        readPage: unexpected,
+        finalizeResult: store.store.finalize,
+        reconcileResult: unexpected
+      }
       const worker = yield* makeWithHandlers(
         store.store,
         { catalog: installation.handlers, operationResponseBudgetMillis: 100 },
@@ -117,9 +108,7 @@ it("parents every flow callback span to its worker invocation after startup ends
         recoveryLimitPerRun: 1
       }).pipe(Effect.provideService(JobWorker, worker))
       for (const phase of phases) {
-        const result = yield* drain.pipe(
-          Effect.withSpan(`request.${phase}`, { root: true })
-        )
+        const result = yield* drain.pipe(Effect.withSpan(`request.${phase}`, { root: true }))
         expect(result).toMatchObject({ _tag: "MoreWork", claimed: 1 })
       }
       expect(store.rows[1]?.snapshot.state).toBe("Completed")
@@ -163,10 +152,7 @@ it("parents every flow callback span to its worker invocation after startup ends
 it("classifies raw and portable unknown commit outcomes as unknown", () => {
   for (const commitKnowledge of ["Unknown", "NotCommitted"] as const) {
     const expected = commitKnowledge === "Unknown" ? "unknown" : "failure"
-    assert.equal(
-      classify(Exit.fail(new PostgreSqlFailure({ commitKnowledge })), "provisional"),
-      expected
-    )
+    assert.equal(classify(Exit.fail(new PostgreSqlFailure({ commitKnowledge })), "provisional"), expected)
     const portable = new JobPersistenceError({
       reason: "storage-failure",
       commitKnowledge
@@ -180,21 +166,14 @@ for (const tag of ["Retry", "Dead", "Isolate", "OutcomeUnknown"] as const) {
   it(`classifies only single expected ${tag}; mixed Causes retain all reasons`, async () => {
     const failure = JobFailures[tag]({ code })
     const effect = Effect.fail(failure).pipe(observe("execute", "handler"))
-    const exit = await Effect.runPromiseExit(
-      effect.pipe(Effect.provide(Logger.layer([])))
-    )
-    assert.equal(
-      classify(exit, "handler"),
-      tag === "OutcomeUnknown" ? "unknown" : tag.toLowerCase()
-    )
+    const exit = await Effect.runPromiseExit(effect.pipe(Effect.provide(Logger.layer([]))))
+    assert.equal(classify(exit, "handler"), tag === "OutcomeUnknown" ? "unknown" : tag.toLowerCase())
     assert.ok(Exit.isFailure(exit))
     assert.equal(exit.cause.reasons.length, 1)
     const reason = exit.cause.reasons[0]!
     assert.ok(Cause.isFailReason(reason))
     assert.equal(reason.error, failure)
-    const mixed = Exit.failCause(
-      Cause.combine(Cause.fail(failure), Cause.die("SYNTHETIC"))
-    )
+    const mixed = Exit.failCause(Cause.combine(Cause.fail(failure), Cause.die("SYNTHETIC")))
     assert.equal(classify(mixed, "handler"), "failure")
   })
 }
@@ -212,9 +191,7 @@ it("isolates labels and registry, uses annotations, balances in-flight on real i
   })
   const registry = new Map()
   const inFlight = Effect.map(Metric.snapshot, (samples) => {
-    const series = samples.filter(
-      (sample) => sample.id === "effect_jobs_execution_in_flight"
-    )
+    const series = samples.filter((sample) => sample.id === "effect_jobs_execution_in_flight")
     assert.equal(series.length, 1)
     const [sample] = series
     assert.ok(sample?.type === "Counter")
@@ -243,9 +220,7 @@ it("isolates labels and registry, uses annotations, balances in-flight on real i
 
       for (const tracked of [true, false]) {
         const entered = yield* Deferred.make<void>()
-        const work = Deferred.succeed(entered, undefined).pipe(
-          Effect.andThen(Effect.never)
-        )
+        const work = Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never))
         const fiber = yield* Effect.forkChild(tracked ? work.pipe(trackExecution) : work)
         yield* Deferred.await(entered)
         const live = yield* inFlight
@@ -262,21 +237,15 @@ it("isolates labels and registry, uses annotations, balances in-flight on real i
       for (const sample of samples) {
         assert.equal(sample.attributes?.["request.id"], undefined)
       }
-      const total = samples.filter(
-        (sample) => sample.id === "effect_jobs_operation_total"
-      )
+      const total = samples.filter((sample) => sample.id === "effect_jobs_operation_total")
       assert.equal(
-        total.reduce(
-          (n, metric) => n + (metric.type === "Counter" ? Number(metric.state.count) : 0),
-          0
-        ),
+        total.reduce((n, metric) => n + (metric.type === "Counter" ? Number(metric.state.count) : 0), 0),
         2
       )
       assert.ok(
         samples.some(
           (sample) =>
-            sample.id === "effect_jobs_operation_duration_millis" &&
-            sample.attributes?.unit === "ms"
+            sample.id === "effect_jobs_operation_duration_millis" && sample.attributes?.unit === "ms"
         )
       )
     }).pipe(
@@ -323,23 +292,15 @@ it("reports owning deadline as timeout while the handler accurately reports inte
       )
       yield* TestClock.adjust(10)
       return yield* Fiber.await(fiber)
-    }).pipe(
-      Effect.provide(TestClock.layer()),
-      Effect.withTracer(tracer),
-      Effect.provide(Logger.layer([]))
-    )
+    }).pipe(Effect.provide(TestClock.layer()), Effect.withTracer(tracer), Effect.provide(Logger.layer([])))
   )
   assert.ok(Exit.isFailure(exit))
   assert.equal(
-    spans
-      .find((span) => span.name === "effect-jobs.execute")!
-      .attributes.get("jobs.outcome"),
+    spans.find((span) => span.name === "effect-jobs.execute")!.attributes.get("jobs.outcome"),
     "interrupted"
   )
   assert.equal(
-    spans
-      .find((span) => span.name === "effect-jobs.attempt")!
-      .attributes.get("jobs.outcome"),
+    spans.find((span) => span.name === "effect-jobs.attempt")!.attributes.get("jobs.outcome"),
     "timeout"
   )
 })
@@ -368,9 +329,7 @@ it("measures elapsed milliseconds even when the wall clock moves backwards", asy
       Effect.provide(Logger.layer([]))
     )
   )
-  const histogram = samples.find(
-    (sample) => sample.id === "effect_jobs_operation_duration_millis"
-  )
+  const histogram = samples.find((sample) => sample.id === "effect_jobs_operation_duration_millis")
   assert.ok(histogram?.type === "Histogram")
   assert.equal(histogram.attributes?.unit, "ms")
   assert.equal(histogram.state.count, 1)

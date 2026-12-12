@@ -1,9 +1,9 @@
 import "../../../../playground/src/styles/Jobs.css"
+import * as Crypto from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
+import { Effect } from "effect"
 import { StrictMode, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { Effect } from "effect"
 import { JobPayloadPanel } from "../../../../playground/src/features/jobs/payload/JobPayloadPanel.js"
-import * as Crypto from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
 import type { JobDetail } from "./Jobs.compile.js"
 
 const encrypted = await Effect.runPromise(
@@ -47,9 +47,7 @@ const Harness = () => {
       <button
         onClick={() =>
           setIdentity((value) =>
-            value === "demo:1:fixture-job"
-              ? "private:1:fixture-job"
-              : "demo:1:fixture-job"
+            value === "demo:1:fixture-job" ? "private:1:fixture-job" : "demo:1:fixture-job"
           )
         }
       >

@@ -1,15 +1,14 @@
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
+import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import { createHash } from "node:crypto"
 import * as Fixtures from "../../../../packages/playground-contracts/dist/Fixtures.js"
 // Production artifact regression with synthetic HTTP responses, no backend claims.
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const script = readFileSync("apps/playground/dist/Client.js")
 const css = readFileSync("apps/playground/dist/Jobs.css")
 const errors: string[] = []
@@ -43,25 +42,18 @@ try {
   browser = await chromium.launch({ headless: true })
   const page = await browser.newPage()
   page.on("pageerror", (error) => errors.push(error.message))
-  await page.goto(
-    `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`
-  )
+  await page.goto(`http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`)
   await expect(page.locator(".job-list tr")).toHaveCount(Fixtures.page.items.length)
-  await expect(
-    page.getByRole("heading", { name: "Background Jobs", exact: true })
-  ).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Background Jobs", exact: true })).toBeVisible()
   assert.equal(
-    await page
-      .locator(".jobs-app")
-      .evaluate((node) => getComputedStyle(node).backgroundColor),
+    await page.locator(".jobs-app").evaluate((node) => getComputedStyle(node).backgroundColor),
     "rgb(16, 21, 16)"
   )
   assert.equal(await page.locator("style").count(), 0)
   assert.deepEqual(errors, [])
   const evidence = resolve(".toolchain/react-qualification")
   mkdirSync(evidence, { recursive: true })
-  const hash = (bytes: string | Uint8Array) =>
-    createHash("sha256").update(bytes).digest("hex")
+  const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
   writeFileSync(
     `${evidence}/production-fixture.json`,
     JSON.stringify(
@@ -85,7 +77,5 @@ try {
   console.log("PASS: production Client.js HTTP bootstrap and extracted CSS in Chromium")
 } finally {
   await browser?.close()
-  await new Promise<void>((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
+  await new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
 }

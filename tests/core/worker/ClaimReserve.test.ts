@@ -25,8 +25,7 @@ it("conforms to the claim reserve boundary in the in-memory worker fixture", asy
     ])
     return {
       catalog,
-      claim: (request) =>
-        Effect.runPromise(fixture.store.claim(request).pipe(Effect.result)),
+      claim: (request) => Effect.runPromise(fixture.store.claim(request).pipe(Effect.result)),
       read: async () => {
         const snapshot = fixture.rows[0]!.snapshot
         return { state: snapshot.state, leaseToken: snapshot.leaseToken, snapshot }

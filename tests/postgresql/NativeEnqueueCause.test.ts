@@ -1,6 +1,7 @@
 // @effect-diagnostics unstableApiUsage:off
 import { readFileSync } from "node:fs"
-import { describe, expect, it } from "vitest"
+import * as Pg from "@effect/sql-pg/PgClient"
+import { DrizzlePostgresClient } from "drizzle-orm/postgres/effect"
 import {
   Cause,
   Context,
@@ -13,22 +14,18 @@ import {
   Schema,
   type Layer
 } from "effect"
-import * as Pg from "@effect/sql-pg/PgClient"
-import { DrizzlePostgresClient } from "drizzle-orm/postgres/effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
+import { describe, expect, it } from "vitest"
 import * as Job from "../../src/Job.js"
 import { JobEnqueue, JobPersistenceError } from "../../src/JobEnqueue.js"
 import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
+import { dbTimeSql } from "../../src/postgresql/internal/Rows.js"
 import * as Jobs from "../../src/postgresql/PostgreSqlJobs.js"
 import * as Native from "../../src/postgresql/PostgreSqlNative.js"
 import * as Tables from "../../src/postgresql/PostgreSqlSchema.js"
-import {
-  PostgreSqlApplication,
-  PostgreSqlFailure
-} from "../../src/postgresql/PostgreSqlTransaction.js"
-import { dbTimeSql } from "../../src/postgresql/internal/Rows.js"
+import { PostgreSqlApplication, PostgreSqlFailure } from "../../src/postgresql/PostgreSqlTransaction.js"
 import { readQualificationResource } from "../qualification/Resource.mjs"
 
 const resource = process.env.D6_RESOURCE_DIRECTORY
@@ -53,9 +50,7 @@ describe.skipIf(resource === undefined || configFile === undefined)(
       "%s: exercises the public producer paths",
       (driver) => {
         const owned = readQualificationResource(resource!)
-        const connection = Schema.decodeUnknownSync(Connection)(
-          JSON.parse(readFileSync(configFile!, "utf8"))
-        )
+        const connection = Schema.decodeUnknownSync(Connection)(JSON.parse(readFileSync(configFile!, "utf8")))
         expect(connection.port).toBe(Number(owned.ports["5432/tcp"][0].HostPort))
         const address = new URL("postgresql://127.0.0.1")
         address.port = String(connection.port)
@@ -72,11 +67,9 @@ describe.skipIf(resource === undefined || configFile === undefined)(
             const bun = "bun" in process.versions ? process.versions.bun : undefined
             expect(bun ?? process.versions.node).toBe(bun ? "1.4.2" : "24.15.0")
             expect(bun ? "bun" : "node").toBe(process.env.PG_EXPECT_RUNTIME)
-            expect(
-              yield* client.unsafe(
-                "SELECT current_setting('server_version_num') AS version"
-              )
-            ).toEqual([{ version: "160015" }])
+            expect(yield* client.unsafe("SELECT current_setting('server_version_num') AS version")).toEqual([
+              { version: "160015" }
+            ])
 
             const schema = `enqueue_cause_${crypto.randomUUID().replaceAll("-", "")}`
             const mapping = Tables.tables({ schema })
@@ -124,9 +117,7 @@ describe.skipIf(resource === undefined || configFile === undefined)(
               },
               { slot: "write", payload: "scheduled" }
             )
-            const rejected = yield* client.withTransaction(
-              Effect.flip(scheduler.cancel(status))
-            )
+            const rejected = yield* client.withTransaction(Effect.flip(scheduler.cancel(status)))
             expect(rejected).toMatchObject({
               reason: "active-transaction",
               commitKnowledge: "NotCommitted"
@@ -153,9 +144,7 @@ describe.skipIf(resource === undefined || configFile === undefined)(
                   client
                     .withTransaction(body)
                     .pipe(
-                      Effect.catchCause((cause) =>
-                        Effect.failCause(Cause.combine(cause, rollbackFailure))
-                      )
+                      Effect.catchCause((cause) => Effect.failCause(Cause.combine(cause, rollbackFailure)))
                     )
               },
               operationTimeout: Duration.seconds(2)
@@ -178,18 +167,14 @@ describe.skipIf(resource === undefined || configFile === undefined)(
                     expect((yield* producer.enqueue(input))._tag).toBe("Inserted")
                     // Catch a real statement rejection so the driver attempts COMMIT, which
                     // PostgreSQL acknowledges with the ROLLBACK command tag.
-                    expect(
-                      Exit.isFailure(yield* Effect.exit(client.unsafe("SELECT 1 / 0")))
-                    ).toBe(true)
+                    expect(Exit.isFailure(yield* Effect.exit(client.unsafe("SELECT 1 / 0")))).toBe(true)
                   })
                 )
                 .pipe(Effect.withTracerEnabled(false))
             )
             expect
               .soft(rejectedCommit)
-              .toEqual(
-                Exit.fail(new PostgreSqlFailure({ commitKnowledge: "NotCommitted" }))
-              )
+              .toEqual(Exit.fail(new PostgreSqlFailure({ commitKnowledge: "NotCommitted" })))
             expect(calls).toBe(1)
             expect(yield* count).toEqual(empty)
 
@@ -212,10 +197,8 @@ describe.skipIf(resource === undefined || configFile === undefined)(
                     })
                   )
                   expect(
-                    yield* Effect.updateContext(
-                      count,
-                      (context: Context.Context<never>) =>
-                        Context.omit(client.transactionService)(context)
+                    yield* Effect.updateContext(count, (context: Context.Context<never>) =>
+                      Context.omit(client.transactionService)(context)
                     )
                   ).toEqual(empty)
                   return yield* outerFailure
@@ -234,9 +217,7 @@ describe.skipIf(resource === undefined || configFile === undefined)(
                     }
                     const timed = Native.make({
                       client,
-                      operationTimeout: Duration.millis(
-                        timeout === "adapter" ? 50 : 2_000
-                      )
+                      operationTimeout: Duration.millis(timeout === "adapter" ? 50 : 2_000)
                     })
                     const timedJobs = yield* Jobs.make(jobsOptions).pipe(
                       Effect.provideService(PostgreSqlApplication, timed)
@@ -250,19 +231,12 @@ describe.skipIf(resource === undefined || configFile === undefined)(
                       }
                       return timeout === "adapter"
                         ? Effect.never
-                        : original.call(
-                            connection,
-                            `${sql} FROM pg_sleep(1)`,
-                            params,
-                            transform
-                          )
+                        : original.call(connection, `${sql} FROM pg_sleep(1)`, params, transform)
                     }
                     return yield* Effect.acquireUseRelease(
                       Effect.sync(() => Object.assign(connection, { execute })),
                       () =>
-                        producer
-                          .enqueue(input)
-                          .pipe(Effect.provideService(JobEnqueue, timedJobs.producer)),
+                        producer.enqueue(input).pipe(Effect.provideService(JobEnqueue, timedJobs.producer)),
                       () =>
                         Effect.sync(() => {
                           Object.assign(connection, { execute: original })
@@ -312,9 +286,7 @@ describe.skipIf(resource === undefined || configFile === undefined)(
               Effect.provideService(PostgreSqlApplication, lost)
             )
             const unknown = yield* Effect.exit(
-              producer
-                .enqueueStandalone(input)
-                .pipe(Effect.provideService(JobEnqueue, lostJobs.producer))
+              producer.enqueueStandalone(input).pipe(Effect.provideService(JobEnqueue, lostJobs.producer))
             )
             expect(Exit.isFailure(unknown)).toBe(true)
             if (Exit.isFailure(unknown)) {

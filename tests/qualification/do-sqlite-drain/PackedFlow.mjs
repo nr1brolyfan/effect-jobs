@@ -25,10 +25,7 @@ try {
       devDependencies: { "@cloudflare/workers-types": "5.20261108.1" }
     })
   )
-  await copyFile(
-    join(import.meta.dirname, "packed/Worker.mts"),
-    join(consumer, "Worker.mts")
-  )
+  await copyFile(join(import.meta.dirname, "packed/Worker.mts"), join(consumer, "Worker.mts"))
   run("npm", [
     "install",
     "--ignore-scripts",

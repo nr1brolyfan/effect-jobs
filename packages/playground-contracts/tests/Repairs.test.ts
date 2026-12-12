@@ -1,12 +1,7 @@
-import { describe, expect, it } from "vitest"
 import { Schema } from "effect"
-import {
-  JsonValue,
-  JobRepairCommand,
-  JobResolutionCommand,
-  Reason
-} from "../src/Repairs.js"
+import { describe, expect, it } from "vitest"
 import * as Fixtures from "../src/Fixtures.js"
+import { JsonValue, JobRepairCommand, JobResolutionCommand, Reason } from "../src/Repairs.js"
 
 const input = {
   sandbox: Fixtures.sandbox.ref,
@@ -47,9 +42,7 @@ describe("strict bounded repair wire contract", () => {
       expect(Schema.is(JsonValue)(value)).toBe(false)
     }
     expect(reads).toBe(0)
-    expect(
-      Schema.is(JsonValue)({ text: "Synthetic", amount: 1.5, nested: [null, true] })
-    ).toBe(true)
+    expect(Schema.is(JsonValue)({ text: "Synthetic", amount: 1.5, nested: [null, true] })).toBe(true)
   })
   it("enforces canonical UTF-8 bytes and depth before traversing an unsafe wire value", () => {
     expect(Schema.is(JsonValue)("a".repeat(65534))).toBe(true)

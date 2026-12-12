@@ -115,13 +115,10 @@ type WireSpan =
   | OtlpTracer.TraceData["resourceSpans"][number]["scopeSpans"][number]["spans"][number]
   | ReturnType<typeof decodeSpan>
 
-export const decodeTrace = (
-  bytes: Uint8Array,
-  encoding: "json" | "protobuf"
-): WireSpan[] =>
+export const decodeTrace = (bytes: Uint8Array, encoding: "json" | "protobuf"): WireSpan[] =>
   encoding === "json"
-    ? (JSON.parse(decoder.decode(bytes)) as OtlpTracer.TraceData).resourceSpans.flatMap(
-        (resource) => resource.scopeSpans.flatMap((scope) => scope.spans)
+    ? (JSON.parse(decoder.decode(bytes)) as OtlpTracer.TraceData).resourceSpans.flatMap((resource) =>
+        resource.scopeSpans.flatMap((scope) => scope.spans)
       )
     : readFields(bytes)
         .bytes(1)

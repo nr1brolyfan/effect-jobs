@@ -1,20 +1,18 @@
-import { describe, expect, it } from "vitest"
-import { Effect, Layer, Redacted } from "effect"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
+import { Effect, Layer, Redacted } from "effect"
+import { describe, expect, it } from "vitest"
 import { LocalPrivate } from "../../src/persistence/authority/PrivateMode.js"
-import { Application } from "../../src/server/Services.js"
 import * as Http from "../../src/server/HttpApplication.js"
+import { Application } from "../../src/server/Services.js"
 
 describe("explicit preview cookie authority", () => {
   const aliases = ["http://localhost:9911", "http://127.0.0.1:9911"]
   const setup = () => {
     let issues = 0
     const layer = Layer.mock(Application, {
-      repairs: Effect.runSync(
-        Effect.service(Repairs).pipe(Effect.provide(Layer.mock(Repairs, {})))
-      ),
+      repairs: Effect.runSync(Effect.service(Repairs).pipe(Effect.provide(Layer.mock(Repairs, {})))),
       issue: () =>
         Effect.sync(() => {
           issues++
@@ -23,12 +21,7 @@ describe("explicit preview cookie authority", () => {
       authenticate: () => Effect.succeed({ sandbox: Fixtures.sandbox }),
       describe: () => Effect.succeed(Fixtures.sandbox)
     })
-    const run = (
-      origin: string,
-      configuredOrigin: string,
-      localPreview = false,
-      suppliedOrigin = origin
-    ) =>
+    const run = (origin: string, configuredOrigin: string, localPreview = false, suppliedOrigin = origin) =>
       Effect.runPromise(
         Http.handle(
           new Request(origin + "/api/sandbox/issue", {
@@ -79,9 +72,7 @@ describe("explicit preview cookie authority", () => {
     expect(out.headers.getSetCookie()[0]).toMatch(/^__Host-playground=/)
     expect(out.headers.getSetCookie()[1]).toMatch(/^__Host-playground-csrf=/)
     expect(
-      out.headers
-        .getSetCookie()
-        .every((value) => value.includes("; Secure") && !value.includes("Domain="))
+      out.headers.getSetCookie().every((value) => value.includes("; Secure") && !value.includes("Domain="))
     ).toBe(true)
     expect(Cookies.names("https://playground.example", true)).toEqual(Cookies.hosted)
   })

@@ -21,9 +21,7 @@ const result = await build({
 const inputs = Object.keys(result.metafile.inputs)
 assert(inputs.some((path) => path.endsWith("/internal/config.capnp.ts")))
 assert(inputs.some((path) => path.includes("/capnp-es/dist/")))
-assert(
-  !inputs.some((path) => path.includes("/compiler/") || path.includes("/typescript/"))
-)
+assert(!inputs.some((path) => path.includes("/compiler/") || path.includes("/typescript/")))
 const output = result.outputFiles[0]
 assert(output)
 // Reject compiler/codegen imports and commands in application-owned code and

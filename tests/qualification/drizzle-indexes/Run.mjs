@@ -1,3 +1,9 @@
+/** Finite app-owned migration generation proof against the immutable artifact. */
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { join, resolve } from "node:path"
 import {
   checkDevelopmentPin,
   drizzleSource,
@@ -5,19 +11,6 @@ import {
   checkInstalledGraph,
   effectVersion
 } from "../DrizzleSnapshot.mjs"
-/** Finite app-owned migration generation proof against the immutable artifact. */
-import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
-import { createHash } from "node:crypto"
-import {
-  appendFileSync,
-  mkdtempSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  writeFileSync
-} from "node:fs"
-import { join, resolve } from "node:path"
 
 const root = resolve(import.meta.dirname, "../../..")
 checkDevelopmentPin(JSON.parse(readFileSync(join(root, "package.json"), "utf8")))
@@ -86,21 +79,13 @@ const kit = join(work, "node_modules/.bin/drizzle-kit")
 run("generate-first", kit, ["generate"])
 const files = (directory) =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
-    entry.isDirectory()
-      ? files(join(directory, entry.name))
-      : [join(directory, entry.name)]
+    entry.isDirectory() ? files(join(directory, entry.name)) : [join(directory, entry.name)]
   )
 const before = files(join(work, "migrations"))
 const sqlFiles = before.filter((p) => p.endsWith(".sql"))
 assert.equal(sqlFiles.length, 1)
 const ddl = readFileSync(sqlFiles[0], "utf8")
-for (const name of [
-  "app_jobs_by_state",
-  "app_jobs_pending",
-  "_due",
-  "_expired",
-  "_terminal"
-]) {
+for (const name of ["app_jobs_by_state", "app_jobs_pending", "_due", "_expired", "_terminal"]) {
   assert(ddl.includes(name), `missing mandatory/custom index ${name}`)
 }
 assert(/lower\(/i.test(ddl))
@@ -109,41 +94,26 @@ assert(/desc/i.test(ddl))
 const snapshots = before.filter((p) => p.endsWith("snapshot.json"))
 assert.equal(snapshots.length, 1)
 const snapshot = readFileSync(snapshots[0], "utf8")
-for (const name of [
-  "app_jobs_by_state",
-  "app_jobs_pending",
-  "_due",
-  "_expired",
-  "_terminal"
-]) {
+for (const name of ["app_jobs_by_state", "app_jobs_pending", "_due", "_expired", "_terminal"]) {
   assert(snapshot.includes(name))
 }
 const hashes = Object.fromEntries(
   before.map((p) => [p, createHash("sha256").update(readFileSync(p)).digest("hex")])
 )
 const second = run("generate-second", kit, ["generate"])
-assert(
-  /no (schema )?changes/i.test(second),
-  "unchanged generation must report no changes"
-)
+assert(/no (schema )?changes/i.test(second), "unchanged generation must report no changes")
 assert.deepEqual(files(join(work, "migrations")), before)
 for (const p of before) {
   assert.equal(createHash("sha256").update(readFileSync(p)).digest("hex"), hashes[p])
 }
-appendFileSync(
-  join(work, "schema.ts"),
-  "export const attemptHistory = makeAttemptHistoryTable(tables)\n"
-)
+appendFileSync(join(work, "schema.ts"), "export const attemptHistory = makeAttemptHistoryTable(tables)\n")
 run("generate-history", kit, ["generate"])
 const added = files(join(work, "migrations")).filter((p) => !before.includes(p))
 const historyMigrations = added.filter((p) => p.endsWith(".sql"))
 assert.equal(historyMigrations.length, 1)
 const historyDdl = readFileSync(historyMigrations[0], "utf8")
 assert.match(historyDdl, /CREATE TABLE "indexes_fixture"\."[^"]+_attempts"/i)
-assert.match(
-  historyDdl,
-  /REFERENCES "indexes_fixture"\."jobs"\s*\("id"\) ON DELETE CASCADE/i
-)
+assert.match(historyDdl, /REFERENCES "indexes_fixture"\."jobs"\s*\("id"\) ON DELETE CASCADE/i)
 assert.match(historyDdl, /PRIMARY KEY\("job_id","lifecycle_version"\)/i)
 assert.match(historyDdl, /CREATE INDEX "[^"]+_attempt_exp"/i)
 assert.doesNotMatch(

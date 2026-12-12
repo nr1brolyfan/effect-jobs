@@ -1,14 +1,11 @@
-import { describe, expect, it } from "vitest"
-import { Deferred, Effect, Fiber, Schema } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { JobRepairCommand, JobResolutionCommand } from "@effect-jobs/playground-contracts/Repairs"
+import { Deferred, Effect, Fiber, Schema } from "effect"
 import { JobId } from "effect-jobs/JobId"
-import {
-  JobRepairCommand,
-  JobResolutionCommand
-} from "@effect-jobs/playground-contracts/Repairs"
-import * as Atoms from "../../../playground/src/features/jobs/Atoms.js"
+import { describe, expect, it } from "vitest"
 import { JobsClient, type Client } from "../../../playground/src/features/jobs/Adapter.js"
+import * as Atoms from "../../../playground/src/features/jobs/Atoms.js"
 import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
 
 const problem = {
@@ -74,9 +71,7 @@ describe("registry-owned immutable repair uncertainty", () => {
       expect(sent[0]!.requestId).not.toBe(input.requestId)
       expect(Object.isFrozen(sent[0])).toBe(true)
       expect(Object.isFrozen(sent[0]!.sandbox)).toBe(true)
-      expect(
-        sent[0]!.action === "corrected-redrive" && Object.isFrozen(sent[0]!.payload)
-      ).toBe(true)
+      expect(sent[0]!.action === "corrected-redrive" && Object.isFrozen(sent[0]!.payload)).toBe(true)
       state.closeDetail()
       await run(state.select(detail.job.jobId), client)
       await run(state.repair({ ...input, requestId: "new-unsafe-identity" }), client)
@@ -268,11 +263,7 @@ describe("definitive repair acknowledgement read ownership", () => {
                         sandbox: request.sandbox,
                         items: [detail.job],
                         filteredTotal: 21,
-                        nextCursor: request.cursor
-                          ? null
-                          : call <= 2
-                            ? "old-next"
-                            : "replacement-next"
+                        nextCursor: request.cursor ? null : call <= 2 ? "old-next" : "replacement-next"
                       }
                     }),
                   repair: (command) => send(command) as ReturnType<Client["repair"]>,
@@ -328,9 +319,7 @@ describe("definitive repair acknowledgement read ownership", () => {
                       })
                 yield* provide(state.repair(command))
                 if (receipt) {
-                  expect(state.snapshot().pending?.request.requestId).toBe(
-                    sent!.requestId
-                  )
+                  expect(state.snapshot().pending?.request.requestId).toBe(sent!.requestId)
                   expect(state.snapshot().loading).toBe(true)
                   expect(listCalls).toBe(2)
                   yield* provide(state.repair(command))

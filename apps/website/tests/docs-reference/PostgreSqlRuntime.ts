@@ -2,28 +2,11 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
-import { Effect, Exit, Cause, Schema } from "effect"
 import * as PgClient from "@effect/sql-pg/PgClient"
-import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
+import { Effect, Exit, Cause, Schema } from "effect"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import {
-  JobOperators,
-  type JobRedriveRequest,
-  type JobRedriveResult
-} from "effect-jobs/JobOperators"
-import { migrationSql } from "../../examples/docs/Migrations.js"
-import * as Repeats from "../../examples/docs/Repeats.js"
-import {
-  ReportDefinitions,
-  ReportPolicy,
-  enqueueReport,
-  enqueueStandaloneReport,
-  renderReport
-} from "../../examples/docs/ReportWorkflow.js"
-import {
-  recordGeneratedReport,
-  drainReports
-} from "../../examples/docs/PostgreSqlReports.js"
+import { JobOperators, type JobRedriveRequest, type JobRedriveResult } from "effect-jobs/JobOperators"
+import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
 import {
   ReportsLayer,
   ReportOwnershipRejected,
@@ -31,10 +14,17 @@ import {
   readReceipt,
   requestReport
 } from "../../examples/docs/DrizzleReportRequest.js"
+import { migrationSql } from "../../examples/docs/Migrations.js"
+import { recordGeneratedReport, drainReports } from "../../examples/docs/PostgreSqlReports.js"
+import * as Repeats from "../../examples/docs/Repeats.js"
+import { correctedRedriveReport, redriveReport } from "../../examples/docs/ReportOperators.js"
 import {
-  correctedRedriveReport,
-  redriveReport
-} from "../../examples/docs/ReportOperators.js"
+  ReportDefinitions,
+  ReportPolicy,
+  enqueueReport,
+  enqueueStandaloneReport,
+  renderReport
+} from "../../examples/docs/ReportWorkflow.js"
 // Native SQL APIs are intentionally pinned to Effect 4.1.3 by this qualification.
 // @effect-diagnostics unstableApiUsage:off
 
@@ -69,15 +59,12 @@ try {
         )
         assert(Exit.isFailure(missing), "ambient enqueue must reject missing transaction")
         assert.equal(
-          Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(
-            Cause.squash(missing.cause)
-          )._tag,
+          Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(Cause.squash(missing.cause))._tag,
           "JobPersistenceError"
         )
         assert.equal(
-          Schema.decodeUnknownSync(Schema.Struct({ reason: Schema.String }))(
-            Cause.squash(missing.cause)
-          ).reason,
+          Schema.decodeUnknownSync(Schema.Struct({ reason: Schema.String }))(Cause.squash(missing.cause))
+            .reason,
           "transaction-required"
         )
         yield* checkReportsStorage
@@ -92,9 +79,7 @@ try {
         }).pipe(Effect.exit)
         assert(Exit.isFailure(changed), "changed content must conflict")
         assert.equal(
-          Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(
-            Cause.squash(changed.cause)
-          )._tag,
+          Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(Cause.squash(changed.cause))._tag,
           "JobIntegrityConflict"
         )
         const rolledBack = yield* client
@@ -111,21 +96,14 @@ try {
           .pipe(Effect.exit)
         assert(Exit.isFailure(rolledBack))
         assert.equal(
-          (yield* client`SELECT * FROM report_requests WHERE operation_id = 'rollback-op'`)
-            .length,
+          (yield* client`SELECT * FROM report_requests WHERE operation_id = 'rollback-op'`).length,
           0
         )
-        assert.equal(
-          (yield* client`SELECT * FROM jobs WHERE operation_id = 'rollback-op'`).length,
-          0
-        )
+        assert.equal((yield* client`SELECT * FROM jobs WHERE operation_id = 'rollback-op'`).length, 0)
         const activeStandalone = yield* client
           .withTransaction(enqueueStandaloneReport("standalone-active", payload))
           .pipe(Effect.exit)
-        assert(
-          Exit.isFailure(activeStandalone),
-          "standalone must reject the active same-client transaction"
-        )
+        assert(Exit.isFailure(activeStandalone), "standalone must reject the active same-client transaction")
         assert.equal(
           Schema.decodeUnknownSync(Schema.Struct({ reason: Schema.String }))(
             Cause.squash(activeStandalone.cause)
@@ -135,10 +113,7 @@ try {
         const drain = yield* drainReports(directory)
         const nextDrain = yield* drainReports(directory)
         assert.equal(drain.claimed + nextDrain.claimed, 2)
-        assert.equal(
-          (yield* client`SELECT state FROM jobs WHERE id = ${first.jobId}`)[0]!.state,
-          "Completed"
-        )
+        assert.equal((yield* client`SELECT state FROM jobs WHERE id = ${first.jobId}`)[0]!.state, "Completed")
         assert.equal((yield* client`SELECT * FROM jobs`).length, 2)
         yield* recordGeneratedReport(first.jobId, payload)
         assert.equal((yield* client`SELECT * FROM jobs`).length, 2)
@@ -161,9 +136,7 @@ try {
         }).pipe(Effect.exit)
         assert(Exit.isFailure(invalid))
         assert.equal(
-          Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(
-            Cause.squash(invalid.cause)
-          )._tag,
+          Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(Cause.squash(invalid.cause))._tag,
           "ReportRequestRejected"
         )
 
@@ -172,10 +145,7 @@ try {
           rows: [{ product: "standalone", units: 7 }]
         }
         const standalone = yield* enqueueStandaloneReport("op-1", standalonePayload)
-        const duplicateStandalone = yield* enqueueStandaloneReport(
-          "op-1",
-          standalonePayload
-        )
+        const duplicateStandalone = yield* enqueueStandaloneReport("op-1", standalonePayload)
         assert.equal(standalone._tag, "Inserted")
         assert.equal(duplicateStandalone._tag, "AlreadyPresent")
         assert.equal(duplicateStandalone.jobId, standalone.jobId)
@@ -190,13 +160,9 @@ try {
         assert.deepEqual(yield* readReceipt("op-1"), [{ jobId: first.jobId }])
         assert.equal((yield* client`SELECT * FROM report_request_receipts`).length, 1)
         assert.equal((yield* client`SELECT * FROM generated_reports`).length, 1)
+        assert.equal((yield* client`SELECT * FROM jobs WHERE operation = 'report.generated'`).length, 1)
         assert.equal(
-          (yield* client`SELECT * FROM jobs WHERE operation = 'report.generated'`).length,
-          1
-        )
-        assert.equal(
-          (yield* client`SELECT state FROM jobs WHERE id = ${standalone.jobId}`)[0]!
-            .state,
+          (yield* client`SELECT state FROM jobs WHERE id = ${standalone.jobId}`)[0]!.state,
           "Completed"
         )
         assert.deepEqual(
@@ -227,8 +193,7 @@ try {
           producer: { operation: "report.operator", operationId, slot: "generate" }
         })
         // Use the fixture's actual lifecycle version, including worker finalization.
-        const source =
-          (yield* client`SELECT lifecycle_version FROM jobs WHERE id = ${first.jobId}`)[0]!
+        const source = (yield* client`SELECT lifecycle_version FROM jobs WHERE id = ${first.jobId}`)[0]!
         const initial = (operationId: string) =>
           command(operationId, first.jobId, Number(source.lifecycle_version))
         const authority = (operationId: string, confirmed = true) => ({
@@ -263,10 +228,7 @@ try {
         ).pipe(Effect.flip)
         assert.equal(denied.message, "Redrive requires duplicate-effects confirmation")
         assert.deepEqual(yield* client`SELECT * FROM report_test_command_receipts`, [])
-        assert.deepEqual(
-          yield* client`SELECT id FROM jobs WHERE operation = 'report.operator'`,
-          []
-        )
+        assert.deepEqual(yield* client`SELECT id FROM jobs WHERE operation = 'report.operator'`, [])
 
         // Defense in depth: a generic operator bypassing the application check
         // cannot overwrite the request-owned file or produce its delivery.
@@ -278,10 +240,9 @@ try {
           })
         )
         assert.equal((yield* drainReports(directory)).claimed, 1)
-        assert.deepEqual(
-          yield* client`SELECT state FROM jobs WHERE id = ${unsafe.jobId}`,
-          [{ state: "Isolated" }]
-        )
+        assert.deepEqual(yield* client`SELECT state FROM jobs WHERE id = ${unsafe.jobId}`, [
+          { state: "Isolated" }
+        ])
         assert.deepEqual(
           yield* client`SELECT id FROM jobs WHERE operation = 'report.generated' AND operation_id = ${unsafe.jobId}`,
           []
@@ -308,10 +269,9 @@ try {
         const correctedDrain = yield* drainReports(directory)
         const deliveryDrain = yield* drainReports(directory)
         assert.equal(correctedDrain.claimed + deliveryDrain.claimed, 2)
-        assert.deepEqual(
-          yield* client`SELECT state FROM jobs WHERE id = ${corrected.jobId}`,
-          [{ state: "Completed" }]
-        )
+        assert.deepEqual(yield* client`SELECT state FROM jobs WHERE id = ${corrected.jobId}`, [
+          { state: "Completed" }
+        ])
         assert.deepEqual(
           yield* client`SELECT generated_by FROM generated_reports WHERE report_id = ${payload.reportId}`,
           [{ generated_by: first.jobId }]
@@ -321,9 +281,7 @@ try {
           [{ state: "Completed" }]
         )
       }).pipe(Effect.provide(ReportsLayer))
-      for (const statement of Repeats.repeatSql
-        .split(";")
-        .filter((part) => part.trim())) {
+      for (const statement of Repeats.repeatSql.split(";").filter((part) => part.trim())) {
         yield* client.unsafe(statement)
       }
       const scheduler = yield* Repeats.makeScheduler
@@ -345,14 +303,8 @@ try {
       )
     }).pipe(Effect.provide(ClientLayer))
   )
-  assert.equal(
-    await readFile(join(directory, "report-1.csv"), "utf8"),
-    renderReport(payload)
-  )
-  assert.equal(
-    await readFile(join(directory, "delivered/report-1.csv"), "utf8"),
-    renderReport(payload)
-  )
+  assert.equal(await readFile(join(directory, "report-1.csv"), "utf8"), renderReport(payload))
+  assert.equal(await readFile(join(directory, "delivered/report-1.csv"), "utf8"), renderReport(payload))
   const runtime = process.versions.bun ? "bun" : "node"
   const cli = (mode: string, operationId: string) =>
     spawnSync(runtime, ["compiled/RunReports.js"], {

@@ -1,13 +1,10 @@
-import type { JobPolicyIncompatible } from "../../../src/JobContract.js"
 import assert from "node:assert/strict"
 import { Cause, Context, Effect, Exit } from "effect"
 import { expect, it } from "vitest"
+import type { JobPolicyIncompatible } from "../../../src/JobContract.js"
 import * as Store from "../../../src/JobStore.js"
 import { makeStore } from "../../../src/postgresql/internal/Store.js"
-import {
-  PostgreSqlFailure,
-  PostgreSqlInvalidHandle
-} from "../../../src/postgresql/PostgreSqlTransaction.js"
+import { PostgreSqlFailure, PostgreSqlInvalidHandle } from "../../../src/postgresql/PostgreSqlTransaction.js"
 import type {
   ApplicationAdapter,
   PostgreSqlError,
@@ -35,18 +32,9 @@ const cases: ReadonlyArray<readonly [string, Cause.Cause<PostgreSqlError>]> = [
     "multiple unknown failures",
     Cause.fromReasons([Cause.makeFailReason(unknown), Cause.makeFailReason(unknown)])
   ],
-  [
-    "unknown then ordinary failure",
-    Cause.combine(Cause.fail(unknown), Cause.fail(notCommitted))
-  ],
-  [
-    "ordinary failure then unknown",
-    Cause.combine(Cause.fail(notCommitted), Cause.fail(unknown))
-  ],
-  [
-    "unknown then handle rejection",
-    Cause.combine(Cause.fail(unknown), Cause.fail(invalidHandle))
-  ]
+  ["unknown then ordinary failure", Cause.combine(Cause.fail(unknown), Cause.fail(notCommitted))],
+  ["ordinary failure then unknown", Cause.combine(Cause.fail(notCommitted), Cause.fail(unknown))],
+  ["unknown then handle rejection", Cause.combine(Cause.fail(unknown), Cause.fail(invalidHandle))]
 ]
 
 const operations: ReadonlyArray<
@@ -56,93 +44,74 @@ const operations: ReadonlyArray<
       store: Store.JobStoreService<PostgreSqlError>
     ) => Effect.Effect<
       unknown,
-      | PostgreSqlError
-      | Store.JobStoreProtocolError
-      | Store.JobOwnershipLost
-      | JobPolicyIncompatible
+      PostgreSqlError | Store.JobStoreProtocolError | Store.JobOwnershipLost | JobPolicyIncompatible
     >
   ]
 > = [
   ["claim", (store) => store.claim(request)],
   ["reconcileClaim", (store) => store.reconcileClaim(token)],
-  [
-    "release",
-    (store) => store.release(finalizationRequest().ownership, "BeforeExecution")
-  ],
+  ["release", (store) => store.release(finalizationRequest().ownership, "BeforeExecution")],
   ["finalize", (store) => store.finalize(finalizationRequest())],
   ["reconcileFinalization", (store) => store.reconcileFinalization(finalizationRequest())]
 ]
 
 for (const operation of operations) {
-  it.each(cases)(
-    `${operation[0]} preserves %s without replay`,
-    async (name, original) => {
-      const cause = Cause.annotate(original, Context.make(Diagnostic, "retained"))
-      let transactions = 0
-      let queries = 0
-      const query: TransactionQuery = {
-        query: () => {
-          queries++
-          return Effect.failCause(cause)
-        }
+  it.each(cases)(`${operation[0]} preserves %s without replay`, async (name, original) => {
+    const cause = Cause.annotate(original, Context.make(Diagnostic, "retained"))
+    let transactions = 0
+    let queries = 0
+    const query: TransactionQuery = {
+      query: () => {
+        queries++
+        return Effect.failCause(cause)
       }
-      const adapter: ApplicationAdapter = {
-        validate: () => Effect.die("unexpected validate"),
-        withTransaction: () => Effect.die("unexpected caller transaction"),
-        ownedTransaction: (body) =>
-          Effect.suspend(() => {
-            transactions++
-            return body(query)
-          })
-      }
-      const exit = await Effect.runPromiseExit(
-        operation[1](makeStore(adapter, "jobs", "payloads", 10))
-      )
-
-      if (name === "lone unknown") {
-        assert(Exit.isSuccess(exit))
-        expect(exit.value).toEqual({ _tag: "Unknown" })
-      } else {
-        assert(Exit.isFailure(exit))
-        expect(exit.cause.reasons).toHaveLength(cause.reasons.length)
-        for (let index = 0; index < cause.reasons.length; index++) {
-          const actual = exit.cause.reasons[index]!
-          const expected = cause.reasons[index]!
-          expect(actual._tag).toBe(expected._tag)
-          expect(
-            Context.getOrUndefined(Cause.reasonAnnotations(actual), Diagnostic)
-          ).toBe("retained")
-          if (Cause.isFailReason(actual) && Cause.isFailReason(expected)) {
-            expect(actual.error).toBe(expected.error)
-            // PostgreSQL failures are already sanitized at the application adapter.
-            expect(Object.keys(actual.error).sort()).toEqual(
-              actual.error instanceof PostgreSqlFailure
-                ? ["_tag", "commitKnowledge"]
-                : ["_tag", "reason"]
-            )
-          } else if (Cause.isDieReason(actual) && Cause.isDieReason(expected)) {
-            expect(actual.defect).toBe(expected.defect)
-          } else if (
-            Cause.isInterruptReason(actual) &&
-            Cause.isInterruptReason(expected)
-          ) {
-            expect(actual.fiberId).toBe(expected.fiberId)
-          } else {
-            assert.fail("reason kind changed")
-          }
-        }
-      }
-      expect(transactions).toBe(1)
-      expect(queries).toBe(1)
     }
-  )
+    const adapter: ApplicationAdapter = {
+      validate: () => Effect.die("unexpected validate"),
+      withTransaction: () => Effect.die("unexpected caller transaction"),
+      ownedTransaction: (body) =>
+        Effect.suspend(() => {
+          transactions++
+          return body(query)
+        })
+    }
+    const exit = await Effect.runPromiseExit(operation[1](makeStore(adapter, "jobs", "payloads", 10)))
+
+    if (name === "lone unknown") {
+      assert(Exit.isSuccess(exit))
+      expect(exit.value).toEqual({ _tag: "Unknown" })
+    } else {
+      assert(Exit.isFailure(exit))
+      expect(exit.cause.reasons).toHaveLength(cause.reasons.length)
+      for (let index = 0; index < cause.reasons.length; index++) {
+        const actual = exit.cause.reasons[index]!
+        const expected = cause.reasons[index]!
+        expect(actual._tag).toBe(expected._tag)
+        expect(Context.getOrUndefined(Cause.reasonAnnotations(actual), Diagnostic)).toBe("retained")
+        if (Cause.isFailReason(actual) && Cause.isFailReason(expected)) {
+          expect(actual.error).toBe(expected.error)
+          // PostgreSQL failures are already sanitized at the application adapter.
+          expect(Object.keys(actual.error).sort()).toEqual(
+            actual.error instanceof PostgreSqlFailure ? ["_tag", "commitKnowledge"] : ["_tag", "reason"]
+          )
+        } else if (Cause.isDieReason(actual) && Cause.isDieReason(expected)) {
+          expect(actual.defect).toBe(expected.defect)
+        } else if (Cause.isInterruptReason(actual) && Cause.isInterruptReason(expected)) {
+          expect(actual.fiberId).toBe(expected.fiberId)
+        } else {
+          assert.fail("reason kind changed")
+        }
+      }
+    }
+    expect(transactions).toBe(1)
+    expect(queries).toBe(1)
+  })
 }
 
 it("preserves successful claim and reconciliation values without another transaction", async () => {
   let transactions = 0
   const query: TransactionQuery = {
-    query: (sql) =>
-      Effect.succeed(sql.startsWith("SELECT floor") ? [{ now: 100_000 }] : [])
+    query: (sql) => Effect.succeed(sql.startsWith("SELECT floor") ? [{ now: 100_000 }] : [])
   }
   const adapter: ApplicationAdapter = {
     validate: () => Effect.die("unexpected validate"),
@@ -155,8 +124,6 @@ it("preserves successful claim and reconciliation values without another transac
   }
   const store = makeStore(adapter, "jobs", "payloads", 10)
   expect(await Effect.runPromise(store.claim(request))).toEqual(Store.ClaimResult.Empty())
-  expect(await Effect.runPromise(store.reconcileClaim(token))).toEqual(
-    Store.ClaimReconciliation.NotOwned()
-  )
+  expect(await Effect.runPromise(store.reconcileClaim(token))).toEqual(Store.ClaimReconciliation.NotOwned())
   expect(transactions).toBe(2)
 })

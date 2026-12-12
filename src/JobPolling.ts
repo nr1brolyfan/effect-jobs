@@ -16,16 +16,16 @@ import {
   Schema,
   Scope
 } from "effect"
-import { JobWorker, JobWorkerConfigurationError, JobWorkerNotReady } from "./JobWorker.js"
 import { durationMillis } from "./internal/policy/Retry.js"
-import { EpochMillis } from "./JobPolicy.js"
-import { observe } from "./JobTelemetry.js"
 import { WorkerCapability } from "./internal/worker/Capability.js"
 import { drainWithOptions } from "./internal/worker/Drain.js"
 import { runFor, DrainLimitsSchema } from "./internal/worker/GroupWorker.js"
-import type { DrainLimits } from "./JobWorker.js"
-import type { JobQueue } from "./JobQueue.js"
 import type { QueueRun } from "./internal/worker/QueueRun.js"
+import { EpochMillis } from "./JobPolicy.js"
+import type { JobQueue } from "./JobQueue.js"
+import { observe } from "./JobTelemetry.js"
+import { JobWorker, JobWorkerConfigurationError, JobWorkerNotReady } from "./JobWorker.js"
+import type { DrainLimits } from "./JobWorker.js"
 
 /**
  * Polling configuration. idlePoll defaults to one second and must be positive.
@@ -49,17 +49,13 @@ const OptionsSchema = Schema.Struct({
   shutdownGrace: Schema.Duration.pipe(Schema.optionalKey)
 })
 const backoffMillis = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000] as const
-const warnAdmissionStopped = Effect.logWarning(
-  "effect-jobs polling admission terminated unexpectedly"
-).pipe(
+const warnAdmissionStopped = Effect.logWarning("effect-jobs polling admission terminated unexpectedly").pipe(
   Effect.provideService(References.CurrentLogAnnotations, {}),
   Effect.provideService(References.CurrentLogSpans, [])
 )
 const sleepWithJitter = (millis: number) =>
   Random.next.pipe(
-    Effect.flatMap((random) =>
-      Effect.sleep(Math.max(1, Math.round(millis * (0.8 + random * 0.4))))
-    )
+    Effect.flatMap((random) => Effect.sleep(Math.max(1, Math.round(millis * (0.8 + random * 0.4)))))
   )
 const loop = (
   consumer: QueueRun,
@@ -78,8 +74,7 @@ const loop = (
       body: () =>
         Effect.gen(function* () {
           const now = yield* Clock.monotonicTimeNanos
-          const recover =
-            recoverNormally || retryRecovery || now - lastRecovery >= recoveryInterval
+          const recover = recoverNormally || retryRecovery || now - lastRecovery >= recoveryInterval
           if (recover) {
             lastRecovery = now
           }
@@ -91,10 +86,7 @@ const loop = (
           yield* Match.value(result).pipe(
             Match.tag("Backoff", (result) =>
               Effect.gen(function* () {
-                if (
-                  result.claimed > 0 ||
-                  (recoverNormally && result.phase !== "recovery")
-                ) {
+                if (result.claimed > 0 || (recoverNormally && result.phase !== "recovery")) {
                   failures = 0
                 }
                 yield* sleepWithJitter(
@@ -146,11 +138,8 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
     Effect.gen(function* () {
       const decoded = yield* Schema.decodeEffect(OptionsSchema)(options, {
         onExcessProperty: "error"
-      }).pipe(
-        Effect.mapError(() => new JobWorkerConfigurationError({ field: "polling" }))
-      )
-      const idlePollMillis =
-        decoded.idlePoll === undefined ? 1_000 : durationMillis(decoded.idlePoll)
+      }).pipe(Effect.mapError(() => new JobWorkerConfigurationError({ field: "polling" })))
+      const idlePollMillis = decoded.idlePoll === undefined ? 1_000 : durationMillis(decoded.idlePoll)
       if (!Schema.is(EpochMillis)(idlePollMillis)) {
         return yield* new JobWorkerConfigurationError({ field: "idlePoll" })
       }
@@ -161,9 +150,7 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
         return yield* new JobWorkerConfigurationError({ field: "polling" })
       }
       const shutdownGraceMillis =
-        decoded.shutdownGrace === undefined
-          ? 30_000
-          : durationMillis(decoded.shutdownGrace)
+        decoded.shutdownGrace === undefined ? 30_000 : durationMillis(decoded.shutdownGrace)
       if (
         !Number.isInteger(shutdownGraceMillis) ||
         shutdownGraceMillis < 0 ||
@@ -171,10 +158,7 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
       ) {
         return yield* new JobWorkerConfigurationError({ field: "polling" })
       }
-      if (
-        queues.length === 0 ||
-        new Set(queues.map((queue) => queue.name)).size !== queues.length
-      ) {
+      if (queues.length === 0 || new Set(queues.map((queue) => queue.name)).size !== queues.length) {
         return yield* new JobWorkerConfigurationError({ field: "queues" })
       }
       const worker = yield* JobWorker
@@ -182,9 +166,7 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
       const consumers = yield* Effect.forEach(queues, (queue) =>
         runFor(queue, {
           ...(decoded.maxJobs === undefined ? {} : { maxJobs: decoded.maxJobs }),
-          ...(decoded.recoveryLimit === undefined
-            ? {}
-            : { recoveryLimit: decoded.recoveryLimit })
+          ...(decoded.recoveryLimit === undefined ? {} : { recoveryLimit: decoded.recoveryLimit })
         })
       )
       for (const consumer of consumers) {
@@ -221,12 +203,7 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
       for (const consumer of consumers) {
         yield* FiberSet.run(
           lifetime.admissions,
-          loop(
-            consumer,
-            idlePollMillis,
-            recoveryRetryIntervalMillis,
-            lifetime.executions
-          ).pipe(
+          loop(consumer, idlePollMillis, recoveryRetryIntervalMillis, lifetime.executions).pipe(
             Effect.onExit((exit) => {
               // Only interruption from this lifetime's shutdown is expected.
               if (
@@ -234,8 +211,7 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
                 Exit.isFailure(exit) &&
                 Cause.hasInterruptsOnly(exit.cause) &&
                 exit.cause.reasons.every(
-                  (reason) =>
-                    Cause.isInterruptReason(reason) && reason.fiberId === shutdownFiberId
+                  (reason) => Cause.isInterruptReason(reason) && reason.fiberId === shutdownFiberId
                 )
               ) {
                 return Effect.void

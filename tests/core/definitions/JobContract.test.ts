@@ -1,13 +1,13 @@
 import { Context, Effect, Schema, SchemaGetter } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Job from "../../../src/Job.js"
+import { EnqueueResult } from "../../../src/JobContract.js"
+import type { PreparedJob } from "../../../src/JobContract.js"
+import { JobEnqueue } from "../../../src/JobEnqueue.js"
 import * as Group from "../../../src/JobGroup.js"
+import { JobId } from "../../../src/JobId.js"
 import * as Producer from "../../../src/JobProducer.js"
 import * as Queue from "../../../src/JobQueue.js"
-import { JobEnqueue } from "../../../src/JobEnqueue.js"
-import { EnqueueResult } from "../../../src/JobContract.js"
-import { JobId } from "../../../src/JobId.js"
-import type { PreparedJob } from "../../../src/JobContract.js"
 
 describe("pure Job contracts", () => {
   it("snapshots only name/version/Schema, preserves native Schema identity, and starts no work", () => {
@@ -19,29 +19,19 @@ describe("pure Job contracts", () => {
     expect(Object.keys(job).sort()).toEqual(["name", "payload", "version"])
     expect(Object.isFrozen(job)).toBe(true)
     expect(Object.isFrozen(options)).toBe(false)
-    expect(
-      Effect.runSync(Job.make({ name: "invoice.generate", payload: Schema.String }))
-        .version
-    ).toBe(1)
+    expect(Effect.runSync(Job.make({ name: "invoice.generate", payload: Schema.String })).version).toBe(1)
   })
 
-  it.each([0, -1, 1.5, 32768, Number.NaN])(
-    "rejects invalid version %s at declaration",
-    (version) => {
-      expect(() =>
-        Effect.runSync(
-          Job.make({ name: "invoice.generate", version, payload: Schema.String })
-        )
-      ).toThrow(Job.InvalidJobDefinition)
-    }
-  )
+  it.each([0, -1, 1.5, 32768, Number.NaN])("rejects invalid version %s at declaration", (version) => {
+    expect(() =>
+      Effect.runSync(Job.make({ name: "invoice.generate", version, payload: Schema.String }))
+    ).toThrow(Job.InvalidJobDefinition)
+  })
 
   it("rejects superseded options even when passed indirectly at runtime", () => {
     const base = { name: "invoice.generate", payload: Schema.String }
     expect(() =>
-      Effect.runSync(
-        Job.make({ ...base, queue: Effect.runSync(Queue.make("billing")) } as typeof base)
-      )
+      Effect.runSync(Job.make({ ...base, queue: Effect.runSync(Queue.make("billing")) } as typeof base))
     ).toThrow(Job.InvalidJobDefinition)
     expect(() =>
       Effect.runSync(
@@ -51,13 +41,9 @@ describe("pure Job contracts", () => {
         } as typeof base)
       )
     ).toThrow(Job.InvalidJobDefinition)
-    expect(() => Effect.runSync(Job.make({ ...base, name: "INVALID" }))).toThrow(
-      Job.InvalidJobDefinition
-    )
+    expect(() => Effect.runSync(Job.make({ ...base, name: "INVALID" }))).toThrow(Job.InvalidJobDefinition)
     expect(() =>
-      Effect.runSync(
-        Job.make({ ...base, payload: Schema.Record(Schema.String, Schema.String) })
-      )
+      Effect.runSync(Job.make({ ...base, payload: Schema.Record(Schema.String, Schema.String) }))
     ).toThrow(Job.InvalidJobDefinition)
   })
 
@@ -67,9 +53,7 @@ describe("pure Job contracts", () => {
     ) {}
     const payload = Schema.String.pipe(
       Schema.decodeTo(Schema.String, {
-        decode: SchemaGetter.transformEffect((value) =>
-          Effect.map(Prefix, (prefix) => prefix.value + value)
-        ),
+        decode: SchemaGetter.transformEffect((value) => Effect.map(Prefix, (prefix) => prefix.value + value)),
         encode: SchemaGetter.transformEffect((value) =>
           Effect.map(Prefix, (prefix) => value.slice(prefix.value.length))
         )
@@ -136,10 +120,7 @@ describe("pure Job contracts", () => {
         Effect.provideService(Prefix, { value: "prefix:" })
       )
     )
-    expect(prepared.map((value) => value.catalog.queue)).toEqual([
-      "billing-a",
-      "billing-b"
-    ])
+    expect(prepared.map((value) => value.catalog.queue)).toEqual(["billing-a", "billing-b"])
     expect(seen).toEqual(["prefix:invoice", "prefix:invoice"])
   })
 })

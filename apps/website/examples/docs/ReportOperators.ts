@@ -19,10 +19,7 @@ interface CommandAuthority<A> {
 }
 
 // #region transaction
-const runCommand = <A, E, R>(
-  authority: CommandAuthority<A>,
-  operate: Effect.Effect<A, E, R>
-) =>
+const runCommand = <A, E, R>(authority: CommandAuthority<A>, operate: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const jobs = yield* PostgreSqlJobs
     return yield* jobs.withTransaction(() =>
@@ -46,20 +43,13 @@ type RedriveCommand =
     }
 
 interface RedriveAuthority extends CommandAuthority<JobRedriveResult> {
-  readonly confirmDuplicateEffects: (
-    command: RedriveCommand
-  ) => Effect.Effect<boolean | undefined, Error>
+  readonly confirmDuplicateEffects: (command: RedriveCommand) => Effect.Effect<boolean | undefined, Error>
 }
 
-const requireDuplicateEffectsConfirmation = (
-  authority: RedriveAuthority,
-  command: RedriveCommand
-) =>
+const requireDuplicateEffectsConfirmation = (authority: RedriveAuthority, command: RedriveCommand) =>
   Effect.gen(function* () {
     if ((yield* authority.confirmDuplicateEffects(command)) !== true) {
-      return yield* Effect.fail(
-        new Error("Redrive requires duplicate-effects confirmation")
-      )
+      return yield* Effect.fail(new Error("Redrive requires duplicate-effects confirmation"))
     }
   })
 

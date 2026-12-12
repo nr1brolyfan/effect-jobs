@@ -101,11 +101,7 @@ export declare const DrainResult: Data.TaggedEnum.Constructor<
 Application-composed worker service; construction starts no execution.
 
 ```ts title="Type declaration"
-declare const JobWorker_base: Context.ServiceClass<
-  JobWorker,
-  "effect-jobs/JobWorker",
-  JobWorkerService
->
+declare const JobWorker_base: Context.ServiceClass<JobWorker, "effect-jobs/JobWorker", JobWorkerService>
 
 export declare class JobWorker extends JobWorker_base {}
 ```
@@ -123,13 +119,7 @@ declare const JobWorkerConfigurationError_base: new <A extends Record<string, an
 
 export declare class JobWorkerConfigurationError extends JobWorkerConfigurationError_base<{
   readonly field:
-    | "catalog"
-    | "operationResponseBudgetMillis"
-    | "consumer"
-    | "idlePoll"
-    | "queues"
-    | "drain"
-    | "polling"
+    "catalog" | "operationResponseBudgetMillis" | "consumer" | "idlePoll" | "queues" | "drain" | "polling"
 }> {}
 ```
 
@@ -183,10 +173,7 @@ export declare const layer: <A extends JobApi<string, Groups>>(
   JobWorker,
   import("./internal/worker/Capability.js").JobWorkerConfigurationError,
   | import("./JobStorage.js").JobStorage
-  | Exclude<
-      import("./JobApi.js").HandlerServices<A["groups"]>,
-      import("effect/Scope").Scope
-    >
+  | Exclude<import("./JobApi.js").HandlerServices<A["groups"]>, import("effect/Scope").Scope>
 >
 ```
 

@@ -63,10 +63,7 @@ export const capped = (maxDelay: Duration.Duration) => {
 export const jittered =
   () =>
   (self: JobRetryPolicy): JobRetryPolicy =>
-    new RetryPolicy(
-      { ...self.schedule, jitter: "ProportionalV1" },
-      self.maxFinalizedAttempts
-    )
+    new RetryPolicy({ ...self.schedule, jitter: "ProportionalV1" }, self.maxFinalizedAttempts)
 
 /** Maximum finalized attempts including the first, 1–100; 1 disables retries. */
 export const maxFinalizedAttempts =

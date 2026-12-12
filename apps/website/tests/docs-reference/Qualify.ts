@@ -1,4 +1,3 @@
-import { drizzleSource } from "../../../../tests/qualification/DrizzleSnapshot.mjs"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -14,6 +13,7 @@ import {
 } from "node:fs"
 import { join, resolve } from "node:path"
 import { publicModules } from "../../../../scripts/SourceExports.mjs"
+import { drizzleSource } from "../../../../tests/qualification/DrizzleSnapshot.mjs"
 // Finite source+current-packed qualification. No private env files or provider keys.
 
 const root = resolve(import.meta.dirname, "../../../..")
@@ -22,13 +22,7 @@ const scratch = join(root, ".toolchain/docs-reference")
 mkdirSync(scratch, { recursive: true })
 const work = mkdtempSync(join(scratch, "run-"))
 const results: Array<{ name: string; status: number | null; error?: string }> = []
-const run = (
-  name: string,
-  command: string,
-  args: string[],
-  cwd = root,
-  env: NodeJS.ProcessEnv = {}
-) => {
+const run = (name: string, command: string, args: string[], cwd = root, env: NodeJS.ProcessEnv = {}) => {
   const result = spawnSync(command, args, {
     cwd,
     env: { ...process.env, ...env },
@@ -51,8 +45,7 @@ const run = (
   console.log(`${name} PASS`)
   return result.stdout.trim()
 }
-const hash = (bytes: string | Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex")
+const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 const sourceHashes = Object.fromEntries(
   readdirSync(sources)
     .filter((file) => file.endsWith(".ts"))
@@ -117,9 +110,7 @@ try {
   assert(statSync(archive).isFile(), "Qualification requires a package archive file")
   receipt.archiveSha256 = hash(readFileSync(archive))
   const consumer = join(work, "consumer")
-  process.once("exit", () =>
-    rmSync(join(consumer, "node_modules"), { recursive: true, force: true })
-  )
+  process.once("exit", () => rmSync(join(consumer, "node_modules"), { recursive: true, force: true }))
   mkdirSync(consumer)
   writeFileSync(
     join(consumer, "package.json"),
@@ -142,20 +133,12 @@ try {
       2
     )
   )
-  run(
-    "install",
-    "npm",
-    ["install", "--ignore-scripts", "--no-audit", "--no-fund"],
-    consumer
-  )
+  run("install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], consumer)
   run("peers", "npm", ["ls", "--all"], consumer)
   for (const name of Object.keys(sourceHashes)) {
     copyFileSync(join(sources, name), join(consumer, name))
   }
-  copyFileSync(
-    join(import.meta.dirname, "Negative.ts.txt"),
-    join(consumer, "Negative.ts")
-  )
+  copyFileSync(join(import.meta.dirname, "Negative.ts.txt"), join(consumer, "Negative.ts"))
   const options = {
     target: "ES2022",
     module: "NodeNext",
@@ -180,12 +163,10 @@ try {
       "drizzle-orm": [join(root, "node_modules/drizzle-orm/index.d.ts")],
       "drizzle-orm/*": [join(root, "node_modules/drizzle-orm/*/index.d.ts")],
       ...Object.fromEntries(
-        publicModules(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).map(
-          (module) => [
-            module.subpath === "." ? "effect-jobs" : `effect-jobs/${module.name}`,
-            [join(root, module.source)]
-          ]
-        )
+        publicModules(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).map((module) => [
+          module.subpath === "." ? "effect-jobs" : `effect-jobs/${module.name}`,
+          [join(root, module.source)]
+        ])
       )
     }
   }
@@ -200,24 +181,9 @@ try {
       include: ["ReportWorkflow.ts", "NodeReportFiles.ts", "Migrations.ts", "Negative.ts"]
     })
   )
-  run(
-    "source-types",
-    "node",
-    ["node_modules/typescript/bin/tsc", "-p", "tsconfig.source.json"],
-    consumer
-  )
-  run(
-    "packed-types",
-    "node",
-    ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"],
-    consumer
-  )
-  run(
-    "core-strict",
-    "node",
-    ["node_modules/typescript/bin/tsc", "-p", "tsconfig.core.json"],
-    consumer
-  )
+  run("source-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.source.json"], consumer)
+  run("packed-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
+  run("core-strict", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.core.json"], consumer)
   // Fixtures resolve canonical source during repository lint. Relocate only their
   // example imports to the exact JavaScript emitted by the strict packed compile.
   for (const file of [
@@ -227,10 +193,7 @@ try {
     "DrizzlePrototypeRuntime.ts"
   ]) {
     const fixture = readFileSync(join(import.meta.dirname, file), "utf8")
-    writeFileSync(
-      join(consumer, file),
-      fixture.replaceAll('"../../examples/docs/', '"./compiled/')
-    )
+    writeFileSync(join(consumer, file), fixture.replaceAll('"../../examples/docs/', '"./compiled/'))
   }
   for (const runtime of ["node", "bun"]) {
     run(`runtime-${runtime}`, runtime, ["Runtime.ts"], consumer)
@@ -255,26 +218,15 @@ try {
       "postgres:17"
     ])
     assert.match(container, /^[a-f0-9]{64}$/)
-    receipt.postgresImage = run("pg-image", "docker", [
-      "inspect",
-      "--format",
-      "{{.Image}}",
-      container
-    ])
-    const port = run("pg-port", "docker", ["port", container, "5432/tcp"])
-      .split(":")
-      .at(-1)!
+    receipt.postgresImage = run("pg-image", "docker", ["inspect", "--format", "{{.Image}}", container])
+    const port = run("pg-port", "docker", ["port", container, "5432/tcp"]).split(":").at(-1)!
     let ready = false
     for (let attempt = 0; attempt < 100; attempt++) {
       if (
-        spawnSync(
-          "docker",
-          ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
-          {
-            timeout: 2000,
-            stdio: "ignore"
-          }
-        ).status === 0
+        spawnSync("docker", ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], {
+          timeout: 2000,
+          stdio: "ignore"
+        }).status === 0
       ) {
         ready = true
         break
@@ -297,15 +249,9 @@ try {
     run(`pg-report-stop-${runtime}`, "docker", ["stop", container!])
     container = undefined
     port = startDatabase()
-    run(
-      `prototype-postgresql-${runtime}`,
-      runtime,
-      ["DrizzlePrototypePostgreSql.ts"],
-      consumer,
-      {
-        DOCS_TEST_PG_PORT: port
-      }
-    )
+    run(`prototype-postgresql-${runtime}`, runtime, ["DrizzlePrototypePostgreSql.ts"], consumer, {
+      DOCS_TEST_PG_PORT: port
+    })
   }
 } catch (error) {
   failures.push(error)
@@ -325,8 +271,7 @@ try {
 } catch (error) {
   failures.push(error)
 }
-receipt.status =
-  receipt.sourceUnchanged === false ? "STALE" : failures.length === 0 ? "PASS" : "FAIL"
+receipt.status = receipt.sourceUnchanged === false ? "STALE" : failures.length === 0 ? "PASS" : "FAIL"
 try {
   writeFileSync(join(work, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
   console.log(`Evidence: ${work}`)

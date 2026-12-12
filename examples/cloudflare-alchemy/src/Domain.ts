@@ -1,19 +1,17 @@
-import * as JobApi from "effect-jobs/JobApi"
 import { Context, Data, Effect, Layer, Match, Schema } from "effect"
-import * as Job from "effect-jobs/Job"
-import * as Group from "effect-jobs/JobGroup"
-import * as Queue from "effect-jobs/JobQueue"
-import * as Producer from "effect-jobs/JobProducer"
-import * as Policy from "effect-jobs/JobPolicy"
 import * as Codes from "effect-jobs/FailureCode"
+import * as Job from "effect-jobs/Job"
+import * as JobApi from "effect-jobs/JobApi"
 import { JobFailures } from "effect-jobs/JobFailure"
+import * as Group from "effect-jobs/JobGroup"
+import * as Policy from "effect-jobs/JobPolicy"
+import * as Producer from "effect-jobs/JobProducer"
+import * as Queue from "effect-jobs/JobQueue"
 
 export class AdmissionRejected extends Data.TaggedError("AdmissionRejected")<{}> {}
 export class OperationUnconfirmed extends Data.TaggedError("OperationUnconfirmed")<{}> {}
 
-const identifier = Schema.String.pipe(
-  Schema.check(Schema.isPattern(/^[a-zA-Z0-9-]{1,64}$/))
-)
+const identifier = Schema.String.pipe(Schema.check(Schema.isPattern(/^[a-zA-Z0-9-]{1,64}$/)))
 export type IssueRequest = typeof IssueRequest.Type
 export const IssueRequest = Schema.Struct({
   invoiceId: identifier,
@@ -49,10 +47,9 @@ export const definitions = Effect.gen(function* () {
   const api = yield* JobApi.make("billing").pipe(JobApi.addGroup(BillingJobs))
   return { DeliverInvoice, IssueInvoice, BillingJobs, api }
 })
-export class Definitions extends Context.Service<
-  Definitions,
-  Effect.Success<typeof definitions>
->()("example/Definitions") {}
+export class Definitions extends Context.Service<Definitions, Effect.Success<typeof definitions>>()(
+  "example/Definitions"
+) {}
 export const DefinitionsLayer = Layer.effect(Definitions, definitions)
 
 export class InvoiceDelivery extends Context.Service<
@@ -75,15 +72,12 @@ export const Handlers = Layer.unwrap(
       _handlers.handle("deliver", (input) =>
         Effect.gen(function* () {
           const delivery = yield* InvoiceDelivery
-          yield* delivery
-            .deliver(input.payload.tenantId, input.payload.invoiceId, input.context.jobId)
-            .pipe(
-              Effect.catchTags({
-                AdmissionRejected: () =>
-                  Effect.fail(JobFailures.Dead({ code: codes.forbidden })),
-                OperationUnconfirmed: () => Effect.fail(JobFailures.OutcomeUnknown())
-              })
-            )
+          yield* delivery.deliver(input.payload.tenantId, input.payload.invoiceId, input.context.jobId).pipe(
+            Effect.catchTags({
+              AdmissionRejected: () => Effect.fail(JobFailures.Dead({ code: codes.forbidden })),
+              OperationUnconfirmed: () => Effect.fail(JobFailures.OutcomeUnknown())
+            })
+          )
         })
       )
     )

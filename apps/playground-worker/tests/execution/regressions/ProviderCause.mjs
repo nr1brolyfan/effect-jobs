@@ -27,9 +27,7 @@ assert(Cause.hasFails(raw.cause))
 assert(Cause.hasDies(raw.cause))
 assert.equal(raw.cause.reasons.length, 2)
 const provider = await Effect.runPromise(
-  Provider.make("review").pipe(
-    Effect.provideService(SqlClient, { unsafe, withTransaction })
-  )
+  Provider.make("review").pipe(Effect.provideService(SqlClient, { unsafe, withTransaction }))
 )
 const actual = await Effect.runPromiseExit(
   provider.execute({

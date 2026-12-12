@@ -40,11 +40,7 @@ configures fixed queue concurrency and exposes both finite drain and scoped poll
 The complete source supplies the same application Database, jobs services and
 native client. The synthetic mail adapter needs no provider credentials.
 
-<CodeExample
-  sourcePath="orders/apps/worker/src/main.ts"
-  region="composition"
-  role="Composition"
-/>
+<CodeExample sourcePath="orders/apps/worker/src/main.ts" region="composition" role="Composition" />
 
 Keep the polling Layer alive until application shutdown. The API does not import
 this worker composition; importing its definitions starts no processing.

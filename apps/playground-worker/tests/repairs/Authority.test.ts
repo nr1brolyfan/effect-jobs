@@ -1,16 +1,16 @@
-import { runPromise } from "../scenarios/Setup.js"
-// @effect-diagnostics unstableApiUsage:off
-import { describe, expect, it } from "vitest"
+import * as PgClient from "@effect/sql-pg/PgClient"
 import { Effect, Exit, Semaphore, Stream } from "effect"
+import * as Reactivity from "effect/reactivity/Reactivity"
 import * as SqlClient from "effect/sql/SqlClient"
 import type { Connection } from "effect/sql/SqlConnection"
 import { SqlError, ConnectionError } from "effect/sql/SqlError"
-import * as Reactivity from "effect/reactivity/Reactivity"
-import * as PgClient from "@effect/sql-pg/PgClient"
+// @effect-diagnostics unstableApiUsage:off
+import { describe, expect, it } from "vitest"
 import * as Adapter from "../../src/persistence/authority/PostgreSqlRepairTransactions.js"
 import * as Mode from "../../src/persistence/authority/PrivateMode.js"
-import * as Source from "../../src/persistence/commands/RepairSource.js"
 import * as Persistence from "../../src/persistence/commands/RepairPersistence.js"
+import * as Source from "../../src/persistence/commands/RepairSource.js"
+import { runPromise } from "../scenarios/Setup.js"
 import * as Fixture from "./Fixtures.js"
 
 // Actual Effect SQL statement/transaction runtime with a finite synthetic driver.
@@ -64,23 +64,11 @@ const fixture = Effect.gen(function* () {
       if (text.includes("clock_timestamp()")) {
         return Effect.succeed([{ now }])
       }
-      if (
-        text.includes(
-          'SELECT command_digest,actor_category FROM "repair_test"."repair_admission"'
-        )
-      ) {
-        return Effect.succeed(
-          stagedAdmissions.has(key(params)) ? [stagedAdmissions.get(key(params))!] : []
-        )
+      if (text.includes('SELECT command_digest,actor_category FROM "repair_test"."repair_admission"')) {
+        return Effect.succeed(stagedAdmissions.has(key(params)) ? [stagedAdmissions.get(key(params))!] : [])
       }
-      if (
-        text.includes(
-          'SELECT receipt,command_digest FROM "repair_test"."repair_receipts"'
-        )
-      ) {
-        return Effect.succeed(
-          stagedReceipts.has(key(params)) ? [stagedReceipts.get(key(params))!] : []
-        )
+      if (text.includes('SELECT receipt,command_digest FROM "repair_test"."repair_receipts"')) {
+        return Effect.succeed(stagedReceipts.has(key(params)) ? [stagedReceipts.get(key(params))!] : [])
       }
       if (text.includes("SELECT (SELECT count(*)")) {
         return Effect.succeed([{ n: stagedAdmissions.size }])
@@ -121,9 +109,7 @@ const fixture = Effect.gen(function* () {
     executeValues: () => Effect.die("Unexpected values"),
     executeValuesUnprepared: () => Effect.die("Unexpected values")
   }
-  const acquirer = Effect.acquireRelease(gate.take(1).pipe(Effect.as(connection)), () =>
-    gate.release(1)
-  )
+  const acquirer = Effect.acquireRelease(gate.take(1).pipe(Effect.as(connection)), () => gate.release(1))
   const client = yield* SqlClient.make({
     driver: "test",
     acquirer,
@@ -224,9 +210,7 @@ describe("native admission/receipt authority protocol with synthetic driver", ()
           }
         })
         expect(
-          Exit.isFailure(
-            yield* Effect.exit(db.adapter.lookup(db.access, Fixture.command, "Repair"))
-          )
+          Exit.isFailure(yield* Effect.exit(db.adapter.lookup(db.access, Fixture.command, "Repair")))
         ).toBe(true)
         const fresh = yield* fixture
         const failed = yield* Effect.exit(
@@ -263,9 +247,7 @@ describe("native admission/receipt authority protocol with synthetic driver", ()
         const db = yield* fixture
         db.loseCommit()
         expect(
-          (yield* db
-            .executeRejected()
-            .pipe(Effect.catchCause(Persistence.recover(Fixture.command))))._tag
+          (yield* db.executeRejected().pipe(Effect.catchCause(Persistence.recover(Fixture.command))))._tag
         ).toBe("OutcomeUnknown")
         const before = db.queries.length
         const receipt = yield* db.adapter.lookup(
@@ -274,9 +256,7 @@ describe("native admission/receipt authority protocol with synthetic driver", ()
           "Repair"
         )
         expect(receipt?.result).toEqual(db.result)
-        expect(
-          db.queries.slice(before).some((q) => /^\s*(INSERT|UPDATE|DELETE)/u.test(q))
-        ).toBe(false)
+        expect(db.queries.slice(before).some((q) => /^\s*(INSERT|UPDATE|DELETE)/u.test(q))).toBe(false)
         expect(yield* db.executeRejected()).toEqual(db.result)
         expect(db.counts()).toEqual({ admissions: 1, receipts: 1 })
       })

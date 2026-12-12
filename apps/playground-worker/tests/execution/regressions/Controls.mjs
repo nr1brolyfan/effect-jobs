@@ -2,12 +2,12 @@ import assert from "node:assert/strict"
 import { Cause, Context, Effect, Exit, Semaphore } from "effect"
 import { SqlClient, makeWithTransaction } from "effect/sql/SqlClient"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
-import * as Executor from "../../../src/execution/Executor.js"
-import * as Provider from "../../../src/execution/PostgreSqlProvider.js"
-import { WakeAlarm } from "../../../src/cloudflare/WakeCycle.js"
+import { WorkerCapability } from "../../../../../src/internal/worker/Capability.js"
 import { JobWorker } from "../../../../../src/JobWorker.js"
 import { JobWorkerUnavailable } from "../../../../../src/JobWorker.js"
-import { WorkerCapability } from "../../../../../src/internal/worker/Capability.js"
+import { WakeAlarm } from "../../../src/cloudflare/WakeCycle.js"
+import * as Executor from "../../../src/execution/Executor.js"
+import * as Provider from "../../../src/execution/PostgreSqlProvider.js"
 const results = []
 for (const c of [
   { label: "MoreWork overdue", active: 15000, more: true, delay: 100 },
@@ -20,8 +20,7 @@ for (const c of [
     ready: () => Effect.void,
     permits: () => Effect.succeed(Semaphore.makeUnsafe(2)),
     recover: () => (c.more ? Effect.succeed(0) : Effect.fail(new JobWorkerUnavailable())),
-    claim: () =>
-      Effect.succeed({ _tag: "Started", execution: Effect.void, release: Effect.void })
+    claim: () => Effect.succeed({ _tag: "Started", execution: Effect.void, release: Effect.void })
   }
   const start = Date.now()
   const r = await Effect.runPromise(
@@ -106,9 +105,7 @@ for (const rollbackFails of [false, true]) {
     assert.equal(exit.cause.reasons.find(Cause.isDieReason).defect, rollbackError)
   }
   results.push({
-    control: rollbackFails
-      ? "Mixed Cause retains exact rollback defect"
-      : "Single SQL Fail remains bounded",
+    control: rollbackFails ? "Mixed Cause retains exact rollback defect" : "Single SQL Fail remains bounded",
     rawReasons: raw.cause.reasons.length,
     providerReasons: exit.cause.reasons.length
   })

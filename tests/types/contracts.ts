@@ -1,5 +1,6 @@
-import * as FailureCodes from "../../src/FailureCode.js"
 import { Context, DateTime, Duration, Effect, Schema } from "effect"
+import * as FailureCodes from "../../src/FailureCode.js"
+import { insertPrepared, withJoinedTransaction } from "../../src/internal/JobTransaction.js"
 import type {
   HandlerInput,
   EnqueueInput,
@@ -14,10 +15,6 @@ import type { JobAddress, ProducerIdentity } from "../../src/JobIdentity.js"
 import * as JobPolicy from "../../src/JobPolicy.js"
 import * as Retry from "../../src/JobRetryPolicy.js"
 import type { JobsTransaction, JobTransactionsService } from "../../src/JobTransaction.js"
-import {
-  insertPrepared,
-  withJoinedTransaction
-} from "../../src/internal/JobTransaction.js"
 
 // Included in the normal strict compiler gate; unused @ts-expect-error is an error.
 const id: JobId = Schema.decodeSync(JobId)("opaque")
@@ -42,9 +39,7 @@ export const wrongCatalog: JobAddress<"billing", "email", 1> = {
   // @ts-expect-error Wrong catalog version literal.
   version: 2
 }
-export const policy = Effect.runSync(
-  JobPolicy.make({ retry: Retry.fixed(Duration.seconds(5)) })
-)
+export const policy = Effect.runSync(JobPolicy.make({ retry: Retry.fixed(Duration.seconds(5)) }))
 // @ts-expect-error Public duration inputs are not raw milliseconds.
 export const rawDuration = Retry.fixed(5000)
 // @ts-expect-error Resolved durable policy cannot omit retention.
@@ -114,8 +109,9 @@ export type MissingError = ExpectFalse<
   typeof enqueue extends Effect.Effect<unknown, never, TransactionContext> ? true : false
 >
 declare const manager: JobTransactionsService<"manager-error", TransactionContext>
-export const managed: Effect.Effect<string, "manager-error", TransactionContext> =
-  manager.withTransaction(() => Effect.succeed("ok"))
+export const managed: Effect.Effect<string, "manager-error", TransactionContext> = manager.withTransaction(
+  () => Effect.succeed("ok")
+)
 export type Unmanaged = ExpectFalse<
   typeof managed extends Effect.Effect<string, "manager-error"> ? true : false
 >
@@ -128,36 +124,19 @@ export const joined = withJoinedTransaction(
   () => Effect.fail("jobs-error" as const),
   (joinedTx) => insertPrepared(joinedTx, prepared)
 )
-export class EncodeService extends Context.Service<EncodeService, {}>()(
-  "tests/contracts/Encode"
-) {}
-export class DecodeService extends Context.Service<DecodeService, {}>()(
-  "tests/contracts/Decode"
-) {}
-declare const servicedSchema: Schema.Codec<
-  { readonly amount: number },
-  string,
-  DecodeService,
-  EncodeService
->
+export class EncodeService extends Context.Service<EncodeService, {}>()("tests/contracts/Encode") {}
+export class DecodeService extends Context.Service<DecodeService, {}>()("tests/contracts/Decode") {}
+declare const servicedSchema: Schema.Codec<{ readonly amount: number }, string, DecodeService, EncodeService>
 declare const encode: JobPayloadEncoder
 declare const decode: JobPayloadDecoder
 export const encoding = encode(servicedSchema, { amount: 1.5 })
 export const decoding = decode(servicedSchema, encoded)
 type ExpectTrue<A extends true> = A
 export type EncodingServicesPreserved = ExpectTrue<
-  typeof encoding extends Effect.Effect<EncodedJobPayload, unknown, EncodeService>
-    ? true
-    : false
+  typeof encoding extends Effect.Effect<EncodedJobPayload, unknown, EncodeService> ? true : false
 >
 export type DecodingServicesPreserved = ExpectTrue<
-  typeof decoding extends Effect.Effect<
-    { readonly amount: number },
-    unknown,
-    DecodeService
-  >
-    ? true
-    : false
+  typeof decoding extends Effect.Effect<{ readonly amount: number }, unknown, DecodeService> ? true : false
 >
 export type EncodingNotClosed = ExpectFalse<
   typeof encoding extends Effect.Effect<unknown, unknown> ? true : false

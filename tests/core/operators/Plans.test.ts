@@ -1,10 +1,10 @@
 import { Duration, Effect, Result, Schema } from "effect"
 import { describe, expect, test } from "vitest"
-import * as Lifecycle from "../../../src/JobLifecycle.js"
-import * as Policy from "../../../src/JobPolicy.js"
 import { FailureCode } from "../../../src/JobFailure.js"
 import { JobId } from "../../../src/JobId.js"
+import * as Lifecycle from "../../../src/JobLifecycle.js"
 import { JobOperatorExpected } from "../../../src/JobOperators.js"
+import * as Policy from "../../../src/JobPolicy.js"
 import { pending, active, now, ownership } from "../lifecycle/fixtures.js"
 
 const guard = (row: Lifecycle.JobSnapshot): JobOperatorExpected => ({
@@ -14,15 +14,7 @@ const guard = (row: Lifecycle.JobSnapshot): JobOperatorExpected => ({
 })
 const failure = (result: Result.Result<unknown, Lifecycle.JobLifecycleError>) =>
   Result.isFailure(result) ? result.failure.reason : undefined
-const states = [
-  "Pending",
-  "Active",
-  "RetryScheduled",
-  "Completed",
-  "Dead",
-  "Isolated",
-  "Cancelled"
-] as const
+const states = ["Pending", "Active", "RetryScheduled", "Completed", "Dead", "Isolated", "Cancelled"] as const
 const rowFor = (state: (typeof states)[number]) =>
   state === "Active"
     ? active()
@@ -35,9 +27,7 @@ const rowFor = (state: (typeof states)[number]) =>
 describe("operator plans", () => {
   test.each(states)("state matrix: %s", (state) => {
     const row = rowFor(state)
-    expect(Result.isSuccess(Lifecycle.retryNow(row, guard(row), now))).toBe(
-      state === "RetryScheduled"
-    )
+    expect(Result.isSuccess(Lifecycle.retryNow(row, guard(row), now))).toBe(state === "RetryScheduled")
     expect(Result.isSuccess(Lifecycle.cancel(row, guard(row), now))).toBe(
       state === "Pending" || state === "RetryScheduled"
     )
@@ -77,9 +67,9 @@ describe("operator plans", () => {
       )
       expect(retry.state).toBe(delta <= 0 ? "Dead" : "RetryScheduled")
       if (delta > 0) {
-        expect(
-          Result.getOrThrow(Lifecycle.retryNow(retry, guard(retry), now)).availableAt
-        ).toBeLessThan(now + row.policy.retrySchedule.delayMillis + delta)
+        expect(Result.getOrThrow(Lifecycle.retryNow(retry, guard(retry), now)).availableAt).toBeLessThan(
+          now + row.policy.retrySchedule.delayMillis + delta
+        )
       }
     }
   })
@@ -97,9 +87,7 @@ describe("operator plans", () => {
       { ...guard(row), lifecycleVersion: row.lifecycleVersion + 1 }
     ]) {
       expect(failure(Lifecycle.cancel(row, invalid, now))).toBe("state-version-conflict")
-      expect(failure(Lifecycle.retryNow(row, invalid, now))).toBe(
-        "state-version-conflict"
-      )
+      expect(failure(Lifecycle.retryNow(row, invalid, now))).toBe("state-version-conflict")
     }
   })
   test("Cancelled has a terminal timestamp, unchanged history and Forever cleanup", () => {
@@ -123,23 +111,12 @@ describe("operator plans", () => {
       lifecycleVersion: 1
     })
     expect(Schema.is(Lifecycle.JobSnapshot)(cancelled)).toBe(true)
-    expect(Schema.is(Lifecycle.JobSnapshot)({ ...cancelled, completedAt: null })).toBe(
-      false
-    )
-    expect(Result.getOrThrow(Lifecycle.cleanupEligible(cancelled, now + 10000))).toBe(
-      false
-    )
+    expect(Schema.is(Lifecycle.JobSnapshot)({ ...cancelled, completedAt: null })).toBe(false)
+    expect(Result.getOrThrow(Lifecycle.cleanupEligible(cancelled, now + 10000))).toBe(false)
     expect(failure(Lifecycle.claim(cancelled, "abcd", now, 1))).toBe("not-eligible")
     expect(failure(Lifecycle.recoverExpired(cancelled, now))).toBe("not-eligible")
     expect(
-      failure(
-        Lifecycle.finalize(
-          cancelled,
-          ownership(),
-          Lifecycle.JobFinalizations.Complete(),
-          now
-        )
-      )
+      failure(Lifecycle.finalize(cancelled, ownership(), Lifecycle.JobFinalizations.Complete(), now))
     ).toBe("ownership-lost")
   })
   test.each(["retryNow", "cancel"] as const)(
@@ -162,9 +139,7 @@ describe("operator plans", () => {
           policy: { ...row.policy, attemptTimeoutMillis: row.policy.leaseDurationMillis }
         }
       ]) {
-        expect(failure(Lifecycle[action](invalid, guard(row), now))).toBe(
-          "invalid-snapshot"
-        )
+        expect(failure(Lifecycle[action](invalid, guard(row), now))).toBe("invalid-snapshot")
       }
     }
   )

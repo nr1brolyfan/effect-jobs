@@ -17,9 +17,7 @@ export const snapshotPolicy = (policy: JobPolicy): JobPolicy => {
 }
 
 export const prepareFor = <D extends Bindings>(operation: string, slots: D) =>
-  Effect.fnUntraced(function* <const K extends keyof D & string>(
-    input: Input<D, K> & { readonly slot: K }
-  ) {
+  Effect.fnUntraced(function* <const K extends keyof D & string>(input: Input<D, K> & { readonly slot: K }) {
     const slot = input.slot
     const operationId = input.operationId
     const availability = input.availableAt
@@ -31,15 +29,13 @@ export const prepareFor = <D extends Bindings>(operation: string, slots: D) =>
     if (availability !== undefined && !Schema.is(JobInstant)(availability)) {
       return yield* new InvalidJobInput({ field: "availableAt" })
     }
-    const availableAt =
-      availability === undefined ? undefined : DateTime.toEpochMillis(availability)
+    const availableAt = availability === undefined ? undefined : DateTime.toEpochMillis(availability)
     const binding = slots[slot]!
     const destination = input.queue
     const configured = input.policy
     if (
       "queues" in binding
-        ? typeof destination !== "string" ||
-          !binding.queues!.some((queue) => queue.name === destination)
+        ? typeof destination !== "string" || !binding.queues!.some((queue) => queue.name === destination)
         : "queue" in input
     ) {
       return yield* new InvalidJobInput({ field: "catalog" })
@@ -50,10 +46,7 @@ export const prepareFor = <D extends Bindings>(operation: string, slots: D) =>
     }
     const queueName = "queues" in binding ? destination! : binding.queue.name
     const producer = Object.freeze({ operation, operationId, slot })
-    const encoded = yield* encodeJobPayload<D[K]["job"]["payload"]>(
-      binding.job.payload,
-      payload
-    )
+    const encoded = yield* encodeJobPayload<D[K]["job"]["payload"]>(binding.job.payload, payload)
     return Object.freeze({
       catalog: Object.freeze({
         queue: queueName,

@@ -31,8 +31,7 @@ export const make = <E>(
               yield* state.storage.transaction(
                 Effect.gen(function* () {
                   const at = yield* state.storage.get<number>(`${name}:wake`)
-                  const completed =
-                    (yield* state.storage.get<number>(`${name}:completed`)) ?? 0
+                  const completed = (yield* state.storage.get<number>(`${name}:completed`)) ?? 0
                   if (!Number.isSafeInteger(completed + 1)) {
                     return yield* Effect.die("Wake checkpoint exhausted")
                   }

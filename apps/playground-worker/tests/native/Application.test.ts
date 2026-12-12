@@ -1,22 +1,22 @@
+import { afterAll, expect } from "bun:test"
 // @effect-diagnostics unstableApiUsage:off
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Test from "@alchemy.run/test/Bun"
-import { Pool } from "pg"
-import { migrations } from "../../src/persistence/MigrationRegistry.js"
-import WebSocket from "ws"
-import { Schema } from "effect"
-import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
-import { JobPage } from "@effect-jobs/playground-contracts/Jobs"
 import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
+import { JobPage } from "@effect-jobs/playground-contracts/Jobs"
 import { Signal } from "@effect-jobs/playground-contracts/LiveProtocol"
-import { ScenarioResult } from "@effect-jobs/playground-contracts/Scenarios"
-import { afterAll, expect } from "bun:test"
-import { Effect, Schedule } from "effect"
-import * as HttpClient from "effect/http/HttpClient"
-import Stack from "./ApplicationStack.js"
-import * as OperatorProbe from "../integration/OperatorProbe.js"
 import { JobOperatorResult } from "@effect-jobs/playground-contracts/Operators"
 import { routes } from "@effect-jobs/playground-contracts/Routes"
+import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import { ScenarioResult } from "@effect-jobs/playground-contracts/Scenarios"
+import { Schema } from "effect"
+import { Effect, Schedule } from "effect"
+import * as HttpClient from "effect/http/HttpClient"
+import { Pool } from "pg"
+import WebSocket from "ws"
+import { migrations } from "../../src/persistence/MigrationRegistry.js"
+import * as OperatorProbe from "../integration/OperatorProbe.js"
+import Stack from "./ApplicationStack.js"
 
 const api = Test.make({
   providers: Cloudflare.providers(),
@@ -98,9 +98,7 @@ const post = (path: string, actor?: Actor, body?: unknown, token?: string) =>
     headers: {
       Origin: origin(),
       "Content-Type": "application/json",
-      ...(actor
-        ? { Cookie: actor.cookie, "X-Playground-CSRF": token ?? actor.token }
-        : {})
+      ...(actor ? { Cookie: actor.cookie, "X-Playground-CSRF": token ?? actor.token } : {})
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
   })
@@ -113,11 +111,7 @@ const issue = async (): Promise<Actor> => {
   const response = await post("/api/sandbox/issue")
   expect(response.status).toBe(200)
   const cookies = response.headers.getSetCookie()
-  expect(
-    cookies.some(
-      (value) => value.includes("HttpOnly") && value.includes("SameSite=Strict")
-    )
-  ).toBe(true)
+  expect(cookies.some((value) => value.includes("HttpOnly") && value.includes("SameSite=Strict"))).toBe(true)
   return {
     sandbox: Schema.decodeUnknownSync(SandboxView)(await response.json()),
     cookie: cookies.map((value) => value.split(";")[0]).join("; "),
@@ -159,16 +153,12 @@ api.test(
       if (variant === "acknowledged") {
         const response = await post(routes.operator, owner, command)
         expect(response.status).toBe(200)
-        expect(
-          Schema.decodeUnknownSync(JobOperatorResult)(await response.json())
-        ).toMatchObject({
+        expect(Schema.decodeUnknownSync(JobOperatorResult)(await response.json())).toMatchObject({
           _tag: "Committed",
           resultJobId: jobId
         })
       } else {
-        const unknown = await Effect.runPromise(
-          OperatorProbe.lostCommit(config, credential, command)
-        )
+        const unknown = await Effect.runPromise(OperatorProbe.lostCommit(config, credential, command))
         expect(unknown).toMatchObject({
           _tag: "OutcomeUnknown",
           requestId: command.requestId
@@ -181,9 +171,7 @@ api.test(
         requestId: command.requestId
       })
       expect(response.status).toBe(200)
-      expect(
-        Schema.decodeUnknownSync(JobOperatorResult)(await response.json())
-      ).toMatchObject({
+      expect(Schema.decodeUnknownSync(JobOperatorResult)(await response.json())).toMatchObject({
         _tag: "Committed",
         requestId: command.requestId,
         resultJobId: jobId,
@@ -203,11 +191,7 @@ api.test(
   }),
   { timeout: 20000 }
 )
-const waitUntil = async (
-  predicate: () => Promise<boolean>,
-  label: string,
-  timeout = 15000
-) => {
+const waitUntil = async (predicate: () => Promise<boolean>, label: string, timeout = 15000) => {
   const deadline = Date.now() + timeout
   while (!(await predicate())) {
     if (Date.now() >= deadline) {
@@ -218,10 +202,7 @@ const waitUntil = async (
 }
 const query = (actor: Actor) =>
   `/api/jobs?sandboxId=${actor.sandbox.ref.sandboxId}&generation=${actor.sandbox.ref.generation}&limit=50`
-const connect = async (
-  actor: Actor,
-  address = origin().replace("http:", "ws:") + "/api/changes"
-) => {
+const connect = async (actor: Actor, address = origin().replace("http:", "ws:") + "/api/changes") => {
   const socket = new WebSocket(address, {
     headers: { Cookie: actor.cookie, Origin: origin() }
   })
@@ -281,10 +262,7 @@ api.test(
     expect(foreignOriginUpgrade.status).toBe(400)
     expect(await foreignOriginUpgrade.json()).toEqual({ code: "invalid-request" })
     expect((await post("/api/scenarios", owner, {}, "wrong")).status).toBe(400)
-    expect(
-      (await fetch(origin() + query(owner), { headers: { Cookie: foreign.cookie } }))
-        .status
-    ).toBe(404)
+    expect((await fetch(origin() + query(owner), { headers: { Cookie: foreign.cookie } })).status).toBe(404)
     expect(
       (
         await fetch(origin() + "/api/demo/control", {
@@ -338,32 +316,20 @@ api.test(
         "four native queue callbacks did not complete"
       )
       const projection = Schema.decodeUnknownSync(JobPage)(
-        await (
-          await fetch(origin() + query(owner), { headers: { Cookie: owner.cookie } })
-        ).json()
+        await (await fetch(origin() + query(owner), { headers: { Cookie: owner.cookie } })).json()
       )
       expect(JSON.stringify(projection)).not.toMatch(
         /ciphertext|fingerprint|payload|leaseToken|synthetic private export/
       )
-      expect(
-        result.jobIds.every((id) => projection.items.some((job) => job.jobId === id))
-      ).toBe(true)
-      expect(new Set(peer.frames.map((frame) => frame.sequence)).size).toBe(
-        peer.frames.length
-      )
+      expect(result.jobIds.every((id) => projection.items.some((job) => job.jobId === id))).toBe(true)
+      expect(new Set(peer.frames.map((frame) => frame.sequence)).size).toBe(peer.frames.length)
       const reset = await post("/api/sandbox/reset", owner, {
         sandbox: owner.sandbox.ref,
         requestId: "native-reset"
       })
       expect(reset.status).toBe(200)
-      await waitUntil(
-        async () => peer.closed() === 4003,
-        "old generation socket was not revoked"
-      )
-      expect(
-        (await fetch(origin() + query(owner), { headers: { Cookie: owner.cookie } }))
-          .status
-      ).toBe(409)
+      await waitUntil(async () => peer.closed() === 4003, "old generation socket was not revoked")
+      expect((await fetch(origin() + query(owner), { headers: { Cookie: owner.cookie } })).status).toBe(409)
     } finally {
       if (peer.socket.readyState === WebSocket.OPEN) {
         await new Promise<void>((resolve) => {

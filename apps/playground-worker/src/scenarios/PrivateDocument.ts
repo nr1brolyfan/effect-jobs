@@ -13,21 +13,17 @@ export const Document = Schema.Struct({
   note: Schema.String.pipe(Schema.check(Schema.isMaxLength(256)))
 })
 const Envelope = Schema.Struct({
-  nonce: Schema.Array(
-    Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 255 })))
-  ).pipe(Schema.check(Schema.isMinLength(12), Schema.isMaxLength(12))),
+  nonce: Schema.Array(Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 255 })))).pipe(
+    Schema.check(Schema.isMinLength(12), Schema.isMaxLength(12))
+  ),
   ciphertext: Schema.Array(
     Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 255 })))
   ).pipe(Schema.check(Schema.isMaxLength(2048))),
-  fingerprint: Schema.String.pipe(
-    Schema.check(Schema.isMinLength(64), Schema.isMaxLength(64))
-  )
+  fingerprint: Schema.String.pipe(Schema.check(Schema.isMinLength(64), Schema.isMaxLength(64)))
 })
 const aad = new TextEncoder().encode("playground-private-document-v1")
 const canonical = (value: typeof Document.Encoded) =>
-  new TextEncoder().encode(
-    JSON.stringify({ subject: value.subject, tenant: value.tenant, note: value.note })
-  )
+  new TextEncoder().encode(JSON.stringify({ subject: value.subject, tenant: value.tenant, note: value.note }))
 const hex = (value: ArrayBuffer) =>
   Array.from(new Uint8Array(value), (byte) => byte.toString(16).padStart(2, "0")).join("")
 const cryptoOperation = <A>(run: () => Promise<A>) =>
@@ -40,11 +36,10 @@ export const keysLayer = Layer.effect(
       "encrypt",
       "decrypt"
     ]),
-    fingerprint: await crypto.subtle.generateKey(
-      { name: "HMAC", hash: "SHA-256", length: 256 },
-      false,
-      ["sign", "verify"]
-    )
+    fingerprint: await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256", length: 256 }, false, [
+      "sign",
+      "verify"
+    ])
   }))
 )
 
@@ -85,8 +80,7 @@ const codec: JobPayload.EncryptionCodec<
         )
       )
       const parsed = yield* Effect.try({
-        try: (): unknown =>
-          JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext)),
+        try: (): unknown => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext)),
         catch: () => new JobPayload.JobEncryptionError()
       })
       const value = yield* Schema.decodeUnknownEffect(Document)(parsed, {

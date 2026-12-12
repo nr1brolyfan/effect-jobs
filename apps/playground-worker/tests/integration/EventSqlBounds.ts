@@ -3,9 +3,9 @@
 // Real-PG qualification FFI. The launcher supplies a fresh disposable database.
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
-import { Pool } from "pg"
 import { Cause, Effect, Exit, Schema, Scope } from "effect"
 import { SqlClient } from "effect/sql/SqlClient"
+import { Pool } from "pg"
 import * as Event from "../../src/execution/Event.js"
 import * as Migrations from "../../src/persistence/MigrationRegistry.js"
 import { definitions } from "../scenarios/Setup.js"
@@ -67,22 +67,19 @@ try {
   await admin.query(
     `CREATE TABLE "${cfg.schema}".bounds_child (id integer REFERENCES "${cfg.schema}".bounds_parent DEFERRABLE INITIALLY DEFERRED)`
   )
-  await bounded(
-    "active startup settings and successful native BEGIN/COMMIT/release",
-    async () => {
-      await run(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient
-          const settings = yield* sql<{ statement: string; lock: string; idle: string }>`
+  await bounded("active startup settings and successful native BEGIN/COMMIT/release", async () => {
+    await run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient
+        const settings = yield* sql<{ statement: string; lock: string; idle: string }>`
         SELECT current_setting('statement_timeout') AS statement,
           current_setting('lock_timeout') AS lock,
           current_setting('idle_in_transaction_session_timeout') AS idle`
-          assert.deepEqual(settings, [{ statement: "2s", lock: "1s", idle: "5s" }])
-          yield* sql.withTransaction(sql`SELECT 1`)
-        })
-      )
-    }
-  )
+        assert.deepEqual(settings, [{ statement: "2s", lock: "1s", idle: "5s" }])
+        yield* sql.withTransaction(sql`SELECT 1`)
+      })
+    )
+  })
   await bounded(
     "raw statement timeout and native ROLLBACK",
     async () => {
@@ -116,11 +113,7 @@ try {
         await run(
           Effect.gen(function* () {
             const sql = yield* SqlClient
-            failure(
-              yield* Effect.exit(
-                sql.unsafe(`SELECT * FROM "${cfg.schema}".bounds_parent FOR UPDATE`)
-              )
-            )
+            failure(yield* Effect.exit(sql.unsafe(`SELECT * FROM "${cfg.schema}".bounds_parent FOR UPDATE`)))
           })
         )
       },
@@ -153,8 +146,7 @@ try {
     locker.release()
   }
   assert.equal(
-    (await admin.query(`SELECT count(*)::int AS count FROM "${cfg.schema}".bounds_child`))
-      .rows[0].count,
+    (await admin.query(`SELECT count(*)::int AS count FROM "${cfg.schema}".bounds_child`)).rows[0].count,
     0
   )
   await bounded(
@@ -208,10 +200,9 @@ try {
     },
     5000
   )
-  const sessions = await admin.query(
-    "SELECT pid FROM pg_stat_activity WHERE pid = ANY($1::int[])",
-    [[...pids]]
-  )
+  const sessions = await admin.query("SELECT pid FROM pg_stat_activity WHERE pid = ANY($1::int[])", [
+    [...pids]
+  ])
   assert.equal(sessions.rowCount, 0, "Event Scope closes its actual sessions")
   writeFileSync(
     `${process.env.PLAYGROUND_EVIDENCE_DIRECTORY}/sql-bounds.json`,

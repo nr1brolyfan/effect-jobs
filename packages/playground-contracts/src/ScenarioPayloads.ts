@@ -13,10 +13,7 @@ export const Workload = Schema.Literals([
 ])
 // Trusted fixture is a provider catalog, not an additional public scenario slot.
 export type ProviderWorkload = typeof ProviderWorkload.Type
-export const ProviderWorkload = Schema.Literals([
-  ...Workload.literals,
-  "synthetic-document-export"
-])
+export const ProviderWorkload = Schema.Literals([...Workload.literals, "synthetic-document-export"])
 export type Behavior = typeof Behavior.Type
 export const Behavior = Schema.Literals([
   "success",
@@ -29,9 +26,7 @@ export type Payload = typeof Payload.Type
 export const Payload = Schema.Struct({
   sandbox: SandboxRef,
   version: Schema.Literal(1),
-  seed: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: 0, maximum: 0xffff_ffff }))
-  ),
+  seed: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 0xffff_ffff }))),
   sequence: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 10 }))),
   behavior: Behavior,
   actor: Schema.Literal("demo-customer"),

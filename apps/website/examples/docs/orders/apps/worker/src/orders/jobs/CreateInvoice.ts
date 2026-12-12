@@ -1,15 +1,14 @@
+import * as PgClient from "@effect/sql-pg/PgClient"
+import { eq } from "drizzle-orm"
 // Native SQL APIs are intentionally pinned to Effect 4.1.3 by this checked example.
 // @effect-diagnostics unstableApiUsage:off
 import { Effect, Layer, Match } from "effect"
-import * as PgClient from "@effect/sql-pg/PgClient"
-import { eq } from "drizzle-orm"
-import * as Group from "effect-jobs/JobGroup"
 import * as FailureCode from "effect-jobs/FailureCode"
 import { JobFailures } from "effect-jobs/JobFailure"
+import * as Group from "effect-jobs/JobGroup"
 import { Database } from "#database/Database"
 import { invoices, orders } from "#database/schema"
 import { OrderJobs } from "#orders/contracts/jobs"
-
 import { WorkerDefinitions } from "#worker/orders/Definitions"
 import { classifyInvoiceQueryFailure } from "#worker/orders/jobs/InvoiceQueryFailure"
 
@@ -28,11 +27,7 @@ export const createInvoice = (orderId: string) =>
 
     return yield* pg.withTransaction(
       Effect.gen(function* () {
-        const [order] = yield* db
-          .select()
-          .from(orders)
-          .where(eq(orders.orderId, orderId))
-          .limit(1)
+        const [order] = yield* db.select().from(orders).where(eq(orders.orderId, orderId)).limit(1)
 
         if (!order || !order.invoiceRequested) {
           return yield* Effect.fail(JobFailures.Isolate({ code: Codes.missing }))
@@ -84,15 +79,12 @@ export const InvoiceHandlerLayer = Layer.unwrap(
                       : JobFailures.OutcomeUnknown(),
                   JobsTransactionClosed: JobFailures.OutcomeUnknown,
                   InvalidOperationId: () => JobFailures.Isolate({ code: Codes.conflict }),
-                  JobPolicyIncompatible: () =>
-                    JobFailures.Isolate({ code: Codes.conflict }),
+                  JobPolicyIncompatible: () => JobFailures.Isolate({ code: Codes.conflict }),
                   InvalidJobInput: () => JobFailures.Isolate({ code: Codes.conflict }),
-                  JobPayloadCodecError: () =>
-                    JobFailures.Isolate({ code: Codes.conflict }),
+                  JobPayloadCodecError: () => JobFailures.Isolate({ code: Codes.conflict }),
                   SqlError: JobFailures.OutcomeUnknown,
                   JobPersistenceError: JobFailures.OutcomeUnknown,
-                  JobIntegrityConflict: () =>
-                    JobFailures.Isolate({ code: Codes.conflict }),
+                  JobIntegrityConflict: () => JobFailures.Isolate({ code: Codes.conflict }),
                   Isolate: (failure) => failure
                 })
               )

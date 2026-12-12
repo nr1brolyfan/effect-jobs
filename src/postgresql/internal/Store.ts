@@ -1,26 +1,26 @@
-import { confirmedTransition, observe } from "../../JobTelemetry.js"
 import { Cause, Effect, Result, Schema, SchemaGetter } from "effect"
-import * as Lifecycle from "../../JobLifecycle.js"
-import * as Store from "../../JobStore.js"
-import { QueueName, type JobAddress } from "../../JobIdentity.js"
-import { JobPolicyIncompatible } from "../../JobContract.js"
-import type { EncodedJobPayload } from "../../JobContract.js"
-import { maximumMillis } from "../../JobPolicy.js"
-import * as Reconciliation from "../../internal/lifecycle/Reconciliation.js"
+import { childOperation } from "../../internal/flow/Plan.js"
+import { ResultArtifact } from "../../internal/flow/Results.js"
 import {
   encodeFinalizationReceipt,
   FinalizationRequest
 } from "../../internal/lifecycle/FinalizationReceipt.js"
-import { childOperation } from "../../internal/flow/Plan.js"
+import * as Reconciliation from "../../internal/lifecycle/Reconciliation.js"
 import { ClaimContended } from "../../internal/worker/Capability.js"
-import { ResultArtifact } from "../../internal/flow/Results.js"
+import { JobPolicyIncompatible } from "../../JobContract.js"
+import type { EncodedJobPayload } from "../../JobContract.js"
 import { JobId } from "../../JobId.js"
+import { QueueName, type JobAddress } from "../../JobIdentity.js"
+import * as Lifecycle from "../../JobLifecycle.js"
+import { maximumMillis } from "../../JobPolicy.js"
+import * as Store from "../../JobStore.js"
+import { confirmedTransition, observe } from "../../JobTelemetry.js"
 import { PostgreSqlFailure } from "../PostgreSqlTransaction.js"
-import type {
-  ApplicationAdapter,
-  PostgreSqlError,
-  TransactionQuery
-} from "../PostgreSqlTransaction.js"
+import type { ApplicationAdapter, PostgreSqlError, TransactionQuery } from "../PostgreSqlTransaction.js"
+import type { makeHistoryWriter } from "./AttemptHistory.js"
+import type { make as makeFlow } from "./Flow.js"
+import type { FlowRelations } from "./FlowSchema.js"
+import { mixedClaimAttempts, type MixedClaimCandidate, type MixedRouting } from "./MixedRouting.js"
 import {
   claimArtifact,
   dbTime,
@@ -31,20 +31,9 @@ import {
   writeSnapshot
 } from "./Rows.js"
 
-import type { makeHistoryWriter } from "./AttemptHistory.js"
-import type { make as makeFlow } from "./Flow.js"
-import type { FlowRelations } from "./FlowSchema.js"
-import {
-  mixedClaimAttempts,
-  type MixedClaimCandidate,
-  type MixedRouting
-} from "./MixedRouting.js"
-
 const inputError = () => new Store.JobStoreProtocolError({ reason: "invalid-input" })
 const decode = <S extends Schema.Top>(schema: S, value: unknown) =>
-  Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(value).pipe(
-    Effect.mapError(inputError)
-  )
+  Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(value).pipe(Effect.mapError(inputError))
 // Reconciliation owns the existing timestamp bounds and diagnostic ordering.
 const ObservationRow = Schema.Struct({ db_now: Schema.Unknown }).pipe(
   Schema.decodeTo(Schema.Struct({ dbNow: Schema.Number }), {
@@ -121,22 +110,14 @@ const makeStorage = (
 ) => {
   const select = `SELECT j.*,p.format_version,p.payload,p.projection FROM ${jobs} j LEFT JOIN ${payloads} p ON p.job_id=j.id`
   const claimSelect =
-    mixed === undefined
-      ? select
-      : `${select.replace(" FROM ", `${mixed.projection} FROM `)} ${mixed.joins}`
+    mixed === undefined ? select : `${select.replace(" FROM ", `${mixed.projection} FROM `)} ${mixed.joins}`
   const locked = (query: TransactionQuery, id: string) =>
     query.query(`${select} WHERE j.id=$1 FOR UPDATE OF j`, [id])
-  const artifact = Effect.fnUntraced(function* (
-    row: Record<string, unknown>,
-    after: Lifecycle.JobSnapshot
-  ) {
+  const artifact = Effect.fnUntraced(function* (row: Record<string, unknown>, after: Lifecycle.JobSnapshot) {
     const claim = yield* fromResult(claimArtifact(row, after))
-    return mixed === undefined
-      ? claim
-      : yield* Effect.fromResult(mixed.attach(claim, row.mixed_route))
+    return mixed === undefined ? claim : yield* Effect.fromResult(mixed.attach(claim, row.mixed_route))
   })
-  const invalidArtifact = () =>
-    new Store.JobStoreProtocolError({ reason: "invalid-artifact" })
+  const invalidArtifact = () => new Store.JobStoreProtocolError({ reason: "invalid-artifact" })
   const quarantineClaim = Effect.fnUntraced(function* (
     query: TransactionQuery,
     row: Record<string, unknown>,
@@ -147,21 +128,14 @@ const makeStorage = (
       // This transaction already holds the child lock. Fail closed instead of
       // quarantining without a parent lock or acquiring locks in reverse order.
       const id = yield* decode(JobId, row.id)
-      if (
-        row.operation === childOperation ||
-        (yield* flow.memberOf(query, id)) !== undefined
-      ) {
+      if (row.operation === childOperation || (yield* flow.memberOf(query, id)) !== undefined) {
         return yield* invalidArtifact()
       }
     }
     writing?.()
     yield* isolate(query, jobs, row.id, now)
   })
-  const planLease = Effect.fnUntraced(function* (
-    row: Record<string, unknown>,
-    token: string,
-    now: number
-  ) {
+  const planLease = Effect.fnUntraced(function* (row: Record<string, unknown>, token: string, now: number) {
     const before = snapshot(row)
     if (Result.isFailure(before)) {
       return undefined
@@ -199,9 +173,7 @@ const makeStorage = (
         : readClaimObservation(dbTimeSql).pipe(Effect.flatMap(decodeDbTime))
     return clock.pipe(
       Effect.map((now) =>
-        Lifecycle.usableLease(result.claim.snapshot, now, budget)
-          ? result
-          : Store.ClaimResult.Unknown()
+        Lifecycle.usableLease(result.claim.snapshot, now, budget) ? result : Store.ClaimResult.Unknown()
       ),
       Effect.catchCause((cause) => {
         const [reason] = cause.reasons
@@ -243,10 +215,7 @@ const makeStorage = (
                 return `(j.kind=$${params.length - 1} AND j.version=$${params.length})`
               })
               .join(" OR ")
-            const scope =
-              parent === undefined
-                ? ""
-                : (flow?.claimScope(parent, params) ?? "AND false")
+            const scope = parent === undefined ? "" : (flow?.claimScope(parent, params) ?? "AND false")
             const row = (yield* query.query(
               `${claimSelect} WHERE j.queue=$1 AND (${supported})
         AND j.state IN ('Pending','RetryScheduled') AND j.available_at <= $2 ${scope}
@@ -272,9 +241,7 @@ const makeStorage = (
       }
       return yield* verifyClaim(result)
     })
-  const claimIndexed: Store.JobStoreService<PostgreSqlError | ClaimContended>["claim"] = (
-    input
-  ) =>
+  const claimIndexed: Store.JobStoreService<PostgreSqlError | ClaimContended>["claim"] = (input) =>
     Effect.suspend(() => {
       const validated = Store.validateClaimRequest(input)
       if (Result.isFailure(validated)) {
@@ -316,12 +283,7 @@ const makeStorage = (
           for (let attempt = 0; attempt < mixedClaimAttempts; attempt++) {
             const selected = yield* adapter.ownedTransaction((query) =>
               Effect.gen(function* () {
-                const observation = yield* mixed.selectCandidate(
-                  query,
-                  queue,
-                  keys,
-                  skipped
-                )
+                const observation = yield* mixed.selectCandidate(query, queue, keys, skipped)
                 if (observation === undefined) {
                   return { _tag: "NoCandidate" } as const
                 }
@@ -364,13 +326,7 @@ const makeStorage = (
                   }
                   writing()
                   yield* isolate(query, jobs, candidate.id, now)
-                  const parentTransition = yield* flow.settle(
-                    query,
-                    parent,
-                    candidate.id,
-                    "Isolated",
-                    now
-                  )
+                  const parentTransition = yield* flow.settle(query, parent, candidate.id, "Isolated", now)
                   return { parentTransition }
                 })
               )
@@ -413,10 +369,7 @@ const makeStorage = (
       ).pipe(
         Effect.timeoutOrElse({
           duration: budget,
-          orElse: (): Effect.Effect<
-            Store.ClaimResult,
-            ClaimContended | PostgreSqlFailure
-          > =>
+          orElse: (): Effect.Effect<Store.ClaimResult, ClaimContended | PostgreSqlFailure> =>
             mayHaveWritten
               ? Effect.succeed(Store.ClaimResult.Unknown())
               : skipped.length > 0 || quarantined
@@ -425,9 +378,7 @@ const makeStorage = (
         })
       )
     })
-  const reconcileClaim: Store.JobStoreService<PostgreSqlError>["reconcileClaim"] = (
-    token
-  ) =>
+  const reconcileClaim: Store.JobStoreService<PostgreSqlError>["reconcileClaim"] = (token) =>
     Effect.gen(function* () {
       yield* decode(Lifecycle.LeaseToken, token)
       const observeToken = (read: TransactionQuery["query"]) =>
@@ -446,15 +397,11 @@ const makeStorage = (
           const observation = yield* Schema.decodeUnknownEffect(ObservationRow)(row).pipe(
             Effect.mapError(inputError)
           )
-          return yield* fromResult(
-            Reconciliation.inspectClaim(token, observed, observation.dbNow, budget)
-          )
+          return yield* fromResult(Reconciliation.inspectClaim(token, observed, observation.dbNow, budget))
         })
       return yield* unknownResult(
         readClaimObservation === undefined
-          ? adapter.ownedTransaction((query) =>
-              observeToken((text, params) => query.query(text, params))
-            )
+          ? adapter.ownedTransaction((query) => observeToken((text, params) => query.query(text, params)))
           : observeToken(readClaimObservation),
         Store.ClaimReconciliation.Unknown
       )
@@ -477,9 +424,7 @@ const makeStorage = (
             if (!Lifecycle.isOwned(before, ownership, now)) {
               return yield* new Store.JobOwnershipLost()
             }
-            const after = yield* fromResult(
-              Lifecycle.release(before, ownership, now, phase)
-            )
+            const after = yield* fromResult(Lifecycle.release(before, ownership, now, phase))
             yield* writeSnapshot(query, jobs, after)
             return Store.FinalizationResult.Applied()
           })
@@ -490,17 +435,12 @@ const makeStorage = (
   const finalize = (input: Store.FinalizationRequest, result?: EncodedJobPayload) =>
     Effect.gen(function* () {
       const request = yield* finalizationInput(input)
-      if (
-        result !== undefined &&
-        (flow === undefined || request.finalization._tag !== "Complete")
-      ) {
+      if (result !== undefined && (flow === undefined || request.finalization._tag !== "Complete")) {
         return yield* inputError()
       }
       const encoded = result === undefined ? undefined : yield* snapshotResult(result)
       const beforeOwnership = yield* fromResult(Lifecycle.ownershipOf(request.before))
-      if (
-        !Schema.toEquivalence(Lifecycle.JobOwnership)(beforeOwnership, request.ownership)
-      ) {
+      if (!Schema.toEquivalence(Lifecycle.JobOwnership)(beforeOwnership, request.ownership)) {
         return yield* inputError()
       }
       let confirmed: "Completed" | "RetryScheduled" | "Dead" | "Isolated" | undefined
@@ -509,9 +449,7 @@ const makeStorage = (
         adapter.ownedTransaction((query) =>
           Effect.gen(function* () {
             const parent =
-              flow === undefined
-                ? undefined
-                : yield* flow.lockParent(query, request.ownership.jobId)
+              flow === undefined ? undefined : yield* flow.lockParent(query, request.ownership.jobId)
             const row = (yield* locked(query, request.ownership.jobId))[0]
             if (row === undefined) {
               return yield* new Store.JobOwnershipLost()
@@ -541,9 +479,7 @@ const makeStorage = (
             if (
               flow !== undefined &&
               parent !== undefined &&
-              (after.state === "Completed" ||
-                after.state === "Dead" ||
-                after.state === "Isolated")
+              (after.state === "Completed" || after.state === "Dead" || after.state === "Isolated")
             ) {
               const receipt = yield* Effect.fromResult(
                 Result.mapError(encodeFinalizationReceipt(request), inputError)
@@ -585,16 +521,10 @@ const makeStorage = (
         )
       )
     })
-  const reconcileFinalization = (
-    input: Store.FinalizationRequest,
-    result?: EncodedJobPayload
-  ) =>
+  const reconcileFinalization = (input: Store.FinalizationRequest, result?: EncodedJobPayload) =>
     Effect.gen(function* () {
       const request = yield* finalizationInput(input)
-      if (
-        result !== undefined &&
-        (flow === undefined || request.finalization._tag !== "Complete")
-      ) {
+      if (result !== undefined && (flow === undefined || request.finalization._tag !== "Complete")) {
         return yield* inputError()
       }
       const encoded = result === undefined ? undefined : yield* snapshotResult(result)
@@ -614,9 +544,9 @@ const makeStorage = (
               })
             }
             const observed = row.id === null ? null : yield* fromResult(snapshot(row))
-            const observation = yield* Schema.decodeUnknownEffect(ObservationRow)(
-              row
-            ).pipe(Effect.mapError(inputError))
+            const observation = yield* Schema.decodeUnknownEffect(ObservationRow)(row).pipe(
+              Effect.mapError(inputError)
+            )
             const status = yield* fromResult(
               Reconciliation.inspectTransition(request, observed, observation.dbNow)
             )
@@ -632,12 +562,7 @@ const makeStorage = (
                     observed.state === "Dead" ||
                     observed.state === "Isolated")))
             ) {
-              return (yield* flow.settlementMatches(
-                query,
-                request,
-                observed.state,
-                encoded
-              ))
+              return (yield* flow.settlementMatches(query, request, observed.state, encoded))
                 ? Store.FinalizationReconciliation.Applied()
                 : Store.FinalizationReconciliation.Unknown()
             }
@@ -647,10 +572,7 @@ const makeStorage = (
         Store.FinalizationReconciliation.Unknown
       )
     })
-  const recoverExpired: Store.JobStoreService<PostgreSqlError>["recoverExpired"] = (
-    queue,
-    limit
-  ) =>
+  const recoverExpired: Store.JobStoreService<PostgreSqlError>["recoverExpired"] = (queue, limit) =>
     Effect.gen(function* () {
       yield* decode(QueueName, queue)
       yield* decode(Lifecycle.BatchLimit, limit)
@@ -718,9 +640,7 @@ const makeStorage = (
             [now, queue, limit]
           )
           for (const row of rows) {
-            const plan = Result.flatMap(snapshot(row), (stored) =>
-              Lifecycle.recoverExpired(stored, now)
-            )
+            const plan = Result.flatMap(snapshot(row), (stored) => Lifecycle.recoverExpired(stored, now))
             if (Result.isFailure(plan)) {
               yield* isolate(query, jobs, row.id, now)
             } else {
@@ -824,9 +744,7 @@ export const makeCleanup = (
           )
           let removed = 0
           for (const row of rows) {
-            const eligible = Result.flatMap(snapshot(row), (stored) =>
-              Lifecycle.cleanupEligible(stored, now)
-            )
+            const eligible = Result.flatMap(snapshot(row), (stored) => Lifecycle.cleanupEligible(stored, now))
             if (Result.isSuccess(eligible) && eligible.success) {
               yield* query.query(`DELETE FROM ${jobs} WHERE id=$1`, [row.id])
               removed++

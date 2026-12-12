@@ -3,8 +3,8 @@ import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { Pool } from "pg"
 import { chromium, expect } from "@playwright/test"
+import { Pool } from "pg"
 const { createLocal } = await import(new URL("./Local.ts", import.meta.url).href)
 
 const out = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
@@ -44,9 +44,7 @@ try {
   )
   await pool.query(descriptors.at(-1).sql)
   const legacyRow = (
-    await pool.query(
-      `SELECT created_at,policy FROM ${table("jobs")} WHERE id='legacy-created-unknown'`
-    )
+    await pool.query(`SELECT created_at,policy FROM ${table("jobs")} WHERE id='legacy-created-unknown'`)
   ).rows[0]
   assert.equal(legacyRow.created_at, null)
   assert.deepEqual(legacyRow.policy, legacyPolicy)
@@ -71,9 +69,7 @@ try {
     const opener = page.locator("button[data-job-id]").first()
     await expect(opener).toBeVisible()
     const id = await opener.getAttribute("data-job-id")
-    const row = (
-      await pool.query(`SELECT created_at FROM ${table("jobs")} WHERE id=$1`, [id])
-    ).rows[0]
+    const row = (await pool.query(`SELECT created_at FROM ${table("jobs")} WHERE id=$1`, [id])).rows[0]
     assert.ok(Number(row.created_at) > 0)
     const iso = new Date(Number(row.created_at)).toISOString()
     await opener.click()
@@ -91,9 +87,10 @@ try {
     await page.keyboard.press("Escape")
     await drawer.getByRole("button", { name: "Open full details", exact: true }).click()
     const full = page.getByRole("main", { name: "Job details" })
-    await expect(
-      full.getByRole("button", { name: /^Creation time:/ }).locator("time")
-    ).toHaveAttribute("datetime", iso)
+    await expect(full.getByRole("button", { name: /^Creation time:/ }).locator("time")).toHaveAttribute(
+      "datetime",
+      iso
+    )
     await page.screenshot({
       animations: "disabled",
       path: `${out}/${prefix.slice(1)}-creation-full.png`
@@ -104,14 +101,10 @@ try {
       createdAt: Number(row.created_at),
       iso
     })
-    report.checks.push(
-      `${prefix}: actual durable Created in drawer/full page; exact local/UTC popover`
-    )
+    report.checks.push(`${prefix}: actual durable Created in drawer/full page; exact local/UTC popover`)
   }
   await inspect("/jobs")
-  const csrf = (await context.cookies()).find((cookie) =>
-    cookie.name.includes("csrf")
-  ).value
+  const csrf = (await context.cookies()).find((cookie) => cookie.name.includes("csrf")).value
   const response = await context.request.post(local.origin + "/api/sandbox", {
     headers: {
       Origin: local.origin,
@@ -134,38 +127,24 @@ try {
   const legacyDetail = await legacyDetailResponse.json()
   assert.equal(legacyDetail.job.jobId, "legacy-created-unknown")
   assert.equal(legacyDetail.createdAt, null)
-  report.checks.push(
-    "legacy physical v6 policy and authenticated detail API preserve null creation time"
-  )
-  await page.goto(
-    `${local.origin}/jobs/legacy-created-unknown?generation=${sandbox.generation}`
-  )
+  report.checks.push("legacy physical v6 policy and authenticated detail API preserve null creation time")
+  await page.goto(`${local.origin}/jobs/legacy-created-unknown?generation=${sandbox.generation}`)
   const full = page.getByRole("main", { name: "Job details" })
-  await expect(full.getByLabel("Creation time not recorded", { exact: true })).toHaveText(
-    "—"
-  )
+  await expect(full.getByLabel("Creation time not recorded", { exact: true })).toHaveText("—")
   await expect(full.getByRole("button", { name: /^Creation time:/ })).toHaveCount(0)
   await page.screenshot({
     animations: "disabled",
     path: `${out}/legacy-creation-unknown.png`
   })
-  report.checks.push(
-    "populated pre-v7 legacy row: null, accessible unknown dash and no invented time"
-  )
+  report.checks.push("populated pre-v7 legacy row: null, accessible unknown dash and no invented time")
   // The legacy fixture has no consumer. Observe both sides of lease expiry
   // without a racing handler or a browser-clock countdown.
   assert.equal(legacyDetail.leaseObservation, null)
   const dbMillis = async () =>
-    Number(
-      (await pool.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000) AS ms"))
-        .rows[0].ms
-    )
+    Number((await pool.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000) AS ms")).rows[0].ms)
   const checkTime = async (timestamp, before) => {
     const after = await dbMillis()
-    assert.ok(
-      timestamp >= before && timestamp <= after,
-      "lease observation outside database clock bounds"
-    )
+    assert.ok(timestamp >= before && timestamp <= after, "lease observation outside database clock bounds")
   }
   for (const [deadline, expected, label] of [
     [253402300799999, "Held", "Valid lease — handler progress unknown"],
@@ -201,13 +180,12 @@ try {
     const { leaseObservation } = await pageDetail.json()
     await checkTime(leaseObservation.observedAt, beforeReload)
     await expect(full.getByText(label, { exact: false })).toBeVisible()
-    await expect(
-      full.getByRole("button", { name: /^Lease observed:/ }).locator("time")
-    ).toHaveAttribute("datetime", new Date(leaseObservation.observedAt).toISOString())
+    await expect(full.getByRole("button", { name: /^Lease observed:/ }).locator("time")).toHaveAttribute(
+      "datetime",
+      new Date(leaseObservation.observedAt).toISOString()
+    )
   }
-  report.checks.push(
-    "Active lease classified at DB observation time; no token or redrive capability exposed"
-  )
+  report.checks.push("Active lease classified at DB observation time; no token or redrive capability exposed")
   await inspect("/demo")
   const demo = await (await context.request.get(local.origin + "/api/demo")).json()
   assert.equal(demo.capabilities.runScenario, false)

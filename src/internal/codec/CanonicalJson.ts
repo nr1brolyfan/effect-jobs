@@ -48,15 +48,10 @@ export const canonicalText = (
     }
     return emit(JSON.stringify(text))
   }
-  const visit = (
-    item: unknown,
-    depth: number
-  ): Result.Result<string, JobPayloadCodecError> =>
+  const visit = (item: unknown, depth: number): Result.Result<string, JobPayloadCodecError> =>
     Result.gen(function* () {
       if (depth > maximumJobPayloadDepth) {
-        return yield* Result.fail(
-          new JobPayloadCodecError({ reason: "payload-too-deep" })
-        )
+        return yield* Result.fail(new JobPayloadCodecError({ reason: "payload-too-deep" }))
       }
       if (item === null) {
         return yield* emit("null")
@@ -74,9 +69,7 @@ export const canonicalText = (
           (item) =>
             Result.gen(function* () {
               if (seen.has(item)) {
-                return yield* Result.fail(
-                  new JobPayloadCodecError({ reason: "invalid-json-value" })
-                )
+                return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
               }
               const array = yield* Result.try({
                 try: () => Array.isArray(item),
@@ -89,17 +82,14 @@ export const canonicalText = (
                 array ||
                 (yield* Result.try({
                   try: () =>
-                    Object.getPrototypeOf(item) === Object.prototype ||
-                    Object.getPrototypeOf(item) === null,
+                    Object.getPrototypeOf(item) === Object.prototype || Object.getPrototypeOf(item) === null,
                   catch: (error) =>
                     error instanceof JobPayloadCodecError
                       ? error
                       : new JobPayloadCodecError({ reason: "invalid-json-value" })
                 }))
               if (!plain) {
-                return yield* Result.fail(
-                  new JobPayloadCodecError({ reason: "invalid-json-value" })
-                )
+                return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
               }
               seen.add(item)
               const descriptors = yield* Result.try({
@@ -121,9 +111,7 @@ export const canonicalText = (
                   !descriptor.enumerable ||
                   !("value" in descriptor)
                 ) {
-                  return yield* Result.fail(
-                    new JobPayloadCodecError({ reason: "invalid-json-value" })
-                  )
+                  return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
                 }
               }
               let text: string
@@ -137,9 +125,7 @@ export const canonicalText = (
                       : new JobPayloadCodecError({ reason: "invalid-json-value" })
                 })
                 if (keys.length !== size + 1) {
-                  return yield* Result.fail(
-                    new JobPayloadCodecError({ reason: "invalid-json-value" })
-                  )
+                  return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
                 }
                 const entries: Array<string> = []
                 for (let index = 0; index < size; index++) {
@@ -148,9 +134,7 @@ export const canonicalText = (
                   }
                   const descriptor = descriptors[String(index)]
                   if (descriptor === undefined) {
-                    return yield* Result.fail(
-                      new JobPayloadCodecError({ reason: "invalid-json-value" })
-                    )
+                    return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
                   }
                   entries.push(yield* visit(descriptor.value, depth + 1))
                 }
@@ -174,9 +158,7 @@ export const canonicalText = (
               return text
             })
         ),
-        Match.orElse(() =>
-          Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
-        )
+        Match.orElse(() => Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" })))
       )
     })
   return visit(value, rootDepth)
@@ -189,9 +171,7 @@ export const canonicalBytes = (
   rootDepth = 0
 ) =>
   Effect.gen(function* () {
-    const text = yield* Effect.fromResult(
-      canonicalText(value, maximum, reason, rootDepth)
-    )
+    const text = yield* Effect.fromResult(canonicalText(value, maximum, reason, rootDepth))
     const bytes = yield* Effect.try({
       try: () => encoder.encode(text),
       catch: (error) =>
@@ -213,20 +193,13 @@ export const bytesEqual = (left: Uint8Array, right: Uint8Array): boolean =>
 export const checkDecodedContainers = (value: unknown) =>
   Effect.suspend(() => {
     const seen = new Set<object>()
-    const visit = (
-      item: unknown,
-      depth: number
-    ): Result.Result<void, JobPayloadCodecError> =>
+    const visit = (item: unknown, depth: number): Result.Result<void, JobPayloadCodecError> =>
       Result.gen(function* () {
         if (depth > maximumJobPayloadDepth) {
-          return yield* Result.fail(
-            new JobPayloadCodecError({ reason: "payload-too-deep" })
-          )
+          return yield* Result.fail(new JobPayloadCodecError({ reason: "payload-too-deep" }))
         }
         if (typeof item === "number" && !Number.isFinite(item)) {
-          return yield* Result.fail(
-            new JobPayloadCodecError({ reason: "invalid-json-value" })
-          )
+          return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
         }
         if (item === null || typeof item !== "object") {
           return
@@ -242,8 +215,7 @@ export const checkDecodedContainers = (value: unknown) =>
           array ||
           (yield* Result.try({
             try: () =>
-              Object.getPrototypeOf(item) === Object.prototype ||
-              Object.getPrototypeOf(item) === null,
+              Object.getPrototypeOf(item) === Object.prototype || Object.getPrototypeOf(item) === null,
             catch: (error) =>
               error instanceof JobPayloadCodecError
                 ? error
@@ -253,9 +225,7 @@ export const checkDecodedContainers = (value: unknown) =>
           return
         }
         if (seen.has(item)) {
-          return yield* Result.fail(
-            new JobPayloadCodecError({ reason: "invalid-json-value" })
-          )
+          return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
         }
         seen.add(item)
         const descriptors = yield* Result.try({
@@ -274,15 +244,11 @@ export const checkDecodedContainers = (value: unknown) =>
                 : new JobPayloadCodecError({ reason: "invalid-json-value" })
           })
           if (Reflect.ownKeys(descriptors).length !== size + 1) {
-            return yield* Result.fail(
-              new JobPayloadCodecError({ reason: "invalid-json-value" })
-            )
+            return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
           }
           for (let index = 0; index < size; index++) {
             if (!Object.hasOwn(descriptors, String(index))) {
-              return yield* Result.fail(
-                new JobPayloadCodecError({ reason: "invalid-json-value" })
-              )
+              return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
             }
           }
         }
@@ -297,9 +263,7 @@ export const checkDecodedContainers = (value: unknown) =>
             !descriptor.enumerable ||
             !("value" in descriptor)
           ) {
-            return yield* Result.fail(
-              new JobPayloadCodecError({ reason: "invalid-json-value" })
-            )
+            return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
           }
           yield* visit(descriptor.value, depth + 1)
         }

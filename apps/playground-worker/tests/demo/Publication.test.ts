@@ -1,12 +1,11 @@
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 // @effect-diagnostics unstableApiUsage:off
 import { Cause, Deferred, Effect, Exit, Fiber, Redacted } from "effect"
-import { captureTrace } from "../../../../tests/core/worker/CaptureTrace.js"
-import { Application } from "../../src/server/Services.js"
+import * as Drain from "effect-jobs/JobWorker"
 import { SqlClient } from "effect/sql/SqlClient"
 import { Pool } from "pg"
 import { expect, it } from "vitest"
-import * as Drain from "effect-jobs/JobWorker"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { captureTrace } from "../../../../tests/core/worker/CaptureTrace.js"
 import * as DemoHttp from "../../src/demo/Http.js"
 import * as Demo from "../../src/demo/Manager.js"
 import * as Event from "../../src/execution/Event.js"
@@ -14,8 +13,9 @@ import * as Executor from "../../src/execution/Executor.js"
 import * as Reconciliation from "../../src/execution/RepairReconciliation.js"
 import { SyntheticRepairs } from "../../src/persistence/commands/RepairPersistence.js"
 import { migrations } from "../../src/persistence/MigrationRegistry.js"
-import { definitions } from "../scenarios/Setup.js"
+import { Application } from "../../src/server/Services.js"
 import { migrationCommand } from "../repairs/PostgreSqlQualification.js"
+import { definitions } from "../scenarios/Setup.js"
 
 const connectionString = process.env.DEMO_TEST_PG_URL
 it.skipIf(!connectionString).each(["late", "missing"])(
@@ -35,16 +35,11 @@ it.skipIf(!connectionString).each(["late", "missing"])(
       statement_timeout: 5000
     })
     const run = <A, E>(body: Parameters<typeof Event.run<A, E>>[2]) =>
-      Effect.runPromise(
-        Event.run(config, Effect.void, body, definitions).pipe(
-          Effect.timeout("10 seconds")
-        )
-      )
+      Effect.runPromise(Event.run(config, Effect.void, body, definitions).pipe(Effect.timeout("10 seconds")))
     const tick = Demo.tick(schema)
     const read = DemoHttp.readyCurrent(schema)
     const pointer = async () =>
-      (await pool.query(`SELECT current_id,candidate_id FROM "${schema}".demo_control`))
-        .rows[0]
+      (await pool.query(`SELECT current_id,candidate_id FROM "${schema}".demo_control`)).rows[0]
     const drain = Effect.gen(function* () {
       for (const queue of Executor.queues) {
         yield* Drain.drain(queue, {
@@ -77,25 +72,19 @@ it.skipIf(!connectionString).each(["late", "missing"])(
             Effect.gen(function* () {
               const app = yield* Application
               yield* read
-              const missing = yield* Effect.result(
-                app.authenticate(Redacted.make("ab".repeat(32)))
-              )
+              const missing = yield* Effect.result(app.authenticate(Redacted.make("ab".repeat(32))))
               expect(missing._tag).toBe("Failure")
               const request = {
                 sandbox: current.ref,
                 requestId: "synthetic-private-request"
               }
-              const denied = yield* Effect.result(
-                app.receipt({ sandbox: current }, request)
-              )
+              const denied = yield* Effect.result(app.receipt({ sandbox: current }, request))
               expect(denied).toMatchObject({
                 _tag: "Failure",
                 failure: { code: "capability-unavailable" }
               })
               const repairs = yield* SyntheticRepairs
-              expect((yield* repairs.receipt({ sandbox: current }, request))._tag).toBe(
-                "OutcomeUnknown"
-              )
+              expect((yield* repairs.receipt({ sandbox: current }, request))._tag).toBe("OutcomeUnknown")
               const sql = yield* SqlClient
               return yield* sql.unsafe("SELECT $1::integer /* synthetic_sql_canary */", [
                 "synthetic_error_canary"
@@ -109,15 +98,11 @@ it.skipIf(!connectionString).each(["late", "missing"])(
       const reads = trace.spans.filter(
         (span) =>
           span.parentSpanId === trace.parent.spanId &&
-          span.attributes.some(
-            (attribute) => attribute.key === "playground.native.outcome"
-          )
+          span.attributes.some((attribute) => attribute.key === "playground.native.outcome")
       )
       expect(reads.length).toBeGreaterThanOrEqual(3)
       expect(
-        reads.some((span) =>
-          span.attributes.some((attribute) => attribute.value.stringValue === "unknown")
-        )
+        reads.some((span) => span.attributes.some((attribute) => attribute.value.stringValue === "unknown"))
       ).toBe(true)
       expect(trace.bytes).not.toContain(schema)
       expect(trace.bytes).not.toContain(current.ref.sandboxId)
@@ -159,10 +144,9 @@ it.skipIf(!connectionString).each(["late", "missing"])(
       // Exercise read admission on a SELECT-only transaction while another
       // connection holds the current sandbox row lock.
       await lock.query("BEGIN")
-      await lock.query(
-        `SELECT sandbox_id FROM "${schema}".sandboxes WHERE sandbox_id=$1 FOR UPDATE`,
-        [current.ref.sandboxId]
-      )
+      await lock.query(`SELECT sandbox_id FROM "${schema}".sandboxes WHERE sandbox_id=$1 FOR UPDATE`, [
+        current.ref.sandboxId
+      ])
       try {
         const view = await run(
           Effect.gen(function* () {
@@ -240,10 +224,7 @@ it.skipIf(!connectionString).each(["late", "missing"])(
           const sql = yield* SqlClient
           for (const table of ["repair_admission", "repair_receipts"]) {
             expect(
-              yield* sql.unsafe(
-                `SELECT 1 FROM "${schema}"."${table}" WHERE sandbox_id=$1`,
-                [candidate]
-              )
+              yield* sql.unsafe(`SELECT 1 FROM "${schema}"."${table}" WHERE sandbox_id=$1`, [candidate])
             ).toHaveLength(0)
           }
           if (admission === "missing") {

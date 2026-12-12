@@ -2,10 +2,10 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { readFile, readdir, mkdir, writeFile, lstat } from "node:fs/promises"
-import { fileURLToPath } from "node:url"
 import { join, resolve } from "node:path"
-import { Miniflare } from "miniflare"
+import { fileURLToPath } from "node:url"
 import { chromium, expect } from "@playwright/test"
+import { Miniflare } from "miniflare"
 
 const website = fileURLToPath(new URL("../", import.meta.url))
 const directory = join(website, "dist/hosting/client")
@@ -34,10 +34,7 @@ const redirectRules = (await readFile(join(directory, "_redirects"), "utf8"))
   .split("\n")
   .map((line) => line.trim().split(/\s+/).join(" "))
   .sort()
-assert.deepEqual(
-  redirectRules,
-  [...redirects].map(([source, target]) => `${source} ${target} 301`).sort()
-)
+assert.deepEqual(redirectRules, [...redirects].map(([source, target]) => `${source} ${target} 301`).sort())
 const manifest = []
 const htmlFiles = []
 for (const file of files) {
@@ -65,18 +62,12 @@ for (const file of files) {
     for (const script of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
       if (!/\bsrc\s*=/.test(script[1]) && script[2]) {
         const hash = createHash("sha256").update(script[2]).digest("base64")
-        assert.ok(
-          headers.includes(`'sha256-${hash}'`),
-          `${file}: final inline script hash`
-        )
+        assert.ok(headers.includes(`'sha256-${hash}'`), `${file}: final inline script hash`)
       }
     }
   }
 }
-await writeFile(
-  join(evidence, "assets-sha256.json"),
-  JSON.stringify(manifest, null, 2) + "\n"
-)
+await writeFile(join(evidence, "assets-sha256.json"), JSON.stringify(manifest, null, 2) + "\n")
 // Miniflare v5 requires a module manifest even for assets-only configurations.
 // This local trap is never uploaded and must never execute: asset misses use
 // the native 404 layer, not a JavaScript handler or a test-owned file server.
@@ -91,8 +82,7 @@ const mf = new Miniflare({
           modules: {
             "trap.js": {
               type: "esm",
-              contents:
-                'export default {fetch(){throw Error("Unexpected user Worker execution")}}'
+              contents: 'export default {fetch(){throw Error("Unexpected user Worker execution")}}'
             }
           }
         },
@@ -116,10 +106,7 @@ try {
     if (file === "404.html") {
       continue
     }
-    const path =
-      file === "index.html"
-        ? "/"
-        : "/" + file.replace(/\/index\.html$/, "").replace(/\.html$/, "")
+    const path = file === "index.html" ? "/" : "/" + file.replace(/\/index\.html$/, "").replace(/\.html$/, "")
     if (redirects.has(path)) {
       continue
     }
@@ -127,10 +114,7 @@ try {
     assert.equal(response.status, 200, path)
     assert.equal(await response.text(), await readFile(join(directory, file), "utf8"))
     assert.match(response.headers.get("content-type"), /^text\/html/)
-    assert.match(
-      response.headers.get("content-security-policy"),
-      /script-src 'self' 'wasm-unsafe-eval'/
-    )
+    assert.match(response.headers.get("content-security-policy"), /script-src 'self' 'wasm-unsafe-eval'/)
     assert.doesNotMatch(
       response.headers.get("content-security-policy"),
       /(?:^|\s)'unsafe-eval'|script-src[^;]*'unsafe-inline'/
@@ -140,9 +124,7 @@ try {
     assert.match(response.headers.get("cache-control"), /max-age=0/)
     if (path !== "/docs/jobs") {
       assert.ok(
-        (await readFile(join(directory, file), "utf8")).includes(
-          `href="https://effect-jobs.dev${path}"`
-        ),
+        (await readFile(join(directory, file), "utf8")).includes(`href="https://effect-jobs.dev${path}"`),
         `canonical ${path}`
       )
     }
@@ -155,10 +137,7 @@ try {
   for (const [source, target] of redirects) {
     const response = await request(source, { redirect: "manual" })
     assert.equal(response.status, 301, source)
-    assert.equal(
-      new URL(response.headers.get("location"), origin).href,
-      new URL(target, origin).href
-    )
+    assert.equal(new URL(response.headers.get("location"), origin).href, new URL(target, origin).href)
     const destination = new URL(target, origin)
     const html = await request(destination.pathname, { redirect: "manual" })
     assert.equal(html.status, 200, target)
@@ -183,10 +162,7 @@ try {
   ]) {
     const response = await request(path)
     assert.equal(response.status, 404, path)
-    assert.equal(
-      await response.text(),
-      await readFile(join(directory, "404.html"), "utf8")
-    )
+    assert.equal(await response.text(), await readFile(join(directory, "404.html"), "utf8"))
     observations.push({ path, status: response.status })
   }
   assert.equal((await request("/api/jobs", { method: "POST" })).status, 405)
@@ -206,9 +182,7 @@ try {
     await (await request("/robots.txt")).text(),
     /Sitemap: https:\/\/effect-jobs.dev\/sitemap-index.xml/
   )
-  for (const file of manifest.filter((item) =>
-    /\.(?:css|js|wasm|woff2|svg|ico|png)$/.test(item.file)
-  )) {
+  for (const file of manifest.filter((item) => /\.(?:css|js|wasm|woff2|svg|ico|png)$/.test(item.file))) {
     const response = await request("/" + file.file)
     assert.equal(response.status, 200, file.file)
     assert.equal(
@@ -221,10 +195,7 @@ try {
       assert.equal(response.headers.get("content-type"), "application/wasm")
     }
     if (file.file === "favicon.ico") {
-      assert.match(
-        response.headers.get("content-type"),
-        /^image\/(?:x-icon|vnd\.microsoft\.icon)$/
-      )
+      assert.match(response.headers.get("content-type"), /^image\/(?:x-icon|vnd\.microsoft\.icon)$/)
     }
     if (file.file === "apple-touch-icon.png") {
       assert.equal(response.headers.get("content-type"), "image/png")
@@ -273,10 +244,7 @@ try {
     await expect(page.locator("main")).toHaveAttribute("data-result", "saved")
     await expect(page.locator("#rows tbody tr:visible")).toHaveCount(2)
     await expect(page.locator("#handler .received-job")).toBeVisible()
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      true
-    )
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     await page.screenshot({
       path: join(evidence, `landing-${width}.png`),
       fullPage: true
@@ -284,16 +252,12 @@ try {
     assert.deepEqual(await page.evaluate(() => globalThis.cspViolations), [])
     await page.goto(origin + "/docs")
     assert.equal(
-      await page
-        .locator(".ej-header")
-        .evaluate((element) => getComputedStyle(element).display),
+      await page.locator(".ej-header").evaluate((element) => getComputedStyle(element).display),
       "flex",
       "shared StyleX header layout"
     )
     assert.equal(
-      await page
-        .locator(".ej-wordmark")
-        .evaluate((element) => getComputedStyle(element).textDecorationLine),
+      await page.locator(".ej-wordmark").evaluate((element) => getComputedStyle(element).textDecorationLine),
       "none",
       "shared StyleX wordmark"
     )
@@ -313,9 +277,7 @@ try {
       element.disabled = true
     })
     assert.notEqual(
-      await page
-        .locator(".ej-header")
-        .evaluate((element) => getComputedStyle(element).display),
+      await page.locator(".ej-header").evaluate((element) => getComputedStyle(element).display),
       "flex",
       "missing shared stylesheet negative control"
     )
@@ -323,9 +285,7 @@ try {
       element.disabled = false
     })
     assert.equal(
-      await page
-        .locator(".ej-header")
-        .evaluate((element) => getComputedStyle(element).display),
+      await page.locator(".ej-header").evaluate((element) => getComputedStyle(element).display),
       "flex"
     )
     await page.keyboard.press("Tab")
@@ -336,17 +296,11 @@ try {
     await page.keyboard.press("Escape")
     await expect(page.getByRole("dialog")).not.toBeVisible()
     await expect(page.getByRole("button", { name: "Search", exact: true })).toBeFocused()
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      true
-    )
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     assert.deepEqual(await page.evaluate(() => globalThis.cspViolations), [])
     await page.screenshot({ path: join(evidence, `docs-${width}.png`), fullPage: true })
     // Axe is test-only injection, independent of production assets and CSP.
-    const axe = await readFile(
-      resolve(website, "../../node_modules/axe-core/axe.min.js"),
-      "utf8"
-    )
+    const axe = await readFile(resolve(website, "../../node_modules/axe-core/axe.min.js"), "utf8")
     await page.evaluate(axe)
     const accessibility = await page.evaluate(async () => {
       const result = await globalThis.axe.run(document, {
@@ -372,10 +326,7 @@ try {
     const page = await noJs.newPage()
     await page.goto(origin + path)
     await expect(page.locator("h1")).toBeVisible()
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      true
-    )
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     await page.close()
   }
   await noJs.close()

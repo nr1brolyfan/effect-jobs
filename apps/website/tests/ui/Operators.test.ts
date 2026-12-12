@@ -1,12 +1,9 @@
-import { describe, expect, it } from "vitest"
-import { Deferred, Effect, Fiber, Schema } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import { JobId } from "effect-jobs/JobId"
 import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
-import type {
-  JobOperatorCommand,
-  JobOperatorResult
-} from "@effect-jobs/playground-contracts/Operators"
+import type { JobOperatorCommand, JobOperatorResult } from "@effect-jobs/playground-contracts/Operators"
+import { Deferred, Effect, Fiber, Schema } from "effect"
+import { JobId } from "effect-jobs/JobId"
+import { describe, expect, it } from "vitest"
 import { JobsClient, type Client } from "../../../playground/src/features/jobs/Adapter.js"
 import * as Atoms from "../../../playground/src/features/jobs/Atoms.js"
 import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
@@ -110,8 +107,7 @@ describe("Atoms operator request ownership", () => {
     const pending = controller.snapshot().pending
     await run(controller.receipt, {
       ...client,
-      operatorReceipt: () =>
-        Effect.succeed({ ...committed(calls[0]!), requestId: "wrong" })
+      operatorReceipt: () => Effect.succeed({ ...committed(calls[0]!), requestId: "wrong" })
     })
     expect(controller.snapshot().pending).toBe(pending)
     expect(controller.snapshot().notice).toContain("Absence does not authorize replay")
@@ -193,8 +189,7 @@ describe("Atoms operator request ownership", () => {
     let command: JobOperatorCommand | undefined
     const selectedClient: Client = {
       ...client,
-      detail: (input) =>
-        Effect.succeed({ ...source, job: { ...source.job, jobId: input.jobId } }),
+      detail: (input) => Effect.succeed({ ...source, job: { ...source.job, jobId: input.jobId } }),
       operatorReceipt: () => Effect.succeed(committed(command!))
     }
     await run(controller.select(source.job.jobId), selectedClient)
@@ -272,8 +267,7 @@ describe("Atoms operator request ownership", () => {
           const release = yield* Deferred.make<void>()
           const delayed: Client = {
             ...client,
-            detail: (input) =>
-              Effect.succeed({ ...source, job: { ...source.job, jobId: input.jobId } }),
+            detail: (input) => Effect.succeed({ ...source, job: { ...source.job, jobId: input.jobId } }),
             operatorReceipt: (request) =>
               Effect.gen(function* () {
                 expect(request).toEqual({ sandbox: sandbox.ref, requestId: "receipt-a" })

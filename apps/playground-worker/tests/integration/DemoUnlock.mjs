@@ -1,13 +1,13 @@
 // Finite real-PG/workerd/browser reproduction. Only fresh run-owned configuration.
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
-import { isDeepStrictEqual } from "node:util"
+import { readFileSync, writeFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
-import { Pool } from "pg"
+import { isDeepStrictEqual } from "node:util"
+import * as Fixture from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
 import { chromium, expect } from "@playwright/test"
 import { Effect } from "effect"
-import * as Fixture from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
+import { Pool } from "pg"
 import { createLocal } from "./Local.ts"
 
 const directory = process.env.D6_RESOURCE_DIRECTORY
@@ -21,9 +21,7 @@ let browser, local, publicLocal, baseline
 const query = async (sql, values = []) => (await pool.query(sql, values)).rows
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
 const postFor = async (context, origin) => {
-  const token = (await context.cookies()).find((cookie) =>
-    cookie.name.includes("csrf")
-  ).value
+  const token = (await context.cookies()).find((cookie) => cookie.name.includes("csrf")).value
   return async (path, body) => {
     const response = await context.request.post(origin + path, {
       headers: {
@@ -44,9 +42,7 @@ try {
   const baselineRoot = process.env.DEMO_UNLOCK_BASELINE_ROOT
   assert.ok(baselineRoot)
   if (process.env.DEMO_UNLOCK_BASELINE_RECEIPT) {
-    const prior = JSON.parse(
-      readFileSync(process.env.DEMO_UNLOCK_BASELINE_RECEIPT, "utf8")
-    )
+    const prior = JSON.parse(readFileSync(process.env.DEMO_UNLOCK_BASELINE_RECEIPT, "utf8"))
     assert.equal(prior.baseline.twoHexFieldsAnd123Rejected, true)
     assert.equal(
       prior.baseline.workerSha256,
@@ -57,9 +53,7 @@ try {
       hash(readFileSync(`${baselineRoot}/apps/website/dist/Client.js`))
     )
     report.baseline = prior.baseline
-    report.checks.push(
-      "consumed completed baseline reproduction with unchanged artifact hashes"
-    )
+    report.checks.push("consumed completed baseline reproduction with unchanged artifact hashes")
   } else {
     const oldCfg = { ...cfg, schema: "unlock_baseline" }
     writeFileSync(configPath, JSON.stringify(oldCfg))
@@ -80,29 +74,21 @@ try {
       [oldRef.sandboxId]
     )
     assert.ok(oldJob)
-    await oldPage.goto(
-      `${baseline.origin}/jobs/${oldJob.id}?generation=${oldRef.generation}`
-    )
+    await oldPage.goto(`${baseline.origin}/jobs/${oldJob.id}?generation=${oldRef.generation}`)
     await expect(oldPage.getByLabel("Local encryption key (hex)")).toBeVisible()
     await expect(oldPage.getByLabel("Local fingerprint key (hex)")).toBeVisible()
     await oldPage.getByLabel("Local encryption key (hex)").fill("123")
     await oldPage.getByLabel("Local fingerprint key (hex)").fill("123")
     await oldPage.getByRole("button", { name: "Unlock locally", exact: true }).click()
-    await expect(
-      oldPage.getByRole("status").filter({ hasText: "authentication failed" })
-    ).toBeVisible()
+    await expect(oldPage.getByRole("status").filter({ hasText: "authentication failed" })).toBeVisible()
     await expect(oldPage.getByLabel("Locally decrypted document")).toHaveCount(0)
     report.baseline = {
       head: "a5e7522e54a323c4342cd790c744ad89d7917c19",
-      workerSha256: hash(
-        readFileSync(`${baselineRoot}/apps/playground-worker/dist/Worker.js`)
-      ),
+      workerSha256: hash(readFileSync(`${baselineRoot}/apps/playground-worker/dist/Worker.js`)),
       clientSha256: hash(readFileSync(`${baselineRoot}/apps/website/dist/Client.js`)),
       twoHexFieldsAnd123Rejected: true
     }
-    report.checks.push(
-      "original complaint reproduced on stored initial private job in baseline browser"
-    )
+    report.checks.push("original complaint reproduced on stored initial private job in baseline browser")
     await oldContext.close()
     await baseline.mf.dispose()
     baseline = null
@@ -120,9 +106,7 @@ try {
     logs = []
   page.on("pageerror", () => errors.push("pageerror"))
   page.on("console", (message) => logs.push(message.text()))
-  page.on("request", (request) =>
-    transmissions.push(request.url() + (request.postData() ?? ""))
-  )
+  page.on("request", (request) => transmissions.push(request.url() + (request.postData() ?? "")))
   await page.goto(local.origin + "/jobs")
   await expect(page.getByRole("table", { name: "Background jobs" })).toBeVisible()
   const post = await postFor(context, local.origin)
@@ -150,9 +134,7 @@ try {
     report.stage = `${prefix} stored unlock (${host})`
     const origin = local.origin.replace("127.0.0.1", host)
     const encoded = JSON.parse(Buffer.from(job.payload).toString("utf8"))
-    const expected = await Effect.runPromise(
-      Fixture.openSyntheticDocument(encoded.document)
-    )
+    const expected = await Effect.runPromise(Fixture.openSyntheticDocument(encoded.document))
     const response = await context.request.get(
       `${origin}/api/${prefix === "demo" ? "demo/" : ""}jobs/detail?sandboxId=${sandbox.sandboxId}&generation=${sandbox.generation}&jobId=${job.id}`
     )
@@ -162,10 +144,7 @@ try {
     assert.equal(detail.payload.encryption, "SyntheticDocumentV1")
     assert.equal(detail.eligibility.correctedRedrive.enabled, false)
     if (["Dead", "Isolated"].includes(detail.job.state)) {
-      assert.equal(
-        detail.eligibility.correctedRedrive.reason,
-        "encrypted-correction-unavailable"
-      )
+      assert.equal(detail.eligibility.correctedRedrive.reason, "encrypted-correction-unavailable")
     }
     await page.goto(
       `${origin}/${prefix === "demo" ? "demo/jobs" : "jobs"}/${job.id}?generation=${sandbox.generation}`
@@ -177,9 +156,7 @@ try {
     const beforeUnlock = transmissions.length
     await page.getByLabel("Demo unlock code").fill("wrong")
     await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
-    await expect(
-      page.getByRole("status").filter({ hasText: "Use demo code 123" })
-    ).toBeVisible()
+    await expect(page.getByRole("status").filter({ hasText: "Use demo code 123" })).toBeVisible()
     await expect(page.getByLabel("Locally decrypted document")).toHaveCount(0)
     await page.getByLabel("Demo unlock code").fill("123")
     await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
@@ -221,10 +198,7 @@ try {
     await page.getByRole("button", { name: job.id, exact: true }).click()
     await expect(page.getByLabel("Demo unlock code")).toHaveValue("")
     await expect(plain).toHaveCount(0)
-    assert.deepEqual(
-      await page.evaluate(() => [localStorage.length, sessionStorage.length]),
-      [0, 0]
-    )
+    assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
     assert.ok(
       logs.every(
         (entry) =>
@@ -242,17 +216,13 @@ try {
   await inspect(
     "demo",
     demo.ref,
-    publicJobs.find(
-      (job) => job.state === "Completed" && job.operation === "playground.synthetic"
-    )
+    publicJobs.find((job) => job.state === "Completed" && job.operation === "playground.synthetic")
   )
   // Localhost has its own admission/cookie; public read-only sample needs none.
   await inspect(
     "demo",
     demo.ref,
-    publicJobs.find(
-      (job) => job.state === "Completed" && job.operation === "playground.synthetic"
-    ),
+    publicJobs.find((job) => job.state === "Completed" && job.operation === "playground.synthetic"),
     "localhost"
   )
   await inspect(
@@ -281,10 +251,9 @@ try {
   assert.equal(repaired._tag, "Committed")
   await runtime.drainRecorded()
   await runtime.drainRecorded()
-  const [unchanged] = await query(
-    `SELECT payload FROM "${cfg.schema}".job_payloads WHERE job_id=$1`,
-    [starter.id]
-  )
+  const [unchanged] = await query(`SELECT payload FROM "${cfg.schema}".job_payloads WHERE job_id=$1`, [
+    starter.id
+  ])
   assert.ok(Buffer.from(unchanged.payload).equals(Buffer.from(starter.payload)))
   const [successor] = await query(
     `SELECT j.state,p.payload FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".job_payloads p ON p.job_id=j.id WHERE j.id=$1`,
@@ -292,14 +261,10 @@ try {
   )
   assert.equal(successor.state, "Dead")
   const successorDocument = await Effect.runPromise(
-    Fixture.openSyntheticDocument(
-      JSON.parse(Buffer.from(successor.payload).toString("utf8")).document
-    )
+    Fixture.openSyntheticDocument(JSON.parse(Buffer.from(successor.payload).toString("utf8")).document)
   )
   const sourceDocument = await Effect.runPromise(
-    Fixture.openSyntheticDocument(
-      JSON.parse(Buffer.from(starter.payload).toString("utf8")).document
-    )
+    Fixture.openSyntheticDocument(JSON.parse(Buffer.from(starter.payload).toString("utf8")).document)
   )
   assert.ok(isDeepStrictEqual(sourceDocument, successorDocument))
   report.checks.push(
@@ -332,10 +297,7 @@ try {
   report.success = true
 } catch (error) {
   report.failureClass = error instanceof Error ? error.name : "Unknown"
-  report.site =
-    error instanceof Error
-      ? error.stack?.match(/DemoUnlock\.mjs:\d+:\d+/)?.[0]
-      : undefined
+  report.site = error instanceof Error ? error.stack?.match(/DemoUnlock\.mjs:\d+:\d+/)?.[0] : undefined
   process.exitCode = 1
 } finally {
   writeFileSync(configPath, original)
@@ -348,9 +310,6 @@ try {
     }
   }
   await pool.end()
-  writeFileSync(
-    `${directory}/demo-unlock-receipt.json`,
-    JSON.stringify(report, null, 2) + "\n"
-  )
+  writeFileSync(`${directory}/demo-unlock-receipt.json`, JSON.stringify(report, null, 2) + "\n")
   console.log(JSON.stringify(report))
 }

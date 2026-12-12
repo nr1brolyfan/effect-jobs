@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs"
-import { createRequire } from "node:module"
 import { createHash } from "node:crypto"
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { createServer } from "node:http"
+import { createRequire } from "node:module"
 import { resolve, dirname } from "node:path"
-import { Schema } from "effect"
 import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { Schema } from "effect"
 import { WebSocketServer, WebSocket } from "ws"
 
 declare global {
@@ -16,8 +16,7 @@ declare global {
 }
 const root = resolve(import.meta.dirname, "../../../..")
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 for (const path of [
   process.env.FOCUS_RESULT ?? ".toolchain/focus-gates/focus-result.json",
   process.env.FOCUS_ATTEMPT ?? ".toolchain/focus-gates/focus-attempt.json",
@@ -141,8 +140,7 @@ const pageData = {
 const requests: Array<{ path: string; method: string | undefined }> = [],
   errors: string[] = [],
   observations = []
-let waiting: Array<{ res: import("node:http").ServerResponse; jobId: string | null }> =
-    [],
+let waiting: Array<{ res: import("node:http").ServerResponse; jobId: string | null }> = [],
   responseVersion = 0
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost")
@@ -245,66 +243,44 @@ const received = async (
   await expect.poll(() => waiting.some((item) => item.jobId === jobId)).toBe(true)
   return pending
 }
-const settledDetail = async (
-  request: import("@playwright/test").Request,
-  versions: readonly number[]
-) => {
+const settledDetail = async (request: import("@playwright/test").Request, versions: readonly number[]) => {
   const response = await request.response()
   assert(response && response.ok(), "the gated detail request must receive HTTP 200")
   assert.equal(await response.finished(), null)
-  const body = Schema.decodeUnknownSync(JobDetail, { onExcessProperty: "error" })(
-    await response.json()
-  )
+  const body = Schema.decodeUnknownSync(JobDetail, { onExcessProperty: "error" })(await response.json())
   assert.deepEqual(body.sandbox, sandbox.ref)
   assert.equal(body.job.jobId, new URL(request.url()).searchParams.get("jobId"))
   assert(versions.includes(body.job.lifecycleVersion))
   return body.job.lifecycleVersion
 }
 const focused = (page: import("@playwright/test").Page) =>
-  page.evaluate(
-    () => document.activeElement?.hasAttribute("data-job-details-heading") ?? false
-  )
-const heading = (page: import("@playwright/test").Page) =>
-  page.locator("[data-job-details-heading]")
+  page.evaluate(() => document.activeElement?.hasAttribute("data-job-details-heading") ?? false)
+const heading = (page: import("@playwright/test").Page) => page.locator("[data-job-details-heading]")
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
 const origin = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`
 let browser: import("@playwright/test").Browser | undefined
 try {
   browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH === undefined
-      ? {}
-      : { executablePath: process.env.UI_CHROMIUM_PATH })
+    ...(process.env.UI_CHROMIUM_PATH === undefined ? {} : { executablePath: process.env.UI_CHROMIUM_PATH })
   })
   const page = await browser.newPage()
   page.setDefaultTimeout(5000)
   page.on("pageerror", (e) => errors.push(e.message))
   await page.goto(origin + "/jobs")
-  await expect(
-    page.locator('.connection-status[data-connection="connected"]')
-  ).toBeVisible()
+  await expect(page.locator('.connection-status[data-connection="connected"]')).toBeVisible()
   await expect(page.getByRole("button", { name: job.jobId, exact: true })).toBeVisible()
-  await received(page, () =>
-    page.getByRole("button", { name: job.jobId, exact: true }).click()
-  )
+  await received(page, () => page.getByRole("button", { name: job.jobId, exact: true }).click())
   release()
-  await expect(
-    page.getByRole("heading", { name: "Quick job details", exact: true })
-  ).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Quick job details", exact: true })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(page.getByRole("dialog")).toHaveCount(0)
   await expect(page.getByRole("button", { name: job.jobId, exact: true })).toBeFocused()
   observations.push({ scenario: "drawer Escape restores selected row", pass: true })
-  await received(page, () =>
-    page.getByRole("button", { name: job.jobId, exact: true }).click()
-  )
+  await received(page, () => page.getByRole("button", { name: job.jobId, exact: true }).click())
   release()
-  await expect(
-    page.getByRole("button", { name: "Open full details", exact: true })
-  ).toBeVisible()
-  await received(page, () =>
-    page.getByRole("button", { name: "Open full details", exact: true }).click()
-  )
+  await expect(page.getByRole("button", { name: "Open full details", exact: true })).toBeVisible()
+  await received(page, () => page.getByRole("button", { name: "Open full details", exact: true }).click())
   await expect(heading(page)).toHaveCount(0)
   release()
   await expect(heading(page)).toBeFocused()
@@ -321,9 +297,7 @@ try {
     }
   })
   await settledDetail(update, release())
-  await page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
-  )
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
   await expect(back).toBeFocused()
   observations.push({
     scenario: "same identity refresh preserves chosen button",
@@ -331,10 +305,7 @@ try {
   })
   await received(
     page,
-    () =>
-      page
-        .getByRole("button", { name: "Open related job review-related", exact: true })
-        .click(),
+    () => page.getByRole("button", { name: "Open related job review-related", exact: true }).click(),
     "review-related"
   )
   await expect(heading(page)).toHaveCount(0)
@@ -351,9 +322,7 @@ try {
   await page.close()
   const direct = await browser.newPage()
   direct.setDefaultTimeout(5000)
-  await received(direct, () =>
-    direct.goto(origin + "/jobs/" + job.jobId + "?generation=1")
-  )
+  await received(direct, () => direct.goto(origin + "/jobs/" + job.jobId + "?generation=1"))
   await expect(heading(direct)).toHaveCount(0)
   release()
   await expect(heading(direct)).toBeFocused()
@@ -396,10 +365,7 @@ try {
   await expired.addInitScript(() => {
     window.consumedLateVersions = new Set()
     document.addEventListener("focusin", (event) => {
-      if (
-        event.target instanceof HTMLElement &&
-        event.target.hasAttribute("data-job-details-heading")
-      ) {
+      if (event.target instanceof HTMLElement && event.target.hasAttribute("data-job-details-heading")) {
         window.focusedExpiredHeading = true
       }
     })
@@ -421,14 +387,8 @@ try {
   await expired.clock.fastForward(4000)
   await expect(expired.getByRole("status")).toContainText("Stale generation")
   await expired.clock.resume()
-  const expiryVersion = await settledDetail(
-    expiredRead,
-    release(job.jobId, undefined, true)
-  )
-  await expired.waitForFunction(
-    (version) => window.consumedLateVersions.has(version),
-    expiryVersion
-  )
+  const expiryVersion = await settledDetail(expiredRead, release(job.jobId, undefined, true))
+  await expired.waitForFunction((version) => window.consumedLateVersions.has(version), expiryVersion)
   await expired.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
   )
@@ -445,9 +405,7 @@ try {
   sandbox.expiresAt = Date.now() + 120000
   const raced = await browser.newPage()
   raced.setDefaultTimeout(5000)
-  const staleRead = await received(raced, () =>
-    raced.goto(origin + "/jobs/" + job.jobId + "?generation=1")
-  )
+  const staleRead = await received(raced, () => raced.goto(origin + "/jobs/" + job.jobId + "?generation=1"))
   await received(
     raced,
     () =>
@@ -462,9 +420,7 @@ try {
   const chosen = raced.getByRole("button", { name: "Back to jobs", exact: true })
   await chosen.focus()
   await settledDetail(staleRead, release())
-  await raced.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
-  )
+  await raced.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
   await expect(chosen).toBeFocused()
   await expect(raced.getByLabel("Job metadata")).toContainText("review-related")
   observations.push({
@@ -497,12 +453,8 @@ try {
   } finally {
     server.closeAllConnections()
     await Promise.all([
-      new Promise<void>((done, reject) =>
-        signals.close((error) => (error ? reject(error) : done()))
-      ),
-      new Promise<void>((done, reject) =>
-        server.close((error) => (error ? reject(error) : done()))
-      )
+      new Promise<void>((done, reject) => signals.close((error) => (error ? reject(error) : done()))),
+      new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
     ])
   }
   assert(!server.listening && !browser?.isConnected())
@@ -512,9 +464,7 @@ try {
     process.env.FOCUS_CLEANUP ?? ".toolchain/focus-gates/focus-cleanup.json",
     JSON.stringify({
       serverListening: server.listening,
-      socketsClosed: openSockets.every(
-        (socket) => socket.readyState === WebSocket.CLOSED
-      ),
+      socketsClosed: openSockets.every((socket) => socket.readyState === WebSocket.CLOSED),
       browserClosed: !browser?.isConnected(),
       pendingResponsesEnded: waiting.every((item) => item.res.writableEnded)
     }) + "\n"

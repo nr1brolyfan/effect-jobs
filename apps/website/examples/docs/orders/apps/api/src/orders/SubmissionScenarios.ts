@@ -3,21 +3,16 @@
 // Checked examples: run against an empty qualification database, outside a worker.
 // #region imports
 import assert from "node:assert/strict"
-import { Effect, Result } from "effect"
 import * as PgClient from "@effect/sql-pg/PgClient"
-import { OrderJobs } from "#orders/contracts/jobs"
+import { Effect, Result } from "effect"
 import * as JobProducer from "effect-jobs/JobProducer"
-import { OrdersQueue } from "#orders/contracts/jobs"
 import { ApiDefinitions } from "#api/orders/Definitions"
-import { placeOrderWithInvoice } from "#api/orders/PlaceOrderWithInvoice"
+import { initialDelivery, deliberateResend, customerCopy, accountantCopy } from "#api/orders/InvoiceDelivery"
 import { placeOrder } from "#api/orders/PlaceOrder"
 import { placeOrderIdempotent } from "#api/orders/PlaceOrderIdempotent"
-import {
-  initialDelivery,
-  deliberateResend,
-  customerCopy,
-  accountantCopy
-} from "#api/orders/InvoiceDelivery"
+import { placeOrderWithInvoice } from "#api/orders/PlaceOrderWithInvoice"
+import { OrderJobs } from "#orders/contracts/jobs"
+import { OrdersQueue } from "#orders/contracts/jobs"
 // #endregion imports
 
 // #region two-consequences
@@ -79,9 +74,7 @@ export const payloadConflict = Effect.gen(function* () {
   const { PlaceOrderWithInvoice } = yield* ApiDefinitions
   const pg = yield* PgClient.PgClient
   const input = { operationId: "example-payload", payload: { orderId: "order-a" } }
-  yield* pg.withTransaction(
-    PlaceOrderWithInvoice.enqueue({ ...input, slot: "send-confirmation" })
-  )
+  yield* pg.withTransaction(PlaceOrderWithInvoice.enqueue({ ...input, slot: "send-confirmation" }))
   const exit = yield* pg
     .withTransaction(
       PlaceOrderWithInvoice.enqueue({
@@ -173,9 +166,7 @@ export const idempotentSubmissionReplay = Effect.gen(function* () {
   assert.equal(first._tag, "Inserted")
   assert.equal(replay._tag, "AlreadyPresent")
   assert.equal(replay.jobId, first.jobId)
-  const changed = yield* placeOrderIdempotent({ ...input, quantity: 2 }).pipe(
-    Effect.result
-  )
+  const changed = yield* placeOrderIdempotent({ ...input, quantity: 2 }).pipe(Effect.result)
   assert(Result.isFailure(changed))
   assert.equal(changed.failure._tag, "OrderConflict")
 })

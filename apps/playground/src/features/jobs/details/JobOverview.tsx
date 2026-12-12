@@ -1,9 +1,9 @@
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import * as stylex from "@stylexjs/stylex"
 import { Badge, Panel } from "../../../ui/Primitives.js"
+import { styles } from "./JobOverview.stylex.js"
 import { DetailTime, PropertyGrid, Absent } from "./PropertyGrid.js"
 import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
-import { styles } from "./JobOverview.stylex.js"
 
 export function JobOverview(props: { readonly detail: JobDetail }) {
   return (
@@ -23,9 +23,7 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
         </span>
         {props.detail.lineage && (
           <span {...stylex.props(styles.label)}>
-            {props.detail.lineage.kind === "CorrectedRedrive"
-              ? "Corrected redrive"
-              : "Plain redrive"}
+            {props.detail.lineage.kind === "CorrectedRedrive" ? "Corrected redrive" : "Plain redrive"}
           </span>
         )}
       </div>
@@ -41,10 +39,7 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
                         ? "Expired — awaiting recovery"
                         : "Valid lease — handler progress unknown"}
                       {" · "}
-                      <DetailTime
-                        value={props.detail.leaseObservation.observedAt}
-                        label="Lease observed"
-                      />
+                      <DetailTime value={props.detail.leaseObservation.observedAt} label="Lease observed" />
                     </>
                   ) : (
                     <Absent reason="Lease not observed" />
@@ -57,9 +52,7 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
                 {
                   label: "Outcome",
                   value:
-                    props.detail.problem.outcomeKnowledge === "KnownFailure"
-                      ? "Known failure"
-                      : "Unknown"
+                    props.detail.problem.outcomeKnowledge === "KnownFailure" ? "Known failure" : "Unknown"
                 }
               ]
             : []),

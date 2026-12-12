@@ -2,9 +2,9 @@ import { Context, Effect, Result, Schema } from "effect"
 import { JobId } from "effect-jobs/JobId"
 import { Counter } from "effect-jobs/JobLifecycle"
 import { EpochMillis } from "effect-jobs/JobPolicy"
+import { JobOperatorReason } from "./Operators.js"
 import { SandboxRef, type SandboxAccess } from "./Sandbox.js"
 import { RequestId } from "./Scenarios.js"
-import { JobOperatorReason } from "./Operators.js"
 import { PlaygroundError } from "./Services.js"
 
 export type JsonValue =
@@ -15,9 +15,7 @@ export type JsonValue =
   | readonly JsonValue[]
   | { readonly [key: string]: JsonValue }
 const scalars = (value: string) =>
-  Array.from(value).every(
-    (scalar) => scalar.codePointAt(0)! < 0xd800 || scalar.codePointAt(0)! > 0xdfff
-  )
+  Array.from(value).every((scalar) => scalar.codePointAt(0)! < 0xd800 || scalar.codePointAt(0)! > 0xdfff)
 const canonicalJson = (input: unknown, maximum = 65536): Result.Result<string, void> => {
   // Scratch belongs to one synchronous validation. Only foreign object operations
   // can throw; expected bounds/shape failures return through Result.
@@ -29,9 +27,7 @@ const canonicalJson = (input: unknown, maximum = 65536): Result.Result<string, v
       return length > maximum ? Result.failVoid : Result.succeed(text)
     }
     const quote = (text: string): Result.Result<string, void> =>
-      text.length > maximum || !scalars(text)
-        ? Result.failVoid
-        : emit(JSON.stringify(text))
+      text.length > maximum || !scalars(text) ? Result.failVoid : emit(JSON.stringify(text))
     const visit = (value: unknown, depth: number): Result.Result<string, void> =>
       Result.gen(function* () {
         if (depth > 32) {

@@ -1,20 +1,10 @@
-import {
-  checkInstalledGraph,
-  drizzleSource
-} from "../tests/qualification/DrizzleSnapshot.mjs"
-import { tmpdir } from "node:os"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import {
-  mkdtempSync,
-  mkdirSync,
-  copyFileSync,
-  readFileSync,
-  writeFileSync,
-  symlinkSync
-} from "node:fs"
+import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, symlinkSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { checkInstalledGraph, drizzleSource } from "../tests/qualification/DrizzleSnapshot.mjs"
 import { publicModules } from "./SourceExports.mjs"
 
 // Foreground, finite qualification. Keep the isolated consumer/logs for receipts.
@@ -44,10 +34,7 @@ const sourceToPublic = new Map(
   ])
 )
 const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE ?? "")
-assert(
-  process.env.EFFECT_JOBS_ARCHIVE,
-  "EFFECT_JOBS_ARCHIVE must name the immutable qualified tarball"
-)
+assert(process.env.EFFECT_JOBS_ARCHIVE, "EFFECT_JOBS_ARCHIVE must name the immutable qualified tarball")
 const entries = run("tar", ["-tzf", archive]).trim().split("\n")
 assert(
   entries.every((entry) =>
@@ -69,12 +56,7 @@ writeFileSync(
     dependencies: { "effect-jobs": `file:${archive}`, effect: "4.1.3" }
   })
 )
-const installOptions = [
-  "--strict-peer-deps",
-  "--ignore-scripts",
-  "--no-audit",
-  "--no-fund"
-]
+const installOptions = ["--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"]
 run("npm", ["install", ...installOptions])
 // No optional peers installed: core and non-Drizzle jobs imports must stay inert.
 writeFileSync(
@@ -146,11 +128,7 @@ copyFileSync(
   join(directory, "node_modules/effect-jobs/specs/postgresql-jobs.md"),
   join(directory, "specs/postgresql-jobs.md")
 )
-symlinkSync(
-  join(directory, "node_modules"),
-  join(directory, "tests/postgresql/node_modules"),
-  "dir"
-)
+symlinkSync(join(directory, "node_modules"), join(directory, "tests/postgresql/node_modules"), "dir")
 writeFileSync(
   join(directory, "vitest.config.ts"),
   `import { defineConfig } from "vitest/config"

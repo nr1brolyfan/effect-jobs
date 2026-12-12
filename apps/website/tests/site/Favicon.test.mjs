@@ -6,10 +6,7 @@ const assets = new URL("../../public/", import.meta.url)
 
 test("vector favicon uses the header badge geometry, colours and font", async () => {
   const svg = await readFile(new URL("favicon.svg", assets), "utf8")
-  const styles = await readFile(
-    new URL("../../src/components/docs/ShellStyles.ts", import.meta.url),
-    "utf8"
-  )
+  const styles = await readFile(new URL("../../src/components/docs/ShellStyles.ts", import.meta.url), "utf8")
   for (const color of ["#2c2933", "#edecea", "#c9b7f5"]) {
     assert(svg.includes(color))
     assert(styles.includes(color))
@@ -56,10 +53,7 @@ test("Apple touch icon is a standard 180-pixel PNG", async () => {
 })
 
 test("landing and docs advertise SVG, ICO and Apple touch variants", async () => {
-  const landing = await readFile(
-    new URL("../../src/pages/index.astro", import.meta.url),
-    "utf8"
-  )
+  const landing = await readFile(new URL("../../src/pages/index.astro", import.meta.url), "utf8")
   const config = await readFile(new URL("../../astro.config.ts", import.meta.url), "utf8")
   for (const name of ["favicon.svg", "favicon.ico", "apple-touch-icon.png"]) {
     assert(landing.includes(`/${name}`))
@@ -83,9 +77,6 @@ test("local assets serve the same icon bytes with image MIME types", async () =>
     const response = serve(new Request("http://localhost/" + name))
     assert.equal(response.status, 200)
     assert.equal(response.headers.get("content-type"), type)
-    assert.deepEqual(
-      Buffer.from(await response.arrayBuffer()),
-      await readFile(new URL(name, assets))
-    )
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(new URL(name, assets)))
   }
 })

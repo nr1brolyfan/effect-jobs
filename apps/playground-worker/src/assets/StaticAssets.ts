@@ -29,8 +29,7 @@ const sitePolicy = (entry: Asset) => {
   const hashes = entry[1].startsWith("text/html")
     ? Array.from(
         entry[0].toString().matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi),
-        (match) =>
-          "'sha256-" + createHash("sha256").update(match[1]!).digest("base64") + "'"
+        (match) => "'sha256-" + createHash("sha256").update(match[1]!).digest("base64") + "'"
       )
     : []
   return (
@@ -50,10 +49,7 @@ export const loadSite = (directory: string) => {
         walk(file)
       } else if (entry.isFile()) {
         const path = "/" + relative(directory, file).split("\\").join("/")
-        const value: Asset = [
-          readFileSync(file),
-          types[extname(file)] ?? "application/octet-stream"
-        ]
+        const value: Asset = [readFileSync(file), types[extname(file)] ?? "application/octet-stream"]
         entries.set(path, value)
         if (path.endsWith("/index.html")) {
           entries.set(path.slice(0, -11) || "/", value)
@@ -75,8 +71,7 @@ export const createAssets = (options: AssetsOptions) => {
     const path = new URL(request.url).pathname.replace(/\/$/, "") || "/"
     // Dashboard and API routes can never fall through to a site asset.
     const reservedPath = ["/jobs", "/api", "/demo"].some(
-      (prefix) =>
-        path === prefix || path === prefix + ".html" || path.startsWith(prefix + "/")
+      (prefix) => path === prefix || path === prefix + ".html" || path.startsWith(prefix + "/")
     )
     const dashboard = options.dashboard[path]
     const entry = dashboard ?? (reservedPath ? undefined : site.get(path))

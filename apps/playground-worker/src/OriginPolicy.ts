@@ -16,9 +16,7 @@ const parse = (origin: string): URL | undefined => {
   }
   try {
     const url = new URL(origin)
-    return url.origin === origin && !url.hostname.includes("*") && url.port !== "0"
-      ? url
-      : undefined
+    return url.origin === origin && !url.hostname.includes("*") && url.port !== "0" ? url : undefined
   } catch {
     return undefined
   }
@@ -41,8 +39,7 @@ export const make = (props: Config): Policy => {
       allowed.add(props.configuredOrigin)
     }
   }
-  const resolve = (requestOrigin: string) =>
-    allowed.has(requestOrigin) ? requestOrigin : undefined
+  const resolve = (requestOrigin: string) => (allowed.has(requestOrigin) ? requestOrigin : undefined)
   return {
     resolve,
     matches: (requestOrigin, suppliedOrigin) =>

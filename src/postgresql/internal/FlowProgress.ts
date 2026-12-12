@@ -1,15 +1,12 @@
 import { Effect, Option, Schema } from "effect"
-import type { ChildDefinitions, FlowDefinition } from "../../JobFlow.js"
-import { JobId } from "../../JobId.js"
 import { childOperation, maximumChildren } from "../../internal/flow/Plan.js"
 import { FlowProgressReadError, readProgress } from "../../internal/flow/Progress.js"
+import type { ChildDefinitions, FlowDefinition } from "../../JobFlow.js"
+import { JobId } from "../../JobId.js"
 import type { ApplicationAdapter } from "../PostgreSqlTransaction.js"
 import { matchesChildIdentity, type relations } from "./FlowSchema.js"
 
-export const makeFlowProgress = (
-  adapter: ApplicationAdapter,
-  tables: ReturnType<typeof relations>
-) =>
+export const makeFlowProgress = (adapter: ApplicationAdapter, tables: ReturnType<typeof relations>) =>
   Effect.fnUntraced(function* <S extends Schema.Top, C extends ChildDefinitions>(
     flow: FlowDefinition<S, string, number, C>,
     id: JobId

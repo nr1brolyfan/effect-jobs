@@ -1,11 +1,11 @@
-// @effect-diagnostics unstableApiUsage:off
-import { describe, expect, it } from "vitest"
+import * as PgClient from "@effect/sql-pg/PgClient"
 import { Cause, Effect, Exit, Stream } from "effect"
+import * as Reactivity from "effect/reactivity/Reactivity"
 import * as SqlClient from "effect/sql/SqlClient"
 import type { Connection } from "effect/sql/SqlConnection"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
-import * as Reactivity from "effect/reactivity/Reactivity"
-import * as PgClient from "@effect/sql-pg/PgClient"
+// @effect-diagnostics unstableApiUsage:off
+import { describe, expect, it } from "vitest"
 import * as NativeTransaction from "../../src/persistence/NativeTransaction.js"
 
 const fixture = (failControl: "COMMIT" | "ROLLBACK" | undefined) =>
@@ -80,11 +80,7 @@ describe("application native transaction cause preservation", () => {
         if (Exit.isFailure(result)) {
           expect(result.cause.reasons.slice(0, 2)).toEqual(original.reasons)
           expect(result.cause.reasons[1]).toBe(original.reasons[1])
-          expect(result.cause.reasons.map((reason) => reason._tag)).toEqual([
-            "Fail",
-            "Interrupt",
-            "Die"
-          ])
+          expect(result.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail", "Interrupt", "Die"])
         }
       })
     )

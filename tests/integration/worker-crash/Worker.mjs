@@ -1,10 +1,10 @@
 /* oxlint-disable effecttsgo/any-unknown-in-error-context -- Private subprocess fixture reports sanitized status over IPC. */
 import { readFileSync } from "node:fs"
-import pg from "pg"
 import { Duration, Effect, Layer } from "effect"
-import * as Worker from "../../../dist/JobWorker.js"
-import * as Storage from "../../../dist/JobStorage.js"
+import pg from "pg"
 import * as Group from "../../../dist/JobGroup.js"
+import * as Storage from "../../../dist/JobStorage.js"
+import * as Worker from "../../../dist/JobWorker.js"
 import { api, group, queue, makeJobs } from "./Scenario.mjs"
 
 const configuration = JSON.parse(readFileSync(process.argv[2], "utf8"))
@@ -73,10 +73,7 @@ try {
       Effect.provide(
         Worker.layer(api, { queues: [{ queue, concurrency: 1 }] }).pipe(
           Layer.provide(
-            Layer.mergeAll(
-              handler,
-              Storage.layer({ store, operationResponseBudget: Duration.millis(1000) })
-            )
+            Layer.mergeAll(handler, Storage.layer({ store, operationResponseBudget: Duration.millis(1000) }))
           )
         )
       )

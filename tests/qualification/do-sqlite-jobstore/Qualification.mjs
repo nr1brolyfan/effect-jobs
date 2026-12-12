@@ -14,15 +14,12 @@ const harness = new URL("../do-sqlite-atomicity/", import.meta.url)
 const require = createRequire(new URL("Atomicity.mjs", harness))
 const { build } = require("esbuild")
 const { Miniflare, convertV4MiniflareOptions } = require("miniflare")
-const { default: workerdBinary, version: workerd } = createRequire(
-  require.resolve("miniflare")
-)("workerd")
+const { default: workerdBinary, version: workerd } = createRequire(require.resolve("miniflare"))("workerd")
 
 const compatibilityDate = "2026-10-01"
 const deadlineMs = 5000
 const version = (name) =>
-  JSON.parse(readFileSync(new URL(`node_modules/${name}/package.json`, harness), "utf8"))
-    .version
+  JSON.parse(readFileSync(new URL(`node_modules/${name}/package.json`, harness), "utf8")).version
 const pins = {
   effect: version("effect"),
   alchemy: version("alchemy"),
@@ -68,11 +65,7 @@ const effectModules = Object.keys(bundle.metafile.inputs).filter((path) =>
   /(?:^|\/)node_modules\/effect\//.test(path)
 )
 assert.ok(effectModules.length > 0)
-assert.ok(
-  effectModules.every((path) =>
-    path.startsWith("../do-sqlite-atomicity/node_modules/effect/")
-  )
-)
+assert.ok(effectModules.every((path) => path.startsWith("../do-sqlite-atomicity/node_modules/effect/")))
 const script = bundle.outputFiles[0].text
 const sha256 = (data) => createHash("sha256").update(data).digest("hex")
 console.log(
@@ -105,9 +98,7 @@ const bounded = (label, operation) =>
   })
 
 const withStore = async (run, observer = () => new Response(null, { status: 404 })) => {
-  const resourcePersistencePath = await mkdtemp(
-    join(tmpdir(), "jobs-do-sqlite-lifecycle-")
-  )
+  const resourcePersistencePath = await mkdtemp(join(tmpdir(), "jobs-do-sqlite-lifecycle-"))
   let runtime
   const stop = async () => {
     if (runtime === undefined) {
@@ -132,13 +123,10 @@ const withStore = async (run, observer = () => new Response(null, { status: 404 
     bounded(
       path,
       (async () => {
-        const response = await runtime.dispatchFetch(
-          "http://qualification.local" + path,
-          {
-            signal: AbortSignal.timeout(deadlineMs),
-            ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) })
-          }
-        )
+        const response = await runtime.dispatchFetch("http://qualification.local" + path, {
+          signal: AbortSignal.timeout(deadlineMs),
+          ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) })
+        })
         const text = await response.text()
         assert.equal(response.status, 200, text)
         return JSON.parse(text)
@@ -219,18 +207,13 @@ test("repeatable: concurrent wakeups across a restart publish one claimable job"
   withStore(async (host) => {
     const registered = await host.call("/repeat", "register")
     await host.restart()
-    const results = (
-      await Promise.all([host.call("/repeat", "tick"), host.call("/repeat", "tick")])
-    ).flat()
+    const results = (await Promise.all([host.call("/repeat", "tick"), host.call("/repeat", "tick")])).flat()
     const published = results.filter((item) => item._tag === "Enqueued")
     assert.equal(published.length, 1)
     assert.equal(published[0].scheduledFor, registered.nextAt)
     const claimed = await claim(host, requestFor())
     assert.equal(claimed.ownership.jobId, published[0].jobId)
-    assert.equal(
-      claimed.prepared.producer.operationId,
-      `repeat:invoice:1:${Date.parse(registered.nextAt)}`
-    )
+    assert.equal(claimed.prepared.producer.operationId, `repeat:invoice:1:${Date.parse(registered.nextAt)}`)
     assert.equal((await host.call("/repeat", "cancel")).state, "Cancelled")
     await host.restart()
     assert.deepEqual(await host.call("/repeat", "tick"), [])
@@ -307,15 +290,8 @@ const expectClaim = (claimed, request, initial, current, id) => {
     leaseExpiresAt: row.leaseExpiresAt,
     lifecycleVersion: row.lifecycleVersion
   })
-  assert.deepEqual(
-    claimed.snapshot,
-    expectedSnapshot(row),
-    "claim must return the exact snapshot"
-  )
-  assert.equal(
-    row.leaseExpiresAt,
-    row.updatedAt + claimed.snapshot.policy.leaseDurationMillis
-  )
+  assert.deepEqual(claimed.snapshot, expectedSnapshot(row), "claim must return the exact snapshot")
+  assert.equal(row.leaseExpiresAt, row.updatedAt + claimed.snapshot.policy.leaseDurationMillis)
   assert.ok(row.updatedAt >= initial.now && row.updatedAt <= current.now)
   const data = "invoice:" + row.operationId
   const expectedBytes = Buffer.from(JSON.stringify(data))
@@ -363,13 +339,8 @@ test("separate concurrent requests claim only one supported row and its exact ar
     const target = await seed(host, "contended")
     const initial = await host.state()
     const requests = [requestFor(), requestFor()]
-    const results = await Promise.all(
-      requests.map((request) => host.call("/claim", request))
-    )
-    assert.deepEqual(results.map((result) => result._tag).sort(compareAscii), [
-      "Claimed",
-      "Empty"
-    ])
+    const results = await Promise.all(requests.map((request) => host.call("/claim", request)))
+    assert.deepEqual(results.map((result) => result._tag).sort(compareAscii), ["Claimed", "Empty"])
     const winner = results.findIndex((result) => result._tag === "Claimed")
     const losingToken = requests[1 - winner].leaseToken
     const current = await host.state()
@@ -396,10 +367,7 @@ test("SQLite time gates queue-scoped bounded recovery, fresh claims and stale fe
     const other = await seed(host, "expiry-other", { lease: "short", queue: "other" })
     const initial = await host.state()
     const claims = [await claim(host, requestFor()), await claim(host, requestFor())]
-    assert.deepEqual(
-      new Set(claims.map(({ ownership }) => ownership.jobId)),
-      new Set(pending)
-    )
+    assert.deepEqual(new Set(claims.map(({ ownership }) => ownership.jobId)), new Set(pending))
     const [firstClaim, secondClaim] = claims.sort(
       (a, b) =>
         a.ownership.leaseExpiresAt - b.ownership.leaseExpiresAt ||
@@ -412,11 +380,7 @@ test("SQLite time gates queue-scoped bounded recovery, fresh claims and stale fe
     const active = await host.state()
     assert.ok(active.now < firstClaim.ownership.leaseExpiresAt)
     expectTransition(job(active, target), "Active", 1, 0, 0)
-    assert.equal(
-      await recover(host, "invoices", 1),
-      0,
-      "unexpired leases must be skipped"
-    )
+    assert.equal(await recover(host, "invoices", 1), 0, "unexpired leases must be skipped")
     const beforeExpiry = await host.state()
     assert.ok(
       beforeExpiry.now < firstClaim.ownership.leaseExpiresAt,
@@ -432,22 +396,15 @@ test("SQLite time gates queue-scoped bounded recovery, fresh claims and stale fe
         otherClaim.ownership.leaseExpiresAt
       )
     )
-    assert.deepEqual(
-      persisted(expired),
-      persisted(active),
-      "expiry alone cannot finalize an attempt"
-    )
+    assert.deepEqual(persisted(expired), persisted(active), "expiry alone cannot finalize an attempt")
     const oldRequest = finalization(firstClaim)
     assert.deepEqual(await host.call("/finalize", oldRequest), {
       _tag: "JobOwnershipLost"
     })
-    assert.deepEqual(
-      await host.call("/reconcile-claim", firstClaim.ownership.leaseToken),
-      {
-        _tag: "InsufficientLease",
-        ownership: firstClaim.ownership
-      }
-    )
+    assert.deepEqual(await host.call("/reconcile-claim", firstClaim.ownership.leaseToken), {
+      _tag: "InsufficientLease",
+      ownership: firstClaim.ownership
+    })
     for (const limit of [0, 501, 1.5]) {
       assert.deepEqual(await recover(host, "invoices", limit), {
         _tag: "JobStoreProtocolError",
@@ -469,12 +426,9 @@ test("SQLite time gates queue-scoped bounded recovery, fresh claims and stale fe
     const owned = await host.state()
     expectTransition(job(owned, target), "Active", 3, 0, 1)
     expectClaim(newClaim, fresh, recovered, owned, target)
-    assert.deepEqual(
-      await host.call("/reconcile-claim", firstClaim.ownership.leaseToken),
-      {
-        _tag: "NotOwned"
-      }
-    )
+    assert.deepEqual(await host.call("/reconcile-claim", firstClaim.ownership.leaseToken), {
+      _tag: "NotOwned"
+    })
     assert.deepEqual(
       await host.call("/finalize", oldRequest),
       {
@@ -511,11 +465,7 @@ test("SQLite time gates queue-scoped bounded recovery, fresh claims and stale fe
     assert.equal(await recover(host, "invoices", 1), 0)
     const end = await host.state()
     expectTransition(job(end, second), "Pending", 2, 0, 1)
-    assert.deepEqual(
-      job(end, other),
-      job(expired, other),
-      "recovery must stay in the requested queue"
-    )
+    assert.deepEqual(job(end, other), job(expired, other), "recovery must stay in the requested queue")
   }))
 
 test("finalization limit counts attempts while stall limit and OutcomeUnknown do not", () =>
@@ -524,10 +474,10 @@ test("finalization limit counts attempts while stall limit and OutcomeUnknown do
     const active = await claim(host, requestFor())
     const before = await host.state()
     expectTransition(job(before, limited), "Active", 1, 0, 0)
-    assert.deepEqual(
-      await host.call("/finalize", finalization(active, { _tag: "OutcomeUnknown" })),
-      { _tag: "JobStoreProtocolError", reason: "invalid-input" }
-    )
+    assert.deepEqual(await host.call("/finalize", finalization(active, { _tag: "OutcomeUnknown" })), {
+      _tag: "JobStoreProtocolError",
+      reason: "invalid-input"
+    })
     assert.deepEqual(persisted(await host.state()), persisted(before))
     const retry = finalization(active, { _tag: "Retry", code: "temporary" })
     assert.deepEqual(await host.call("/finalize", retry), { _tag: "Applied" })
@@ -587,12 +537,9 @@ test("finalize and reconcile reject invalid request ownership before reading SQL
       }
     }
     assert.deepEqual(persisted(await host.state()), persisted(owned))
-    assert.deepEqual(
-      await host.call("/reconcile-finalization?clock=unavailable", exact),
-      {
-        _tag: "Unknown"
-      }
-    )
+    assert.deepEqual(await host.call("/reconcile-finalization?clock=unavailable", exact), {
+      _tag: "Unknown"
+    })
     assert.deepEqual(await host.call("/reconcile-finalization", exact), {
       _tag: "StillOwned"
     })
@@ -751,12 +698,7 @@ test("pre-execution release clears exact ownership without finalizing or stallin
     assert.deepEqual(persisted(await host.state()), persisted(after))
   }))
 
-for (const operation of [
-  "claim",
-  "finalize",
-  "reconcile-claim",
-  "reconcile-finalization"
-]) {
+for (const operation of ["claim", "finalize", "reconcile-claim", "reconcile-finalization"]) {
   test(`held native sync orders dropped ${operation}`, () => {
     const observations = []
     const firstObservation = Promise.withResolvers()
@@ -787,10 +729,7 @@ for (const operation of [
       }
       const lost = host.call(`/${operation}?ack=drop&hold-sync`, request)
       try {
-        await bounded(
-          "first barrier observation",
-          Promise.race([firstObservation.promise, lost])
-        )
+        await bounded("first barrier observation", Promise.race([firstObservation.promise, lost]))
       } finally {
         observations.push({ phase: "release" })
         release.resolve()
@@ -815,10 +754,7 @@ for (const operation of [
       if (operation.startsWith("reconcile-")) {
         const before = persisted(await host.state())
         const confirmed = await host.call(`/${operation}`, request)
-        assert.equal(
-          confirmed._tag,
-          operation === "reconcile-claim" ? "Owned" : "Applied"
-        )
+        assert.equal(confirmed._tag, operation === "reconcile-claim" ? "Owned" : "Applied")
         assert.deepEqual(persisted(await host.state()), before)
       }
     }, observer)
@@ -850,16 +786,10 @@ test("claim reconciliation accounts for lease time spent at the acknowledgement 
         availableAt: 1
       })
       const active = await claim(host, requestFor())
-      const reconciled = host.call(
-        "/reconcile-claim?hold-sync",
-        active.ownership.leaseToken
-      )
+      const reconciled = host.call("/reconcile-claim?hold-sync", active.ownership.leaseToken)
       try {
         assert.equal(
-          await bounded(
-            "reconciliation barrier entry",
-            Promise.race([entered.promise, reconciled])
-          ),
+          await bounded("reconciliation barrier entry", Promise.race([entered.promise, reconciled])),
           "held"
         )
         await waitForExpiry(host, active.ownership.leaseExpiresAt)
@@ -913,24 +843,16 @@ for (const [fault, expected] of recoveryFailures) {
         await seed(host, "rollback-b", { lease: "short" })
       ]
       const claims = [await claim(host, requestFor()), await claim(host, requestFor())]
-      assert.deepEqual(
-        new Set(claims.map((value) => value.ownership.jobId)),
-        new Set(ids)
-      )
+      assert.deepEqual(new Set(claims.map((value) => value.ownership.jobId)), new Set(ids))
       const [first, second] = claims
         .map((value) => value.ownership)
-        .sort(
-          (a, b) => a.leaseExpiresAt - b.leaseExpiresAt || compareAscii(a.jobId, b.jobId)
-        )
+        .sort((a, b) => a.leaseExpiresAt - b.leaseExpiresAt || compareAscii(a.jobId, b.jobId))
       assert.equal(await host.call("/fixture-fail-second-recovery", fault), "installed")
       const before = await waitForExpiry(host, second.leaseExpiresAt)
       assert.deepEqual(
         before.rows
           .filter(
-            (row) =>
-              row.queue === "invoices" &&
-              row.state === "Active" &&
-              row.leaseExpiresAt <= before.now
+            (row) => row.queue === "invoices" && row.state === "Active" && row.leaseExpiresAt <= before.now
           )
           .map((row) => row.jobId)
           .sort(compareAscii),
@@ -941,11 +863,7 @@ for (const [fault, expected] of recoveryFailures) {
       assert.equal(after.objectId, before.objectId)
       assert.equal(after.epoch, before.epoch)
       assert.equal(job(after, second.jobId).state, "Active")
-      assert.equal(
-        job(after, first.jobId).state,
-        "Active",
-        "first update leaked from failed batch"
-      )
+      assert.equal(job(after, first.jobId).state, "Active", "first update leaked from failed batch")
       assert.deepEqual(persisted(after), persisted(before))
     }))
 }
@@ -966,11 +884,7 @@ test("recovery includes expiry equal to the same SQLite sample", () =>
     }
     const { count, sampledNow } = await host.call("/fixture-recover-at-boundary", ids)
     const after = await host.state()
-    assert.ok(
-      Number.isSafeInteger(sampledNow) &&
-        sampledNow >= before.now &&
-        sampledNow <= after.now
-    )
+    assert.ok(Number.isSafeInteger(sampledNow) && sampledNow >= before.now && sampledNow <= after.now)
     const [expired, equal, future] = ids
     assert.deepEqual(job(after, future), {
       ...job(before, future),
@@ -986,16 +900,8 @@ test("recovery includes expiry equal to the same SQLite sample", () =>
       leaseExpiresAt: null,
       updatedAt: sampledNow
     })
-    assert.deepEqual(
-      job(after, expired),
-      recoveredRow(expired),
-      "expiry at SQLite sample minus 1 ms"
-    )
-    assert.deepEqual(
-      job(after, equal),
-      recoveredRow(equal),
-      "expiry equal to the SQLite sample must recover"
-    )
+    assert.deepEqual(job(after, expired), recoveredRow(expired), "expiry at SQLite sample minus 1 ms")
+    assert.deepEqual(job(after, equal), recoveredRow(equal), "expiry equal to the SQLite sample must recover")
     assert.equal(count, 2)
   }))
 
@@ -1003,13 +909,11 @@ test("new incompatible job leaves no queue head or payload, including after rest
   withStore(async (host) => {
     const before = await host.state()
     assert.deepEqual(persisted(before), { rows: [], artifacts: [] })
-    assert.deepEqual(
-      await host.call(
-        "/seed",
-        seedInput("review-incompatible", { lease: "incompatible" })
-      ),
-      { _tag: "JobPolicyIncompatible", reserveMillis: 100, requiredMillis: 250 }
-    )
+    assert.deepEqual(await host.call("/seed", seedInput("review-incompatible", { lease: "incompatible" })), {
+      _tag: "JobPolicyIncompatible",
+      reserveMillis: 100,
+      requiredMillis: 250
+    })
     assert.deepEqual(persisted(await host.state()), persisted(before))
     await host.restart()
     const after = await host.state()
@@ -1028,13 +932,7 @@ test("new incompatible job leaves no queue head or payload, including after rest
       [compatible]
     )
     const request = requestFor()
-    expectClaim(
-      await claim(host, request),
-      request,
-      inserted,
-      await host.state(),
-      compatible
-    )
+    expectClaim(await claim(host, request), request, inserted, await host.state(), compatible)
   }))
 
 test("incompatible replay retains the first route, policy, availability and artifact", () =>
@@ -1072,14 +970,14 @@ test("new admission requires an inclusive response reserve and representable SQL
   withStore(async (host) => {
     const before = await host.state()
     assert.ok(before.now > 0, "SQLite time must make a maximumMillis lease overflow")
-    assert.deepEqual(
-      await host.call("/seed", seedInput("reserve-249", { lease: "reserve-249" })),
-      { _tag: "JobPolicyIncompatible", reserveMillis: 249, requiredMillis: 250 }
-    )
-    assert.deepEqual(
-      await host.call("/seed", seedInput("overflow", { lease: "overflow" })),
-      { _tag: "JobPolicyIncompatible" }
-    )
+    assert.deepEqual(await host.call("/seed", seedInput("reserve-249", { lease: "reserve-249" })), {
+      _tag: "JobPolicyIncompatible",
+      reserveMillis: 249,
+      requiredMillis: 250
+    })
+    assert.deepEqual(await host.call("/seed", seedInput("overflow", { lease: "overflow" })), {
+      _tag: "JobPolicyIncompatible"
+    })
     assert.deepEqual(persisted(await host.state()), persisted(before))
     const ids = []
     for (const reserve of [250, 251]) {
@@ -1092,12 +990,6 @@ test("new admission requires an inclusive response reserve and representable SQL
       assert.ok(artifact(state, id).payload.length > 0)
     }
     const state = await host.state()
-    assert.deepEqual(
-      state.rows.map((row) => row.jobId).sort(compareAscii),
-      ids.toSorted(compareAscii)
-    )
-    assert.deepEqual(
-      state.artifacts.map((row) => row.jobId).sort(compareAscii),
-      ids.toSorted(compareAscii)
-    )
+    assert.deepEqual(state.rows.map((row) => row.jobId).sort(compareAscii), ids.toSorted(compareAscii))
+    assert.deepEqual(state.artifacts.map((row) => row.jobId).sort(compareAscii), ids.toSorted(compareAscii))
   }))

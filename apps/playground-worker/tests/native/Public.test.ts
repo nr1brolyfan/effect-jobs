@@ -1,12 +1,12 @@
+import { afterAll, expect } from "bun:test"
 // @effect-diagnostics unstableApiUsage:off
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Test from "@alchemy.run/test/Bun"
-import { Pool } from "pg"
-import { migrations } from "../../src/persistence/MigrationRegistry.js"
 import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
-import { afterAll, expect } from "bun:test"
 import { Effect, Schedule, Schema } from "effect"
 import * as HttpClient from "effect/http/HttpClient"
+import { Pool } from "pg"
+import { migrations } from "../../src/persistence/MigrationRegistry.js"
 import Stack from "./ApplicationStack.js"
 
 const api = Test.make({
@@ -94,12 +94,8 @@ api.test(
       ),
       Effect.retry({ times: 240, schedule: Schedule.spaced("250 millis") })
     )
-    const view = yield* response.json.pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(SandboxView))
-    )
-    expect(Object.values(view.capabilities).every((enabled) => enabled === false)).toBe(
-      true
-    )
+    const view = yield* response.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(SandboxView)))
+    expect(Object.values(view.capabilities).every((enabled) => enabled === false)).toBe(true)
     const evidence = yield* Effect.promise(() =>
       pool.query(
         "SELECT count(*)::int AS n FROM native_application.jobs WHERE kind='playground.synthetic-document-export' AND queue='playground-private' AND state='Completed'"

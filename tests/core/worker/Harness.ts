@@ -1,4 +1,5 @@
 import { Clock, Effect, Result, Schema } from "effect"
+import { JobPolicyIncompatible, type PreparedJob } from "../../../src/JobContract.js"
 import { JobId } from "../../../src/JobId.js"
 import * as Lifecycle from "../../../src/JobLifecycle.js"
 import * as Policy from "../../../src/JobPolicy.js"
@@ -9,12 +10,7 @@ import {
   FinalizationReconciliation,
   JobOwnershipLost
 } from "../../../src/JobStore.js"
-import { JobPolicyIncompatible, type PreparedJob } from "../../../src/JobContract.js"
-import type {
-  JobStoreService,
-  ClaimRequest,
-  FinalizationRequest
-} from "../../../src/JobStore.js"
+import type { JobStoreService, ClaimRequest, FinalizationRequest } from "../../../src/JobStore.js"
 
 const epoch = 1_725_000_000_000
 const snapshotEquals = Schema.toEquivalence(Lifecycle.JobSnapshot)
@@ -22,10 +18,7 @@ const snapshotEquals = Schema.toEquivalence(Lifecycle.JobSnapshot)
 /** In-memory state machine for worker scenarios and the reserve boundary contract.
  * Uses fixture order and models no SQL transaction, durability or lock contention.
  */
-export const harness = (
-  prepared: ReadonlyArray<PreparedJob> = [],
-  responseBudget = 100
-) => {
+export const harness = (prepared: ReadonlyArray<PreparedJob> = [], responseBudget = 100) => {
   const rows = prepared.map((job, index) => ({
     prepared: job as unknown,
     snapshot: {
@@ -76,8 +69,7 @@ export const harness = (
         const row = rows.find((row) => {
           const job = prepared[rows.indexOf(row)]!
           return (
-            (row.snapshot.state === "Pending" ||
-              row.snapshot.state === "RetryScheduled") &&
+            (row.snapshot.state === "Pending" || row.snapshot.state === "RetryScheduled") &&
             row.snapshot.availableAt <= now &&
             request.supportedCatalog.some(
               (entry) =>
@@ -91,19 +83,11 @@ export const harness = (
           return Result.succeed(ClaimResult.Empty())
         }
         const reserveMillis =
-          row.snapshot.policy.leaseDurationMillis -
-          row.snapshot.policy.attemptTimeoutMillis
+          row.snapshot.policy.leaseDurationMillis - row.snapshot.policy.attemptTimeoutMillis
         if (reserveMillis < responseBudget) {
-          return Result.fail(
-            new JobPolicyIncompatible({ reserveMillis, requiredMillis: responseBudget })
-          )
+          return Result.fail(new JobPolicyIncompatible({ reserveMillis, requiredMillis: responseBudget }))
         }
-        const next = Lifecycle.claim(
-          row.snapshot,
-          request.leaseToken,
-          now,
-          responseBudget
-        )
+        const next = Lifecycle.claim(row.snapshot, request.leaseToken, now, responseBudget)
         if (Result.isFailure(next)) {
           return Result.succeed(ClaimResult.Empty())
         }
@@ -133,9 +117,7 @@ export const harness = (
         return true
       }).pipe(
         Effect.flatMap((applied) =>
-          applied
-            ? Effect.succeed(FinalizationResult.Applied())
-            : Effect.fail(new JobOwnershipLost())
+          applied ? Effect.succeed(FinalizationResult.Applied()) : Effect.fail(new JobOwnershipLost())
         )
       ),
     finalize: (request) =>
@@ -145,12 +127,7 @@ export const harness = (
         if (row === undefined || !snapshotEquals(row.snapshot, request.before)) {
           return false
         }
-        const next = Lifecycle.finalize(
-          row.snapshot,
-          request.ownership,
-          request.finalization,
-          now
-        )
+        const next = Lifecycle.finalize(row.snapshot, request.ownership, request.finalization, now)
         if (Result.isFailure(next)) {
           return false
         }
@@ -158,9 +135,7 @@ export const harness = (
         return true
       }).pipe(
         Effect.flatMap((applied) =>
-          applied
-            ? Effect.succeed(FinalizationResult.Applied())
-            : Effect.fail(new JobOwnershipLost())
+          applied ? Effect.succeed(FinalizationResult.Applied()) : Effect.fail(new JobOwnershipLost())
         )
       ),
     reconcileFinalization: (request) =>
@@ -181,8 +156,7 @@ export const harness = (
           request.finalization,
           row.snapshot.updatedAt
         )
-        return Result.isSuccess(expected) &&
-          snapshotEquals(expected.success, row.snapshot)
+        return Result.isSuccess(expected) && snapshotEquals(expected.success, row.snapshot)
           ? FinalizationReconciliation.Applied()
           : FinalizationReconciliation.OwnershipLost()
       }),

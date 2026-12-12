@@ -1,12 +1,11 @@
-import { describe, expect, it, vi } from "vitest"
-import { Effect, Schema } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { JobPage, type JobFilters } from "@effect-jobs/playground-contracts/Jobs"
+import { Effect, Schema } from "effect"
+import { describe, expect, it, vi } from "vitest"
 import * as Queries from "../../../playground-worker/src/persistence/read/Queries.js"
-import * as Read from "../../../playground-worker/src/server/read/PostgreSqlRead.js"
-import { CursorCodec } from "../../../playground-worker/src/server/read/CursorCodec.js"
-
 import * as Definitions from "../../../playground-worker/src/scenarios/Definitions.js"
+import { CursorCodec } from "../../../playground-worker/src/server/read/CursorCodec.js"
+import * as Read from "../../../playground-worker/src/server/read/PostgreSqlRead.js"
 import { definitions } from "../../../playground-worker/tests/scenarios/Setup.js"
 
 const mapping = {
@@ -72,19 +71,10 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
       "anchor",
       21
     ])
-    const totals = query.text.slice(
-      query.text.indexOf("totals AS ("),
-      query.text.indexOf("page AS (")
-    )
-    const page = query.text.slice(
-      query.text.indexOf("page AS ("),
-      query.text.indexOf("filtered AS (")
-    )
+    const totals = query.text.slice(query.text.indexOf("totals AS ("), query.text.indexOf("page AS ("))
+    const page = query.text.slice(query.text.indexOf("page AS ("), query.text.indexOf("filtered AS ("))
     const filteredStart = query.text.indexOf("filtered AS (")
-    const filtered = query.text.slice(
-      filteredStart,
-      query.text.indexOf(") SELECT", filteredStart)
-    )
+    const filtered = query.text.slice(filteredStart, query.text.indexOf(") SELECT", filteredStart))
     expect(query.text).toContain("a.sandbox_id=$1 AND a.generation=$2")
     expect(query.text).toContain("(SELECT code FROM status)='ok'")
     for (const section of [page, filtered]) {
@@ -100,9 +90,7 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
     expect(totals).toContain("FROM retained j")
     expect(totals).not.toMatch(/\$[3456]/)
     expect(query.text).toContain("(SELECT stats FROM totals) AS stats")
-    expect(query.text).toContain(
-      '(SELECT n FROM filtered)::double precision AS "filteredTotal"'
-    )
+    expect(query.text).toContain('(SELECT n FROM filtered)::double precision AS "filteredTotal"')
     expect(query.text).not.toContain("OFFSET")
   })
 

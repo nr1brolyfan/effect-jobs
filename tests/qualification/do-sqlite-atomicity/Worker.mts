@@ -1,23 +1,12 @@
 import { DurableObject } from "cloudflare:workers"
-import {
-  Match,
-  Context,
-  Data,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  Schema,
-  SchemaGetter
-} from "effect"
+import { Match, Context, Data, Deferred, Duration, Effect, Exit, Fiber, Schema, SchemaGetter } from "effect"
+import { ddl as jobsDdl } from "../../../src/internal/do-sqlite/Storage.js"
+import { withTransaction } from "../../../src/internal/do-sqlite/Transaction.js"
 import * as Job from "../../../src/Job.js"
 import type { EnqueueResult } from "../../../src/JobContract.js"
 import * as JobPolicy from "../../../src/JobPolicy.js"
 import * as JobProducer from "../../../src/JobProducer.js"
 import * as JobQueue from "../../../src/JobQueue.js"
-import { ddl as jobsDdl } from "../../../src/internal/do-sqlite/Storage.js"
-import { withTransaction } from "../../../src/internal/do-sqlite/Transaction.js"
 
 class Encoding extends Context.Service<
   Encoding,
@@ -67,9 +56,7 @@ const producer = Effect.runSync(
   Effect.gen(function* () {
     const queue = yield* JobQueue.make("qualification")
     const job = yield* Job.make({ name: "invoice.generate", payload })
-    return yield* JobProducer.make("invoice.issue").pipe(
-      JobProducer.withSlot("generate", job, { queue })
-    )
+    return yield* JobProducer.make("invoice.issue").pipe(JobProducer.withSlot("generate", job, { queue }))
   })
 )
 
@@ -97,9 +84,7 @@ const describeExit = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A,
             return {
               channel: "Fail",
               tag: error._tag,
-              ...(error._tag === "JobStoreProtocolError" && "reason" in error
-                ? { reason: error.reason }
-                : {})
+              ...(error._tag === "JobStoreProtocolError" && "reason" in error ? { reason: error.reason } : {})
             }
           },
           Die: (failure) => ({
@@ -191,22 +176,12 @@ export class Store extends DurableObject<Bindings> {
       transaction,
       sql: {
         corruptClock: false,
-        exec<Row extends Record<string, SqlStorageValue>>(
-          query: string,
-          ...bindings: unknown[]
-        ) {
-          if (
-            mode === "payload-write-failure" &&
-            query.startsWith("INSERT INTO payloads")
-          ) {
+        exec<Row extends Record<string, SqlStorageValue>>(query: string, ...bindings: unknown[]) {
+          if (mode === "payload-write-failure" && query.startsWith("INSERT INTO payloads")) {
             // Fail after the library has written the job, through native SQLite.
             return sql.exec<Row>("INSERT INTO payloads (jobId) VALUES (?)", bindings[0])
           }
-          if (
-            mode === "invalid-clock" &&
-            this.corruptClock &&
-            query.includes("unixepoch('subsec')")
-          ) {
+          if (mode === "invalid-clock" && this.corruptClock && query.includes("unixepoch('subsec')")) {
             return sql.exec<Row>("SELECT NULL AS now")
           }
           const cursor = sql.exec<Row>(query, ...bindings)
@@ -242,9 +217,7 @@ export class Store extends DurableObject<Bindings> {
     const provideEncoding = Effect.provideService(Encoding, encoding)
     type Escaped = Effect.Effect<unknown, { readonly _tag: string }>
     let escapedDomain: Escaped | undefined
-    let escapedEnqueue:
-      | Effect.Effect<EnqueueResult, { readonly _tag: string }>
-      | undefined
+    let escapedEnqueue: Effect.Effect<EnqueueResult, { readonly _tag: string }> | undefined
 
     const operation = withTransaction(storage, responseBudgetMillis, (tx, write) =>
       Effect.gen({ self: this }, function* () {
@@ -258,24 +231,17 @@ export class Store extends DurableObject<Bindings> {
           .pipe(provideEncoding)
 
         escapedDomain = write((sql) =>
-          sql.exec(
-            "INSERT INTO domain VALUES (?, ?)",
-            operationId + "-escaped",
-            "escaped"
-          )
+          sql.exec("INSERT INTO domain VALUES (?, ?)", operationId + "-escaped", "escaped")
         )
         if (mode === "duplicate") {
           return JSON.stringify({ operationId, result: yield* enqueue })
         }
-        yield* write((sql) =>
-          sql.exec("INSERT INTO domain VALUES (?, ?)", operationId, "issued")
-        )
+        yield* write((sql) => sql.exec("INSERT INTO domain VALUES (?, ?)", operationId, "issued"))
         record("domain-written")
         if (mode === "payload-write-failure") {
           yield* enqueue.pipe(
             Effect.catchTags({
-              SqliteWriteFailed: () =>
-                Effect.sync(() => record("payload-write-failure-caught"))
+              SqliteWriteFailed: () => Effect.sync(() => record("payload-write-failure-caught"))
             })
           )
           return "caught"
@@ -283,12 +249,7 @@ export class Store extends DurableObject<Bindings> {
         const result = yield* enqueue
         const body = JSON.stringify({ operationId, result })
         yield* write((sql) =>
-          sql.exec(
-            "INSERT INTO receipts VALUES (?, ?, ?)",
-            operationId,
-            result.jobId,
-            body
-          )
+          sql.exec("INSERT INTO receipts VALUES (?, ?, ?)", operationId, result.jobId, body)
         )
         record("receipt-written")
 
@@ -307,16 +268,11 @@ export class Store extends DurableObject<Bindings> {
           } else {
             yield* incompatible.pipe(
               Effect.catchTags({
-                JobPolicyIncompatible: () =>
-                  Effect.sync(() => record("incompatible-caught"))
+                JobPolicyIncompatible: () => Effect.sync(() => record("incompatible-caught"))
               })
             )
             yield* write((sql) =>
-              sql.exec(
-                "UPDATE domain SET value = ? WHERE operation_id = ?",
-                "issued",
-                operationId
-              )
+              sql.exec("UPDATE domain SET value = ? WHERE operation_id = ?", "issued", operationId)
             )
             record("domain-write-after-rejection")
           }
@@ -331,19 +287,14 @@ export class Store extends DurableObject<Bindings> {
             })
             .pipe(
               Effect.catchTags({
-                JobStoreProtocolError: () =>
-                  Effect.sync(() => record("invalid-clock-caught"))
+                JobStoreProtocolError: () => Effect.sync(() => record("invalid-clock-caught"))
               })
             )
         }
         if (mode === "domain-write-defect") {
           yield* write(() => {
             throw injectedDefect
-          }).pipe(
-            Effect.catchCause(() =>
-              Effect.sync(() => record("domain-write-defect-caught"))
-            )
-          )
+          }).pipe(Effect.catchCause(() => Effect.sync(() => record("domain-write-defect-caught"))))
         }
         if (mode === "interrupt-after-writes") {
           Deferred.doneUnsafe(codecEntered, Effect.void)
@@ -356,17 +307,14 @@ export class Store extends DurableObject<Bindings> {
           return yield* Effect.die(injectedDefect)
         }
         if (mode === "conflict") {
-          yield* producer
-            .enqueueInTransaction(tx, { ...input, payload: "different" })
-            .pipe(
-              Effect.catchTags({
-                JobIntegrityConflict: () => Effect.sync(() => record("conflict-caught"))
-              })
-            )
+          yield* producer.enqueueInTransaction(tx, { ...input, payload: "different" }).pipe(
+            Effect.catchTags({
+              JobIntegrityConflict: () => Effect.sync(() => record("conflict-caught"))
+            })
+          )
           yield* escapedDomain.pipe(
             Effect.catchTags({
-              JobIntegrityConflict: () =>
-                Effect.sync(() => record("conflict-write-rejected"))
+              JobIntegrityConflict: () => Effect.sync(() => record("conflict-write-rejected"))
             })
           )
           record("conflict-body-returning")
@@ -462,10 +410,7 @@ export class Store extends DurableObject<Bindings> {
     }
     if (mode === "receipt" && request.method === "GET") {
       const row = this.ctx.storage.sql
-        .exec<{ body: string }>(
-          "SELECT body FROM receipts WHERE operation_id = ?",
-          operationId
-        )
+        .exec<{ body: string }>("SELECT body FROM receipts WHERE operation_id = ?", operationId)
         .toArray()[0]
       return row
         ? new Response(row.body, { headers: { "content-type": "application/json" } })
@@ -484,9 +429,7 @@ export class Store extends DurableObject<Bindings> {
 export default {
   async fetch(request: Request, env: Bindings) {
     const url = new URL(request.url)
-    const stub = env.STORE.getByName(
-      url.searchParams.get("object") ?? "app-owned-storage"
-    )
+    const stub = env.STORE.getByName(url.searchParams.get("object") ?? "app-owned-storage")
     if (url.pathname === "/lose-response") {
       url.pathname = "/commit"
       const original = await stub.fetch(new Request(url, request))

@@ -79,8 +79,7 @@ export declare class PostgreSqlFailure extends PostgreSqlFailure_base<{
       }
     | {
         readonly reason: "missing-required-constraint"
-        readonly check:
-          "job-keys" | "payload-key-and-cascade" | "operator-lineage-and-state" | "flow"
+        readonly check: "job-keys" | "payload-key-and-cascade" | "operator-lineage-and-state" | "flow"
       }
     | {
         readonly reason: "missing-required-index"
@@ -105,8 +104,7 @@ declare const PostgreSqlInvalidHandle_base: new <A extends Record<string, any> =
 } & Readonly<A>
 
 export declare class PostgreSqlInvalidHandle extends PostgreSqlInvalidHandle_base<{
-  readonly reason:
-    "foreign-source" | "unqualified-handle" | "inactive-handle" | "active-transaction"
+  readonly reason: "foreign-source" | "unqualified-handle" | "inactive-handle" | "active-transaction"
 }> {}
 ```
 

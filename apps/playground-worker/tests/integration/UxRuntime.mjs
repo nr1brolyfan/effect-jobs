@@ -1,10 +1,10 @@
 // Real PG/workerd/Chromium boundary; lifecycle observations come only from API/DB.
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
-import { resolve } from "node:path"
 import { createRequire } from "node:module"
-import { Pool } from "pg"
+import { resolve } from "node:path"
 import { chromium, expect } from "@playwright/test"
+import { Pool } from "pg"
 import { createLocal } from "./Local.ts"
 
 const evidence = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
@@ -25,10 +25,7 @@ const until = async (test, label, timeout = 30000) => {
   }
 }
 try {
-  assert.match(
-    (await pool.query("SHOW server_version")).rows[0].server_version,
-    /^16\.15/
-  )
+  assert.match((await pool.query("SHOW server_version")).rows[0].server_version, /^16\.15/)
   await pool.query(`CREATE SCHEMA "${cfg.schema}"`)
   for (const migration of migrations(cfg.schema)) {
     await pool.query(migration.sql)
@@ -89,15 +86,11 @@ try {
       reads++
     }
   })
-  const connected = () =>
-    page.locator('.connection-status[data-connection="connected"]').waitFor()
+  const connected = () => page.locator('.connection-status[data-connection="connected"]').waitFor()
   await page.goto(local.origin + "/demo")
   await connected()
   await expect(page.locator(".job-list tr")).toHaveCount(20)
-  assert.equal(
-    await page.getByRole("button", { name: "Create jobs", exact: true }).count(),
-    0
-  )
+  assert.equal(await page.getByRole("button", { name: "Create jobs", exact: true }).count(), 0)
   assert.equal(await page.locator(".scenario-panel").count(), 0)
   assert.equal((await dispatch("/api/demo/scenarios", { method: "POST" })).status, 400)
   const demo = await (await dispatch("/api/demo")).json()
@@ -148,9 +141,7 @@ try {
     "page"
   )
   assert(await page.evaluate(() => window.uxRuntimeNodes.every((n) => n.isConnected)))
-  assert(
-    (await page.evaluate(() => window.uxRuntimeStats)).every((s) => !s.includes("—"))
-  )
+  assert((await page.evaluate(() => window.uxRuntimeStats)).every((s) => !s.includes("—")))
   await page.getByRole("button", { name: "Previous page", exact: true }).click()
   await expect(page.getByRole("button", { name: "Page 1", exact: true })).toHaveAttribute(
     "aria-current",
@@ -168,14 +159,10 @@ try {
   assert.equal(dead.items.length, 1)
   assert.equal(dead.items[0].state, "Dead")
   assert(dead.stats.total >= 30 && dead.stats.Dead >= 6)
-  checks.push(
-    "demo write denial, real server cursor/filter, global statistics independent of filtered page"
-  )
+  checks.push("demo write denial, real server cursor/filter, global statistics independent of filtered page")
   await page.getByRole("tab", { name: /^Retry scheduled/ }).click()
   await page.getByRole("button", { name: "Apply filters", exact: true }).click()
-  await expect(page.locator(".job-list .status-cell").first()).toHaveText(
-    "Retry scheduled"
-  )
+  await expect(page.locator(".job-list .status-cell").first()).toHaveText("Retry scheduled")
   await page.locator(".job-list .job-id").first().click()
   const details = page.getByRole("region", { name: "Job details" })
   await details.getByText("Retry delay", { exact: true }).waitFor()
@@ -196,10 +183,9 @@ try {
   retryLock = await pool.connect()
   await retryLock.query("BEGIN")
   const row = (
-    await retryLock.query(
-      `SELECT available_at,state FROM "${cfg.schema}".jobs WHERE id=$1 FOR UPDATE`,
-      [jobId]
-    )
+    await retryLock.query(`SELECT available_at,state FROM "${cfg.schema}".jobs WHERE id=$1 FOR UPDATE`, [
+      jobId
+    ])
   ).rows[0]
   assert.equal(row.state, "RetryScheduled")
   assert.equal(Number(row.available_at), persisted)
@@ -247,8 +233,8 @@ try {
   retryLock = undefined
   await until(
     async () =>
-      (await pool.query(`SELECT state FROM "${cfg.schema}".jobs WHERE id=$1`, [jobId]))
-        .rows[0].state === "Completed",
+      (await pool.query(`SELECT state FROM "${cfg.schema}".jobs WHERE id=$1`, [jobId])).rows[0].state ===
+      "Completed",
     "real retry did not complete after lock release"
   )
   await expect(
@@ -280,13 +266,7 @@ try {
   await until(async () => {
     const box = await svg.boundingBox()
     const panel = await chart.boundingBox()
-    return (
-      box !== null &&
-      panel !== null &&
-      box.width > 0 &&
-      box.width <= panel.width &&
-      panel.width <= 390
-    )
+    return box !== null && panel !== null && box.width > 0 && box.width <= panel.width && panel.width <= 390
   }, "mobile chart did not fit its resized panel")
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   // The chart deliberately caps its ring at 220px; 390px does not necessarily
@@ -307,14 +287,9 @@ try {
       })
     ).violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target) }))
   )
-  writeFileSync(
-    `${evidence}/accessibility.json`,
-    JSON.stringify(violations, null, 2) + "\n"
-  )
+  writeFileSync(`${evidence}/accessibility.json`, JSON.stringify(violations, null, 2) + "\n")
   await page.screenshot({ path: `${evidence}/real-mobile.png`, fullPage: true })
-  checks.push(
-    "responsive real Recharts SVG and 390px layout; mobile WCAG2/2.1 A/AA audit"
-  )
+  checks.push("responsive real Recharts SVG and 390px layout; mobile WCAG2/2.1 A/AA audit")
   const previousReads = reads
   const previousSockets = sockets
   await context.setOffline(true)
@@ -329,9 +304,7 @@ try {
   await until(async () => reads > previousReads, "reconnect did not reconcile")
   await connected()
   assert(frames > 0 && sockets > previousSockets)
-  checks.push(
-    "real WebSocket signals and offline/online authoritative HTTP reconciliation"
-  )
+  checks.push("real WebSocket signals and offline/online authoritative HTTP reconciliation")
   // Advance only the app-owned rotation deadline, as in the original Demo gate.
   await pool.query(`UPDATE "${cfg.schema}".demo_control SET rotate_at=0`)
   let rotated
@@ -354,13 +327,9 @@ try {
   checks.push("real demo rotation reconciles new authority and rejects retired requests")
   await page.goto(local.origin + "/jobs")
   await connected()
-  const cookie = (await context.cookies()).find(
-    (value) => value.name === "__Host-playground"
-  )
+  const cookie = (await context.cookies()).find((value) => value.name === "__Host-playground")
   assert(cookie?.httpOnly && cookie.secure && cookie.sameSite === "Strict")
-  const csrf = (await context.cookies()).find(
-    (value) => value.name === "__Host-playground-csrf"
-  )
+  const csrf = (await context.cookies()).find((value) => value.name === "__Host-playground-csrf")
   assert(csrf)
   assert(!(await page.evaluate(() => document.cookie.includes("__Host-playground="))))
   const privateView = await page.evaluate(async () =>
@@ -377,9 +346,7 @@ try {
       })
     ).json()
   )
-  const denied = await dispatch(
-    `/api/jobs?sandboxId=${privateView.ref.sandboxId}&generation=1&limit=5`
-  )
+  const denied = await dispatch(`/api/jobs?sandboxId=${privateView.ref.sandboxId}&generation=1&limit=5`)
   // Missing credentials deliberately conceal existence. Expired authenticated
   // authority is a separate 401 contract, exercised below by session expiry.
   assert.equal(denied.status, 404)
@@ -412,10 +379,9 @@ try {
   assert.equal(
     Number(
       (
-        await pool.query(
-          `SELECT generation FROM "${cfg.schema}".sandboxes WHERE sandbox_id=$1`,
-          [privateView.ref.sandboxId]
-        )
+        await pool.query(`SELECT generation FROM "${cfg.schema}".sandboxes WHERE sandbox_id=$1`, [
+          privateView.ref.sandboxId
+        ])
       ).rows[0].generation
     ),
     2
@@ -435,10 +401,9 @@ try {
   checks.push(
     "private HttpOnly auth and unauthorized read denial; real six-handler completion/detail; generation reset clears authority"
   )
-  await pool.query(
-    `UPDATE "${cfg.schema}".sandboxes SET expires_at=1 WHERE sandbox_id=$1`,
-    [privateView.ref.sandboxId]
-  )
+  await pool.query(`UPDATE "${cfg.schema}".sandboxes SET expires_at=1 WHERE sandbox_id=$1`, [
+    privateView.ref.sandboxId
+  ])
   await page.getByRole("button", { name: "Refresh reads", exact: true }).click()
   await page.getByRole("button", { name: "Recover session", exact: true }).waitFor()
   await page.getByRole("button", { name: "Recover session", exact: true }).click()
@@ -487,9 +452,7 @@ try {
   assert.deepEqual(violations, [])
 } catch (error) {
   if (page) {
-    await page
-      .screenshot({ path: `${evidence}/failure.png`, fullPage: true })
-      .catch(() => {})
+    await page.screenshot({ path: `${evidence}/failure.png`, fullPage: true }).catch(() => {})
     writeFileSync(
       `${evidence}/failure-diagnostics.json`,
       JSON.stringify(
@@ -513,9 +476,7 @@ try {
       checks,
       failureClass: error.constructor.name,
       assertion:
-        error.code === "ERR_ASSERTION"
-          ? { actual: error.actual, expected: error.expected }
-          : undefined,
+        error.code === "ERR_ASSERTION" ? { actual: error.actual, expected: error.expected } : undefined,
       frames: String(error.stack)
         .split("\n")
         .filter((line) => line.trim().startsWith("at "))

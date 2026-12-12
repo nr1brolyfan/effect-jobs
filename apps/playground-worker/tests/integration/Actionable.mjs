@@ -1,11 +1,11 @@
 // Finite source-current PG/workerd/Chromium qualification. All lifecycle states come from enqueue + real handlers.
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { randomUUID } from "node:crypto"
-import { Pool } from "pg"
-import { Effect } from "effect"
 import { chromium, expect } from "@playwright/test"
+import { Effect } from "effect"
+import { Pool } from "pg"
 import { createLocal } from "./Local.ts"
 const evidence = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
 const { migrations } = await import(`${evidence}/Migrations.mjs`)
@@ -80,9 +80,7 @@ try {
     )[0].data_type,
     "bigint"
   )
-  await sql(`UPDATE ${table("sandboxes")} SET viewer_until=0 WHERE sandbox_id=$1`, [
-    legacyId
-  ])
+  await sql(`UPDATE ${table("sandboxes")} SET viewer_until=0 WHERE sandbox_id=$1`, [legacyId])
   check(
     "additive v5 migration preserves real v4 enqueued jobs, payloads, associations, admissions, receipts, audit and sandbox values"
   )
@@ -130,9 +128,7 @@ try {
     .split("; ")
     .find((c) => !c.includes("csrf"))
     .split("=")[1]
-  await Promise.all(
-    Array.from({ length: 8 }, () => Effect.runPromise(probe.describe(cfg, credential)))
-  )
+  await Promise.all(Array.from({ length: 8 }, () => Effect.runPromise(probe.describe(cfg, credential))))
   assert.equal(
     (
       await sql(
@@ -151,9 +147,7 @@ try {
     assert.equal(x.job_xid, x.association_xid)
     assert.equal(x.job_xid, x.receipt_xid)
   }
-  check(
-    "fresh atomic six-job bootstrap, exact receipt and concurrent viewers without duplicate seed"
-  )
+  check("fresh atomic six-job bootstrap, exact receipt and concurrent viewers without duplicate seed")
   await describe(a)
   await wait(async () => {
     const r = await rows(ref)
@@ -162,14 +156,8 @@ try {
     )
   })
   const actionStates = await rows(ref)
-  assert(
-    Number(actionStates.find((j) => j.state === "Pending").available_at) >
-      Date.now() + 60000
-  )
-  assert(
-    Number(actionStates.find((j) => j.state === "RetryScheduled").available_at) >
-      Date.now() + 60000
-  )
+  assert(Number(actionStates.find((j) => j.state === "Pending").available_at) > Date.now() + 60000)
+  assert(Number(actionStates.find((j) => j.state === "RetryScheduled").available_at) > Date.now() + 60000)
   check(
     "real mixed starter handlers yield Pending/RetryScheduled/Dead/valid Isolated/Completed with human windows"
   )
@@ -191,25 +179,18 @@ try {
   const page = await context.newPage()
   page.on("pageerror", (e) => errors.push(e.message))
   await page.goto(local.origin + "/jobs")
-  await expect(page.locator(".connection-status")).toHaveAttribute(
-    "data-connection",
-    "connected",
-    { timeout: 20000 }
-  )
-  await expect(
-    page.getByRole("button", { name: "Create jobs", exact: true })
-  ).toBeVisible()
+  await expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "connected", {
+    timeout: 20000
+  })
+  await expect(page.getByRole("button", { name: "Create jobs", exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Create jobs", exact: true }).click()
   await expect(page.getByRole("region", { name: "Scenario launcher" })).toBeVisible()
-  await expect(
-    page.getByRole("combobox", { name: "Fake provider behavior" })
-  ).toBeFocused()
+  await expect(page.getByRole("combobox", { name: "Fake provider behavior" })).toBeFocused()
   const open = async (id) => {
     await page.getByRole("button", { name: id, exact: true }).click()
     await expect(page.locator('[aria-label="Job details"]')).toBeVisible()
   }
-  const close = () =>
-    page.getByRole("button", { name: "Close details", exact: true }).click()
+  const close = () => page.getByRole("button", { name: "Close details", exact: true }).click()
   const pending = actionStates.find((j) => j.state === "Pending")
   await open(pending.id)
   await page.getByRole("button", { name: "Cancel job", exact: true }).click()
@@ -224,9 +205,7 @@ try {
   await open(retry.id)
   await page.getByRole("button", { name: "Retry now", exact: true }).click()
   await page.getByRole("button", { name: "Confirm action", exact: true }).click()
-  await wait(
-    async () => (await rows(ref)).find((j) => j.id === retry.id).state === "Completed"
-  )
+  await wait(async () => (await rows(ref)).find((j) => j.id === retry.id).state === "Completed")
   await close()
   const completedRetry = (await rows(ref)).find((j) => j.id === retry.id)
   assert.deepEqual(completedRetry.policy, retry.policy)
@@ -237,28 +216,19 @@ try {
     const source = (await rows(ref)).find((j) => j.state === state)
     await open(source.id)
     await page.getByRole("button", { name: "Redrive as new job", exact: true }).click()
-    await expect(page.getByRole("dialog").last()).toContainText(
-      "can repeat those effects"
-    )
-    await page
-      .getByRole("button", { name: "Confirm possible duplicate effects", exact: true })
-      .click()
+    await expect(page.getByRole("dialog").last()).toContainText("can repeat those effects")
+    await page.getByRole("button", { name: "Confirm possible duplicate effects", exact: true }).click()
     await wait(
       async () =>
-        (
-          await sql(
-            `SELECT * FROM ${table("operator_redrives")} WHERE source_job_id=$1`,
-            [source.id]
-          )
-        ).length === 1
+        (await sql(`SELECT * FROM ${table("operator_redrives")} WHERE source_job_id=$1`, [source.id]))
+          .length === 1
     )
     await close()
     const after = (await rows(ref)).find((j) => j.id === source.id)
     assert.deepEqual(after, source)
-    const [lineage] = await sql(
-      `SELECT * FROM ${table("operator_redrives")} WHERE source_job_id=$1`,
-      [source.id]
-    )
+    const [lineage] = await sql(`SELECT * FROM ${table("operator_redrives")} WHERE source_job_id=$1`, [
+      source.id
+    ])
     const successor = (await rows(ref)).find((j) => j.id === lineage.successor_job_id)
     assert.notEqual(successor.id, source.id)
     assert.deepEqual(successor.payload, source.payload)
@@ -274,8 +244,7 @@ try {
     window.__blank = 0
     window.__observe = new MutationObserver(() => {
       if (
-        document.querySelector(".connection-status")?.dataset.connection ===
-          "connected" &&
+        document.querySelector(".connection-status")?.dataset.connection === "connected" &&
         !document.querySelector(".jobs-table tbody tr")
       ) {
         window.__blank++
@@ -294,10 +263,9 @@ try {
   assert(new Set(generated.flatMap((r) => r.receipt.scenarios)).size >= 4)
   assert.equal(await page.evaluate(() => window.__blank), 0)
   await page.evaluate(() => window.__observe.disconnect())
-  await sql(
-    `UPDATE ${table("sandboxes")} SET next_generation_at=expires_at WHERE sandbox_id=$1`,
-    [ref.sandboxId]
-  )
+  await sql(`UPDATE ${table("sandboxes")} SET next_generation_at=expires_at WHERE sandbox_id=$1`, [
+    ref.sandboxId
+  ])
   const countBeforeReset = (await rows(ref)).length
   // Reject the starter receipt after provisional enqueues; reset generation/quota/jobs must roll back together.
   await sql(
@@ -377,27 +345,19 @@ try {
     .split("=")[1]
   const races = await Promise.allSettled(
     Array.from({ length: 2 }, () =>
-      Effect.runPromise(
-        probe.reset(cfg, cCredential, { sandbox: c.sandbox.ref, requestId: randomUUID() })
-      )
+      Effect.runPromise(probe.reset(cfg, cCredential, { sandbox: c.sandbox.ref, requestId: randomUUID() }))
     )
   )
-  assert.equal(
-    races.filter((r) => r.status === "fulfilled" && r.value._tag === "Committed").length,
-    1
-  )
+  assert.equal(races.filter((r) => r.status === "fulfilled" && r.value._tag === "Committed").length, 1)
   const cView = await describe(c)
   assert.equal(cView.ref.generation, 2)
   assert.equal(cView.capacity.retainedJobs, 12)
   assert.equal((await rows(cView.ref)).length, 6)
-  check(
-    "independent native concurrent resets: one generation advance and exactly one starter set"
-  )
+  check("independent native concurrent resets: one generation advance and exactly one starter set")
   // Cross the old job cap through real finite commands, preserving earlier history.
-  await sql(
-    `UPDATE ${table("sandboxes")} SET next_generation_at=expires_at WHERE sandbox_id=$1`,
-    [ref.sandboxId]
-  )
+  await sql(`UPDATE ${table("sandboxes")} SET next_generation_at=expires_at WHERE sandbox_id=$1`, [
+    ref.sandboxId
+  ])
   let capacity = (await describe(a)).capacity.retainedJobs
   while (capacity < 110) {
     const count = Math.min(10, 110 - capacity)
@@ -428,10 +388,9 @@ try {
     assert.equal(response.reason, "not-found")
     admissions = Number(
       (
-        await sql(
-          `SELECT count(*) AS n FROM ${table("command_admission")} WHERE sandbox_id=$1`,
-          [ref.sandboxId]
-        )
+        await sql(`SELECT count(*) AS n FROM ${table("command_admission")} WHERE sandbox_id=$1`, [
+          ref.sandboxId
+        ])
       )[0].n
     )
   }
@@ -439,17 +398,14 @@ try {
     async () =>
       Number(
         (
-          await sql(
-            `SELECT count(*) AS n FROM ${table("provider_ledger")} WHERE sandbox_id=$1`,
-            [ref.sandboxId]
-          )
+          await sql(`SELECT count(*) AS n FROM ${table("provider_ledger")} WHERE sandbox_id=$1`, [
+            ref.sandboxId
+          ])
         )[0].n
       ) > 100,
     40000
   )
-  check(
-    "durable synthetic provider handles more than100 retained identities through real worker execution"
-  )
+  check("durable synthetic provider handles more than100 retained identities through real worker execution")
   assert.equal(capacity, 110)
   assert(admissions > 200)
   assert.equal((await describe(a)).capacity.mode, "local")
@@ -483,44 +439,31 @@ try {
     [ref.sandboxId]
   )
   for (const other of [b.sandbox.ref.sandboxId, cView.ref.sandboxId]) {
-    await sql(
-      `UPDATE ${table("sandboxes")} SET next_generation_at=expires_at WHERE sandbox_id=$1`,
-      [other]
-    )
+    await sql(`UPDATE ${table("sandboxes")} SET next_generation_at=expires_at WHERE sandbox_id=$1`, [other])
   }
   await Effect.runPromise(probe.generate(cfg))
   assert.equal((await retained()).length, 111)
-  const [paced] = await sql(
-    `SELECT next_generation_at FROM ${table("sandboxes")} WHERE sandbox_id=$1`,
-    [ref.sandboxId]
-  )
+  const [paced] = await sql(`SELECT next_generation_at FROM ${table("sandboxes")} WHERE sandbox_id=$1`, [
+    ref.sandboxId
+  ])
   assert(Number(paced.next_generation_at) > Date.now())
   await Effect.runPromise(probe.generate(cfg))
   assert.equal((await retained()).length, 111)
-  await sql(
-    `UPDATE ${table("sandboxes")} SET next_generation_at=expires_at WHERE sandbox_id=$1`,
-    [ref.sandboxId]
-  )
-  check(
-    "mixed background generation continues beyond old limits but does not catch up or flood"
-  )
+  await sql(`UPDATE ${table("sandboxes")} SET next_generation_at=expires_at WHERE sandbox_id=$1`, [
+    ref.sandboxId
+  ])
+  check("mixed background generation continues beyond old limits but does not catch up or flood")
   // Bulk qualification plus live polling can exhaust the preserved 120/minute HTTP rate.
   // Start the UI sequence in a fresh window without changing server limits.
   const minute = Math.floor(Date.now() / 60000)
   await wait(async () => Math.floor(Date.now() / 60000) > minute, 61000)
   await page.reload()
-  await expect(page.locator(".connection-status")).toHaveAttribute(
-    "data-connection",
-    "connected",
-    { timeout: 20000 }
-  )
+  await expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "connected", {
+    timeout: 20000
+  })
   await page.getByRole("button", { name: "Create jobs", exact: true }).click()
-  await expect(
-    page.getByRole("button", { name: "Run scenario", exact: true })
-  ).toBeEnabled()
-  await expect(
-    page.getByRole("button", { name: "Reset my sandbox", exact: true })
-  ).toBeEnabled()
+  await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeEnabled()
+  await expect(page.getByRole("button", { name: "Reset my sandbox", exact: true })).toBeEnabled()
   await expect(page.getByText(/No lifetime quota/)).toBeVisible()
   page.once("dialog", (dialog) => dialog.accept())
   await page.getByRole("button", { name: "Reset my sandbox", exact: true }).click()
@@ -554,9 +497,7 @@ try {
   }
   await wait(async () => {
     const states = new Set((await rows(afterThresholdReset.ref)).map((job) => job.state))
-    return ["Pending", "RetryScheduled", "Dead", "Isolated", "Completed"].every((state) =>
-      states.has(state)
-    )
+    return ["Pending", "RetryScheduled", "Dead", "Isolated", "Completed"].every((state) => states.has(state))
   })
   check(
     "actual Chromium same-ID generation+1 reset above old limits seeds six actionable jobs and preserves all historical job bytes, receipts and audit"
@@ -566,11 +507,7 @@ try {
     const source = thresholdStates.find((job) => job.state === state)
     await open(source.id)
     const button =
-      state === "Pending"
-        ? "Cancel job"
-        : state === "RetryScheduled"
-          ? "Retry now"
-          : "Redrive as new job"
+      state === "Pending" ? "Cancel job" : state === "RetryScheduled" ? "Retry now" : "Redrive as new job"
     await page.getByRole("button", { name: button, exact: true }).click()
     const operatorResponse = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/jobs/operator"
@@ -578,9 +515,7 @@ try {
     await page
       .getByRole("button", {
         name:
-          state === "Dead" || state === "Isolated"
-            ? "Confirm possible duplicate effects"
-            : "Confirm action",
+          state === "Dead" || state === "Isolated" ? "Confirm possible duplicate effects" : "Confirm action",
         exact: true
       })
       .click()
@@ -600,27 +535,20 @@ try {
     if (state === "Pending" || state === "RetryScheduled") {
       await wait(
         async () =>
-          (await rows(afterThresholdReset.ref)).find((job) => job.id === source.id)
-            .state === (state === "Pending" ? "Cancelled" : "Completed")
+          (await rows(afterThresholdReset.ref)).find((job) => job.id === source.id).state ===
+          (state === "Pending" ? "Cancelled" : "Completed")
       )
     } else {
       await wait(
         async () =>
-          (
-            await sql(
-              `SELECT * FROM ${table("operator_redrives")} WHERE source_job_id=$1`,
-              [source.id]
-            )
-          ).length === 1
+          (await sql(`SELECT * FROM ${table("operator_redrives")} WHERE source_job_id=$1`, [source.id]))
+            .length === 1
       )
-      const unchanged = (await rows(afterThresholdReset.ref)).find(
-        (job) => job.id === source.id
-      )
+      const unchanged = (await rows(afterThresholdReset.ref)).find((job) => job.id === source.id)
       assert.deepEqual(unchanged, source)
-      const [lineage] = await sql(
-        `SELECT * FROM ${table("operator_redrives")} WHERE source_job_id=$1`,
-        [source.id]
-      )
+      const [lineage] = await sql(`SELECT * FROM ${table("operator_redrives")} WHERE source_job_id=$1`, [
+        source.id
+      ])
       const successor = (await rows(afterThresholdReset.ref)).find(
         (job) => job.id === lineage.successor_job_id
       )
@@ -645,11 +573,9 @@ try {
   })
   const resetPage = await resetContext.newPage()
   await resetPage.goto(local.origin + "/jobs")
-  await expect(resetPage.locator(".connection-status")).toHaveAttribute(
-    "data-connection",
-    "connected",
-    { timeout: 20000 }
-  )
+  await expect(resetPage.locator(".connection-status")).toHaveAttribute("data-connection", "connected", {
+    timeout: 20000
+  })
   const readView = () =>
     resetPage.evaluate(async () =>
       (
@@ -666,18 +592,16 @@ try {
       ).json()
     )
   const beforeUiReset = await readView()
-  await sql(
-    `UPDATE ${table("sandboxes")} SET next_generation_at=expires_at WHERE sandbox_id=$1`,
-    [beforeUiReset.ref.sandboxId]
-  )
+  await sql(`UPDATE ${table("sandboxes")} SET next_generation_at=expires_at WHERE sandbox_id=$1`, [
+    beforeUiReset.ref.sandboxId
+  ])
   await resetPage.getByRole("button", { name: "Create jobs", exact: true }).click()
-  await resetPage
-    .getByRole("combobox", { name: "Fake provider behavior" })
-    .selectOption("delayed-success")
+  await resetPage.getByRole("combobox", { name: "Fake provider behavior" }).selectOption("delayed-success")
   await resetPage.getByRole("button", { name: "Run scenario", exact: true }).click()
-  await expect(
-    resetPage.getByRole("region", { name: "Scenario launcher" })
-  ).toContainText("Enqueue acknowledged", { timeout: 15000 })
+  await expect(resetPage.getByRole("region", { name: "Scenario launcher" })).toContainText(
+    "Enqueue acknowledged",
+    { timeout: 15000 }
+  )
   const oldUiRows = await rows(beforeUiReset.ref)
   resetPage.once("dialog", (dialog) => dialog.accept())
   await resetPage.getByRole("button", { name: "Reset my sandbox", exact: true }).click()
@@ -699,17 +623,11 @@ try {
     "actual Chromium manual delayed scenario and confirmed reset restore actionable generation while retaining old jobs"
   )
   await page.goto(local.origin + "/demo")
-  await expect(page.locator(".connection-status")).toHaveAttribute(
-    "data-connection",
-    "connected",
-    { timeout: 30000 }
-  )
-  await expect(
-    page.getByRole("button", { name: "Create jobs", exact: true })
-  ).toHaveCount(0)
-  const demo = (
-    await sql(`SELECT * FROM ${table("sandboxes")} WHERE demo_owned ORDER BY sandbox_id`)
-  )[0]
+  await expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "connected", {
+    timeout: 30000
+  })
+  await expect(page.getByRole("button", { name: "Create jobs", exact: true })).toHaveCount(0)
+  const demo = (await sql(`SELECT * FROM ${table("sandboxes")} WHERE demo_owned ORDER BY sandbox_id`))[0]
   assert(demo)
   assert.equal(
     (
@@ -733,32 +651,26 @@ try {
   )
   check("public demo read-only, private bootstrap/generator excluded from demo authority")
   await assert.rejects(
-    sql(`UPDATE ${table("sandboxes")} SET retained_jobs=20001 WHERE sandbox_id=$1`, [
-      demo.sandbox_id
-    ]),
+    sql(`UPDATE ${table("sandboxes")} SET retained_jobs=20001 WHERE sandbox_id=$1`, [demo.sandbox_id]),
     (error) => error.code === "23514"
   )
   await assert.rejects(
-    sql(
-      `UPDATE ${table("sandboxes")} SET retained_jobs=9007199254740992 WHERE sandbox_id=$1`,
-      [ref.sandboxId]
-    ),
+    sql(`UPDATE ${table("sandboxes")} SET retained_jobs=9007199254740992 WHERE sandbox_id=$1`, [
+      ref.sandboxId
+    ]),
     (error) => error.code === "23514"
   )
   check("unchanged public demo20000 constraint and local safe integer database bound")
   bounded = await createLocal(cfg, { https: false })
-  const boundedIssue = await bounded.mf.dispatchFetch(
-    bounded.origin + "/api/sandbox/issue",
-    {
-      method: "POST",
-      headers: {
-        Origin: bounded.origin,
-        "Content-Type": "application/json",
-        LOCAL_PRIVATE: "true",
-        "X-Local-Private": "true"
-      }
+  const boundedIssue = await bounded.mf.dispatchFetch(bounded.origin + "/api/sandbox/issue", {
+    method: "POST",
+    headers: {
+      Origin: bounded.origin,
+      "Content-Type": "application/json",
+      LOCAL_PRIVATE: "true",
+      "X-Local-Private": "true"
     }
-  )
+  })
   assert.equal(boundedIssue.status, 200)
   const boundedView = await boundedIssue.json()
   assert.equal(boundedView.capacity.mode, "bounded")
@@ -800,18 +712,12 @@ try {
     )
   ])
   assert.equal(blockedReset[0].status, "rejected")
-  assert.equal(
-    (await Effect.runPromise(probe.describe(boundedConfig, boundedCredential))).ref
-      .generation,
-    1
-  )
+  assert.equal((await Effect.runPromise(probe.describe(boundedConfig, boundedCredential))).ref.generation, 1)
   check(
     "trusted configuration only: localhost and spoofed request flags do not enable local mode; default bounded100/reset refusal remain enforced"
   )
 
-  await sql(`UPDATE ${table("sandboxes")} SET expires_at=1 WHERE sandbox_id=$1`, [
-    b.sandbox.ref.sandboxId
-  ])
+  await sql(`UPDATE ${table("sandboxes")} SET expires_at=1 WHERE sandbox_id=$1`, [b.sandbox.ref.sandboxId])
   assert.equal((await dispatch("/api/sandbox", b)).status, 401)
   check("DB-time expiry denies retained credential authority")
   assert.deepEqual(errors, [])

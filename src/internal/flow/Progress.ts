@@ -1,12 +1,12 @@
 import { Data, Option, Result, Schema } from "effect"
 import { FailureCode } from "../../FailureCode.js"
 import type { JoinPolicy } from "../../JobFlow.js"
-import type { ChildBindings } from "./Plan.js"
-import { ChildName, childOperation, maximumChildren } from "./Plan.js"
 import { JobId } from "../../JobId.js"
 import { JobName, JobVersion, QueueName } from "../../JobIdentity.js"
 import { Counter, JobState } from "../../JobLifecycle.js"
 import { EpochMillis } from "../../JobPolicy.js"
+import type { ChildBindings } from "./Plan.js"
+import { ChildName, childOperation, maximumChildren } from "./Plan.js"
 
 const Phase = Schema.Literals(["FanOut", "WaitingChildren", "Collect", "JoinFailed"])
 const RootState = Schema.Union([JobState, Schema.Literal("WaitingChildren")])
@@ -91,9 +91,7 @@ export const readProgress = (
     const children: Array<ChildProgress> = []
     for (const row of members) {
       const child = yield* decodeChild(row.child).pipe(Result.mapError(invalidArtifact))
-      const binding = Object.hasOwn(bindings, child.alias)
-        ? bindings[child.alias]
-        : undefined
+      const binding = Object.hasOwn(bindings, child.alias) ? bindings[child.alias] : undefined
       if (
         binding === undefined ||
         child.operationId !== id ||
@@ -125,8 +123,7 @@ export const readProgress = (
       (root.phase === "FanOut" && children.length !== 0) ||
       (root.phase === "WaitingChildren" && settled === children.length) ||
       (root.phase === "Collect" && (settled !== children.length || joinFailed)) ||
-      (root.phase === "JoinFailed" &&
-        (settled !== children.length || !joinFailed || root.state !== "Dead"))
+      (root.phase === "JoinFailed" && (settled !== children.length || !joinFailed || root.state !== "Dead"))
     ) {
       return yield* Result.fail(invalidArtifact())
     }

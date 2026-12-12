@@ -1,32 +1,21 @@
-import * as Definitions from "../scenarios/Definitions.js"
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { Ack, liveLimits, sameSandbox } from "@effect-jobs/playground-contracts/LiveProtocol"
+import { SandboxRef, SandboxView, limits } from "@effect-jobs/playground-contracts/Sandbox"
+import { PlaygroundError, type PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { Cause, Clock, Effect, Exit, Schema } from "effect"
 import { HttpServerRequest } from "effect/http/HttpServerRequest"
 import * as HttpRequest from "effect/http/HttpServerRequest"
 import * as HttpResponse from "effect/http/HttpServerResponse"
-import {
-  SandboxRef,
-  SandboxView,
-  limits
-} from "@effect-jobs/playground-contracts/Sandbox"
-import {
-  Ack,
-  liveLimits,
-  sameSandbox
-} from "@effect-jobs/playground-contracts/LiveProtocol"
-import {
-  PlaygroundError,
-  type PublicErrorCode
-} from "@effect-jobs/playground-contracts/Services"
 // @effect-diagnostics unstableApiUsage:off
 import { SqlClient } from "effect/sql/SqlClient"
-import * as OriginPolicy from "../OriginPolicy.js"
 import * as Configuration from "../cloudflare/Configuration.js"
 import * as DurableWake from "../cloudflare/DurableWake.js"
-import * as Event from "../execution/Event.js"
-import * as Http from "../server/HttpApplication.js"
 import * as DemoHttp from "../demo/Http.js"
+import * as Event from "../execution/Event.js"
+import * as OriginPolicy from "../OriginPolicy.js"
+import * as Definitions from "../scenarios/Definitions.js"
+import * as Http from "../server/HttpApplication.js"
 
 const Attachment = Schema.Struct({
   sandbox: SandboxRef,
@@ -37,18 +26,14 @@ const Attachment = Schema.Struct({
 })
 
 const isOpen = (socket: Cloudflare.WebSocket) => socket.ws.readyState === 1
-const ackDeadline = (attachment: typeof Attachment.Type) =>
-  attachment.sentAt + liveLimits.ackMillis
+const ackDeadline = (attachment: typeof Attachment.Type) => attachment.sentAt + liveLimits.ackMillis
 const decodeAck = Schema.decodeUnknownEffect(Schema.fromJsonString(Ack), {
   onExcessProperty: "error"
 })
-const reportSocketFailure = () =>
-  Effect.logWarning("Sandbox live socket operation failed")
+const reportSocketFailure = () => Effect.logWarning("Sandbox live socket operation failed")
 const closeOpen = (socket: Cloudflare.WebSocket, code: number, reason: string) =>
   Effect.suspend(() =>
-    isOpen(socket)
-      ? socket.close(code, reason).pipe(Effect.catchDefect(reportSocketFailure))
-      : Effect.void
+    isOpen(socket) ? socket.close(code, reason).pipe(Effect.catchDefect(reportSocketFailure)) : Effect.void
   )
 
 const authorityRead = <A, E, R>(read: Effect.Effect<A, E, R>) =>
@@ -69,9 +54,7 @@ export const implementation = Effect.gen(function* () {
       effect.pipe(Effect.provideService(RuntimeContext, runtime))
     const scope = yield* state.storage.get<SandboxRef>("scope")
     let authority = scope
-    const viewers = state
-      .getWebSockets()
-      .pipe(Effect.map((sockets) => sockets.filter(isOpen)))
+    const viewers = state.getWebSockets().pipe(Effect.map((sockets) => sockets.filter(isOpen)))
     const isCurrent = (ref: SandboxRef) =>
       authorityRead(
         Event.run(
@@ -90,9 +73,7 @@ export const implementation = Effect.gen(function* () {
       )
     const wake = yield* DurableWake.make("live", (alarm) =>
       Effect.gen(function* () {
-        const checked = authority
-          ? yield* Effect.exit(isCurrent(authority))
-          : Exit.succeed(false)
+        const checked = authority ? yield* Effect.exit(isCurrent(authority)) : Exit.succeed(false)
         if (Exit.isFailure(checked) && Cause.hasInterrupts(checked.cause)) {
           return yield* Effect.failCause(checked.cause)
         }
@@ -192,13 +173,7 @@ export const implementation = Effect.gen(function* () {
           }
           if (code === 1005) {
             socket.ws.close()
-          } else if (
-            code >= 1000 &&
-            code < 5000 &&
-            code !== 1004 &&
-            code !== 1006 &&
-            code !== 1015
-          ) {
+          } else if (code >= 1000 && code < 5000 && code !== 1004 && code !== 1006 && code !== 1015) {
             socket.ws.close(code, "closed")
           }
         }).pipe(Effect.catchDefect(reportSocketFailure))
@@ -206,9 +181,7 @@ export const implementation = Effect.gen(function* () {
       })
     return {
       fetch: Effect.gen(function* () {
-        const request = yield* HttpRequest.toWeb(yield* HttpServerRequest).pipe(
-          Effect.orDie
-        )
+        const request = yield* HttpRequest.toWeb(yield* HttpServerRequest).pipe(Effect.orDie)
         const policy = OriginPolicy.make({
           configuredOrigin: env.ORIGIN,
           localPreview: env.LOCAL_PREVIEW === "true"
@@ -234,9 +207,7 @@ export const implementation = Effect.gen(function* () {
             definitions
           )
         ).pipe(
-          Effect.flatMap(
-            Schema.decodeUnknownEffect(SandboxView, { onExcessProperty: "error" })
-          ),
+          Effect.flatMap(Schema.decodeUnknownEffect(SandboxView, { onExcessProperty: "error" })),
           Effect.exit
         )
         if (Exit.isFailure(admission)) {
@@ -262,8 +233,7 @@ export const implementation = Effect.gen(function* () {
             reason &&
             Cause.isFailReason(reason) &&
             reason.error instanceof PlaygroundError &&
-            (reason.error.code === "sandbox-expired" ||
-              reason.error.code === "stale-generation")
+            (reason.error.code === "sandbox-expired" || reason.error.code === "stale-generation")
           ) {
             return refusal(reason.error.code, 403)
           }
@@ -306,11 +276,7 @@ export const implementation = Effect.gen(function* () {
             )
             yield* wake
               .earlier(
-                Math.min(
-                  now + limits.reconciliationMillis,
-                  now + liveLimits.ackMillis,
-                  authorized.expiresAt
-                )
+                Math.min(now + limits.reconciliationMillis, now + liveLimits.ackMillis, authorized.expiresAt)
               )
               .pipe(Effect.orDie)
             return response
@@ -321,11 +287,7 @@ export const implementation = Effect.gen(function* () {
         local(
           state.blockConcurrencyWhile(() =>
             Effect.gen(function* () {
-              if (
-                !authority ||
-                !sameSandbox(authority, sandbox) ||
-                (yield* viewers).length === 0
-              ) {
+              if (!authority || !sameSandbox(authority, sandbox) || (yield* viewers).length === 0) {
                 return
               }
               yield* state.storage.put("dirty", true)
@@ -346,11 +308,7 @@ export const implementation = Effect.gen(function* () {
           const ack = yield* decodeAck(message)
           const attachment = yield* socket.getAttachment(Attachment)
           const now = yield* Clock.currentTimeMillis
-          if (
-            attachment.expiresAt <= now ||
-            !authority ||
-            !sameSandbox(attachment.sandbox, authority)
-          ) {
+          if (attachment.expiresAt <= now || !authority || !sameSandbox(attachment.sandbox, authority)) {
             return yield* closeOpen(socket, 4003, "sandbox unavailable")
           }
           if (attachment.pending && now >= ackDeadline(attachment)) {
@@ -370,7 +328,4 @@ export const implementation = Effect.gen(function* () {
   })
 })
 
-export class SandboxLive extends Cloudflare.DurableObject<SandboxLive>()(
-  "SandboxLive",
-  implementation
-) {}
+export class SandboxLive extends Cloudflare.DurableObject<SandboxLive>()("SandboxLive", implementation) {}

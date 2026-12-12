@@ -1,20 +1,20 @@
-import * as NativeTransaction from "../persistence/NativeTransaction.js"
+import { SandboxRef, SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 // App-owned demo metadata/retention only. Lifecycle changes go through effect-jobs.
 // @effect-diagnostics unstableApiUsage:off
 import { Duration, Effect, Schema, SchemaGetter, SchemaParser } from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
-import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import * as JobPolicy from "effect-jobs/JobPolicy"
-import { SandboxRef, SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import * as Plan from "../scenarios/Plan.js"
-import * as Definitions from "../scenarios/Definitions.js"
+import * as Retry from "effect-jobs/JobRetryPolicy"
+import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
+import { SqlClient } from "effect/sql/SqlClient"
 import { relations } from "../persistence/authority/Schema.js"
 import * as RepairSchema from "../persistence/commands/RepairSchema.js"
-import * as Traffic from "./Traffic.js"
+import * as NativeTransaction from "../persistence/NativeTransaction.js"
+import * as Definitions from "../scenarios/Definitions.js"
+import * as Plan from "../scenarios/Plan.js"
 import * as RepairShowcase from "./RepairShowcase.js"
-import * as Retry from "effect-jobs/JobRetryPolicy"
+import * as Traffic from "./Traffic.js"
 
 export const limits = Object.freeze({
   rotationMillis: 86_400_000,
@@ -103,20 +103,15 @@ const seedBatch = (
           retry: Retry.fixed(Duration.millis(profile?.retryMillis ?? 60_000))
         })
       }
-      const result = yield* Plan.enqueue(planned).pipe(
-        Effect.provideService(JobEnqueue, jobs.producer)
-      )
-      yield* sql.unsafe(
-        `INSERT INTO ${relations(schema).associations} VALUES($1,1,$2,$3::jsonb)`,
-        [
-          id,
-          result.jobId,
-          JSON.stringify({
-            syntheticActor: job.payload.actor,
-            syntheticOrderId: job.payload.order
-          })
-        ]
-      )
+      const result = yield* Plan.enqueue(planned).pipe(Effect.provideService(JobEnqueue, jobs.producer))
+      yield* sql.unsafe(`INSERT INTO ${relations(schema).associations} VALUES($1,1,$2,$3::jsonb)`, [
+        id,
+        result.jobId,
+        JSON.stringify({
+          syntheticActor: job.payload.actor,
+          syntheticOrderId: job.payload.order
+        })
+      ])
     }
     yield* sql.unsafe(
       `UPDATE ${relations(schema).sandboxes} SET retained_jobs=retained_jobs+$2 WHERE sandbox_id=$1`,
@@ -161,10 +156,10 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
           )
           for (const job of jobs) {
             yield* sql.unsafe(`DELETE FROM ${t.ledger} WHERE job_id=$1`, [job.id])
-            yield* sql.unsafe(
-              `DELETE FROM ${t.associations} WHERE sandbox_id=$1 AND job_id=$2`,
-              [row.sandbox_id, job.id]
-            )
+            yield* sql.unsafe(`DELETE FROM ${t.associations} WHERE sandbox_id=$1 AND job_id=$2`, [
+              row.sandbox_id,
+              job.id
+            ])
             yield* sql.unsafe(
               `DELETE FROM ${t.jobs} WHERE id=$1 AND state IN ('Completed','Dead','Isolated')`,
               [job.id]
@@ -190,9 +185,7 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
               repairs.admission,
               t.admission
             ]) {
-              yield* sql.unsafe(`DELETE FROM ${table} WHERE sandbox_id=$1`, [
-                row.sandbox_id
-              ])
+              yield* sql.unsafe(`DELETE FROM ${table} WHERE sandbox_id=$1`, [row.sandbox_id])
             }
           }
           yield* sql.unsafe(
@@ -217,14 +210,7 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
           for (const [index, behavior] of (
             ["success", "dead", "isolated", "retry-then-success", "success"] as const
           ).entries()) {
-            yield* seedBatch(
-              schema,
-              id,
-              `seed-${index}`,
-              index,
-              behavior,
-              index === 4 ? now + 120_000 : now
-            )
+            yield* seedBatch(schema, id, `seed-${index}`, index, behavior, index === 4 ? now + 120_000 : now)
           }
           yield* sql.unsafe(`UPDATE ${control} SET candidate_id=$1 WHERE singleton`, [id])
           return { phase: "preparing" as const, id }
@@ -303,10 +289,9 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
             batch.jobs.length,
             batch.jobs
           )
-          yield* sql.unsafe(
-            `UPDATE ${control} SET sequence=sequence+1,next_tick=$1 WHERE singleton`,
-            [now + batch.afterMillis]
-          )
+          yield* sql.unsafe(`UPDATE ${control} SET sequence=sequence+1,next_tick=$1 WHERE singleton`, [
+            now + batch.afterMillis
+          ])
           return { phase: "running" as const }
         }
         return { phase: "waiting" as const }

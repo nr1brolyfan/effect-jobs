@@ -3,24 +3,17 @@
 // DOCS_ALIGNMENT_PRESERVATION_MANIFEST=/path/approved.json (see Preservation.mjs).
 // DOCS_ALIGNMENT_EVIDENCE_DIRECTORY redirects reports only, never served inputs.
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
-import { readFile, mkdir, writeFile } from "node:fs/promises"
 import { createHash } from "node:crypto"
-import { extname, resolve } from "node:path"
+import { readFile, mkdir, writeFile } from "node:fs/promises"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
+import { extname, resolve } from "node:path"
 import { readOwnerPreservation, compareOwnerLanding } from "./Preservation.mjs"
 
 const require = createRequire(resolve("apps/website/package.json"))
 const { chromium, expect } = require("@playwright/test")
-const output = resolve(
-  process.env.DOCS_ALIGNMENT_BUILD_DIRECTORY ?? "apps/website/dist/site"
-)
-assert(
-  [
-    resolve("apps/website/dist/site"),
-    resolve("apps/website/dist/hosting/client")
-  ].includes(output)
-)
+const output = resolve(process.env.DOCS_ALIGNMENT_BUILD_DIRECTORY ?? "apps/website/dist/site")
+assert([resolve("apps/website/dist/site"), resolve("apps/website/dist/hosting/client")].includes(output))
 const evidence = resolve(
   process.env.DOCS_ALIGNMENT_EVIDENCE_DIRECTORY ?? ".toolchain/docs-landing-alignment",
   output.endsWith("/client") ? "native-browser" : "browser"
@@ -31,9 +24,7 @@ const preservation =
     ? null
     : await readOwnerPreservation(process.env.DOCS_ALIGNMENT_PRESERVATION_MANIFEST)
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex")
-const policy = (await readFile(resolve(output, "_headers"), "utf8")).match(
-  /Content-Security-Policy: (.*)/
-)[1]
+const policy = (await readFile(resolve(output, "_headers"), "utf8")).match(/Content-Security-Policy: (.*)/)[1]
 const server = createServer(async (request, response) => {
   try {
     let path = decodeURIComponent(new URL(request.url, "http://localhost").pathname)
@@ -134,9 +125,7 @@ try {
       results.screenshots.push(name)
     }
     const overflow = async () =>
-      assert(
-        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
-      )
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     const openMenu = async () => {
       if (width < 800) {
         const toggle = page.getByRole("button", { name: /menu/i })
@@ -169,9 +158,7 @@ try {
     }
     await shot("landing-full")
     await shot("landing-hero", null, false)
-    landing.fullSha256 = sha(
-      await readFile(resolve(evidence, `${width}-landing-full.png`))
-    )
+    landing.fullSha256 = sha(await readFile(resolve(evidence, `${width}-landing-full.png`)))
     if (preservation && width !== 320) {
       results.ownerPreservation.screenshots.push(
         await compareOwnerLanding(preservation, width, {
@@ -194,9 +181,7 @@ try {
     await expect(page).toHaveURL(origin + "/docs/reference/definitions")
     await expect(page.locator("h1")).toHaveText("Definitions and production")
     await expect(page.locator('.ej-nav-group a[aria-current="page"]')).toHaveCount(1)
-    await expect(page.locator('.ej-nav-group a[aria-current="page"]')).toHaveText(
-      "Defining jobs"
-    )
+    await expect(page.locator('.ej-nav-group a[aria-current="page"]')).toHaveText("Defining jobs")
     assert.equal(await page.evaluate(() => location.hash), "")
     await shot("definitions-full")
     if (width < 800) {
@@ -204,9 +189,7 @@ try {
       await table.focus()
       await expect(table).toBeFocused()
       await page.keyboard.press("ArrowRight")
-      await expect
-        .poll(() => table.evaluate((node) => node.scrollLeft))
-        .toBeGreaterThan(0)
+      await expect.poll(() => table.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0)
       await table.evaluate((node) => {
         node.scrollLeft = node.scrollWidth
       })
@@ -216,23 +199,12 @@ try {
     await page.getByRole("link", { name: "Getting started", exact: true }).click()
     await expect(page).toHaveURL(origin + "/docs/start/tutorial")
     await expect(page.locator("h1")).toHaveText("Getting started")
-    await expect(page.locator('.ej-nav-group a[aria-current="page"]')).toHaveText(
-      "Getting started"
-    )
+    await expect(page.locator('.ej-nav-group a[aria-current="page"]')).toHaveText("Getting started")
     const tutorialBody = await page.locator("body").evaluate(typography)
-    const heading = await page
-      .locator(".sl-markdown-content h2")
-      .first()
-      .evaluate(typography)
-    const code = await page
-      .locator(".expressive-code pre > code")
-      .first()
-      .evaluate(typography)
+    const heading = await page.locator(".sl-markdown-content h2").first().evaluate(typography)
+    const code = await page.locator(".expressive-code pre > code").first().evaluate(typography)
     const panel = await page.locator(".expressive-code pre").first().evaluate(typography)
-    const header = await page
-      .locator(".expressive-code .frame .header")
-      .first()
-      .evaluate(typography)
+    const header = await page.locator(".expressive-code .frame .header").first().evaluate(typography)
     const headerPaint = await page
       .locator(".expressive-code .frame .header")
       .first()
@@ -244,16 +216,14 @@ try {
         height: node.getBoundingClientRect().height
       }))
     await shot("code-panel", page.locator(".expressive-code").first())
-    const tokens = await page
-      .locator(".expressive-code .ec-line span[style]")
-      .evaluateAll((nodes) =>
-        nodes
-          .map((node) => ({
-            text: node.textContent.trim(),
-            color: getComputedStyle(node).color
-          }))
-          .filter((token) => token.text)
-      )
+    const tokens = await page.locator(".expressive-code .ec-line span[style]").evaluateAll((nodes) =>
+      nodes
+        .map((node) => ({
+          text: node.textContent.trim(),
+          color: getComputedStyle(node).color
+        }))
+        .filter((token) => token.text)
+    )
     const common = ["const", "yield", "function", '"orders"'].flatMap((text) => {
       const left = landing.tokens.find((token) => token.text === text)
       const right = tokens.find((token) => token.text === text)
@@ -313,14 +283,10 @@ try {
     await expect(copy).toBeVisible()
     await context.grantPermissions(["clipboard-read", "clipboard-write"])
     await copy.click()
-    assert(
-      (await page.evaluate(() => navigator.clipboard.readText())).includes("placeOrder")
-    )
+    assert((await page.evaluate(() => navigator.clipboard.readText())).includes("placeOrder"))
     const longCode = await page
       .locator(".expressive-code pre")
-      .evaluateAll((nodes) =>
-        nodes.findIndex((node) => node.scrollWidth > node.clientWidth + 10)
-      )
+      .evaluateAll((nodes) => nodes.findIndex((node) => node.scrollWidth > node.clientWidth + 10))
     if (width < 800) {
       assert(longCode >= 0, "Long source has an intentional local scroller")
     }
@@ -330,9 +296,7 @@ try {
       await scrollable.focus()
       await expect(scrollable).toBeFocused()
       await page.keyboard.press("ArrowRight")
-      await expect
-        .poll(() => scrollable.evaluate((node) => node.scrollLeft))
-        .toBeGreaterThan(0)
+      await expect.poll(() => scrollable.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0)
     }
     for (const path of [
       "/docs",
@@ -345,10 +309,7 @@ try {
     ]) {
       await page.goto(origin + path)
       await expect(page.locator("h1")).toBeVisible()
-      assert.equal(
-        (await page.locator("body").evaluate(typography)).background,
-        "rgb(23, 23, 25)"
-      )
+      assert.equal((await page.locator("body").evaluate(typography)).background, "rgb(23, 23, 25)")
       assert.equal(
         await page
           .locator("body")
@@ -364,20 +325,14 @@ try {
       assert(
         await page
           .locator(".expressive-code pre > code")
-          .evaluateAll((nodes) =>
-            nodes.every((node) => parseFloat(getComputedStyle(node).fontSize) >= 14)
-          )
+          .evaluateAll((nodes) => nodes.every((node) => parseFloat(getComputedStyle(node).fontSize) >= 14))
       )
       assert.equal(
-        await page
-          .locator(".ej-header")
-          .evaluate((node) => getComputedStyle(node).display),
+        await page.locator(".ej-header").evaluate((node) => getComputedStyle(node).display),
         "flex"
       )
       assert.equal(
-        await page
-          .locator(".ej-wordmark")
-          .evaluate((node) => getComputedStyle(node).textDecorationLine),
+        await page.locator(".ej-wordmark").evaluate((node) => getComputedStyle(node).textDecorationLine),
         "none"
       )
       if (path === "/docs") {
@@ -408,9 +363,7 @@ try {
         assert(
           await visual
             .locator("code")
-            .evaluateAll((nodes) =>
-              nodes.every((node) => parseFloat(getComputedStyle(node).fontSize) >= 14)
-            )
+            .evaluateAll((nodes) => nodes.every((node) => parseFloat(getComputedStyle(node).fontSize) >= 14))
         )
         await shot("tutorial-illustration", visual)
         for (const diagram of await page.locator("job-visual").all()) {
@@ -418,23 +371,17 @@ try {
           await expect(diagram).not.toHaveAttribute("data-step", "final")
           await diagram.locator('[data-action="reset"]').click()
           for (let step = 0; step < 12; step++) {
-            const overflowNodes = await diagram
-              .locator("div[data-node], .jv-row")
-              .evaluateAll((nodes) =>
-                nodes
-                  .filter((node) => node.scrollWidth > node.clientWidth + 1)
-                  .map((node) => ({
-                    role: node.dataset.node ?? "row",
-                    client: node.clientWidth,
-                    scroll: node.scrollWidth,
-                    text: node.textContent
-                  }))
-              )
-            assert.deepEqual(
-              overflowNodes,
-              [],
-              "Illustration values stay readable at every inspected stage"
+            const overflowNodes = await diagram.locator("div[data-node], .jv-row").evaluateAll((nodes) =>
+              nodes
+                .filter((node) => node.scrollWidth > node.clientWidth + 1)
+                .map((node) => ({
+                  role: node.dataset.node ?? "row",
+                  client: node.clientWidth,
+                  scroll: node.scrollWidth,
+                  text: node.textContent
+                }))
             )
+            assert.deepEqual(overflowNodes, [], "Illustration values stay readable at every inspected stage")
             await overflow()
             if (await diagram.locator('[data-action="step"]').isDisabled()) {
               break
@@ -442,10 +389,7 @@ try {
             await diagram.locator('[data-action="step"]').click()
           }
           await expect(diagram.locator('[data-action="step"]')).toBeDisabled()
-          await shot(
-            `tutorial-${await diagram.getAttribute("data-job-visual")}-final`,
-            diagram
-          )
+          await shot(`tutorial-${await diagram.getAttribute("data-job-visual")}-final`, diagram)
         }
       }
       results.routes.push({
@@ -455,9 +399,7 @@ try {
         expressiveCodeBlocks: await page.locator(".expressive-code").count(),
         codeOverflows: await page
           .locator(".expressive-code pre")
-          .evaluateAll(
-            (nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth).length
-          )
+          .evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth).length)
       })
       results.violations.push(...(await page.evaluate(() => window.cspViolations)))
     }
@@ -494,13 +436,8 @@ try {
     for (const path of ["/docs", "/docs/reference/definitions", "/docs/start/tutorial"]) {
       await page.goto(origin + path)
       await expect(page.locator("h1")).toBeVisible()
-      assert.equal(
-        (await page.locator("body").evaluate(typography)).background,
-        "rgb(23, 23, 25)"
-      )
-      assert(
-        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
-      )
+      assert.equal((await page.locator("body").evaluate(typography)).background, "rgb(23, 23, 25)")
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       await expect(
         page.getByRole("link", {
           name: "Defining jobs",
@@ -529,10 +466,7 @@ try {
   await browser?.close()
   await new Promise((done) => server.close(done))
   results.serverStopped = !server.listening
-  await writeFile(
-    resolve(evidence, "results.json"),
-    JSON.stringify(results, null, 2) + "\n"
-  )
+  await writeFile(resolve(evidence, "results.json"), JSON.stringify(results, null, 2) + "\n")
 }
 console.log(
   `PASS: portable docs/current-landing styles, dedicated definitions/current nav, 1440/390/320 reading/search/TOC, noJS/reduced/CSP, F1 negative control; owner preservation ${results.ownerPreservation.status}; server stopped.`

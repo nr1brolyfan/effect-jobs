@@ -1,17 +1,17 @@
 import assert from "node:assert/strict"
-import type { SqlClient } from "effect/sql/SqlClient"
 import { DateTime, Duration, Effect, Layer, Schema, Cause, Exit } from "effect"
 import * as Job from "effect-jobs/Job"
-import * as Queue from "effect-jobs/JobQueue"
-import * as Producer from "effect-jobs/JobProducer"
-import * as Policy from "effect-jobs/JobPolicy"
-import * as Codec from "effect-jobs/JobPayloadCodec"
-import * as Group from "effect-jobs/JobGroup"
 import * as Api from "effect-jobs/JobApi"
-import * as Storage from "effect-jobs/JobStorage"
+import * as Group from "effect-jobs/JobGroup"
+import * as Codec from "effect-jobs/JobPayloadCodec"
+import * as Policy from "effect-jobs/JobPolicy"
+import * as Producer from "effect-jobs/JobProducer"
+import * as Queue from "effect-jobs/JobQueue"
 import * as Retry from "effect-jobs/JobRetryPolicy"
+import * as Storage from "effect-jobs/JobStorage"
 import * as Worker from "effect-jobs/JobWorker"
 import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
+import type { SqlClient } from "effect/sql/SqlClient"
 import {
   initialDelivery,
   deliberateResend,
@@ -54,11 +54,7 @@ export const qualifyBindings = (pg: SqlClient) =>
       Effect.gen(function* () {
         yield* pg.unsafe(
           `INSERT INTO jobs (id,operation,operation_id,slot,queue,kind,version,policy,initial_available_at,state,available_at,updated_at) VALUES ('pre-existing-kind','binding.operation','old','invoice','binding-fixture','invoice.binding',1,$1::jsonb,100,'Pending',100,100)`,
-          [
-            JSON.stringify(
-              yield* Schema.encodeEffect(Policy.PersistedJobPolicy)(Policy.defaultPolicy)
-            )
-          ]
+          [JSON.stringify(yield* Schema.encodeEffect(Policy.PersistedJobPolicy)(Policy.defaultPolicy))]
         )
         yield* pg.unsafe(
           `INSERT INTO job_payloads (job_id,format_version,payload,projection) VALUES ('pre-existing-kind',1,$1,$2)`,
@@ -89,9 +85,7 @@ export const qualifyBindings = (pg: SqlClient) =>
       ),
       Layer.provide(Layer.succeed(Storage.JobStorage, jobs.storage))
     )
-    yield* Worker.drain(queue, { maxJobs: 10, recoveryLimit: 10 }).pipe(
-      Effect.provide(worker)
-    )
+    yield* Worker.drain(queue, { maxJobs: 10, recoveryLimit: 10 }).pipe(Effect.provide(worker))
     assert.equal(handled, 1)
     const duplicate = yield* pg.withTransaction(
       nextDefault.enqueue({
@@ -106,9 +100,7 @@ export const qualifyBindings = (pg: SqlClient) =>
       policy: { readonly maxAttempts: number }
       initial_available_at: number | string
       state: string
-    }>("SELECT kind,policy,initial_available_at,state FROM jobs WHERE id=$1", [
-      prior.jobId
-    ])
+    }>("SELECT kind,policy,initial_available_at,state FROM jobs WHERE id=$1", [prior.jobId])
     assert(stored)
     assert.equal(stored.kind, definition.name)
     assert.equal(stored.policy.maxAttempts, 3)
@@ -144,10 +136,9 @@ export const qualifyBindings = (pg: SqlClient) =>
       })
     )
     assert.equal(
-      (yield* pg.unsafe<{ policy: { readonly maxAttempts: number } }>(
-        "SELECT policy FROM jobs WHERE id=$1",
-        [override.jobId]
-      ))[0]!.policy.maxAttempts,
+      (yield* pg.unsafe<{ policy: { readonly maxAttempts: number } }>("SELECT policy FROM jobs WHERE id=$1", [
+        override.jobId
+      ]))[0]!.policy.maxAttempts,
       1
     )
     const replayInput = { operationId: "concurrent", payload: "recipient" }
@@ -173,9 +164,7 @@ export const qualifyBindings = (pg: SqlClient) =>
     )
     assert.equal(rerouted.jobId, concurrent[0].jobId)
     assert.equal(
-      (yield* pg.unsafe<{ queue: string }>("SELECT queue FROM jobs WHERE id=$1", [
-        rerouted.jobId
-      ]))[0]!.queue,
+      (yield* pg.unsafe<{ queue: string }>("SELECT queue FROM jobs WHERE id=$1", [rerouted.jobId]))[0]!.queue,
       queue.name
     )
     const changedDefinition = yield* Job.make({
@@ -186,15 +175,11 @@ export const qualifyBindings = (pg: SqlClient) =>
       Producer.withSlot("copy", changedDefinition, { queue })
     )
     const exit = yield* pg
-      .withTransaction(
-        changed.enqueue({ slot: "copy", operationId: "concurrent", payload: "recipient" })
-      )
+      .withTransaction(changed.enqueue({ slot: "copy", operationId: "concurrent", payload: "recipient" }))
       .pipe(Effect.exit)
     assert(Exit.isFailure(exit))
     assert.equal(
-      Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(
-        Cause.squash(exit.cause)
-      )._tag,
+      Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(Cause.squash(exit.cause))._tag,
       "JobIntegrityConflict"
     )
     const slots = yield* pg.withTransaction(

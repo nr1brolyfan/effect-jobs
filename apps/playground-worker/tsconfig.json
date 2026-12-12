@@ -23,24 +23,15 @@
             }
           },
           {
-            "include": [
-              "tests/integration/RepairPg.ts",
-              "tests/integration/RepairHistorical.ts"
-            ],
+            "include": ["tests/integration/RepairPg.ts", "tests/integration/RepairHistorical.ts"],
             "options": {
-              "allowedUnstableApis": [
-                "effect/sql/SqlClient#SqlClient",
-                "effect/reactivity/Reactivity#layer"
-              ]
+              "allowedUnstableApis": ["effect/sql/SqlClient#SqlClient", "effect/reactivity/Reactivity#layer"]
             }
           },
           {
             "include": ["tests/cloudflare/RealPgProbe.mjs"],
             "options": {
-              "allowedUnstableApis": [
-                "@effect/sql-pg/PgClient#make",
-                "effect/reactivity/Reactivity#layer"
-              ]
+              "allowedUnstableApis": ["@effect/sql-pg/PgClient#make", "effect/reactivity/Reactivity#layer"]
             }
           },
           {

@@ -1,14 +1,14 @@
-import * as NativeTransaction from "../persistence/NativeTransaction.js"
+import type { JobSummary } from "@effect-jobs/playground-contracts/Jobs"
+import type { JobProblem } from "@effect-jobs/playground-contracts/Repairs"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 // @effect-diagnostics unstableApiUsage:off
 import { Effect, Schema, SchemaGetter, SchemaParser } from "effect"
 import { JobSnapshot } from "effect-jobs/JobLifecycle"
 import { PersistedJobPolicy } from "effect-jobs/JobPolicy"
 import { SqlClient } from "effect/sql/SqlClient"
-import type { JobProblem } from "@effect-jobs/playground-contracts/Repairs"
-import type { JobSummary } from "@effect-jobs/playground-contracts/Jobs"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import * as RepairSource from "../persistence/commands/RepairSource.js"
 import * as RepairSchema from "../persistence/commands/RepairSchema.js"
+import * as RepairSource from "../persistence/commands/RepairSource.js"
+import * as NativeTransaction from "../persistence/NativeTransaction.js"
 
 const SuccessorRow = Schema.Struct({
   id: Schema.Unknown.pipe(Schema.optionalKey),
@@ -38,8 +38,7 @@ const SuccessorRow = Schema.Struct({
             stalledCount: Number(row.stalled_count),
             lifecycleVersion: Number(row.lifecycle_version),
             leaseToken: row.lease_token,
-            leaseExpiresAt:
-              row.lease_expires_at === null ? null : Number(row.lease_expires_at),
+            leaseExpiresAt: row.lease_expires_at === null ? null : Number(row.lease_expires_at),
             completedAt: row.completed_at === null ? null : Number(row.completed_at),
             lastFailureCode: row.last_failure_code
           })
@@ -69,8 +68,7 @@ export const effectiveProblem = (
   if (problem.version === Number.MAX_SAFE_INTEGER) {
     throw new Error("Resolution version exhausted")
   }
-  const resolved =
-    successor?.state === "Completed" && problem.outcomeKnowledge === "KnownFailure"
+  const resolved = successor?.state === "Completed" && problem.outcomeKnowledge === "KnownFailure"
   return {
     ...problem,
     version: problem.version + 1,
@@ -89,12 +87,7 @@ export const effectiveProblem = (
 
 // The native adapter also invokes this under the already-held sandbox/problem
 // locks before comparing expectedResolutionVersion. No job lifecycle SQL here.
-export const reconcileLocked = (
-  schema: string,
-  sandboxId: string,
-  generation: number,
-  rootJobId: string
-) =>
+export const reconcileLocked = (schema: string, sandboxId: string, generation: number, rootJobId: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient
     const t = RepairSchema.relations(schema)

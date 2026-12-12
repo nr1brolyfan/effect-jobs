@@ -2,9 +2,8 @@
  * Maps application handler failures to bounded durable execution outcomes.
  */
 import { Data, Schema, type DateTime } from "effect"
-import { JobInstant } from "./internal/Time.js"
-
 import { FailureCode } from "./FailureCode.js"
+import { JobInstant } from "./internal/Time.js"
 export { FailureCode } from "./FailureCode.js"
 
 /**

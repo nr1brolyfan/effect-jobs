@@ -2,9 +2,9 @@
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import { Effect } from "effect"
+import { Miniflare, convertV4MiniflareOptions } from "miniflare"
 import { Pool } from "pg"
 import * as Migrations from "../../src/persistence/MigrationRegistry.js"
-import { Miniflare, convertV4MiniflareOptions } from "miniflare"
 import { probe } from "./Probe.mjs"
 const cfg = JSON.parse(readFileSync(process.env.EXECUTOR_PRIVATE_CONFIG, "utf8"))
 const evidence = process.env.EXECUTOR_EVIDENCE
@@ -23,8 +23,7 @@ const admin = new Pool({
   connectionTimeoutMillis: 2000,
   statement_timeout: 10000
 })
-const schemas =
-  runtime === "node" ? ["executor_node", "executor_workerd"] : ["executor_bun"]
+const schemas = runtime === "node" ? ["executor_node", "executor_workerd"] : ["executor_bun"]
 let mf
 try {
   report.serverVersion = (await admin.query("SHOW server_version")).rows[0].server_version
@@ -110,15 +109,7 @@ try {
   report.finishedAt = new Date().toISOString()
   writeFileSync(
     `${evidence}/${runtime}-receipt.json`,
-    JSON.stringify(
-      report,
-      (_key, value) => (typeof value === "bigint" ? `${value}n` : value),
-      2
-    ) + "\n"
+    JSON.stringify(report, (_key, value) => (typeof value === "bigint" ? `${value}n` : value), 2) + "\n"
   )
-  console.log(
-    JSON.stringify(report, (_key, value) =>
-      typeof value === "bigint" ? `${value}n` : value
-    )
-  )
+  console.log(JSON.stringify(report, (_key, value) => (typeof value === "bigint" ? `${value}n` : value)))
 }

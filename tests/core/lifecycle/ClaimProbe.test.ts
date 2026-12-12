@@ -1,12 +1,9 @@
 import { Cause, Effect, Exit, Metric, Schema } from "effect"
-import { PersistedJobPolicy } from "../../../src/JobPolicy.js"
 import { expect, it } from "vitest"
+import { PersistedJobPolicy } from "../../../src/JobPolicy.js"
 import { ClaimResult } from "../../../src/JobStore.js"
 import { makeStore } from "../../../src/postgresql/internal/Store.js"
-import {
-  PostgreSqlFailure,
-  PostgreSqlInvalidHandle
-} from "../../../src/postgresql/PostgreSqlTransaction.js"
+import { PostgreSqlFailure, PostgreSqlInvalidHandle } from "../../../src/postgresql/PostgreSqlTransaction.js"
 import type {
   ApplicationAdapter,
   PostgreSqlError,
@@ -48,24 +45,15 @@ const unknown = new PostgreSqlFailure({ commitKnowledge: "Unknown" })
 const notCommitted = new PostgreSqlFailure({ commitKnowledge: "NotCommitted" })
 const invalidHandle = new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
 const defect = new Error("probe defect")
-const failures: ReadonlyArray<readonly [string, Cause.Cause<PostgreSqlError>, boolean]> =
-  [
-    ["unknown commit", Cause.fail(unknown), true],
-    ["known observation failure", Cause.fail(notCommitted), true],
-    ["unhandled tag", Cause.fail(invalidHandle), false],
-    ["defect", Cause.die(defect), false],
-    ["interruption", Cause.interrupt(41), false],
-    [
-      "mixed failure and defect",
-      Cause.combine(Cause.fail(unknown), Cause.die(defect)),
-      false
-    ],
-    [
-      "mixed failure and interruption",
-      Cause.combine(Cause.fail(unknown), Cause.interrupt(42)),
-      false
-    ]
-  ]
+const failures: ReadonlyArray<readonly [string, Cause.Cause<PostgreSqlError>, boolean]> = [
+  ["unknown commit", Cause.fail(unknown), true],
+  ["known observation failure", Cause.fail(notCommitted), true],
+  ["unhandled tag", Cause.fail(invalidHandle), false],
+  ["defect", Cause.die(defect), false],
+  ["interruption", Cause.interrupt(41), false],
+  ["mixed failure and defect", Cause.combine(Cause.fail(unknown), Cause.die(defect)), false],
+  ["mixed failure and interruption", Cause.combine(Cause.fail(unknown), Cause.interrupt(42)), false]
+]
 
 it.each(failures)(
   "preserves claim probe recovery for %s without replay",
@@ -99,9 +87,7 @@ it.each(failures)(
           return body(query)
         })
     }
-    const actual = await Effect.runPromiseExit(
-      makeStore(adapter, "jobs", "payloads", 10).claim(request)
-    )
+    const actual = await Effect.runPromiseExit(makeStore(adapter, "jobs", "payloads", 10).claim(request))
     if (isUnconfirmed) {
       expect(actual).toEqual(Exit.succeed(ClaimResult.Unknown()))
     } else {
@@ -146,8 +132,7 @@ it.each(["acknowledged", "response lost"] as const)(
       Effect.map((metrics) => {
         const metric = metrics.find(
           (entry) =>
-            entry.id === "effect_jobs_transition_total" &&
-            entry.attributes?.["jobs.state"] === "Isolated"
+            entry.id === "effect_jobs_transition_total" && entry.attributes?.["jobs.state"] === "Isolated"
         )
         return metric?.type === "Counter" ? Number(metric.state.count) : 0
       })

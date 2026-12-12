@@ -15,19 +15,19 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { it } from "vitest"
+import { WorkerCapability } from "../../../src/internal/worker/Capability.js"
 import * as Job from "../../../src/Job.js"
 import * as JobApi from "../../../src/JobApi.js"
 import * as Group from "../../../src/JobGroup.js"
-import * as Storage from "../../../src/JobStorage.js"
-import * as Worker from "../../../src/JobWorker.js"
-import * as Queue from "../../../src/JobQueue.js"
-import * as Consumer from "../definitions/ProtocolConsumer.js"
 import * as Codec from "../../../src/JobPayloadCodec.js"
-import * as ProtocolWorker from "./ProtocolWorker.js"
+import * as Queue from "../../../src/JobQueue.js"
+import * as Storage from "../../../src/JobStorage.js"
 import { observe } from "../../../src/JobTelemetry.js"
+import * as Worker from "../../../src/JobWorker.js"
+import * as Consumer from "../definitions/ProtocolConsumer.js"
 import { layer as registryLayer } from "../definitions/ProtocolRegistry.js"
-import { WorkerCapability } from "../../../src/internal/worker/Capability.js"
 import { harness, policy } from "./Harness.js"
+import * as ProtocolWorker from "./ProtocolWorker.js"
 
 const privateValue = {
   leaseToken: "TOKEN_PRIVATE",
@@ -68,11 +68,7 @@ it("closes telemetry spans with void while preserving every original channel", a
       operation.pipe(
         observe("execute", "handler"),
         Effect.provideService(Tracer.Tracer, tracer),
-        Effect.provide(
-          Logger.layer([
-            Logger.make((options) => logs.push(Logger.formatJson.log(options)))
-          ])
-        )
+        Effect.provide(Logger.layer([Logger.make((options) => logs.push(Logger.formatJson.log(options)))]))
       )
     )
     assert.equal(actual._tag, expected._tag)
@@ -129,10 +125,7 @@ it("keeps telemetry capture invocation-local for reused and concurrent Effects",
       )
       assert.equal(new Set(values.map((value) => value.sequence)).size, 20)
       assert.equal((yield* observed).sequence, 20)
-    }).pipe(
-      Effect.provide(Logger.layer([])),
-      Effect.provideService(Scheduler.MaxOpsBeforeYield, 3)
-    )
+    }).pipe(Effect.provide(Logger.layer([])), Effect.provideService(Scheduler.MaxOpsBeforeYield, 3))
   )
 })
 
@@ -271,9 +264,6 @@ it("rejects differing concurrency on simultaneous first access", async () => {
       assert.ok(Cause.isFailReason(reason))
       assert.ok(reason.error instanceof Worker.JobWorkerConfigurationError)
       assert.equal(reason.error.field, "consumer")
-    }).pipe(
-      Effect.provide(registryLayer),
-      Effect.provideService(Scheduler.MaxOpsBeforeYield, 3)
-    )
+    }).pipe(Effect.provide(registryLayer), Effect.provideService(Scheduler.MaxOpsBeforeYield, 3))
   )
 })

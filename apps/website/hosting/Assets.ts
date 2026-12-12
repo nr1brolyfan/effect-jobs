@@ -1,8 +1,8 @@
-import type { AstroIntegration } from "astro"
 import { createHash } from "node:crypto"
 import { readFile, readdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import type { AstroIntegration } from "astro"
 
 // Build tooling: hash the final HTML, including Starlight/Expressive Code scripts.
 // The assets-only Worker enforces this policy through Cloudflare's _headers file.
@@ -14,9 +14,7 @@ export const productionAssets = (): AstroIntegration => ({
       const files = await readdir(directory, { recursive: true })
       // The existing extraction target contains shared ShellStyles as well as
       // illustration styles. Pages without an illustration still need it.
-      const sharedStyles = files.filter((file) =>
-        /^_astro\/Playback\.[^/]+\.css$/.test(file)
-      )
+      const sharedStyles = files.filter((file) => /^_astro\/Playback\.[^/]+\.css$/.test(file))
       if (sharedStyles.length !== 1) {
         throw new Error("Expected one shared StyleX extraction stylesheet")
       }
@@ -25,17 +23,12 @@ export const productionAssets = (): AstroIntegration => ({
       for (const file of files.filter((file) => file.endsWith(".html"))) {
         let html = await readFile(join(directory, file), "utf8")
         if (!html.includes(`href="${sharedHref}"`)) {
-          html = html.replace(
-            "</head>",
-            `<link rel="stylesheet" href="${sharedHref}"></head>`
-          )
+          html = html.replace("</head>", `<link rel="stylesheet" href="${sharedHref}"></head>`)
           await writeFile(join(directory, file), html)
         }
         for (const script of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
           if (!/\bsrc\s*=/.test(script[1]!) && script[2]) {
-            hashes.add(
-              `'sha256-${createHash("sha256").update(script[2]).digest("base64")}'`
-            )
+            hashes.add(`'sha256-${createHash("sha256").update(script[2]).digest("base64")}'`)
           }
         }
       }

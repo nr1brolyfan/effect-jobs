@@ -100,8 +100,6 @@ describe("explicit origin policy", () => {
 
   it.each([1, 65535])("accepts explicit valid port boundary %s", (port) => {
     const origin = `http://localhost:${port}`
-    expect(
-      OriginPolicy.make({ configuredOrigin: origin, localPreview: true }).resolve(origin)
-    ).toBe(origin)
+    expect(OriginPolicy.make({ configuredOrigin: origin, localPreview: true }).resolve(origin)).toBe(origin)
   })
 })

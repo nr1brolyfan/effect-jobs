@@ -60,10 +60,7 @@ export declare function make<
   readonly payload: Payload
 }): Effect.Effect<JobDefinition<Payload, Name, Version>, InvalidJobDefinition>
 
-export declare function make<
-  Payload extends Schema.Top,
-  const Name extends string
->(options: {
+export declare function make<Payload extends Schema.Top, const Name extends string>(options: {
   readonly name: Name
   readonly version?: undefined
   readonly payload: Payload

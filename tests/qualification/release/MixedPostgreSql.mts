@@ -64,9 +64,7 @@ await Effect.runPromise(
       operationTimeout: Duration.seconds(2),
       operationResponseBudget: Duration.millis(750)
     }
-    const refused = yield* Effect.result(
-      Mixed.make({ ...options, runtimeRole: legacyRole })
-    )
+    const refused = yield* Effect.result(Mixed.make({ ...options, runtimeRole: legacyRole }))
     assert(
       refused._tag === "Failure" &&
         refused.failure instanceof Mixed.MixedReadinessError &&
@@ -151,10 +149,7 @@ await Effect.runPromise(
       )
     const rolledBack = yield* Effect.result(
       client.withTransaction(
-        enqueuePage.pipe(
-          Effect.andThen(enqueueFlow(v1)),
-          Effect.andThen(Effect.fail("roll back"))
-        )
+        enqueuePage.pipe(Effect.andThen(enqueueFlow(v1)), Effect.andThen(Effect.fail("roll back")))
       )
     )
     assert(rolledBack._tag === "Failure")
@@ -235,10 +230,9 @@ await Effect.runPromise(
       [badKey.jobId]
     )
     assert(left)
-    yield* client.unsafe(
-      `UPDATE ${members} SET child_key='changed' WHERE child_job_id=$1`,
-      [left.child_job_id]
-    )
+    yield* client.unsafe(`UPDATE ${members} SET child_key='changed' WHERE child_job_id=$1`, [
+      left.child_job_id
+    ])
     const childSnapshot = () =>
       client.unsafe(
         `SELECT j.state,j.lease_token,m.outcome FROM ${jobs} j
@@ -251,9 +245,7 @@ await Effect.runPromise(
     const refusedSlot = yield* worker.drain(queue)
     assert.equal(refusedSlot._tag, "Backoff")
     assert.equal(refusedSlot.claimed, 0)
-    assert.deepEqual(yield* childSnapshot(), [
-      { state: "Pending", lease_token: null, outcome: null }
-    ])
+    assert.deepEqual(yield* childSnapshot(), [{ state: "Pending", lease_token: null, outcome: null }])
     const corruptProgress = yield* Effect.result(mixed.inspect(v1, badKey.jobId))
     assert(corruptProgress._tag === "Failure")
     assert.equal(corruptProgress.failure.reason, "invalid-artifact")
@@ -271,9 +263,7 @@ await Effect.runPromise(
     assert.deepEqual(yield* childSnapshot(), expired)
     assert.deepEqual(calls.slice(beforeBadKey), ["child:1:root-right"])
 
-    yield* client.unsafe(`UPDATE ${members} SET child_key='a' WHERE child_job_id=$1`, [
-      left.child_job_id
-    ])
+    yield* client.unsafe(`UPDATE ${members} SET child_key='a' WHERE child_job_id=$1`, [left.child_job_id])
     yield* client.unsafe(
       `UPDATE ${jobs} SET state='Pending',lease_token=NULL,lease_expires_at=NULL WHERE id=$1`,
       [left.child_job_id]
@@ -282,23 +272,18 @@ await Effect.runPromise(
     assert.deepEqual(yield* childSnapshot(), [
       { state: "Completed", lease_token: null, outcome: "Completed" }
     ])
-    yield* client.unsafe(
-      `UPDATE ${members} SET child_key='changed' WHERE child_job_id=$1`,
-      [left.child_job_id]
-    )
+    yield* client.unsafe(`UPDATE ${members} SET child_key='changed' WHERE child_job_id=$1`, [
+      left.child_job_id
+    ])
     assert.equal((yield* worker.drain(queue, { maxJobs: 1 })).claimed, 1)
-    const [refusedCollect] = yield* client.unsafe(
-      `SELECT state,last_failure_code FROM ${jobs} WHERE id=$1`,
-      [badKey.jobId]
-    )
+    const [refusedCollect] = yield* client.unsafe(`SELECT state,last_failure_code FROM ${jobs} WHERE id=$1`, [
+      badKey.jobId
+    ])
     assert.deepEqual(refusedCollect, {
       state: "Isolated",
       last_failure_code: "invalid_flow_result"
     })
-    assert.deepEqual(calls.slice(beforeBadKey), [
-      "child:1:root-right",
-      "child:1:root-left"
-    ])
+    assert.deepEqual(calls.slice(beforeBadKey), ["child:1:root-right", "child:1:root-left"])
 
     const linked = yield* enqueueFlow(v1, "bad-linked-clock")
     yield* worker.drain(queue, { maxJobs: 1 })

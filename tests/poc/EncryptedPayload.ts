@@ -8,19 +8,10 @@ export class ProtectionFailure extends Data.TaggedError("ProtectionFailure")<{
 
 /** Codec receives the domain schema's ENCODED representation, never its Type.
  * Envelope schema is identity/JSON in this initial experiment. */
-export interface EncryptionCodec<
-  Encoded,
-  Envelope extends Schema.Codec<unknown>,
-  RE,
-  RD
-> {
+export interface EncryptionCodec<Encoded, Envelope extends Schema.Codec<unknown>, RE, RD> {
   readonly envelope: Envelope
-  readonly seal: (
-    value: Encoded
-  ) => Effect.Effect<Envelope["Type"], ProtectionFailure, RE>
-  readonly open: (
-    value: Envelope["Type"]
-  ) => Effect.Effect<Encoded, ProtectionFailure, RD>
+  readonly seal: (value: Encoded) => Effect.Effect<Envelope["Type"], ProtectionFailure, RE>
+  readonly open: (value: Envelope["Type"]) => Effect.Effect<Encoded, ProtectionFailure, RD>
 }
 
 const encryptedNodes = new WeakSet<SchemaAST.AST>()
@@ -75,47 +66,26 @@ const rejectNested = (ast: SchemaAST.AST, ancestors = new Set<SchemaAST.AST>()):
   ancestors.delete(ast)
 }
 
-export const native = <
-  S extends Schema.Top,
-  Envelope extends Schema.Codec<unknown>,
-  RE,
-  RD
->(
+export const native = <S extends Schema.Top, Envelope extends Schema.Codec<unknown>, RE, RD>(
   options: {
     readonly schema: S
     readonly codec: EncryptionCodec<S["Encoded"], Envelope, RE, RD>
   },
   protectEnvelope: boolean
-): Schema.Codec<
-  S["Type"],
-  Envelope["Encoded"],
-  S["DecodingServices"] | RD,
-  S["EncodingServices"] | RE
-> => {
+): Schema.Codec<S["Type"], Envelope["Encoded"], S["DecodingServices"] | RD, S["EncodingServices"] | RE> => {
   rejectNested(options.schema.ast)
   const { schema, codec } = options
-  const result = (
-    protectEnvelope ? Payload.protected(codec.envelope) : codec.envelope
-  ).pipe(
+  const result = (protectEnvelope ? Payload.protected(codec.envelope) : codec.envelope).pipe(
     Schema.decodeTo(schema, {
-      decode: SchemaGetter.transformEffect((value) =>
-        codec.open(value).pipe(Effect.mapError(issueFor))
-      ),
-      encode: SchemaGetter.transformEffect((value) =>
-        codec.seal(value).pipe(Effect.mapError(issueFor))
-      )
+      decode: SchemaGetter.transformEffect((value) => codec.open(value).pipe(Effect.mapError(issueFor))),
+      encode: SchemaGetter.transformEffect((value) => codec.seal(value).pipe(Effect.mapError(issueFor)))
     })
   )
   encryptedNodes.add(result.ast)
   return result
 }
 
-export const encrypted = <
-  S extends Schema.Top,
-  Envelope extends Schema.Codec<unknown>,
-  RE,
-  RD
->(options: {
+export const encrypted = <S extends Schema.Top, Envelope extends Schema.Codec<unknown>, RE, RD>(options: {
   readonly schema: S
   readonly codec: EncryptionCodec<S["Encoded"], Envelope, RE, RD>
 }) => native(options, true)

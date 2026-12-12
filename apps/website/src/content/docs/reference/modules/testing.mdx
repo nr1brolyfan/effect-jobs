@@ -45,11 +45,7 @@ export interface DecodedEnqueue<Payload> extends RecordedEnqueue {
 Requests recorded after successful preparation, in recording order.
 
 ```ts title="Type declaration"
-export declare const enqueued: Effect.Effect<
-  readonly RecordedEnqueue[],
-  never,
-  EnqueueRecorder
->
+export declare const enqueued: Effect.Effect<readonly RecordedEnqueue[], never, EnqueueRecorder>
 ```
 
 ## enqueuedOf
@@ -78,11 +74,7 @@ declare const EnqueueRecorder_base: Context.ServiceClass<
     readonly enqueued: Effect.Effect<ReadonlyArray<RecordedEnqueue>>
     readonly enqueuedOf: <S extends Schema.Top>(
       job: JobDefinition<S>
-    ) => Effect.Effect<
-      ReadonlyArray<DecodedEnqueue<S["Type"]>>,
-      JobPayloadCodecError,
-      S["DecodingServices"]
-    >
+    ) => Effect.Effect<ReadonlyArray<DecodedEnqueue<S["Type"]>>, JobPayloadCodecError, S["DecodingServices"]>
   }
 >
 

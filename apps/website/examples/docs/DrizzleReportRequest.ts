@@ -1,17 +1,17 @@
+import * as PgClient from "@effect/sql-pg/PgClient"
+import { eq } from "drizzle-orm"
+import * as Drizzle from "drizzle-orm/effect-postgres"
+import { pgTable, text } from "drizzle-orm/pg-core"
 // Native SQL APIs are intentionally pinned to Effect 4.1.3 by this checked example.
 // @effect-diagnostics unstableApiUsage:off
 import { Duration, Context, Effect, Layer, Schema } from "effect"
-import * as PgClient from "@effect/sql-pg/PgClient"
-import * as Drizzle from "drizzle-orm/effect-postgres"
-import { eq } from "drizzle-orm"
-import { pgTable, text } from "drizzle-orm/pg-core"
-import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
-import * as PostgreSqlNative from "effect-jobs/PostgreSqlNative"
-import * as PostgreSqlDrizzleSchema from "effect-jobs/PostgreSqlDrizzleSchema"
-import * as JobPayloadCodec from "effect-jobs/JobPayloadCodec"
 import { jobPayloadFormatVersion } from "effect-jobs/JobContract"
 import type { JobId } from "effect-jobs/JobId"
 import { OperationId } from "effect-jobs/JobIdentity"
+import * as JobPayloadCodec from "effect-jobs/JobPayloadCodec"
+import * as PostgreSqlDrizzleSchema from "effect-jobs/PostgreSqlDrizzleSchema"
+import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
+import * as PostgreSqlNative from "effect-jobs/PostgreSqlNative"
 import { enqueueReport, ReportPayload, ReportDefinitionsLayer } from "./ReportWorkflow.js"
 
 // #region schema
@@ -52,18 +52,10 @@ const ReportJobsLayer = Layer.unwrap(
     PostgreSqlJobs.layerNoDeps({
       ...jobTables.mapping,
       operationResponseBudget: Duration.millis(100)
-    }).pipe(
-      Layer.provide(
-        PostgreSqlNative.layer({ client, operationTimeout: Duration.seconds(2) })
-      )
-    )
+    }).pipe(Layer.provide(PostgreSqlNative.layer({ client, operationTimeout: Duration.seconds(2) })))
   )
 )
-export const ReportsLayer = Layer.mergeAll(
-  DatabaseLayer,
-  ReportJobsLayer,
-  ReportDefinitionsLayer
-)
+export const ReportsLayer = Layer.mergeAll(DatabaseLayer, ReportJobsLayer, ReportDefinitionsLayer)
 // ProvideMerge the same scoped PgClient Layer to ReportsLayer at composition;
 // keep its PgClient output for requestReport. Close the app Scope at shutdown.
 // #endregion setup
@@ -167,10 +159,9 @@ export const verifyReportOwnership = (jobId: JobId, payload: ReportPayload) =>
     const artifact = yield* decodeRequestArtifact(rows[0]).pipe(
       Effect.mapError(() => new ReportOwnershipRejected())
     )
-    const original = yield* JobPayloadCodec.decodeJobPayload(
-      ReportPayload,
-      artifact
-    ).pipe(Effect.mapError(() => new ReportOwnershipRejected()))
+    const original = yield* JobPayloadCodec.decodeJobPayload(ReportPayload, artifact).pipe(
+      Effect.mapError(() => new ReportOwnershipRejected())
+    )
     if (!sameReport(original, payload)) {
       return yield* new ReportOwnershipRejected()
     }

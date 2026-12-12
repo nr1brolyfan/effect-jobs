@@ -4,8 +4,8 @@ import { JobAddress, QueueName } from "../../JobIdentity.js"
 import { BatchLimit } from "../../JobLifecycle.js"
 import { JobStoreProtocolError } from "../../JobStore.js"
 import { observe, recordHealth } from "../../JobTelemetry.js"
-import { dbTime } from "./Rows.js"
 import type { ApplicationAdapter, PostgreSqlError } from "../PostgreSqlTransaction.js"
+import { dbTime } from "./Rows.js"
 
 /** One explicit reporter per storage/queue. Counts are bounded lower bounds,
  * never a page count presented as a global exact queue depth. */
@@ -40,16 +40,12 @@ const OldestRow = Schema.Struct({
   )
 )
 export const makeHealth = (adapter: ApplicationAdapter, jobs: string) => ({
-  sample: (
-    input: HealthRequest
-  ): Effect.Effect<HealthSample, PostgreSqlError | JobStoreProtocolError> =>
+  sample: (input: HealthRequest): Effect.Effect<HealthSample, PostgreSqlError | JobStoreProtocolError> =>
     Effect.gen(function* () {
       const decoded = Schema.decodeResult(Request)(input)
       if (
         Result.isFailure(decoded) ||
-        !decoded.success.supportedCatalog.every(
-          (catalog) => catalog.queue === decoded.success.queue
-        )
+        !decoded.success.supportedCatalog.every((catalog) => catalog.queue === decoded.success.queue)
       ) {
         return yield* new JobStoreProtocolError({ reason: "invalid-input" })
       }
@@ -81,9 +77,7 @@ export const makeHealth = (adapter: ApplicationAdapter, jobs: string) => ({
                           oldestAt: oldest.oldestAt
                         }) satisfies HealthBucket
                     ),
-                    Effect.mapError(
-                      () => new JobStoreProtocolError({ reason: "invalid-artifact" })
-                    )
+                    Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-artifact" }))
                   )
                 )
               )

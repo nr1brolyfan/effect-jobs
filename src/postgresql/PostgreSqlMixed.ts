@@ -1,5 +1,16 @@
 /** Explicit opt-in to a fresh PostgreSQL layout for standalone jobs and flows. */
 import { Effect, Schema, type Duration } from "effect"
+import { installedHandlers } from "../internal/flow/Handlers.js"
+import { prepareRoot, type RootInput } from "../internal/flow/Root.js"
+import { insertPreparing } from "../internal/JobTransaction.js"
+import { durationMillis } from "../internal/policy/Retry.js"
+import {
+  bindGroupHandlers,
+  drain,
+  resolveGroupHandlers,
+  resolveQueues
+} from "../internal/worker/GroupWorker.js"
+import type { FlowHandler, JobHandler } from "../internal/worker/Handler.js"
 import type { Groups, JobApi } from "../JobApi.js"
 import type { ChildDefinitions, FlowDefinition, InstalledHandlers } from "../JobFlow.js"
 import { PositiveMillis } from "../JobPolicy.js"
@@ -12,19 +23,6 @@ import {
   type JobWorkerService,
   type Options as WorkerOptions
 } from "../JobWorker.js"
-import { installedHandlers } from "../internal/flow/Handlers.js"
-import { prepareRoot, type RootInput } from "../internal/flow/Root.js"
-import { insertPreparing } from "../internal/JobTransaction.js"
-import { durationMillis } from "../internal/policy/Retry.js"
-import {
-  bindGroupHandlers,
-  drain,
-  resolveGroupHandlers,
-  resolveQueues
-} from "../internal/worker/GroupWorker.js"
-import type { FlowHandler, JobHandler } from "../internal/worker/Handler.js"
-import { PostgreSqlConfigurationError, tables } from "./PostgreSqlSchema.js"
-import type { TableOptions, Tables } from "./PostgreSqlSchema.js"
 import { makeFlowCleanup } from "./internal/FlowCleanup.js"
 import * as FlowProducer from "./internal/FlowProducer.js"
 import { makeFlowProgress } from "./internal/FlowProgress.js"
@@ -35,6 +33,8 @@ import type { MixedRoute } from "./internal/MixedRouting.js"
 import * as MixedSchema from "./internal/MixedSchema.js"
 import * as MixedWorker from "./internal/MixedWorker.js"
 import { makeCleanup } from "./internal/Store.js"
+import { PostgreSqlConfigurationError, tables } from "./PostgreSqlSchema.js"
+import type { TableOptions, Tables } from "./PostgreSqlSchema.js"
 
 export { MixedReadinessError } from "./internal/MixedReadiness.js"
 
@@ -92,34 +92,22 @@ export const make = (options: Options) =>
     yield* readyMixed(adapter, mapping, roles)
     const production = FlowProducer.make(adapter, mapping, budget, "mixed")
     type Transaction = Parameters<Parameters<typeof production.withTransaction>[1]>[0]
-    const withTransaction = <A, E, R>(
-      body: (transaction: Transaction) => Effect.Effect<A, E, R>
-    ) => production.withTransaction(undefined, body)
+    const withTransaction = <A, E, R>(body: (transaction: Transaction) => Effect.Effect<A, E, R>) =>
+      production.withTransaction(undefined, body)
     const enqueueRoot =
       <S extends Schema.Top, C extends ChildDefinitions>(
         flow: FlowDefinition<S, string, number, C>,
         transaction: Transaction
       ) =>
       (input: RootInput<S["Type"]>) =>
-        insertPreparing(transaction, prepareRoot(flow, input)).pipe(
-          observe("enqueue", "provisional")
-        )
-    type EnqueueRoot<S extends Schema.Top, C extends ChildDefinitions> = ReturnType<
-      typeof enqueueRoot<S, C>
-    >
-    const withFlowTransaction = <
-      S extends Schema.Top,
-      C extends ChildDefinitions,
-      A,
-      E,
-      R
-    >(
+        insertPreparing(transaction, prepareRoot(flow, input)).pipe(observe("enqueue", "provisional"))
+    type EnqueueRoot<S extends Schema.Top, C extends ChildDefinitions> = ReturnType<typeof enqueueRoot<S, C>>
+    const withFlowTransaction = <S extends Schema.Top, C extends ChildDefinitions, A, E, R>(
       flow: FlowDefinition<S, string, number, C>,
       body: (enqueue: EnqueueRoot<S, C>) => Effect.Effect<A, E, R>
     ) =>
-      production.withTransaction(
-        { name: flow.name, version: flow.version, join: flow.join },
-        (tx) => body(enqueueRoot(flow, tx))
+      production.withTransaction({ name: flow.name, version: flow.version, join: flow.join }, (tx) =>
+        body(enqueueRoot(flow, tx))
       )
     const worker = <A extends JobApi<string, Groups> = JobApi<string, {}>>(
       installed: Handlers<A>,
@@ -127,8 +115,7 @@ export const make = (options: Options) =>
     ) =>
       Effect.gen(function* () {
         const queues = yield* resolveQueues(workerOptions)
-        const groups =
-          installed.jobs === undefined ? [] : yield* resolveGroupHandlers(installed.jobs)
+        const groups = installed.jobs === undefined ? [] : yield* resolveGroupHandlers(installed.jobs)
         const entries: Array<{
           readonly route: MixedRoute
           readonly handler: JobHandler | FlowHandler

@@ -1,29 +1,19 @@
 import { Duration, Cause, Context, Effect, Exit, Schema } from "effect"
 import { afterEach, expect, test, vi } from "vitest"
-import * as Jobs from "../../../src/postgresql/PostgreSqlJobs.js"
+import { JobIntegrityConflict, JobPayloadCodecError } from "../../../src/JobContract.js"
+import type { JobPersistenceError } from "../../../src/JobEnqueue.js"
+import { JobOperatorExpected, JobOperatorRejected, JobOperators } from "../../../src/JobOperators.js"
+import type { JobOperatorsService } from "../../../src/JobOperators.js"
+import type { JobOperatorTransition, JobRedriveResult } from "../../../src/JobOperators.js"
+import { defaultPolicy } from "../../../src/JobPolicy.js"
 import * as Operators from "../../../src/postgresql/internal/Operators.js"
+import * as Jobs from "../../../src/postgresql/PostgreSqlJobs.js"
 import {
   PostgreSqlApplication,
   PostgreSqlFailure,
   PostgreSqlInvalidHandle
 } from "../../../src/postgresql/PostgreSqlTransaction.js"
-import type {
-  ApplicationAdapter,
-  PostgreSqlError
-} from "../../../src/postgresql/PostgreSqlTransaction.js"
-import {
-  JobOperatorExpected,
-  JobOperatorRejected,
-  JobOperators
-} from "../../../src/JobOperators.js"
-import type { JobOperatorsService } from "../../../src/JobOperators.js"
-import type { JobPersistenceError } from "../../../src/JobEnqueue.js"
-import type {
-  JobOperatorTransition,
-  JobRedriveResult
-} from "../../../src/JobOperators.js"
-import { JobIntegrityConflict, JobPayloadCodecError } from "../../../src/JobContract.js"
-import { defaultPolicy } from "../../../src/JobPolicy.js"
+import type { ApplicationAdapter, PostgreSqlError } from "../../../src/postgresql/PostgreSqlTransaction.js"
 import { captureTrace } from "../worker/CaptureTrace.js"
 
 const expected = Schema.decodeSync(JobOperatorExpected)({
@@ -75,14 +65,7 @@ const cases: ReadonlyArray<readonly [string, Cause.Cause<OperatorError>]> = [
     "not-committed PostgreSQL failure",
     Cause.fail(new PostgreSqlFailure({ commitKnowledge: "NotCommitted" }))
   ],
-  ...(
-    [
-      "active-transaction",
-      "inactive-handle",
-      "foreign-source",
-      "unqualified-handle"
-    ] as const
-  ).map(
+  ...(["active-transaction", "inactive-handle", "foreign-source", "unqualified-handle"] as const).map(
     (reason) => [reason, Cause.fail(new PostgreSqlInvalidHandle({ reason }))] as const
   ),
   ["rejection", Cause.fail(rejected)],
@@ -112,16 +95,10 @@ const run = async (
   const program =
     path === "layerNoDeps"
       ? operation.pipe(Effect.provide(Jobs.layerNoDeps(options)))
-      : Effect.flatMap(Jobs.make(options), (jobs) =>
-          jobs.withTransaction(() => operation)
-        )
-  return Effect.runPromiseExit(
-    program.pipe(Effect.provideService(PostgreSqlApplication, adapter))
-  )
+      : Effect.flatMap(Jobs.make(options), (jobs) => jobs.withTransaction(() => operation))
+  return Effect.runPromiseExit(program.pipe(Effect.provideService(PostgreSqlApplication, adapter)))
 }
-const serviceFor = (
-  cause: Cause.Cause<OperatorError>
-): JobOperatorsService<PostgreSqlError> => ({
+const serviceFor = (cause: Cause.Cause<OperatorError>): JobOperatorsService<PostgreSqlError> => ({
   retryNow: () => Effect.failCause(cause),
   cancel: () => Effect.failCause(cause),
   correctedRedrive: () => Effect.failCause(cause),
@@ -129,10 +106,7 @@ const serviceFor = (
 })
 afterEach(() => vi.restoreAllMocks())
 test.each(["defect", "mixed"])("explicit operator %s stays out of OTLP", async (mode) => {
-  const cause =
-    mode === "mixed"
-      ? Cause.combine(Cause.fail(failure), Cause.die(defect))
-      : Cause.die(defect)
+  const cause = mode === "mixed" ? Cause.combine(Cause.fail(failure), Cause.die(defect)) : Cause.die(defect)
   const explicit: ApplicationAdapter = {
     withTransaction: adapter.withTransaction,
     ownedTransaction: adapter.ownedTransaction,
@@ -143,18 +117,14 @@ test.each(["defect", "mixed"])("explicit operator %s stays out of OTLP", async (
       Effect.gen(function* () {
         const jobs = yield* Jobs.make(options)
         return yield* jobs.withTransaction(() =>
-          Effect.flatMap(JobOperators, (operators) =>
-            operators.cancel({ ...expected, state: "Pending" })
-          )
+          Effect.flatMap(JobOperators, (operators) => operators.cancel({ ...expected, state: "Pending" }))
         )
       }).pipe(Effect.provideService(PostgreSqlApplication, explicit))
     )
   )
   expect(
     Exit.isFailure(trace.exit) &&
-      trace.exit.cause.reasons.some(
-        (reason) => Cause.isDieReason(reason) && reason.defect === defect
-      )
+      trace.exit.cause.reasons.some((reason) => Cause.isDieReason(reason) && reason.defect === defect)
   ).toBe(true)
   expect(trace.spans.find((span) => span.name === "JobOperators.cancel")).toMatchObject({
     parentSpanId: trace.parent.spanId,
@@ -247,16 +217,11 @@ for (const path of paths) {
         redrive: () => Effect.succeed(redrive)
       })
       expect(exit).toEqual(
-        Exit.succeed(
-          method === "redrive" || method === "correctedRedrive" ? redrive : transition
-        )
+        Exit.succeed(method === "redrive" || method === "correctedRedrive" ? redrive : transition)
       )
     })
   }
-  test.each([
-    new JobPayloadCodecError({ reason: "invalid-schema" }),
-    new JobIntegrityConflict()
-  ])(
+  test.each([new JobPayloadCodecError({ reason: "invalid-schema" }), new JobIntegrityConflict()])(
     `${path} redrive preserves typed domain failures and companion reasons`,
     async (error) => {
       const service = serviceFor(Cause.fail(rejected))
@@ -282,11 +247,7 @@ for (const path of paths) {
       if (!Exit.isFailure(exit)) {
         return
       }
-      expect(exit.cause.reasons.map((reason) => reason._tag)).toEqual([
-        "Fail",
-        "Die",
-        "Interrupt"
-      ])
+      expect(exit.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail", "Die", "Interrupt"])
       expect(exit.cause.reasons[0]).toMatchObject({ error })
     }
   )

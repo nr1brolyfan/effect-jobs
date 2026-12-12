@@ -1,6 +1,6 @@
-import { useFormAtom } from "../FormAtoms.js"
-import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from "react"
 import type { Document } from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
+import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from "react"
+import { useFormAtom } from "../FormAtoms.js"
 
 // Detail-lifetime private Atom registries only; never runtime, storage or return context.
 interface Session {
@@ -42,8 +42,7 @@ export const SyntheticDocumentSession = (props: { readonly children: ReactNode }
           revoke()
           setDocument(value)
         },
-        current: (value) =>
-          lifetime.current.mounted && lifetime.current.revision === value
+        current: (value) => lifetime.current.mounted && lifetime.current.revision === value
       }}
     >
       {props.children}

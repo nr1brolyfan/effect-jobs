@@ -1,25 +1,22 @@
-import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
-import * as NativeTransaction from "../NativeTransaction.js"
-// @effect-diagnostics unstableApiUsage:off
-import { Effect, Layer, Option, Schema, SchemaGetter, SchemaParser } from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
-import { controls } from "./TransactionControls.js"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { SandboxRef, type SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
 import {
   commandIdentity,
   matchesCommandResult,
   JobOperatorCommand,
   JobOperatorReceiptRequest
 } from "@effect-jobs/playground-contracts/Operators"
-import {
-  OperatorTransactions,
-  StoredOperatorReceipt
-} from "../commands/OperatorTransactions.js"
+import { SandboxRef, type SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
+import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+// @effect-diagnostics unstableApiUsage:off
+import { Effect, Layer, Option, Schema, SchemaGetter, SchemaParser } from "effect"
+import { SqlClient } from "effect/sql/SqlClient"
+import { OperatorTransactions, StoredOperatorReceipt } from "../commands/OperatorTransactions.js"
 import { CommandTransactionFailure } from "../commands/Transactions.js"
+import * as NativeTransaction from "../NativeTransaction.js"
+import * as CommandRows from "./CommandRows.js"
 import * as Mode from "./PrivateMode.js"
 import * as Tables from "./Schema.js"
-import * as CommandRows from "./CommandRows.js"
+import { controls } from "./TransactionControls.js"
 
 const ScopeRow = Schema.Struct({
   sandbox_id: Schema.Unknown.pipe(Schema.optionalKey),
@@ -37,13 +34,9 @@ const ScopeRow = Schema.Struct({
 )
 
 const fail = (code: PublicErrorCode) => new PlaygroundError({ code })
-const sameRef = (a: SandboxRef, b: SandboxRef) =>
-  a.sandboxId === b.sandboxId && a.generation === b.generation
+const sameRef = (a: SandboxRef, b: SandboxRef) => a.sandboxId === b.sandboxId && a.generation === b.generation
 const dbTime = "floor(extract(epoch FROM clock_timestamp())*1000)::bigint"
-const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(
-  schema: S,
-  input: unknown
-) =>
+const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S, input: unknown) =>
   Schema.decodeUnknownEffect(schema)(input, { onExcessProperty: "error" }).pipe(
     Effect.mapError(() => fail("unavailable"))
   )
@@ -60,11 +53,7 @@ export const make = (schema: string) =>
     const query = (text: string, values: ReadonlyArray<unknown> = []) =>
       sql
         .unsafe<Record<string, unknown>>(text, values)
-        .pipe(
-          Effect.mapError(
-            () => new CommandTransactionFailure({ commitKnowledge: "Unknown" })
-          )
-        )
+        .pipe(Effect.mapError(() => new CommandTransactionFailure({ commitKnowledge: "Unknown" })))
     const assertLive = (expiresAt: number) =>
       Effect.gen(function* () {
         const [clock] = yield* query(`SELECT ${dbTime} AS now`)
@@ -77,10 +66,9 @@ export const make = (schema: string) =>
         if (access.sandbox.ref.sandboxId !== ref.sandboxId) {
           return yield* fail("not-found")
         }
-        const [row] = yield* query(
-          `SELECT * FROM ${t.sandboxes} WHERE sandbox_id=$1 FOR UPDATE`,
-          [ref.sandboxId]
-        )
+        const [row] = yield* query(`SELECT * FROM ${t.sandboxes} WHERE sandbox_id=$1 FOR UPDATE`, [
+          ref.sandboxId
+        ])
         if (!row) {
           return yield* fail("not-found")
         }
@@ -114,13 +102,11 @@ export const make = (schema: string) =>
           stored.command.requestId !== request.requestId ||
           stored.result.requestId !== request.requestId ||
           stored.command.action !== stored.result.action ||
-          (stored.result._tag === "Rejected" &&
-            stored.result.jobId !== stored.command.jobId) ||
+          (stored.result._tag === "Rejected" && stored.result.jobId !== stored.command.jobId) ||
           (stored.result._tag === "Committed" &&
             (stored.result.sourceJobId !== stored.command.jobId ||
               stored.result.sourceState !== stored.command.expectedState ||
-              stored.result.sourceLifecycleVersion !==
-                stored.command.expectedLifecycleVersion))
+              stored.result.sourceLifecycleVersion !== stored.command.expectedLifecycleVersion))
         ) {
           return yield* fail("unavailable")
         }
@@ -147,11 +133,7 @@ export const make = (schema: string) =>
                 const { current, expiresAt } = yield* lock(access, command.sandbox)
                 const [prior] = yield* query(
                   `SELECT operator_command FROM ${t.admission} WHERE sandbox_id=$1 AND generation=$2 AND operation='Operator' AND request_id=$3`,
-                  [
-                    command.sandbox.sandboxId,
-                    command.sandbox.generation,
-                    command.requestId
-                  ]
+                  [command.sandbox.sandboxId, command.sandbox.generation, command.requestId]
                 )
                 if (prior) {
                   if (prior.operator_command !== identity) {
@@ -228,8 +210,7 @@ export const make = (schema: string) =>
                         !sameRef(accepted.sandbox, command.sandbox) ||
                         accepted.requestId !== command.requestId ||
                         accepted.sourceState !== command.expectedState ||
-                        accepted.sourceLifecycleVersion !==
-                          command.expectedLifecycleVersion
+                        accepted.sourceLifecycleVersion !== command.expectedLifecycleVersion
                       ) {
                         return yield* fail("unavailable")
                       }
@@ -271,12 +252,7 @@ export const make = (schema: string) =>
                       }
                       yield* query(
                         `INSERT INTO ${t.receipts}(sandbox_id,generation,operation,request_id,receipt) VALUES ($1,$2,'Operator',$3,$4::jsonb)`,
-                        [
-                          current.sandboxId,
-                          current.generation,
-                          command.requestId,
-                          JSON.stringify(value)
-                        ]
+                        [current.sandboxId, current.generation, command.requestId, JSON.stringify(value)]
                       )
                       if (accepted._tag === "Committed") {
                         yield* query(
@@ -323,11 +299,9 @@ export const make = (schema: string) =>
           NativeTransaction.withTransaction(
             sql,
             Effect.gen(function* () {
-              const request = yield* Schema.decodeUnknownEffect(
-                JobOperatorReceiptRequest
-              )(input, { onExcessProperty: "error" }).pipe(
-                Effect.mapError(() => fail("invalid-request"))
-              )
+              const request = yield* Schema.decodeUnknownEffect(JobOperatorReceiptRequest)(input, {
+                onExcessProperty: "error"
+              }).pipe(Effect.mapError(() => fail("invalid-request")))
               yield* lock(access, request.sandbox)
               return yield* receipt(request)
             })
@@ -335,5 +309,4 @@ export const make = (schema: string) =>
         )
     })
   })
-export const layerNoDeps = (schema: string) =>
-  Layer.effect(OperatorTransactions, make(schema))
+export const layerNoDeps = (schema: string) => Layer.effect(OperatorTransactions, make(schema))

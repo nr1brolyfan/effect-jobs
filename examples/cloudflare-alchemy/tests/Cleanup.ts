@@ -55,6 +55,4 @@ try {
 } finally {
   Pool.prototype.end = end
 }
-console.log(
-  "invocation pool.end completed and closed real connections on each of four exit channels PASS"
-)
+console.log("invocation pool.end completed and closed real connections on each of four exit channels PASS")

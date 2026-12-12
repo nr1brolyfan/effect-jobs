@@ -142,10 +142,7 @@ try {
 
         const first = await call("flow-child")
         assert.equal(first.result.claimed, 1)
-        assert(
-          first.alarm > Date.now() + 30_000,
-          "Idle must keep the finite repair alarm"
-        )
+        assert(first.alarm > Date.now() + 30_000, "Idle must keep the finite repair alarm")
         const waiting = await read()
         assert.equal(waiting.state, "WaitingChildren")
         assert.equal(waiting.phase, "WaitingChildren")

@@ -1,19 +1,12 @@
-import { Match } from "effect"
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import type { JobOperatorEligibility, JobOperatorReason } from "@effect-jobs/playground-contracts/Operators"
 import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
-import type {
-  JobOperatorEligibility,
-  JobOperatorReason
-} from "@effect-jobs/playground-contracts/Operators"
+import { Match } from "effect"
 
 const denied = (reason: JobOperatorReason) => ({ enabled: false, reason })
 const allowed = { enabled: true, reason: null }
 // Browser metadata only. DB-time/source/artifact checks remain server authority.
-export const eligibility = (
-  detail: JobDetail,
-  view: SandboxView,
-  now: number
-): JobOperatorEligibility => {
+export const eligibility = (detail: JobDetail, view: SandboxView, now: number): JobOperatorEligibility => {
   const state = detail.job.state
   const active = state === "Active"
   return {
@@ -55,10 +48,7 @@ export const explanation = (reason: JobOperatorReason | null): string =>
         "The handler may already be executing. Safe interruption is unavailable; reconcile or recover the original job first."
     ),
     Match.when("already-due", () => "This retry is already eligible for execution."),
-    Match.when(
-      "terminal-state",
-      () => "This job is already terminal. Past effects cannot be undone."
-    ),
+    Match.when("terminal-state", () => "This job is already terminal. Past effects cannot be undone."),
     Match.whenOr(
       "invalid-input",
       "not-found",

@@ -1,25 +1,25 @@
-import { useFormAtom } from "../FormAtoms.js"
-import { Effect, Exit, Schema } from "effect"
-import {
-  sealSyntheticDocument,
-  openSyntheticDocument
-} from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
-import { useSyntheticDocumentSession } from "../payload/SyntheticDocumentSession.js"
-import * as Definitions from "@effect-jobs/playground-contracts/ScenarioPayloads"
-import * as BrowserDocumentCrypto from "../payload/BrowserDocumentCrypto.js"
-import { useLayoutEffect, useId, useRef } from "react"
 import { Dialog } from "@base-ui/react/dialog"
-import * as stylex from "@stylexjs/stylex"
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import type {
   JobRepairCommand,
   JobResolutionCommand,
   Investigation
 } from "@effect-jobs/playground-contracts/Repairs"
+import * as Definitions from "@effect-jobs/playground-contracts/ScenarioPayloads"
+import {
+  sealSyntheticDocument,
+  openSyntheticDocument
+} from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
+import * as stylex from "@stylexjs/stylex"
+import { Effect, Exit, Schema } from "effect"
+import { useLayoutEffect, useId, useRef } from "react"
 import { Button, Field } from "../../../ui/Primitives.js"
+import { useFormAtom } from "../FormAtoms.js"
 import { repairApplicability } from "../OperatorEligibility.js"
-import * as PayloadDiff from "./PayloadDiff.js"
+import * as BrowserDocumentCrypto from "../payload/BrowserDocumentCrypto.js"
+import { useSyntheticDocumentSession } from "../payload/SyntheticDocumentSession.js"
 import { styles } from "./JobRepairPanel.stylex.js"
+import * as PayloadDiff from "./PayloadDiff.js"
 
 export interface Props {
   readonly detail: JobDetail
@@ -37,15 +37,7 @@ export const JobRepairPanel = (props: Props) => {
   return <RepairForm key={identity} {...props} />
 }
 const RepairForm = (props: Props) => {
-  const {
-    detail,
-    readOnly,
-    blocked = false,
-    pending,
-    onSubmit,
-    onReceipt,
-    onResolve
-  } = props
+  const { detail, readOnly, blocked = false, pending, onSubmit, onReceipt, onResolve } = props
 
   const session = useSyntheticDocumentSession()
   const synthetic =
@@ -63,8 +55,7 @@ const RepairForm = (props: Props) => {
     "redrive" | "corrected-redrive" | "manual-close" | "reconcile-applied" | null
   >(null)
   const [reason, setReason] = useFormAtom("")
-  const [investigation, setInvestigation] =
-    useFormAtom<Investigation["_tag"]>("Unconfirmed")
+  const [investigation, setInvestigation] = useFormAtom<Investigation["_tag"]>("Unconfirmed")
   const [investigationReason, setInvestigationReason] = useFormAtom("")
   const [confirmed, setConfirmed] = useFormAtom(false)
   const [unknownConfirmed, setUnknownConfirmed] = useFormAtom(false)
@@ -116,8 +107,7 @@ const RepairForm = (props: Props) => {
   const resolving = action === "manual-close" || action === "reconcile-applied"
   const investigationValid =
     investigation === "KnownFailure" ||
-    ((investigation === "ConfirmedNotApplied" ||
-      investigation === "AcceptDuplicateRisk") &&
+    ((investigation === "ConfirmedNotApplied" || investigation === "AcceptDuplicateRisk") &&
       PayloadDiff.validReason(investigationReason))
   const disabled =
     sealing ||
@@ -127,12 +117,8 @@ const RepairForm = (props: Props) => {
     snapshot !== versionKey ||
     !PayloadDiff.validReason(reason) ||
     (resolving
-      ? action === "manual-close" &&
-        detail.problem?.outcomeKnowledge === "Unknown" &&
-        !unknownConfirmed
-      : !confirmed ||
-        !investigationValid ||
-        (action === "corrected-redrive" && !correction?.valid))
+      ? action === "manual-close" && detail.problem?.outcomeKnowledge === "Unknown" && !unknownConfirmed
+      : !confirmed || !investigationValid || (action === "corrected-redrive" && !correction?.valid))
   const begin = (next: NonNullable<typeof action>, button: HTMLButtonElement) => {
     trigger.current = button
     submitted.current = false
@@ -140,11 +126,7 @@ const RepairForm = (props: Props) => {
     setAction(next)
     setEditor(
       synthetic && session?.document && detail.payload._tag === "Available"
-        ? JSON.stringify(
-            { ...(detail.payload.encoded as object), document: session.document },
-            null,
-            2
-          )
+        ? JSON.stringify({ ...(detail.payload.encoded as object), document: session.document }, null, 2)
         : detail.payload._tag === "Available" && detail.payload.encryption === "None"
           ? JSON.stringify(detail.payload.encoded, null, 2)
           : ""
@@ -209,9 +191,7 @@ const RepairForm = (props: Props) => {
           const work = Effect.gen(function* () {
             const envelope = yield* sealSyntheticDocument(correctedDocument)
             yield* openSyntheticDocument(envelope)
-            return yield* Schema.decodeUnknownEffect(
-              Schema.toEncoded(Definitions.SyntheticExportPayload)
-            )(
+            return yield* Schema.decodeUnknownEffect(Schema.toEncoded(Definitions.SyntheticExportPayload))(
               { ...correction.payload, document: envelope },
               { onExcessProperty: "error" }
             )
@@ -251,25 +231,20 @@ const RepairForm = (props: Props) => {
     return null
   }
   return (
-    <section
-      ref={panel}
-      tabIndex={-1}
-      {...stylex.props(styles.panel)}
-      aria-label="Repair and resolution"
-    >
+    <section ref={panel} tabIndex={-1} {...stylex.props(styles.panel)} aria-label="Repair and resolution">
       <h3 {...stylex.props(styles.heading)}>Repair and resolution</h3>
       {(redrive || correct) && (
         <p {...stylex.props(styles.explanation)}>
-          Check provider evidence before repeating work. Redrive uses the original
-          payload; correction submits a full replacement. Both create a linked job and
-          leave this one unchanged. If the effect already happened, reconcile it instead.
+          Check provider evidence before repeating work. Redrive uses the original payload; correction submits
+          a full replacement. Both create a linked job and leave this one unchanged. If the effect already
+          happened, reconcile it instead.
         </p>
       )}
       {pending && (
         <div role="status">
           <p>
-            The outcome of request {pending.requestId} is unconfirmed. Check its exact
-            receipt before taking another action.
+            The outcome of request {pending.requestId} is unconfirmed. Check its exact receipt before taking
+            another action.
           </p>
           <Button disabled={blocked} onClick={onReceipt}>
             Check repair receipt
@@ -312,9 +287,7 @@ const RepairForm = (props: Props) => {
           )}
         </div>
         {correct && synthetic && !session?.document && (
-          <p {...stylex.props(styles.explanation)}>
-            Unlock the payload to correct and redrive.
-          </p>
+          <p {...stylex.props(styles.explanation)}>Unlock the payload to correct and redrive.</p>
         )}
       </>
       <Dialog.Root
@@ -329,9 +302,7 @@ const RepairForm = (props: Props) => {
           <Dialog.Backdrop {...stylex.props(styles.backdrop)} />
           <Dialog.Popup
             finalFocus={() =>
-              trigger.current?.isConnected && !trigger.current.disabled
-                ? trigger.current
-                : panel.current
+              trigger.current?.isConnected && !trigger.current.disabled ? trigger.current : panel.current
             }
             {...stylex.props(styles.popup)}
           >
@@ -362,26 +333,17 @@ const RepairForm = (props: Props) => {
                   <Field label="Investigation">
                     <select
                       value={investigation}
-                      onChange={(event) =>
-                        setInvestigation(event.target.value as Investigation["_tag"])
-                      }
+                      onChange={(event) => setInvestigation(event.target.value as Investigation["_tag"])}
                     >
                       <option value="Unconfirmed">Investigation incomplete</option>
-                      <option value="KnownFailure">
-                        Recorded known failure (server verifies)
-                      </option>
+                      <option value="KnownFailure">Recorded known failure (server verifies)</option>
                       {detail.job.state === "Isolated" && (
-                        <option value="ConfirmedNotApplied">
-                          Investigated: effects not applied
-                        </option>
+                        <option value="ConfirmedNotApplied">Investigated: effects not applied</option>
                       )}
-                      <option value="AcceptDuplicateRisk">
-                        Investigated: accept duplicate risk
-                      </option>
+                      <option value="AcceptDuplicateRisk">Investigated: accept duplicate risk</option>
                     </select>
                   </Field>
-                  {(investigation === "ConfirmedNotApplied" ||
-                    investigation === "AcceptDuplicateRisk") && (
+                  {(investigation === "ConfirmedNotApplied" || investigation === "AcceptDuplicateRisk") && (
                     <Field label="Investigation reason">
                       <textarea
                         value={investigationReason}
@@ -433,16 +395,15 @@ const RepairForm = (props: Props) => {
                     ))}
                 </>
               )}
-              {action === "manual-close" &&
-                detail.problem?.outcomeKnowledge === "Unknown" && (
-                  <Field label="I acknowledge unresolved external effects">
-                    <input
-                      type="checkbox"
-                      checked={unknownConfirmed}
-                      onChange={(event) => setUnknownConfirmed(event.target.checked)}
-                    />
-                  </Field>
-                )}
+              {action === "manual-close" && detail.problem?.outcomeKnowledge === "Unknown" && (
+                <Field label="I acknowledge unresolved external effects">
+                  <input
+                    type="checkbox"
+                    checked={unknownConfirmed}
+                    onChange={(event) => setUnknownConfirmed(event.target.checked)}
+                  />
+                </Field>
+              )}
               <div {...stylex.props(styles.actions)}>
                 {synthetic && action === "corrected-redrive" && (
                   <Button

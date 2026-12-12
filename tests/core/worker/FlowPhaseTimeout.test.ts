@@ -1,6 +1,10 @@
 import { Cause, Deferred, Effect, Fiber, Logger, Metric, Schema, Tracer } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
+import { installedHandlers } from "../../../src/internal/flow/Handlers.js"
+import { drainWithOptions } from "../../../src/internal/worker/Drain.js"
+import { addressKey, type FlowRuntime } from "../../../src/internal/worker/Handler.js"
+import { makeWithHandlers } from "../../../src/internal/worker/Runtime.js"
 import * as Job from "../../../src/Job.js"
 import { JobPersistenceError } from "../../../src/JobEnqueue.js"
 import * as JobFlow from "../../../src/JobFlow.js"
@@ -8,20 +12,13 @@ import * as Codec from "../../../src/JobPayloadCodec.js"
 import * as Queue from "../../../src/JobQueue.js"
 import { JobOwnershipLost } from "../../../src/JobStore.js"
 import { JobWorker } from "../../../src/JobWorker.js"
-import { installedHandlers } from "../../../src/internal/flow/Handlers.js"
-import { drainWithOptions } from "../../../src/internal/worker/Drain.js"
-import { addressKey, type FlowRuntime } from "../../../src/internal/worker/Handler.js"
-import { makeWithHandlers } from "../../../src/internal/worker/Runtime.js"
 import { harness, policy as defaultPolicy } from "./Harness.js"
 
 const responseBudget = 100
 const policy = { ...defaultPolicy, attemptTimeoutMillis: 1_000 }
 
 const setup = Effect.fnUntraced(function* (
-  phase: Effect.Effect<
-    "Collect" | null,
-    Cause.TimeoutError | JobOwnershipLost | JobPersistenceError
-  >,
+  phase: Effect.Effect<"Collect" | null, Cause.TimeoutError | JobOwnershipLost | JobPersistenceError>,
   handler: Effect.Effect<void> = Effect.void,
   standalone = false
 ) {
@@ -34,24 +31,18 @@ const setup = Effect.fnUntraced(function* (
   })
   const readsPhase = yield* Deferred.make<void>()
   const entersHandler = yield* Deferred.make<void>()
-  const runHandler = Deferred.succeed(entersHandler, undefined).pipe(
-    Effect.andThen(handler)
-  )
+  const runHandler = Deferred.succeed(entersHandler, undefined).pipe(Effect.andThen(handler))
   const installed = yield* JobFlow.handlers(flow, queue, {
     fanOut: () => Effect.die("unexpected fan-out"),
     collect: () => runHandler,
     children: { child: () => runHandler }
   })
   const installation = installedHandlers(installed)!
-  const handlers = new Map(
-    installation.handlers.map((entry) => [addressKey(entry.catalog), entry])
-  )
+  const handlers = new Map(installation.handlers.map((entry) => [addressKey(entry.catalog), entry]))
   const test = harness(
     [
       {
-        catalog: standalone
-          ? installation.children[0]!.handler.catalog
-          : installation.parent,
+        catalog: standalone ? installation.children[0]!.handler.catalog : installation.parent,
         policy,
         encoded: yield* Codec.encodeJobPayload(Schema.String, "input"),
         producer: { operation: "test.phase", operationId: "one", slot: "run" }
@@ -73,10 +64,7 @@ const setup = Effect.fnUntraced(function* (
       Effect.sync(() => {
         expect(ownership.leaseToken).toBe(test.calls.claims[0]?.leaseToken)
         expect(ownership.jobId).toBe(test.rows[0]?.snapshot.jobId)
-      }).pipe(
-        Effect.andThen(Deferred.succeed(readsPhase, undefined)),
-        Effect.andThen(phase)
-      ),
+      }).pipe(Effect.andThen(Deferred.succeed(readsPhase, undefined)), Effect.andThen(phase)),
     preparePublish: unexpected,
     readPage: unexpected,
     finalizeResult: unexpected,
@@ -131,9 +119,7 @@ it.each([
   },
   {
     name: "unknown storage outcome",
-    phase: Effect.fail(
-      new JobPersistenceError({ reason: "storage-failure", commitKnowledge: "Unknown" })
-    ),
+    phase: Effect.fail(new JobPersistenceError({ reason: "storage-failure", commitKnowledge: "Unknown" })),
     outcome: "unknown",
     causeKind: "failure"
   },
@@ -191,14 +177,10 @@ it("reports timeout when the owning attempt deadline interrupts collect", async 
       yield* Fiber.join(fiber)
       assertAbandoned(test)
       expect(
-        test.spans
-          .find((span) => span.name === "effect-jobs.execute")
-          ?.attributes.get("jobs.outcome")
+        test.spans.find((span) => span.name === "effect-jobs.execute")?.attributes.get("jobs.outcome")
       ).toBe("interrupted")
       expect(
-        test.spans
-          .find((span) => span.name === "effect-jobs.attempt")
-          ?.attributes.get("jobs.outcome")
+        test.spans.find((span) => span.name === "effect-jobs.attempt")?.attributes.get("jobs.outcome")
       ).toBe("timeout")
     }).pipe(Effect.provide([TestClock.layer(), Logger.layer([])]))
   )

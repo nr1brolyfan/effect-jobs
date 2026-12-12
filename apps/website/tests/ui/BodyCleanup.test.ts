@@ -1,15 +1,15 @@
-import { assert, describe, expect, it } from "vitest"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { Operators } from "@effect-jobs/playground-contracts/Operators"
+import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
+import { PlaygroundError, Scenarios } from "@effect-jobs/playground-contracts/Services"
 import { Cause, Effect, Exit, Fiber, Layer } from "effect"
 import { TestClock } from "effect/testing"
-import * as HttpApplication from "../../../playground-worker/src/server/HttpApplication.js"
+import { assert, describe, expect, it } from "vitest"
+import { LocalPrivate } from "../../../playground-worker/src/persistence/authority/PrivateMode.js"
 import * as HttpCommands from "../../../playground-worker/src/server/commands/HttpCommands.js"
 import * as HttpRepairs from "../../../playground-worker/src/server/commands/HttpRepairs.js"
-import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
-import { Operators } from "@effect-jobs/playground-contracts/Operators"
-import { PlaygroundError, Scenarios } from "@effect-jobs/playground-contracts/Services"
+import * as HttpApplication from "../../../playground-worker/src/server/HttpApplication.js"
 import { Application } from "../../../playground-worker/src/server/Services.js"
-import { LocalPrivate } from "../../../playground-worker/src/persistence/authority/PrivateMode.js"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 
 const origin = "http://localhost:8799"
 const request = (stream: ReadableStream<Uint8Array>, path: string) =>
@@ -29,18 +29,11 @@ const routes: ReadonlyArray<{
     name: "empty issuance",
     budget: 0,
     run: (stream: ReadableStream<Uint8Array>) =>
-      HttpApplication.handle(
-        request(stream, "/api/sandbox/issue"),
-        origin,
-        () => true,
-        true
-      ).pipe(
+      HttpApplication.handle(request(stream, "/api/sandbox/issue"), origin, () => true, true).pipe(
         Effect.provideService(LocalPrivate, true),
         Effect.provide(
           Layer.mock(Application, {
-            repairs: Effect.runSync(
-              Effect.service(Repairs).pipe(Effect.provide(Layer.mock(Repairs, {})))
-            )
+            repairs: Effect.runSync(Effect.service(Repairs).pipe(Effect.provide(Layer.mock(Repairs, {}))))
           })
         )
       )
@@ -54,15 +47,12 @@ const routes: ReadonlyArray<{
         request(stream, "/api/scenarios"),
         "run",
         origin
-      ).pipe(
-        Effect.provide(Layer.merge(Layer.mock(Operators, {}), Layer.mock(Scenarios, {})))
-      )
+      ).pipe(Effect.provide(Layer.merge(Layer.mock(Operators, {}), Layer.mock(Scenarios, {}))))
   },
   {
     name: "repair",
     budget: HttpRepairs.maximumBodyBytes,
-    run: (stream: ReadableStream<Uint8Array>) =>
-      HttpRepairs.body(request(stream, "/api/jobs/repair"))
+    run: (stream: ReadableStream<Uint8Array>) => HttpRepairs.body(request(stream, "/api/jobs/repair"))
   }
 ]
 

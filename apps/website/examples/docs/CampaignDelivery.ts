@@ -21,9 +21,7 @@ interface Delivery {
 
 // #region fan-out
 // Pass validated delivery records loaded from application storage.
-export const enqueueDeliveries = Effect.fnUntraced(function* (
-  deliveries: ReadonlyArray<Delivery>
-) {
+export const enqueueDeliveries = Effect.fnUntraced(function* (deliveries: ReadonlyArray<Delivery>) {
   const Deliver = yield* deliveryProducer
   for (const delivery of deliveries) {
     yield* Deliver.enqueueStandalone({

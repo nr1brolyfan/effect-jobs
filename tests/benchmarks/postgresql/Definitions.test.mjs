@@ -1,15 +1,15 @@
 import assert from "node:assert/strict"
-import { test } from "vitest"
 import { Duration, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { EnqueueResult } from "effect-jobs/JobContract"
+import { JobEnqueue } from "effect-jobs/JobEnqueue"
+import * as Group from "effect-jobs/JobGroup"
+import { JobId } from "effect-jobs/JobId"
+import * as Policy from "effect-jobs/JobPolicy"
+import * as Storage from "effect-jobs/JobStorage"
+import * as Worker from "effect-jobs/JobWorker"
+import { test } from "vitest"
 import * as Definitions from "./Definitions.mjs"
 import { parseOptions } from "./Support.mjs"
-import * as Group from "effect-jobs/JobGroup"
-import * as Worker from "effect-jobs/JobWorker"
-import * as Storage from "effect-jobs/JobStorage"
-import * as Policy from "effect-jobs/JobPolicy"
-import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import { JobId } from "effect-jobs/JobId"
-import { EnqueueResult } from "effect-jobs/JobContract"
 
 const options = parseOptions(["--smoke"])
 
@@ -40,10 +40,7 @@ test("lazy soak setup shares queue-independent contracts and preserves producer 
   })
   for (const operation of ["soak.load", "soak.history"]) {
     for (const [index, producer] of setup.producers[operation].entries()) {
-      assert.equal(
-        producer.slots.work.job.payload,
-        setup.routes[index].definition.payload
-      )
+      assert.equal(producer.slots.work.job.payload, setup.routes[index].definition.payload)
       await Effect.runPromise(
         producer
           .enqueueStandalone({
@@ -107,17 +104,13 @@ test("catalog-backed soak workers recover only their queue and keep bounded clai
       queues: setup.queues.map((queue) => ({ queue, concurrency: options.concurrency }))
     }).pipe(
       Layer.provide(handlers),
-      Layer.provide(
-        Storage.layer({ store, operationResponseBudget: Duration.millis(1000) })
-      )
+      Layer.provide(Storage.layer({ store, operationResponseBudget: Duration.millis(1000) }))
     )
   )
   try {
     assert.deepEqual(calls, [])
     for (const queue of setup.queues) {
-      const result = await runtime.runPromise(
-        Worker.drain(queue, { maxJobs: 20, recoveryLimit: 20 })
-      )
+      const result = await runtime.runPromise(Worker.drain(queue, { maxJobs: 20, recoveryLimit: 20 }))
       assert.equal(result._tag, "Idle")
     }
     assert.deepEqual(

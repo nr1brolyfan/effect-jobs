@@ -1,26 +1,22 @@
 import { DateTime, Duration, Effect, Result, Schema } from "effect"
 import { expect, test } from "vitest"
-import * as Producer from "../../src/JobProducer.js"
-import * as Queue from "../../src/JobQueue.js"
-import { maximumMillis } from "../../src/JobPolicy.js"
 import * as Plan from "../../src/internal/repeat/Plan.js"
 import * as Scheduler from "../../src/internal/repeat/Scheduler.js"
+import { maximumMillis } from "../../src/JobPolicy.js"
+import * as Producer from "../../src/JobProducer.js"
+import * as Queue from "../../src/JobQueue.js"
 
 const now = Date.parse("2026-03-01T10:00:00Z")
 const interval = { every: 60_000, firstAt: now }
 test("coalesce on the original grid, including equality, and exhaust without overflow", () => {
-  expect(Plan.advance(interval, now, now)).toEqual(
-    Result.succeed({ at: now, next: now + 60_000 })
-  )
+  expect(Plan.advance(interval, now, now)).toEqual(Result.succeed({ at: now, next: now + 60_000 }))
   expect(Plan.advance(interval, now, now + 190_000)).toEqual(
     Result.succeed({ at: now + 180_000, next: now + 240_000 })
   )
   expect(Plan.advance(interval, maximumMillis, maximumMillis)).toEqual(
     Result.succeed({ at: maximumMillis, next: null })
   )
-  expect(
-    Result.isFailure(Plan.first({ ...interval, firstAt: null }, maximumMillis))
-  ).toBe(true)
+  expect(Result.isFailure(Plan.first({ ...interval, firstAt: null }, maximumMillis))).toBe(true)
 })
 
 test("calendar coalescing uses local wall time with explicit DST overlap policy", () => {
@@ -32,24 +28,18 @@ test("calendar coalescing uses local wall time with explicit DST overlap policy"
   expect(Plan.first(rule, before)).toEqual(Result.succeed(gap))
   const inside = Date.parse("2026-03-29T01:15:00Z")
   expect(Plan.first(rule, inside)).toEqual(Result.succeed(gap))
-  expect(Plan.advance(rule, before, inside)).toEqual(
-    Result.succeed({ at: before, next: gap })
-  )
+  expect(Plan.advance(rule, before, inside)).toEqual(Result.succeed({ at: before, next: gap }))
   expect(Plan.advance({ ...rule, cron: "*/15 2 * * *" }, inside, inside)).toEqual(
     Result.succeed({ at: inside, next: gap })
   )
   expect(Plan.advance(rule, gap, gap)).toEqual(Result.succeed({ at: gap, next: after }))
-  expect(Plan.advance(rule, before, after)).toEqual(
-    Result.succeed({ at: after, next: after + 86_400_000 })
-  )
+  expect(Plan.advance(rule, before, after)).toEqual(Result.succeed({ at: after, next: after + 86_400_000 }))
   const early = Date.parse("2026-10-25T00:30:00Z")
   expect(Plan.advance(rule, early, early + 3_600_000)).toEqual(
     Result.succeed({ at: early, next: early + 90_000_000 })
   )
   expect(Result.isFailure(Plan.first({ ...rule, cron: "0 9 31 2 *" }, now))).toBe(true)
-  expect(Result.isFailure(Plan.first({ ...rule, timeZone: "invalid/zone" }, now))).toBe(
-    true
-  )
+  expect(Result.isFailure(Plan.first({ ...rule, timeZone: "invalid/zone" }, now))).toBe(true)
 })
 
 test("a half-hour gap orders a real 02:35 before a shifted 02:25", () => {
@@ -57,15 +47,9 @@ test("a half-hour gap orders a real 02:35 before a shifted 02:25", () => {
   const normal = Date.parse("2026-10-03T15:35:00Z")
   const shifted = Date.parse("2026-10-03T15:55:00Z")
   const tomorrow = Date.parse("2026-10-04T15:25:00Z")
-  expect(Plan.first(rule, Date.parse("2026-10-03T15:15:00Z"))).toEqual(
-    Result.succeed(normal)
-  )
-  expect(Plan.advance(rule, normal, normal)).toEqual(
-    Result.succeed({ at: normal, next: shifted })
-  )
-  expect(Plan.advance(rule, shifted, shifted)).toEqual(
-    Result.succeed({ at: shifted, next: tomorrow })
-  )
+  expect(Plan.first(rule, Date.parse("2026-10-03T15:15:00Z"))).toEqual(Result.succeed(normal))
+  expect(Plan.advance(rule, normal, normal)).toEqual(Result.succeed({ at: normal, next: shifted }))
+  expect(Plan.advance(rule, shifted, shifted)).toEqual(Result.succeed({ at: shifted, next: tomorrow }))
   expect(Plan.advance(rule, normal, Date.parse("2026-10-03T16:10:00Z"))).toEqual(
     Result.succeed({ at: shifted, next: tomorrow })
   )
@@ -75,11 +59,7 @@ const producer = Effect.runSync(
   Effect.gen(function* () {
     const queue = yield* Queue.make("reports")
     return yield* Producer.make("billing").pipe(
-      Producer.withSlot(
-        "issue",
-        { name: "invoice", version: 1, payload: Schema.String },
-        { queue }
-      )
+      Producer.withSlot("issue", { name: "invoice", version: 1, payload: Schema.String }, { queue })
     )
   })
 )
@@ -110,9 +90,7 @@ test("captured candidates cannot publish through cancellation, replacement or cu
   expect((await tick())[0]?._tag).toBe("Skipped")
   await Effect.runPromise(scheduler.cancel(id))
   expect((await tick())[0]?._tag).toBe("Skipped")
-  await Effect.runPromise(
-    scheduler.register(producer, { ...options, revision: 2 }, template)
-  )
+  await Effect.runPromise(scheduler.register(producer, { ...options, revision: 2 }, template))
   expect((await tick())[0]?._tag).toBe("Skipped")
   await expect(
     Effect.runPromise(
@@ -125,9 +103,9 @@ test("captured candidates cannot publish through cancellation, replacement or cu
     { ...options, key: "BAD" },
     { ...options, revision: 0 }
   ]) {
-    await expect(
-      Effect.runPromise(scheduler.register(producer, bad, template))
-    ).rejects.toMatchObject({ reason: "invalid-input" })
+    await expect(Effect.runPromise(scheduler.register(producer, bad, template))).rejects.toMatchObject({
+      reason: "invalid-input"
+    })
   }
   await expect(Effect.runPromise(scheduler.tick({ limit: 501 }))).rejects.toMatchObject({
     reason: "invalid-input"

@@ -1,7 +1,7 @@
 import { Context, Effect, Schema } from "effect"
 import type { JobDefinition } from "../../src/Job.js"
-import type { JobPersistenceError } from "../../src/JobEnqueue.js"
 import type { JobIntegrityConflict, JobPayloadCodecError } from "../../src/JobContract.js"
+import type { JobPersistenceError } from "../../src/JobEnqueue.js"
 import {
   JobOperators,
   type JobOperatorsService,
@@ -12,9 +12,7 @@ import {
   type JobRedriveResult
 } from "../../src/JobOperators.js"
 
-class Connection extends Context.Service<Connection, {}>()(
-  "tests/operators/Connection"
-) {}
+class Connection extends Context.Service<Connection, {}>()("tests/operators/Connection") {}
 class Decoder extends Context.Service<Decoder, {}>()("tests/operators/Decoder") {}
 class Encoder extends Context.Service<Encoder, {}>()("tests/operators/Encoder") {}
 declare const definition: Pick<
@@ -36,9 +34,7 @@ export const redriveCheck: Effect.Effect<
   "storage-failure" | JobOperatorRejected | JobIntegrityConflict | JobPayloadCodecError,
   Connection | Decoder
 > = redriven
-export const generic = Effect.flatMap(JobOperators, (operators) =>
-  operators.cancel(expected)
-)
+export const generic = Effect.flatMap(JobOperators, (operators) => operators.cancel(expected))
 export const genericCheck: Effect.Effect<
   JobOperatorTransition,
   JobPersistenceError | JobOperatorRejected,

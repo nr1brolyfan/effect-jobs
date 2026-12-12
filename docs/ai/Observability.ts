@@ -4,10 +4,10 @@
  * See docs/observability.md and load its checklist with each complete source file.
  */
 import { Effect, Schema } from "effect"
-import * as Job from "../../src/Job.js"
-import * as Group from "../../src/JobGroup.js"
-import { JobFailures } from "../../src/JobFailure.js"
 import { define } from "../../src/FailureCode.js"
+import * as Job from "../../src/Job.js"
+import { JobFailures } from "../../src/JobFailure.js"
+import * as Group from "../../src/JobGroup.js"
 
 const codes = define({ temporarilyUnavailable: "temporarily_unavailable" })
 export const makeInvoiceHandlers = Effect.gen(function* () {
@@ -20,9 +20,7 @@ export const makeInvoiceHandlers = Effect.gen(function* () {
   // to a span. Single expected Fail and mixed Cause have different meanings.
   const group = yield* Group.make("observability-invoices", { invoice: InvoiceJob })
   const InvoiceHandlerLayer = Group.handlers(group, (handlers) =>
-    handlers.handle("invoice", () =>
-      Effect.fail(JobFailures.Retry({ code: codes.temporarilyUnavailable }))
-    )
+    handlers.handle("invoice", () => Effect.fail(JobFailures.Retry({ code: codes.temporarilyUnavailable })))
   )
 
   // Use this same group reference in the catalog and its Layer at installation.

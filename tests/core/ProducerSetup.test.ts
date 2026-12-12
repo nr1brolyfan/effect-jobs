@@ -1,13 +1,13 @@
 import { Effect, Exit, Schema } from "effect"
 import { expect, it } from "vitest"
+import { withJoinedTransaction } from "../../src/internal/JobTransaction.js"
 import * as Job from "../../src/Job.js"
-import * as Producer from "../../src/JobProducer.js"
-import * as Queue from "../../src/JobQueue.js"
-import * as Policy from "../../src/JobPolicy.js"
-import { JobDeclarationError } from "../../src/JobIdentity.js"
 import { EnqueueResult } from "../../src/JobContract.js"
 import { JobId } from "../../src/JobId.js"
-import { withJoinedTransaction } from "../../src/internal/JobTransaction.js"
+import { JobDeclarationError } from "../../src/JobIdentity.js"
+import * as Policy from "../../src/JobPolicy.js"
+import * as Producer from "../../src/JobProducer.js"
+import * as Queue from "../../src/JobQueue.js"
 
 const job = Effect.runSync(Job.make({ name: "setup.run", payload: Schema.String }))
 
@@ -20,9 +20,7 @@ it("lazily snapshots Effect producer binding configuration independently on reex
       return queue
     }
   }
-  const pending = Producer.make("setup.run").pipe(
-    Producer.withSlot("execute", job, options)
-  )
+  const pending = Producer.make("setup.run").pipe(Producer.withSlot("execute", job, options))
   expect(Effect.isEffect(pending)).toBe(true)
   expect(queueReads).toBe(0)
   queue = Effect.runSync(Queue.make("first"))
@@ -37,18 +35,15 @@ it("lazily snapshots Effect producer binding configuration independently on reex
   expect(Object.isFrozen(options)).toBe(false)
 })
 
-it.each(["", "Bad", "a!", "a".repeat(129)])(
-  "keeps invalid operation %j in Fail",
-  (operation) => {
-    const pending = Producer.make(operation)
-    const exit = Effect.runSyncExit(pending)
-    expect(Exit.isFailure(exit)).toBe(true)
-    if (Exit.isFailure(exit)) {
-      expect(exit.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail"])
-    }
-    expect(Effect.runSync(Effect.flip(pending))).toBeInstanceOf(JobDeclarationError)
+it.each(["", "Bad", "a!", "a".repeat(129)])("keeps invalid operation %j in Fail", (operation) => {
+  const pending = Producer.make(operation)
+  const exit = Effect.runSyncExit(pending)
+  expect(Exit.isFailure(exit)).toBe(true)
+  if (Exit.isFailure(exit)) {
+    expect(exit.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail"])
   }
-)
+  expect(Effect.runSync(Effect.flip(pending))).toBeInstanceOf(JobDeclarationError)
+})
 
 it("revalidates policy on each execution while preserving previously returned declarations", () => {
   const policy = { ...Policy.defaultPolicy }
@@ -115,14 +110,10 @@ it("uses the validated fixed route snapshot when caller getters change on subseq
   const options = {
     get queue() {
       reads++
-      return reads === 1
-        ? Effect.runSync(Queue.make("validated"))
-        : ({ name: "INVALID/private" } as never)
+      return reads === 1 ? Effect.runSync(Queue.make("validated")) : ({ name: "INVALID/private" } as never)
     }
   }
-  const pending = Producer.make("setup.snapshot").pipe(
-    Producer.withSlot("execute", job, options)
-  )
+  const pending = Producer.make("setup.snapshot").pipe(Producer.withSlot("execute", job, options))
   expect(reads).toBe(0)
   const producer = Effect.runSync(pending)
   expect(reads).toBe(1)

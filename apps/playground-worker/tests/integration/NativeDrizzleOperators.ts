@@ -1,15 +1,15 @@
-// Actual pinned Drizzle/native PgClient transaction joining; no library-owned pool.
-// @effect-diagnostics unstableApiUsage:off
-import { Duration, Effect, Redacted } from "effect"
-import * as Reactivity from "effect/reactivity/Reactivity"
 import * as Pg from "@effect/sql-pg/PgClient"
 import { sql } from "drizzle-orm"
 import * as Drizzle from "drizzle-orm/effect-postgres"
 import { bigint, pgSchema, text } from "drizzle-orm/pg-core"
+// Actual pinned Drizzle/native PgClient transaction joining; no library-owned pool.
+// @effect-diagnostics unstableApiUsage:off
+import { Duration, Effect, Redacted } from "effect"
+import type { JobOperatorExpected } from "effect-jobs/JobOperators"
 import * as Jobs from "effect-jobs/PostgreSqlJobs"
 import * as Native from "effect-jobs/PostgreSqlNative"
 import { PostgreSqlApplication } from "effect-jobs/PostgreSqlTransaction"
-import type { JobOperatorExpected } from "effect-jobs/JobOperators"
+import * as Reactivity from "effect/reactivity/Reactivity"
 
 export const cancel = (
   connectionString: string,
@@ -41,9 +41,7 @@ export const cancel = (
           Native.make({ client, operationTimeout: Duration.millis(2000) })
         )
       )
-      const db = yield* Drizzle.makeWithDefaults().pipe(
-        Effect.provideService(Pg.PgClient, client)
-      )
+      const db = yield* Drizzle.makeWithDefaults().pipe(Effect.provideService(Pg.PgClient, client))
       const receipts = pgSchema(schema).table("drizzle_operator_receipts", {
         jobId: text("job_id").primaryKey(),
         xid: bigint("xid", { mode: "bigint" }).notNull()

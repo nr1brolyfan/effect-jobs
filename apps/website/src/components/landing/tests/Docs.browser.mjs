@@ -1,10 +1,10 @@
 // F1 integration regression: actual public bytes, emitted CSP and browser CSSOM.
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { createHash } from "node:crypto"
-import { extname, resolve } from "node:path"
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
+import { extname, resolve } from "node:path"
 
 const require = createRequire(resolve("apps/website/package.json"))
 const { chromium, expect } = require("@playwright/test")
@@ -16,9 +16,7 @@ const evidence = resolve(
 )
 await mkdir(evidence, { recursive: true })
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex")
-const policy = (await readFile(resolve(output, "_headers"), "utf8")).match(
-  /Content-Security-Policy: (.*)/
-)[1]
+const policy = (await readFile(resolve(output, "_headers"), "utf8")).match(/Content-Security-Policy: (.*)/)[1]
 const server = createServer(async (request, response) => {
   try {
     let path = decodeURIComponent(new URL(request.url, "http://localhost").pathname)
@@ -93,8 +91,7 @@ try {
       const styles = () =>
         page.evaluate(() => ({
           header: getComputedStyle(document.querySelector(".ej-header")).display,
-          wordmark: getComputedStyle(document.querySelector(".ej-wordmark"))
-            .textDecorationLine
+          wordmark: getComputedStyle(document.querySelector(".ej-wordmark")).textDecorationLine
         }))
       await page.goto(origin + "/docs")
       await page.waitForLoadState("networkidle")
@@ -102,33 +99,22 @@ try {
         .locator('link[rel="stylesheet"]')
         .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href")))
       assert.equal(linked.filter((value) => value === href).length, 1)
-      assert.equal(
-        sha(Buffer.from(await (await page.request.get(origin + href)).body())),
-        sha(bytes)
-      )
+      assert.equal(sha(Buffer.from(await (await page.request.get(origin + href)).body())), sha(bytes))
       const actual = await styles()
       const check = { width, path: "/docs", linked, actual }
       result.checks.push(check)
       if (before) {
         assert.deepEqual(actual, { header: "block", wordmark: "underline" })
-        const classes = await page
-          .locator(".ej-header")
-          .evaluate((node) => [...node.classList])
+        const classes = await page.locator(".ej-header").evaluate((node) => [...node.classList])
         const candidates = []
-        for (const file of assets.filter(
-          (name) => name.endsWith(".css") && name !== playback[0]
-        )) {
+        for (const file of assets.filter((name) => name.endsWith(".css") && name !== playback[0])) {
           const css = await readFile(resolve(output, "_astro", file), "utf8")
-          if (
-            classes.some((name) => css.includes("." + name)) &&
-            /display:\s*flex/.test(css)
-          ) {
+          if (classes.some((name) => css.includes("." + name)) && /display:\s*flex/.test(css)) {
             candidates.push(file)
           }
         }
         assert(candidates.length > 0)
-        const shared =
-          candidates.find((file) => file.startsWith("TransactionFlow.")) ?? candidates[0]
+        const shared = candidates.find((file) => file.startsWith("TransactionFlow.")) ?? candidates[0]
         await page.addStyleTag({ url: origin + "/_astro/" + shared })
         check.positiveControl = await styles()
         check.positiveAsset = shared
@@ -136,9 +122,7 @@ try {
       } else {
         assert.deepEqual(actual, { header: "flex", wordmark: "none" })
         check.actualSharedRules = await page.evaluate((sharedHref) => {
-          const sheet = [...document.styleSheets].find((value) =>
-            value.href?.endsWith(sharedHref)
-          )
+          const sheet = [...document.styleSheets].find((value) => value.href?.endsWith(sharedHref))
           const found = []
           const visit = (rules) => {
             for (const rule of rules) {
@@ -180,11 +164,7 @@ try {
         })
         await expect(page.locator(".ej-header")).not.toHaveCSS("display", "flex")
         check.disabled = await styles()
-        assert.notEqual(
-          check.disabled.header,
-          "flex",
-          "Actual linked extraction CSS must be necessary"
-        )
+        assert.notEqual(check.disabled.header, "flex", "Actual linked extraction CSS must be necessary")
         await page.screenshot({
           path: resolve(evidence, `${width}-docs-shared-disabled.png`),
           fullPage: true
@@ -235,9 +215,7 @@ try {
               fullPage: true
             })
           }
-          assert(
-            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
-          )
+          assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
           result.violations.push(...(await page.evaluate(() => window.cspViolations)))
           check.routes.push(path)
         }
@@ -261,6 +239,5 @@ try {
   await writeFile(resolve(evidence, "docs.json"), JSON.stringify(result, null, 2) + "\n")
 }
 console.log(
-  result.status +
-    ": actual shared asset bytes, computed docs shell, stylesheet controls; server stopped"
+  result.status + ": actual shared asset bytes, computed docs shell, stylesheet controls; server stopped"
 )

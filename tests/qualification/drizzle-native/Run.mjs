@@ -1,15 +1,7 @@
-import {
-  checkDevelopmentPin,
-  drizzleSource,
-  drizzleVersion,
-  checkInstalledGraph,
-  effectVersion
-} from "../DrizzleSnapshot.mjs"
-import { tmpdir } from "node:os"
 // Finite packed-consumer gate. Owns only ignored scratch files, never root pins.
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import {
   copyFileSync,
   existsSync,
@@ -22,22 +14,23 @@ import {
   readdirSync,
   writeFileSync
 } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import {
+  checkDevelopmentPin,
+  drizzleSource,
+  drizzleVersion,
+  checkInstalledGraph,
+  effectVersion
+} from "../DrizzleSnapshot.mjs"
 
 const root = fileURLToPath(new URL("../../../", import.meta.url))
 assert.equal(process.version, "v24.15.0")
 assert(process.env.D6_RESOURCE_DIRECTORY, "private PG resources required")
 mkdirSync(join(root, ".toolchain"), { recursive: true })
 const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-UPVE864-native-"))
-const run = (
-  name,
-  command,
-  args,
-  cwd = consumer,
-  extra = {},
-  expectedFailure = false
-) => {
+const run = (name, command, args, cwd = consumer, extra = {}, expectedFailure = false) => {
   const result = spawnSync(command, args, {
     cwd,
     env: { ...process.env, ...extra },
@@ -45,29 +38,17 @@ const run = (
     encoding: "utf8",
     maxBuffer: 4 * 1024 * 1024
   })
-  writeFileSync(
-    join(consumer, `${name}.log`),
-    (result.stdout ?? "") + (result.stderr ?? "")
-  )
+  writeFileSync(join(consumer, `${name}.log`), (result.stdout ?? "") + (result.stderr ?? ""))
   if (!expectedFailure) {
     assert.equal(result.status, 0, `${name} failed; see its retained log`)
   }
   return result.status
 }
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex")
-assert(
-  process.env.EFFECT_JOBS_ARCHIVE,
-  "EFFECT_JOBS_ARCHIVE must name the immutable qualified tarball"
-)
+assert(process.env.EFFECT_JOBS_ARCHIVE, "EFFECT_JOBS_ARCHIVE must name the immutable qualified tarball")
 const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE)
-copyFileSync(
-  join(root, "tests/qualification/Resource.mjs"),
-  join(consumer, "Resource.mjs")
-)
-copyFileSync(
-  join(root, "tests/qualification/Resource.d.mts"),
-  join(consumer, "Resource.d.mts")
-)
+copyFileSync(join(root, "tests/qualification/Resource.mjs"), join(consumer, "Resource.mjs"))
+copyFileSync(join(root, "tests/qualification/Resource.d.mts"), join(consumer, "Resource.d.mts"))
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 checkDevelopmentPin(manifest)
 writeFileSync(
@@ -92,20 +73,8 @@ writeFileSync(
   ) + "\n"
 )
 // npm uses its normal strict peer resolver. No force or legacy-peer-deps.
-run("npm-install", "npm", [
-  "install",
-  "--strict-peer-deps",
-  "--ignore-scripts",
-  "--no-audit",
-  "--no-fund"
-])
-run("npm-ci", "npm", [
-  "ci",
-  "--strict-peer-deps",
-  "--ignore-scripts",
-  "--no-audit",
-  "--no-fund"
-])
+run("npm-install", "npm", ["install", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"])
+run("npm-ci", "npm", ["ci", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"])
 run("npm-tree", "npm", ["ls", "--all"])
 const resolvedGraph = checkInstalledGraph(consumer, {
   "@effect/sql-pg": effectVersion,
@@ -131,21 +100,14 @@ const resolvedGraph = checkInstalledGraph(consumer, {
         }
       })()
     ) {
-      assert(
-        lstatSync(target).isSymbolicLink(),
-        "Never replace caller-owned fixture modules"
-      )
+      assert(lstatSync(target).isSymbolicLink(), "Never replace caller-owned fixture modules")
       unlinkSync(target)
     }
     symlinkSync(join(consumer, "node_modules", entry), target)
   }
 }
 
-for (const file of [
-  "NativeApplication.mts",
-  "NativeQualification.mts",
-  "NativeAmbient.mts"
-]) {
+for (const file of ["NativeApplication.mts", "NativeQualification.mts", "NativeAmbient.mts"]) {
   writeFileSync(
     join(consumer, file),
     readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8").replace(
@@ -192,23 +154,13 @@ writeFileSync(
 )
 run("consumer-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"])
 copyFileSync(join(consumer, "Resource.mjs"), join(consumer, "compiled/Resource.mjs"))
-writeFileSync(
-  join(consumer, "BundledDriverDeclarations.mts"),
-  'import "drizzle-orm/postgres/effect"\n'
-)
+writeFileSync(join(consumer, "BundledDriverDeclarations.mts"), 'import "drizzle-orm/postgres/effect"\n')
 // Audit the actual current declarations. Historical snapshot exceptions do not
 // transfer to a different release; retain A+B/runtime results independently.
 const upstreamExit = run(
   "foreign-declarations-current",
   "node",
-  [
-    "node_modules/typescript/bin/tsc",
-    "-p",
-    "tsconfig.json",
-    "--skipLibCheck",
-    "false",
-    "--noEmit"
-  ],
+  ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json", "--skipLibCheck", "false", "--noEmit"],
   consumer,
   {},
   true
@@ -218,8 +170,7 @@ const upstreamAudit = {
   status: upstreamExit === 0 ? "PASS" : "FAIL",
   exitCode: upstreamExit,
   blocking: upstreamExit !== 0,
-  policy:
-    "A nonzero full declaration audit blocks release independently of runtime checks.",
+  policy: "A nonzero full declaration audit blocks release independently of runtime checks.",
   scope: "Current packed native consumer with skipLibCheck:false",
   drizzle: drizzleVersion,
   logSha256: sha256(join(consumer, "foreign-declarations-current.log"))
@@ -243,13 +194,7 @@ assert.equal(
   run(
     "negative-contracts",
     "node",
-    [
-      "node_modules/typescript/bin/tsc",
-      "-p",
-      "tsconfig.negative.json",
-      "--pretty",
-      "false"
-    ],
+    ["node_modules/typescript/bin/tsc", "-p", "tsconfig.negative.json", "--pretty", "false"],
     consumer,
     {},
     true
@@ -315,8 +260,7 @@ const receipt = {
     line: Number(match[1]),
     code: match[2]
   })),
-  declarationSetting:
-    "skipLibCheck:true; upstream full declaration check separately recorded",
+  declarationSetting: "skipLibCheck:true; upstream full declaration check separately recorded",
   publicExportCount: Object.keys(manifest.exports).length,
   receipts
 }

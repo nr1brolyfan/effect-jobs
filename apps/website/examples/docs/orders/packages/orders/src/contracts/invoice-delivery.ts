@@ -21,7 +21,4 @@ export class InvoiceDeliveryJobs extends Context.Service<
   InvoiceDeliveryJobs,
   Effect.Success<typeof invoiceDeliveryJobs>
 >()("orders/InvoiceDeliveryJobs") {}
-export const InvoiceDeliveryJobsLayer = Layer.effect(
-  InvoiceDeliveryJobs,
-  invoiceDeliveryJobs
-)
+export const InvoiceDeliveryJobsLayer = Layer.effect(InvoiceDeliveryJobs, invoiceDeliveryJobs)

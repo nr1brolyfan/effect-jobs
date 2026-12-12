@@ -12,10 +12,7 @@ test("the fixture owns async listener rejection and reports it after closing", a
     response.end("fixture body")
   })
   try {
-    await assert.rejects(
-      fetch(`${server.origin}/broken`, { signal: AbortSignal.timeout(1_000) }),
-      TypeError
-    )
+    await assert.rejects(fetch(`${server.origin}/broken`, { signal: AbortSignal.timeout(1_000) }), TypeError)
     const healthy = await fetch(server.origin)
     assert.equal(await healthy.text(), "fixture body")
   } finally {

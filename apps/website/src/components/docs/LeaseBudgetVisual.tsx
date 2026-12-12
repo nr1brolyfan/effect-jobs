@@ -43,9 +43,7 @@ export default function LeaseBudgetVisual() {
             step={100}
             value={values[name]}
             format={ms}
-            onChange={(value) =>
-              setValues((previous) => ({ ...previous, [name]: value }))
-            }
+            onChange={(value) => setValues((previous) => ({ ...previous, [name]: value }))}
           />
         ))}
       </div>
@@ -73,9 +71,7 @@ export default function LeaseBudgetVisual() {
             </div>
             <div>
               <dt>Handler admission</dt>
-              <dd data-tone={usable ? "green" : "amber"}>
-                {usable ? "Can start" : "Don't start"}
-              </dd>
+              <dd data-tone={usable ? "green" : "amber"}>{usable ? "Can start" : "Don't start"}</dd>
             </div>
           </dl>
         </LabNode>

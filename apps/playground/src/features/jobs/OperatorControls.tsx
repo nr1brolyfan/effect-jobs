@@ -1,13 +1,13 @@
-import { useFormAtom } from "./FormAtoms.js"
-import { useEffect, useRef } from "react"
-import * as stylex from "@stylexjs/stylex"
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import type { JobOperatorAction } from "@effect-jobs/playground-contracts/Operators"
 import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import * as stylex from "@stylexjs/stylex"
+import { useEffect, useRef } from "react"
 import { Button } from "../../ui/Primitives.js"
-import type { Runtime } from "./Runtime.js"
-import * as Eligibility from "./OperatorEligibility.js"
+import { useFormAtom } from "./FormAtoms.js"
 import { styles } from "./OperatorControls.stylex.js"
+import * as Eligibility from "./OperatorEligibility.js"
+import type { Runtime } from "./Runtime.js"
 
 const labels = {
   "retry-now": "Retry now",
@@ -65,9 +65,7 @@ export const OperatorControls = (props: {
       dismiss()
       return
     }
-    void props.runtime.run(
-      props.runtime.operate(action, crypto.randomUUID(), action === "redrive")
-    )
+    void props.runtime.run(props.runtime.operate(action, crypto.randomUUID(), action === "redrive"))
     dismiss()
   }
   if (!available.retryNow.enabled && !available.cancel.enabled) {
@@ -127,9 +125,7 @@ export const OperatorControls = (props: {
             Keep current job
           </Button>
           <Button disabled={props.blocked} onClick={confirm}>
-            {action === "redrive"
-              ? "Confirm possible duplicate effects"
-              : "Confirm action"}
+            {action === "redrive" ? "Confirm possible duplicate effects" : "Confirm action"}
           </Button>
         </div>
       </dialog>

@@ -1,36 +1,24 @@
+import { createHash } from "node:crypto"
 /* oxlint-disable effecttsgo/any-unknown-in-error-context, effecttsgo/unstable-api-usage -- Standalone JS load tooling uses the pinned native PgClient; exercised against disposable PostgreSQL. */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
-import { createHash } from "node:crypto"
 import { join } from "node:path"
 import { performance } from "node:perf_hooks"
 import { setTimeout as delay } from "node:timers/promises"
-import pg from "pg"
-import {
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  ManagedRuntime,
-  Redacted,
-  References
-} from "effect"
 import * as PgClient from "@effect/sql-pg/PgClient"
-import * as Policy from "effect-jobs/JobPolicy"
-import * as Worker from "effect-jobs/JobWorker"
+import { Duration, Effect, Exit, Layer, ManagedRuntime, Redacted, References } from "effect"
 import * as Group from "effect-jobs/JobGroup"
+import * as Policy from "effect-jobs/JobPolicy"
 import * as Storage from "effect-jobs/JobStorage"
-import * as Definitions from "./Definitions.mjs"
+import * as Worker from "effect-jobs/JobWorker"
 import * as Jobs from "effect-jobs/PostgreSqlJobs"
 import * as Native from "effect-jobs/PostgreSqlNative"
 import * as Tables from "effect-jobs/PostgreSqlSchema"
 import { PostgreSqlApplication } from "effect-jobs/PostgreSqlTransaction"
+import pg from "pg"
+import * as Definitions from "./Definitions.mjs"
 import { Measurements, nextArrival, rates, healthChecks } from "./Support.mjs"
 
-const {
-  options,
-  directory,
-  connection: target
-} = JSON.parse(readFileSync(process.argv[2], "utf8"))
+const { options, directory, connection: target } = JSON.parse(readFileSync(process.argv[2], "utf8"))
 // Explicit credentials/host/port/database: never select a target from environment variables.
 const connection = {
   ...target,
@@ -79,9 +67,7 @@ const guard = async (body) => {
   }
 }
 const run = (effect) =>
-  runtime.runPromise(
-    effect.pipe(Effect.provideService(References.MinimumLogLevel, "None"))
-  )
+  runtime.runPromise(effect.pipe(Effect.provideService(References.MinimumLogLevel, "None")))
 const confirmed = new WeakSet()
 const measured = (name, effect, request) =>
   Effect.suspend(() => {
@@ -89,25 +75,16 @@ const measured = (name, effect, request) =>
     return effect.pipe(
       Effect.onExit((exit) =>
         Effect.sync(() => {
-          const outcome = Exit.isSuccess(exit)
-            ? (exit.value?._tag ?? "Success")
-            : "Failure"
+          const outcome = Exit.isSuccess(exit) ? (exit.value?._tag ?? "Success") : "Failure"
           count(`${name}.${outcome}`)
           record(`${name}.${outcome}`, performance.now() - started)
           if (Exit.isSuccess(exit) && typeof exit.value === "number") {
             count(`${name}.rows`, exit.value)
           }
-          if (
-            request?.finalization._tag === "Complete" &&
-            outcome === "Applied" &&
-            !confirmed.has(request)
-          ) {
+          if (request?.finalization._tag === "Complete" && outcome === "Applied" && !confirmed.has(request)) {
             confirmed.add(request)
             count("completed.Applied")
-            record(
-              "completed.sinceEligible",
-              Math.max(0, Date.now() - request.before.availableAt)
-            )
+            record("completed.sinceEligible", Math.max(0, Date.now() - request.before.availableAt))
           }
         })
       )
@@ -155,15 +132,11 @@ try {
       }
     })
   )
-  const settings =
-    await observer.query(`SELECT name,setting,unit FROM pg_settings WHERE name IN
+  const settings = await observer.query(`SELECT name,setting,unit FROM pg_settings WHERE name IN
     ('server_version','shared_buffers','max_connections','autovacuum','autovacuum_naptime',
      'autovacuum_vacuum_scale_factor','autovacuum_vacuum_threshold','autovacuum_vacuum_cost_limit',
      'autovacuum_vacuum_cost_delay','fsync','synchronous_commit') ORDER BY name`)
-  writeFileSync(
-    join(directory, "postgres-settings.json"),
-    JSON.stringify(settings.rows, null, 2)
-  )
+  writeFileSync(join(directory, "postgres-settings.json"), JSON.stringify(settings.rows, null, 2))
   stage = "composition"
   const client = await run(PgClient.PgClient)
   const native = Native.make({ client, operationTimeout: Duration.millis(5000) })
@@ -175,12 +148,7 @@ try {
   await run(jobs.ready)
   const setup = await run(Definitions.make(options))
   const { queues, routes, group, catalog, producers, churnPolicy } = setup
-  const enqueue = (
-    sequence,
-    policy,
-    data = "x".repeat(options.payloadBytes),
-    operation = "soak.load"
-  ) => {
+  const enqueue = (sequence, policy, data = "x".repeat(options.payloadBytes), operation = "soak.load") => {
     const index = sequence % routes.length
     return jobs.withTransaction((tx) =>
       producers[operation][index].enqueueInTransaction(tx, {
@@ -244,9 +212,7 @@ try {
           queues: queues.map((queue) => ({ queue, concurrency: options.concurrency }))
         }).pipe(
           Layer.provide(handlers),
-          Layer.provide(
-            Storage.layer({ store, operationResponseBudget: Duration.millis(1000) })
-          )
+          Layer.provide(Storage.layer({ store, operationResponseBudget: Duration.millis(1000) }))
         )
       )
     )
@@ -325,10 +291,7 @@ try {
           await run(
             measured(
               "enqueue",
-              enqueue(
-                sequence,
-                sequence % options.churnEvery === 0 ? churnPolicy : Policy.defaultPolicy
-              )
+              enqueue(sequence, sequence % options.churnEvery === 0 ? churnPolicy : Policy.defaultPolicy)
             )
           )
         }
@@ -341,10 +304,9 @@ try {
         guard(async () => {
           while (running) {
             const result = await worker.runPromise(
-              measured(
-                "drain",
-                Worker.drain(queue, { maxJobs: 20, recoveryLimit: 20 })
-              ).pipe(Effect.provideService(References.MinimumLogLevel, "None"))
+              measured("drain", Worker.drain(queue, { maxJobs: 20, recoveryLimit: 20 })).pipe(
+                Effect.provideService(References.MinimumLogLevel, "None")
+              )
             )
             if (result._tag !== "MoreWork") {
               await delay(20)
@@ -390,8 +352,7 @@ try {
     ).rows[0].count
     if (
       outstanding === 0 &&
-      (totals.counters["enqueue.Inserted"] ?? 0) ===
-        (totals.counters["producer.offered"] ?? 0)
+      (totals.counters["enqueue.Inserted"] ?? 0) === (totals.counters["producer.offered"] ?? 0)
     ) {
       break
     }
@@ -407,9 +368,7 @@ try {
     )
   ).rows
   const history = (
-    await observer.query(
-      "SELECT count(*)::integer AS count FROM soak.jobs WHERE operation='soak.history'"
-    )
+    await observer.query("SELECT count(*)::integer AS count FROM soak.jobs WHERE operation='soak.history'")
   ).rows[0].count
   const orphanPayloads = (
     await observer.query(
@@ -446,18 +405,13 @@ try {
       2
     )
   )
-  console.log(
-    JSON.stringify({ directory, healthy, checks, offeredLoad: rates(before, after) })
-  )
+  console.log(JSON.stringify({ directory, healthy, checks, offeredLoad: rates(before, after) }))
   if (!healthy) {
     process.exitCode = 1
   }
 } catch {
   stop()
-  writeFileSync(
-    join(directory, "failure.json"),
-    JSON.stringify({ status: "incomplete", stage })
-  )
+  writeFileSync(join(directory, "failure.json"), JSON.stringify({ status: "incomplete", stage }))
   console.error(`Workload incomplete during ${stage}; raw provider errors omitted`)
   process.exitCode = 1
 } finally {

@@ -1,22 +1,22 @@
-// @effect-diagnostics unstableApiUsage:off
-// Real Effect, Alchemy socket/attachment adapters and DurableWake; unit
-// boundaries for platform dispatch, storage and PostgreSQL.
-import type { SqlClient as SqlClientType } from "effect/sql/SqlClient"
-import type { Application as ApplicationType } from "../../src/server/Services.js"
-import { onTestFinished, vi } from "vitest"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { fromDurableObjectState } from "@alchemy.run/cloudflare/Workers/DurableObjectState"
 import { fromWebSocket } from "@alchemy.run/cloudflare/Workers/WebSocket"
 import type * as Workers from "@cloudflare/workers-types"
-import { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import type { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import type { CallbackFactory } from "alchemy/Callback"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import { Clock, ConfigProvider, Effect, Exit, Logger, Scope } from "effect"
 import * as HttpRequest from "effect/http/HttpServerRequest"
 import * as HttpResponse from "effect/http/HttpServerResponse"
+// @effect-diagnostics unstableApiUsage:off
+// Real Effect, Alchemy socket/attachment adapters and DurableWake; unit
+// boundaries for platform dispatch, storage and PostgreSQL.
+import type { SqlClient as SqlClientType } from "effect/sql/SqlClient"
 import { TestClock } from "effect/testing"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import type { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { onTestFinished, vi } from "vitest"
 import * as Live from "../../src/live/SandboxLive.js"
+import type { Application as ApplicationType } from "../../src/server/Services.js"
 
 const controls = vi.hoisted(() => ({
   current: true,
@@ -63,17 +63,12 @@ vi.mock("../../src/execution/Event.js", async () => {
                 // A missing demo row is the real readyCurrent/Manager unavailable path.
                 return []
               }
-              if (
-                !statement.startsWith("SELECT sandbox_id") ||
-                !statement.includes("generation=$2")
-              ) {
+              if (!statement.startsWith("SELECT sandbox_id") || !statement.includes("generation=$2")) {
                 throw new Error("unexpected SQL statement")
               }
               controls.checks++
               yield* controls.recheck ?? Effect.void
-              return controls.current
-                ? [{ sandbox_id: Fixtures.sandbox.ref.sandboxId }]
-                : []
+              return controls.current ? [{ sandbox_id: Fixtures.sandbox.ref.sandboxId }] : []
             })
         }
         throw new Error("unexpected SQL operation")
@@ -86,9 +81,7 @@ vi.mock("../../src/execution/Event.js", async () => {
     Layer.succeed(LocalPrivate, true),
     Layer.succeed(SqlClient, sql),
     Layer.mock(Application, {
-      repairs: Effect.runSync(
-        Effect.service(Repairs).pipe(Effect.provide(Layer.mock(Repairs, {})))
-      ),
+      repairs: Effect.runSync(Effect.service(Repairs).pipe(Effect.provide(Layer.mock(Repairs, {})))),
       authenticate: () =>
         Effect.gen(function* () {
           controls.authorizations++
@@ -120,9 +113,7 @@ export const setupLive = async (options: {
 }) => {
   const scope = Scope.makeUnsafe()
   onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)))
-  const clock = await Effect.runPromise(
-    Effect.provideService(TestClock.make(), Scope.Scope, scope)
-  )
+  const clock = await Effect.runPromise(Effect.provideService(TestClock.make(), Scope.Scope, scope))
   await Effect.runPromise(clock.setTime(options.now))
   controls.current = options.current ?? true
   controls.expiresAt = options.expiresAt ?? options.now + 60000
@@ -156,10 +147,7 @@ export const setupLive = async (options: {
     },
     close: (code?: number) => {
       closeCalls.push(code)
-      if (
-        code !== undefined &&
-        (code < 1000 || code >= 5000 || [1004, 1005, 1006, 1015].includes(code))
-      ) {
+      if (code !== undefined && (code < 1000 || code >= 5000 || [1004, 1005, 1006, 1015].includes(code))) {
         throw new DOMException("invalid close code", "InvalidAccessError")
       }
       if (rawSocket.readyState === 3 || (rawSocket.readyState === 2 && !awaitingReply)) {
@@ -224,9 +212,7 @@ export const setupLive = async (options: {
   const makeCallback: CallbackFactory = (_name, handler) =>
     Effect.gen(function* () {
       const context =
-        yield* Effect.context<
-          Exclude<Effect.Services<ReturnType<typeof handler>>, Scope.Scope>
-        >()
+        yield* Effect.context<Exclude<Effect.Services<ReturnType<typeof handler>>, Scope.Scope>>()
       callback = handler(null as never).pipe(
         Effect.scoped,
         Effect.provide(context),
@@ -273,18 +259,14 @@ export const setupLive = async (options: {
     FINGERPRINT_KEY: "b".repeat(64),
     CURSOR_KEY: "c".repeat(64)
   })
-  const withKernel = <A, E>(
-    effect: Effect.Effect<A, E, RuntimeContext | Cloudflare.DurableObjectState>
-  ) =>
+  const withKernel = <A, E>(effect: Effect.Effect<A, E, RuntimeContext | Cloudflare.DurableObjectState>) =>
     effect.pipe(
       Effect.provideService(RuntimeContext, runtime),
       Effect.provideService(Cloudflare.DurableObjectState, state),
       Effect.provideService(Clock.Clock, clock),
       Effect.provide(Logger.layer([Logger.make((entry) => warnings.push(entry.message))]))
     )
-  const run = async <A, E>(
-    effect: Effect.Effect<A, E, RuntimeContext | Cloudflare.DurableObjectState>
-  ) => {
+  const run = async <A, E>(effect: Effect.Effect<A, E, RuntimeContext | Cloudflare.DurableObjectState>) => {
     await waitForGate()
     return Effect.runPromise(withKernel(effect))
   }
@@ -320,11 +302,7 @@ export const setupLive = async (options: {
     fetch: (request: Request) =>
       run(
         Effect.exit(
-          Effect.provideService(
-            object.fetch,
-            HttpRequest.HttpServerRequest,
-            HttpRequest.fromWeb(request)
-          )
+          Effect.provideService(object.fetch, HttpRequest.HttpServerRequest, HttpRequest.fromWeb(request))
         )
       ),
     advance: (millis: number) => Effect.runPromise(clock.adjust(millis)),

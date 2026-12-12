@@ -1,7 +1,7 @@
-import { build } from "vite"
 import { createHash } from "node:crypto"
 import { readFile, mkdir, writeFile } from "node:fs/promises"
 import { resolve, basename } from "node:path"
+import { build } from "vite"
 
 const playground = resolve(import.meta.dirname, "../..")
 
@@ -18,12 +18,9 @@ export const buildFixture = async (entry: string, directory: string) => {
         name: "fixture-workspace-dependencies",
         resolveId(id) {
           if (
-            [
-              "@effect/atom-react",
-              "@base-ui/react",
-              "@effect-jobs/playground-contracts",
-              "effect-jobs"
-            ].some((name) => id === name || id.startsWith(name + "/"))
+            ["@effect/atom-react", "@base-ui/react", "@effect-jobs/playground-contracts", "effect-jobs"].some(
+              (name) => id === name || id.startsWith(name + "/")
+            )
           ) {
             return this.resolve(id, resolve(playground, "src/Client.ts"), {
               skipSelf: true

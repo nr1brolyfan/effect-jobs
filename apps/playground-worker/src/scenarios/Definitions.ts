@@ -1,14 +1,14 @@
+import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
+import { Payload } from "@effect-jobs/playground-contracts/ScenarioPayloads"
+import * as Fixture from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
 import { Context, Effect, Layer, Schema } from "effect"
 import * as Job from "effect-jobs/Job"
 import * as JobGroup from "effect-jobs/JobGroup"
+import * as JobPayload from "effect-jobs/JobPayload"
 import type { JobPolicy } from "effect-jobs/JobPolicy"
 import { defaultPolicy } from "effect-jobs/JobPolicy"
 import * as JobProducer from "effect-jobs/JobProducer"
 import * as JobQueue from "effect-jobs/JobQueue"
-import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
-import { Payload } from "@effect-jobs/playground-contracts/ScenarioPayloads"
-import * as Fixture from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
-import * as JobPayload from "effect-jobs/JobPayload"
 import { EncryptedDocument } from "./PrivateDocument.js"
 export {
   Workload,
@@ -162,8 +162,6 @@ export const make = Effect.gen(function* () {
 export type Setup = Effect.Success<typeof make>
 export type ExportPayload = Setup["ExportPayload"]["Type"]
 export type SyntheticExportPayload = Setup["SyntheticExportPayload"]["Type"]
-export class Definitions extends Context.Service<Definitions, Setup>()(
-  "playground/Definitions"
-) {}
+export class Definitions extends Context.Service<Definitions, Setup>()("playground/Definitions") {}
 // Reuse this reference in the application's single memoized graph.
 export const layer = Layer.effect(Definitions, make)

@@ -1,42 +1,29 @@
-import { readQualificationResource } from "../Resource.mjs"
 // Native low-level SQL APIs are pinned by the installed consumer runner.
 // @effect-diagnostics unstableApiUsage:off
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
 import { randomBytes } from "node:crypto"
-import { Pool } from "pg"
-import type { PoolConfig } from "pg"
-import type { Handle } from "./NativeApplication.mjs"
-import type { PostgreSqlError } from "effect-jobs/PostgreSqlTransaction"
-import type { EnqueueResult } from "effect-jobs/JobContract"
-import type { JobEnqueueError } from "effect-jobs/JobTransaction"
-import {
-  Duration,
-  Cause,
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Redacted,
-  Schema
-} from "effect"
+import { readFileSync, writeFileSync } from "node:fs"
 import * as PgClient from "@effect/sql-pg/PgClient"
+import { eq } from "drizzle-orm"
 import * as Drizzle from "drizzle-orm/effect-postgres"
 import { pgSchema, text } from "drizzle-orm/pg-core"
-import { eq } from "drizzle-orm"
-import * as Tables from "effect-jobs/PostgreSqlSchema"
+import { Duration, Cause, Context, Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect"
+import * as Job from "effect-jobs/Job"
+import type { EnqueueResult } from "effect-jobs/JobContract"
+import { encodeJobPayload } from "effect-jobs/JobPayloadCodec"
+import * as Policy from "effect-jobs/JobPolicy"
+import * as Producer from "effect-jobs/JobProducer"
+import * as Queue from "effect-jobs/JobQueue"
+import type { JobEnqueueError } from "effect-jobs/JobTransaction"
 import { makeJobTables } from "effect-jobs/PostgreSqlDrizzleSchema"
 import * as Jobs from "effect-jobs/PostgreSqlJobs"
-import {
-  PostgreSqlApplication,
-  PostgreSqlInvalidHandle
-} from "effect-jobs/PostgreSqlTransaction"
-import * as Job from "effect-jobs/Job"
-import * as Queue from "effect-jobs/JobQueue"
-import * as Producer from "effect-jobs/JobProducer"
-import * as Policy from "effect-jobs/JobPolicy"
-import { encodeJobPayload } from "effect-jobs/JobPayloadCodec"
+import * as Tables from "effect-jobs/PostgreSqlSchema"
+import type { PostgreSqlError } from "effect-jobs/PostgreSqlTransaction"
+import { PostgreSqlApplication, PostgreSqlInvalidHandle } from "effect-jobs/PostgreSqlTransaction"
+import { Pool } from "pg"
+import type { PoolConfig } from "pg"
+import { readQualificationResource } from "../Resource.mjs"
+import type { Handle } from "./NativeApplication.mjs"
 import * as Application from "./NativeApplication.mjs"
 
 type NativeDb = Effect.Success<ReturnType<typeof Drizzle.makeWithDefaults>>
@@ -112,10 +99,7 @@ const check = <A, E, R>(name: string, effect: Effect.Effect<A, E, R>) =>
     passed.push(name)
   })
 try {
-  assert.match(
-    (await admin.query("SHOW server_version")).rows[0].server_version,
-    /^16\.15(?:\s|$)/
-  )
+  assert.match((await admin.query("SHOW server_version")).rows[0].server_version, /^16\.15(?:\s|$)/)
   const secret = randomBytes(24).toString("hex")
   await admin.query(
     `CREATE ROLE ${role} LOGIN PASSWORD '${secret}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`
@@ -166,9 +150,7 @@ try {
             )
           const run = (id: string) =>
             application.sanitizeControls(
-              client.withTransaction(
-                application.register((handle) => writes(id, db, handle))
-              )
+              client.withTransaction(application.register((handle) => writes(id, db, handle)))
             )
           yield* check(
             "native schema/query/transaction atomic commit",
@@ -176,18 +158,13 @@ try {
               const result = yield* run("commit")
               assert.equal(result._tag, "Inserted")
               assert.deepEqual(yield* Effect.promise(() => count("commit")), all)
-              const selected = yield* db
-                .select()
-                .from(tables.jobs)
-                .where(eq(tables.jobs.id, result.jobId))
+              const selected = yield* db.select().from(tables.jobs).where(eq(tables.jobs.id, result.jobId))
               const row = selected[0]!
               assert.equal(row.availableAt > 0, true)
               const attempts: number = row.policy.maxAttempts
               assert.equal(attempts, policy.maxFinalizedAttempts)
               assert.equal(Object.hasOwn(row.policy, "maxFinalizedAttempts"), false)
-              const decoded = yield* Schema.decodeUnknownEffect(
-                Policy.PersistedJobPolicy
-              )(row.policy)
+              const decoded = yield* Schema.decodeUnknownEffect(Policy.PersistedJobPolicy)(row.policy)
               assert.deepEqual(decoded, policy)
               const artifacts = yield* db
                 .select()
@@ -222,13 +199,11 @@ try {
                         Effect.gen(function* () {
                           invocations++
                           yield* db.insert(domain).values({ id: "caught-conflict" })
-                          yield* producer
-                            .enqueueInTransaction(jobsTx, input("commit", "changed"))
-                            .pipe(
-                              Effect.catchTags({
-                                JobIntegrityConflict: () => Effect.void
-                              })
-                            )
+                          yield* producer.enqueueInTransaction(jobsTx, input("commit", "changed")).pipe(
+                            Effect.catchTags({
+                              JobIntegrityConflict: () => Effect.void
+                            })
+                          )
                         })
                       )
                     )
@@ -238,22 +213,15 @@ try {
               assert(Exit.isFailure(exit))
               assert.equal(invocations, 1)
               assert(
-                exit.cause.reasons.every(
-                  (r) => Cause.isFailReason(r) && r.error._tag === "PostgreSqlFailure"
-                )
+                exit.cause.reasons.every((r) => Cause.isFailReason(r) && r.error._tag === "PostgreSqlFailure")
               )
-              assert.deepEqual(
-                yield* Effect.promise(() => count("caught-conflict")),
-                none
-              )
+              assert.deepEqual(yield* Effect.promise(() => count("caught-conflict")), none)
             })
           )
           yield* check(
             "caller Context requirement survives joined callback",
             Effect.gen(function* () {
-              const Caller = Context.Service<{ readonly value: string }>(
-                "drizzle-native/Caller"
-              )
+              const Caller = Context.Service<{ readonly value: string }>("drizzle-native/Caller")
               const result = yield* jobs
                 .withTransaction(() =>
                   Effect.gen(function* () {
@@ -274,10 +242,7 @@ try {
                 .update(tables.payloads)
                 .set({ payload: raw, projection: raw })
                 .where(eq(tables.payloads.jobId, id))
-              const selected = yield* db
-                .select()
-                .from(tables.payloads)
-                .where(eq(tables.payloads.jobId, id))
+              const selected = yield* db.select().from(tables.payloads).where(eq(tables.payloads.jobId, id))
               assert.deepEqual(selected[0]!.payload, raw)
               assert.deepEqual(selected[0]!.projection, raw)
               yield* db
@@ -314,9 +279,7 @@ try {
                     Effect.gen(function* () {
                       const query = yield* application.validate(handle)
                       const a = yield* query.query("SELECT pg_backend_pid() AS pid")
-                      const b = yield* client.unsafe<{ pid: number }>(
-                        "SELECT pg_backend_pid() AS pid"
-                      )
+                      const b = yield* client.unsafe<{ pid: number }>("SELECT pg_backend_pid() AS pid")
                       stage = "same physical PID"
                       assert.equal(a[0]!.pid, b[0]!.pid)
                       const before = application.controls.length
@@ -325,10 +288,7 @@ try {
                       )
                       stage = "join has zero controls"
                       assert.equal(application.controls.length, before)
-                      assert.deepEqual(
-                        yield* Effect.promise(() => count("provisional")),
-                        none
-                      )
+                      assert.deepEqual(yield* Effect.promise(() => count("provisional")), none)
                       return yield* Effect.fail(rejection)
                     })
                   )
@@ -336,9 +296,7 @@ try {
               )
               assert(
                 Exit.isFailure(exit) &&
-                  exit.cause.reasons.some(
-                    (r) => Cause.isFailReason(r) && r.error === rejection
-                  )
+                  exit.cause.reasons.some((r) => Cause.isFailReason(r) && r.error === rejection)
               )
               stage = "observer provisional visibility"
               assert.deepEqual(yield* Effect.promise(() => count("provisional")), none)
@@ -351,11 +309,7 @@ try {
                 Effect.gen(function* () {
                   const before = application.controls.length
                   yield* client.withTransaction(Effect.void)
-                  assert(
-                    application.controls
-                      .slice(before)
-                      .some((s) => s.startsWith("SAVEPOINT"))
-                  )
+                  assert(application.controls.slice(before).some((s) => s.startsWith("SAVEPOINT")))
                 })
               )
             )
@@ -369,32 +323,18 @@ try {
                 application.register((handle) =>
                   Effect.gen(function* () {
                     saved = handle
+                    assert.equal(reasonOf(yield* Effect.flip(foreign.validate(handle))), "foreign-source")
+                    assert.equal(reasonOf(yield* Effect.flip(application.validate(db))), "unqualified-handle")
                     assert.equal(
-                      reasonOf(yield* Effect.flip(foreign.validate(handle))),
-                      "foreign-source"
-                    )
-                    assert.equal(
-                      reasonOf(yield* Effect.flip(application.validate(db))),
-                      "unqualified-handle"
-                    )
-                    assert.equal(
-                      reasonOf(
-                        yield* Effect.flip(
-                          application.ownedTransaction(() => Effect.void)
-                        )
-                      ),
+                      reasonOf(yield* Effect.flip(application.ownedTransaction(() => Effect.void))),
                       "active-transaction"
                     )
                   })
                 )
               )
-              assert.equal(
-                reasonOf(yield* Effect.flip(application.validate(saved))),
-                "inactive-handle"
-              )
+              assert.equal(reasonOf(yield* Effect.flip(application.validate(saved))), "inactive-handle")
               assert(
-                (yield* Effect.flip(application.validate({ query() {} }))) instanceof
-                  PostgreSqlInvalidHandle
+                (yield* Effect.flip(application.validate({ query() {} }))) instanceof PostgreSqlInvalidHandle
               )
             })
           )
@@ -402,15 +342,10 @@ try {
             yield* check(
               `capability invalidation ${channel}`,
               Effect.gen(function* () {
-                let escaped:
-                  | Effect.Effect<EnqueueResult, JobEnqueueError | PostgreSqlError>
-                  | undefined
+                let escaped: Effect.Effect<EnqueueResult, JobEnqueueError | PostgreSqlError> | undefined
                 const body = jobs.withTransaction((tx) =>
                   Effect.gen(function* () {
-                    escaped = producer.enqueueInTransaction(
-                      tx,
-                      input(`escaped-${channel}`)
-                    )
+                    escaped = producer.enqueueInTransaction(tx, input(`escaped-${channel}`))
                     if (channel === "failure") {
                       return yield* Effect.fail("caller-error")
                     }
@@ -428,19 +363,11 @@ try {
                 }
                 if (channel === "failure") {
                   assert(Exit.isFailure(exit))
-                  assert(
-                    exit.cause.reasons.some(
-                      (r) => Cause.isFailReason(r) && r.error === "caller-error"
-                    )
-                  )
+                  assert(exit.cause.reasons.some((r) => Cause.isFailReason(r) && r.error === "caller-error"))
                 }
                 if (channel === "defect") {
                   assert(Exit.isFailure(exit))
-                  assert(
-                    exit.cause.reasons.some(
-                      (r) => Cause.isDieReason(r) && r.defect === "caller-defect"
-                    )
-                  )
+                  assert(exit.cause.reasons.some((r) => Cause.isDieReason(r) && r.defect === "caller-defect"))
                 }
                 if (channel === "interruption") {
                   assert(Exit.isFailure(exit))
@@ -520,23 +447,17 @@ try {
   const evidence = {
     runtime: process.versions.bun === undefined ? "node" : "bun",
     runtimeVersion: process.versions.bun ?? process.version,
-    drizzle: JSON.parse(
-      readFileSync(new URL("./package.json", import.meta.resolve("drizzle-orm")), "utf8")
-    ).version,
+    drizzle: JSON.parse(readFileSync(new URL("./package.json", import.meta.resolve("drizzle-orm")), "utf8"))
+      .version,
     nativeDriver: `@effect/sql-pg@${JSON.parse(readFileSync(new URL(import.meta.resolve("@effect/sql-pg/package.json")), "utf8")).version}`,
-    effect: JSON.parse(
-      readFileSync(new URL(import.meta.resolve("effect/package.json")), "utf8")
-    ).version,
+    effect: JSON.parse(readFileSync(new URL(import.meta.resolve("effect/package.json")), "utf8")).version,
     passed,
     stage,
     cleanup,
     success: !process.exitCode
   }
   if (process.env.NATIVE_EVIDENCE_FILE) {
-    writeFileSync(
-      process.env.NATIVE_EVIDENCE_FILE,
-      JSON.stringify(evidence, null, 2) + "\n"
-    )
+    writeFileSync(process.env.NATIVE_EVIDENCE_FILE, JSON.stringify(evidence, null, 2) + "\n")
   }
   console.log(JSON.stringify(evidence))
 }

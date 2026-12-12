@@ -12,9 +12,7 @@ export const ScenarioId = Schema.Literals([
   "unknown-outcome",
   "deduplication"
 ])
-export const RequestId = Schema.String.pipe(
-  Schema.check(Schema.isMinLength(1), Schema.isMaxLength(128))
-)
+export const RequestId = Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(128)))
 export type ScenarioCommand = typeof ScenarioCommand.Type
 export const ScenarioCommand = Schema.Struct({
   sandbox: SandboxRef,
@@ -28,9 +26,7 @@ export const ScenarioResult = Schema.Union([
   Schema.TaggedStruct("Committed", {
     sandbox: SandboxRef,
     requestId: RequestId,
-    jobIds: Schema.Array(JobId).pipe(
-      Schema.check(Schema.isMinLength(1), Schema.isMaxLength(10))
-    )
+    jobIds: Schema.Array(JobId).pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(10)))
   }),
   Schema.TaggedStruct("OutcomeUnknown", { sandbox: SandboxRef, requestId: RequestId })
 ])

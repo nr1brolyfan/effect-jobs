@@ -1,3 +1,4 @@
+import assert from "node:assert/strict"
 // @effect-diagnostics unstableApiUsage:off
 import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnvironment"
 import { CloudflareApiLive } from "@alchemy.run/cloudflare/Providers"
@@ -5,7 +6,6 @@ import { AuthProvidersLive } from "alchemy/Auth/Registry"
 import { PlatformServices } from "alchemy/Util/PlatformServices"
 import { Effect, Redacted } from "effect"
 import { FetchHttpClient } from "effect/http"
-import assert from "node:assert/strict"
 import * as Target from "./Target.ts"
 
 // Keep the full REST envelopes in memory: projecting events to display lines
@@ -67,11 +67,7 @@ export async function connect(stage) {
       assert.equal(info.page, page)
       assert.equal(info.count, data.result.length)
       for (const namespace of data.result) {
-        if (
-          namespace.script === probe ||
-          namespace.script === docs ||
-          ownedNamespaces.has(namespace.id)
-        ) {
+        if (namespace.script === probe || namespace.script === docs || ownedNamespaces.has(namespace.id)) {
           assert.ok(namespace.id)
           ownedNamespaces.add(namespace.id)
           namespaces.push(namespace)
@@ -94,9 +90,7 @@ export async function connect(stage) {
       timeframe: { from, to: Date.now() },
       limit,
       parameters: {
-        filters: [
-          { key: "$workers.scriptName", operation: "eq", type: "string", value: name }
-        ]
+        filters: [{ key: "$workers.scriptName", operation: "eq", type: "string", value: name }]
       }
     })
     const result = data.result.events
@@ -126,8 +120,7 @@ export async function connect(stage) {
       return (await api(`scripts?tags=${stage}:yes`)).result
     },
     async version(name) {
-      const { enabled, previews_enabled } = (await api(`scripts/${name}/subdomain`))
-        .result
+      const { enabled, previews_enabled } = (await api(`scripts/${name}/subdomain`)).result
       assert.equal(enabled, true)
       assert.equal(previews_enabled, false)
       const { deployments } = (await api(`scripts/${name}/deployments`)).result

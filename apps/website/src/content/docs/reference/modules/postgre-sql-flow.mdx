@@ -48,9 +48,7 @@ export declare const make: (options: Options) => Effect.Effect<
       ) => Effect.Effect<A, E, R>
     ) => Effect.Effect<
       A,
-      | E
-      | import("../JobContract.js").InvalidJobInput
-      | import("./PostgreSqlTransaction.js").PostgreSqlError,
+      E | import("../JobContract.js").InvalidJobInput | import("./PostgreSqlTransaction.js").PostgreSqlError,
       R
     >
     joinTransaction: <S extends Schema.Top, C extends ChildDefinitions, A, E, R>(
@@ -78,9 +76,7 @@ export declare const make: (options: Options) => Effect.Effect<
       ) => Effect.Effect<A, E, R>
     ) => Effect.Effect<
       A,
-      | E
-      | import("../JobContract.js").InvalidJobInput
-      | import("./PostgreSqlTransaction.js").PostgreSqlError,
+      E | import("../JobContract.js").InvalidJobInput | import("./PostgreSqlTransaction.js").PostgreSqlError,
       R
     >
     worker: (
@@ -110,8 +106,7 @@ export declare const make: (options: Options) => Effect.Effect<
               readonly claimed: number
               readonly recovered: number
             },
-          | import("../JobWorker.js").JobWorkerConfigurationError
-          | import("../JobWorker.js").JobWorkerNotReady,
+          import("../JobWorker.js").JobWorkerConfigurationError | import("../JobWorker.js").JobWorkerNotReady,
           never
         >
       }>,
@@ -145,8 +140,7 @@ export declare const make: (options: Options) => Effect.Effect<
       limit: number
     ) => Effect.Effect<
       number,
-      | import("../JobStore.js").JobStoreProtocolError
-      | import("./PostgreSqlTransaction.js").PostgreSqlError,
+      import("../JobStore.js").JobStoreProtocolError | import("./PostgreSqlTransaction.js").PostgreSqlError,
       never
     >
     cleanupFlows: (input: FlowCleanupLimits) => Effect.Effect<
@@ -154,8 +148,7 @@ export declare const make: (options: Options) => Effect.Effect<
         readonly rootsDeleted: number
         readonly membershipsDeleted: number
       },
-      | import("../JobStore.js").JobStoreProtocolError
-      | import("./PostgreSqlTransaction.js").PostgreSqlError,
+      import("../JobStore.js").JobStoreProtocolError | import("./PostgreSqlTransaction.js").PostgreSqlError,
       never
     >
   }>,

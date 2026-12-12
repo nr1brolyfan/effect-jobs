@@ -1,9 +1,7 @@
 import { Schema } from "effect"
 import { EpochMillis } from "effect-jobs/JobPolicy"
 
-const opaque = Schema.String.pipe(
-  Schema.check(Schema.isMinLength(1), Schema.isMaxLength(128))
-)
+const opaque = Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(128)))
 export type SandboxId = typeof SandboxId.Type
 export const SandboxId = opaque.pipe(Schema.brand("playground/SandboxId"))
 export const Generation = Schema.Int.pipe(

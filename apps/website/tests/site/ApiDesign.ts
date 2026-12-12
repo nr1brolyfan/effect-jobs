@@ -9,29 +9,22 @@ import { publicModules } from "../../../../scripts/SourceExports.mjs"
 
 const root = resolve(import.meta.dirname, "../../../..")
 const sourceRoot = resolve(process.env.API_DESIGN_SOURCE_ROOT ?? root)
-const pagePath = join(
-  root,
-  "apps/website/src/content/docs/concepts/api-design-decisions.mdx"
-)
+const pagePath = join(root, "apps/website/src/content/docs/concepts/api-design-decisions.mdx")
 const page = readFileSync(pagePath, "utf8")
 const snippets = [...page.matchAll(/```ts\n([\s\S]*?)\n```/g)].map((match) => match[1]!)
 assert.equal(snippets.length, 5, "All displayed TypeScript fragments must be checked")
 const assertYieldFormatting = (source: string) => {
   assert.doesNotMatch(source, /\byield\s+\*/, "Keep yield* together")
-  assert.doesNotMatch(
-    source,
-    /\byield\*[\t ]*\r?\n/,
-    "Keep the delegated expression on the same line"
-  )
+  assert.doesNotMatch(source, /\byield\*[\t ]*\r?\n/, "Keep the delegated expression on the same line")
 }
 for (const snippet of snippets) {
   assertYieldFormatting(snippet)
 }
-const formatted = execFileSync(
-  join(root, "node_modules/.bin/vp"),
-  ["fmt", "--stdin-filepath", pagePath],
-  { cwd: root, input: page, encoding: "utf8" }
-)
+const formatted = execFileSync(join(root, "node_modules/.bin/vp"), ["fmt", "--stdin-filepath", pagePath], {
+  cwd: root,
+  input: page,
+  encoding: "utf8"
+})
 assert.deepEqual(
   [...formatted.matchAll(/```ts\n([\s\S]*?)\n```/g)].map((match) => match[1]!),
   snippets,
@@ -99,12 +92,12 @@ try {
         typeRoots: [join(sourceRoot, "node_modules/@types")],
         paths: {
           ...Object.fromEntries(
-            publicModules(
-              JSON.parse(readFileSync(join(sourceRoot, "package.json"), "utf8"))
-            ).map((module) => [
-              module.subpath === "." ? "effect-jobs" : `effect-jobs/${module.name}`,
-              [join(sourceRoot, module.source)]
-            ])
+            publicModules(JSON.parse(readFileSync(join(sourceRoot, "package.json"), "utf8"))).map(
+              (module) => [
+                module.subpath === "." ? "effect-jobs" : `effect-jobs/${module.name}`,
+                [join(sourceRoot, module.source)]
+              ]
+            )
           ),
           effect: [join(sourceRoot, "node_modules/effect/dist/index.d.ts")],
           "effect/*": [join(sourceRoot, "node_modules/effect/dist/*")]
@@ -115,16 +108,10 @@ try {
   )
   execFileSync(
     process.execPath,
-    [
-      join(sourceRoot, "node_modules/typescript/bin/tsc"),
-      "-p",
-      join(directory, "tsconfig.json")
-    ],
+    [join(sourceRoot, "node_modules/typescript/bin/tsc"), "-p", join(directory, "tsconfig.json")],
     { stdio: "inherit" }
   )
-  console.log(
-    "PASS: all five displayed fragments and four negative queue/policy/slot controls typecheck"
-  )
+  console.log("PASS: all five displayed fragments and four negative queue/policy/slot controls typecheck")
 } finally {
   rmSync(directory, { recursive: true, force: true })
 }
@@ -141,6 +128,4 @@ for (const tag of ["Retry", "Dead", "Isolate", "OutcomeUnknown"]) {
   assert.ok(built.includes(tag), `Built page must explain ${tag}`)
 }
 assert.ok(!/```/.test(built), "No raw Markdown fences in rendered output")
-console.log(
-  "PASS: built route, active sidebar entry, failure outcomes and compact content"
-)
+console.log("PASS: built route, active sidebar entry, failure outcomes and compact content")

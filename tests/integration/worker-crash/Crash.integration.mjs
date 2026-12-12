@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Effect, Exit } from "effect"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { createFixture } from "./Fixture.mjs"
 import { producer, catalog, queue, makeJobs } from "./Scenario.mjs"
 
@@ -32,15 +32,9 @@ describe.sequential("real PostgreSQL worker process crash", () => {
       )
     )
   const row = async (id) =>
-    (await fixture.pool.query("SELECT * FROM crash_fixture.jobs WHERE id=$1", [id]))
-      .rows[0]
+    (await fixture.pool.query("SELECT * FROM crash_fixture.jobs WHERE id=$1", [id])).rows[0]
   const provider = async (id) =>
-    (
-      await fixture.pool.query(
-        "SELECT * FROM crash_provider.effects WHERE idempotency_key=$1",
-        [id]
-      )
-    ).rows
+    (await fixture.pool.query("SELECT * FROM crash_provider.effects WHERE idempotency_key=$1", [id])).rows
   const message = async (child, type) => {
     await expect
       .poll(() => child.messages.find((value) => value.type === type), {
@@ -63,9 +57,7 @@ describe.sequential("real PostgreSQL worker process crash", () => {
       expect(stored.state).toBe("Completed")
       expect(Number(stored.attempts_made)).toBe(1)
       expect(Number(stored.stalled_count)).toBe(0)
-      expect(await provider("control")).toEqual([
-        { idempotency_key: "control", requests: 1 }
-      ])
+      expect(await provider("control")).toEqual([{ idempotency_key: "control", requests: 1 }])
     } finally {
       await child.kill()
     }
@@ -74,10 +66,7 @@ describe.sequential("real PostgreSQL worker process crash", () => {
   it("SIGKILL after external commit: recovery re-invokes safely and fences the old owner", async () => {
     const inserted = await enqueue("crash")
     const artifacts = (
-      await fixture.pool.query(
-        "SELECT * FROM crash_fixture.job_payloads WHERE job_id=$1",
-        [inserted.jobId]
-      )
+      await fixture.pool.query("SELECT * FROM crash_fixture.job_payloads WHERE job_id=$1", [inserted.jobId])
     ).rows[0]
     const first = fixture.startWorker(true)
     let oldClaim
@@ -145,9 +134,7 @@ describe.sequential("real PostgreSQL worker process crash", () => {
       const newClaim = await message(second, "claimed")
       await message(second, "effect-committed")
       expect(newClaim.ownership.leaseToken).not.toBe(oldClaim.ownership.leaseToken)
-      expect(newClaim.ownership.lifecycleVersion).toBeGreaterThan(
-        oldClaim.ownership.lifecycleVersion
-      )
+      expect(newClaim.ownership.lifecycleVersion).toBeGreaterThan(oldClaim.ownership.lifecycleVersion)
       expect(await provider("crash")).toEqual([{ idempotency_key: "crash", requests: 2 }])
       const newActive = await row(inserted.jobId)
       expect(newActive.state).toBe("Active")
@@ -167,9 +154,7 @@ describe.sequential("real PostgreSQL worker process crash", () => {
       expect(Exit.isFailure(stale)).toBe(true)
       expect(stale.cause.reasons[0].error._tag).toBe("JobOwnershipLost")
       const staleRelease = await run(
-        composition.jobs.store
-          .release(oldClaim.ownership, "BeforeExecution")
-          .pipe(Effect.exit)
+        composition.jobs.store.release(oldClaim.ownership, "BeforeExecution").pipe(Effect.exit)
       )
       expect(Exit.isFailure(staleRelease)).toBe(true)
       expect(staleRelease.cause.reasons[0].error._tag).toBe("JobOwnershipLost")
@@ -187,10 +172,9 @@ describe.sequential("real PostgreSQL worker process crash", () => {
       expect(completed.policy).toEqual(active.policy)
       expect(
         (
-          await fixture.pool.query(
-            "SELECT * FROM crash_fixture.job_payloads WHERE job_id=$1",
-            [inserted.jobId]
-          )
+          await fixture.pool.query("SELECT * FROM crash_fixture.job_payloads WHERE job_id=$1", [
+            inserted.jobId
+          ])
         ).rows[0]
       ).toEqual(artifacts)
       expect(await provider("crash")).toEqual([{ idempotency_key: "crash", requests: 2 }])

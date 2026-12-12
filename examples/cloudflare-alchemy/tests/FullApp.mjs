@@ -41,20 +41,12 @@ const issue = (body, credential = "Bearer development-alice") =>
 try {
   assert.equal((await issue({}, "invalid")).status, 403)
   assert.equal(
-    (await issue({ tenantId: "tenant-b", invoiceId: "invoice-b", requestId: "full-app" }))
-      .status,
+    (await issue({ tenantId: "tenant-b", invoiceId: "invoice-b", requestId: "full-app" })).status,
     400
   )
   if (database) {
-    assert.equal(
-      (await issue({ invoiceId: "invoice-b", requestId: "full-cross" })).status,
-      403
-    )
-    assert.equal(
-      (await issue({ invoiceId: "invoice-reject", requestId: "rollback-request" }))
-        .status,
-      503
-    )
+    assert.equal((await issue({ invoiceId: "invoice-b", requestId: "full-cross" })).status, 403)
+    assert.equal((await issue({ invoiceId: "invoice-reject", requestId: "rollback-request" })).status, 503)
     const request = { invoiceId: "invoice-a", requestId: "full-app" }
     const first = await issue(request)
     assert.equal(first.status, 200)
@@ -84,11 +76,7 @@ try {
         }
         await new Promise((resolve) => setTimeout(resolve, 100))
       } while (Date.now() < deadline)
-      assert.equal(
-        state,
-        "Completed",
-        "the returned job must finalize before host disposal"
-      )
+      assert.equal(state, "Completed", "the returned job must finalize before host disposal")
     } finally {
       await reader.end()
     }
@@ -102,9 +90,7 @@ try {
       "complete maintained Alchemy Worker/DO layers, Hyperdrive invocation, atomic receipt replay, native callback PG drain and provider PASS"
     )
   } else {
-    console.log(
-      "complete maintained Alchemy native Worker/DO bootstrap and admission PASS; PG NotTested"
-    )
+    console.log("complete maintained Alchemy native Worker/DO bootstrap and admission PASS; PG NotTested")
   }
 } finally {
   await mf.dispose()

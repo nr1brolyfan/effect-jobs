@@ -1,10 +1,9 @@
-import { describe, expect, it } from "vitest"
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
-import * as Fixture from "../../../../playground-worker/tests/repairs/Fixtures.js"
+import { describe, expect, it } from "vitest"
 import * as Projection from "../../../../playground-worker/src/server/read/JobDetailsProjection.js"
-import * as Eligibility from "../../../../playground/src/features/jobs/OperatorEligibility.js"
-
+import * as Fixture from "../../../../playground-worker/tests/repairs/Fixtures.js"
 import { definitions } from "../../../../playground-worker/tests/scenarios/Setup.js"
+import * as Eligibility from "../../../../playground/src/features/jobs/OperatorEligibility.js"
 
 const sandbox = {
   ref: Fixture.ref,
@@ -17,15 +16,7 @@ const sandbox = {
     redriveJob: true
   }
 }
-const states = [
-  "Pending",
-  "RetryScheduled",
-  "Active",
-  "Completed",
-  "Dead",
-  "Isolated",
-  "Cancelled"
-] as const
+const states = ["Pending", "RetryScheduled", "Active", "Completed", "Dead", "Isolated", "Cancelled"] as const
 
 describe("source-projected action applicability", () => {
   for (const state of states) {
@@ -43,12 +34,7 @@ describe("source-projected action applicability", () => {
           ...Fixture.detail,
           job,
           problem,
-          eligibility: Projection.eligibility(
-            { job },
-            problem,
-            Fixture.detail.payload,
-            definitions
-          )
+          eligibility: Projection.eligibility({ job }, problem, Fixture.detail.payload, definitions)
         }
         const terminalFailure = state === "Dead" || state === "Isolated"
         const repair = terminalFailure && (resolution === null || resolution === "Open")
@@ -59,9 +45,7 @@ describe("source-projected action applicability", () => {
         })
         const operators = Eligibility.eligibility(detail, sandbox, 1000)
         expect(operators.retryNow.enabled).toBe(state === "RetryScheduled")
-        expect(operators.cancel.enabled).toBe(
-          state === "Pending" || state === "RetryScheduled"
-        )
+        expect(operators.cancel.enabled).toBe(state === "Pending" || state === "RetryScheduled")
         expect(Eligibility.repairApplicability(detail, true)).toEqual({
           redrive: false,
           correct: false,
@@ -77,9 +61,7 @@ describe("source-projected action applicability", () => {
           }
         }
         expect(
-          Object.values(Eligibility.eligibility(detail, publicView, 1000)).every(
-            (entry) => !entry.enabled
-          )
+          Object.values(Eligibility.eligibility(detail, publicView, 1000)).every((entry) => !entry.enabled)
         ).toBe(true)
         if (state === "RetryScheduled") {
           expect(Eligibility.eligibility(detail, sandbox, 2000).retryNow).toEqual({

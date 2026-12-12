@@ -1,12 +1,12 @@
-/* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Atom API is pinned to Effect 4.0.0. */
-import { Effect, Schema } from "effect"
-import * as Atom from "effect/reactivity/Atom"
-import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
-import { JobState } from "effect-jobs/JobLifecycle"
-import { JobId } from "effect-jobs/JobId"
-import { Generation, type SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import type { Cursor, JobFilters } from "@effect-jobs/playground-contracts/Jobs"
 import { JobResolutionState } from "@effect-jobs/playground-contracts/Repairs"
+import { Generation, type SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+/* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Atom API is pinned to Effect 4.0.0. */
+import { Effect, Schema } from "effect"
+import { JobId } from "effect-jobs/JobId"
+import { JobState } from "effect-jobs/JobLifecycle"
+import * as Atom from "effect/reactivity/Atom"
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
 
 export type JobMode = "private" | "demo"
 export interface JobReturnContext {
@@ -47,9 +47,7 @@ export function listStateFilters(url: URL): JobFilters {
   return {
     ...(Schema.is(JobState)(state) ? { state } : {}),
     ...(Schema.is(JobResolutionState)(resolution) ? { resolution } : {}),
-    ...(singleParam(url.searchParams, "needsAttention") === "true"
-      ? { needsAttention: true }
-      : {})
+    ...(singleParam(url.searchParams, "needsAttention") === "true" ? { needsAttention: true } : {})
   }
 }
 
@@ -80,12 +78,7 @@ export function readRoute(url: URL, mode: JobMode, sandbox: SandboxRef): JobRout
   }
   const generations = url.searchParams.getAll("generation")
   const raw = generations[0]
-  if (
-    generations.length !== 1 ||
-    !raw ||
-    !/^[1-9][0-9]*$/.test(raw) ||
-    !Schema.is(Generation)(Number(raw))
-  ) {
+  if (generations.length !== 1 || !raw || !/^[1-9][0-9]*$/.test(raw) || !Schema.is(Generation)(Number(raw))) {
     return { _tag: "Invalid", mode }
   }
   const generation = Number(raw)
@@ -120,8 +113,7 @@ export function captureReturnContext(context: JobReturnContext): JobReturnContex
     pageSize: context.pageSize,
     pageNumber: bounded ? context.pageNumber : 1,
     cursors: bounded ? [...context.cursors] : [undefined],
-    scrollY:
-      bounded && Number.isFinite(context.scrollY) ? Math.max(0, context.scrollY) : 0,
+    scrollY: bounded && Number.isFinite(context.scrollY) ? Math.max(0, context.scrollY) : 0,
     selectedJobId: bounded ? context.selectedJobId : null
   }
 }
@@ -144,9 +136,7 @@ const matchesReturnParams = (url: URL, context: JobReturnContext) => {
   const params = returnParams(context)
   return ["generation", "view", ...shareableFilterKeys].every((key) => {
     const expected = params.get(key)
-    return expected === null
-      ? !url.searchParams.has(key)
-      : singleParam(url.searchParams, key) === expected
+    return expected === null ? !url.searchParams.has(key) : singleParam(url.searchParams, key) === expected
   })
 }
 
@@ -154,10 +144,7 @@ export interface NavigationBrowser {
   readonly location: { readonly href: string }
   readonly history: Pick<History, "pushState" | "replaceState" | "back">
   readonly addEventListener: (type: "popstate" | "pagehide", listener: () => void) => void
-  readonly removeEventListener: (
-    type: "popstate" | "pagehide",
-    listener: () => void
-  ) => void
+  readonly removeEventListener: (type: "popstate" | "pagehide", listener: () => void) => void
 }
 export interface NavigationBindings {
   readonly mode: JobMode
@@ -180,19 +167,14 @@ export const make = (
     // Keep state tabs and unrelated parameters; backend filtering is unchanged.
     const currentRoute = (url: URL) => {
       const parsed = readRoute(url, bindings.mode, bindings.sandbox())
-      if (
-        parsed._tag === "List" &&
-        (url.searchParams.has("name") || url.searchParams.has("due"))
-      ) {
+      if (parsed._tag === "List" && (url.searchParams.has("name") || url.searchParams.has("due"))) {
         url.searchParams.delete("name")
         url.searchParams.delete("due")
         browser.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`)
       }
       return parsed
     }
-    const route = Atom.make<JobRoute>(currentRoute(new URL(browser.location.href))).pipe(
-      Atom.keepAlive
-    )
+    const route = Atom.make<JobRoute>(currentRoute(new URL(browser.location.href))).pipe(Atom.keepAlive)
     const returnContext = Atom.make<JobReturnContext | null>(null).pipe(Atom.keepAlive)
     // Keep only the current list/detail pair. A list-to-list traversal cannot
     // borrow its cursor, even when both list entries have the same URL.
@@ -210,8 +192,7 @@ export const make = (
       const url = new URL(browser.location.href)
       const parsed = currentRoute(url)
       const next =
-        parsed._tag === "Detail" &&
-        (scopeRevoked || !sameScope(detailScope, bindings.sandbox()))
+        parsed._tag === "Detail" && (scopeRevoked || !sameScope(detailScope, bindings.sandbox()))
           ? { _tag: "Stale" as const, mode: bindings.mode }
           : parsed
       registry.set(route, next)
@@ -222,15 +203,12 @@ export const make = (
         const valid =
           saved !== null &&
           previous._tag === "Detail" &&
-          detailPath(previous.mode, previous.jobId, previous.generation) ===
-            returnDetailPath &&
+          detailPath(previous.mode, previous.jobId, previous.generation) === returnDetailPath &&
           sameScope(saved.sandbox, detailScope) &&
           matchesReturnParams(url, saved)
         bindings.restore(
           valid ? captureReturnContext(saved) : null,
-          valid
-            ? returnNotice
-            : "Return context unavailable or stale. Showing the first page in this mode."
+          valid ? returnNotice : "Return context unavailable or stale. Showing the first page in this mode."
         )
         if (!valid) {
           registry.set(returnContext, null)
@@ -272,9 +250,7 @@ export const make = (
       const current = registry.get(route)
       if (
         current._tag !== "List" &&
-        (current._tag !== "Detail" ||
-          scopeRevoked ||
-          !sameScope(detailScope, bindings.sandbox()))
+        (current._tag !== "Detail" || scopeRevoked || !sameScope(detailScope, bindings.sandbox()))
       ) {
         return
       }
@@ -292,17 +268,11 @@ export const make = (
         }
         returnDetailPath = detailPath(bindings.mode, jobId, context.sandbox.generation)
         registry.set(returnContext, context)
-        browser.history.replaceState(
-          null,
-          "",
-          `${listPath(bindings.mode)}?${returnParams(context)}`
-        )
+        browser.history.replaceState(null, "", `${listPath(bindings.mode)}?${returnParams(context)}`)
         browser.history.pushState(null, "", returnDetailPath)
       } else {
         const path = detailPath(bindings.mode, jobId, current.generation)
-        if (
-          detailPath(current.mode, current.jobId, current.generation) === returnDetailPath
-        ) {
+        if (detailPath(current.mode, current.jobId, current.generation) === returnDetailPath) {
           returnDetailPath = path
         }
         browser.history.replaceState(null, "", path)
@@ -314,10 +284,7 @@ export const make = (
         return
       }
       const current = registry.get(route)
-      if (
-        current._tag !== "Detail" ||
-        current.generation !== bindings.sandbox().generation
-      ) {
+      if (current._tag !== "Detail" || current.generation !== bindings.sandbox().generation) {
         clear()
         publish()
         return
@@ -355,11 +322,7 @@ export const make = (
       }
       returnNotice = ""
       registry.set(returnContext, context)
-      browser.history.replaceState(
-        null,
-        "",
-        `${listPath(bindings.mode)}?${returnParams(context)}`
-      )
+      browser.history.replaceState(null, "", `${listPath(bindings.mode)}?${returnParams(context)}`)
     }
     // Call after sandbox replacement/expiry. A stale URL is never retargeted.
     const scopeChanged = () => {
@@ -384,8 +347,7 @@ export function restoreViewport(
       : Array.from(document.querySelectorAll<HTMLElement>("[data-job-id]")).find(
           (node) => node.dataset.jobId === selected
         )
-  const focus =
-    target ?? document.querySelector<HTMLElement>("[data-jobs-focus-fallback]")
+  const focus = target ?? document.querySelector<HTMLElement>("[data-jobs-focus-fallback]")
   focus?.focus({ preventScroll: true })
   browser.scrollTo({ top: context?.scrollY ?? 0, behavior: "instant" })
 }

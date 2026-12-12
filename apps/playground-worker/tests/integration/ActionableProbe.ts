@@ -1,8 +1,8 @@
-import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 import { Effect, Redacted } from "effect"
 import * as Event from "../../src/execution/Event.js"
 import * as Executor from "../../src/execution/Executor.js"
 import { Application } from "../../src/server/Services.js"
+import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 // Independent native scopes exercise actual PG locks, without the Gateway DO's serialization.
 export const issue = (config: Event.Config) =>
   Event.run(
@@ -73,10 +73,7 @@ export const operator = (
     Effect.void,
     Effect.gen(function* () {
       const app = yield* Application
-      return yield* app.execute(
-        yield* app.authenticate(Redacted.make(credential)),
-        command
-      )
+      return yield* app.execute(yield* app.authenticate(Redacted.make(credential)), command)
     }),
     eventDefinitions
   )

@@ -1,11 +1,11 @@
 import { Cause, Context, Effect, Exit, Layer, Option, Schema, Scope } from "effect"
 import type { Tracer } from "effect"
 import { describe, expect, it, vi } from "vitest"
-import * as Group from "../../../src/JobGroup.js"
-import * as Codec from "../../../src/JobPayloadCodec.js"
 import type { HandlerContext } from "../../../src/JobContract.js"
 import { JobFailures } from "../../../src/JobFailure.js"
+import * as Group from "../../../src/JobGroup.js"
 import { JobId } from "../../../src/JobId.js"
+import * as Codec from "../../../src/JobPayloadCodec.js"
 
 const receipt = {
   name: "billing.receipt",
@@ -37,23 +37,17 @@ describe("contract-first groups", () => {
     for (const [setup, reason] of [
       [Group.make("INVALID", { receipt }), "invalid-name"],
       [Group.make("empty", {}), "empty-group"],
-      [
-        Group.make("invalid", { receipt: { ...receipt, version: 0 } }),
-        "invalid-definition"
-      ],
+      [Group.make("invalid", { receipt: { ...receipt, version: 0 } }), "invalid-definition"],
       [Group.make("duplicate", { first: receipt, second: receipt }), "duplicate-contract"]
     ] as const) {
-      expect(
-        Effect.runSync(Effect.result<unknown, Group.InvalidJobGroup, never>(setup))
-      ).toMatchObject({
+      expect(Effect.runSync(Effect.result<unknown, Group.InvalidJobGroup, never>(setup))).toMatchObject({
         _tag: "Failure",
         failure: { _tag: "InvalidJobGroup", reason }
       })
     }
     expect(
-      Effect.runSync(
-        Group.make("versions", { v1: receipt, v2: { ...receipt, version: 2 } })
-      ).definitions.v2.version
+      Effect.runSync(Group.make("versions", { v1: receipt, v2: { ...receipt, version: 2 } })).definitions.v2
+        .version
     ).toBe(2)
   })
 
@@ -91,9 +85,7 @@ describe("contract-first groups", () => {
   })
 
   it("captures handler dependencies and decodes before invocation", async () => {
-    class Mailer extends Context.Service<Mailer, { readonly prefix: string }>()(
-      "tests/JobGroup/Mailer"
-    ) {}
+    class Mailer extends Context.Service<Mailer, { readonly prefix: string }>()("tests/JobGroup/Mailer") {}
     const group = Effect.runSync(Group.make("billing", { receipt }))
     const received: string[] = []
     const handlers = Group.handlers(group, (_handlers) =>
@@ -201,9 +193,7 @@ describe("contract-first groups", () => {
     const result = await Effect.runPromise(
       Effect.void.pipe(
         Effect.provide(
-          Group.handlers(group, (_handlers) =>
-            _handlers.handle("record", () => Effect.die("must not run"))
-          )
+          Group.handlers(group, (_handlers) => _handlers.handle("record", () => Effect.die("must not run")))
         ),
         Effect.result
       )
@@ -227,9 +217,7 @@ describe("contract-first groups", () => {
         return yield* Effect.fail("builder-failed" as const)
       })
     )
-    const result = await Effect.runPromise(
-      Effect.void.pipe(Effect.provide(handlers), Effect.result)
-    )
+    const result = await Effect.runPromise(Effect.void.pipe(Effect.provide(handlers), Effect.result))
     expect(result).toMatchObject({ _tag: "Failure", failure: "builder-failed" })
     expect(released).toBe(true)
   })

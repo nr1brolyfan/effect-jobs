@@ -1,21 +1,16 @@
+import { afterAll, expect } from "bun:test"
 // @effect-diagnostics unstableApiUsage:off
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Test from "@alchemy.run/test/Bun"
-import { afterAll, expect } from "bun:test"
+import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
 import { Effect } from "effect"
 import type { OtlpTracer } from "effect/observability"
 import { Pool } from "pg"
-import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
 import { migrations } from "../../src/persistence/MigrationRegistry.js"
+import { callerCanary, mixedCanary, postgresCanary, sqlCanary } from "./NativeTransactionObservation.js"
+import * as Client from "./ObservationClient.js"
 import Stack from "./ObservationStack.js"
 import * as Observation from "./QueueObservation.js"
-import * as Client from "./ObservationClient.js"
-import {
-  callerCanary,
-  mixedCanary,
-  postgresCanary,
-  sqlCanary
-} from "./NativeTransactionObservation.js"
 
 const api = Test.make({
   providers: Cloudflare.providers(),
@@ -40,9 +35,7 @@ const stack = api.beforeAll(Effect.andThen(ready, api.deploy(Stack)))
 const origin = process.env.ORIGIN!
 const snapshots: Record<string, ReadonlyArray<Observation.Observation>> = {}
 const read = (remainingMillis?: number) => Client.read(origin, remainingMillis)
-const until = async (
-  predicate: (rows: ReadonlyArray<Observation.Observation>) => boolean
-) => {
+const until = async (predicate: (rows: ReadonlyArray<Observation.Observation>) => boolean) => {
   const deadline = performance.now() + 18_000
   while (true) {
     const remaining = deadline - performance.now()
@@ -80,10 +73,7 @@ api.test(
     yield* Effect.promise(async () => {
       for (let attempt = 0; ; attempt++) {
         try {
-          if (
-            (await fetch(origin + "/native-ready", { signal: AbortSignal.timeout(1000) }))
-              .status === 200
-          ) {
+          if ((await fetch(origin + "/native-ready", { signal: AbortSignal.timeout(1000) })).status === 200) {
             break
           }
         } catch {
@@ -98,11 +88,7 @@ api.test(
       expect(snapshots.initial.map((row) => row.name)).toEqual([...Observation.names])
       expect(
         snapshots.initial.every(
-          (row) =>
-            row.calls === 0 &&
-            row.activations === 0 &&
-            row.alarm === null &&
-            row.scheduledAt === null
+          (row) => row.calls === 0 && row.activations === 0 && row.alarm === null && row.scheduledAt === null
         )
       ).toBe(true)
       const issued = await fetch(origin + "/api/sandbox/issue", {
@@ -128,9 +114,7 @@ api.test(
         })
       expect((await describe()).status).toBe(200)
       // Prevent automatic arrivals; the genuine five-second maintenance remains on.
-      await pool.query(
-        "UPDATE native_application.sandboxes SET next_generation_at=expires_at"
-      )
+      await pool.query("UPDATE native_application.sandboxes SET next_generation_at=expires_at")
       snapshots.active = await until((rows) =>
         rows.every(
           (row) =>
@@ -141,29 +125,19 @@ api.test(
             row.scheduledAt !== null
         )
       )
-      expect(snapshots.active.every((row) => !row.parked && row.failures === 0)).toBe(
-        true
-      )
+      expect(snapshots.active.every((row) => !row.parked && row.failures === 0)).toBe(true)
 
       // A missing fixture-owned relation causes the actual production SQL path to
       // fail. Alchemy, rather than a synthetic handler, schedules the retry.
-      await pool.query(
-        "ALTER TABLE native_application.jobs RENAME TO jobs_observation_unavailable"
-      )
+      await pool.query("ALTER TABLE native_application.jobs RENAME TO jobs_observation_unavailable")
       try {
         snapshots.retry = await until((rows) =>
           rows.every(
-            (row) =>
-              row.failures > 0 &&
-              row.attempts > 0 &&
-              row.retryAt !== null &&
-              row.alarm !== null
+            (row) => row.failures > 0 && row.attempts > 0 && row.retryAt !== null && row.alarm !== null
           )
         )
       } finally {
-        await pool.query(
-          "ALTER TABLE native_application.jobs_observation_unavailable RENAME TO jobs"
-        )
+        await pool.query("ALTER TABLE native_application.jobs_observation_unavailable RENAME TO jobs")
       }
       snapshots.recovered = await until((rows) =>
         rows.every(
@@ -173,19 +147,15 @@ api.test(
         )
       )
       expect(
-        snapshots.recovered.every(
-          (row) => row.alarm !== null && row.scheduledAt !== null && !row.parked
-        )
+        snapshots.recovered.every((row) => row.alarm !== null && row.scheduledAt !== null && !row.parked)
       ).toBe(true)
       await pool.query("UPDATE native_application.sandboxes SET viewer_until=1")
       snapshots.retired = await until((rows) =>
         rows.every((row) => row.alarm === null && row.scheduledAt === null)
       )
-      expect(
-        snapshots.retired.every(
-          (row, index) => row.calls > snapshots.recovered![index]!.calls
-        )
-      ).toBe(true)
+      expect(snapshots.retired.every((row, index) => row.calls > snapshots.recovered![index]!.calls)).toBe(
+        true
+      )
       await Bun.sleep(1200)
       expect(await read()).toEqual(snapshots.retired)
       expect((await describe()).status).toBe(200)
@@ -198,9 +168,7 @@ api.test(
         )
       )
       await pool.query("UPDATE native_application.sandboxes SET viewer_until=1")
-      await until((rows) =>
-        rows.every((row) => row.alarm === null && row.scheduledAt === null)
-      )
+      await until((rows) => rows.every((row) => row.alarm === null && row.scheduledAt === null))
       await Bun.write(
         process.env.NATIVE_EVIDENCE_DIRECTORY! + "/observations.json",
         JSON.stringify(snapshots, null, 2)
@@ -221,9 +189,9 @@ api.test(
       })
       expect(response.status).toBe(200)
       const bytes = await response.text()
-      expect(
-        (await pool.query("SELECT id FROM native_application.native_privacy_rows")).rows
-      ).toEqual([{ id: 1 }])
+      expect((await pool.query("SELECT id FROM native_application.native_privacy_rows")).rows).toEqual([
+        { id: 1 }
+      ])
       expect({
         sqlText: bytes.includes(sqlCanary),
         postgresError: bytes.includes(postgresCanary),
@@ -248,23 +216,16 @@ api.test(
       expect(caller.parentSpanId).toBe(body.spanId)
       expect(caller.status).toEqual({ code: 2, message: callerCanary })
       expect(caller.events.map((event) => event.name)).toEqual(["exception"])
-      const sql = spans.filter(
-        (span) => span !== parent && span !== body && span !== caller
-      )
+      const sql = spans.filter((span) => span !== parent && span !== body && span !== caller)
       const attribute = (span: (typeof spans)[number], key: string) =>
         span.attributes.find((entry) => entry.key === key)?.value.stringValue
       expect(attribute(caller, "db.query.text")).toBe("caller-owned")
-      const outcome = (span: (typeof spans)[number]) =>
-        attribute(span, "playground.native.outcome")
+      const outcome = (span: (typeof spans)[number]) => attribute(span, "playground.native.outcome")
       const transactions = sql.filter((span) => span.name === "sql.transaction")
       expect(transactions.map(outcome)).toEqual(["success", "unknown"])
-      expect(transactions.map((span) => span.parentSpanId)).toEqual([
-        parent.spanId,
-        parent.spanId
-      ])
+      expect(transactions.map((span) => span.parentSpanId)).toEqual([parent.spanId, parent.spanId])
       expect(body.parentSpanId).toBe(transactions[1]!.spanId)
-      const children = (spanId: string) =>
-        sql.filter((span) => span.parentSpanId === spanId)
+      const children = (spanId: string) => sql.filter((span) => span.parentSpanId === spanId)
       const operations = (spanId: string) =>
         children(spanId).map((span) => [
           attribute(span, "db.operation.name") ?? attribute(span, "effect.sql.method"),

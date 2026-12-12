@@ -1,7 +1,7 @@
 // Finite installed-consumer qualification; filesystem/subprocess FFI only.
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import {
   cpSync,
   mkdirSync,
@@ -12,10 +12,10 @@ import {
   rmSync,
   writeFileSync
 } from "node:fs"
-import { dirname, join, resolve } from "node:path"
 import { findPackageJSON } from "node:module"
-import { pathToFileURL } from "node:url"
 import { tmpdir } from "node:os"
+import { dirname, join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
 
 const root = resolve(import.meta.dirname, "../../../..")
 const evidenceRoot = join(root, ".toolchain/ui-packed")
@@ -55,17 +55,12 @@ const run = (
       readonly status?: number
     }
     commandResults.push({ name, exitCode: failure.status ?? 1 })
-    writeFileSync(
-      join(evidence, `${name}.log`),
-      `${failure.stdout ?? ""}\n${failure.stderr ?? ""}`
-    )
+    writeFileSync(join(evidence, `${name}.log`), `${failure.stdout ?? ""}\n${failure.stderr ?? ""}`)
     throw error
   }
 }
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-const website = JSON.parse(
-  readFileSync(join(root, "apps/playground/package.json"), "utf8")
-)
+const website = JSON.parse(readFileSync(join(root, "apps/playground/package.json"), "utf8"))
 const dependencies = { ...website.dependencies, ...website.devDependencies }
 delete dependencies["@effect-jobs/playground-contracts"]
 delete dependencies["effect-jobs"]
@@ -81,9 +76,7 @@ const archive = suppliedArchive
   : join(evidence, "artifact", `effect-jobs-${manifest.version}.tgz`)
 const inventory = run("inventory", "tar", ["-tzf", archive]).trim().split("\n")
 assert(!inventory.some((entry) => /(?:apps|packages|node_modules)\//.test(entry)))
-for (const entry of inventory.filter(
-  (path) => path.startsWith("package/dist/") && !path.endsWith("/")
-)) {
+for (const entry of inventory.filter((path) => path.startsWith("package/dist/") && !path.endsWith("/"))) {
   assert.deepEqual(
     execFileSync("tar", ["-xOf", archive, entry], { timeout: 60_000 }),
     readFileSync(join(root, entry.slice(8)))
@@ -97,15 +90,11 @@ process.once("exit", () => {
   rmSync(installCacheDirectory, { recursive: true, force: true })
 })
 const fixture = join(root, "apps/website/tests/packed")
-const consumerManifest = JSON.parse(
-  readFileSync(join(fixture, "consumer.json"), "utf8")
-) as { dependencies: Record<string, string> }
+const consumerManifest = JSON.parse(readFileSync(join(fixture, "consumer.json"), "utf8")) as {
+  dependencies: Record<string, string>
+}
 for (const [name, version] of Object.entries(dependencies)) {
-  assert.equal(
-    consumerManifest.dependencies[name],
-    version,
-    `Consumer pin differs from playground: ${name}`
-  )
+  assert.equal(consumerManifest.dependencies[name], version, `Consumer pin differs from playground: ${name}`)
 }
 cpSync(join(fixture, "consumer.json"), join(consumer, "package.json"))
 // Only release bytes from the independently packed archive are installed.
@@ -118,14 +107,9 @@ for (const path of ["package.json", "src", "dist"]) {
     recursive: true
   })
 }
-const contractsManifest = JSON.parse(
-  readFileSync(join(contracts, "package.json"), "utf8")
-)
+const contractsManifest = JSON.parse(readFileSync(join(contracts, "package.json"), "utf8"))
 contractsManifest.dependencies["effect-jobs"] = manifest.version
-writeFileSync(
-  join(contracts, "package.json"),
-  JSON.stringify(contractsManifest, null, 2) + "\n"
-)
+writeFileSync(join(contracts, "package.json"), JSON.stringify(contractsManifest, null, 2) + "\n")
 run("pack-contracts", "tar", [
   "-czf",
   join(consumer, "contracts.tgz"),
@@ -156,38 +140,21 @@ const artifactLock = (template: string) =>
     })
     .join("\n")
 if (process.argv.includes("--write-consumer-lock")) {
-  run(
-    "lock-authoring",
-    "bun",
-    ["install", "--ignore-scripts"],
-    consumer,
-    installEnvironment
-  )
+  run("lock-authoring", "bun", ["install", "--ignore-scripts"], consumer, installEnvironment)
   cpSync(join(consumer, "bun.lock"), join(fixture, "consumer.lock"))
   console.log(
     "Authored the isolated consumer lock; run again without --write-consumer-lock to qualify fresh installation"
   )
   process.exitCode = 0
 } else {
-  writeFileSync(
-    join(consumer, "bun.lock"),
-    artifactLock(readFileSync(lockTemplatePath, "utf8"))
-  )
-  run(
-    "install",
-    "bun",
-    ["install", "--frozen-lockfile", "--ignore-scripts"],
-    consumer,
-    installEnvironment
-  )
+  writeFileSync(join(consumer, "bun.lock"), artifactLock(readFileSync(lockTemplatePath, "utf8")))
+  run("install", "bun", ["install", "--frozen-lockfile", "--ignore-scripts"], consumer, installEnvironment)
   assert.equal(
     readFileSync(join(consumer, "bun.lock"), "utf8"),
     artifactLock(readFileSync(lockTemplatePath, "utf8"))
   )
 }
-const effectManifest = JSON.parse(
-  readFileSync(join(consumer, "node_modules/effect/package.json"), "utf8")
-)
+const effectManifest = JSON.parse(readFileSync(join(consumer, "node_modules/effect/package.json"), "utf8"))
 const atomReactManifest = JSON.parse(
   readFileSync(join(consumer, "node_modules/@effect/atom-react/package.json"), "utf8")
 )
@@ -196,9 +163,7 @@ assert.equal(atomReactManifest.version, "4.1.0")
 // The same alpha version may already exist in the registry with older contracts.
 // The consumer's ordinary dependency override binds every internal dependency
 // to this exact candidate archive; verify the contracts package's actual resolver.
-const canonicalJobsManifest = realpathSync(
-  join(consumer, "node_modules/effect-jobs/package.json")
-)
+const canonicalJobsManifest = realpathSync(join(consumer, "node_modules/effect-jobs/package.json"))
 const contractsBase = pathToFileURL(
   join(consumer, "node_modules/@effect-jobs/playground-contracts/package.json")
 )
@@ -216,9 +181,7 @@ assert.equal(
   realpathSync(resolvedContractsEffect),
   realpathSync(join(consumer, "node_modules/effect/package.json"))
 )
-const reduxDeclaration = readFileSync(
-  join(consumer, "node_modules/@reduxjs/toolkit/dist/index.d.ts")
-)
+const reduxDeclaration = readFileSync(join(consumer, "node_modules/@reduxjs/toolkit/dist/index.d.ts"))
 assert.equal(
   createHash("sha256").update(reduxDeclaration).digest("hex"),
   "4ebd4061b84c620b21e519842bab9f1a42b3c48e17ba7742ee172492e81a518d"
@@ -227,17 +190,9 @@ const reduxManifest = JSON.parse(
   readFileSync(join(consumer, "node_modules/@reduxjs/toolkit/package.json"), "utf8")
 )
 assert.equal(reduxManifest.version, "2.13.0")
-for (const entry of inventory.filter(
-  (path) => path.startsWith("package/dist/") && !path.endsWith("/")
-)) {
-  for (const installed of [
-    join(consumer, "node_modules/effect-jobs"),
-    dirname(contractsJobsManifest)
-  ]) {
-    assert.deepEqual(
-      readFileSync(join(installed, entry.slice(8))),
-      readFileSync(join(root, entry.slice(8)))
-    )
+for (const entry of inventory.filter((path) => path.startsWith("package/dist/") && !path.endsWith("/"))) {
+  for (const installed of [join(consumer, "node_modules/effect-jobs"), dirname(contractsJobsManifest)]) {
+    assert.deepEqual(readFileSync(join(installed, entry.slice(8))), readFileSync(join(root, entry.slice(8))))
   }
 }
 // Preserve relative imports, including browser-consumed scenario Schemas.
@@ -287,12 +242,7 @@ writeFileSync(
 )
 let typeFailure: unknown
 try {
-  run(
-    "types",
-    "node",
-    ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"],
-    consumer
-  )
+  run("types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
 } catch (error) {
   typeFailure = error
 }
@@ -406,14 +356,8 @@ try {
 } catch {
   negativeFailed = true
 }
-assert(
-  negativeFailed,
-  "Broken own caller must fail independently of foreign declarations"
-)
-assert.match(
-  readFileSync(join(evidence, "negative-types.log"), "utf8"),
-  /Negative\.ts.*error TS/
-)
+assert(negativeFailed, "Broken own caller must fail independently of foreign declarations")
+assert.match(readFileSync(join(evidence, "negative-types.log"), "utf8"), /Negative\.ts.*error TS/)
 config.include.pop()
 writeFileSync(configPath, JSON.stringify(config, null, 2))
 run(
@@ -461,9 +405,7 @@ const receipt = {
   qualificationRunnerSha256: createHash("sha256")
     .update(readFileSync(import.meta.filename))
     .digest("hex"),
-  consumerTemplateLockSha256: createHash("sha256")
-    .update(readFileSync(lockTemplatePath))
-    .digest("hex"),
+  consumerTemplateLockSha256: createHash("sha256").update(readFileSync(lockTemplatePath)).digest("hex"),
   contractsArchiveSha256: createHash("sha256")
     .update(readFileSync(join(consumer, "contracts.tgz")))
     .digest("hex"),
@@ -489,13 +431,7 @@ const receipt = {
     "actual UI browser bundle",
     "Node/Bun UI-state smoke without PG/Drizzle peers"
   ],
-  notTested: [
-    "PostgreSQL",
-    "workerd",
-    "hosted",
-    "durable commands",
-    "production route integration"
-  ]
+  notTested: ["PostgreSQL", "workerd", "hosted", "durable commands", "production route integration"]
 }
 writeFileSync(join(evidence, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
 if (process.env.UI_PACKED_RECEIPT !== undefined) {
@@ -504,7 +440,5 @@ if (process.env.UI_PACKED_RECEIPT !== undefined) {
 console.log(JSON.stringify(receipt, null, 2))
 
 if (typeFailure) {
-  throw new Error(
-    "Installed UI strict declaration gate failed; later independent gates completed"
-  )
+  throw new Error("Installed UI strict declaration gate failed; later independent gates completed")
 }

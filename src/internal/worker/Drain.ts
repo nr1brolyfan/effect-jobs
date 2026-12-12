@@ -1,11 +1,11 @@
-import { observe, trackExecution } from "../../JobTelemetry.js"
 import { Effect, Fiber, FiberSet, Semaphore } from "effect"
 import { JobPolicyIncompatible } from "../../JobContract.js"
+import { observe, trackExecution } from "../../JobTelemetry.js"
 import { JobWorker } from "../../JobWorker.js"
 import { WorkerCapability } from "./Capability.js"
-import { DrainResult } from "./Results.js"
-import type { QueueRun } from "./QueueRun.js"
 import type { DispatchResult } from "./Capability.js"
+import type { QueueRun } from "./QueueRun.js"
+import { DrainResult } from "./Results.js"
 
 export interface DrainOptions {
   readonly recover?: boolean
@@ -50,25 +50,16 @@ export const drainWithOptions = (consumer: QueueRun, options: DrainOptions = {})
             const fiber = yield* restore(started.execution).pipe(
               trackExecution,
               Effect.ensuring(Semaphore.release(permits, 1)),
-              options.executions === undefined
-                ? Effect.forkScoped
-                : FiberSet.run(options.executions)
+              options.executions === undefined ? Effect.forkScoped : FiberSet.run(options.executions)
             )
             executions.push(fiber)
           })
-        let terminal:
-          | "Empty"
-          | "Limit"
-          | "Contended"
-          | "Unresolved"
-          | "Failed"
-          | "JobPolicyIncompatible" = "Limit"
+        let terminal: "Empty" | "Limit" | "Contended" | "Unresolved" | "Failed" | "JobPolicyIncompatible" =
+          "Limit"
         for (; claimed < consumer.claimLimitPerRun; claimed++) {
           const result = yield* Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
-              yield* restore(Semaphore.take(permits, 1)).pipe(
-                observe("permit-wait", "dispatch")
-              )
+              yield* restore(Semaphore.take(permits, 1)).pipe(observe("permit-wait", "dispatch"))
               let transferred = false
               return yield* restore(runtime.claim(consumer.queue.name)).pipe(
                 Effect.flatMap((dispatch) => {
@@ -85,18 +76,13 @@ export const drainWithOptions = (consumer: QueueRun, options: DrainOptions = {})
                   )
                 }),
                 Effect.ensuring(
-                  Effect.suspend(() =>
-                    transferred ? Effect.void : Semaphore.release(permits, 1)
-                  )
+                  Effect.suspend(() => (transferred ? Effect.void : Semaphore.release(permits, 1)))
                 )
               )
             })
           ).pipe(Effect.result)
           if (result._tag === "Failure") {
-            terminal =
-              result.failure instanceof JobPolicyIncompatible
-                ? "JobPolicyIncompatible"
-                : "Failed"
+            terminal = result.failure instanceof JobPolicyIncompatible ? "JobPolicyIncompatible" : "Failed"
             break
           }
           if (result.success !== "Started") {

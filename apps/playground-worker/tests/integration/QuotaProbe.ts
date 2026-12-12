@@ -1,4 +1,3 @@
-import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 // Test-only real admission/enqueue qualification; no HTTP capability or quota engine.
 // @effect-diagnostics unstableApiUsage:off
 import assert from "node:assert/strict"
@@ -6,6 +5,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql/SqlClient"
 import * as Event from "../../src/execution/Event.js"
 import { Application } from "../../src/server/Services.js"
+import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 
 export const qualify = (config: Event.Config) =>
   Event.run(

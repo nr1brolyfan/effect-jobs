@@ -1,11 +1,6 @@
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import {
-  PlaybackClock,
-  transactionStages,
-  workerStages,
-  codeOperations
-} from "./PlaybackClock.js"
+import { PlaybackClock, transactionStages, workerStages, codeOperations } from "./PlaybackClock.js"
 import type { SceneKind, CodeOperation } from "./PlaybackClock.js"
 
 type Outcome = "commit" | "rollback"
@@ -73,9 +68,7 @@ export default function Playback() {
     tx.dataset.focused = String(environment.ready && transaction.focused)
     execution.dataset.focused = String(environment.ready && committed && worker.focused)
     tx.dataset.playing = String(txPlaying && !transaction.paused && !transaction.terminal)
-    execution.dataset.playing = String(
-      workerPlaying && !worker.paused && !worker.terminal && committed
-    )
+    execution.dataset.playing = String(workerPlaying && !worker.paused && !worker.terminal && committed)
     for (const [scene, clock] of [
       [tx, transaction],
       [execution, worker]
@@ -178,18 +171,13 @@ export default function Playback() {
     }
     const codeSeek = (event: MouseEvent | KeyboardEvent) => {
       const target =
-        event.target instanceof Element
-          ? event.target.closest<HTMLElement>("[data-code-seek]")
-          : null
+        event.target instanceof Element ? event.target.closest<HTMLElement>("[data-code-seek]") : null
       const operation = target ? operations.current.get(target) : undefined
       if (!target || !operation) {
         return
       }
       if (event instanceof KeyboardEvent) {
-        if (
-          target.getAttribute("role") !== "button" ||
-          (event.key !== "Enter" && event.key !== " ")
-        ) {
+        if (target.getAttribute("role") !== "button" || (event.key !== "Enter" && event.key !== " ")) {
           return
         }
         event.preventDefault()
@@ -251,10 +239,7 @@ export default function Playback() {
       last = now
       const txChanged = txPlaying && transaction.advance(delta)
       const workerChanged =
-        workerPlaying &&
-        transaction.terminal &&
-        selectedOutcome.current === "commit" &&
-        worker.advance(delta)
+        workerPlaying && transaction.terminal && selectedOutcome.current === "commit" && worker.advance(delta)
       drawRef.current?.()
       if (txChanged || workerChanged) {
         render((version) => version + 1)
@@ -324,10 +309,7 @@ export default function Playback() {
   }, [eligible, workerPhase, worker.run, worker])
 
   const seek = (kind: SceneKind, phase: number) => {
-    if (
-      kind === "worker" &&
-      (!transaction.terminal || selectedOutcome.current !== "commit")
-    ) {
+    if (kind === "worker" && (!transaction.terminal || selectedOutcome.current !== "commit")) {
       return
     }
     settle()
@@ -358,10 +340,7 @@ export default function Playback() {
     refresh()
   }
   const toggle = (kind: SceneKind) => {
-    if (
-      kind === "worker" &&
-      (!transaction.terminal || selectedOutcome.current !== "commit")
-    ) {
+    if (kind === "worker" && (!transaction.terminal || selectedOutcome.current !== "commit")) {
       return
     }
     const clock = kind === "transaction" ? transaction : worker
@@ -380,8 +359,7 @@ export default function Playback() {
     }
     refresh()
   }
-  const action = (clock: PlaybackClock) =>
-    clock.terminal ? "Replay" : clock.paused ? "Play" : "Pause"
+  const action = (clock: PlaybackClock) => (clock.terminal ? "Replay" : clock.paused ? "Play" : "Pause")
   const playButton = (kind: SceneKind) => {
     const clock = kind === "transaction" ? transaction : worker
     return createElement(
@@ -389,18 +367,13 @@ export default function Playback() {
       {
         className: `playback ${kind === "transaction" ? "transaction" : "worker"}-playback`,
         type: "button",
-        hidden:
-          !environment.ready || environment.reduced || (kind === "worker" && !eligible),
+        hidden: !environment.ready || environment.reduced || (kind === "worker" && !eligible),
         "data-playing": kind === "transaction" ? txPlaying : workerPlaying,
         "aria-label": `${action(clock)} ${kind === "transaction" ? outcome : "worker"} animation`,
         onClick: () => toggle(kind)
       },
       action(clock),
-      createElement(
-        "span",
-        { "aria-hidden": true },
-        clock.terminal ? "↻" : clock.paused ? "▷" : "Ⅱ"
-      )
+      createElement("span", { "aria-hidden": true }, clock.terminal ? "↻" : clock.paused ? "▷" : "Ⅱ")
     )
   }
   const strip = (kind: SceneKind) => {
@@ -414,9 +387,7 @@ export default function Playback() {
       },
       ...clock.stages.map((stage, phase) => {
         const label =
-          kind === "transaction" && phase === 3 && outcome === "rollback"
-            ? "Rollback"
-            : stage.label
+          kind === "transaction" && phase === 3 && outcome === "rollback" ? "Rollback" : stage.label
         return createElement(
           "button",
           {
@@ -425,10 +396,7 @@ export default function Playback() {
             type: "button",
             "data-stage": phase,
             "aria-label": `Inspect ${kind}: ${label}`,
-            "aria-current":
-              phase === clock.phase && (kind !== "worker" || eligible)
-                ? "step"
-                : undefined,
+            "aria-current": phase === clock.phase && (kind !== "worker" || eligible) ? "step" : undefined,
             disabled: kind === "worker" && !eligible,
             onClick: () => seek(kind, phase)
           },
@@ -480,17 +448,10 @@ export default function Playback() {
       )
     ),
     playButton("transaction"),
-    environment.ready && portals
-      ? createPortal(strip("transaction"), portals.transaction)
-      : null,
+    environment.ready && portals ? createPortal(strip("transaction"), portals.transaction) : null,
     environment.ready && portals
       ? createPortal(
-          createElement(
-            "div",
-            { className: "stage-controls" },
-            strip("worker"),
-            playButton("worker")
-          ),
+          createElement("div", { className: "stage-controls" }, strip("worker"), playButton("worker")),
           portals.worker
         )
       : null

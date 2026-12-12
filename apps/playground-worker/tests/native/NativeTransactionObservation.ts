@@ -16,11 +16,7 @@ export const capture = Effect.gen(function* () {
   let bytes: Uint8Array | undefined
   const client = HttpClient.make((request) =>
     Effect.sync(() => {
-      if (
-        bytes !== undefined ||
-        request.body._tag !== "Uint8Array" ||
-        request.body.body.length > 32_768
-      ) {
+      if (bytes !== undefined || request.body._tag !== "Uint8Array" || request.body.body.length > 32_768) {
         throw new Error("Expected one bounded native OTLP frame")
       }
       bytes = request.body.body
@@ -49,8 +45,7 @@ export const capture = Effect.gen(function* () {
     }
   })
   let runs = 0
-  const insert = (id: number) =>
-    sql`INSERT INTO native_application.native_privacy_rows (id) VALUES (${id})`
+  const insert = (id: number) => sql`INSERT INTO native_application.native_privacy_rows (id) VALUES (${id})`
   const defect = new Error(mixedCanary)
   let rejected: SqlError | undefined
   const success = NativeTransaction.withTransaction(
@@ -74,20 +69,18 @@ export const capture = Effect.gen(function* () {
         }),
         Effect.exit
       )
-      return yield* sql
-        .unsafe(`SELECT $1::integer /* ${sqlCanary} */`, [postgresCanary])
-        .pipe(
-          Effect.catch((error) => {
-            rejected = error
-            return Effect.failCause(
-              Cause.fromReasons([
-                Cause.makeFailReason(error),
-                Cause.makeDieReason(defect),
-                Cause.makeInterruptReason(41)
-              ])
-            )
-          })
-        )
+      return yield* sql.unsafe(`SELECT $1::integer /* ${sqlCanary} */`, [postgresCanary]).pipe(
+        Effect.catch((error) => {
+          rejected = error
+          return Effect.failCause(
+            Cause.fromReasons([
+              Cause.makeFailReason(error),
+              Cause.makeDieReason(defect),
+              Cause.makeInterruptReason(41)
+            ])
+          )
+        })
+      )
     }).pipe(Effect.exit, Effect.withSpan("fixture.body"), Effect.flatten)
   )
   const exits = yield* Effect.gen(function* () {
@@ -119,7 +112,4 @@ export const capture = Effect.gen(function* () {
     return yield* Effect.die("Native OTLP capture was empty")
   }
   return new TextDecoder().decode(bytes)
-}).pipe(
-  Effect.scoped,
-  Effect.provide(Layer.mergeAll(OtlpExporter.layerFlusher, OtlpSerialization.layerJson))
-)
+}).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(OtlpExporter.layerFlusher, OtlpSerialization.layerJson)))

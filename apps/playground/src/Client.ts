@@ -1,13 +1,12 @@
 import "./styles/Jobs.css"
-import { Cause, Effect, References, Schedule } from "effect"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import * as Http from "./integration/HttpClient.js"
+import { Cause, Effect, References, Schedule } from "effect"
 import * as Mount from "./features/jobs/Mount.js"
+import * as Http from "./integration/HttpClient.js"
 
 const root = document.getElementById("jobs")
 if (root) {
-  const demo =
-    location.pathname === "/demo" || location.pathname.startsWith("/demo/jobs/")
+  const demo = location.pathname === "/demo" || location.pathname.startsWith("/demo/jobs/")
   const client = demo ? Http.demoClient : Http.client
   if (demo) {
     root.textContent = "Preparing public demo…"
@@ -35,9 +34,7 @@ if (root) {
             .describe()
             .pipe(
               Effect.catch((error) =>
-                error.code === "not-found" || error.code === "sandbox-expired"
-                  ? issue
-                  : Effect.fail(error)
+                error.code === "not-found" || error.code === "sandbox-expired" ? issue : Effect.fail(error)
               )
             )
         : issue

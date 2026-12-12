@@ -1,4 +1,10 @@
-import { Schema } from "effect"
+import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { createServer } from "node:http"
+import { createRequire } from "node:module"
+import { connect } from "node:net"
+import { resolve } from "node:path"
 import {
   JobRepairCommand,
   JobResolutionCommand,
@@ -6,20 +12,13 @@ import {
   JobRepairResult,
   JobResolutionResult
 } from "@effect-jobs/playground-contracts/Repairs"
-import assert from "node:assert/strict"
-import { createServer } from "node:http"
-import { connect } from "node:net"
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs"
-import { createRequire } from "node:module"
-import { createHash } from "node:crypto"
-import { resolve } from "node:path"
+import { Schema } from "effect"
 // Adapted from the original UPVE-2177/2179 browser reproduction.
 // Production Dashboard + drawer + repair slot with synthetic HTTP; no PG.
 // The defect oracle is now ordinary pointer access and acknowledged commands.
 const root = resolve(import.meta.dirname, "../../../../..")
 const require = createRequire(resolve(root, "apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(root, ".toolchain/t1/composition")
 mkdirSync(output, { recursive: true })
 const script = readFileSync(resolve(root, "apps/playground/dist/Client.js"))
@@ -150,14 +149,8 @@ const requests: Array<{
   }> = [],
   checks: unknown[] = [],
   errors: unknown[] = []
-const committed = new Map<
-  string,
-  { path: string; result: JobRepairResult | JobResolutionResult }
->()
-const handle = async (
-  req: import("node:http").IncomingMessage,
-  res: import("node:http").ServerResponse
-) => {
+const committed = new Map<string, { path: string; result: JobRepairResult | JobResolutionResult }>()
+const handle = async (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => {
   const path = new URL(req.url ?? "/", "http://localhost").pathname
   if (path === "/Client.js" || path === "/Jobs.css") {
     res.setHeader("Content-Type", path.endsWith(".js") ? "text/javascript" : "text/css")
@@ -222,10 +215,7 @@ const handle = async (
           activeSuccessorJobId: resolving ? null : "review-successor",
           resolution: resolving
             ? {
-                kind:
-                  command.action === "manual-close"
-                    ? "ManualClose"
-                    : "OperatorReconciled",
+                kind: command.action === "manual-close" ? "ManualClose" : "OperatorReconciled",
                 reason: command.reason,
                 observedAt,
                 successorJobId: null
@@ -273,9 +263,7 @@ let browser: import("@playwright/test").Browser | undefined
 try {
   browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH
-      ? { executablePath: process.env.UI_CHROMIUM_PATH }
-      : {})
+    ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
   })
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
   page.setDefaultTimeout(3500)
@@ -283,14 +271,10 @@ try {
   const open = async (surface: string) => {
     await page.goto(`http://127.0.0.1:${port}/jobs`)
     await page.getByRole("button", { name: job.jobId, exact: true }).click()
-    await expect(
-      page.getByRole("heading", { name: "Quick job details", exact: true })
-    ).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Quick job details", exact: true })).toBeVisible()
     if (surface === "full") {
       await page.getByRole("button", { name: "Open full details", exact: true }).click()
-      await expect(
-        page.getByRole("heading", { name: "Job details", exact: true })
-      ).toBeVisible()
+      await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
     }
   }
   for (const surface of ["drawer", "full"]) {
@@ -309,9 +293,7 @@ try {
         await reason.click()
         await reason.fill("Cancel only this confirmation")
         if (cancel === "button") {
-          await page
-            .getByRole("button", { name: "Keep current problem", exact: true })
-            .click()
+          await page.getByRole("button", { name: "Keep current problem", exact: true }).click()
         } else {
           await page.keyboard.press("Escape")
         }
@@ -343,9 +325,7 @@ try {
       })
       if (repairing) {
         await expect(submit).toBeDisabled()
-        await page
-          .getByLabel("Investigation", { exact: true })
-          .selectOption("KnownFailure")
+        await page.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
         await page.getByLabel("I confirm possible duplicate effects").check()
       }
       if (action === "corrected-redrive") {
@@ -359,8 +339,7 @@ try {
       const commandPath = repairing ? "/api/jobs/repair" : "/api/jobs/resolution"
       const accepted = page.waitForResponse(
         (response) =>
-          new URL(response.url()).pathname === commandPath &&
-          response.request().method() === "POST"
+          new URL(response.url()).pathname === commandPath && response.request().method() === "POST"
       )
       await submit.click()
       const receiptButton = page.getByRole("button", {
@@ -402,9 +381,7 @@ try {
       }
       await receiptButton.click()
       const acknowledgement =
-        surface === "drawer"
-          ? page.getByRole("dialog", { name: "Quick job details", exact: true })
-          : page
+        surface === "drawer" ? page.getByRole("dialog", { name: "Quick job details", exact: true }) : page
       await expect(
         acknowledgement.getByText(
           "Acknowledged. Refreshing retained facts; execution state remains truthful.",
@@ -467,9 +444,7 @@ try {
     await browser?.close()
   } finally {
     server.closeAllConnections()
-    await new Promise<void>((done, reject) =>
-      server.close((error) => (error ? reject(error) : done()))
-    )
+    await new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
   }
   assert.equal(server.listening, false)
   assert.equal(browser?.isConnected() ?? false, false)

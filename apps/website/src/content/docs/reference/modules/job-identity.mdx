@@ -123,10 +123,7 @@ export declare const ProducerIdentity: Schema.Struct<{
   readonly slot: Schema.String
 }>
 
-export interface ProducerIdentity<
-  Operation extends string = string,
-  Slot extends string = string
-> {
+export interface ProducerIdentity<Operation extends string = string, Slot extends string = string> {
   readonly operation: Operation
   readonly operationId: string
   readonly slot: Slot
@@ -154,9 +151,7 @@ export declare const SlotName: Schema.String
 Lazily validates Unicode scalars, absence of NUL and 1–256 UTF-8 bytes. Fails with InvalidOperationId without echoing the ID; never normalizes it.
 
 ```ts title="Type declaration"
-export declare const validateOperationId: (
-  value: string
-) => Effect.Effect<void, InvalidOperationId>
+export declare const validateOperationId: (value: string) => Effect.Effect<void, InvalidOperationId>
 ```
 
 ## validateProducerDeclaration

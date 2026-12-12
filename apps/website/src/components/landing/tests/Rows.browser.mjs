@@ -1,16 +1,14 @@
 // Browser/HTTP/filesystem automation is a test-owned foreign-function boundary.
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
 import { readFile, mkdir, writeFile } from "node:fs/promises"
-import { resolve, extname } from "node:path"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
+import { resolve, extname } from "node:path"
 
 const require = createRequire(resolve("apps/website/package.json"))
 const { chromium, expect } = require("@playwright/test")
 const output = resolve("apps/website/dist/site")
-const evidence = resolve(
-  process.env.LANDING_EVIDENCE_DIRECTORY ?? ".toolchain/walkthrough-final"
-)
+const evidence = resolve(process.env.LANDING_EVIDENCE_DIRECTORY ?? ".toolchain/walkthrough-final")
 await mkdir(evidence, { recursive: true })
 const server = createServer(async (request, response) => {
   try {
@@ -114,37 +112,26 @@ try {
       ["Application / API setup", "{ PlaceOrder }"],
       ["Worker setup", "{ OrdersQueue, ConfirmationJobGroup, OrdersJobApi }"]
     ]) {
-      const excerpt = page
-        .getByRole("heading", { name, exact: true })
-        .locator("..")
-        .locator("pre")
+      const excerpt = page.getByRole("heading", { name, exact: true }).locator("..").locator("pre")
       await expect(excerpt).toContainText("import { orderJobDefinitions }")
       await expect(excerpt).toContainText(`const ${binding} = yield* orderJobDefinitions`)
     }
     const overflow = async () => {
-      assert(
-        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
-      )
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       assert(
         await page
           .locator("pre, table, .job-row")
-          .evaluateAll((nodes) =>
-            nodes.every((node) => node.scrollWidth <= node.clientWidth + 1)
-          )
+          .evaluateAll((nodes) => nodes.every((node) => node.scrollWidth <= node.clientWidth + 1))
       )
     }
     await overflow()
     assert.equal(
-      await page
-        .locator("body")
-        .evaluate((node) => getComputedStyle(node).backgroundColor),
+      await page.locator("body").evaluate((node) => getComputedStyle(node).backgroundColor),
       "rgb(23, 23, 25)"
     )
     assert(
       await page
-        .locator(
-          ".code-panel, .transaction-compare, .database, .worker-box, .adapter-box"
-        )
+        .locator(".code-panel, .transaction-compare, .database, .worker-box, .adapter-box")
         .evaluateAll((nodes) =>
           nodes.every((node) => {
             const rgb = getComputedStyle(node).backgroundColor.match(/\d+/g)
@@ -155,18 +142,12 @@ try {
     assert(
       await page
         .locator("pre")
-        .evaluateAll((nodes) =>
-          nodes.every((node) => parseFloat(getComputedStyle(node).fontSize) >= 14)
-        )
+        .evaluateAll((nodes) => nodes.every((node) => parseFloat(getComputedStyle(node).fontSize) >= 14))
     )
     const tables = await page.locator("#rows table").evaluateAll((nodes) =>
       nodes.map((table) => {
-        const headers = [...table.querySelectorAll("thead th")].map((cell) =>
-          cell.getBoundingClientRect()
-        )
-        const cells = [...table.querySelectorAll("tbody td")].map((cell) =>
-          cell.getBoundingClientRect()
-        )
+        const headers = [...table.querySelectorAll("thead th")].map((cell) => cell.getBoundingClientRect())
+        const cells = [...table.querySelectorAll("tbody td")].map((cell) => cell.getBoundingClientRect())
         return {
           columns: cells.length,
           horizontal: cells.every((cell) => Math.abs(cell.top - cells[0].top) < 1),
@@ -174,9 +155,7 @@ try {
         }
       })
     )
-    assert(
-      tables.every((table) => table.columns === 3 && table.horizontal && table.below)
-    )
+    assert(tables.every((table) => table.columns === 3 && table.horizontal && table.below))
 
     await tx.scrollIntoViewIfNeeded()
     await page.emulateMedia({ reducedMotion: "no-preference" })
@@ -209,9 +188,7 @@ try {
       const highlights = await tx
         .locator(".commit-code .line")
         .evaluateAll((nodes) =>
-          nodes.flatMap((node, index) =>
-            node.dataset.active === "true" ? [index + 1] : []
-          )
+          nodes.flatMap((node, index) => (node.dataset.active === "true" ? [index + 1] : []))
         )
       assert.deepEqual(highlights, [[2], [4], [6, 7, 8, 9, 10], [11, 12]][phase])
       transaction.push(counts)
@@ -242,10 +219,7 @@ try {
     await expect(worker.locator(".travel-row")).toContainText("job-7f2")
     await expect(worker.locator(".travel-row")).toContainText("order-041")
     await worker.locator(".worker-playback").click()
-    await expect(worker.locator(".worker-playback")).toHaveAttribute(
-      "data-playing",
-      "false"
-    )
+    await expect(worker.locator(".worker-playback")).toHaveAttribute("data-playing", "false")
     const frozen = await worker.locator(".travel-row").evaluate(geometry)
     await page.waitForTimeout(700)
     sameGeometry(frozen, await worker.locator(".travel-row").evaluate(geometry))
@@ -294,9 +268,7 @@ try {
       const highlights = await tx
         .locator(".rollback-code .line")
         .evaluateAll((nodes) =>
-          nodes.flatMap((node, index) =>
-            node.dataset.active === "true" ? [index + 1] : []
-          )
+          nodes.flatMap((node, index) => (node.dataset.active === "true" ? [index + 1] : []))
         )
       assert.deepEqual(highlights, [[2], [4], [5, 6, 7, 8, 9], [10, 11, 12]][phase])
       await shot(`rollback-${phase}`, tx)
@@ -337,9 +309,7 @@ try {
     await page.waitForTimeout(2400)
     await expect(tx).toHaveAttribute("data-phase", "0")
     assert.equal(
-      await tx
-        .locator(".transaction-playback")
-        .evaluate((node) => getComputedStyle(node).outlineStyle),
+      await tx.locator(".transaction-playback").evaluate((node) => getComputedStyle(node).outlineStyle),
       "solid"
     )
     await expect(page.locator("#rows tbody tr:visible")).toHaveCount(0)
@@ -378,41 +348,28 @@ try {
     })
     await page.waitForTimeout(450)
     assert.equal(await page.evaluate(() => window.detachedWorker.dataset.phase), "1")
-    await page.evaluate(() =>
-      document.querySelector("#shared").before(window.detachedWorker)
-    )
+    await page.evaluate(() => document.querySelector("#shared").before(window.detachedWorker))
     // Replaying the transaction cancels even an in-flight copy, not just its timer.
     await tx.locator(".transaction-playback").click()
     await expect(tx).toHaveAttribute("data-phase", "0")
     await expect(main).toHaveAttribute("data-result", "pending")
     await expect(worker).toHaveAttribute("data-phase", "0")
     await expect(worker.locator(".received-job")).toBeHidden()
-    assert.equal(
-      await worker.locator(".travel-row").evaluate((node) => node.getAnimations().length),
-      0
-    )
+    assert.equal(await worker.locator(".travel-row").evaluate((node) => node.getAnimations().length), 0)
     await expect(page.locator("#rows tbody tr:visible")).toHaveCount(0)
     await page.getByRole("radio", { name: "Rollback", exact: true }).check()
     await expect(main).toHaveAttribute("data-outcome", "rollback")
     await expect(worker.locator(".worker-playback")).toBeHidden()
-    await tx
-      .locator("astro-island")
-      .evaluate((node) => node.dispatchEvent(new Event("astro:unmount")))
+    await tx.locator("astro-island").evaluate((node) => node.dispatchEvent(new Event("astro:unmount")))
     await expect(page.locator(".playback")).toHaveCount(0)
     await expect(main).toHaveAttribute("data-result", "saved")
     await expect(worker).toHaveAttribute("data-phase", "4")
-    assert.equal(
-      await worker.locator(".travel-row").evaluate((node) => node.getAnimations().length),
-      0
-    )
+    assert.equal(await worker.locator(".travel-row").evaluate((node) => node.getAnimations().length), 0)
     // Resetting the static source emphasis may finish its existing 1s color fade.
     await page.waitForTimeout(1200)
     assert.equal(
       await page.evaluate(
-        () =>
-          document
-            .getAnimations()
-            .filter((animation) => animation.playState === "running").length
+        () => document.getAnimations().filter((animation) => animation.playState === "running").length
       ),
       0
     )
@@ -467,9 +424,7 @@ try {
     await expect(page.locator("#transaction .commit-path")).toBeVisible()
     await expect(page.locator("#transaction .rollback-path")).toBeHidden()
     await expect(page.locator("#rows tbody tr:visible")).toHaveCount(2)
-    await expect(
-      page.locator(".outcome-selector:visible, .playback:visible")
-    ).toHaveCount(0)
+    await expect(page.locator(".outcome-selector:visible, .playback:visible")).toHaveCount(0)
     await expect(page.locator("#handler .received-job")).toBeVisible()
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await page.screenshot({
@@ -495,9 +450,7 @@ try {
   throw error
 } finally {
   await browser?.close()
-  await new Promise((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
+  await new Promise((done, reject) => server.close((error) => (error ? reject(error) : done())))
 }
 await writeFile(
   resolve(evidence, "browser.json"),

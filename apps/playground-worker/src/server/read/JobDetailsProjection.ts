@@ -1,16 +1,14 @@
+import type { JobDetail, JobPayloadView } from "@effect-jobs/playground-contracts/Jobs"
+import type { JobProblem, JobRepairReason } from "@effect-jobs/playground-contracts/Repairs"
 import { Effect, Schema } from "effect"
 import * as Codec from "effect-jobs/JobPayloadCodec"
-import type { JobDetail, JobPayloadView } from "@effect-jobs/playground-contracts/Jobs"
-import type {
-  JobProblem,
-  JobRepairReason
-} from "@effect-jobs/playground-contracts/Repairs"
-import * as Definitions from "../../scenarios/Definitions.js"
 import * as Source from "../../persistence/commands/RepairSource.js"
+import * as Definitions from "../../scenarios/Definitions.js"
 
-const unavailable = (
-  reason: Extract<JobPayloadView, { _tag: "Unavailable" }>["reason"]
-): JobPayloadView => ({ _tag: "Unavailable", reason })
+const unavailable = (reason: Extract<JobPayloadView, { _tag: "Unavailable" }>["reason"]): JobPayloadView => ({
+  _tag: "Unavailable",
+  reason
+})
 // Read only the encoded-side schema. In particular, never provide DocumentKeys
 // or invoke an application decryptor during a detail SELECT.
 export const payload = (
@@ -33,10 +31,7 @@ export const payload = (
       return unavailable("not-stored")
     }
     const bytes = yield* Source.artifact(row)
-    const wire = yield* Codec.decodeJobPayload(
-      Schema.toEncoded(definition.payload),
-      bytes
-    )
+    const wire = yield* Codec.decodeJobPayload(Schema.toEncoded(definition.payload), bytes)
     if (
       wire.sandbox.sandboxId !== detail.sandbox.sandboxId ||
       wire.sandbox.generation !== detail.sandbox.generation
@@ -49,10 +44,7 @@ export const payload = (
         ciphertext: readonly number[]
         fingerprint: string
       }
-      if (
-        document.ciphertext.length < 16 ||
-        !/^[a-f0-9]{64}$/u.test(document.fingerprint)
-      ) {
+      if (document.ciphertext.length < 16 || !/^[a-f0-9]{64}$/u.test(document.fingerprint)) {
         return unavailable("invalid-artifact")
       }
       encryption =
@@ -100,8 +92,7 @@ export const eligibility = (
           ? "repair-in-progress"
           : problem?.state === "Resolved"
             ? "already-resolved"
-            : problem &&
-                (problem.activeSuccessorJobId ?? problem.rootJobId) !== detail.job.jobId
+            : problem && (problem.activeSuccessorJobId ?? problem.rootJobId) !== detail.job.jobId
               ? "resolution-conflict"
               : null
   const plain =
@@ -113,8 +104,7 @@ export const eligibility = (
       : null)
   const correction =
     common ??
-    (selected === definitions.SyntheticDocumentExport &&
-    payloadView._tag === "Unavailable"
+    (selected === definitions.SyntheticDocumentExport && payloadView._tag === "Unavailable"
       ? "invalid-artifact"
       : null) ??
     ((selected &&
@@ -122,10 +112,7 @@ export const eligibility = (
       selected !== definitions.SyntheticDocumentExport) ||
     (payloadView._tag === "Available" &&
       payloadView.encryption !== "None" &&
-      !(
-        selected === definitions.SyntheticDocumentExport &&
-        payloadView.encryption === "SyntheticDocumentV1"
-      ))
+      !(selected === definitions.SyntheticDocumentExport && payloadView.encryption === "SyntheticDocumentV1"))
       ? "encrypted-correction-unavailable"
       : payloadView._tag === "Unavailable" && payloadView.reason === "unsupported-catalog"
         ? "unsupported-catalog"

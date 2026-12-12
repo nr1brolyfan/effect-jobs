@@ -1,16 +1,6 @@
 // The Base UI slider follows the shadcn-cssinjs slider (MIT; see apps/playground/src/ui/Primitives.LICENSE).
 import { Slider } from "@base-ui/react/slider"
-import {
-  ArrowLeft,
-  ArrowRight,
-  Bot,
-  Database,
-  Mail,
-  Pause,
-  Play,
-  RotateCcw,
-  Send
-} from "lucide-react"
+import { ArrowLeft, ArrowRight, Bot, Database, Mail, Pause, Play, RotateCcw, Send } from "lucide-react"
 import type { ReactNode } from "react"
 import "./LabUI.css"
 
@@ -78,13 +68,7 @@ export function LabSlider({
         <span>{label}</span>
         <b>{format(value)}</b>
       </div>
-      <Slider.Root
-        value={value}
-        min={min}
-        max={max}
-        step={step ?? 1}
-        onValueChange={onChange}
-      >
+      <Slider.Root value={value} min={min} max={max} step={step ?? 1} onValueChange={onChange}>
         <Slider.Control className="wd-control">
           <Slider.Track className="wd-track">
             <Slider.Indicator className="wd-fill" />
@@ -121,12 +105,7 @@ export function LabPlayback({
   return (
     <div className="wd-actions" role="group" aria-label="Playback">
       {onPrevious && (
-        <button
-          type="button"
-          disabled={atStart}
-          aria-label="Previous event"
-          onClick={onPrevious}
-        >
+        <button type="button" disabled={atStart} aria-label="Previous event" onClick={onPrevious}>
           <ArrowLeft aria-hidden="true" />
         </button>
       )}

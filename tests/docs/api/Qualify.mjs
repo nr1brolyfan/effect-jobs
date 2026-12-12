@@ -1,3 +1,10 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { join, relative, resolve } from "node:path"
+import * as ts from "typescript/unstable/ast"
+import { publicModules } from "../../../scripts/SourceExports.mjs"
 /**
  * Run: node tests/docs/api/Qualify.mjs (Node 24.15.0, Bun 1.4.2, frozen root install).
  * Extracts the actual JSDoc snippets; checks strict source/current packed types
@@ -9,26 +16,11 @@
  * must exist and have identical non-comment source tokens.
  */
 import { checkPeer } from "../../qualification/DrizzleSnapshot.mjs"
-import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync
-} from "node:fs"
-import { join, relative, resolve } from "node:path"
-import * as ts from "typescript/unstable/ast"
-import { publicModules } from "../../../scripts/SourceExports.mjs"
 
 const root = resolve(import.meta.dirname, "../../..")
 const args = process.argv.slice(2)
 assert(
-  args.length === 0 ||
-    (args.length === 2 && args[0] === "--comment-only-base" && args[1]),
+  args.length === 0 || (args.length === 2 && args[0] === "--comment-only-base" && args[1]),
   "Usage: node tests/docs/api/Qualify.mjs [--comment-only-base <commit>]"
 )
 const base = args[1] ?? null
@@ -54,11 +46,7 @@ const tokens = (source) => {
   const scanner = ts.createScanner(true, ts.LanguageVariant.Standard, source)
   const result = []
   const templates = []
-  for (
-    let token = scanner.scan();
-    token !== ts.SyntaxKind.EndOfFile;
-    token = scanner.scan()
-  ) {
+  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFile; token = scanner.scan()) {
     if (token === ts.SyntaxKind.TemplateHead) {
       templates.push(0)
     } else if (templates.length > 0 && token === ts.SyntaxKind.OpenBraceToken) {
@@ -84,17 +72,11 @@ for (const module of modules) {
   const source = readFileSync(join(root, filename), "utf8")
   if (base !== null) {
     const original = run("git", ["show", `${base}:${filename}`])
-    assert.deepEqual(
-      tokens(source),
-      tokens(original),
-      `Non-comment source change: ${filename}`
-    )
+    assert.deepEqual(tokens(source), tokens(original), `Non-comment source change: ${filename}`)
   }
   sourceHashes[filename] = createHash("sha256").update(source).digest("hex")
   const symbols = []
-  for (const declaration of source.matchAll(
-    /^export (?:const|class|interface|type|function) (\w+)/gm
-  )) {
+  for (const declaration of source.matchAll(/^export (?:const|class|interface|type|function) (\w+)/gm)) {
     const symbol = declaration[1]
     if (symbols.includes(symbol) && declaration[0].startsWith("export function")) {
       continue
@@ -113,11 +95,7 @@ for (const module of modules) {
     symbols.push("DrainResult")
   }
   if (name === "JobWorker") {
-    symbols.push(
-      "JobWorkerConfigurationError",
-      "JobWorkerNotReady",
-      "JobWorkerUnavailable"
-    )
+    symbols.push("JobWorkerConfigurationError", "JobWorkerNotReady", "JobWorkerUnavailable")
   }
   inventory.push({ subpath, filename, symbols })
   for (const comment of source.matchAll(/\/\*\*[\s\S]*?\*\//g)) {
@@ -212,25 +190,17 @@ const prepare = (directory, source, built = false) => {
     code.replace(/"effect-jobs\/([^"/]+)"/g, (_match, name) => {
       const module = modulesByName.get(name)
       assert(module, `Unknown public module: ${name}`)
-      return JSON.stringify(
-        relative(directory, join(root, built ? module.import : module.source))
-      )
+      return JSON.stringify(relative(directory, join(root, built ? module.import : module.source)))
     })
   for (const example of examples) {
     const binding = exportedNames[example.name.slice(0, -3)]
-    let code = example.code.replace(
-      new RegExp(`const ${binding}\\b`),
-      `export const ${binding}`
-    )
+    let code = example.code.replace(new RegExp(`const ${binding}\\b`), `export const ${binding}`)
     if (source) {
       code = rewriteSourceImports(code)
     }
     writeFileSync(join(directory, example.name), code)
   }
-  writeFileSync(
-    join(directory, "check.ts"),
-    source ? rewriteSourceImports(checks) : checks
-  )
+  writeFileSync(join(directory, "check.ts"), source ? rewriteSourceImports(checks) : checks)
   writeFileSync(
     join(directory, "tsconfig.json"),
     JSON.stringify({ compilerOptions, include: ["*.ts"] }, null, 2)
@@ -239,11 +209,7 @@ const prepare = (directory, source, built = false) => {
 const source = join(work, "source")
 prepare(source, true)
 writeFileSync(join(source, "package.json"), '{"type":"module","private":true}')
-run("node", [
-  join(root, "node_modules/typescript/bin/tsc"),
-  "-p",
-  join(source, "tsconfig.json")
-])
+run("node", [join(root, "node_modules/typescript/bin/tsc"), "-p", join(source, "tsconfig.json")])
 run("bun", ["check.ts"], source)
 run("bun", ["run", "build"])
 const built = join(work, "built")
@@ -254,9 +220,7 @@ if (!process.env.EFFECT_JOBS_ARCHIVE) {
   run("npm", ["pack", "--ignore-scripts", "--pack-destination", work])
 }
 const installed = join(work, "packed")
-process.once("exit", () =>
-  rmSync(join(installed, "node_modules"), { recursive: true, force: true })
-)
+process.once("exit", () => rmSync(join(installed, "node_modules"), { recursive: true, force: true }))
 prepare(installed, false)
 writeFileSync(
   join(installed, "package.json"),
@@ -296,8 +260,7 @@ const receipt = {
   inventory,
   sourceHashes,
   examples: examples.map(({ name }) => name),
-  commentOnlySource:
-    base === null ? "NotTested (no baseline requested)" : "PASS token equality",
+  commentOnlySource: base === null ? "NotTested (no baseline requested)" : "PASS token equality",
   sourceTypes: "PASS skipLibCheck:false",
   sourceRuntime: "PASS Node+Bun",
   packedTypes: "PASS skipLibCheck:false",

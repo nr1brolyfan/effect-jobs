@@ -1,20 +1,17 @@
-import { runPromise } from "../scenarios/Setup.js"
-import { captureTrace } from "../../../../tests/core/worker/CaptureTrace.js"
-import { describe, expect, it } from "vitest"
+import { JobOperatorCommand, type JobOperatorResult } from "@effect-jobs/playground-contracts/Operators"
 import { Cause, Effect, Exit, Layer, Schema } from "effect"
+import { JobPersistenceError } from "effect-jobs/JobEnqueue"
 import { JobOperators } from "effect-jobs/JobOperators"
 import type { JobOperatorsService } from "effect-jobs/JobOperators"
-import { JobPersistenceError } from "effect-jobs/JobEnqueue"
-import {
-  JobOperatorCommand,
-  type JobOperatorResult
-} from "@effect-jobs/playground-contracts/Operators"
+import { describe, expect, it } from "vitest"
+import { captureTrace } from "../../../../tests/core/worker/CaptureTrace.js"
 import * as Legacy from "../../src/persistence/commands/OperatorPersistence.js"
 import {
   OperatorTransactions,
   StoredOperatorReceipt,
   type OperatorTransaction
 } from "../../src/persistence/commands/OperatorTransactions.js"
+import { runPromise } from "../scenarios/Setup.js"
 import * as Fixture from "./Fixtures.js"
 
 const command = Schema.decodeUnknownSync(JobOperatorCommand)({
@@ -50,9 +47,7 @@ const make = (
       admission: stored ? "Unresolved" : "Fresh",
       stored,
       source: () =>
-        stored
-          ? Effect.die("Historical receipt needs no source")
-          : Effect.succeed(Fixture.sourceRow),
+        stored ? Effect.die("Historical receipt needs no source") : Effect.succeed(Fixture.sourceRow),
       assertCurrent: Effect.void,
       associateRedrive: unexpected,
       save: (result) =>
@@ -70,9 +65,7 @@ const make = (
       redrive: unexpected,
       correctedRedrive: unexpected
     })
-    const service = yield* Legacy.make.pipe(
-      Effect.provide(Layer.merge(operators, transactions))
-    )
+    const service = yield* Legacy.make.pipe(Effect.provide(Layer.merge(operators, transactions)))
     return { service, saved }
   })
 
@@ -144,31 +137,20 @@ it("reconciles a single portable Unknown and preserves a mixed failure with inte
         _tag: "Success",
         value: { _tag: "OutcomeUnknown", requestId: cancel.requestId }
       })
-      expect(trace.spans.find((span) => span.name === "Operators.execute")).toMatchObject(
-        {
-          parentSpanId: trace.parent.spanId,
-          events: [],
-          attributes: [
-            { key: "playground.outcome", value: { stringValue: "OutcomeUnknown" } }
-          ]
-        }
-      )
+      expect(trace.spans.find((span) => span.name === "Operators.execute")).toMatchObject({
+        parentSpanId: trace.parent.spanId,
+        events: [],
+        attributes: [{ key: "playground.outcome", value: { stringValue: "OutcomeUnknown" } }]
+      })
       expect(trace.bytes).not.toContain(Fixture.sourceId)
       expect(app.saved).toEqual([])
 
-      const mixed = Cause.fromReasons([
-        Cause.makeFailReason(unknown),
-        Cause.makeInterruptReason(42)
-      ])
+      const mixed = Cause.fromReasons([Cause.makeFailReason(unknown), Cause.makeInterruptReason(42)])
       const interrupted = yield* make(null, () => Effect.failCause(mixed))
-      const interruptedTrace = yield* captureTrace(
-        interrupted.service.execute(access, cancel)
-      )
+      const interruptedTrace = yield* captureTrace(interrupted.service.execute(access, cancel))
       const exit = interruptedTrace.exit
       expect(interruptedTrace.bytes).not.toMatch(/storage-failure|exception\.stacktrace/)
-      expect(
-        interruptedTrace.spans.find((span) => span.name === "Operators.execute")
-      ).toMatchObject({
+      expect(interruptedTrace.spans.find((span) => span.name === "Operators.execute")).toMatchObject({
         events: [],
         attributes: [{ key: "playground.outcome", value: { stringValue: "failure" } }]
       })

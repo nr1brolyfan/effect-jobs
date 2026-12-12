@@ -1,21 +1,17 @@
-import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
-import { LocalPrivate } from "../persistence/authority/PrivateMode.js"
-import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
-import * as RepairHttp from "./commands/HttpRepairs.js"
-import * as OriginPolicy from "../OriginPolicy.js"
 import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
 import { Operators } from "@effect-jobs/playground-contracts/Operators"
-import { Effect, Redacted } from "effect"
-import {
-  PlaygroundError,
-  JobsRead,
-  Scenarios
-} from "@effect-jobs/playground-contracts/Services"
+import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
 import { routes } from "@effect-jobs/playground-contracts/Routes"
-import { Application } from "./Services.js"
+import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
+import { PlaygroundError, JobsRead, Scenarios } from "@effect-jobs/playground-contracts/Services"
+import { Effect, Redacted } from "effect"
+import * as OriginPolicy from "../OriginPolicy.js"
+import { LocalPrivate } from "../persistence/authority/PrivateMode.js"
 import * as Commands from "./commands/HttpCommands.js"
-import * as Read from "./read/HttpRead.js"
+import * as RepairHttp from "./commands/HttpRepairs.js"
 import { recover, response } from "./HttpDiagnostics.js"
+import * as Read from "./read/HttpRead.js"
+import { Application } from "./Services.js"
 
 export { response } from "./HttpDiagnostics.js"
 
@@ -61,8 +57,7 @@ export const csrf = (request: Request, config: OriginPolicy.Config, issue = fals
     request.method === "POST" &&
     new URL(request.url).origin === origin &&
     request.headers.get("Origin") === origin &&
-    (!request.headers.has("Sec-Fetch-Site") ||
-      request.headers.get("Sec-Fetch-Site") === "same-origin") &&
+    (!request.headers.has("Sec-Fetch-Site") || request.headers.get("Sec-Fetch-Site") === "same-origin") &&
     request.headers.get("Content-Type")?.split(";")[0]?.trim() === "application/json" &&
     (issue ||
       (token !== undefined &&
@@ -121,10 +116,7 @@ export const handle = (
         "Set-Cookie",
         `${policy.credential}=${Redacted.value(issued.credential)}; Path=/${policy.secure}; HttpOnly; SameSite=Strict`
       )
-      out.headers.append(
-        "Set-Cookie",
-        `${policy.csrf}=${token}; Path=/${policy.secure}; SameSite=Strict`
-      )
+      out.headers.append("Set-Cookie", `${policy.csrf}=${token}; Path=/${policy.secure}; SameSite=Strict`)
       return out
     }
     const access = yield* authenticate(request, config)
@@ -148,9 +140,7 @@ export const handle = (
     const readOperation = readOperations[path]
     if (readOperation) {
       return {
-        dispatch: Read.handle(access, request, readOperation).pipe(
-          Effect.provideService(JobsRead, app)
-        )
+        dispatch: Read.handle(access, request, readOperation).pipe(Effect.provideService(JobsRead, app))
       }
     }
     const repairOperations: Record<string, RepairHttp.Operation> = {
@@ -194,9 +184,7 @@ export const handle = (
   }).pipe(
     recover("application", "admission"),
     // Dispatched handlers own their failure boundary, including mixed interruption.
-    Effect.flatMap((result) =>
-      "dispatch" in result ? result.dispatch : Effect.succeed(result)
-    )
+    Effect.flatMap((result) => ("dispatch" in result ? result.dispatch : Effect.succeed(result)))
   )
 
 // workerd exposes a stream for an empty POST. Bound reading and cancellation separately.
@@ -210,9 +198,7 @@ const requireEmptyBody = (request: Request) =>
             try: () => reader.read(),
             catch: () => reject("invalid-request")
           }).pipe(
-            Effect.flatMap((chunk) =>
-              chunk.done ? Effect.void : Effect.fail(reject("invalid-request"))
-            ),
+            Effect.flatMap((chunk) => (chunk.done ? Effect.void : Effect.fail(reject("invalid-request")))),
             Effect.timeoutOrElse({
               duration: "2 seconds",
               orElse: () => Effect.fail(reject("invalid-request"))

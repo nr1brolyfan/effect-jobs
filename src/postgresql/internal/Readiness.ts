@@ -3,8 +3,7 @@ import { PostgreSqlFailure } from "../PostgreSqlTransaction.js"
 import type { ApplicationAdapter } from "../PostgreSqlTransaction.js"
 
 const operatorChecks = {
-  state:
-    "state=ANYARRAY['Pending','Active','RetryScheduled','Completed','Dead','Isolated','Cancelled']",
+  state: "state=ANYARRAY['Pending','Active','RetryScheduled','Completed','Dead','Isolated','Cancelled']",
   terminal: "state=ANYARRAY['Completed','Dead','Cancelled']=completed_atISNOTNULL",
   lineage:
     "original_source_job_idISNULLANDsource_job_idISNULLANDredrive_kindISNULLORoriginal_source_job_idISNOTNULLANDredrive_kindISNOTNULL",
@@ -26,9 +25,7 @@ export const ready = (
       yield* query.query(`SELECT id,operation,operation_id,slot,queue,kind,version,policy,initial_available_at,
     state,available_at,updated_at,created_at,attempts_made,stalled_count,lifecycle_version,lease_token,lease_expires_at,
     completed_at,last_failure_code,cleanup_at,original_source_job_id,source_job_id,redrive_kind FROM ${jobs} LIMIT 0`)
-      yield* query.query(
-        `SELECT job_id,format_version,payload,projection FROM ${payloads} LIMIT 0`
-      )
+      yield* query.query(`SELECT job_id,format_version,payload,projection FROM ${payloads} LIMIT 0`)
       const creationColumns = yield* query.query(
         `SELECT attnotnull AS required,atttypid='bigint'::regtype AS bigint,atthasdef AS has_default
          FROM pg_catalog.pg_attribute WHERE attrelid=$1::regclass AND NOT attisdropped
@@ -56,8 +53,7 @@ export const ready = (
         lineageColumns.length !== 3 ||
         !["original_source_job_id", "source_job_id", "redrive_kind"].every((name) =>
           lineageColumns.some(
-            (column) =>
-              column.name === name && column.required === false && column.text === true
+            (column) => column.name === name && column.required === false && column.text === true
           )
         )
       ) {
@@ -80,14 +76,8 @@ export const ready = (
         Array.isArray(values) &&
         values.length === expected.length &&
         values.every((value, i) => value === expected[i])
-      const has = (
-        table: "jobs" | "payloads",
-        kind: string,
-        columns: ReadonlyArray<string>
-      ) =>
-        constraints.some(
-          (c) => c[table] === true && c.kind === kind && names(c.columns, columns)
-        )
+      const has = (table: "jobs" | "payloads", kind: string, columns: ReadonlyArray<string>) =>
+        constraints.some((c) => c[table] === true && c.kind === kind && names(c.columns, columns))
       const fk = constraints.some(
         (c) =>
           c.payloads === true &&
@@ -122,10 +112,7 @@ export const ready = (
           state:
             layout === "ordinary"
               ? operatorChecks.state
-              : operatorChecks.state.replace(
-                  "'Cancelled']",
-                  "'Cancelled','WaitingChildren']"
-                )
+              : operatorChecks.state.replace("'Cancelled']", "'Cancelled','WaitingChildren']")
         }).every((expected) =>
           constraints.some(
             (c) =>
@@ -172,10 +159,7 @@ export const ready = (
         const keyColumns = index.columns.slice(0, producerColumns.length)
         return producerColumns.every((column) => keyColumns.includes(column))
       })
-      if (
-        producerArbiters.length === 0 ||
-        producerArbiters.some((index) => index.immediate !== true)
-      ) {
+      if (producerArbiters.length === 0 || producerArbiters.some((index) => index.immediate !== true)) {
         return yield* new PostgreSqlFailure({
           commitKnowledge: "NotCommitted",
           readiness: { reason: "missing-required-constraint", check: "job-keys" }

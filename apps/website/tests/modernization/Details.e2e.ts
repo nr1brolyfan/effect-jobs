@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { createRequire } from "node:module"
-import { test } from "vitest"
 import { expect, type Browser } from "@playwright/test"
 import type axe from "axe-core"
+import { test } from "vitest"
 import { launch, serveFixture } from "./FixtureServer.js"
 
 declare global {
@@ -59,34 +59,22 @@ test("detail drawer/full/history preserve focus, filters, generation and volatil
     await trigger.click()
     await page.getByRole("button", { name: "Toggle synthetic unlock" }).click()
     await page.getByRole("button", { name: "Open full details" }).click()
-    await expect(
-      page.getByRole("heading", { name: "Job details", exact: true })
-    ).toBeFocused()
+    await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeFocused()
     await expect(page.getByText("Locked synthetic payload")).toBeVisible()
     assert.match(page.url(), /\/jobs\/synthetic-source\?generation=1$/)
-    await expect(
-      page.getByText("About counters & resolution", { exact: true })
-    ).toHaveCount(0)
+    await expect(page.getByText("About counters & resolution", { exact: true })).toHaveCount(0)
     await expect(page.locator("summary")).toHaveText(["Identity & execution policy"])
-    await expect(
-      page.locator('[aria-label="Handler result is not stored"]')
-    ).toBeVisible()
-    await expect(page.locator('[aria-label="Handler result is not stored"]')).toHaveText(
-      "—"
-    )
+    await expect(page.locator('[aria-label="Handler result is not stored"]')).toBeVisible()
+    await expect(page.locator('[aria-label="Handler result is not stored"]')).toHaveText("—")
     await expect(page.getByText("Attempts finalized", { exact: true })).toBeVisible()
     await audit()
     await page.getByRole("button", { name: "Toggle synthetic unlock" }).click()
-    await page
-      .getByRole("button", { name: "Open related job synthetic-successor" })
-      .click()
+    await page.getByRole("button", { name: "Open related job synthetic-successor" }).click()
     await expect(page.getByText("Locked synthetic payload")).toBeVisible()
     assert.match(page.url(), /\/jobs\/synthetic-successor\?generation=1$/)
     await page.goBack()
     await expect(trigger).toBeFocused()
-    await expect(page.locator("#return-context")).toHaveText(
-      "Page 3; Dead; (not retained); fixture-3"
-    )
+    await expect(page.locator("#return-context")).toHaveText("Page 3; Dead; (not retained); fixture-3")
     assert((await page.evaluate(() => scrollY)) > 0)
     assert.equal(await page.evaluate(() => history.state), null)
     checks.push(
@@ -95,41 +83,25 @@ test("detail drawer/full/history preserve focus, filters, generation and volatil
     await page.setViewportSize({ width: 390, height: 844 })
     await trigger.click()
     await audit()
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      true
-    )
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     await page.getByRole("button", { name: "Open full details" }).click()
     await audit()
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      true
-    )
-    checks.push(
-      "390px drawer/full page no horizontal overflow and desktop/mobile WCAG axe passes"
-    )
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    checks.push("390px drawer/full page no horizontal overflow and desktop/mobile WCAG axe passes")
     await page.goto(`${origin}/demo/jobs/synthetic-source?generation=1`)
-    await expect(
-      page.getByRole("heading", { name: "Job details", exact: true })
-    ).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
     await page.getByRole("button", { name: "Back to jobs" }).click()
     assert.equal(page.url(), `${origin}/demo`)
     await page.goto(`${origin}/demo/jobs/synthetic-source?generation=2`)
     await expect(page.getByRole("heading", { name: "Details unavailable" })).toBeVisible()
     await expect(page.getByText("UNLOCKED SYNTHETIC SENTINEL")).toHaveCount(0)
-    checks.push(
-      "direct demo detail/list fallback and stale generation never retargets identity"
-    )
+    checks.push("direct demo detail/list fallback and stale generation never retargets identity")
     await page.goto(`${origin}/jobs?name-filter=1`)
     await trigger.click()
     await page.getByRole("button", { name: "Open full details" }).click()
     await page.getByRole("button", { name: "Back to jobs" }).click()
-    await expect(
-      page.getByRole("button", { name: "Jobs list", exact: true })
-    ).toBeFocused()
-    await expect(page.locator("#return-context")).toHaveText(
-      "Page 1; Dead; (not retained); undefined"
-    )
+    await expect(page.getByRole("button", { name: "Jobs list", exact: true })).toBeFocused()
+    await expect(page.locator("#return-context")).toHaveText("Page 1; Dead; (not retained); undefined")
     assert(!page.url().includes("name="))
     assert(!page.url().includes("synthetic.kind"))
     assert.equal(await page.evaluate(() => history.state), null)

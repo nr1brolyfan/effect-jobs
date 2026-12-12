@@ -1,11 +1,11 @@
+import assert from "node:assert/strict"
+import { writeFile } from "node:fs/promises"
+import { fileURLToPath } from "node:url"
 // The same beta.85 source provider used by Website.Astro. Node is required by
 // the existing StyleX media-query parser; no cloud access or deployment occurs.
 import source from "@alchemy.run/frontend-frameworks/astro/source"
 import { PlatformServices } from "alchemy/Util/PlatformServices"
 import { Effect } from "effect"
-import assert from "node:assert/strict"
-import { writeFile } from "node:fs/promises"
-import { fileURLToPath } from "node:url"
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url))
 const output = await Effect.runPromise(

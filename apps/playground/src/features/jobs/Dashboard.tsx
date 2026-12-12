@@ -1,20 +1,17 @@
 /* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
 import { useAtomValue } from "@effect/atom-react"
 import { useEffect, useLayoutEffect, useRef } from "react"
-import type { Runtime } from "./Runtime.js"
 import { classes } from "./DashboardClasses.js"
 import { DashboardLayout } from "./DashboardLayout.js"
-import { JobsOverview } from "./JobsOverview.js"
-import { JobsList } from "./JobsList.js"
 import { JobDetailView } from "./JobDetailView.js"
+import { JobsList } from "./JobsList.js"
+import { JobsOverview } from "./JobsOverview.js"
 import { ProblemResolution } from "./ProblemResolution.js"
-import { SessionStatus } from "./SessionStatus.js"
+import type { Runtime } from "./Runtime.js"
 import { ScenarioLauncher } from "./ScenarioLauncher.js"
+import { SessionStatus } from "./SessionStatus.js"
 
-export const Dashboard = (props: {
-  readonly runtime: Runtime
-  readonly demo: boolean
-}) => {
+export const Dashboard = (props: { readonly runtime: Runtime; readonly demo: boolean }) => {
   const route = useAtomValue(props.runtime.navigation.route)
   const selected = useAtomValue(props.runtime.atoms.selected)
   const scenariosPanel = useRef<HTMLDetailsElement>(null)
@@ -39,12 +36,12 @@ export const Dashboard = (props: {
   useLayoutEffect(() => {
     const previous = focusedSelection.current
     if (selected === undefined && previous !== undefined && route._tag === "List") {
-      const target = Array.from(
-        document.querySelectorAll<HTMLButtonElement>("button[data-job-id]")
-      ).find((button) => button.dataset.jobId === previous)
-      ;(
-        target ?? document.querySelector<HTMLElement>("[data-jobs-focus-fallback]")
-      )?.focus({ preventScroll: true })
+      const target = Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-job-id]")).find(
+        (button) => button.dataset.jobId === previous
+      )
+      ;(target ?? document.querySelector<HTMLElement>("[data-jobs-focus-fallback]"))?.focus({
+        preventScroll: true
+      })
     }
     focusedSelection.current = selected
   }, [selected, route])
@@ -52,11 +49,7 @@ export const Dashboard = (props: {
     return <JobDetailView {...props} full close={close} />
   }
   return (
-    <DashboardLayout
-      demo={props.demo}
-      scenariosPanel={scenariosPanel}
-      scenarioControl={scenarioControl}
-    >
+    <DashboardLayout demo={props.demo} scenariosPanel={scenariosPanel} scenarioControl={scenarioControl}>
       <JobsOverview runtime={props.runtime} />
       <div {...classes(`jobs-layout${selected === undefined ? "" : " has-detail"}`)}>
         <JobsList runtime={props.runtime} />
@@ -65,11 +58,7 @@ export const Dashboard = (props: {
       <ProblemResolution runtime={props.runtime} />
       <SessionStatus {...props} />
       {!props.demo && (
-        <ScenarioLauncher
-          runtime={props.runtime}
-          panel={scenariosPanel}
-          control={scenarioControl}
-        />
+        <ScenarioLauncher runtime={props.runtime} panel={scenariosPanel} control={scenarioControl} />
       )}
     </DashboardLayout>
   )

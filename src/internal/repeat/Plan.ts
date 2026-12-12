@@ -2,18 +2,12 @@ import { Cron, DateTime, Result, Schema } from "effect"
 import * as Contract from "../../JobContract.js"
 import { JobId } from "../../JobId.js"
 import { JobAddress, OperationName, SlotName } from "../../JobIdentity.js"
-import {
-  EpochMillis,
-  JobPolicy,
-  maximumMillis,
-  PersistedJobPolicy
-} from "../../JobPolicy.js"
+import { EpochMillis, JobPolicy, maximumMillis, PersistedJobPolicy } from "../../JobPolicy.js"
 import { JobRepeatError, Outcome, type Status } from "../../JobRepeat.js"
 import { bytesEqual } from "../codec/CanonicalJson.js"
 import { name } from "../ProducerDeclaration.js"
 
-export const invalid = () =>
-  new JobRepeatError({ reason: "invalid-input", commitKnowledge: "NotCommitted" })
+export const invalid = () => new JobRepeatError({ reason: "invalid-input", commitKnowledge: "NotCommitted" })
 export const corrupt = () =>
   new JobRepeatError({ reason: "invalid-definition", commitKnowledge: "NotCommitted" })
 export const conflict = () =>
@@ -26,9 +20,7 @@ export const strict = { onExcessProperty: "error" } as const
 export const key = name(128)
 export const identity = Schema.Struct({
   key,
-  revision: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: 1, maximum: 2_147_483_647 }))
-  )
+  revision: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 2_147_483_647 })))
 })
 export type Candidate = typeof Candidate.Type
 export const Candidate = Schema.Struct({ ...identity.fields, next_at: EpochMillis })
@@ -37,11 +29,7 @@ export const Row = Schema.Struct({
   ...identity.fields,
   next_at: EpochMillis.pipe(Schema.NullOr),
   definition: Schema.String.pipe(Schema.NullOr)
-}).pipe(
-  Schema.check(
-    Schema.makeFilter((row) => row.definition !== null || row.next_at === null)
-  )
-)
+}).pipe(Schema.check(Schema.makeFilter((row) => row.definition !== null || row.next_at === null)))
 export const decodeRow = Schema.decodeUnknownResult(Row)
 export const decodePage = Schema.decodeUnknownResult(Schema.Array(Candidate))
 export const decodeWake = Schema.decodeUnknownResult(
@@ -54,9 +42,7 @@ export const expression = Schema.String.pipe(
     Schema.makeFilter((value) => value.trim().split(/\s+/u).length === 5)
   )
 )
-export const zone = Schema.String.pipe(
-  Schema.check(Schema.isMinLength(1), Schema.isMaxLength(128))
-)
+export const zone = Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(128)))
 export type Cadence = typeof Cadence.Type
 export const Cadence = Schema.Union([
   Schema.Struct({ every: EpochMillis, firstAt: EpochMillis.pipe(Schema.NullOr) }),
@@ -154,12 +140,7 @@ const calendar = (rule: Calendar, now: number, due: boolean) =>
   Result.try({
     try: () => {
       const { at, next } = calendarSlots(rule, now, due)
-      if (
-        !Number.isSafeInteger(next) ||
-        next <= now ||
-        !Number.isSafeInteger(at) ||
-        at > now
-      ) {
+      if (!Number.isSafeInteger(next) || next <= now || !Number.isSafeInteger(at) || at > now) {
         throw invalid()
       }
       return { at, next: next > maximumMillis ? null : next }
@@ -169,10 +150,7 @@ const calendar = (rule: Calendar, now: number, due: boolean) =>
 
 export const first = (rule: Cadence, now: number) =>
   Result.gen(function* () {
-    const at =
-      "every" in rule
-        ? (rule.firstAt ?? now + rule.every)
-        : (yield* calendar(rule, now, false)).next
+    const at = "every" in rule ? (rule.firstAt ?? now + rule.every) : (yield* calendar(rule, now, false)).next
     if (at === null || at > maximumMillis) {
       return yield* Result.fail(invalid())
     }
@@ -199,8 +177,7 @@ export const advance = (rule: Cadence, cursor: number, now: number) =>
 export const status = (row: Row): Status => ({
   key: row.key,
   revision: row.revision,
-  state:
-    row.definition === null ? "Cancelled" : row.next_at === null ? "Exhausted" : "Active",
+  state: row.definition === null ? "Cancelled" : row.next_at === null ? "Exhausted" : "Active",
   nextAt: row.next_at === null ? null : DateTime.makeUnsafe(row.next_at)
 })
 
@@ -213,25 +190,13 @@ export interface Change<A> {
     readonly prepared: Contract.PreparedJob
   }
 }
-export type Decide<A> = (
-  row: Row | null,
-  now: number
-) => Result.Result<Change<A>, JobRepeatError>
+export type Decide<A> = (row: Row | null, now: number) => Result.Result<Change<A>, JobRepeatError>
 
 export const register =
-  (
-    id: typeof identity.Type,
-    cadence: Cadence,
-    job: Contract.PreparedJob,
-    budget: number
-  ): Decide<Status> =>
+  (id: typeof identity.Type, cadence: Cadence, job: Contract.PreparedJob, budget: number): Decide<Status> =>
   (row, now) =>
     Result.gen(function* () {
-      if (
-        row &&
-        (row.revision > id.revision ||
-          (row.revision === id.revision && row.definition === null))
-      ) {
+      if (row && (row.revision > id.revision || (row.revision === id.revision && row.definition === null))) {
         return yield* Result.fail(conflict())
       }
       const definition: Definition = {
@@ -242,10 +207,7 @@ export const register =
         policy: job.policy,
         encoded: job.encoded
       }
-      const prior =
-        row?.definition == null
-          ? null
-          : yield* Result.mapError(decode(row.definition), corrupt)
+      const prior = row?.definition == null ? null : yield* Result.mapError(decode(row.definition), corrupt)
       if (row && row.revision === id.revision) {
         if (!prior || !sameDefinition(prior, definition)) {
           return yield* Result.fail(conflict())
@@ -259,9 +221,7 @@ export const register =
         return yield* Result.fail(incompatible())
       }
       const next_at =
-        row && prior && sameCadence(prior.cadence, cadence)
-          ? row.next_at
-          : yield* first(cadence, now)
+        row && prior && sameCadence(prior.cadence, cadence) ? row.next_at : yield* first(cadence, now)
       const save = {
         key: id.key,
         revision: id.revision,
@@ -298,10 +258,7 @@ export const publish =
       }
       const definition = yield* Result.mapError(decode(row.definition), corrupt)
       const slot = yield* advance(definition.cadence, candidate.next_at, now)
-      const jobId = yield* Result.mapError(
-        Schema.decodeResult(JobId)(crypto.randomUUID()),
-        corrupt
-      )
+      const jobId = yield* Result.mapError(Schema.decodeResult(JobId)(crypto.randomUUID()), corrupt)
       const prepared = {
         producer: {
           operation: definition.operation,

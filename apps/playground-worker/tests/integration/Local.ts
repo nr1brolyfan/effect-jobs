@@ -1,11 +1,11 @@
-import { Schema } from "effect"
+import { spawn } from "node:child_process"
+import { createHash, randomBytes } from "node:crypto"
 import { readFileSync, createWriteStream } from "node:fs"
 import { mkdtemp, mkdir, writeFile, readdir, readFile } from "node:fs/promises"
-import { spawn } from "node:child_process"
-import { createInterface } from "node:readline"
-import { createHash, randomBytes } from "node:crypto"
-import { resolve } from "node:path"
 import { createServer } from "node:net"
+import { resolve } from "node:path"
+import { createInterface } from "node:readline"
+import { Schema } from "effect"
 // Local workerd FFI. All inputs are fresh synthetic configuration; no .env access.
 
 const { createAssets } = (await import(
@@ -28,9 +28,7 @@ export const readQualificationConfiguration = () => {
     throw new Error("Expected an owned qualification config path")
   }
   return {
-    ...Schema.decodeUnknownSync(QualificationConfiguration)(
-      JSON.parse(readFileSync(path, "utf8"))
-    ),
+    ...Schema.decodeUnknownSync(QualificationConfiguration)(JSON.parse(readFileSync(path, "utf8"))),
     connectionString: ""
   }
 }
@@ -49,10 +47,7 @@ export interface LocalOptions {
   readonly port?: number
 }
 const root = resolve(import.meta.dirname, "../../../..")
-const evidence = resolve(
-  root,
-  process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration"
-)
+const evidence = resolve(root, process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration")
 export const reservePort = () =>
   new Promise<number>((done, reject) => {
     const server = createServer()
@@ -75,18 +70,12 @@ export const dashboardAssets = () => {
   const assets: Parameters<typeof createAssets>[0]["dashboard"] = {
     "/jobs": [page, "text/html"],
     "/demo": [page, "text/html"],
-    "/Client.js": [
-      readFileSync(`${root}/apps/playground/dist/Client.js`),
-      "text/javascript"
-    ],
+    "/Client.js": [readFileSync(`${root}/apps/playground/dist/Client.js`), "text/javascript"],
     "/Jobs.css": [readFileSync(`${root}/apps/playground/dist/Jobs.css`), "text/css"]
   }
   return assets
 }
-export const createLocal = async (
-  cfg: LocalConfiguration,
-  options: LocalOptions = {}
-) => {
+export const createLocal = async (cfg: LocalConfiguration, options: LocalOptions = {}) => {
   if (options.https === true) {
     throw new Error(
       "Native local providers require explicit HTTP preview; hosted HTTPS remains a separate contract"
@@ -101,9 +90,9 @@ export const createLocal = async (
   const pointer = JSON.parse(
     readFileSync(resolve(root, "apps/playground-worker/dist/native.json"), "utf8")
   ) as { directory: string }
-  const manifest = JSON.parse(
-    readFileSync(resolve(pointer.directory, "manifest.json"), "utf8")
-  ) as { assets: string }
+  const manifest = JSON.parse(readFileSync(resolve(pointer.directory, "manifest.json"), "utf8")) as {
+    assets: string
+  }
   await mkdir(evidence, { recursive: true })
   const directory = await mkdtemp(resolve(evidence, "native-host-"))
   // Whitelist environment before Bun imports Core or any dotenv-aware library.
@@ -173,10 +162,7 @@ export const createLocal = async (
     })())
   try {
     await new Promise<void>((done, reject) => {
-      const timeout = setTimeout(
-        () => reject(new Error("Native host readiness deadline")),
-        120000
-      )
+      const timeout = setTimeout(() => reject(new Error("Native host readiness deadline")), 120000)
       const finish = (error?: Error) => {
         clearTimeout(timeout)
         if (error) {

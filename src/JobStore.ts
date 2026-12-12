@@ -2,11 +2,11 @@
  * Store and replaceable cleanup ports for fixed leases and bounded reconciliation.
  */
 import { Data, Effect, Result, Schema } from "effect"
-import { JobAddress as CatalogSchema, QueueName } from "./JobIdentity.js"
-import { LeaseToken } from "./JobLifecycle.js"
-import type { JobAddress } from "./JobIdentity.js"
-import type { JobFinalization, JobOwnership, JobSnapshot } from "./JobLifecycle.js"
 import type { JobPolicyIncompatible } from "./JobContract.js"
+import { JobAddress as CatalogSchema, QueueName } from "./JobIdentity.js"
+import type { JobAddress } from "./JobIdentity.js"
+import { LeaseToken } from "./JobLifecycle.js"
+import type { JobFinalization, JobOwnership, JobSnapshot } from "./JobLifecycle.js"
 
 /**
  * Fenced claim plus untrusted prepared artifact; validate fully before handler dispatch.
@@ -140,9 +140,7 @@ const ClaimRequestSchema = Schema.Struct({
  *
  * @category operations
  */
-export const validateClaimRequest = (
-  input: unknown
-): Result.Result<ClaimRequest, JobStoreProtocolError> =>
+export const validateClaimRequest = (input: unknown): Result.Result<ClaimRequest, JobStoreProtocolError> =>
   Result.mapError(
     Schema.decodeUnknownResult(ClaimRequestSchema, { onExcessProperty: "error" })(input),
     () => new JobStoreProtocolError({ reason: "invalid-input" })

@@ -29,10 +29,7 @@ const assertOwnedSql = (
   expected: ReadonlyArray<readonly [name: string, outcome: "success" | "unknown"]>
 ) => {
   const sql = captured.filter((span) => span.name !== "application.positive")
-  assert.deepEqual(
-    sql.map((span) => span.name).sort(),
-    expected.map((entry) => entry[0]).sort()
-  )
+  assert.deepEqual(sql.map((span) => span.name).sort(), expected.map((entry) => entry[0]).sort())
   const transaction = sql.find((span) => span.name === "sql.transaction")
   assert.ok(transaction)
   for (const [name, outcome] of expected) {
@@ -42,14 +39,10 @@ const assertOwnedSql = (
     assert.deepEqual(span.events, [], name)
     assert.equal(span.attributes.length, name === "sql.transaction" ? 1 : 2, name)
     assert.deepEqual(
-      Object.fromEntries(
-        span.attributes.map((attribute) => [attribute.key, attribute.value])
-      ),
+      Object.fromEntries(span.attributes.map((attribute) => [attribute.key, attribute.value])),
       {
         "jobs.native.outcome": { stringValue: outcome },
-        ...(name === "sql.transaction"
-          ? {}
-          : { "db.operation.name": { stringValue: name } })
+        ...(name === "sql.transaction" ? {} : { "db.operation.name": { stringValue: name } })
       },
       name
     )
@@ -77,10 +70,9 @@ for (const encoding of ["json", "protobuf"] as const) {
       const contentTypes: Array<string | undefined> = []
       const spans: Tracer.Span[] = []
       const connection = {} as Connection
-      const transactionService = Context.Service<
-        TransactionConnection,
-        readonly [Connection, number]
-      >(`test/native/${fault}`)
+      const transactionService = Context.Service<TransactionConnection, readonly [Connection, number]>(
+        `test/native/${fault}`
+      )
       const client = HttpClient.make((request) => {
         if (request.body._tag === "Uint8Array") {
           bodies.push(request.body.body)
@@ -109,9 +101,7 @@ for (const encoding of ["json", "protobuf"] as const) {
             return fault === "commit"
               ? Effect.fail(providerError())
               : fault === "mixed"
-                ? Effect.failCause(
-                    Cause.combine(Cause.fail(providerError()), Cause.die(mixedDefect))
-                  )
+                ? Effect.failCause(Cause.combine(Cause.fail(providerError()), Cause.die(mixedDefect)))
                 : Effect.void
           }),
         rollback: () =>
@@ -169,9 +159,7 @@ for (const encoding of ["json", "protobuf"] as const) {
           Effect.provideService(HttpClient.HttpClient, client),
           Effect.provide(
             Layer.mergeAll(
-              encoding === "json"
-                ? OtlpSerialization.layerJson
-                : OtlpSerialization.layerProtobuf,
+              encoding === "json" ? OtlpSerialization.layerJson : OtlpSerialization.layerProtobuf,
               OtlpExporter.layerFlusher,
               Logger.layer([])
             )
@@ -199,8 +187,7 @@ for (const encoding of ["json", "protobuf"] as const) {
             event.name === "exception" &&
             event.attributes.some(
               (attribute) =>
-                attribute.key === "exception.message" &&
-                attribute.value.stringValue === appCanary
+                attribute.key === "exception.message" && attribute.value.stringValue === appCanary
             )
         )
       )
@@ -208,12 +195,7 @@ for (const encoding of ["json", "protobuf"] as const) {
         ["sql.transaction", fault === "success" ? "success" : "unknown"],
         ["BEGIN", fault === "begin" ? "unknown" : "success"],
         ...(["commit", "mixed", "release", "success"].includes(fault)
-          ? [
-              [
-                "COMMIT",
-                fault === "commit" || fault === "mixed" ? "unknown" : "success"
-              ] as const
-            ]
+          ? [["COMMIT", fault === "commit" || fault === "mixed" ? "unknown" : "success"] as const]
           : []),
         ...(["body", "rollback", "interrupt"].includes(fault)
           ? [["ROLLBACK", fault === "rollback" ? "unknown" : "success"] as const]
@@ -228,10 +210,7 @@ for (const encoding of ["json", "protobuf"] as const) {
       assert.ok(appBytes.includes(appCanary))
       assertNoCanaries(appBytes)
       // App-only bytes pass the old export oracle even though the local SQL span ended.
-      assert.throws(
-        () => assertOwnedSql(application, expectedControls),
-        assert.AssertionError
-      )
+      assert.throws(() => assertOwnedSql(application, expectedControls), assert.AssertionError)
 
       assert.equal(sqlFrames.length, 1)
       assert.deepEqual(
@@ -275,18 +254,12 @@ for (const encoding of ["json", "protobuf"] as const) {
           const wrong = Cause.combine(Cause.fail(unknown), Cause.fail(mixedDefect))
           assert.equal(wrong.reasons.length, expected.reasons.length)
           assert.ok(!Cause.pretty(wrong).includes(canary))
-          assert.throws(
-            () => assert.deepEqual(wrong.reasons, expected.reasons),
-            assert.AssertionError
-          )
+          assert.throws(() => assert.deepEqual(wrong.reasons, expected.reasons), assert.AssertionError)
         }
       }
       assert.equal(release, 1)
       assert.equal(rollback, ["body", "rollback", "interrupt"].includes(fault) ? 1 : 0)
-      assert.equal(
-        commit,
-        ["commit", "mixed", "release", "success"].includes(fault) ? 1 : 0
-      )
+      assert.equal(commit, ["commit", "mixed", "release", "success"].includes(fault) ? 1 : 0)
     })
   }
 }

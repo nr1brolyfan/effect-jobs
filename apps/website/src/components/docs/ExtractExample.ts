@@ -16,22 +16,12 @@ export const extractRegion = (source: string, region?: string) => {
   const starts = lines.flatMap((line, index) => (line.trim() === start ? [index] : []))
   const ends = lines.flatMap((line, index) => (line.trim() === end ? [index] : []))
   if (starts.length !== 1 || ends.length !== 1 || ends[0]! <= starts[0]!) {
-    throw new Error(
-      "Example region must have one ordered matching marker pair: " + region
-    )
+    throw new Error("Example region must have one ordered matching marker pair: " + region)
   }
   return lines.slice(starts[0]! + 1, ends[0]).join("\n")
 }
-export const extractExample = async (
-  sourcePath: string,
-  region?: string,
-  examplesDirectory?: URL
-) => {
-  if (
-    typeof sourcePath !== "string" ||
-    !sourcePath.endsWith(".ts") ||
-    isAbsolute(sourcePath)
-  ) {
+export const extractExample = async (sourcePath: string, region?: string, examplesDirectory?: URL) => {
+  if (typeof sourcePath !== "string" || !sourcePath.endsWith(".ts") || isAbsolute(sourcePath)) {
     throw new Error("Example sourcePath must be a relative TypeScript path")
   }
   if (examplesDirectory === undefined) {
@@ -51,10 +41,7 @@ export const extractExample = async (
 export const addedLines = (before: string, after: string) => {
   const previous = before.split("\n")
   const current = after.split("\n")
-  const lengths = Array.from(
-    { length: previous.length + 1 },
-    () => new Uint32Array(current.length + 1)
-  )
+  const lengths = Array.from({ length: previous.length + 1 }, () => new Uint32Array(current.length + 1))
   for (let i = previous.length - 1; i >= 0; i--) {
     for (let j = current.length - 1; j >= 0; j--) {
       lengths[i]![j] =
@@ -76,7 +63,5 @@ export const addedLines = (before: string, after: string) => {
       j++
     }
   }
-  return current.flatMap((line, index) =>
-    unchanged.has(index) || !line.trim() ? [] : [index + 1]
-  )
+  return current.flatMap((line, index) => (unchanged.has(index) || !line.trim() ? [] : [index + 1]))
 }

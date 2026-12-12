@@ -11,15 +11,7 @@ const rows = (html: string) =>
       .replace(/\s+/g, " ")
       .trim()
   )
-const labels = [
-  "Completed",
-  "Active",
-  "Pending",
-  "Retry scheduled",
-  "Dead",
-  "Isolated",
-  "Cancelled"
-]
+const labels = ["Completed", "Active", "Pending", "Retry scheduled", "Dead", "Isolated", "Cancelled"]
 const zero = {
   total: 0,
   Completed: 0,
@@ -78,6 +70,4 @@ assert.equal(rows(sparse)[0], "Completed 0 0%")
 assert.deepEqual(rows(render(undefined)), rows(loading))
 assert.deepEqual(rows(render(zero)), rows(empty))
 
-console.log(
-  "PASS: loading, zero, global total, seven ordered states, percentages and textual accessibility"
-)
+console.log("PASS: loading, zero, global total, seven ordered states, percentages and textual accessibility")

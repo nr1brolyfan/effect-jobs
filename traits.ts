@@ -3,10 +3,9 @@ import { Config, Effect, Layer, Schema } from "effect"
 import type { TraitsConfig } from "traits"
 import { layer as layerLanguageModel } from "./.opencode/traits/OpenCodeLanguageModel.ts"
 
-const decisionModel = Config.schema(
-  Schema.Literals(["clef-flash", "clef"]),
-  "TRAITS_CLEF_MODEL"
-).pipe(Config.withDefault("clef-flash"))
+const decisionModel = Config.schema(Schema.Literals(["clef-flash", "clef"]), "TRAITS_CLEF_MODEL").pipe(
+  Config.withDefault("clef-flash")
+)
 
 const cloudflareClient = Layer.unwrap(
   Effect.gen(function* () {

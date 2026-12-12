@@ -1,21 +1,11 @@
-// @effect-diagnostics unstableApiUsage:off
-import { describe, expect, it } from "vitest"
-import {
-  Duration,
-  Cause,
-  Data,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Option,
-  Stream
-} from "effect"
+import * as PgClient from "@effect/sql-pg/PgClient"
+import { Duration, Cause, Data, Deferred, Effect, Exit, Fiber, Option, Stream } from "effect"
+import * as Reactivity from "effect/reactivity/Reactivity"
 import * as SqlClient from "effect/sql/SqlClient"
 import type { Connection } from "effect/sql/SqlConnection"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
-import * as Reactivity from "effect/reactivity/Reactivity"
-import * as PgClient from "@effect/sql-pg/PgClient"
+// @effect-diagnostics unstableApiUsage:off
+import { describe, expect, it } from "vitest"
 import * as Native from "../../../src/postgresql/PostgreSqlNative.js"
 import { PostgreSqlFailure } from "../../../src/postgresql/PostgreSqlTransaction.js"
 
@@ -81,9 +71,7 @@ describe("owned native transaction Cause preservation", () => {
               return Effect.failCause(original)
             })
           const result = yield* Effect.exit(
-            mode === "established"
-              ? db.adapter.withTransaction(body)
-              : db.adapter.ownedTransaction(body)
+            mode === "established" ? db.adapter.withTransaction(body) : db.adapter.ownedTransaction(body)
           )
           expect(Exit.isFailure(result)).toBe(true)
           if (Exit.isFailure(result)) {
@@ -139,15 +127,10 @@ describe("owned native transaction Cause preservation", () => {
           )
         )
         yield* Deferred.await(entered)
-        const result = yield* Fiber.interrupt(fiber).pipe(
-          Effect.andThen(Fiber.await(fiber))
-        )
+        const result = yield* Fiber.interrupt(fiber).pipe(Effect.andThen(Fiber.await(fiber)))
         expect(Exit.isFailure(result)).toBe(true)
         if (Exit.isFailure(result)) {
-          expect(result.cause.reasons.map((reason) => reason._tag)).toEqual([
-            "Interrupt",
-            "Fail"
-          ])
+          expect(result.cause.reasons.map((reason) => reason._tag)).toEqual(["Interrupt", "Fail"])
           expect(result.cause.reasons[1]).toMatchObject({
             error: new PostgreSqlFailure({ commitKnowledge: "Unknown" })
           })
@@ -192,9 +175,7 @@ describe("owned native transaction Cause preservation", () => {
         const result = yield* Effect.exit(
           db.adapter.ownedTransaction(() => Effect.die("Unexpected callback"))
         )
-        expect(result).toEqual(
-          Exit.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
-        )
+        expect(result).toEqual(Exit.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" })))
         expect(db.statements).toEqual(["BEGIN"])
       })
     ))
@@ -204,9 +185,7 @@ describe("owned native transaction Cause preservation", () => {
       Effect.gen(function* () {
         const db = yield* fixture("release")
         const result = yield* Effect.exit(db.adapter.ownedTransaction(() => Effect.void))
-        expect(result).toEqual(
-          Exit.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
-        )
+        expect(result).toEqual(Exit.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" })))
         expect(db.statements).toEqual(["BEGIN", "COMMIT"])
       })
     ))

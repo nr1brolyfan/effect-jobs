@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest"
-import { Cause, Effect, Exit } from "effect"
 import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
 import { routes } from "@effect-jobs/playground-contracts/Routes"
+import { Cause, Effect, Exit } from "effect"
+import { describe, expect, it } from "vitest"
 import * as Http from "../../../../playground-worker/src/server/commands/HttpRepairs.js"
 import { LiveNotifications } from "../../../../playground-worker/src/server/live/PostCommit.js"
 import * as Fixture from "../../../../playground-worker/tests/repairs/Fixtures.js"
@@ -95,9 +95,7 @@ describe("repair HTTP authority boundary", () => {
     "rejects extra %s before the service is called",
     async (key) => {
       const http = setup()
-      const response = await Effect.runPromise(
-        http.handle(request({ ...Fixture.command, [key]: true }))
-      )
+      const response = await Effect.runPromise(http.handle(request({ ...Fixture.command, [key]: true })))
       expect(response.status).toBe(400)
       expect(await response.json()).toEqual({ code: "invalid-request" })
       expect(http.calls).toEqual([])
@@ -109,9 +107,7 @@ describe("repair HTTP authority boundary", () => {
     { "Content-Type": "text/plain" }
   ])("rejects untrusted request metadata %j", async (headers) => {
     const http = setup()
-    const response = await Effect.runPromise(
-      http.handle(request(Fixture.command, headers))
-    )
+    const response = await Effect.runPromise(http.handle(request(Fixture.command, headers)))
     expect(response.status).toBe(400)
     expect(await response.json()).toEqual({ code: "invalid-request" })
     expect(http.calls).toEqual([])
@@ -150,10 +146,7 @@ describe("repair HTTP authority boundary", () => {
       body: new Uint8Array([0xff])
     })
     const http = setup()
-    for (const input of [
-      badUtf8,
-      request({ ...Fixture.command, confirmDuplicateEffects: false })
-    ]) {
+    for (const input of [badUtf8, request({ ...Fixture.command, confirmDuplicateEffects: false })]) {
       const response = await Effect.runPromise(http.handle(input))
       expect(response.status).toBe(400)
       expect(await response.json()).toEqual({ code: "invalid-request" })
@@ -168,9 +161,7 @@ describe("repair HTTP authority boundary", () => {
       resolutionReceipt: () => Effect.interrupt
     })
     const exit = await Effect.runPromiseExit(
-      Http.handle(access, request(), "repair", origin).pipe(
-        Effect.provideService(Repairs, service)
-      )
+      Http.handle(access, request(), "repair", origin).pipe(Effect.provideService(Repairs, service))
     )
     expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
   })

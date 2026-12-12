@@ -1,8 +1,8 @@
 import { DateTime, Duration, Effect, Schedule } from "effect"
-import * as Policy from "../../src/JobPolicy.js"
-import * as Retry from "../../src/JobRetryPolicy.js"
 import * as FailureCodes from "../../src/FailureCode.js"
 import { JobFailures } from "../../src/JobFailure.js"
+import * as Policy from "../../src/JobPolicy.js"
+import * as Retry from "../../src/JobRetryPolicy.js"
 
 const retry = Retry.exponential(Duration.seconds(1)).pipe(
   Retry.capped(Duration.minutes(1)),

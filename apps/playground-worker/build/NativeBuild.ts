@@ -1,13 +1,13 @@
+import { createHash } from "node:crypto"
+import { readFile, readdir, writeFile } from "node:fs/promises"
+import { connect } from "node:net"
+import { resolve } from "node:path"
 // @effect-diagnostics anyUnknownInErrorContext:off
 // Standalone tooling FFI: Alchemy test/Core exposes an upstream any error channel.
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Core from "@alchemy.run/test/Core"
 import { State } from "alchemy/State"
 import { Effect, Exit, Scope } from "effect"
-import { createHash } from "node:crypto"
-import { readFile, readdir, writeFile } from "node:fs/promises"
-import { resolve } from "node:path"
-import { connect } from "node:net"
 import Stack from "../alchemy.run.js"
 
 const directory = process.env.NATIVE_BUILD_DIRECTORY!
@@ -34,10 +34,7 @@ const probe = async <A>(
     const response = await fetch(url, {
       method: options?.method ?? "GET",
       redirect: "manual",
-      signal: AbortSignal.any([
-        controller.signal,
-        AbortSignal.timeout(options?.timeout ?? 5000)
-      ])
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(options?.timeout ?? 5000)])
     })
     return await inspect(response)
   } finally {
@@ -142,9 +139,7 @@ try {
           "x-content-type-options"
         ]) {
           if (response.headers.get(header) !== entry.headers[header]) {
-            throw new Error(
-              `Native asset ${path}: mismatched ${header}: ${response.headers.get(header)}`
-            )
+            throw new Error(`Native asset ${path}: mismatched ${header}: ${response.headers.get(header)}`)
           }
         }
         const digest = createHash("sha256")
@@ -167,21 +162,13 @@ try {
     await probe(new URL(path, url), (response) => {
       if (
         response.status !== 200 ||
-        response.headers.get("content-security-policy") !==
-          canonical.headers["content-security-policy"]
+        response.headers.get("content-security-policy") !== canonical.headers["content-security-policy"]
       ) {
         throw new Error(`Native trailing-slash alias ${path} changed its policy`)
       }
     })
   }
-  for (const path of [
-    ...controls,
-    "/jobs.html",
-    "/api",
-    "/api.html",
-    "/demo.html",
-    "/demo/foreign"
-  ]) {
+  for (const path of [...controls, "/jobs.html", "/api", "/api.html", "/demo.html", "/demo/foreign"]) {
     if ((await probe(new URL(path, url), (response) => response.status)) !== 404) {
       throw new Error(`Reserved asset ${path} was exposed`)
     }

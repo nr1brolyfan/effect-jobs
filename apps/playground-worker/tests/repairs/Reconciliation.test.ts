@@ -43,26 +43,16 @@ describe("one durable chain problem", () => {
       state: "Completed" as const,
       lifecycleVersion: 1
     }
-    expect(Reconciliation.effectiveProblem(Fixture.problem, current, 1100)).toMatchObject(
-      {
-        state: "Resolved",
-        version: 2,
-        resolution: { kind: "SuccessorCompleted", reason: null }
-      }
-    )
+    expect(Reconciliation.effectiveProblem(Fixture.problem, current, 1100)).toMatchObject({
+      state: "Resolved",
+      version: 2,
+      resolution: { kind: "SuccessorCompleted", reason: null }
+    })
     expect(
-      Reconciliation.effectiveProblem(
-        { ...Fixture.problem, outcomeKnowledge: "Unknown" },
-        current,
-        1100
-      )
+      Reconciliation.effectiveProblem({ ...Fixture.problem, outcomeKnowledge: "Unknown" }, current, 1100)
     ).toMatchObject({ state: "Open", outcomeKnowledge: "Unknown", resolution: null })
     expect(
-      Reconciliation.effectiveProblem(
-        Fixture.problem,
-        { ...current, jobId: Fixture.sourceId },
-        1100
-      )
+      Reconciliation.effectiveProblem(Fixture.problem, { ...current, jobId: Fixture.sourceId }, 1100)
     ).toBe(Fixture.problem)
     expect(Reconciliation.effectiveProblem(Fixture.problem, null, 1100)).toMatchObject({
       state: "Open",

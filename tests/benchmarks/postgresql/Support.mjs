@@ -17,12 +17,7 @@ export const parseOptions = (args) => {
   const integer = (key, fallback, min, max) => {
     const text = values[key] ?? String(fallback)
     const number = Number(text)
-    if (
-      !/^\d+$/.test(text) ||
-      !Number.isSafeInteger(number) ||
-      number < min ||
-      number > max
-    ) {
+    if (!/^\d+$/.test(text) || !Number.isSafeInteger(number) || number < min || number > max) {
       throw new Error(`Invalid --${key}: expected integer ${min}–${max}`)
     }
     return number
@@ -122,8 +117,7 @@ export const healthChecks = ({ counters, durable, history, orphanPayloads, optio
     historyPreserved: history === options.history,
     accounting: retained + deleted === options.history + inserted,
     noOrphanPayloads: orphanPayloads === 0,
-    cleanupExercised:
-      options.durationSeconds <= options.churnRetentionSeconds + 2 || deleted > 0,
+    cleanupExercised: options.durationSeconds <= options.churnRetentionSeconds + 2 || deleted > 0,
     noOperationFailures: !Object.entries(counters).some(
       ([name, value]) => /\.(Failure|Unknown|Backoff)$/.test(name) && value > 0
     )

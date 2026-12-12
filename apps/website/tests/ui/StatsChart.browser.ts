@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
 import { readFile } from "node:fs/promises"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 // Finite browser regression over the real compiled UI fixture; HTTP/Playwright are test FFI.
@@ -12,8 +12,7 @@ declare global {
 }
 const fixture = resolve(process.env.STATS_CHART_BROWSER_FIXTURE ?? ".")
 const require = createRequire(resolve(fixture, "apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const { buildFixture } = (await import(
   new URL("../modernization/FixtureServer.ts", import.meta.url).href
 )) as typeof import("../modernization/FixtureServer.js")
@@ -21,12 +20,10 @@ const builtFixture = await buildFixture("apps/website/tests/ui/StatsFixture.ts")
 const assets: Record<string, Buffer | string> = {
   "/BrowserEntry.js": builtFixture.script,
   "/Jobs.css": builtFixture.css,
-  "/jobs": (
-    await readFile(
-      resolve(fixture, "apps/playground/tests/fixtures/Fixture.html"),
-      "utf8"
-    )
-  ).replace("/FixtureEntry.js", "/BrowserEntry.js")
+  "/jobs": (await readFile(resolve(fixture, "apps/playground/tests/fixtures/Fixture.html"), "utf8")).replace(
+    "/FixtureEntry.js",
+    "/BrowserEntry.js"
+  )
 }
 const server = createServer((request, response) => {
   const asset = assets[request.url ?? "/"]
@@ -50,27 +47,15 @@ let browser: import("@playwright/test").Browser | undefined
 try {
   browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH
-      ? { executablePath: process.env.UI_CHROMIUM_PATH }
-      : {})
+    ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
   })
   const page = await browser.newPage()
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
-  await page.goto(
-    `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/jobs`
-  )
+  await page.goto(`http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/jobs`)
   await expect(page.locator(".connection-status")).toContainText("connected")
   const chart = page.getByRole("region", { name: "Job distribution" })
-  const labels = [
-    "Completed",
-    "Active",
-    "Pending",
-    "Retry scheduled",
-    "Dead",
-    "Isolated",
-    "Cancelled"
-  ]
+  const labels = ["Completed", "Active", "Pending", "Retry scheduled", "Dead", "Isolated", "Cancelled"]
   for (const width of [1280, 390, 240]) {
     await page.setViewportSize({ width, height: 900 })
     await expect(chart.locator("svg.recharts-surface")).toBeVisible()
@@ -78,15 +63,10 @@ try {
     assert.equal(
       await chart
         .locator('[aria-hidden="true"] [tabindex]')
-        .evaluateAll(
-          (nodes) =>
-            nodes.filter((node) => Number(node.getAttribute("tabindex")) >= 0).length
-        ),
+        .evaluateAll((nodes) => nodes.filter((node) => Number(node.getAttribute("tabindex")) >= 0).length),
       0
     )
-    await expect(
-      chart.getByRole("list", { name: "Jobs by state" }).getByRole("listitem")
-    ).toHaveCount(7)
+    await expect(chart.getByRole("list", { name: "Jobs by state" }).getByRole("listitem")).toHaveCount(7)
     const rows = await chart.getByRole("listitem").allTextContents()
     labels.forEach((label, index) => assert(rows[index]!.startsWith(label)))
     assert.match(await chart.innerText(), /13\s*Total jobs/)
@@ -99,15 +79,7 @@ try {
     assert(fills.length > 0)
     assert(
       fills.every((fill) =>
-        [
-          "#c7e89f",
-          "#8ebed6",
-          "#8e9b83",
-          "#dfbd77",
-          "#da9999",
-          "#b7a0d5",
-          "#a9b6c2"
-        ].includes(fill!)
+        ["#c7e89f", "#8ebed6", "#8e9b83", "#dfbd77", "#da9999", "#b7a0d5", "#a9b6c2"].includes(fill!)
       )
     )
   }
@@ -180,8 +152,6 @@ try {
     await browser?.close()
   } finally {
     server.closeAllConnections()
-    await new Promise<void>((done, reject) =>
-      server.close((error) => (error ? reject(error) : done()))
-    )
+    await new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
   }
 }

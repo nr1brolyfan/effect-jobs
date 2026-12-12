@@ -1,30 +1,19 @@
-import * as JobApi from "effect-jobs/JobApi"
 import assert from "node:assert/strict"
 import { inspect } from "node:util"
-import {
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Logger,
-  Metric,
-  Result,
-  Schema,
-  Scope,
-  Tracer
-} from "effect"
-import { TestClock } from "effect/testing"
+import { Duration, Effect, Exit, Layer, Logger, Metric, Result, Schema, Scope, Tracer } from "effect"
 import * as Job from "effect-jobs/Job"
-import * as Queue from "effect-jobs/JobQueue"
-import * as Policy from "effect-jobs/JobPolicy"
-import * as Codec from "effect-jobs/JobPayloadCodec"
+import * as JobApi from "effect-jobs/JobApi"
 import * as Group from "effect-jobs/JobGroup"
-import * as Worker from "effect-jobs/JobWorker"
-import * as Storage from "effect-jobs/JobStorage"
-import * as Polling from "effect-jobs/JobPolling"
-import * as Lifecycle from "effect-jobs/JobLifecycle"
-import * as Store from "effect-jobs/JobStore"
 import { JobId } from "effect-jobs/JobId"
+import * as Lifecycle from "effect-jobs/JobLifecycle"
+import * as Codec from "effect-jobs/JobPayloadCodec"
+import * as Policy from "effect-jobs/JobPolicy"
+import * as Polling from "effect-jobs/JobPolling"
+import * as Queue from "effect-jobs/JobQueue"
+import * as Storage from "effect-jobs/JobStorage"
+import * as Store from "effect-jobs/JobStore"
+import * as Worker from "effect-jobs/JobWorker"
+import { TestClock } from "effect/testing"
 
 const sentinel = "PRIVATE_INSTALLED_PAYLOAD"
 const queue = Effect.runSync(Queue.make("installed"))
@@ -129,23 +118,16 @@ await Effect.runPromise(
         { queues: [{ queue }] }
       ).pipe(
         Effect.provide(
-          Layer.mergeAll(
-            Storage.layer({ store, operationResponseBudget: Duration.millis(100) }),
-            handlers
-          )
+          Layer.mergeAll(Storage.layer({ store, operationResponseBudget: Duration.millis(100) }), handlers)
         )
       )
-      yield* Worker.drain(queue, limits).pipe(
-        Effect.provideService(Worker.JobWorker, worker)
-      )
+      yield* Worker.drain(queue, limits).pipe(Effect.provideService(Worker.JobWorker, worker))
       assert.equal(executions, 1)
       assert.equal(finalized, true)
       const scope = yield* Scope.make()
       yield* Scope.provide(scope)(
         Layer.build(
-          Polling.layer([queue], limits).pipe(
-            Layer.provide(Layer.succeed(Worker.JobWorker, worker))
-          )
+          Polling.layer([queue], limits).pipe(Layer.provide(Layer.succeed(Worker.JobWorker, worker)))
         )
       )
       yield* Effect.yieldNow
@@ -183,6 +165,4 @@ await Effect.runPromise(
     )
   )
 )
-console.log(
-  "Installed public worker execution, scoped polling shutdown and span/metric privacy PASS"
-)
+console.log("Installed public worker execution, scoped polling shutdown and span/metric privacy PASS")

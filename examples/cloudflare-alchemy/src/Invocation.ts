@@ -1,15 +1,12 @@
-// @effect-diagnostics unstableApiUsage:off
-// The native SQL APIs are intentionally pinned to Effect 4.1.3.
-import * as PostgresClient from "./PostgresClient.js"
-import * as Reactivity from "effect/reactivity/Reactivity"
 import { Duration, Effect, Layer, type Redacted } from "effect"
+import { JobEnqueue } from "effect-jobs/JobEnqueue"
+import * as Schedule from "effect-jobs/JobSchedule"
+import * as Storage from "effect-jobs/JobStorage"
+import * as Worker from "effect-jobs/JobWorker"
 import * as Jobs from "effect-jobs/PostgreSqlJobs"
 import * as Native from "effect-jobs/PostgreSqlNative"
 import { PostgreSqlApplication } from "effect-jobs/PostgreSqlTransaction"
-import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import * as Worker from "effect-jobs/JobWorker"
-import * as Storage from "effect-jobs/JobStorage"
-import * as Schedule from "effect-jobs/JobSchedule"
+import * as Reactivity from "effect/reactivity/Reactivity"
 import {
   AdmissionRejected,
   Definitions,
@@ -20,13 +17,14 @@ import {
   OperationUnconfirmed
 } from "./Domain.js"
 import type { IssueRequest } from "./Domain.js"
+// @effect-diagnostics unstableApiUsage:off
+// The native SQL APIs are intentionally pinned to Effect 4.1.3.
+import * as PostgresClient from "./PostgresClient.js"
 
 export type CommitKnowledge = "unconfirmed" | "acknowledged"
 
 export interface Settings<R = never> {
-  readonly databaseUrl:
-    | Redacted.Redacted<string>
-    | Effect.Effect<Redacted.Redacted<string>, never, R>
+  readonly databaseUrl: Redacted.Redacted<string> | Effect.Effect<Redacted.Redacted<string>, never, R>
   readonly providerUrl: string
 }
 
@@ -34,9 +32,7 @@ export interface Settings<R = never> {
 export const openInvocation = <R = never>(settings: Settings<R>) =>
   Effect.gen(function* () {
     const declarations = yield* Definitions
-    const url = Effect.isEffect(settings.databaseUrl)
-      ? yield* settings.databaseUrl
-      : settings.databaseUrl
+    const url = Effect.isEffect(settings.databaseUrl) ? yield* settings.databaseUrl : settings.databaseUrl
     const client = yield* PostgresClient.make(url)
     const jobs = yield* Jobs.make({
       schema: "alchemy_example",
@@ -55,9 +51,7 @@ export const openInvocation = <R = never>(settings: Settings<R>) =>
     WHERE i.tenant_id = ${tenantId} AND i.invoice_id = ${invoiceId} AND t.enabled = true
   `.pipe(
         Effect.flatMap((rows) =>
-          rows.length === 1
-            ? Effect.succeed(rows[0]!)
-            : Effect.fail(new AdmissionRejected())
+          rows.length === 1 ? Effect.succeed(rows[0]!) : Effect.fail(new AdmissionRejected())
         )
       )
 
@@ -119,18 +113,11 @@ export const openInvocation = <R = never>(settings: Settings<R>) =>
     }).pipe(
       Layer.provide(Layer.succeed(Storage.JobStorage, jobs.storage)),
       Layer.provide(
-        Handlers.pipe(
-          Layer.provide(DeliveryLayer),
-          Layer.provide(Layer.succeed(Definitions, declarations))
-        )
+        Handlers.pipe(Layer.provide(DeliveryLayer), Layer.provide(Layer.succeed(Definitions, declarations)))
       )
     )
     return {
-      issue: (
-        tenantId: string,
-        request: IssueRequest,
-        reportCommit?: (knowledge: CommitKnowledge) => void
-      ) =>
+      issue: (tenantId: string, request: IssueRequest, reportCommit?: (knowledge: CommitKnowledge) => void) =>
         client
           .withTransaction(
             Effect.gen(function* () {
@@ -167,9 +154,7 @@ export const openInvocation = <R = never>(settings: Settings<R>) =>
             )
           )
           .pipe(Effect.tap(() => Effect.sync(() => reportCommit?.("acknowledged")))),
-      drain: Worker.drain(BillingQueue, { maxJobs: 4, recoveryLimit: 4 }).pipe(
-        Effect.provide(WorkerLayer)
-      ),
+      drain: Worker.drain(BillingQueue, { maxJobs: 4, recoveryLimit: 4 }).pipe(Effect.provide(WorkerLayer)),
       observe: Schedule.observe(declarations.api, BillingQueue, {
         limit: 20
       }).pipe(Effect.provide(Schedule.layer(jobs.schedule)))

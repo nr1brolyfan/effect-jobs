@@ -1,9 +1,9 @@
+import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import { Effect, Exit, Schema, Scope } from "effect"
+import { JobId } from "effect-jobs/JobId"
+import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 /* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Atom API is pinned to Effect 4.0.0. */
 import { describe, expect, it, vi } from "vitest"
-import { Effect, Exit, Schema, Scope } from "effect"
-import * as AtomRegistry from "effect/reactivity/AtomRegistry"
-import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
-import { JobId } from "effect-jobs/JobId"
 import * as Navigation from "../../../../playground/src/features/jobs/details/Navigation.js"
 
 const sandbox = Schema.decodeSync(SandboxRef)({ sandboxId: "synthetic", generation: 2 })
@@ -83,14 +83,10 @@ describe("detail navigation in the existing Atom registry", () => {
       "resolution=unknown&needsAttention=false",
       "resolution=Open&resolution=Open&needsAttention=true&needsAttention=true"
     ]) {
-      expect(
-        Navigation.listStateFilters(new URL(`https://example.test/jobs?${query}`))
-      ).toEqual({})
+      expect(Navigation.listStateFilters(new URL(`https://example.test/jobs?${query}`))).toEqual({})
     }
     expect(
-      Navigation.listStateFilters(
-        new URL("https://example.test/jobs?state=Pending&name=hidden&due=true")
-      )
+      Navigation.listStateFilters(new URL("https://example.test/jobs?state=Pending&name=hidden&due=true"))
     ).toEqual({ state: "Pending" })
     expect(
       Navigation.listStateFilters(
@@ -98,9 +94,7 @@ describe("detail navigation in the existing Atom registry", () => {
       )
     ).toEqual({ state: "Dead", resolution: "Open" })
     expect(
-      Navigation.listStateFilters(
-        new URL("https://example.test/demo?view=problems&needsAttention=true")
-      )
+      Navigation.listStateFilters(new URL("https://example.test/demo?view=problems&needsAttention=true"))
     ).toEqual({ needsAttention: true })
   })
 
@@ -121,17 +115,12 @@ describe("detail navigation in the existing Atom registry", () => {
       "/demo/jobs/x?generation=2",
       "/jobs/x?generation=9007199254740992"
     ]) {
-      expect(
-        Navigation.readRoute(new URL(path, "https://example.test"), "private", sandbox)
-          ._tag
-      ).toBe("Invalid")
+      expect(Navigation.readRoute(new URL(path, "https://example.test"), "private", sandbox)._tag).toBe(
+        "Invalid"
+      )
     }
     expect(
-      Navigation.readRoute(
-        new URL("https://example.test/jobs/x?generation=1"),
-        "private",
-        sandbox
-      )._tag
+      Navigation.readRoute(new URL("https://example.test/jobs/x?generation=1"), "private", sandbox)._tag
     ).toBe("Stale")
   })
 
@@ -223,9 +212,7 @@ describe("detail navigation in the existing Atom registry", () => {
     "normalizes legacy %s list URLs on entry and Back while retaining state",
     (mode) => {
       const path = mode === "demo" ? "/demo" : "/jobs"
-      const port = browser(
-        `https://example.test${path}?state=Dead&name=hidden&due=true#jobs`
-      )
+      const port = browser(`https://example.test${path}?state=Dead&name=hidden&due=true#jobs`)
       const registry = AtomRegistry.make()
       const scope = Scope.makeUnsafe()
       const restored: Array<Navigation.JobReturnContext | null> = []
@@ -312,10 +299,7 @@ describe("detail navigation in the existing Atom registry", () => {
       url.searchParams.set("resolution", "Open")
       port.history.replaceState(null, "", url)
       port.emit("popstate")
-      expect(restore).toHaveBeenCalledExactlyOnceWith(
-        null,
-        expect.stringContaining("Showing the first page")
-      )
+      expect(restore).toHaveBeenCalledExactlyOnceWith(null, expect.stringContaining("Showing the first page"))
       expect(Navigation.listStateFilters(new URL(port.location.href))).toEqual({
         resolution: "Open"
       })

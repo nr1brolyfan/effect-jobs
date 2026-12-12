@@ -41,9 +41,7 @@ export const channels: Layer.Layer<
 > = handlers
 
 export type IncompleteHandlersRejected = ExpectFalse<
-  { readonly receipt: () => Effect.Effect<void> } extends Group.HandlersFrom<
-    typeof definitions
-  >
+  { readonly receipt: () => Effect.Effect<void> } extends Group.HandlersFrom<typeof definitions>
     ? true
     : false
 >
@@ -63,9 +61,7 @@ Group.handlers(billing, (_handlers) =>
     )
 )
 export type DomainFailuresRejected = ExpectFalse<
-  (() => Effect.Effect<void, "domain-error">) extends Group.HandlersFrom<
-    typeof definitions
-  >["receipt"]
+  (() => Effect.Effect<void, "domain-error">) extends Group.HandlersFrom<typeof definitions>["receipt"]
     ? true
     : false
 >

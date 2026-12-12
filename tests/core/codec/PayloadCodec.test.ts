@@ -7,10 +7,7 @@ import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 const bytes = (value: string) => new TextEncoder().encode(value)
-const artifact = (
-  payload: string,
-  projection = `{"data":${payload},"protected":{}}`
-): EncodedJobPayload => ({
+const artifact = (payload: string, projection = `{"data":${payload},"protected":{}}`): EncodedJobPayload => ({
   formatVersion: 1,
   payloadBytes: bytes(payload),
   semanticProjectionBytes: bytes(projection)
@@ -37,19 +34,12 @@ const protectedValue = (ciphertext = "random-one", value = "stable") => ({
 })
 
 it("emits exact canonical golden bytes, locale-independent keys, finite fractions and array order", async () => {
-  const a = await Effect.runPromise(
-    encodeJobPayload(Schema.Unknown, { z: 1.5, a: [true, null, -0], Z: "é" })
-  )
-  const b = await Effect.runPromise(
-    encodeJobPayload(Schema.Unknown, { Z: "é", a: [true, null, 0], z: 1.5 })
-  )
+  const a = await Effect.runPromise(encodeJobPayload(Schema.Unknown, { z: 1.5, a: [true, null, -0], Z: "é" }))
+  const b = await Effect.runPromise(encodeJobPayload(Schema.Unknown, { Z: "é", a: [true, null, 0], z: 1.5 }))
   assert.equal(a.formatVersion, 1)
   assert.equal(text(a.payloadBytes), '{"Z":"é","a":[true,null,0],"z":1.5}')
   assert.deepEqual(a.payloadBytes, b.payloadBytes)
-  assert.equal(
-    text(a.semanticProjectionBytes),
-    '{"data":{"Z":"é","a":[true,null,0],"z":1.5},"protected":{}}'
-  )
+  assert.equal(text(a.semanticProjectionBytes), '{"data":{"Z":"é","a":[true,null,0],"z":1.5},"protected":{}}')
   assert.notEqual(a.payloadBytes, a.semanticProjectionBytes)
   assert.deepEqual(await Effect.runPromise(decodeJobPayload(Schema.Unknown, a)), {
     Z: "é",
@@ -107,12 +97,8 @@ it("projects the branch selected by the persisted zero, with nonzero as a contro
     Schema.Struct({ amount: Schema.Finite, value: JobPayload.protected(Envelope) })
   ])
   const value = { ciphertext: "fixture", fingerprint: "stable" }
-  const canonicalZero = await Effect.runPromise(
-    encodeJobPayload(Payload, { amount: 0, value })
-  )
-  const rounded = await Effect.runPromise(
-    encodeJobPayload(Payload, { amount: -0, value })
-  )
+  const canonicalZero = await Effect.runPromise(encodeJobPayload(Payload, { amount: 0, value }))
+  const rounded = await Effect.runPromise(encodeJobPayload(Payload, { amount: -0, value }))
   assert.equal(
     text(rounded.payloadBytes),
     '{"amount":0,"value":{"ciphertext":"fixture","fingerprint":"stable"}}'
@@ -165,19 +151,14 @@ it("projects selected Union branches through structs, arrays and optional fields
   for (const changed of [
     { ...input, extra: protectedValue() },
     {
-      items: [
-        input.items[0]!,
-        { tag: "secret" as const, value: protectedValue("random-one", "changed") }
-      ]
+      items: [input.items[0]!, { tag: "secret" as const, value: protectedValue("random-one", "changed") }]
     },
     { items: [{ tag: "public" as const, value: "changed" }, input.items[1]!] }
   ]) {
     const encoded = await Effect.runPromise(encodeJobPayload(Payload, changed))
     assert.notDeepEqual(a.semanticProjectionBytes, encoded.semanticProjectionBytes)
   }
-  const publicOnly = await Effect.runPromise(
-    encodeJobPayload(Item, { tag: "public", value: "visible" })
-  )
+  const publicOnly = await Effect.runPromise(encodeJobPayload(Item, { tag: "public", value: "visible" }))
   assert.equal(
     text(publicOnly.semanticProjectionBytes),
     '{"data":{"tag":"public","value":"visible"},"protected":{}}'
@@ -268,11 +249,7 @@ it("keeps a root-checked protection marker when a child changes representation",
     Schema.Struct({
       ciphertext: Schema.String,
       fingerprint: Schema.FiniteFromString
-    }).check(
-      Schema.makeFilter(
-        (value: { readonly fingerprint: number }) => value.fingerprint > 0
-      )
-    )
+    }).check(Schema.makeFilter((value: { readonly fingerprint: number }) => value.fingerprint > 0))
   )
   const retained = artifact(
     '{"ciphertext":"sealed","fingerprint":"1.5"}',
@@ -285,17 +262,12 @@ it("keeps a root-checked protection marker when a child changes representation",
     decodeJobPayload(checked, artifact('{"ciphertext":"sealed","fingerprint":"1.5"}')),
     "projection-mismatch"
   )
-  await failure(
-    encodeJobPayload(checked, { ...input, fingerprint: -1 }),
-    "invalid-schema"
-  )
+  await failure(encodeJobPayload(checked, { ...input, fingerprint: -1 }), "invalid-schema")
 })
 
 it("preserves ordered protection for identity unions checked at the union or member", async () => {
   const Public = Schema.Struct(Protected.fields)
-  const check = Schema.makeFilter(
-    (value: typeof Protected.Type) => value.ciphertext.length > 0
-  )
+  const check = Schema.makeFilter((value: typeof Protected.Type) => value.ciphertext.length > 0)
   const retained = artifact(
     '{"ciphertext":"random-one","fingerprint":{"keyId":"fingerprint-key","value":"stable"}}',
     '{"data":null,"protected":{"":{"keyId":"fingerprint-key","value":"stable"}}}'
@@ -305,26 +277,18 @@ it("preserves ordered protection for identity unions checked at the union or mem
     Schema.Union([Protected.check(check), Public])
   ]) {
     const first = await Effect.runPromise(encodeJobPayload(schema, protectedValue()))
-    const replay = await Effect.runPromise(
-      encodeJobPayload(schema, protectedValue("random-two"))
-    )
+    const replay = await Effect.runPromise(encodeJobPayload(schema, protectedValue("random-two")))
     assert.deepEqual(first, retained)
     assert.notDeepEqual(first.payloadBytes, replay.payloadBytes)
     assert.deepEqual(replay.semanticProjectionBytes, retained.semanticProjectionBytes)
-    assert.deepEqual(
-      await Effect.runPromise(decodeJobPayload(schema, retained)),
-      protectedValue()
-    )
+    assert.deepEqual(await Effect.runPromise(decodeJobPayload(schema, retained)), protectedValue())
   }
 })
 
 it("requires own canonical fingerprints, ignores all other protected bytes, and escapes schema paths", async () => {
   const P = JobPayload.protected(Schema.Unknown)
   for (const fingerprint of [undefined, NaN, Infinity, 1n, new Date(), "\ud800"]) {
-    await failure(
-      encodeJobPayload(P, { fingerprint, ciphertext: "PRIVATE" }),
-      "invalid-json-value"
-    )
+    await failure(encodeJobPayload(P, { fingerprint, ciphertext: "PRIVATE" }), "invalid-json-value")
   }
   await failure(encodeJobPayload(P, { ciphertext: "PRIVATE" }), "invalid-protected-value")
   const inherited = Object.create({ fingerprint: "stable" }) as unknown
@@ -407,41 +371,22 @@ it("separates protected metadata from public JSON at root, struct, array and opt
       assert.notDeepEqual(first.semanticProjectionBytes, encoded.semanticProjectionBytes)
       assert.deepEqual(await Effect.runPromise(decodeJobPayload(schema, encoded)), input)
     }
-    assert.deepEqual(
-      await Effect.runPromise(decodeJobPayload(schema, first)),
-      wrap(secret)
-    )
+    assert.deepEqual(await Effect.runPromise(decodeJobPayload(schema, first)), wrap(secret))
     // A fully public Unknown may contain the entire new representation verbatim.
     const imitation = JSON.parse(text(first.semanticProjectionBytes))
-    const publicEncoded = await Effect.runPromise(
-      encodeJobPayload(Schema.Unknown, imitation)
-    )
-    assert.notDeepEqual(
-      first.semanticProjectionBytes,
-      publicEncoded.semanticProjectionBytes
-    )
-    assert.deepEqual(
-      await Effect.runPromise(decodeJobPayload(Schema.Unknown, publicEncoded)),
-      imitation
-    )
+    const publicEncoded = await Effect.runPromise(encodeJobPayload(Schema.Unknown, imitation))
+    assert.notDeepEqual(first.semanticProjectionBytes, publicEncoded.semanticProjectionBytes)
+    assert.deepEqual(await Effect.runPromise(decodeJobPayload(Schema.Unknown, publicEncoded)), imitation)
   }
   const UnknownChoice = Schema.Union([Secret, Schema.Unknown])
-  const protectedEncoded = await Effect.runPromise(
-    encodeJobPayload(UnknownChoice, secret)
-  )
+  const protectedEncoded = await Effect.runPromise(encodeJobPayload(UnknownChoice, secret))
   for (const value of [
     { $protected: { path: "", fingerprint: "stable" } },
     { data: null, protected: { "": "stable" } }
   ]) {
     const encoded = await Effect.runPromise(encodeJobPayload(UnknownChoice, value))
-    assert.notDeepEqual(
-      protectedEncoded.semanticProjectionBytes,
-      encoded.semanticProjectionBytes
-    )
-    assert.deepEqual(
-      await Effect.runPromise(decodeJobPayload(UnknownChoice, encoded)),
-      value
-    )
+    assert.notDeepEqual(protectedEncoded.semanticProjectionBytes, encoded.semanticProjectionBytes)
+    assert.deepEqual(await Effect.runPromise(decodeJobPayload(UnknownChoice, encoded)), value)
   }
 })
 
@@ -475,9 +420,7 @@ it("preserves the original root Union regression oracle and optional marked fiel
   const Optional = Schema.Struct({ value: Protected.pipe(Schema.optional) })
   const omitted = await Effect.runPromise(encodeJobPayload(Optional, {}))
   assert.equal(text(omitted.payloadBytes), "{}")
-  const present = await Effect.runPromise(
-    encodeJobPayload(Optional, { value: protectedValue() })
-  )
+  const present = await Effect.runPromise(encodeJobPayload(Optional, { value: protectedValue() }))
   assert.deepEqual(await Effect.runPromise(decodeJobPayload(Optional, present)), {
     value: protectedValue()
   })
@@ -529,19 +472,10 @@ it("rejects cycles, nonfinite/non-JSON values, arbitrary objects, accessors and 
   class Arbitrary {
     x = "PRIVATE"
   }
-  await failure(
-    encodeJobPayload(Schema.Struct({ x: Schema.String }), new Arbitrary()),
-    "invalid-json-value"
-  )
+  await failure(encodeJobPayload(Schema.Struct({ x: Schema.String }), new Arbitrary()), "invalid-json-value")
   const extraArray = Object.assign(["ok"], { extra: "PRIVATE" })
-  await failure(
-    encodeJobPayload(Schema.Array(Schema.String), extraArray),
-    "invalid-json-value"
-  )
-  await failure(
-    encodeJobPayload(Schema.Array(Schema.String), sparse),
-    "invalid-json-value"
-  )
+  await failure(encodeJobPayload(Schema.Array(Schema.String), extraArray), "invalid-json-value")
+  await failure(encodeJobPayload(Schema.Array(Schema.String), sparse), "invalid-json-value")
   const nullPrototype = Object.assign(Object.create(null), { x: "ok" })
   const encoded = await Effect.runPromise(encodeJobPayload(Schema.Unknown, nullPrototype))
   assert.equal(text(encoded.payloadBytes), '{"x":"ok"}')
@@ -563,8 +497,7 @@ it("enforces precise payload/projection byte, depth, subtree count and UTF-8 pat
   const multi = await Effect.runPromise(
     encodeJobPayload(PayloadBound, {
       ciphertext:
-        "é".repeat(Math.floor((65536 - payloadOverhead) / 2)) +
-        "x".repeat((65536 - payloadOverhead) % 2),
+        "é".repeat(Math.floor((65536 - payloadOverhead) / 2)) + "x".repeat((65536 - payloadOverhead) % 2),
       fingerprint: "x"
     })
   )
@@ -580,10 +513,7 @@ it("enforces precise payload/projection byte, depth, subtree count and UTF-8 pat
   const deepest = await Effect.runPromise(encodeJobPayload(Schema.Unknown, deep(32)))
   await Effect.runPromise(decodeJobPayload(Schema.Unknown, deepest))
   await failure(encodeJobPayload(Schema.Unknown, deep(33)), "payload-too-deep")
-  await failure(
-    decodeJobPayload(Schema.Unknown, artifact(JSON.stringify(deep(33)))),
-    "payload-too-deep"
-  )
+  await failure(decodeJobPayload(Schema.Unknown, artifact(JSON.stringify(deep(33)))), "payload-too-deep")
   const ArrayPayload = Schema.Array(Protected)
   const sixteen = await Effect.runPromise(
     encodeJobPayload(
@@ -615,9 +545,7 @@ it("enforces precise payload/projection byte, depth, subtree count and UTF-8 pat
   )
   for (const key of ["x".repeat(256), "x".repeat(1023), "é".repeat(511) + "x"]) {
     const S = Schema.Struct({ [key]: Protected })
-    const encoded = await Effect.runPromise(
-      encodeJobPayload(S, { [key]: protectedValue() })
-    )
+    const encoded = await Effect.runPromise(encodeJobPayload(S, { [key]: protectedValue() }))
     await Effect.runPromise(decodeJobPayload(S, encoded))
   }
   for (const key of ["x".repeat(1024), "é".repeat(512), "~".repeat(512)]) {
@@ -626,9 +554,7 @@ it("enforces precise payload/projection byte, depth, subtree count and UTF-8 pat
       "schema-path-too-long"
     )
   }
-  const RootProtected = JobPayload.protected(
-    Schema.Struct({ fingerprint: Schema.String })
-  )
+  const RootProtected = JobPayload.protected(Schema.Struct({ fingerprint: Schema.String }))
   const overhead = bytes('{"data":null,"protected":{"":""}}').length
   const projected = await Effect.runPromise(
     encodeJobPayload(RootProtected, { fingerprint: "x".repeat(65536 - overhead) })
@@ -640,10 +566,7 @@ it("enforces precise payload/projection byte, depth, subtree count and UTF-8 pat
     encodeJobPayload(Schema.String, "x".repeat(65536 - publicOverhead))
   )
   assert.equal(publicExact.semanticProjectionBytes.length, 65536)
-  await failure(
-    encodeJobPayload(Schema.String, "x".repeat(65537 - publicOverhead)),
-    "projection-too-large"
-  )
+  await failure(encodeJobPayload(Schema.String, "x".repeat(65537 - publicOverhead)), "projection-too-large")
   await failure(
     encodeJobPayload(RootProtected, { fingerprint: "x".repeat(65537 - overhead) }),
     "projection-too-large"
@@ -663,10 +586,7 @@ it("rejects malformed, noncanonical, invalid schema and inconsistent decode arti
     "1e999",
     "-0"
   ]) {
-    const reason =
-      payload === "1e999" || payload === '"\\ud800"'
-        ? "invalid-json-value"
-        : "invalid-encoding"
+    const reason = payload === "1e999" || payload === '"\\ud800"' ? "invalid-json-value" : "invalid-encoding"
     await failure(decodeJobPayload(Schema.Unknown, artifact(payload)), reason)
   }
   await failure(
@@ -696,20 +616,11 @@ it("rejects malformed, noncanonical, invalid schema and inconsistent decode arti
   )
   await failure(decodeJobPayload(Schema.String, artifact("42")), "invalid-schema")
   await failure(
-    decodeJobPayload(
-      Schema.Struct({ x: Schema.String }),
-      artifact('{"extra":"PRIVATE","x":"ok"}')
-    ),
+    decodeJobPayload(Schema.Struct({ x: Schema.String }), artifact('{"extra":"PRIVATE","x":"ok"}')),
     "invalid-schema"
   )
-  await failure(
-    decodeJobPayload(Schema.Unknown, artifact("null", "true")),
-    "projection-mismatch"
-  )
-  await failure(
-    decodeJobPayload(Schema.Unknown, artifact("null", "{")),
-    "invalid-encoding"
-  )
+  await failure(decodeJobPayload(Schema.Unknown, artifact("null", "true")), "projection-mismatch")
+  await failure(decodeJobPayload(Schema.Unknown, artifact("null", "{")), "invalid-encoding")
   const encoded = await Effect.runPromise(encodeJobPayload(Protected, protectedValue()))
   await failure(
     decodeJobPayload(Protected, {
@@ -719,10 +630,7 @@ it("rejects malformed, noncanonical, invalid schema and inconsistent decode arti
     "projection-mismatch"
   )
   await failure(
-    decodeJobPayload(
-      JobPayload.protected(Schema.Unknown),
-      artifact('{"ciphertext":"PRIVATE"}')
-    ),
+    decodeJobPayload(JobPayload.protected(Schema.Unknown), artifact('{"ciphertext":"PRIVATE"}')),
     "invalid-protected-value"
   )
   const path = "x".repeat(1024)
@@ -746,16 +654,10 @@ it("does not invoke domain decoding when projection or encoded schema is invalid
       encode: SchemaGetter.transform((value) => value)
     })
   )
-  await failure(
-    decodeJobPayload(Payload, artifact('"PRIVATE"', '"mismatch"')),
-    "projection-mismatch"
-  )
+  await failure(decodeJobPayload(Payload, artifact('"PRIVATE"', '"mismatch"')), "projection-mismatch")
   await failure(decodeJobPayload(Payload, artifact("42")), "invalid-schema")
   assert.equal(decoded, 0)
-  assert.equal(
-    await Effect.runPromise(decodeJobPayload(Payload, artifact('"valid"'))),
-    "valid"
-  )
+  assert.equal(await Effect.runPromise(decodeJobPayload(Payload, artifact('"valid"'))), "valid")
   assert.equal(decoded, 1)
 })
 
@@ -775,14 +677,9 @@ it("persists validated encoded domain transforms, explicitly rejects unsupported
   }
   const DatePayload = Schema.Struct({ date: Schema.DateFromString })
   const bigint = 9007199254740993n
-  const bigintEncoded = await Effect.runPromise(
-    encodeJobPayload(Schema.BigIntFromString, bigint)
-  )
+  const bigintEncoded = await Effect.runPromise(encodeJobPayload(Schema.BigIntFromString, bigint))
   assert.equal(text(bigintEncoded.payloadBytes), '"9007199254740993"')
-  assert.equal(
-    await Effect.runPromise(decodeJobPayload(Schema.BigIntFromString, bigintEncoded)),
-    bigint
-  )
+  assert.equal(await Effect.runPromise(decodeJobPayload(Schema.BigIntFromString, bigintEncoded)), bigint)
   const date = new Date("2026-10-04T00:00:00.000Z")
   const dateEncoded = await Effect.runPromise(encodeJobPayload(DatePayload, { date }))
   assert.deepEqual(await Effect.runPromise(decodeJobPayload(DatePayload, dateEncoded)), {
@@ -794,14 +691,11 @@ it("persists validated encoded domain transforms, explicitly rejects unsupported
   const transformed = await Effect.runPromise(
     encodeJobPayload(TransformedFingerprint, { ciphertext: "random", fingerprint: 1.5 })
   )
-  assert.equal(
-    text(transformed.semanticProjectionBytes),
-    '{"data":null,"protected":{"":"1.5"}}'
-  )
-  assert.deepEqual(
-    await Effect.runPromise(decodeJobPayload(TransformedFingerprint, transformed)),
-    { ciphertext: "random", fingerprint: 1.5 }
-  )
+  assert.equal(text(transformed.semanticProjectionBytes), '{"data":null,"protected":{"":"1.5"}}')
+  assert.deepEqual(await Effect.runPromise(decodeJobPayload(TransformedFingerprint, transformed)), {
+    ciphertext: "random",
+    fingerprint: 1.5
+  })
   const transform = Schema.String.pipe(
     Schema.decodeTo(Protected, {
       decode: SchemaGetter.transform(() => protectedValue()),
@@ -822,12 +716,8 @@ it("persists validated encoded domain transforms, explicitly rejects unsupported
   }
 })
 
-class Encoding extends Context.Service<Encoding, { readonly prefix: string }>()(
-  "tests/codec/Encoding"
-) {}
-class Decoding extends Context.Service<Decoding, { readonly prefix: string }>()(
-  "tests/codec/Decoding"
-) {}
+class Encoding extends Context.Service<Encoding, { readonly prefix: string }>()("tests/codec/Encoding") {}
+class Decoding extends Context.Service<Decoding, { readonly prefix: string }>()("tests/codec/Decoding") {}
 const Serviced = Schema.String.pipe(
   Schema.decodeTo(Schema.Number, {
     decode: SchemaGetter.transformEffect((value) =>
@@ -847,16 +737,12 @@ const Serviced = Schema.String.pipe(
 
 it("propagates separate runtime services and snapshots artifacts before application yields", async () => {
   const encoded = await Effect.runPromise(
-    encodeJobPayload(Serviced, 1.5).pipe(
-      Effect.provideService(Encoding, { prefix: "n:" })
-    )
+    encodeJobPayload(Serviced, 1.5).pipe(Effect.provideService(Encoding, { prefix: "n:" }))
   )
   assert.equal(text(encoded.payloadBytes), '"n:1.5"')
   assert.equal(
     await Effect.runPromise(
-      decodeJobPayload(Serviced, encoded).pipe(
-        Effect.provideService(Decoding, { prefix: "n:" })
-      )
+      decodeJobPayload(Serviced, encoded).pipe(Effect.provideService(Decoding, { prefix: "n:" }))
     ),
     1.5
   )
@@ -873,17 +759,10 @@ it("propagates separate runtime services and snapshots artifacts before applicat
     })
   )
   assert.equal(await Effect.runPromise(decodeJobPayload(Snapshot, encoded)), "n:1.5")
-  const first = await Effect.runPromise(
-    encodeJobPayload(Schema.Unknown, { value: "before" })
-  )
+  const first = await Effect.runPromise(encodeJobPayload(Schema.Unknown, { value: "before" }))
   first.payloadBytes.fill(0)
-  assert.equal(
-    text(first.semanticProjectionBytes),
-    '{"data":{"value":"before"},"protected":{}}'
-  )
-  const next = await Effect.runPromise(
-    encodeJobPayload(Schema.Unknown, { value: "before" })
-  )
+  assert.equal(text(first.semanticProjectionBytes), '{"data":{"value":"before"},"protected":{}}')
+  const next = await Effect.runPromise(encodeJobPayload(Schema.Unknown, { value: "before" }))
   assert.equal(text(next.payloadBytes), '{"value":"before"}')
 })
 
@@ -897,8 +776,5 @@ it("checks the runtime array index in both codec directions", async () => {
 
   const overlong = [...boundary, item]
   await failure(encodeJobPayload(schema, overlong), "schema-path-too-long")
-  await failure(
-    decodeJobPayload(schema, artifact(JSON.stringify(overlong))),
-    "schema-path-too-long"
-  )
+  await failure(decodeJobPayload(schema, artifact(JSON.stringify(overlong))), "schema-path-too-long")
 })

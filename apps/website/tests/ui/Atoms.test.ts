@@ -1,12 +1,11 @@
-import { describe, expect, it } from "vitest"
-import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
-import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
+import { describe, expect, it } from "vitest"
 import { JobsClient, type Client } from "../../../playground/src/features/jobs/Adapter.js"
 import * as Atoms from "../../../playground/src/features/jobs/Atoms.js"
 import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
-
 import { makeServer } from "./ReadsFixtures.js"
 
 const capable = {
@@ -17,10 +16,8 @@ const capable = {
     resetSandbox: true
   }
 }
-const execute = <A, E>(
-  operation: Effect.Effect<A, E, JobsClient>,
-  client: Client = FixtureClient.client
-) => Effect.runPromise(operation.pipe(Effect.provide(Layer.succeed(JobsClient, client))))
+const execute = <A, E>(operation: Effect.Effect<A, E, JobsClient>, client: Client = FixtureClient.client) =>
+  Effect.runPromise(operation.pipe(Effect.provide(Layer.succeed(JobsClient, client))))
 
 describe("jobs atom authority", () => {
   it("reads authoritative filters from the registry and keeps mounted registries independent", async () => {
@@ -99,8 +96,7 @@ describe("jobs atom authority", () => {
         const entered = yield* Deferred.make<void>()
         const client: Client = {
           ...FixtureClient.client,
-          describe: () =>
-            Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never))
+          describe: () => Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never))
         }
         const read = yield* Effect.forkChild(
           controller.refresh.pipe(Effect.provideService(JobsClient, client))
@@ -143,8 +139,7 @@ describe("jobs atom authority", () => {
             yield* controller.refresh.pipe(
               Effect.provideService(JobsClient, {
                 ...FixtureClient.client,
-                describe: () =>
-                  Effect.fail(new PlaygroundError({ code: "sandbox-expired" }))
+                describe: () => Effect.fail(new PlaygroundError({ code: "sandbox-expired" }))
               })
             )
           } else {
@@ -276,10 +271,7 @@ describe("jobs atom authority", () => {
     expect(controller.snapshot().cursor).toBe(before.cursor)
     expect(controller.snapshot().pageNumber).toBe(2)
     expect(controller.snapshot().selected).toBe(job.jobId)
-    await execute(
-      controller.filter({ state: "Pending", name: "playground.scenario" }),
-      server.client
-    )
+    await execute(controller.filter({ state: "Pending", name: "playground.scenario" }), server.client)
     expect(controller.snapshot().cursor).toBeUndefined()
     expect(controller.snapshot().page?.items).toHaveLength(20)
     expect(controller.snapshot().selected).toBe(job.jobId)
@@ -338,9 +330,7 @@ describe("jobs atom authority", () => {
         }).pipe(Effect.provide(Layer.succeed(JobsClient, client)))
       })
     )
-    expect(
-      controller.snapshot().page?.items.every((job) => job.state === "Isolated")
-    ).toBe(true)
+    expect(controller.snapshot().page?.items.every((job) => job.state === "Isolated")).toBe(true)
   })
 
   it("drops an older detail response after selecting another job", async () => {
@@ -409,10 +399,7 @@ describe("jobs atom authority", () => {
       }
     }
     const controller = Atoms.make(capable)
-    await execute(
-      controller.command("scenario", "exact-request", "unknown-outcome", 1),
-      client
-    )
+    await execute(controller.command("scenario", "exact-request", "unknown-outcome", 1), client)
     await execute(controller.command("scenario", "another", "success", 1), client)
     await execute(controller.receipt, client)
     expect(sent).toBe(1)
@@ -594,9 +581,7 @@ describe("jobs atom authority", () => {
             })
         }
         yield* Effect.gen(function* () {
-          const first = yield* Effect.forkChild(
-            controller.command("scenario", "one", "success", 1)
-          )
+          const first = yield* Effect.forkChild(controller.command("scenario", "one", "success", 1))
           yield* Deferred.await(entered)
           yield* controller.command("scenario", "two", "success", 1)
           yield* controller.receipt

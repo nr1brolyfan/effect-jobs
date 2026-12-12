@@ -3,29 +3,29 @@
 // NOT executed by isolated unit tests; see the handoff prerequisite.
 // @effect-diagnostics unstableApiUsage:off
 import assert from "node:assert/strict"
-import { Duration, Effect, Exit, Schema } from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
+import { JobRepairCommand } from "@effect-jobs/playground-contracts/Repairs"
+import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import type * as Pg from "@effect/sql-pg/PgClient"
+import { Duration, Effect, Exit, Schema } from "effect"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import { JobFinalization } from "effect-jobs/JobLifecycle"
+import * as Codec from "effect-jobs/JobPayloadCodec"
 import * as Jobs from "effect-jobs/PostgreSqlJobs"
 import * as Native from "effect-jobs/PostgreSqlNative"
 import { PostgreSqlApplication } from "effect-jobs/PostgreSqlTransaction"
-import * as Codec from "effect-jobs/JobPayloadCodec"
-import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
-import { JobRepairCommand } from "@effect-jobs/playground-contracts/Repairs"
-import * as Registry from "../../src/persistence/MigrationRegistry.js"
+import { SqlClient } from "effect/sql/SqlClient"
+import * as Provider from "../../src/execution/PostgreSqlProvider.js"
+import * as Reconciliation from "../../src/execution/RepairReconciliation.js"
 import * as Adapter from "../../src/persistence/authority/PostgreSqlRepairTransactions.js"
 import * as Mode from "../../src/persistence/authority/PrivateMode.js"
+import * as Persistence from "../../src/persistence/commands/RepairPersistence.js"
 import * as RepairSchema from "../../src/persistence/commands/RepairSchema.js"
 import { RepairTransactions } from "../../src/persistence/commands/RepairTransactions.js"
-import * as Persistence from "../../src/persistence/commands/RepairPersistence.js"
-import * as Reconciliation from "../../src/execution/RepairReconciliation.js"
-import * as Provider from "../../src/execution/PostgreSqlProvider.js"
+import * as Registry from "../../src/persistence/MigrationRegistry.js"
 import * as Definitions from "../../src/scenarios/Definitions.js"
 import { keysLayer } from "../../src/scenarios/PrivateDocument.js"
-import * as Fixture from "./Fixtures.js"
 import * as Authority from "./AuthorityPostgreSqlQualification.js"
+import * as Fixture from "./Fixtures.js"
 
 // PgClient uses the extended protocol even for unprepared statements. Send one
 // DO command and let PostgreSQL parse the unchanged descriptor through EXECUTE.
@@ -33,10 +33,7 @@ import * as Authority from "./AuthorityPostgreSqlQualification.js"
 // client-side SQL splitter. These registered migrations have no transaction control.
 export const migrationCommand = (sql: string): string => {
   let suffix = ""
-  while (
-    sql.includes(`$repair_sql${suffix}$`) ||
-    sql.includes(`$repair_block${suffix}$`)
-  ) {
+  while (sql.includes(`$repair_sql${suffix}$`) || sql.includes(`$repair_block${suffix}$`)) {
     suffix += "_"
   }
   const body = `$repair_block${suffix}$`
@@ -52,9 +49,7 @@ export const qualify = (client: Pg.PgClient & SqlClient, schema: string) =>
       if (!/^repair_qualification_[a-f0-9]{12}$/u.test(schema)) {
         return yield* Effect.die(new Error("Fresh qualification schema required"))
       }
-      const [version] = yield* client.unsafe<{ server_version: string }>(
-        "SHOW server_version"
-      )
+      const [version] = yield* client.unsafe<{ server_version: string }>("SHOW server_version")
       assert.match(version!.server_version, /^16\.15(?:\D|$)/u)
       yield* Effect.acquireRelease(client.unsafe(`CREATE SCHEMA "${schema}"`), () =>
         client.unsafe(`DROP SCHEMA "${schema}" CASCADE`).pipe(Effect.orDie)
@@ -178,10 +173,9 @@ export const qualify = (client: Pg.PgClient & SqlClient, schema: string) =>
             }))._tag,
             "Applied"
           )
-          const [row] = yield* client.unsafe<Record<string, unknown>>(
-            `SELECT * FROM ${t.jobs} WHERE id=$1`,
-            [inserted]
-          )
+          const [row] = yield* client.unsafe<Record<string, unknown>>(`SELECT * FROM ${t.jobs} WHERE id=$1`, [
+            inserted
+          ])
           return { payload, jobId: inserted, row: row! }
         })
       const complete = (jobId: string) =>
@@ -224,11 +218,7 @@ export const qualify = (client: Pg.PgClient & SqlClient, schema: string) =>
         [service.execute(access, command), service.execute(access, command)],
         { concurrency: 2 }
       )
-      assert.ok(
-        concurrent.every(
-          (result) => result._tag === "Committed" || result._tag === "OutcomeUnknown"
-        )
-      )
+      assert.ok(concurrent.every((result) => result._tag === "Committed" || result._tag === "OutcomeUnknown"))
       const receipt = yield* service.receipt(access, {
         sandbox: ref,
         requestId: command.requestId
@@ -260,25 +250,18 @@ export const qualify = (client: Pg.PgClient & SqlClient, schema: string) =>
         `SELECT problem FROM ${t.problems} WHERE sandbox_id=$1 AND generation=1 AND root_job_id=$2`,
         [ref.sandboxId, known.jobId]
       )
-      assert.equal(
-        (yield* RepairSchema.decodeProblem(resolved!.problem)).state,
-        "Resolved"
-      )
+      assert.equal((yield* RepairSchema.decodeProblem(resolved!.problem)).state, "Resolved")
       yield* client.withTransaction(
         Effect.gen(function* () {
           yield* client.unsafe(`DELETE FROM ${t.ledger} WHERE job_id=$1`, [known.jobId])
-          yield* client.unsafe(`DELETE FROM ${t.associations} WHERE job_id=$1`, [
-            known.jobId
-          ])
+          yield* client.unsafe(`DELETE FROM ${t.associations} WHERE job_id=$1`, [known.jobId])
           yield* client.unsafe(`DELETE FROM ${t.jobs} WHERE id=$1`, [known.jobId])
         })
       )
       const [retainedChild] = yield* client.unsafe<{
         original_source_job_id: string
         source_job_id: string | null
-      }>(`SELECT original_source_job_id,source_job_id FROM ${t.jobs} WHERE id=$1`, [
-        receipt.resultJobId
-      ])
+      }>(`SELECT original_source_job_id,source_job_id FROM ${t.jobs} WHERE id=$1`, [receipt.resultJobId])
       assert.equal(retainedChild!.original_source_job_id, known.jobId)
       assert.equal(retainedChild!.source_job_id, null)
       const [member] = yield* client.unsafe<{
@@ -286,10 +269,7 @@ export const qualify = (client: Pg.PgClient & SqlClient, schema: string) =>
         generation: string
         job_id: string
         live_job_id: string | null
-      }>(
-        `SELECT sandbox_id,generation,job_id,live_job_id FROM ${t.members} WHERE job_id=$1`,
-        [known.jobId]
-      )
+      }>(`SELECT sandbox_id,generation,job_id,live_job_id FROM ${t.members} WHERE job_id=$1`, [known.jobId])
       assert.equal(member!.sandbox_id, ref.sandboxId)
       assert.equal(Number(member!.generation), 1)
       assert.equal(member!.job_id, known.jobId)
@@ -335,9 +315,7 @@ export const qualify = (client: Pg.PgClient & SqlClient, schema: string) =>
         requestId: crypto.randomUUID()
       }
       const rejected = yield* service.resolve(access, close)
-      assert.ok(
-        rejected._tag === "Rejected" && rejected.reason === "investigation-required"
-      )
+      assert.ok(rejected._tag === "Rejected" && rejected.reason === "investigation-required")
       const closed = yield* service.resolve(access, {
         ...close,
         requestId: crypto.randomUUID(),

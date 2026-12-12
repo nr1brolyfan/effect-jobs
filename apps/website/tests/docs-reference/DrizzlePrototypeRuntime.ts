@@ -1,17 +1,13 @@
 import assert from "node:assert/strict"
-import { Effect, Exit, Cause } from "effect"
 import * as PgClient from "@effect/sql-pg/PgClient"
 import * as Drizzle from "drizzle-orm/effect-postgres"
+import { Effect, Exit, Cause } from "effect"
+import { Schema } from "effect"
+import { EnqueueResult } from "effect-jobs/JobContract"
 import { JobPersistenceError } from "effect-jobs/JobEnqueue"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import { EnqueueResult } from "effect-jobs/JobContract"
 import { JobId } from "effect-jobs/JobId"
-import { Schema } from "effect"
-import {
-  Database,
-  requestReport,
-  readReceipt
-} from "../../examples/docs/DrizzleReportRequest.js"
+import { Database, requestReport, readReceipt } from "../../examples/docs/DrizzleReportRequest.js"
 import { ReportDefinitionsLayer } from "../../examples/docs/ReportWorkflow.js"
 // Native SQL APIs are intentionally pinned to Effect 4.1.3 by this qualification.
 // @effect-diagnostics unstableApiUsage:off
@@ -63,9 +59,7 @@ for (const failureAt of [undefined, "request", "enqueue", "receipt", "commit"]) 
   const result = await Effect.runPromiseExit(
     Effect.gen(function* () {
       const db = yield* Drizzle.makeWithDefaults()
-      return yield* requestReport("operation-1", payload).pipe(
-        Effect.provideService(Database, db)
-      )
+      return yield* requestReport("operation-1", payload).pipe(Effect.provideService(Database, db))
     }).pipe(
       Effect.provide(ReportDefinitionsLayer),
       // Deliberately partial recording SQL FFI: only unsafe and withTransaction are used.

@@ -89,8 +89,7 @@ export const styles = stylex.create({
       "@media (max-width: 1100px) and (min-width: 800px), (max-width: 600px)": "1fr 1fr"
     },
     gridTemplateRows: {
-      "@media (max-width: 1100px) and (min-width: 800px), (max-width: 600px)":
-        "auto auto auto"
+      "@media (max-width: 1100px) and (min-width: 800px), (max-width: 600px)": "auto auto auto"
     }
   },
   // .jv-transaction
@@ -230,8 +229,7 @@ export const styles = stylex.create({
     boxSizing: "border-box",
     padding: {
       default: "12px 12px 4px",
-      "@media (max-width: 1100px) and (min-width: 800px), (max-width: 600px)":
-        "10px 7px 3px"
+      "@media (max-width: 1100px) and (min-width: 800px), (max-width: 600px)": "10px 7px 3px"
     }
   },
   // .jv :where(div, span, code, strong, button, svg) | .jv-table > span
@@ -286,8 +284,7 @@ export const styles = stylex.create({
     boxSizing: "border-box",
     padding: {
       default: "12px 12px 4px",
-      "@media (max-width: 1100px) and (min-width: 800px), (max-width: 600px)":
-        "10px 7px 3px"
+      "@media (max-width: 1100px) and (min-width: 800px), (max-width: 600px)": "10px 7px 3px"
     },
     paddingBottom: "12px"
   },
@@ -601,8 +598,7 @@ export const styles = stylex.create({
     justifyContent: "space-between",
     alignItems: {
       default: "center",
-      "@media (max-width: 1100px) and (min-width: 800px), (max-width: 600px)":
-        "flex-start"
+      "@media (max-width: 1100px) and (min-width: 800px), (max-width: 600px)": "flex-start"
     },
     gap: {
       default: "12px",

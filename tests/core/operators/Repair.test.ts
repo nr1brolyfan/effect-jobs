@@ -1,20 +1,14 @@
 import assert from "node:assert/strict"
 import { Cause, Effect, Exit, Schema, SchemaGetter } from "effect"
 import { expect, test } from "vitest"
-import { makeOperators } from "../../../src/postgresql/internal/Operators.js"
-import {
-  insertOrCompareAt,
-  insertOrCompare
-} from "../../../src/postgresql/internal/Producer.js"
 import { JobOperatorExpected } from "../../../src/JobOperators.js"
-import { encodeJobPayload } from "../../../src/JobPayloadCodec.js"
 import { encrypted } from "../../../src/JobPayload.js"
-import { PostgreSqlInvalidHandle } from "../../../src/postgresql/PostgreSqlTransaction.js"
-import type {
-  ApplicationAdapter,
-  TransactionQuery
-} from "../../../src/postgresql/PostgreSqlTransaction.js"
+import { encodeJobPayload } from "../../../src/JobPayloadCodec.js"
 import { defaultPolicy, PersistedJobPolicy } from "../../../src/JobPolicy.js"
+import { makeOperators } from "../../../src/postgresql/internal/Operators.js"
+import { insertOrCompareAt, insertOrCompare } from "../../../src/postgresql/internal/Producer.js"
+import { PostgreSqlInvalidHandle } from "../../../src/postgresql/PostgreSqlTransaction.js"
+import type { ApplicationAdapter, TransactionQuery } from "../../../src/postgresql/PostgreSqlTransaction.js"
 import {
   Document,
   DocumentEncryption,
@@ -67,20 +61,11 @@ const unavailable: ApplicationAdapter = {
 }
 const failure = <A, E>(exit: Exit.Exit<A, E>) =>
   Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : undefined
-const expectRefusal = (
-  exit: Exit.Exit<unknown, unknown>,
-  tag: string,
-  reason: string
-) => {
+const expectRefusal = (exit: Exit.Exit<unknown, unknown>, tag: string, reason: string) => {
   assert(Exit.isFailure(exit))
-  expect(exit.cause.reasons).toMatchObject([
-    { _tag: "Fail", error: { _tag: tag, reason } }
-  ])
+  expect(exit.cause.reasons).toMatchObject([{ _tag: "Fail", error: { _tag: tag, reason } }])
 }
-const fixture = (
-  source: Record<string, unknown> | null = row(),
-  events: string[] = []
-) => {
+const fixture = (source: Record<string, unknown> | null = row(), events: string[] = []) => {
   const calls: Array<{ sql: string; values: ReadonlyArray<unknown> | undefined }> = []
   const query: TransactionQuery = {
     query: (sql, values) =>
@@ -107,12 +92,7 @@ const fixture = (
   }
   return {
     calls,
-    service: makeOperators(
-      { ...unavailable, ambient: Effect.succeed(query) },
-      '"jobs"',
-      '"payloads"',
-      10
-    )
+    service: makeOperators({ ...unavailable, ambient: Effect.succeed(query) }, '"jobs"', '"payloads"', 10)
   }
 }
 
@@ -229,14 +209,7 @@ test.each([
       return
     }
     expect(Exit.isSuccess(exit)).toBe(true)
-    expect(events).toEqual([
-      "lock",
-      "encode",
-      "decode",
-      "DB time",
-      "insert job",
-      "insert payload"
-    ])
+    expect(events).toEqual(["lock", "encode", "decode", "DB time", "insert job", "insert payload"])
   }
 )
 
@@ -275,9 +248,7 @@ test.each(["Dead", "Isolated"] as const)(
       "CorrectedRedrive",
       true
     ])
-    expect(new TextDecoder().decode(calls.at(-1)!.values![2] as Uint8Array)).toBe(
-      '{"value":"fixed"}'
-    )
+    expect(new TextDecoder().decode(calls.at(-1)!.values![2] as Uint8Array)).toBe('{"value":"fixed"}')
     expect(result.jobId).not.toBe(expected.jobId)
   }
 )
@@ -312,9 +283,7 @@ test.each([
 test.each(["Redrive", "CorrectedRedrive"] as const)(
   "%s accepts a queue-independent contract and preserves the source route",
   async (mode) => {
-    const encoded = await Effect.runPromise(
-      encodeJobPayload(definition.payload, { value: "original" })
-    )
+    const encoded = await Effect.runPromise(encodeJobPayload(definition.payload, { value: "original" }))
     const source = {
       ...row(),
       queue: "retained-route",
@@ -390,9 +359,7 @@ test("replacement enforces schema, canonical bounds, catalog and original produc
     ]
   ] as const) {
     const { calls, service } = fixture()
-    const exit = await Effect.runPromiseExit(
-      service.correctedRedrive(def, request as never)
-    )
+    const exit = await Effect.runPromiseExit(service.correctedRedrive(def, request as never))
     expect(Exit.isFailure(exit)).toBe(true)
     expect(calls.some((c) => c.sql.startsWith("INSERT"))).toBe(false)
   }
@@ -418,9 +385,7 @@ test("protected replacement encodes and decodes with explicit application servic
 test.each(["source", "kind", "absent", "inconsistent", "semantic"])(
   "duplicate %s conflict poisons the same transaction",
   async (variant) => {
-    const encoded = await Effect.runPromise(
-      encodeJobPayload(definition.payload, { value: "fixed" })
-    )
+    const encoded = await Effect.runPromise(encodeJobPayload(definition.payload, { value: "fixed" }))
     const calls: string[] = []
     const query: TransactionQuery = {
       query: (sql) =>
@@ -439,16 +404,9 @@ test.each(["source", "kind", "absent", "inconsistent", "semantic"])(
               kind: catalog.name,
               version: catalog.version,
               format_version: 1,
-              projection:
-                variant === "semantic"
-                  ? new Uint8Array([0])
-                  : encoded.semanticProjectionBytes,
+              projection: variant === "semantic" ? new Uint8Array([0]) : encoded.semanticProjectionBytes,
               original_source_job_id:
-                variant === "absent"
-                  ? null
-                  : variant === "source"
-                    ? "different"
-                    : "source",
+                variant === "absent" ? null : variant === "source" ? "different" : "source",
               source_job_id:
                 variant === "absent"
                   ? null
@@ -457,12 +415,7 @@ test.each(["source", "kind", "absent", "inconsistent", "semantic"])(
                     : variant === "source"
                       ? "different"
                       : "source",
-              redrive_kind:
-                variant === "absent"
-                  ? null
-                  : variant === "kind"
-                    ? "Redrive"
-                    : "CorrectedRedrive"
+              redrive_kind: variant === "absent" ? null : variant === "kind" ? "Redrive" : "CorrectedRedrive"
             }
           ]
         })
@@ -485,19 +438,14 @@ test.each(["source", "kind", "absent", "inconsistent", "semantic"])(
       )
     )
     expect(failure(exit)).toMatchObject({
-      value:
-        variant === "semantic"
-          ? { _tag: "JobIntegrityConflict" }
-          : { reason: "lineage-conflict" }
+      value: variant === "semantic" ? { _tag: "JobIntegrityConflict" } : { reason: "lineage-conflict" }
     })
     expect(calls.at(-1)).toBe("SELECT 1/0")
   }
 )
 
 test("exact lineage duplicate accepts deleted live reference without reassignment; ordinary enqueue cannot claim it", async () => {
-  const encoded = await Effect.runPromise(
-    encodeJobPayload(definition.payload, { value: "fixed" })
-  )
+  const encoded = await Effect.runPromise(encodeJobPayload(definition.payload, { value: "fixed" }))
   const calls: string[] = []
   const query: TransactionQuery = {
     query: (sql) =>
@@ -541,10 +489,6 @@ test("exact lineage duplicate accepts deleted live reference without reassignmen
   ).toMatchObject({ _tag: "AlreadyPresent", jobId: "child" })
   expect(calls.some((sql) => sql.startsWith("UPDATE"))).toBe(false)
   expect(
-    failure(
-      await Effect.runPromiseExit(
-        insertOrCompare(query, '"jobs"', '"payloads"', prepared, 100)
-      )
-    )
+    failure(await Effect.runPromiseExit(insertOrCompare(query, '"jobs"', '"payloads"', prepared, 100)))
   ).toMatchObject({ value: { _tag: "JobIntegrityConflict" } })
 })

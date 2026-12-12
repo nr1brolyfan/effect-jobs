@@ -3,39 +3,29 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { performance } from "node:perf_hooks"
-import { Pool } from "pg"
-import { Schema } from "effect"
-import type { JobState } from "effect-jobs/JobLifecycle"
-import { SandboxView, limits } from "@effect-jobs/playground-contracts/Sandbox"
 import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
-import {
-  ScenarioResult,
-  type ScenarioId
-} from "@effect-jobs/playground-contracts/Scenarios"
 import {
   JobOperatorCommand,
   JobOperatorResult,
   matchesCommandResult
 } from "@effect-jobs/playground-contracts/Operators"
-import {
-  JobRepairCommand,
-  JobRepairResult,
-  JobProblem
-} from "@effect-jobs/playground-contracts/Repairs"
+import { JobRepairCommand, JobRepairResult, JobProblem } from "@effect-jobs/playground-contracts/Repairs"
+import { SandboxView, limits } from "@effect-jobs/playground-contracts/Sandbox"
+import { ScenarioResult, type ScenarioId } from "@effect-jobs/playground-contracts/Scenarios"
+import { Schema } from "effect"
+import type { JobState } from "effect-jobs/JobLifecycle"
+import { Pool } from "pg"
 // Bounded real PostgreSQL/native host/browser qualification. No lifecycle SQL writes.
 const { createLocal, readQualificationConfiguration } = (await import(
-  new URL("../../../../playground-worker/tests/integration/Local.ts", import.meta.url)
-    .href
+  new URL("../../../../playground-worker/tests/integration/Local.ts", import.meta.url).href
 )) as typeof import("../../../../playground-worker/tests/integration/Local.js")
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = ".toolchain/task/real"
 mkdirSync(output, { recursive: true })
 const cfg = readQualificationConfiguration()
 const { migrations } = (await import(
-  process.env.PLAYGROUND_MIGRATIONS_MODULE ??
-    resolve(".toolchain/integration/Migrations.mjs")
+  process.env.PLAYGROUND_MIGRATIONS_MODULE ?? resolve(".toolchain/integration/Migrations.mjs")
 )) as typeof import("../../../../playground-worker/tests/integration/SchemaEntry.js")
 const pool = new Pool({
   host: "127.0.0.1",
@@ -53,10 +43,8 @@ const detailResponses: Array<{
   generation: string | null
   status: number
 }> = []
-const sql = async <Row extends import("pg").QueryResultRow>(
-  text: string,
-  values: unknown[] = []
-) => (await pool.query<Row>(text, values)).rows
+const sql = async <Row extends import("pg").QueryResultRow>(text: string, values: unknown[] = []) =>
+  (await pool.query<Row>(text, values)).rows
 interface JobRow {
   id: string
   state: typeof JobState.Type
@@ -95,9 +83,7 @@ try {
   local = await createLocal(cfg, { https: false, localPrivate: true })
   browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH
-      ? { executablePath: process.env.UI_CHROMIUM_PATH }
-      : {})
+    ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
   })
   const context = await browser.newContext({
     permissions: ["clipboard-read", "clipboard-write"]
@@ -117,9 +103,7 @@ try {
     }
   })
   await activePage.goto(local.origin + "/jobs")
-  await expect(
-    activePage.getByRole("heading", { name: "Background Jobs", exact: true })
-  ).toBeVisible()
+  await expect(activePage.getByRole("heading", { name: "Background Jobs", exact: true })).toBeVisible()
   const cookies = await context.cookies()
   const csrf = cookies.find((c) => c.name.startsWith("playground-local-csrf-"))?.value
   assert(csrf)
@@ -137,10 +121,7 @@ try {
     assert.equal(response.status(), 200, path)
     return response.json()
   }
-  const sandbox = Schema.decodeUnknownSync(
-    SandboxView,
-    strict
-  )(await post("/api/sandbox"))
+  const sandbox = Schema.decodeUnknownSync(SandboxView, strict)(await post("/api/sandbox"))
   const run = async (scenario: ScenarioId, count = 6) => {
     const requestId = crypto.randomUUID()
     const result = Schema.decodeUnknownSync(
@@ -178,19 +159,13 @@ try {
     assert(row)
     return row
   }
-  const selectJob = async (
-    ids: readonly string[],
-    state: typeof JobState.Type,
-    catalog?: string
-  ) => {
+  const selectJob = async (ids: readonly string[], state: typeof JobState.Type, catalog?: string) => {
     let rows: JobRow[] = []
     let selected: JobRow | undefined
     try {
       await until(async () => {
         rows = await queryJobs(ids)
-        selected = rows.find(
-          (row) => row.state === state && (catalog === undefined || row.kind === catalog)
-        )
+        selected = rows.find((row) => row.state === state && (catalog === undefined || row.kind === catalog))
         return selected !== undefined
       }, `real ${state}`)
     } catch (error) {
@@ -228,32 +203,22 @@ try {
       },
       { timeout: reconciliationTimeout }
     )
-    await activePage
-      .getByRole("button", { name: "Open full details", exact: true })
-      .click()
+    await activePage.getByRole("button", { name: "Open full details", exact: true }).click()
     const response = await fetched
     assert.equal(response.status(), 200, "full detail read")
     const detail = Schema.decodeUnknownSync(JobDetail, strict)(await response.json())
     assert.equal(detail.job.jobId, id)
     assert.deepEqual(detail.sandbox, sandbox.ref)
-    await expect(
-      activePage.getByRole("heading", { name: "Job details", exact: true })
-    ).toBeVisible({ timeout: reconciliationTimeout })
+    await expect(activePage.getByRole("heading", { name: "Job details", exact: true })).toBeVisible({
+      timeout: reconciliationTimeout
+    })
   }
   const open = async (id: string, expectedState: string, width: number) => {
     await activePage.setViewportSize({ width, height: 1000 })
-    if (
-      await activePage.getByRole("heading", { name: "Job details", exact: true }).count()
-    ) {
+    if (await activePage.getByRole("heading", { name: "Job details", exact: true }).count()) {
       await activePage.getByRole("button", { name: "Back to jobs", exact: true }).click()
-    } else if (
-      await activePage
-        .getByRole("button", { name: "Close job details", exact: true })
-        .count()
-    ) {
-      await activePage
-        .getByRole("button", { name: "Close job details", exact: true })
-        .click()
+    } else if (await activePage.getByRole("button", { name: "Close job details", exact: true }).count()) {
+      await activePage.getByRole("button", { name: "Close job details", exact: true }).click()
     }
     const { state } = await inspectJob(id)
     assert.equal(state, expectedState)
@@ -268,24 +233,18 @@ try {
       await size.selectOption("50")
     }
     await activePage.getByRole("button", { name: id, exact: true }).click()
-    await expect(
-      activePage.getByRole("heading", { name: "Quick job details", exact: true })
-    ).toBeVisible()
+    await expect(activePage.getByRole("heading", { name: "Quick job details", exact: true })).toBeVisible()
   }
   const operator = async (action: "cancel" | "retry-now", source: JobRow) => {
     const observed = activePage.waitForResponse(
       (response) =>
-        new URL(response.url()).pathname === "/api/jobs/operator" &&
-        response.request().method() === "POST",
+        new URL(response.url()).pathname === "/api/jobs/operator" && response.request().method() === "POST",
       { timeout: 8000 }
     )
     await activePage.getByRole("button", { name: "Confirm action", exact: true }).click()
     const response = await observed
     assert.equal(response.status(), 200)
-    const command = Schema.decodeUnknownSync(
-      JobOperatorCommand,
-      strict
-    )(response.request().postDataJSON())
+    const command = Schema.decodeUnknownSync(JobOperatorCommand, strict)(response.request().postDataJSON())
     assert.deepEqual(command, {
       action,
       sandbox: sandbox.ref,
@@ -294,10 +253,7 @@ try {
       expectedState: source.state,
       expectedLifecycleVersion: Number(source.lifecycle_version)
     })
-    const receipt = Schema.decodeUnknownSync(
-      JobOperatorResult,
-      strict
-    )(await response.json())
+    const receipt = Schema.decodeUnknownSync(JobOperatorResult, strict)(await response.json())
     assert(receipt._tag === "Committed" && matchesCommandResult(command, receipt))
     assert.equal(receipt.resultJobId, source.id)
     assert.equal(receipt.resultLifecycleVersion, command.expectedLifecycleVersion + 1)
@@ -312,9 +268,7 @@ try {
   await expect(activePage.getByRole("region", { name: "Job operators" })).toHaveCount(0, {
     timeout: reconciliationTimeout
   })
-  await expect(
-    activePage.getByRole("region", { name: "Repair and resolution", exact: true })
-  ).toHaveCount(0)
+  await expect(activePage.getByRole("region", { name: "Repair and resolution", exact: true })).toHaveCount(0)
   checks.push({
     action: "cancel",
     jobId: cancelled.resultJobId,
@@ -339,12 +293,7 @@ try {
             : state === "RetryScheduled"
               ? ["Retry now", "Cancel job"]
               : state === "Dead" || state === "Isolated"
-                ? [
-                    "Redrive as new job",
-                    "Correct and redrive",
-                    "Reconcile applied effect",
-                    "Close problem"
-                  ]
+                ? ["Redrive as new job", "Correct and redrive", "Reconcile applied effect", "Close problem"]
                 : []
         for (const label of [
           "Retry now",
@@ -354,9 +303,9 @@ try {
           "Reconcile applied effect",
           "Close problem"
         ]) {
-          await expect(
-            activePage.getByRole("button", { name: label, exact: true })
-          ).toHaveCount(expected.includes(label) ? 1 : 0)
+          await expect(activePage.getByRole("button", { name: label, exact: true })).toHaveCount(
+            expected.includes(label) ? 1 : 0
+          )
         }
         if (state === "Dead") {
           await expect(
@@ -389,17 +338,13 @@ try {
   await activePage.getByLabel("Demo unlock code", { exact: true }).fill("123")
   await activePage.getByRole("button", { name: "Unlock locally", exact: true }).click()
   await expect(activePage.getByLabel("Readable payload", { exact: true })).toBeVisible()
-  await expect(
-    activePage.getByRole("button", { name: "Correct and redrive", exact: true })
-  ).toBeEnabled()
+  await expect(activePage.getByRole("button", { name: "Correct and redrive", exact: true })).toBeEnabled()
   await activePage.getByRole("button", { name: "Copy payload", exact: true }).click()
   assert.equal(
     await activePage.evaluate(() => navigator.clipboard.readText()),
     await activePage.getByLabel("Readable payload", { exact: true }).textContent()
   )
-  await activePage
-    .getByRole("button", { name: "Correct and redrive", exact: true })
-    .click()
+  await activePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
   const editor = activePage.getByLabel("Validated synthetic replacement JSON")
   const replacement = JSON.parse(await editor.inputValue())
   await editor.fill(
@@ -409,27 +354,19 @@ try {
       document: { ...replacement.document, note: "Corrected real synthetic fixture" }
     })
   )
-  await activePage
-    .getByLabel("Reason (synthetic context only)")
-    .fill("Correct synthetic failure")
-  await activePage
-    .getByLabel("Investigation", { exact: true })
-    .selectOption("KnownFailure")
+  await activePage.getByLabel("Reason (synthetic context only)").fill("Correct synthetic failure")
+  await activePage.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
   await activePage.getByLabel("I confirm possible duplicate effects").check()
   await activePage.screenshot({ path: `${output}/corrected-editor.png`, fullPage: false })
   const repairResponse = activePage.waitForResponse(
     (response) =>
-      new URL(response.url()).pathname === "/api/jobs/repair" &&
-      response.request().method() === "POST",
+      new URL(response.url()).pathname === "/api/jobs/repair" && response.request().method() === "POST",
     { timeout: 8000 }
   )
   await activePage.getByRole("button", { name: "Submit repair", exact: true }).click()
   const repaired = await repairResponse
   assert.equal(repaired.status(), 200)
-  const command = Schema.decodeUnknownSync(
-    JobRepairCommand,
-    strict
-  )(repaired.request().postDataJSON())
+  const command = Schema.decodeUnknownSync(JobRepairCommand, strict)(repaired.request().postDataJSON())
   assert.equal(command.action, "corrected-redrive")
   assert.deepEqual(command.sandbox, sandbox.ref)
   assert.equal(command.jobId, source.id)
@@ -476,9 +413,9 @@ try {
       problem.version === repair.problem.version + 1
     )
   }, "persisted reconciliation names the acknowledged successor")
-  await expect(
-    activePage.getByRole("button", { name: "Correct and redrive", exact: true })
-  ).toHaveCount(0, { timeout: reconciliationTimeout })
+  await expect(activePage.getByRole("button", { name: "Correct and redrive", exact: true })).toHaveCount(0, {
+    timeout: reconciliationTimeout
+  })
   checks.push({
     action: command.action,
     sourceId: source.id,
@@ -491,18 +428,9 @@ try {
   await activePage.getByRole("button", { name: "Retry now", exact: true }).click()
   const retried = await operator("retry-now", scheduled)
   assert.equal(retried.resultState, "RetryScheduled")
-  assert(
-    retried.observedAt < Number(scheduled.available_at),
-    "retry-now must beat natural eligibility"
-  )
-  await until(
-    async () => (await inspectJob(scheduled.id)).state === "Completed",
-    "retry completion"
-  )
-  assert.equal(
-    BigInt((await inspectJob(scheduled.id)).attempts_made),
-    BigInt(scheduled.attempts_made) + 1n
-  )
+  assert(retried.observedAt < Number(scheduled.available_at), "retry-now must beat natural eligibility")
+  await until(async () => (await inspectJob(scheduled.id)).state === "Completed", "retry completion")
+  assert.equal(BigInt((await inspectJob(scheduled.id)).attempts_made), BigInt(scheduled.attempts_made) + 1n)
   await expect(activePage.getByRole("region", { name: "Job operators" })).toHaveCount(0, {
     timeout: reconciliationTimeout
   })
@@ -528,37 +456,23 @@ try {
   })
   checks.push({ publicBootstrapStatuses: demoStatuses })
   const admitted = demo.waitForResponse(
-    (response) =>
-      response.url() === demoApi &&
-      response.request().method() === "GET" &&
-      response.ok(),
+    (response) => response.url() === demoApi && response.request().method() === "GET" && response.ok(),
     { timeout: 45000 }
   )
   const document = await demo.goto(demoUrl)
   assert.equal(document?.status(), 200)
-  const view = Schema.decodeUnknownSync(
-    SandboxView,
-    strict
-  )(await (await admitted).json())
+  const view = Schema.decodeUnknownSync(SandboxView, strict)(await (await admitted).json())
   assert.notEqual(view.ref.sandboxId, sandbox.ref.sandboxId)
   assert(Object.values(view.capabilities).every((allowed) => !allowed))
-  await expect(
-    demo.getByRole("heading", { name: "Background Jobs", exact: true })
-  ).toBeVisible()
-  await expect(
-    demo.getByRole("button", { name: "Create jobs", exact: true })
-  ).toHaveCount(0)
+  await expect(demo.getByRole("heading", { name: "Background Jobs", exact: true })).toBeVisible()
+  await expect(demo.getByRole("button", { name: "Create jobs", exact: true })).toHaveCount(0)
   await demo.getByRole("tab", { name: /^Dead\b/ }).click()
   await expect(demo.locator(".job-list tr").first()).toContainText("Dead")
   const row = demo.locator("button[data-job-id]").first()
   await row.click()
-  await expect(
-    demo.getByRole("heading", { name: "Quick job details", exact: true })
-  ).toBeVisible()
+  await expect(demo.getByRole("heading", { name: "Quick job details", exact: true })).toBeVisible()
   await expect(demo.getByRole("region", { name: "Job operators" })).toHaveCount(0)
-  await expect(
-    demo.getByRole("region", { name: "Repair and resolution", exact: true })
-  ).toHaveCount(0)
+  await expect(demo.getByRole("region", { name: "Repair and resolution", exact: true })).toHaveCount(0)
   checks.push("real public demo omits private action groups")
   assert.deepEqual(errors, [])
 } catch (error) {
@@ -573,29 +487,19 @@ try {
     failures.push(diagnosticError)
   }
 } finally {
-  const cleanup = await Promise.allSettled([
-    browser?.close(),
-    local?.mf.dispose(),
-    pool.end()
-  ])
+  const cleanup = await Promise.allSettled([browser?.close(), local?.mf.dispose(), pool.end()])
   for (const result of cleanup) {
     if (result.status === "rejected") {
       failures.push(result.reason)
     }
   }
   const cleanupEvidence = {
-    browserClosed:
-      browser !== undefined &&
-      cleanup[0].status === "fulfilled" &&
-      !browser.isConnected(),
+    browserClosed: browser !== undefined && cleanup[0].status === "fulfilled" && !browser.isConnected(),
     nativeHostDisposed: local !== undefined && cleanup[1].status === "fulfilled",
     poolEnded: cleanup[2].status === "fulfilled" && pool.totalCount === 0
   }
   writeFileSync(`${output}/cleanup.json`, JSON.stringify(cleanupEvidence))
-  writeFileSync(
-    `${output}/checkpoint.json`,
-    JSON.stringify({ checks, detailResponses, errors }, null, 2)
-  )
+  writeFileSync(`${output}/checkpoint.json`, JSON.stringify({ checks, detailResponses, errors }, null, 2))
   if (failures.length === 0) {
     assert(Object.values(cleanupEvidence).every(Boolean))
   }
@@ -603,8 +507,5 @@ try {
 if (failures.length > 0) {
   throw new AggregateError(failures, "Native applicability qualification failed")
 }
-writeFileSync(
-  `${output}/result.json`,
-  JSON.stringify({ result: "PASS", version, checks, errors }, null, 2)
-)
+writeFileSync(`${output}/result.json`, JSON.stringify({ result: "PASS", version, checks, errors }, null, 2))
 console.log(JSON.stringify({ result: "PASS", checks: checks.length, version }))

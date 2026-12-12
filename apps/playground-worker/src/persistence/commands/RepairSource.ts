@@ -1,29 +1,23 @@
-import { Effect, Match, Result, Schema } from "effect"
-import * as Codec from "effect-jobs/JobPayloadCodec"
 import {
   JobRepairReason,
   type JobRepairCommand,
   type JobResolutionCommand
 } from "@effect-jobs/playground-contracts/Repairs"
 import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import { Effect, Match, Result, Schema } from "effect"
+import * as Codec from "effect-jobs/JobPayloadCodec"
 import * as Definitions from "../../scenarios/Definitions.js"
 
-export class RepairSourceRejected extends Schema.TaggedError<RepairSourceRejected>()(
-  "RepairSourceRejected",
-  { reason: JobRepairReason }
-) {}
+export class RepairSourceRejected extends Schema.TaggedError<RepairSourceRejected>()("RepairSourceRejected", {
+  reason: JobRepairReason
+}) {}
 const rejected = (reason: JobRepairReason) => new RepairSourceRejected({ reason })
 
 // Bounded canonical JSON for admission identity. This is NOT a payload codec:
 // selected definition encoding and canonical artifact validation still use core.
 const scalars = (value: string) =>
-  Array.from(value).every(
-    (scalar) => scalar.codePointAt(0)! < 0xd800 || scalar.codePointAt(0)! > 0xdfff
-  )
-export const canonicalJson = (
-  input: unknown,
-  maximum = 65536
-): Result.Result<string, void> => {
+  Array.from(value).every((scalar) => scalar.codePointAt(0)! < 0xd800 || scalar.codePointAt(0)! > 0xdfff)
+export const canonicalJson = (input: unknown, maximum = 65536): Result.Result<string, void> => {
   // Scratch belongs to one synchronous validation. Only foreign object operations
   // can throw; expected bounds/shape failures return through Result.
   try {
@@ -34,9 +28,7 @@ export const canonicalJson = (
       return length > maximum ? Result.failVoid : Result.succeed(text)
     }
     const quote = (text: string): Result.Result<string, void> =>
-      text.length > maximum || !scalars(text)
-        ? Result.failVoid
-        : emit(JSON.stringify(text))
+      text.length > maximum || !scalars(text) ? Result.failVoid : emit(JSON.stringify(text))
     const visit = (value: unknown, depth: number): Result.Result<string, void> =>
       Result.gen(function* () {
         if (depth > 32) {
@@ -124,9 +116,7 @@ const sha256 = (value: string) =>
     // WebCrypto FFI, no keys or retained mutable input.
     try: async () =>
       Array.from(
-        new Uint8Array(
-          await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))
-        ),
+        new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))),
         (byte) => byte.toString(16).padStart(2, "0")
       ).join(""),
     catch: () => rejected("unavailable")
@@ -135,8 +125,7 @@ const canonical = (input: unknown, maximum = 65536) =>
   Effect.suspend(() => Effect.fromResult(canonicalJson(input, maximum))).pipe(
     Effect.mapError(() => rejected("invalid-input"))
   )
-export const digestJson = (value: unknown) =>
-  canonical(value, 131072).pipe(Effect.flatMap(sha256))
+export const digestJson = (value: unknown) => canonical(value, 131072).pipe(Effect.flatMap(sha256))
 export const commandDigest = (command: JobRepairCommand | JobResolutionCommand) =>
   Effect.gen(function* () {
     const payload = yield* Effect.try({
@@ -212,14 +201,9 @@ export const knownFailure = (row: Readonly<Record<string, unknown>>): boolean =>
   row.accepted === false &&
   Number.isSafeInteger(Number(row.invocations)) &&
   Number(row.invocations) > 0 &&
-  ["fake_provider_terminal_rejected", "fake_provider_retry_rejected"].includes(
-    String(row.last_failure_code)
-  )
+  ["fake_provider_terminal_rejected", "fake_provider_retry_rejected"].includes(String(row.last_failure_code))
 
-export const investigate = (
-  row: Readonly<Record<string, unknown>>,
-  command: JobRepairCommand
-) => {
+export const investigate = (row: Readonly<Record<string, unknown>>, command: JobRepairCommand) => {
   return Match.value(command.investigation).pipe(
     Match.tag("KnownFailure", () =>
       knownFailure(row)
@@ -247,9 +231,7 @@ const fieldChanges = (
     Effect.gen(function* () {
       const left = yield* canonical(before[key])
       const right = yield* canonical(after[key])
-      return left === right
-        ? []
-        : [{ kind: "Changed" as const, path: `${prefix}/${key}` }]
+      return left === right ? [] : [{ kind: "Changed" as const, path: `${prefix}/${key}` }]
     })
   ).pipe(Effect.map((changes) => changes.flat()))
 export const changedPaths = (before: Definitions.Payload, after: Definitions.Payload) =>
@@ -257,11 +239,7 @@ export const changedPaths = (before: Definitions.Payload, after: Definitions.Pay
 
 // A corrected artifact can replace missing/corrupt old bytes. Invariant authority
 // comes from retained association identity; valid old bytes constrain it further.
-export const replacement = (
-  row: Readonly<Record<string, unknown>>,
-  current: SandboxRef,
-  input: unknown
-) =>
+export const replacement = (row: Readonly<Record<string, unknown>>, current: SandboxRef, input: unknown) =>
   Effect.gen(function* () {
     const definitions = yield* Definitions.Definitions
 
@@ -283,30 +261,20 @@ export const replacement = (
       }).pipe(Effect.mapError(() => rejected("invalid-payload"))))
     if (
       nextSynthetic &&
-      (nextSynthetic.document.subject !== next.actor ||
-        nextSynthetic.document.tenant !== next.tenant)
+      (nextSynthetic.document.subject !== next.actor || nextSynthetic.document.tenant !== next.tenant)
     ) {
       return yield* rejected("invalid-payload")
     }
-    if (
-      next.sandbox.sandboxId !== current.sandboxId ||
-      next.sandbox.generation !== current.generation
-    ) {
+    if (next.sandbox.sandboxId !== current.sandboxId || next.sandbox.generation !== current.generation) {
       return yield* rejected("invalid-payload")
     }
     const relations = row.relations as Record<string, unknown> | null
-    if (
-      !relations ||
-      relations.syntheticActor !== next.actor ||
-      relations.syntheticOrderId !== next.order
-    ) {
+    if (!relations || relations.syntheticActor !== next.actor || relations.syntheticOrderId !== next.order) {
       return yield* rejected("invalid-payload")
     }
     const oldSynthetic = synthetic
       ? yield* artifact(row).pipe(
-          Effect.flatMap((bytes) =>
-            Codec.decodeJobPayload(definitions.SyntheticExportPayload, bytes)
-          ),
+          Effect.flatMap((bytes) => Codec.decodeJobPayload(definitions.SyntheticExportPayload, bytes)),
           Effect.catchTags({ RepairSourceRejected: () => Effect.succeed(null) }),
           Effect.catchTags({ JobPayloadCodecError: () => Effect.succeed(null) })
         )

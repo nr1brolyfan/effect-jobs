@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
-import { createRequire } from "node:module"
 import { createHash } from "node:crypto"
 import { readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { join, resolve } from "node:path"
 // Finite browser qualification of the live, immutable corrected preview.
 const { extractRegion, addedLines } = (await import(
@@ -10,18 +10,13 @@ const { extractRegion, addedLines } = (await import(
 
 const root = resolve(import.meta.dirname, "../../../..")
 const require = createRequire(join(root, "apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const origin = process.env.DOCS_CORRECTIONS_URL
 assert(origin, "DOCS_CORRECTIONS_URL must identify the served candidate")
-const output = resolve(
-  root,
-  process.env.DOCS_CORRECTIONS_EVIDENCE ?? ".toolchain/corrections-browser"
-)
+const output = resolve(root, process.env.DOCS_CORRECTIONS_EVIDENCE ?? ".toolchain/corrections-browser")
 mkdirSync(output, { recursive: true })
 const built = join(root, "apps/website/dist/site")
-const hash = (bytes: string | Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex")
+const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 const receipt: {
   origin: string
   served: Record<string, string>
@@ -35,9 +30,7 @@ const receipt: {
   details: Array<{ route: string; width: number; title: string | null; keyboard: string }>
   aliases: string[]
   codeStages?: unknown
-  intro: Array<
-    { width: number; javaScript: boolean } & Awaited<ReturnType<typeof inspectIntro>>
-  >
+  intro: Array<{ width: number; javaScript: boolean } & Awaited<ReturnType<typeof inspectIntro>>>
 } = { origin, served: {}, views: [], details: [], aliases: [], intro: [] }
 // Verify every asset, including search index and styles, rather than only the H1.
 for (const file of readdirSync(built, { recursive: true, encoding: "utf8" }).filter(
@@ -58,9 +51,7 @@ for (const file of readdirSync(built, { recursive: true, encoding: "utf8" }).fil
   receipt.served[file] = hash(served)
 }
 const inspectIntro = async (page: import("@playwright/test").Page) => {
-  const list = page
-    .locator(".sl-markdown-content > ol")
-    .filter({ hasText: "Dual-write problem" })
+  const list = page.locator(".sl-markdown-content > ol").filter({ hasText: "Dual-write problem" })
   assert.equal(await list.locator(":scope > li").count(), 3)
   const names = [
     "Dual-write problem",
@@ -124,10 +115,7 @@ const inspectIntro = async (page: import("@playwright/test").Page) => {
     assert.equal(item.textWrap, "wrap")
     assert.equal(item.breaks, 0)
   }
-  const article = (await page.locator(".sl-markdown-content").innerText()).replace(
-    /\s+/g,
-    " "
-  )
+  const article = (await page.locator(".sl-markdown-content").innerText()).replace(/\s+/g, " ")
   for (const phrase of [
     "one PostgreSQL transaction on the same client",
     "acknowledged commit",
@@ -147,23 +135,14 @@ try {
   await navigation.goto(origin + "/docs")
   await navigation.getByRole("link", { name: "Getting Started", exact: true }).click()
   assert.equal(new URL(navigation.url()).pathname.replace(/\/$/, ""), "/docs")
-  await expect(navigation.getByRole("heading", { level: 1 })).toHaveText(
-    "Getting Started"
-  )
+  await expect(navigation.getByRole("heading", { level: 1 })).toHaveText("Getting Started")
   const headings = await navigation.locator(".sl-markdown-content h2").allTextContents()
-  assert.deepEqual(headings.slice(0, 4), [
-    "Overview",
-    "Prerequisites",
-    "Install",
-    "Your first job"
-  ])
+  assert.deepEqual(headings.slice(0, 4), ["Overview", "Prerequisites", "Install", "Your first job"])
   assert.deepEqual(
     headings.filter((h) => /^\d\./.test(h)).map((h) => Number(h[0])),
     [1, 2, 3, 4, 5, 6]
   )
-  const firstCode = navigation
-    .locator('.expressive-code:has(pre[data-language="ts"])')
-    .first()
+  const firstCode = navigation.locator('.expressive-code:has(pre[data-language="ts"])').first()
   await expect(firstCode).toContainText("apps/api/src/orders/Orders.ts")
   await expect(firstCode).toContainText("export const placeOrder")
   await expect(firstCode).toContainText("emails.sendOrderConfirmation(input.orderId)")
@@ -174,9 +153,7 @@ try {
       has: navigation.getByRole("columnheader", { name: "Owner", exact: true })
     })
   ).toHaveCount(0)
-  const invoiceHandler = panels
-    .filter({ hasText: "export const InvoiceDeliveryHandlerLayer" })
-    .first()
+  const invoiceHandler = panels.filter({ hasText: "export const InvoiceDeliveryHandlerLayer" }).first()
   const invoiceCode = (await invoiceHandler.locator(".ec-line .code").allTextContents())
     .map((line) => line.replaceAll("\u200b", "").replaceAll("\n", ""))
     .join("\n")
@@ -191,21 +168,14 @@ try {
   assert(!publicText.includes("orders/application/"))
   assert(!publicText.includes("../../../../../packages/"))
   const contractPanel = panels.filter({ hasText: "export const OrdersQueue" }).first()
-  assert.equal(
-    await contractPanel.locator(".ec-line.ins").count(),
-    0,
-    "new contract is plain"
-  )
+  assert.equal(await contractPanel.locator(".ec-line.ins").count(), 0, "new contract is plain")
   // Keep the original golden inventory immutable. The contract-first migration
   // has its own versioned inventory and retains exact historical source regions.
   const originalStages = JSON.parse(
     readFileSync(join(root, "apps/website/tests/order-tutorial/CodeStages.json"), "utf8")
   )
   const migration = JSON.parse(
-    readFileSync(
-      join(root, "apps/website/tests/order-tutorial/CodeStages.v2.json"),
-      "utf8"
-    )
+    readFileSync(join(root, "apps/website/tests/order-tutorial/CodeStages.v2.json"), "utf8")
   )
   assert.equal(migration.stages.length, originalStages.length)
   for (const [index, stage] of migration.stages.entries()) {
@@ -215,22 +185,13 @@ try {
     assert.equal(stage.role, original.role)
     assert.equal(hash(stage.historicalBefore), original.beforeSha256)
     assert.equal(hash(stage.historicalAfter), original.afterSha256)
-    assert.deepEqual(
-      addedLines(stage.historicalBefore, stage.historicalAfter),
-      original.added
-    )
+    assert.deepEqual(addedLines(stage.historicalBefore, stage.historicalAfter), original.added)
   }
   const stages = JSON.parse(
-    readFileSync(
-      join(root, "apps/website/tests/order-tutorial/CodeStages.v3.json"),
-      "utf8"
-    )
+    readFileSync(join(root, "apps/website/tests/order-tutorial/CodeStages.v3.json"), "utf8")
   )
   const canonical = (path: string, region?: string) =>
-    extractRegion(
-      readFileSync(join(root, "apps/website/examples/docs", path), "utf8"),
-      region
-    )
+    extractRegion(readFileSync(join(root, "apps/website/examples/docs", path), "utf8"), region)
   const markedPanels = panels.filter({ has: navigation.locator(".ec-line.ins") })
   assert.equal(await markedPanels.count(), stages.length)
   for (const [index, stage] of stages.entries()) {
@@ -240,23 +201,14 @@ try {
       (stage.appendRegion ? "\n\n" + canonical(stage.sourcePath, stage.appendRegion) : "")
     assert.equal(hash(before), stage.beforeSha256)
     assert.equal(hash(after), stage.afterSha256)
-    assert.deepEqual(
-      addedLines(before, after),
-      stage.added,
-      "independently frozen line inventory"
-    )
+    assert.deepEqual(addedLines(before, after), stage.added, "independently frozen line inventory")
     const panel = markedPanels.nth(index)
-    await expect(panel.locator(".title")).toHaveText(
-      stage.sourcePath.replace(/^orders\//, "")
-    )
+    await expect(panel.locator(".title")).toHaveText(stage.sourcePath.replace(/^orders\//, ""))
     const rendered = await panel.locator(".ec-line").evaluateAll((lines) =>
       lines.map((line, i) => ({
         number: i + 1,
         inserted: line.classList.contains("ins"),
-        text: line
-          .querySelector(".code")!
-          .textContent!.replaceAll("\u200b", "")
-          .replaceAll("\n", "")
+        text: line.querySelector(".code")!.textContent!.replaceAll("\u200b", "").replaceAll("\n", "")
       }))
     )
     assert.equal(rendered.map((line) => line.text).join("\n"), after)
@@ -276,52 +228,31 @@ try {
   }
   receipt.codeStages = stages
   const initialContract = await contractPanel.innerText()
-  const article = (await navigation.locator(".sl-markdown-content").innerText()).replace(
-    /\s+/g,
-    " "
-  )
+  const article = (await navigation.locator(".sl-markdown-content").innerText()).replace(/\s+/g, " ")
   assert(
-    article.indexOf("emails.sendOrderConfirmation(input.orderId)") <
-      article.indexOf("detached in-process")
+    article.indexOf("emails.sendOrderConfirmation(input.orderId)") < article.indexOf("detached in-process")
   )
-  assert(
-    article.indexOf("detached in-process") < article.indexOf("export const OrdersQueue")
-  )
+  assert(article.indexOf("detached in-process") < article.indexOf("export const OrdersQueue"))
   const createPanel = panels
     .filter({ hasText: /PlaceOrder\.enqueue\(\{\s+slot: "send-confirmation"/ })
     .first()
   const createCode = await createPanel.innerText()
   assert(createCode.includes("invoiceRequested: false"))
   assert.match(createCode, /PlaceOrder\.enqueue\(\{\s+slot: "send-confirmation"/)
-  assert(
-    !/onConflictDoNothing|matchesSubmission|OrderConflict|\.select\(/.test(createCode)
-  )
-  assert(
-    article
-      .replace(/\s+/g, " ")
-      .includes("duplicate rejection, not idempotent response replay")
-  )
+  assert(!/onConflictDoNothing|matchesSubmission|OrderConflict|\.select\(/.test(createCode))
+  assert(article.replace(/\s+/g, " ").includes("duplicate rejection, not idempotent response replay"))
   assert(initialContract.indexOf("JobQueue.make") < initialContract.indexOf("Job.make"))
-  assert(
-    initialContract.includes("export const OrderPolicy") &&
-      !initialContract.includes("defaultPolicy:")
-  )
+  assert(initialContract.includes("export const OrderPolicy") && !initialContract.includes("defaultPolicy:"))
   assert(initialContract.includes('"effect-jobs/JobQueue"'))
   assert.equal(await contractPanel.locator("xpath=ancestor::details").count(), 0)
   // Flat navigation, native accordions only inside the article.
   assert.equal(await navigation.locator(".ej-nav-group details").count(), 0)
   const panelText = () => navigation.locator(".expressive-code pre").allTextContents()
   const canonicalPanels = await panelText()
-  for (const path of [
-    "/docs/start/first-job",
-    "/docs/start/first-job/",
-    "/docs/start/tutorial/"
-  ]) {
+  for (const path of ["/docs/start/first-job", "/docs/start/first-job/", "/docs/start/tutorial/"]) {
     await navigation.goto(origin + path)
     await expect(navigation).toHaveURL(/\/docs\/?$/)
-    await expect(navigation.locator('[id="2-handle-the-job-in-the-worker"]')).toHaveCount(
-      1
-    )
+    await expect(navigation.locator('[id="2-handle-the-job-in-the-worker"]')).toHaveCount(1)
     assert.deepEqual(await panelText(), canonicalPanels)
     receipt.aliases.push(path)
   }
@@ -345,10 +276,7 @@ try {
           .filter({ has: page.locator(".ec-line.ins") })
           .first()
         await changed.screenshot({ path: join(output, title + "-diff.png") })
-        assert.equal(
-          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-          true
-        )
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
         const marker = changed.locator(".ec-line.ins").first()
         const markerStyle = await marker.evaluate((line) => ({
           background: getComputedStyle(line).backgroundColor,
@@ -356,9 +284,7 @@ try {
         }))
         assert.notEqual(markerStyle.indicator, "none", "non-color addition indicator")
         const intro = await inspectIntro(page)
-        const problems = page
-          .locator(".sl-markdown-content > ol")
-          .filter({ hasText: "Dual-write problem" })
+        const problems = page.locator(".sl-markdown-content > ol").filter({ hasText: "Dual-write problem" })
         const viewport = page.viewportSize()
         // Fit the complete list so fixed mobile chrome cannot cover its final lines.
         const bounds = await problems.boundingBox()
@@ -391,10 +317,7 @@ try {
         await expect(summary).toBeFocused()
         await page.keyboard.press("Enter")
         await expect(details).toHaveAttribute("open", "")
-        assert.equal(
-          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-          true
-        )
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
         await page.keyboard.press("Space")
         assert.equal(await details.getAttribute("open"), null)
         receipt.details.push({
@@ -413,10 +336,7 @@ try {
         scrollBy(0, -145)
       })
       await expect(replayPanel).toContainText("AlreadyPresent")
-      assert(
-        (await replayPanel.locator(".code span[style]").count()) > 0,
-        "syntax highlighting remains"
-      )
+      assert((await replayPanel.locator(".code span[style]").count()) > 0, "syntax highlighting remains")
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
       await replayPanel.getByRole("button", { name: "Copy to clipboard" }).click()
       const copied = await page.evaluate(() => navigator.clipboard.readText())
@@ -450,9 +370,7 @@ try {
         )
         assert((await noJs.locator(".ec-line.ins").count()) > 0)
       }
-      const summary = noJs
-        .locator("summary")
-        .filter({ hasText: "Matching replay returns" })
+      const summary = noJs.locator("summary").filter({ hasText: "Matching replay returns" })
       await summary.focus()
       await noJs.keyboard.press("Enter")
       await expect(summary.locator("..")).toHaveAttribute("open", "")

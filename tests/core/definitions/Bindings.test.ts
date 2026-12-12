@@ -1,15 +1,15 @@
-import * as Retry from "../../../src/JobRetryPolicy.js"
 import { Duration, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
+import { withJoinedTransaction } from "../../../src/internal/JobTransaction.js"
 import * as Job from "../../../src/Job.js"
-import * as Queue from "../../../src/JobQueue.js"
-import * as Producer from "../../../src/JobProducer.js"
-import * as Policy from "../../../src/JobPolicy.js"
 import { EnqueueResult, type PreparedJob } from "../../../src/JobContract.js"
 import { JobEnqueue } from "../../../src/JobEnqueue.js"
 import { JobId } from "../../../src/JobId.js"
 import { JobDeclarationError } from "../../../src/JobIdentity.js"
-import { withJoinedTransaction } from "../../../src/internal/JobTransaction.js"
+import * as Policy from "../../../src/JobPolicy.js"
+import * as Producer from "../../../src/JobProducer.js"
+import * as Queue from "../../../src/JobQueue.js"
+import * as Retry from "../../../src/JobRetryPolicy.js"
 
 const queue = Effect.runSync(Queue.make("billing"))
 const id = Schema.decodeSync(JobId)("first")
@@ -139,15 +139,11 @@ describe("bound production and defaults", () => {
         )
       )
     ).toBeInstanceOf(Producer.InvalidProducerBinding)
-    expect(Effect.runSync(Effect.flip(Producer.make("Bad")))).toBeInstanceOf(
-      JobDeclarationError
-    )
+    expect(Effect.runSync(Effect.flip(Producer.make("Bad")))).toBeInstanceOf(JobDeclarationError)
     expect(
       Effect.runSync(
         Effect.flip(
-          Producer.make("order.place").pipe(
-            Producer.withSlot("delivery", null as never, { queue })
-          )
+          Producer.make("order.place").pipe(Producer.withSlot("delivery", null as never, { queue }))
         )
       )
     ).toBeInstanceOf(Producer.InvalidProducerBinding)
@@ -166,9 +162,7 @@ describe("bound production and defaults", () => {
       { slot: "delivery", operationId: "", payload: "input" }
     ] as const) {
       const rejected = await Effect.runPromise(
-        Effect.flip(producer.enqueue(args as never)).pipe(
-          Effect.provideService(JobEnqueue, capture(seen))
-        )
+        Effect.flip(producer.enqueue(args as never)).pipe(Effect.provideService(JobEnqueue, capture(seen)))
       )
       expect(rejected).toMatchObject(
         args.operationId === ""

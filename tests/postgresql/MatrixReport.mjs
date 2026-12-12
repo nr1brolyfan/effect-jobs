@@ -14,10 +14,7 @@ export const assertComplete = (result, root) => {
     "tests/postgresql/operators/Operators.test.ts",
     "tests/qualification/d6-pg/qualification.test.ts"
   ]
-  assert.deepEqual(
-    result.testResults.map((file) => file.name.slice(root.length)).sort(),
-    expected.sort()
-  )
+  assert.deepEqual(result.testResults.map((file) => file.name.slice(root.length)).sort(), expected.sort())
   for (const file of result.testResults) {
     assert(file.assertionResults.length > 0, `Empty suite: ${file.name}`)
     assert.equal(file.status, "passed")

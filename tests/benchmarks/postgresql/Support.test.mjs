@@ -1,13 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import {
-  healthChecks,
-  Measurements,
-  nextArrival,
-  ownedContainer,
-  parseOptions,
-  rates
-} from "./Support.mjs"
+import { healthChecks, Measurements, nextArrival, ownedContainer, parseOptions, rates } from "./Support.mjs"
 
 test("plan is inert and soak defaults retain real library policy", () => {
   const options = parseOptions([])

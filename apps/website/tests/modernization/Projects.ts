@@ -1,14 +1,12 @@
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import { defineProject } from "vitest/config"
-import type { BrowserProviderOption } from "vitest/node"
 import { unplugin as stylex } from "@stylexjs/unplugin"
 import type { Plugin } from "vite"
+import { defineProject } from "vitest/config"
+import type { BrowserProviderOption } from "vitest/node"
 
 const repository = resolve(import.meta.dirname, "../../../..")
-const requireWorker = createRequire(
-  resolve(repository, "apps/playground-worker/package.json")
-)
+const requireWorker = createRequire(resolve(repository, "apps/playground-worker/package.json"))
 const testDirectory = "apps/website/tests/modernization"
 
 // StyleX 0.19.1 installs its CSS-update interval in configureServer and

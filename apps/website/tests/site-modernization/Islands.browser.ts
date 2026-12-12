@@ -1,8 +1,8 @@
 // Finite browser/HTTP FFI. No backend, credentials or external services.
 import assert from "node:assert/strict"
+import { mkdir, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { resolve } from "node:path"
-import { mkdir, writeFile } from "node:fs/promises"
 import { chromium, expect, type Browser, type Locator } from "@playwright/test"
 import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.js"
 
@@ -23,12 +23,7 @@ const palette: Record<string, Record<string, readonly [number, string]>> = {
   }
 }
 const colorChecks: unknown[] = []
-const assertColors = async (
-  visual: Locator,
-  variant: string,
-  step: number,
-  enabled = true
-) => {
+const assertColors = async (visual: Locator, variant: string, step: number, enabled = true) => {
   await expect(visual.locator(".jv-wires [style]")).toHaveCount(0)
   const colors = await visual.locator("[data-connection]").evaluateAll((nodes) =>
     nodes.map((node) => {
@@ -108,15 +103,10 @@ try {
   await expect(transaction.locator('[data-label="order"]')).toHaveText("—")
   await expect(transaction.locator('[data-label="job"]')).toHaveText("—")
   await expect(overview).toHaveAttribute("data-step", "1")
-  await expect(page.locator('[data-job-visual="handoff"]')).toHaveAttribute(
-    "data-step",
-    "0"
-  )
+  await expect(page.locator('[data-job-visual="handoff"]')).toHaveAttribute("data-step", "0")
 
   // Stable identities and geometry coexist across independently hydrated islands.
-  const markers = await page
-    .locator("job-visual marker")
-    .evaluateAll((nodes) => nodes.map((node) => node.id))
+  const markers = await page.locator("job-visual marker").evaluateAll((nodes) => nodes.map((node) => node.id))
   assert.equal(new Set(markers).size, markers.length)
   const geometry = await overview.locator("[data-connection]").evaluateAll((nodes) =>
     nodes.map((node) => ({
@@ -150,9 +140,7 @@ try {
       await expect(visual).toHaveAttribute("data-step", "3")
     }
     await expect
-      .poll(() =>
-        visual.locator("[data-packet]").first().getAttribute("opacity").then(Number)
-      )
+      .poll(() => visual.locator("[data-packet]").first().getAttribute("opacity").then(Number))
       .toBeGreaterThan(0.1)
     await assertColors(visual, variant, variant === "transaction" ? 3 : 0)
     await visual.screenshot({ path: resolve(evidence, `${variant}-packet.png`) })
@@ -213,9 +201,9 @@ try {
   const noJs = await browser.newContext({ javaScriptEnabled: false })
   const staticPage = await noJs.newPage()
   await staticPage.goto(`${origin}/docs`)
-  await expect(
-    staticPage.locator('[data-job-visual="overview"] [data-label="jobState"]')
-  ).toHaveText("Completed")
+  await expect(staticPage.locator('[data-job-visual="overview"] [data-label="jobState"]')).toHaveText(
+    "Completed"
+  )
   await expect(staticPage.locator(".jv-controls").first()).toBeHidden()
   for (const variant of variants) {
     const visual = staticPage.locator(`[data-job-visual="${variant}"]`)
@@ -257,8 +245,6 @@ try {
   try {
     await browser?.close()
   } finally {
-    await new Promise<void>((done, reject) =>
-      server.close((error) => (error ? reject(error) : done()))
-    )
+    await new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
   }
 }

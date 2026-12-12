@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { createHash } from "node:crypto"
 // Bounded scoped payload qualification. Broader playground gates are reported too.
 
 const root = resolve(import.meta.dirname, "../../../../..")
@@ -79,11 +79,7 @@ const run = (name: string, command: readonly [string, ...string[]], scope: strin
 const commands: Array<readonly [string, readonly [string, ...string[]], string]> = [
   [
     "fixture-tests",
-    [
-      "node_modules/.bin/vitest",
-      "run",
-      "packages/playground-contracts/tests/SyntheticCryptoFixture.test.ts"
-    ],
+    ["node_modules/.bin/vitest", "run", "packages/playground-contracts/tests/SyntheticCryptoFixture.test.ts"],
     "isolated real crypto"
   ],
   [
@@ -114,7 +110,9 @@ const commands: Array<readonly [string, readonly [string, ...string[]], string]>
   [
     "fixture-lint",
     [
-      "node_modules/.bin/effect-tsgo", "vp", "lint",
+      "node_modules/.bin/effect-tsgo",
+      "vp",
+      "lint",
       "--deny-warnings",
       "packages/playground-contracts/src/SyntheticCryptoFixture.ts",
       "packages/playground-contracts/tests/SyntheticCryptoFixture.test.ts"
@@ -124,7 +122,9 @@ const commands: Array<readonly [string, readonly [string, ...string[]], string]>
   [
     "scoped-lint",
     [
-      "node_modules/.bin/effect-tsgo", "vp", "lint",
+      "node_modules/.bin/effect-tsgo",
+      "vp",
+      "lint",
       "--deny-warnings",
       "--tsconfig",
       "apps/website/tests/ui/payload/tsconfig.json",
@@ -170,9 +170,7 @@ const required = [
   "diff-check",
   "browser"
 ]
-const requiredFailed = results.some(
-  (result) => required.includes(result.name) && result.exit !== 0
-)
+const requiredFailed = results.some((result) => required.includes(result.name) && result.exit !== 0)
 const artifacts = Object.fromEntries(
   [
     ...(results.find((result) => result.name === "playground-build")?.exit === 0
@@ -184,11 +182,7 @@ const artifacts = Object.fromEntries(
   ].map((path) => [path, hash(path)])
 )
 const receipt = {
-  result: requiredFailed
-    ? "FAIL"
-    : results.every((result) => result.exit === 0)
-      ? "PASS"
-      : "PARTIAL",
+  result: requiredFailed ? "FAIL" : results.every((result) => result.exit === 0) ? "PASS" : "PARTIAL",
   required,
   inputs,
   artifacts,

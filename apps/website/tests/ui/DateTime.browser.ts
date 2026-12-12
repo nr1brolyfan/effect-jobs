@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { resolve } from "node:path"
 import { createServer, type Server } from "node:http"
 import { createRequire } from "node:module"
-import { createHash } from "node:crypto"
+import { resolve } from "node:path"
 import type { Browser } from "@playwright/test"
 // Standalone browser FFI; actual canonical Vite/StyleX sources and Base UI.
 
@@ -11,8 +11,7 @@ const { buildFixture } = (await import(
   new URL("../modernization/FixtureServer.ts", import.meta.url).href
 )) as typeof import("../modernization/FixtureServer.js")
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 declare global {
   interface Window {
     datetimeCsp?: string[]
@@ -44,10 +43,7 @@ try {
       res.setHeader("Content-Type", "text/javascript")
       res.end(axeScript)
     } else if (req.url === "/DateTime.js" || req.url === "/Jobs.css") {
-      res.setHeader(
-        "Content-Type",
-        req.url.endsWith("js") ? "text/javascript" : "text/css"
-      )
+      res.setHeader("Content-Type", req.url.endsWith("js") ? "text/javascript" : "text/css")
       res.end(req.url.endsWith("js") ? script : css)
     } else {
       res.setHeader("Content-Type", "text/html")
@@ -63,9 +59,7 @@ try {
   await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done))
   browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH
-      ? { executablePath: process.env.UI_CHROMIUM_PATH }
-      : {})
+    ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
   })
   const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
@@ -104,13 +98,11 @@ try {
       }
     })
   const desktop = await geometry()
-  const details = await page
-    .getByRole("button", { name: /^Available:/ })
-    .evaluate((node) => ({
-      dateX: node.querySelector("time")!.getBoundingClientRect().x,
-      hintX: node.querySelector("span")!.getBoundingClientRect().x,
-      containerX: node.parentElement!.getBoundingClientRect().x
-    }))
+  const details = await page.getByRole("button", { name: /^Available:/ }).evaluate((node) => ({
+    dateX: node.querySelector("time")!.getBoundingClientRect().x,
+    hintX: node.querySelector("span")!.getBoundingClientRect().x,
+    containerX: node.parentElement!.getBoundingClientRect().x
+  }))
   await page.screenshot({ path: resolve(output, "desktop.png"), fullPage: true })
   await trigger.focus()
   const focusRing = await trigger.evaluate((node) => ({
@@ -124,15 +116,9 @@ try {
   await expect(popup).toContainText("GMT+02:00")
   await expect(popup).toContainText("00:30:00.123")
   await expect(popup).toContainText("2026-10-25T00:30:00.123Z")
-  assert.equal(
-    await trigger.locator("time").getAttribute("datetime"),
-    "2026-10-25T00:30:00.123Z"
-  )
+  assert.equal(await trigger.locator("time").getAttribute("datetime"), "2026-10-25T00:30:00.123Z")
   if (!baseline) {
-    assert.equal(
-      await popup.getByRole("button", { name: "Close", exact: true }).count(),
-      0
-    )
+    assert.equal(await popup.getByRole("button", { name: "Close", exact: true }).count(), 0)
   }
   assert.equal(
     await popup
@@ -147,17 +133,13 @@ try {
   await expect(trigger).toBeFocused()
   await page.keyboard.press("Space")
   await expect(popup).toBeVisible()
-  await expect(
-    baseline ? popup.getByRole("button", { name: "Close", exact: true }) : popup
-  ).toBeFocused()
+  await expect(baseline ? popup.getByRole("button", { name: "Close", exact: true }) : popup).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(popup).toBeHidden()
   await expect(trigger).toBeFocused()
   await page.keyboard.press("Space")
   await expect(popup).toBeVisible()
-  await expect(
-    baseline ? popup.getByRole("button", { name: "Close", exact: true }) : popup
-  ).toBeFocused()
+  await expect(baseline ? popup.getByRole("button", { name: "Close", exact: true }) : popup).toBeFocused()
   await page.keyboard.press("Tab")
   // A nonmodal popover allows Tab to leave; it must not steal that focus back.
   await expect(popup).toBeHidden()
@@ -182,9 +164,7 @@ try {
   const defaultPopup = page.getByRole("dialog", { name: "Default popup" })
   await defaultPopup.getByRole("button", { name: "Close", exact: true }).click()
   await expect(defaultPopup).toBeHidden()
-  checks.push(
-    "null/undefined/invalid/epoch semantics; unrelated default Popover Close retained"
-  )
+  checks.push("null/undefined/invalid/epoch semantics; unrelated default Popover Close retained")
   if (!baseline) {
     assert.equal(desktop.fontWeight, "400")
     assert.equal(desktop.paddingInlineStart, "0px")
@@ -218,22 +198,17 @@ try {
   assert(mobile && bounds)
   assert(mobile.height >= 44)
   assert(bounds.x >= 0 && bounds.x + bounds.width <= 390)
-  assert(
-    await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
-  )
+  assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await mobilePage.screenshot({
     path: resolve(output, "mobile-popup.png"),
     fullPage: true
   })
   await mobilePage.locator("#outside").tap()
   await expect(mobilePopup).toBeHidden()
-  checks.push(
-    "390px emulated touch opens/outside dismisses; 44px target; popup/ISO inside viewport"
-  )
+  checks.push("390px emulated touch opens/outside dismisses; 44px target; popup/ISO inside viewport")
   assert.deepEqual(errors, [])
   assert.deepEqual(await page.evaluate(() => window.datetimeCsp ?? []), [])
-  const hash = (bytes: string | Uint8Array) =>
-    createHash("sha256").update(bytes).digest("hex")
+  const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
   await writeFile(
     resolve(output, "receipt.json"),
     JSON.stringify(
@@ -258,8 +233,6 @@ try {
 } finally {
   await browser?.close()
   if (server) {
-    await new Promise<void>((done, reject) =>
-      server!.close((error) => (error ? reject(error) : done()))
-    )
+    await new Promise<void>((done, reject) => server!.close((error) => (error ? reject(error) : done())))
   }
 }

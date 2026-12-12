@@ -1,6 +1,6 @@
 import { Config, Effect, Schema } from "effect"
-import * as Event from "../execution/Event.js"
 import { limits } from "../demo/Manager.js"
+import * as Event from "../execution/Event.js"
 
 const DemoRotation = Schema.NumberFromString.pipe(
   Schema.check(Schema.isInt()),
@@ -14,12 +14,8 @@ export const configuration = Effect.gen(function* () {
   const connectionString = yield* Config.String("PG_connectionString")
   const SCHEMA = yield* Config.String("SCHEMA")
   const ORIGIN = yield* Config.String("ORIGIN")
-  const LOCAL_PREVIEW = yield* Config.String("LOCAL_PREVIEW").pipe(
-    Config.withDefault("false")
-  )
-  const LOCAL_PRIVATE = yield* Config.String("LOCAL_PRIVATE").pipe(
-    Config.withDefault("false")
-  )
+  const LOCAL_PREVIEW = yield* Config.String("LOCAL_PREVIEW").pipe(Config.withDefault("false"))
+  const LOCAL_PRIVATE = yield* Config.String("LOCAL_PRIVATE").pipe(Config.withDefault("false"))
   const ENCRYPTION_KEY = yield* Config.String("ENCRYPTION_KEY")
   const FINGERPRINT_KEY = yield* Config.String("FINGERPRINT_KEY")
   const CURSOR_KEY = yield* Config.String("CURSOR_KEY")

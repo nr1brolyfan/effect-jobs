@@ -1,8 +1,8 @@
 // Real production UI + workerd + PG qualification; all resources closed foreground.
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
-import { Pool } from "pg"
 import { chromium, expect } from "@playwright/test"
+import { Pool } from "pg"
 import { createLocal } from "./Local.ts"
 
 const directory = process.env.D6_RESOURCE_DIRECTORY
@@ -105,9 +105,7 @@ try {
     const editor = page.getByLabel("Validated synthetic replacement JSON")
     const value = JSON.parse(await editor.inputValue())
     assert.ok(value.document.note)
-    await page
-      .getByLabel("Reason (synthetic context only)")
-      .fill("Synthetic document qualification")
+    await page.getByLabel("Reason (synthetic context only)").fill("Synthetic document qualification")
     await page.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
     await page.getByLabel("I confirm possible duplicate effects").check()
     await editor.fill(
@@ -147,9 +145,7 @@ try {
     assert.equal(source.payload.encryption, "SyntheticDocumentV1")
     assert.equal(source.eligibility.correctedRedrive.enabled, true)
     await open(jobId, mode)
-    await expect(
-      page.getByRole("button", { name: "Correct and redrive", exact: true })
-    ).toBeDisabled()
+    await expect(page.getByRole("button", { name: "Correct and redrive", exact: true })).toBeDisabled()
     await page.getByRole("button", { name: "Copy payload", exact: true }).click()
     assert.equal(
       await page.evaluate(() => navigator.clipboard.readText()),
@@ -160,9 +156,7 @@ try {
     await expect(
       page.getByText("Locked · authentication failed. Demo code: 123.", { exact: true })
     ).toBeVisible()
-    await expect(
-      page.getByRole("button", { name: "Correct and redrive", exact: true })
-    ).toBeDisabled()
+    await expect(page.getByRole("button", { name: "Correct and redrive", exact: true })).toBeDisabled()
     await unlock()
     await page.getByRole("button", { name: "Copy payload", exact: true }).click()
     assert.equal(
@@ -170,27 +164,17 @@ try {
       await page.getByLabel("Readable payload").textContent()
     )
     const { editor, value } = await fillRepair(note)
-    await editor.fill(
-      JSON.stringify({ ...value, document: { ...value.document, note: "x".repeat(257) } })
-    )
-    await expect(
-      page.getByRole("button", { name: "Submit repair", exact: true })
-    ).toBeDisabled()
-    await expect(
-      page.getByRole("status").filter({ hasText: "schema-invalid:" })
-    ).toBeVisible()
+    await editor.fill(JSON.stringify({ ...value, document: { ...value.document, note: "x".repeat(257) } }))
+    await expect(page.getByRole("button", { name: "Submit repair", exact: true })).toBeDisabled()
+    await expect(page.getByRole("status").filter({ hasText: "schema-invalid:" })).toBeVisible()
     await editor.fill(
       JSON.stringify({
         ...value,
         document: { ...value.document, tenant: "demo-tenant-b" }
       })
     )
-    await expect(
-      page.getByRole("button", { name: "Submit repair", exact: true })
-    ).toBeDisabled()
-    await expect(
-      page.getByRole("status").filter({ hasText: "document-identity-mismatch:" })
-    ).toBeVisible()
+    await expect(page.getByRole("button", { name: "Submit repair", exact: true })).toBeDisabled()
+    await expect(page.getByRole("status").filter({ hasText: "document-identity-mismatch:" })).toBeVisible()
     // Explicit relock while the editor is open removes both readable states.
     await page.getByRole("button", { name: "Relock", exact: true }).last().click()
     await expect(editor).toHaveCount(0)
@@ -208,9 +192,7 @@ try {
     })
     const count = commandBodies.length
     await page.getByRole("button", { name: "Submit repair", exact: true }).click()
-    await expect(
-      page.getByRole("status").filter({ hasText: "Encrypting and verifying" })
-    ).toBeVisible()
+    await expect(page.getByRole("status").filter({ hasText: "Encrypting and verifying" })).toBeVisible()
     await page.getByRole("button", { name: "Relock", exact: true }).last().click()
     await page.evaluate(() => {
       window.__holdSeal = false
@@ -235,27 +217,17 @@ try {
       { times: 1 }
     )
     await page.getByRole("button", { name: "Submit repair", exact: true }).click()
-    await expect(
-      page.getByRole("button", { name: "Check repair receipt", exact: true })
-    ).toBeVisible()
+    await expect(page.getByRole("button", { name: "Check repair receipt", exact: true })).toBeVisible()
     assert.equal(committed._tag, "Committed")
     assert.equal(committed.problem.state, "InProgress")
     assert.equal(committed.sourceJobId, jobId)
     assert.equal(sent.payload.document.note, undefined)
     assert.equal(JSON.stringify(sent).includes(note), false)
     assert.equal(JSON.stringify(sent).includes(cfg.encryptionKey), false)
-    assert.notDeepEqual(
-      sent.payload.document.nonce,
-      source.payload.encoded.document.nonce
-    )
-    assert.notEqual(
-      sent.payload.document.fingerprint,
-      source.payload.encoded.document.fingerprint
-    )
+    assert.notDeepEqual(sent.payload.document.nonce, source.payload.encoded.document.nonce)
+    assert.notEqual(sent.payload.document.fingerprint, source.payload.encoded.document.fingerprint)
     await page.getByRole("button", { name: "Check repair receipt", exact: true }).click()
-    await expect(
-      page.getByRole("button", { name: "Check repair receipt", exact: true })
-    ).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Check repair receipt", exact: true })).toHaveCount(0)
     // Replay is exact; conflicting request reuse fails, including fresh encryption randomness.
     assert.deepEqual(await post("/api/jobs/repair", sent), committed)
     const conflict = await post("/api/jobs/repair", {
@@ -354,16 +326,10 @@ try {
   await open(isolatedId, "fullpage")
   await unlock()
   await fillRepair("synthetic isolated corrected")
-  await page
-    .getByLabel("Investigation", { exact: true })
-    .selectOption("AcceptDuplicateRisk")
-  await page
-    .getByLabel("Investigation reason")
-    .fill("Investigated synthetic unknown effect")
+  await page.getByLabel("Investigation", { exact: true }).selectOption("AcceptDuplicateRisk")
+  await page.getByLabel("Investigation reason").fill("Investigated synthetic unknown effect")
   const responsePromise = page.waitForResponse(
-    (response) =>
-      response.url().endsWith("/api/jobs/repair") &&
-      response.request().method() === "POST"
+    (response) => response.url().endsWith("/api/jobs/repair") && response.request().method() === "POST"
   )
   const [isolatedResponse] = await Promise.all([
     responsePromise,
@@ -395,9 +361,7 @@ try {
   assert.deepEqual(sameAfter.payload, sameBefore.payload)
   assert.deepEqual(sameAfter.projection, sameBefore.projection)
   assert.equal(sameAfter.job.redrive_kind, "Redrive")
-  report.checks.push(
-    "same-data encrypted redrive uses unchanged artifact and distinct Redrive lineage"
-  )
+  report.checks.push("same-data encrypted redrive uses unchanged artifact and distinct Redrive lineage")
   console.log(JSON.stringify({ checkpoint: report.stage, checks: report.checks }))
   report.stage = "navigation and generation"
   await open(guardId, "fullpage")
@@ -415,14 +379,10 @@ try {
   await unlock()
   await page.goto(`${origin}/jobs/${guardId}?generation=${ref.generation + 1}`)
   await expect(page.getByLabel("Readable payload")).toHaveCount(0)
-  await expect(
-    page.getByRole("button", { name: "Correct and redrive", exact: true })
-  ).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Correct and redrive", exact: true })).toHaveCount(0)
   await page.goto(origin + "/jobs")
   await page.getByRole("button", { name: "Create jobs", exact: true }).click()
-  const resetResponse = page.waitForResponse((response) =>
-    response.url().endsWith("/api/sandbox/reset")
-  )
+  const resetResponse = page.waitForResponse((response) => response.url().endsWith("/api/sandbox/reset"))
   page.once("dialog", (dialog) => dialog.accept())
   await Promise.all([
     resetResponse,
@@ -439,14 +399,9 @@ try {
     `SELECT j.id FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 AND j.kind='playground.synthetic-document-export' LIMIT 1`,
     [recorded.ref.sandboxId]
   )
-  await page.goto(
-    `${origin}/demo/jobs/${publicJob.id}?generation=${recorded.ref.generation}`
-  )
+  await page.goto(`${origin}/demo/jobs/${publicJob.id}?generation=${recorded.ref.generation}`)
   await unlock()
-  assert.equal(
-    await page.getByRole("button", { name: "Correct and redrive", exact: true }).count(),
-    0
-  )
+  assert.equal(await page.getByRole("button", { name: "Correct and redrive", exact: true }).count(), 0)
   for (const path of ["/api/demo/jobs/repair", "/api/demo/jobs/resolution"]) {
     const response = await context.request.post(origin + path, {
       headers: {
@@ -458,14 +413,8 @@ try {
     })
     assert.equal(response.status(), 404)
   }
-  assert.deepEqual(
-    await page.evaluate(() => [localStorage.length, sessionStorage.length]),
-    [0, 0]
-  )
-  assert.equal(
-    await page.locator('[aria-label*="How"], details[aria-label*="explain"]').count(),
-    0
-  )
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
+  assert.equal(await page.locator('[aria-label*="How"], details[aria-label*="explain"]').count(), 0)
   assert.deepEqual(errors, [])
   report.checks.push(
     "public demo can decrypt/copy recorded synthetic data but has no correction UI or mutation APIs; storage empty; production browser no page errors"
@@ -476,9 +425,7 @@ try {
   if (browser) {
     const pages = browser.contexts().flatMap((context) => context.pages())
     if (pages[0]) {
-      await pages[0]
-        .screenshot({ path: `${directory}/failure.png`, fullPage: true })
-        .catch(() => undefined)
+      await pages[0].screenshot({ path: `${directory}/failure.png`, fullPage: true }).catch(() => undefined)
       report.visible = (
         await pages[0]
           .locator("body")
@@ -497,9 +444,6 @@ try {
   await local?.mf.dispose()
   await pool.end()
   report.cleanup = { browser: true, workerd: true, pool: true }
-  writeFileSync(
-    `${directory}/synthetic-browser-receipt.json`,
-    JSON.stringify(report, null, 2) + "\n"
-  )
+  writeFileSync(`${directory}/synthetic-browser-receipt.json`, JSON.stringify(report, null, 2) + "\n")
   console.log(JSON.stringify(report))
 }

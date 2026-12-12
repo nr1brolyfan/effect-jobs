@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
-import { build } from "esbuild"
 import { setTimeout } from "node:timers/promises"
+import { build } from "esbuild"
 import { Miniflare, convertV4MiniflareOptions } from "miniflare"
 
 const bundle = await build({
@@ -45,11 +45,7 @@ try {
     }
     await setTimeout(100)
   }
-  assert.equal(
-    status,
-    "drained",
-    "native alarm delivered and finalized jobs in PostgreSQL"
-  )
+  assert.equal(status, "drained", "native alarm delivered and finalized jobs in PostgreSQL")
 } finally {
   await mf.dispose()
 }

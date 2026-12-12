@@ -3,15 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { Duration, Effect, Schema } from "effect"
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test
-} from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { define } from "../../src/FailureCode.js"
 import * as Job from "../../src/Job.js"
 import * as Lifecycle from "../../src/JobLifecycle.js"
@@ -20,20 +12,14 @@ import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
 import * as Jobs from "../../src/postgresql/PostgreSqlJobs.js"
 import * as Tables from "../../src/postgresql/PostgreSqlSchema.js"
-import {
-  PostgreSqlApplication,
-  PostgreSqlFailure
-} from "../../src/postgresql/PostgreSqlTransaction.js"
+import { PostgreSqlApplication, PostgreSqlFailure } from "../../src/postgresql/PostgreSqlTransaction.js"
 import type { ApplicationAdapter } from "../../src/postgresql/PostgreSqlTransaction.js"
-import { readQualificationResource } from "../qualification/Resource.mjs"
 import * as App from "../qualification/d6-pg/ApplicationTransactions.js"
 import { Pool } from "../qualification/d6-pg/PgDriver.js"
+import { readQualificationResource } from "../qualification/Resource.mjs"
 import * as Adapter from "./Adapter.js"
 
-type PreHistoryJobs = Pick<
-  Jobs.Service,
-  "withTransaction" | "store" | "cleanup" | "ready"
->
+type PreHistoryJobs = Pick<Jobs.Service, "withTransaction" | "store" | "cleanup" | "ready">
 
 const resource = process.env.D6_RESOURCE_DIRECTORY
 const baselineModule = process.env.D6_ATTEMPT_HISTORY_BASELINE_MODULE
@@ -45,10 +31,7 @@ const mapping = Tables.tables({
 const { jobs: jobsRelation, payloads } = Tables.relations(mapping)
 const history = `"${mapping.schema}"."${Tables.attemptHistoryTableName(mapping)}"`
 const expiryIndex = `"${mapping.schema}"."${Tables.indexPrefix(mapping)}_attempt_exp"`
-const baseline = readFileSync(
-  new URL("./fixtures/BeforeAttemptHistory.sql", import.meta.url),
-  "utf8"
-)
+const baseline = readFileSync(new URL("./fixtures/BeforeAttemptHistory.sql", import.meta.url), "utf8")
 
 const queue = Effect.runSync(Queue.make("history"))
 const definition = Effect.runSync(Job.make({ name: "fixture", payload: Schema.String }))
@@ -89,9 +72,7 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
     const result = await Effect.runPromise(
       jobs.store.claim({
         queue: queue.name,
-        supportedCatalog: [
-          { queue: queue.name, name: definition.name, version: definition.version }
-        ],
+        supportedCatalog: [{ queue: queue.name, name: definition.name, version: definition.version }],
         leaseToken: Schema.decodeSync(Lifecycle.LeaseToken)(randomUUID())
       })
     )
@@ -107,10 +88,10 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
   const expireLease = (jobId: string) =>
     pool.query(`UPDATE ${jobsRelation} SET lease_expires_at=1 WHERE id=$1`, [jobId])
   const expireHistory = (jobId: string, version: number) =>
-    pool.query(
-      `UPDATE ${history} SET expires_at=1 WHERE job_id=$1 AND lifecycle_version=$2`,
-      [jobId, version]
-    )
+    pool.query(`UPDATE ${history} SET expires_at=1 WHERE job_id=$1 AND lifecycle_version=$2`, [
+      jobId,
+      version
+    ])
 
   beforeAll(() => {
     const ownership = readQualificationResource(resource!)
@@ -182,21 +163,14 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
     const pending = await enqueue("pending", preHistory)
     const ids = [scheduled.jobId, active.jobId, pending.jobId]
     const before = await Promise.all(ids.map(row))
-    expect(before.map((value) => value.state)).toEqual([
-      "RetryScheduled",
-      "Active",
-      "Pending"
-    ])
-    const payloadsBefore = (await pool.query(`SELECT * FROM ${payloads} ORDER BY job_id`))
-      .rows
+    expect(before.map((value) => value.state)).toEqual(["RetryScheduled", "Active", "Pending"])
+    const payloadsBefore = (await pool.query(`SELECT * FROM ${payloads} ORDER BY job_id`)).rows
     await migrate()
     await Effect.runPromise(preHistory.ready)
     await Effect.runPromise(off.ready)
     await Effect.runPromise(on.ready)
     expect(await Promise.all(ids.map(row))).toEqual(before)
-    expect((await pool.query(`SELECT * FROM ${payloads} ORDER BY job_id`)).rows).toEqual(
-      payloadsBefore
-    )
+    expect((await pool.query(`SELECT * FROM ${payloads} ORDER BY job_id`)).rows).toEqual(payloadsBefore)
     expect(await enqueue("scheduled", on)).toEqual({
       _tag: "AlreadyPresent",
       jobId: scheduled.jobId
@@ -209,17 +183,17 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
       _tag: "AlreadyPresent",
       jobId: pending.jobId
     })
-    expect(
-      await Effect.runPromise(on.store.reconcileClaim(held.ownership.leaseToken))
-    ).toMatchObject({ _tag: "Owned", claim: held })
-    expect(
-      await Effect.runPromise(on.store.reconcileFinalization(retryRequest))
-    ).toMatchObject({ _tag: "Unknown" })
-    expect(
-      await Effect.runPromise(
-        on.attemptHistory.read({ jobId: scheduled.jobId, limit: 10 })
-      )
-    ).toEqual({ entries: [], nextCursor: null })
+    expect(await Effect.runPromise(on.store.reconcileClaim(held.ownership.leaseToken))).toMatchObject({
+      _tag: "Owned",
+      claim: held
+    })
+    expect(await Effect.runPromise(on.store.reconcileFinalization(retryRequest))).toMatchObject({
+      _tag: "Unknown"
+    })
+    expect(await Effect.runPromise(on.attemptHistory.read({ jobId: scheduled.jobId, limit: 10 }))).toEqual({
+      entries: [],
+      nextCursor: null
+    })
     await Effect.runPromise(
       on.store.finalize({
         ownership: held.ownership,
@@ -227,18 +201,18 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
         finalization: complete
       })
     )
-    expect(
-      await Effect.runPromise(on.attemptHistory.read({ jobId: active.jobId, limit: 10 }))
-    ).toMatchObject({
-      entries: [
-        {
-          kind: "Finalization",
-          state: "Completed",
-          lifecycleVersion: held.snapshot.lifecycleVersion + 1,
-          finalizedAttempt: 1
-        }
-      ]
-    })
+    expect(await Effect.runPromise(on.attemptHistory.read({ jobId: active.jobId, limit: 10 }))).toMatchObject(
+      {
+        entries: [
+          {
+            kind: "Finalization",
+            state: "Completed",
+            lifecycleVersion: held.snapshot.lifecycleVersion + 1,
+            finalizedAttempt: 1
+          }
+        ]
+      }
+    )
     // A writer running with the old storage behavior keeps working after migration.
     const oldClaim = await claim(preHistory)
     expect(oldClaim.ownership.jobId).toBe(pending.jobId)
@@ -249,9 +223,10 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
         finalization: complete
       })
     )
-    expect(
-      await Effect.runPromise(on.attemptHistory.read({ jobId: pending.jobId, limit: 10 }))
-    ).toEqual({ entries: [], nextCursor: null })
+    expect(await Effect.runPromise(on.attemptHistory.read({ jobId: pending.jobId, limit: 10 }))).toEqual({
+      entries: [],
+      nextCursor: null
+    })
     await pool.query(`DROP INDEX ${expiryIndex}`)
     await expect(Effect.runPromise(on.ready)).rejects.toMatchObject({
       readiness: { reason: "attempt-history-migration-required" }
@@ -287,22 +262,16 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
       }
       await Effect.runPromise(captureOff.ready)
 
-      await pool.query(
-        `ALTER TABLE ${history} ALTER COLUMN lifecycle_version ${restoreIdentity}`
-      )
+      await pool.query(`ALTER TABLE ${history} ALTER COLUMN lifecycle_version ${restoreIdentity}`)
       await Effect.runPromise(captureAll.ready)
       await Effect.runPromise(captureProblems.ready)
-      expect(
-        await Effect.runPromise(captureAll.store.recoverExpired(queue.name, 1))
-      ).toBe(1)
+      expect(await Effect.runPromise(captureAll.store.recoverExpired(queue.name, 1))).toBe(1)
       const recovered = await row(job.jobId)
       const expectedVersion = claimed.snapshot.lifecycleVersion + 1
       expect(recovered.state).toBe("Pending")
       expect(Number(recovered.lifecycle_version)).toBe(expectedVersion)
       expect(
-        await Effect.runPromise(
-          captureAll.attemptHistory.read({ jobId: job.jobId, limit: 10 })
-        )
+        await Effect.runPromise(captureAll.attemptHistory.read({ jobId: job.jobId, limit: 10 }))
       ).toEqual({
         entries: [
           {
@@ -351,11 +320,7 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
     expect(Number(after.available_at) - Number(after.updated_at)).toBe(
       defaultPolicy.retrySchedule.delayMillis
     )
-    expect(
-      await Effect.runPromise(
-        problems.attemptHistory.read({ jobId: job.jobId, limit: 10 })
-      )
-    ).toEqual({
+    expect(await Effect.runPromise(problems.attemptHistory.read({ jobId: job.jobId, limit: 10 }))).toEqual({
       entries: [
         {
           jobId: job.jobId,
@@ -390,18 +355,10 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
       })
     )
     expect(
-      (
-        await Effect.runPromise(
-          problems.attemptHistory.read({ jobId: done.jobId, limit: 10 })
-        )
-      ).entries
+      (await Effect.runPromise(problems.attemptHistory.read({ jobId: done.jobId, limit: 10 }))).entries
     ).toEqual([])
     expect(
-      (
-        await Effect.runPromise(
-          problems.attemptHistory.read({ jobId: job.jobId, limit: 10 })
-        )
-      ).entries[0]
+      (await Effect.runPromise(problems.attemptHistory.read({ jobId: job.jobId, limit: 10 }))).entries[0]
     ).toMatchObject({
       kind: "Finalization",
       state: "Dead",
@@ -418,11 +375,7 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
       })
     )
     expect(
-      (
-        await Effect.runPromise(
-          problems.attemptHistory.read({ jobId: isolated.jobId, limit: 10 })
-        )
-      ).entries[0]
+      (await Effect.runPromise(problems.attemptHistory.read({ jobId: isolated.jobId, limit: 10 }))).entries[0]
     ).toMatchObject({
       kind: "Finalization",
       state: "Isolated",
@@ -433,15 +386,11 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
     for (const count of [1, 2]) {
       const lease = await claim(problems)
       await expireLease(stalled.jobId)
-      expect(await Effect.runPromise(problems.store.recoverExpired(queue.name, 1))).toBe(
-        1
-      )
+      expect(await Effect.runPromise(problems.store.recoverExpired(queue.name, 1))).toBe(1)
       const recovered = await row(stalled.jobId)
       expect(Number(recovered.attempts_made)).toBe(0)
       const event = (
-        await Effect.runPromise(
-          problems.attemptHistory.read({ jobId: stalled.jobId, limit: 1 })
-        )
+        await Effect.runPromise(problems.attemptHistory.read({ jobId: stalled.jobId, limit: 1 }))
       ).entries[0]
       expect(event).toEqual({
         jobId: stalled.jobId,
@@ -455,18 +404,11 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
     }
     const corrupt = await enqueue("corrupt")
     await claim(problems)
-    await pool.query(
-      `UPDATE ${jobsRelation} SET lease_expires_at=1,policy='{}' WHERE id=$1`,
-      [corrupt.jobId]
-    )
+    await pool.query(`UPDATE ${jobsRelation} SET lease_expires_at=1,policy='{}' WHERE id=$1`, [corrupt.jobId])
     expect(await Effect.runPromise(problems.store.recoverExpired(queue.name, 1))).toBe(1)
     expect((await row(corrupt.jobId)).state).toBe("Isolated")
     expect(
-      (
-        await Effect.runPromise(
-          problems.attemptHistory.read({ jobId: corrupt.jobId, limit: 10 })
-        )
-      ).entries
+      (await Effect.runPromise(problems.attemptHistory.read({ jobId: corrupt.jobId, limit: 10 }))).entries
     ).toEqual([])
   })
 
@@ -481,16 +423,13 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
       before: owned.snapshot,
       finalization: retry
     }
-    await pool.query(
-      `ALTER TABLE ${history} ADD CONSTRAINT reject_insert CHECK (false) NOT VALID`
-    )
-    await expect(
-      Effect.runPromise(jobs.store.finalize(finalization))
-    ).rejects.toMatchObject({ commitKnowledge: "NotCommitted" })
+    await pool.query(`ALTER TABLE ${history} ADD CONSTRAINT reject_insert CHECK (false) NOT VALID`)
+    await expect(Effect.runPromise(jobs.store.finalize(finalization))).rejects.toMatchObject({
+      commitKnowledge: "NotCommitted"
+    })
     expect(await row(job.jobId)).toEqual(initial)
     expect(
-      (await Effect.runPromise(jobs.attemptHistory.read({ jobId: job.jobId, limit: 10 })))
-        .entries
+      (await Effect.runPromise(jobs.attemptHistory.read({ jobId: job.jobId, limit: 10 }))).entries
     ).toEqual([])
     await pool.query(`ALTER TABLE ${history} DROP CONSTRAINT reject_insert`)
 
@@ -499,46 +438,39 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
       ownedTransaction: (body) =>
         adapter
           .ownedTransaction(body)
-          .pipe(
-            Effect.andThen(
-              Effect.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
-            )
-          )
+          .pipe(Effect.andThen(Effect.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))))
     })
     expect(await Effect.runPromise(lost.store.finalize(finalization))).toEqual({
       _tag: "Unknown"
     })
+    expect(await Effect.runPromise(jobs.store.reconcileFinalization(finalization))).toMatchObject({
+      _tag: "Unknown"
+    })
+    await expect(Effect.runPromise(jobs.store.finalize(finalization))).rejects.toMatchObject({
+      _tag: "JobOwnershipLost"
+    })
     expect(
-      await Effect.runPromise(jobs.store.reconcileFinalization(finalization))
-    ).toMatchObject({ _tag: "Unknown" })
-    await expect(
-      Effect.runPromise(jobs.store.finalize(finalization))
-    ).rejects.toMatchObject({ _tag: "JobOwnershipLost" })
-    expect(
-      (await Effect.runPromise(jobs.attemptHistory.read({ jobId: job.jobId, limit: 10 })))
-        .entries
+      (await Effect.runPromise(jobs.attemptHistory.read({ jobId: job.jobId, limit: 10 }))).entries
     ).toHaveLength(1)
 
     await setDue(job.jobId)
     await claim(jobs)
     await expireLease(job.jobId)
     const expired = await row(job.jobId)
-    await pool.query(
-      `ALTER TABLE ${history} ADD CONSTRAINT reject_insert CHECK (false) NOT VALID`
-    )
-    await expect(
-      Effect.runPromise(jobs.store.recoverExpired(queue.name, 1))
-    ).rejects.toMatchObject({ commitKnowledge: "NotCommitted" })
+    await pool.query(`ALTER TABLE ${history} ADD CONSTRAINT reject_insert CHECK (false) NOT VALID`)
+    await expect(Effect.runPromise(jobs.store.recoverExpired(queue.name, 1))).rejects.toMatchObject({
+      commitKnowledge: "NotCommitted"
+    })
     expect(await row(job.jobId)).toEqual(expired)
     await pool.query(`ALTER TABLE ${history} DROP CONSTRAINT reject_insert`)
-    await expect(
-      Effect.runPromise(lost.store.recoverExpired(queue.name, 1))
-    ).rejects.toMatchObject({ commitKnowledge: "Unknown" })
+    await expect(Effect.runPromise(lost.store.recoverExpired(queue.name, 1))).rejects.toMatchObject({
+      commitKnowledge: "Unknown"
+    })
     expect(await Effect.runPromise(jobs.store.recoverExpired(queue.name, 1))).toBe(0)
     expect(
-      (
-        await Effect.runPromise(jobs.attemptHistory.read({ jobId: job.jobId, limit: 10 }))
-      ).entries.map((event) => event.kind)
+      (await Effect.runPromise(jobs.attemptHistory.read({ jobId: job.jobId, limit: 10 }))).entries.map(
+        (event) => event.kind
+      )
     ).toEqual(["LeaseRecovery", "Finalization"])
   })
 
@@ -618,25 +550,14 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
       _tag: "AlreadyPresent",
       jobId: job.jobId
     })
-    expect(
-      (await pool.query(`SELECT job_id FROM ${payloads} WHERE job_id=$1`, [job.jobId]))
-        .rowCount
-    ).toBe(1)
+    expect((await pool.query(`SELECT job_id FROM ${payloads} WHERE job_id=$1`, [job.jobId])).rowCount).toBe(1)
     expect((await read()).entries).toHaveLength(1)
     // Advance parent retention in the fixture and invoke regular default/off cleanup.
-    await pool.query(
-      `UPDATE ${jobsRelation} SET completed_at=1,cleanup_at=1 WHERE id=$1`,
-      [job.jobId]
-    )
+    await pool.query(`UPDATE ${jobsRelation} SET completed_at=1,cleanup_at=1 WHERE id=$1`, [job.jobId])
     expect(await Effect.runPromise(preHistory.cleanup.cleanup(1))).toBe(1)
     expect(await read()).toEqual({ entries: [], nextCursor: null })
-    expect(
-      (await pool.query(`SELECT job_id FROM ${payloads} WHERE job_id=$1`, [job.jobId]))
-        .rowCount
-    ).toBe(0)
-    expect(
-      (await pool.query(`SELECT COUNT(*)::int AS count FROM ${history}`)).rows[0]
-    ).toEqual({ count: 0 })
+    expect((await pool.query(`SELECT job_id FROM ${payloads} WHERE job_id=$1`, [job.jobId])).rowCount).toBe(0)
+    expect((await pool.query(`SELECT COUNT(*)::int AS count FROM ${history}`)).rows[0]).toEqual({ count: 0 })
     expect((await enqueue("timeline")).jobId).not.toBe(job.jobId)
   })
 })

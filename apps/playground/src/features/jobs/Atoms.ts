@@ -1,24 +1,4 @@
-import {
-  JobRepairCommand,
-  JobRepairResult,
-  JobResolutionCommand,
-  JobResolutionResult
-} from "@effect-jobs/playground-contracts/Repairs"
-import {
-  JobProblemPage,
-  type JobProblemRow
-} from "@effect-jobs/playground-contracts/Jobs"
-import type { JobReturnContext } from "./details/Navigation.js"
-/* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Atom API is pinned to Effect 4.0.0. */
-import {
-  JobOperatorCommand,
-  JobOperatorResult,
-  type JobOperatorAction
-} from "@effect-jobs/playground-contracts/Operators"
-import * as OperatorEligibility from "./OperatorEligibility.js"
-import { Clock, Effect, Match, Schema } from "effect"
-import * as Atom from "effect/reactivity/Atom"
-import * as AtomRegistry from "effect/reactivity/AtomRegistry"
+import { JobProblemPage, type JobProblemRow } from "@effect-jobs/playground-contracts/Jobs"
 import {
   JobDetail,
   JobPage,
@@ -26,6 +6,18 @@ import {
   type JobStats,
   type ListJobs
 } from "@effect-jobs/playground-contracts/Jobs"
+/* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Atom API is pinned to Effect 4.0.0. */
+import {
+  JobOperatorCommand,
+  JobOperatorResult,
+  type JobOperatorAction
+} from "@effect-jobs/playground-contracts/Operators"
+import {
+  JobRepairCommand,
+  JobRepairResult,
+  JobResolutionCommand,
+  JobResolutionResult
+} from "@effect-jobs/playground-contracts/Repairs"
 import { SandboxView, type SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import {
   ResetResult,
@@ -34,12 +26,14 @@ import {
   type ReceiptRequest,
   type ScenarioId
 } from "@effect-jobs/playground-contracts/Scenarios"
-import {
-  PlaygroundError,
-  type PublicErrorCode
-} from "@effect-jobs/playground-contracts/Services"
-import { JobsClient } from "./Adapter.js"
+import { PlaygroundError, type PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
+import { Clock, Effect, Match, Schema } from "effect"
 import type { JobId } from "effect-jobs/JobId"
+import * as Atom from "effect/reactivity/Atom"
+import * as AtomRegistry from "effect/reactivity/AtomRegistry"
+import { JobsClient } from "./Adapter.js"
+import type { JobReturnContext } from "./details/Navigation.js"
+import * as OperatorEligibility from "./OperatorEligibility.js"
 
 export type Connection = "loading" | "connected" | "reconnecting" | "stale" | "error"
 export interface Query {
@@ -104,8 +98,7 @@ export interface State {
   readonly notice: string
 }
 
-const sameRef = (a: SandboxRef, b: SandboxRef) =>
-  a.sandboxId === b.sandboxId && a.generation === b.generation
+const sameRef = (a: SandboxRef, b: SandboxRef) => a.sandboxId === b.sandboxId && a.generation === b.generation
 
 const decode =
   <S extends Schema.Top>(schema: S) =>
@@ -132,15 +125,11 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
     cursor: Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive),
     pageNumber: Atom.make(1).pipe(Atom.keepAlive),
     page: Atom.make<JobPage | undefined>(undefined).pipe(Atom.keepAlive),
-    problemRows: Atom.make<ReadonlyArray<JobProblemRow> | undefined>(undefined).pipe(
-      Atom.keepAlive
-    ),
+    problemRows: Atom.make<ReadonlyArray<JobProblemRow> | undefined>(undefined).pipe(Atom.keepAlive),
     stats: Atom.make<JobStats | undefined>(undefined).pipe(Atom.keepAlive),
     pageSize: Atom.make<20 | 50>(20).pipe(Atom.keepAlive),
     displayedQuery: Atom.make<Query | undefined>(undefined).pipe(Atom.keepAlive),
-    cursors: Atom.make<ReadonlyArray<string | undefined>>([undefined]).pipe(
-      Atom.keepAlive
-    ),
+    cursors: Atom.make<ReadonlyArray<string | undefined>>([undefined]).pipe(Atom.keepAlive),
     selected: Atom.make<JobId | undefined>(undefined).pipe(Atom.keepAlive),
     detail: Atom.make<JobDetail | undefined>(undefined).pipe(Atom.keepAlive),
     connection: Atom.make<Connection>("loading").pipe(Atom.keepAlive),
@@ -246,10 +235,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
     Atom.batch(() => {
       const write = <K extends keyof typeof patch>(key: K) => {
         if (Object.hasOwn(patch, key)) {
-          registry.set(
-            atoms[key] as unknown as Atom.Writable<(typeof patch)[K]>,
-            patch[key]
-          )
+          registry.set(atoms[key] as unknown as Atom.Writable<(typeof patch)[K]>, patch[key])
         }
       }
       write("sandbox")
@@ -275,9 +261,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
     })
   }
   const ensureRef = (ref: SandboxRef, expected: SandboxRef) =>
-    sameRef(ref, expected)
-      ? Effect.void
-      : Effect.fail(new PlaygroundError({ code: "stale-generation" }))
+    sameRef(ref, expected) ? Effect.void : Effect.fail(new PlaygroundError({ code: "stale-generation" }))
 
   const clearScope: Patch = {
     page: undefined,
@@ -302,10 +286,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
   const revokesAuthority = (code: PublicErrorCode) =>
     code === "sandbox-expired" || code === "stale-generation" || code === "not-found"
 
-  const readDetail = (
-    jobId: JobId,
-    current: () => boolean
-  ): Effect.Effect<void, never, JobsClient> =>
+  const readDetail = (jobId: JobId, current: () => boolean): Effect.Effect<void, never, JobsClient> =>
     Effect.gen(function* () {
       if (disposed || !current()) {
         return
@@ -329,9 +310,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
       })
       yield* bounded(client.detail({ sandbox, jobId })).pipe(
         Effect.flatMap(decode(JobDetail)),
-        Effect.flatMap((detail) =>
-          ensureRef(detail.sandbox, sandbox).pipe(Effect.as(detail))
-        ),
+        Effect.flatMap((detail) => ensureRef(detail.sandbox, sandbox).pipe(Effect.as(detail))),
         Effect.flatMap((detail) =>
           detail.job.jobId === jobId
             ? Effect.succeed(detail)
@@ -425,10 +404,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
             ...clearScope,
             sandbox,
             // Reset receipts can acknowledge history for this same sandbox.
-            pending:
-              sameSandbox && previous.pending?.kind === "reset"
-                ? previous.pending
-                : undefined,
+            pending: sameSandbox && previous.pending?.kind === "reset" ? previous.pending : undefined,
             historical: !sameSandbox
               ? undefined
               : previous.pending && previous.pending.kind !== "reset"
@@ -437,8 +413,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
                     request: previous.pending.request
                   })
                 : previous.historical,
-            notice:
-              "Sandbox generation changed. Old data and selection were revoked; filters retained."
+            notice: "Sandbox generation changed. Old data and selection were revoked; filters retained."
           })
         } else {
           update({ sandbox })
@@ -460,9 +435,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
         }
         let problemRows: ReadonlyArray<JobProblemRow> | undefined
         const fetchPage = (input: ListJobs) => {
-          const problems =
-            input.filters.resolution !== undefined ||
-            input.filters.needsAttention === true
+          const problems = input.filters.resolution !== undefined || input.filters.needsAttention === true
           const operation = problems
             ? bounded(client.problems(input)).pipe(
                 Effect.flatMap(decode(JobProblemPage)),
@@ -479,9 +452,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
               )
             : bounded(client.list(input)).pipe(Effect.flatMap(decode(JobPage)))
           return operation.pipe(
-            Effect.flatMap((page) =>
-              ensureRef(page.sandbox, input.sandbox).pipe(Effect.as(page))
-            ),
+            Effect.flatMap((page) => ensureRef(page.sandbox, input.sandbox).pipe(Effect.as(page))),
             Effect.flatMap((page) =>
               (problemRows?.length ?? page.items.length) <= input.limit
                 ? Effect.succeed(page)
@@ -537,10 +508,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
                   cursor: request.cursor,
                   stats: page.stats,
                   displayedQuery: query,
-                  cursors: cursors.slice(
-                    0,
-                    Math.max(1, Math.ceil(page.filteredTotal / query.pageSize))
-                  ),
+                  cursors: cursors.slice(0, Math.max(1, Math.ceil(page.filteredTotal / query.pageSize))),
                   connection: transport ?? "connected",
                   error: undefined
                 })
@@ -559,11 +527,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
         )
       )
       const selected = disposed ? undefined : snapshot().selected
-      if (
-        isCurrent() &&
-        snapshot().connection === "connected" &&
-        selected !== undefined
-      ) {
+      if (isCurrent() && snapshot().connection === "connected" && selected !== undefined) {
         yield* readDetail(selected, isCurrent)
       }
     })
@@ -594,12 +558,8 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
       yield* refresh
     })
   const first = goTo(1)
-  const previous = Effect.suspend(() =>
-    snapshot().loading ? Effect.void : goTo(snapshot().pageNumber - 1)
-  )
-  const next = Effect.suspend(() =>
-    snapshot().loading ? Effect.void : goTo(snapshot().pageNumber + 1)
-  )
+  const previous = Effect.suspend(() => (snapshot().loading ? Effect.void : goTo(snapshot().pageNumber - 1)))
+  const next = Effect.suspend(() => (snapshot().loading ? Effect.void : goTo(snapshot().pageNumber + 1)))
   const setPageSize = (pageSize: 20 | 50) =>
     Effect.gen(function* () {
       if (disposed || pageSize === snapshot().pageSize) {
@@ -609,8 +569,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
       yield* refresh
     })
 
-  const ownsPending = (pending: NonNullable<State["pending"]>) =>
-    !disposed && snapshot().pending === pending
+  const ownsPending = (pending: NonNullable<State["pending"]>) => !disposed && snapshot().pending === pending
   const pendingFailure =
     (pending: NonNullable<State["pending"]>, notice: (code: PublicErrorCode) => string) =>
     <A, R>(operation: Effect.Effect<A, PlaygroundError, R>) =>
@@ -680,8 +639,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
         Match.tag("OutcomeUnknown", () =>
           Effect.sync(() =>
             update({
-              notice:
-                "Reset outcome unknown. Do not replay. Look up the exact request receipt."
+              notice: "Reset outcome unknown. Do not replay. Look up the exact request receipt."
             })
           )
         ),
@@ -691,8 +649,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
               // This exact receipt acknowledges history, not newer sandbox authority.
               update({
                 pending: undefined,
-                notice:
-                  "Reset acknowledged. Current sandbox generation and data retained."
+                notice: "Reset acknowledged. Current sandbox generation and data retained."
               })
               yield* refresh
               return
@@ -718,19 +675,11 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
       update({ busy: true })
       return operation.pipe(Effect.ensuring(Effect.sync(() => update({ busy: false }))))
     })
-  const command = (
-    kind: "scenario" | "reset",
-    requestId: string,
-    scenario: ScenarioId,
-    count: number
-  ) =>
+  const command = (kind: "scenario" | "reset", requestId: string, scenario: ScenarioId, count: number) =>
     exclusive(
       Effect.gen(function* () {
         const state = snapshot()
-        if (
-          state.pending !== undefined ||
-          (state.error !== undefined && revokesAuthority(state.error))
-        ) {
+        if (state.pending !== undefined || (state.error !== undefined && revokesAuthority(state.error))) {
           return
         }
         if (
@@ -773,8 +722,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
           Match.exhaustive,
           pendingFailure(
             pending,
-            (code) =>
-              `Command not confirmed (${code}). Do not replay; reconcile the exact receipt.`
+            (code) => `Command not confirmed (${code}). Do not replay; reconcile the exact receipt.`
           )
         )
       }).pipe(
@@ -791,10 +739,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
     pending: Extract<NonNullable<State["pending"]>, { kind: "operator" }>
   ) =>
     Effect.gen(function* () {
-      if (
-        !ownsPending(pending) ||
-        !sameRef(snapshot().sandbox.ref, pending.request.sandbox)
-      ) {
+      if (!ownsPending(pending) || !sameRef(snapshot().sandbox.ref, pending.request.sandbox)) {
         return
       }
       const command = pending.command
@@ -812,8 +757,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
       }
       if (result._tag === "OutcomeUnknown") {
         update({
-          notice:
-            "Operator outcome unknown. Do not replay. Look up the exact request receipt."
+          notice: "Operator outcome unknown. Do not replay. Look up the exact request receipt."
         })
         return
       }
@@ -826,11 +770,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
       )
       yield* read(true, true)
     })
-  const operate = (
-    action: JobOperatorAction,
-    requestId: string,
-    confirmDuplicateEffects = false
-  ) =>
+  const operate = (action: JobOperatorAction, requestId: string, confirmDuplicateEffects = false) =>
     exclusive(
       Effect.gen(function* () {
         const state = snapshot()
@@ -890,8 +830,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
           ),
           pendingFailure(
             pending,
-            (code) =>
-              `Operator not confirmed (${code}). Do not replay; look up the exact receipt.`
+            (code) => `Operator not confirmed (${code}). Do not replay; look up the exact receipt.`
           )
         )
       }).pipe(
@@ -910,10 +849,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
     pending: Extract<NonNullable<State["pending"]>, { kind: "repair" | "resolution" }>
   ) =>
     Effect.gen(function* () {
-      if (
-        !ownsPending(pending) ||
-        !sameRef(snapshot().sandbox.ref, pending.request.sandbox)
-      ) {
+      if (!ownsPending(pending) || !sameRef(snapshot().sandbox.ref, pending.request.sandbox)) {
         return
       }
       yield* ensureRef(result.sandbox, pending.request.sandbox)
@@ -928,8 +864,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
       }
       if (pending.kind === "repair") {
         if (
-          (result._tag === "Rejected" &&
-            (!("jobId" in result) || result.jobId !== pending.command.jobId)) ||
+          (result._tag === "Rejected" && (!("jobId" in result) || result.jobId !== pending.command.jobId)) ||
           (result._tag === "Committed" &&
             (!("sourceJobId" in result) ||
               result.sourceJobId !== pending.command.jobId ||
@@ -942,8 +877,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
       } else if (
         (result._tag === "Rejected" &&
           (!("rootJobId" in result) || result.rootJobId !== pending.command.rootJobId)) ||
-        (result._tag === "Committed" &&
-          result.problem.rootJobId !== pending.command.rootJobId)
+        (result._tag === "Committed" && result.problem.rootJobId !== pending.command.rootJobId)
       ) {
         return yield* new PlaygroundError({ code: "unavailable" })
       }
@@ -982,15 +916,11 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
           ? yield* Schema.decodeUnknownEffect(JobRepairCommand)(
               { ...input, requestId },
               { onExcessProperty: "error" }
-            ).pipe(
-              Effect.mapError(() => new PlaygroundError({ code: "invalid-request" }))
-            )
+            ).pipe(Effect.mapError(() => new PlaygroundError({ code: "invalid-request" })))
           : yield* Schema.decodeUnknownEffect(JobResolutionCommand)(
               { ...input, requestId },
               { onExcessProperty: "error" }
-            ).pipe(
-              Effect.mapError(() => new PlaygroundError({ code: "invalid-request" }))
-            )
+            ).pipe(Effect.mapError(() => new PlaygroundError({ code: "invalid-request" })))
         const freeze = (value: unknown): void => {
           if (value !== null && typeof value === "object") {
             Object.values(value).forEach(freeze)
@@ -1000,10 +930,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
         const snapshotCommand = structuredClone(command)
         freeze(snapshotCommand)
         const request = Object.freeze({ sandbox: snapshotCommand.sandbox, requestId })
-        const pending: Extract<
-          NonNullable<State["pending"]>,
-          { kind: "repair" | "resolution" }
-        > = repair
+        const pending: Extract<NonNullable<State["pending"]>, { kind: "repair" | "resolution" }> = repair
           ? { kind: "repair", request, command: snapshotCommand as JobRepairCommand }
           : {
               kind: "resolution",
@@ -1029,8 +956,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
           Match.exhaustive,
           pendingFailure(
             pending,
-            (code) =>
-              `Request not confirmed (${code}). Check its exact receipt; do not replay.`
+            (code) => `Request not confirmed (${code}). Check its exact receipt; do not replay.`
           )
         )
       }).pipe(
@@ -1050,24 +976,16 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
       const { request, kind } = historical
       const lookup = Match.value(kind).pipe(
         Match.when("scenario", () =>
-          bounded(client.scenarioReceipt(request)).pipe(
-            Effect.flatMap(decode(ScenarioResult))
-          )
+          bounded(client.scenarioReceipt(request)).pipe(Effect.flatMap(decode(ScenarioResult)))
         ),
         Match.when("operator", () =>
-          bounded(client.operatorReceipt(request)).pipe(
-            Effect.flatMap(decode(JobOperatorResult))
-          )
+          bounded(client.operatorReceipt(request)).pipe(Effect.flatMap(decode(JobOperatorResult)))
         ),
         Match.when("repair", () =>
-          bounded(client.repairReceipt(request)).pipe(
-            Effect.flatMap(decode(JobRepairResult))
-          )
+          bounded(client.repairReceipt(request)).pipe(Effect.flatMap(decode(JobRepairResult)))
         ),
         Match.when("resolution", () =>
-          bounded(client.resolutionReceipt(request)).pipe(
-            Effect.flatMap(decode(JobResolutionResult))
-          )
+          bounded(client.resolutionReceipt(request)).pipe(Effect.flatMap(decode(JobResolutionResult)))
         ),
         Match.exhaustive
       )
@@ -1086,8 +1004,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
         result.success._tag === "OutcomeUnknown"
       ) {
         update({
-          notice:
-            "Historical outcome unknown. Do not replay. Check the exact receipt again."
+          notice: "Historical outcome unknown. Do not replay. Check the exact receipt again."
         })
         return
       }
@@ -1139,10 +1056,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
           )
         ),
         Match.exhaustive,
-        pendingFailure(
-          pending,
-          (code) => `Receipt lookup: ${code}. Absence does not authorize replay.`
-        )
+        pendingFailure(pending, (code) => `Receipt lookup: ${code}. Absence does not authorize replay.`)
       )
     })
   )

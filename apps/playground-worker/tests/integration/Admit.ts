@@ -1,14 +1,14 @@
-import * as Retry from "effect-jobs/JobRetryPolicy"
-import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 // Test-only app fixture. Use the public native transaction/enqueue APIs; never write lifecycle SQL.
 // @effect-diagnostics unstableApiUsage:off
 import { Duration, Effect, Redacted } from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
-import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
 import * as Policy from "effect-jobs/JobPolicy"
+import * as Retry from "effect-jobs/JobRetryPolicy"
+import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
+import { SqlClient } from "effect/sql/SqlClient"
 import * as Event from "../../src/execution/Event.js"
 import * as Plan from "../../src/scenarios/Plan.js"
 import { Application } from "../../src/server/Services.js"
+import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 export const delayed = (config: Event.Config, credential: string, requestId: string) =>
   Event.run(
     config,
@@ -46,10 +46,11 @@ export const delayed = (config: Event.Config, credential: string, requestId: str
           if (!reserved.length) {
             return yield* Effect.die("fixture quota unavailable")
           }
-          yield* sql.unsafe(
-            `INSERT INTO "${config.schema}".associations VALUES ($1,$2,$3,'{}'::jsonb)`,
-            [access.sandbox.ref.sandboxId, access.sandbox.ref.generation, result.jobId]
-          )
+          yield* sql.unsafe(`INSERT INTO "${config.schema}".associations VALUES ($1,$2,$3,'{}'::jsonb)`, [
+            access.sandbox.ref.sandboxId,
+            access.sandbox.ref.generation,
+            result.jobId
+          ])
           return result.jobId
         })
       )

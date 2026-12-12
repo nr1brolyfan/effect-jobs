@@ -1,7 +1,6 @@
 export type Variant = "overview" | "transaction" | "handoff"
 export type Outcome = "commit" | "rollback"
-export const maximum = (variant: Variant) =>
-  variant === "overview" ? 6 : variant === "transaction" ? 4 : 5
+export const maximum = (variant: Variant) => (variant === "overview" ? 6 : variant === "transaction" ? 4 : 5)
 export const presentation = (variant: Variant, step: number, mode: Outcome) => {
   const labels: Record<string, string> = {}
   const nodes: Record<string, boolean> = {}
@@ -25,21 +24,12 @@ export const presentation = (variant: Variant, step: number, mode: Outcome) => {
       "Confirmation sent",
       "Job completed"
     ]
-    text(
-      "response",
-      s >= 3 ? "201 Created" : s >= 1 ? "Waiting for API" : "Ready to order"
-    )
-    text(
-      "apiState",
-      s >= 3 ? "Responded" : s === 2 ? "Committed" : s === 1 ? "Saving order" : "Waiting"
-    )
+    text("response", s >= 3 ? "201 Created" : s >= 1 ? "Waiting for API" : "Ready to order")
+    text("apiState", s >= 3 ? "Responded" : s === 2 ? "Committed" : s === 1 ? "Saving order" : "Waiting")
     text("order", s >= 2 ? "#041" : "—")
     text("orderState", s >= 2 ? "✓" : "")
     text("jobState", s >= 6 ? "Completed" : s >= 4 ? "Active" : s >= 2 ? "Pending" : "—")
-    text(
-      "workerState",
-      s >= 6 ? "Done" : s === 5 ? "Finalizing" : s === 4 ? "Sending…" : "Waiting"
-    )
+    text("workerState", s >= 6 ? "Done" : s === 5 ? "Finalizing" : s === 4 ? "Sending…" : "Waiting")
     text("emailState", s >= 5 ? "Sent" : "—")
     active("client", s >= 1)
     active("api", s >= 1)
@@ -76,18 +66,9 @@ export const presentation = (variant: Variant, step: number, mode: Outcome) => {
       "Delivery runs independently",
       "Both emails sent"
     ]
-    text(
-      "confirmationState",
-      s === 5 ? "Completed" : s >= 2 ? "Active" : s === 1 ? "Pending" : "—"
-    )
-    text(
-      "invoiceState",
-      s >= 3 ? "Completed" : s === 2 ? "Active" : s === 1 ? "Pending" : "—"
-    )
-    text(
-      "deliveryState",
-      s === 5 ? "Completed" : s === 4 ? "Active" : s === 3 ? "Pending" : "—"
-    )
+    text("confirmationState", s === 5 ? "Completed" : s >= 2 ? "Active" : s === 1 ? "Pending" : "—")
+    text("invoiceState", s >= 3 ? "Completed" : s === 2 ? "Active" : s === 1 ? "Pending" : "—")
+    text("deliveryState", s === 5 ? "Completed" : s === 4 ? "Active" : s === 3 ? "Pending" : "—")
     active("origin", s >= 1)
     active("confirmation", s >= 2)
     active("invoice", s >= 2)

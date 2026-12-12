@@ -22,9 +22,7 @@ it("validates claimed metadata and copies retained byte arrays", () => {
     expect(Object.isFrozen(part)).toBe(true)
   }
   expect(decoded.encoded.payloadBytes).not.toBe(artifact.encoded.payloadBytes)
-  expect(decoded.encoded.semanticProjectionBytes).not.toBe(
-    artifact.encoded.semanticProjectionBytes
-  )
+  expect(decoded.encoded.semanticProjectionBytes).not.toBe(artifact.encoded.semanticProjectionBytes)
   artifact.encoded.payloadBytes.fill(0)
   artifact.encoded.semanticProjectionBytes.fill(0)
   expect([...decoded.encoded.payloadBytes]).toEqual([123, 125])
@@ -96,7 +94,5 @@ it("rejects stale ownership and invalid snapshot, with no partial fallback", () 
 it("structural validation does not claim codec schema/projection correctness", () => {
   const artifact = prepared()
   artifact.encoded.payloadBytes = new TextEncoder().encode("not json")
-  expect(
-    Result.isSuccess(validateClaimArtifact({ ...claimed(), prepared: artifact }))
-  ).toBe(true)
+  expect(Result.isSuccess(validateClaimArtifact({ ...claimed(), prepared: artifact }))).toBe(true)
 })

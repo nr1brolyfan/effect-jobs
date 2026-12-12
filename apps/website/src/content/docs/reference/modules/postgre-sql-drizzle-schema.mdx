@@ -14,9 +14,7 @@ description: Public TypeScript declarations for effect-jobs/PostgreSqlDrizzleSch
 Actual typed required jobs columns supplied to the extraIndexes callback.
 
 ```ts title="Type declaration"
-export type JobsIndexColumns = PgBuildExtraConfigColumns<
-  ReturnType<typeof makeJobsColumns>
->
+export type JobsIndexColumns = PgBuildExtraConfigColumns<ReturnType<typeof makeJobsColumns>>
 ```
 
 ## makeAttemptHistoryTable
@@ -53,9 +51,7 @@ export declare const makeAttemptHistoryTable: (
     >
     lifecycleVersion: import("drizzle-orm/pg-core").PgBuildColumn<
       string,
-      import("drizzle-orm/pg-core").SetNotNull<
-        import("drizzle-orm/pg-core").PgBigInt53Builder
-      >,
+      import("drizzle-orm/pg-core").SetNotNull<import("drizzle-orm/pg-core").PgBigInt53Builder>,
       {
         name: string
         tableName: string
@@ -74,9 +70,7 @@ export declare const makeAttemptHistoryTable: (
     >
     occurredAt: import("drizzle-orm/pg-core").PgBuildColumn<
       string,
-      import("drizzle-orm/pg-core").SetNotNull<
-        import("drizzle-orm/pg-core").PgBigInt53Builder
-      >,
+      import("drizzle-orm/pg-core").SetNotNull<import("drizzle-orm/pg-core").PgBigInt53Builder>,
       {
         name: string
         tableName: string
@@ -95,9 +89,7 @@ export declare const makeAttemptHistoryTable: (
     >
     expiresAt: import("drizzle-orm/pg-core").PgBuildColumn<
       string,
-      import("drizzle-orm/pg-core").SetNotNull<
-        import("drizzle-orm/pg-core").PgBigInt64Builder
-      >,
+      import("drizzle-orm/pg-core").SetNotNull<import("drizzle-orm/pg-core").PgBigInt64Builder>,
       {
         name: string
         tableName: string
@@ -158,9 +150,7 @@ export declare const makeAttemptHistoryTable: (
     >
     ordinal: import("drizzle-orm/pg-core").PgBuildColumn<
       string,
-      import("drizzle-orm/pg-core").SetNotNull<
-        import("drizzle-orm/pg-core").PgBigInt53Builder
-      >,
+      import("drizzle-orm/pg-core").SetNotNull<import("drizzle-orm/pg-core").PgBigInt53Builder>,
       {
         name: string
         tableName: string
@@ -360,9 +350,7 @@ export declare const makeJobTables: (options?: Options) => Readonly<{
       >
       version: import("drizzle-orm/pg-core").PgBuildColumn<
         string,
-        import("drizzle-orm/pg-core").SetNotNull<
-          import("drizzle-orm/pg-core").PgIntegerBuilder
-        >,
+        import("drizzle-orm/pg-core").SetNotNull<import("drizzle-orm/pg-core").PgIntegerBuilder>,
         {
           name: string
           tableName: string
@@ -511,9 +499,7 @@ export declare const makeJobTables: (options?: Options) => Readonly<{
       >
       availableAt: import("drizzle-orm/pg-core").PgBuildColumn<
         string,
-        import("drizzle-orm/pg-core").SetNotNull<
-          import("drizzle-orm/pg-core").PgBigInt53Builder
-        >,
+        import("drizzle-orm/pg-core").SetNotNull<import("drizzle-orm/pg-core").PgBigInt53Builder>,
         {
           name: string
           tableName: string
@@ -532,9 +518,7 @@ export declare const makeJobTables: (options?: Options) => Readonly<{
       >
       updatedAt: import("drizzle-orm/pg-core").PgBuildColumn<
         string,
-        import("drizzle-orm/pg-core").SetNotNull<
-          import("drizzle-orm/pg-core").PgBigInt53Builder
-        >,
+        import("drizzle-orm/pg-core").SetNotNull<import("drizzle-orm/pg-core").PgBigInt53Builder>,
         {
           name: string
           tableName: string
@@ -573,9 +557,7 @@ export declare const makeJobTables: (options?: Options) => Readonly<{
       finalizedAttempts: import("drizzle-orm/pg-core").PgBuildColumn<
         string,
         import("drizzle-orm/pg-core").SetHasDefault<
-          import("drizzle-orm/pg-core").SetNotNull<
-            import("drizzle-orm/pg-core").PgBigInt53Builder
-          >
+          import("drizzle-orm/pg-core").SetNotNull<import("drizzle-orm/pg-core").PgBigInt53Builder>
         >,
         {
           name: string
@@ -596,9 +578,7 @@ export declare const makeJobTables: (options?: Options) => Readonly<{
       stalledCount: import("drizzle-orm/pg-core").PgBuildColumn<
         string,
         import("drizzle-orm/pg-core").SetHasDefault<
-          import("drizzle-orm/pg-core").SetNotNull<
-            import("drizzle-orm/pg-core").PgBigInt53Builder
-          >
+          import("drizzle-orm/pg-core").SetNotNull<import("drizzle-orm/pg-core").PgBigInt53Builder>
         >,
         {
           name: string
@@ -619,9 +599,7 @@ export declare const makeJobTables: (options?: Options) => Readonly<{
       lifecycleVersion: import("drizzle-orm/pg-core").PgBuildColumn<
         string,
         import("drizzle-orm/pg-core").SetHasDefault<
-          import("drizzle-orm/pg-core").SetNotNull<
-            import("drizzle-orm/pg-core").PgBigInt53Builder
-          >
+          import("drizzle-orm/pg-core").SetNotNull<import("drizzle-orm/pg-core").PgBigInt53Builder>
         >,
         {
           name: string
@@ -822,9 +800,7 @@ export declare const makeJobTables: (options?: Options) => Readonly<{
       >
       formatVersion: import("drizzle-orm/pg-core").PgBuildColumn<
         string,
-        import("drizzle-orm/pg-core").SetNotNull<
-          import("drizzle-orm/pg-core").PgIntegerBuilder
-        >,
+        import("drizzle-orm/pg-core").SetNotNull<import("drizzle-orm/pg-core").PgIntegerBuilder>,
         {
           name: string
           tableName: string

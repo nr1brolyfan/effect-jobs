@@ -1,11 +1,8 @@
 import "../../../../playground/src/styles/Jobs.css"
+import type { JobRepairCommand, JobResolutionCommand } from "@effect-jobs/playground-contracts/Repairs"
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { JobRepairPanel } from "../../../../playground/src/features/jobs/repair/JobRepairPanel.js"
-import type {
-  JobRepairCommand,
-  JobResolutionCommand
-} from "@effect-jobs/playground-contracts/Repairs"
 import * as Fixture from "./Fixture.js"
 
 const commands: (JobRepairCommand | JobResolutionCommand)[] = []
@@ -36,8 +33,7 @@ function App() {
         setDetail({
           ...Fixture.detail,
           payload: { _tag: "Unavailable", reason: "not-stored" },
-          relations:
-            tenant === undefined ? relations : { ...relations, syntheticTenant: tenant }
+          relations: tenant === undefined ? relations : { ...relations, syntheticTenant: tenant }
         })
       },
       uncertain: () =>

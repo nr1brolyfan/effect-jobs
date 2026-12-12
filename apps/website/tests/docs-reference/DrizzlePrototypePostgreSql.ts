@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
-import { Effect, Exit, Cause, Schema } from "effect"
 import * as PgClient from "@effect/sql-pg/PgClient"
 import { eq } from "drizzle-orm"
 import { pgTable, text, integer } from "drizzle-orm/pg-core"
-import * as JobSchema from "effect-jobs/PostgreSqlDrizzleSchema"
+import { Effect, Exit, Cause, Schema } from "effect"
 import { JobPersistenceError } from "effect-jobs/JobEnqueue"
+import * as JobSchema from "effect-jobs/PostgreSqlDrizzleSchema"
 import {
   ReportsLayer,
   Database,
@@ -56,12 +56,7 @@ await Effect.runPromise(
     )
     yield* pg.unsafe(`CREATE FUNCTION prototype_audit() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN INSERT INTO prototype_transaction_audit VALUES (TG_TABLE_NAME, pg_backend_pid(), txid_current()::text); RETURN NEW; END $$`)
-    for (const table of [
-      "report_requests",
-      "jobs",
-      "job_payloads",
-      "report_request_receipts"
-    ]) {
+    for (const table of ["report_requests", "jobs", "job_payloads", "report_request_receipts"]) {
       yield* pg.unsafe(
         `CREATE TRIGGER prototype_audit AFTER INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION prototype_audit()`
       )
@@ -91,20 +86,14 @@ await Effect.runPromise(
       const duplicate = yield* requestReport("prototype-op-1", payload)
       assert.equal(duplicate._tag, "AlreadyPresent")
       assert.equal(duplicate.jobId, result.jobId)
-      assert.equal(
-        (yield* db.select().from(audit)).length,
-        4,
-        "duplicate emits no inserts"
-      )
+      assert.equal((yield* db.select().from(audit)).length, 4, "duplicate emits no inserts")
       const conflict = yield* requestReport("prototype-op-1", {
         ...payload,
         rows: [{ product: "changed", units: 3 }]
       }).pipe(Effect.exit)
       assert(Exit.isFailure(conflict))
       assert.equal(
-        Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(
-          Cause.squash(conflict.cause)
-        )._tag,
+        Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(Cause.squash(conflict.cause))._tag,
         "JobIntegrityConflict"
       )
       // Failure at the LAST write must roll back request, job and payload too.
@@ -117,17 +106,11 @@ await Effect.runPromise(
       }).pipe(Effect.exit)
       assert(Exit.isFailure(rollback))
       assert.deepEqual(
-        yield* db
-          .select()
-          .from(reportRequests)
-          .where(eq(reportRequests.operationId, "rollback-op")),
+        yield* db.select().from(reportRequests).where(eq(reportRequests.operationId, "rollback-op")),
         []
       )
       assert.deepEqual(
-        yield* db
-          .select()
-          .from(tables.jobs)
-          .where(eq(tables.jobs.operationId, "rollback-op")),
+        yield* db.select().from(tables.jobs).where(eq(tables.jobs.operationId, "rollback-op")),
         []
       )
       assert.equal((yield* db.select().from(tables.payloads)).length, 1)
@@ -156,21 +139,14 @@ await Effect.runPromise(
         reportId: "lost-response"
       }).pipe(
         // Test-only response loss AFTER durable commit; deliberately injects a foreign failure.
-        Effect.provideService(
-          PgClient.PgClient,
-          responseLostClient as unknown as PgClient.PgClient
-        ),
+        Effect.provideService(PgClient.PgClient, responseLostClient as unknown as PgClient.PgClient),
         Effect.exit
       )
       assert(Exit.isFailure(lost))
       assert.equal(Cause.squash(lost.cause), unknown)
       assert.equal(invocations, 1, "no whole-operation replay")
       const receipt = yield* readReceipt("lost-response")
-      assert.equal(
-        receipt.length,
-        1,
-        "durable receipt reconciles synthetic response loss"
-      )
+      assert.equal(receipt.length, 1, "durable receipt reconciles synthetic response loss")
       assert.deepEqual(yield* readReceipt("never-requested"), [])
     }).pipe(Effect.provide(ReportsLayer))
   }).pipe(Effect.provide(ClientLayer))

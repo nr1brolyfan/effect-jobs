@@ -2,10 +2,9 @@ import { Context, Effect, Layer, Schema } from "effect"
 import { expect, it } from "vitest"
 
 it("provides an Effect 4 service through a Layer", async () => {
-  class Greeting extends Context.Service<
-    Greeting,
-    { readonly message: Effect.Effect<string> }
-  >()("effect-jobs/tests/Greeting") {}
+  class Greeting extends Context.Service<Greeting, { readonly message: Effect.Effect<string> }>()(
+    "effect-jobs/tests/Greeting"
+  ) {}
 
   const live = Layer.succeed(Greeting, { message: Effect.succeed("hello") })
   const program = Effect.gen(function* () {
@@ -43,8 +42,9 @@ it("releases a scoped resource after a typed failure", async () => {
     return yield* Effect.fail("expected_failure")
   })
 
-  expect(
-    await Effect.runPromise(program.pipe(Effect.scoped, Effect.result))
-  ).toMatchObject({ _tag: "Failure", failure: "expected_failure" })
+  expect(await Effect.runPromise(program.pipe(Effect.scoped, Effect.result))).toMatchObject({
+    _tag: "Failure",
+    failure: "expected_failure"
+  })
   expect(events).toEqual(["acquire", "release"])
 })

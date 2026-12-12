@@ -1,20 +1,18 @@
 // Build/browser FFI: qualify compiled components with synthetic public data only.
 import assert from "node:assert/strict"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { resolve } from "node:path"
-import { createServer } from "node:http"
-import { createRequire } from "node:module"
 import { createHash } from "node:crypto"
-import type { Browser } from "@playwright/test"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { createServer } from "node:http"
 import type { Server } from "node:http"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import type { Browser } from "@playwright/test"
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(".toolchain/primitives-browser")
 await mkdir(output, { recursive: true })
-const hash = (bytes: string | Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex")
+const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 let server: Server | undefined
 let browser: Browser | undefined
 const errors: string[] = [],
@@ -45,10 +43,7 @@ try {
       res.setHeader("Content-Type", "text/javascript")
       res.end(axeScript)
     } else if (req.url === "/Primitives.js" || req.url === "/Jobs.css") {
-      res.setHeader(
-        "Content-Type",
-        req.url.endsWith("js") ? "text/javascript" : "text/css"
-      )
+      res.setHeader("Content-Type", req.url.endsWith("js") ? "text/javascript" : "text/css")
       res.end(req.url.endsWith("js") ? script : css)
     } else {
       res.setHeader("Content-Type", "text/html")
@@ -66,9 +61,7 @@ try {
   assert(address && typeof address === "object")
   browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH
-      ? { executablePath: process.env.UI_CHROMIUM_PATH }
-      : {})
+    ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
   })
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   page.setDefaultTimeout(5000)
@@ -114,9 +107,7 @@ try {
   await expect(page.locator("#activations")).toHaveText("0")
   await page.keyboard.press("Enter")
   await expect(pending).toHaveAttribute("aria-selected", "true")
-  await expect(page.getByRole("tabpanel", { name: /Pending/ })).toHaveText(
-    "Pending results"
-  )
+  await expect(page.getByRole("tabpanel", { name: /Pending/ })).toHaveText("Pending results")
   await page.keyboard.press("ArrowRight")
   await expect(all).toBeFocused()
   await page.keyboard.press("Space")
@@ -137,11 +128,8 @@ try {
   assert(
     await list.evaluate(
       (el) =>
-        new Set(
-          [...el.querySelectorAll('[role="tab"]')].map(
-            (tab) => tab.getBoundingClientRect().top
-          )
-        ).size > 1
+        new Set([...el.querySelectorAll('[role="tab"]')].map((tab) => tab.getBoundingClientRect().top)).size >
+        1
     )
   )
   await list.evaluate((el) => {
@@ -185,9 +173,7 @@ try {
   await trigger.click()
   await page.getByRole("heading", { name: "Shared job controls" }).click()
   await expect(page.getByRole("dialog")).toHaveCount(0)
-  checks.push(
-    "Popover keyboard open, dialog naming, refs, Close/Escape restore focus, outside dismissal"
-  )
+  checks.push("Popover keyboard open, dialog naming, refs, Close/Escape restore focus, outside dismissal")
   const nav = page.getByRole("navigation", { name: "Pagination" }).first()
   await nav.getByRole("button", { name: "Page 2", exact: true }).focus()
   await page.keyboard.press("Enter")
@@ -202,9 +188,7 @@ try {
   await expect(action).toHaveText("previous")
   await nav.getByRole("button", { name: "First page", exact: true }).click()
   await expect(action).toHaveText("first")
-  await expect(
-    nav.getByRole("button", { name: "Previous page", exact: true })
-  ).toBeDisabled()
+  await expect(nav.getByRole("button", { name: "Previous page", exact: true })).toBeDisabled()
   await nav.getByRole("button", { name: "Page 9", exact: true }).click()
   await expect(nav.getByRole("button", { name: "Next page", exact: true })).toBeDisabled()
   const sparse = page.locator('[aria-label="Sparse known history"]')
@@ -240,10 +224,7 @@ try {
   await trigger.click()
   await expect(page.getByRole("dialog")).toBeVisible()
   await audit()
-  assert.equal(
-    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-    true
-  )
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   assert.equal(await trigger.evaluate((node) => getComputedStyle(node).fontSize), "14px")
   await page.screenshot({ path: resolve(output, "mobile.png"), fullPage: true })
   csp.push(...(await page.evaluate(() => window.primitiveCsp ?? [])))
@@ -262,16 +243,12 @@ try {
   await touch.getByRole("button", { name: "Exact timestamp", exact: true }).tap()
   await expect(touch.getByRole("dialog")).toBeVisible()
   await expect(touch.getByRole("dialog")).toBeFocused()
-  const bounds = await touch
-    .getByRole("button", { name: "Exact timestamp", exact: true })
-    .boundingBox()
+  const bounds = await touch.getByRole("button", { name: "Exact timestamp", exact: true }).boundingBox()
   assert(bounds && bounds.height >= 44)
   await touch.getByRole("button", { name: "Close timestamp" }).tap()
   await expect(touch.getByRole("dialog")).toHaveCount(0)
   await touchContext.close()
-  checks.push(
-    "real touch context: trigger/close tap, popup initial focus, minimum44px target"
-  )
+  checks.push("real touch context: trigger/close tap, popup initial focus, minimum44px target")
   assert.deepEqual(errors, [])
   await writeFile(
     resolve(output, "receipt.json"),

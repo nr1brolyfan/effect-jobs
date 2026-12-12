@@ -110,9 +110,7 @@ test(
     assert.deepEqual(yield* issue("rollback", true), { _tag: "InjectedRollback" })
     assert.deepEqual(yield* inspect("rollback"), { ...empty, payloadCount: 1 })
     assert.deepEqual(yield* inspect("commit"), pending)
-    yield* Effect.logInfo(
-      "independent read confirmed rollback of the invoice, job and payload"
-    )
+    yield* Effect.logInfo("independent read confirmed rollback of the invoice, job and payload")
 
     assert.deepEqual(yield* drain(), { _tag: "MoreWork", claimed: 1, recovered: 0 })
     assert.deepEqual(yield* inspect("commit"), {
@@ -130,9 +128,7 @@ test(
     const snapshots = [{ label: "daily", invoiceCount: 1 }]
     assert.deepEqual(yield* wake(), { claimed: 1, snapshots })
     assert.deepEqual(yield* wake(), { claimed: 0, snapshots })
-    yield* Effect.logInfo(
-      "repeatable job coalesced, drained and survived a repeated wake"
-    )
+    yield* Effect.logInfo("repeatable job coalesced, drained and survived a repeated wake")
   }),
   { timeout: 30_000 }
 )

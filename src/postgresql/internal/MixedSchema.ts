@@ -14,8 +14,7 @@ BEGIN
   RETURN NEW;
 END`
 export const routeTriggerName = "mixed_route_immutable"
-export const routeGuardName = (mapping: Schema.Tables) =>
-  `${Schema.indexPrefix(mapping)}_route_guard`
+export const routeGuardName = (mapping: Schema.Tables) => `${Schema.indexPrefix(mapping)}_route_guard`
 export const routeGuard = (mapping: Schema.Tables) => {
   const checked = Schema.tables(mapping)
   return `"${checked.schema}"."${routeGuardName(checked)}"`

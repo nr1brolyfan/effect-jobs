@@ -1,9 +1,9 @@
-import { Schema } from "effect"
-import type { Document } from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
-import * as BrowserDocumentCrypto from "../payload/BrowserDocumentCrypto.js"
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
 import * as Definitions from "@effect-jobs/playground-contracts/ScenarioPayloads"
+import type { Document } from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
+import { Schema } from "effect"
+import * as BrowserDocumentCrypto from "../payload/BrowserDocumentCrypto.js"
 
 export interface Change {
   readonly kind: "Added" | "Removed" | "Changed"
@@ -46,16 +46,10 @@ export const diff = (before: unknown, after: unknown): ReadonlyArray<Change> => 
 export const validReason = (value: string) =>
   value.trim().length > 0 &&
   value.length <= 512 &&
-  Array.from(value).every(
-    (scalar) => scalar.codePointAt(0)! < 0xd800 || scalar.codePointAt(0)! > 0xdfff
-  ) &&
+  Array.from(value).every((scalar) => scalar.codePointAt(0)! < 0xd800 || scalar.codePointAt(0)! > 0xdfff) &&
   !value.includes("\0") &&
   new TextEncoder().encode(value).length <= 1024
-export const parseReplacement = (
-  detail: JobDetail,
-  text: string,
-  document: Document | null = null
-) => {
+export const parseReplacement = (detail: JobDetail, text: string, document: Document | null = null) => {
   const synthetic =
     detail.payload._tag === "Available" &&
     detail.payload.encryption === "SyntheticDocumentV1" &&
@@ -76,9 +70,7 @@ export const parseReplacement = (
     !definition ||
     (definition === Catalogs.SyntheticDocumentExport && !synthetic) ||
     definition.catalog.name === Catalogs.PrivateDataExport.catalog.name ||
-    (detail.payload._tag === "Available" &&
-      detail.payload.encryption !== "None" &&
-      !synthetic)
+    (detail.payload._tag === "Available" && detail.payload.encryption !== "None" && !synthetic)
   ) {
     return { valid: false as const, rule: "encrypted-or-unsupported-catalog" }
   }
@@ -132,11 +124,7 @@ export const parseReplacement = (
       const old = Schema.decodeUnknownSync(Definitions.Payload)(detail.payload.encoded, {
         onExcessProperty: synthetic ? "ignore" : "error"
       })
-      if (
-        old.tenant !== payload.tenant ||
-        old.actor !== payload.actor ||
-        old.order !== payload.order
-      ) {
+      if (old.tenant !== payload.tenant || old.actor !== payload.actor || old.order !== payload.order) {
         return { valid: false as const, rule: "identity-mismatch" }
       }
     } else if (detail.relations.syntheticTenant !== payload.tenant) {
@@ -149,9 +137,7 @@ export const parseReplacement = (
       changes:
         detail.payload._tag === "Available"
           ? diff(
-              synthetic
-                ? { ...(detail.payload.encoded as object), document }
-                : detail.payload.encoded,
+              synthetic ? { ...(detail.payload.encoded as object), document } : detail.payload.encoded,
               payload
             )
           : null

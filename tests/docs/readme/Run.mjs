@@ -1,10 +1,3 @@
-// Extract every visible fence; exact bytes are never silently skipped.
-import {
-  checkInstalledGraph,
-  drizzleSource
-} from "../../qualification/DrizzleSnapshot.mjs"
-import { names as regressionNames, wrap } from "./Prelude.mjs"
-import { fences, modules as visibleModules, names as visibleNames } from "./Visible.mjs"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -18,10 +11,14 @@ import {
   rmSync,
   writeFileSync
 } from "node:fs"
-import { join, relative, resolve } from "node:path"
 import { tmpdir } from "node:os"
+import { join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { publicModules } from "../../../scripts/SourceExports.mjs"
+// Extract every visible fence; exact bytes are never silently skipped.
+import { checkInstalledGraph, drizzleSource } from "../../qualification/DrizzleSnapshot.mjs"
+import { names as regressionNames, wrap } from "./Prelude.mjs"
+import { fences, modules as visibleModules, names as visibleNames } from "./Visible.mjs"
 const root = fileURLToPath(new URL("../../../", import.meta.url))
 assert.equal(process.version, "v24.15.0")
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
@@ -29,15 +26,9 @@ const modules = new Map(publicModules(manifest).map((module) => [module.name, mo
 const readme = readFileSync(join(root, "README.md"), "utf8")
 const blocks = fences(readme)
 const visible = visibleModules(blocks.filter((m) => m[1] === "ts").map((m) => m[2]))
-const regression = fences(
-  readFileSync(join(import.meta.dirname, "Regression.md"), "utf8")
-)
+const regression = fences(readFileSync(join(import.meta.dirname, "Regression.md"), "utf8"))
 assert(regression.every((m) => m[1] === "ts"))
-assert.equal(
-  regression.length,
-  regressionNames.length,
-  "Update the regression fence inventory"
-)
+assert.equal(regression.length, regressionNames.length, "Update the regression fence inventory")
 const effectPin = manifest.peerDependencies.effect
 const [bunCommand] = blocks.filter((m) => m[1] === "sh").map((m) => m[2].trim())
 assert.equal(blocks.filter((m) => m[1] === "sh").length, 1)
@@ -61,12 +52,7 @@ let bunConsumer
 try {
   let archive = process.argv[2] ?? process.env.EFFECT_JOBS_ARCHIVE
   if (!archive) {
-    run(
-      "pack-current",
-      "npm",
-      ["pack", "--ignore-scripts", "--pack-destination", evidence],
-      root
-    )
+    run("pack-current", "npm", ["pack", "--ignore-scripts", "--pack-destination", evidence], root)
     archive = join(evidence, `${manifest.name}-${manifest.version}.tgz`)
   }
   archive = resolve(archive)
@@ -131,15 +117,10 @@ assert.equal(Bun.version, "1.4.2")
     bunConsumer
   )
   assert(!existsSync(join(bunConsumer, "node_modules/drizzle-orm")))
-  assert.equal(
-    readFileSync(join(bunConsumer, "node_modules/effect-jobs/README.md"), "utf8"),
-    readme
-  )
+  assert.equal(readFileSync(join(bunConsumer, "node_modules/effect-jobs/README.md"), "utf8"), readme)
 
   const consumer = join(evidence, "packed")
-  process.once("exit", () =>
-    rmSync(join(consumer, "node_modules"), { recursive: true, force: true })
-  )
+  process.once("exit", () => rmSync(join(consumer, "node_modules"), { recursive: true, force: true }))
   mkdirSync(consumer)
   const consumerManifest = join(consumer, "package.json")
   const consumerLock = join(consumer, "package-lock.json")
@@ -150,12 +131,7 @@ assert.equal(Bun.version, "1.4.2")
     { stage: "drizzle", inputs: [drizzleSource] }
   ]
   for (const { stage, inputs } of npmStages) {
-    run(
-      `npm-${stage}-install`,
-      "npm",
-      ["install", "--save-exact", ...inputs, ...npmFlags],
-      consumer
-    )
+    run(`npm-${stage}-install`, "npm", ["install", "--save-exact", ...inputs, ...npmFlags], consumer)
     const dependencies = JSON.parse(readFileSync(consumerManifest, "utf8")).dependencies
     const { packages } = JSON.parse(readFileSync(consumerLock, "utf8"))
     assert.equal(dependencies.effect, effectPin)
@@ -163,25 +139,13 @@ assert.equal(Bun.version, "1.4.2")
     assert.equal(packages["node_modules/effect"].version, effectPin)
     if (stage === "core") {
       assert.equal(dependencies["drizzle-orm"], undefined)
-      assert(
-        !Object.keys(packages).some((path) => path.endsWith("node_modules/drizzle-orm"))
-      )
+      assert(!Object.keys(packages).some((path) => path.endsWith("node_modules/drizzle-orm")))
       assert(!existsSync(join(consumer, "node_modules/drizzle-orm")))
-      run(
-        "npm-core-frozen-install",
-        "npm",
-        ["ci", "--strict-peer-deps", ...npmFlags],
-        consumer
-      )
+      run("npm-core-frozen-install", "npm", ["ci", "--strict-peer-deps", ...npmFlags], consumer)
       assert(!existsSync(join(consumer, "node_modules/drizzle-orm")))
     } else {
       assert.equal(dependencies["drizzle-orm"], drizzleSource)
-      run(
-        "npm-drizzle-frozen-install",
-        "npm",
-        ["ci", "--strict-peer-deps", ...npmFlags],
-        consumer
-      )
+      run("npm-drizzle-frozen-install", "npm", ["ci", "--strict-peer-deps", ...npmFlags], consumer)
       checkInstalledGraph(consumer)
     }
     copyFileSync(consumerManifest, join(evidence, `${stage}-package.json`))
@@ -205,9 +169,7 @@ assert.equal(Bun.version, "1.4.2")
     consumer
   )
   run("packed-peers", "npm", ["ls", "--all"], consumer)
-  const installed = JSON.parse(
-    readFileSync(join(consumer, "node_modules/effect-jobs/package.json"))
-  )
+  const installed = JSON.parse(readFileSync(join(consumer, "node_modules/effect-jobs/package.json")))
   assert.equal(installed.version, manifest.version)
   assert.equal(
     readFileSync(join(consumer, "node_modules/effect-jobs/README.md"), "utf8"),
@@ -217,9 +179,7 @@ assert.equal(Bun.version, "1.4.2")
   // The binding uses the workspace's frozen Alchemy graph. Keep it out of the
   // independent npm core and Drizzle consumers.
   const cloudflarePath = join(root, "node_modules/@alchemy.run/cloudflare")
-  const cloudflare = JSON.parse(
-    readFileSync(join(cloudflarePath, "package.json"), "utf8")
-  )
+  const cloudflare = JSON.parse(readFileSync(join(cloudflarePath, "package.json"), "utf8"))
   assert.equal(cloudflare.version, manifest.overrides["@alchemy.run/cloudflare"])
   const options = {
     target: "ES2022",
@@ -246,9 +206,7 @@ assert.equal(Bun.version, "1.4.2")
         ? code.replace(/"effect-jobs\/([^"/]+)"/g, (_, module) => {
             const entry = modules.get(module)
             assert(entry, `Unknown public module: ${module}`)
-            return JSON.stringify(
-              relative(directory, join(root, entry.source)).replace(/\.ts$/, ".js")
-            )
+            return JSON.stringify(relative(directory, join(root, entry.source)).replace(/\.ts$/, ".js"))
           })
         : code
     for (const [i, name] of regressionNames.entries()) {
@@ -389,8 +347,7 @@ assert.equal(Bun.version, "1.4.2")
           bounded: "declarations plus actual finite worker drain harness",
           native: "declarations; real native transaction source/installed gate separate",
           overview: "expected application manager rejection (no connection fixture)",
-          migration:
-            "DDL/setup declarations plus explicit expected readiness failure without app SQL"
+          migration: "DDL/setup declarations plus explicit expected readiness failure without app SQL"
         },
         results,
         sourceInputs: inputs(join(root, "src")),

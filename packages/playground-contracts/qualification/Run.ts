@@ -1,8 +1,7 @@
 // Node subprocess/filesystem FFI is confined to this finite qualification runner.
 import assert from "node:assert/strict"
-import { fileURLToPath } from "node:url"
-import { createHash } from "node:crypto"
 import { execFileSync, spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import {
   cpSync,
   mkdirSync,
@@ -13,8 +12,9 @@ import {
   realpathSync,
   writeFileSync
 } from "node:fs"
-import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { tmpdir } from "node:os"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
+import { fileURLToPath } from "node:url"
 
 const root = resolve(import.meta.dirname, "../../..")
 const evidence = join(root, ".toolchain/playground")
@@ -61,9 +61,7 @@ for (const target of [
 ]) {
   assert.throws(() => exportTarget("./Job", { import: target }))
 }
-assert.throws(() =>
-  exportTarget("./postgresql/internal/Store", { import: "./dist/index.js" })
-)
+assert.throws(() => exportTarget("./postgresql/internal/Store", { import: "./dist/index.js" }))
 assert.throws(() => exportTarget("./Job", { import: undefined }))
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 assert.equal(manifest.name, "effect-jobs")
@@ -77,9 +75,7 @@ for (const entry of Object.entries(manifest.exports)) {
   assert(outputPath !== "" && !isAbsolute(outputPath))
   assert(outputPath !== ".." && !outputPath.startsWith(`..${sep}`))
   const installed = fileURLToPath(
-    import.meta.resolve(
-      subpath === "." ? "effect-jobs" : `effect-jobs/${subpath.slice(2)}`
-    )
+    import.meta.resolve(subpath === "." ? "effect-jobs" : `effect-jobs/${subpath.slice(2)}`)
   )
   assert.equal(
     readFileSync(installed, "utf8"),
@@ -88,9 +84,7 @@ for (const entry of Object.entries(manifest.exports)) {
   )
 }
 assert.equal(
-  realpathSync(
-    fileURLToPath(import.meta.resolve("@effect-jobs/playground-contracts/Jobs"))
-  ),
+  realpathSync(fileURLToPath(import.meta.resolve("@effect-jobs/playground-contracts/Jobs"))),
   realpathSync(join(root, "packages/playground-contracts/dist/Jobs.js"))
 )
 const suppliedArchive = process.env.EFFECT_JOBS_ARCHIVE
@@ -121,13 +115,9 @@ assert(
   )
 )
 assert(!entries.some((entry) => /(?:apps|packages|node_modules)\//.test(entry)))
-const packedManifest = JSON.parse(
-  run("manifest", "tar", ["-xOf", archive, "package/package.json"])
-)
+const packedManifest = JSON.parse(run("manifest", "tar", ["-xOf", archive, "package/package.json"]))
 assert.deepEqual(packedManifest, manifest)
-const packedOutput = entries.filter(
-  (entry) => entry.startsWith("package/dist/") && !entry.endsWith("/")
-)
+const packedOutput = entries.filter((entry) => entry.startsWith("package/dist/") && !entry.endsWith("/"))
 const expectedOutput = readdirSync(outputRoot, { recursive: true, withFileTypes: true })
   .filter((entry) => !entry.isDirectory())
   .map((entry) => {

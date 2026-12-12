@@ -1,21 +1,17 @@
+import { sql } from "drizzle-orm"
+import { index, check } from "drizzle-orm/pg-core"
 import { Effect, Schema } from "effect"
 import * as Codes from "../../src/FailureCode.js"
-import { JobFailures } from "../../src/JobFailure.js"
 import * as Job from "../../src/Job.js"
-import * as Policy from "../../src/JobPolicy.js"
-import * as Queue from "../../src/JobQueue.js"
-import * as Producer from "../../src/JobProducer.js"
-import { JobEnqueue, type JobPersistenceError } from "../../src/JobEnqueue.js"
-import type { JobEnqueueError } from "../../src/JobTransaction.js"
 import type { EnqueueResult } from "../../src/JobContract.js"
-import {
-  Document,
-  DocumentKeys,
-  EncryptedDocument
-} from "../core/codec/EncryptedFixture.js"
+import { JobEnqueue, type JobPersistenceError } from "../../src/JobEnqueue.js"
+import { JobFailures } from "../../src/JobFailure.js"
+import * as Policy from "../../src/JobPolicy.js"
+import * as Producer from "../../src/JobProducer.js"
+import * as Queue from "../../src/JobQueue.js"
+import type { JobEnqueueError } from "../../src/JobTransaction.js"
 import { makeJobTables } from "../../src/postgresql/PostgreSqlDrizzleSchema.js"
-import { index, check } from "drizzle-orm/pg-core"
-import { sql } from "drizzle-orm"
+import { Document, DocumentKeys, EncryptedDocument } from "../core/codec/EncryptedFixture.js"
 
 const codes = Codes.define({ busy: "provider_busy", lost: "response_lost" })
 export const literal: "provider_busy" = codes.busy
@@ -38,9 +34,7 @@ const explicitOptional: typeof base & { readonly version: 2 | undefined } = {
   version: undefined
 }
 export const optionalUnion: 1 | 2 = Effect.runSync(Job.make(explicitOptional)).version
-export const undefinedOne: 1 = Effect.runSync(
-  Job.make({ ...base, version: undefined })
-).version
+export const undefinedOne: 1 = Effect.runSync(Job.make({ ...base, version: undefined })).version
 export const union: 1 | 2 = Effect.runSync(Job.make(optional)).version
 // @ts-expect-error Optional input cannot promise runtime version 2.
 const unsound: 2 = Effect.runSync(Job.make(optional)).version
@@ -65,11 +59,7 @@ type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 export type JoinedContract = Assert<
   Equal<
     typeof joined,
-    Effect.Effect<
-      EnqueueResult,
-      JobEnqueueError | JobPersistenceError,
-      JobEnqueue | DocumentKeys
-    >
+    Effect.Effect<EnqueueResult, JobEnqueueError | JobPersistenceError, JobEnqueue | DocumentKeys>
   >
 >
 export type StandaloneContract = Assert<Equal<typeof standalone, typeof joined>>

@@ -1,17 +1,13 @@
-import * as Atom from "effect/reactivity/Atom"
-import * as Navigation from "./details/Navigation.js"
+import { sameSandbox } from "@effect-jobs/playground-contracts/LiveProtocol"
+import { limits, type SandboxRef, type SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 /* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Atom API is pinned to Effect 4.0.0. */
 import { Clock, Effect, Exit, Fiber, Scope } from "effect"
-import {
-  limits,
-  type SandboxRef,
-  type SandboxView
-} from "@effect-jobs/playground-contracts/Sandbox"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { sameSandbox } from "@effect-jobs/playground-contracts/LiveProtocol"
+import * as Atom from "effect/reactivity/Atom"
+import * as Live from "../../live/BrowserLive.js"
 import { JobsClient, type Client } from "./Adapter.js"
 import * as Atoms from "./Atoms.js"
-import * as Live from "../../live/BrowserLive.js"
+import * as Navigation from "./details/Navigation.js"
 
 export interface Options {
   readonly poll?: boolean
@@ -95,10 +91,7 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
           return {
             sandbox: current.sandbox.ref,
             filters: current.filters,
-            view:
-              current.filters.resolution || current.filters.needsAttention
-                ? "problems"
-                : "jobs",
+            view: current.filters.resolution || current.filters.needsAttention ? "problems" : "jobs",
             pageSize: current.pageSize,
             pageNumber: current.pageNumber,
             cursors: state.registry.get(state.atoms.cursors),
@@ -133,11 +126,7 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
     }
     const unsubscribeRoute = state.registry.subscribe(navigation.route, followRoute)
     const unsubscribeError = state.registry.subscribe(state.atoms.error, (error) => {
-      if (
-        error === "sandbox-expired" ||
-        error === "stale-generation" ||
-        error === "not-found"
-      ) {
+      if (error === "sandbox-expired" || error === "stale-generation" || error === "not-found") {
         navigation.scopeChanged()
       }
     })
@@ -175,9 +164,7 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
             }
           },
           snapshot: (current) =>
-            state
-              .backgroundRefreshWhen(current)
-              .pipe(Effect.provideService(JobsClient, liveClient)),
+            state.backgroundRefreshWhen(current).pipe(Effect.provideService(JobsClient, liveClient)),
           render: () => undefined,
           connection: (connection) => state.connection(connection),
           unavailable: () => {
@@ -187,9 +174,7 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
           }
         }).pipe(Scope.provide(liveScope))
       )
-      live.setVisible(
-        document.visibilityState !== "hidden" && window.navigator?.onLine !== false
-      )
+      live.setVisible(document.visibilityState !== "hidden" && window.navigator?.onLine !== false)
     }
     const unsubscribe = state.registry.subscribe(state.atoms.sandbox, (next) => {
       const current = liveIdentity
@@ -204,8 +189,7 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
     let liveIdentity = `${sandbox.ref.sandboxId}:${sandbox.ref.generation}`
     let stopDiscovery: (() => void) | undefined
     const reconcile = () => {
-      const active =
-        document.visibilityState !== "hidden" && window.navigator?.onLine !== false
+      const active = document.visibilityState !== "hidden" && window.navigator?.onLine !== false
       if (!active) {
         stopDiscovery?.()
       }
@@ -295,10 +279,7 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
       )
     )
     if (state.registry.get(navigation.route)._tag === "List") {
-      state.registry.set(
-        state.atoms.filters,
-        Navigation.listStateFilters(new URL(window.location.href))
-      )
+      state.registry.set(state.atoms.filters, Navigation.listStateFilters(new URL(window.location.href)))
     }
     connect()
     if (options.liveUrl) {
@@ -328,11 +309,7 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
           return
         }
         viewportPending = false
-        Navigation.restoreViewport(
-          state.registry.get(navigation.returnContext),
-          document,
-          window
-        )
+        Navigation.restoreViewport(state.registry.get(navigation.returnContext), document, window)
       }
     }
   })
@@ -341,9 +318,7 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
 // TestClock. Both constructors use the same resources and cancellation paths.
 export const make = (client: Client, sandbox: SandboxView, options: Options = {}) => {
   const scope = Scope.makeUnsafe()
-  const runtime = Effect.runSync(
-    scoped(client, sandbox, options).pipe(Scope.provide(scope))
-  )
+  const runtime = Effect.runSync(scoped(client, sandbox, options).pipe(Scope.provide(scope)))
   return runtime
 }
 

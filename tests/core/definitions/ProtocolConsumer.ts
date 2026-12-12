@@ -6,17 +6,11 @@ import type { JobQueue } from "../../../src/JobQueue.js"
 type ConsumerOptions = typeof ConsumerOptions.Type
 const ConsumerOptions = Schema.Struct({
   /** Shared per-worker queue permits, acquired before claim; integer 1–64. */
-  localConcurrency: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: 1, maximum: 64 }))
-  ),
+  localConcurrency: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 64 }))),
   /** Maximum started claims in one finite drain; integer 1–10,000. */
-  claimLimitPerRun: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))
-  ),
+  claimLimitPerRun: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
   /** Maximum rows considered for expiry recovery per drain; integer 1–10,000. */
-  recoveryLimitPerRun: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))
-  )
+  recoveryLimitPerRun: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })))
 })
 
 /**

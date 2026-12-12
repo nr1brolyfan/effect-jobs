@@ -29,11 +29,7 @@ const decodeLink = Schema.decodeUnknownResult(
 )
 
 /** Use this port instead of the ordinary SQLite store on the isolated flow layout. */
-export const makeFlowSettlement = (
-  native: Storage,
-  budget: number,
-  parent?: JobAddress
-) => {
+export const makeFlowSettlement = (native: Storage, budget: number, parent?: JobAddress) => {
   const { sql } = native
   const memberOf = (id: JobId, expected: EncodedJobPayload | undefined) =>
     Result.gen(function* () {
@@ -185,9 +181,7 @@ export const makeFlowSettlement = (
       if (link === undefined) {
         return result === undefined
       }
-      return (
-        link.outcome === (terminal(row.state) ? row.state : null) && link.sameResult === 1
-      )
+      return link.outcome === (terminal(row.state) ? row.state : null) && link.sameResult === 1
     })
 
   return makeStoreWithFinalization(native, budget, {

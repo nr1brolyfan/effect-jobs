@@ -1,20 +1,17 @@
 /** Port doubles exercise bridge composition and lifetime, not PostgreSQL atomicity. */
 import { Duration, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Jobs from "../../../src/postgresql/PostgreSqlJobs.js"
-import * as Queue from "../../../src/JobQueue.js"
-import * as Producer from "../../../src/JobProducer.js"
+import type { PreparedJob } from "../../../src/JobContract.js"
 import { JobEnqueue } from "../../../src/JobEnqueue.js"
 import type { JobEnqueueService } from "../../../src/JobEnqueue.js"
+import * as Producer from "../../../src/JobProducer.js"
+import * as Queue from "../../../src/JobQueue.js"
+import * as Jobs from "../../../src/postgresql/PostgreSqlJobs.js"
 import {
   PostgreSqlApplication,
   PostgreSqlInvalidHandle
 } from "../../../src/postgresql/PostgreSqlTransaction.js"
-import type {
-  ApplicationAdapter,
-  TransactionQuery
-} from "../../../src/postgresql/PostgreSqlTransaction.js"
-import type { PreparedJob } from "../../../src/JobContract.js"
+import type { ApplicationAdapter, TransactionQuery } from "../../../src/postgresql/PostgreSqlTransaction.js"
 
 const producer = Effect.runSync(
   Producer.make("billing.issue").pipe(
@@ -78,8 +75,7 @@ const fixture = (native: boolean) => {
             active = false
           })
       ),
-    ownedTransaction: () =>
-      Effect.die("Bound standalone must not open an independent transaction")
+    ownedTransaction: () => Effect.die("Bound standalone must not open an independent transaction")
   }
   return { adapter, calls }
 }
@@ -149,10 +145,7 @@ describe("invocation-bound ambient production", () => {
         preparations++
         throw new Error("Escaped preparation must never run")
       })
-      for (const effect of [
-        escaped!.enqueue(prepare),
-        escaped!.enqueueStandalone(prepare)
-      ]) {
+      for (const effect of [escaped!.enqueue(prepare), escaped!.enqueueStandalone(prepare)]) {
         const result = await Effect.runPromise(effect.pipe(Effect.result))
         expect(result).toMatchObject({
           _tag: "Failure",

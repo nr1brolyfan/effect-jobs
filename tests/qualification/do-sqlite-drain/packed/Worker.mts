@@ -67,18 +67,14 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
       const runtime = yield* Flows.make(native, options)
       return yield* runtime.withTransaction(definition, (enqueue, write) =>
         Effect.gen(function* () {
-          yield* write((sql) =>
-            sql.exec("INSERT OR IGNORE INTO requests VALUES ('report-1',NULL)")
-          )
+          yield* write((sql) => sql.exec("INSERT OR IGNORE INTO requests VALUES ('report-1',NULL)"))
           const job = yield* enqueue({
             operation: "reports.request",
             operationId: "report-1",
             queue: parents,
             payload: 21
           })
-          yield* write((sql) =>
-            sql.exec("UPDATE requests SET jobId=? WHERE id='report-1'", job.jobId)
-          )
+          yield* write((sql) => sql.exec("UPDATE requests SET jobId=? WHERE id='report-1'", job.jobId))
           if (mode === "abort") {
             return yield* Effect.fail("rollback-fixture")
           }
@@ -111,11 +107,7 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
     )
   }
 
-  private worker(
-    native: Flows.Storage = this.ctx.storage,
-    workerOptions = options,
-    definition = report
-  ) {
+  private worker(native: Flows.Storage = this.ctx.storage, workerOptions = options, definition = report) {
     const storage = this.ctx.storage
     const record = (stage: string, value: number) =>
       Effect.sync(() => {
@@ -153,9 +145,7 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
 
   private drain(role: "parent" | "child", definition = report) {
     return this.worker(this.ctx.storage, options, definition).pipe(
-      Effect.flatMap((worker) =>
-        worker.drain(role === "parent" ? parents : children, limits)
-      )
+      Effect.flatMap((worker) => worker.drain(role === "parent" ? parents : children, limits))
     )
   }
 
@@ -183,9 +173,7 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
     return reply(
       Effect.gen({ self: this }, function* () {
         const worker = yield* this.worker(native)
-        const value = yield* Effect.result(
-          worker.drain(role === "parent" ? parents : children, limits)
-        )
+        const value = yield* Effect.result(worker.drain(role === "parent" ? parents : children, limits))
         const metrics = yield* Metric.snapshot
         return {
           barriers,
@@ -197,8 +185,7 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
             .filter((sample) => sample.type === "Counter")
             .filter(
               (sample) =>
-                sample.id === "effect_jobs_transition_total" ||
-                sample.id === "effect_jobs_operation_total"
+                sample.id === "effect_jobs_transition_total" || sample.id === "effect_jobs_operation_total"
             )
             .map((sample) => ({
               id: sample.id,
@@ -290,15 +277,11 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
     const storage = this.ctx.storage
     const url = new URL(request.url)
     return Match.value(url.pathname).pipe(
-      Match.when("/flow/ready", () =>
-        reply(Flows.make(storage, options).pipe(Effect.asVoid))
-      ),
+      Match.when("/flow/ready", () => reply(Flows.make(storage, options).pipe(Effect.asVoid))),
       Match.when("/flow/progress", () =>
         reply(
           Effect.gen(function* () {
-            const id = yield* Schema.decodeUnknownEffect(JobId)(
-              url.searchParams.get("id")
-            )
+            const id = yield* Schema.decodeUnknownEffect(JobId)(url.searchParams.get("id"))
             const runtime = yield* Flows.make(storage, options)
             return Option.getOrNull(yield* runtime.inspect(report, id))
           })
@@ -371,9 +354,7 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
         reply(
           Sqlite.makeStore(storage, 250).claim({
             queue: children.name,
-            supportedCatalog: [
-              { queue: children.name, name: child.name, version: child.version }
-            ],
+            supportedCatalog: [{ queue: children.name, name: child.name, version: child.version }],
             leaseToken: crypto.randomUUID()
           })
         )
@@ -381,9 +362,7 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
       Match.when("/flow/cleanup", () =>
         reply(
           Flows.make(storage, options).pipe(
-            Effect.flatMap((runtime) =>
-              runtime.cleanupFlows({ roots: 1, memberships: 1 })
-            )
+            Effect.flatMap((runtime) => runtime.cleanupFlows({ roots: 1, memberships: 1 }))
           )
         )
       ),
@@ -391,19 +370,13 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
         Response.json(
           storage.transactionSync(() => ({
             epoch: this.epoch,
-            jobs: storage.sql
-              .exec("SELECT jobId, state FROM jobs ORDER BY jobId")
-              .toArray(),
+            jobs: storage.sql.exec("SELECT jobId, state FROM jobs ORDER BY jobId").toArray(),
             requests: storage.sql.exec("SELECT * FROM requests").toArray(),
             roots: storage.sql.exec("SELECT parentJobId,phase FROM flowRoots").toArray(),
             edges: storage.sql
-              .exec(
-                "SELECT childJobId,outcome,CAST(resultPayload AS TEXT) AS result FROM flowMembers"
-              )
+              .exec("SELECT childJobId,outcome,CAST(resultPayload AS TEXT) AS result FROM flowMembers")
               .toArray(),
-            calls: storage.sql
-              .exec("SELECT stage,value FROM calls ORDER BY seq")
-              .toArray()
+            calls: storage.sql.exec("SELECT stage,value FROM calls ORDER BY seq").toArray()
           }))
         )
       ),

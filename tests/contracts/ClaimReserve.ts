@@ -1,5 +1,5 @@
-import { expect } from "vitest"
 import type { Result } from "effect"
+import { expect } from "vitest"
 import type { JobAddress } from "../../src/JobIdentity.js"
 import type { ClaimRequest, ClaimResult } from "../../src/JobStore.js"
 
@@ -18,9 +18,7 @@ interface ReserveFixture {
 
 // Seed retained rows directly: normal enqueue rejects the 99 ms policy before
 // it can reach claim, which must also defend against an incompatible retained row.
-export const verifyClaimReserve = async (
-  seed: (reserveMillis: 99 | 100) => Promise<ReserveFixture>
-) => {
+export const verifyClaimReserve = async (seed: (reserveMillis: 99 | 100) => Promise<ReserveFixture>) => {
   for (const reserveMillis of [99, 100] as const) {
     const fixture = await seed(reserveMillis)
     const leaseToken = globalThis.crypto.randomUUID()

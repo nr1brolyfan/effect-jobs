@@ -19,11 +19,7 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
     tenantId: string,
     input: IssueRequest,
     reportCommit: (knowledge: CommitKnowledge) => void
-  ) => Effect.Effect<
-    { readonly jobId: string },
-    IssueError,
-    IssueRequirements | Scope.Scope
-  >
+  ) => Effect.Effect<{ readonly jobId: string }, IssueError, IssueRequirements | Scope.Scope>
 ) =>
   Effect.suspend(() => {
     let commit: "not-committed" | CommitKnowledge = "not-committed"
@@ -42,9 +38,7 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
           commit = knowledge
         })
       ).pipe(
-        Effect.mapError((error) =>
-          error instanceof AdmissionRejected ? error : new OperationUnconfirmed()
-        )
+        Effect.mapError((error) => (error instanceof AdmissionRejected ? error : new OperationUnconfirmed()))
       )
       phase = "wake"
       // The durable repair wake already exists. This nudge only shortens latency.
@@ -61,10 +55,8 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
       return HttpServerResponse.jsonUnsafe(result)
     }).pipe(
       Effect.catchTags({
-        AdmissionRejected: () =>
-          Effect.succeed(HttpServerResponse.empty({ status: 403 })),
-        OperationUnconfirmed: () =>
-          Effect.succeed(HttpServerResponse.empty({ status: 503 }))
+        AdmissionRejected: () => Effect.succeed(HttpServerResponse.empty({ status: 403 })),
+        OperationUnconfirmed: () => Effect.succeed(HttpServerResponse.empty({ status: 503 }))
       }),
       Effect.catch(() => Effect.succeed(HttpServerResponse.empty({ status: 400 }))),
       Effect.onExit((exit) => {

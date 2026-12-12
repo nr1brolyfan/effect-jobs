@@ -1,8 +1,3 @@
-import * as Definitions from "../../scenarios/Definitions.js"
-import { operationSpan } from "../../OperationSpan.js"
-import { Cause, Effect, Layer, Schema } from "effect"
-import { EpochMillis } from "effect-jobs/JobPolicy"
-import { JobPersistenceError, JobEnqueue } from "effect-jobs/JobEnqueue"
 import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
 import {
@@ -14,6 +9,11 @@ import {
 } from "@effect-jobs/playground-contracts/Scenarios"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
+import { Cause, Effect, Layer, Schema } from "effect"
+import { JobPersistenceError, JobEnqueue } from "effect-jobs/JobEnqueue"
+import { EpochMillis } from "effect-jobs/JobPolicy"
+import { operationSpan } from "../../OperationSpan.js"
+import * as Definitions from "../../scenarios/Definitions.js"
 import * as Plan from "../../scenarios/Plan.js"
 import { DocumentKeys } from "../../scenarios/PrivateDocument.js"
 import {
@@ -49,11 +49,7 @@ const sanitizeCause = (cause: Cause.Cause<unknown>) =>
       )
     })
   )
-const recoverMutation = <A>(
-  cause: Cause.Cause<unknown>,
-  unknown: A,
-  producer = false
-) => {
+const recoverMutation = <A>(cause: Cause.Cause<unknown>, unknown: A, producer = false) => {
   const reason = cause.reasons.length === 1 ? cause.reasons[0] : undefined
   if (
     reason !== undefined &&
@@ -67,8 +63,7 @@ const recoverMutation = <A>(
   return Effect.failCause(sanitizeCause(cause))
 }
 
-const sameRef = (a: SandboxRef, b: SandboxRef) =>
-  a.sandboxId === b.sandboxId && a.generation === b.generation
+const sameRef = (a: SandboxRef, b: SandboxRef) => a.sandboxId === b.sandboxId && a.generation === b.generation
 
 const guard = Effect.fnUntraced(function* (
   access: SandboxAccess,
@@ -78,10 +73,7 @@ const guard = Effect.fnUntraced(function* (
   const current = yield* decode(SandboxRef, tx.current, "unavailable")
   yield* decode(EpochMillis, tx.dbNow, "unavailable")
   yield* decode(EpochMillis, tx.expiresAt, "unavailable")
-  if (
-    current.sandboxId !== access.sandbox.ref.sandboxId ||
-    expected.sandboxId !== current.sandboxId
-  ) {
+  if (current.sandboxId !== access.sandbox.ref.sandboxId || expected.sandboxId !== current.sandboxId) {
     return yield* fail("not-found")
   }
   if (tx.expiresAt <= tx.dbNow) {
@@ -116,10 +108,7 @@ const validateReceipt = Effect.fnUntraced(function* (
   ) {
     return yield* fail("unavailable")
   }
-  if (
-    receipt._tag === "Scenario" &&
-    receipt.result.jobIds.length !== receipt.command.count
-  ) {
+  if (receipt._tag === "Scenario" && receipt.result.jobIds.length !== receipt.command.count) {
     return yield* fail("unavailable")
   }
   return receipt
@@ -134,14 +123,8 @@ export const make = Effect.gen(function* () {
   const enqueue = (job: Plan.PlannedJob) =>
     Plan.enqueue(job)
       .pipe(Effect.provideService(Definitions.Definitions, definitions))
-      .pipe(
-        Effect.provideService(JobEnqueue, producer),
-        Effect.provideService(DocumentKeys, keys)
-      )
-  const run = Effect.fnUntraced(function* (
-    access: SandboxAccess,
-    input: ScenarioCommand
-  ) {
+      .pipe(Effect.provideService(JobEnqueue, producer), Effect.provideService(DocumentKeys, keys))
+  const run = Effect.fnUntraced(function* (access: SandboxAccess, input: ScenarioCommand) {
     const command = yield* decode(ScenarioCommand, input)
     // Planning has no writes. The seed is fixed server configuration, never client input.
     return yield* transactions
@@ -185,10 +168,7 @@ export const make = Effect.gen(function* () {
               const produced = yield* enqueue(job)
               if (command.scenario === "deduplication") {
                 const duplicate = yield* enqueue(job)
-                if (
-                  duplicate.jobId !== produced.jobId ||
-                  duplicate._tag !== "AlreadyPresent"
-                ) {
+                if (duplicate.jobId !== produced.jobId || duplicate._tag !== "AlreadyPresent") {
                   return yield* fail("unavailable")
                 }
               }
@@ -287,11 +267,7 @@ export const make = Effect.gen(function* () {
         )
       )
   }, operationSpan("Commands.persistReset"))
-  const lookup = (
-    operation: "Scenario" | "Reset",
-    access: SandboxAccess,
-    input: ReceiptRequest
-  ) =>
+  const lookup = (operation: "Scenario" | "Reset", access: SandboxAccess, input: ReceiptRequest) =>
     Effect.gen(function* () {
       const request = yield* decode(ReceiptRequest, input)
       if (request.sandbox.sandboxId !== access.sandbox.ref.sandboxId) {

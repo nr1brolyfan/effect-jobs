@@ -3,8 +3,8 @@ import { execFileSync, spawn } from "node:child_process"
 import { randomBytes, randomUUID } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { fileURLToPath } from "node:url"
 import { setTimeout as delay } from "node:timers/promises"
+import { fileURLToPath } from "node:url"
 import pg from "pg"
 import { readQualificationResource } from "../qualification/Resource.mjs"
 import { assertComplete } from "./MatrixReport.mjs"
@@ -64,18 +64,12 @@ for (const selected of runtime === "all" ? ["node", "bun"] : [runtime]) {
     try {
       actual = JSON.parse(docker("inspect", name))[0]
     } catch (error) {
-      if (
-        !(error.status === 1 && /No such (object|container)/.test(String(error.stderr)))
-      ) {
+      if (!(error.status === 1 && /No such (object|container)/.test(String(error.stderr)))) {
         throw error
       }
     }
     if (actual) {
-      assert.equal(
-        actual.Config.Labels.owner,
-        owner,
-        "Refusing foreign container removal"
-      )
+      assert.equal(actual.Config.Labels.owner, owner, "Refusing foreign container removal")
       assert.equal(actual.Config.Labels.project, labels.project)
       docker("rm", "--force", "--volumes", actual.Id)
     }
@@ -182,9 +176,7 @@ for (const selected of runtime === "all" ? ["node", "bun"] : [runtime]) {
     assert(!interrupted && code === 0, `${selected} PostgreSQL tests failed`)
     const result = JSON.parse(readFileSync(report, "utf8"))
     assertComplete(result, root)
-    console.log(
-      `PASS: ${selected}, ${result.numPassedTests} tests, no skips; reports: ${evidence}`
-    )
+    console.log(`PASS: ${selected}, ${result.numPassedTests} tests, no skips; reports: ${evidence}`)
   } finally {
     try {
       removeContainer()

@@ -1,23 +1,15 @@
 import { Schema } from "effect"
+import { FailureCode } from "effect-jobs/JobFailure"
 import { JobId } from "effect-jobs/JobId"
 import { JobAddress, ProducerIdentity } from "effect-jobs/JobIdentity"
 import { Counter, JobState } from "effect-jobs/JobLifecycle"
 import { EpochMillis, JobPolicy } from "effect-jobs/JobPolicy"
-import { FailureCode } from "effect-jobs/JobFailure"
-import {
-  JsonValue,
-  JobProblem,
-  JobRepairReason,
-  JobResolutionState,
-  Reason
-} from "./Repairs.js"
-import { RequestId } from "./Scenarios.js"
+import { JsonValue, JobProblem, JobRepairReason, JobResolutionState, Reason } from "./Repairs.js"
 import { SandboxRef } from "./Sandbox.js"
+import { RequestId } from "./Scenarios.js"
 
 export type Cursor = typeof Cursor.Type
-export const Cursor = Schema.String.pipe(
-  Schema.check(Schema.isMinLength(1), Schema.isMaxLength(1024))
-)
+export const Cursor = Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(1024)))
 export type JobFilters = typeof JobFilters.Type
 export const JobFilters = Schema.Struct({
   state: JobState.pipe(Schema.optional),
@@ -49,9 +41,7 @@ export const JobSummary = Schema.Struct({
   Schema.check(
     Schema.makeFilter(
       (job) =>
-        (job.state === "Completed" ||
-          job.state === "Dead" ||
-          job.state === "Cancelled") ===
+        (job.state === "Completed" || job.state === "Dead" || job.state === "Cancelled") ===
         (job.completedAt !== null)
     )
   )
@@ -87,9 +77,7 @@ export const JobAttentionStats = Schema.Struct({
   InProgress: Counter,
   Resolved: Counter,
   needsAttention: Counter
-}).pipe(
-  Schema.check(Schema.makeFilter((s) => s.needsAttention === s.Open + s.InProgress))
-)
+}).pipe(Schema.check(Schema.makeFilter((s) => s.needsAttention === s.Open + s.InProgress)))
 export type JobPage = typeof JobPage.Type
 export const JobPage = Schema.Struct({
   sandbox: SandboxRef,
@@ -104,13 +92,9 @@ export type JobDetailRequest = typeof JobDetailRequest.Type
 export const JobDetailRequest = Schema.Struct({ sandbox: SandboxRef, jobId: JobId })
 // Relations belong to the application, never generic jobs storage.
 export const ApplicationRelations = Schema.Struct({
-  syntheticOrderId: Schema.Literals(["demo-order-a", "demo-order-b"]).pipe(
-    Schema.optional
-  ),
+  syntheticOrderId: Schema.Literals(["demo-order-a", "demo-order-b"]).pipe(Schema.optional),
   syntheticActor: Schema.Literal("demo-customer").pipe(Schema.optional),
-  syntheticTenant: Schema.Literals(["demo-tenant-a", "demo-tenant-b"]).pipe(
-    Schema.optional
-  )
+  syntheticTenant: Schema.Literals(["demo-tenant-a", "demo-tenant-b"]).pipe(Schema.optional)
 })
 export const Observation = Schema.Struct({
   source: Schema.Literals(["mock", "local", "workerd", "hosted"]),
@@ -151,12 +135,7 @@ export const JobHistoryItem = Schema.Union([
   Schema.TaggedStruct("Resolution", {
     rootJobId: JobId,
     state: JobResolutionState,
-    kind: Schema.Literals([
-      "SuccessorCompleted",
-      "OperatorReconciled",
-      "ManualClose",
-      "Reopened"
-    ]),
+    kind: Schema.Literals(["SuccessorCompleted", "OperatorReconciled", "ManualClose", "Reopened"]),
     reason: Reason.pipe(Schema.NullOr),
     observedAt: EpochMillis
   })

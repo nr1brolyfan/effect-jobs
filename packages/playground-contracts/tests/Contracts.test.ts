@@ -1,32 +1,18 @@
-import { describe, expect, it } from "vitest"
 import { Context, Effect, Layer, Schema } from "effect"
-import { TestClock } from "effect/testing"
 import { JobId } from "effect-jobs/JobId"
-import {
-  JobDetail,
-  JobPage,
-  ListJobs,
-  type JobHistory,
-  type JobRelatedPage
-} from "../src/Jobs.js"
-import { ResetResult, ScenarioCommand, ScenarioResult } from "../src/Scenarios.js"
-import {
-  Changes,
-  JobsRead,
-  type PlaygroundError,
-  Scenarios,
-  toPublicError
-} from "../src/Services.js"
-import * as Fixtures from "../src/Fixtures.js"
-import * as MockLayer from "../src/MockLayer.js"
+import { TestClock } from "effect/testing"
+import { describe, expect, it } from "vitest"
 import { ScenarioDefinitions, ScenarioDefinitionsLayer } from "../src/Definitions.js"
+import * as Fixtures from "../src/Fixtures.js"
+import { JobDetail, JobPage, ListJobs, type JobHistory, type JobRelatedPage } from "../src/Jobs.js"
+import * as MockLayer from "../src/MockLayer.js"
 import { SandboxView } from "../src/Sandbox.js"
+import { ResetResult, ScenarioCommand, ScenarioResult } from "../src/Scenarios.js"
+import { Changes, JobsRead, type PlaygroundError, Scenarios, toPublicError } from "../src/Services.js"
 
 const access = { sandbox: Fixtures.sandbox }
 const run = <A, E>(effect: Effect.Effect<A, E, JobsRead | Changes | Scenarios>) =>
-  Effect.runPromise(
-    effect.pipe(Effect.provide(MockLayer.layer), Effect.provide(TestClock.layer()))
-  )
+  Effect.runPromise(effect.pipe(Effect.provide(MockLayer.layer), Effect.provide(TestClock.layer())))
 const request = Schema.decodeUnknownSync(ListJobs)({
   sandbox: Fixtures.sandbox.ref,
   filters: {},
@@ -56,9 +42,9 @@ describe("frozen playground boundaries", () => {
     }
   })
   it("roundtrips privacy-safe fixtures and rejects payload/lease additions", () => {
-    expect(
-      Schema.decodeUnknownSync(JobDetail)(Schema.encodeSync(JobDetail)(Fixtures.detail))
-    ).toEqual(Fixtures.detail)
+    expect(Schema.decodeUnknownSync(JobDetail)(Schema.encodeSync(JobDetail)(Fixtures.detail))).toEqual(
+      Fixtures.detail
+    )
     expect(Schema.is(JobPage)(Fixtures.page)).toBe(true)
     expect(() =>
       Schema.decodeUnknownSync(JobPage)(
@@ -113,9 +99,7 @@ describe("frozen playground boundaries", () => {
     }
     expect(Schema.is(ResetResult)(committed)).toBe(true)
     expect(Schema.is(ResetResult)({ ...committed, current: previous })).toBe(false)
-    expect(
-      Schema.is(ResetResult)({ ...committed, current: { ...previous, generation: 3 } })
-    ).toBe(false)
+    expect(Schema.is(ResetResult)({ ...committed, current: { ...previous, generation: 3 } })).toBe(false)
     expect(
       Schema.is(ResetResult)({
         ...committed,
@@ -130,9 +114,7 @@ describe("frozen playground boundaries", () => {
         const second = yield* ScenarioDefinitions
         expect(second).toBe(first)
         expect(first.ScenarioProducer.slots.execute.job).toEqual(first.ScenarioJob)
-        expect(first.ScenarioProducer.slots.execute.job.payload).toBe(
-          first.ScenarioJob.payload
-        )
+        expect(first.ScenarioProducer.slots.execute.job.payload).toBe(first.ScenarioJob.payload)
         return first
       }).pipe(Effect.provide(ScenarioDefinitionsLayer))
     )
@@ -143,13 +125,10 @@ describe("frozen playground boundaries", () => {
   })
   it("shares one definitions graph across dependent Layers and isolates fresh executions", () => {
     type Definitions = Context.Service.Shape<typeof ScenarioDefinitions>
-    class JobView extends Context.Service<JobView, Definitions["ScenarioJob"]>()(
-      "test/ScenarioJobView"
+    class JobView extends Context.Service<JobView, Definitions["ScenarioJob"]>()("test/ScenarioJobView") {}
+    class ProducerView extends Context.Service<ProducerView, Definitions["ScenarioProducer"]>()(
+      "test/ScenarioProducerView"
     ) {}
-    class ProducerView extends Context.Service<
-      ProducerView,
-      Definitions["ScenarioProducer"]
-    >()("test/ScenarioProducerView") {}
     const JobViewLayer = Layer.effect(
       JobView,
       Effect.map(ScenarioDefinitions, (definitions) => definitions.ScenarioJob)
@@ -171,13 +150,9 @@ describe("frozen playground boundaries", () => {
     expect(second.producer).not.toBe(first.producer)
   })
   it("supplies composable filtered reads and reconciliation-only notifications", async () => {
-    expect(
-      await run(Effect.flatMap(JobsRead, (read) => read.list(access, request)))
-    ).toEqual(Fixtures.page)
+    expect(await run(Effect.flatMap(JobsRead, (read) => read.list(access, request)))).toEqual(Fixtures.page)
     const filtered = await run(
-      Effect.flatMap(JobsRead, (read) =>
-        read.list(access, { ...request, filters: { state: "Dead" } })
-      )
+      Effect.flatMap(JobsRead, (read) => read.list(access, { ...request, filters: { state: "Dead" } }))
     )
     expect(filtered.items).toEqual([])
     const changes = await run(
@@ -194,14 +169,9 @@ describe("frozen playground boundaries", () => {
     await run(
       Effect.gen(function* () {
         const read = yield* JobsRead
-        for (const filters of [
-          { resolution: "Open" },
-          { needsAttention: true }
-        ] as const) {
+        for (const filters of [{ resolution: "Open" }, { needsAttention: true }] as const) {
           const query = { ...request, filters, limit: 1 }
-          expect((yield* read.list(access, query).pipe(Effect.flip)).code).toBe(
-            "invalid-request"
-          )
+          expect((yield* read.list(access, query).pipe(Effect.flip)).code).toBe("invalid-request")
           expect(yield* read.problems(access, query)).toEqual({
             ...Fixtures.page,
             items: [],
@@ -213,9 +183,7 @@ describe("frozen playground boundaries", () => {
           { ...request, cursor: Fixtures.detail.job.jobId },
           { ...request, filters: { state: "Completed" as const, unknown: true } }
         ]) {
-          expect((yield* read.problems(access, query).pipe(Effect.flip)).code).toBe(
-            "invalid-request"
-          )
+          expect((yield* read.problems(access, query).pipe(Effect.flip)).code).toBe("invalid-request")
         }
         expect(yield* read.list(access, { ...request, limit: 1 })).toEqual(Fixtures.page)
       })
@@ -257,17 +225,15 @@ describe("frozen playground boundaries", () => {
         for (const subread of [read.history, read.related]) {
           for (const [input, context, code] of [
             [{ ...query, jobId: missing }, access, "not-found"],
-            [
-              { ...query, sandbox: { ...query.sandbox, generation: 2 } },
-              access,
-              "stale-generation"
-            ],
+            [{ ...query, sandbox: { ...query.sandbox, generation: 2 } }, access, "stale-generation"],
             [query, { sandbox: { ...access.sandbox, expiresAt: 0 } }, "sandbox-expired"],
             [{ ...query, limit: 51 }, access, "invalid-request"],
             [{ ...query, cursor: query.jobId }, access, "invalid-request"]
           ] as const) {
-            const result: Effect.Effect<JobHistory | JobRelatedPage, PlaygroundError> =
-              subread(context, input)
+            const result: Effect.Effect<JobHistory | JobRelatedPage, PlaygroundError> = subread(
+              context,
+              input
+            )
             expect((yield* result.pipe(Effect.flip)).code).toBe(code)
           }
         }
@@ -281,11 +247,7 @@ describe("frozen playground boundaries", () => {
     })
     for (const [query, context, code] of [
       [foreign, access, "not-found"],
-      [
-        { ...request, sandbox: { ...request.sandbox, generation: 2 } },
-        access,
-        "stale-generation"
-      ],
+      [{ ...request, sandbox: { ...request.sandbox, generation: 2 } }, access, "stale-generation"],
       [request, { sandbox: { ...Fixtures.sandbox, expiresAt: 1 } }, "sandbox-expired"]
     ] as const) {
       const result = await run(

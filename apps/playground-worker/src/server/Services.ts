@@ -1,11 +1,7 @@
-import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
 import { Operators } from "@effect-jobs/playground-contracts/Operators"
+import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
+import { SandboxAuthority, JobsRead, Scenarios } from "@effect-jobs/playground-contracts/Services"
 import { Context, Effect, Layer } from "effect"
-import {
-  SandboxAuthority,
-  JobsRead,
-  Scenarios
-} from "@effect-jobs/playground-contracts/Services"
 
 export type ApplicationService = typeof SandboxAuthority.Service &
   typeof JobsRead.Service &

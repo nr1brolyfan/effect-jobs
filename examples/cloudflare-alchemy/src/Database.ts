@@ -1,9 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Config, Data, Effect, Redacted } from "effect"
 
-class DatabaseConfigurationError extends Data.TaggedError(
-  "DatabaseConfigurationError"
-)<{}> {}
+class DatabaseConfigurationError extends Data.TaggedError("DatabaseConfigurationError")<{}> {}
 
 // The resource is evaluated by Alchemy's local provider in dev. Qualification only
 // builds/types this declaration; it never runs a plan or provisions an account.

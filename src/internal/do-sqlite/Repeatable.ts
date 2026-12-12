@@ -34,9 +34,7 @@ const decodeSweep = Schema.decodeUnknownResult(
 const selectPage = (sql: Storage["sql"], now: number, limit: number) =>
   Result.gen(function* () {
     const [raw] = yield* attemptSql(() =>
-      sql
-        .exec("SELECT cutoff,next_at,key FROM jobRepeatSweep WHERE singleton=1")
-        .toArray()
+      sql.exec("SELECT cutoff,next_at,key FROM jobRepeatSweep WHERE singleton=1").toArray()
     )
     const cursor = raw ? yield* Result.mapError(decodeSweep(raw), Plan.corrupt) : null
     let cutoff = cursor ? Math.min(cursor.cutoff, now) : now
@@ -45,13 +43,7 @@ const selectPage = (sql: Storage["sql"], now: number, limit: number) =>
     let rows = cursor
       ? yield* attemptSql(() =>
           sql
-            .exec(
-              query + " AND (next_at,key) > (?,?)" + order,
-              cutoff,
-              cursor.next_at,
-              cursor.key,
-              limit
-            )
+            .exec(query + " AND (next_at,key) > (?,?)" + order, cutoff, cursor.next_at, cursor.key, limit)
             .toArray()
         )
       : []
@@ -95,16 +87,9 @@ export const makeRepeatable = (
             Result.gen(function* () {
               yield* checkOrdinaryLayout(sql)
               const [raw] = yield* attemptSql(() =>
-                sql
-                  .exec(
-                    "SELECT key,revision,next_at,definition FROM jobRepeats WHERE key=?",
-                    key
-                  )
-                  .toArray()
+                sql.exec("SELECT key,revision,next_at,definition FROM jobRepeats WHERE key=?", key).toArray()
               )
-              const row = raw
-                ? yield* Result.mapError(Plan.decodeRow(raw), Plan.corrupt)
-                : null
+              const row = raw ? yield* Result.mapError(Plan.decodeRow(raw), Plan.corrupt) : null
               const now = yield* storageTime(sql)
               const change = yield* decide(row, now)
               const publication = change.publication
@@ -132,11 +117,7 @@ export const makeRepeatable = (
                 const rows = yield* attemptSql(() =>
                   publication
                     ? sql
-                        .exec(
-                          "UPDATE jobRepeats SET next_at=? WHERE key=? RETURNING key",
-                          save.next_at,
-                          key
-                        )
+                        .exec("UPDATE jobRepeats SET next_at=? WHERE key=? RETURNING key", save.next_at, key)
                         .toArray()
                     : sql
                         .exec(

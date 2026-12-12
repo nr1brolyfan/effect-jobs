@@ -3,11 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { registerHooks } from "node:module"
 import { join } from "node:path"
 import { Effect } from "effect"
-import type {
-  SqlStorage,
-  Storage,
-  TransactionStorage
-} from "effect-jobs/DurableObjectSqlite"
+import type { SqlStorage, Storage, TransactionStorage } from "effect-jobs/DurableObjectSqlite"
 import type { JobStoreService } from "effect-jobs/JobStore"
 
 const sdk = join(import.meta.dirname, "node_modules/effect-jobs")
@@ -69,8 +65,10 @@ try {
     transactionSync: unexpected,
     sync: unexpected
   }
-  const store: JobStoreService<InstanceType<typeof sqlite.SqliteStoreUnavailable>> =
-    sqlite.makeStore(storage, 250)
+  const store: JobStoreService<InstanceType<typeof sqlite.SqliteStoreUnavailable>> = sqlite.makeStore(
+    storage,
+    250
+  )
   assert.equal(typeof store.claim, "function")
   assert(Effect.isEffect(sqlite.withTransaction(storage, 250, unexpected)))
 } finally {

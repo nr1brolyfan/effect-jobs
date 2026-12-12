@@ -14,9 +14,7 @@ export const run = Effect.gen(function* () {
   const { store, operationResponseBudgetMillis } = yield* JobStorage
   const queue = yield* Queue.make("storage-check")
   const job = yield* Job.make({ name: "check.deliver", payload: Schema.String })
-  const producer = yield* Producer.make("check.submit").pipe(
-    Producer.withSlot("deliver", job, { queue })
-  )
+  const producer = yield* Producer.make("check.submit").pipe(Producer.withSlot("deliver", job, { queue }))
   const catalog = { queue: queue.name, name: job.name, version: job.version }
   const request = () => ({
     queue: queue.name,
@@ -65,10 +63,7 @@ export const run = Effect.gen(function* () {
   const observed = yield* store.reconcileClaim(first.ownership.leaseToken)
   if (
     observed._tag !== "Owned" ||
-    !Schema.toEquivalence(Lifecycle.JobOwnership)(
-      observed.claim.ownership,
-      first.ownership
-    ) ||
+    !Schema.toEquivalence(Lifecycle.JobOwnership)(observed.claim.ownership, first.ownership) ||
     (yield* store.claim(request()))._tag !== "Empty"
   ) {
     return yield* failed("exclusive claim and original-token read")

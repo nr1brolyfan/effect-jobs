@@ -1,27 +1,20 @@
 /** Declares producer operations with typed contract, routing and default-policy bindings. */
 import { Data, DateTime, Effect, Pipeable, Schema } from "effect"
+import { prepareProjection } from "./internal/codec/ProtectedProjection.js"
+import type { IsUnion, SingleKey } from "./internal/DeclarationTypes.js"
+import { NonDurableEnqueue } from "./internal/EnqueueObservation.js"
+import { insertPreparing } from "./internal/JobTransaction.js"
+import { prepareFor, snapshotPolicy } from "./internal/PrepareJob.js"
+import { declaration } from "./internal/ProducerDeclaration.js"
 import type { JobDefinition } from "./Job.js"
-import type { JobQueue } from "./JobQueue.js"
-import { defaultPolicy, JobPolicy } from "./JobPolicy.js"
-import {
-  JobName,
-  JobVersion,
-  JobDeclarationError,
-  SlotName,
-  nameFormat,
-  QueueName
-} from "./JobIdentity.js"
 import type { EnqueueResult } from "./JobContract.js"
 import { JobEnqueue } from "./JobEnqueue.js"
 import type { JobPersistenceError } from "./JobEnqueue.js"
-import type { JobEnqueueError, JobsTransaction } from "./JobTransaction.js"
-import { prepareFor, snapshotPolicy } from "./internal/PrepareJob.js"
+import { JobName, JobVersion, JobDeclarationError, SlotName, nameFormat, QueueName } from "./JobIdentity.js"
+import { defaultPolicy, JobPolicy } from "./JobPolicy.js"
+import type { JobQueue } from "./JobQueue.js"
 import { observe } from "./JobTelemetry.js"
-import { declaration } from "./internal/ProducerDeclaration.js"
-import { insertPreparing } from "./internal/JobTransaction.js"
-import type { IsUnion, SingleKey } from "./internal/DeclarationTypes.js"
-import { NonDurableEnqueue } from "./internal/EnqueueObservation.js"
-import { prepareProjection } from "./internal/codec/ProtectedProjection.js"
+import type { JobEnqueueError, JobsTransaction } from "./JobTransaction.js"
 
 /** Exactly one route declaration; selectable queues have no implicit default. */
 export type Routing =
@@ -34,19 +27,13 @@ type ConcretePayload<P extends Schema.Top> = Schema.Top extends P
   ? never
   : IsUnion<P> extends false
     ? true extends IsUnion<P["Type"]>
-      ? Schema.Codec<
-          P["Type"],
-          P["Encoded"],
-          P["DecodingServices"],
-          P["EncodingServices"]
-        > extends P
+      ? Schema.Codec<P["Type"], P["Encoded"], P["DecodingServices"], P["EncodingServices"]> extends P
         ? never
         : unknown
       : unknown
     : never
 
-type ConcreteJob<J extends JobDefinition> =
-  IsUnion<J> extends false ? ConcretePayload<J["payload"]> : never
+type ConcreteJob<J extends JobDefinition> = IsUnion<J> extends false ? ConcretePayload<J["payload"]> : never
 
 type ConcreteRoute<Route extends Routing> = [Route] extends [{ readonly queue: JobQueue }]
   ? unknown
@@ -85,8 +72,7 @@ export type Input<D extends Bindings, K extends keyof D & string = keyof D & str
 }[K]
 
 /** Immutable operation declaration and typed production methods; no transaction ownership on joined enqueue. */
-export interface JobProducer<Operation extends string, D extends Bindings>
-  extends Pipeable.Pipeable {
+export interface JobProducer<Operation extends string, D extends Bindings> extends Pipeable.Pipeable {
   readonly operation: Operation
   readonly slots: D
   /** Joins the configured client's active transaction. Providing JobEnqueue alone
@@ -113,11 +99,7 @@ export interface JobProducer<Operation extends string, D extends Bindings>
   readonly enqueueInTransaction: <E, R, const K extends keyof D & string>(
     tx: JobsTransaction<E, R>,
     input: Input<D, K> & { readonly slot: K }
-  ) => Effect.Effect<
-    EnqueueResult,
-    E | JobEnqueueError,
-    R | D[K]["job"]["payload"]["EncodingServices"]
-  >
+  ) => Effect.Effect<EnqueueResult, E | JobEnqueueError, R | D[K]["job"]["payload"]["EncodingServices"]>
 }
 
 /** Invalid static slot configuration; diagnostics expose only declaration names. */
@@ -168,11 +150,7 @@ export const make = <const Operation extends string>(
  * matching-duplicate first-write-wins semantics are independent of assembly.
  */
 export const withSlot =
-  <
-    const Slot extends string,
-    const Job extends JobDefinition,
-    const Route extends Routing
-  >(
+  <const Slot extends string, const Job extends JobDefinition, const Route extends Routing>(
     slot: Slot & NoInfer<SingleKey<Slot>>,
     job: Job & NoInfer<ConcreteJob<Job>>,
     options: Route &
@@ -231,22 +209,15 @@ export const withSlot =
         ) {
           return yield* new InvalidProducerBinding({ slot, field: "queue" })
         }
-        const declaredDestinations =
-          "queues" in options ? options.queues : [options.queue]
+        const declaredDestinations = "queues" in options ? options.queues : [options.queue]
         if (!Array.isArray(declaredDestinations) || declaredDestinations.length === 0) {
           return yield* new InvalidProducerBinding({ slot, field: "queue" })
         }
         const configuredDestinations = Array.from(declaredDestinations)
-        if (
-          configuredDestinations.some(
-            (queue) => typeof queue !== "object" || queue === null
-          )
-        ) {
+        if (configuredDestinations.some((queue) => typeof queue !== "object" || queue === null)) {
           return yield* new InvalidProducerBinding({ slot, field: "queue" })
         }
-        const destinations = configuredDestinations.map((queue) =>
-          Object.freeze({ ...queue })
-        )
+        const destinations = configuredDestinations.map((queue) => Object.freeze({ ...queue }))
         if (
           destinations.some((queue) => !Schema.is(QueueName)(queue.name)) ||
           new Set(destinations.map((queue) => queue.name)).size !== destinations.length
@@ -254,9 +225,7 @@ export const withSlot =
           return yield* new InvalidProducerBinding({ slot, field: "queue" })
         }
         const route =
-          "queues" in options
-            ? { queues: Object.freeze(destinations) }
-            : { queue: destinations[0]! }
+          "queues" in options ? { queues: Object.freeze(destinations) } : { queue: destinations[0]! }
         const { policy: configured = defaultPolicy } = options
         const policy = snapshotPolicy(configured)
         if (!Schema.is(JobPolicy)(policy)) {
@@ -293,9 +262,7 @@ const assemble = <Operation extends string, D extends Bindings>(
       input: Input<D, K> & { readonly slot: K }
     ) {
       const enqueueService = yield* JobEnqueue
-      return yield* enqueueService
-        .enqueue(prepare(input))
-        .pipe(observe("enqueue", "provisional"))
+      return yield* enqueueService.enqueue(prepare(input)).pipe(observe("enqueue", "provisional"))
     }),
     enqueueStandalone: Effect.fnUntraced(function* <const K extends keyof D & string>(
       input: Input<D, K> & { readonly slot: K }

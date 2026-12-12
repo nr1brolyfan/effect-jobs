@@ -54,10 +54,7 @@ export default Cloudflare.Worker(
     return {
       fetch: Effect.gen(function* () {
         const request = yield* HttpServerRequest
-        if (
-          request.method !== "POST" ||
-          request.headers.authorization !== `Bearer ${token}`
-        ) {
+        if (request.method !== "POST" || request.headers.authorization !== `Bearer ${token}`) {
           return Response.empty({ status: 404 })
         }
         const input = JSON.stringify([

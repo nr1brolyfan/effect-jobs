@@ -45,12 +45,7 @@ for (const localPrivate of [false, true]) {
         checks++
       }
       if (!localPrivate) {
-        for (const path of [
-          "/api/sandbox/issue",
-          "/api/jobs/repair",
-          "/api/jobs/detail",
-          "/api/changes"
-        ]) {
+        for (const path of ["/api/sandbox/issue", "/api/jobs/repair", "/api/jobs/detail", "/api/changes"]) {
           const response = await local.mf.dispatchFetch(origin + path, {
             method: "POST",
             headers: { Origin: origin, "X-Local-Private": "true" }

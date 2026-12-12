@@ -24,10 +24,7 @@ const tracing = Effect.gen(function* () {
         if (!isOwned()) {
           return span.end(time, exit)
         }
-        span.attribute(
-          "playground.native.outcome",
-          Exit.isSuccess(exit) ? "success" : "unknown"
-        )
+        span.attribute("playground.native.outcome", Exit.isSuccess(exit) ? "success" : "unknown")
         span.end(time, Exit.void)
       },
       attribute(key, value) {
@@ -41,9 +38,7 @@ const tracing = Effect.gen(function* () {
     // The host can return a frozen span or implement its fields as getters.
     const wrapped = new Proxy(Object.create(span) as Tracer.Span, {
       get(_target, key) {
-        return Object.hasOwn(methods, key)
-          ? Reflect.get(methods, key)
-          : Reflect.get(span, key, span)
+        return Object.hasOwn(methods, key) ? Reflect.get(methods, key) : Reflect.get(span, key, span)
       }
     })
     underlying.set(wrapped, span)
@@ -54,11 +49,7 @@ const tracing = Effect.gen(function* () {
     context: host.context,
     span(options) {
       const span = start(options)
-      if (
-        transaction === undefined &&
-        options.kind === "internal" &&
-        options.name === "sql.transaction"
-      ) {
+      if (transaction === undefined && options.kind === "internal" && options.name === "sql.transaction") {
         transaction = protect(span, () => true)
         return transaction
       }
@@ -91,9 +82,7 @@ const tracing = Effect.gen(function* () {
         // This hook identifies the actual SQL span before compilation.
         // Caller spans can use the same name and kind as the driver.
         statements.add(span)
-        return transform === undefined
-          ? Effect.succeed(statement)
-          : transform(statement, sql, fiber, span)
+        return transform === undefined ? Effect.succeed(statement) : transform(statement, sql, fiber, span)
       }),
       Effect.withTracer(callback)
     )
@@ -123,9 +112,7 @@ export const withTransaction = <A, E, R>(
     return tracing
       .pipe(
         Effect.flatMap((trace) =>
-          client
-            .withTransaction(trace.statementsOnly(guarded))
-            .pipe(Effect.withTracer(trace.owner))
+          client.withTransaction(trace.statementsOnly(guarded)).pipe(Effect.withTracer(trace.owner))
         )
       )
       .pipe(
@@ -148,10 +135,7 @@ export const withTransaction = <A, E, R>(
             return Effect.failCause(cause)
           }
           return Effect.failCause(
-            Cause.fromReasons([
-              ...original.reasons,
-              ...cause.reasons.slice(original.reasons.length)
-            ])
+            Cause.fromReasons([...original.reasons, ...cause.reasons.slice(original.reasons.length)])
           )
         })
       )

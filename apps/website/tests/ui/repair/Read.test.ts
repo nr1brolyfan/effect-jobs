@@ -1,12 +1,11 @@
-import { describe, expect, it } from "vitest"
-import { Effect, Exit, Schema } from "effect"
 import { Cursor } from "@effect-jobs/playground-contracts/Jobs"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Effect, Exit, Schema } from "effect"
+import { describe, expect, it } from "vitest"
+import * as Definitions from "../../../../playground-worker/src/scenarios/Definitions.js"
 import * as Codec from "../../../../playground-worker/src/server/read/CursorCodec.js"
 import * as Read from "../../../../playground-worker/src/server/read/PostgreSqlRead.js"
 import * as Fixture from "../../../../playground-worker/tests/repairs/Fixtures.js"
-
-import * as Definitions from "../../../../playground-worker/src/scenarios/Definitions.js"
 import { definitions } from "../../../../playground-worker/tests/scenarios/Setup.js"
 
 const access = {
@@ -185,9 +184,9 @@ describe("scoped authenticated read positions", () => {
     expect(await Effect.runPromiseExit(service.problems(access, request))).toEqual(
       Exit.fail(new PlaygroundError({ code: "stale-generation" }))
     )
-    expect(
-      await Effect.runPromiseExit(service.problems(currentAccess, { ...request, cursor }))
-    ).toEqual(Exit.fail(new PlaygroundError({ code: "invalid-request" })))
+    expect(await Effect.runPromiseExit(service.problems(currentAccess, { ...request, cursor }))).toEqual(
+      Exit.fail(new PlaygroundError({ code: "invalid-request" }))
+    )
     expect(calls).toEqual([])
     const currentCursor = await Effect.runPromise(
       codec.encode({
@@ -219,15 +218,6 @@ describe("scoped authenticated read positions", () => {
     expect(page.filteredTotal).toBe(7)
     expect(page.stats.total).toBe(0)
     expect(page.attentionStats.needsAttention).toBe(7)
-    expect(calls[0]?.values).toEqual([
-      Fixture.ref.sandboxId,
-      1,
-      null,
-      null,
-      "Open",
-      true,
-      null,
-      26
-    ])
+    expect(calls[0]?.values).toEqual([Fixture.ref.sandboxId, 1, null, null, "Open", true, null, 26])
   })
 })

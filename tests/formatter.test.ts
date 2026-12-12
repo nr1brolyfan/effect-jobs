@@ -15,9 +15,12 @@ it("keeps Markdown policy explicit and runtime exclusions disjoint from tracked 
       mkdirSync(join(directory, name))
       writeFileSync(join(directory, name, "generated.ts"), invalid)
     }
-    const check = () => spawnSync(join(root, "node_modules/.bin/vp"), ["fmt", "--check", directory], {
-      cwd: root, encoding: "utf8", timeout: 10000
-    })
+    const check = () =>
+      spawnSync(join(root, "node_modules/.bin/vp"), ["fmt", "--check", directory], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 10000
+      })
     const source = join(directory, "source.ts")
     writeFileSync(source, "export const x = 1\n")
     const clean = check()

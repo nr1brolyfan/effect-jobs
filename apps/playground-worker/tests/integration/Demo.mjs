@@ -1,10 +1,10 @@
 // Finite integration gate; RunOwned.py supplies ONLY its disposable PostgreSQL resource.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { Pool } from "pg"
 import { chromium } from "@playwright/test"
-import { createLocal } from "./Local.ts"
+import { Pool } from "pg"
 import { migrations } from "../../../../.toolchain/integration/Migrations.mjs"
+import { createLocal } from "./Local.ts"
 
 const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
 const pool = new Pool({
@@ -42,9 +42,7 @@ try {
   })
   assert.equal(initial.capabilities.runScenario, false)
   assert.equal(initial.capabilities.resetSandbox, false)
-  const states = await pool.query(
-    `SELECT state,count(*)::int AS n FROM "${cfg.schema}".jobs GROUP BY state`
-  )
+  const states = await pool.query(`SELECT state,count(*)::int AS n FROM "${cfg.schema}".jobs GROUP BY state`)
   for (const state of ["Completed", "Dead", "Isolated", "RetryScheduled", "Pending"]) {
     assert(
       states.rows.some((row) => row.state === state && row.n >= 6),
@@ -93,16 +91,13 @@ try {
   await page.goto(local.origin + "/demo")
   await page.locator('.connection-status[data-connection="connected"]').waitFor()
   assert.equal(await page.locator(".job-list tr").count(), 5)
-  assert(
-    await page.getByRole("button", { name: "Create jobs", exact: true }).isDisabled()
-  )
+  assert(await page.getByRole("button", { name: "Create jobs", exact: true }).isDisabled())
   await until(
     async () =>
       (
-        await pool.query(
-          `SELECT retained_jobs FROM "${cfg.schema}".sandboxes WHERE sandbox_id=$1`,
-          [initial.ref.sandboxId]
-        )
+        await pool.query(`SELECT retained_jobs FROM "${cfg.schema}".sandboxes WHERE sandbox_id=$1`, [
+          initial.ref.sandboxId
+        ])
       ).rows[0].retained_jobs > 30
   )
   assert(signals > 0, "no live websocket signals")
@@ -139,9 +134,7 @@ try {
     assert(rows[0].n >= 30, "rotation exposed partial seed")
     return next.ref.sandboxId !== initial.ref.sandboxId
   })
-  await until(async () =>
-    (await page.locator(".sandbox-scope").textContent()).includes(next.ref.sandboxId)
-  )
+  await until(async () => (await page.locator(".sandbox-scope").textContent()).includes(next.ref.sandboxId))
   await page.locator('.connection-status[data-connection="connected"]').waitFor()
   assert.equal(await page.locator(".job-list tr").count(), 5)
   assert.deepEqual(errors, [])
@@ -149,28 +142,23 @@ try {
   await until(
     async () =>
       (
-        await pool.query(
-          `SELECT count(*)::int AS n FROM "${cfg.schema}".sandboxes WHERE sandbox_id=$1`,
-          [initial.ref.sandboxId]
-        )
+        await pool.query(`SELECT count(*)::int AS n FROM "${cfg.schema}".sandboxes WHERE sandbox_id=$1`, [
+          initial.ref.sandboxId
+        ])
       ).rows[0].n === 0,
     180000
   )
   assert.equal(
     (
-      await pool.query(
-        `SELECT count(*)::int AS n FROM "${cfg.schema}".sandboxes WHERE sandbox_id=$1`,
-        [privateId]
-      )
+      await pool.query(`SELECT count(*)::int AS n FROM "${cfg.schema}".sandboxes WHERE sandbox_id=$1`, [
+        privateId
+      ])
     ).rows[0].n,
     1
   )
   assert(
-    (
-      await pool.query(
-        `SELECT count(*)::int AS n FROM "${cfg.schema}".sandboxes WHERE demo_owned`
-      )
-    ).rows[0].n <= 2
+    (await pool.query(`SELECT count(*)::int AS n FROM "${cfg.schema}".sandboxes WHERE demo_owned`)).rows[0]
+      .n <= 2
   )
   console.log(
     JSON.stringify({

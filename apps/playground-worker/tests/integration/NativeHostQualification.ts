@@ -1,12 +1,12 @@
 import assert from "node:assert/strict"
 import { readFile, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
+import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
+import { Signal } from "@effect-jobs/playground-contracts/LiveProtocol"
+import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import { Schema } from "effect"
 import { Pool } from "pg"
 import WebSocket from "ws"
-import { Schema } from "effect"
-import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
-import { Signal } from "@effect-jobs/playground-contracts/LiveProtocol"
-import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
 
 const { createLocal, readQualificationConfiguration } = (await import(
   new URL("./Local.ts", import.meta.url).href
@@ -32,10 +32,7 @@ const firstSignal = (path: string, cookie?: string) =>
       headers: { Origin: local!.origin, ...(cookie ? { Cookie: cookie } : {}) }
     })
     sockets.push(socket)
-    const timeout = setTimeout(
-      () => reject(new Error("native socket readiness deadline")),
-      10000
-    )
+    const timeout = setTimeout(() => reject(new Error("native socket readiness deadline")), 10000)
     const finish = (value: unknown) => {
       clearTimeout(timeout)
       done(value)
@@ -76,21 +73,15 @@ try {
   assert(
     cookies.some(
       (value) =>
-        value.startsWith(names.credential + "=") &&
-        value.includes("HttpOnly") &&
-        !value.includes("Secure")
+        value.startsWith(names.credential + "=") && value.includes("HttpOnly") && !value.includes("Secure")
     )
   )
   assert(cookies.some((value) => value.startsWith(names.csrf + "=")))
   const cookie = cookies.map((value) => value.split(";")[0]).join("; ")
-  const signal = Schema.decodeUnknownSync(Signal)(
-    await firstSignal("/api/changes", cookie)
-  )
+  const signal = Schema.decodeUnknownSync(Signal)(await firstSignal("/api/changes", cookie))
   assert.equal(signal.kind, "ready")
   assert.deepEqual(signal.sandbox, sandbox.ref)
-  checks.push(
-    "production private HTTP admission and native socket ready preserve authority"
-  )
+  checks.push("production private HTTP admission and native socket ready preserve authority")
   for (const socket of sockets) {
     socket.close()
   }
@@ -155,8 +146,8 @@ try {
     await pool.end()
   }
   // Ensure the staged asset contract used actual build output, never source.
-  const pointer = JSON.parse(
-    await readFile("apps/playground-worker/dist/native.json", "utf8")
-  ) as { directory: string }
+  const pointer = JSON.parse(await readFile("apps/playground-worker/dist/native.json", "utf8")) as {
+    directory: string
+  }
   assert(pointer.directory.includes("native-build-"))
 }

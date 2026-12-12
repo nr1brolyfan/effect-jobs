@@ -43,8 +43,6 @@ export const EmailWorkerLayer = Layer.unwrap(
       )
     )
 
-    return JobWorker.layer(emailApi, { queues: [{ queue: EmailQueue }] }).pipe(
-      Layer.provide(EmailHandlers)
-    )
+    return JobWorker.layer(emailApi, { queues: [{ queue: EmailQueue }] }).pipe(Layer.provide(EmailHandlers))
   })
 )

@@ -32,9 +32,7 @@ const GatewayEmailsLayer = Layer.succeed(TransactionalEmails, {
   send: sendWithGateway
 })
 
-export const MailHandlers = ConfirmationHandlerLayer.pipe(
-  Layer.provide(GatewayEmailsLayer)
-)
+export const MailHandlers = ConfirmationHandlerLayer.pipe(Layer.provide(GatewayEmailsLayer))
 ```
 
 `GatewayAdapter` is your code: implement `TransactionalEmails.send` with your

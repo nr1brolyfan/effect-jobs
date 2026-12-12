@@ -1,22 +1,20 @@
-import type {} from "../modernization/BrowserObservations.js"
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
+import { createHash } from "node:crypto"
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import { createHash } from "node:crypto"
 import * as F from "../../../../packages/playground-contracts/dist/Fixtures.js"
+import type {} from "../modernization/BrowserObservations.js"
 // Browser FFI against the production bundle with controlled scoped HTTP/WS data.
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const { WebSocketServer } = (await import(
   new URL("../modernization/WebSocketFixture.ts", import.meta.url).href
 )) as typeof import("../modernization/WebSocketFixture.js")
 const baseline = process.argv.includes("--before")
 const output =
-  process.env.DECLUTTER_OUTPUT_DIRECTORY ??
-  `.toolchain/declutter/${baseline ? "before" : "after"}`
+  process.env.DECLUTTER_OUTPUT_DIRECTORY ?? `.toolchain/declutter/${baseline ? "before" : "after"}`
 const buildDirectory = process.env.DECLUTTER_BUILD_DIRECTORY ?? "apps/playground/dist"
 mkdirSync(output, { recursive: true })
 const script = readFileSync(resolve(buildDirectory, "Client.js"))
@@ -24,19 +22,9 @@ const css = readFileSync(resolve(buildDirectory, "Jobs.css"))
 const sandbox = {
   ...F.sandbox,
   expiresAt: Date.now() + 3600000,
-  capabilities: Object.fromEntries(
-    Object.keys(F.sandbox.capabilities).map((k) => [k, true])
-  )
+  capabilities: Object.fromEntries(Object.keys(F.sandbox.capabilities).map((k) => [k, true]))
 }
-const states = [
-  "Completed",
-  "Active",
-  "Pending",
-  "RetryScheduled",
-  "Dead",
-  "Isolated",
-  "Cancelled"
-]
+const states = ["Completed", "Active", "Pending", "RetryScheduled", "Dead", "Isolated", "Cancelled"]
 const jobs = Array.from({ length: 77 }, (_, n) => ({
   ...F.page.items[0],
   jobId: `synthetic-job-${String(n).padStart(3, "0")}`,
@@ -57,18 +45,12 @@ let delay = 0,
 const requests: Array<Record<string, string>> = [],
   errors: string[] = [],
   checks: string[] = [],
-  heights: Record<
-    number,
-    { height: number; tableY: number; overflow: boolean; headingHeight: number }
-  > = {},
+  heights: Record<number, { height: number; tableY: number; overflow: boolean; headingHeight: number }> = {},
   mobileTabs: Record<number, unknown> = {}
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost")
   if (url.pathname === "/Client.js" || url.pathname === "/Jobs.css") {
-    res.setHeader(
-      "Content-Type",
-      url.pathname.endsWith("js") ? "text/javascript" : "text/css"
-    )
+    res.setHeader("Content-Type", url.pathname.endsWith("js") ? "text/javascript" : "text/css")
     return res.end(url.pathname.endsWith("js") ? script : css)
   }
   if (url.pathname === "/jobs" || url.pathname.startsWith("/jobs/")) {
@@ -118,9 +100,7 @@ const server = createServer(async (req, res) => {
     }
     const failed = fail
     await new Promise((r) => setTimeout(r, delay))
-    return res
-      .writeHead(failed ? 503 : 200)
-      .end(JSON.stringify(failed ? { code: "unavailable" } : data))
+    return res.writeHead(failed ? 503 : 200).end(JSON.stringify(failed ? { code: "unavailable" } : data))
   }
   if (url.pathname === "/api/jobs/detail") {
     return res.end(
@@ -158,10 +138,7 @@ try {
   const origin = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`
   await page.goto(`${origin}/jobs`)
   await expect(page.locator(".job-list tr")).toHaveCount(20)
-  await expect(page.locator(".connection-status")).toHaveAttribute(
-    "data-connection",
-    "connected"
-  )
+  await expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "connected")
   for (const width of [1440, 1024, 390]) {
     await page.setViewportSize({ width, height: 1000 })
     await page.locator(".state-tabs").scrollIntoViewIfNeeded()
@@ -169,11 +146,9 @@ try {
     await page.locator(".state-tabs").screenshot({ path: `${output}/${width}-tabs.png` })
     heights[width] = await page.evaluate(() => ({
       height: document.documentElement.scrollHeight,
-      tableY:
-        document.querySelector(".jobs-table")!.getBoundingClientRect().top + scrollY,
+      tableY: document.querySelector(".jobs-table")!.getBoundingClientRect().top + scrollY,
       overflow: document.documentElement.scrollWidth > innerWidth,
-      headingHeight: document.querySelector(".panel-heading")!.getBoundingClientRect()
-        .height
+      headingHeight: document.querySelector(".panel-heading")!.getBoundingClientRect().height
     }))
   }
   if (!baseline) {
@@ -189,9 +164,7 @@ try {
     const select = async (s: string) => {
       await page
         .getByRole("tab", {
-          name: new RegExp(
-            `^${s === "RetryScheduled" ? "Retry scheduled" : s === "all" ? "All jobs" : s}\\b`
-          )
+          name: new RegExp(`^${s === "RetryScheduled" ? "Retry scheduled" : s === "all" ? "All jobs" : s}\\b`)
         })
         .click()
       await expect(result).toHaveText(s === "all" ? "77 results" : "11 results")
@@ -214,9 +187,7 @@ try {
       clientWidth: el.clientWidth,
       scrollWidth: el.scrollWidth,
       height: el.getBoundingClientRect().height,
-      tops: [...el.querySelectorAll('[role="tab"]')].map(
-        (tab) => tab.getBoundingClientRect().top
-      )
+      tops: [...el.querySelectorAll('[role="tab"]')].map((tab) => tab.getBoundingClientRect().top)
     }))
     console.log(JSON.stringify({ mobileGeometry: geometry }))
     assert.equal(geometry.tops.length, 8)
@@ -225,10 +196,7 @@ try {
       "all eight mobile tabs must occupy one row"
     )
     assert.equal(geometry.wrap, "nowrap")
-    assert(
-      geometry.scrollWidth > geometry.clientWidth,
-      "mobile tabs must overflow horizontally"
-    )
+    assert(geometry.scrollWidth > geometry.clientWidth, "mobile tabs must overflow horizontally")
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await select("all")
     const all = page.getByRole("tab", { name: /^All jobs/ })
@@ -264,9 +232,7 @@ try {
     const cancelledUrl = page.url()
     await page.keyboard.press("Home")
     await expect(all).toBeFocused()
-    await expect
-      .poll(() => list.evaluate((el) => el.scrollLeft))
-      .toBeLessThan(end.scrollLeft)
+    await expect.poll(() => list.evaluate((el) => el.scrollLeft)).toBeLessThan(end.scrollLeft)
     assert.equal(requests.length, priorHome)
     assert.equal(page.url(), cancelledUrl)
     await expect(cancelled).toHaveAttribute("aria-selected", "true")
@@ -282,9 +248,7 @@ try {
     })
     await select("Isolated")
     await select("all")
-    await expect(page.locator(".filter-bar, form[aria-label='Job filters']")).toHaveCount(
-      0
-    )
+    await expect(page.locator(".filter-bar, form[aria-label='Job filters']")).toHaveCount(0)
     for (const label of [
       "Kind (exact)",
       "Search job ID on this page",
@@ -292,16 +256,11 @@ try {
     ]) {
       await expect(page.getByLabel(label, { exact: true })).toHaveCount(0)
     }
-    await expect(
-      page.getByRole("button", { name: "Apply filters", exact: true })
-    ).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Apply filters", exact: true })).toHaveCount(0)
     // Legacy links cannot silently constrain rows. Preserve the state tab parameter.
     await page.goto(`${origin}/jobs?state=Dead&name=unknown.kind&due=true`)
     await expect(result).toHaveText("11 results")
-    await expect(page.getByRole("tab", { name: /^Dead/ })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
+    await expect(page.getByRole("tab", { name: /^Dead/ })).toHaveAttribute("aria-selected", "true")
     assert.equal(new URL(page.url()).searchParams.get("name"), null)
     assert.equal(new URL(page.url()).searchParams.get("due"), null)
     assert.equal(new URL(page.url()).searchParams.get("state"), "Dead")
@@ -356,9 +315,7 @@ try {
         })
       ).every((t) => t === "77 results")
     )
-    assert(
-      await page.evaluate(() => window.table === document.querySelector(".jobs-table"))
-    )
+    assert(await page.evaluate(() => window.table === document.querySelector(".jobs-table")))
     await expect(page.getByLabel("Rows per page", { exact: true })).toBeFocused()
     jobs.pop()
     signal("invalidate")
@@ -395,10 +352,7 @@ try {
           return {
             popupHit: popup.contains(document.elementFromPoint(x, y)),
             overlapsDrawer:
-              x >= ownerBounds.left &&
-              x < ownerBounds.right &&
-              y >= ownerBounds.top &&
-              y < ownerBounds.bottom
+              x >= ownerBounds.left && x < ownerBounds.right && y >= ownerBounds.top && y < ownerBounds.bottom
           }
         }, drawerElement)),
         selectedWidth
@@ -412,19 +366,12 @@ try {
       "timestamp popup wins hit testing over the open drawer; drawer selection keeps the desktop list width"
     )
     await page.getByRole("button", { name: "Open full details", exact: true }).click()
-    await expect(
-      page.getByRole("heading", { name: "Job details", exact: true })
-    ).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
     await page.goBack()
     await expect(result).toHaveText("11 results")
-    await expect(page.getByRole("tab", { name: /^Dead/ })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
+    await expect(page.getByRole("tab", { name: /^Dead/ })).toHaveAttribute("aria-selected", "true")
     assert.equal(new URL(page.url()).searchParams.get("state"), "Dead")
-    if (
-      await page.getByRole("button", { name: "Close job details", exact: true }).count()
-    ) {
+    if (await page.getByRole("button", { name: "Close job details", exact: true }).count()) {
       await page.getByRole("button", { name: "Close job details", exact: true }).click()
     }
     await page.getByRole("tab", { name: /^All jobs/ }).click()
@@ -446,22 +393,15 @@ try {
     const savedScroll = await page.evaluate(() => scrollY)
     assert(savedScroll > 0)
     await page.getByRole("button", { name: "Open full details", exact: true }).click()
-    await expect(
-      page.getByRole("heading", { name: "Job details", exact: true })
-    ).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
     await page.goBack()
-    await expect(page.getByRole("tab", { name: /^All jobs/ })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
+    await expect(page.getByRole("tab", { name: /^All jobs/ })).toHaveAttribute("aria-selected", "true")
     await expect(result).toHaveText("76 results")
     await expect(opener).toBeFocused()
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(savedScroll)
     await expect.poll(() => requests.at(-1)?.cursor).toBe("20")
     await page.goForward()
-    await expect(
-      page.getByRole("heading", { name: "Job details", exact: true })
-    ).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
     await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
     await expect(opener).toBeFocused()
     assert.equal(new URL(page.url()).searchParams.get("view"), "jobs")
@@ -472,9 +412,7 @@ try {
     await expect.poll(() => requests.at(-1)?.cursor).toBe(undefined)
     await page.getByRole("button", { name: "Create jobs", exact: true }).click()
     await expect(page.getByLabel("Fake provider behavior", { exact: true })).toBeFocused()
-    await expect(
-      page.getByRole("button", { name: "Run scenario", exact: true })
-    ).toBeEnabled()
+    await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeEnabled()
     let confirmation = ""
     page.once("dialog", async (d) => {
       confirmation = d.message()
@@ -503,9 +441,7 @@ try {
           .slice(beforeReload)
           .every(
             (query) =>
-              query.path === "/api/jobs/problems" &&
-              query[key] === value &&
-              query.cursor === undefined
+              query.path === "/api/jobs/problems" && query[key] === value && query.cursor === undefined
           )
       )
     }

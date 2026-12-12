@@ -27,20 +27,14 @@ try {
       encoding: "utf8",
       env: process.env
     })
-    assert.equal(
-      result.status,
-      0,
-      `${script} failed: ${(result.stdout ?? "") + (result.stderr ?? "")}`
-    )
+    assert.equal(result.status, 0, `${script} failed: ${(result.stdout ?? "") + (result.stderr ?? "")}`)
     console.log(result.stdout)
   }
   assert.equal(
     (
-      await admin.query(
-        "SELECT issued FROM alchemy_example.invoices WHERE invoice_id='invoice-reject'",
-        [],
-        { mode: "object" }
-      )
+      await admin.query("SELECT issued FROM alchemy_example.invoices WHERE invoice_id='invoice-reject'", [], {
+        mode: "object"
+      })
     ).rows[0].issued,
     false
   )
@@ -76,9 +70,7 @@ try {
     ).rows[0].n,
     0
   )
-  console.log(
-    "real PG domain/receipt/job atomic result and zero surviving invocation SQL sessions PASS"
-  )
+  console.log("real PG domain/receipt/job atomic result and zero surviving invocation SQL sessions PASS")
 } finally {
   await admin.query("DROP SCHEMA alchemy_example CASCADE")
   await admin.end()

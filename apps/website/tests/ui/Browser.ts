@@ -1,18 +1,17 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { copyFile, readFile, mkdir, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import { execFileSync } from "node:child_process"
 import type { Locator } from "@playwright/test"
 import type {} from "./BrowserEntry.js"
-import { createHash } from "node:crypto"
 
 // Use the pinned local worker Playwright toolchain.
 const require = createRequire(
   resolve(process.env.UI_PLAYWRIGHT_PACKAGE ?? "apps/playground-worker/package.json")
 )
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(".toolchain/ui-browser")
 await mkdir(output, { recursive: true })
 await rm(resolve(output, "receipt.json"), { force: true })
@@ -69,9 +68,7 @@ const server = await serve(async (req, res) => {
     path.startsWith("/_astro/") ||
     path.startsWith("/_assets/")
   ) {
-    const asset = canonicalAssets(
-      new Request(new URL(req.url ?? "/", "http://localhost"))
-    )
+    const asset = canonicalAssets(new Request(new URL(req.url ?? "/", "http://localhost")))
     res.writeHead(asset.status, Object.fromEntries(asset.headers))
     res.end(Buffer.from(await asset.arrayBuffer()))
   } else if (["/jobs", "/demo", "/commands", "/fixture", "/poll"].includes(path)) {
@@ -95,9 +92,7 @@ const focusableChartNodes: unknown[] = []
 {
   const browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH === undefined
-      ? {}
-      : { executablePath: process.env.UI_CHROMIUM_PATH })
+    ...(process.env.UI_CHROMIUM_PATH === undefined ? {} : { executablePath: process.env.UI_CHROMIUM_PATH })
   })
   scope.defer(() => browser.close())
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
@@ -109,10 +104,7 @@ const focusableChartNodes: unknown[] = []
   const text = async (locator: Locator, expected: string) => {
     await locator.filter({ hasText: expected }).first().waitFor({ timeout: 10_000 })
     await page.evaluate(
-      () =>
-        new Promise<void>((done) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => done()))
-        )
+      () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
     )
   }
   const status = () => page.locator(".connection-status")
@@ -120,10 +112,7 @@ const focusableChartNodes: unknown[] = []
   const read = async () => {
     await page.evaluate(() => window.jobsBrowserTest.reconcile())
     await page.evaluate(
-      () =>
-        new Promise<void>((done) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => done()))
-        )
+      () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
     )
   }
   const accessibility = async () => {
@@ -155,18 +144,12 @@ const focusableChartNodes: unknown[] = []
   await page.goto(`${url}/jobs`)
   await text(status(), "connected")
   await expect(rows()).toHaveCount(20)
-  assert.equal(
-    await page.getByRole("heading", { name: "Background Jobs", exact: true }).count(),
-    1
-  )
+  assert.equal(await page.getByRole("heading", { name: "Background Jobs", exact: true }).count(), 1)
   assert.equal(await page.getByRole("table", { name: "Background jobs" }).count(), 1)
   assert.equal(await page.locator(".stat-card").count(), 4)
   assert.equal(await page.locator(".stat-value").first().textContent(), "43")
   assert.equal(
-    await page
-      .getByRole("region", { name: "Job distribution" })
-      .locator("svg.recharts-surface")
-      .count(),
+    await page.getByRole("region", { name: "Job distribution" }).locator("svg.recharts-surface").count(),
     1
   )
   assert.equal(
@@ -177,48 +160,29 @@ const focusableChartNodes: unknown[] = []
       .count(),
     0
   )
-  assert.equal(
-    await page.locator('.sidebar-item[aria-current="page"]').innerText(),
-    "Background Jobs"
-  )
+  assert.equal(await page.locator('.sidebar-item[aria-current="page"]').innerText(), "Background Jobs")
   assert.equal(await page.locator(".sidebar-item:disabled").count(), 4)
   await page.screenshot({
     path: resolve(output, "dashboard-desktop.png"),
     fullPage: true
   })
-  checks.push(
-    "dark workspace shell, jobs-only navigation, global statistics/chart and semantic jobs table"
-  )
+  checks.push("dark workspace shell, jobs-only navigation, global statistics/chart and semantic jobs table")
   assert(await page.getByRole("button", { name: "Create jobs", exact: true }).isEnabled())
   await page.locator(".scenario-panel summary").click()
-  assert.equal(
-    await page.getByRole("button", { name: "Run scenario", exact: true }).isDisabled(),
-    true
-  )
-  assert.equal(
-    await page
-      .getByRole("button", { name: "Reset my sandbox", exact: true })
-      .isDisabled(),
-    true
-  )
+  assert.equal(await page.getByRole("button", { name: "Run scenario", exact: true }).isDisabled(), true)
+  assert.equal(await page.getByRole("button", { name: "Reset my sandbox", exact: true }).isDisabled(), true)
   await page.getByRole("button", { name: "demo-job-02", exact: true }).click()
   await text(page.getByRole("dialog"), "Active")
   assert.equal(
-    await page.evaluate(
-      () => window.jobsBrowserTest.snapshot().detail?.observation?.outcome
-    ),
+    await page.evaluate(() => window.jobsBrowserTest.snapshot().detail?.observation?.outcome),
     "unknown"
   )
   assert.equal(await page.getByRole("button", { name: /Cancel/ }).count(), 0)
-  await expect(
-    page.getByLabel("Payload unavailable: not stored.", { exact: true })
-  ).toBeVisible()
+  await expect(page.getByLabel("Payload unavailable: not stored.", { exact: true })).toBeVisible()
   await expect(page.getByLabel("Encoded payload", { exact: true })).toHaveCount(0)
   await expect(page.getByLabel("Readable payload", { exact: true })).toHaveCount(0)
   await page.getByRole("button", { name: "Close job details", exact: true }).click()
-  checks.push(
-    "own sandbox, mock source, disabled commands, unknown observation and private detail allowlist"
-  )
+  checks.push("own sandbox, mock source, disabled commands, unknown observation and private detail allowlist")
 
   await page.getByRole("button", { name: "Next page", exact: true }).click()
   await expect(page.getByRole("button", { name: "Page 2", exact: true })).toHaveAttribute(
@@ -226,22 +190,13 @@ const focusableChartNodes: unknown[] = []
     "page"
   )
   await text(status(), "connected")
-  assert.equal(
-    await rows().first().locator("button[data-job-id]").innerText(),
-    "demo-job-21"
-  )
+  assert.equal(await rows().first().locator("button[data-job-id]").innerText(), "demo-job-21")
   const cursor = await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor)
   await page.evaluate(() => window.jobsBrowserTest.update())
   await read()
   assert.match(await rows().first().innerText(), /Completed/)
-  assert.equal(
-    await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor),
-    cursor
-  )
-  assert.equal(
-    await page.evaluate(() => window.jobsBrowserTest.snapshot().selected),
-    undefined
-  )
+  assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor), cursor)
+  assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().selected), undefined)
   checks.push(
     "page 2 lifecycle update replaces metadata and retains opaque cursor after explicit detail close"
   )
@@ -249,10 +204,7 @@ const focusableChartNodes: unknown[] = []
   await page.evaluate(() => window.jobsBrowserTest.mode("invalid-cursor"))
   await read()
   await text(status(), "stale · invalid-request")
-  assert.equal(
-    await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor),
-    cursor
-  )
+  assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor), cursor)
   await page.evaluate(() => window.jobsBrowserTest.mode("normal"))
   await page.getByRole("button", { name: "First page", exact: true }).click()
   await text(status(), "connected")
@@ -268,10 +220,7 @@ const focusableChartNodes: unknown[] = []
   await page.evaluate(() => window.jobsBrowserTest.mode("normal"))
   await page.evaluate(() => window.dispatchEvent(new Event("online")))
   await text(status(), "connected")
-  await expect(page.getByRole("tab", { name: /^Dead/ })).toHaveAttribute(
-    "aria-selected",
-    "true"
-  )
+  await expect(page.getByRole("tab", { name: /^Dead/ })).toHaveAttribute("aria-selected", "true")
   await page.getByRole("button", { name: "Refresh reads", exact: true }).focus()
   await page.keyboard.press("Enter")
   await text(status(), "connected")
@@ -281,29 +230,19 @@ const focusableChartNodes: unknown[] = []
       .evaluate((node) => node === document.activeElement),
     true
   )
-  checks.push(
-    "stale-data retention, online reconnect and keyboard activation/focus stability"
-  )
+  checks.push("stale-data retention, online reconnect and keyboard activation/focus stability")
   await accessibility()
   await checkChart()
   await page.screenshot({ path: resolve(output, "desktop.png"), fullPage: true })
 
   await page.setViewportSize({ width: 390, height: 844 })
-  assert.equal(
-    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-    true
-  )
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
   await page.getByRole("tab", { name: /^All jobs/ }).click()
   await text(status(), "connected")
   await page.getByRole("button", { name: "demo-job-01", exact: true }).focus()
   await page.keyboard.press("Enter")
   await text(page.getByRole("dialog"), "Quick job details")
-  assert.equal(
-    await page
-      .getByRole("dialog")
-      .evaluate((node) => node.contains(document.activeElement)),
-    true
-  )
+  assert.equal(await page.getByRole("dialog").evaluate((node) => node.contains(document.activeElement)), true)
   await accessibility()
   await checkChart()
   await page.screenshot({ path: resolve(output, "mobile.png"), fullPage: true })
@@ -312,10 +251,7 @@ const focusableChartNodes: unknown[] = []
   await read()
   await text(page.locator("main"), "generation 2")
   await expect(rows()).toHaveCount(0)
-  assert.equal(
-    await page.evaluate(() => window.jobsBrowserTest.snapshot().selected),
-    undefined
-  )
+  assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().selected), undefined)
   checks.push("external reset revokes old data and selection with generation explanation")
 
   await page.goto(`${url}/jobs?commands=1`)
@@ -324,32 +260,14 @@ const focusableChartNodes: unknown[] = []
   await page.getByLabel("Fake provider behavior").selectOption("unknown-outcome")
   await page.getByLabel("Jobs (1–10)").fill("2")
   await page.getByRole("button", { name: "Run scenario", exact: true }).click()
-  await text(
-    page.getByRole("region", { name: "Scenario launcher" }),
-    "Outcome unknown. Do not replay"
-  )
-  assert.equal(
-    await page.getByRole("button", { name: "Run scenario", exact: true }).isDisabled(),
-    true
-  )
-  assert.equal(
-    await page
-      .getByRole("button", { name: "Reset my sandbox", exact: true })
-      .isDisabled(),
-    true
-  )
-  await page
-    .getByRole("button", { name: "Check exact request receipt", exact: true })
-    .click()
-  await text(
-    page.getByRole("region", { name: "Scenario launcher" }),
-    "Absence does not authorize replay"
-  )
+  await text(page.getByRole("region", { name: "Scenario launcher" }), "Outcome unknown. Do not replay")
+  assert.equal(await page.getByRole("button", { name: "Run scenario", exact: true }).isDisabled(), true)
+  assert.equal(await page.getByRole("button", { name: "Reset my sandbox", exact: true }).isDisabled(), true)
+  await page.getByRole("button", { name: "Check exact request receipt", exact: true }).click()
+  await text(page.getByRole("region", { name: "Scenario launcher" }), "Absence does not authorize replay")
   assert.equal(await page.evaluate(() => window.jobsBrowserTest.runs()), 1)
   await page.screenshot({ path: resolve(output, "unknown-outcome.png"), fullPage: true })
-  checks.push(
-    "scripted command outcome unknown locks writes; exact receipt absence never replays"
-  )
+  checks.push("scripted command outcome unknown locks writes; exact receipt absence never replays")
   await page.goto(`${url}/jobs?commands=1`)
   await text(status(), "connected")
   await page.getByRole("button", { name: "Create jobs", exact: true }).click()
@@ -357,18 +275,14 @@ const focusableChartNodes: unknown[] = []
   await page.getByRole("button", { name: "Reset my sandbox", exact: true }).click()
   await text(page.locator("main"), "generation 2")
   await expect(rows()).toHaveCount(0)
-  checks.push(
-    "confirmed own-sandbox reset hides previous generation without claiming cancellation"
-  )
+  checks.push("confirmed own-sandbox reset hides previous generation without claiming cancellation")
   await page.goto(`${url}/jobs?poll=1`)
   await text(status(), "connected")
   const initialReads = await page.evaluate(() => window.jobsBrowserTest.requests().length)
   assert(initialReads > 0)
-  await page.waitForFunction(
-    (initial) => window.jobsBrowserTest.requests().length > initial,
-    initialReads,
-    { timeout: 8_000 }
-  )
+  await page.waitForFunction((initial) => window.jobsBrowserTest.requests().length > initial, initialReads, {
+    timeout: 8_000
+  })
   await page.evaluate(() => window.jobsBrowserTest.dispose())
   assert.equal(await page.locator("main").innerText(), "")
   const disposed = await page.evaluate(() => ({
@@ -399,16 +313,11 @@ const focusableChartNodes: unknown[] = []
   await expect(rows()).toHaveCount(13)
   assert(await page.getByRole("button", { name: "Create jobs", exact: true }).isEnabled())
   await page.locator(".scenario-panel summary").click()
-  assert.equal(
-    await page.getByRole("button", { name: "Run scenario", exact: true }).isDisabled(),
-    true
-  )
+  assert.equal(await page.getByRole("button", { name: "Run scenario", exact: true }).isDisabled(), true)
   checks.push("standalone development fixture entry loads without browser errors")
   await page.goto(`${url}/docs/jobs`)
   await page.waitForURL("**/docs/playground")
-  await page
-    .getByRole("heading", { name: "Run the jobs playground locally", exact: true })
-    .waitFor()
+  await page.getByRole("heading", { name: "Run the jobs playground locally", exact: true }).waitFor()
   // Expressive Code initializes overflowing scrollers after its resize/idle pass.
   // Observe the served component, then test keyboard behavior before the audit.
   const guideCode = page.locator('pre[data-language="sh"]')
@@ -423,15 +332,10 @@ const focusableChartNodes: unknown[] = []
   }
   assert.equal(reachedGuideCode, true)
   assert(await guideCode.evaluate((node) => node.matches(":focus-visible")))
-  assert.equal(
-    await guideCode.evaluate((node) => getComputedStyle(node).outlineStyle),
-    "solid"
-  )
+  assert.equal(await guideCode.evaluate((node) => getComputedStyle(node).outlineStyle), "solid")
   const scrollBefore = await guideCode.evaluate((node) => node.scrollLeft)
   await page.keyboard.press("ArrowRight")
-  await expect
-    .poll(() => guideCode.evaluate((node) => node.scrollLeft))
-    .toBeGreaterThan(scrollBefore)
+  await expect.poll(() => guideCode.evaluate((node) => node.scrollLeft)).toBeGreaterThan(scrollBefore)
   checks.push("official guide scroller readiness, real Tab focus and Arrow scrolling")
   await accessibility()
   checks.push(
@@ -446,9 +350,7 @@ const focusableChartNodes: unknown[] = []
   await page.goto(`${url}/demo`)
   await page.waitForURL("**/demo")
   await text(status(), "connected")
-  checks.push(
-    "canonical guide alias, receipts anchor, local-only guidance, local demo and WCAG checks"
-  )
+  checks.push("canonical guide alias, receipts anchor, local-only guidance, local demo and WCAG checks")
   const hashes = Object.fromEntries(
     Object.entries({
       ...scripts,
@@ -459,17 +361,12 @@ const focusableChartNodes: unknown[] = []
         await canonicalAssets(new Request("http://localhost/docs/jobs")).arrayBuffer()
       ),
       "/docs/playground": Buffer.from(
-        await canonicalAssets(
-          new Request("http://localhost/docs/playground")
-        ).arrayBuffer()
+        await canonicalAssets(new Request("http://localhost/docs/playground")).arrayBuffer()
       )
     }).map(([path, bytes]) => [path, createHash("sha256").update(bytes).digest("hex")])
   )
   const receipt = {
-    result:
-      accessibilityFailures.length || focusableChartNodes.length || errors.length
-        ? "FAIL"
-        : "PASS",
+    result: accessibilityFailures.length || focusableChartNodes.length || errors.length ? "FAIL" : "PASS",
     accessibilityFailures,
     errors,
     focusableChartNodes,
@@ -478,9 +375,7 @@ const focusableChartNodes: unknown[] = []
       encoding: "utf8"
     }).trim(),
     trackedDiffSha256: createHash("sha256")
-      .update(
-        execFileSync("git", ["diff", "--binary", "HEAD"], { maxBuffer: 8 * 1024 * 1024 })
-      )
+      .update(execFileSync("git", ["diff", "--binary", "HEAD"], { maxBuffer: 8 * 1024 * 1024 }))
       .digest("hex"),
     source: "local Chromium / UI fixtures only",
     browser: browser.version(),
@@ -490,10 +385,7 @@ const focusableChartNodes: unknown[] = []
     hashes
   }
   await scope.disposeAsync()
-  await writeFile(
-    resolve(output, "receipt.json"),
-    JSON.stringify(receipt, null, 2) + "\n"
-  )
+  await writeFile(resolve(output, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
   console.log(JSON.stringify(receipt, null, 2))
   assert.deepEqual(errors, [])
   assert.deepEqual(accessibilityFailures, [])

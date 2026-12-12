@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import * as Job from "effect-jobs/Job"
-import * as JobQueue from "effect-jobs/JobQueue"
 import * as JobProducer from "effect-jobs/JobProducer"
+import * as JobQueue from "effect-jobs/JobQueue"
 import { SandboxRef } from "./Sandbox.js"
 import { ScenarioId } from "./Scenarios.js"
 
@@ -28,7 +28,4 @@ export class ScenarioDefinitions extends Context.Service<
   Effect.Success<typeof ScenarioDefinitionsProgram>
 >()("@effect-jobs/playground-contracts/ScenarioDefinitions") {}
 
-export const ScenarioDefinitionsLayer = Layer.effect(
-  ScenarioDefinitions,
-  ScenarioDefinitionsProgram
-)
+export const ScenarioDefinitionsLayer = Layer.effect(ScenarioDefinitions, ScenarioDefinitionsProgram)

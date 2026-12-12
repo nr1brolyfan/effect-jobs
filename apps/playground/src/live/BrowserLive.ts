@@ -1,13 +1,9 @@
-import { Clock, Deferred, Effect, Exit, Queue, References, Schema, Scope } from "effect"
-import type { Fiber } from "effect"
+import { Signal, liveLimits, sameSandbox } from "@effect-jobs/playground-contracts/LiveProtocol"
 import { limits } from "@effect-jobs/playground-contracts/Sandbox"
 import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import type { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import {
-  Signal,
-  liveLimits,
-  sameSandbox
-} from "@effect-jobs/playground-contracts/LiveProtocol"
+import { Clock, Deferred, Effect, Exit, Queue, References, Schema, Scope } from "effect"
+import type { Fiber } from "effect"
 
 export interface BrowserOptions<A> {
   readonly sandbox: SandboxView
@@ -106,9 +102,7 @@ export const scoped = <A>(options: BrowserOptions<A>) =>
               return
             }
             const captured = revision
-            yield* Effect.suspend(() =>
-              options.snapshot(() => active && captured === revision)
-            ).pipe(
+            yield* Effect.suspend(() => options.snapshot(() => active && captured === revision)).pipe(
               Effect.timeout("4 seconds"),
               Effect.match({
                 onFailure: (error) => {
@@ -117,8 +111,7 @@ export const scoped = <A>(options: BrowserOptions<A>) =>
                   }
                   if (
                     "code" in error &&
-                    (error.code === "sandbox-expired" ||
-                      error.code === "stale-generation")
+                    (error.code === "sandbox-expired" || error.code === "stale-generation")
                   ) {
                     expire()
                   } else {
@@ -180,8 +173,7 @@ export const scoped = <A>(options: BrowserOptions<A>) =>
             options.connection?.("reconnecting")
             const socket = yield* Effect.acquireRelease(
               Effect.try({
-                try: () =>
-                  (options.connect ?? ((url) => new WebSocket(url)))(options.url),
+                try: () => (options.connect ?? ((url) => new WebSocket(url)))(options.url),
                 catch: (): SocketFailure => ({
                   phase: "admission",
                   reason: "constructor"
@@ -205,10 +197,7 @@ export const scoped = <A>(options: BrowserOptions<A>) =>
                 return
               }
               try {
-                if (
-                  typeof event.data !== "string" ||
-                  event.data.length > liveLimits.messageBytes
-                ) {
+                if (typeof event.data !== "string" || event.data.length > liveLimits.messageBytes) {
                   finish("invalid-signal")
                   return
                 }
@@ -272,9 +261,7 @@ export const scoped = <A>(options: BrowserOptions<A>) =>
         yield* Effect.forkScoped(sockets, { startImmediately: true })
         yield* Effect.forkScoped(periodic)
         yield* Effect.forkScoped(
-          Effect.sleep(options.sandbox.expiresAt - now).pipe(
-            Effect.andThen(Effect.sync(expire))
-          )
+          Effect.sleep(options.sandbox.expiresAt - now).pipe(Effect.andThen(Effect.sync(expire)))
         )
         request(true)
         return yield* Effect.never

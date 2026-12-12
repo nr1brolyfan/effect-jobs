@@ -1,12 +1,11 @@
 import assert from "node:assert/strict"
-import { createRequire } from "node:module"
 import { mkdirSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { resolve, join } from "node:path"
 
 const root = resolve(import.meta.dirname, "../../../..")
 const require = createRequire(join(root, "apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const origin = process.env.DOCS_CORRECTIONS_URL
 assert(origin, "Provide the actual local preview origin")
 const output = process.env.JOB_VISUAL_EVIDENCE ?? join(root, ".toolchain/job-visuals")
@@ -24,8 +23,7 @@ const step = async (figure: import("@playwright/test").Locator) => {
   await figure.scrollIntoViewIfNeeded()
   await figure.locator("[data-action=step]").click()
 }
-const reset = (figure: import("@playwright/test").Locator) =>
-  figure.locator("[data-action=reset]").click()
+const reset = (figure: import("@playwright/test").Locator) => figure.locator("[data-action=reset]").click()
 
 try {
   for (const width of [1920, 1440, 1024, 390]) {
@@ -60,9 +58,9 @@ try {
     await expect(label(overview, "order")).toHaveText("—")
     await expect(label(overview, "jobState")).toHaveText("—")
     await step(overview)
-    await expect(
-      overview.locator('[data-node="client"] [data-label="response"]')
-    ).toHaveText("Waiting for API")
+    await expect(overview.locator('[data-node="client"] [data-label="response"]')).toHaveText(
+      "Waiting for API"
+    )
     await expect(label(overview, "apiState")).toHaveText("Saving order")
     await expect(label(overview, "jobState")).toHaveText("—")
     // Both durable records appear at one commit, before the response or external call.
@@ -110,9 +108,7 @@ try {
 
     // Independent slots have no edge between them. Delivery exists only after handoff.
     assert.deepEqual(
-      await handoff
-        .locator(".jv-wire")
-        .evaluateAll((paths) => paths.map((path) => path.dataset.connection)),
+      await handoff.locator(".jv-wire").evaluateAll((paths) => paths.map((path) => path.dataset.connection)),
       ["confirmation", "invoice", "delivery"]
     )
     await step(handoff)
@@ -144,14 +140,11 @@ try {
           .evaluateAll((paths) =>
             paths.every(
               (path) =>
-                (path as SVGPathElement).getTotalLength() > 10 &&
-                !path.getAttribute("d")!.includes("NaN")
+                (path as SVGPathElement).getTotalLength() > 10 && !path.getAttribute("d")!.includes("NaN")
             )
           )
       )
-      assert(
-        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
-      )
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       const name = `${variant}-${width}.png`
       await figure.screenshot({ path: join(output, name) })
       receipt.screenshots.push(name)
@@ -209,9 +202,7 @@ try {
       })
       await page.clock.runFor(200)
       assert.equal(
-        await island.evaluate((element) =>
-          element.querySelector(".jv-packet")!.getAttribute("transform")
-        ),
+        await island.evaluate((element) => element.querySelector(".jv-packet")!.getAttribute("transform")),
         detach
       )
       await parent.evaluate((element, child) => element.append(child), island)

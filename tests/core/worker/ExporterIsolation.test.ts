@@ -11,22 +11,14 @@ import { observe } from "../../../src/JobTelemetry.js"
 
 const assertJobExport = (body: string) => {
   const trace = JSON.parse(body) as OtlpTracer.TraceData
-  const spans = trace.resourceSpans.flatMap((resource) =>
-    resource.scopeSpans.flatMap((scope) => scope.spans)
-  )
+  const spans = trace.resourceSpans.flatMap((resource) => resource.scopeSpans.flatMap((scope) => scope.spans))
   assert.deepEqual(
     spans.map((span) => span.name),
     ["effect-jobs.execute"]
   )
 }
 
-for (const mode of [
-  "accepted",
-  "rejected",
-  "slow",
-  "disconnected",
-  "unrelated"
-] as const) {
+for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"] as const) {
   it(`collector ${mode} does not change job result; finite flush/shutdown`, async () => {
     const received: Array<{
       method: string | undefined
@@ -64,9 +56,7 @@ for (const mode of [
             })
           ),
           HttpClient.tap((response) => Effect.sync(() => statuses.push(response.status))),
-          HttpClient.tapError((error) =>
-            Effect.sync(() => errors.push(error.reason._tag))
-          ),
+          HttpClient.tapError((error) => Effect.sync(() => errors.push(error.reason._tag))),
           HttpClient.transformResponse(
             Effect.onInterrupt(() =>
               Effect.sync(() => {
@@ -92,9 +82,7 @@ for (const mode of [
           })
           const work = Effect.succeed(42)
           const result = yield* work.pipe(
-            mode === "unrelated"
-              ? Effect.withSpan("application.unrelated")
-              : observe("execute", "handler"),
+            mode === "unrelated" ? Effect.withSpan("application.unrelated") : observe("execute", "handler"),
             Effect.withTracer(tracer)
           )
           assert.equal(attempts, 0, "job completes before export begins")
@@ -102,9 +90,7 @@ for (const mode of [
           const flush =
             mode === "slow"
               ? undefined
-              : yield* (yield* OtlpExporter.Flusher).flush.pipe(
-                  Effect.timeoutOption("500 millis")
-                )
+              : yield* (yield* OtlpExporter.Flusher).flush.pipe(Effect.timeoutOption("500 millis"))
           return { result, flush }
         }).pipe(
           Effect.provide(
@@ -133,9 +119,7 @@ for (const mode of [
       }
       assert.deepEqual(
         statuses,
-        mode === "slow" || mode === "disconnected"
-          ? []
-          : [mode === "rejected" ? 400 : 200]
+        mode === "slow" || mode === "disconnected" ? [] : [mode === "rejected" ? 400 : 200]
       )
       assert.deepEqual(errors, mode === "disconnected" ? ["TransportError"] : [])
       assert.equal(interrupted, mode === "slow" ? 1 : 0)
@@ -155,10 +139,7 @@ for (const mode of [
 it("metrics survive disabled tracing/logs; synchronous sink defects remain defects", async () => {
   const samples = await Effect.runPromise(
     Effect.gen(function* () {
-      yield* Effect.void.pipe(
-        observe("execute", "handler"),
-        Effect.withTracerEnabled(false)
-      )
+      yield* Effect.void.pipe(observe("execute", "handler"), Effect.withTracerEnabled(false))
       return yield* Metric.snapshot
     }).pipe(
       Effect.provideService(Metric.MetricRegistry, new Map()),
@@ -168,9 +149,7 @@ it("metrics survive disabled tracing/logs; synchronous sink defects remain defec
   assert.ok(
     samples.some(
       (metric) =>
-        metric.id === "effect_jobs_operation_total" &&
-        metric.type === "Counter" &&
-        metric.state.count === 1
+        metric.id === "effect_jobs_operation_total" && metric.type === "Counter" && metric.state.count === 1
     )
   )
   const defect = new Error("SYNTHETIC_SYNC_SINK_DEFECT")

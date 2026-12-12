@@ -1,9 +1,9 @@
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
-import type { JobId } from "effect-jobs/JobId"
 import * as stylex from "@stylexjs/stylex"
+import type { JobId } from "effect-jobs/JobId"
 import { Badge, Button, Panel } from "../../../ui/Primitives.js"
-import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
 import { styles } from "./JobRelatedJobs.stylex.js"
+import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
 
 export function JobRelatedJobs(props: {
   readonly detail: JobDetail
@@ -38,11 +38,7 @@ export function JobRelatedJobs(props: {
                 </>
               )}
               {item.kind && (
-                <span>
-                  {item.kind === "CorrectedRedrive"
-                    ? "Corrected redrive"
-                    : "Plain redrive"}
-                </span>
+                <span>{item.kind === "CorrectedRedrive" ? "Corrected redrive" : "Plain redrive"}</span>
               )}
               {item.kind !== null && !item.sourceAvailable && (
                 <span {...stylex.props(styles.empty)}>Source not retained</span>

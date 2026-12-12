@@ -40,9 +40,7 @@ export const connectionMap: Record<Variant, ReadonlyArray<Connection>> = {
     { id: "claim", from: "job", to: "worker", color: "#e7bd65", at: 4, label: "job" },
     { id: "send", from: "worker", to: "email", color: "#b39aff", at: 5, label: "mail" }
   ],
-  transaction: [
-    { id: "claim", from: "job", to: "worker", color: "#e7bd65", at: 4, label: "job" }
-  ],
+  transaction: [{ id: "claim", from: "job", to: "worker", color: "#e7bd65", at: 4, label: "job" }],
   handoff: [
     {
       id: "confirmation",
@@ -93,15 +91,11 @@ export const useGeometry = (
       return
     }
     const stage = element.querySelector<HTMLElement>(".jv-stage")!
-    const node = (name: string) =>
-      element.querySelector<HTMLElement>(`[data-node="${name}"]`)!
-    const path = (id: string) =>
-      element.querySelector<SVGPathElement>(`[data-connection="${id}"]`)!
+    const node = (name: string) => element.querySelector<HTMLElement>(`[data-node="${name}"]`)!
+    const path = (id: string) => element.querySelector<SVGPathElement>(`[data-connection="${id}"]`)!
     const layout = () => {
       const box = stage.getBoundingClientRect()
-      element
-        .querySelector(".jv-wires")!
-        .setAttribute("viewBox", `0 0 ${box.width} ${box.height}`)
+      element.querySelector(".jv-wires")!.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`)
       for (const connection of connections) {
         const from = node(connection.from).getBoundingClientRect()
         const to = node(connection.to).getBoundingClientRect()
@@ -109,37 +103,17 @@ export const useGeometry = (
           Math.abs(to.left - from.left) > from.width * 0.6 &&
           !(to.top >= from.bottom + 10 && to.left < from.right)
         const forward = horizontal ? to.left > from.left : to.top > from.top
-        const crossSize = horizontal
-          ? Math.min(from.height, to.height)
-          : Math.min(from.width, to.width)
+        const crossSize = horizontal ? Math.min(from.height, to.height) : Math.min(from.width, to.width)
         const offset = (connection.lane ?? 0) * Math.min(34, crossSize / 4)
         const a = {
           x:
-            (horizontal
-              ? forward
-                ? from.right
-                : from.left
-              : from.left + from.width / 2 + offset) - box.left,
-          y:
-            (horizontal
-              ? from.top + from.height / 2 + offset
-              : forward
-                ? from.bottom
-                : from.top) - box.top
+            (horizontal ? (forward ? from.right : from.left) : from.left + from.width / 2 + offset) -
+            box.left,
+          y: (horizontal ? from.top + from.height / 2 + offset : forward ? from.bottom : from.top) - box.top
         }
         const b = {
-          x:
-            (horizontal
-              ? forward
-                ? to.left
-                : to.right
-              : to.left + to.width / 2 + offset) - box.left,
-          y:
-            (horizontal
-              ? to.top + to.height / 2 + offset
-              : forward
-                ? to.top
-                : to.bottom) - box.top
+          x: (horizontal ? (forward ? to.left : to.right) : to.left + to.width / 2 + offset) - box.left,
+          y: (horizontal ? to.top + to.height / 2 + offset : forward ? to.top : to.bottom) - box.top
         }
         const bend = horizontal ? (a.x + b.x) / 2 : (a.y + b.y) / 2
         path(connection.id).setAttribute(
@@ -158,9 +132,7 @@ export const useGeometry = (
   }, [root, connections])
   useEffect(() => {
     progress.current = 0
-    root.current
-      ?.querySelectorAll("[data-packet]")
-      .forEach((packet) => packet.setAttribute("opacity", "0"))
+    root.current?.querySelectorAll("[data-packet]").forEach((packet) => packet.setAttribute("opacity", "0"))
   }, [root, connections, step, revision, enabled])
 
   useEffect(() => {
@@ -170,9 +142,7 @@ export const useGeometry = (
     }
     const packets = connections.map((connection) => ({
       connection,
-      path: element.querySelector<SVGPathElement>(
-        `[data-connection="${connection.id}"]`
-      )!,
+      path: element.querySelector<SVGPathElement>(`[data-connection="${connection.id}"]`)!,
       packet: element.querySelector<SVGGElement>(`[data-packet="${connection.id}"]`)!
     }))
     let frame: number
@@ -197,10 +167,7 @@ export const useGeometry = (
         }
         const point = item.path.getPointAtLength(item.path.getTotalLength() * position)
         item.packet.setAttribute("transform", `translate(${point.x} ${point.y})`)
-        item.packet.setAttribute(
-          "opacity",
-          String(Math.min(1, position * 8, (1 - position) * 8))
-        )
+        item.packet.setAttribute("opacity", String(Math.min(1, position * 8, (1 - position) * 8)))
       }
       frame = requestAnimationFrame(tick)
     }

@@ -1,5 +1,5 @@
-import { build } from "esbuild"
 import { resolve } from "node:path"
+import { build } from "esbuild"
 const root = resolve(process.env.EXECUTOR_SOURCE_ROOT)
 await build({
   stdin: {
@@ -41,9 +41,7 @@ export { WorkerCapability } from '${root}/src/internal/worker/Capability.ts';`,
 // Bundle real source-resolved fixtures so lint/type analysis and execution use the same API.
 for (const name of ["Controls", "Extended", "Focused", "ProviderCause"]) {
   await build({
-    entryPoints: [
-      resolve(root, "apps/playground-worker/tests/execution/regressions", `${name}.mjs`)
-    ],
+    entryPoints: [resolve(root, "apps/playground-worker/tests/execution/regressions", `${name}.mjs`)],
     bundle: true,
     platform: "node",
     format: "esm",

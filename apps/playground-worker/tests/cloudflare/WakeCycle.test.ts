@@ -1,14 +1,14 @@
-import * as JobApi from "effect-jobs/JobApi"
-import { describe, expect, it } from "vitest"
 import { Duration, Cause, Effect, Exit, Fiber, Layer } from "effect"
+import { Schema } from "effect"
 import * as Job from "effect-jobs/Job"
-import * as Queue from "effect-jobs/JobQueue"
+import * as JobApi from "effect-jobs/JobApi"
 import * as Group from "effect-jobs/JobGroup"
-import * as Worker from "effect-jobs/JobWorker"
+import * as Queue from "effect-jobs/JobQueue"
 import * as Storage from "effect-jobs/JobStorage"
 import type { JobStoreService } from "effect-jobs/JobStore"
-import { Schema } from "effect"
+import * as Worker from "effect-jobs/JobWorker"
 import { TestClock } from "effect/testing"
+import { describe, expect, it } from "vitest"
 import * as WakeCycle from "../../src/cloudflare/WakeCycle.js"
 
 const queue = Effect.runSync(Queue.make("cloudflare-probe"))
@@ -20,9 +20,7 @@ const definition = Effect.runSync(
 )
 
 const group = Effect.runSync(Group.make("cloudflare-probe", { synthetic: definition }))
-const handlers = Group.handlers(group, (handlers) =>
-  handlers.handle("synthetic", () => Effect.void)
-)
+const handlers = Group.handlers(group, (handlers) => handlers.handle("synthetic", () => Effect.void))
 
 const exercise = (
   snapshots: ReadonlyArray<WakeCycle.WakeSnapshot>,
@@ -37,9 +35,7 @@ const exercise = (
     claim: () =>
       Effect.sync(() => {
         claims++
-        return mode === "unknown"
-          ? { _tag: "Unknown" as const }
-          : { _tag: "Empty" as const }
+        return mode === "unknown" ? { _tag: "Unknown" as const } : { _tag: "Empty" as const }
       }),
     recoverExpired: () =>
       Effect.suspend(() => {
@@ -51,15 +47,10 @@ const exercise = (
     finalize: unexpected,
     reconcileFinalization: unexpected
   }
-  const worker = Worker.layer(
-    Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-    {
-      queues: [{ queue, concurrency: 2 }]
-    }
-  ).pipe(
-    Layer.provide(
-      Storage.layer({ store, operationResponseBudget: Duration.millis(100) })
-    ),
+  const worker = Worker.layer(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
+    queues: [{ queue, concurrency: 2 }]
+  }).pipe(
+    Layer.provide(Storage.layer({ store, operationResponseBudget: Duration.millis(100) })),
     Layer.provide(handlers)
   )
   const program = WakeCycle.run(queue).pipe(
@@ -69,9 +60,7 @@ const exercise = (
         mode === "second-read-hang" && reads++ > 0
           ? Effect.never
           : Effect.succeed(
-              snapshots[
-                Math.min(mode === "second-read-hang" ? 0 : reads++, snapshots.length - 1)
-              ]!
+              snapshots[Math.min(mode === "second-read-hang" ? 0 : reads++, snapshots.length - 1)]!
             )
       )
     }),
@@ -95,17 +84,13 @@ const exercise = (
 
 describe("finite wake cycle (mock storage, not PostgreSQL evidence)", () => {
   it("does no recovery/claim for expired activation", async () => {
-    const probe = exercise([
-      { expiresInMillis: 0, dueInMillis: null, recoveryInMillis: null }
-    ])
+    const probe = exercise([{ expiresInMillis: 0, dueInMillis: null, recoveryInMillis: null }])
     expect(await probe.run()).toEqual({ _tag: "Expired" })
     expect(probe.alarms).toEqual(["clear"])
     expect(probe.counts()).toEqual({ claims: 0, recoveries: 0, reads: 1 })
   })
   it("preserves delayed wake after observing an empty claim", async () => {
-    const probe = exercise([
-      { expiresInMillis: 60_000, dueInMillis: 2_000, recoveryInMillis: null }
-    ])
+    const probe = exercise([{ expiresInMillis: 60_000, dueInMillis: 2_000, recoveryInMillis: null }])
     const before = Date.now()
     expect((await probe.run())._tag).toBe("Idle")
     expect(probe.alarms).toHaveLength(2)
@@ -114,23 +99,16 @@ describe("finite wake cycle (mock storage, not PostgreSQL evidence)", () => {
     expect(probe.counts()).toEqual({ claims: 1, recoveries: 1, reads: 2 })
   })
   it("schedules expiry recovery before the repair ceiling", async () => {
-    const probe = exercise([
-      { expiresInMillis: 60_000, dueInMillis: null, recoveryInMillis: 500 }
-    ])
+    const probe = exercise([{ expiresInMillis: 60_000, dueInMillis: null, recoveryInMillis: 500 }])
     await probe.run()
     expect(Number(probe.alarms[1]) - Number(probe.alarms[0])).toBeLessThan(-29_000)
   })
   it("backs off unresolved claims and recovery failures", async () => {
     for (const mode of ["unknown", "recovery-failure"] as const) {
-      const probe = exercise(
-        [{ expiresInMillis: 60_000, dueInMillis: 0, recoveryInMillis: 0 }],
-        mode
-      )
+      const probe = exercise([{ expiresInMillis: 60_000, dueInMillis: 0, recoveryInMillis: 0 }], mode)
       expect((await probe.run())._tag).toBe("Backoff")
       expect(Number(probe.alarms[1]) - Number(probe.alarms[0])).toBeLessThan(-28_000)
-      expect(Number(probe.alarms[1]) - Number(probe.alarms[0])).toBeGreaterThanOrEqual(
-        -29_000
-      )
+      expect(Number(probe.alarms[1]) - Number(probe.alarms[0])).toBeGreaterThanOrEqual(-29_000)
       expect(probe.counts().claims).toBe(mode === "unknown" ? 1 : 0)
     }
   })
@@ -145,12 +123,9 @@ describe("finite wake cycle (mock storage, not PostgreSQL evidence)", () => {
   it("rejects invalid worker concurrency before touching alarm or storage", async () => {
     const program = WakeCycle.run(queue).pipe(
       Effect.provide(
-        Worker.layer(
-          Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-          {
-            queues: [{ queue, concurrency: 65 }]
-          }
-        ).pipe(
+        Worker.layer(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
+          queues: [{ queue, concurrency: 65 }]
+        }).pipe(
           Layer.provide(
             Storage.layer({
               operationResponseBudget: Duration.millis(100),

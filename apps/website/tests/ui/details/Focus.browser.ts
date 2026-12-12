@@ -1,28 +1,24 @@
 import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { resolve } from "node:path"
 import { createServer, type Server } from "node:http"
 import { createRequire } from "node:module"
-import { createHash } from "node:crypto"
+import { resolve } from "node:path"
 import type { Browser } from "@playwright/test"
 // Standalone tooling FFI; canonical Vite/StyleX build, complete retained browser oracle.
 const { buildFixture } = (await import(
   new URL("../../modernization/FixtureServer.ts", import.meta.url).href
 )) as typeof import("../../modernization/FixtureServer.js")
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(process.env.FOCUS_OUTPUT_DIRECTORY ?? ".toolchain/focus-browser")
 await mkdir(output, { recursive: true })
-const { script, css } = await buildFixture(
-  "apps/website/tests/ui/details/Focus.render.tsx"
-)
+const { script, css } = await buildFixture("apps/website/tests/ui/details/Focus.render.tsx")
 const inputs = {
   entry: "apps/website/tests/ui/details/Focus.render.tsx",
   compiler: "canonical Vite"
 }
-const hash = (bytes: string | Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex")
+const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 const axe = await readFile(require.resolve("axe-core/axe.min.js"))
 const errors: string[] = [],
   checks: string[] = []
@@ -48,15 +44,8 @@ declare global {
 }
 try {
   server = createServer((req, res) => {
-    if (
-      req.url === "/Details.js" ||
-      req.url === "/Details.css" ||
-      req.url === "/axe.js"
-    ) {
-      res.setHeader(
-        "content-type",
-        req.url.endsWith("css") ? "text/css" : "text/javascript"
-      )
+    if (req.url === "/Details.js" || req.url === "/Details.css" || req.url === "/axe.js") {
+      res.setHeader("content-type", req.url.endsWith("css") ? "text/css" : "text/javascript")
       res.end(req.url === "/Details.js" ? script : req.url === "/Details.css" ? css : axe)
     } else {
       res.setHeader("content-type", "text/html")
@@ -68,9 +57,7 @@ try {
   await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done))
   browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH
-      ? { executablePath: process.env.UI_CHROMIUM_PATH }
-      : {})
+    ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
   })
   chromiumVersion = browser.version()
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
@@ -94,10 +81,7 @@ try {
   await expect(page.getByRole("dialog")).toHaveCount(0)
   // Base UI restores focus in a microtask; let the closing commit settle before assertions.
   await page.evaluate(
-    () =>
-      new Promise<number>((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(done))
-      )
+    () => new Promise<number>((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
   )
   const afterEscape = await page.evaluate(() => ({
     tag: document.activeElement?.tagName,
@@ -133,15 +117,10 @@ try {
   await expect(page.getByRole("dialog")).toHaveCount(0)
   // Base UI restores focus in a microtask; let the closing commit settle before assertions.
   await page.evaluate(
-    () =>
-      new Promise<number>((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(done))
-      )
+    () => new Promise<number>((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
   )
   await expect(page.locator(`button[data-job-id="${selectedId}"]`)).toBeFocused()
-  checks.push(
-    "actual Dashboard live read refresh retains drawer identity and restores replacement opener"
-  )
+  checks.push("actual Dashboard live read refresh retains drawer identity and restores replacement opener")
   await page.evaluate(() => window.focusFixture.dispose())
   await page.goto(`${origin}/isolated`)
   const opener = page.getByRole("button", { name: "Inspect synthetic job" })
@@ -163,10 +142,7 @@ try {
   await page.keyboard.press("Escape")
   await expect(dialog).toHaveCount(0)
   await page.evaluate(
-    () =>
-      new Promise<number>((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(done))
-      )
+    () => new Promise<number>((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
   )
   await expect(opener).toBeFocused()
   assert.equal(await page.locator("html").getAttribute("data-closed-slot"), "true")
@@ -181,10 +157,7 @@ try {
   await page.getByRole("button", { name: "Close job details" }).click()
   await expect(dialog).toHaveCount(0)
   await page.evaluate(
-    () =>
-      new Promise<number>((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(done))
-      )
+    () => new Promise<number>((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
   )
   await expect(page.locator("[data-jobs-focus-fallback]")).toBeFocused()
   checks.push(
@@ -202,9 +175,7 @@ try {
   const [closedBrowser, closedServer] = await Promise.allSettled([
     browser?.close(),
     listener &&
-      new Promise<void>((done, reject) =>
-        listener.close((error) => (error ? reject(error) : done()))
-      )
+      new Promise<void>((done, reject) => listener.close((error) => (error ? reject(error) : done())))
   ])
   for (const result of [...disposals, closedBrowser, closedServer]) {
     if (result.status === "rejected") {
@@ -218,18 +189,13 @@ if (failures.length > 0) {
 assert.deepEqual(errors, [])
 await writeFile(
   resolve(output, "cleanup.json"),
-  JSON.stringify(
-    { browserClosed: true, serverClosed: true, scratchRemoved: true },
-    null,
-    2
-  ) + "\n"
+  JSON.stringify({ browserClosed: true, serverClosed: true, scratchRemoved: true }, null, 2) + "\n"
 )
 await writeFile(
   resolve(output, "receipt.json"),
   JSON.stringify(
     {
-      result:
-        "PASS synthetic reads with actual Dashboard/Runtime; real PG/workerd NotTested",
+      result: "PASS synthetic reads with actual Dashboard/Runtime; real PG/workerd NotTested",
       checks,
       inputs,
       chromium: chromiumVersion,

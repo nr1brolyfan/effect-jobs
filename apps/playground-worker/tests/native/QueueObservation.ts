@@ -1,10 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type {
-  CallbackFactory,
-  CallbackStatus,
-  CallbackOptions,
-  CallbackError
-} from "alchemy/Callback"
+import type { CallbackFactory, CallbackStatus, CallbackOptions, CallbackError } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { Effect, Exit, Schema } from "effect"
 
@@ -28,10 +23,7 @@ export interface ObservedQueue {
 
 // Decorate only a test Worker's real native export. The original constructor,
 // callback registration, retry policy, delivery and schedule/cancel are retained.
-export const decorate = (
-  name: (typeof names)[number],
-  value: Cloudflare.DurableObjectExport
-) => ({
+export const decorate = (name: (typeof names)[number], value: Cloudflare.DurableObjectExport) => ({
   ...value,
   constructor: value.constructor.pipe(
     Effect.map((initialize) =>
@@ -50,11 +42,7 @@ export const decorate = (
             })
           )
         let status:
-          | (() => Effect.Effect<
-              CallbackStatus | undefined,
-              CallbackError,
-              RuntimeContext
-            >)
+          | (() => Effect.Effect<CallbackStatus | undefined, CallbackError, RuntimeContext>)
           | undefined
         const makeCallback: CallbackFactory = <Payload, E, R>(
           callbackName: string,
@@ -65,9 +53,7 @@ export const decorate = (
             callbackName,
             (payload: Payload) =>
               Effect.andThen(increment("calls"), handler(payload)).pipe(
-                Effect.onExit((exit) =>
-                  Exit.isFailure(exit) ? increment("failures") : Effect.void
-                )
+                Effect.onExit((exit) => (Exit.isFailure(exit) ? increment("failures") : Effect.void))
               ),
             options
           ).pipe(
@@ -89,8 +75,7 @@ export const decorate = (
         }
         return {
           ...shape,
-          activate: () =>
-            queue.activate().pipe(Effect.andThen(increment("activations")), Effect.orDie),
+          activate: () => queue.activate().pipe(Effect.andThen(increment("activations")), Effect.orDie),
           observe: () =>
             state
               .blockConcurrencyWhile(() =>
@@ -101,8 +86,7 @@ export const decorate = (
                   const current = yield* status().pipe(Effect.orDie)
                   return {
                     name,
-                    activations:
-                      (yield* state.storage.get<number>("fixture:activations")) ?? 0,
+                    activations: (yield* state.storage.get<number>("fixture:activations")) ?? 0,
                     calls: (yield* state.storage.get<number>("fixture:calls")) ?? 0,
                     failures: (yield* state.storage.get<number>("fixture:failures")) ?? 0,
                     alarm: yield* state.storage.getAlarm(),

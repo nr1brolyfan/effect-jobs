@@ -1,23 +1,23 @@
-import { runPromise } from "../scenarios/Setup.js"
-// @effect-diagnostics unstableApiUsage:off
-import { describe, expect, it } from "vitest"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import * as PgClient from "@effect/sql-pg/PgClient"
 import { Cause, Effect, Exit, Layer, Stream } from "effect"
+import { JobEnqueue } from "effect-jobs/JobEnqueue"
+import * as Reactivity from "effect/reactivity/Reactivity"
 import * as SqlClient from "effect/sql/SqlClient"
 import type { Connection } from "effect/sql/SqlConnection"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
-import * as Reactivity from "effect/reactivity/Reactivity"
-import * as PgClient from "@effect/sql-pg/PgClient"
+// @effect-diagnostics unstableApiUsage:off
+import { describe, expect, it } from "vitest"
 import * as Authority from "../../src/persistence/authority/PostgreSqlAuthority.js"
-import * as Mode from "../../src/persistence/authority/PrivateMode.js"
 import * as Repairs from "../../src/persistence/authority/PostgreSqlRepairTransactions.js"
+import * as Mode from "../../src/persistence/authority/PrivateMode.js"
 import { CommandTransactionFailure } from "../../src/persistence/commands/Transactions.js"
 import type { StoredReceipt } from "../../src/persistence/commands/Transactions.js"
-import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import { keysLayer } from "../../src/scenarios/PrivateDocument.js"
 import * as Plan from "../../src/scenarios/Plan.js"
+import { keysLayer } from "../../src/scenarios/PrivateDocument.js"
+import { runPromise } from "../scenarios/Setup.js"
 import * as Fixture from "./Fixtures.js"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 
 // Real Effect SQL statement/transaction machinery, finite recording driver.
 // This checks adapter failure/control behavior, not PostgreSQL locking or durability.
@@ -25,47 +25,43 @@ const fixture = Effect.gen(function* () {
   const statements: string[] = []
   let armed = false
   const execute: Connection["execute"] = (text) =>
-    Effect.suspend(
-      (): Effect.Effect<ReadonlyArray<Record<string, unknown>>, SqlError> => {
-        statements.push(text)
-        const normalized = text.toUpperCase()
-        if (armed && text !== "COMMIT" && text !== "ROLLBACK") {
-          return Effect.fail(
-            new SqlError({ reason: new ConnectionError({ cause: "private-sql-detail" }) })
-          )
-        }
-        if (["BEGIN", "COMMIT", "ROLLBACK"].includes(text)) {
-          return Effect.succeed([])
-        }
-        if (normalized.includes("SELECT * FROM")) {
-          return Effect.succeed([
-            {
-              sandbox_id: Fixture.ref.sandboxId,
-              generation: 1,
-              expires_at: 100000,
-              retained_jobs: 0,
-              demo_owned: false
-            }
-          ])
-        }
-        if (text.includes("clock_timestamp()")) {
-          return Effect.succeed([{ now: 900, db_now: 900 }])
-        }
-        if (text.includes("count(*)")) {
-          return Effect.succeed([{ n: 0 }])
-        }
-        if (normalized.includes("INSERT INTO") && text.includes("command_admission")) {
-          return Effect.succeed([{ request_id: "port-test" }])
-        }
-        if (text.includes("admission") || text.includes("repair_receipts")) {
-          return Effect.succeed([])
-        }
-        if (normalized.includes("INSERT INTO")) {
-          return Effect.succeed([])
-        }
-        return Effect.die(new Error(`Unexpected statement: ${text}`))
+    Effect.suspend((): Effect.Effect<ReadonlyArray<Record<string, unknown>>, SqlError> => {
+      statements.push(text)
+      const normalized = text.toUpperCase()
+      if (armed && text !== "COMMIT" && text !== "ROLLBACK") {
+        return Effect.fail(new SqlError({ reason: new ConnectionError({ cause: "private-sql-detail" }) }))
       }
-    )
+      if (["BEGIN", "COMMIT", "ROLLBACK"].includes(text)) {
+        return Effect.succeed([])
+      }
+      if (normalized.includes("SELECT * FROM")) {
+        return Effect.succeed([
+          {
+            sandbox_id: Fixture.ref.sandboxId,
+            generation: 1,
+            expires_at: 100000,
+            retained_jobs: 0,
+            demo_owned: false
+          }
+        ])
+      }
+      if (text.includes("clock_timestamp()")) {
+        return Effect.succeed([{ now: 900, db_now: 900 }])
+      }
+      if (text.includes("count(*)")) {
+        return Effect.succeed([{ n: 0 }])
+      }
+      if (normalized.includes("INSERT INTO") && text.includes("command_admission")) {
+        return Effect.succeed([{ request_id: "port-test" }])
+      }
+      if (text.includes("admission") || text.includes("repair_receipts")) {
+        return Effect.succeed([])
+      }
+      if (normalized.includes("INSERT INTO")) {
+        return Effect.succeed([])
+      }
+      return Effect.die(new Error(`Unexpected statement: ${text}`))
+    })
   const connection: Connection = {
     execute,
     executeUnprepared: execute,
@@ -176,10 +172,7 @@ it.each(["now", "associate", "saveReceipt", "audit"] as const)(
                   )
                 )
           const exit = yield* Effect.exit(operation)
-          expect(
-            Exit.isFailure(exit),
-            JSON.stringify({ exit, statements: db.statements })
-          ).toBe(fail)
+          expect(Exit.isFailure(exit), JSON.stringify({ exit, statements: db.statements })).toBe(fail)
           expect(db.statements.filter((s) => s === "COMMIT")).toHaveLength(fail ? 1 : 2)
           expect(db.statements.filter((s) => s === "ROLLBACK")).toHaveLength(fail ? 1 : 0)
           if (Exit.isFailure(exit)) {
@@ -249,9 +242,7 @@ describe("command authority compiled query bridge", () => {
             return Effect.succeed([{ db_now: 1000n }])
           }
           if (normalized.includes("count(*)")) {
-            return Effect.succeed([
-              { n: options.budget === undefined ? 0n : options.budget }
-            ])
+            return Effect.succeed([{ n: options.budget === undefined ? 0n : options.budget }])
           }
           if (normalized.startsWith('select "request_id"')) {
             return Effect.succeed(options.prior ?? [])
@@ -259,9 +250,7 @@ describe("command authority compiled query bridge", () => {
           if (normalized.startsWith('select "receipt"')) {
             return Effect.succeed(options.receipts ?? [{ receipt }])
           }
-          if (
-            normalized.startsWith('insert into "command_authority"."command_admission"')
-          ) {
+          if (normalized.startsWith('insert into "command_authority"."command_admission"')) {
             return Effect.succeed(options.inserted ?? [{ request_id: request.requestId }])
           }
           if (
@@ -288,22 +277,19 @@ describe("command authority compiled query bridge", () => {
           spanAttributes: []
         }).pipe(Effect.provide(Reactivity.layer))
       const client = yield* makeClient()
-      const pg: PgClient.PgClient = Object.assign(
-        options.foreignClient ? yield* makeClient() : client,
-        {
-          [PgClient.TypeId]: PgClient.TypeId,
-          config: {},
-          json: () => {
-            throw new Error("Unexpected JSON fragment")
-          },
-          listen: () => Effect.die("Unexpected LISTEN"),
-          notify: () => Effect.die("Unexpected NOTIFY"),
-          poolStats: Effect.die("Unexpected pool stats")
-        } satisfies Pick<
-          PgClient.PgClient,
-          PgClient.TypeId | "config" | "json" | "listen" | "notify" | "poolStats"
-        >
-      )
+      const pg: PgClient.PgClient = Object.assign(options.foreignClient ? yield* makeClient() : client, {
+        [PgClient.TypeId]: PgClient.TypeId,
+        config: {},
+        json: () => {
+          throw new Error("Unexpected JSON fragment")
+        },
+        listen: () => Effect.die("Unexpected LISTEN"),
+        notify: () => Effect.die("Unexpected NOTIFY"),
+        poolStats: Effect.die("Unexpected pool stats")
+      } satisfies Pick<
+        PgClient.PgClient,
+        PgClient.TypeId | "config" | "json" | "listen" | "notify" | "poolStats"
+      >)
       const make = Authority.make("command_authority", pg).pipe(
         Effect.provideService(SqlClient.SqlClient, client),
         Effect.provide(keysLayer),
@@ -334,26 +320,20 @@ describe("command authority compiled query bridge", () => {
         const db = yield* fixture()
         const services = yield* db.make
         const planned = (yield* Plan.plan(scenario, request.sandbox, 0))[0]!
-        const value = yield* services.transactions.owned(
-          access,
-          request,
-          "Scenario",
-          (tx) =>
-            Effect.gen(function* () {
-              expect(tx.admission).toBe("Fresh")
-              expect(tx.current).toEqual(request.sandbox)
-              expect(tx.dbNow).toBe(1000)
-              expect(tx.expiresAt).toBe(100000)
-              const saved = yield* tx.receipt(request, "Scenario")
-              yield* tx.associate(Fixtures.page.items[0]!.jobId, planned)
-              yield* tx.saveReceipt(receipt)
-              return saved
-            })
+        const value = yield* services.transactions.owned(access, request, "Scenario", (tx) =>
+          Effect.gen(function* () {
+            expect(tx.admission).toBe("Fresh")
+            expect(tx.current).toEqual(request.sandbox)
+            expect(tx.dbNow).toBe(1000)
+            expect(tx.expiresAt).toBe(100000)
+            const saved = yield* tx.receipt(request, "Scenario")
+            yield* tx.associate(Fixtures.page.items[0]!.jobId, planned)
+            yield* tx.saveReceipt(receipt)
+            return saved
+          })
         )
         expect(value).toEqual(receipt)
-        const compiled = db.statements.filter((statement) =>
-          /^(select "|insert into)/i.test(statement.text)
-        )
+        const compiled = db.statements.filter((statement) => /^(select "|insert into)/i.test(statement.text))
         expect(compiled).toHaveLength(5)
         const identity = [request.sandbox.sandboxId, 1, "Scenario", request.requestId]
         expect(compiled.map((statement) => statement.params)).toEqual([
@@ -382,12 +362,7 @@ describe("command authority compiled query bridge", () => {
           /^select "receipt" from "command_authority"\."command_receipts" where /i
         )
         for (const statement of [compiled[0]!, compiled[2]!]) {
-          for (const [index, column] of [
-            "sandbox_id",
-            "generation",
-            "operation",
-            "request_id"
-          ].entries()) {
+          for (const [index, column] of ["sandbox_id", "generation", "operation", "request_id"].entries()) {
             expect(statement.text).toContain(`"${column}" = $${index + 1}`)
           }
         }
@@ -397,15 +372,9 @@ describe("command authority compiled query bridge", () => {
         expect(compiled[4]!.text).toMatch(
           /^insert into "command_authority"\."command_receipts" \("sandbox_id", "generation", "operation", "request_id", "receipt"\) values \(\$1, \$2, \$3, \$4, \$5\)$/i
         )
-        expect(
-          db.statements.filter((statement) => statement.text === "BEGIN")
-        ).toHaveLength(2)
-        expect(
-          db.statements.filter((statement) => statement.text === "COMMIT")
-        ).toHaveLength(2)
-        expect(db.statements.some((statement) => /savepoint/i.test(statement.text))).toBe(
-          false
-        )
+        expect(db.statements.filter((statement) => statement.text === "BEGIN")).toHaveLength(2)
+        expect(db.statements.filter((statement) => statement.text === "COMMIT")).toHaveLength(2)
+        expect(db.statements.some((statement) => /savepoint/i.test(statement.text))).toBe(false)
       })
     )
   })
@@ -423,9 +392,7 @@ describe("command authority compiled query bridge", () => {
             })
           )
         ).toBeNull()
-        expect(
-          db.statements.filter((statement) => /insert into/i.test(statement.text))
-        ).toHaveLength(1)
+        expect(db.statements.filter((statement) => /insert into/i.test(statement.text))).toHaveLength(1)
       })
     )
   })
@@ -439,26 +406,19 @@ describe("command authority compiled query bridge", () => {
     { budget: null },
     { sandbox: { generation: 9_007_199_254_740_992n } },
     { sandbox: { expires_at: null } }
-  ])(
-    "rejects malformed actual query output %# in the bounded typed channel",
-    async (options) => {
-      await runPromise(
-        Effect.gen(function* () {
-          const db = yield* fixture(options)
-          const services = yield* db.make
-          const exit = yield* Effect.exit(
-            services.transactions.owned(access, request, "Scenario", (tx) =>
-              tx.receipt(request, "Scenario")
-            )
-          )
-          assertFailure(exit, new PlaygroundError({ code: "unavailable" }))
-          expect(
-            db.statements.filter((statement) => statement.text === "ROLLBACK")
-          ).toHaveLength(1)
-        })
-      )
-    }
-  )
+  ])("rejects malformed actual query output %# in the bounded typed channel", async (options) => {
+    await runPromise(
+      Effect.gen(function* () {
+        const db = yield* fixture(options)
+        const services = yield* db.make
+        const exit = yield* Effect.exit(
+          services.transactions.owned(access, request, "Scenario", (tx) => tx.receipt(request, "Scenario"))
+        )
+        assertFailure(exit, new PlaygroundError({ code: "unavailable" }))
+        expect(db.statements.filter((statement) => statement.text === "ROLLBACK")).toHaveLength(1)
+      })
+    )
+  })
 
   it("rejects a foreign captured client before SQL", async () => {
     await runPromise(
@@ -486,11 +446,8 @@ describe("command authority compiled query bridge", () => {
           ),
           new CommandTransactionFailure({ commitKnowledge: "NotCommitted" })
         )
-        const escaped = yield* services.transactions.owned(
-          access,
-          request,
-          "Scenario",
-          (tx) => Effect.succeed(tx.saveReceipt(receipt))
+        const escaped = yield* services.transactions.owned(access, request, "Scenario", (tx) =>
+          Effect.succeed(tx.saveReceipt(receipt))
         )
         const before = db.statements.length
         assertFailure(
@@ -514,9 +471,7 @@ describe("command authority compiled query bridge", () => {
         })
         assertFailure(
           yield* Effect.exit(
-            services.transactions.owned(access, request, "Scenario", (tx) =>
-              tx.saveReceipt(poisoned)
-            )
+            services.transactions.owned(access, request, "Scenario", (tx) => tx.saveReceipt(poisoned))
           ),
           new CommandTransactionFailure({ commitKnowledge: "Unknown" })
         )
@@ -525,9 +480,7 @@ describe("command authority compiled query bridge", () => {
             /^insert into "command_authority"\."command_receipts"/i.test(statement.text)
           )
         ).toBe(false)
-        expect(
-          db.statements.filter((statement) => statement.text === "ROLLBACK")
-        ).toHaveLength(1)
+        expect(db.statements.filter((statement) => statement.text === "ROLLBACK")).toHaveLength(1)
       })
     )
   })

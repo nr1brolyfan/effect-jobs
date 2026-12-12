@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
-import { copyFile, readFile, mkdir, writeFile } from "node:fs/promises"
-import { createRequire } from "node:module"
-import { resolve } from "node:path"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
+import { copyFile, readFile, mkdir, writeFile } from "node:fs/promises"
+import { createServer } from "node:http"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
 import type { Browser } from "@playwright/test"
 import type {} from "./BrowserEntry.js"
 
@@ -12,8 +12,7 @@ import type {} from "./BrowserEntry.js"
 const require = createRequire(
   resolve(process.env.UI_PLAYWRIGHT_PACKAGE ?? "apps/playground-worker/package.json")
 )
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(".toolchain/ui-fixes/dx-browser")
 await mkdir(output, { recursive: true })
 const fixtures = process.env.DASHBOARD_FIXTURES_DIRECTORY
@@ -61,9 +60,7 @@ const server = createServer((req, res) => {
     path.startsWith("/_astro/") ||
     path.startsWith("/_assets/")
   ) {
-    const asset = canonicalAssets(
-      new Request(new URL(req.url ?? "/", "http://localhost"))
-    )
+    const asset = canonicalAssets(new Request(new URL(req.url ?? "/", "http://localhost")))
     res.writeHead(asset.status, Object.fromEntries(asset.headers))
     asset
       .arrayBuffer()
@@ -81,9 +78,7 @@ const server = createServer((req, res) => {
     res.end()
   }
 })
-await new Promise<void>((resolveListening) =>
-  server.listen(0, "127.0.0.1", resolveListening)
-)
+await new Promise<void>((resolveListening) => server.listen(0, "127.0.0.1", resolveListening))
 const address = server.address()
 assert(address && typeof address === "object")
 const url = `http://127.0.0.1:${address.port}`
@@ -93,18 +88,14 @@ const errors: string[] = []
 try {
   browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH === undefined
-      ? {}
-      : { executablePath: process.env.UI_CHROMIUM_PATH })
+    ...(process.env.UI_CHROMIUM_PATH === undefined ? {} : { executablePath: process.env.UI_CHROMIUM_PATH })
   })
   const page = await browser.newPage({
     permissions: ["clipboard-write", "clipboard-read"]
   })
   page.on("pageerror", (error) => errors.push(error.message))
   await page.goto(`${url}/jobs?poll=1`)
-  await page.waitForFunction(
-    () => window.jobsBrowserTest.snapshot().connection === "connected"
-  )
+  await page.waitForFunction(() => window.jobsBrowserTest.snapshot().connection === "connected")
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
@@ -118,10 +109,7 @@ try {
     reads: window.jobsBrowserTest.requests().length
   }))
   await page.waitForTimeout(5500)
-  assert.equal(
-    await page.evaluate(() => window.jobsBrowserTest.requests().length),
-    hidden.reads
-  )
+  assert.equal(await page.evaluate(() => window.jobsBrowserTest.requests().length), hidden.reads)
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
@@ -144,9 +132,7 @@ try {
     actual: "fresh read, connected"
   })
   await page.getByRole("button", { name: "Refresh reads", exact: true }).click()
-  await page.waitForFunction(
-    () => window.jobsBrowserTest.snapshot().connection === "connected"
-  )
+  await page.waitForFunction(() => window.jobsBrowserTest.snapshot().connection === "connected")
   await page.getByRole("button", { name: "demo-job-01", exact: true }).click()
   const link = page.getByText("Identity & execution policy", { exact: true })
   await link.waitFor()
@@ -158,9 +144,7 @@ try {
     reads: window.jobsBrowserTest.requests().length
   }))
   await page.waitForFunction(
-    (reads) =>
-      window.jobsBrowserTest.requests().length > reads &&
-      !window.jobsBrowserTest.reading(),
+    (reads) => window.jobsBrowserTest.requests().length > reads && !window.jobsBrowserTest.reading(),
     before.reads,
     { timeout: 8000 }
   )
@@ -178,10 +162,7 @@ try {
   assert.equal(after.activeTag, "SUMMARY")
   await page.keyboard.press("Enter")
   assert(
-    await link.evaluate(
-      (node) =>
-        node.parentElement instanceof HTMLDetailsElement && node.parentElement.open
-    )
+    await link.evaluate((node) => node.parentElement instanceof HTMLDetailsElement && node.parentElement.open)
   )
   checks.push({
     id: "DX-2",
@@ -215,10 +196,7 @@ try {
     document.dispatchEvent(new Event("visibilitychange"))
   })
   await page.waitForFunction(() => !window.jobsBrowserTest.reading())
-  assert.equal(
-    await page.evaluate(() => window.jobsBrowserTest.descriptions()),
-    descriptionsBefore + 1
-  )
+  assert.equal(await page.evaluate(() => window.jobsBrowserTest.descriptions()), descriptionsBefore + 1)
   checks.push({ id: "active-read-overlap-guard", result: "PASS" })
   await link.focus()
   await page.evaluate(() => {
@@ -226,15 +204,10 @@ try {
     return window.jobsBrowserTest.reconcile()
   })
   await expect(link).toHaveCount(0)
-  assert.equal(
-    await page.evaluate(() => window.jobsBrowserTest.snapshot().selected),
-    undefined
-  )
+  assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().selected), undefined)
   checks.push({ id: "generation-revocation", result: "PASS" })
   await page.goto(`${url}/jobs?poll=1`)
-  await page.waitForFunction(
-    () => window.jobsBrowserTest.snapshot().connection === "connected"
-  )
+  await page.waitForFunction(() => window.jobsBrowserTest.snapshot().connection === "connected")
   await page.getByRole("button", { name: "demo-job-01", exact: true }).click()
   await link.waitFor()
   await page.evaluate(() => {
@@ -242,24 +215,16 @@ try {
     return window.jobsBrowserTest.reconcile()
   })
   await expect(link).toHaveCount(0)
-  assert.equal(
-    await page.evaluate(() => window.jobsBrowserTest.snapshot().error),
-    "sandbox-expired"
-  )
+  assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().error), "sandbox-expired")
   checks.push({ id: "expiry-revocation", result: "PASS" })
-  const readsAtDisposal = await page.evaluate(
-    () => window.jobsBrowserTest.requests().length
-  )
+  const readsAtDisposal = await page.evaluate(() => window.jobsBrowserTest.requests().length)
   await page.evaluate(() => window.jobsBrowserTest.dispose())
   await page.evaluate(() => {
     window.dispatchEvent(new Event("online"))
     document.dispatchEvent(new Event("visibilitychange"))
   })
   await page.waitForTimeout(5500)
-  assert.equal(
-    await page.evaluate(() => window.jobsBrowserTest.requests().length),
-    readsAtDisposal
-  )
+  assert.equal(await page.evaluate(() => window.jobsBrowserTest.requests().length), readsAtDisposal)
   assert.equal(await page.locator("main").innerText(), "")
   checks.push({ id: "poll-and-event-cleanup", result: "PASS" })
   assert.deepEqual(errors, [])
@@ -274,10 +239,7 @@ try {
     playwright: require("@playwright/test/package.json").version,
     checks
   }
-  await writeFile(
-    resolve(output, "dx-browser-result.json"),
-    JSON.stringify(receipt, null, 2) + "\n"
-  )
+  await writeFile(resolve(output, "dx-browser-result.json"), JSON.stringify(receipt, null, 2) + "\n")
   console.log(JSON.stringify(receipt, null, 2))
 } finally {
   try {

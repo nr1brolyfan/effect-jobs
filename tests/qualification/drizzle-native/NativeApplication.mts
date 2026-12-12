@@ -1,21 +1,14 @@
+import type { PgClient } from "@effect/sql-pg/PgClient"
+import { EffectDrizzleQueryError } from "drizzle-orm/effect-core/errors"
 // Native low-level SQL APIs are intentionally pinned to 4.1.0 by the consumer runner.
 // @effect-diagnostics unstableApiUsage:off
 // Qualification-only application registrar, never a shipped universal adapter.
 import { Cause, Context, Effect, Option } from "effect"
-import type { PgClient } from "@effect/sql-pg/PgClient"
+import { PostgreSqlFailure, PostgreSqlInvalidHandle } from "effect-jobs/PostgreSqlTransaction"
+import type { ApplicationAdapter, PostgreSqlError, TransactionQuery } from "effect-jobs/PostgreSqlTransaction"
 import type { Connection } from "effect/sql/SqlConnection"
 import type { SqlError } from "effect/sql/SqlError"
 import { isSqlError } from "effect/sql/SqlError"
-import { EffectDrizzleQueryError } from "drizzle-orm/effect-core/errors"
-import {
-  PostgreSqlFailure,
-  PostgreSqlInvalidHandle
-} from "effect-jobs/PostgreSqlTransaction"
-import type {
-  ApplicationAdapter,
-  PostgreSqlError,
-  TransactionQuery
-} from "effect-jobs/PostgreSqlTransaction"
 
 export interface Handle {
   readonly token: symbol
@@ -44,20 +37,14 @@ export const sanitizeControls = <A, E, R>(
       Effect.failCause(
         Cause.fromReasons<E | PostgreSqlFailure>(
           cause.reasons.flatMap<Cause.Reason<E | PostgreSqlFailure>>((reason) => {
-            if (
-              Cause.isFailReason(reason) &&
-              reason.error instanceof EffectDrizzleQueryError
-            ) {
-              return Cause.fail(
-                new PostgreSqlFailure({ commitKnowledge: "NotCommitted" })
-              ).reasons
+            if (Cause.isFailReason(reason) && reason.error instanceof EffectDrizzleQueryError) {
+              return Cause.fail(new PostgreSqlFailure({ commitKnowledge: "NotCommitted" })).reasons
             }
             if (
               (Cause.isFailReason(reason) && isSqlError(reason.error)) ||
               (Cause.isDieReason(reason) && isSqlError(reason.defect))
             ) {
-              return Cause.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
-                .reasons
+              return Cause.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" })).reasons
             }
             return [reason as Cause.Reason<E>]
           })
@@ -144,9 +131,7 @@ export const make = (client: PgClient): NativeApplication => {
           : Effect.serviceOption(client.transactionService).pipe(
               Effect.flatMap((active) =>
                 Option.isSome(active)
-                  ? Effect.fail(
-                      new PostgreSqlInvalidHandle({ reason: "unqualified-handle" })
-                    )
+                  ? Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" }))
                   : sanitizeControls<A, E | PostgreSqlInvalidHandle, R>(
                       client.withTransaction(register(body))
                     )
@@ -162,9 +147,7 @@ export const make = (client: PgClient): NativeApplication => {
         Option.isSome(active)
           ? Effect.fail(new PostgreSqlInvalidHandle({ reason: "active-transaction" }))
           : sanitizeControls<A, E | PostgreSqlError, R>(
-              client.withTransaction(
-                register((handle) => validate(handle).pipe(Effect.flatMap(body)))
-              )
+              client.withTransaction(register((handle) => validate(handle).pipe(Effect.flatMap(body))))
             )
       )
     )

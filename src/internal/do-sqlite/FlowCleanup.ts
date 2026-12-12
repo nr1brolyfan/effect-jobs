@@ -11,9 +11,7 @@ import { snapshot, workerTransactions } from "./Store.js"
 
 const Limits = Schema.Struct({
   roots: BatchLimit,
-  memberships: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: 0, maximum: 2048 }))
-  )
+  memberships: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 2048 })))
 })
 export type CleanupLimits = typeof Limits.Type
 const decodeLimits = Schema.decodeUnknownResult(Limits, { onExcessProperty: "error" })
@@ -60,10 +58,7 @@ export const makeFlowCleanup = (native: Storage) => {
         let membershipsDeleted = 0
         for (const row of rows) {
           const stored = yield* snapshot(row)
-          const eligible = yield* Result.mapError(
-            cleanupEligible(stored, now),
-            invalidArtifact
-          )
+          const eligible = yield* Result.mapError(cleanupEligible(stored, now), invalidArtifact)
           if (!eligible) {
             continue
           }

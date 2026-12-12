@@ -3,15 +3,15 @@ import { Clock, DateTime, Duration, Effect, Layer, Logger, Result, Schema } from
 import { TestClock } from "effect/testing"
 import { it } from "vitest"
 import * as Codes from "../../../src/FailureCode.js"
-import type { JobEnqueue } from "../../../src/JobEnqueue.js"
-import * as Lifecycle from "../../../src/JobLifecycle.js"
-import type { HandlerInput } from "../../../src/JobContract.js"
-import * as Group from "../../../src/JobGroup.js"
 import * as Api from "../../../src/JobApi.js"
-import * as Queue from "../../../src/JobQueue.js"
-import * as Producer from "../../../src/JobProducer.js"
+import type { HandlerInput } from "../../../src/JobContract.js"
+import type { JobEnqueue } from "../../../src/JobEnqueue.js"
 import { JobFailures, type JobFailure } from "../../../src/JobFailure.js"
+import * as Group from "../../../src/JobGroup.js"
+import * as Lifecycle from "../../../src/JobLifecycle.js"
 import * as Policy from "../../../src/JobPolicy.js"
+import * as Producer from "../../../src/JobProducer.js"
+import * as Queue from "../../../src/JobQueue.js"
 import { JobStorage } from "../../../src/JobStorage.js"
 import type { FinalizationRequest } from "../../../src/JobStore.js"
 import * as Worker from "../../../src/JobWorker.js"
@@ -41,9 +41,7 @@ const run = <A, E>(program: Effect.Effect<A, E, JobStorage | JobEnqueue>) =>
   Effect.runPromise(
     TestClock.setTime(start).pipe(
       Effect.andThen(program),
-      Effect.provide(
-        Layer.mergeAll(Testing.memoryLayer, TestClock.layer(), Logger.layer([]))
-      )
+      Effect.provide(Layer.mergeAll(Testing.memoryLayer, TestClock.layer(), Logger.layer([])))
     )
   )
 
@@ -55,9 +53,7 @@ const install = Effect.fnUntraced(function* (
   const storage = yield* JobStorage
   const finalizations: FinalizationRequest[] = []
   const worker = yield* Worker.make(api, { queues: [{ queue }, { queue: other }] }).pipe(
-    Effect.provide(
-      Group.handlers(group, (handlers) => handlers.handle("receipt", handle))
-    ),
+    Effect.provide(Group.handlers(group, (handlers) => handlers.handle("receipt", handle))),
     Effect.provideService(JobStorage, {
       ...storage,
       store: {
@@ -70,9 +66,7 @@ const install = Effect.fnUntraced(function* (
     })
   )
   const drain = (destination: Queue.JobQueue = queue) =>
-    Worker.drain(destination, { maxJobs: 10 }).pipe(
-      Effect.provideService(Worker.JobWorker, worker)
-    )
+    Worker.drain(destination, { maxJobs: 10 }).pipe(Effect.provideService(Worker.JobWorker, worker))
   return { drain, finalizations, store: storage.store }
 })
 
@@ -172,8 +166,7 @@ it("limits finalized retries to three attempts using the fixed persisted delay",
             ? Lifecycle.JobFinalizations.Dead({ code: busy })
             : Lifecycle.JobFinalizations.Retry({ code: busy, retryBefore: now + 60_000 })
         assert.equal(
-          (yield* store.reconcileFinalization({ ...request, finalization: alternative }))
-            ._tag,
+          (yield* store.reconcileFinalization({ ...request, finalization: alternative }))._tag,
           "OwnershipLost"
         )
         yield* TestClock.adjust(attempt === 3 ? 5_000 : 4_999)
@@ -193,9 +186,7 @@ it("recovers an unconfirmed attempt at lease expiry without consuming its attemp
       const attempts: number[] = []
       const { drain, finalizations, store } = yield* install((input) => {
         attempts.push(input.context.nextFinalizationNumber)
-        return attempts.length === 1
-          ? Effect.fail(JobFailures.OutcomeUnknown())
-          : Effect.void
+        return attempts.length === 1 ? Effect.fail(JobFailures.OutcomeUnknown()) : Effect.void
       })
       yield* producer.enqueueStandalone({
         queue: queue.name,
@@ -303,9 +294,7 @@ it("distinguishes malformed commands from stale ownership without changing the c
         before: snapshot,
         finalization: Lifecycle.JobFinalizations.Complete()
       }
-      const invalidRelease = yield* Effect.flip(
-        store.release(ownership, "Executing" as never)
-      )
+      const invalidRelease = yield* Effect.flip(store.release(ownership, "Executing" as never))
       const invalidFinalize = yield* Effect.flip(
         store.finalize({
           ...request,
@@ -324,10 +313,7 @@ it("distinguishes malformed commands from stale ownership without changing the c
       }
 
       const stale = { ...ownership, leaseToken: "b" }
-      assert.equal(
-        (yield* Effect.flip(store.release(stale, "BeforeExecution")))._tag,
-        "JobOwnershipLost"
-      )
+      assert.equal((yield* Effect.flip(store.release(stale, "BeforeExecution")))._tag, "JobOwnershipLost")
       assert.equal(
         (yield* Effect.flip(store.finalize({ ...request, ownership: stale })))._tag,
         "JobOwnershipLost"
@@ -357,14 +343,10 @@ it("isolates separate builds and retains the first job for matching duplicates",
       const duplicate = yield* producer.enqueueStandalone({ ...input, queue: other.name })
       assert.deepEqual(duplicate, { _tag: "AlreadyPresent", jobId: original.jobId })
       assert.equal(
-        (yield* Effect.flip(
-          producer.enqueueStandalone({ ...input, payload: "conflict" })
-        ))._tag,
+        (yield* Effect.flip(producer.enqueueStandalone({ ...input, payload: "conflict" })))._tag,
         "JobIntegrityConflict"
       )
-      const { drain } = yield* install(() =>
-        Effect.die("duplicate must not move or reschedule the job")
-      )
+      const { drain } = yield* install(() => Effect.die("duplicate must not move or reschedule the job"))
       assert.equal((yield* drain()).claimed, 0)
       assert.equal((yield* drain(other)).claimed, 0)
     })

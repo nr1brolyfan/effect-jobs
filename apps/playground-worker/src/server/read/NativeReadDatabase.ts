@@ -1,8 +1,8 @@
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 // Effect SQL is an explicit application dependency; no pool or migration starts.
 // @effect-diagnostics unstableApiUsage:off
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql/SqlClient"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import { ReadDatabase } from "./PostgreSqlRead.js"
 
 export const layerNoDeps = Layer.effect(

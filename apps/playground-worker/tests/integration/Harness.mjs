@@ -2,16 +2,13 @@
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { Pool } from "pg"
 import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
-import { Effect } from "effect"
 import { chromium } from "@playwright/test"
+import { Effect } from "effect"
+import { Pool } from "pg"
 import { createLocal } from "./Local.ts"
 const root = resolve(import.meta.dirname, "../../../..")
-const evidence = resolve(
-  root,
-  process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration"
-)
+const evidence = resolve(root, process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration")
 const { migrations } = await import(`${evidence}/Migrations.mjs`)
 const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
 const pool = new Pool({
@@ -60,12 +57,8 @@ try {
     await sql(migration.sql)
   }
   const { qualify } = await import(`${evidence}/QuotaProbe.mjs`)
-  report.observations.nonlocalQuota = await Effect.runPromise(
-    qualify({ ...cfg, schema: quotaSchema })
-  )
-  check(
-    "production nonlocal cap100 refusal / exact persistence / unknown receipt no replay"
-  )
+  report.observations.nonlocalQuota = await Effect.runPromise(qualify({ ...cfg, schema: quotaSchema }))
+  check("production nonlocal cap100 refusal / exact persistence / unknown receipt no replay")
   local = await createLocal(cfg, { instrument: true, localPrivate: true })
   mf = local.mf
   const cookieNames = Cookies.names(local.origin, true)
@@ -130,9 +123,7 @@ try {
   assert.equal((await dispatch(query(a), { headers: { Cookie: b.cookie } })).status, 404)
   // Issuance now admits one six-job traffic batch. Freeze its next admission
   // while measuring the explicit command, then retain the exact +6/+1/+1 oracle.
-  const originalNextGeneration = await sql(
-    `SELECT sandbox_id,next_generation_at FROM "${schema}".sandboxes`
-  )
+  const originalNextGeneration = await sql(`SELECT sandbox_id,next_generation_at FROM "${schema}".sandboxes`)
   await sql(`UPDATE "${schema}".sandboxes SET next_generation_at=expires_at`)
   const beforeCommand = (
     await sql(
@@ -156,9 +147,7 @@ try {
     )
   )[0]
   assert.deepEqual(
-    Object.values(counts).map(
-      (value, index) => Number(value) - Number(Object.values(beforeCommand)[index])
-    ),
+    Object.values(counts).map((value, index) => Number(value) - Number(Object.values(beforeCommand)[index])),
     [6, 1, 1]
   )
   check("actual HTTP guarded command / atomic jobs associations receipt / exact replay")
@@ -167,10 +156,9 @@ try {
   await until(
     async () =>
       (
-        await sql(
-          `SELECT count(*)::int AS n FROM "${schema}".jobs WHERE id=ANY($1) AND state='Completed'`,
-          [initial.jobIds]
-        )
+        await sql(`SELECT count(*)::int AS n FROM "${schema}".jobs WHERE id=ANY($1) AND state='Completed'`, [
+          initial.jobIds
+        ])
       )[0].n === 6,
     "four queues did not complete six real handlers"
   )
@@ -178,11 +166,7 @@ try {
   const first = await (await dispatch(query(a), { headers: { Cookie: a.cookie } })).json()
   assert.equal(first.items.length, 5)
   assert(first.nextCursor)
-  assert(
-    !/ciphertext|fingerprint|payload|leaseToken|synthetic private export/.test(
-      JSON.stringify(first)
-    )
-  )
+  assert(!/ciphertext|fingerprint|payload|leaseToken|synthetic private export/.test(JSON.stringify(first)))
   const second = await (
     await dispatch(query(a, `&cursor=${first.nextCursor}`), {
       headers: { Cookie: a.cookie }
@@ -200,9 +184,7 @@ try {
   const pages = [...first.items, ...second.items, ...third.items]
   assert.equal(new Set(pages.map((job) => job.jobId)).size, 12)
   assert(initial.jobIds.every((id) => pages.some((job) => job.jobId === id)))
-  assert(
-    !first.items.some((job) => second.items.some((other) => other.jobId === job.jobId))
-  )
+  assert(!first.items.some((job) => second.items.some((other) => other.jobId === job.jobId)))
   const privateJob = (
     await sql(
       `SELECT id FROM "${schema}".jobs WHERE kind='playground.synthetic-document-export' AND id=ANY($1)`,
@@ -220,17 +202,11 @@ try {
   assert(!/synthetic private export v1|leaseToken/.test(JSON.stringify(detail)))
   assert.equal(detail.payload._tag, "Available")
   assert.equal(detail.payload.encryption, "SyntheticDocumentV1")
-  const [storedPayload] = await sql(
-    `SELECT payload FROM "${schema}".job_payloads WHERE job_id=$1`,
-    [privateJob.id]
-  )
-  assert.deepEqual(
-    detail.payload.encoded,
-    JSON.parse(Buffer.from(storedPayload.payload).toString("utf8"))
-  )
-  check(
-    "real SELECT-only projection / keyset pages / private detail / no decrypt on list"
-  )
+  const [storedPayload] = await sql(`SELECT payload FROM "${schema}".job_payloads WHERE job_id=$1`, [
+    privateJob.id
+  ])
+  assert.deepEqual(detail.payload.encoded, JSON.parse(Buffer.from(storedPayload.payload).toString("utf8")))
+  check("real SELECT-only projection / keyset pages / private detail / no decrypt on list")
   browser = await chromium.launch({
     headless: true,
     args: ["--ignore-certificate-errors"]
@@ -268,11 +244,7 @@ try {
   })
   await page.goto(local.origin + "/jobs")
   await page.getByRole("heading", { name: "Background Jobs", exact: true }).waitFor()
-  await until(
-    () => Promise.resolve(readyFrames > 0),
-    "browser received no live ready frame",
-    10000
-  )
+  await until(() => Promise.resolve(readyFrames > 0), "browser received no live ready frame", 10000)
   await page.getByRole("button", { name: "Create jobs", exact: true }).click()
   await page.getByLabel("Jobs (1–10)").fill("6")
   await page.getByRole("button", { name: "Run scenario", exact: true }).click()
@@ -295,18 +267,12 @@ try {
   await page.getByText("Retry delay", { exact: true }).waitFor()
   await page.getByRole("button", { name: "Close job details", exact: true }).click()
   assert.equal(
-    await page.evaluate(
-      (name) => document.cookie.includes(name + "="),
-      cookieNames.credential
-    ),
+    await page.evaluate((name) => document.cookie.includes(name + "="), cookieNames.credential),
     false
   )
   page.once("dialog", (dialog) => dialog.accept())
   await page.getByRole("button", { name: "Reset my sandbox" }).click()
-  await page
-    .locator(".sandbox-scope")
-    .filter({ hasText: "generation 2" })
-    .waitFor({ timeout: 10000 })
+  await page.locator(".sandbox-scope").filter({ hasText: "generation 2" }).waitFor({ timeout: 10000 })
   const readsBeforeDisconnect = reads
   await context.setOffline(true)
   await page.waitForTimeout(500)
@@ -319,9 +285,7 @@ try {
   await until(() => Promise.resolve(ws >= 2), "reset did not reconnect live scope", 10000)
   const secondPage = await context.newPage()
   await secondPage.goto(local.origin + "/jobs")
-  await secondPage
-    .getByRole("heading", { name: "Background Jobs", exact: true })
-    .waitFor()
+  await secondPage.getByRole("heading", { name: "Background Jobs", exact: true }).waitFor()
   await secondPage.close()
   report.observations.browser = {
     reads,
@@ -334,16 +298,8 @@ try {
     reconnectRead: reads > readsBeforeDisconnect
   }
   assert(ws > 0)
-  await until(
-    () => Promise.resolve(readyFrames >= 2),
-    "new scope did not deliver live ready",
-    10000
-  )
-  await until(
-    () => Promise.resolve(changedFrames > 0),
-    "no post-commit live invalidation received",
-    10000
-  )
+  await until(() => Promise.resolve(readyFrames >= 2), "new scope did not deliver live ready", 10000)
+  await until(() => Promise.resolve(changedFrames > 0), "no post-commit live invalidation received", 10000)
   await page.screenshot({ path: `${evidence}/browser.png`, fullPage: true })
   check("actual Chromium UI/read/command/detail/reset/live")
   await context.close()
@@ -371,10 +327,9 @@ try {
     await until(
       async () =>
         (
-          await sql(
-            `SELECT count(*)::int AS n FROM "${schema}".jobs WHERE id=ANY($1) AND state='Dead'`,
-            [dead.jobIds]
-          )
+          await sql(`SELECT count(*)::int AS n FROM "${schema}".jobs WHERE id=ANY($1) AND state='Dead'`, [
+            dead.jobIds
+          ])
         )[0].n === 6,
       "terminal scenario not persisted"
     )
@@ -382,10 +337,9 @@ try {
     await until(
       async () =>
         (
-          await sql(
-            `SELECT count(*)::int AS n FROM "${schema}".jobs WHERE id=ANY($1) AND state='Active'`,
-            [unknown.jobIds]
-          )
+          await sql(`SELECT count(*)::int AS n FROM "${schema}".jobs WHERE id=ANY($1) AND state='Active'`, [
+            unknown.jobIds
+          ])
         )[0].n === 6,
       "unknown not Active"
     )
@@ -402,25 +356,22 @@ try {
     )
     assert.equal(
       (
-        await sql(
-          `SELECT max(invocations) AS n FROM "${schema}".provider_ledger WHERE job_id=ANY($1)`,
-          [unknown.jobIds]
-        )
+        await sql(`SELECT max(invocations) AS n FROM "${schema}".provider_ledger WHERE job_id=ANY($1)`, [
+          unknown.jobIds
+        ])
       )[0].n,
       2
     )
     assert.equal(heartbeatError, undefined)
-    check(
-      "integrated persisted retry/dead/unknown/lease recovery / idempotent provider ledger"
-    )
+    check("integrated persisted retry/dead/unknown/lease recovery / idempotent provider ledger")
   } finally {
     clearInterval(heartbeat)
   }
   for (const row of originalNextGeneration) {
-    await sql(
-      `UPDATE "${schema}".sandboxes SET next_generation_at=$2 WHERE sandbox_id=$1`,
-      [row.sandbox_id, row.next_generation_at]
-    )
+    await sql(`UPDATE "${schema}".sandboxes SET next_generation_at=$2 WHERE sandbox_id=$1`, [
+      row.sandbox_id,
+      row.next_generation_at
+    ])
   }
   const old = a.sandbox.ref
   const reset = await post("/api/sandbox/reset", a.cookie, a.token, {
@@ -460,18 +411,12 @@ try {
     .find((part) => part.startsWith(cookieNames.credential + "="))
     .split("=")[1]
   const delayedId = await Effect.runPromise(delayed(cfg, credential, "delayed-native"))
-  assert.equal(
-    (await sql(`SELECT state FROM "${schema}".jobs WHERE id=$1`, [delayedId]))[0].state,
-    "Pending"
-  )
-  await sql(`UPDATE "${schema}".sandboxes SET viewer_until=1 WHERE sandbox_id=$1`, [
-    a.sandbox.ref.sandboxId
-  ])
+  assert.equal((await sql(`SELECT state FROM "${schema}".jobs WHERE id=$1`, [delayedId]))[0].state, "Pending")
+  await sql(`UPDATE "${schema}".sandboxes SET viewer_until=1 WHERE sandbox_id=$1`, [a.sandbox.ref.sandboxId])
   await describe(b)
   await until(
     async () =>
-      (await sql(`SELECT state FROM "${schema}".jobs WHERE id=$1`, [delayedId]))[0]
-        .state === "Completed",
+      (await sql(`SELECT state FROM "${schema}".jobs WHERE id=$1`, [delayedId]))[0].state === "Completed",
     "admitted unattended delayed work did not complete",
     8000
   )
@@ -499,44 +444,28 @@ try {
     if (retained === 100) {
       break
     }
-    const result = await run(
-      a,
-      `backlog-${batch}`,
-      "success",
-      Math.min(10, 100 - retained)
-    )
+    const result = await run(a, `backlog-${batch}`, "success", Math.min(10, 100 - retained))
     larger.push(...result.jobIds)
     if (batch === 0) {
-      mutationPage = await (
-        await dispatch(query(a), { headers: { Cookie: a.cookie } })
-      ).json()
+      mutationPage = await (await dispatch(query(a), { headers: { Cookie: a.cookie } })).json()
     } else if (batch === 1 && mutationPage.nextCursor) {
       const afterMutation = await (
         await dispatch(query(a, `&cursor=${mutationPage.nextCursor}`), {
           headers: { Cookie: a.cookie }
         })
       ).json()
-      assert(
-        !mutationPage.items.some((job) =>
-          afterMutation.items.some((next) => job.jobId === next.jobId)
-        )
-      )
-      assert(
-        afterMutation.items.every((job) => job.jobId > mutationPage.items.at(-1).jobId)
-      )
-      check(
-        "real keyset pagination retained across concurrent admission and lifecycle mutation"
-      )
+      assert(!mutationPage.items.some((job) => afterMutation.items.some((next) => job.jobId === next.jobId)))
+      assert(afterMutation.items.every((job) => job.jobId > mutationPage.items.at(-1).jobId))
+      check("real keyset pagination retained across concurrent admission and lifecycle mutation")
     }
   }
   assert(larger.length >= 50)
   await until(
     async () =>
       (
-        await sql(
-          `SELECT count(*)::int AS n FROM "${schema}".jobs WHERE id=ANY($1) AND state='Completed'`,
-          [larger]
-        )
+        await sql(`SELECT count(*)::int AS n FROM "${schema}".jobs WHERE id=ANY($1) AND state='Completed'`, [
+          larger
+        ])
       )[0].n === larger.length,
     "bounded backlog not completed",
     25000
@@ -582,12 +511,7 @@ try {
   })
   assert.equal(exactReceipt.status, 200)
   assert.deepEqual(await exactReceipt.json(), aboveBoundary)
-  const replayBoundary = await post(
-    "/api/scenarios",
-    a.cookie,
-    a.token,
-    aboveBoundaryCommand
-  )
+  const replayBoundary = await post("/api/scenarios", a.cookie, a.token, aboveBoundaryCommand)
   assert.equal(replayBoundary.status, 200)
   assert.deepEqual(await replayBoundary.json(), aboveBoundary)
   assert.deepEqual(await boundarySnapshot(), afterBoundary)
@@ -605,9 +529,8 @@ try {
   assert.equal(storedBoundary.job_id, aboveBoundary.jobIds[0])
   await until(
     async () =>
-      (
-        await sql(`SELECT state FROM "${schema}".jobs WHERE id=$1`, aboveBoundary.jobIds)
-      )[0].state === "Completed",
+      (await sql(`SELECT state FROM "${schema}".jobs WHERE id=$1`, aboveBoundary.jobIds))[0].state ===
+      "Completed",
     "local-private job above100 not completed"
   )
   const afterCost = (
@@ -627,9 +550,7 @@ try {
     queryCalls: Number(afterCost.calls) - Number(beforeCost.calls),
     queryMillis: afterCost.millis - beforeCost.millis,
     queueAlarmCallbacks: afterQueues.map((q, i) => q.calls - beforeQueues[i].calls),
-    queueActivations: afterQueues.map(
-      (q, i) => q.activations - beforeQueues[i].activations
-    )
+    queueActivations: afterQueues.map((q, i) => q.activations - beforeQueues[i].activations)
   }
   const filtered = await (
     await dispatch(query(a, "&state=Completed&name=playground.welcome-email"), {
@@ -638,20 +559,15 @@ try {
   ).json()
   assert(
     filtered.items.every(
-      (job) =>
-        job.state === "Completed" && job.catalog.name === "playground.welcome-email"
+      (job) => job.state === "Completed" && job.catalog.name === "playground.welcome-email"
     )
   )
   if (filtered.nextCursor) {
     assert.equal(
       (
-        await dispatch(
-          query(
-            a,
-            `&state=Dead&name=playground.welcome-email&cursor=${filtered.nextCursor}`
-          ),
-          { headers: { Cookie: a.cookie } }
-        )
+        await dispatch(query(a, `&state=Dead&name=playground.welcome-email&cursor=${filtered.nextCursor}`), {
+          headers: { Cookie: a.cookie }
+        })
       ).status,
       400
     )
@@ -667,9 +583,7 @@ try {
   await sql(`UPDATE "${schema}".sandboxes SET viewer_until=1`)
   await until(
     async () =>
-      (await (await dispatch("/_integration/queues")).json()).every(
-        (queue) => queue.alarm === null
-      ),
+      (await (await dispatch("/_integration/queues")).json()).every((queue) => queue.alarm === null),
     "all shared queues did not retire",
     8000
   )
@@ -678,14 +592,10 @@ try {
   const resumed = await (await dispatch("/_integration/queues")).json()
   assert(resumed.every((queue) => queue.alarm !== null))
   assert(resumed.every((queue, i) => queue.activations > retired[i].activations))
-  await sql(`UPDATE "${schema}".sandboxes SET expires_at=1 WHERE sandbox_id=$1`, [
-    b.sandbox.ref.sandboxId
-  ])
+  await sql(`UPDATE "${schema}".sandboxes SET expires_at=1 WHERE sandbox_id=$1`, [b.sandbox.ref.sandboxId])
   assert.equal((await describe(b)).status, 401)
   assert.equal((await dispatch(query(b), { headers: { Cookie: b.cookie } })).status, 401)
-  check(
-    "global last-viewer retirement / describe resumes ALL four queues / DB-time expiry"
-  )
+  check("global last-viewer retirement / describe resumes ALL four queues / DB-time expiry")
   report.status = "PASS"
 } catch (error) {
   report.status = "FAIL"
@@ -720,9 +630,6 @@ try {
   }
   await pool.end()
   report.finishedAt = new Date().toISOString()
-  writeFileSync(
-    `${evidence}/integrated-receipt.json`,
-    JSON.stringify(report, null, 2) + "\n"
-  )
+  writeFileSync(`${evidence}/integrated-receipt.json`, JSON.stringify(report, null, 2) + "\n")
   console.log(JSON.stringify(report))
 }

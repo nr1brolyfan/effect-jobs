@@ -1,26 +1,21 @@
-import { Pool } from "pg"
 import assert from "node:assert/strict"
 import { rmSync, writeFileSync } from "node:fs"
-import { resolve } from "node:path"
 import { createRequire } from "node:module"
+import { resolve } from "node:path"
 import { Effect } from "effect"
+import { Pool } from "pg"
 import * as Crypto from "../../../../packages/playground-contracts/dist/SyntheticCryptoFixture.js"
 // Finite real PostgreSQL + production workerd/Client/Chromium qualification FFI.
 const { createLocal, readQualificationConfiguration } = (await import(
   new URL("../../../playground-worker/tests/integration/Local.ts", import.meta.url).href
 )) as typeof import("../../../playground-worker/tests/integration/Local.js")
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
-const evidence = resolve(
-  process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration"
-)
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
+const evidence = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration")
 const receipt = resolve(evidence, "runtime-result.json")
 rmSync(receipt, { force: true })
 const cfg = readQualificationConfiguration()
-const { migrations } = await import(
-  process.env.PLAYGROUND_MIGRATIONS_MODULE ?? `${evidence}/Migrations.mjs`
-)
+const { migrations } = await import(process.env.PLAYGROUND_MIGRATIONS_MODULE ?? `${evidence}/Migrations.mjs`)
 const checks: string[] = [],
   errors: string[] = [],
   requests: Array<{ url: string; method: string; body: string }> = [],
@@ -57,12 +52,9 @@ try {
   const page = await context.newPage()
   const sockets: import("@playwright/test").WebSocket[] = []
   page.on("websocket", (socket) => sockets.push(socket))
-  const socketPath = (socket: import("@playwright/test").WebSocket) =>
-    new URL(socket.url()).pathname
+  const socketPath = (socket: import("@playwright/test").WebSocket) => new URL(socket.url()).pathname
   page.on("pageerror", () => errors.push("pageerror"))
-  page.on("request", (r) =>
-    requests.push({ url: r.url(), method: r.method(), body: r.postData() ?? "" })
-  )
+  page.on("request", (r) => requests.push({ url: r.url(), method: r.method(), body: r.postData() ?? "" }))
   page.on("console", (m) => logs.push(m.text()))
   stage = "private admission and stored encrypted payload"
   await page.goto(local.origin + "/jobs")
@@ -84,9 +76,9 @@ try {
   const readable = page.getByLabel("Readable payload", { exact: true })
   await code.fill("wrong")
   await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
-  await expect(
-    page.getByRole("region", { name: "Job payload" }).getByRole("status")
-  ).toContainText("authentication failed")
+  await expect(page.getByRole("region", { name: "Job payload" }).getByRole("status")).toContainText(
+    "authentication failed"
+  )
   await expect(readable).toHaveCount(0)
   const beforeUnlock = requests.length
   await code.fill("123")
@@ -95,20 +87,17 @@ try {
   assert.deepEqual(JSON.parse(await readable.innerText()), { ...encoded, document })
   await expect(code).toHaveValue("")
   await page.getByRole("button", { name: "Copy payload", exact: true }).click()
-  await expect(
-    page.getByRole("region", { name: "Job payload" }).getByRole("status")
-  ).toHaveText("Payload copied.")
-  assert.deepEqual(
-    JSON.parse(await page.evaluate(() => navigator.clipboard.readText())),
-    { ...encoded, document }
+  await expect(page.getByRole("region", { name: "Job payload" }).getByRole("status")).toHaveText(
+    "Payload copied."
   )
+  assert.deepEqual(JSON.parse(await page.evaluate(() => navigator.clipboard.readText())), {
+    ...encoded,
+    document
+  })
   assert(!requests.slice(beforeUnlock).some((r) => r.method === "POST"))
   assert(!requests.some((r) => (r.url + r.body).includes(document.note)))
   assert(!logs.some((text) => text.includes(document.note)))
-  assert.deepEqual(
-    await page.evaluate(() => [localStorage.length, sessionStorage.length]),
-    [0, 0]
-  )
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
   checks.push(
     "PG persisted envelope equals complete locally authenticated/copied payload; wrong code, input cleared, no POST during unlock/copy, note absent in browser request URLs/bodies and console, empty DOM storage"
   )
@@ -119,9 +108,7 @@ try {
   await page.getByRole("button", { name: job.id, exact: true }).click()
   await expect(readable).toHaveCount(0)
   await page.getByRole("button", { name: "Open full details", exact: true }).click()
-  await expect(
-    page.getByRole("heading", { name: "Job details", exact: true })
-  ).toBeFocused()
+  await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeFocused()
   await expect(readable).toHaveCount(0)
   await code.fill("123")
   await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
@@ -135,9 +122,7 @@ try {
   )
   stage = "real live disconnect and recovery"
   await expect(page.locator(".connection-status")).toHaveText("connected")
-  const originalSocket = sockets.find(
-    (socket) => socketPath(socket) === "/api/changes" && !socket.isClosed()
-  )
+  const originalSocket = sockets.find((socket) => socketPath(socket) === "/api/changes" && !socket.isClosed())
   assert(originalSocket)
   const socketsBeforeOffline = sockets.length
   await context.setOffline(true)
@@ -162,9 +147,7 @@ try {
       .some((socket) => socketPath(socket) === "/api/changes" && !socket.isClosed())
   )
   await expect(page.getByRole("button", { name: job.id, exact: true })).toBeVisible()
-  checks.push(
-    "actual workerd WebSocket disconnect/reconnect restores connected authoritative reads"
-  )
+  checks.push("actual workerd WebSocket disconnect/reconnect restores connected authoritative reads")
   stage = "public demo private boundary and read-only mutation rejection"
   const publicStart = requests.length
   const publicSocketStart = sockets.length
@@ -188,9 +171,7 @@ try {
     return path.startsWith("/api/") ? [{ path, method: request.method }] : []
   })
   for (const path of ["/api/demo", "/api/demo/jobs", "/api/demo/jobs/detail"]) {
-    assert(
-      demoRequests.some((request) => request.path === path && request.method === "GET")
-    )
+    assert(demoRequests.some((request) => request.path === path && request.method === "GET"))
   }
   assert.deepEqual(
     demoRequests.filter(
@@ -220,11 +201,7 @@ try {
   await scope.disposeAsync()
   writeFileSync(
     receipt,
-    JSON.stringify(
-      { status: "PASS", checks, browser: browserVersion, postgres: pgVersion },
-      null,
-      2
-    )
+    JSON.stringify({ status: "PASS", checks, browser: browserVersion, postgres: pgVersion }, null, 2)
   )
 } catch (error) {
   const describeError = (error: unknown): string =>

@@ -1,21 +1,18 @@
+import { randomUUID } from "node:crypto"
 /** Real disposable PG only. The foreground owner supplies fresh private config. */
 import { readFileSync } from "node:fs"
-import { randomUUID } from "node:crypto"
-import { Pool } from "../qualification/d6-pg/PgDriver.js"
 import { DateTime, Duration, Cause, Effect, Exit, Option, Schema } from "effect"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
+import { define } from "../../src/FailureCode.js"
 import * as Job from "../../src/Job.js"
+import * as Policy from "../../src/JobPolicy.js"
 import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
-import { define } from "../../src/FailureCode.js"
-import * as Policy from "../../src/JobPolicy.js"
-import * as Tables from "../../src/postgresql/PostgreSqlSchema.js"
 import * as Jobs from "../../src/postgresql/PostgreSqlJobs.js"
-import {
-  PostgreSqlApplication,
-  PostgreSqlInvalidHandle
-} from "../../src/postgresql/PostgreSqlTransaction.js"
+import * as Tables from "../../src/postgresql/PostgreSqlSchema.js"
+import { PostgreSqlApplication, PostgreSqlInvalidHandle } from "../../src/postgresql/PostgreSqlTransaction.js"
 import * as App from "../qualification/d6-pg/ApplicationTransactions.js"
+import { Pool } from "../qualification/d6-pg/PgDriver.js"
 import * as Adapter from "./Adapter.js"
 
 const code = define({ retry: "fixture_retry" }).retry
@@ -46,18 +43,12 @@ describe.skipIf(config === undefined)("creation metadata on real PostgreSQL", ()
     operationId,
     slot: "job" as const,
     payload: "fixture",
-    ...(availableAt === undefined
-      ? {}
-      : { availableAt: DateTime.makeUnsafe(availableAt) })
+    ...(availableAt === undefined ? {} : { availableAt: DateTime.makeUnsafe(availableAt) })
   })
   const read = async (id: string) =>
     (await pool.query(`SELECT * FROM ${jobsRelation} WHERE id=$1`, [id])).rows[0]
   const enqueue = (id: string, availableAt?: number) =>
-    Effect.runPromise(
-      jobs.withTransaction((tx) =>
-        producer.enqueueInTransaction(tx, input(id, availableAt))
-      )
-    )
+    Effect.runPromise(jobs.withTransaction((tx) => producer.enqueueInTransaction(tx, input(id, availableAt))))
   beforeAll(async () => {
     const cfg = JSON.parse(readFileSync(config!, "utf8"))
     pool = new Pool({
@@ -121,21 +112,13 @@ describe.skipIf(config === undefined)("creation metadata on real PostgreSQL", ()
   })
   test("initial/delayed/duplicate/replayed receipt writes preserve the first DB insertion sample", async () => {
     const before = Number(
-      (
-        await pool.query(
-          "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS n"
-        )
-      ).rows[0].n
+      (await pool.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS n")).rows[0].n
     )
     const future = before + 3_600_000
     const first = await enqueue("delayed", future)
     const original = await read(first.jobId)
     const after = Number(
-      (
-        await pool.query(
-          "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS n"
-        )
-      ).rows[0].n
+      (await pool.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS n")).rows[0].n
     )
     expect(Number(original.created_at)).toBeGreaterThanOrEqual(before)
     expect(Number(original.created_at)).toBeLessThanOrEqual(after)
@@ -152,16 +135,13 @@ describe.skipIf(config === undefined)("creation metadata on real PostgreSQL", ()
         jobs.joinTransaction(handle, (tx) =>
           Effect.gen(function* () {
             const result = yield* producer.enqueueInTransaction(tx, input("receipt"))
-            yield* handle.query(`INSERT INTO "${schema}".receipts VALUES ('one',$1)`, [
-              result.jobId
-            ])
+            yield* handle.query(`INSERT INTO "${schema}".receipts VALUES ('one',$1)`, [result.jobId])
           })
         )
       )
     )
-    const receiptId = (
-      await pool.query(`SELECT job_id FROM "${schema}".receipts WHERE request='one'`)
-    ).rows[0].job_id
+    const receiptId = (await pool.query(`SELECT job_id FROM "${schema}".receipts WHERE request='one'`))
+      .rows[0].job_id
     const receiptJob = await read(receiptId)
     // Application receipt replay reads the original ID and job, with no new insertion.
     expect((await read(receiptId)).created_at).toBe(receiptJob.created_at)
@@ -177,10 +157,7 @@ describe.skipIf(config === undefined)("creation metadata on real PostgreSQL", ()
         jobs.joinTransaction(handle, (tx) =>
           Effect.gen(function* () {
             const row = yield* producer.enqueueInTransaction(tx, input("rollback"))
-            yield* handle.query(
-              `INSERT INTO "${schema}".receipts VALUES ('rollback',$1)`,
-              [row.jobId]
-            )
+            yield* handle.query(`INSERT INTO "${schema}".receipts VALUES ('rollback',$1)`, [row.jobId])
             return yield* Effect.fail("business-failure")
           })
         )
@@ -188,18 +165,12 @@ describe.skipIf(config === undefined)("creation metadata on real PostgreSQL", ()
     )
     expect(Exit.isFailure(failed)).toBe(true)
     expect(
-      (
-        await pool.query(
-          `SELECT count(*)::int AS n FROM ${jobsRelation} WHERE operation_id='rollback'`
-        )
-      ).rows[0].n
+      (await pool.query(`SELECT count(*)::int AS n FROM ${jobsRelation} WHERE operation_id='rollback'`))
+        .rows[0].n
     ).toBe(0)
     expect(
-      (
-        await pool.query(
-          `SELECT count(*)::int AS n FROM "${schema}".receipts WHERE request='rollback'`
-        )
-      ).rows[0].n
+      (await pool.query(`SELECT count(*)::int AS n FROM "${schema}".receipts WHERE request='rollback'`))
+        .rows[0].n
     ).toBe(0)
     const result = await Effect.runPromiseExit(
       jobs.withTransaction((tx) =>
@@ -221,9 +192,7 @@ describe.skipIf(config === undefined)("creation metadata on real PostgreSQL", ()
     const original = (await read(inserted.jobId)).created_at
     const request = () => ({
       queue: "creation",
-      supportedCatalog: [
-        { queue: queue.name, name: definition.name, version: definition.version }
-      ],
+      supportedCatalog: [{ queue: queue.name, name: definition.name, version: definition.version }],
       leaseToken: randomUUID()
     })
     const claim = async () => {
@@ -236,10 +205,7 @@ describe.skipIf(config === undefined)("creation metadata on real PostgreSQL", ()
       return result.claim
     }
     // Exclude other fixture jobs from this worker selection without altering creation metadata.
-    await pool.query(
-      `UPDATE ${jobsRelation} SET available_at=253402300799999 WHERE id<>$1`,
-      [inserted.jobId]
-    )
+    await pool.query(`UPDATE ${jobsRelation} SET available_at=253402300799999 WHERE id<>$1`, [inserted.jobId])
     const first = await claim()
     await Effect.runPromise(jobs.store.release(first.ownership, "BeforeExecution"))
     expect((await read(inserted.jobId)).created_at).toBe(original)
@@ -265,9 +231,7 @@ describe.skipIf(config === undefined)("creation metadata on real PostgreSQL", ()
       )
     )
     const third = await claim()
-    await pool.query(`UPDATE ${jobsRelation} SET lease_expires_at=1 WHERE id=$1`, [
-      inserted.jobId
-    ])
+    await pool.query(`UPDATE ${jobsRelation} SET lease_expires_at=1 WHERE id=$1`, [inserted.jobId])
     await Effect.runPromise(jobs.store.recoverExpired(queue.name, 10))
     expect((await read(inserted.jobId)).created_at).toBe(original)
     const recovered = await read(inserted.jobId)

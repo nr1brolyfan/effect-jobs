@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest"
-import { Deferred, Effect, Fiber } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Deferred, Effect, Fiber } from "effect"
+import { describe, expect, it } from "vitest"
 import { JobsClient, type Client } from "../../../playground/src/features/jobs/Adapter.js"
 import * as Atoms from "../../../playground/src/features/jobs/Atoms.js"
 import { makeServer } from "./ReadsFixtures.js"
@@ -73,9 +73,7 @@ describe("stable authoritative reads and cursor history", () => {
               list: () =>
                 Deferred.succeed(entered, undefined).pipe(
                   Effect.andThen(Deferred.await(release)),
-                  Effect.andThen(
-                    Effect.fail(new PlaygroundError({ code: "unavailable" }))
-                  )
+                  Effect.andThen(Effect.fail(new PlaygroundError({ code: "unavailable" })))
                 )
             }
             const operation =
@@ -84,9 +82,7 @@ describe("stable authoritative reads and cursor history", () => {
                 : action === "page"
                   ? state.next
                   : state.setPageSize(50)
-            const read = yield* Effect.forkChild(
-              operation.pipe(Effect.provideService(JobsClient, client))
-            )
+            const read = yield* Effect.forkChild(operation.pipe(Effect.provideService(JobsClient, client)))
             yield* Deferred.await(entered)
             const during = state.snapshot()
             expect(during.page).toBe(before.page)
@@ -141,9 +137,7 @@ describe("stable authoritative reads and cursor history", () => {
                   )
                 )
             }
-            const old = yield* Effect.forkChild(
-              state.next.pipe(Effect.provideService(JobsClient, client))
-            )
+            const old = yield* Effect.forkChild(state.next.pipe(Effect.provideService(JobsClient, client)))
             yield* Deferred.await(entered)
             server.insertFirst()
             yield* state.filter({ state: "Pending" })
@@ -174,10 +168,7 @@ describe("stable authoritative reads and cursor history", () => {
           const releaseOld = yield* Deferred.make<void>()
           const enteredNew = yield* Deferred.make<void>()
           const releaseNew = yield* Deferred.make<void>()
-          const delayed = (
-            entered: Deferred.Deferred<void>,
-            release: Deferred.Deferred<void>
-          ): Client => ({
+          const delayed = (entered: Deferred.Deferred<void>, release: Deferred.Deferred<void>): Client => ({
             ...server.client,
             describe: () =>
               Deferred.succeed(entered, undefined).pipe(
@@ -186,9 +177,7 @@ describe("stable authoritative reads and cursor history", () => {
               )
           })
           const old = yield* Effect.forkChild(
-            state.refresh.pipe(
-              Effect.provideService(JobsClient, delayed(enteredOld, releaseOld))
-            )
+            state.refresh.pipe(Effect.provideService(JobsClient, delayed(enteredOld, releaseOld)))
           )
           yield* Deferred.await(enteredOld)
           const latest = yield* Effect.forkChild(
@@ -267,9 +256,7 @@ describe("stable authoritative reads and cursor history", () => {
                 Effect.andThen(server.client.list(request))
               )
           }
-          const read = yield* Effect.forkChild(
-            state.refresh.pipe(Effect.provideService(JobsClient, client))
-          )
+          const read = yield* Effect.forkChild(state.refresh.pipe(Effect.provideService(JobsClient, client)))
           yield* Deferred.await(entered)
           expect(state.snapshot()).toMatchObject({
             page: undefined,

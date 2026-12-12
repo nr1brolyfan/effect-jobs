@@ -1,12 +1,12 @@
 // One disposable native PG + production workerd + actual alias Chromium qualification.
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
-import { resolve } from "node:path"
-import { createRequire } from "node:module"
 import { randomUUID } from "node:crypto"
+import { readFileSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import { chromium, expect } from "@playwright/test"
 import { Effect } from "effect"
 import { Pool } from "pg"
-import { chromium, expect } from "@playwright/test"
 import { createLocal } from "./Local.ts"
 const evidence = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
 const { migrations } = await import(`${evidence}/Migrations.mjs`)
@@ -80,10 +80,7 @@ try {
   const seed = (state = "Pending", workload = 0, subject = ref) =>
     native(probe.seed(cfg, subject, state, workload))
   const command = async (id, action, extra = {}) => {
-    const [row] = await sql(
-      `SELECT state,lifecycle_version FROM ${table("jobs")} WHERE id=$1`,
-      [id]
-    )
+    const [row] = await sql(`SELECT state,lifecycle_version FROM ${table("jobs")} WHERE id=$1`, [id])
     return {
       sandbox: ref,
       requestId: randomUUID(),
@@ -97,9 +94,7 @@ try {
   }
   const execute = (c, who = a) => native(probe.execute(cfg, who.credential, c))
   const lookup = (c, who = a) =>
-    native(
-      probe.lookup(cfg, who.credential, { sandbox: c.sandbox, requestId: c.requestId })
-    )
+    native(probe.lookup(cfg, who.credential, { sandbox: c.sandbox, requestId: c.requestId }))
   const snapshot = async (id) =>
     (
       await sql(
@@ -171,10 +166,7 @@ try {
   const isolated = await seed("Isolated", 3)
   assert.equal((await execute(await command(isolated, "redrive")))._tag, "Committed")
   const corrupt = await seed("Isolated", 4)
-  await sql(
-    `UPDATE ${table("job_payloads")} SET payload=decode('7b7d','hex') WHERE job_id=$1`,
-    [corrupt]
-  )
+  await sql(`UPDATE ${table("job_payloads")} SET payload=decode('7b7d','hex') WHERE job_id=$1`, [corrupt])
   const corruptBefore = await snapshot(corrupt)
   const refused = await execute(await command(corrupt, "redrive"))
   assert.equal(refused._tag, "Rejected")
@@ -184,9 +176,7 @@ try {
   const activeBefore = await snapshot(active)
   assert.equal((await execute(await command(active, "cancel")))._tag, "Rejected")
   assert.deepEqual(await snapshot(active), activeBefore)
-  check(
-    "protected Isolated validation, corrupt rejection nonmutation and Active cancellation denial"
-  )
+  check("protected Isolated validation, corrupt rejection nonmutation and Active cancellation denial")
   // Receipt insertion failure after provisional library transition rolls everything back.
   const rollback = await seed()
   await sql(
@@ -203,32 +193,21 @@ try {
   assert.equal((await execute(rollCommand))._tag, "OutcomeUnknown")
   assert.equal((await lookup(rollCommand))._tag, "OutcomeUnknown")
   assert.deepEqual(await snapshot(rollback), rollBefore)
-  check(
-    "receipt failure rolls back operator; unresolved admission forbids replay even after outage resolves"
-  )
+  check("receipt failure rolls back operator; unresolved admission forbids replay even after outage resolves")
   const race = await seed()
   const c1 = await command(race, "cancel"),
     c2 = await command(race, "cancel")
   const raced = await Promise.all([execute(c1), execute(c2)])
   assert.equal(raced.filter((r) => r._tag === "Committed").length, 1)
-  assert.equal(
-    raced.filter((r) => r._tag === "Rejected" && r.reason === "state-version-conflict")
-      .length,
-    1
-  )
+  assert.equal(raced.filter((r) => r._tag === "Rejected" && r.reason === "state-version-conflict").length, 1)
   check("concurrent distinct cancel commands exactly one lifecycle winner")
   const stale = await seed()
   const staleCommand = await command(stale, "cancel")
-  await sql(
-    `UPDATE ${table("sandboxes")} SET generation=generation+1 WHERE sandbox_id=$1`,
-    [ref.sandboxId]
-  )
+  await sql(`UPDATE ${table("sandboxes")} SET generation=generation+1 WHERE sandbox_id=$1`, [ref.sandboxId])
   await assert.rejects(execute(staleCommand))
   assert.equal((await snapshot(stale)).state, "Pending")
   assert.deepEqual(await lookup(cancel), accepted)
-  check(
-    "reset generation rejects stale mutations; historical exact receipt remains readable"
-  )
+  check("reset generation rejects stale mutations; historical exact receipt remains readable")
 
   const exp = await issue()
   const expId = await seed("Pending", 0, exp.sandbox.ref)
@@ -247,26 +226,21 @@ try {
   assert.equal((await snapshot(expId)).state, "Pending")
   assert.equal(
     (
-      await sql(
-        `SELECT count(*)::int AS n FROM ${table("command_receipts")} WHERE request_id=$1`,
-        [expCommand.requestId]
-      )
+      await sql(`SELECT count(*)::int AS n FROM ${table("command_receipts")} WHERE request_id=$1`, [
+        expCommand.requestId
+      ])
     )[0].n,
     0
   )
   await sql(`DROP TRIGGER delay_receipt ON ${table("command_receipts")}`)
-  check(
-    "DB-time expiry recheck after receipt delay rolls back library change and receipt"
-  )
+  check("DB-time expiry recheck after receipt delay rolls back library change and receipt")
 
   const privatePending = await seed("Pending", 0, b.sandbox.ref)
   const privateCommand = {
     ...(await command(privatePending, "cancel")),
     sandbox: b.sandbox.ref
   }
-  await sql(`UPDATE ${table("sandboxes")} SET demo_owned=true WHERE sandbox_id=$1`, [
-    b.sandbox.ref.sandboxId
-  ])
+  await sql(`UPDATE ${table("sandboxes")} SET demo_owned=true WHERE sandbox_id=$1`, [b.sandbox.ref.sandboxId])
   await assert.rejects(execute(privateCommand, b))
   assert.equal((await snapshot(privatePending)).state, "Pending")
   await sql(`UPDATE ${table("sandboxes")} SET demo_owned=false WHERE sandbox_id=$1`, [
@@ -285,26 +259,20 @@ try {
   assert.deepEqual(await snapshot(quotaSource), quotaBefore)
   assert.equal(
     (
-      await sql(
-        `SELECT count(*)::int AS n FROM ${table("operator_redrives")} WHERE request_id=$1`,
-        [quotaCommand.requestId]
-      )
+      await sql(`SELECT count(*)::int AS n FROM ${table("operator_redrives")} WHERE request_id=$1`, [
+        quotaCommand.requestId
+      ])
     )[0].n,
     0
   )
-  check(
-    "persisted demo ownership and quota deny native commands without lifecycle/lineage mutation"
-  )
+  check("persisted demo ownership and quota deny native commands without lifecycle/lineage mutation")
   await sql(
     `UPDATE ${table("sandboxes")} SET retained_jobs=(SELECT count(*) FROM ${table("associations")} WHERE sandbox_id=$1) WHERE sandbox_id=$1`,
     [b.sandbox.ref.sandboxId]
   )
   const lost = await seed("Pending", 0, b.sandbox.ref)
   const lostCommand = { ...(await command(lost, "cancel")), sandbox: b.sandbox.ref }
-  assert.equal(
-    (await native(probe.lostCommit(cfg, b.credential, lostCommand)))._tag,
-    "OutcomeUnknown"
-  )
+  assert.equal((await native(probe.lostCommit(cfg, b.credential, lostCommand)))._tag, "OutcomeUnknown")
   assert.equal((await lookup(lostCommand, b))._tag, "Committed")
   assert.equal((await execute(lostCommand, b))._tag, "Committed")
   assert.equal((await snapshot(lost)).lifecycle_version, "1")
@@ -316,9 +284,7 @@ try {
   )
   const drizzleId = await seed()
   const drizzleExpected = { jobId: drizzleId, state: "Pending", lifecycleVersion: 0 }
-  const dr = await native(
-    drizzle.cancel(cfg.connectionString, cfg.schema, drizzleExpected)
-  )
+  const dr = await native(drizzle.cancel(cfg.connectionString, cfg.schema, drizzleExpected))
   assert.equal(dr.after.state, "Cancelled")
   const [dx] = await sql(
     `SELECT j.xmin::text AS job_xid,r.xid::text AS receipt_xid FROM ${table("jobs")} j JOIN ${table("drizzle_operator_receipts")} r ON r.job_id=j.id WHERE j.id=$1`,
@@ -327,19 +293,10 @@ try {
   assert.equal(dx.job_xid, dx.receipt_xid)
   const drizzleRoll = await seed()
   await assert.rejects(
-    native(
-      drizzle.cancel(
-        cfg.connectionString,
-        cfg.schema,
-        { ...drizzleExpected, jobId: drizzleRoll },
-        true
-      )
-    )
+    native(drizzle.cancel(cfg.connectionString, cfg.schema, { ...drizzleExpected, jobId: drizzleRoll }, true))
   )
   assert.equal((await snapshot(drizzleRoll)).state, "Pending")
-  check(
-    "pinned native Drizzle operator joins same xid; rollback removes job transition and domain receipt"
-  )
+  check("pinned native Drizzle operator joins same xid; rollback removes job transition and domain receipt")
   // Actual browser HTTP, cookies, WS, UI and compiled CSP for each alias.
   browser = await chromium.launch({ headless: true })
   const require = createRequire(resolve("package.json"))
@@ -359,17 +316,11 @@ try {
       )
     )
     await page.goto(origin + "/jobs")
-    await expect(page.locator(".connection-status")).toHaveAttribute(
-      "data-connection",
-      "connected",
-      { timeout: 20000 }
-    )
+    await expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "connected", {
+      timeout: 20000
+    })
     const cookies = await context.cookies()
-    assert(
-      cookies.some(
-        (c) => c.httpOnly && !c.secure && c.sameSite === "Strict" && c.domain === host
-      )
-    )
+    assert(cookies.some((c) => c.httpOnly && !c.secure && c.sameSite === "Strict" && c.domain === host))
     const view = await page.evaluate(async () =>
       (
         await fetch("/api/sandbox", {
@@ -385,10 +336,9 @@ try {
       ).json()
     )
     // Freeze only test-owned automatic generation while probing stable background reads.
-    await sql(
-      `UPDATE ${table("sandboxes")} SET next_generation_at=expires_at WHERE sandbox_id=$1`,
-      [view.ref.sandboxId]
-    )
+    await sql(`UPDATE ${table("sandboxes")} SET next_generation_at=expires_at WHERE sandbox_id=$1`, [
+      view.ref.sandboxId
+    ])
     const uiId = await seed("Pending", 0, view.ref)
     await page.reload()
     await page.getByRole("button", { name: uiId, exact: true }).click()
@@ -409,17 +359,13 @@ try {
     })
     assert.equal((await snapshot(uiId)).state, "Cancelled")
     const total = await page.evaluate(
-      async (ref) =>
-        (await (await fetch("/api/jobs?" + new URLSearchParams(ref))).json()).stats,
+      async (ref) => (await (await fetch("/api/jobs?" + new URLSearchParams(ref))).json()).stats,
       { sandboxId: view.ref.sandboxId, generation: String(view.ref.generation) }
     )
     assert.equal(total.Cancelled, 1)
     assert.equal(total.total, 1)
     const filtered = await page.evaluate(
-      async (ref) =>
-        (
-          await fetch("/api/jobs?" + new URLSearchParams({ ...ref, state: "Cancelled" }))
-        ).json(),
+      async (ref) => (await fetch("/api/jobs?" + new URLSearchParams({ ...ref, state: "Cancelled" }))).json(),
       { sandboxId: view.ref.sandboxId, generation: String(view.ref.generation) }
     )
     assert.equal(filtered.filteredTotal, 1)
@@ -462,9 +408,7 @@ try {
     await expect(label).toHaveText(text)
     assert.equal(await page.locator("style").count(), 0)
     assert.equal(
-      await page
-        .locator(".jobs-app")
-        .evaluate((n) => getComputedStyle(n).backgroundColor),
+      await page.locator(".jobs-app").evaluate((n) => getComputedStyle(n).backgroundColor),
       "rgb(16, 21, 16)"
     )
     await page.evaluate(axe)
@@ -492,10 +436,9 @@ try {
       await page.keyboard.press("Enter")
     }
     await page.getByRole("button", { name: "Confirm action", exact: true }).click()
-    await expect(page.locator('[aria-label="Operator outcome"]')).toContainText(
-      "acknowledged",
-      { ignoreCase: true }
-    )
+    await expect(page.locator('[aria-label="Operator outcome"]')).toContainText("acknowledged", {
+      ignoreCase: true
+    })
     const retryUiAfter = await snapshot(retryUi)
     assert(Number(retryUiAfter.available_at) < Number(retryUiBefore.available_at))
     assert.deepEqual(retryUiAfter.policy, retryUiBefore.policy)
@@ -505,9 +448,7 @@ try {
     )
     assert.equal(retryReceipt.receipt.result._tag, "Committed")
     assert.equal(retryReceipt.receipt.result.resultJobId, retryUi)
-    check(
-      `${host} retry-now keyboard/touch preserves ID/policy and accelerates authoritative availability`
-    )
+    check(`${host} retry-now keyboard/touch preserves ID/policy and accelerates authoritative availability`)
     await page.getByRole("button", { name: "Close details" }).click()
 
     // A confirmed response lost after actual server COMMIT retains the request.
@@ -523,24 +464,17 @@ try {
     })
     await page.getByRole("button", { name: "Cancel job", exact: true }).click()
     await page.getByRole("button", { name: "Confirm action", exact: true }).click()
-    await expect(
-      page.getByRole("button", { name: "Check exact request receipt" })
-    ).toBeVisible()
+    await expect(page.getByRole("button", { name: "Check exact request receipt" })).toBeVisible()
     assert.equal((await snapshot(lostId)).state, "Cancelled")
-    await expect(
-      page.getByRole("button", { name: "Check exact request receipt" })
-    ).toBeEnabled()
+    await expect(page.getByRole("button", { name: "Check exact request receipt" })).toBeEnabled()
     await page.unroute("**/api/jobs/operator")
     await page.getByRole("button", { name: "Check exact request receipt" }).click()
-    await expect(
-      page.getByRole("button", { name: "Check exact request receipt" })
-    ).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Check exact request receipt" })).toHaveCount(0)
     assert.equal(
       (
-        await sql(
-          `SELECT count(*)::int AS n FROM ${table("command_receipts")} WHERE request_id=$1`,
-          [lostCommand.requestId]
-        )
+        await sql(`SELECT count(*)::int AS n FROM ${table("command_receipts")} WHERE request_id=$1`, [
+          lostCommand.requestId
+        ])
       )[0].n,
       1
     )
@@ -559,32 +493,25 @@ try {
       await redriveButton.focus()
       await page.keyboard.press("Enter")
     }
-    await expect(page.getByRole("dialog").last()).toContainText(
-      "can repeat those effects"
-    )
+    await expect(page.getByRole("dialog").last()).toContainText("can repeat those effects")
     await page.getByRole("button", { name: "Confirm possible duplicate effects" }).click()
-    await expect(
-      page.getByRole("button", { name: "Confirm possible duplicate effects" })
-    ).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Confirm possible duplicate effects" })).toHaveCount(0)
     await expect
       .poll(
         async () =>
           (
-            await sql(
-              `SELECT count(*)::int AS n FROM ${table("operator_redrives")} WHERE source_job_id=$1`,
-              [deadUi]
-            )
+            await sql(`SELECT count(*)::int AS n FROM ${table("operator_redrives")} WHERE source_job_id=$1`, [
+              deadUi
+            ])
           )[0].n
       )
       .toBe(1)
     check(`${host} redrive keyboard/touch explicit duplicate-effects confirmation`)
 
     await page.goto(origin + "/demo")
-    await expect(page.locator(".connection-status")).toHaveAttribute(
-      "data-connection",
-      "connected",
-      { timeout: 20000 }
-    )
+    await expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "connected", {
+      timeout: 20000
+    })
     const denial = await page.evaluate(
       async () =>
         (
@@ -612,8 +539,7 @@ try {
         errors,
         csp,
         at: new Date().toISOString(),
-        syntheticUnknown:
-          "receipt insertion failure after provisional change; no network/crash guarantee",
+        syntheticUnknown: "receipt insertion failure after provisional change; no network/crash guarantee",
         limits: ["hosted", "24h soak"]
       },
       null,

@@ -1,23 +1,18 @@
-import { definitions as eventDefinitions } from "../scenarios/Setup.js"
+import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 // @effect-diagnostics unstableApiUsage:off
 // Finite real-PG qualification helpers. No resource acquisition on import.
 import { Effect, Schema } from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
-import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import * as Producer from "effect-jobs/JobProducer"
 import * as Codec from "effect-jobs/JobPayloadCodec"
-import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
-import * as Definitions from "../../src/scenarios/Definitions.js"
+import * as Producer from "effect-jobs/JobProducer"
+import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
+import { SqlClient } from "effect/sql/SqlClient"
 import * as Event from "../../src/execution/Event.js"
+import * as Definitions from "../../src/scenarios/Definitions.js"
+import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 export { prepareRecorded, drainRecorded } from "./RepairPg.js"
 
-export const seed = (
-  config: Event.Config,
-  input: unknown,
-  behavior: Definitions.Behavior,
-  note: string
-) =>
+export const seed = (config: Event.Config, input: unknown, behavior: Definitions.Behavior, note: string) =>
   Effect.runPromise(
     Event.run(
       config,
@@ -40,9 +35,7 @@ export const seed = (
               order: "demo-order-a",
               document: { subject: "demo-customer", tenant: "demo-tenant-a", note }
             }
-            const producer = yield* Producer.make(
-              "playground.correction-qualification"
-            ).pipe(
+            const producer = yield* Producer.make("playground.correction-qualification").pipe(
               Producer.withSlot("document", definitions.SyntheticDocumentExport, {
                 queue: definitions.PrivateDataQueue
               })

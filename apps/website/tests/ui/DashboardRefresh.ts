@@ -1,18 +1,17 @@
-import type {} from "../modernization/BrowserObservations.js"
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
+import { createHash } from "node:crypto"
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import { createHash } from "node:crypto"
 import { performance } from "node:perf_hooks"
 import { limits } from "@effect-jobs/playground-contracts/Sandbox"
 import * as Fixtures from "../../../../packages/playground-contracts/dist/Fixtures.js"
+import type {} from "../modernization/BrowserObservations.js"
 // Production browser FFI with synthetic HTTP only; never owner/runtime data.
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 // Reuse the lockfile-pinned worker test dependency, never install a new package.
 const { WebSocketServer } = (await import(
   new URL("../modernization/WebSocketFixture.ts", import.meta.url).href
@@ -48,10 +47,7 @@ const server = createServer(async (req, res) => {
     res.setHeader("Content-Type", "text/javascript")
     res.end(readFileSync(require.resolve("axe-core/axe.min.js")))
   } else if (url.pathname === "/Client.js" || url.pathname === "/Jobs.css") {
-    res.setHeader(
-      "Content-Type",
-      url.pathname.endsWith("js") ? "text/javascript" : "text/css"
-    )
+    res.setHeader("Content-Type", url.pathname.endsWith("js") ? "text/javascript" : "text/css")
     res.end(url.pathname.endsWith("js") ? script : css)
   } else if (url.pathname === "/api/demo") {
     res.setHeader("Content-Type", "application/json")
@@ -64,9 +60,7 @@ const server = createServer(async (req, res) => {
     const cursor = url.searchParams.get("cursor")
     const offset = cursor === null ? 0 : Number(/^anchor-(\d+)$/u.exec(cursor)?.[1])
     if (!Number.isSafeInteger(offset)) {
-      res
-        .writeHead(400, { "Content-Type": "application/json" })
-        .end('{"code":"invalid-request"}')
+      res.writeHead(400, { "Content-Type": "application/json" }).end('{"code":"invalid-request"}')
       return
     }
     const limit = Number(url.searchParams.get("limit"))
@@ -74,19 +68,14 @@ const server = createServer(async (req, res) => {
       sandbox: sandbox.ref,
       attentionStats: Fixtures.page.attentionStats,
       filteredTotal: sandbox.ref.generation > 1 ? 0 : filtered.length,
-      stats:
-        sandbox.ref.generation > 1
-          ? { ...stats, total: 0, Completed: 0, Dead: 0 }
-          : stats,
+      stats: sandbox.ref.generation > 1 ? { ...stats, total: 0, Completed: 0, Dead: 0 } : stats,
       items: sandbox.ref.generation > 1 ? [] : filtered.slice(offset, offset + limit),
       nextCursor: offset + limit < filtered.length ? `anchor-${offset + limit}` : null
     }
     const failed = fail
     await new Promise((done) => setTimeout(done, delay))
     res.setHeader("Content-Type", "application/json")
-    res
-      .writeHead(failed ? 503 : 200)
-      .end(JSON.stringify(failed ? { code: "unavailable" } : page))
+    res.writeHead(failed ? 503 : 200).end(JSON.stringify(failed ? { code: "unavailable" } : page))
   } else if (url.pathname === "/api/demo/jobs/detail") {
     const job = jobs.find((j) => j.jobId === url.searchParams.get("jobId"))
     res.setHeader("Content-Type", "application/json")
@@ -112,9 +101,7 @@ try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
   const page = await context.newPage()
   page.on("pageerror", (error) => errors.push(error.message))
-  await page.goto(
-    `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`
-  )
+  await page.goto(`http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`)
   await expect(page.locator(".job-list tr")).toHaveCount(20)
   await expect.poll(() => signals.clients.size).toBe(1)
   const beforeReady = requests.length
@@ -128,9 +115,7 @@ try {
       })
     )
   }
-  await expect(
-    page.locator('.connection-status[data-connection="connected"]')
-  ).toBeVisible()
+  await expect(page.locator('.connection-status[data-connection="connected"]')).toBeVisible()
   await expect.poll(() => requests.length).toBe(beforeReady + 1)
   const stableFocus = page.getByLabel("Rows per page", { exact: true })
   await stableFocus.focus()
@@ -147,15 +132,11 @@ try {
         text: document.querySelector(".results-count")!.textContent,
         connection: document.querySelector(".connection-status")!.textContent,
         size: document.querySelector<HTMLSelectElement>(".pagination select")!.value,
-        busy: document
-          .querySelector("nav[aria-label=Pagination]")!
-          .getAttribute("aria-busy"),
+        busy: document.querySelector("nav[aria-label=Pagination]")!.getAttribute("aria-busy"),
         focus: document.activeElement === window.stableFocus,
         scroll: scrollY === window.stableScroll,
         mounted: window.stableNodes.every((n) => n!.isConnected),
-        announcements: [...document.querySelectorAll("[role=status]")].map(
-          (n) => n.textContent
-        ),
+        announcements: [...document.querySelectorAll("[role=status]")].map((n) => n.textContent),
         disabled: [
           ...document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
             ".pagination button, .pagination select"
@@ -200,9 +181,7 @@ try {
     limit: "20"
   })
   const afterSignals = requests.length
-  await expect
-    .poll(() => requests.length, { timeout: 17000 })
-    .toBeGreaterThan(afterSignals + 2)
+  await expect.poll(() => requests.length, { timeout: 17000 }).toBeGreaterThan(afterSignals + 2)
   const churn = await page.evaluate(() => {
     window.observer.disconnect()
     return window.refreshChurn
@@ -218,21 +197,13 @@ try {
     )
     assert(
       churn.every(
-        (n) =>
-          n.focus &&
-          n.scroll &&
-          n.mounted &&
-          n.connection === "connected" &&
-          n.busy === "false"
+        (n) => n.focus && n.scroll && n.mounted && n.connection === "connected" && n.busy === "false"
       )
     )
     checks.push(
       "scoped WS invalidation publishes its changed row before polling; 3 subsequent periodic reads retain observed DOM controls, focus, scroll and announcements"
     )
-    await expect(page.getByRole("navigation", { name: "Pagination" })).toHaveAttribute(
-      "aria-busy",
-      "false"
-    )
+    await expect(page.getByRole("navigation", { name: "Pagination" })).toHaveAttribute("aria-busy", "false")
     delay = 650
     const next = page.getByRole("button", { name: "Next page", exact: true })
     await next.focus()
@@ -243,34 +214,24 @@ try {
     assert.equal(await next.evaluate((n) => n === document.activeElement), true)
     await expect(page.locator(".results-count")).toHaveText("Loading…")
     await expect(page.locator(".results-count")).toHaveText(beforeNavigation)
-    await expect(
-      page.getByRole("button", { name: "Page 2", exact: true })
-    ).toHaveAttribute("aria-current", "page")
+    await expect(page.getByRole("button", { name: "Page 2", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
     assert.equal(await next.evaluate((n) => n === document.activeElement), true)
     assert.equal(await page.locator(".pagination select").isEnabled(), true)
-    const axes = await page
-      .locator(".pagination button, .pagination select")
-      .evaluateAll((nodes) =>
-        nodes.map((n) => {
-          const r = n.getBoundingClientRect()
-          return r.y + r.height / 2
-        })
-      )
-    assert(
-      Math.max(...axes) - Math.min(...axes) < 2,
-      "desktop controls must share one center axis"
+    const axes = await page.locator(".pagination button, .pagination select").evaluateAll((nodes) =>
+      nodes.map((n) => {
+        const r = n.getBoundingClientRect()
+        return r.y + r.height / 2
+      })
     )
-    assert.equal(
-      await page.getByText("Pages follow known cursors", { exact: false }).count(),
-      0
-    )
+    assert(Math.max(...axes) - Math.min(...axes) < 2, "desktop controls must share one center axis")
+    assert.equal(await page.getByText("Pages follow known cursors", { exact: false }).count(), 0)
     delay = 0
     await page.getByRole("tab", { name: /^Completed/ }).click()
     await expect(page.locator(".results-count")).toContainText("50 results")
-    assert.equal(
-      await page.getByRole("button", { name: "Page 3", exact: true }).count(),
-      0
-    )
+    assert.equal(await page.getByRole("button", { name: "Page 3", exact: true }).count(), 0)
     await page.getByRole("button", { name: "Page 2", exact: true }).click()
     await expect(page.locator(".results-count")).toContainText("50 results")
     await page.getByRole("button", { name: "Page 3", exact: true }).click()
@@ -324,10 +285,7 @@ try {
   }
   await page.setViewportSize({ width: 390, height: 844 })
   await page.screenshot({ path: `${output}/mobile.png`, fullPage: true })
-  assert.equal(
-    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-    true
-  )
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   if (!baseline) {
     assert.deepEqual(
       await page.evaluate(
@@ -378,12 +336,8 @@ try {
     }
     server.closeAllConnections()
     await Promise.all([
-      new Promise<void>((done, reject) =>
-        signals.close((error) => (error ? reject(error) : done()))
-      ),
-      new Promise<void>((done, reject) =>
-        server.close((error) => (error ? reject(error) : done()))
-      )
+      new Promise<void>((done, reject) => signals.close((error) => (error ? reject(error) : done()))),
+      new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
     ])
   }
 }

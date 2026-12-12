@@ -2,9 +2,10 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { fromDurableObjectState } from "@alchemy.run/cloudflare/Workers/DurableObjectState"
 import type * as Workers from "@cloudflare/workers-types"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import type { CallbackFactory } from "alchemy/Callback"
 import * as Output from "alchemy/Output"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import type { CallbackFactory } from "alchemy/Callback"
 import {
   Cause,
   ConfigProvider,
@@ -20,15 +21,14 @@ import {
 import * as Request from "effect/http/HttpServerRequest"
 import * as Response from "effect/http/HttpServerResponse"
 import { expect, it, vi } from "vitest"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import { implementation } from "../../src/Worker.js"
 import * as Configuration from "../../src/cloudflare/Configuration.js"
 import * as DurableWake from "../../src/cloudflare/DurableWake.js"
+import { WakeUnavailable } from "../../src/cloudflare/WakeCycle.js"
 import * as Demo from "../../src/demo/Manager.js"
 import * as RepairShowcase from "../../src/demo/RepairShowcase.js"
 import * as Event from "../../src/execution/Event.js"
-import { WakeUnavailable } from "../../src/cloudflare/WakeCycle.js"
 import { diagnostic } from "../../src/server/HttpDiagnostics.js"
+import { implementation } from "../../src/Worker.js"
 
 const origin = "https://playground.example"
 const canary = "private-host-canary"
@@ -85,10 +85,9 @@ const host = (
   const kick = vi.fn(async () => undefined)
   const queue = { getByName: () => ({ activate: kick }) }
   const objects = new Map<string, Cloudflare.DurableObjectExport>()
-  const workerSelf = Context.Service<
-    Cloudflare.Worker,
-    Effect.Success<typeof Cloudflare.Worker>
-  >("Alchemy::Self<Cloudflare.Worker>")
+  const workerSelf = Context.Service<Cloudflare.Worker, Effect.Success<typeof Cloudflare.Worker>>(
+    "Alchemy::Self<Cloudflare.Worker>"
+  )
   const worker = Layer.succeed(workerSelf, {
     bind: () => () => Effect.void,
     export: (name: string, value: unknown) =>
@@ -174,12 +173,7 @@ it("keeps reserved asset aliases out of ASSETS, without activating or acquiring 
 
 it("reports one completion for public static, private and public demo responses", async () => {
   const fixture = host(true)
-  for (const path of [
-    "/docs?x=1",
-    "/jobs/fixture?generation=1",
-    "/api/jobs",
-    "/api/demo?x=1"
-  ]) {
+  for (const path of ["/docs?x=1", "/jobs/fixture?generation=1", "/api/jobs", "/api/demo?x=1"]) {
     expect(Exit.isSuccess(await fixture.run(path))).toBe(true)
   }
   for (const path of ["/docs", "/api/demo/jobs"]) {
@@ -216,19 +210,13 @@ it("keeps a diagnostic sink defect behind one sanitized 503 completion", async (
 
 it("keeps cancellation separate from an unavailable response", async () => {
   const interrupt = Cause.interrupt(123)
-  for (const cause of [
-    interrupt,
-    Cause.combine(interrupt, Cause.die(new Error(canary)))
-  ]) {
+  for (const cause of [interrupt, Cause.combine(interrupt, Cause.die(new Error(canary)))]) {
     const fixture = host(false, { activation: Effect.failCause(cause) })
     const exit = await fixture.run("/api/demo")
     expect(Exit.isFailure(exit) && exit.cause.reasons).toEqual(
       Cause.hasInterruptsOnly(cause)
         ? interrupt.reasons
-        : [
-            ...interrupt.reasons,
-            Cause.makeDieReason("Playground request defect during interruption")
-          ]
+        : [...interrupt.reasons, Cause.makeDieReason("Playground request defect during interruption")]
     )
     expect(fixture.gateway).not.toHaveBeenCalled()
     expect(fixture.entries).toEqual([
@@ -258,17 +246,13 @@ it("reports an interrupted fetch once even when interruption cleanup defects", a
     Cause.makeDieReason("Playground request defect during interruption")
   ])
   expect(fixture.gateway).not.toHaveBeenCalled()
-  expect(fixture.entries).toEqual([
-    { event: "playground.http.completed", outcome: "mixed-interruption" }
-  ])
+  expect(fixture.entries).toEqual([{ event: "playground.http.completed", outcome: "mixed-interruption" }])
 })
 
 it("validates the captured rotation before returning configuration", async () => {
   const read = (settings?: Record<string, string>) =>
     Effect.runPromiseExit(
-      Configuration.configuration.pipe(
-        Effect.provideService(ConfigProvider.ConfigProvider, config(settings))
-      )
+      Configuration.configuration.pipe(Effect.provideService(ConfigProvider.ConfigProvider, config(settings)))
     )
   expect(await read()).toMatchObject({
     _tag: "Success",
@@ -304,11 +288,8 @@ it.each(["rejected", "outcome-unknown"] as const)(
     const event = vi
       .spyOn(Event, "run")
       .mockImplementation(
-        <A, E, R>(
-          _config: Event.Config,
-          _kick: Effect.Effect<void>,
-          operation: Effect.Effect<A, E, R>
-        ) => Effect.provide(operation, Context.empty() as Context.Context<R>)
+        <A, E, R>(_config: Event.Config, _kick: Effect.Effect<void>, operation: Effect.Effect<A, E, R>) =>
+          Effect.provide(operation, Context.empty() as Context.Context<R>)
       )
     const schedule = vi.fn((_time: number) => Effect.void)
     const wake = vi.spyOn(DurableWake, "make").mockImplementation((_name, run) =>
@@ -345,9 +326,7 @@ it.each(["rejected", "outcome-unknown"] as const)(
       expect(runShowcase).not.toHaveBeenCalled()
       expect(fixture.kick).toHaveBeenCalledTimes(4)
       expect(schedule).toHaveBeenCalledTimes(2)
-      expect(fixture.entries).toEqual([
-        { event: "playground.demo.showcase", outcome: showcase }
-      ])
+      expect(fixture.entries).toEqual([{ event: "playground.demo.showcase", outcome: showcase }])
     } finally {
       wake.mockRestore()
       event.mockRestore()
@@ -367,23 +346,14 @@ it("sanitizes mixed wake failures without confirming progress or collapsing canc
     storage: { transaction }
   } as unknown as Workers.DurableObjectState)
   const interrupt = Cause.interrupt(123)
-  const mixed = Cause.combine(
-    interrupt,
-    Cause.combine(Cause.fail(canary), Cause.die(canary))
-  )
+  const mixed = Cause.combine(interrupt, Cause.combine(Cause.fail(canary), Cause.die(canary)))
   for (const cause of [interrupt, mixed]) {
     let invoke: Effect.Effect<Exit.Exit<unknown, unknown>> | undefined
     const factory: CallbackFactory = (_name, handler) =>
       Effect.gen(function* () {
         const context =
-          yield* Effect.context<
-            Exclude<Effect.Services<ReturnType<typeof handler>>, Scope.Scope>
-          >()
-        invoke = handler(null as never).pipe(
-          Effect.scoped,
-          Effect.provide(context),
-          Effect.exit
-        )
+          yield* Effect.context<Exclude<Effect.Services<ReturnType<typeof handler>>, Scope.Scope>>()
+        invoke = handler(null as never).pipe(Effect.scoped, Effect.provide(context), Effect.exit)
         return {
           schedule: () => Effect.die("unexpected schedule"),
           cancel: () => Effect.die("unexpected cancel"),
@@ -417,7 +387,5 @@ it("sanitizes mixed wake failures without confirming progress or collapsing canc
     )
   }
   expect(transaction).not.toHaveBeenCalled()
-  expect(capture.entries).toEqual([
-    { event: "playground.wake.failed", outcome: "mixed-interruption" }
-  ])
+  expect(capture.entries).toEqual([{ event: "playground.wake.failed", outcome: "mixed-interruption" }])
 })

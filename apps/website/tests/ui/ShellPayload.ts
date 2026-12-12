@@ -1,22 +1,18 @@
 import assert from "node:assert/strict"
-import { Effect, Schema } from "effect"
-import { JobId } from "effect-jobs/JobId"
-import * as Crypto from "../../../../packages/playground-contracts/dist/SyntheticCryptoFixture.js"
-import { createServer } from "node:http"
+import { createHash } from "node:crypto"
 import { readFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import { createHash } from "node:crypto"
+import { Effect, Schema } from "effect"
+import { JobId } from "effect-jobs/JobId"
 import * as Fixtures from "../../../../packages/playground-contracts/dist/Fixtures.js"
-import type {
-  JobDetail,
-  JobSummary
-} from "../../../../packages/playground-contracts/dist/Jobs.js"
+import type { JobDetail, JobSummary } from "../../../../packages/playground-contracts/dist/Jobs.js"
+import * as Crypto from "../../../../packages/playground-contracts/dist/SyntheticCryptoFixture.js"
 // Production browser FFI with synthetic HTTP only; never owner/runtime data.
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 // Reuse the lockfile-pinned worker test dependency, never install a new package.
 const { WebSocketServer } = (await import(
   new URL("../modernization/WebSocketFixture.ts", import.meta.url).href
@@ -32,9 +28,7 @@ const readableDocument = {
   tenant: "demo-tenant-a",
   note: "shell-payload-fixture"
 } as const
-const sealedDocument = await Effect.runPromise(
-  Crypto.sealSyntheticDocument(readableDocument)
-)
+const sealedDocument = await Effect.runPromise(Crypto.sealSyntheticDocument(readableDocument))
 const instant = Date.parse("2026-10-25T00:30:00.123Z")
 const sandbox = { ...Fixtures.sandbox, expiresAt: Date.now() + 3600000 }
 const jobId = Schema.decodeUnknownSync(JobId)
@@ -69,10 +63,7 @@ const server = createServer((req, res) => {
     "default-src 'self'; connect-src 'self'; script-src 'self'; style-src 'self'"
   )
   if (url.pathname === "/Client.js" || url.pathname === "/Jobs.css") {
-    res.setHeader(
-      "Content-Type",
-      url.pathname.endsWith("js") ? "text/javascript" : "text/css"
-    )
+    res.setHeader("Content-Type", url.pathname.endsWith("js") ? "text/javascript" : "text/css")
     res.end(url.pathname.endsWith("js") ? script : css)
   } else if (url.pathname === "/api/demo") {
     res.setHeader("Content-Type", "application/json")
@@ -152,9 +143,7 @@ scope.defer(async () => {
   for (const socket of signals.clients) {
     socket.terminate()
   }
-  await new Promise<void>((done, reject) =>
-    signals.close((error) => (error ? reject(error) : done()))
-  )
+  await new Promise<void>((done, reject) => signals.close((error) => (error ? reject(error) : done())))
 })
 signals.on("connection", (socket) => {
   socket.send(
@@ -185,9 +174,7 @@ scope.defer(() => browser.close())
   const page = await context.newPage()
   page.setDefaultTimeout(5000)
   page.on("pageerror", (error) => errors.push(error.message))
-  await page.goto(
-    `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`
-  )
+  await page.goto(`http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/demo`)
   await expect(page.locator(".job-list tr")).toHaveCount(20)
   await page.getByRole("tab", { name: "Dead 40", exact: true }).click()
   await expect(page.locator(".job-list tr").first()).toContainText("Dead")
@@ -206,20 +193,13 @@ scope.defer(() => browser.close())
   for (const control of controls) {
     await expect(control).toBeEnabled()
     assert.equal(await control.evaluate((node) => node.tagName), "BUTTON")
-    assert.equal(
-      await control.evaluate((node) => getComputedStyle(node).cursor),
-      "pointer"
-    )
-    const normal = await control.evaluate(
-      (node) => getComputedStyle(node).backgroundColor
-    )
+    assert.equal(await control.evaluate((node) => getComputedStyle(node).cursor), "pointer")
+    const normal = await control.evaluate((node) => getComputedStyle(node).backgroundColor)
     await control.hover()
     await expect
       .poll(() => control.evaluate((node) => getComputedStyle(node).backgroundColor))
       .not.toBe(normal)
-    const hovered = await control.evaluate(
-      (node) => getComputedStyle(node).backgroundColor
-    )
+    const hovered = await control.evaluate((node) => getComputedStyle(node).backgroundColor)
     await page.mouse.down()
     await expect
       .poll(() => control.evaluate((node) => getComputedStyle(node).backgroundColor))
@@ -230,10 +210,7 @@ scope.defer(() => browser.close())
     await page.keyboard.press("Enter")
     await page.keyboard.press("Space")
     assert.equal(await control.evaluate((node) => node.matches(":focus-visible")), true)
-    assert.equal(
-      await control.evaluate((node) => getComputedStyle(node).outlineStyle),
-      "solid"
-    )
+    assert.equal(await control.evaluate((node) => getComputedStyle(node).outlineStyle), "solid")
     await page.keyboard.press("Tab")
     assert.equal(await control.evaluate((node) => node === document.activeElement), false)
     assert.equal(page.url(), originalUrl)
@@ -254,18 +231,14 @@ scope.defer(() => browser.close())
   const verifyPayload = async () => {
     await expect(code).toHaveAttribute("placeholder", "Demo code: 123")
     await expect(
-      page.getByText(
-        /Synthetic demo data only|^Encoded JSON$|Readable JSON ·|Schema 1 · Valid/
-      )
+      page.getByText(/Synthetic demo data only|^Encoded JSON$|Readable JSON ·|Schema 1 · Valid/)
     ).toHaveCount(0)
     await code.fill("incorrect")
     await unlock.click()
     await expect(panel.getByRole("status")).toContainText("authentication failed")
     await code.fill("123")
     await code.press("Enter")
-    await expect(page.getByLabel("Readable payload", { exact: true })).toContainText(
-      "shell-payload-fixture"
-    )
+    await expect(page.getByLabel("Readable payload", { exact: true })).toContainText("shell-payload-fixture")
     assert.deepEqual(JSON.parse(await panel.locator("pre").innerText()), {
       ...encoded,
       document: readableDocument
@@ -273,14 +246,9 @@ scope.defer(() => browser.close())
     await expect(code).toHaveValue("")
     await page.getByRole("button", { name: "Copy payload", exact: true }).click()
     await expect(panel.getByRole("status")).toHaveText("Payload copied.")
-    assert.equal(
-      await panel.locator("pre").textContent(),
-      await page.evaluate(() => window.copied.at(-1))
-    )
+    assert.equal(await panel.locator("pre").textContent(), await page.evaluate(() => window.copied.at(-1)))
     await relock.click()
-    await expect(page.getByLabel("Encoded payload", { exact: true })).toContainText(
-      "ciphertext"
-    )
+    await expect(page.getByLabel("Encoded payload", { exact: true })).toContainText("ciphertext")
     assert.deepEqual(JSON.parse(await panel.locator("pre").innerText()), encoded)
   }
   for (const width of [1440, 1024, 390]) {
@@ -294,43 +262,28 @@ scope.defer(() => browser.close())
     await verifyPayload()
     await code.scrollIntoViewIfNeeded()
     if (width >= 1024) {
-      const boxes = await Promise.all(
-        [code, unlock, relock].map((node) => node.boundingBox())
-      )
+      const boxes = await Promise.all([code, unlock, relock].map((node) => node.boundingBox()))
       assert.ok(
         boxes.every((box) => Math.abs(box!.y - boxes[0]!.y) <= 1),
         JSON.stringify(boxes)
       )
     }
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      true
-    )
-    assert.equal(
-      await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth),
-      true
-    )
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    assert.equal(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth), true)
     await panel.evaluate((node) => node.scrollIntoView({ block: "center" }))
     await page.screenshot({ path: `${output}/drawer-${width}.png`, fullPage: false })
     await page.getByRole("button", { name: "Open full details", exact: true }).click()
-    await expect(
-      page.getByRole("heading", { name: "Job details", exact: true })
-    ).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
     await verifyPayload()
     await code.scrollIntoViewIfNeeded()
     if (width >= 1024) {
-      const boxes = await Promise.all(
-        [code, unlock, relock].map((node) => node.boundingBox())
-      )
+      const boxes = await Promise.all([code, unlock, relock].map((node) => node.boundingBox()))
       assert.ok(
         boxes.every((box) => Math.abs(box!.y - boxes[0]!.y) <= 1),
         JSON.stringify(boxes)
       )
     }
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      true
-    )
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     await page.screenshot({ path: `${output}/fullpage-${width}.png`, fullPage: false })
     await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
     await expect(page.locator(".job-list tr")).toHaveCount(20)

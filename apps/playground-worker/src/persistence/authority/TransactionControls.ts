@@ -15,9 +15,7 @@ export const controls = <A, E, R>(effect: Effect.Effect<A, E | SqlError, R>) =>
               (Cause.isFailReason(reason) && isSqlError(reason.error)) ||
               (Cause.isDieReason(reason) && isSqlError(reason.defect))
             ) {
-              return Cause.makeFailReason(
-                new CommandTransactionFailure({ commitKnowledge: "Unknown" })
-              )
+              return Cause.makeFailReason(new CommandTransactionFailure({ commitKnowledge: "Unknown" }))
             }
             // All SqlError failures were replaced above; other reasons retain E.
             return reason as Cause.Reason<E>

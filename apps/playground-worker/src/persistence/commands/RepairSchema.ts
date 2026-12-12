@@ -1,6 +1,6 @@
-import { Effect, Schema } from "effect"
 import { JobProblem } from "@effect-jobs/playground-contracts/Repairs"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Effect, Schema } from "effect"
 import * as Tables from "../authority/Schema.js"
 
 export const relations = (schema: string) => ({
@@ -19,8 +19,7 @@ export const decodeProblem = (input: unknown) =>
     Effect.flatMap((problem) =>
       (problem.state === "InProgress" && problem.activeSuccessorJobId === null) ||
       (problem.state === "Resolved") !== (problem.resolution !== null) ||
-      (problem.resolution !== null &&
-        problem.resolution.successorJobId !== problem.activeSuccessorJobId)
+      (problem.resolution !== null && problem.resolution.successorJobId !== problem.activeSuccessorJobId)
         ? Effect.fail(new PlaygroundError({ code: "unavailable" }))
         : Effect.succeed(problem)
     )

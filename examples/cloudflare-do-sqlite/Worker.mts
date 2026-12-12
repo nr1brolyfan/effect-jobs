@@ -78,38 +78,34 @@ export class InvoiceJobs extends DurableObject<Bindings> {
     return Effect.gen(function* () {
       const body: unknown = yield* Effect.tryPromise(() => request.json())
       const { operationId, payload, failAfterWrites } = yield* decodeCommand(body)
-      const result = yield* Sqlite.withTransaction(
-        storage,
-        responseBudgetMillis,
-        (transaction, write) =>
-          Effect.gen(function* () {
-            const enqueued = yield* producer.enqueueInTransaction(transaction, {
-              slot: "record",
-              operationId,
-              payload
-            })
-            if (enqueued._tag === "Inserted") {
-              yield* write((sql) => {
-                sql.exec(
-                  "INSERT INTO invoices VALUES (?, ?, ?)",
-                  operationId,
-                  payload.invoiceId,
-                  payload.amountCents
-                )
-              })
-              if (failAfterWrites) {
-                return yield* new InjectedRollback()
-              }
-            }
-            return enqueued
+      const result = yield* Sqlite.withTransaction(storage, responseBudgetMillis, (transaction, write) =>
+        Effect.gen(function* () {
+          const enqueued = yield* producer.enqueueInTransaction(transaction, {
+            slot: "record",
+            operationId,
+            payload
           })
+          if (enqueued._tag === "Inserted") {
+            yield* write((sql) => {
+              sql.exec(
+                "INSERT INTO invoices VALUES (?, ?, ?)",
+                operationId,
+                payload.invoiceId,
+                payload.amountCents
+              )
+            })
+            if (failAfterWrites) {
+              return yield* new InjectedRollback()
+            }
+          }
+          return enqueued
+        })
       )
       yield* Effect.tryPromise(() => storage.sync())
       return Response.json(result)
     }).pipe(
       Effect.catchTags({
-        InjectedRollback: () =>
-          Effect.succeed(Response.json({ _tag: "InjectedRollback" }, { status: 409 }))
+        InjectedRollback: () => Effect.succeed(Response.json({ _tag: "InjectedRollback" }, { status: 409 }))
       })
     )
   }
@@ -158,9 +154,7 @@ export class InvoiceJobs extends DurableObject<Bindings> {
         return {
           claimed: result.claimed,
           snapshots: storage.sql
-            .exec(
-              "SELECT label,invoiceCount FROM invoice_snapshots ORDER BY rowid DESC LIMIT 2"
-            )
+            .exec("SELECT label,invoiceCount FROM invoice_snapshots ORDER BY rowid DESC LIMIT 2")
             .toArray()
         }
       })
@@ -212,10 +206,7 @@ export class InvoiceJobs extends DurableObject<Bindings> {
     // Example oracle. These queries inspect this object's current state directly.
     return storage.transactionSync(() => ({
       invoices: sql
-        .exec(
-          "SELECT invoiceId, amountCents FROM invoices WHERE operationId = ?",
-          operationId
-        )
+        .exec("SELECT invoiceId, amountCents FROM invoices WHERE operationId = ?", operationId)
         .toArray(),
       jobs: sql
         .exec(
@@ -231,9 +222,7 @@ export class InvoiceJobs extends DurableObject<Bindings> {
           operationId
         )
         .toArray(),
-      payloadCount: sql
-        .exec<{ count: number }>("SELECT count(*) AS count FROM payloads")
-        .one().count
+      payloadCount: sql.exec<{ count: number }>("SELECT count(*) AS count FROM payloads").one().count
     }))
   }
 

@@ -9,16 +9,9 @@ const { test } = await import(process.env.VITEST ? "vitest" : "node:test")
 
 test("Definition modules stay in the API reference, separate from Getting Started", async () => {
   const sidebar = await readFile("apps/website/src/components/docs/Sidebar.astro", "utf8")
-  assert(
-    sidebar.includes(
-      'href="/docs" aria-current={gettingStarted ? "page" : undefined}>Getting Started'
-    )
-  )
+  assert(sidebar.includes('href="/docs" aria-current={gettingStarted ? "page" : undefined}>Getting Started'))
   const groups = JSON.parse(
-    await readFile(
-      "apps/website/src/content/docs/reference/module-navigation.json",
-      "utf8"
-    )
+    await readFile("apps/website/src/content/docs/reference/module-navigation.json", "utf8")
   )
   const definition = groups.find((group) => group.href === "/docs/reference/definitions")
   assert(definition)
@@ -33,10 +26,7 @@ test("Definition modules stay in the API reference, separate from Getting Starte
   assert(!sidebar.includes("Effect-native. PostgreSQL-backed."))
   assert(!sidebar.includes("ej-nav-intro"))
   assert(!sidebar.includes("ej-nav-footer"))
-  const reference = await readFile(
-    "apps/website/src/content/docs/reference/definitions.mdx",
-    "utf8"
-  )
+  const reference = await readFile("apps/website/src/content/docs/reference/definitions.mdx", "utf8")
   assert(reference.includes("title: Definitions and production"))
 })
 

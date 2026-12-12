@@ -149,9 +149,7 @@ export interface AttemptHistoryService {
   readonly read: (
     request: AttemptHistoryRead
   ) => Effect.Effect<AttemptHistoryPage, PostgreSqlError | JobStoreProtocolError>
-  readonly cleanup: (
-    limit: number
-  ) => Effect.Effect<number, PostgreSqlError | JobStoreProtocolError>
+  readonly cleanup: (limit: number) => Effect.Effect<number, PostgreSqlError | JobStoreProtocolError>
 }
 
 const invalidInput = () => new JobStoreProtocolError({ reason: "invalid-input" })
@@ -259,11 +257,7 @@ export const makeHistoryWriter =
           )
           .pipe(Effect.asVoid)
 
-export const readyHistory = (
-  adapter: ApplicationAdapter,
-  jobs: string,
-  history: string
-) =>
+export const readyHistory = (adapter: ApplicationAdapter, jobs: string, history: string) =>
   adapter.ownedTransaction((query) =>
     Effect.gen(function* () {
       const [result] = yield* query.query(
@@ -306,12 +300,7 @@ export const readyHistory = (
              AND indoption[0]=0 AND indoption[1]=0 AND indoption[2]=0) AS expiry`,
         [history, jobs]
       )
-      if (
-        result?.columns !== true ||
-        result.pk !== true ||
-        result.fk !== true ||
-        result.expiry !== true
-      ) {
+      if (result?.columns !== true || result.pk !== true || result.fk !== true || result.expiry !== true) {
         return yield* new PostgreSqlFailure({
           commitKnowledge: "NotCommitted",
           readiness: {

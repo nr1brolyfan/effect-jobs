@@ -4,12 +4,7 @@ import type { InstalledHandlers } from "../../JobFlow.js"
 import type { JobAddress } from "../../JobIdentity.js"
 import type { JobQueue } from "../../JobQueue.js"
 import type { JobStoreService } from "../../JobStore.js"
-import {
-  JobWorker,
-  JobWorkerConfigurationError,
-  type DrainLimits,
-  type Options
-} from "../../JobWorker.js"
+import { JobWorker, JobWorkerConfigurationError, type DrainLimits, type Options } from "../../JobWorker.js"
 import { WorkerCapability } from "../worker/Capability.js"
 import { drain, resolveQueues } from "../worker/GroupWorker.js"
 import { addressKey, type FlowRuntime } from "../worker/Handler.js"

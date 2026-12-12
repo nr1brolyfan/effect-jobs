@@ -1,8 +1,8 @@
-import { afterEach, expect, test } from "vitest"
 import { createHash } from "node:crypto"
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
+import { afterEach, expect, test } from "vitest"
 import { collectNativeBuild, collectNativeHost } from "./NativeArtifacts.mjs"
 
 const roots = []
@@ -20,10 +20,7 @@ const fixture = () => {
   const sha256 = createHash("sha256").update("actual module").digest("hex")
   writeFileSync(module, "actual module")
   writeFileSync(resolve(directory, "native.json"), JSON.stringify({ directory }))
-  writeFileSync(
-    resolve(directory, "manifest.json"),
-    JSON.stringify({ modules: [{ path: module, sha256 }] })
-  )
+  writeFileSync(resolve(directory, "manifest.json"), JSON.stringify({ modules: [{ path: module, sha256 }] }))
   return { root, directory, module, sha256 }
 }
 
@@ -60,9 +57,7 @@ test("records actual executed host bytes separately and rejects changes", () => 
   )
   expect(collectNativeHost(f.directory).moduleHashes).toEqual({ "module.js": f.sha256 })
   writeFileSync(f.module, "changed host module")
-  expect(() => collectNativeHost(f.directory)).toThrow(
-    "Executed host module hash mismatch"
-  )
+  expect(() => collectNativeHost(f.directory)).toThrow("Executed host module hash mismatch")
 })
 
 test("requires nonempty native modules", () => {

@@ -35,9 +35,7 @@ describe.each(paths)("PostgreSQL %s configuration", (path) => {
     "rejects budget %s as a recoverable typed failure before adapter construction",
     async (budget) => {
       const test = fixture()
-      const program = construct(path, budget).pipe(
-        Effect.provideService(PostgreSqlApplication, test.adapter)
-      )
+      const program = construct(path, budget).pipe(Effect.provideService(PostgreSqlApplication, test.adapter))
       const exit = await Effect.runPromiseExit(program)
       expect(Exit.isFailure(exit)).toBe(true)
       if (Exit.isFailure(exit)) {
@@ -66,9 +64,7 @@ describe.each(paths)("PostgreSQL %s configuration", (path) => {
   it("accepts a valid budget without executing the readiness adapter", async () => {
     const test = fixture()
     const jobs = await Effect.runPromise(
-      construct(path, 100).pipe(
-        Effect.provideService(PostgreSqlApplication, test.adapter)
-      )
+      construct(path, 100).pipe(Effect.provideService(PostgreSqlApplication, test.adapter))
     )
     expect(jobs.operationResponseBudgetMillis).toBe(100)
     expect(jobs.storage.operationResponseBudgetMillis).toBe(100)

@@ -1,8 +1,8 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import * as JobApi from "../../src/JobApi.js"
-import * as Schedule from "../../src/JobSchedule.js"
 import * as Group from "../../src/JobGroup.js"
 import * as Queue from "../../src/JobQueue.js"
+import * as Schedule from "../../src/JobSchedule.js"
 
 class Source extends Context.Service<Source, {}>()("types/schedule/Source") {}
 class Keys extends Context.Service<Keys, {}>()("types/schedule/Keys") {}
@@ -15,8 +15,7 @@ const group = Effect.runSync(
 )
 const queue = Effect.runSync(Queue.make("schedule"))
 
-export const configured: Layer.Layer<Schedule.JobSchedule, never, Source> =
-  Schedule.layer(reader)
+export const configured: Layer.Layer<Schedule.JobSchedule, never, Source> = Schedule.layer(reader)
 export const observed: Effect.Effect<
   Schedule.Observation,
   Schedule.JobScheduleProtocolError | Schedule.JobScheduleUnavailable,

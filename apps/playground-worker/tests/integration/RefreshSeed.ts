@@ -1,19 +1,14 @@
-import { definitions as eventDefinitions } from "../scenarios/Setup.js"
+import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 // Qualification-only fixture. Public enqueue owns jobs/payloads; app SQL owns associations.
 // @effect-diagnostics unstableApiUsage:off
 import { Effect } from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
 import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
-import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import { SqlClient } from "effect/sql/SqlClient"
 import * as Event from "../../src/execution/Event.js"
 import * as Plan from "../../src/scenarios/Plan.js"
+import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 
-export const seed = (
-  config: Event.Config,
-  ref: SandboxRef,
-  count: number,
-  workload = 0
-) =>
+export const seed = (config: Event.Config, ref: SandboxRef, count: number, workload = 0) =>
   Event.run(
     config,
     Effect.void,

@@ -1,4 +1,3 @@
-import { drizzleSource } from "../../../../tests/qualification/DrizzleSnapshot.mjs"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -13,6 +12,7 @@ import {
 } from "node:fs"
 import { join, resolve } from "node:path"
 import { publicModules } from "../../../../scripts/SourceExports.mjs"
+import { drizzleSource } from "../../../../tests/qualification/DrizzleSnapshot.mjs"
 // Isolated installed-artifact compile + synthetic canonical example execution.
 // Does not start Docker or reinterpret this as a real-PG qualification.
 
@@ -33,8 +33,7 @@ const run = (name: string, command: string, args: string[], cwd = root) => {
   assert.equal(result.status, 0, `${name} failed; see ${work}`)
   console.log(`${name} PASS`)
 }
-const hash = (bytes: string | Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex")
+const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 const sources = join(root, "apps/website/examples/docs")
 const sourceHashes = Object.fromEntries(
   readdirSync(sources)
@@ -75,20 +74,12 @@ try {
       }
     })
   )
-  run(
-    "install",
-    "npm",
-    ["install", "--ignore-scripts", "--no-audit", "--no-fund"],
-    consumer
-  )
+  run("install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], consumer)
   run("peers", "npm", ["ls", "--all"], consumer)
   for (const file of Object.keys(sourceHashes)) {
     copyFileSync(join(sources, file), join(consumer, file))
   }
-  copyFileSync(
-    join(import.meta.dirname, "Negative.ts.txt"),
-    join(consumer, "Negative.ts")
-  )
+  copyFileSync(join(import.meta.dirname, "Negative.ts.txt"), join(consumer, "Negative.ts"))
   const options = {
     target: "ES2022",
     module: "NodeNext",
@@ -105,19 +96,12 @@ try {
     join(consumer, "tsconfig.json"),
     JSON.stringify({ compilerOptions: options, include: ["*.ts"] })
   )
-  run(
-    "installed-types",
-    "node",
-    ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"],
-    consumer
-  )
+  run("installed-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
   const sourcePaths = Object.fromEntries(
-    publicModules(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).map(
-      (module) => [
-        module.subpath === "." ? "effect-jobs" : `effect-jobs/${module.name}`,
-        [join(root, module.source)]
-      ]
-    )
+    publicModules(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).map((module) => [
+      module.subpath === "." ? "effect-jobs" : `effect-jobs/${module.name}`,
+      [join(root, module.source)]
+    ])
   )
   writeFileSync(
     join(consumer, "tsconfig.source.json"),
@@ -135,12 +119,7 @@ try {
       include: ["*.ts"]
     })
   )
-  run(
-    "source-types",
-    "node",
-    ["node_modules/typescript/bin/tsc", "-p", "tsconfig.source.json"],
-    consumer
-  )
+  run("source-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.source.json"], consumer)
   for (const fixture of ["Runtime.ts", "DrizzlePrototypeRuntime.ts"]) {
     writeFileSync(
       join(consumer, fixture),

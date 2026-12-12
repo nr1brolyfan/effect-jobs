@@ -5,12 +5,11 @@ import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { Effect } from "effect"
 import * as Fixtures from "../../../../packages/playground-contracts/dist/Fixtures.js"
-import * as Crypto from "../../../../packages/playground-contracts/dist/SyntheticCryptoFixture.js"
 import type { JobDetail } from "../../../../packages/playground-contracts/dist/Jobs.js"
+import * as Crypto from "../../../../packages/playground-contracts/dist/SyntheticCryptoFixture.js"
 // Production Client.js + real crypto, synthetic HTTP fixtures. No stored-PG claim.
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const { serve } = (await import(
   new URL("../modernization/FixtureServer.ts", import.meta.url).href
 )) as typeof import("../modernization/FixtureServer.js")
@@ -66,10 +65,7 @@ const server = await serve((req, res) => {
   requests.push({ url, method: req.method })
   res.setHeader("Cache-Control", "no-store")
   if (url.pathname === "/Client.js" || url.pathname === "/Jobs.css") {
-    res.setHeader(
-      "Content-Type",
-      url.pathname.endsWith("js") ? "text/javascript" : "text/css"
-    )
+    res.setHeader("Content-Type", url.pathname.endsWith("js") ? "text/javascript" : "text/css")
     res.end(url.pathname.endsWith("js") ? script : css)
     return
   }
@@ -140,41 +136,27 @@ scope.defer(() => browser.close())
     const start = requests.length
     await page.clock.setFixedTime(new Date(summary.availableAt - 5_000))
     await page.goto(
-      new URL(
-        `/demo/jobs/${summary.jobId}?generation=${detail.sandbox.generation}`,
-        origin
-      ).href
+      new URL(`/demo/jobs/${summary.jobId}?generation=${detail.sandbox.generation}`, origin).href
     )
-    await expect(
-      page.getByRole("heading", { name: "Job details", exact: true })
-    ).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
     await expect(page.getByLabel("Encoded payload", { exact: true })).toBeVisible()
     await expect(page.getByText("In 5s", { exact: true })).toBeVisible()
     await expect(
       page.locator(`time[datetime="${new Date(summary.availableAt).toISOString()}"]`)
     ).toBeVisible()
     await page.clock.setFixedTime(new Date(summary.availableAt))
-    await expect(
-      page.getByText("Eligible now · waiting for a worker", { exact: true })
-    ).toBeVisible()
+    await expect(page.getByText("Eligible now · waiting for a worker", { exact: true })).toBeVisible()
     assert(
       requests
         .slice(start)
-        .some(
-          (request) =>
-            request.method === "GET" && request.url.pathname === "/api/demo/jobs/detail"
-        )
+        .some((request) => request.method === "GET" && request.url.pathname === "/api/demo/jobs/detail")
     )
-    await expect(
-      page.getByRole("region", { name: "Job payload" }).locator("pre")
-    ).toHaveCount(1)
+    await expect(page.getByRole("region", { name: "Job payload" }).locator("pre")).toHaveCount(1)
     const copyDisplayed = async () => {
       const viewer = page.getByRole("region", { name: "Job payload" }).locator("pre")
       const text = await viewer.textContent()
       await page.getByRole("button", { name: "Copy payload", exact: true }).click()
-      await expect(
-        page.getByRole("status").filter({ hasText: "Payload copied." })
-      ).toBeVisible()
+      await expect(page.getByRole("status").filter({ hasText: "Payload copied." })).toBeVisible()
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), text)
       assert(text)
       return JSON.parse(text) as { document: { note: string }; order: string }
@@ -183,9 +165,7 @@ scope.defer(() => browser.close())
     await expect(page.locator("main summary")).toHaveText(["Identity & execution policy"])
     await page.getByLabel("Demo unlock code", { exact: true }).fill("000")
     await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
-    await expect(
-      page.getByRole("status").filter({ hasText: "authentication failed" })
-    ).toBeVisible()
+    await expect(page.getByRole("status").filter({ hasText: "authentication failed" })).toBeVisible()
     await expect(page.getByLabel("Readable payload", { exact: true })).toHaveCount(0)
     assert.deepEqual(await copyDisplayed(), detail.payload.encoded)
     await page.getByLabel("Demo unlock code", { exact: true }).fill("123")
@@ -194,49 +174,33 @@ scope.defer(() => browser.close())
       "Synthetic browser integration fixture"
     )
     await expect(page.getByLabel("Encoded payload", { exact: true })).toHaveCount(0)
-    await expect(
-      page.getByRole("region", { name: "Job payload" }).locator("pre")
-    ).toHaveCount(1)
-    await expect(page.getByLabel("Readable payload", { exact: true })).toContainText(
-      "demo-order-a"
-    )
+    await expect(page.getByRole("region", { name: "Job payload" }).locator("pre")).toHaveCount(1)
+    await expect(page.getByLabel("Readable payload", { exact: true })).toContainText("demo-order-a")
     const readable = await copyDisplayed()
     assert.equal(readable.document.note, "Synthetic browser integration fixture")
     assert.equal(readable.order, "demo-order-a")
     await page.getByRole("button", { name: "Relock", exact: true }).click()
     assert.deepEqual(await copyDisplayed(), detail.payload.encoded)
-    assert.deepEqual(
-      await page.evaluate(() => [localStorage.length, sessionStorage.length]),
-      [0, 0]
-    )
+    assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
     await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
     await expect(page.locator(".job-list tr")).toHaveCount(1)
     await expect(page.getByLabel("Readable payload", { exact: true })).toHaveCount(0)
     await page.getByRole("button", { name: summary.jobId, exact: true }).click()
     await expect(page.getByRole("dialog")).toBeVisible()
     await expect(
-      page
-        .getByRole("dialog")
-        .getByText("Eligible now · waiting for a worker", { exact: true })
+      page.getByRole("dialog").getByText("Eligible now · waiting for a worker", { exact: true })
     ).toBeVisible()
     assert.deepEqual(await copyDisplayed(), detail.payload.encoded)
     await page.getByLabel("Demo unlock code", { exact: true }).fill("123")
     await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
     await expect(page.getByLabel("Readable payload", { exact: true })).toBeVisible()
-    assert.equal(
-      (await copyDisplayed()).document.note,
-      "Synthetic browser integration fixture"
-    )
+    assert.equal((await copyDisplayed()).document.note, "Synthetic browser integration fixture")
     await page.getByRole("button", { name: "Open full details", exact: true }).click()
-    await expect(
-      page.getByRole("heading", { name: "Job details", exact: true })
-    ).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
     await expect(page.getByLabel("Readable payload", { exact: true })).toHaveCount(0)
     await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
     await expect(page.locator(".job-list tr")).toHaveCount(1)
-    await expect(
-      page.getByRole("button", { name: summary.jobId, exact: true })
-    ).toBeFocused()
+    await expect(page.getByRole("button", { name: summary.jobId, exact: true })).toBeFocused()
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole("button", { name: summary.jobId, exact: true }).click()
     await expect(page.getByRole("dialog")).toBeVisible()
@@ -248,10 +212,7 @@ scope.defer(() => browser.close())
     await page.getByRole("button", { name: summary.jobId, exact: true }).click()
     await expect(page.getByLabel("Encoded payload", { exact: true })).toBeVisible()
     await expect(page.getByLabel("Readable payload", { exact: true })).toHaveCount(0)
-    assert.deepEqual(
-      await page.evaluate(() => [localStorage.length, sessionStorage.length]),
-      [0, 0]
-    )
+    assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
     await context.close()
   }
   assert.deepEqual(errors, [])
@@ -259,12 +220,9 @@ scope.defer(() => browser.close())
     (request) =>
       request.url.pathname.startsWith("/api/") &&
       (request.method !== "GET" ||
-        ![
-          "/api/demo",
-          "/api/demo/jobs",
-          "/api/demo/jobs/detail",
-          "/api/demo/changes"
-        ].includes(request.url.pathname))
+        !["/api/demo", "/api/demo/jobs", "/api/demo/jobs/detail", "/api/demo/changes"].includes(
+          request.url.pathname
+        ))
   )
   assert.deepEqual(
     unexpected.map((request) => `${request.method} ${request.url.pathname}`),
@@ -276,8 +234,7 @@ scope.defer(() => browser.close())
     JSON.stringify({
       result: "PASS",
       runtime: browserVersion,
-      source:
-        "production artifacts + synthetic HTTP; PG stored fixture and real worker NotTested",
+      source: "production artifacts + synthetic HTTP; PG stored fixture and real worker NotTested",
       clientSha256: createHash("sha256").update(script).digest("hex"),
       cssSha256: createHash("sha256").update(css).digest("hex"),
       checks: [

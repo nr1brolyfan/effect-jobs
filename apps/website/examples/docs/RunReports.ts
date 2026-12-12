@@ -1,15 +1,10 @@
+import { NodeRuntime } from "@effect/platform-node"
+import * as PgClient from "@effect/sql-pg/PgClient"
 // Native SQL APIs are pinned to @effect/sql-pg 4.1.3.
 // @effect-diagnostics unstableApiUsage:off
 import { Cause, Config, Effect, Exit, Layer, Runtime } from "effect"
-import { NodeRuntime } from "@effect/platform-node"
-import * as PgClient from "@effect/sql-pg/PgClient"
+import { ReportsLayer, checkReportsStorage, requestReport } from "./DrizzleReportRequest.js"
 import { drainReports, pollReports } from "./PostgreSqlReports.js"
-
-import {
-  ReportsLayer,
-  checkReportsStorage,
-  requestReport
-} from "./DrizzleReportRequest.js"
 
 // #region main
 const ClientLayer = PgClient.layerConfig({
@@ -29,9 +24,7 @@ const program = Effect.gen(function* () {
   const mode = yield* Config.Literals(["request", "drain", "poll"], "REPORT_MODE").pipe(
     Config.withDefault("drain")
   )
-  const directory = yield* Config.String("REPORT_DIRECTORY").pipe(
-    Config.withDefault("./report-output")
-  )
+  const directory = yield* Config.String("REPORT_DIRECTORY").pipe(Config.withDefault("./report-output"))
   if (mode === "request") {
     const operationId = yield* Config.String("OPERATION_ID")
     const reportId = yield* Config.String("REPORT_ID")

@@ -1,18 +1,12 @@
 import assert from "node:assert/strict"
 import { Cause, Effect, Exit, Schema, SchemaGetter } from "effect"
 import { expect, test, vi } from "vitest"
-import { makeOperators } from "../../../src/postgresql/internal/Operators.js"
-import {
-  PostgreSqlFailure,
-  PostgreSqlInvalidHandle
-} from "../../../src/postgresql/PostgreSqlTransaction.js"
-import type {
-  ApplicationAdapter,
-  TransactionQuery
-} from "../../../src/postgresql/PostgreSqlTransaction.js"
 import { JobOperatorExpected } from "../../../src/JobOperators.js"
-import * as Policy from "../../../src/JobPolicy.js"
 import { encodeJobPayload } from "../../../src/JobPayloadCodec.js"
+import * as Policy from "../../../src/JobPolicy.js"
+import { makeOperators } from "../../../src/postgresql/internal/Operators.js"
+import { PostgreSqlFailure, PostgreSqlInvalidHandle } from "../../../src/postgresql/PostgreSqlTransaction.js"
+import type { ApplicationAdapter, TransactionQuery } from "../../../src/postgresql/PostgreSqlTransaction.js"
 
 const expected = Schema.decodeSync(JobOperatorExpected)({
   jobId: "source",
@@ -32,28 +26,23 @@ const unavailable: ApplicationAdapter = {
 const error = <A, E>(exit: Exit.Exit<A, E>) =>
   Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : undefined
 
-test.each(["foreign-source", "inactive-handle"] as const)(
-  "%s fails before query/decode",
-  async (reason) => {
-    const service = makeOperators(
-      { ...unavailable, ambient: Effect.fail(new PostgreSqlInvalidHandle({ reason })) },
-      '"jobs"',
-      '"payloads"',
-      10
-    )
-    const exit = await Effect.runPromiseExit(
-      service.redrive(definition, {
-        expected,
-        producer: { operation: "manual", operationId: "new", slot: "replacement" }
-      })
-    )
-    expect(error(exit)).toMatchObject({ value: { reason } })
-  }
-)
-test("absent ambient fails and never falls back to a transaction", async () => {
-  const fallback = vi.fn(() =>
-    Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" }))
+test.each(["foreign-source", "inactive-handle"] as const)("%s fails before query/decode", async (reason) => {
+  const service = makeOperators(
+    { ...unavailable, ambient: Effect.fail(new PostgreSqlInvalidHandle({ reason })) },
+    '"jobs"',
+    '"payloads"',
+    10
   )
+  const exit = await Effect.runPromiseExit(
+    service.redrive(definition, {
+      expected,
+      producer: { operation: "manual", operationId: "new", slot: "replacement" }
+    })
+  )
+  expect(error(exit)).toMatchObject({ value: { reason } })
+})
+test("absent ambient fails and never falls back to a transaction", async () => {
+  const fallback = vi.fn(() => Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" })))
   const service = makeOperators(
     {
       validate: fallback,
@@ -94,9 +83,7 @@ test("unknown provider query failure is preserved without retry", async () => {
   expect(calls).toBe(1)
 })
 test("redrive snapshots both source buffers before decoding and samples DB time afterward", async () => {
-  const encoded = await Effect.runPromise(
-    encodeJobPayload(definition.payload, { value: "safe" })
-  )
+  const encoded = await Effect.runPromise(encodeJobPayload(definition.payload, { value: "safe" }))
   const calls: string[] = []
   const originalPayload = new Uint8Array(encoded.payloadBytes)
   const originalProjection = new Uint8Array(encoded.semanticProjectionBytes)
@@ -164,11 +151,7 @@ test("redrive snapshots both source buffers before decoding and samples DB time 
         }
         if (sql.startsWith('INSERT INTO "payloads"')) {
           calls.push("insert payload")
-          expect(values?.slice(1)).toEqual([
-            encoded.formatVersion,
-            originalPayload,
-            originalProjection
-          ])
+          expect(values?.slice(1)).toEqual([encoded.formatVersion, originalPayload, originalProjection])
           return []
         }
         throw new Error("unexpected SQL")

@@ -14,9 +14,7 @@ export class RecoveryUnavailable extends Data.TaggedError("RecoveryUnavailable")
 /** Experimental store stopped before writing a lease. Never reconcile this as a lost commit. */
 export class ClaimContended extends Data.TaggedError("ClaimContended")<{}> {}
 export class JobWorkerNotReady extends Data.TaggedError("JobWorkerNotReady")<{}> {}
-export class JobWorkerConfigurationError extends Data.TaggedError(
-  "JobWorkerConfigurationError"
-)<{
+export class JobWorkerConfigurationError extends Data.TaggedError("JobWorkerConfigurationError")<{
   readonly field:
     | "catalog"
     | "operationResponseBudgetMillis"
@@ -48,8 +46,5 @@ export interface RuntimeCapability {
   readonly claim: (
     queue: string
   ) => Effect.Effect<DispatchResult, JobWorkerUnavailable | JobPolicyIncompatible>
-  readonly recover: (
-    queue: string,
-    limit: number
-  ) => Effect.Effect<number, RecoveryUnavailable>
+  readonly recover: (queue: string, limit: number) => Effect.Effect<number, RecoveryUnavailable>
 }

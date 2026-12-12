@@ -1,11 +1,7 @@
-import { Effect, Match, Schema } from "effect"
-import {
-  JobDetailRequest,
-  ListJobs,
-  Cursor
-} from "@effect-jobs/playground-contracts/Jobs"
+import { JobDetailRequest, ListJobs, Cursor } from "@effect-jobs/playground-contracts/Jobs"
 import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
 import { JobsRead, PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Effect, Match, Schema } from "effect"
 import { recover, response } from "../HttpDiagnostics.js"
 
 // The route owner authenticates the HttpOnly capability BEFORE calling this.
@@ -33,13 +29,7 @@ export const handle = (
         "cursor"
       ]),
       Match.when("detail", () => ["sandboxId", "generation", "jobId"]),
-      Match.whenOr("history", "related", () => [
-        "sandboxId",
-        "generation",
-        "jobId",
-        "limit",
-        "cursor"
-      ]),
+      Match.whenOr("history", "related", () => ["sandboxId", "generation", "jobId", "limit", "cursor"]),
       Match.exhaustive
     )
     for (const key of url.searchParams.keys()) {
@@ -72,9 +62,7 @@ export const handle = (
         {
           sandbox,
           jobId: url.searchParams.get("jobId"),
-          limit: url.searchParams.has("limit")
-            ? Number(url.searchParams.get("limit"))
-            : 25,
+          limit: url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : 25,
           ...(position === null ? {} : { cursor: position })
         },
         { onExcessProperty: "error" }
@@ -108,8 +96,6 @@ export const handle = (
       { onExcessProperty: "error" }
     ).pipe(Effect.mapError(() => new PlaygroundError({ code: "invalid-request" })))
     return response(
-      operation === "problems"
-        ? yield* service.problems(access, input)
-        : yield* service.list(access, input)
+      operation === "problems" ? yield* service.problems(access, input) : yield* service.list(access, input)
     )
   }).pipe(recover("read", operation))

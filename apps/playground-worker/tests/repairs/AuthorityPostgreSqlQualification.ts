@@ -1,17 +1,17 @@
 // @effect-diagnostics unstableApiUsage:off
 import assert from "node:assert/strict"
-import type * as Pg from "@effect/sql-pg/PgClient"
-import { Cause, Effect, Exit, Schema } from "effect"
 import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import type * as Pg from "@effect/sql-pg/PgClient"
+import { Cause, Effect, Exit, Schema } from "effect"
 import * as Authority from "../../src/persistence/authority/PostgreSqlAuthority.js"
 import * as Operator from "../../src/persistence/authority/PostgreSqlOperatorTransactions.js"
 import * as Repair from "../../src/persistence/authority/PostgreSqlRepairTransactions.js"
-import * as CommandPersistence from "../../src/persistence/commands/Persistence.js"
-import { CommandTransactions } from "../../src/persistence/commands/Transactions.js"
 import * as Tables from "../../src/persistence/authority/Schema.js"
+import * as CommandPersistence from "../../src/persistence/commands/Persistence.js"
 import * as RepairSchema from "../../src/persistence/commands/RepairSchema.js"
+import { CommandTransactions } from "../../src/persistence/commands/Transactions.js"
 import * as Fixtures from "./Fixtures.js"
 
 // Called only in the owning qualification's fresh, migrated namespace.
@@ -47,10 +47,7 @@ export const qualify = (client: Pg.PgClient, schema: string) =>
           }
         } satisfies SandboxAccess
       })
-    const expectFailure = <A, E, R>(
-      effect: Effect.Effect<A, E, R>,
-      code: PlaygroundError["code"]
-    ) =>
+    const expectFailure = <A, E, R>(effect: Effect.Effect<A, E, R>, code: PlaygroundError["code"]) =>
       Effect.gen(function* () {
         const exit = yield* Effect.exit(effect)
         assert.ok(Exit.isFailure(exit), `Expected ${code}, got success`)
@@ -61,9 +58,9 @@ export const qualify = (client: Pg.PgClient, schema: string) =>
         assert.equal(reason.error.code, code)
       })
     const commandCount = (table: string, sandboxId: string) =>
-      sql<{ n: string }>(`SELECT count(*) AS n FROM ${table} WHERE sandbox_id=$1`, [
-        sandboxId
-      ]).pipe(Effect.map((rows) => Number(rows[0]!.n)))
+      sql<{ n: string }>(`SELECT count(*) AS n FROM ${table} WHERE sandbox_id=$1`, [sandboxId]).pipe(
+        Effect.map((rows) => Number(rows[0]!.n))
+      )
 
     const original = yield* seed("authority-history")
     const reset = { sandbox: original.sandbox.ref, requestId: "reset-history" }
@@ -71,10 +68,7 @@ export const qualify = (client: Pg.PgClient, schema: string) =>
     assert.ok(accepted._tag === "Committed")
     const current = { sandbox: { ...original.sandbox, ref: accepted.current } }
     const before = yield* commandCount(t.admission, reset.sandbox.sandboxId)
-    yield* expectFailure(
-      commands.reset(current, { ...reset, requestId: "stale-reset" }),
-      "stale-generation"
-    )
+    yield* expectFailure(commands.reset(current, { ...reset, requestId: "stale-reset" }), "stale-generation")
     yield* expectFailure(
       commands.run(current, {
         ...reset,
@@ -125,24 +119,14 @@ export const qualify = (client: Pg.PgClient, schema: string) =>
           [access.sandbox.ref.sandboxId]
         )
         yield* expectFailure(operation, "sandbox-expired").pipe(
-          Effect.ensuring(
-            sql(`DROP TRIGGER expiry_probe ON ${target}`).pipe(Effect.orDie)
-          )
+          Effect.ensuring(sql(`DROP TRIGGER expiry_probe ON ${target}`).pipe(Effect.orDie))
         )
         const [final] = yield* readSequence
         assert.equal(final?.is_called, true)
-        assert.equal(
-          Number(final?.last_value),
-          Number(initial?.last_value) + (initial?.is_called ? 1 : 0)
-        )
+        assert.equal(Number(final?.last_value), Number(initial?.last_value) + (initial?.is_called ? 1 : 0))
       })
     const described = yield* seed("authority-expiry-describe")
-    yield* expireOn(
-      described,
-      t.sandboxes,
-      "UPDATE OF viewer_until",
-      services.authority.describe(described)
-    )
+    yield* expireOn(described, t.sandboxes, "UPDATE OF viewer_until", services.authority.describe(described))
     const [viewer] = yield* sql<{ viewer_until: string; retained_jobs: string }>(
       `SELECT viewer_until, retained_jobs FROM ${t.sandboxes} WHERE sandbox_id=$1`,
       [described.sandbox.ref.sandboxId]
@@ -206,12 +190,7 @@ export const qualify = (client: Pg.PgClient, schema: string) =>
       expectedLifecycleVersion: 0
     } as const
     const noBody = () => Effect.die("Admission must fail before invoking the body")
-    yield* expireOn(
-      operating,
-      t.admission,
-      "INSERT",
-      operators.owned(operating, operator, noBody)
-    )
+    yield* expireOn(operating, t.admission, "INSERT", operators.owned(operating, operator, noBody))
     assert.equal(
       yield* commandCount(t.admission, operating.sandbox.ref.sandboxId),
       0,
@@ -230,10 +209,7 @@ export const qualify = (client: Pg.PgClient, schema: string) =>
         noBody
       )
     )
-    assert.equal(
-      yield* commandCount(repair.admission, repairing.sandbox.ref.sandboxId),
-      0
-    )
+    assert.equal(yield* commandCount(repair.admission, repairing.sandbox.ref.sandboxId), 0)
 
     const operatorReceipt = yield* seed("authority-expiry-operator-receipt")
     const cancel = { ...operator, sandbox: operatorReceipt.sandbox.ref }

@@ -7,16 +7,8 @@ import { isSqlError, type SqlError } from "effect/sql/SqlError"
 import { durationMillis } from "../internal/policy/Retry.js"
 import { EpochMillis } from "../JobPolicy.js"
 import { PostgreSqlConfigurationError } from "./PostgreSqlSchema.js"
-import {
-  PostgreSqlApplication,
-  PostgreSqlFailure,
-  PostgreSqlInvalidHandle
-} from "./PostgreSqlTransaction.js"
-import type {
-  ApplicationAdapter,
-  PostgreSqlError,
-  TransactionQuery
-} from "./PostgreSqlTransaction.js"
+import { PostgreSqlApplication, PostgreSqlFailure, PostgreSqlInvalidHandle } from "./PostgreSqlTransaction.js"
+import type { ApplicationAdapter, PostgreSqlError, TransactionQuery } from "./PostgreSqlTransaction.js"
 
 /** Pass the same application-owned client to Drizzle and jobs: the bundled
  * DrizzlePostgresClient on rc.6 or the qualified PgClient from `@effect/sql-pg@4.1.3`.
@@ -82,8 +74,7 @@ export const make = (options: Options): ApplicationAdapter => {
         context: host.context,
         span(options) {
           const span = host.span(options)
-          const isTransaction =
-            transactionSpan === undefined && options.name === "sql.transaction"
+          const isTransaction = transactionSpan === undefined && options.name === "sql.transaction"
           if (
             !isTransaction &&
             !(
@@ -118,10 +109,7 @@ export const make = (options: Options): ApplicationAdapter => {
               return span.status
             },
             end(time, exit) {
-              span.attribute(
-                "jobs.native.outcome",
-                Exit.isSuccess(exit) ? "success" : "unknown"
-              )
+              span.attribute("jobs.native.outcome", Exit.isSuccess(exit) ? "success" : "unknown")
               span.end(time, Exit.succeed(undefined))
             },
             attribute: (key, value) => span.attribute(key, value),
@@ -153,13 +141,9 @@ export const make = (options: Options): ApplicationAdapter => {
       return yield* Effect.uninterruptibleMask((restore) =>
         restore(transaction).pipe(
           Effect.catchCause((cause) => {
-            const original =
-              bodyExit && Exit.isFailure(bodyExit) ? bodyExit.cause.reasons : []
+            const original = bodyExit && Exit.isFailure(bodyExit) ? bodyExit.cause.reasons : []
             // Effect 4.1 can promote a body Fail to Die when a finalizer dies.
-            const isBodyReason = (
-              reason: Cause.Reason<E>,
-              current: Cause.Reason<E | SqlError> | undefined
-            ) =>
+            const isBodyReason = (reason: Cause.Reason<E>, current: Cause.Reason<E | SqlError> | undefined) =>
               reason === current ||
               (current !== undefined &&
                 Cause.isFailReason(reason) &&
@@ -172,8 +156,7 @@ export const make = (options: Options): ApplicationAdapter => {
             const lifecycle = hasBodyPrefix
               ? cause.reasons.slice(original.length)
               : cause.reasons.filter(
-                  (reason) =>
-                    !original.some((bodyReason) => isBodyReason(bodyReason, reason))
+                  (reason) => !original.some((bodyReason) => isBodyReason(bodyReason, reason))
                 )
             return Effect.failCause(
               Cause.fromReasons<E | PostgreSqlFailure>([
@@ -205,57 +188,54 @@ export const make = (options: Options): ApplicationAdapter => {
         )
       )
     })
-  const ambient: Effect.Effect<TransactionQuery, PostgreSqlError> = Effect.gen(
-    function* () {
-      const active = yield* Effect.serviceOption(client.transactionService)
-      if (Option.isNone(active)) {
-        return yield* new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
-      }
-      const connection = active.value[0]
-      return {
-        query: (text, values = []) =>
-          Effect.gen(function* () {
-            const current = yield* Effect.serviceOption(client.transactionService)
-            if (Option.isNone(current) || current.value[0] !== connection) {
-              return yield* new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
-            }
-            return yield* connection.execute(text, values, undefined).pipe(
-              Effect.map((rows) =>
-                rows.map((row) =>
-                  Object.fromEntries(
-                    Object.entries(row).map((entry) => [
-                      entry[0],
-                      typeof entry[1] === "bigint" ? entry[1].toString() : entry[1]
-                    ])
-                  )
-                )
-              ),
-              Effect.catchCause((cause) =>
-                Effect.failCause(
-                  Cause.map(
-                    cause,
-                    (error) =>
-                      new PostgreSqlFailure({
-                        commitKnowledge:
-                          error.reason._tag === "ConnectionError" ||
-                          error.reason._tag === "StatementTimeoutError" ||
-                          error.reason._tag === "LockTimeoutError"
-                            ? "Unknown"
-                            : "NotCommitted"
-                      })
-                  )
-                )
-              ),
-              Effect.timeoutOrElse({
-                duration: operationTimeoutMillis,
-                orElse: () =>
-                  Effect.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
-              })
-            )
-          })
-      } satisfies TransactionQuery
+  const ambient: Effect.Effect<TransactionQuery, PostgreSqlError> = Effect.gen(function* () {
+    const active = yield* Effect.serviceOption(client.transactionService)
+    if (Option.isNone(active)) {
+      return yield* new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
     }
-  )
+    const connection = active.value[0]
+    return {
+      query: (text, values = []) =>
+        Effect.gen(function* () {
+          const current = yield* Effect.serviceOption(client.transactionService)
+          if (Option.isNone(current) || current.value[0] !== connection) {
+            return yield* new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
+          }
+          return yield* connection.execute(text, values, undefined).pipe(
+            Effect.map((rows) =>
+              rows.map((row) =>
+                Object.fromEntries(
+                  Object.entries(row).map((entry) => [
+                    entry[0],
+                    typeof entry[1] === "bigint" ? entry[1].toString() : entry[1]
+                  ])
+                )
+              )
+            ),
+            Effect.catchCause((cause) =>
+              Effect.failCause(
+                Cause.map(
+                  cause,
+                  (error) =>
+                    new PostgreSqlFailure({
+                      commitKnowledge:
+                        error.reason._tag === "ConnectionError" ||
+                        error.reason._tag === "StatementTimeoutError" ||
+                        error.reason._tag === "LockTimeoutError"
+                          ? "Unknown"
+                          : "NotCommitted"
+                    })
+                )
+              )
+            ),
+            Effect.timeoutOrElse({
+              duration: operationTimeoutMillis,
+              orElse: () => Effect.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
+            })
+          )
+        })
+    } satisfies TransactionQuery
+  })
   const withTransaction: ApplicationAdapter["withTransaction"] = (body) =>
     Effect.gen(function* () {
       const active = yield* Effect.serviceOption(client.transactionService)
@@ -265,8 +245,7 @@ export const make = (options: Options): ApplicationAdapter => {
   return {
     ambient,
     // Explicit handles are not used to infer binding on this adapter.
-    validate: () =>
-      Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" })),
+    validate: () => Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" })),
     withTransaction,
     ownedTransaction: (body) =>
       Effect.gen(function* () {
@@ -279,8 +258,7 @@ export const make = (options: Options): ApplicationAdapter => {
             Effect.suspend(() => body(query)).pipe(
               Effect.timeoutOrElse({
                 duration: operationTimeoutMillis,
-                orElse: () =>
-                  Effect.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
+                orElse: () => Effect.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" }))
               })
             )
           )
@@ -291,5 +269,4 @@ export const make = (options: Options): ApplicationAdapter => {
 /** Supply the application-owned native client explicitly; starts no work.
  * @category layers
  */
-export const layer = (options: Options) =>
-  Layer.sync(PostgreSqlApplication, () => make(options))
+export const layer = (options: Options) => Layer.sync(PostgreSqlApplication, () => make(options))

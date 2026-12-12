@@ -1,8 +1,8 @@
 import { Data, Effect, Schema } from "effect"
-import type { ApplicationAdapter } from "../PostgreSqlTransaction.js"
 import type { Tables } from "../PostgreSqlSchema.js"
-import { relations } from "./FlowSchema.js"
+import type { ApplicationAdapter } from "../PostgreSqlTransaction.js"
 import { readyFlow } from "./FlowReadiness.js"
+import { relations } from "./FlowSchema.js"
 import {
   routeConstraint,
   routeGuardBody,
@@ -50,11 +50,7 @@ const decodeRoles = Schema.decodeUnknownEffect(
 )
 
 /** Startup evidence only: ACLs on the isolated layout are the actual fence. */
-export const readyMixed = (
-  adapter: ApplicationAdapter,
-  mapping: Tables,
-  roles: MixedRoles
-) => {
+export const readyMixed = (adapter: ApplicationAdapter, mapping: Tables, roles: MixedRoles) => {
   const { jobs, payloads, roots, members } = relations(mapping)
   const legacyRoles = [...new Set(roles.legacyRoles ?? [])]
   return adapter
@@ -135,8 +131,7 @@ export const readyMixed = (
                 index.columns.length === required.columns.length &&
                 required.columns.every((column, i) => index.columns[i] === column) &&
                 index.predicate !== null &&
-                normalizeExpression(index.predicate) ===
-                  normalizeExpression(required.predicate)
+                normalizeExpression(index.predicate) === normalizeExpression(required.predicate)
             )
           ) {
             return yield* new MixedReadinessError({ check: required.check })
@@ -191,12 +186,7 @@ export const readyMixed = (
             ))
         )
       ) AS legacy_ok`,
-          [
-            [jobs, payloads, roots, members],
-            roles.runtimeRole,
-            legacyRoles,
-            mapping.schema
-          ]
+          [[jobs, payloads, roots, members], roles.runtimeRole, legacyRoles, mapping.schema]
         )
         const grants = yield* decodeRoles(rawRoles).pipe(
           Effect.mapError(() => new MixedReadinessError({ check: "runtime-role" }))

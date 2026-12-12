@@ -38,10 +38,7 @@ export const make = (mapping: Mapping) => {
   const audit = `${schema}."repair_audit"`
   const receipts = `${schema}."command_receipts"`
   const ledger = `${schema}."provider_ledger"`
-  if (
-    new Set([mapping.jobsTable, mapping.sandboxesTable, mapping.associationsTable])
-      .size !== 3
-  ) {
+  if (new Set([mapping.jobsTable, mapping.sandboxesTable, mapping.associationsTable]).size !== 3) {
     throw new Error("Read mapping tables must differ")
   }
   // DB time and authority/data share a single statement snapshot. Reset/expiry

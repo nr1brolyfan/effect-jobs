@@ -1,18 +1,16 @@
-import { expect, test } from "vitest"
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
+import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
 import { runInNewContext } from "node:vm"
-import assert from "node:assert/strict"
+import { expect, test } from "vitest"
 
 test("both historical receipt branches use the pinned baseline build contract", () => {
   // a5e7522e54a323c4342cd790c744ad89d7917c19 emits website/dist/Client.js.
   // The handoff verifies that Git build contract separately; CI may be shallow.
   const source = readFileSync(new URL("./DemoUnlock.mjs", import.meta.url), "utf8")
-  const reads = [
-    ...source.matchAll(/hash\(readFileSync\(`\$\{baselineRoot\}\/[^`]+\/Client\.js`\)\)/g)
-  ]
+  const reads = [...source.matchAll(/hash\(readFileSync\(`\$\{baselineRoot\}\/[^`]+\/Client\.js`\)\)/g)]
   expect(reads).toHaveLength(2)
   const cachedAssertion = source.match(
     /assert\.equal\(\s*prior\.baseline\.clientSha256,\s*hash\(readFileSync\(`\$\{baselineRoot\}\/[^`]+\/Client\.js`\)\)\s*\)/

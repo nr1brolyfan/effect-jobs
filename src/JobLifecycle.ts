@@ -1,12 +1,12 @@
-import { define as defineFailureCodes } from "./FailureCode.js"
 /**
  * Pure lifecycle transition plans; Persistence implementations own atomic fencing and database-time writes.
  */
 import { Data, DateTime, Match, Result, Schema } from "effect"
-import { JobId } from "./JobId.js"
-import { FailureCode, JobFailure } from "./JobFailure.js"
-import { EpochMillis, JobPolicy, maximumMillis } from "./JobPolicy.js"
+import { define as defineFailureCodes } from "./FailureCode.js"
 import * as Retry from "./internal/policy/Retry.js"
+import { FailureCode, JobFailure } from "./JobFailure.js"
+import { JobId } from "./JobId.js"
+import { EpochMillis, JobPolicy, maximumMillis } from "./JobPolicy.js"
 
 /**
  * Nonnegative safe integer Schema for durable counters, not a policy limit.
@@ -22,20 +22,14 @@ export const Counter = Schema.Int.pipe(
  * @category schemas
  */
 export const LeaseToken = Schema.String.pipe(
-  Schema.check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(128),
-    Schema.isPattern(/^[0-9a-f-]+$/iu)
-  )
+  Schema.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[0-9a-f-]+$/iu))
 )
 /**
  * Bounded storage recovery/cleanup batch Schema: integer 1–500.
  *
  * @category schemas
  */
-export const BatchLimit = Schema.Int.pipe(
-  Schema.check(Schema.isBetween({ minimum: 1, maximum: 500 }))
-)
+export const BatchLimit = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 500 })))
 /**
  * Durable states; OutcomeUnknown is an attempt outcome rather than a state.
  *
@@ -95,18 +89,12 @@ export const JobSnapshot = SnapshotStruct.pipe(
         row.finalizedAttempts <= row.policy.maxFinalizedAttempts &&
         row.stalledCount <= row.policy.maxStalledCount + 1 &&
         (row.state === "Active"
-          ? row.leaseToken !== null &&
-            row.leaseExpiresAt !== null &&
-            row.completedAt === null
+          ? row.leaseToken !== null && row.leaseExpiresAt !== null && row.completedAt === null
           : row.leaseToken === null && row.leaseExpiresAt === null) &&
         (row.state === "Completed" || row.state === "Dead" || row.state === "Cancelled"
           ? row.completedAt !== null
           : row.completedAt === null) &&
-        (!(
-          row.state === "Pending" ||
-          row.state === "RetryScheduled" ||
-          row.state === "Active"
-        ) ||
+        (!(row.state === "Pending" || row.state === "RetryScheduled" || row.state === "Active") ||
           (row.finalizedAttempts < row.policy.maxFinalizedAttempts &&
             row.stalledCount <= row.policy.maxStalledCount))
     )
@@ -167,9 +155,7 @@ const decodeFinalization = Schema.decodeUnknownResult(JobFinalization, {
  *
  * @category operations
  */
-export const validateSnapshot = (
-  row: unknown
-): Result.Result<JobSnapshot, JobLifecycleError> =>
+export const validateSnapshot = (row: unknown): Result.Result<JobSnapshot, JobLifecycleError> =>
   Result.mapError(decodeSnapshot(row), () => invalid("invalid-snapshot"))
 
 /**
@@ -178,34 +164,21 @@ export const validateSnapshot = (
  *
  * @category operations
  */
-export const addTimestamp = (
-  dbNow: number,
-  millis: number
-): Result.Result<number, JobLifecycleError> =>
-  Schema.is(EpochMillis)(dbNow) &&
-  Schema.is(EpochMillis)(millis) &&
-  millis <= maximumMillis - dbNow
+export const addTimestamp = (dbNow: number, millis: number): Result.Result<number, JobLifecycleError> =>
+  Schema.is(EpochMillis)(dbNow) && Schema.is(EpochMillis)(millis) && millis <= maximumMillis - dbNow
     ? Result.succeed(dbNow + millis)
     : Result.fail(invalid("arithmetic-bound"))
 const increment = (n: number): Result.Result<number, JobLifecycleError> =>
-  n < Number.MAX_SAFE_INTEGER
-    ? Result.succeed(n + 1)
-    : Result.fail(invalid("arithmetic-bound"))
+  n < Number.MAX_SAFE_INTEGER ? Result.succeed(n + 1) : Result.fail(invalid("arithmetic-bound"))
 const validateTime = (dbNow: number): Result.Result<number, JobLifecycleError> =>
-  Schema.is(EpochMillis)(dbNow)
-    ? Result.succeed(dbNow)
-    : Result.fail(invalid("invalid-command"))
+  Schema.is(EpochMillis)(dbNow) ? Result.succeed(dbNow) : Result.fail(invalid("invalid-command"))
 /**
  * Checks exact Active job/token/version/expiry and leaseExpiresAt > dbNow.
  * A lease at the expiry millisecond is no longer owned.
  *
  * @category operations
  */
-export const isOwned = (
-  row: JobSnapshot,
-  ownership: JobOwnership,
-  dbNow: number
-): boolean =>
+export const isOwned = (row: JobSnapshot, ownership: JobOwnership, dbNow: number): boolean =>
   row.state === "Active" &&
   row.jobId === ownership.jobId &&
   row.leaseToken === ownership.leaseToken &&
@@ -227,8 +200,7 @@ export const usableLease = (
   Schema.is(EpochMillis)(operationResponseBudgetMillis) &&
   row.state === "Active" &&
   row.leaseExpiresAt !== null &&
-  row.leaseExpiresAt - dbNow - row.policy.attemptTimeoutMillis >=
-    operationResponseBudgetMillis
+  row.leaseExpiresAt - dbNow - row.policy.attemptTimeoutMillis >= operationResponseBudgetMillis
 
 /**
  * One-based finalizedAttempts + 1; may repeat after unknown outcomes and recovery.
@@ -236,8 +208,7 @@ export const usableLease = (
  *
  * @category operations
  */
-export const nextFinalizationNumber = (row: JobSnapshot): number =>
-  row.finalizedAttempts + 1
+export const nextFinalizationNumber = (row: JobSnapshot): number => row.finalizedAttempts + 1
 
 /**
  * Plans a due Pending/RetryScheduled claim (availableAt <= dbNow) with a fixed lease.
@@ -254,17 +225,13 @@ export const claim = (
   Result.gen(function* () {
     const row = yield* validateSnapshot(input)
     yield* validateTime(dbNow)
-    if (
-      !Schema.is(LeaseToken)(leaseToken) ||
-      !Schema.is(EpochMillis)(operationResponseBudgetMillis)
-    ) {
+    if (!Schema.is(LeaseToken)(leaseToken) || !Schema.is(EpochMillis)(operationResponseBudgetMillis)) {
       return yield* Result.fail(invalid("invalid-command"))
     }
     if (
       !(row.state === "Pending" || row.state === "RetryScheduled") ||
       row.availableAt > dbNow ||
-      row.policy.leaseDurationMillis - row.policy.attemptTimeoutMillis <
-        operationResponseBudgetMillis
+      row.policy.leaseDurationMillis - row.policy.attemptTimeoutMillis < operationResponseBudgetMillis
     ) {
       return yield* Result.fail(invalid("not-eligible"))
     }
@@ -285,9 +252,7 @@ export const claim = (
  *
  * @category operations
  */
-export const ownershipOf = (
-  row: JobSnapshot
-): Result.Result<JobOwnership, JobLifecycleError> =>
+export const ownershipOf = (row: JobSnapshot): Result.Result<JobOwnership, JobLifecycleError> =>
   row.state === "Active" && row.leaseToken !== null && row.leaseExpiresAt !== null
     ? Result.succeed({
         jobId: row.jobId,
@@ -311,9 +276,7 @@ export const release = (
 ): Result.Result<JobSnapshot, JobLifecycleError> =>
   Result.gen(function* () {
     const row = yield* validateSnapshot(input)
-    const ownership = yield* Result.mapError(decodeOwnership(expected), () =>
-      invalid("invalid-command")
-    )
+    const ownership = yield* Result.mapError(decodeOwnership(expected), () => invalid("invalid-command"))
     yield* validateTime(dbNow)
     if (phase !== "BeforeExecution") {
       return yield* Result.fail(invalid("execution-started"))
@@ -348,12 +311,8 @@ export const finalize = (
 ): Result.Result<JobSnapshot, JobLifecycleError> =>
   Result.gen(function* () {
     const row = yield* validateSnapshot(input)
-    const ownership = yield* Result.mapError(decodeOwnership(expected), () =>
-      invalid("invalid-command")
-    )
-    const finalization = yield* Result.mapError(decodeFinalization(command), () =>
-      invalid("invalid-command")
-    )
+    const ownership = yield* Result.mapError(decodeOwnership(expected), () => invalid("invalid-command"))
+    const finalization = yield* Result.mapError(decodeFinalization(command), () => invalid("invalid-command"))
     yield* validateTime(dbNow)
     if (!isOwned(row, ownership, dbNow)) {
       return yield* Result.fail(invalid("ownership-lost"))
@@ -373,22 +332,12 @@ export const finalize = (
     }
     const delay =
       shouldSchedule && finalization._tag === "Retry"
-        ? Retry.delay(
-            row.policy.retrySchedule,
-            finalizedAttempts,
-            finalization.jitterSample
-          )
+        ? Retry.delay(row.policy.retrySchedule, finalizedAttempts, finalization.jitterSample)
         : undefined
     const policyAvailableAt =
-      delay === undefined
-        ? row.availableAt
-        : delay === 0
-          ? dbNow
-          : yield* addTimestamp(dbNow, delay)
+      delay === undefined ? row.availableAt : delay === 0 ? dbNow : yield* addTimestamp(dbNow, delay)
     const nextAvailableAt =
-      shouldSchedule &&
-      finalization._tag === "Retry" &&
-      finalization.retryNotBefore !== undefined
+      shouldSchedule && finalization._tag === "Retry" && finalization.retryNotBefore !== undefined
         ? Math.max(policyAvailableAt, finalization.retryNotBefore)
         : policyAvailableAt
     const state = Match.value(finalization).pipe(
@@ -430,11 +379,7 @@ export const recoverExpired = (
   Result.gen(function* () {
     const row = yield* validateSnapshot(input)
     yield* validateTime(dbNow)
-    if (
-      row.state !== "Active" ||
-      row.leaseExpiresAt === null ||
-      row.leaseExpiresAt > dbNow
-    ) {
+    if (row.state !== "Active" || row.leaseExpiresAt === null || row.leaseExpiresAt > dbNow) {
       return yield* Result.fail(invalid("not-eligible"))
     }
     const stalledCount = yield* increment(row.stalledCount)
@@ -463,9 +408,8 @@ export const finalizationFromFailure = (
   input: unknown
 ): Result.Result<JobFinalization | null, JobLifecycleError> =>
   Result.map(
-    Result.mapError(
-      Schema.decodeUnknownResult(JobFailure, { onExcessProperty: "error" })(input),
-      () => invalid("invalid-command")
+    Result.mapError(Schema.decodeUnknownResult(JobFailure, { onExcessProperty: "error" })(input), () =>
+      invalid("invalid-command")
     ),
     (failure) => {
       if (failure._tag === "OutcomeUnknown") {
@@ -477,12 +421,8 @@ export const finalizationFromFailure = (
       const { retryNotBefore, retryBefore, ...retry } = failure
       return {
         ...retry,
-        ...(retryNotBefore === undefined
-          ? {}
-          : { retryNotBefore: DateTime.toEpochMillis(retryNotBefore) }),
-        ...(retryBefore === undefined
-          ? {}
-          : { retryBefore: DateTime.toEpochMillis(retryBefore) })
+        ...(retryNotBefore === undefined ? {} : { retryNotBefore: DateTime.toEpochMillis(retryNotBefore) }),
+        ...(retryBefore === undefined ? {} : { retryBefore: DateTime.toEpochMillis(retryBefore) })
       }
     }
   )
@@ -494,23 +434,15 @@ export const finalizationFromFailure = (
  *
  * @category operations
  */
-export const cleanupEligible = (
-  row: JobSnapshot,
-  dbNow: number
-): Result.Result<boolean, JobLifecycleError> =>
+export const cleanupEligible = (row: JobSnapshot, dbNow: number): Result.Result<boolean, JobLifecycleError> =>
   Result.gen(function* () {
     const stored = yield* validateSnapshot(row)
     yield* validateTime(dbNow)
-    if (
-      (stored.state !== "Completed" && stored.state !== "Dead") ||
-      stored.completedAt === null
-    ) {
+    if ((stored.state !== "Completed" && stored.state !== "Dead") || stored.completedAt === null) {
       return false
     }
     const retention =
-      stored.state === "Completed"
-        ? stored.policy.completedRetention
-        : stored.policy.deadRetention
+      stored.state === "Completed" ? stored.policy.completedRetention : stored.policy.deadRetention
     if (retention._tag === "Forever") {
       return false
     }
@@ -573,16 +505,10 @@ const operatorPlan = (
 /** Strictly accelerates a future stored retry without changing any budget or policy.
  * @category operations
  */
-export const retryNow = (
-  input: unknown,
-  expected: Parameters<typeof operatorPlan>[1],
-  dbNow: number
-) => operatorPlan(input, expected, dbNow, "retryNow")
+export const retryNow = (input: unknown, expected: Parameters<typeof operatorPlan>[1], dbNow: number) =>
+  operatorPlan(input, expected, dbNow, "retryNow")
 /** Cancels only unowned executable rows. Cancelled retention is Forever.
  * @category operations
  */
-export const cancel = (
-  input: unknown,
-  expected: Parameters<typeof operatorPlan>[1],
-  dbNow: number
-) => operatorPlan(input, expected, dbNow, "cancel")
+export const cancel = (input: unknown, expected: Parameters<typeof operatorPlan>[1], dbNow: number) =>
+  operatorPlan(input, expected, dbNow, "cancel")

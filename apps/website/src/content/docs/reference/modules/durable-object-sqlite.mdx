@@ -242,10 +242,7 @@ Run domain SQL and enqueue within one native SQLite Durable Object transaction. 
 export declare const withTransaction: <A, E, R>(
   native: TransactionStorage,
   operationResponseBudgetMillis: number,
-  body: (
-    transaction: JobsTransaction<WriteFailure>,
-    write: Write
-  ) => Effect.Effect<A, E, R>
+  body: (transaction: JobsTransaction<WriteFailure>, write: Write) => Effect.Effect<A, E, R>
 ) => Effect.Effect<
   A,
   E | SqliteTransactionUnavailable | RollbackFailure,

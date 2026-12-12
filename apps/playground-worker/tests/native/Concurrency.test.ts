@@ -1,14 +1,14 @@
+import { afterAll, expect } from "bun:test"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Test from "@alchemy.run/test/Bun"
-import { afterAll, expect } from "bun:test"
+import { JobPage } from "@effect-jobs/playground-contracts/Jobs"
+import { Signal } from "@effect-jobs/playground-contracts/LiveProtocol"
+import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import { Effect, Schema } from "effect"
 import { Pool } from "pg"
 import WebSocket from "ws"
-import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
-import { JobPage } from "@effect-jobs/playground-contracts/Jobs"
-import { Signal } from "@effect-jobs/playground-contracts/LiveProtocol"
-import { migrations } from "../../src/persistence/MigrationRegistry.js"
 import Stack from "../../alchemy.run.js"
+import { migrations } from "../../src/persistence/MigrationRegistry.js"
 
 const api = Test.make({
   providers: Cloudflare.providers(),
@@ -55,19 +55,14 @@ api.test(
       const parallel = await Promise.all([get("/api/demo"), get("/api/demo")])
       expect(parallel.map((value) => value.status)).toEqual([200, 200])
       for (const value of parallel) {
-        expect(Schema.decodeUnknownSync(SandboxView)(await value.json()).ref).toEqual(
-          demo.ref
-        )
+        expect(Schema.decodeUnknownSync(SandboxView)(await value.json()).ref).toEqual(demo.ref)
       }
       const socket = new WebSocket(origin.replace("http:", "ws:") + "/api/demo/changes", {
         headers: { Origin: origin }
       })
       try {
         const signal = new Promise<Signal>((resolve, reject) => {
-          const timer = setTimeout(
-            () => reject(new Error("Native concurrent WebSocket deadline")),
-            5000
-          )
+          const timer = setTimeout(() => reject(new Error("Native concurrent WebSocket deadline")), 5000)
           socket.once("message", (message) => {
             clearTimeout(timer)
             try {
@@ -76,9 +71,7 @@ api.test(
                 : message instanceof ArrayBuffer
                   ? Buffer.from(message)
                   : message
-              resolve(
-                Schema.decodeUnknownSync(Signal)(JSON.parse(bytes.toString("utf8")))
-              )
+              resolve(Schema.decodeUnknownSync(Signal)(JSON.parse(bytes.toString("utf8"))))
             } catch (error) {
               reject(error)
             }

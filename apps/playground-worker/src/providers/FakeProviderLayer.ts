@@ -23,10 +23,7 @@ const key = (identity: ProviderIdentity) =>
 // One fresh, bounded, in-memory ledger per Layer acquisition. No hosted durability claim.
 // The executor must scope this Layer to a sandbox and fence invocation on generation/expiry.
 export const layer = Layer.sync(FakeProvider, () => {
-  const ledger = new Map<
-    string,
-    { signature: string; accepted: boolean; invocations: number }
-  >()
+  const ledger = new Map<string, { signature: string; accepted: boolean; invocations: number }>()
   return FakeProvider.of({
     execute: (command) =>
       Effect.gen(function* () {

@@ -1,10 +1,10 @@
-import { Context, Effect, Schema } from "effect"
-import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
 import {
   JobOperatorCommand,
   JobOperatorReceiptRequest,
   JobOperatorResult
 } from "@effect-jobs/playground-contracts/Operators"
+import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
+import { Context, Effect, Schema } from "effect"
 import type { StoreError } from "./Transactions.js"
 
 export type StoredOperatorReceipt = typeof StoredOperatorReceipt.Type
@@ -17,10 +17,7 @@ export interface OperatorTransaction {
   readonly stored: StoredOperatorReceipt | null
   // The source is obtained only by scoped JOIN + parent lock in the same native
   // transaction. Immutable artifact bytes are private command-side evidence.
-  readonly source: () => Effect.Effect<
-    Readonly<Record<string, unknown>> | null,
-    StoreError
-  >
+  readonly source: () => Effect.Effect<Readonly<Record<string, unknown>> | null, StoreError>
   readonly assertCurrent: Effect.Effect<void, StoreError>
   readonly associateRedrive: (
     result: Extract<JobOperatorResult, { _tag: "Committed" }>

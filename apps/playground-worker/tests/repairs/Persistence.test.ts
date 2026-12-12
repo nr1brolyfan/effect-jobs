@@ -1,23 +1,23 @@
-import { runPromise } from "../scenarios/Setup.js"
-import { describe, expect, it } from "vitest"
+import { JobResolutionCommand } from "@effect-jobs/playground-contracts/Repairs"
+import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import { Duration, Cause, Effect, Exit, Layer, Result, Schema } from "effect"
-import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
-import * as Storage from "effect-jobs/JobStorage"
-import * as PostgreSqlSchema from "effect-jobs/PostgreSqlSchema"
 import { JobRedriveResult } from "effect-jobs/JobOperators"
 import * as Codec from "effect-jobs/JobPayloadCodec"
-import { JobResolutionCommand } from "@effect-jobs/playground-contracts/Repairs"
+import * as Storage from "effect-jobs/JobStorage"
+import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
+import * as PostgreSqlSchema from "effect-jobs/PostgreSqlSchema"
+import { describe, expect, it } from "vitest"
+import * as Persistence from "../../src/persistence/commands/RepairPersistence.js"
+import * as Source from "../../src/persistence/commands/RepairSource.js"
 import {
   RepairTransactions,
   type RepairTransaction,
   type RepairResult
 } from "../../src/persistence/commands/RepairTransactions.js"
 import { CommandTransactionFailure } from "../../src/persistence/commands/Transactions.js"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import * as Persistence from "../../src/persistence/commands/RepairPersistence.js"
-import * as Source from "../../src/persistence/commands/RepairSource.js"
 import * as Definitions from "../../src/scenarios/Definitions.js"
 import { keysLayer } from "../../src/scenarios/PrivateDocument.js"
+import { runPromise } from "../scenarios/Setup.js"
 import * as Fixture from "./Fixtures.js"
 
 const access = {
@@ -172,9 +172,7 @@ describe("repair command protocol with isolated core/transaction ports", () => {
     await runPromise(
       Effect.gen(function* () {
         const app = yield* setup({ admission: "Unresolved" })
-        expect((yield* app.service.execute(access, Fixture.command))._tag).toBe(
-          "OutcomeUnknown"
-        )
+        expect((yield* app.service.execute(access, Fixture.command))._tag).toBe("OutcomeUnknown")
         expect(
           (yield* app.service.receipt(access, {
             sandbox: Fixture.ref,
@@ -229,17 +227,14 @@ describe("repair command protocol with isolated core/transaction ports", () => {
         const expired = yield* setup({
           assertCurrent: Effect.fail(new PlaygroundError({ code: "sandbox-expired" }))
         })
-        expect(
-          yield* Effect.result(expired.service.execute(access, Fixture.command))
-        ).toEqual(Result.fail(expect.objectContaining({ code: "sandbox-expired" })))
+        expect(yield* Effect.result(expired.service.execute(access, Fixture.command))).toEqual(
+          Result.fail(expect.objectContaining({ code: "sandbox-expired" }))
+        )
         expect(expired.coreCalls()).toBe(0)
         const broken = yield* setup({
-          associate: () =>
-            Effect.fail(new CommandTransactionFailure({ commitKnowledge: "Unknown" }))
+          associate: () => Effect.fail(new CommandTransactionFailure({ commitKnowledge: "Unknown" }))
         })
-        expect((yield* broken.service.execute(access, Fixture.command))._tag).toBe(
-          "OutcomeUnknown"
-        )
+        expect((yield* broken.service.execute(access, Fixture.command))._tag).toBe("OutcomeUnknown")
         expect(broken.saved).toEqual([])
       })
     )
@@ -301,16 +296,14 @@ describe("repair command protocol with isolated core/transaction ports", () => {
   })
   it("sanitizes but preserves mixed failure/defect/interrupt causes", async () => {
     const unknown = new CommandTransactionFailure({ commitKnowledge: "Unknown" })
-    expect(
-      await runPromise(Persistence.recover(Fixture.command)(Cause.fail(unknown)))
-    ).toMatchObject({ _tag: "OutcomeUnknown" })
+    expect(await runPromise(Persistence.recover(Fixture.command)(Cause.fail(unknown)))).toMatchObject({
+      _tag: "OutcomeUnknown"
+    })
     const mixed = Cause.fromReasons([
       Cause.makeFailReason(unknown),
       Cause.makeDieReason(new Error("private-provider-text"))
     ])
-    const result = await runPromise(
-      Effect.exit(Persistence.recover(Fixture.command)(mixed))
-    )
+    const result = await runPromise(Effect.exit(Persistence.recover(Fixture.command)(mixed)))
     expect(Exit.isFailure(result)).toBe(true)
     if (Exit.isFailure(result)) {
       expect(result.cause.reasons).toHaveLength(2)

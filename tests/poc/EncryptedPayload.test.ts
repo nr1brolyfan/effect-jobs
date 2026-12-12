@@ -1,41 +1,24 @@
-import * as FailureCodes from "../../src/FailureCode.js"
 import assert from "node:assert/strict"
 import { createHmac, randomUUID } from "node:crypto"
-import {
-  Context,
-  Duration,
-  Effect,
-  Layer,
-  Logger,
-  Result,
-  Schema,
-  SchemaAST
-} from "effect"
+import { Context, Duration, Effect, Layer, Logger, Result, Schema, SchemaAST } from "effect"
 import { TestClock } from "effect/testing"
 import { it } from "vitest"
-import * as Job from "../core/definitions/ProtocolJob.js"
-import * as Queue from "../../src/JobQueue.js"
-import * as Codec from "../../src/JobPayloadCodec.js"
-import * as Policy from "../../src/JobPolicy.js"
-import { JobPayloadCodecError } from "../../src/JobContract.js"
-import { JobFailures } from "../../src/JobFailure.js"
-import {
-  JobRegistry,
-  layer as registryLayer
-} from "../core/definitions/ProtocolRegistry.js"
+import * as FailureCodes from "../../src/FailureCode.js"
 import { canonicalText } from "../../src/internal/codec/CanonicalJson.js"
 import { project } from "../../src/internal/codec/ProtectedProjection.js"
 import { executionFor } from "../../src/internal/worker/Execution.js"
-import { harness } from "../core/worker/Harness.js"
-import {
-  containsUnavailable,
-  encrypted,
-  native,
-  ProtectionFailure
-} from "./EncryptedPayload.js"
-import type { EncryptionCodec } from "./EncryptedPayload.js"
+import { JobPayloadCodecError } from "../../src/JobContract.js"
 import type { EncodedJobPayload, PreparedJob } from "../../src/JobContract.js"
+import { JobFailures } from "../../src/JobFailure.js"
+import * as Codec from "../../src/JobPayloadCodec.js"
+import * as Policy from "../../src/JobPolicy.js"
+import * as Queue from "../../src/JobQueue.js"
 import * as Retry from "../../src/JobRetryPolicy.js"
+import * as Job from "../core/definitions/ProtocolJob.js"
+import { JobRegistry, layer as registryLayer } from "../core/definitions/ProtocolRegistry.js"
+import { harness } from "../core/worker/Harness.js"
+import { containsUnavailable, encrypted, native, ProtectionFailure } from "./EncryptedPayload.js"
+import type { EncryptionCodec } from "./EncryptedPayload.js"
 
 type EnvelopeValue = typeof Envelope.Type
 const Envelope = Schema.Struct({
@@ -49,12 +32,8 @@ const Document = Schema.Struct({
   amount: Schema.FiniteFromString.pipe(Schema.check(Schema.isGreaterThan(0)))
 })
 interface Keys {
-  readonly seal: (
-    value: DocumentEncoded
-  ) => Effect.Effect<EnvelopeValue, ProtectionFailure>
-  readonly open: (
-    envelope: EnvelopeValue
-  ) => Effect.Effect<DocumentEncoded, ProtectionFailure>
+  readonly seal: (value: DocumentEncoded) => Effect.Effect<EnvelopeValue, ProtectionFailure>
+  readonly open: (envelope: EnvelopeValue) => Effect.Effect<DocumentEncoded, ProtectionFailure>
 }
 class ReceiptKeys extends Context.Service<ReceiptKeys, Keys>()("poc/ReceiptKeys") {}
 class PersonalKeys extends Context.Service<PersonalKeys, Keys>()("poc/PersonalKeys") {}
@@ -80,10 +59,7 @@ const keyFixture = (namespace: string) => {
         return Effect.succeed({
           keyId: activeKeyId,
           ciphertext,
-          fingerprint: createHmac(
-            "sha256",
-            `synthetic-stable-fingerprint-key:${namespace}`
-          )
+          fingerprint: createHmac("sha256", `synthetic-stable-fingerprint-key:${namespace}`)
             .update(Result.getOrThrow(canonicalText(value, 65_536, "payload-too-large")))
             .digest("hex")
         })
@@ -118,22 +94,12 @@ const keyFixture = (namespace: string) => {
     counts: () => ({ seals, opens })
   }
 }
-const ReceiptCodec: EncryptionCodec<
-  DocumentEncoded,
-  typeof Envelope,
-  ReceiptKeys,
-  ReceiptKeys
-> = {
+const ReceiptCodec: EncryptionCodec<DocumentEncoded, typeof Envelope, ReceiptKeys, ReceiptKeys> = {
   envelope: Envelope,
   seal: (value) => Effect.flatMap(ReceiptKeys, (keys) => keys.seal(value)),
   open: (value) => Effect.flatMap(ReceiptKeys, (keys) => keys.open(value))
 }
-const PersonalCodec: EncryptionCodec<
-  DocumentEncoded,
-  typeof Envelope,
-  PersonalKeys,
-  PersonalKeys
-> = {
+const PersonalCodec: EncryptionCodec<DocumentEncoded, typeof Envelope, PersonalKeys, PersonalKeys> = {
   envelope: Envelope,
   seal: (value) => Effect.flatMap(PersonalKeys, (keys) => keys.seal(value)),
   open: (value) => Effect.flatMap(PersonalKeys, (keys) => keys.open(value))
@@ -175,15 +141,10 @@ it("native schema composes encoded-domain seal/open with validation and lazy ser
       assert.equal(result._tag, "Failure")
     }
     keys.invalidDomain(encoded.document)
-    const invalidOpened = yield* Schema.decodeEffect(
-      Payload,
-      strict
-    )(encoded).pipe(Effect.result)
+    const invalidOpened = yield* Schema.decodeEffect(Payload, strict)(encoded).pipe(Effect.result)
     assert.equal(invalidOpened._tag, "Failure")
   })
-  await Effect.runPromise(
-    program.pipe(Effect.provide(Layer.succeed(ReceiptKeys, keys.service)))
-  )
+  await Effect.runPromise(program.pipe(Effect.provide(Layer.succeed(ReceiptKeys, keys.service))))
 })
 
 it("native structs, optional fields, arrays and discriminated unions retain independent field services", async () => {
@@ -213,24 +174,18 @@ it("native structs, optional fields, arrays and discriminated unions retain inde
     for (let index = 0; index < schemas.length; index++) {
       const schema = schemas[index]!
       const encoded = yield* Schema.encodeUnknownEffect(schema, strict)(values[index])
-      assert.deepEqual(
-        yield* Schema.decodeUnknownEffect(schema, strict)(encoded),
-        values[index]
-      )
+      assert.deepEqual(yield* Schema.decodeUnknownEffect(schema, strict)(encoded), values[index])
       const projection = yield* project(SchemaAST.toEncoded(schema.ast), encoded)
       assert.equal(
-        Result.getOrThrow(
-          canonicalText(projection, 65_536, "projection-too-large")
-        ).includes("synthetic-recipient"),
+        Result.getOrThrow(canonicalText(projection, 65_536, "projection-too-large")).includes(
+          "synthetic-recipient"
+        ),
         false
       )
     }
     const publicValue = { kind: "public", note: "synthetic-public" } as const
     const publicWire = yield* Schema.encodeEffect(schemas[3], strict)(publicValue)
-    assert.deepEqual(
-      yield* Schema.decodeEffect(schemas[3], strict)(publicWire),
-      publicValue
-    )
+    assert.deepEqual(yield* Schema.decodeEffect(schemas[3], strict)(publicWire), publicValue)
     const dual = yield* Schema.encodeEffect(schemas[0], strict)(values[0])
     const swapped = yield* Schema.decodeEffect(
       schemas[0],
@@ -242,10 +197,7 @@ it("native structs, optional fields, arrays and discriminated unions retain inde
   await Effect.runPromise(
     program.pipe(
       Effect.provide(
-        Layer.mergeAll(
-          Layer.succeed(ReceiptKeys, first.service),
-          Layer.succeed(PersonalKeys, second.service)
-        )
+        Layer.mergeAll(Layer.succeed(ReceiptKeys, first.service), Layer.succeed(PersonalKeys, second.service))
       )
     )
   )
@@ -275,9 +227,7 @@ it("encoded protected projection remains stable across random ciphertext and key
       const ast = SchemaAST.toEncoded(Payload.ast)
       const projection = (wire: typeof Payload.Encoded) =>
         project(ast, wire).pipe(
-          Effect.map((value) =>
-            Result.getOrThrow(canonicalText(value, 65_536, "projection-too-large"))
-          )
+          Effect.map((value) => Result.getOrThrow(canonicalText(value, 65_536, "projection-too-large")))
         )
       assert.equal(yield* projection(first), yield* projection(second))
       assert.deepEqual(yield* Schema.decodeEffect(Payload, strict)(first), input)
@@ -289,10 +239,7 @@ it("encoded protected projection remains stable across random ciphertext and key
       const current = yield* Codec.encodeJobPayload(Payload, input).pipe(Effect.result)
       assert.equal(current._tag, "Failure")
       if (current._tag === "Failure") {
-        assert.deepEqual(
-          current.failure,
-          new JobPayloadCodecError({ reason: "invalid-schema" })
-        )
+        assert.deepEqual(current.failure, new JobPayloadCodecError({ reason: "invalid-schema" }))
       }
     }).pipe(Effect.provide(Layer.succeed(ReceiptKeys, keys.service)))
   )
@@ -319,20 +266,12 @@ const artifact = (wire: unknown): EncodedJobPayload => {
     formatVersion: 1,
     payloadBytes: new TextEncoder().encode(json),
     semanticProjectionBytes: new TextEncoder().encode(
-      Result.getOrThrow(
-        canonicalText({ data: wire, protected: {} }, 65_536, "projection-too-large", -1)
-      )
+      Result.getOrThrow(canonicalText({ data: wire, protected: {} }, 65_536, "projection-too-large", -1))
     )
   }
 }
 
-for (const mode of [
-  "valid",
-  "malformed",
-  "tampered",
-  "invalid-domain",
-  "unavailable"
-] as const) {
+for (const mode of ["valid", "malformed", "tampered", "invalid-domain", "unavailable"] as const) {
   it(`current registry/worker control: ${mode}`, async () => {
     const keys = keyFixture("receipt")
     let handlerCalls = 0
@@ -353,23 +292,15 @@ for (const mode of [
               : wire
         const encoded = artifact(changed)
         if (mode === "unavailable") {
-          const nativeError = yield* Schema.decodeEffect(
-            UnmarkedPayload,
-            strict
-          )(wire).pipe(Effect.result)
+          const nativeError = yield* Schema.decodeEffect(UnmarkedPayload, strict)(wire).pipe(Effect.result)
           assert.equal(nativeError._tag, "Failure")
           if (nativeError._tag === "Failure") {
             assert.equal(containsUnavailable(nativeError.failure), true)
           }
-          const collapsed = yield* Codec.decodeJobPayload(UnmarkedPayload, encoded).pipe(
-            Effect.result
-          )
+          const collapsed = yield* Codec.decodeJobPayload(UnmarkedPayload, encoded).pipe(Effect.result)
           assert.equal(collapsed._tag, "Failure")
           if (collapsed._tag === "Failure") {
-            assert.deepEqual(
-              collapsed.failure,
-              new JobPayloadCodecError({ reason: "invalid-schema" })
-            )
+            assert.deepEqual(collapsed.failure, new JobPayloadCodecError({ reason: "invalid-schema" }))
             assert.equal(containsUnavailable(collapsed.failure), false)
           }
         }
@@ -404,18 +335,9 @@ for (const mode of [
         if (claim._tag !== "Claimed") {
           return
         }
-        yield* executionFor(
-          test.store,
-          claim.claim,
-          registry.find,
-          [definition.catalog],
-          100
-        )
+        yield* executionFor(test.store, claim.claim, registry.find, [definition.catalog], 100)
         assert.equal(handlerCalls, mode === "valid" ? 1 : 0)
-        assert.equal(
-          test.rows[0]!.snapshot.state,
-          mode === "valid" ? "Completed" : "Isolated"
-        )
+        assert.equal(test.rows[0]!.snapshot.state, mode === "valid" ? "Completed" : "Isolated")
         assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 1)
         if (mode !== "valid") {
           assert.equal(test.rows[0]!.snapshot.lastFailureCode, "invalid_claimed_artifact")
@@ -466,9 +388,7 @@ for (const maxFinalizedAttempts of [1, 3]) {
               slot: "document"
             },
             policy: yield* Policy.make({
-              retry: Retry.fixed(Duration.seconds(5)).pipe(
-                Retry.maxFinalizedAttempts(maxFinalizedAttempts)
-              )
+              retry: Retry.fixed(Duration.seconds(5)).pipe(Retry.maxFinalizedAttempts(maxFinalizedAttempts))
             }),
             encoded
           }
@@ -493,8 +413,7 @@ for (const maxFinalizedAttempts of [1, 3]) {
               Effect.mapError((error) =>
                 containsUnavailable(error)
                   ? JobFailures.Retry({
-                      code: FailureCodes.define({ value: "payload_key_unavailable" })
-                        .value
+                      code: FailureCodes.define({ value: "payload_key_unavailable" }).value
                     })
                   : new JobPayloadCodecError({ reason: "invalid-schema" })
               ),
@@ -510,17 +429,8 @@ for (const maxFinalizedAttempts of [1, 3]) {
         if (claim._tag !== "Claimed") {
           return
         }
-        yield* executionFor(
-          test.store,
-          claim.claim,
-          registry.find,
-          [definition.catalog],
-          100
-        )
-        assert.equal(
-          test.rows[0]!.snapshot.state,
-          maxFinalizedAttempts === 1 ? "Dead" : "RetryScheduled"
-        )
+        yield* executionFor(test.store, claim.claim, registry.find, [definition.catalog], 100)
+        assert.equal(test.rows[0]!.snapshot.state, maxFinalizedAttempts === 1 ? "Dead" : "RetryScheduled")
         assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 1)
         assert.equal(test.rows[0]!.snapshot.stalledCount, 0)
         assert.equal(test.rows[0]!.snapshot.lastFailureCode, "payload_key_unavailable")
@@ -537,13 +447,7 @@ for (const maxFinalizedAttempts of [1, 3]) {
         } else {
           assert.equal(resumed._tag, "Claimed")
           if (resumed._tag === "Claimed") {
-            yield* executionFor(
-              test.store,
-              resumed.claim,
-              registry.find,
-              [definition.catalog],
-              100
-            )
+            yield* executionFor(test.store, resumed.claim, registry.find, [definition.catalog], 100)
           }
           assert.equal(test.rows[0]!.snapshot.state, "Completed")
           assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 2)
@@ -565,29 +469,18 @@ for (const maxFinalizedAttempts of [1, 3]) {
 }
 
 // Compile-time positive AND negative checks against the installed Effect 4 API.
-type Equal<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 type True<T extends true> = T
 export type DomainType = True<Equal<typeof PrivateDocument.Type, typeof Document.Type>>
-export type WireType = True<
-  Equal<typeof PrivateDocument.Encoded, typeof Envelope.Encoded>
->
-export type EncodeServices = True<
-  Equal<typeof PrivateDocument.EncodingServices, ReceiptKeys>
->
-export type DecodeServices = True<
-  Equal<typeof PrivateDocument.DecodingServices, ReceiptKeys>
->
+export type WireType = True<Equal<typeof PrivateDocument.Encoded, typeof Envelope.Encoded>>
+export type EncodeServices = True<Equal<typeof PrivateDocument.EncodingServices, ReceiptKeys>>
+export type DecodeServices = True<Equal<typeof PrivateDocument.DecodingServices, ReceiptKeys>>
 export const twoFields = Schema.Struct({
   document: PrivateDocument,
   personal: encrypted({ schema: Document, codec: PersonalCodec })
 })
-export type TwoFieldServices = True<
-  Equal<typeof twoFields.DecodingServices, ReceiptKeys | PersonalKeys>
->
-export const enqueueTypeProbe = (
-  tx: import("../../src/JobTransaction.js").JobsTransaction
-) =>
+export type TwoFieldServices = True<Equal<typeof twoFields.DecodingServices, ReceiptKeys | PersonalKeys>>
+export const enqueueTypeProbe = (tx: import("../../src/JobTransaction.js").JobsTransaction) =>
   definition.enqueueInTransaction(tx, {
     payload: input,
     producer: {
@@ -597,16 +490,9 @@ export const enqueueTypeProbe = (
     },
     policy: Policy.defaultPolicy
   })
-export type EnqueueServices = True<
-  Equal<Effect.Services<ReturnType<typeof enqueueTypeProbe>>, ReceiptKeys>
->
-export const handlerTypeProbe = definition.handlerLayer(
-  () => Effect.void,
-  Codec.decodeJobPayload
-)
-export type HandlerServices = True<
-  Equal<Layer.Services<typeof handlerTypeProbe>, ReceiptKeys | JobRegistry>
->
+export type EnqueueServices = True<Equal<Effect.Services<ReturnType<typeof enqueueTypeProbe>>, ReceiptKeys>>
+export const handlerTypeProbe = definition.handlerLayer(() => Effect.void, Codec.decodeJobPayload)
+export type HandlerServices = True<Equal<Layer.Services<typeof handlerTypeProbe>, ReceiptKeys | JobRegistry>>
 export const badDomain: typeof PrivateDocument.Type = {
   recipient: "synthetic",
   // @ts-expect-error Producer and handler domain representation has numeric amount.

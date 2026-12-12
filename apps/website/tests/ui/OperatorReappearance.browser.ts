@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
-import { pathToFileURL } from "node:url"
 import { resolve } from "node:path"
-import { WebSocketServer, type WebSocket } from "ws"
+import { pathToFileURL } from "node:url"
 import type { JobState } from "effect-jobs/JobLifecycle"
+import { WebSocketServer, type WebSocket } from "ws"
 import type { Runtime } from "../../../playground/src/features/jobs/Runtime.js"
 interface ObservedFiber {
   type: unknown
@@ -41,14 +41,11 @@ const Fixture = (await import(
   pathToFileURL(`${repo}/packages/playground-contracts/dist/Fixtures.js`).href
 )) as typeof import("../../../../packages/playground-contracts/dist/Fixtures.js")
 const require = createRequire(`${repo}/apps/playground-worker/package.json`)
-const { chromium, expect } =
-  require("@playwright/test") as typeof import("@playwright/test")
+const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const sandbox = {
   ...Fixture.sandbox,
   expiresAt: Date.now() + 600000,
-  capabilities: Object.fromEntries(
-    Object.keys(Fixture.sandbox.capabilities).map((k) => [k, true])
-  )
+  capabilities: Object.fromEntries(Object.keys(Fixture.sandbox.capabilities).map((k) => [k, true]))
 }
 let state: typeof JobState.Type = "Pending",
   version = 1,
@@ -181,13 +178,9 @@ try {
       }
     })
     page.setDefaultTimeout(5000)
-    await page.goto(
-      `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/jobs`
-    )
+    await page.goto(`http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/jobs`)
     try {
-      await page
-        .getByRole("button", { name: Fixture.detail.job.jobId, exact: true })
-        .click()
+      await page.getByRole("button", { name: Fixture.detail.job.jobId, exact: true }).click()
     } catch (e) {
       console.log(await page.locator("body").innerText())
       throw e
@@ -198,9 +191,7 @@ try {
     const cancel = page.getByRole("button", { name: "Cancel job", exact: true })
     await expect(cancel).toBeVisible()
     await cancel.click()
-    await expect(
-      page.getByRole("button", { name: "Confirm action", exact: true })
-    ).toBeVisible()
+    await expect(page.getByRole("button", { name: "Confirm action", exact: true })).toBeVisible()
     await page.evaluate(() => {
       window.initialOperatorInstance = window.operatorInstance
     })
@@ -217,9 +208,7 @@ try {
       )
     }
     const refresh = async (next: typeof JobState.Type) => {
-      await page.waitForFunction(
-        () => window.operatorInstance?.memoizedProps?.runtime?.reading() === false
-      )
+      await page.waitForFunction(() => window.operatorInstance?.memoizedProps?.runtime?.reading() === false)
       state = next
       version++
       const updated = page.waitForResponse((response) => {
@@ -242,9 +231,7 @@ try {
     }
     await refresh("Active")
     await expect(cancel).toHaveCount(0)
-    await expect(
-      page.getByRole("button", { name: "Confirm action", exact: true })
-    ).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Confirm action", exact: true })).toHaveCount(0)
     await sameInstance()
     await refresh("RetryScheduled")
     await expect(cancel).toBeVisible()
@@ -253,16 +240,12 @@ try {
     assert.equal(mutations, 0, "live transitions must not mutate")
     await cancel.click()
     await expect(page.locator("dialog[open]")).toHaveCount(1)
-    await expect(
-      page.getByRole("button", { name: "Confirm action", exact: true })
-    ).toBeVisible()
+    await expect(page.getByRole("button", { name: "Confirm action", exact: true })).toBeVisible()
     assert.equal(mutations, 0, "fresh confirmation must not mutate before Confirm")
     await page.getByRole("button", { name: "Keep current job", exact: true }).click()
     await expect(page.locator("dialog[open]")).toHaveCount(0)
     await page.getByRole("button", { name: "Retry now", exact: true }).click()
-    await expect(
-      page.getByRole("button", { name: "Confirm action", exact: true })
-    ).toBeVisible()
+    await expect(page.getByRole("button", { name: "Confirm action", exact: true })).toBeVisible()
     await expect(page.locator("dialog[open]")).toHaveCount(1)
     assert.equal(mutations, 0, "Retry now confirmation must not mutate before Confirm")
     assert.deepEqual(errors, [])
@@ -291,12 +274,8 @@ try {
     }
     server.closeAllConnections()
     await Promise.all([
-      new Promise<void>((done, reject) =>
-        signals.close((error) => (error ? reject(error) : done()))
-      ),
-      new Promise<void>((done, reject) =>
-        server.close((error) => (error ? reject(error) : done()))
-      )
+      new Promise<void>((done, reject) => signals.close((error) => (error ? reject(error) : done()))),
+      new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
     ])
   }
 }

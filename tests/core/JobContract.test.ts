@@ -1,12 +1,12 @@
-import * as FailureCodes from "../../src/FailureCode.js"
 import { DateTime, Duration, Effect, Schema } from "effect"
 import { expect, it } from "vitest"
-import { JobId } from "../../src/JobId.js"
-import { JobFailures, JobFailure, InvalidJobFailure } from "../../src/JobFailure.js"
-import * as Contract from "../../src/JobContract.js"
 import { mailHandlers } from "../../apps/website/examples/docs/ReportWorkflow.js"
-import { maximumMillis } from "../../src/JobPolicy.js"
+import * as FailureCodes from "../../src/FailureCode.js"
+import * as Contract from "../../src/JobContract.js"
+import { JobFailures, JobFailure, InvalidJobFailure } from "../../src/JobFailure.js"
+import { JobId } from "../../src/JobId.js"
 import { finalizationFromFailure, JobFinalization } from "../../src/JobLifecycle.js"
+import { maximumMillis } from "../../src/JobPolicy.js"
 
 it("returns the same branded ID for inserted and matching existing jobs", () => {
   const jobId = Schema.decodeSync(JobId)("opaque-id")
@@ -37,9 +37,7 @@ it("retains distinct validated handler outcome values", () => {
 it.each(["", "A", "message with secrets", "a".repeat(129), "a\n"])(
   "rejects invalid failure codes without retaining messages",
   (code) => {
-    expect(() => FailureCodes.define({ value: code })).toThrow(
-      FailureCodes.InvalidFailureCode
-    )
+    expect(() => FailureCodes.define({ value: code })).toThrow(FailureCodes.InvalidFailureCode)
   }
 )
 it.each([
@@ -69,9 +67,9 @@ it("preserves retryBefore through the worker failure adapter and rejects the rem
   })
   const removed = { _tag: "Retry", code, notAfter: 1000 }
   for (const schema of [JobFailure, JobFinalization]) {
-    expect(
-      Schema.decodeUnknownResult(schema, { onExcessProperty: "error" })(removed)
-    ).toMatchObject({ _tag: "Failure" })
+    expect(Schema.decodeUnknownResult(schema, { onExcessProperty: "error" })(removed)).toMatchObject({
+      _tag: "Failure"
+    })
   }
   expect(finalizationFromFailure(removed)).toMatchObject({ _tag: "Failure" })
 })
@@ -85,15 +83,15 @@ it("keeps both UTC retry bounds distinct in the durable command", () => {
     _tag: "Success",
     success: { _tag: "Retry", code, retryNotBefore: 1000, retryBefore: 2000 }
   })
-  expect(() =>
-    JobFailures.Retry({ code, retryNotBefore: DateTime.makeUnsafe(0) })
-  ).toThrow(expect.objectContaining({ field: "retryNotBefore" }))
-  expect(() =>
-    JobFailures.Retry({ code, retryNotBefore: DateTime.makeUnsafe(maximumMillis + 1) })
-  ).toThrow(expect.objectContaining({ field: "retryNotBefore" }))
-  expect(
-    finalizationFromFailure({ _tag: "Retry", code, retryNotBefore: 1000 })
-  ).toMatchObject({ _tag: "Failure" })
+  expect(() => JobFailures.Retry({ code, retryNotBefore: DateTime.makeUnsafe(0) })).toThrow(
+    expect.objectContaining({ field: "retryNotBefore" })
+  )
+  expect(() => JobFailures.Retry({ code, retryNotBefore: DateTime.makeUnsafe(maximumMillis + 1) })).toThrow(
+    expect.objectContaining({ field: "retryNotBefore" })
+  )
+  expect(finalizationFromFailure({ _tag: "Retry", code, retryNotBefore: 1000 })).toMatchObject({
+    _tag: "Failure"
+  })
 })
 it("freezes accepted codec bounds without claiming a codec implementation", () => {
   expect([
@@ -124,9 +122,7 @@ it("qualifies the documented shared mapping in the typed failure channel", async
     const send = () => Effect.fail({ _tag: "ProviderBusy" as const, retryBeforeMillis })
     return mailHandlers({ sendConfirmation: send, sendInvoice: send })
   }
-  const confirmation = await Effect.runPromise(
-    Effect.flip(handlers(1000).confirmation("order"))
-  )
+  const confirmation = await Effect.runPromise(Effect.flip(handlers(1000).confirmation("order")))
   expect(confirmation).toEqual({
     _tag: "Retry",
     code: "mail_provider_busy",

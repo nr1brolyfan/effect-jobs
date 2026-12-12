@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from "vitest"
 import { StrictMode, act, useEffect } from "react"
+import { afterEach, expect, test } from "vitest"
 import { useFormAtom } from "../../../playground/src/features/jobs/FormAtoms.js"
 import { mount } from "./BrowserMount.js"
 
@@ -33,8 +33,7 @@ test("simultaneous form lifetimes isolate state; revoked setters cannot mutate a
     left("detail-session-only")
     right("independent")
   })
-  const values = () =>
-    Array.from(mounted!.container.querySelectorAll("output"), (node) => node.textContent)
+  const values = () => Array.from(mounted!.container.querySelectorAll("output"), (node) => node.textContent)
   expect(values()).toEqual(["detail-session-only", "independent"])
   await mounted.dispose()
   mounted = undefined

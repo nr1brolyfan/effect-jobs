@@ -28,11 +28,10 @@ afterAll(async () => {
 
 for (const name of ["Browser", "Reconciliation", "Primitives"]) {
   test.concurrent(`${name}: retain the complete browser oracle through canonical Vite/StyleX`, async () => {
-    const result = await runQualification(
-      `vitest-${name}`,
-      `apps/website/tests/ui/${name}.ts`,
-      { ...process.env, DASHBOARD_FIXTURES_DIRECTORY: fixtures }
-    )
+    const result = await runQualification(`vitest-${name}`, `apps/website/tests/ui/${name}.ts`, {
+      ...process.env,
+      DASHBOARD_FIXTURES_DIRECTORY: fixtures
+    })
     assert.equal(result.exitCode, 0, result.stderr)
   })
 }

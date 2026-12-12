@@ -1,8 +1,11 @@
-import * as NativeTransaction from "../persistence/NativeTransaction.js"
 // Durable synthetic provider only: no network/payment/email and no lifecycle SQL.
 // @effect-diagnostics unstableApiUsage:off
 import { Cause, Effect, Layer, Match } from "effect"
 import { SqlClient } from "effect/sql/SqlClient"
+import { maxRetainedJobs } from "../demo/Traffic.js"
+import * as Mode from "../persistence/authority/PrivateMode.js"
+import * as Tables from "../persistence/authority/Schema.js"
+import * as NativeTransaction from "../persistence/NativeTransaction.js"
 import {
   FakeProvider,
   InvariantViolation,
@@ -13,9 +16,6 @@ import {
   LedgerFull
 } from "../providers/FakeProvider.js"
 import type { ProviderCommand } from "../providers/FakeProvider.js"
-import * as Mode from "../persistence/authority/PrivateMode.js"
-import * as Tables from "../persistence/authority/Schema.js"
-import { maxRetainedJobs } from "../demo/Traffic.js"
 
 export const make = (schema: string) =>
   Effect.gen(function* () {
@@ -32,9 +32,7 @@ export const make = (schema: string) =>
               JSON.stringify([
                 command.workload,
                 command.behavior,
-                Array.from(
-                  new Uint8Array(await crypto.subtle.digest("SHA-256", projection))
-                )
+                Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", projection)))
               ]),
             catch: () => new InvariantViolation()
           })
@@ -88,17 +86,12 @@ export const make = (schema: string) =>
                 ))[0]!.n
                 if (
                   Number(size) >=
-                  (sandbox.demo_owned === true
-                    ? maxRetainedJobs
-                    : Mode.retainedMaximum(local))
+                  (sandbox.demo_owned === true ? maxRetainedJobs : Mode.retainedMaximum(local))
                 ) {
                   return new LedgerFull()
                 }
               }
-              const invocations = Math.min(
-                Number(existing?.invocations ?? 0) + 1,
-                1_000_000
-              )
+              const invocations = Math.min(Number(existing?.invocations ?? 0) + 1, 1_000_000)
               const alreadyAccepted = existing?.accepted === true
               const accepted =
                 alreadyAccepted ||
@@ -122,20 +115,14 @@ export const make = (schema: string) =>
               }
               return Match.value(command.behavior).pipe(
                 Match.when("success", () => undefined),
-                Match.when("retry-then-success", () =>
-                  invocations === 1 ? new RetryRejected() : undefined
-                ),
+                Match.when("retry-then-success", () => (invocations === 1 ? new RetryRejected() : undefined)),
                 Match.when("dead", () => new TerminalRejected()),
                 Match.when("isolated", () => new InvariantViolation()),
                 Match.when("accepted-response-lost", () => new ResponseLost()),
                 Match.exhaustive
               )
             })
-          ).pipe(
-            Effect.catchCause((cause) =>
-              Effect.failCause(Cause.map(cause, () => new ResponseLost()))
-            )
-          )
+          ).pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, () => new ResponseLost()))))
           // Expected synthetic failure is returned AFTER acknowledged ledger commit.
           if (outcome) {
             return yield* outcome

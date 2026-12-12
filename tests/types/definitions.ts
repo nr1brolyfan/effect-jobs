@@ -1,50 +1,32 @@
-import * as FailureCodes from "../../src/FailureCode.js"
 import { Context, Effect, Layer, Schema } from "effect"
+import * as FailureCodes from "../../src/FailureCode.js"
 import * as Job from "../../src/Job.js"
+import type { EnqueueResult } from "../../src/JobContract.js"
+import { JobFailures } from "../../src/JobFailure.js"
 import * as JobGroup from "../../src/JobGroup.js"
 import * as JobProducer from "../../src/JobProducer.js"
 import * as JobQueue from "../../src/JobQueue.js"
-import type { EnqueueResult } from "../../src/JobContract.js"
-import { JobFailures } from "../../src/JobFailure.js"
 import type { JobsTransaction, JobEnqueueError } from "../../src/JobTransaction.js"
 
-export class EncodeService extends Context.Service<EncodeService, {}>()(
-  "tests/definitions/Encode"
-) {}
-export class DecodeService extends Context.Service<DecodeService, {}>()(
-  "tests/definitions/Decode"
-) {}
-export class HandlerService extends Context.Service<HandlerService, {}>()(
-  "tests/definitions/Handler"
-) {}
+export class EncodeService extends Context.Service<EncodeService, {}>()("tests/definitions/Encode") {}
+export class DecodeService extends Context.Service<DecodeService, {}>()("tests/definitions/Decode") {}
+export class HandlerService extends Context.Service<HandlerService, {}>()("tests/definitions/Handler") {}
 export class TransactionContext extends Context.Service<TransactionContext, {}>()(
   "tests/definitions/TransactionContext"
 ) {}
-declare const schema: Schema.Codec<
-  { readonly amount: number },
-  string,
-  DecodeService,
-  EncodeService
->
+declare const schema: Schema.Codec<{ readonly amount: number }, string, DecodeService, EncodeService>
 declare const tx: JobsTransaction<"jobs-error", TransactionContext>
 declare const appId: string & { readonly AppId: unique symbol }
 
 export const queue = Effect.runSync(JobQueue.make("billing"))
-export const job = Effect.runSync(
-  Job.make({ name: "invoice.generate", version: 1, payload: schema })
-)
-export const contractLiteral: { readonly name: "invoice.generate"; readonly version: 1 } =
-  job
+export const job = Effect.runSync(Job.make({ name: "invoice.generate", version: 1, payload: schema }))
+export const contractLiteral: { readonly name: "invoice.generate"; readonly version: 1 } = job
 export const producer = Effect.runSync(
   JobProducer.make("billing.issue").pipe(
     JobProducer.withSlot("pdf", job, { queue }),
-    JobProducer.withSlot(
-      "email",
-      Effect.runSync(Job.make({ name: "invoice.email", payload: schema })),
-      {
-        queue
-      }
-    )
+    JobProducer.withSlot("email", Effect.runSync(Job.make({ name: "invoice.email", payload: schema })), {
+      queue
+    })
   )
 )
 export const input = {
@@ -59,9 +41,7 @@ export const explicitChannels: Effect.Effect<
   TransactionContext | EncodeService
 > = enqueue
 // @ts-expect-error Explicit tx is required.
-export const missingTransaction = producer.enqueueInTransaction<never, never, "pdf">(
-  input
-)
+export const missingTransaction = producer.enqueueInTransaction<never, never, "pdf">(input)
 export const arbitrary = producer.enqueueInTransaction<never, never, "pdf">(
   // @ts-expect-error A SQL-ish object is not a transaction capability.
   { query: () => {} },
@@ -120,24 +100,18 @@ export const layerChannels: Layer.Layer<
 > = handler
 type ExpectFalse<T extends false> = T
 export type DomainErrorsRejected = ExpectFalse<
-  (() => Effect.Effect<void, "domain-error">) extends JobGroup.HandlersFrom<
-    typeof group.definitions
-  >["pdf"]
+  (() => Effect.Effect<void, "domain-error">) extends JobGroup.HandlersFrom<typeof group.definitions>["pdf"]
     ? true
     : false
 >
 export type MissingEncoder = ExpectFalse<
-  typeof enqueue extends Effect.Effect<EnqueueResult, unknown, TransactionContext>
-    ? true
-    : false
+  typeof enqueue extends Effect.Effect<EnqueueResult, unknown, TransactionContext> ? true : false
 >
 export type EnqueueNotClosed = ExpectFalse<
   typeof enqueue extends Effect.Effect<unknown, unknown> ? true : false
 >
 export type ErrorNotErased = ExpectFalse<
-  typeof enqueue extends Effect.Effect<unknown, never, TransactionContext | EncodeService>
-    ? true
-    : false
+  typeof enqueue extends Effect.Effect<unknown, never, TransactionContext | EncodeService> ? true : false
 >
 export type HandlerNotClosed = ExpectFalse<
   typeof handler extends Layer.Layer<unknown, unknown, DecodeService> ? true : false

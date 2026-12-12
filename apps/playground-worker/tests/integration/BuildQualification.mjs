@@ -1,7 +1,7 @@
-import { build } from "esbuild"
-import { mkdirSync, writeFileSync, readFileSync } from "node:fs"
 import { createHash } from "node:crypto"
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { build } from "esbuild"
 import { collectNativeBuild } from "./NativeArtifacts.mjs"
 const directory = resolve(process.env.D6_RESOURCE_DIRECTORY)
 mkdirSync(directory, { recursive: true })
@@ -18,9 +18,7 @@ for (const name of ["RepairPg", "RepairHistorical", "SchemaEntry"]) {
 const paths = [
   "apps/playground/dist/Client.js",
   "apps/playground/dist/Jobs.css",
-  ...["RepairPg", "RepairHistorical", "Migrations"].map(
-    (name) => `${directory}/${name}.mjs`
-  )
+  ...["RepairPg", "RepairHistorical", "Migrations"].map((name) => `${directory}/${name}.mjs`)
 ]
 writeFileSync(
   `${directory}/artifacts.json`,
@@ -28,10 +26,7 @@ writeFileSync(
     {
       nativeBuild: collectNativeBuild(process.cwd()),
       files: Object.fromEntries(
-        paths.map((path) => [
-          path,
-          createHash("sha256").update(readFileSync(path)).digest("hex")
-        ])
+        paths.map((path) => [path, createHash("sha256").update(readFileSync(path)).digest("hex")])
       )
     },
     null,

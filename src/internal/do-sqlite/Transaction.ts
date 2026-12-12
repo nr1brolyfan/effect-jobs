@@ -22,13 +22,9 @@ import {
 } from "./Storage.js"
 
 /** The transaction callback has closed and its write capability can no longer be used. */
-export class SqliteTransactionClosed extends Data.TaggedError(
-  "SqliteTransactionClosed"
-)<{}> {}
+export class SqliteTransactionClosed extends Data.TaggedError("SqliteTransactionClosed")<{}> {}
 /** Native transaction settlement failed without a confirmed commit or rollback. */
-export class SqliteTransactionUnavailable extends Data.TaggedError(
-  "SqliteTransactionUnavailable"
-)<{
+export class SqliteTransactionUnavailable extends Data.TaggedError("SqliteTransactionUnavailable")<{
   readonly commitKnowledge: "Unknown"
 }> {}
 /** A SQLite statement failed inside the transaction, requiring rollback. */
@@ -80,17 +76,12 @@ export const insertOrCompare = (
     }
 
     const now = publication?.now ?? (yield* storageTime(sql))
-    const incompatible = incompatiblePolicy(
-      prepared.policy,
-      now,
-      operationResponseBudgetMillis
-    )
+    const incompatible = incompatiblePolicy(prepared.policy, now, operationResponseBudgetMillis)
     if (incompatible !== undefined) {
       return yield* Result.fail(incompatible)
     }
     const jobId =
-      publication?.jobId ??
-      (yield* Result.mapError(decodeJobId(crypto.randomUUID()), invalidArtifact))
+      publication?.jobId ?? (yield* Result.mapError(decodeJobId(crypto.randomUUID()), invalidArtifact))
     const policy = yield* Result.mapError(
       encodePolicy(prepared.policy),
       () => new JobStoreProtocolError({ reason: "invalid-input" })
@@ -135,10 +126,7 @@ const joined = <A, E, R>(
   sql: SqlStorage,
   operationResponseBudgetMillis: number,
   insert: typeof insertOrCompare,
-  body: (
-    transaction: JobsTransaction<WriteFailure>,
-    write: Write
-  ) => Effect.Effect<A, E, R>
+  body: (transaction: JobsTransaction<WriteFailure>, write: Write) => Effect.Effect<A, E, R>
 ) =>
   Effect.suspend(() => {
     let active = true
@@ -186,9 +174,7 @@ const joined = <A, E, R>(
           const value = action(trackedSql)
           return doomed === undefined ? Effect.succeed(value) : Effect.fail(doomed)
         } catch (defect) {
-          return sqlFailure !== undefined &&
-            Object.is(sqlFailure.error, defect) &&
-            doomed !== undefined
+          return sqlFailure !== undefined && Object.is(sqlFailure.error, defect) && doomed !== undefined
             ? Effect.fail(doomed)
             : dieOnWriteDefect(defect)
         }
@@ -196,26 +182,23 @@ const joined = <A, E, R>(
 
     return withJoinedTransaction(
       (prepared) =>
-        whileWritable(
-          (): Effect.Effect<EnqueueResult, RollbackFailure | JobPolicyIncompatible> => {
-            try {
-              const result = insert(sql, prepared, operationResponseBudgetMillis)
-              if (Result.isSuccess(result)) {
-                return Effect.succeed(result.success)
-              }
-              const failure = result.failure
-              // Admission rejects before either insert and can be handled in place.
-              if (failure._tag === "JobPolicyIncompatible") {
-                return Effect.fail(failure)
-              }
-              doomed =
-                failure instanceof SqliteSqlFault ? new SqliteWriteFailed() : failure
-              return Effect.fail(doomed)
-            } catch (defect) {
-              return dieOnWriteDefect(defect)
+        whileWritable((): Effect.Effect<EnqueueResult, RollbackFailure | JobPolicyIncompatible> => {
+          try {
+            const result = insert(sql, prepared, operationResponseBudgetMillis)
+            if (Result.isSuccess(result)) {
+              return Effect.succeed(result.success)
             }
+            const failure = result.failure
+            // Admission rejects before either insert and can be handled in place.
+            if (failure._tag === "JobPolicyIncompatible") {
+              return Effect.fail(failure)
+            }
+            doomed = failure instanceof SqliteSqlFault ? new SqliteWriteFailed() : failure
+            return Effect.fail(doomed)
+          } catch (defect) {
+            return dieOnWriteDefect(defect)
           }
-        ),
+        }),
       (transaction) => body(transaction, write)
     ).pipe(
       Effect.flatMap((value) => {
@@ -238,10 +221,7 @@ const runTransaction = <A, E, R>(
   native: TransactionStorage,
   operationResponseBudgetMillis: number,
   insert: typeof insertOrCompare,
-  body: (
-    transaction: JobsTransaction<WriteFailure>,
-    write: Write
-  ) => Effect.Effect<A, E, R>
+  body: (transaction: JobsTransaction<WriteFailure>, write: Write) => Effect.Effect<A, E, R>
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -270,18 +250,13 @@ const runTransaction = <A, E, R>(
         })
       )
 
-      return yield* Effect.callback<
-        A,
-        E | RollbackFailure | SqliteTransactionUnavailable
-      >((resume) => {
+      return yield* Effect.callback<A, E | RollbackFailure | SqliteTransactionUnavailable>((resume) => {
         let rollback: Exit.Failure<A, E | RollbackFailure> | undefined
         const reject = (reason: unknown) => {
           resume(
             rollback !== undefined && reason === rollback
               ? Effect.failCause(rollback.cause)
-              : Effect.fail(
-                  new SqliteTransactionUnavailable({ commitKnowledge: "Unknown" })
-                )
+              : Effect.fail(new SqliteTransactionUnavailable({ commitKnowledge: "Unknown" }))
           )
         }
         try {
@@ -320,10 +295,7 @@ export const transactionWith =
   <A, E, R>(
     native: TransactionStorage,
     operationResponseBudgetMillis: number,
-    body: (
-      transaction: JobsTransaction<WriteFailure>,
-      write: Write
-    ) => Effect.Effect<A, E, R>
+    body: (transaction: JobsTransaction<WriteFailure>, write: Write) => Effect.Effect<A, E, R>
   ) =>
     runTransaction(native, operationResponseBudgetMillis, insert, body)
 

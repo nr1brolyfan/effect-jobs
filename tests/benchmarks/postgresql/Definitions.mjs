@@ -1,11 +1,11 @@
 // Shared lazy declarations for the workload and its inert wiring test.
 import { Duration, Effect, Schema } from "effect"
 import * as Job from "effect-jobs/Job"
-import * as Queue from "effect-jobs/JobQueue"
-import * as Producer from "effect-jobs/JobProducer"
-import * as Group from "effect-jobs/JobGroup"
 import * as Api from "effect-jobs/JobApi"
+import * as Group from "effect-jobs/JobGroup"
 import * as Policy from "effect-jobs/JobPolicy"
+import * as Producer from "effect-jobs/JobProducer"
+import * as Queue from "effect-jobs/JobQueue"
 
 export const make = (options) =>
   Effect.gen(function* () {
@@ -24,16 +24,12 @@ export const make = (options) =>
       payload: Schema.Struct({ data: Schema.String })
     })
     const definitions = [kind0, kind1]
-    const routes = queues.flatMap((queue) =>
-      definitions.map((definition) => ({ queue, definition }))
-    )
+    const routes = queues.flatMap((queue) => definitions.map((definition) => ({ queue, definition })))
     const group = yield* Group.make("soak", { kind0, kind1 })
     const catalog = yield* Api.make("soak").pipe(Api.addGroup(group))
     const makeProducers = (operation) =>
       Effect.forEach(routes, (route) =>
-        Producer.make(operation).pipe(
-          Producer.withSlot("work", route.definition, { queue: route.queue })
-        )
+        Producer.make(operation).pipe(Producer.withSlot("work", route.definition, { queue: route.queue }))
       )
     const producers = {
       "soak.load": yield* makeProducers("soak.load"),

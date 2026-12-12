@@ -2,11 +2,11 @@ import assert from "node:assert/strict"
 import fs, { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { Effect, Layer, Schema, Exit, Cause } from "effect"
-import * as Codec from "effect-jobs/JobPayloadCodec"
 import * as Api from "effect-jobs/JobApi"
-import * as Worker from "effect-jobs/JobWorker"
-import * as Storage from "effect-jobs/JobStorage"
 import { JobId } from "effect-jobs/JobId"
+import * as Codec from "effect-jobs/JobPayloadCodec"
+import * as Storage from "effect-jobs/JobStorage"
+import * as Worker from "effect-jobs/JobWorker"
 import * as Files from "../../examples/docs/NodeReportFiles.js"
 import {
   ReportDefinitions,
@@ -25,8 +25,7 @@ import {
 } from "../../examples/docs/ReportWorkflow.js"
 
 const definitions = await Effect.runPromise(reportDefinitions)
-const { GenerateReport, DeliverReport, GenerateJobs, DeliverJobs, ApplicationJobs } =
-  definitions
+const { GenerateReport, DeliverReport, GenerateJobs, DeliverJobs, ApplicationJobs } = definitions
 const DefinitionsLayer = Layer.succeed(ReportDefinitions, definitions)
 
 const payload = {
@@ -37,24 +36,13 @@ const payload = {
   ]
 }
 const encoded = await Effect.runPromise(Codec.encodeJobPayload(ReportPayload, payload))
-assert.deepEqual(
-  await Effect.runPromise(Codec.decodeJobPayload(ReportPayload, encoded)),
-  payload
-)
+assert.deepEqual(await Effect.runPromise(Codec.decodeJobPayload(ReportPayload, encoded)), payload)
 assert.equal(Schema.is(ReportPayload)({ ...payload, reportId: "../escape" }), false)
-assert.equal(
-  Schema.is(ReportPayload)({ ...payload, rows: [{ product: "x", units: -1 }] }),
-  false
-)
-assert.equal(
-  Schema.is(ReportPayload)({ ...payload, rows: Array(101).fill(payload.rows[0]) }),
-  false
-)
+assert.equal(Schema.is(ReportPayload)({ ...payload, rows: [{ product: "x", units: -1 }] }), false)
+assert.equal(Schema.is(ReportPayload)({ ...payload, rows: Array(101).fill(payload.rows[0]) }), false)
 const tampered = { ...encoded, semanticProjectionBytes: new TextEncoder().encode("{}") }
 assert.equal(
-  Exit.isFailure(
-    await Effect.runPromiseExit(Codec.decodeJobPayload(ReportPayload, tampered))
-  ),
+  Exit.isFailure(await Effect.runPromiseExit(Codec.decodeJobPayload(ReportPayload, tampered))),
   true
 )
 assert.equal(renderReport(payload), 'product,units\r\n"a,""b",3\r\n"\'=SUM(A1)",1\r\n')
@@ -98,10 +86,7 @@ try {
   )
   await Effect.runPromise(program)
   assert.equal(handoffs, 2, "repeated generation must repeat the durable handoff")
-  assert.equal(
-    await readFile(join(directory, "report-1.csv"), "utf8"),
-    renderReport(payload)
-  )
+  assert.equal(await readFile(join(directory, "report-1.csv"), "utf8"), renderReport(payload))
   assert.deepEqual(await readdir(directory), ["report-1.csv"])
   const cleanupDirectory = join(directory, "cleanup-control")
   const originalRemove = fs.rm
@@ -117,10 +102,7 @@ try {
         Effect.provide(Files.layer(cleanupDirectory))
       )
     await Effect.runPromise(put("report-1"))
-    assert.equal(
-      await readFile(join(cleanupDirectory, "report-1.csv"), "utf8"),
-      renderReport(payload)
-    )
+    assert.equal(await readFile(join(cleanupDirectory, "report-1.csv"), "utf8"), renderReport(payload))
     await mkdir(join(cleanupDirectory, "blocked.csv"))
     const failedRename = await Effect.runPromiseExit(put("blocked"))
     assert(Exit.isFailure(failedRename))
@@ -153,9 +135,7 @@ try {
   )
   assert(Exit.isFailure(failed))
   assert.equal(
-    Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(
-      Cause.squash(failed.cause)
-    )._tag,
+    Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(Cause.squash(failed.cause))._tag,
     "Retry"
   )
   // Erase the known group names to exercise the runtime duplicate check.
@@ -165,17 +145,11 @@ try {
   )
   assert(duplicateGroup instanceof Api.InvalidJobApi)
   assert.equal(duplicateGroup.reason, "duplicate-group")
-  const unexpectedStorage = () =>
-    Effect.die("duplicate queues must fail before storage activity")
+  const unexpectedStorage = () => Effect.die("duplicate queues must fail before storage activity")
   const duplicateQueue = await Effect.runPromiseExit(
-    Worker.make(
-      Effect.runSync(
-        Api.make("duplicate-queue-control").pipe(Api.addGroup(GenerateJobs))
-      ),
-      {
-        queues: [{ queue: ReportsQueue }, { queue: ReportsQueue }]
-      }
-    ).pipe(
+    Worker.make(Effect.runSync(Api.make("duplicate-queue-control").pipe(Api.addGroup(GenerateJobs))), {
+      queues: [{ queue: ReportsQueue }, { queue: ReportsQueue }]
+    }).pipe(
       Effect.provide(
         Layer.mergeAll(
           Layer.succeed(Storage.JobStorage, {
@@ -220,10 +194,7 @@ try {
           DeliveryHandlerLayer.pipe(
             Layer.provide(DefinitionsLayer),
             Layer.provide(
-              Layer.succeed(
-                ReportDelivery,
-                ReportDelivery.of({ send: () => Effect.fail(failure) })
-              )
+              Layer.succeed(ReportDelivery, ReportDelivery.of({ send: () => Effect.fail(failure) }))
             )
           )
         )
@@ -231,9 +202,7 @@ try {
     )
     assert(Exit.isFailure(result))
     assert.equal(
-      Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(
-        Cause.squash(result.cause)
-      )._tag,
+      Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(Cause.squash(result.cause))._tag,
       expected
     )
   }

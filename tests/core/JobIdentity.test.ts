@@ -54,12 +54,8 @@ describe("identity boundaries", () => {
     }
   })
   it("accepts length edges for producer declaration names", () => {
-    expect(() =>
-      validateProducerDeclaration({ operation: "a", slots: ["a", "a".repeat(128)] })
-    ).not.toThrow()
-    expect(() =>
-      validateProducerDeclaration({ operation: "a".repeat(128), slots: ["a.b-0"] })
-    ).not.toThrow()
+    expect(() => validateProducerDeclaration({ operation: "a", slots: ["a", "a".repeat(128)] })).not.toThrow()
+    expect(() => validateProducerDeclaration({ operation: "a".repeat(128), slots: ["a.b-0"] })).not.toThrow()
   })
   it.each(["", "a".repeat(129), "A", "a_b", "é", "a\n", "0a", " a"])(
     "reports actionable operation and indexed slot diagnostics",
@@ -83,11 +79,9 @@ describe("identity boundaries", () => {
     }
   )
   it("accepts empty assembly but rejects duplicate slots at the declaration boundary", () => {
-    expect(() =>
-      validateProducerDeclaration({ operation: "ok", slots: [] })
-    ).not.toThrow()
-    expect(() =>
-      validateProducerDeclaration({ operation: "ok", slots: ["ok", "ok"] })
-    ).toThrow(JobDeclarationError)
+    expect(() => validateProducerDeclaration({ operation: "ok", slots: [] })).not.toThrow()
+    expect(() => validateProducerDeclaration({ operation: "ok", slots: ["ok", "ok"] })).toThrow(
+      JobDeclarationError
+    )
   })
 })

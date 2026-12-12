@@ -1,27 +1,15 @@
 import { Effect, Schema } from "effect"
-import { PositiveMillis } from "../../JobPolicy.js"
-import {
-  JobWorkerConfigurationError,
-  WorkerCapability
-} from "../../internal/worker/Capability.js"
+import { JobWorkerConfigurationError, WorkerCapability } from "../../internal/worker/Capability.js"
 import { resolveQueues } from "../../internal/worker/GroupWorker.js"
-import {
-  addressKey,
-  type FlowHandler,
-  type JobHandler
-} from "../../internal/worker/Handler.js"
+import { addressKey, type FlowHandler, type JobHandler } from "../../internal/worker/Handler.js"
 import { makeWithHandlers } from "../../internal/worker/Runtime.js"
-import type { ApplicationAdapter, TransactionQuery } from "../PostgreSqlTransaction.js"
+import { PositiveMillis } from "../../JobPolicy.js"
 import { tables, type Tables } from "../PostgreSqlSchema.js"
+import type { ApplicationAdapter, TransactionQuery } from "../PostgreSqlTransaction.js"
 import * as Flow from "./Flow.js"
 import { relations } from "./FlowSchema.js"
 import { readyMixed, type MixedRoles } from "./MixedReadiness.js"
-import {
-  claimedRoute,
-  makeMixedRouting,
-  routeKey,
-  type MixedRoute
-} from "./MixedRouting.js"
+import { claimedRoute, makeMixedRouting, routeKey, type MixedRoute } from "./MixedRouting.js"
 import { makeMixedStore } from "./Store.js"
 
 interface Options {
@@ -56,10 +44,7 @@ export const make = (
     const addresses = new Map<string, JobHandler | FlowHandler>()
     for (const { route, handler } of options.entries) {
       const address = addressKey(route.catalog)
-      if (
-        address !== addressKey(handler.catalog) ||
-        (route._tag === "Root") !== "fanOut" in handler
-      ) {
+      if (address !== addressKey(handler.catalog) || (route._tag === "Root") !== "fanOut" in handler) {
         return yield* new JobWorkerConfigurationError({ field: "catalog" })
       }
       handlers.set(routeKey(route), handler)
@@ -75,14 +60,7 @@ export const make = (
     })
     yield* readyMixed(adapter, mapping, options.roles)
     const flow = Flow.make(adapter, mapping, budget, "mixed")
-    const store = makeMixedStore(
-      adapter,
-      mapped.jobs,
-      mapped.payloads,
-      budget,
-      flow,
-      routing
-    )
+    const store = makeMixedStore(adapter, mapped.jobs, mapped.payloads, budget, flow, routing)
     const worker = yield* makeWithHandlers(
       store,
       {

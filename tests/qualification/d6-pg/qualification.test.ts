@@ -1,27 +1,17 @@
-import { readFileSync, writeFileSync } from "node:fs"
 import { randomBytes } from "node:crypto"
-import {
-  Cause,
-  Context,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Schema
-} from "effect"
+import { readFileSync, writeFileSync } from "node:fs"
+import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { Pool, type PoolConfig } from "pg"
-import { readQualificationResource } from "../Resource.mjs"
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest"
 import * as Job from "../../../src/Job.js"
-import * as Queue from "../../../src/JobQueue.js"
-import * as Producer from "../../../src/JobProducer.js"
 import * as Policy from "../../../src/JobPolicy.js"
+import * as Producer from "../../../src/JobProducer.js"
+import * as Queue from "../../../src/JobQueue.js"
+import * as Retry from "../../../src/JobRetryPolicy.js"
 import type { JobsTransaction } from "../../../src/JobTransaction.js"
+import { readQualificationResource } from "../Resource.mjs"
 import * as App from "./ApplicationTransactions.js"
 import * as Bridge from "./PgBridge.js"
-import * as Retry from "../../../src/JobRetryPolicy.js"
 
 // Credentials are read in-process, never printed or passed through argv.
 const resourceDirectory = process.env.D6_RESOURCE_DIRECTORY
@@ -40,9 +30,7 @@ const producer = Effect.runSync(
     })
   )
 )
-class CallerValue extends Context.Service<CallerValue, { readonly value: number }>()(
-  "d6/CallerValue"
-) {}
+class CallerValue extends Context.Service<CallerValue, { readonly value: number }>()("d6/CallerValue") {}
 const input = (id: string, payload = id) => ({
   operationId: id,
   slot: "generate" as const,
@@ -161,11 +149,8 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
                 begins: source.counters.sql.filter((s) => s === "BEGIN").length,
                 commits: source.counters.sql.filter((s) => s === "COMMIT").length,
                 rollbacks: source.counters.sql.filter((s) => s === "ROLLBACK").length,
-                savepoints: source.counters.sql.filter((s) => s.startsWith("SAVEPOINT"))
-                  .length,
-                ddl: source.counters.sql.filter((s) =>
-                  /^(CREATE|ALTER|DROP|TRUNCATE)/.test(s)
-                ).length,
+                savepoints: source.counters.sql.filter((s) => s.startsWith("SAVEPOINT")).length,
+                ddl: source.counters.sql.filter((s) => /^(CREATE|ALTER|DROP|TRUNCATE)/.test(s)).length,
                 physicalConnectionPids: source.counters.pids,
                 cleanup: cleaned,
                 publicTemporaryPrivilegeRestored: temporaryPrivilegeRemoved
@@ -198,37 +183,26 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
     Effect.gen(function* () {
       yield* handle.query("INSERT INTO d6_fixture.invoices (id) VALUES ($1)", [id])
       const result = yield* producer.enqueueInTransaction(tx, input(id))
-      yield* handle.query(
-        "INSERT INTO d6_fixture.operation_receipts (id,job_id) VALUES ($1,$2)",
-        [id, result.jobId]
-      )
+      yield* handle.query("INSERT INTO d6_fixture.operation_receipts (id,job_id) VALUES ($1,$2)", [
+        id,
+        result.jobId
+      ])
       return result
     })
   const failureTags = <A, E>(exit: Exit.Exit<A, E>) =>
     Exit.isFailure(exit)
-      ? exit.cause.reasons
-          .filter(Cause.isFailReason)
-          .map((r) => (r.error as { _tag: string })._tag)
+      ? exit.cause.reasons.filter(Cause.isFailReason).map((r) => (r.error as { _tag: string })._tag)
       : []
 
   test("actual runtime, driver, Effect and server match qualification pins", () => {
     const runtime = process.versions.bun === undefined ? "node" : "bun"
     expect(process.env.D6_EXPECT_RUNTIME).toBe(runtime)
-    expect(process.versions.bun ?? process.version).toBe(
-      runtime === "bun" ? "1.4.2" : "v24.15.0"
-    )
+    expect(process.versions.bun ?? process.version).toBe(runtime === "bun" ? "1.4.2" : "v24.15.0")
     expect(
-      JSON.parse(
-        readFileSync(new URL("./node_modules/pg/package.json", import.meta.url), "utf8")
-      ).version
+      JSON.parse(readFileSync(new URL("./node_modules/pg/package.json", import.meta.url), "utf8")).version
     ).toBe("8.23.0")
     expect(
-      JSON.parse(
-        readFileSync(
-          new URL("./node_modules/effect/package.json", import.meta.url),
-          "utf8"
-        )
-      ).version
+      JSON.parse(readFileSync(new URL("./node_modules/effect/package.json", import.meta.url), "utf8")).version
     ).toBe("4.1.3")
     expect(serverVersion).toMatch(/^16\.15/)
   })
@@ -238,11 +212,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
     expect(pool.totalCount).toBe(0)
     await Effect.runPromise(
       Effect.scoped(
-        Layer.build(
-          Bridge.layerNoDeps.pipe(
-            Layer.provide(Layer.succeed(Bridge.ApplicationSource, source))
-          )
-        )
+        Layer.build(Bridge.layerNoDeps.pipe(Layer.provide(Layer.succeed(Bridge.ApplicationSource, source))))
       )
     )
     expect(source.counters.sql).toEqual([])
@@ -251,9 +221,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
   test("delegated establishment atomically commits the real definition seam", async () => {
     const n = source.counters.borrows
     const s = source.counters.sql.length
-    const result = await Effect.runPromise(
-      integration.withTransaction((tx, h) => flow("commit", tx, h))
-    )
+    const result = await Effect.runPromise(integration.withTransaction((tx, h) => flow("commit", tx, h)))
     expect(result._tag).toBe("Inserted")
     expect(await counts("commit")).toEqual(all)
     expect(source.counters.borrows - n).toBe(1)
@@ -286,8 +254,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
       )
     )
     expect(
-      Exit.isFailure(exit) &&
-        exit.cause.reasons.some((r) => Cause.isFailReason(r) && r.error === error)
+      Exit.isFailure(exit) && exit.cause.reasons.some((r) => Cause.isFailReason(r) && r.error === error)
     ).toBe(true)
     expect(await counts("late")).toEqual(none)
   })
@@ -295,17 +262,13 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
     const rollbackPool = new Pool(runtimeConfig)
     const rollbackSource = App.source(rollbackPool)
     const client = await rollbackPool.connect()
-    vi.spyOn(rollbackPool, "connect").mockImplementationOnce(() =>
-      Promise.resolve(client)
-    )
+    vi.spyOn(rollbackPool, "connect").mockImplementationOnce(() => Promise.resolve(client))
     const defect = new Error("body-defect")
     try {
       const exit = await Effect.runPromiseExit(
         App.transaction(rollbackSource, (handle) =>
           Effect.gen(function* () {
-            yield* handle.query("INSERT INTO d6_fixture.invoices VALUES ($1)", [
-              "failed-rollback"
-            ])
+            yield* handle.query("INSERT INTO d6_fixture.invoices VALUES ($1)", ["failed-rollback"])
             vi.spyOn(client, "query").mockImplementationOnce(() =>
               Promise.reject(new Error("rollback transport failure"))
             )
@@ -344,9 +307,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
           })
           expect(result._tag).toBe("Inserted")
           expect(
-            source.counters.sql
-              .slice(start)
-              .some((s) => /^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT)/.test(s))
+            source.counters.sql.slice(start).some((s) => /^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT)/.test(s))
           ).toBe(false)
           const after = yield* h.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
           expect(after).toEqual(before)
@@ -363,16 +324,10 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
     expect(source.counters.sql.slice(s).filter((s) => s === "ROLLBACK")).toHaveLength(1)
   })
   test("duplicate retains immutable bytes/config; semantic conflict rolls back parent", async () => {
-    const prior = (
-      await observer.query(
-        "SELECT id,policy FROM d6_fixture.jobs WHERE operation_id='commit'"
-      )
-    ).rows[0]
+    const prior = (await observer.query("SELECT id,policy FROM d6_fixture.jobs WHERE operation_id='commit'"))
+      .rows[0]
     const payload = (
-      await observer.query(
-        "SELECT payload FROM d6_fixture.job_payloads WHERE job_id=$1",
-        [prior.id]
-      )
+      await observer.query("SELECT payload FROM d6_fixture.job_payloads WHERE job_id=$1", [prior.id])
     ).rows[0].payload
     const changed = Effect.runSync(
       Producer.make(producer.operation).pipe(
@@ -387,14 +342,11 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
       )
     )
     const result = await Effect.runPromise(
-      integration.withTransaction((tx) =>
-        changed.enqueueInTransaction(tx, input("commit"))
-      )
+      integration.withTransaction((tx) => changed.enqueueInTransaction(tx, input("commit")))
     )
     expect(result).toEqual({ _tag: "AlreadyPresent", jobId: prior.id })
     expect(
-      (await observer.query("SELECT policy FROM d6_fixture.jobs WHERE id=$1", [prior.id]))
-        .rows[0].policy
+      (await observer.query("SELECT policy FROM d6_fixture.jobs WHERE id=$1", [prior.id])).rows[0].policy
     ).toBe(prior.policy)
     const rerouted = Effect.runSync(
       Producer.make(producer.operation).pipe(
@@ -404,9 +356,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
       )
     )
     const retained = await Effect.runPromise(
-      integration.withTransaction((tx) =>
-        rerouted.enqueueInTransaction(tx, input("commit"))
-      )
+      integration.withTransaction((tx) => rerouted.enqueueInTransaction(tx, input("commit")))
     )
     expect(retained._tag).toBe("AlreadyPresent")
     expect(retained.jobId).toBe(prior.id)
@@ -416,19 +366,13 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
     expect(JSON.parse(retainedCatalog).queue).toBe("billing")
 
     expect(
-      (
-        await observer.query(
-          "SELECT payload FROM d6_fixture.job_payloads WHERE job_id=$1",
-          [prior.id]
-        )
-      ).rows[0].payload
+      (await observer.query("SELECT payload FROM d6_fixture.job_payloads WHERE job_id=$1", [prior.id]))
+        .rows[0].payload
     ).toEqual(payload)
     const exit = await Effect.runPromiseExit(
       integration.withTransaction((tx, h) =>
         Effect.gen(function* () {
-          yield* h.query(
-            "INSERT INTO d6_fixture.invoices (id) VALUES ('conflict-parent')"
-          )
+          yield* h.query("INSERT INTO d6_fixture.invoices (id) VALUES ('conflict-parent')")
           return yield* producer.enqueueInTransaction(tx, input("commit", "changed"))
         })
       )
@@ -456,9 +400,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
       )
     )
     expect(foreign.counters.borrows).toBe(0)
-    const inactive = await Effect.runPromiseExit(
-      integration.join(retained, () => Effect.void)
-    )
+    const inactive = await Effect.runPromiseExit(integration.join(retained, () => Effect.void))
     expect(failureTags(inactive)).toContain("InvalidHandle")
     const queryOnly = await Effect.runPromiseExit(
       integration.join({ query: retained.query }, () => Effect.void)
@@ -505,14 +447,12 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
       }
       if (mode === "failure") {
         expect(
-          Exit.isFailure(exit) &&
-            exit.cause.reasons.some((r) => Cause.isFailReason(r) && r.error === marker)
+          Exit.isFailure(exit) && exit.cause.reasons.some((r) => Cause.isFailReason(r) && r.error === marker)
         ).toBe(true)
       }
       if (mode === "defect") {
         expect(
-          Exit.isFailure(exit) &&
-            exit.cause.reasons.some((r) => Cause.isDieReason(r) && r.defect === marker)
+          Exit.isFailure(exit) && exit.cause.reasons.some((r) => Cause.isDieReason(r) && r.defect === marker)
         ).toBe(true)
       }
       if (mode === "interruption") {
@@ -520,11 +460,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
       }
       const n = source.counters.sql.length
       expect(
-        failureTags(
-          await Effect.runPromiseExit(
-            producer.enqueueInTransaction(retained, input("expired"))
-          )
-        )
+        failureTags(await Effect.runPromiseExit(producer.enqueueInTransaction(retained, input("expired"))))
       ).toContain("JobsTransactionClosed")
       expect(source.counters.sql.length).toBe(n)
       expect(await counts(`lifetime-${mode}`)).toEqual(mode === "success" ? all : none)
@@ -559,9 +495,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
       const sql = source.counters.sql.slice(s)
       expect(sql.filter((s) => s === "BEGIN")).toHaveLength(1)
       expect(sql).toHaveLength(7)
-      expect(sql.filter((s) => s.startsWith("SELECT"))).toEqual([
-        "SELECT pg_backend_pid() AS pid"
-      ])
+      expect(sql.filter((s) => s.startsWith("SELECT"))).toEqual(["SELECT pg_backend_pid() AS pid"])
       expect(await counts(fault)).toEqual(fault === "before-send" ? none : all)
     }
   )
@@ -581,11 +515,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
               })
             )
             expect(
-              failureTags(
-                yield* Effect.exit(
-                  producer.enqueueInTransaction(inner, input("inner-expired"))
-                )
-              )
+              failureTags(yield* Effect.exit(producer.enqueueInTransaction(inner, input("inner-expired"))))
             ).toContain("JobsTransactionClosed")
             // The same physical transaction is still active, with its outer capability intact.
             yield* flow("invocation-local", outer, h)
@@ -597,11 +527,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
     expect(await counts("invocation-local")).toEqual(all)
     expect(await counts("inner-expired")).toEqual(none)
     expect(
-      failureTags(
-        await Effect.runPromiseExit(
-          producer.enqueueInTransaction(outer, input("outer-expired"))
-        )
-      )
+      failureTags(await Effect.runPromiseExit(producer.enqueueInTransaction(outer, input("outer-expired"))))
     ).toContain("JobsTransactionClosed")
   })
   test("caller service requirements survive Layer construction and delegated callback", async () => {
@@ -624,9 +550,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
           // Explicitly leave the ambient scope: this independent operation commits separately.
           yield* Effect.promise(() =>
             Effect.runPromise(
-              bridge.withTransaction((tx) =>
-                producer.enqueueInTransaction(tx, input("negative"))
-              )
+              bridge.withTransaction((tx) => producer.enqueueInTransaction(tx, input("negative")))
             )
           )
           return yield* Effect.fail("parent rollback")
@@ -641,9 +565,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
     const held = await pool.connect()
     try {
       const start = performance.now()
-      const exit = await Effect.runPromiseExit(
-        integration.withTransaction(() => Effect.void)
-      )
+      const exit = await Effect.runPromiseExit(integration.withTransaction(() => Effect.void))
       expect(failureTags(exit)).toContain("PgFailure")
       expect(performance.now() - start).toBeLessThan(2000)
       expect(pool.waitingCount).toBe(0)
@@ -651,14 +573,12 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
       held.release()
     }
     const flags = (
-      await pool.query(
-        "SELECT rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname=current_user"
-      )
+      await pool.query("SELECT rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname=current_user")
     ).rows[0]
     expect(flags).toEqual({ rolsuper: false, rolcreatedb: false, rolcreaterole: false })
-    await expect(
-      pool.query("CREATE TABLE d6_fixture.denied (id int)")
-    ).rejects.toMatchObject({ code: "42501" })
+    await expect(pool.query("CREATE TABLE d6_fixture.denied (id int)")).rejects.toMatchObject({
+      code: "42501"
+    })
     await expect(pool.query("CREATE TEMP TABLE denied (id int)")).rejects.toMatchObject({
       code: "42501"
     })
@@ -666,9 +586,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
       code: "42501"
     })
     expect((await pool.query("SELECT 1 AS ok")).rows[0].ok).toBe(1)
-    expect(source.counters.sql.some((s) => /^(CREATE|ALTER|DROP|TRUNCATE)/.test(s))).toBe(
-      false
-    )
+    expect(source.counters.sql.some((s) => /^(CREATE|ALTER|DROP|TRUNCATE)/.test(s))).toBe(false)
   })
   test("failed application readiness is bounded and never reaches BEGIN/body", async () => {
     const rejectedPool = new Pool({

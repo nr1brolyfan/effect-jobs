@@ -15,9 +15,7 @@ export const orderJobDefinitions = Effect.gen(function* () {
   const ConfirmationJobGroup = yield* JobGroup.make("confirmation", {
     confirmation: ConfirmationJob
   })
-  const OrdersJobApi = yield* JobApi.make("orders").pipe(
-    JobApi.addGroup(ConfirmationJobGroup)
-  )
+  const OrdersJobApi = yield* JobApi.make("orders").pipe(JobApi.addGroup(ConfirmationJobGroup))
   const PlaceOrder = yield* JobProducer.make("order.place").pipe(
     JobProducer.withSlot("send-confirmation", ConfirmationJob, {
       queue: OrdersQueue

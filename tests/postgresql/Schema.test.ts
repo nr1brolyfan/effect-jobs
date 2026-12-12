@@ -1,11 +1,8 @@
-import { describe, expect, test } from "vitest"
 import { sql } from "drizzle-orm"
 import { index } from "drizzle-orm/pg-core"
 import { getTableConfig } from "drizzle-orm/pg-core"
-import {
-  makeAttemptHistoryTable,
-  makeJobTables
-} from "../../src/postgresql/PostgreSqlDrizzleSchema.js"
+import { describe, expect, test } from "vitest"
+import { makeAttemptHistoryTable, makeJobTables } from "../../src/postgresql/PostgreSqlDrizzleSchema.js"
 import * as Schema from "../../src/postgresql/PostgreSqlSchema.js"
 
 describe("optional fixed Drizzle declarations", () => {
@@ -57,12 +54,7 @@ describe("optional fixed Drizzle declarations", () => {
     expect(jobs.foreignKeys).toHaveLength(1)
     expect(jobs.foreignKeys[0]?.onDelete).toBe("set null")
     expect(jobs.foreignKeys[0]?.reference().foreignTable).toBe(custom.jobs)
-    expect(payloads.columns.map((c) => c.name)).toEqual([
-      "job_id",
-      "format_version",
-      "payload",
-      "projection"
-    ])
+    expect(payloads.columns.map((c) => c.name)).toEqual(["job_id", "format_version", "payload", "projection"])
     expect(payloads.foreignKeys).toHaveLength(1)
     expect(payloads.foreignKeys[0]?.onDelete).toBe("cascade")
     expect(payloads.checks).toHaveLength(2)
@@ -106,8 +98,7 @@ test("index-name collisions are not silently removed or advertised as library fa
   const options = { schema: "billing" }
   const name = `${Schema.indexPrefix(Schema.tables(options))}_due`
   const config = getTableConfig(
-    makeJobTables({ ...options, extraIndexes: (jobs) => [index(name).on(jobs.state)] })
-      .jobs
+    makeJobTables({ ...options, extraIndexes: (jobs) => [index(name).on(jobs.state)] }).jobs
   )
   expect(config.indexes.filter((i) => i.config.name === name)).toHaveLength(2)
 })
@@ -138,8 +129,6 @@ test("optional attempt history Drizzle mapping has the qualified parent cascade 
   ])
   expect(history.foreignKeys[0]?.onDelete).toBe("cascade")
   expect(history.foreignKeys[0]?.reference().foreignTable).toBe(storage.jobs)
-  expect(history.indexes[0]?.config.name).toBe(
-    `${Schema.indexPrefix(storage.mapping)}_attempt_exp`
-  )
+  expect(history.indexes[0]?.config.name).toBe(`${Schema.indexPrefix(storage.mapping)}_attempt_exp`)
   expect(Schema.migration(storage.mapping)).not.toContain(history.name)
 })

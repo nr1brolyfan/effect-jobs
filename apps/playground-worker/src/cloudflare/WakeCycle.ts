@@ -2,9 +2,7 @@ import { Clock, Context, Effect, Schema } from "effect"
 import type { JobQueue } from "effect-jobs/JobQueue"
 import * as JobWorker from "effect-jobs/JobWorker"
 
-const Delay = Schema.Int.pipe(
-  Schema.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))
-)
+const Delay = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 })))
 
 /** Relative delays calculated from one PostgreSQL-time snapshot, never host-time leases.
  * The application adapter must scope reads to the authorized queue/shard and generation.
@@ -16,10 +14,7 @@ export const WakeSnapshot = Schema.Struct({
   recoveryInMillis: Delay.pipe(Schema.NullOr)
 })
 
-export class WakeUnavailable extends Schema.TaggedError<WakeUnavailable>()(
-  "WakeUnavailable",
-  {}
-) {}
+export class WakeUnavailable extends Schema.TaggedError<WakeUnavailable>()("WakeUnavailable", {}) {}
 
 export class WakeSchedule extends Context.Service<
   WakeSchedule,
@@ -56,9 +51,7 @@ export const run = (queue: JobQueue) =>
     const schedule = yield* WakeSchedule
     const alarm = yield* WakeAlarm
     const read = schedule.read.pipe(
-      Effect.flatMap(
-        Schema.decodeUnknownEffect(WakeSnapshot, { onExcessProperty: "error" })
-      ),
+      Effect.flatMap(Schema.decodeUnknownEffect(WakeSnapshot, { onExcessProperty: "error" })),
       Effect.mapError(() => new WakeUnavailable())
     )
     const initial = yield* read

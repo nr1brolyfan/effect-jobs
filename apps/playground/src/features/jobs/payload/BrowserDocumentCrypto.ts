@@ -1,4 +1,3 @@
-import { Effect, Schema } from "effect"
 import {
   Envelope,
   PayloadUnlockError,
@@ -7,6 +6,7 @@ import {
   openSyntheticDocument,
   syntheticDocumentCatalog
 } from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
+import { Effect, Schema } from "effect"
 
 export { PayloadUnlockError }
 
@@ -32,11 +32,7 @@ export const unlockSyntheticDocument = (encoded: unknown, code: string) =>
     : Effect.fail(new PayloadUnlockError({ reason: "authentication-failed" }))
 
 const Key = Schema.String.pipe(Schema.check(Schema.isPattern(/^[0-9a-fA-F]{64}$/)))
-export const unlockPrivateDocument = (
-  encoded: unknown,
-  encryptionHex: string,
-  fingerprintHex: string
-) =>
+export const unlockPrivateDocument = (encoded: unknown, encryptionHex: string, fingerprintHex: string) =>
   Effect.gen(function* () {
     const encryption = yield* Schema.decodeUnknownEffect(Key)(encryptionHex).pipe(
       Effect.mapError(() => new PayloadUnlockError({ reason: "invalid-key" }))
@@ -56,9 +52,7 @@ export const unlockPrivateDocument = (
       (raw) =>
         importDocumentKeys(raw.encryption, raw.fingerprint).pipe(
           Effect.flatMap((keys) =>
-            documentEnvelope(encoded).pipe(
-              Effect.flatMap((envelope) => openDocument(envelope, keys))
-            )
+            documentEnvelope(encoded).pipe(Effect.flatMap((envelope) => openDocument(envelope, keys)))
           )
         ),
       (raw) =>

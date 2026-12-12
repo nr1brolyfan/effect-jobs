@@ -1,9 +1,9 @@
-import { Deferred, Effect, Fiber } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Deferred, Effect, Fiber } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Atoms from "../../src/features/jobs/Atoms.js"
 import { JobsClient, type Client } from "../../src/features/jobs/Adapter.js"
+import * as Atoms from "../../src/features/jobs/Atoms.js"
 import * as FixtureClient from "../fixtures/FixtureClient.js"
 
 const sandbox = {
@@ -57,9 +57,7 @@ describe("playground publication ownership", () => {
                 })
             }
             yield* Effect.gen(function* () {
-              const old = yield* Effect.forkChild(
-                state.command(kind, "late-command", "success", 1)
-              )
+              const old = yield* Effect.forkChild(state.command(kind, "late-command", "success", 1))
               yield* Deferred.await(entered)
               state.revokeAuthority("sandbox-expired")
               const revoked = state.snapshot()
@@ -155,9 +153,7 @@ describe("playground publication ownership", () => {
       await Effect.runPromise(
         Effect.gen(function* () {
           yield* state.filter({ needsAttention: true })
-          expect(state.snapshot().problemRows).toEqual([
-            { problem, representative: null }
-          ])
+          expect(state.snapshot().problemRows).toEqual([{ problem, representative: null }])
           const observed: Atoms.State[] = []
           const unsubscribe = state.registry.subscribe(state.stateAtom, (value) => {
             observed.push(value)
@@ -167,9 +163,7 @@ describe("playground publication ownership", () => {
           unsubscribe()
           expect(observed.length).toBeGreaterThan(0)
           for (const published of observed) {
-            expect(published.sandbox.ref.generation === 2).toBe(
-              published.problemRows === undefined
-            )
+            expect(published.sandbox.ref.generation === 2).toBe(published.problemRows === undefined)
           }
           expect(state.snapshot()).toMatchObject({
             sandbox: current,
@@ -212,9 +206,7 @@ describe("playground publication ownership", () => {
           yield* state.select(jobId)
           const original = state.snapshot().detail
           const old = yield* Effect.forkChild(
-            state
-              .backgroundRefreshWhen(() => current)
-              .pipe(Effect.provideService(JobsClient, client))
+            state.backgroundRefreshWhen(() => current).pipe(Effect.provideService(JobsClient, client))
           )
           yield* Deferred.await(entered)
           current = false
@@ -244,9 +236,7 @@ describe("playground publication ownership", () => {
                 Effect.andThen(FixtureClient.client.list(input))
               )
           }
-          const old = yield* Effect.forkChild(
-            state.refresh.pipe(Effect.provideService(JobsClient, client))
-          )
+          const old = yield* Effect.forkChild(state.refresh.pipe(Effect.provideService(JobsClient, client)))
           yield* Deferred.await(entered)
           expect(state.snapshot().loading).toBe(true)
           state.restore(null, "Restored")

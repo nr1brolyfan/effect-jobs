@@ -3,8 +3,8 @@ import assert from "node:assert/strict"
 import { createHook } from "node:async_hooks"
 import { execFile } from "node:child_process"
 import { mkdir, writeFile, readdir } from "node:fs/promises"
-import { promisify } from "node:util"
 import { resolve } from "node:path"
+import { promisify } from "node:util"
 
 const evidence = resolve(".toolchain/test-continuation")
 await mkdir(evidence, { recursive: true })
@@ -85,14 +85,10 @@ if (!process.argv.includes("--child")) {
       closeWarning: /close timed out|error during close/.test(stdout + stderr)
     })
   }
-  await writeFile(
-    resolve(evidence, "provider-partitions.json"),
-    JSON.stringify(results, null, 2) + "\n"
-  )
+  await writeFile(resolve(evidence, "provider-partitions.json"), JSON.stringify(results, null, 2) + "\n")
   assert(
     results.every(
-      (result) =>
-        result.termination === null && result.resourcesReleased && !result.closeWarning
+      (result) => result.termination === null && result.resourcesReleased && !result.closeWarning
     ),
     "Every complete partition must close resources and exit naturally within the unchanged bound"
   )
@@ -137,11 +133,7 @@ if (!process.argv.includes("--child")) {
       const tests = [...module.children.allTests()]
       assert(tests.length > 0, `No tests ran in ${module.moduleId}`)
       for (const test of tests) {
-        assert.equal(
-          test.result().state,
-          "passed",
-          `${module.moduleId}: ${test.fullName}`
-        )
+        assert.equal(test.result().state, "passed", `${module.moduleId}: ${test.fullName}`)
       }
     }
     assert.equal(process.exitCode ?? 0, 0)
@@ -160,8 +152,7 @@ if (!process.argv.includes("--child")) {
   hook.disable()
   await writeFile(
     resolve(evidence, `provider-resources-${process.pid}.json`),
-    JSON.stringify({ resources, referencedTimers: 0, node: process.version }, null, 2) +
-      "\n"
+    JSON.stringify({ resources, referencedTimers: 0, node: process.version }, null, 2) + "\n"
   )
   console.log("PROVIDER_RESOURCES_RELEASED")
   if (failure !== undefined) {

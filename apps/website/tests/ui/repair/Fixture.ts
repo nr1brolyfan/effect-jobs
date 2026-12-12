@@ -1,10 +1,10 @@
-import { Schema } from "effect"
 import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
-import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import { JobProblem } from "@effect-jobs/playground-contracts/Repairs"
-import * as Policy from "effect-jobs/JobPolicy"
+import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
+import { Schema } from "effect"
 import { JobId } from "effect-jobs/JobId"
+import * as Policy from "effect-jobs/JobPolicy"
 // Browser-only synthetic repair data; no Worker implementation or backend imports.
 const ref = Schema.decodeSync(SandboxRef)({ sandboxId: "repair-test", generation: 1 })
 const sourceId = Schema.decodeSync(JobId)("repair-source")

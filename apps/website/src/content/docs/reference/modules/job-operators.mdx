@@ -45,15 +45,7 @@ export type JobOperatorExpected = typeof JobOperatorExpected.Type
 export declare const JobOperatorExpected: Schema.Struct<{
   readonly jobId: Schema.brand<Schema.String, "effect-jobs/JobId">
   readonly state: Schema.Literals<
-    readonly [
-      "Pending",
-      "Active",
-      "RetryScheduled",
-      "Completed",
-      "Dead",
-      "Isolated",
-      "Cancelled"
-    ]
+    readonly ["Pending", "Active", "RetryScheduled", "Completed", "Dead", "Isolated", "Cancelled"]
   >
   readonly lifecycleVersion: Schema.Int
 }>
@@ -144,15 +136,7 @@ export type JobOperatorTransition = typeof JobOperatorTransition.Type
 export declare const JobOperatorTransition: Schema.Struct<{
   readonly jobId: Schema.brand<Schema.String, "effect-jobs/JobId">
   readonly beforeState: Schema.Literals<
-    readonly [
-      "Pending",
-      "Active",
-      "RetryScheduled",
-      "Completed",
-      "Dead",
-      "Isolated",
-      "Cancelled"
-    ]
+    readonly ["Pending", "Active", "RetryScheduled", "Completed", "Dead", "Isolated", "Cancelled"]
   >
   readonly beforeVersion: Schema.Int
   readonly after: Schema.Struct<{
@@ -176,9 +160,7 @@ export declare const JobOperatorTransition: Schema.Struct<{
               readonly delayMillis: Schema.Int
               readonly factor: Schema.Number
               readonly maxDelayMillis: Schema.Int
-              readonly jitter: Schema.Literals<
-                readonly ["None", "Full", "ProportionalV1"]
-              >
+              readonly jitter: Schema.Literals<readonly ["None", "Full", "ProportionalV1"]>
             }
           >
         ]
@@ -207,15 +189,7 @@ export declare const JobOperatorTransition: Schema.Struct<{
       >
     }>
     readonly state: Schema.Literals<
-      readonly [
-        "Pending",
-        "Active",
-        "RetryScheduled",
-        "Completed",
-        "Dead",
-        "Isolated",
-        "Cancelled"
-      ]
+      readonly ["Pending", "Active", "RetryScheduled", "Completed", "Dead", "Isolated", "Cancelled"]
     >
     readonly availableAt: Schema.Int
     readonly updatedAt: Schema.Int
@@ -226,9 +200,7 @@ export declare const JobOperatorTransition: Schema.Struct<{
     readonly leaseToken: Schema.NullOr<Schema.String>
     readonly leaseExpiresAt: Schema.NullOr<Schema.Int>
     readonly completedAt: Schema.NullOr<Schema.Int>
-    readonly lastFailureCode: Schema.NullOr<
-      Schema.brand<Schema.String, "effect-jobs/FailureCode">
-    >
+    readonly lastFailureCode: Schema.NullOr<Schema.brand<Schema.String, "effect-jobs/FailureCode">>
   }>
 }>
 ```
@@ -240,9 +212,7 @@ Immediate repair edge; original identity survives source retention.
 ```ts title="Type declaration"
 export type JobRedriveKind = typeof JobRedriveKind.Type
 
-export declare const JobRedriveKind: Schema.Literals<
-  readonly ["Redrive", "CorrectedRedrive"]
->
+export declare const JobRedriveKind: Schema.Literals<readonly ["Redrive", "CorrectedRedrive"]>
 ```
 
 ## JobRedriveRequest
@@ -256,15 +226,7 @@ export declare const JobRedriveRequest: Schema.Struct<{
   readonly expected: Schema.Struct<{
     readonly jobId: Schema.brand<Schema.String, "effect-jobs/JobId">
     readonly state: Schema.Literals<
-      readonly [
-        "Pending",
-        "Active",
-        "RetryScheduled",
-        "Completed",
-        "Dead",
-        "Isolated",
-        "Cancelled"
-      ]
+      readonly ["Pending", "Active", "RetryScheduled", "Completed", "Dead", "Isolated", "Cancelled"]
     >
     readonly lifecycleVersion: Schema.Int
   }>
@@ -287,15 +249,7 @@ export declare const JobRedriveResult: Schema.Struct<{
   readonly source: Schema.Struct<{
     readonly jobId: Schema.brand<Schema.String, "effect-jobs/JobId">
     readonly state: Schema.Literals<
-      readonly [
-        "Pending",
-        "Active",
-        "RetryScheduled",
-        "Completed",
-        "Dead",
-        "Isolated",
-        "Cancelled"
-      ]
+      readonly ["Pending", "Active", "RetryScheduled", "Completed", "Dead", "Isolated", "Cancelled"]
     >
     readonly lifecycleVersion: Schema.Int
   }>

@@ -15,10 +15,7 @@ export default function WorkerDrainVisual() {
   const [limits, setLimits] = useState(initialLimits)
   const [step, setStep] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const { frames, peak, durationSeconds, jobsPerMinute } = useMemo(
-    () => drainTrace(limits),
-    [limits]
-  )
+  const { frames, peak, durationSeconds, jobsPerMinute } = useMemo(() => drainTrace(limits), [limits])
   const current = frames[step] ?? frames[0]!
   const last = frames.length - 1
   const ended = step === last
@@ -93,8 +90,7 @@ export default function WorkerDrainVisual() {
           {current.workers.map((worker, index) => {
             const running = worker.slots.filter((job) => job?.phase === "run").length
             const finished =
-              (worker.started === limits.maxJobs || ended) &&
-              worker.slots.every((job) => job === null)
+              (worker.started === limits.maxJobs || ended) && worker.slots.every((job) => job === null)
             return (
               <div key={index} className="wd-worker-row">
                 <div className="wd-link" aria-hidden="true">
@@ -103,11 +99,7 @@ export default function WorkerDrainVisual() {
                     <div
                       className="wd-flight"
                       key={`${step}-${packet.kind}-${packet.text}`}
-                      data-direction={
-                        packet.kind === "claim" || packet.kind === "recovered"
-                          ? "out"
-                          : "back"
-                      }
+                      data-direction={packet.kind === "claim" || packet.kind === "recovered" ? "out" : "back"}
                       data-kind={packet.kind}
                       style={{
                         top: `calc(var(--wd-junction) + ${(position - (worker.packets.length - 1) / 2) * 24}px)`

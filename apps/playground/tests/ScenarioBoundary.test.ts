@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest"
-import { Effect, Exit, Schema } from "effect"
+import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
 import * as Payloads from "@effect-jobs/playground-contracts/ScenarioPayloads"
-import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { Effect, Exit, Schema } from "effect"
+import { describe, expect, it } from "vitest"
 import * as WorkerDefinitions from "../../playground-worker/src/scenarios/Definitions.js"
 
 const definitions = Effect.runSync(WorkerDefinitions.make)

@@ -138,9 +138,7 @@ Qualified read-only source. Validate requests before queries, snapshot their sel
 
 ```ts title="Type declaration"
 export interface Reader<E = never, R = never> {
-  readonly read: (
-    request: Request
-  ) => Effect.Effect<Observation, E | JobScheduleProtocolError, R>
+  readonly read: (request: Request) => Effect.Effect<Observation, E | JobScheduleProtocolError, R>
 }
 ```
 

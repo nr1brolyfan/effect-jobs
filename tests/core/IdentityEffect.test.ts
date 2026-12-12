@@ -1,15 +1,12 @@
 import { Effect, Layer, Result, Schema } from "effect"
 import { describe, expect, it } from "vitest"
+import { enqueueReport, ReportDefinitionsLayer } from "../../apps/website/examples/docs/ReportWorkflow.js"
 import * as Job from "../../src/Job.js"
+import { JobEnqueue } from "../../src/JobEnqueue.js"
+import { validateOperationId } from "../../src/JobIdentity.js"
 import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
-import { validateOperationId } from "../../src/JobIdentity.js"
-import { JobEnqueue } from "../../src/JobEnqueue.js"
 import * as Testing from "../../src/Testing.js"
-import {
-  enqueueReport,
-  ReportDefinitionsLayer
-} from "../../apps/website/examples/docs/ReportWorkflow.js"
 
 const job = Effect.runSync(
   Job.make({
@@ -92,8 +89,7 @@ describe("lazy typed identity", () => {
   it("rejects removed public identity helpers and undeclared slots before preparation", () => {
     expect(producer).not.toHaveProperty("identity")
     const service = JobEnqueue.of({
-      enqueue: (prepared) =>
-        Effect.as(prepared, { _tag: "Inserted" as const, jobId: "fixture" as never }),
+      enqueue: (prepared) => Effect.as(prepared, { _tag: "Inserted" as const, jobId: "fixture" as never }),
       enqueueStandalone: () => Effect.die("unexpected standalone")
     })
     const rejected = producer.enqueue({
@@ -102,9 +98,7 @@ describe("lazy typed identity", () => {
       payload: "fixture"
     } as never)
     expect(
-      Effect.runSync(
-        Effect.flip(rejected).pipe(Effect.provideService(JobEnqueue, service))
-      )
+      Effect.runSync(Effect.flip(rejected).pipe(Effect.provideService(JobEnqueue, service)))
     ).toMatchObject({ _tag: "InvalidJobInput", field: "producer" })
   })
 

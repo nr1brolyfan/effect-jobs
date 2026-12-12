@@ -1,15 +1,10 @@
 import { Context, DateTime, Effect, Schema } from "effect"
 import { expect, expectTypeOf, test } from "vitest"
+import { bindResults, encodeResult, makeReader, type RawResult } from "../../../src/internal/flow/Results.js"
 import * as Job from "../../../src/Job.js"
 import * as Flow from "../../../src/JobFlow.js"
-import * as Queue from "../../../src/JobQueue.js"
 import { JobId } from "../../../src/JobId.js"
-import {
-  bindResults,
-  encodeResult,
-  makeReader,
-  type RawResult
-} from "../../../src/internal/flow/Results.js"
+import * as Queue from "../../../src/JobQueue.js"
 
 const id = Schema.decodeSync(JobId)("child-id")
 const date = DateTime.makeUnsafe("2026-02-01T00:00:00.000Z")
@@ -34,22 +29,15 @@ test("declares an inert flow and binds distinct result types to aliases", () =>
       expectTypeOf(flow).not.toExtend<Job.JobDefinition>()
       expect(Object.isFrozen(flow.children.render.policy)).toBe(true)
       expect(Object.isFrozen(children.render)).toBe(false)
-      class RenderResult extends Context.Service<RenderResult, DateTime.Utc>()(
-        "tests/flow/RenderResult"
-      ) {}
+      class RenderResult extends Context.Service<RenderResult, DateTime.Utc>()("tests/flow/RenderResult") {}
       class Notice extends Context.Service<Notice, true>()("tests/flow/Notice") {}
       const installed = Flow.handlers(flow, queue, {
         fanOut: () => Effect.succeed([]),
         collect: () => Effect.void,
         children: { render: () => RenderResult, notify: () => Effect.asVoid(Notice) }
       })
-      expectTypeOf<Effect.Services<typeof installed>>().toEqualTypeOf<
-        RenderResult | Notice
-      >()
-      yield* installed.pipe(
-        Effect.provideService(RenderResult, date),
-        Effect.provideService(Notice, true)
-      )
+      expectTypeOf<Effect.Services<typeof installed>>().toEqualTypeOf<RenderResult | Notice>()
+      yield* installed.pipe(Effect.provideService(RenderResult, date), Effect.provideService(Notice, true))
       const encoded = yield* encodeResult(flow.children.render.result, date)
       const resultFor = (child: string): RawResult => ({
         childJobId: id,
@@ -61,9 +49,7 @@ test("declares an inert flow and binds distinct result types to aliases", () =>
       })
       const results: Flow.Results<typeof children> = bindResults(
         flow.children,
-        makeReader((request) =>
-          Effect.succeed({ more: false, rows: [resultFor(request.child)] })
-        )
+        makeReader((request) => Effect.succeed({ more: false, rows: [resultFor(request.child)] }))
       )
       const [rendered] = (yield* results.page({ child: "render" })).entries
       if (rendered?._tag !== "Completed") {

@@ -1,12 +1,12 @@
-import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 // Real-PG reproduction uses the same app-owned unstable SQL boundary as Event.
 // @effect-diagnostics unstableApiUsage:off
 import { Cause, Effect, Exit } from "effect"
-import { SqlClient } from "effect/sql/SqlClient"
-import * as Event from "../../src/execution/Event.js"
-import * as Demo from "../../src/demo/Manager.js"
-import * as Executor from "../../src/execution/Executor.js"
 import * as Runtime from "effect-jobs/JobWorker"
+import { SqlClient } from "effect/sql/SqlClient"
+import * as Demo from "../../src/demo/Manager.js"
+import * as Event from "../../src/execution/Event.js"
+import * as Executor from "../../src/execution/Executor.js"
+import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 export { migrations } from "../../src/persistence/MigrationRegistry.js"
 export const prepare = (config: Event.Config) =>
   Event.run(

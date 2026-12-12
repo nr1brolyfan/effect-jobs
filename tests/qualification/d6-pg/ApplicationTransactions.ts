@@ -52,9 +52,7 @@ export const validate = (source: Source, handle: Handle) =>
     if (state.source !== source) {
       return Effect.fail(new InvalidHandle({ reason: "foreign-source" }))
     }
-    return state.active
-      ? Effect.void
-      : Effect.fail(new InvalidHandle({ reason: "inactive-handle" }))
+    return state.active ? Effect.void : Effect.fail(new InvalidHandle({ reason: "inactive-handle" }))
   })
 
 export type CommitFault = "before-send" | "after-durable" | undefined
@@ -76,10 +74,7 @@ export const transaction = <A, E, R>(
       (client) => {
         const state: State = { source, client, active: true }
         const handle: Handle = Object.freeze({
-          query: <Row extends QueryResultRow>(
-            text: string,
-            values: ReadonlyArray<unknown> = []
-          ) =>
+          query: <Row extends QueryResultRow>(text: string, values: ReadonlyArray<unknown> = []) =>
             validate(source, handle).pipe(
               Effect.flatMap(() =>
                 Effect.tryPromise({
@@ -112,9 +107,7 @@ export const transaction = <A, E, R>(
           )
         return Effect.gen(function* () {
           yield* control("BEGIN", "NotCommitted")
-          const pid = yield* handle.query<{ pid: number }>(
-            "SELECT pg_backend_pid() AS pid"
-          )
+          const pid = yield* handle.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
           source.counters.pids.push(pid[0]!.pid)
           const exit = yield* Effect.exit(
             restore(Effect.suspend(() => body(handle))).pipe(
@@ -126,9 +119,7 @@ export const transaction = <A, E, R>(
           if (Exit.isFailure(exit)) {
             const rollback = yield* Effect.exit(control("ROLLBACK", "NotCommitted"))
             return yield* Effect.failCause(
-              Exit.isFailure(rollback)
-                ? Cause.combine(exit.cause, rollback.cause)
-                : exit.cause
+              Exit.isFailure(rollback) ? Cause.combine(exit.cause, rollback.cause) : exit.cause
             )
           }
           // A fault at the commit boundary is never a grant to replay.
@@ -163,9 +154,7 @@ export const withTransaction = <A, E, R>(
       Option.match({
         onNone: () => transaction(source, body),
         onSome: (handle) =>
-          validate(source, handle).pipe(
-            Effect.flatMap(() => Effect.suspend(() => body(handle)))
-          )
+          validate(source, handle).pipe(Effect.flatMap(() => Effect.suspend(() => body(handle))))
       })
     )
   )

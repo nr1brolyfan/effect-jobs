@@ -19,36 +19,30 @@ export const withJoinedTransaction = <A, E, R, StorageError, StorageRequirements
     StorageError | JobIntegrityConflict | JobPolicyIncompatible,
     StorageRequirements
   >,
-  body: (
-    transaction: JobsTransaction<StorageError, StorageRequirements>
-  ) => Effect.Effect<A, E, R>
+  body: (transaction: JobsTransaction<StorageError, StorageRequirements>) => Effect.Effect<A, E, R>
 ): Effect.Effect<A, E, R> =>
   Effect.acquireUseRelease(
     Effect.sync(() => {
       const lifetime = { active: true }
-      const transaction: JobsTransaction<StorageError, StorageRequirements> =
-        Object.freeze({
-          [JobsTransactionTypeId]: Object.freeze({
-            assertActive: Effect.suspend(() =>
+      const transaction: JobsTransaction<StorageError, StorageRequirements> = Object.freeze({
+        [JobsTransactionTypeId]: Object.freeze({
+          assertActive: Effect.suspend(() =>
+            lifetime.active
+              ? Effect.void
+              : Effect.fail(new JobsTransactionClosed({ reason: "callback-exited" }))
+          ),
+          insertOrCompare: (prepared: PreparedJob) =>
+            Effect.suspend<
+              EnqueueResult,
+              StorageError | JobIntegrityConflict | JobPolicyIncompatible | JobsTransactionClosed,
+              StorageRequirements
+            >(() =>
               lifetime.active
-                ? Effect.void
+                ? insertOrCompare(prepared)
                 : Effect.fail(new JobsTransactionClosed({ reason: "callback-exited" }))
-            ),
-            insertOrCompare: (prepared: PreparedJob) =>
-              Effect.suspend<
-                EnqueueResult,
-                | StorageError
-                | JobIntegrityConflict
-                | JobPolicyIncompatible
-                | JobsTransactionClosed,
-                StorageRequirements
-              >(() =>
-                lifetime.active
-                  ? insertOrCompare(prepared)
-                  : Effect.fail(new JobsTransactionClosed({ reason: "callback-exited" }))
-              )
-          })
+            )
         })
+      })
       return { lifetime, transaction }
     }),
     (resource) => Effect.suspend(() => body(resource.transaction)).pipe(Effect.scoped),
@@ -59,10 +53,8 @@ export const withJoinedTransaction = <A, E, R, StorageError, StorageRequirements
   )
 
 /** Only the definition/producer implementation calls this; no ambient store. */
-export const insertPrepared = <E, R>(
-  transaction: JobsTransaction<E, R>,
-  prepared: PreparedJob
-) => transaction[JobsTransactionTypeId].insertOrCompare(prepared)
+export const insertPrepared = <E, R>(transaction: JobsTransaction<E, R>, prepared: PreparedJob) =>
+  transaction[JobsTransactionTypeId].insertOrCompare(prepared)
 
 /** Check invocation lifetime before asynchronous Schema services, then again at insertion. */
 export const insertPreparing = <E, R, PreparationError, PreparationServices>(

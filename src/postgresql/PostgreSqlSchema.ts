@@ -1,8 +1,8 @@
+import { createHash } from "node:crypto"
 /**
  * Validated table mappings and explicit application-owned migration SQL.
  */
 import { Data } from "effect"
-import { createHash } from "node:crypto"
 import { maximumMillis } from "../JobPolicy.js"
 
 /**
@@ -10,9 +10,7 @@ import { maximumMillis } from "../JobPolicy.js"
  *
  * @category errors
  */
-export class PostgreSqlConfigurationError extends Data.TaggedError(
-  "PostgreSqlConfigurationError"
-)<{
+export class PostgreSqlConfigurationError extends Data.TaggedError("PostgreSqlConfigurationError")<{
   readonly field:
     | "schema"
     | "jobsTable"
@@ -57,10 +55,7 @@ const identifier = (value: string, field: "schema" | "jobsTable" | "payloadsTabl
 export const tables = (options: TableOptions = {}): Tables => {
   const schema = identifier(options.schema ?? "public", "schema")
   const jobsTable = identifier(options.jobsTable ?? "jobs", "jobsTable")
-  const payloadsTable = identifier(
-    options.payloadsTable ?? "job_payloads",
-    "payloadsTable"
-  )
+  const payloadsTable = identifier(options.payloadsTable ?? "job_payloads", "payloadsTable")
   if (jobsTable === payloadsTable) {
     throw new PostgreSqlConfigurationError({ field: "payloadsTable" })
   }
@@ -114,9 +109,7 @@ export const repeatableMigration = (mapping: Tables = tables()): string => {
 }
 const lineagePresence = `(original_source_job_id IS NULL AND source_job_id IS NULL AND redrive_kind IS NULL)
     OR (original_source_job_id IS NOT NULL AND redrive_kind IS NOT NULL)`
-const lineageConstraints = (
-  prefix: string
-) => `CONSTRAINT "${prefix}_lineage" CHECK (${lineagePresence}),
+const lineageConstraints = (prefix: string) => `CONSTRAINT "${prefix}_lineage" CHECK (${lineagePresence}),
   CONSTRAINT "${prefix}_edge_kind" CHECK (redrive_kind IN ('Redrive','CorrectedRedrive')),
   CONSTRAINT "${prefix}_edge_id" CHECK (original_source_job_id <> id),
   CONSTRAINT "${prefix}_edge_live" CHECK (source_job_id = original_source_job_id)`
@@ -176,8 +169,7 @@ CREATE INDEX "${prefix}_source" ON ${jobs} (source_job_id) WHERE source_job_id I
  * @internal
  */
 const operatorChecks = {
-  state:
-    "state=ANYARRAY['Pending','Active','RetryScheduled','Completed','Dead','Isolated','Cancelled']",
+  state: "state=ANYARRAY['Pending','Active','RetryScheduled','Completed','Dead','Isolated','Cancelled']",
   terminal: "state=ANYARRAY['Completed','Dead','Cancelled']=completed_atISNOTNULL"
 } as const
 /** Adds Cancelled to exactly the two known legacy CHECKs; refuses unexpected schema.
@@ -187,8 +179,7 @@ const operatorChecks = {
  */
 export const operatorMigration = (mapping: Tables = tables()): string => {
   const { jobs } = relations(mapping)
-  const oldState =
-    "state=ANYARRAY['Pending','Active','RetryScheduled','Completed','Dead','Isolated']"
+  const oldState = "state=ANYARRAY['Pending','Active','RetryScheduled','Completed','Dead','Isolated']"
   const oldTerminal = "state=ANYARRAY['Completed','Dead']=completed_atISNOTNULL"
   const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'"
   return `DO $operator_migration$

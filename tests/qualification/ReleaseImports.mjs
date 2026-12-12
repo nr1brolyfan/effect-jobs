@@ -9,13 +9,7 @@ const root = resolve(import.meta.dirname, "../..")
 
 test("obsolete registry/consumer/plan concepts are not public package subpaths", async () => {
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-  for (const name of [
-    "JobRegistry",
-    "JobConsumer",
-    "JobPlan",
-    "JobWorkerRuntime",
-    "PollingJobWorker"
-  ]) {
+  for (const name of ["JobRegistry", "JobConsumer", "JobPlan", "JobWorkerRuntime", "PollingJobWorker"]) {
     assert.equal(Object.hasOwn(manifest.exports, `./${name}`), false)
     await assert.rejects(import(`effect-jobs/${name}`), {
       code: "ERR_PACKAGE_PATH_NOT_EXPORTED"

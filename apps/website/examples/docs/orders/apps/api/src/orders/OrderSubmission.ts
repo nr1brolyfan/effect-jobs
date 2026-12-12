@@ -1,8 +1,8 @@
 import { Schema } from "effect"
 import { OperationId } from "effect-jobs/JobIdentity"
-import { OrderId } from "#orders/contracts/jobs"
-import { shortIdentifierPattern } from "#orders/contracts/identifier-patterns"
 import type { orders } from "#database/schema"
+import { shortIdentifierPattern } from "#orders/contracts/identifier-patterns"
+import { OrderId } from "#orders/contracts/jobs"
 
 // #region submission
 export type OrderSubmission = typeof OrderSubmission.Type
@@ -16,10 +16,7 @@ export const OrderSubmission = Schema.Struct({
 // #endregion submission
 
 // #region matching
-export class OrderConflict extends Schema.TaggedError<OrderConflict>()(
-  "OrderConflict",
-  {}
-) {}
+export class OrderConflict extends Schema.TaggedError<OrderConflict>()("OrderConflict", {}) {}
 const sameSubmission = Schema.toEquivalence(OrderSubmission)
 
 // Compare only submission fields, plus the immutable choice to request an invoice.
@@ -28,7 +25,5 @@ export const matchesSubmission = (
   input: OrderSubmission,
   invoiceRequested: boolean
 ): boolean =>
-  saved !== undefined &&
-  saved.invoiceRequested === invoiceRequested &&
-  sameSubmission(saved, input)
+  saved !== undefined && saved.invoiceRequested === invoiceRequested && sameSubmission(saved, input)
 // #endregion matching

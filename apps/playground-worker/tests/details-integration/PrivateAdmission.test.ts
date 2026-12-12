@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest"
-import { Effect, Layer } from "effect"
-import { Application } from "../../src/server/Services.js"
 import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
-import * as Http from "../../src/server/HttpApplication.js"
+import { Effect, Layer } from "effect"
+import { describe, expect, it } from "vitest"
 import { LocalPrivate } from "../../src/persistence/authority/PrivateMode.js"
+import * as Http from "../../src/server/HttpApplication.js"
+import { Application } from "../../src/server/Services.js"
 
 // Every unimplemented service operation fails loudly if disabled admission calls it.
 describe("trusted private admission", () => {

@@ -1,11 +1,9 @@
-import { Context, Effect, Layer, Schema } from "effect"
 import { JobFilters, Cursor } from "@effect-jobs/playground-contracts/Jobs"
 import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Context, Effect, Layer, Schema } from "effect"
 
-const After = Schema.String.pipe(
-  Schema.check(Schema.isMinLength(1), Schema.isMaxLength(128))
-)
+const After = Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(128)))
 export type Position = typeof Position.Type
 const Position = Schema.Union([
   Schema.Struct({
@@ -15,10 +13,7 @@ const Position = Schema.Union([
     after: After
   }).pipe(
     Schema.check(
-      Schema.makeFilter(
-        (p) =>
-          p.filters.resolution === undefined && p.filters.needsAttention === undefined
-      )
+      Schema.makeFilter((p) => p.filters.resolution === undefined && p.filters.needsAttention === undefined)
     )
   ),
   Schema.Struct({
@@ -33,9 +28,7 @@ const Position = Schema.Union([
     view: Schema.Literals(["history", "related"]),
     sandbox: SandboxRef,
     jobId: After,
-    after: Schema.String.pipe(
-      Schema.check(Schema.isMinLength(1), Schema.isMaxLength(512))
-    )
+    after: Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(512)))
   })
 ])
 export class CursorCodec extends Context.Service<
@@ -57,10 +50,7 @@ const decodeBytes = Effect.fnUntraced(function* (value: string) {
     return yield* new PlaygroundError({ code: "invalid-request" })
   }
   const bytes = yield* Effect.try({
-    try: () =>
-      Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), (c) =>
-        c.charCodeAt(0)
-      ),
+    try: () => Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0)),
     catch: () => new PlaygroundError({ code: "invalid-request" })
   })
   const canonical = yield* Effect.try({
@@ -133,9 +123,7 @@ export const make = (key: CryptoKey): typeof CursorCodec.Service => {
             })
             return yield* Schema.decodeUnknownEffect(Position)(value, {
               onExcessProperty: "error"
-            }).pipe(
-              Effect.mapError(() => new PlaygroundError({ code: "invalid-request" }))
-            )
+            }).pipe(Effect.mapError(() => new PlaygroundError({ code: "invalid-request" })))
           })
         )
       )

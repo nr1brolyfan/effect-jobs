@@ -1,8 +1,6 @@
-/** Test-only queue-bound adapter for durable protocol/codec fault injection.
- * Not a public declaration API: public contracts are tested through src/Job.ts,
- * production through JobProducer and complete handlers through JobGroup. */
-import { observe } from "../../../src/JobTelemetry.js"
 import { DateTime, Data, Effect, Layer, Schema } from "effect"
+import { insertPreparing } from "../../../src/internal/JobTransaction.js"
+import { JobInstant } from "../../../src/internal/Time.js"
 import { InvalidJobInput } from "../../../src/JobContract.js"
 import type {
   EnqueueInput,
@@ -11,16 +9,18 @@ import type {
   JobPayloadDecoder,
   JobPayloadEncoder
 } from "../../../src/JobContract.js"
+import { JobEnqueue, type JobPersistenceError } from "../../../src/JobEnqueue.js"
 import type { JobFailure } from "../../../src/JobFailure.js"
 import { JobAddress, ProducerIdentity } from "../../../src/JobIdentity.js"
-import type { JobQueue } from "../../../src/JobQueue.js"
-import { PersistedJobPolicy } from "../../../src/JobPolicy.js"
-import { JobInstant } from "../../../src/internal/Time.js"
-import { JobRegistry, type DuplicateJobHandler } from "./ProtocolRegistry.js"
-import type { JobEnqueueError, JobsTransaction } from "../../../src/JobTransaction.js"
 import { encodeJobPayload } from "../../../src/JobPayloadCodec.js"
-import { JobEnqueue, type JobPersistenceError } from "../../../src/JobEnqueue.js"
-import { insertPreparing } from "../../../src/internal/JobTransaction.js"
+import { PersistedJobPolicy } from "../../../src/JobPolicy.js"
+import type { JobQueue } from "../../../src/JobQueue.js"
+/** Test-only queue-bound adapter for durable protocol/codec fault injection.
+ * Not a public declaration API: public contracts are tested through src/Job.ts,
+ * production through JobProducer and complete handlers through JobGroup. */
+import { observe } from "../../../src/JobTelemetry.js"
+import type { JobEnqueueError, JobsTransaction } from "../../../src/JobTransaction.js"
+import { JobRegistry, type DuplicateJobHandler } from "./ProtocolRegistry.js"
 
 /**
  * Thrown synchronously for an invalid catalog identity or payload Schema.
@@ -79,11 +79,7 @@ export interface JobDefinition<
   readonly handlerLayer: <R>(
     execute: (input: HandlerInput<Payload["Type"]>) => Effect.Effect<void, JobFailure, R>,
     decodePayload: JobPayloadDecoder
-  ) => Layer.Layer<
-    never,
-    DuplicateJobHandler,
-    JobRegistry | R | Payload["DecodingServices"]
-  >
+  ) => Layer.Layer<never, DuplicateJobHandler, JobRegistry | R | Payload["DecodingServices"]>
 }
 
 /**
@@ -137,10 +133,7 @@ export function make<
   readonly queue: JobQueue<Queue>
   readonly payload: Payload
   readonly encodePayload?: JobPayloadEncoder
-}): Effect.Effect<
-  JobDefinition<Payload, Kind, Version | 1, Queue>,
-  InvalidJobDefinition
-> {
+}): Effect.Effect<JobDefinition<Payload, Kind, Version | 1, Queue>, InvalidJobDefinition> {
   return Effect.suspend(() => {
     const { name, queue, payload } = options
     const version = options.version === undefined ? 1 : options.version
@@ -175,9 +168,7 @@ export function make<
         deadRetention: Object.freeze({ ...input.policy.deadRetention })
       })
       const availableAt =
-        input.availableAt === undefined
-          ? undefined
-          : DateTime.toEpochMillis(input.availableAt)
+        input.availableAt === undefined ? undefined : DateTime.toEpochMillis(input.availableAt)
       const encoded = yield* encodePayload(payload, input.payload)
       return Object.freeze({
         catalog,
@@ -197,13 +188,9 @@ export function make<
         enqueue: Effect.fnUntraced(function* (input: EnqueueInput<Payload["Type"]>) {
           const enqueueService = yield* JobEnqueue
           // Check transaction presence before potentially asynchronous encryption.
-          return yield* enqueueService
-            .enqueue(prepare(input))
-            .pipe(observe("enqueue", "provisional"))
+          return yield* enqueueService.enqueue(prepare(input)).pipe(observe("enqueue", "provisional"))
         }),
-        enqueueStandalone: Effect.fnUntraced(function* (
-          input: EnqueueInput<Payload["Type"]>
-        ) {
+        enqueueStandalone: Effect.fnUntraced(function* (input: EnqueueInput<Payload["Type"]>) {
           const enqueueService = yield* JobEnqueue
           return yield* enqueueService
             .enqueueStandalone(prepare(input))
@@ -213,14 +200,10 @@ export function make<
           tx: JobsTransaction<E, R>,
           input: EnqueueInput<Payload["Type"]>
         ) {
-          return yield* insertPreparing(tx, prepare(input)).pipe(
-            observe("enqueue", "provisional")
-          )
+          return yield* insertPreparing(tx, prepare(input)).pipe(observe("enqueue", "provisional"))
         }),
         handlerLayer: <R>(
-          execute: (
-            input: HandlerInput<Payload["Type"]>
-          ) => Effect.Effect<void, JobFailure, R>,
+          execute: (input: HandlerInput<Payload["Type"]>) => Effect.Effect<void, JobFailure, R>,
           decodePayload: JobPayloadDecoder
         ) =>
           Layer.effectDiscard(

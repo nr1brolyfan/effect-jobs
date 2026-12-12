@@ -1,7 +1,7 @@
+import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import { RegistryContext } from "@effect/atom-react"
 import { StrictMode, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
-import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import type { Client } from "./Adapter.js"
 import { Dashboard } from "./Dashboard.js"
 import * as Runtime from "./Runtime.js"

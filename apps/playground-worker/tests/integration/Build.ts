@@ -4,10 +4,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 const root = resolve(import.meta.dirname, "../../../..")
-const evidence = resolve(
-  root,
-  process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration"
-)
+const evidence = resolve(root, process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration")
 mkdirSync(evidence, { recursive: true })
 const run = (label: string, args: ReadonlyArray<string>) => {
   const at = new Date().toISOString()
@@ -22,22 +19,13 @@ const run = (label: string, args: ReadonlyArray<string>) => {
     return { label, at, exit: 0, output }
   } catch (error) {
     const failure = error as { readonly stdout?: string; readonly stderr?: string }
-    writeFileSync(
-      `${evidence}/${label}.log`,
-      String(failure.stdout ?? "") + String(failure.stderr ?? "")
-    )
+    writeFileSync(`${evidence}/${label}.log`, String(failure.stdout ?? "") + String(failure.stderr ?? ""))
     throw new Error(`${label} failed`)
   }
 }
 const commands = [
   run("library-build", ["bun", "run", "build"]),
-  run("refresh-file-dependency", [
-    "bun",
-    "install",
-    "--frozen-lockfile",
-    "--ignore-scripts",
-    "--force"
-  ]),
+  run("refresh-file-dependency", ["bun", "install", "--frozen-lockfile", "--ignore-scripts", "--force"]),
   run("apps-build", ["bun", "run", "playground:build"]),
   run("apps-types", ["bun", "run", "playground:check"])
 ]
@@ -82,19 +70,16 @@ const inventory = run("inventory", ["tar", "-tzf", packed]).output.split("\n")
 if (inventory.some((path) => /package\/(apps|packages|node_modules)\//.test(path))) {
   throw new Error("Private app leaked into library")
 }
-for (const path of inventory.filter(
-  (p) => p.startsWith("package/dist/") && !p.endsWith("/")
-)) {
+for (const path of inventory.filter((p) => p.startsWith("package/dist/") && !p.endsWith("/"))) {
   const actual = execFileSync("tar", ["-xOf", packed, path], { timeout: 60000 })
   if (!actual.equals(readFileSync(resolve(root, path.slice(8))))) {
     throw new Error("Packed byte mismatch")
   }
 }
-const hash = (path: string) =>
-  createHash("sha256").update(readFileSync(path)).digest("hex")
-const pointer = JSON.parse(
-  readFileSync(`${root}/apps/playground-worker/dist/native.json`, "utf8")
-) as { directory: string }
+const hash = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex")
+const pointer = JSON.parse(readFileSync(`${root}/apps/playground-worker/dist/native.json`, "utf8")) as {
+  directory: string
+}
 const nativeManifest = resolve(pointer.directory, "manifest.json")
 const receipt = {
   at: new Date().toISOString(),
@@ -107,9 +92,7 @@ const receipt = {
   archiveSha256: hash(packed),
   nativeManifestSha256: hash(nativeManifest),
   nativeManifest,
-  testHostSourceSha256: hash(
-    `${root}/apps/playground-worker/tests/integration/TestWorker.ts`
-  ),
+  testHostSourceSha256: hash(`${root}/apps/playground-worker/tests/integration/TestWorker.ts`),
   operatorProbeSha256: hash(`${evidence}/OperatorProbe.mjs`),
   nativeDrizzleOperatorsSha256: hash(`${evidence}/NativeDrizzleOperators.mjs`),
   fixtureSha256: hash(`${evidence}/Admit.mjs`),
@@ -117,10 +100,7 @@ const receipt = {
   migrationSha256: hash(`${evidence}/Migrations.mjs`),
   nativeHostRuntime: execFileSync(
     "node",
-    [
-      "-e",
-      "console.log(require('@alchemy.run/cloudflare-runtime/package.json').version)"
-    ],
+    ["-e", "console.log(require('@alchemy.run/cloudflare-runtime/package.json').version)"],
     { cwd: root, encoding: "utf8" }
   ).trim(),
   cssSha256: hash(`${root}/apps/playground/dist/Jobs.css`),

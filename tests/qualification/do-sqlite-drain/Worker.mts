@@ -1,5 +1,8 @@
 import { DurableObject } from "cloudflare:workers"
 import { Duration, Effect, Layer, Match, Schema } from "effect"
+import { ddl, type SqlStorage } from "../../../src/internal/do-sqlite/Storage.js"
+import { makeStore } from "../../../src/internal/do-sqlite/Store.js"
+import { withTransaction } from "../../../src/internal/do-sqlite/Transaction.js"
 import * as Job from "../../../src/Job.js"
 import * as JobApi from "../../../src/JobApi.js"
 import { type HandlerInput } from "../../../src/JobContract.js"
@@ -8,9 +11,6 @@ import * as JobProducer from "../../../src/JobProducer.js"
 import * as JobQueue from "../../../src/JobQueue.js"
 import * as JobStorage from "../../../src/JobStorage.js"
 import * as JobWorker from "../../../src/JobWorker.js"
-import { withTransaction } from "../../../src/internal/do-sqlite/Transaction.js"
-import { ddl, type SqlStorage } from "../../../src/internal/do-sqlite/Storage.js"
-import { makeStore } from "../../../src/internal/do-sqlite/Store.js"
 import { FlowProbe } from "./FlowProbe.mjs"
 
 export { FlowProbe }
@@ -98,11 +98,7 @@ export class Jobs extends DurableObject<Bindings> {
   }
 
   // A derived fixture can join the application write to this native transaction.
-  protected writeDomain?(
-    sql: SqlStorage,
-    operationId: string,
-    payload: typeof Payload.Type
-  ): void
+  protected writeDomain?(sql: SqlStorage, operationId: string, payload: typeof Payload.Type): void
 
   protected enqueue(request: Request) {
     const native = this.ctx.storage
@@ -116,9 +112,7 @@ export class Jobs extends DurableObject<Bindings> {
             ...command
           })
           if (result._tag === "Inserted") {
-            yield* write((sql) =>
-              this.writeDomain?.(sql, command.operationId, command.payload)
-            )
+            yield* write((sql) => this.writeDomain?.(sql, command.operationId, command.payload))
           }
           return result
         })
@@ -137,9 +131,7 @@ export class Jobs extends DurableObject<Bindings> {
       drains: this.drains,
       scopes: this.scopes,
       entries: this.entries,
-      deliveries: native.sql
-        .exec("SELECT * FROM invoice_deliveries ORDER BY jobId")
-        .toArray(),
+      deliveries: native.sql.exec("SELECT * FROM invoice_deliveries ORDER BY jobId").toArray(),
       jobs: native.sql.exec("SELECT * FROM jobs ORDER BY jobId").toArray()
     }))
   }
@@ -153,9 +145,7 @@ export class Jobs extends DurableObject<Bindings> {
       return new Response(null, { status: 404 })
     }
     return Match.value(path).pipe(
-      Match.when("/enqueue", async () =>
-        Response.json(await Effect.runPromise(this.enqueue(request)))
-      ),
+      Match.when("/enqueue", async () => Response.json(await Effect.runPromise(this.enqueue(request)))),
       Match.when("/assemble", async () => {
         const worker = JobWorker.JobWorker.pipe(
           Effect.as("assembled"),

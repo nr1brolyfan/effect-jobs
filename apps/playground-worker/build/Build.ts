@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto"
 import { spawn } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { resolve } from "node:path"
@@ -43,21 +43,12 @@ const env = {
   NATIVE_BUILD_DIRECTORY: cwd
 }
 await new Promise<void>((done, reject) => {
-  const child = spawn(
-    process.execPath,
-    [resolve(import.meta.dirname, "NativeBuild.ts")],
-    {
-      cwd,
-      env,
-      stdio: "inherit"
-    }
-  )
+  const child = spawn(process.execPath, [resolve(import.meta.dirname, "NativeBuild.ts")], {
+    cwd,
+    env,
+    stdio: "inherit"
+  })
   child.once("error", reject)
-  child.once("exit", (code) =>
-    code === 0 ? done() : reject(new Error(`Native build exited ${code}`))
-  )
+  child.once("exit", (code) => (code === 0 ? done() : reject(new Error(`Native build exited ${code}`))))
 })
-await writeFile(
-  resolve(output, "native.json"),
-  JSON.stringify({ directory: cwd }, null, 2)
-)
+await writeFile(resolve(output, "native.json"), JSON.stringify({ directory: cwd }, null, 2))

@@ -1,12 +1,12 @@
-import * as Repairs from "../persistence/commands/RepairPersistence.js"
-import * as RepairTransactions from "../persistence/authority/PostgreSqlRepairTransactions.js"
 import { Effect, Layer } from "effect"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
-import * as Operators from "../persistence/commands/OperatorPersistence.js"
-import * as OperatorTransactions from "../persistence/authority/PostgreSqlOperatorTransactions.js"
 import * as Authority from "../persistence/authority/PostgreSqlAuthority.js"
+import * as OperatorTransactions from "../persistence/authority/PostgreSqlOperatorTransactions.js"
+import * as RepairTransactions from "../persistence/authority/PostgreSqlRepairTransactions.js"
+import * as Operators from "../persistence/commands/OperatorPersistence.js"
 import * as Commands from "../persistence/commands/Persistence.js"
+import * as Repairs from "../persistence/commands/RepairPersistence.js"
 import * as Executor from "./Executor.js"
 
 /** Inert composition for the shared registrar. The application supplies one qualified
@@ -26,9 +26,7 @@ export const layerNoDeps = (schema: string) =>
         Authority.authorityLayerNoDeps(schema),
         commands,
         Repairs.layerNoDeps.pipe(Layer.provide(RepairTransactions.layerNoDeps(schema))),
-        Operators.layerNoDeps.pipe(
-          Layer.provide(OperatorTransactions.layerNoDeps(schema))
-        ),
+        Operators.layerNoDeps.pipe(Layer.provide(OperatorTransactions.layerNoDeps(schema))),
         Executor.workerLayerNoDeps(schema)
       ).pipe(Layer.provide(Layer.succeed(JobEnqueue, jobs.producer)))
     })

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
 import { createHash } from "node:crypto"
+import { readFile } from "node:fs/promises"
 import { parse } from "@babel/parser"
 import * as content from "../Content.ts"
 import { codeOperations } from "../PlaybackClock.ts"
@@ -15,17 +15,11 @@ const tokens = (text) =>
     .map((token) => text.slice(token.start, token.end))
 
 const region = (source, name) => {
-  const excerpt = source
-    .split(`// #region ${name}\n`)[1]
-    ?.split(`// #endregion ${name}`)[0]
+  const excerpt = source.split(`// #region ${name}\n`)[1]?.split(`// #endregion ${name}`)[0]
   assert(excerpt, `Missing fixture region: ${name}`)
   return excerpt
 }
-assert.deepEqual(
-  tokens(content.shared),
-  tokens(region(sharedFixture, "shared")),
-  "shared"
-)
+assert.deepEqual(tokens(content.shared), tokens(region(sharedFixture, "shared")), "shared")
 for (const name of ["transaction", "rollback", "handler", "execution"]) {
   assert.deepEqual(tokens(content[name]), tokens(region(fixture, name)), name)
 }
@@ -38,11 +32,7 @@ for (const name of ["apiSetup", "workerSetup"]) {
   const excerpt = region(fixture, "setupImport") + region(fixture, name)
   assert.deepEqual(setupTokens(content[name]), setupTokens(excerpt), name)
 }
-assert(
-  content.shared.includes(
-    "return { OrdersQueue, ConfirmationJobGroup, OrdersJobApi, PlaceOrder }"
-  )
-)
+assert(content.shared.includes("return { OrdersQueue, ConfirmationJobGroup, OrdersJobApi, PlaceOrder }"))
 assert(content.shared.includes("queue: OrdersQueue"))
 assert(content.transaction.includes("PlaceOrder.enqueue"))
 assert(content.rollback.includes("return yield* new OrderRejected()"))
@@ -78,12 +68,8 @@ for (const operation of codeOperations) {
   const first = lines[operation.first - 1]
   const expected =
     operation.kind === "transaction"
-      ? [/withTransaction/, /db\.insert/, /PlaceOrder\.enqueue/, /\}\)|OrderRejected/][
-          operation.phase
-        ]
-      : { 0: /JobWorker\.drain/, 3: /handlers\.handle/, 4: /emails\.send/ }[
-          operation.phase
-        ]
+      ? [/withTransaction/, /db\.insert/, /PlaceOrder\.enqueue/, /\}\)|OrderRejected/][operation.phase]
+      : { 0: /JobWorker\.drain/, 3: /handlers\.handle/, 4: /emails\.send/ }[operation.phase]
   assert.match(first, expected, operation.label)
 }
 console.log(

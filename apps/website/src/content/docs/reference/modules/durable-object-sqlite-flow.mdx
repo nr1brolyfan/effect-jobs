@@ -56,10 +56,7 @@ export declare const make: (
     >
     withTransaction: <S extends Schema.Top, C extends ChildDefinitions, A, E, R>(
       flow: FlowDefinition<S, string, number, C>,
-      body: (
-        enqueue: ReturnType<typeof enqueueFor<S, C>>,
-        write: Write
-      ) => Effect.Effect<A, E, R>
+      body: (enqueue: ReturnType<typeof enqueueFor<S, C>>, write: Write) => Effect.Effect<A, E, R>
     ) => Effect.Effect<
       A,
       | E
@@ -122,8 +119,7 @@ export declare const make: (
               readonly claimed: number
               readonly recovered: number
             },
-          | import("../JobWorker.js").JobWorkerConfigurationError
-          | import("../JobWorker.js").JobWorkerNotReady,
+          import("../JobWorker.js").JobWorkerConfigurationError | import("../JobWorker.js").JobWorkerNotReady,
           never
         >
       }>,

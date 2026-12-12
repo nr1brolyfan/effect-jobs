@@ -2,8 +2,8 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
-import { Pool } from "pg"
 import { Effect } from "effect"
+import { Pool } from "pg"
 
 const { migrations, prepare, tick, batch, maxRetainedJobs } = await import(
   pathToFileURL(process.env.DEMO_COUNTER_PROBE).href
@@ -20,10 +20,9 @@ const snapshot = async () => {
   )
   const {
     rows: [sandbox]
-  } = await pool.query(
-    `SELECT retained_jobs::text FROM "${schema}".sandboxes WHERE sandbox_id=$1`,
-    [control.current_id]
-  )
+  } = await pool.query(`SELECT retained_jobs::text FROM "${schema}".sandboxes WHERE sandbox_id=$1`, [
+    control.current_id
+  ])
   const { rows: jobs } = await pool.query(
     `SELECT j.id FROM "${schema}".jobs j JOIN "${schema}".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 ORDER BY j.id`,
     [control.current_id]
@@ -66,14 +65,8 @@ try {
     assert.equal(after.rotate_at, before.rotate_at)
     assert.equal(after.retainedJobs, before.retainedJobs + expected.jobs.length)
     assert.equal(after.counts.jobs, before.counts.jobs + expected.jobs.length)
-    assert.equal(
-      after.counts.associations,
-      before.counts.associations + expected.jobs.length
-    )
-    assert.equal(
-      after.ids.filter((id) => !before.ids.includes(id)).length,
-      expected.jobs.length
-    )
+    assert.equal(after.counts.associations, before.counts.associations + expected.jobs.length)
+    assert.equal(after.ids.filter((id) => !before.ids.includes(id)).length, expected.jobs.length)
     assert.equal(Number(after.sequence), Number(before.sequence) + 1)
     assert(Number(after.next_tick) >= startedAt + expected.afterMillis)
     assert(Number(after.next_tick) <= finishedAt + expected.afterMillis)
@@ -85,15 +78,10 @@ try {
   // Separate counter-boundary fixture, after the schedule-only reproduction above.
   // No fabricated lifecycle rows. Verify DB/application limits without a 20k-job soak.
   await assert.rejects(
-    pool.query(`UPDATE "${schema}".sandboxes SET retained_jobs=$1 WHERE demo_owned`, [
-      maxRetainedJobs + 1
-    ]),
-    (error) =>
-      error.code === "23514" && error.constraint === "sandboxes_retained_jobs_check"
+    pool.query(`UPDATE "${schema}".sandboxes SET retained_jobs=$1 WHERE demo_owned`, [maxRetainedJobs + 1]),
+    (error) => error.code === "23514" && error.constraint === "sandboxes_retained_jobs_check"
   )
-  await pool.query(`UPDATE "${schema}".sandboxes SET retained_jobs=$1 WHERE demo_owned`, [
-    maxRetainedJobs
-  ])
+  await pool.query(`UPDATE "${schema}".sandboxes SET retained_jobs=$1 WHERE demo_owned`, [maxRetainedJobs])
   await pool.query(`UPDATE "${schema}".demo_control SET next_tick=1`)
   const beforeQuota = await snapshot()
   const result = await Effect.runPromise(tick(config))

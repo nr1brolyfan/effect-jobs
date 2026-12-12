@@ -1,9 +1,9 @@
-import { defineConfig } from "astro/config"
 import react from "@astrojs/react"
-import type { Plugin } from "vite"
-import { unplugin as stylex } from "@stylexjs/unplugin"
-import starlight from "@astrojs/starlight"
 import sitemap from "@astrojs/sitemap"
+import starlight from "@astrojs/starlight"
+import { unplugin as stylex } from "@stylexjs/unplugin"
+import { defineConfig } from "astro/config"
+import type { Plugin } from "vite"
 import { productionAssets } from "./hosting/Assets.js"
 
 // Astro emits shared illustration CSS during prerender. Running extraction again
@@ -79,8 +79,7 @@ export default defineConfig({
           // Frames adds the 1px border to this inner radius: 9px outer panel.
           borderRadius: "8px",
           codeBackground: "#1c1c20",
-          codeFontFamily:
-            'ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace',
+          codeFontFamily: 'ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace',
           codeFontSize: "14px",
           codeLineHeight: "1.7",
           codePaddingBlock: "22px",

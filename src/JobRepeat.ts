@@ -1,9 +1,9 @@
 /** Durable production of ordinary jobs. The host owns wakeups and worker execution. */
 import { Context, Data, DateTime, Schema, type Duration, type Effect } from "effect"
-import { EpochMillis } from "./JobPolicy.js"
 import type { InvalidJobInput, JobPayloadCodecError } from "./JobContract.js"
 import type { JobId } from "./JobId.js"
 import type { InvalidOperationId } from "./JobIdentity.js"
+import { EpochMillis } from "./JobPolicy.js"
 import type { Bindings, Input, JobProducer } from "./JobProducer.js"
 
 /** One store-wide key. Increase revision to replace a definition or resume after cancellation. */
@@ -30,10 +30,7 @@ export type Options = Identity &
   )
 
 /** Slot, route, payload and optional policy. The scheduler owns identity and availability. */
-export type Template<
-  D extends Bindings,
-  K extends keyof D & string = keyof D & string
-> = {
+export type Template<D extends Bindings, K extends keyof D & string = keyof D & string> = {
   [S in K]: Omit<Input<D, S>, "operationId" | "availableAt"> & {
     readonly operationId?: never
     readonly availableAt?: never
@@ -51,10 +48,7 @@ export interface Status extends Identity {
 export const occurrence = (
   operationId: string
 ): (Identity & { readonly scheduledFor: DateTime.Utc }) | null => {
-  const parts =
-    /^repeat:([a-z][a-z0-9.-]{0,127}):([1-9][0-9]{0,9}):([1-9][0-9]{0,14})$/u.exec(
-      operationId
-    )
+  const parts = /^repeat:([a-z][a-z0-9.-]{0,127}):([1-9][0-9]{0,9}):([1-9][0-9]{0,14})$/u.exec(operationId)
   if (!parts) {
     return null
   }
@@ -115,6 +109,4 @@ export interface Service {
 }
 
 /** Optional service for applications that inject a scheduler through a Layer. */
-export class JobRepeat extends Context.Service<JobRepeat, Service>()(
-  "effect-jobs/JobRepeat"
-) {}
+export class JobRepeat extends Context.Service<JobRepeat, Service>()("effect-jobs/JobRepeat") {}

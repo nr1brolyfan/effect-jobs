@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
 import { readFile, readdir, mkdir, writeFile } from "node:fs/promises"
+import { createServer } from "node:http"
 import { resolve, extname } from "node:path"
 import { chromium, expect } from "@playwright/test"
 
@@ -59,9 +59,7 @@ try {
     await page.goto(origin + route)
     await expect(page.locator('link[rel~="icon"][href="/favicon.svg"]')).toHaveCount(1)
     await expect(page.locator('link[rel~="icon"][href="/favicon.ico"]')).toHaveCount(1)
-    await expect(
-      page.locator('link[rel="apple-touch-icon"][href="/apple-touch-icon.png"]')
-    ).toHaveCount(1)
+    await expect(page.locator('link[rel="apple-touch-icon"][href="/apple-touch-icon.png"]')).toHaveCount(1)
     results.routes.push({ route, svg: true, ico: true, apple: true })
   }
   for (const [name, dimensions] of [
@@ -109,9 +107,7 @@ try {
   }
   await page.goto(origin + "/docs")
   await page.evaluate(() => document.fonts.ready)
-  await page
-    .locator(".ej-mark")
-    .screenshot({ path: resolve(evidence, "header-badge.png") })
+  await page.locator(".ej-mark").screenshot({ path: resolve(evidence, "header-badge.png") })
   await page.evaluate(() => {
     const preview = document.createElement("div")
     preview.style.cssText =
@@ -133,9 +129,6 @@ try {
   await browser?.close()
   await new Promise((done) => server.close(done))
   results.serverStopped = !server.listening
-  await writeFile(
-    resolve(evidence, "results.json"),
-    JSON.stringify(results, null, 2) + "\n"
-  )
+  await writeFile(resolve(evidence, "results.json"), JSON.stringify(results, null, 2) + "\n")
   console.log(JSON.stringify(results))
 }

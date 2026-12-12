@@ -1,6 +1,6 @@
-import * as Definitions from "./scenarios/Definitions.js"
-import type * as Workers from "@cloudflare/workers-types"
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import type * as Workers from "@cloudflare/workers-types"
+import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import {
   Cause,
@@ -14,29 +14,29 @@ import {
   SchemaGetter,
   SchemaParser
 } from "effect"
+// @effect-diagnostics unstableApiUsage:off
+import { HttpServerError, InternalError } from "effect/http/HttpServerError"
 import { HttpServerRequest } from "effect/http/HttpServerRequest"
 import * as HttpRequest from "effect/http/HttpServerRequest"
 import * as HttpResponse from "effect/http/HttpServerResponse"
 // @effect-diagnostics unstableApiUsage:off
-import { HttpServerError, InternalError } from "effect/http/HttpServerError"
-// @effect-diagnostics unstableApiUsage:off
 import { SqlClient } from "effect/sql/SqlClient"
-import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import * as Configuration from "./cloudflare/Configuration.js"
+import * as DurableWake from "./cloudflare/DurableWake.js"
+import { WakeAlarm } from "./cloudflare/WakeCycle.js"
+import * as DemoHttp from "./demo/Http.js"
+import * as Demo from "./demo/Manager.js"
 import * as RepairShowcase from "./demo/RepairShowcase.js"
-import * as OriginPolicy from "./OriginPolicy.js"
 import * as Event from "./execution/Event.js"
 import * as Executor from "./execution/Executor.js"
-import { WakeAlarm } from "./cloudflare/WakeCycle.js"
-import * as DurableWake from "./cloudflare/DurableWake.js"
-import * as Configuration from "./cloudflare/Configuration.js"
 import { SandboxLive } from "./live/SandboxLive.js"
+import * as OriginPolicy from "./OriginPolicy.js"
+import * as Definitions from "./scenarios/Definitions.js"
 import * as Http from "./server/HttpApplication.js"
 import * as PostCommit from "./server/live/PostCommit.js"
 import { objectName } from "./server/live/PostCommit.js"
-import { Application } from "./server/Services.js"
 import * as Upgrade from "./server/live/Upgrade.js"
-import * as Demo from "./demo/Manager.js"
-import * as DemoHttp from "./demo/Http.js"
+import { Application } from "./server/Services.js"
 
 export { SandboxLive }
 // Kept for the existing demo transport's configuration-only input. Platform
@@ -81,18 +81,14 @@ const recoverUnavailable =
                 return Cause.makeFailReason(
                   new HttpServerError({
                     reason: new InternalError({
-                      request: HttpRequest.fromWeb(
-                        new Request("https://playground.invalid")
-                      ),
+                      request: HttpRequest.fromWeb(new Request("https://playground.invalid")),
                       description: "Request failed during interruption"
                     })
                   })
                 )
               }
               if (Cause.isDieReason(reason)) {
-                return Cause.makeDieReason(
-                  "Playground request defect during interruption"
-                )
+                return Cause.makeDieReason("Playground request defect during interruption")
               }
               return reason
             })
@@ -101,8 +97,7 @@ const recoverUnavailable =
       })
     )
 
-const isDemoApi = (pathname: string) =>
-  pathname === "/api/demo" || pathname.startsWith("/api/demo/")
+const isDemoApi = (pathname: string) => pathname === "/api/demo" || pathname.startsWith("/api/demo/")
 
 // ASSETS decodes one segment at a time and collapses repeated slashes.
 // Check the same path for denials without granting app routes to aliases.
@@ -121,9 +116,7 @@ const assetPathname = (pathname: string) =>
 
 // Only the public fetch owns a completion. Inner handlers can report failures
 // without contributing a second completion or exposing their Cause here.
-const observeFetch = <E, R>(
-  effect: Effect.Effect<HttpResponse.HttpServerResponse, E, R>
-) =>
+const observeFetch = <E, R>(effect: Effect.Effect<HttpResponse.HttpServerResponse, E, R>) =>
   effect.pipe(
     Effect.onExit((exit) =>
       Effect.logInfo(
@@ -182,13 +175,9 @@ const queue = (name: Executor.QueueName) =>
             // No terminal deletion exists: count + monotone lifecycle versions detect
             // changes without payload reads. Persist a bounded hint cache, not authority.
             const previous = yield* storage.get<Record<string, string>>("hints")
-            const current = Object.fromEntries(
-              rows.map((row) => [objectName(yieldRef(row)), row.signature])
-            )
+            const current = Object.fromEntries(rows.map((row) => [objectName(yieldRef(row)), row.signature]))
             yield* Effect.forEach(
-              rows.filter(
-                (row) => previous?.[objectName(yieldRef(row))] !== row.signature
-              ),
+              rows.filter((row) => previous?.[objectName(yieldRef(row))] !== row.signature),
               (row) =>
                 Effect.gen(function* () {
                   const ref = yieldRef(row)
@@ -225,18 +214,12 @@ export class Communications extends Cloudflare.DurableObject<Communications>()(
   "Communications",
   queue("playground-communications")
 ) {}
-export class Media extends Cloudflare.DurableObject<Media>()(
-  "Media",
-  queue("playground-media")
-) {}
+export class Media extends Cloudflare.DurableObject<Media>()("Media", queue("playground-media")) {}
 export class Commerce extends Cloudflare.DurableObject<Commerce>()(
   "Commerce",
   queue("playground-commerce")
 ) {}
-export class Private extends Cloudflare.DurableObject<Private>()(
-  "Private",
-  queue("playground-private")
-) {}
+export class Private extends Cloudflare.DurableObject<Private>()("Private", queue("playground-private")) {}
 
 const queueKick = Effect.gen(function* () {
   const communications = yield* Communications
@@ -268,9 +251,7 @@ export class Gateway extends Cloudflare.DurableObject<Gateway>()(
     const env = { ...configuration, LIVE }
     return Effect.succeed({
       fetch: Effect.gen(function* () {
-        const request = yield* HttpRequest.toWeb(yield* HttpServerRequest).pipe(
-          Effect.orDie
-        )
+        const request = yield* HttpRequest.toWeb(yield* HttpServerRequest).pipe(Effect.orDie)
         const url = new URL(request.url)
         const result = yield* state
           .blockConcurrencyWhile(() =>
@@ -281,15 +262,12 @@ export class Gateway extends Cloudflare.DurableObject<Gateway>()(
                 total: number
                 counts: Record<string, number>
               }>("rates")
-              const budget =
-                previous?.minute === minute ? previous : { minute, total: 0, counts: {} }
+              const budget = previous?.minute === minute ? previous : { minute, total: 0, counts: {} }
               const admit = (key: string) => {
                 if (
                   budget.total >= 600 ||
-                  (budget.counts[key] ?? 0) >=
-                    (key === "issue" ? 5 : key === "request" ? 600 : 120) ||
-                  (budget.counts[key] === undefined &&
-                    Object.keys(budget.counts).length >= 256)
+                  (budget.counts[key] ?? 0) >= (key === "issue" ? 5 : key === "request" ? 600 : 120) ||
+                  (budget.counts[key] === undefined && Object.keys(budget.counts).length >= 256)
                 ) {
                   return false
                 }
@@ -342,10 +320,7 @@ export class Gateway extends Cloudflare.DurableObject<Gateway>()(
             // A native input gate can hold timer events from another invocation.
             // Keep Effect's bounded yields on microtasks while this gate is held;
             // admission/rate state and per-call PG Scope stay serialized as before.
-            Effect.provideService(
-              Scheduler.Scheduler,
-              new Scheduler.MixedScheduler("sync")
-            )
+            Effect.provideService(Scheduler.Scheduler, new Scheduler.MixedScheduler("sync"))
           )
         // Keep a cancelled operation out of the native gate's rejection/reset path.
         const response = yield* result.pipe(recoverUnavailable(unavailable))
@@ -372,11 +347,7 @@ export class DemoGenerator extends Cloudflare.DurableObject<DemoGenerator>()(
             Effect.gen(function* () {
               const result = yield* Demo.tick(env.SCHEMA, env.DEMO_ROTATION_MS)
               let showcase = "showcase" in result ? result.showcase : undefined
-              if (
-                result.phase === "published" ||
-                result.phase === "running" ||
-                result.phase === "waiting"
-              ) {
+              if (result.phase === "published" || result.phase === "running" || result.phase === "waiting") {
                 const sandbox = yield* Demo.current(env.SCHEMA)
                 showcase = yield* RepairShowcase.run(env.SCHEMA, sandbox)
               }
@@ -396,10 +367,7 @@ export class DemoGenerator extends Cloudflare.DurableObject<DemoGenerator>()(
             definitions
           )
           yield* kick
-          yield* alarm.set(
-            (yield* Clock.currentTimeMillis) +
-              (result.phase === "preparing" ? 1000 : 5000)
-          )
+          yield* alarm.set((yield* Clock.currentTimeMillis) + (result.phase === "preparing" ? 1000 : 5000))
         })
       )
       return {
@@ -416,9 +384,7 @@ export class DemoGenerator extends Cloudflare.DurableObject<DemoGenerator>()(
 export const [properties, implementation] = [
   Effect.gen(function* () {
     const origin = yield* Config.String("ORIGIN")
-    const preview = yield* Config.String("LOCAL_PREVIEW").pipe(
-      Config.withDefault("false")
-    )
+    const preview = yield* Config.String("LOCAL_PREVIEW").pipe(Config.withDefault("false"))
     const directory = yield* Config.String("ASSET_DIRECTORY").pipe(
       Config.withDefault("./.alchemy/playground-assets")
     )
@@ -470,10 +436,7 @@ export const [properties, implementation] = [
           "/api/demo/jobs/related",
           "/api/demo/changes"
         ])
-        if (
-          isDemoApi(url.pathname) &&
-          (request.method !== "GET" || !demoReads.has(url.pathname))
-        ) {
+        if (isDemoApi(url.pathname) && (request.method !== "GET" || !demoReads.has(url.pathname))) {
           return HttpResponse.fromWeb(Http.response({ code: "not-found" }, 404))
         }
         const assets = (pathname: string, search = "") =>
@@ -484,9 +447,7 @@ export const [properties, implementation] = [
             const assetPath = assetPathname(pathname)
             const reserved = ["/jobs", "/api", "/demo"].some(
               (prefix) =>
-                assetPath === prefix ||
-                assetPath === prefix + ".html" ||
-                assetPath.startsWith(prefix + "/")
+                assetPath === prefix || assetPath === prefix + ".html" || assetPath.startsWith(prefix + "/")
             )
             if (reserved && pathname !== "/jobs" && pathname !== "/demo") {
               return HttpResponse.text("Not found", { status: 404 })
@@ -500,15 +461,9 @@ export const [properties, implementation] = [
               (bindings.ASSETS as Workers.Fetcher).fetch(
                 new Request(target, request) as unknown as Workers.Request
               )
-            ).pipe(
-              Effect.map((response) => Upgrade.response(response as unknown as Response))
-            )
+            ).pipe(Effect.map((response) => Upgrade.response(response as unknown as Response)))
           })
-        if (
-          url.pathname === "/demo" ||
-          url.pathname.startsWith("/demo/jobs/") ||
-          isDemoApi(url.pathname)
-        ) {
+        if (url.pathname === "/demo" || url.pathname.startsWith("/demo/jobs/") || isDemoApi(url.pathname)) {
           return yield* Effect.gen(function* () {
             yield* demo.getByName("shared").activate()
             if (url.pathname === "/demo" || url.pathname.startsWith("/demo/jobs/")) {
@@ -531,9 +486,7 @@ export const [properties, implementation] = [
             .fetch(incoming)
             .pipe(recoverUnavailable(() => HttpResponse.fromWeb(unavailable())))
         }
-        return yield* url.pathname.startsWith("/jobs/")
-          ? assets("/jobs")
-          : assets(url.pathname, url.search)
+        return yield* url.pathname.startsWith("/jobs/") ? assets("/jobs") : assets(url.pathname, url.search)
       }).pipe(observeFetch)
     }
   })

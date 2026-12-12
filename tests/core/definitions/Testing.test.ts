@@ -1,23 +1,13 @@
-import {
-  DateTime,
-  Duration,
-  Effect,
-  Exit,
-  Logger,
-  Metric,
-  References,
-  Schema,
-  Tracer
-} from "effect"
+import { DateTime, Duration, Effect, Exit, Logger, Metric, References, Schema, Tracer } from "effect"
 import { expect, it } from "vitest"
 import * as Job from "../../../src/Job.js"
 import { EnqueueResult } from "../../../src/JobContract.js"
 import { JobEnqueue, JobPersistenceError } from "../../../src/JobEnqueue.js"
 import { JobId } from "../../../src/JobId.js"
 import * as Policy from "../../../src/JobPolicy.js"
-import * as Retry from "../../../src/JobRetryPolicy.js"
 import * as Producer from "../../../src/JobProducer.js"
 import * as Queue from "../../../src/JobQueue.js"
+import * as Retry from "../../../src/JobRetryPolicy.js"
 import * as Testing from "../../../src/Testing.js"
 
 const issueInvoice = Effect.gen(function* () {
@@ -70,9 +60,7 @@ const captureStandalone = async <A, E>(program: Effect.Effect<A, E>) => {
   return {
     spans,
     logs,
-    metrics: metrics.filter(
-      (metric) => metric.attributes?.["jobs.operation"] === "enqueue-standalone"
-    )
+    metrics: metrics.filter((metric) => metric.attributes?.["jobs.operation"] === "enqueue-standalone")
   }
 }
 
@@ -157,10 +145,7 @@ it("observes unmarked custom standalone success and preserves unknown commit kno
     ["effect_jobs_operation_total", unconfirmed, 1],
     ["effect_jobs_operation_duration_millis", { ...unconfirmed, unit: "ms" }, 1]
   ])
-  expect(signals.spans.map((span) => Object.fromEntries(span.attributes))).toEqual([
-    success,
-    unconfirmed
-  ])
+  expect(signals.spans.map((span) => Object.fromEntries(span.attributes))).toEqual([success, unconfirmed])
   for (const span of signals.spans) {
     expect(span.status._tag === "Ended" && span.status.exit).toEqual(Exit.void)
   }
@@ -190,14 +175,12 @@ it("records both production entrypoints with typed payload and exact job version
     })
     expect(recorded[0]?.catalog.queue).toBe("billing")
     expect(recorded[0]?.availableAt).toBe(DateTime.toEpochMillis(earliest))
-    expect(
-      recorded.map((item) => DateTime.toEpochMillis(item.payload.createdAt))
-    ).toEqual([earliest, earliest].map(DateTime.toEpochMillis))
+    expect(recorded.map((item) => DateTime.toEpochMillis(item.payload.createdAt))).toEqual(
+      [earliest, earliest].map(DateTime.toEpochMillis)
+    )
   }).pipe(Effect.provide(Testing.layer))
   await Effect.runPromise(program)
-  expect(
-    await Effect.runPromise(Testing.enqueued.pipe(Effect.provide(Testing.layer)))
-  ).toEqual([])
+  expect(await Effect.runPromise(Testing.enqueued.pipe(Effect.provide(Testing.layer)))).toEqual([])
 })
 
 it("rejects unsupported test scopes and records nothing after failed preparation", async () => {
@@ -205,12 +188,8 @@ it("rejects unsupported test scopes and records nothing after failed preparation
     Effect.gen(function* () {
       const { producer } = yield* issueInvoice
       const missing = yield* producer.enqueue(input).pipe(Effect.result)
-      const active = yield* producer
-        .enqueueStandalone(input)
-        .pipe(Testing.withJoinedEnqueue, Effect.result)
-      const invalid = yield* producer
-        .enqueueStandalone({ ...input, operationId: "" })
-        .pipe(Effect.result)
+      const active = yield* producer.enqueueStandalone(input).pipe(Testing.withJoinedEnqueue, Effect.result)
+      const invalid = yield* producer.enqueueStandalone({ ...input, operationId: "" }).pipe(Effect.result)
       expect(missing).toMatchObject({ failure: { reason: "transaction-required" } })
       expect(active).toMatchObject({ failure: { reason: "active-transaction" } })
       expect(invalid).toMatchObject({ failure: { _tag: "InvalidOperationId" } })
@@ -256,10 +235,7 @@ it("snapshots only declared policy fields from both slot policy and enqueue over
       const reread = yield* Testing.enqueued
       const decodedAgain = yield* Testing.enqueuedOf(invoice)
       for (const records of [metadata, decoded, reread, decodedAgain]) {
-        expect(records.map((item) => item.policy)).toEqual([
-          Policy.defaultPolicy,
-          backoff
-        ])
+        expect(records.map((item) => item.policy)).toEqual([Policy.defaultPolicy, backoff])
         for (const item of records) {
           expect(Object.isFrozen(item.policy)).toBe(true)
           expect(Object.isFrozen(item.policy.retrySchedule)).toBe(true)

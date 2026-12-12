@@ -52,14 +52,12 @@ export function alarmEvidence(events, version) {
       event.$metadata.requestId
   )
   const invocations = alarms.filter(
-    (event) =>
-      event.$metadata.type === "cf-worker-event" && event.$workers.outcome === "ok"
+    (event) => event.$metadata.type === "cf-worker-event" && event.$workers.outcome === "ok"
   )
   // Alchemy's callback message and the sanitized Cause are separate log
   // records. Require both on one invocation and a distinct later alarm.
   for (const first of invocations) {
-    const sameObject = (event) =>
-      event.$workers.durableObjectId === first.$workers.durableObjectId
+    const sameObject = (event) => event.$workers.durableObjectId === first.$workers.durableObjectId
     const messages = alarms
       .filter(
         (event) =>
@@ -76,9 +74,7 @@ export function alarmEvidence(events, version) {
     )
     if (
       retry &&
-      messages.some((message) =>
-        message.includes("Durable Object alarm callback failed")
-      ) &&
+      messages.some((message) => message.includes("Durable Object alarm callback failed")) &&
       messages.some((message) => message.includes("WakeUnavailable"))
     ) {
       return {
@@ -109,10 +105,7 @@ export async function inspectDocs(origin, assets, signal) {
     const bytes = Buffer.from(await response.arrayBuffer())
     if (file) {
       assert.ok(bytes.equals(await readFile(join(assets, file))))
-      assert.match(
-        response.headers.get("content-security-policy"),
-        /script-src 'self' 'wasm-unsafe-eval'/
-      )
+      assert.match(response.headers.get("content-security-policy"), /script-src 'self' 'wasm-unsafe-eval'/)
       assert.equal(response.headers.get("x-content-type-options"), "nosniff")
       assert.equal(response.headers.get("x-frame-options"), "DENY")
       observations.push({
@@ -121,10 +114,7 @@ export async function inspectDocs(origin, assets, signal) {
         sha256: createHash("sha256").update(bytes).digest("hex")
       })
     } else {
-      assert.equal(
-        new URL(response.headers.get("location"), origin).href,
-        `${origin}/docs`
-      )
+      assert.equal(new URL(response.headers.get("location"), origin).href, `${origin}/docs`)
       observations.push({ path, status })
     }
   }

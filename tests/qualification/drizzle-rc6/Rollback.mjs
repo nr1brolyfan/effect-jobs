@@ -39,9 +39,7 @@ export const qualifyRollback = (url, Pg, tag, installedVersion) => {
                 )
                 assert.equal((yield* count)[0].n, 1)
                 if (expire) {
-                  yield* query.query(
-                    "set local idle_in_transaction_session_timeout='150ms'"
-                  )
+                  yield* query.query("set local idle_in_transaction_session_timeout='150ms'")
                   // An independent session must actually observe disconnection before
                   // releasing the body. A fixed delay alone is not this oracle.
                   const deadline = performance.now() + 5000
@@ -55,11 +53,7 @@ export const qualifyRollback = (url, Pg, tag, installedVersion) => {
             )
           )
           assert.equal(calls, 1)
-          assert.equal(
-            (yield* observer.unsafe("SELECT count(*)::int AS n FROM rollback_marker"))[0]
-              .n,
-            0
-          )
+          assert.equal((yield* observer.unsafe("SELECT count(*)::int AS n FROM rollback_marker"))[0].n, 0)
           assert(Exit.isFailure(exit))
           const reasons = exit.cause.reasons
           assert(Cause.isFailReason(reasons[0]) && reasons[0].error === domainError)

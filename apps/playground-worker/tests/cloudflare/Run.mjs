@@ -1,14 +1,8 @@
 // Packed consumer with disposable local workerd. No deployment, secrets, DB or containers.
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync
-} from "node:fs"
+import { createHash } from "node:crypto"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -28,10 +22,7 @@ const run = (name, command, args, cwd = consumer) => {
     encoding: "utf8",
     maxBuffer: 8 * 1024 * 1024
   })
-  writeFileSync(
-    join(evidence, `${name}.log`),
-    (result.stdout ?? "") + (result.stderr ?? "")
-  )
+  writeFileSync(join(evidence, `${name}.log`), (result.stdout ?? "") + (result.stderr ?? ""))
   steps.push({ name, status: result.status, signal: result.signal })
   writeFileSync(join(evidence, "steps.json"), JSON.stringify(steps, null, 2) + "\n")
   assert.equal(result.status, 0, `${name} failed; retained evidence: ${evidence}`)
@@ -39,16 +30,9 @@ const run = (name, command, args, cwd = consumer) => {
 }
 const hash = (path) => createHash("sha256").update(readFileSync(path)).digest("hex")
 const pack = JSON.parse(
-  run(
-    "pack",
-    "npm",
-    ["pack", "--ignore-scripts", "--json", "--pack-destination", evidence],
-    root
-  )
+  run("pack", "npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", evidence], root)
 )[0]
-assert(
-  pack.files.every((entry) => !/^(apps|packages|node_modules|src)\//.test(entry.path))
-)
+assert(pack.files.every((entry) => !/^(apps|packages|node_modules|src)\//.test(entry.path)))
 const archive = join(evidence, pack.filename)
 writeFileSync(
   join(consumer, "package.json"),
@@ -94,17 +78,12 @@ for (const file of [
   writeFileSync(
     join(consumer, file),
     readFileSync(
-      fileURLToPath(
-        new URL(file.endsWith(".mts") ? `${file}.txt` : file, import.meta.url)
-      ),
+      fileURLToPath(new URL(file.endsWith(".mts") ? `${file}.txt` : file, import.meta.url)),
       "utf8"
     ).replace("../../src/cloudflare/WakeCycle.js", "./WakeCycle.js")
   )
 }
-copyFileSync(
-  join(root, "apps/playground-worker/src/cloudflare/WakeCycle.ts"),
-  join(consumer, "WakeCycle.ts")
-)
+copyFileSync(join(root, "apps/playground-worker/src/cloudflare/WakeCycle.ts"), join(consumer, "WakeCycle.ts"))
 writeFileSync(
   join(consumer, "tsconfig.json"),
   JSON.stringify({

@@ -1,11 +1,11 @@
 // Finite browser FFI, synthetic fixtures only. Uses the canonical Vite/StyleX config.
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
-import { readFile, mkdir, writeFile } from "node:fs/promises"
-import { resolve } from "node:path"
 import { createHash } from "node:crypto"
-import { build } from "vite"
+import { readFile, mkdir, writeFile } from "node:fs/promises"
+import { createServer } from "node:http"
+import { resolve } from "node:path"
 import { chromium, expect, type Browser } from "@playwright/test"
+import { build } from "vite"
 
 const output = resolve(".toolchain/ui-lifecycle")
 await mkdir(output, { recursive: true })
@@ -28,11 +28,7 @@ const server = createServer((request, response) => {
   const path = new URL(request.url!, "http://localhost").pathname
   response.setHeader(
     "Content-Type",
-    path.endsWith(".js")
-      ? "text/javascript"
-      : path.endsWith(".css")
-        ? "text/css"
-        : "text/html"
+    path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : "text/html"
   )
   response.end(
     path === "/FixtureEntry.js"
@@ -61,10 +57,7 @@ try {
     window.uiProof.notice()
   })
   await page.evaluate(
-    () =>
-      new Promise<void>((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => done()))
-      )
+    () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
   )
   assert.equal(
     await page.evaluate(() => window.uiProof.commits()),
@@ -117,13 +110,9 @@ try {
   })
   await page.getByLabel("Demo unlock code", { exact: true }).fill("123")
   await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
-  await expect(
-    page.getByRole("button", { name: "Unlock locally", exact: true })
-  ).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Unlock locally", exact: true })).toBeDisabled()
   await page.getByRole("button", { name: "Close detail", exact: true }).click()
-  await page.evaluate(() =>
-    (window as unknown as { finishOldDecrypt: () => void }).finishOldDecrypt()
-  )
+  await page.evaluate(() => (window as unknown as { finishOldDecrypt: () => void }).finishOldDecrypt())
   await page.getByRole("button", { name: "Open detail", exact: true }).click()
   await expect(page.getByLabel("Encoded payload", { exact: true })).toBeVisible()
   await expect(page.getByLabel("Session document", { exact: true })).toHaveText("locked")
@@ -155,7 +144,5 @@ try {
   console.log("PASS: scoped form/plaintext lifetime and independent list subscriptions")
 } finally {
   await browser?.close()
-  await new Promise<void>((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
+  await new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
 }

@@ -1,18 +1,16 @@
 import { Effect, Result, Schema } from "effect"
+import { maximumChildren } from "../../internal/flow/Plan.js"
 import { BatchLimit, cleanupEligible } from "../../JobLifecycle.js"
 import { JobStoreProtocolError } from "../../JobStore.js"
 import { confirmedMaintenanceRows, observe } from "../../JobTelemetry.js"
-import { maximumChildren } from "../../internal/flow/Plan.js"
-import type { ApplicationAdapter } from "../PostgreSqlTransaction.js"
 import type { Tables } from "../PostgreSqlSchema.js"
+import type { ApplicationAdapter } from "../PostgreSqlTransaction.js"
 import { relations } from "./FlowSchema.js"
 import { dbTime, snapshot } from "./Rows.js"
 
 const Limits = Schema.Struct({
   roots: BatchLimit,
-  memberships: Schema.Int.pipe(
-    Schema.check(Schema.isBetween({ minimum: 0, maximum: 2048 }))
-  )
+  memberships: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 2048 })))
 })
 export type CleanupLimits = typeof Limits.Type
 const decodeLimits = Schema.decodeUnknownEffect(Limits, { onExcessProperty: "error" })
@@ -39,9 +37,7 @@ export const makeFlowCleanup = (adapter: ApplicationAdapter, mapping: Tables) =>
           let rootsDeleted = 0
           let membershipsDeleted = 0
           for (const root of candidates) {
-            const eligible = Result.flatMap(snapshot(root), (row) =>
-              cleanupEligible(row, now)
-            )
+            const eligible = Result.flatMap(snapshot(root), (row) => cleanupEligible(row, now))
             if (Result.isFailure(eligible) || !eligible.success) {
               continue
             }
@@ -63,10 +59,7 @@ export const makeFlowCleanup = (adapter: ApplicationAdapter, mapping: Tables) =>
             if (total > limits.memberships - membershipsDeleted) {
               continue
             }
-            const deleted = yield* query.query(
-              `DELETE FROM ${jobs} WHERE id=$1 RETURNING id`,
-              [root.id]
-            )
+            const deleted = yield* query.query(`DELETE FROM ${jobs} WHERE id=$1 RETURNING id`, [root.id])
             if (deleted.length !== 1) {
               return yield* new JobStoreProtocolError({ reason: "invalid-artifact" })
             }

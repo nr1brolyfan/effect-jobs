@@ -7,11 +7,7 @@ import { Effect } from "effect"
 import type { InvoiceJobs } from "./Worker.mjs"
 
 const root = process.env.JOBS_QUALIFICATION_ROOT
-assert.equal(
-  process.env.ALCHEMY_TEST_DEV,
-  "true",
-  "refusing to initialize Alchemy outside local mode"
-)
+assert.equal(process.env.ALCHEMY_TEST_DEV, "true", "refusing to initialize Alchemy outside local mode")
 assert.equal(process.env.CI, "true")
 assert.equal(process.env.ALCHEMY_TELEMETRY_DISABLED, "1")
 assert.equal(root, process.cwd())
@@ -24,10 +20,7 @@ assert.equal(existsSync(".alchemy/local"), false)
 const Test = await import("@alchemy.run/test/Alchemy")
 assert.equal(Test.resolveDev({}), true)
 
-const [Alchemy, Cloudflare] = await Promise.all([
-  import("alchemy"),
-  import("@alchemy.run/cloudflare")
-])
+const [Alchemy, Cloudflare] = await Promise.all([import("alchemy"), import("@alchemy.run/cloudflare")])
 
 const providers = Cloudflare.providers()
 const state = Alchemy.localState()
@@ -179,18 +172,10 @@ test(
     assert.ok(receipt.ownership.leaseToken)
     assert.deepEqual(yield* request("GET", "/domain"), domain)
     assert.ok(
-      readdirSync(".alchemy/local", { recursive: true }).some((path) =>
-        path.toString().endsWith(".sqlite")
-      )
+      readdirSync(".alchemy/local", { recursive: true }).some((path) => path.toString().endsWith(".sqlite"))
     )
-    yield* Effect.logInfo(
-      "fresh storage, domain and Pending observed, one delivery and finalizedAttempts=1"
-    )
-    assert.notEqual(
-      process.env.JOBS_QUALIFICATION_FAIL,
-      "true",
-      "intentional failure after drain"
-    )
+    yield* Effect.logInfo("fresh storage, domain and Pending observed, one delivery and finalizedAttempts=1")
+    assert.notEqual(process.env.JOBS_QUALIFICATION_FAIL, "true", "intentional failure after drain")
   }),
   { timeout: 30_000 }
 )

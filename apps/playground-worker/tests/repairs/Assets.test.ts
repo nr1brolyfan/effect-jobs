@@ -4,8 +4,8 @@ import { createHash } from "node:crypto"
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
-import { test } from "vitest"
 import { Miniflare } from "miniflare"
+import { test } from "vitest"
 import { compactHeaderPolicies, stage } from "../../build/Assets.js"
 
 const policy = (route: string, value = "one") =>
@@ -23,17 +23,13 @@ test("compact equivalent HTML headers without losing prefix overrides", () => {
   ]) {
     assert.deepEqual(compactHeaderPolicies(new Set(rules)), rules)
   }
-  assert.deepEqual(
-    compactHeaderPolicies(new Set([policy("/docs*", "parent"), ...same])),
-    [policy("/docs*", "parent"), policy("/docs/a*")]
-  )
+  assert.deepEqual(compactHeaderPolicies(new Set([policy("/docs*", "parent"), ...same])), [
+    policy("/docs*", "parent"),
+    policy("/docs/a*")
+  ])
   const nested = [policy("/docs*"), policy("/docs/a*"), policy("/docs/a/index.html")]
   assert.deepEqual(compactHeaderPolicies(new Set(nested)), [nested[0]])
-  const conflict = [
-    policy("/docs*"),
-    policy("/docs/a*", "different"),
-    policy("/docs/a/b*")
-  ]
+  const conflict = [policy("/docs*"), policy("/docs/a*", "different"), policy("/docs/a/b*")]
   assert.deepEqual(compactHeaderPolicies(new Set(conflict)), conflict)
 })
 
@@ -61,10 +57,7 @@ test("genuinely nonredundant rules still fail the native 100-rule bound", async 
   const directory = await mkdtemp(resolve(tmpdir(), "asset-bound-"))
   try {
     await fixture(directory, 50)
-    await assert.rejects(
-      stage(directory, resolve(directory, "staged")),
-      /native 100-rule header bound/
-    )
+    await assert.rejects(stage(directory, resolve(directory, "staged")), /native 100-rule header bound/)
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
@@ -76,13 +69,7 @@ test("classify only exact root platform controls, retaining arbitrary real asset
     await fixture(directory, 1)
     const site = resolve(directory, "apps/website/dist/site")
     await mkdir(resolve(site, "nested"))
-    for (const path of [
-      "_headers",
-      "_redirects",
-      "_public",
-      "nested/_headers",
-      "status"
-    ]) {
+    for (const path of ["_headers", "_redirects", "_public", "nested/_headers", "status"]) {
       await writeFile(resolve(site, path), `source payload ${path}`)
     }
     const assets = resolve(directory, "staged")
@@ -91,14 +78,9 @@ test("classify only exact root platform controls, retaining arbitrary real asset
     for (const path of ["/_public", "/nested/_headers", "/status"]) {
       const entry = manifest.find((entry) => entry.path === path)!
       assert(entry, path)
-      assert.equal(
-        await readFile(resolve(assets, entry.file), "utf8"),
-        `source payload ${path.slice(1)}`
-      )
+      assert.equal(await readFile(resolve(assets, entry.file), "utf8"), `source payload ${path.slice(1)}`)
     }
-    assert(
-      !(await readFile(resolve(assets, "_headers"), "utf8")).includes("source payload")
-    )
+    assert(!(await readFile(resolve(assets, "_headers"), "utf8")).includes("source payload"))
     assert((await readFile(resolve(assets, "_redirects"), "utf8")).includes(" 200"))
   } finally {
     await rm(directory, { recursive: true, force: true })
@@ -117,8 +99,7 @@ const nativeAssets = (directory: string) =>
             modules: {
               "trap.js": {
                 type: "esm",
-                contents:
-                  'export default {fetch(){throw Error("Unexpected user Worker execution")}}'
+                contents: 'export default {fetch(){throw Error("Unexpected user Worker execution")}}'
               }
             }
           },
@@ -232,10 +213,7 @@ test("real staged public/canonical/alias/internal/dashboard bytes and full owned
         .split("\n")
         .every((line) => /^\S+ \/_pages\/[a-f0-9]{64}\/[a-f0-9]{64} 200$/.test(line))
     )
-    assert(
-      !headers.includes("\n/*s\n"),
-      "extensionless names must not replace JavaScript MIME"
-    )
+    assert(!headers.includes("\n/*s\n"), "extensionless names must not replace JavaScript MIME")
     assert(headers.split("\n").filter((line) => line.startsWith("/")).length <= 100)
     assert(headers.split("\n").every((line) => line.length <= 2000))
     native = nativeAssets(directory)
@@ -257,11 +235,7 @@ test("real staged public/canonical/alias/internal/dashboard bytes and full owned
         })
         assert.equal(response.status, 200, route)
         const bytes = new Uint8Array(await response.arrayBuffer())
-        assert.equal(
-          createHash("sha256").update(bytes).digest("hex"),
-          entry.sha256,
-          route
-        )
+        assert.equal(createHash("sha256").update(bytes).digest("hex"), entry.sha256, route)
         for (const [name, value] of Object.entries(entry.headers)) {
           assert.equal(response.headers.get(name), value, `${route} ${name}`)
         }
@@ -269,10 +243,7 @@ test("real staged public/canonical/alias/internal/dashboard bytes and full owned
     }
     const dashboard = manifest.find((entry) => entry.path === "/jobs")!
     const docs = manifest.find((entry) => entry.path === "/docs")!
-    assert.notEqual(
-      dashboard.headers["content-security-policy"],
-      docs.headers["content-security-policy"]
-    )
+    assert.notEqual(dashboard.headers["content-security-policy"], docs.headers["content-security-policy"])
   } finally {
     await native?.dispose()
     await rm(directory, { recursive: true, force: true })

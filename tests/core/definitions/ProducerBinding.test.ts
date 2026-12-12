@@ -1,36 +1,22 @@
-import * as JobApi from "../../../src/JobApi.js"
-import {
-  DateTime,
-  Duration,
-  Deferred,
-  Effect,
-  Fiber,
-  Layer,
-  Logger,
-  Schema
-} from "effect"
+import { DateTime, Duration, Deferred, Effect, Fiber, Layer, Logger, Schema } from "effect"
 import { describe, expect, it } from "vitest"
+import { withJoinedTransaction } from "../../../src/internal/JobTransaction.js"
 import * as Job from "../../../src/Job.js"
-import * as Producer from "../../../src/JobProducer.js"
-import * as Queue from "../../../src/JobQueue.js"
-import * as Group from "../../../src/JobGroup.js"
-import * as Worker from "../../../src/JobWorker.js"
-import * as Storage from "../../../src/JobStorage.js"
-import * as Policy from "../../../src/JobPolicy.js"
-import * as Payload from "../../../src/JobPayload.js"
+import * as JobApi from "../../../src/JobApi.js"
 import { EnqueueResult } from "../../../src/JobContract.js"
 import type { PreparedJob } from "../../../src/JobContract.js"
 import { JobEnqueue, JobPersistenceError } from "../../../src/JobEnqueue.js"
 import type { JobEnqueueService } from "../../../src/JobEnqueue.js"
+import * as Group from "../../../src/JobGroup.js"
 import { JobId } from "../../../src/JobId.js"
-import { withJoinedTransaction } from "../../../src/internal/JobTransaction.js"
+import * as Payload from "../../../src/JobPayload.js"
+import * as Policy from "../../../src/JobPolicy.js"
+import * as Producer from "../../../src/JobProducer.js"
+import * as Queue from "../../../src/JobQueue.js"
+import * as Storage from "../../../src/JobStorage.js"
 import type { JobsTransaction } from "../../../src/JobTransaction.js"
-import {
-  Document,
-  DocumentEncryption,
-  keys,
-  keysLayer
-} from "../codec/EncryptedFixture.js"
+import * as Worker from "../../../src/JobWorker.js"
+import { Document, DocumentEncryption, keys, keysLayer } from "../codec/EncryptedFixture.js"
 import { harness } from "../worker/Harness.js"
 
 const queue = Effect.runSync(Queue.make("billing"))
@@ -79,34 +65,25 @@ const produce = (
     : receipt[method](input).pipe(Effect.provideService(JobEnqueue, capture(prepared)))
 
 describe("contract-first producer binding", () => {
-  it.each(methods)(
-    "%s uses fixed routing and independent policy replacements",
-    async (method) => {
-      const prepared: PreparedJob[] = []
-      for (const policy of [
-        undefined,
-        { ...Policy.defaultPolicy, maxFinalizedAttempts: 7 }
-      ]) {
-        await Effect.runPromise(
-          produce(
-            method,
-            {
-              slot: "receipt",
-              operationId: "same",
-              payload: { invoiceId: "one" },
-              ...(policy === undefined ? {} : { policy })
-            },
-            prepared
-          )
+  it.each(methods)("%s uses fixed routing and independent policy replacements", async (method) => {
+    const prepared: PreparedJob[] = []
+    for (const policy of [undefined, { ...Policy.defaultPolicy, maxFinalizedAttempts: 7 }]) {
+      await Effect.runPromise(
+        produce(
+          method,
+          {
+            slot: "receipt",
+            operationId: "same",
+            payload: { invoiceId: "one" },
+            ...(policy === undefined ? {} : { policy })
+          },
+          prepared
         )
-      }
-      expect(prepared.map((value) => value.catalog.queue)).toEqual([
-        queue.name,
-        queue.name
-      ])
-      expect(prepared.map((value) => value.policy.maxFinalizedAttempts)).toEqual([3, 7])
+      )
     }
-  )
+    expect(prepared.map((value) => value.catalog.queue)).toEqual([queue.name, queue.name])
+    expect(prepared.map((value) => value.policy.maxFinalizedAttempts)).toEqual([3, 7])
+  })
 
   it.each(methods)(
     "%s rejects malformed overrides through the typed channel before insertion",
@@ -172,14 +149,8 @@ describe("contract-first producer binding", () => {
           payload: { invoiceId: "one" },
           availableAt: DateTime.makeUnsafe(1)
         })
-        expect(prepared.map((value) => value.catalog.queue)).toEqual([
-          queue.name,
-          other.name
-        ])
-        expect(prepared.map((value) => value.producer.slot)).toEqual([
-          "receipt",
-          "deferred"
-        ])
+        expect(prepared.map((value) => value.catalog.queue)).toEqual([queue.name, other.name])
+        expect(prepared.map((value) => value.producer.slot)).toEqual(["receipt", "deferred"])
         expect(prepared[0]!.encoded.semanticProjectionBytes).toEqual(
           prepared[1]!.encoded.semanticProjectionBytes
         )
@@ -271,9 +242,7 @@ describe("contract-first producer binding", () => {
       name: "billing.receipt",
       version: 1
     })
-    expect(prepared[0]!.policy.maxFinalizedAttempts).toBe(
-      Policy.defaultPolicy.maxFinalizedAttempts
-    )
+    expect(prepared[0]!.policy.maxFinalizedAttempts).toBe(Policy.defaultPolicy.maxFinalizedAttempts)
     expect(Object.isFrozen(contract)).toBe(false)
     expect(Object.isFrozen(configured)).toBe(false)
   })
@@ -335,9 +304,7 @@ describe("contract-first producer binding", () => {
       })
     )
     const producer = Effect.runSync(
-      Producer.make("billing.private").pipe(
-        Producer.withSlot("receipt", { ...job, payload }, { queue })
-      )
+      Producer.make("billing.private").pipe(Producer.withSlot("receipt", { ...job, payload }, { queue }))
     )
     const input = {
       slot: "receipt",
@@ -376,11 +343,7 @@ describe("contract-first producer binding", () => {
     const absent = await Effect.runPromise(
       producer
         .enqueue(input)
-        .pipe(
-          Effect.provideService(JobEnqueue, missing),
-          Effect.provide(keysLayer(keys())),
-          Effect.result
-        )
+        .pipe(Effect.provideService(JobEnqueue, missing), Effect.provide(keysLayer(keys())), Effect.result)
     )
     expect(absent).toMatchObject({
       _tag: "Failure",
@@ -397,9 +360,7 @@ describe("contract-first producer binding", () => {
       )
     )
     const closed = await Effect.runPromise(
-      producer
-        .enqueueInTransaction(escaped!, input)
-        .pipe(Effect.provide(keysLayer(keys())), Effect.result)
+      producer.enqueueInTransaction(escaped!, input).pipe(Effect.provide(keysLayer(keys())), Effect.result)
     )
     expect(closed).toMatchObject({
       _tag: "Failure",
@@ -466,17 +427,12 @@ describe("contract-first producer binding", () => {
         expect(prepared[0]!.availableAt).toBe(1)
         expect(prepared[0]!.catalog.queue).toBe("billing-priority")
         expect(prepared[0]!.policy.maxFinalizedAttempts).toBe(7)
-        expect(prepared[0]!.policy.retrySchedule).toEqual(
-          Policy.defaultPolicy.retrySchedule
-        )
+        expect(prepared[0]!.policy.retrySchedule).toEqual(Policy.defaultPolicy.retrySchedule)
         expect(Object.isFrozen(prepared[0]!.policy)).toBe(true)
         expect(Object.isFrozen(prepared[0]!.policy.retrySchedule)).toBe(true)
         expect(Object.isFrozen(configured)).toBe(false)
         expect(Object.isFrozen(configured.retrySchedule)).toBe(false)
-      }).pipe(
-        Effect.provideService(JobEnqueue, capture(prepared)),
-        Effect.provide(keysLayer(keys()))
-      )
+      }).pipe(Effect.provideService(JobEnqueue, capture(prepared)), Effect.provide(keysLayer(keys())))
     )
   })
 })

@@ -1,9 +1,9 @@
 import { Effect, Layer, Schema } from "effect"
-import { expect, it } from "vitest"
-import * as Codec from "effect-jobs/JobPayloadCodec"
-import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import { EnqueueResult } from "effect-jobs/JobContract"
+import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import { JobId } from "effect-jobs/JobId"
+import * as Codec from "effect-jobs/JobPayloadCodec"
+import { expect, it } from "vitest"
 import {
   ReportDefinitions,
   reportDefinitions,
@@ -61,10 +61,7 @@ it("shares one initialized report graph across handler installation and repeated
       const handlers = yield* definitions.GenerateJobs.handlers
       const handler = handlers.report
       expect(handler).toBeDefined()
-      const encoded = yield* Codec.encodeJobPayload(
-        definitions.GenerateReport.payload,
-        payload
-      )
+      const encoded = yield* Codec.encodeJobPayload(definitions.GenerateReport.payload, payload)
       yield* handler!(encoded, {
         jobId: Schema.decodeSync(JobId)("report-job"),
         catalog: {
@@ -92,12 +89,8 @@ it("shares one initialized report graph across handler installation and repeated
         name: definitions.GenerateReport.name,
         version: definitions.GenerateReport.version
       })
-      expect(definitions.RequestReport.slots.generate.job).toEqual(
-        definitions.GenerateReport
-      )
-      expect(definitions.GeneratedReport.slots.deliver.job).toEqual(
-        definitions.DeliverReport
-      )
+      expect(definitions.RequestReport.slots.generate.job).toEqual(definitions.GenerateReport)
+      expect(definitions.GeneratedReport.slots.deliver.job).toEqual(definitions.DeliverReport)
     }).pipe(
       Effect.provide(graph),
       Effect.provideService(

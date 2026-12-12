@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
 import { mkdir, writeFile } from "node:fs/promises"
-import { promisify } from "node:util"
 import { resolve } from "node:path"
+import { promisify } from "node:util"
 
 interface ChildFailure extends Error {
   readonly code?: number | string | null

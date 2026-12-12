@@ -1,17 +1,15 @@
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { resolve, extname } from "node:path"
+import { createServer } from "node:http"
 import { createRequire } from "node:module"
+import { resolve, extname } from "node:path"
 
 const require = createRequire(resolve("apps/website/package.json"))
 const { chromium, expect } = require("@playwright/test")
 const output = resolve("apps/website/dist/site")
 const evidence = resolve(".toolchain/walkthrough-final/controls-refinement/controls")
 await mkdir(evidence, { recursive: true })
-const policy = (await readFile(resolve(output, "_headers"), "utf8")).match(
-  /Content-Security-Policy: (.*)/
-)[1]
+const policy = (await readFile(resolve(output, "_headers"), "utf8")).match(/Content-Security-Policy: (.*)/)[1]
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url, "http://localhost").pathname
@@ -92,8 +90,7 @@ try {
     const worker = page.locator("#handler")
     const txStage = (phase) => tx.locator(`.stage-button[data-stage="${phase}"]`)
     const workStage = (phase) => worker.locator(`.stage-button[data-stage="${phase}"]`)
-    const remaining = (scene) =>
-      scene.evaluate((node) => Number(node.dataset.remainingMs))
+    const remaining = (scene) => scene.evaluate((node) => Number(node.dataset.remainingMs))
     const ratio = (scene) =>
       scene
         .locator(".stage-button[aria-current] .stage-progress")
@@ -116,21 +113,13 @@ try {
     assert(
       await page
         .locator(".code-panel .line")
-        .evaluateAll((nodes) =>
-          nodes.every((node) => getComputedStyle(node).opacity === "1")
-        )
+        .evaluateAll((nodes) => nodes.every((node) => getComputedStyle(node).opacity === "1"))
     )
     await assertCleanCode()
     await expect(page.locator("#shared .file-label")).toHaveText("shared/jobs/orders.ts")
-    await expect(page.locator("#shared .scene-pair > .code-panel pre")).toContainText(
-      "ConfirmationJobGroup"
-    )
-    await expect(page.locator("#shared .scene-pair > .code-panel pre")).toContainText(
-      "OrdersJobApi"
-    )
-    await expect(
-      page.locator("#shared .stage-button, #shared [data-code-seek]")
-    ).toHaveCount(0)
+    await expect(page.locator("#shared .scene-pair > .code-panel pre")).toContainText("ConfirmationJobGroup")
+    await expect(page.locator("#shared .scene-pair > .code-panel pre")).toContainText("OrdersJobApi")
+    await expect(page.locator("#shared .stage-button, #shared [data-code-seek]")).toHaveCount(0)
     await shot(page, width, "full")
     await page.clock.install()
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)))
@@ -155,21 +144,14 @@ try {
     await txStage(2).click()
     await expect(tx).toHaveAttribute("data-phase", "2")
     await expect(txStage(2)).toHaveAttribute("aria-current", "step")
-    await expect(tx.locator(".transaction-playback")).toHaveAttribute(
-      "aria-label",
-      "Play commit animation"
-    )
+    await expect(tx.locator(".transaction-playback")).toHaveAttribute("aria-label", "Play commit animation")
     assert.equal(await remaining(tx), 2200)
     assert.equal(await ratio(tx), 1)
     await page.clock.runFor(5000)
     await expect(tx).toHaveAttribute("data-phase", "2")
     await expect(workStage(3)).toBeDisabled()
-    await expect(
-      worker.locator(".stage-track:visible, .stage-button[aria-current]")
-    ).toHaveCount(0)
-    await expect(worker.locator('[aria-live="polite"]')).toHaveText(
-      "Waiting for a committed job"
-    )
+    await expect(worker.locator(".stage-track:visible, .stage-button[aria-current]")).toHaveCount(0)
+    await expect(worker.locator('[aria-live="polite"]')).toHaveText("Waiting for a committed job")
     await expect(worker.locator(".received-job")).toBeHidden()
     const insert = tx.getByRole("button", { name: "Inspect: Insert order", exact: true })
     await insert.focus()
@@ -182,9 +164,7 @@ try {
       nodes.map((node) => ({
         opacity: Number(getComputedStyle(node).opacity),
         active: node.dataset.active === "true",
-        colors: [...node.querySelectorAll("span[style]")].map(
-          (token) => getComputedStyle(token).color
-        )
+        colors: [...node.querySelectorAll("span[style]")].map((token) => getComputedStyle(token).color)
       }))
     )
     assert.equal(emphasis[3].opacity, 1)
@@ -289,9 +269,7 @@ try {
     await page.clock.runFor(4000)
     await expect(worker).toHaveAttribute("data-phase", "3")
     assert.notEqual(
-      await worker
-        .locator(".adapter-box")
-        .evaluate((node) => getComputedStyle(node).borderTopColor),
+      await worker.locator(".adapter-box").evaluate((node) => getComputedStyle(node).borderTopColor),
       "rgb(181, 164, 209)"
     )
     const send = worker.getByRole("button", { name: "Inspect: Call email adapter" })
@@ -312,18 +290,12 @@ try {
     await page.clock.runFor(5000)
     await expect(worker).toHaveAttribute("data-phase", "1")
     assert.equal(await remaining(worker), 1800)
-    assert.equal(
-      await worker.locator(".travel-row").evaluate((node) => node.getAnimations().length),
-      1
-    )
+    assert.equal(await worker.locator(".travel-row").evaluate((node) => node.getAnimations().length), 1)
     assert.equal(await page.locator(".worker-playback").count(), 1)
     await txStage(0).click()
     await expect(main).toHaveAttribute("data-result", "pending")
     await expect(worker.locator(".received-job")).toBeHidden()
-    assert.equal(
-      await worker.locator(".travel-row").evaluate((node) => node.getAnimations().length),
-      0
-    )
+    assert.equal(await worker.locator(".travel-row").evaluate((node) => node.getAnimations().length), 0)
     await worker
       .getByRole("button", {
         name: "Inspect: Run confirmation handler",
@@ -359,19 +331,12 @@ try {
     assert(
       await page
         .locator(".stage-strip, pre")
-        .evaluateAll((nodes) =>
-          nodes.every((node) => node.scrollWidth <= node.clientWidth + 1)
-        )
+        .evaluateAll((nodes) => nodes.every((node) => node.scrollWidth <= node.clientWidth + 1))
     )
-    await tx
-      .locator("astro-island")
-      .evaluate((node) => node.dispatchEvent(new Event("astro:unmount")))
+    await tx.locator("astro-island").evaluate((node) => node.dispatchEvent(new Event("astro:unmount")))
     await expect(page.locator(".stage-button, [data-code-seek]")).toHaveCount(0)
     assert.equal(await page.evaluate(() => window.pendingClockFrames.size), 0)
-    assert.equal(
-      await worker.locator(".travel-row").evaluate((node) => node.getAnimations().length),
-      0
-    )
+    assert.equal(await worker.locator(".travel-row").evaluate((node) => node.getAnimations().length), 0)
     await expect(main).toHaveAttribute("data-result", "saved")
     result.violations.push(...(await page.evaluate(() => window.cspViolations)))
     result.checks.push({
@@ -434,16 +399,12 @@ try {
     })
     const page = await context.newPage()
     await page.goto(origin)
-    await expect(
-      page.locator(".stage-button, [data-code-seek], .playback:visible")
-    ).toHaveCount(0)
+    await expect(page.locator(".stage-button, [data-code-seek], .playback:visible")).toHaveCount(0)
     await expect(page.locator("#rows tbody tr:visible")).toHaveCount(2)
     assert(
       await page
         .locator(".code-panel .line")
-        .evaluateAll((nodes) =>
-          nodes.every((node) => getComputedStyle(node).opacity === "1")
-        )
+        .evaluateAll((nodes) => nodes.every((node) => getComputedStyle(node).opacity === "1"))
     )
     await context.close()
   }
@@ -458,10 +419,7 @@ try {
   await browser?.close()
   await new Promise((done) => server.close(done))
   result.serverStopped = !server.listening
-  await writeFile(
-    resolve(evidence, "controls.json"),
-    JSON.stringify(result, null, 2) + "\n"
-  )
+  await writeFile(resolve(evidence, "controls.json"), JSON.stringify(result, null, 2) + "\n")
 }
 console.log(
   "PASS: stage/code seeking, shared real clock/countdown/geometry, remaining-time pause/resume, causality/gating, rapid seeks, keyboard/selectable syntax, 1440/390/320, reduced-motion/noJS, emitted CSP and cleanup."

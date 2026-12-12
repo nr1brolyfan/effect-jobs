@@ -1,14 +1,14 @@
-// @effect-diagnostics unstableApiUsage:off
-import { Cause, Effect, Schema } from "effect"
 import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import type { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+// @effect-diagnostics unstableApiUsage:off
+import { Cause, Effect, Schema } from "effect"
+import * as HttpBody from "effect/http/HttpBody"
 import * as HttpRequest from "effect/http/HttpServerRequest"
 import * as HttpResponse from "effect/http/HttpServerResponse"
-import * as HttpBody from "effect/http/HttpBody"
-import type { LiveNamespace } from "./PostCommit.js"
-import { objectName } from "./PostCommit.js"
 import * as OriginPolicy from "../../OriginPolicy.js"
 import { reportFailure, reportInterrupted } from "../HttpDiagnostics.js"
+import type { LiveNamespace } from "./PostCommit.js"
+import { objectName } from "./PostCommit.js"
 
 export type UpgradeNamespace = LiveNamespace
 
@@ -29,9 +29,7 @@ export const upgrade = (
 ) => {
   // Legacy string callers remain hosted-only; preview must supply its policy.
   const policy =
-    typeof origin === "string"
-      ? OriginPolicy.make({ configuredOrigin: origin, localPreview: false })
-      : origin
+    typeof origin === "string" ? OriginPolicy.make({ configuredOrigin: origin, localPreview: false }) : origin
   if (
     request.url.length > 4096 ||
     request.method !== "GET" ||
@@ -49,9 +47,7 @@ export const upgrade = (
         onExcessProperty: "error"
       })
       stage = "construct"
-      const forward = namespace
-        .getByName(objectName(view.ref))
-        .fetch(HttpRequest.fromWeb(request))
+      const forward = namespace.getByName(objectName(view.ref)).fetch(HttpRequest.fromWeb(request))
       stage = "forward"
       return HttpResponse.toWeb(yield* forward)
     }).pipe(

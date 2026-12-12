@@ -3,8 +3,8 @@ import type { HandlerInput, JobPayloadCodecError } from "../../JobContract.js"
 import type { JobFailure } from "../../JobFailure.js"
 import type { ChildDefinitions, FlowDefinition, Results } from "../../JobFlow.js"
 import { JobAddress, QueueName } from "../../JobIdentity.js"
-import type { JobQueue } from "../../JobQueue.js"
 import { decodeJobPayload } from "../../JobPayloadCodec.js"
+import type { JobQueue } from "../../JobQueue.js"
 import { addressKey, type FlowHandler, type JobHandler } from "../worker/Handler.js"
 import { makePlan, type PlanBuilder, type PlanGroup } from "./Plan.js"
 import { bindResults, encodeResult, type FlowResultReadError } from "./Results.js"
@@ -15,9 +15,7 @@ type ChildResultSchema<Child> = Child extends {
   ? S
   : never
 // An optional declaration can still encode a result at runtime when the schema is present.
-type ChildValue<C extends ChildDefinitions, K extends keyof C> = [
-  ChildResultSchema<C[K]>
-] extends [never]
+type ChildValue<C extends ChildDefinitions, K extends keyof C> = [ChildResultSchema<C[K]>] extends [never]
   ? void
   : ChildResultSchema<C[K]>["Type"]
 type ResultSchema<C extends ChildDefinitions> = ChildResultSchema<C[keyof C]>
@@ -29,11 +27,7 @@ type ChildCallbacks<C extends ChildDefinitions> = {
   ) => Effect.Effect<ChildValue<C, K>, JobFailure, unknown>
 }
 type ChildServices<H> = {
-  [K in keyof H]: H[K] extends (
-    ...args: never[]
-  ) => Effect.Effect<infer _A, infer _E, infer R>
-    ? R
-    : never
+  [K in keyof H]: H[K] extends (...args: never[]) => Effect.Effect<infer _A, infer _E, infer R> ? R : never
 }[keyof H]
 
 export interface HandlerCallbacks<
@@ -74,8 +68,7 @@ const installations = new WeakMap<
     readonly handlers: ReadonlyArray<JobHandler | FlowHandler>
   }
 >()
-export const installedHandlers = (installed: InstalledHandlers) =>
-  installations.get(installed)
+export const installedHandlers = (installed: InstalledHandlers) => installations.get(installed)
 
 export const install = <
   S extends Schema.Top,
@@ -115,9 +108,7 @@ export const install = <
     if (
       Object.keys(callbacks.children).length !== aliases.length ||
       !aliases.every(
-        (alias) =>
-          Object.hasOwn(callbacks.children, alias) &&
-          typeof callbacks.children[alias] === "function"
+        (alias) => Object.hasOwn(callbacks.children, alias) && typeof callbacks.children[alias] === "function"
       )
     ) {
       return yield* new InvalidFlowHandlers({ reason: "invalid-handlers" })
@@ -150,10 +141,7 @@ export const install = <
         captured(
           decodeJobPayload(flow.input, bytes).pipe(
             Effect.flatMap((payload) =>
-              collect(
-                { payload, context: metadata },
-                bindResults<C>(flow.children, reader)
-              )
+              collect({ payload, context: metadata }, bindResults<C>(flow.children, reader))
             )
           )
         )
@@ -166,8 +154,7 @@ export const install = <
         readonly schema: Schema.Top
       }
     >()
-    const childRoutes: Array<{ readonly alias: string; readonly handler: JobHandler }> =
-      []
+    const childRoutes: Array<{ readonly alias: string; readonly handler: JobHandler }> = []
     for (const alias of aliases) {
       const binding = flow.children[alias]!
       const callback = callbacks.children[alias]!
@@ -220,10 +207,7 @@ export const install = <
         parent: parent.catalog,
         root: Object.freeze(parent),
         children: Object.freeze(childRoutes),
-        handlers: Object.freeze([
-          parent,
-          ...Array.from(children.values(), (slot) => slot.handler)
-        ])
+        handlers: Object.freeze([parent, ...Array.from(children.values(), (slot) => slot.handler)])
       })
     )
     return installed

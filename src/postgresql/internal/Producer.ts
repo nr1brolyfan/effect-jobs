@@ -1,18 +1,14 @@
 import { Cause, Effect, Schema } from "effect"
-import {
-  EnqueueResult,
-  JobIntegrityConflict,
-  JobPolicyIncompatible
-} from "../../JobContract.js"
+import { EnqueueResult, JobIntegrityConflict, JobPolicyIncompatible } from "../../JobContract.js"
 import type { PreparedJob } from "../../JobContract.js"
 import type { JobId } from "../../JobId.js"
 import { JobId as JobIdSchema } from "../../JobId.js"
-import type { TransactionQuery } from "../PostgreSqlTransaction.js"
 import { JobOperatorRejected, type JobLineage } from "../../JobOperators.js"
-import { JobStoreProtocolError } from "../../JobStore.js"
-import { dbTime, lineage as readLineage } from "./Rows.js"
-import { PostgreSqlFailure } from "../PostgreSqlTransaction.js"
 import { maximumMillis, PersistedJobPolicy } from "../../JobPolicy.js"
+import { JobStoreProtocolError } from "../../JobStore.js"
+import type { TransactionQuery } from "../PostgreSqlTransaction.js"
+import { PostgreSqlFailure } from "../PostgreSqlTransaction.js"
+import { dbTime, lineage as readLineage } from "./Rows.js"
 
 /** READ COMMITTED is required: the post-conflict statement sees the committed winner. */
 export const insertOrCompare = (
@@ -73,13 +69,11 @@ export const insertOrCompareAt = (
     const { catalog, producer, encoded } = prepared
     const admissible =
       prepared.policy.leaseDurationMillis - prepared.policy.attemptTimeoutMillis >=
-        operationResponseBudgetMillis &&
-      prepared.policy.leaseDurationMillis <= maximumMillis - now
-    const id =
-      generatedId ?? (yield* Effect.sync(() => globalThis.crypto.randomUUID() as JobId))
-    const persistedPolicy = yield* Schema.encodeEffect(PersistedJobPolicy)(
-      prepared.policy
-    ).pipe(Effect.mapError(() => new JobPolicyIncompatible()))
+        operationResponseBudgetMillis && prepared.policy.leaseDurationMillis <= maximumMillis - now
+    const id = generatedId ?? (yield* Effect.sync(() => globalThis.crypto.randomUUID() as JobId))
+    const persistedPolicy = yield* Schema.encodeEffect(PersistedJobPolicy)(prepared.policy).pipe(
+      Effect.mapError(() => new JobPolicyIncompatible())
+    )
     const rows = yield* query.query(
       `INSERT INTO ${jobs} (id,operation,operation_id,slot,queue,kind,version,policy,initial_available_at,state,available_at,updated_at,original_source_job_id,source_job_id,redrive_kind,created_at${mixedRoute === undefined ? "" : ",mixed_route_key"})
       SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,'Pending',$10,$11,$12,$13,$14,$11${mixedRoute === undefined ? "" : ",$16::jsonb"} WHERE $15::boolean

@@ -1,21 +1,19 @@
-import * as JobApi from "../../src/JobApi.js"
 import { Duration, Context, Effect, Layer, Schema } from "effect"
 import * as Job from "../../src/Job.js"
-import * as Queue from "../../src/JobQueue.js"
+import * as JobApi from "../../src/JobApi.js"
 import * as Group from "../../src/JobGroup.js"
-import * as Worker from "../../src/JobWorker.js"
-import * as Storage from "../../src/JobStorage.js"
 import * as Polling from "../../src/JobPolling.js"
+import * as Queue from "../../src/JobQueue.js"
+import * as Storage from "../../src/JobStorage.js"
 import type { JobStoreService } from "../../src/JobStore.js"
+import * as Worker from "../../src/JobWorker.js"
 
-class Provider extends Context.Service<
-  Provider,
-  { readonly read: Effect.Effect<void> }
->()("types/worker/provider") {}
-class HandlerDependency extends Context.Service<
-  HandlerDependency,
-  { readonly send: Effect.Effect<void> }
->()("types/worker/handler") {}
+class Provider extends Context.Service<Provider, { readonly read: Effect.Effect<void> }>()(
+  "types/worker/provider"
+) {}
+class HandlerDependency extends Context.Service<HandlerDependency, { readonly send: Effect.Effect<void> }>()(
+  "types/worker/handler"
+) {}
 declare const store: JobStoreService<string, Provider>
 const queue = Effect.runSync(Queue.make("types"))
 const definition = Effect.runSync(

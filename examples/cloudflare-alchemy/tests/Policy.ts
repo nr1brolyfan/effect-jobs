@@ -1,11 +1,9 @@
 // @effect-diagnostics unstableApiUsage:off
 import assert from "node:assert/strict"
 import { Cause, Effect, Exit, Layer, Logger, References, Schema } from "effect"
-import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { JobId } from "effect-jobs/JobId"
 import { encodeJobPayload } from "effect-jobs/JobPayloadCodec"
-import { nextDelay, repairMillis } from "../src/Wake.js"
-import { handleIssue } from "../src/Issue.js"
+import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import {
   admitDevelopment,
   decodeRequest,
@@ -15,6 +13,8 @@ import {
   Handlers,
   InvoiceDelivery
 } from "../src/Domain.js"
+import { handleIssue } from "../src/Issue.js"
+import { nextDelay, repairMillis } from "../src/Wake.js"
 const idle = { _tag: "Idle", claimed: 0, recovered: 0 } as const
 const empty = {
   observedAt: 500000,
@@ -24,10 +24,7 @@ const empty = {
 }
 assert.equal(nextDelay(idle, empty), repairMillis)
 assert.equal(nextDelay(idle, { ...empty, saturated: true }), 5000)
-assert.equal(
-  nextDelay(idle, { ...empty, saturated: true, nextAvailableAt: 502000 }),
-  2000
-)
+assert.equal(nextDelay(idle, { ...empty, saturated: true, nextAvailableAt: 502000 }), 2000)
 assert.equal(nextDelay(idle, { ...empty, saturated: true, nextRecoveryAt: 503000 }), 3000)
 assert.equal(nextDelay(idle, { ...empty, nextAvailableAt: 499999 }), 1000)
 assert.equal(nextDelay(idle, { ...empty, nextRecoveryAt: 505000 }), 5000)
@@ -40,10 +37,7 @@ assert.equal(
   ),
   repairMillis
 )
-assert.equal(
-  await Effect.runPromise(admitDevelopment("Bearer development-alice")),
-  "tenant-a"
-)
+assert.equal(await Effect.runPromise(admitDevelopment("Bearer development-alice")), "tenant-a")
 assert(
   Exit.isFailure(
     await Effect.runPromiseExit(
@@ -262,10 +256,7 @@ for (const test of [
   if (Exit.isSuccess(result)) {
     const response = HttpServerResponse.toWeb(result.value)
     assert.equal(response.status, test.status)
-    assert.equal(
-      await response.text(),
-      test.status === 200 ? JSON.stringify({ jobId: privateDetail }) : ""
-    )
+    assert.equal(await response.text(), test.status === 200 ? JSON.stringify({ jobId: privateDetail }) : "")
   } else {
     assert.equal(test.status, "no-response")
     const [reason] = result.cause.reasons
@@ -278,6 +269,4 @@ for (const test of [
     )
   }
 }
-console.log(
-  "billing HTTP completion, commit knowledge, degraded wake and diagnostic redaction PASS"
-)
+console.log("billing HTTP completion, commit knowledge, degraded wake and diagnostic redaction PASS")

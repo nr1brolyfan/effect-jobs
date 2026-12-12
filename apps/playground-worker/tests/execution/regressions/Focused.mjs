@@ -1,15 +1,15 @@
 import assert from "node:assert/strict"
 import { Cause, Context, Effect, Exit, Semaphore, Layer } from "effect"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import * as Documents from "../../../src/scenarios/PrivateDocument.js"
 import { SqlClient } from "effect/sql/SqlClient"
 import { SqlError, ConnectionError } from "effect/sql/SqlError"
-import * as Executor from "../../../src/execution/Executor.js"
-import * as Authority from "../../../src/persistence/authority/PostgreSqlAuthority.js"
-import { WakeAlarm } from "../../../src/cloudflare/WakeCycle.js"
+import { WorkerCapability } from "../../../../../src/internal/worker/Capability.js"
 import { JobWorker } from "../../../../../src/JobWorker.js"
 import { JobWorkerUnavailable } from "../../../../../src/JobWorker.js"
-import { WorkerCapability } from "../../../../../src/internal/worker/Capability.js"
+import { WakeAlarm } from "../../../src/cloudflare/WakeCycle.js"
+import * as Executor from "../../../src/execution/Executor.js"
+import * as Authority from "../../../src/persistence/authority/PostgreSqlAuthority.js"
+import * as Documents from "../../../src/scenarios/PrivateDocument.js"
 const checks = []
 const queryRow = {
   now: "100000",
@@ -19,8 +19,7 @@ const queryRow = {
   generate: null
 }
 const sql = {
-  unsafe: (text) =>
-    Effect.succeed(text.startsWith("WITH t AS MATERIALIZED") ? [queryRow] : [])
+  unsafe: (text) => Effect.succeed(text.startsWith("WITH t AS MATERIALIZED") ? [queryRow] : [])
 }
 const base = (effect) =>
   effect.pipe(
@@ -34,9 +33,7 @@ for (const queue of Executor.queueNames) {
       Effect.provideService(SqlClient, {
         unsafe: (text) =>
           Effect.succeed(
-            text.startsWith("WITH t AS MATERIALIZED")
-              ? [{ ...queryRow, active_until: null }]
-              : []
+            text.startsWith("WITH t AS MATERIALIZED") ? [{ ...queryRow, active_until: null }] : []
           )
       }),
       Effect.provideService(Executor.ExecutionHints, {
@@ -92,18 +89,14 @@ for (const c of cases) {
     Executor.run("review", "playground-media").pipe(
       Effect.provideService(SqlClient, {
         unsafe: (text) =>
-          Effect.succeed(
-            text.startsWith("WITH t AS MATERIALIZED") ? [{ ...queryRow, due: c.due }] : []
-          )
+          Effect.succeed(text.startsWith("WITH t AS MATERIALIZED") ? [{ ...queryRow, due: c.due }] : [])
       }),
       Effect.provideService(Executor.ExecutionHints, { reconcile: Effect.void }),
       Effect.provideService(JobWorker, {
         [WorkerCapability]: {
           ...runtime,
           recover: () =>
-            c.phase === "recovery"
-              ? Effect.fail(new JobWorkerUnavailable())
-              : Effect.succeed(0),
+            c.phase === "recovery" ? Effect.fail(new JobWorkerUnavailable()) : Effect.succeed(0),
           claim: () => Effect.fail(new JobWorkerUnavailable())
         }
       }),
@@ -129,9 +122,7 @@ for (const c of cases) {
 // Authority must preserve a mixed SQL failure + defect rather than authorizing a single Unknown.
 const defect = new Error("synthetic defect")
 const mixed = Cause.fromReasons([
-  Cause.makeFailReason(
-    new SqlError({ reason: new ConnectionError({ cause: "synthetic SQL" }) })
-  ),
+  Cause.makeFailReason(new SqlError({ reason: new ConnectionError({ cause: "synthetic SQL" }) })),
   Cause.makeDieReason(defect)
 ])
 const transactionService = Context.Service("review/transaction")

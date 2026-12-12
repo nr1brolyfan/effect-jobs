@@ -1,5 +1,5 @@
-import { createRoot, type Root } from "react-dom/client"
 import { act, type ReactNode } from "react"
+import { createRoot, type Root } from "react-dom/client"
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 

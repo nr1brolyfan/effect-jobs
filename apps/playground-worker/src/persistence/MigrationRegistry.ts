@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto"
-import * as LegacyOperatorsV4 from "./LegacyOperatorsV4.js"
-import * as Repairs from "./commands/RepairSchema.js"
-import * as Operators from "./commands/OperatorSchema.js"
 import * as Jobs from "effect-jobs/PostgreSqlSchema"
-import * as LegacyJobsV1 from "./LegacyJobsV1.js"
+import * as Demo from "../demo/Schema.js"
 import * as LocalPrivate from "./authority/LocalPrivateSchema.js"
 import * as Authority from "./authority/Schema.js"
-import * as Demo from "../demo/Schema.js"
+import * as Operators from "./commands/OperatorSchema.js"
+import * as Repairs from "./commands/RepairSchema.js"
+import * as LegacyJobsV1 from "./LegacyJobsV1.js"
+import * as LegacyOperatorsV4 from "./LegacyOperatorsV4.js"
 
 // App-owned descriptors. Only explicit setup runs these; never event code.
 export interface MigrationDescriptor {
@@ -25,11 +25,8 @@ export const migrations = (schema: string): ReadonlyArray<MigrationDescriptor> =
     ALTER TABLE "${schema}"."associations"
       ADD CHECK (generation BETWEEN 1 AND 9007199254740991),
       ADD CHECK (jsonb_typeof(relations)='object');`
-  const operators =
-    LegacyOperatorsV4.operatorMigration(Jobs.tables({ schema })) +
-    Operators.proposal(schema)
-  const repairs =
-    Jobs.lineageMigration(Jobs.tables({ schema })) + Repairs.proposal(schema)
+  const operators = LegacyOperatorsV4.operatorMigration(Jobs.tables({ schema })) + Operators.proposal(schema)
+  const repairs = Jobs.lineageMigration(Jobs.tables({ schema })) + Repairs.proposal(schema)
   const creationTime = Jobs.creationTimeMigration(Jobs.tables({ schema }))
   return Object.freeze([
     {

@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
-import { Deferred, Effect } from "effect"
-import { TestClock } from "effect/testing"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { limits } from "@effect-jobs/playground-contracts/Sandbox"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { makeServer } from "./ReadsFixtures.js"
+import { Deferred, Effect } from "effect"
+import { TestClock } from "effect/testing"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Runtime from "../../../playground/src/features/jobs/Runtime.js"
 import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
+import { makeServer } from "./ReadsFixtures.js"
 
 const browser = () => {
   const document = Object.assign(new EventTarget(), { visibilityState: "visible" })
@@ -33,12 +33,7 @@ describe("mounted Effect Scope", () => {
         yield* TestClock.adjust(0)
         const observed: Array<unknown> = []
         const unsubscribe = runtime.registry.subscribe(runtime.stateAtom, (value) => {
-          observed.push([
-            value.loading,
-            value.resultsCurrent,
-            value.connection,
-            value.notice
-          ])
+          observed.push([value.loading, value.resultsCurrent, value.connection, value.notice])
         })
         const initialReadCount = server.requests.length
         yield* TestClock.adjust(999)
@@ -193,9 +188,7 @@ describe("mounted Effect Scope", () => {
       await vi.waitFor(() => expect(runtime.snapshot().stats?.total).toBe(66))
       expect(runtime.snapshot().page?.items[0]?.jobId).toBe("read-job--new")
       expect(runtime.snapshot().loading).toBe(false)
-      expect(sockets[0]!.send).toHaveBeenCalledWith(
-        JSON.stringify({ kind: "ack", sequence: 1 })
-      )
+      expect(sockets[0]!.send).toHaveBeenCalledWith(JSON.stringify({ kind: "ack", sequence: 1 }))
       const oldSocket = sockets[0]!
       oldSocket.onerror!()
       expect(runtime.snapshot().connection).toBe("reconnecting")
@@ -246,9 +239,7 @@ describe("mounted Effect Scope", () => {
       {
         ...server.client,
         describe: () =>
-          expired
-            ? Effect.fail(new PlaygroundError({ code: "sandbox-expired" }))
-            : Effect.succeed(sandbox),
+          expired ? Effect.fail(new PlaygroundError({ code: "sandbox-expired" })) : Effect.succeed(sandbox),
         list: (request) =>
           delayed
             ? Deferred.succeed(entered, undefined).pipe(

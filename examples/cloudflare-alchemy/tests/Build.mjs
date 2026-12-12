@@ -1,12 +1,12 @@
-// @effect-diagnostics unstableApiUsage:off
-// Test-only bundling provides the pinned Effect 4.1.0 Node platform services.
-import { build } from "esbuild"
-import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown"
-import { NodeServices } from "@effect/platform-node"
-import { Effect } from "effect"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, resolve } from "node:path"
+import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown"
+import { NodeServices } from "@effect/platform-node"
+import { Effect } from "effect"
+// @effect-diagnostics unstableApiUsage:off
+// Test-only bundling provides the pinned Effect 4.1.0 Node platform services.
+import { build } from "esbuild"
 const require = createRequire(import.meta.url)
 const cf = resolve(dirname(require.resolve("@alchemy.run/cloudflare")), "..")
 mkdirSync(".toolchain", { recursive: true })
@@ -27,10 +27,7 @@ const runtimeOptions = {
     "alchemy-test/AlarmCallback": resolve(cf, "src/Workers/AlarmCallback.ts"),
     "alchemy-test/WorkerBridge": resolve(cf, "src/Workers/WorkerBridge.ts"),
     "alchemy-test/DurableObjectBridge": resolve(cf, "src/Workers/DurableObjectBridge.ts"),
-    "alchemy-test/WorkerRuntimeContext": resolve(
-      cf,
-      "src/Workers/WorkerRuntimeContext.ts"
-    ),
+    "alchemy-test/WorkerRuntimeContext": resolve(cf, "src/Workers/WorkerRuntimeContext.ts"),
     "alchemy-test/DurableObjectState": resolve(cf, "src/Workers/DurableObjectState.ts")
   }
 }

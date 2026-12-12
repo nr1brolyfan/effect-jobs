@@ -14,11 +14,7 @@ description: Public TypeScript declarations for effect-jobs/JobStorage.
 Application-selected storage, independent of SQL peers and handler groups.
 
 ```ts title="Type declaration"
-declare const JobStorage_base: Context.ServiceClass<
-  JobStorage,
-  "effect-jobs/JobStorage",
-  JobStorageService
->
+declare const JobStorage_base: Context.ServiceClass<JobStorage, "effect-jobs/JobStorage", JobStorageService>
 
 export declare class JobStorage extends JobStorage_base {}
 ```
@@ -79,11 +75,7 @@ Provides captured storage; source requirements remain visible on the Layer.
 ```ts title="Type declaration"
 export declare const layer: <E, R>(
   options: Options<E, R>
-) => Layer.Layer<
-  JobStorage,
-  JobStorageConfigurationError,
-  Exclude<R, import("effect/Scope").Scope>
->
+) => Layer.Layer<JobStorage, JobStorageConfigurationError, Exclude<R, import("effect/Scope").Scope>>
 ```
 
 ## make

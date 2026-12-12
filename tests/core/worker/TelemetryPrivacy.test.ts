@@ -4,14 +4,14 @@ import { Effect, Exit, Layer, Logger, Schema, Tracer } from "effect"
 import { TestClock } from "effect/testing"
 import { it } from "vitest"
 import * as Codec from "../../../src/JobPayloadCodec.js"
-import * as Job from "../definitions/ProtocolJob.js"
 import * as Queue from "../../../src/JobQueue.js"
+import { FinalizationResult } from "../../../src/JobStore.js"
 import * as Consumer from "../definitions/ProtocolConsumer.js"
+import * as Job from "../definitions/ProtocolJob.js"
+import { layer as registryLayer } from "../definitions/ProtocolRegistry.js"
+import { harness, policy } from "./Harness.js"
 import * as Worker from "./ProtocolWorker.js"
 import { drain } from "./ProtocolWorker.js"
-import { layer as registryLayer } from "../definitions/ProtocolRegistry.js"
-import { FinalizationResult } from "../../../src/JobStore.js"
-import { harness, policy } from "./Harness.js"
 
 const queue = Effect.runSync(Queue.make("review-probe"))
 const job = Effect.runSync(
@@ -66,9 +66,7 @@ it("probe: successful claim does not expose durable secrets in span completion",
       }
       assert.deepEqual(span.status.exit, Exit.succeed(undefined))
       assert.equal(
-        inspect(span.status.exit, { depth: null }).includes(
-          test.calls.claims[0]!.leaseToken
-        ),
+        inspect(span.status.exit, { depth: null }).includes(test.calls.claims[0]!.leaseToken),
         false,
         "span completion exposes original leaseToken on a normal successful claim"
       )
@@ -144,9 +142,7 @@ for (const phase of ["finalize", "reconcileFinalization"] as const) {
           },
           { catalog: [job], operationResponseBudgetMillis: 100 }
         )
-        const result = yield* drain(consumer).pipe(
-          Effect.provideService(Worker.JobWorker, worker)
-        )
+        const result = yield* drain(consumer).pipe(Effect.provideService(Worker.JobWorker, worker))
         assert.equal(result._tag, "MoreWork")
         assert.equal(invoked, 1)
         assert.equal(defects, 1)
@@ -172,9 +168,7 @@ for (const phase of ["finalize", "reconcileFinalization"] as const) {
         }
         assert.ok(logs.some((log) => log.includes('"jobs.cause_kind":"defect"')))
       }).pipe(
-        Effect.provide(
-          Layer.mergeAll(registryLayer, TestClock.layer(), Logger.layer([logger]))
-        ),
+        Effect.provide(Layer.mergeAll(registryLayer, TestClock.layer(), Logger.layer([logger]))),
         Effect.provideService(Tracer.Tracer, tracer),
         Effect.scoped
       )
@@ -192,9 +186,7 @@ for (const count of [-1, 1.5, 2, NaN, Infinity]) {
           { ...test.store, recoverExpired: () => Effect.succeed(count) },
           { catalog: [job], operationResponseBudgetMillis: 100 }
         )
-        const result = yield* drain(consumer).pipe(
-          Effect.provideService(Worker.JobWorker, worker)
-        )
+        const result = yield* drain(consumer).pipe(Effect.provideService(Worker.JobWorker, worker))
         assert.deepEqual(result, {
           _tag: "Backoff",
           phase: "recovery",
@@ -203,9 +195,7 @@ for (const count of [-1, 1.5, 2, NaN, Infinity]) {
         })
         assert.equal(test.calls.claims.length, 0)
       }).pipe(
-        Effect.provide(
-          Layer.mergeAll(registryLayer, TestClock.layer(), Logger.layer([]))
-        ),
+        Effect.provide(Layer.mergeAll(registryLayer, TestClock.layer(), Logger.layer([]))),
         Effect.scoped
       )
     )

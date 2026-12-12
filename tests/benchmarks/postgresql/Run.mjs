@@ -1,5 +1,5 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
+import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -51,10 +51,8 @@ if (!options.run) {
       {
         mode: "plan only; --run creates a new disposable database",
         options,
-        retention:
-          "90% library default (90 days on this baseline), 10% explicit churn cohort",
-        database:
-          "new owned Docker container, random loopback port; no database URL option",
+        retention: "90% library default (90 days on this baseline), 10% explicit churn cohort",
+        database: "new owned Docker container, random loopback port; no database URL option",
         artifacts: "/tmp/opencode/effect-jobs-soak-<unique>/"
       },
       null,
@@ -90,10 +88,7 @@ if (!options.run) {
       stdio: ["ignore", "pipe", "pipe"]
     })
     const output = String(result.stdout ?? "") + String(result.stderr ?? "")
-    writeFileSync(
-      join(directory, `${label}.log`),
-      output.replaceAll(password, "[REDACTED]")
-    )
+    writeFileSync(join(directory, `${label}.log`), output.replaceAll(password, "[REDACTED]"))
     if (result.error) {
       throw result.error
     }
@@ -111,9 +106,7 @@ if (!options.run) {
     try {
       inspection = JSON.parse(docker("inspect", container ?? name))[0]
     } catch (error) {
-      if (
-        !(error.status === 1 && /No such (object|container)/.test(String(error.stderr)))
-      ) {
+      if (!(error.status === 1 && /No such (object|container)/.test(String(error.stderr)))) {
         throw new Error("Cannot establish cleanup ownership")
       }
     }
@@ -189,9 +182,7 @@ if (!options.run) {
       ].map((name) => [name, hash(join(root, `dist/${name}.js`))])
     )
     stage = "metadata-dependency-lock"
-    const dependencyLockSha256 = hash(
-      fileURLToPath(new URL("package-lock.json", import.meta.url))
-    )
+    const dependencyLockSha256 = hash(fileURLToPath(new URL("package-lock.json", import.meta.url)))
     stage = "metadata-write"
     writeFileSync(
       join(directory, "metadata.json"),
@@ -282,9 +273,7 @@ if (!options.run) {
         }
       }
       child.once("error", finish)
-      child.once("close", (code) =>
-        finish(code === 0 ? undefined : new Error("Incomplete workload"))
-      )
+      child.once("close", (code) => finish(code === 0 ? undefined : new Error("Incomplete workload")))
       if (interrupted) {
         child.kill("SIGTERM")
       }

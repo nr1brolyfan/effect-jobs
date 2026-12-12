@@ -1,11 +1,11 @@
 /** Statement-port controls; real SQL admission is covered by Jobs.test.ts. */
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { JobId } from "../../../src/JobId.js"
 import { EnqueueResult } from "../../../src/JobContract.js"
 import type { PreparedJob } from "../../../src/JobContract.js"
-import { defaultPolicy, maximumMillis } from "../../../src/JobPolicy.js"
+import { JobId } from "../../../src/JobId.js"
 import { encodeJobPayload } from "../../../src/JobPayloadCodec.js"
+import { defaultPolicy, maximumMillis } from "../../../src/JobPolicy.js"
 import { insertOrCompareAt } from "../../../src/postgresql/internal/Producer.js"
 import type { TransactionQuery } from "../../../src/postgresql/PostgreSqlTransaction.js"
 
@@ -47,14 +47,7 @@ describe("storage-owned production admission", () => {
           ...value,
           policy: { ...value.policy, leaseDurationMillis: maximumMillis }
         }
-        return yield* insertOrCompareAt(
-          query,
-          '"jobs"',
-          '"payloads"',
-          oversized,
-          1000,
-          100
-        )
+        return yield* insertOrCompareAt(query, '"jobs"', '"payloads"', oversized, 1000, 100)
       }).pipe(Effect.result)
     )
     expect(result).toMatchObject({
@@ -95,15 +88,7 @@ describe("storage-owned production admission", () => {
       const result = await Effect.runPromise(
         Effect.gen(function* () {
           const prepared = yield* prepare(reserve)
-          return yield* insertOrCompareAt(
-            query,
-            '"jobs"',
-            '"payloads"',
-            prepared,
-            1000,
-            100,
-            id
-          )
+          return yield* insertOrCompareAt(query, '"jobs"', '"payloads"', prepared, 1000, 100, id)
         }).pipe(Effect.result)
       )
       if (reserve < 100) {
@@ -149,9 +134,7 @@ describe("storage-owned production admission", () => {
                   kind: prepared.catalog.name,
                   version: 1,
                   format_version: 1,
-                  projection: conflict
-                    ? new Uint8Array([0])
-                    : prepared.encoded.semanticProjectionBytes,
+                  projection: conflict ? new Uint8Array([0]) : prepared.encoded.semanticProjectionBytes,
                   original_source_job_id: null,
                   source_job_id: null,
                   redrive_kind: null
@@ -159,23 +142,16 @@ describe("storage-owned production admission", () => {
               ]
             })
         }
+        expect(yield* insertOrCompareAt(query, '"jobs"', '"payloads"', prepared, 1000, 100)).toEqual(
+          EnqueueResult.AlreadyPresent({ jobId: id })
+        )
         expect(
-          yield* insertOrCompareAt(query, '"jobs"', '"payloads"', prepared, 1000, 100)
-        ).toEqual(EnqueueResult.AlreadyPresent({ jobId: id }))
-        expect(
-          statements.some(
-            (sql) => sql.startsWith('INSERT INTO "payloads"') || sql.startsWith("UPDATE")
-          )
+          statements.some((sql) => sql.startsWith('INSERT INTO "payloads"') || sql.startsWith("UPDATE"))
         ).toBe(false)
         conflict = true
-        const rejected = yield* insertOrCompareAt(
-          query,
-          '"jobs"',
-          '"payloads"',
-          prepared,
-          1000,
-          100
-        ).pipe(Effect.result)
+        const rejected = yield* insertOrCompareAt(query, '"jobs"', '"payloads"', prepared, 1000, 100).pipe(
+          Effect.result
+        )
         expect(rejected).toMatchObject({
           _tag: "Failure",
           failure: { _tag: "JobIntegrityConflict" }

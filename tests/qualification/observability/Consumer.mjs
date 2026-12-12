@@ -1,21 +1,17 @@
-import { Duration } from "effect"
-import * as BoundedSink from "./BoundedSink.mjs"
 // Synthetic application-owned consumer. No credentials, external endpoint or production storage.
 import assert from "node:assert/strict"
-import { createRequire } from "node:module"
-import { pathToFileURL } from "node:url"
-import { resolve } from "node:path"
 import { readFileSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import { Duration } from "effect"
+import * as BoundedSink from "./BoundedSink.mjs"
 
 const root = resolve(process.env.OBS_CONSUMER_ROOT ?? ".")
 const require = createRequire(resolve(root, "package.json"))
 const pkg = (name) => import(pathToFileURL(require.resolve(name)).href)
-const libraryRoot = process.env.OBS_PACKED
-  ? resolve(root, "node_modules/effect-jobs")
-  : root
-const libraryManifest = JSON.parse(
-  readFileSync(resolve(libraryRoot, "package.json"), "utf8")
-)
+const libraryRoot = process.env.OBS_PACKED ? resolve(root, "node_modules/effect-jobs") : root
+const libraryManifest = JSON.parse(readFileSync(resolve(libraryRoot, "package.json"), "utf8"))
 const libraryProvenance = {
   root: libraryRoot,
   mode: process.env.OBS_PACKED ? "packed" : process.env.OBS_SOURCE ? "source" : "built",
@@ -33,28 +29,26 @@ const library = (name) => {
   libraryProvenance.modules[name] = path
   return import(pathToFileURL(path).href)
 }
-const { Cause, Context, Effect, Exit, Layer, Logger, Metric, References, Schema } =
-  await pkg("effect")
+const { Cause, Context, Effect, Exit, Layer, Logger, Metric, References, Schema } = await pkg("effect")
 const { HttpClient } = await pkg("effect/http")
 const { OtlpExporter, OtlpLogger, OtlpMetrics, OtlpSerialization, OtlpTracer } =
   await pkg("effect/observability")
 const { makeWithTransaction } = await pkg("effect/sql/SqlClient")
 const { ConnectionError, SqlError } = await pkg("effect/sql/SqlError")
-const [Job, Queue, Producer, Enqueue, Policy, Group, Worker, Native, Storage, JobApi] =
-  await Promise.all(
-    [
-      "Job",
-      "JobQueue",
-      "JobProducer",
-      "JobEnqueue",
-      "JobPolicy",
-      "JobGroup",
-      "JobWorker",
-      "PostgreSqlNative",
-      "JobStorage",
-      "JobApi"
-    ].map(library)
-  )
+const [Job, Queue, Producer, Enqueue, Policy, Group, Worker, Native, Storage, JobApi] = await Promise.all(
+  [
+    "Job",
+    "JobQueue",
+    "JobProducer",
+    "JobEnqueue",
+    "JobPolicy",
+    "JobGroup",
+    "JobWorker",
+    "PostgreSqlNative",
+    "JobStorage",
+    "JobApi"
+  ].map(library)
+)
 const base = process.env.OBS_COLLECTOR_URL
 const metricBase = process.env.OBS_METRIC_URL
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/)
@@ -205,10 +199,7 @@ const program = Effect.gen(function* () {
         { queues: [{ queue }] }
       ).pipe(
         Effect.provide(
-          Layer.mergeAll(
-            Storage.layer({ store, operationResponseBudget: Duration.millis(100) }),
-            handlers
-          )
+          Layer.mergeAll(Storage.layer({ store, operationResponseBudget: Duration.millis(100) }), handlers)
         )
       )
       yield* Worker.drain(queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
@@ -277,10 +268,7 @@ const metrics = captures
     )
   )
 assert.ok(
-  metrics.some(
-    (metric) =>
-      metric.name === "effect_jobs_operation_duration_millis" && metric.unit === "ms"
-  )
+  metrics.some((metric) => metric.name === "effect_jobs_operation_duration_millis" && metric.unit === "ms")
 )
 writeFileSync(
   process.env.OBS_RECEIPT,

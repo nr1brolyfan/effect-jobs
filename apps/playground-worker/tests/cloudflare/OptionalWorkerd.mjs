@@ -17,9 +17,7 @@ try {
     pgClientConstructor: "function",
     nativeDrizzleFactory: "function"
   })
-  console.log(
-    "Local workerd optional pg/Drizzle imports PASS; database operations NotTested"
-  )
+  console.log("Local workerd optional pg/Drizzle imports PASS; database operations NotTested")
 } finally {
   await mf.dispose()
 }

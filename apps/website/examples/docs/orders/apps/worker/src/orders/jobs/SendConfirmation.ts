@@ -1,9 +1,9 @@
 import { Effect, Layer } from "effect"
-import * as Group from "effect-jobs/JobGroup"
 import { JobFailures } from "effect-jobs/JobFailure"
+import * as Group from "effect-jobs/JobGroup"
 import { OrderJobs } from "#orders/contracts/jobs"
-import { TransactionalEmails } from "#worker/orders/TransactionalEmails"
 import { EmailCodes } from "#worker/orders/jobs/EmailCodes"
+import { TransactionalEmails } from "#worker/orders/TransactionalEmails"
 
 // #region handler
 export const ConfirmationHandlerLayer = Layer.unwrap(
@@ -24,8 +24,7 @@ export const ConfirmationHandlerLayer = Layer.unwrap(
             .pipe(
               Effect.catchTags({
                 // Retry only when we know the provider didn't accept the message.
-                EmailBusy: () =>
-                  Effect.fail(JobFailures.Retry({ code: EmailCodes.busy })),
+                EmailBusy: () => Effect.fail(JobFailures.Retry({ code: EmailCodes.busy })),
                 EmailUncertain: () => Effect.fail(JobFailures.OutcomeUnknown())
               })
             )

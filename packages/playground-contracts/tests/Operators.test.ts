@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest"
 import { Schema } from "effect"
+import { describe, expect, it } from "vitest"
 import { JobOperatorCommand, commandIdentity } from "../src/Operators.js"
 
 const command = {
@@ -26,9 +26,7 @@ describe("private immutable operator command", () => {
   })
   it("binds every normalized command field regardless of object property order", () => {
     const identity = commandIdentity(decode(command))
-    expect(
-      commandIdentity(decode(Object.fromEntries(Object.entries(command).reverse())))
-    ).toBe(identity)
+    expect(commandIdentity(decode(Object.fromEntries(Object.entries(command).reverse())))).toBe(identity)
     for (const changed of [
       { jobId: "job-b" },
       { expectedState: "Isolated" },

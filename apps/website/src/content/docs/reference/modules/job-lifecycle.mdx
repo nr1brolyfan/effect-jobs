@@ -14,10 +14,7 @@ description: Public TypeScript declarations for effect-jobs/JobLifecycle.
 Adds positive bounded milliseconds without overflow/clamping. Adapters supply one DB-time snapshot for the entire atomic transition; reads no process clock.
 
 ```ts title="Type declaration"
-export declare const addTimestamp: (
-  dbNow: number,
-  millis: number
-) => Result.Result<number, JobLifecycleError>
+export declare const addTimestamp: (dbNow: number, millis: number) => Result.Result<number, JobLifecycleError>
 ```
 
 ## BatchLimit
@@ -74,14 +71,7 @@ export declare const cancel: (
             readonly millis: number
           }
     }
-    readonly state:
-      | "Active"
-      | "Cancelled"
-      | "Completed"
-      | "Dead"
-      | "Isolated"
-      | "Pending"
-      | "RetryScheduled"
+    readonly state: "Active" | "Cancelled" | "Completed" | "Dead" | "Isolated" | "Pending" | "RetryScheduled"
     readonly availableAt: number
     readonly updatedAt: number
     readonly createdAt?: number | null
@@ -91,8 +81,7 @@ export declare const cancel: (
     readonly leaseToken: string | null
     readonly leaseExpiresAt: number | null
     readonly completedAt: number | null
-    readonly lastFailureCode:
-      (string & import("effect/Brand").Brand<"effect-jobs/FailureCode">) | null
+    readonly lastFailureCode: (string & import("effect/Brand").Brand<"effect-jobs/FailureCode">) | null
   },
   JobLifecycleError
 >
@@ -158,11 +147,7 @@ export declare const finalize: (
 Checks exact Active job/token/version/expiry and leaseExpiresAt &gt; dbNow. A lease at the expiry millisecond is no longer owned.
 
 ```ts title="Type declaration"
-export declare const isOwned: (
-  row: JobSnapshot,
-  ownership: JobOwnership,
-  dbNow: number
-) => boolean
+export declare const isOwned: (row: JobSnapshot, ownership: JobOwnership, dbNow: number) => boolean
 ```
 
 ## JobFinalization
@@ -326,15 +311,7 @@ export declare const JobSnapshot: Schema.Struct<{
     >
   }>
   readonly state: Schema.Literals<
-    readonly [
-      "Pending",
-      "Active",
-      "RetryScheduled",
-      "Completed",
-      "Dead",
-      "Isolated",
-      "Cancelled"
-    ]
+    readonly ["Pending", "Active", "RetryScheduled", "Completed", "Dead", "Isolated", "Cancelled"]
   >
   readonly availableAt: Schema.Int
   readonly updatedAt: Schema.Int
@@ -347,9 +324,7 @@ export declare const JobSnapshot: Schema.Struct<{
   readonly leaseToken: Schema.NullOr<Schema.String>
   readonly leaseExpiresAt: Schema.NullOr<Schema.Int>
   readonly completedAt: Schema.NullOr<Schema.Int>
-  readonly lastFailureCode: Schema.NullOr<
-    Schema.brand<Schema.String, "effect-jobs/FailureCode">
-  >
+  readonly lastFailureCode: Schema.NullOr<Schema.brand<Schema.String, "effect-jobs/FailureCode">>
 }>
 ```
 
@@ -359,15 +334,7 @@ Durable states; OutcomeUnknown is an attempt outcome rather than a state.
 
 ```ts title="Type declaration"
 export declare const JobState: Schema.Literals<
-  readonly [
-    "Pending",
-    "Active",
-    "RetryScheduled",
-    "Completed",
-    "Dead",
-    "Isolated",
-    "Cancelled"
-  ]
+  readonly ["Pending", "Active", "RetryScheduled", "Completed", "Dead", "Isolated", "Cancelled"]
 >
 ```
 
@@ -392,9 +359,7 @@ export declare const nextFinalizationNumber: (row: JobSnapshot) => number
 Extracts fencing identity from an Active snapshot; otherwise returns ownership-lost.
 
 ```ts title="Type declaration"
-export declare const ownershipOf: (
-  row: JobSnapshot
-) => Result.Result<JobOwnership, JobLifecycleError>
+export declare const ownershipOf: (row: JobSnapshot) => Result.Result<JobOwnership, JobLifecycleError>
 ```
 
 ## recoverExpired
@@ -467,14 +432,7 @@ export declare const retryNow: (
             readonly millis: number
           }
     }
-    readonly state:
-      | "Active"
-      | "Cancelled"
-      | "Completed"
-      | "Dead"
-      | "Isolated"
-      | "Pending"
-      | "RetryScheduled"
+    readonly state: "Active" | "Cancelled" | "Completed" | "Dead" | "Isolated" | "Pending" | "RetryScheduled"
     readonly availableAt: number
     readonly updatedAt: number
     readonly createdAt?: number | null
@@ -484,8 +442,7 @@ export declare const retryNow: (
     readonly leaseToken: string | null
     readonly leaseExpiresAt: number | null
     readonly completedAt: number | null
-    readonly lastFailureCode:
-      (string & import("effect/Brand").Brand<"effect-jobs/FailureCode">) | null
+    readonly lastFailureCode: (string & import("effect/Brand").Brand<"effect-jobs/FailureCode">) | null
   },
   JobLifecycleError
 >
@@ -508,7 +465,5 @@ export declare const usableLease: (
 Validates complete lifecycle metadata and cross-field invariants, returning Result rather than raw Schema diagnostics; does not validate payload artifacts.
 
 ```ts title="Type declaration"
-export declare const validateSnapshot: (
-  row: unknown
-) => Result.Result<JobSnapshot, JobLifecycleError>
+export declare const validateSnapshot: (row: unknown) => Result.Result<JobSnapshot, JobLifecycleError>
 ```

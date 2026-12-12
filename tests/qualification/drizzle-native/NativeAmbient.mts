@@ -1,9 +1,12 @@
 /** Packed, source-current qualification of the public ambient producer. */
 // @effect-diagnostics unstableApiUsage:off
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto"
-import { Pool } from "pg"
+import { readFileSync, writeFileSync } from "node:fs"
+import * as Pg from "@effect/sql-pg/PgClient"
+import { EffectDrizzleQueryError } from "drizzle-orm/effect-core/errors"
+import * as Drizzle from "drizzle-orm/effect-postgres"
+import { pgSchema, text } from "drizzle-orm/pg-core"
 import {
   Duration,
   Cause,
@@ -16,27 +19,21 @@ import {
   Schema,
   SchemaGetter
 } from "effect"
-import * as Reactivity from "effect/reactivity/Reactivity"
-import * as Pg from "@effect/sql-pg/PgClient"
-import * as Drizzle from "drizzle-orm/effect-postgres"
-import { EffectDrizzleQueryError } from "drizzle-orm/effect-core/errors"
-import { pgSchema, text } from "drizzle-orm/pg-core"
-import { ConnectionError, SqlError } from "effect/sql/SqlError"
-import { readQualificationResource } from "../Resource.mjs"
-import * as Jobs from "effect-jobs/PostgreSqlJobs"
-import * as Native from "effect-jobs/PostgreSqlNative"
-import { sanitizeControls } from "./NativeApplication.mjs"
-import {
-  PostgreSqlFailure,
-  PostgreSqlApplication
-} from "effect-jobs/PostgreSqlTransaction"
-import { JobEnqueue, JobPersistenceError } from "effect-jobs/JobEnqueue"
-import * as Tables from "effect-jobs/PostgreSqlSchema"
 import * as Job from "effect-jobs/Job"
-import * as Producer from "effect-jobs/JobProducer"
-import * as Queue from "effect-jobs/JobQueue"
+import { JobEnqueue, JobPersistenceError } from "effect-jobs/JobEnqueue"
 import * as Payload from "effect-jobs/JobPayload"
 import * as Policy from "effect-jobs/JobPolicy"
+import * as Producer from "effect-jobs/JobProducer"
+import * as Queue from "effect-jobs/JobQueue"
+import * as Jobs from "effect-jobs/PostgreSqlJobs"
+import * as Native from "effect-jobs/PostgreSqlNative"
+import * as Tables from "effect-jobs/PostgreSqlSchema"
+import { PostgreSqlFailure, PostgreSqlApplication } from "effect-jobs/PostgreSqlTransaction"
+import * as Reactivity from "effect/reactivity/Reactivity"
+import { ConnectionError, SqlError } from "effect/sql/SqlError"
+import { Pool } from "pg"
+import { readQualificationResource } from "../Resource.mjs"
+import { sanitizeControls } from "./NativeApplication.mjs"
 
 const resource = process.env.D6_RESOURCE_DIRECTORY!
 const ownership = readQualificationResource(resource)
@@ -128,19 +125,14 @@ try {
     }).pipe(Effect.provideService(PostgreSqlApplication, adapter))
     yield* jobs.ready
     return yield* Effect.gen(function* () {
-      const produce = (
-        id: string,
-        fail: boolean | "sql-error" | "query-error" | "lost-commit" = false
-      ) =>
+      const produce = (id: string, fail: boolean | "sql-error" | "query-error" | "lost-commit" = false) =>
         client.withTransaction(
           Effect.gen(function* () {
             const active = yield* Effect.serviceOption(client.transactionService)
             assert(Option.isSome(active))
             assert.equal(active.value[1], 0)
             yield* db.insert(domain).values({ id })
-            const before = yield* client.unsafe(
-              "SELECT pg_backend_pid() AS pid,txid_current()::text AS xid"
-            )
+            const before = yield* client.unsafe("SELECT pg_backend_pid() AS pid,txid_current()::text AS xid")
             const result = yield* jobs.withTransaction(() =>
               Effect.gen(function* () {
                 const joined = yield* Effect.serviceOption(client.transactionService)
@@ -172,9 +164,7 @@ try {
             }
             traceReceipts.push({ id, pid: rows[0]!.pid, xid: rows[0]!.xid })
             assert.deepEqual(yield* count(id), none)
-            const after = yield* client.unsafe(
-              "SELECT pg_backend_pid() AS pid,txid_current()::text AS xid"
-            )
+            const after = yield* client.unsafe("SELECT pg_backend_pid() AS pid,txid_current()::text AS xid")
             assert.deepEqual(before, after)
             if (fail === "sql-error") {
               yield* client.unsafe("SELECT 1/0")
@@ -236,12 +226,8 @@ try {
         )
         assert.deepEqual(yield* count(mode), none)
       }
-      checks.push(
-        "native SQL and Drizzle query errors retain typed channels and roll back four writes"
-      )
-      const outerLost = yield* Effect.exit(
-        sanitizeControls(produce("outer-lost", "lost-commit"))
-      )
+      checks.push("native SQL and Drizzle query errors retain typed channels and roll back four writes")
+      const outerLost = yield* Effect.exit(sanitizeControls(produce("outer-lost", "lost-commit")))
       assert(Exit.isFailure(outerLost))
       assert(
         outerLost.cause.reasons.some(
@@ -295,10 +281,7 @@ try {
           [first.jobId]
         )
         assert.equal(before[0]!.queue, priority.name)
-        assert.deepEqual(
-          before[0]!.policy,
-          Schema.encodeSync(Policy.PersistedJobPolicy)(priorityPolicy)
-        )
+        assert.deepEqual(before[0]!.policy, Schema.encodeSync(Policy.PersistedJobPolicy)(priorityPolicy))
         const replay = yield* selectable.enqueueStandalone({
           ...input(`override-${mode}`),
           queue: queue.name,
@@ -325,9 +308,7 @@ try {
       const foreign = yield* Pg.make({ ...client.config, maxConnections: 1 }).pipe(
         Effect.provide(Reactivity.layer)
       )
-      const wrong = yield* Effect.flip(
-        foreign.withTransaction(producer.enqueue(input("foreign")))
-      )
+      const wrong = yield* Effect.flip(foreign.withTransaction(producer.enqueue(input("foreign"))))
       assert(wrong instanceof JobPersistenceError)
       assert.equal(wrong.reason, "transaction-required")
       checks.push("no active / foreign client rejection with no implicit transaction")
@@ -357,18 +338,14 @@ try {
         jobs: 1,
         payload: 1
       })
-      const active = yield* client.withTransaction(
-        Effect.flip(producer.enqueueStandalone(input("active")))
-      )
+      const active = yield* client.withTransaction(Effect.flip(producer.enqueueStandalone(input("active"))))
       assert(active instanceof JobPersistenceError)
       assert.equal(active.reason, "active-transaction")
       assert.deepEqual(yield* count("active"), none)
       const failed = yield* Effect.exit(producer.enqueueStandalone(input("fail-job")))
       assert(Exit.isFailure(failed))
       assert.deepEqual(yield* count("fail-job"), none)
-      checks.push(
-        "standalone acknowledged commit, active rejection and SQL failure rollback"
-      )
+      checks.push("standalone acknowledged commit, active rejection and SQL failure rollback")
       // Deterministic after-durable-COMMIT response loss injection on the actual native connection.
       // This is not a real lost-network / server-crash claim.
       const lostContract = Effect.runSync(
@@ -410,9 +387,7 @@ try {
         })
       )
       const lost = Effect.runSync(
-        Producer.make(producer.operation).pipe(
-          Producer.withSlot("receipt", lostContract, { queue })
-        )
+        Producer.make(producer.operation).pipe(Producer.withSlot("receipt", lostContract, { queue }))
       )
       const unknown = yield* Effect.flip(lost.enqueueStandalone(input("lost-commit")))
       assert(unknown instanceof JobPersistenceError)
@@ -423,9 +398,7 @@ try {
         jobs: 1,
         payload: 1
       })
-      checks.push(
-        "standalone post-durable-COMMIT synthetic response loss preserves Unknown without replay"
-      )
+      checks.push("standalone post-durable-COMMIT synthetic response loss preserves Unknown without replay")
       // Encrypted fingerprint equality is compared by actual storage, across random envelopes.
       const Envelope = Schema.Struct({
         ciphertext: Schema.String,
@@ -449,18 +422,13 @@ try {
                   Effect.sync(() => {
                     const nonce = randomBytes(12)
                     const cipher = createCipheriv("aes-256-gcm", localKeys[keyId], nonce)
-                    const ciphertext = Buffer.concat([
-                      cipher.update(value, "utf8"),
-                      cipher.final()
-                    ])
+                    const ciphertext = Buffer.concat([cipher.update(value, "utf8"), cipher.final()])
                     return {
                       ciphertext: ciphertext.toString("base64"),
                       nonce: nonce.toString("base64"),
                       tag: cipher.getAuthTag().toString("base64"),
                       keyId,
-                      fingerprint: createHmac("sha256", fingerprintKey)
-                        .update(value)
-                        .digest("hex")
+                      fingerprint: createHmac("sha256", fingerprintKey).update(value).digest("hex")
                     }
                   }),
                 open: (envelope) =>
@@ -485,9 +453,7 @@ try {
         })
       )
       const protectedProducer = Effect.runSync(
-        Producer.make(producer.operation).pipe(
-          Producer.withSlot("receipt", protectedJob, { queue })
-        )
+        Producer.make(producer.operation).pipe(Producer.withSlot("receipt", protectedJob, { queue }))
       )
       const protectedInput = (payload: string) => ({ ...input("encrypted"), payload })
       const first = yield* protectedProducer.enqueueStandalone(protectedInput("same"))
@@ -508,9 +474,7 @@ try {
         JSON.parse(stored.toString("utf8"))
       )
       assert.equal(decoded, "same")
-      const changed = yield* Effect.exit(
-        protectedProducer.enqueueStandalone(protectedInput("changed"))
-      )
+      const changed = yield* Effect.exit(protectedProducer.enqueueStandalone(protectedInput("changed")))
       assert(Exit.isFailure(changed))
       checks.push(
         "real PostgreSQL AES-GCM nonce/key rotation preserves semantic HMAC dedup and old-key decoding; changed content conflicts"
@@ -535,9 +499,7 @@ try {
         )
       )
       assert(Exit.isFailure(ambientHealth))
-      checks.push(
-        "bounded opt-in health distinguishes supported work and rejects ambient ownership"
-      )
+      checks.push("bounded opt-in health distinguishes supported work and rejects ambient ownership")
       const scheduleRequest = { queue: "billing", supportedCatalog: [catalog], limit: 1 }
       const schedule = yield* jobs.schedule.read(scheduleRequest)
       assert(schedule.observedAt > 0)
@@ -547,9 +509,7 @@ try {
         "observedAt",
         "saturated"
       ])
-      const ambientSchedule = yield* Effect.exit(
-        client.withTransaction(jobs.schedule.read(scheduleRequest))
-      )
+      const ambientSchedule = yield* Effect.exit(client.withTransaction(jobs.schedule.read(scheduleRequest)))
       assert(Exit.isFailure(ambientSchedule))
       checks.push("read-only bounded DB-time schedule hints reject ambient ownership")
       return checks

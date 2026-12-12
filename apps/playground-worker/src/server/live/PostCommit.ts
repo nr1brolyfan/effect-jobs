@@ -1,6 +1,6 @@
-import { Cause, Context, Effect, Layer, Option } from "effect"
 import type * as Cloudflare from "@alchemy.run/cloudflare"
 import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import { Cause, Context, Effect, Layer, Option } from "effect"
 import { diagnostic, reportFailure, reportInterrupted } from "../HttpDiagnostics.js"
 
 export class LiveNotifications extends Context.Service<
@@ -16,13 +16,11 @@ export type LiveNamespace = Pick<
   }>,
   "getByName"
 >
-export const objectName = (sandbox: SandboxRef) =>
-  JSON.stringify([sandbox.sandboxId, sandbox.generation])
+export const objectName = (sandbox: SandboxRef) => JSON.stringify([sandbox.sandboxId, sandbox.generation])
 
 export const layer = (namespace: LiveNamespace) =>
   Layer.succeed(LiveNotifications, {
-    committed: (sandbox) =>
-      namespace.getByName(objectName(sandbox)).notifyCommitted(sandbox)
+    committed: (sandbox) => namespace.getByName(objectName(sandbox)).notifyCommitted(sandbox)
   })
 
 // Call ONLY after acknowledged outer commit or read-only receipt reconciliation.
@@ -52,8 +50,6 @@ export const notifyCommitted = (sandbox: SandboxRef) =>
           ? Effect.failCause(cause)
           : Effect.as(reportFailure("live-hint", stage, cause), false)
       }),
-      Effect.flatMap((timedOut) =>
-        timedOut ? diagnostic("live-hint", "dispatch", "timeout") : Effect.void
-      )
+      Effect.flatMap((timedOut) => (timedOut ? diagnostic("live-hint", "dispatch", "timeout") : Effect.void))
     )
   })

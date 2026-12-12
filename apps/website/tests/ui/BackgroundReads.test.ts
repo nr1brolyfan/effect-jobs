@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest"
-import { Deferred, Effect, Fiber } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Deferred, Effect, Fiber } from "effect"
+import { describe, expect, it } from "vitest"
 import { JobsClient, type Client } from "../../../playground/src/features/jobs/Adapter.js"
 import * as Atoms from "../../../playground/src/features/jobs/Atoms.js"
 import { makeServer } from "./ReadsFixtures.js"
@@ -23,12 +23,7 @@ describe("silent background reads and live filtered totals", () => {
       })
       const observed: Array<unknown> = []
       const unsubscribe = state.registry.subscribe(state.stateAtom, (value) => {
-        observed.push([
-          value.loading,
-          value.resultsCurrent,
-          value.connection,
-          value.notice
-        ])
+        observed.push([value.loading, value.resultsCurrent, value.connection, value.notice])
       })
       for (let index = 0; index < 40; index++) {
         await run(state.backgroundRefresh, server.client)
@@ -42,10 +37,7 @@ describe("silent background reads and live filtered totals", () => {
       unsubscribe()
       expect(observed.length).toBeGreaterThan(0)
       expect(
-        observed.every(
-          (value) =>
-            JSON.stringify(value) === JSON.stringify([false, true, "connected", ""])
-        )
+        observed.every((value) => JSON.stringify(value) === JSON.stringify([false, true, "connected", ""]))
       ).toBe(true)
       server.insertFirst()
       await run(state.backgroundRefresh, server.client)
@@ -186,14 +178,10 @@ describe("silent background reads and live filtered totals", () => {
               )
             }
           }
-          const read = yield* Effect.forkChild(
-            state.next.pipe(Effect.provideService(JobsClient, delayed))
-          )
+          const read = yield* Effect.forkChild(state.next.pipe(Effect.provideService(JobsClient, delayed)))
           yield* Deferred.await(entered)
           for (let index = 0; index < 10; index++) {
-            yield* state.backgroundRefresh.pipe(
-              Effect.provideService(JobsClient, delayed)
-            )
+            yield* state.backgroundRefresh.pipe(Effect.provideService(JobsClient, delayed))
             yield* state.next.pipe(Effect.provideService(JobsClient, delayed))
             yield* state.goTo(2).pipe(Effect.provideService(JobsClient, delayed))
           }

@@ -3,14 +3,14 @@ import assert from "node:assert/strict"
 import { Cause, Effect, Exit, Semaphore } from "effect"
 import { SqlClient } from "effect/sql/SqlClient"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
-import * as Executor from "../../../src/execution/Executor.js"
-import * as Provider from "../../../src/execution/PostgreSqlProvider.js"
-import * as Handlers from "../../../src/scenarios/Handlers.js"
-import { FakeProvider } from "../../../src/providers/FakeProvider.js"
-import { WakeAlarm } from "../../../src/cloudflare/WakeCycle.js"
+import { WorkerCapability } from "../../../../../src/internal/worker/Capability.js"
 import { JobWorker } from "../../../../../src/JobWorker.js"
 import { JobWorkerUnavailable } from "../../../../../src/JobWorker.js"
-import { WorkerCapability } from "../../../../../src/internal/worker/Capability.js"
+import { WakeAlarm } from "../../../src/cloudflare/WakeCycle.js"
+import * as Executor from "../../../src/execution/Executor.js"
+import * as Provider from "../../../src/execution/PostgreSqlProvider.js"
+import { FakeProvider } from "../../../src/providers/FakeProvider.js"
+import * as Handlers from "../../../src/scenarios/Handlers.js"
 
 const checks = []
 for (const field of ["due", "recovery", "generate"]) {
@@ -43,9 +43,7 @@ for (const field of ["due", "recovery", "generate"]) {
             ready: () => Effect.void,
             permits: () => Effect.succeed(Semaphore.makeUnsafe(2)),
             recover: () =>
-              phase === "recovery"
-                ? Effect.fail(new JobWorkerUnavailable())
-                : Effect.succeed(0),
+              phase === "recovery" ? Effect.fail(new JobWorkerUnavailable()) : Effect.succeed(0),
             claim: () => Effect.fail(new JobWorkerUnavailable())
           }
         }),
@@ -124,10 +122,7 @@ assert(Exit.isFailure(handlerExit))
 assert.equal(handlerExit.cause.reasons.length, 4)
 assert.equal(handlerExit.cause.reasons.find(Cause.isDieReason).defect, defect)
 // Effect.fn adds stack annotations; interruption identity is its original fiber id.
-assert.equal(
-  handlerExit.cause.reasons.find(Cause.isInterruptReason).fiberId,
-  interruption.fiberId
-)
+assert.equal(handlerExit.cause.reasons.find(Cause.isInterruptReason).fiberId, interruption.fiberId)
 for (const reason of handlerExit.cause.reasons.filter(Cause.isFailReason)) {
   assert.equal(reason.error._tag, "OutcomeUnknown")
 }

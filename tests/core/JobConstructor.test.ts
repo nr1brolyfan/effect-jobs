@@ -64,30 +64,27 @@ it.each([
   { version: Number.NaN },
   { payload: { privateValue: "PRIVATE payload" } as never },
   { defaultPolicy: { privateValue: "PRIVATE policy" } as never }
-])(
-  "fails invalid configuration in the typed channel without exposing input",
-  (invalid) => {
-    const setup = Job.make({
-      name: "invoice.send",
-      payload: Schema.String,
-      ...invalid
-    })
-    expect(Effect.isEffect(setup)).toBe(true)
-    const result = Effect.runSyncExit(setup)
-    expect(Exit.isFailure(result)).toBe(true)
-    if (Exit.isFailure(result)) {
-      expect(result.cause.reasons).toHaveLength(1)
-      const reason = result.cause.reasons[0]!
-      expect(reason._tag).toBe("Fail")
-      if (reason._tag === "Fail") {
-        expect(reason.error).toBeInstanceOf(Job.InvalidJobDefinition)
-        expect(Object.keys(reason.error).sort()).toEqual(["_tag", "expected"])
-        expect(JSON.stringify(reason.error)).not.toContain("PRIVATE")
-        expect(reason.error.expected).toBe("name, version and payload Schema only")
-      }
+])("fails invalid configuration in the typed channel without exposing input", (invalid) => {
+  const setup = Job.make({
+    name: "invoice.send",
+    payload: Schema.String,
+    ...invalid
+  })
+  expect(Effect.isEffect(setup)).toBe(true)
+  const result = Effect.runSyncExit(setup)
+  expect(Exit.isFailure(result)).toBe(true)
+  if (Exit.isFailure(result)) {
+    expect(result.cause.reasons).toHaveLength(1)
+    const reason = result.cause.reasons[0]!
+    expect(reason._tag).toBe("Fail")
+    if (reason._tag === "Fail") {
+      expect(reason.error).toBeInstanceOf(Job.InvalidJobDefinition)
+      expect(Object.keys(reason.error).sort()).toEqual(["_tag", "expected"])
+      expect(JSON.stringify(reason.error)).not.toContain("PRIVATE")
+      expect(reason.error.expected).toBe("name, version and payload Schema only")
     }
   }
-)
+})
 
 it("revalidates on every execution and recovers after caller configuration is corrected", () => {
   const options = { name: "invoice.send", payload: Schema.String, version: 1 }
@@ -126,17 +123,9 @@ it("rejects differing encryption coverage at a root or nested union during setup
     [choice, ""],
     [Schema.Struct({ nested: Schema.Struct({ choice }) }), "/nested/choice"],
     [Schema.Array(choice), "/0"],
-    [
-      Schema.Union([
-        Schema.Array(EncryptedDocument),
-        Schema.Struct({ "0": EncryptedDocument })
-      ]),
-      ""
-    ]
+    [Schema.Union([Schema.Array(EncryptedDocument), Schema.Struct({ "0": EncryptedDocument })]), ""]
   ] as const) {
-    const failure = Effect.runSync(
-      Effect.flip(Job.make({ name: "receipt.send", payload }))
-    )
+    const failure = Effect.runSync(Effect.flip(Job.make({ name: "receipt.send", payload })))
     expect(failure).toBeInstanceOf(Job.InvalidJobDefinition)
     expect(failure.schemaIssue).toEqual({
       path,
@@ -173,9 +162,7 @@ it("accepts ordinary unions beside encryption and unions inside an encrypted fie
   )
   const payload = Schema.Struct({ channel, note: encrypted })
   expect(Effect.runSync(Job.make({ name: "order.send", payload })).payload).toBe(payload)
-  expect(
-    Effect.runSync(Job.make({ name: "order.send", payload: encrypted })).payload
-  ).toBe(encrypted)
+  expect(Effect.runSync(Job.make({ name: "order.send", payload: encrypted })).payload).toBe(encrypted)
   expect(providerCalls).toBe(0)
 })
 
@@ -190,9 +177,7 @@ it("accepts and round-trips 1,024-byte plain paths and rejects 1,025 bytes at se
   for (const valueSchema of [Schema.String, EncryptedDocument]) {
     for (const key of ["x".repeat(1024), "é".repeat(512), "~".repeat(512)]) {
       const payload = Schema.Struct({ [key]: valueSchema })
-      const failure = Effect.runSync(
-        Effect.flip(Job.make({ name: "order.check", payload }))
-      )
+      const failure = Effect.runSync(Effect.flip(Job.make({ name: "order.check", payload })))
       expect(failure.schemaIssue?.reason).toBe("schema-path-too-long")
     }
   }

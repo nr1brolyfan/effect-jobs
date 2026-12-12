@@ -1,17 +1,12 @@
+import * as PgClient from "@effect/sql-pg/PgClient"
+import { eq } from "drizzle-orm"
 // Native SQL APIs are intentionally pinned to Effect 4.1.3 by this checked example.
 // @effect-diagnostics unstableApiUsage:off
 import { Effect, Schema } from "effect"
-import * as PgClient from "@effect/sql-pg/PgClient"
-import { eq } from "drizzle-orm"
+import { ApiDefinitions } from "#api/orders/Definitions"
+import { OrderSubmission, OrderConflict, matchesSubmission } from "#api/orders/OrderSubmission"
 import { Database } from "#database/Database"
 import { orders, orderReceipts } from "#database/schema"
-import { ApiDefinitions } from "#api/orders/Definitions"
-
-import {
-  OrderSubmission,
-  OrderConflict,
-  matchesSubmission
-} from "#api/orders/OrderSubmission"
 
 // #region operation
 // Built once by ApiDefinitionsLayer from the shared OrderJobs service.

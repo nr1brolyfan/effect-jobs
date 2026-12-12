@@ -12,10 +12,7 @@ test("ordinary child exits retain numeric status and both output streams", async
   const log = resolve(".toolchain/test-continuation", `${name}.log`)
   try {
     const entry = resolve(directory, "exit.mjs")
-    await writeFile(
-      entry,
-      'console.log("out"); console.error("err"); process.exitCode = 1'
-    )
+    await writeFile(entry, 'console.log("out"); console.error("err"); process.exitCode = 1')
     assert.deepEqual(await runQualification(name, entry), {
       exitCode: 1,
       stdout: "out\n",
@@ -34,34 +31,25 @@ test("timeout and spawn failures identify the child and leave actionable logs", 
   const log = resolve(".toolchain/test-continuation", `${name}.log`)
   try {
     const entry = resolve(directory, "hang.mjs")
-    await writeFile(
-      entry,
-      'console.log("started"); console.error("waiting"); setInterval(() => {}, 1_000)'
-    )
+    await writeFile(entry, 'console.log("started"); console.error("waiting"); setInterval(() => {}, 1_000)')
     const timeout = 1_000
     const timedOut = `${name}: ${process.execPath} ${entry}: timed out after ${timeout} ms (sent SIGTERM); see ${log}`
-    await assert.rejects(
-      runQualification(name, entry, process.env, { timeout }),
-      (error: Error) => {
-        assert.equal(error.message, timedOut)
-        assert.equal((error.cause as { signal?: string }).signal, "SIGTERM")
-        return true
-      }
-    )
+    await assert.rejects(runQualification(name, entry, process.env, { timeout }), (error: Error) => {
+      assert.equal(error.message, timedOut)
+      assert.equal((error.cause as { signal?: string }).signal, "SIGTERM")
+      return true
+    })
     const timeoutLog = await readFile(log, "utf8")
     assert(timeoutLog.includes(timedOut))
     assert(timeoutLog.endsWith("started\nwaiting\n"))
 
     const executable = resolve(directory, "missing-node")
     const spawnFailed = `${name}: ${executable} ${entry}: ENOENT; see ${log}`
-    await assert.rejects(
-      runQualification(name, entry, process.env, { executable }),
-      (error: Error) => {
-        assert.equal(error.message, spawnFailed)
-        assert.equal((error.cause as NodeJS.ErrnoException).code, "ENOENT")
-        return true
-      }
-    )
+    await assert.rejects(runQualification(name, entry, process.env, { executable }), (error: Error) => {
+      assert.equal(error.message, spawnFailed)
+      assert.equal((error.cause as NodeJS.ErrnoException).code, "ENOENT")
+      return true
+    })
     assert((await readFile(log, "utf8")).includes(spawnFailed))
   } finally {
     await rm(log, { force: true })

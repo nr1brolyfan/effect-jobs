@@ -16,9 +16,7 @@ export const encryptionBoundary = (ast: SchemaAST.AST) => {
   const last = encoding[lastIndex]!
   const registered = encodings.get(last.transformation)
   if (registered === undefined) {
-    return encoding.some((link) => encodings.has(link.transformation))
-      ? "composed"
-      : undefined
+    return encoding.some((link) => encodings.has(link.transformation)) ? "composed" : undefined
   }
   const expected = registered.at(-1)!.to
   const envelope = last.to

@@ -1,36 +1,31 @@
-import { definitions } from "../../../../playground-worker/tests/scenarios/Setup.js"
-import { describe, expect, it } from "vitest"
 import { Effect, Schema } from "effect"
 import * as Codec from "effect-jobs/JobPayloadCodec"
 import { PersistedJobPolicy } from "effect-jobs/JobPolicy"
+import { describe, expect, it } from "vitest"
 import * as Definitions from "../../../../playground-worker/src/scenarios/Definitions.js"
 import { keysLayer } from "../../../../playground-worker/src/scenarios/PrivateDocument.js"
+import * as Cursor from "../../../../playground-worker/src/server/read/CursorCodec.js"
 import * as Projection from "../../../../playground-worker/src/server/read/JobDetailsProjection.js"
 import * as Read from "../../../../playground-worker/src/server/read/PostgreSqlRead.js"
-import * as Cursor from "../../../../playground-worker/src/server/read/CursorCodec.js"
-import * as Diff from "../../../../playground/src/features/jobs/repair/PayloadDiff.js"
 import * as Fixture from "../../../../playground-worker/tests/repairs/Fixtures.js"
+import { definitions } from "../../../../playground-worker/tests/scenarios/Setup.js"
+import * as Diff from "../../../../playground/src/features/jobs/repair/PayloadDiff.js"
 
 describe("truthful allowlisted detail projection", () => {
   it("validates canonical unencrypted wire and rejects foreign/corrupt bytes", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
-        const encoded = yield* Codec.encodeJobPayload(
-          Definitions.Payload,
-          Fixture.payload
-        )
+        const encoded = yield* Codec.encodeJobPayload(Definitions.Payload, Fixture.payload)
         const row = {
           format_version: 1,
           payload: encoded.payloadBytes,
           projection: encoded.semanticProjectionBytes
         }
-        expect(yield* Projection.payload(Fixture.detail, row, definitions)).toMatchObject(
-          {
-            _tag: "Available",
-            encryption: "None",
-            validation: "Valid"
-          }
-        )
+        expect(yield* Projection.payload(Fixture.detail, row, definitions)).toMatchObject({
+          _tag: "Available",
+          encryption: "None",
+          validation: "Valid"
+        })
         expect(
           yield* Projection.payload(
             Fixture.detail,
@@ -48,9 +43,7 @@ describe("truthful allowlisted detail projection", () => {
             definitions
           )
         ).toEqual({ _tag: "Unavailable", reason: "invalid-artifact" })
-        expect(
-          yield* Projection.payload(Fixture.detail, { payload: null }, definitions)
-        ).toEqual({
+        expect(yield* Projection.payload(Fixture.detail, { payload: null }, definitions)).toEqual({
           _tag: "Unavailable",
           reason: "not-stored"
         })
@@ -91,8 +84,7 @@ describe("truthful allowlisted detail projection", () => {
     expect(result).toMatchObject({ _tag: "Available", encryption: "PrivateDocumentV1" })
     expect(JSON.stringify(result)).not.toContain("private-synthetic-note")
     expect(
-      Projection.eligibility(detail, Fixture.detail.problem, result, definitions)
-        .correctedRedrive.reason
+      Projection.eligibility(detail, Fixture.detail.problem, result, definitions).correctedRedrive.reason
     ).toBe("encrypted-correction-unavailable")
   })
   it.each([42, null])(
@@ -188,16 +180,12 @@ describe("truthful allowlisted detail projection", () => {
 })
 describe("repair editor boundary", () => {
   it("shows Added/Removed/Changed JSON pointers without values", () => {
-    expect(
-      Diff.diff({ "a/b": 1, remove: true }, { "a/b": 2, add: "private-value" })
-    ).toEqual([
+    expect(Diff.diff({ "a/b": 1, remove: true }, { "a/b": 2, add: "private-value" })).toEqual([
       { kind: "Changed", path: "/a~1b" },
       { kind: "Added", path: "/add" },
       { kind: "Removed", path: "/remove" }
     ])
-    expect(JSON.stringify(Diff.diff({}, { secret: "private-value" }))).not.toContain(
-      "private-value"
-    )
+    expect(JSON.stringify(Diff.diff({}, { secret: "private-value" }))).not.toContain("private-value")
   })
   it("requires bounded nonblank reason and validates full synthetic replacement", () => {
     for (const bad of ["", "  ", "x".repeat(513), "a\0b", "\ud800", "😀".repeat(300)]) {
@@ -205,10 +193,7 @@ describe("repair editor boundary", () => {
     }
     expect(Diff.validReason("Investigated synthetic failure")).toBe(true)
     expect(
-      Diff.parseReplacement(
-        Fixture.detail,
-        JSON.stringify({ ...Fixture.payload, behavior: "success" })
-      )
+      Diff.parseReplacement(Fixture.detail, JSON.stringify({ ...Fixture.payload, behavior: "success" }))
     ).toMatchObject({ valid: true, changes: [{ kind: "Changed", path: "/behavior" }] })
     for (const bad of [
       "{",

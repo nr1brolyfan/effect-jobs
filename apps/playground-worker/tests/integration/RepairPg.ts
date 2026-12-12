@@ -1,20 +1,20 @@
-import * as Definitions from "../../src/scenarios/Definitions.js"
-import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 // Qualification FFI: new owned config only; no resource acquisition on import.
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
 import { randomBytes } from "node:crypto"
-import { Cause, Effect, Redacted } from "effect"
-import * as Reactivity from "effect/reactivity/Reactivity"
+import { readFileSync, writeFileSync } from "node:fs"
 import * as Pg from "@effect/sql-pg/PgClient"
+import { Cause, Effect, Redacted } from "effect"
+import * as Drain from "effect-jobs/JobWorker"
+import * as Reactivity from "effect/reactivity/Reactivity"
 import { SqlClient } from "effect/sql/SqlClient"
-import * as Qualification from "../repairs/PostgreSqlQualification.js"
-import * as Migrations from "../../src/persistence/MigrationRegistry.js"
+import * as DemoHttp from "../../src/demo/Http.js"
+import * as Manager from "../../src/demo/Manager.js"
 import * as Event from "../../src/execution/Event.js"
 import * as Executor from "../../src/execution/Executor.js"
-import * as Drain from "effect-jobs/JobWorker"
-import * as Manager from "../../src/demo/Manager.js"
-import * as DemoHttp from "../../src/demo/Http.js"
+import * as Migrations from "../../src/persistence/MigrationRegistry.js"
+import * as Definitions from "../../src/scenarios/Definitions.js"
+import * as Qualification from "../repairs/PostgreSqlQualification.js"
+import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 
 const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG!, "utf8"))
 const directory = process.env.D6_RESOURCE_DIRECTORY!
@@ -68,9 +68,7 @@ export const prepareRecorded = async () => {
   const config: Event.Config = { ...cfg, connectionString: url, localPrivate: true }
   const run = <A, E>(body: Parameters<typeof Event.run<A, E>>[2]) =>
     Effect.runPromise(
-      Event.run(config, Effect.void, body, eventDefinitions).pipe(
-        Effect.timeout("30 seconds")
-      )
+      Event.run(config, Effect.void, body, eventDefinitions).pipe(Effect.timeout("30 seconds"))
     )
   report.stage = "fresh mapped app migrations"
   await Effect.runPromise(
@@ -126,9 +124,7 @@ export const prepareRecorded = async () => {
   const sandbox = await run(Manager.current(cfg.schema))
   const ready = await run(DemoHttp.readyCurrent(cfg.schema))
   assert.deepEqual(ready.ref, sandbox.ref)
-  report.checks.push(
-    "actual native encrypted seed/worker/corrected successor/audited resolution"
-  )
+  report.checks.push("actual native encrypted seed/worker/corrected successor/audited resolution")
   return sandbox
 }
 
@@ -145,9 +141,7 @@ export const drainRecorded = () => {
             recoveryLimit: Executor.limits.recoveryLimit
           })
         }
-        const Reconcile = yield* Effect.promise(
-          () => import("../../src/execution/RepairReconciliation.js")
-        )
+        const Reconcile = yield* Effect.promise(() => import("../../src/execution/RepairReconciliation.js"))
         yield* Reconcile.run(cfg.schema, { limit: 50 })
       }),
       eventDefinitions
@@ -169,9 +163,6 @@ if (process.env.REPAIR_PREPARE_ONLY !== "true") {
     console.log(JSON.stringify(report))
     process.exitCode = 1
   } finally {
-    writeFileSync(
-      `${directory}/app-pg-receipt.json`,
-      JSON.stringify(report, null, 2) + "\n"
-    )
+    writeFileSync(`${directory}/app-pg-receipt.json`, JSON.stringify(report, null, 2) + "\n")
   }
 }

@@ -2,13 +2,10 @@ import { Effect, Result, type Duration } from "effect"
 import * as Plan from "../../internal/repeat/Plan.js"
 import * as Scheduler from "../../internal/repeat/Scheduler.js"
 import { JobRepeatError, type Service } from "../../JobRepeat.js"
-import {
-  PostgreSqlApplication,
-  PostgreSqlInvalidHandle
-} from "../PostgreSqlTransaction.js"
 import * as Schema from "../PostgreSqlSchema.js"
-import { dbTime } from "./Rows.js"
+import { PostgreSqlApplication, PostgreSqlInvalidHandle } from "../PostgreSqlTransaction.js"
 import { insertOrCompareAt } from "./Producer.js"
+import { dbTime } from "./Rows.js"
 
 const safe = <A, E>(effect: Effect.Effect<A, E>) =>
   Scheduler.safe(effect, (error) =>
@@ -23,11 +20,7 @@ const safe = <A, E>(effect: Effect.Effect<A, E>) =>
 /** Explicit scheduler for an ordinary jobs mapping with repeatableMigration applied. No loop or DDL. */
 export const makeRepeatable = (
   options: Schema.TableOptions & { readonly operationResponseBudget: Duration.Duration }
-): Effect.Effect<
-  Service,
-  Schema.PostgreSqlConfigurationError | JobRepeatError,
-  PostgreSqlApplication
-> =>
+): Effect.Effect<Service, Schema.PostgreSqlConfigurationError | JobRepeatError, PostgreSqlApplication> =>
   Effect.gen(function* () {
     const adapter = yield* PostgreSqlApplication
     const budget = yield* Scheduler.budgetMillis(options.operationResponseBudget)
@@ -67,16 +60,11 @@ export const makeRepeatable = (
             const row =
               created || !raw
                 ? null
-                : yield* Effect.fromResult(
-                    Result.mapError(Plan.decodeRow(raw), Plan.corrupt)
-                  )
+                : yield* Effect.fromResult(Result.mapError(Plan.decodeRow(raw), Plan.corrupt))
             const now = yield* dbTime(query)
             const change = yield* Effect.fromResult(decide(row, now))
             if (change.publication) {
-              const [layout] = yield* query.query(
-                "SELECT to_regclass($1) IS NULL AS ordinary",
-                [roots]
-              )
+              const [layout] = yield* query.query("SELECT to_regclass($1) IS NULL AS ordinary", [roots])
               if (layout?.ordinary !== true) {
                 return yield* Plan.corrupt()
               }
@@ -102,10 +90,10 @@ export const makeRepeatable = (
             const save = change.save
             if (save) {
               const updates = change.publication
-                ? yield* query.query(
-                    `UPDATE ${schedules} SET next_at=$2 WHERE key=$1 RETURNING key`,
-                    [key, save.next_at]
-                  )
+                ? yield* query.query(`UPDATE ${schedules} SET next_at=$2 WHERE key=$1 RETURNING key`, [
+                    key,
+                    save.next_at
+                  ])
                 : yield* query.query(
                     `UPDATE ${schedules} SET revision=$2,definition=$3,next_at=$4 WHERE key=$1 RETURNING key`,
                     [key, save.revision, save.definition, save.next_at]
@@ -138,9 +126,7 @@ export const makeRepeatable = (
         FROM page WHERE s.key=page.key RETURNING s.key,s.revision,s.next_at::float8 AS next_at`,
                   [now, limit]
                 )
-                return yield* Effect.fromResult(
-                  Result.mapError(Plan.decodePage(rows), Plan.corrupt)
-                )
+                return yield* Effect.fromResult(Result.mapError(Plan.decodePage(rows), Plan.corrupt))
               })
             )
           ),
@@ -148,9 +134,7 @@ export const makeRepeatable = (
           adapter.ownedTransaction((query) =>
             Effect.gen(function* () {
               const now = yield* dbTime(query)
-              const [row] = yield* query.query(
-                `SELECT min(next_at)::float8 AS next_at FROM ${schedules}`
-              )
+              const [row] = yield* query.query(`SELECT min(next_at)::float8 AS next_at FROM ${schedules}`)
               return yield* Effect.fromResult(Scheduler.wake(now, row))
             })
           )

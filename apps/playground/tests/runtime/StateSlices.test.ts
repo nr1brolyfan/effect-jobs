@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest"
-import { Effect } from "effect"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
-import * as Atoms from "../../src/features/jobs/Atoms.js"
+import { Effect } from "effect"
+import { describe, expect, it } from "vitest"
 import { JobsClient } from "../../src/features/jobs/Adapter.js"
+import * as Atoms from "../../src/features/jobs/Atoms.js"
 import * as FixtureClient from "../fixtures/FixtureClient.js"
 
 describe("independent Atom views", () => {
@@ -37,9 +37,7 @@ describe("independent Atom views", () => {
       })
     ]
     try {
-      await Effect.runPromise(
-        state.refresh.pipe(Effect.provideService(JobsClient, FixtureClient.client))
-      )
+      await Effect.runPromise(state.refresh.pipe(Effect.provideService(JobsClient, FixtureClient.client)))
       const before = { ...notifications }
       state.registry.set(state.atoms.selected, FixtureClient.page.items[0]!.jobId)
       state.registry.set(state.atoms.notice, "Receipt lookup required; never replay")
@@ -51,9 +49,7 @@ describe("independent Atom views", () => {
         status: before.status + 1
       })
       expect(state.registry.get(state.views.query).resultsCurrent).toBe(true)
-      expect(state.snapshot().pagination).toEqual(
-        state.registry.get(state.views.list).pagination
-      )
+      expect(state.snapshot().pagination).toEqual(state.registry.get(state.views.list).pagination)
     } finally {
       unsubs.forEach((unsubscribe) => unsubscribe())
       state.dispose()

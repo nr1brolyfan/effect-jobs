@@ -66,10 +66,7 @@ export const JobOperatorResult = Schema.Union([
   }),
   Schema.TaggedStruct("OutcomeUnknown", { sandbox: SandboxRef, requestId: RequestId })
 ])
-export const matchesCommandResult = (
-  command: JobOperatorCommand,
-  result: JobOperatorResult
-): boolean =>
+export const matchesCommandResult = (command: JobOperatorCommand, result: JobOperatorResult): boolean =>
   result.sandbox.sandboxId === command.sandbox.sandboxId &&
   result.sandbox.generation === command.sandbox.generation &&
   result.requestId === command.requestId &&

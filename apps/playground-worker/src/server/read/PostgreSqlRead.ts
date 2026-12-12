@@ -1,5 +1,3 @@
-import { Context, Effect, Layer, Schema } from "effect"
-import { PersistedJobPolicy } from "effect-jobs/JobPolicy"
 import {
   JobDetail,
   JobDetailRequest,
@@ -17,11 +15,13 @@ import {
 } from "@effect-jobs/playground-contracts/Jobs"
 import type { SandboxAccess, SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import { JobsRead, PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { Context, Effect, Layer, Schema } from "effect"
+import { PersistedJobPolicy } from "effect-jobs/JobPolicy"
 import * as Queries from "../../persistence/read/Queries.js"
 import * as Definitions from "../../scenarios/Definitions.js"
-import * as Projection from "./JobDetailsProjection.js"
-import { CursorCodec } from "./CursorCodec.js"
 import { diagnostic, reportFailure } from "../HttpDiagnostics.js"
+import { CursorCodec } from "./CursorCodec.js"
+import * as Projection from "./JobDetailsProjection.js"
 
 // Application owns pool, cancellation, finite acquisition/control/release budgets
 // and SELECT-only credentials. Driver qualification is separate from this port.
@@ -120,10 +120,7 @@ export const make = (mapping: Queries.Mapping) =>
         Effect.timeoutOrElse({
           duration: "2 seconds",
           orElse: () =>
-            Effect.andThen(
-              diagnostic("read-storage", "query", "timeout"),
-              Effect.fail(unavailable())
-            )
+            Effect.andThen(diagnostic("read-storage", "query", "timeout"), Effect.fail(unavailable()))
         })
       )
     const position = (request: typeof ListJobs.Type, view: "jobs" | "problems") =>
@@ -145,78 +142,71 @@ export const make = (mapping: Queries.Mapping) =>
         }
         return decoded.after
       })
-    const list: (typeof JobsRead.Service)["list"] = Effect.fnUntraced(
-      function* (access, input) {
-        const request = yield* Schema.decodeUnknownEffect(ListJobs)(input, strict).pipe(
-          Effect.mapError(invalid)
-        )
-        if (
-          request.filters.resolution !== undefined ||
-          request.filters.needsAttention !== undefined
-        ) {
-          return yield* invalid()
-        }
-        yield* authorize(access, request.sandbox)
-        const after = yield* position(request, "jobs")
-        const rows = yield* execute(
-          queries.list(access.sandbox.ref, request, after)
-        ).pipe(Effect.flatMap((value) => decodeResult(ListRows, value)))
-        const row = rows[0]!
-        yield* checkStatus(row.status)
-        const items = row.items.slice(0, request.limit)
-        const nextCursor =
-          row.items.length > request.limit
-            ? yield* cursor.encode({
-                version: 2,
-                view: "jobs",
-                sandbox: request.sandbox,
-                filters: request.filters,
-                after: items.at(-1)!.jobId
-              })
-            : null
-        return yield* decodeResult(JobPage, {
-          sandbox: request.sandbox,
-          items,
-          nextCursor,
-          filteredTotal: row.filteredTotal,
-          stats: row.stats,
-          attentionStats: row.attentionStats
-        })
+    const list: (typeof JobsRead.Service)["list"] = Effect.fnUntraced(function* (access, input) {
+      const request = yield* Schema.decodeUnknownEffect(ListJobs)(input, strict).pipe(
+        Effect.mapError(invalid)
+      )
+      if (request.filters.resolution !== undefined || request.filters.needsAttention !== undefined) {
+        return yield* invalid()
       }
-    )
-    const problems: (typeof JobsRead.Service)["problems"] = Effect.fnUntraced(
-      function* (access, input) {
-        const request = yield* Schema.decodeUnknownEffect(ListJobs)(input, strict).pipe(
-          Effect.mapError(invalid)
-        )
-        yield* authorize(access, request.sandbox)
-        const after = yield* position(request, "problems")
-        const rows = yield* execute(
-          queries.problems(access.sandbox.ref, request, after)
-        ).pipe(Effect.flatMap((value) => decodeResult(ProblemRows, value)))
-        const row = rows[0]!
-        yield* checkStatus(row.status)
-        const items = row.items.slice(0, request.limit)
-        const nextCursor =
-          row.items.length > request.limit
-            ? yield* cursor.encode({
-                version: 2,
-                view: "problems",
-                sandbox: request.sandbox,
-                filters: request.filters,
-                after: items.at(-1)!.problem.rootJobId
-              })
-            : null
-        return yield* decodeResult(JobProblemPage, {
-          sandbox: request.sandbox,
-          items,
-          nextCursor,
-          filteredTotal: row.filteredTotal,
-          stats: row.stats,
-          attentionStats: row.attentionStats
-        })
-      }
-    )
+      yield* authorize(access, request.sandbox)
+      const after = yield* position(request, "jobs")
+      const rows = yield* execute(queries.list(access.sandbox.ref, request, after)).pipe(
+        Effect.flatMap((value) => decodeResult(ListRows, value))
+      )
+      const row = rows[0]!
+      yield* checkStatus(row.status)
+      const items = row.items.slice(0, request.limit)
+      const nextCursor =
+        row.items.length > request.limit
+          ? yield* cursor.encode({
+              version: 2,
+              view: "jobs",
+              sandbox: request.sandbox,
+              filters: request.filters,
+              after: items.at(-1)!.jobId
+            })
+          : null
+      return yield* decodeResult(JobPage, {
+        sandbox: request.sandbox,
+        items,
+        nextCursor,
+        filteredTotal: row.filteredTotal,
+        stats: row.stats,
+        attentionStats: row.attentionStats
+      })
+    })
+    const problems: (typeof JobsRead.Service)["problems"] = Effect.fnUntraced(function* (access, input) {
+      const request = yield* Schema.decodeUnknownEffect(ListJobs)(input, strict).pipe(
+        Effect.mapError(invalid)
+      )
+      yield* authorize(access, request.sandbox)
+      const after = yield* position(request, "problems")
+      const rows = yield* execute(queries.problems(access.sandbox.ref, request, after)).pipe(
+        Effect.flatMap((value) => decodeResult(ProblemRows, value))
+      )
+      const row = rows[0]!
+      yield* checkStatus(row.status)
+      const items = row.items.slice(0, request.limit)
+      const nextCursor =
+        row.items.length > request.limit
+          ? yield* cursor.encode({
+              version: 2,
+              view: "problems",
+              sandbox: request.sandbox,
+              filters: request.filters,
+              after: items.at(-1)!.problem.rootJobId
+            })
+          : null
+      return yield* decodeResult(JobProblemPage, {
+        sandbox: request.sandbox,
+        items,
+        nextCursor,
+        filteredTotal: row.filteredTotal,
+        stats: row.stats,
+        attentionStats: row.attentionStats
+      })
+    })
     const historyPage = (
       request: JobDetailRequest,
       items: ReadonlyArray<typeof KeyedHistory.Type>,
@@ -260,54 +250,42 @@ export const make = (mapping: Queries.Mapping) =>
             : null
         return { items: page, nextCursor }
       })
-    const detail: (typeof JobsRead.Service)["detail"] = Effect.fnUntraced(
-      function* (access, input) {
-        const request = yield* Schema.decodeUnknownEffect(JobDetailRequest)(
-          input,
-          strict
-        ).pipe(Effect.mapError(invalid))
-        if (request.jobId.length > 128) {
-          return yield* invalid()
-        }
-        yield* authorize(access, request.sandbox)
-        const rows = yield* execute(queries.detail(access.sandbox.ref, request)).pipe(
-          Effect.flatMap((value) => decodeResult(DetailRows, value))
-        )
-        const row = rows[0]!
-        yield* checkStatus(row.status)
-        if (!row.detail) {
-          return yield* new PlaygroundError({ code: "not-found" })
-        }
-        if (
-          !sameRef(row.detail.sandbox, request.sandbox) ||
-          row.detail.job.jobId !== request.jobId
-        ) {
-          yield* diagnostic("read-storage", "decode", "identity-mismatch")
-          return yield* unavailable()
-        }
-        const payload = yield* Projection.payload(row.detail, row, definitions)
-        const problem = row.problem?.problem ?? null
-        const projected = {
-          ...row.detail,
-          ...Projection.retainedFields,
-          payload,
-          problem,
-          lineage: row.lineage,
-          provider: row.provider
-            ? { source: "synthetic-postgresql", ...row.provider, observedAt: null }
-            : null,
-          history: yield* historyPage(request, row.history, 50),
-          related: yield* relatedPage(request, row.related, 50),
-          eligibility: Projection.eligibility(row.detail, problem, payload, definitions)
-        }
-        return yield* decodeResult(JobDetail, projected)
+    const detail: (typeof JobsRead.Service)["detail"] = Effect.fnUntraced(function* (access, input) {
+      const request = yield* Schema.decodeUnknownEffect(JobDetailRequest)(input, strict).pipe(
+        Effect.mapError(invalid)
+      )
+      if (request.jobId.length > 128) {
+        return yield* invalid()
       }
-    )
-    const subread = (
-      access: SandboxAccess,
-      input: unknown,
-      view: "history" | "related"
-    ) =>
+      yield* authorize(access, request.sandbox)
+      const rows = yield* execute(queries.detail(access.sandbox.ref, request)).pipe(
+        Effect.flatMap((value) => decodeResult(DetailRows, value))
+      )
+      const row = rows[0]!
+      yield* checkStatus(row.status)
+      if (!row.detail) {
+        return yield* new PlaygroundError({ code: "not-found" })
+      }
+      if (!sameRef(row.detail.sandbox, request.sandbox) || row.detail.job.jobId !== request.jobId) {
+        yield* diagnostic("read-storage", "decode", "identity-mismatch")
+        return yield* unavailable()
+      }
+      const payload = yield* Projection.payload(row.detail, row, definitions)
+      const problem = row.problem?.problem ?? null
+      const projected = {
+        ...row.detail,
+        ...Projection.retainedFields,
+        payload,
+        problem,
+        lineage: row.lineage,
+        provider: row.provider ? { source: "synthetic-postgresql", ...row.provider, observedAt: null } : null,
+        history: yield* historyPage(request, row.history, 50),
+        related: yield* relatedPage(request, row.related, 50),
+        eligibility: Projection.eligibility(row.detail, problem, payload, definitions)
+      }
+      return yield* decodeResult(JobDetail, projected)
+    })
+    const subread = (access: SandboxAccess, input: unknown, view: "history" | "related") =>
       Effect.gen(function* () {
         const request = yield* Schema.decodeUnknownEffect(Subread)(input, strict).pipe(
           Effect.mapError(invalid)
@@ -331,18 +309,14 @@ export const make = (mapping: Queries.Mapping) =>
           after = decoded.after
         }
         if (view === "history") {
-          const rows = yield* execute(
-            queries.history(request.sandbox, request, after)
-          ).pipe(
+          const rows = yield* execute(queries.history(request.sandbox, request, after)).pipe(
             Effect.flatMap((value) =>
               decodeResult(
                 Schema.Array(
                   Schema.Struct({
                     status: Status,
                     found: Schema.Boolean,
-                    items: Schema.Array(KeyedHistory).pipe(
-                      Schema.check(Schema.isMaxLength(51))
-                    )
+                    items: Schema.Array(KeyedHistory).pipe(Schema.check(Schema.isMaxLength(51)))
                   })
                 ).pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(1))),
                 value
@@ -356,18 +330,14 @@ export const make = (mapping: Queries.Mapping) =>
           }
           return yield* historyPage(request, row.items, request.limit)
         }
-        const rows = yield* execute(
-          queries.related(request.sandbox, request, after)
-        ).pipe(
+        const rows = yield* execute(queries.related(request.sandbox, request, after)).pipe(
           Effect.flatMap((value) =>
             decodeResult(
               Schema.Array(
                 Schema.Struct({
                   status: Status,
                   found: Schema.Boolean,
-                  items: Schema.Array(JobRelatedItem).pipe(
-                    Schema.check(Schema.isMaxLength(51))
-                  )
+                  items: Schema.Array(JobRelatedItem).pipe(Schema.check(Schema.isMaxLength(51)))
                 })
               ).pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(1))),
               value
@@ -386,14 +356,9 @@ export const make = (mapping: Queries.Mapping) =>
       detail,
       problems,
       history: (access, input) =>
-        subread(access, input, "history").pipe(
-          Effect.flatMap((value) => decodeResult(JobHistory, value))
-        ),
+        subread(access, input, "history").pipe(Effect.flatMap((value) => decodeResult(JobHistory, value))),
       related: (access, input) =>
-        subread(access, input, "related").pipe(
-          Effect.flatMap((value) => decodeResult(JobRelatedPage, value))
-        )
+        subread(access, input, "related").pipe(Effect.flatMap((value) => decodeResult(JobRelatedPage, value)))
     })
   })
-export const layerNoDeps = (mapping: Queries.Mapping) =>
-  Layer.effect(JobsRead, make(mapping))
+export const layerNoDeps = (mapping: Queries.Mapping) => Layer.effect(JobsRead, make(mapping))

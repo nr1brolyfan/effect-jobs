@@ -2,10 +2,7 @@ import { Effect } from "effect"
 import { expect, test } from "vitest"
 import { ready } from "../../../src/postgresql/internal/Readiness.js"
 import { PostgreSqlFailure } from "../../../src/postgresql/PostgreSqlTransaction.js"
-import type {
-  ApplicationAdapter,
-  TransactionQuery
-} from "../../../src/postgresql/PostgreSqlTransaction.js"
+import type { ApplicationAdapter, TransactionQuery } from "../../../src/postgresql/PostgreSqlTransaction.js"
 
 const constraints = (): Array<Record<string, unknown>> => [
   ...[
@@ -66,9 +63,7 @@ const fixture = (change: string) => {
         if (sql.includes("FROM pg_catalog.pg_constraint")) {
           return constraints()
             .filter(
-              (c) =>
-                change !== "missing-check" ||
-                c.expression !== "source_job_id=original_source_job_id"
+              (c) => change !== "missing-check" || c.expression !== "source_job_id=original_source_job_id"
             )
             .map((c) =>
               c.jobs && c.kind === "f"

@@ -36,11 +36,7 @@ export { SendOrderConfirmation }
 // Fence bytes are preserved. Parameters stand for the enclosing application's
 // services and values. The linked examples separately exercise the real I/O.
 export const modules = (snippets) => {
-  assert.equal(
-    snippets.length,
-    names.length,
-    "Update the visible TypeScript fence inventory"
-  )
+  assert.equal(snippets.length, names.length, "Update the visible TypeScript fence inventory")
   const [
     job,
     producer,

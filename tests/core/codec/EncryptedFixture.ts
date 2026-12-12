@@ -19,12 +19,8 @@ export interface Keyring {
   readonly encryption: Readonly<Record<string, Uint8Array>>
   readonly fingerprint: Uint8Array
 }
-export class DocumentKeys extends Context.Service<DocumentKeys, Keyring>()(
-  "fixture/DocumentKeys"
-) {}
-export class PersonalKeys extends Context.Service<PersonalKeys, Keyring>()(
-  "fixture/PersonalKeys"
-) {}
+export class DocumentKeys extends Context.Service<DocumentKeys, Keyring>()("fixture/DocumentKeys") {}
+export class PersonalKeys extends Context.Service<PersonalKeys, Keyring>()("fixture/PersonalKeys") {}
 export class InvalidKeys extends Data.TaggedError("InvalidKeys")<{}> {}
 
 export const keys = (active = "one", namespace = 1): Keyring => ({
@@ -39,10 +35,7 @@ export const keysLayer = (config: Keyring) =>
   Layer.effect(
     DocumentKeys,
     Effect.gen(function* () {
-      if (
-        config.encryption[config.active]?.byteLength !== 32 ||
-        config.fingerprint.byteLength !== 32
-      ) {
+      if (config.encryption[config.active]?.byteLength !== 32 || config.fingerprint.byteLength !== 32) {
         return yield* new InvalidKeys()
       }
       return config
@@ -63,9 +56,7 @@ const seal = (ring: Keyring, value: typeof Document.Encoded) =>
         nonce: nonce.toString("base64"),
         ciphertext: ciphertext.toString("base64"),
         tag: cipher.getAuthTag().toString("base64"),
-        fingerprint: createHmac("sha256", ring.fingerprint)
-          .update(plaintext)
-          .digest("hex")
+        fingerprint: createHmac("sha256", ring.fingerprint).update(plaintext).digest("hex")
       }
     },
     catch: () => new Payload.JobEncryptionError()
@@ -77,19 +68,13 @@ const open = (ring: Keyring, envelope: typeof Envelope.Type) =>
       if (!key) {
         throw new Error("invalid fixture key")
       }
-      const cipher = createDecipheriv(
-        "aes-256-gcm",
-        key,
-        Buffer.from(envelope.nonce, "base64")
-      )
+      const cipher = createDecipheriv("aes-256-gcm", key, Buffer.from(envelope.nonce, "base64"))
       cipher.setAuthTag(Buffer.from(envelope.tag, "base64"))
       const plaintext = Buffer.concat([
         cipher.update(Buffer.from(envelope.ciphertext, "base64")),
         cipher.final()
       ]).toString("utf8")
-      const expected = createHmac("sha256", ring.fingerprint)
-        .update(plaintext)
-        .digest("hex")
+      const expected = createHmac("sha256", ring.fingerprint).update(plaintext).digest("hex")
       if (expected !== envelope.fingerprint) {
         throw new Error("invalid fixture fingerprint")
       }

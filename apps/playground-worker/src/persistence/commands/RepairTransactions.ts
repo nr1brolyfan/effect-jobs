@@ -1,15 +1,12 @@
-import { Context, Effect, Schema } from "effect"
-import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
-import {
-  JobRepairResult,
-  JobResolutionResult
-} from "@effect-jobs/playground-contracts/Repairs"
+import { JobRepairResult, JobResolutionResult } from "@effect-jobs/playground-contracts/Repairs"
 import type {
   JobRepairCommand,
   JobRepairReceiptRequest,
   JobResolutionCommand,
   JobProblem
 } from "@effect-jobs/playground-contracts/Repairs"
+import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
+import { Context, Effect, Schema } from "effect"
 import type { CommandTransactionFailure, StoreError } from "./Transactions.js"
 
 // Durable receipt contains bounded metadata/digest, NEVER a second payload copy.
@@ -30,15 +27,9 @@ export interface RepairTransaction {
   readonly stored: StoredRepairReceipt | null
   readonly assertCurrent: Effect.Effect<void, StoreError>
   readonly now: Effect.Effect<number, CommandTransactionFailure>
-  readonly source: () => Effect.Effect<
-    Readonly<Record<string, unknown>> | null,
-    StoreError
-  >
+  readonly source: () => Effect.Effect<Readonly<Record<string, unknown>> | null, StoreError>
   readonly problem: () => Effect.Effect<JobProblem | null, StoreError>
-  readonly associate: (
-    resultJobId: string,
-    problem: JobProblem
-  ) => Effect.Effect<void, StoreError>
+  readonly associate: (resultJobId: string, problem: JobProblem) => Effect.Effect<void, StoreError>
   readonly save: (
     result: Exclude<RepairResult, { _tag: "OutcomeUnknown" }>,
     changes?: ReadonlyArray<{ readonly kind: string; readonly path: string }> | null
