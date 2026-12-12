@@ -43,7 +43,7 @@ class PreviewLifetime(unittest.TestCase):
     def test_preview_ignores_expired_deadline_and_has_no_process_timeout(self):
         calls, receipt = self.execute_owner(True, '2000-01-01T00:00:00Z')
         node, = [(args, kwargs) for args, kwargs in calls if args[0] == 'node']
-        self.assertTrue(node[0][-1].endswith('Preview.mjs'))
+        self.assertTrue(node[0][-1].endswith('Preview.ts'))
         self.assertIsNone(node[1]['timeout'])
         self.assertNotIn('PLAYGROUND_DEADLINE', node[1]['env'])
         self.assertIsNone(receipt['expiry'])

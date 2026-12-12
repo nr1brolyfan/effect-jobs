@@ -1,11 +1,18 @@
 // User-invoked foreground preview; manual shutdown disposes workerd and scoped DB use.
-import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { Pool } from "pg"
-import { createLocal } from "./Local.ts"
+
+const { createLocal, readQualificationConfiguration } = (await import(
+  new URL("./Local.ts", import.meta.url).href
+)) as typeof import("./Local.js")
+
 const root = resolve(import.meta.dirname, "../../../..")
-const { migrations } = await import(`${root}/.toolchain/integration/Migrations.mjs`)
-const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
+
+const { migrations } = (await import(
+  `${root}/.toolchain/integration/Migrations.mjs`
+)) as typeof import("./SchemaEntry.js")
+
+const cfg = readQualificationConfiguration()
 
 const pool = new Pool({
   host: "127.0.0.1",
@@ -17,7 +24,7 @@ const pool = new Pool({
   statement_timeout: 5000
 })
 
-let mf
+let mf: Awaited<ReturnType<typeof createLocal>>["mf"] | undefined
 let poolEnded = false
 
 try {
@@ -60,12 +67,15 @@ try {
     })
   )
 
-  await new Promise((done) => {
+  await new Promise<void>((done) => {
     process.once("SIGINT", done)
     process.once("SIGTERM", done)
   })
 } catch (error) {
-  console.log(JSON.stringify({ status: "FAIL", failureClass: error.constructor.name }))
+  console.log(
+    JSON.stringify({ status: "FAIL", failureClass: error instanceof Error ? error.name : "Unknown" })
+  )
+
   process.exitCode = 1
 } finally {
   if (mf) {

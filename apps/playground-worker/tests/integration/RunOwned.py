@@ -72,7 +72,7 @@ try:
     testenv=os.environ.copy();testenv['PLAYGROUND_PRIVATE_CONFIG']=str(private)
     if preview: testenv.pop('PLAYGROUND_DEADLINE',None)
     else: testenv['PLAYGROUND_DEADLINE']=expiry
-    program='Preview.mjs' if preview else 'Demo.mjs' if '--demo-test' in sys.argv else 'Harness.mjs'
+    program='Preview.ts' if preview else 'Demo.mjs' if '--demo-test' in sys.argv else 'Harness.mjs'
     timeout=None if preview else 450
     run('preview' if preview else 'integrated',['node','apps/playground-worker/tests/integration/'+program],env=testenv,timeout=timeout)
     receipt.setdefault('status','PASS')

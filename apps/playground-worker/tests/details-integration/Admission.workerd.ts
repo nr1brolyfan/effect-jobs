@@ -1,5 +1,8 @@
 import assert from "node:assert/strict"
-import { createLocal } from "../integration/Local.ts"
+
+const { createLocal } = (await import(
+  new URL("../integration/Local.ts", import.meta.url).href
+)) as typeof import("../integration/Local.js")
 
 // Synthetic non-routable configuration. Denied routes must not acquire a PG client.
 const cfg = {

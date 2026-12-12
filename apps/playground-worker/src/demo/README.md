@@ -57,7 +57,7 @@ The existing DTO allowlist still excludes payloads, ciphertext and lease tokens.
 
 Explicit migrations include `playground-demo-v2` and `playground-demo-volume-v3`;
 the v1/v2 descriptors are unchanged. The higher cap is demo-only; private sandboxes
-remain capped at 100. Do not run migrations in request callbacks. Local `Preview.mjs` waits for
+remain capped at 100. Do not run migrations in request callbacks. Local `Preview.ts` waits for
 the seed to qualify before reporting its `/demo` URL.
 
 Build with `node apps/playground-worker/tests/integration/Build.ts`.
