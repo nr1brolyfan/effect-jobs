@@ -41,8 +41,8 @@ const inputs = Object.fromEntries(
     "packages/playground-contracts/package.json",
     "packages/playground-contracts/src/Jobs.ts",
     "tsconfig.playground.json",
-    ".oxlintrc.json",
-    ".oxfmtrc.json"
+    "tools/lint/oxlint.json",
+    "vite.config.ts"
   ].map((path) => [path, hash(path)])
 )
 const diffHash = () =>
@@ -114,7 +114,7 @@ const commands: Array<readonly [string, readonly [string, ...string[]], string]>
   [
     "fixture-lint",
     [
-      "node_modules/.bin/oxlint",
+      "node_modules/.bin/effect-tsgo", "vp", "lint",
       "--deny-warnings",
       "packages/playground-contracts/src/SyntheticCryptoFixture.ts",
       "packages/playground-contracts/tests/SyntheticCryptoFixture.test.ts"
@@ -124,7 +124,7 @@ const commands: Array<readonly [string, readonly [string, ...string[]], string]>
   [
     "scoped-lint",
     [
-      "node_modules/.bin/oxlint",
+      "node_modules/.bin/effect-tsgo", "vp", "lint",
       "--deny-warnings",
       "--tsconfig",
       "apps/website/tests/ui/payload/tsconfig.json",
@@ -139,7 +139,7 @@ const commands: Array<readonly [string, readonly [string, ...string[]], string]>
   ],
   [
     "scoped-format",
-    ["node_modules/.bin/oxfmt", "--config", ".oxfmtrc.json", "--check", ...scopedFiles],
+    ["node_modules/.bin/vp", "fmt", "--check", ...scopedFiles],
     "payload sources and fixtures"
   ],
   ["diff-check", ["git", "diff", "--check"], "working diff"],

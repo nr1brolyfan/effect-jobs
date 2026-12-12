@@ -10,7 +10,7 @@
     "test:postgresql": "node tests/PostgreSql.mjs",
     "dev": "alchemy dev",
     "qualify": "npm run check && npm run lint && npm run build && npm run test",
-    "lint": "../../node_modules/.bin/oxlint --deny-warnings src tests alchemy.run.ts"
+    "lint": "cd ../.. && node_modules/.bin/effect-tsgo vp lint --deny-warnings examples/cloudflare-alchemy/src examples/cloudflare-alchemy/tests examples/cloudflare-alchemy/alchemy.run.ts"
   },
   "dependencies": {
     "alchemy": "2.0.0-beta.85",

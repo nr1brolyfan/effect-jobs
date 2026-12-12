@@ -107,7 +107,7 @@ actual query plans rather than an assumed extra global index.
 bun run playground:check
 bun run playground:lint
 bun x vitest run apps/website/tests/read/Read.test.ts packages/playground-contracts/tests
-bun x oxfmt --config .oxfmtrc.json --check apps/website/src/server/read apps/website/tests/read apps/playground-worker/src/persistence/read
+bun run vp fmt --check apps/website/src/server/read apps/website/tests/read apps/playground-worker/src/persistence/read
 bun run playground:build
 node apps/website/tests/read/QualifyPacked.mjs
 ```

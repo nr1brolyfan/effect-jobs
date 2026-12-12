@@ -42,7 +42,7 @@ bun run build
 bun install --frozen-lockfile --ignore-scripts --force
 bun run --filter @effect-jobs/playground-contracts build
 bunx vitest run apps/website/tests/ui/Atoms.test.ts apps/website/tests/ui/Runtime.test.ts apps/website/tests/ui/RetryTime.test.ts
-bunx oxlint --deny-warnings apps/website
+bun run effect-tsgo vp lint --deny-warnings apps/website
 bun run playground:check
 bun apps/playground/build.ts
 ```

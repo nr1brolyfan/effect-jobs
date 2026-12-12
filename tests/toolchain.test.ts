@@ -25,20 +25,16 @@ const probe = (source: string, tool: "tsc" | "oxlint") => {
     const args =
       tool === "tsc"
         ? ["--project", project, "--noEmit", "--pretty", "false"]
-        : [
-            "--config",
-            join(root, ".oxlintrc.json"),
-            "--tsconfig",
-            project,
-            "--deny-warnings",
-            "--no-ignore",
-            file
-          ]
-    const result = spawnSync(join(root, "node_modules", ".bin", tool), args, {
-      cwd: root,
-      encoding: "utf8",
-      timeout: 20_000
-    })
+        : ["vp", "lint", "--tsconfig", project, "--deny-warnings", "--no-ignore", file]
+    const result = spawnSync(
+      join(root, "node_modules", ".bin", tool === "tsc" ? tool : "effect-tsgo"),
+      args,
+      {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 20_000
+      }
+    )
     expect(result.error).toBeUndefined()
     expect(result.signal).toBeNull()
     return { status: result.status, output: result.stdout + result.stderr }

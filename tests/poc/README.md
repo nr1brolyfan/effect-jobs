@@ -12,8 +12,8 @@ bun install --frozen-lockfile
 bun install --frozen-lockfile --cwd tests/postgresql
 bun install --frozen-lockfile --cwd tests/qualification/d6-pg
 bun run check
-bunx oxlint --deny-warnings tests/poc
-bunx oxfmt --config .oxfmtrc.json --check tests/poc
+bun run effect-tsgo vp lint --deny-warnings tests/poc
+bun run vp fmt --check tests/poc
 node node_modules/vitest/vitest.mjs run tests/poc/EncryptedPayload.test.ts
 ```
 

@@ -20,7 +20,7 @@
     "apps/**/*.tsx",
     "apps/**/*.d.ts",
     "packages/playground-contracts/qualification/**/*.ts",
-    "vitest.config.ts"
+    "vite.config.ts"
   ],
   "exclude": ["apps/website/src/**", "apps/website/.astro/**"]
 }

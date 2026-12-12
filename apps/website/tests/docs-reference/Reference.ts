@@ -132,8 +132,8 @@ const navigation: Array<{
 }> = []
 const savePage = (path: string, text: string) => {
   const formatted = execFileSync(
-    join(root, "node_modules/.bin/oxfmt"),
-    ["--config", join(root, ".oxfmtrc.json"), "--stdin-filepath", path],
+    join(root, "node_modules/.bin/vp"),
+    ["fmt", "--stdin-filepath", path],
     { input: text, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }
   )
   generated.set(path, formatted)

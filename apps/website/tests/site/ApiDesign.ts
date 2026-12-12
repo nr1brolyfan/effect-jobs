@@ -28,8 +28,8 @@ for (const snippet of snippets) {
   assertYieldFormatting(snippet)
 }
 const formatted = execFileSync(
-  join(root, "node_modules/.bin/oxfmt"),
-  ["--config", join(root, ".oxfmtrc.json"), "--stdin-filepath", pagePath],
+  join(root, "node_modules/.bin/vp"),
+  ["fmt", "--stdin-filepath", pagePath],
   { cwd: root, input: page, encoding: "utf8" }
 )
 assert.deepEqual(

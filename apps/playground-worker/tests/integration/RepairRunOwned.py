@@ -36,7 +36,7 @@ def gate(label, args, extra=None, timeout=600):
              for path in (root / folder).rglob('*') if path.is_file() and '__pycache__' not in path.parts]
     paths += [root / name for name in ['package.json', 'bun.lock', 'tsconfig.playground.json',
               'apps/playground-worker/tsconfig.json', 'apps/website/tsconfig.json',
-              '.oxfmtrc.json', 'apps/playground-worker/package.json', 'apps/website/package.json']]
+              'vite.config.ts', 'tools/lint/oxlint.json', 'apps/playground-worker/package.json', 'apps/website/package.json']]
     paths += [out / 'RepairHistorical.mjs', out / 'LegacyPopulation.mjs', out / 'RepairPg.mjs', out / 'effect-jobs-0.1.0-alpha.1.tgz',
               root / 'apps/playground-worker/dist/Worker.js',
               root / 'apps/playground/dist/Client.js', root / 'apps/playground/dist/Jobs.css']
@@ -103,7 +103,7 @@ try:
         'labels': labels, 'ports': ports, 'deadline': deadline}, indent=2) + '\n')
     write_private('postgres.env', ''.join(k + '=' + v + '\n' for k, v in pg.items()))
     receipt['stage'] = 'bounded readiness'
-    gate('owned-warning-lint', ['node_modules/.bin/oxlint', '--deny-warnings', 'apps/playground-worker/src/demo/Http.ts', 'apps/playground-worker/src/demo/RepairShowcase.ts', 'apps/playground-worker/src/persistence/SyntheticTenantBackfill.ts'])
+    gate('owned-warning-lint', ['node_modules/.bin/effect-tsgo', 'vp', 'lint', '--deny-warnings', 'apps/playground-worker/src/demo/Http.ts', 'apps/playground-worker/src/demo/RepairShowcase.ts', 'apps/playground-worker/src/persistence/SyntheticTenantBackfill.ts'])
     # One exact-resource readiness probe after independent setup work.
     ready = call(['docker.exe', 'exec', cid, 'pg_isready', '-h', '127.0.0.1', '-t', '10', '-U', 'qualification', '-d', 'effect_jobs_d6'], 15)
     receipt['readiness'] = {'exit': ready.returncode, 'response': ready.stdout.strip()}
