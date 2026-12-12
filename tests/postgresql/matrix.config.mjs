@@ -18,6 +18,8 @@ export default defineConfig({
     }
   },
   test: {
+    // Bun 1.4.2 does not implement the IPC channel.unref used by Vitest 5 forks.
+    pool: process.versions.bun ? "threads" : "forks",
     include: ["tests/postgresql/**/*.test.ts", "tests/qualification/d6-pg/qualification.test.ts"],
     // Backend and D6 revoke/restore database-wide PUBLIC TEMP privileges.
     fileParallelism: false

@@ -10,9 +10,8 @@ const requireWorker = createRequire(resolve(repository, "apps/playground-worker/
 const testDirectory = "apps/website/tests/modernization"
 
 // StyleX 0.19.1 installs its CSS-update interval in configureServer and
-// finalizes it only on httpServer.close. Vitest also creates a middleware-only
-// transform server (httpServer === null). It has no HTTP/CSS endpoint to poll.
-// Keep the original hook on the real browser server and its real close event.
+// finalizes it only on httpServer.close. Vitest can create a transform server
+// with an HTTP server that never listens and never emits close.
 const fixtureStyles = (): Plugin => {
   const plugin = stylex.vite({
     dev: false,
@@ -32,7 +31,14 @@ const fixtureStyles = (): Plugin => {
 
       const handler = typeof configure === "function" ? configure : configure.handler
 
-      return handler.call(this, server)
+      if (server.httpServer.listening) {
+        return handler.call(this, server)
+      }
+
+      server.httpServer.once("listening", () => {
+        // The pinned StyleX hook registers its middleware synchronously.
+        void handler.call(this, server)
+      })
     }
   }
 }

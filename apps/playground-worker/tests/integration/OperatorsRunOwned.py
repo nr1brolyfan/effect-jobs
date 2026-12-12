@@ -44,7 +44,8 @@ try:
     testenv.update(OPERATORS_PG_CONFIG_FILE=str(private), PLAYGROUND_PRIVATE_CONFIG=str(private), PLAYGROUND_EVIDENCE_DIRECTORY=str(evidence))
     for runtime in ['node', 'bun']:
         with (evidence / (runtime + '-library-pg.log')).open('w') as log:
-            result = subprocess.run([runtime, 'node_modules/vitest/vitest.mjs', 'run', 'tests/postgresql/operators'], cwd=root, env=testenv, stdout=log, stderr=log, timeout=120)
+            pool = 'threads' if runtime == 'bun' else 'forks'
+            result = subprocess.run([runtime, 'node_modules/vitest/vitest.mjs', 'run', '--pool', pool, 'tests/postgresql/operators'], cwd=root, env=testenv, stdout=log, stderr=log, timeout=120)
         if result.returncode != 0:
             raise RuntimeError(runtime + ' library operator PG tests failed')
     with (evidence / 'runtime.log').open('w') as log:

@@ -94,7 +94,12 @@ const run = (name: string, command: readonly [string, ...string[]], scope: strin
 const commands: Array<readonly [string, readonly [string, ...string[]], string]> = [
   [
     "fixture-tests",
-    ["node_modules/.bin/vitest", "run", "packages/playground-contracts/tests/SyntheticCryptoFixture.test.ts"],
+    [
+      "node_modules/.bin/vp",
+      "test",
+      "run",
+      "packages/playground-contracts/tests/SyntheticCryptoFixture.test.ts"
+    ],
     "isolated real crypto"
   ],
   [
