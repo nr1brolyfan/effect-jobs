@@ -43,7 +43,7 @@ Breaking prerelease changes since the published alpha.2 package:
   Enqueue now takes one object containing `slot`, `operationId` and `payload`.
   Fixed bindings forbid an enqueue queue; selectable `{ queues: [...] }` bindings
   require a declared queue-name string. Job-level enqueue and producer `identity`
-  are removed. See [the API migration contract](./specs/api-refinements.md).
+  are removed. See [the API migration contract](./specs/core-contract.md#job-api-refinements).
 - Replace `JobRegistry`, `JobConsumer`, `JobWorkerRuntime` and `PollingJobWorker`
   public entrypoints with `JobGroup`, `JobApi`, `JobStorage`,
   `JobSchedule` and `JobPolling`. Declare complete catalog handlers and compose
@@ -108,7 +108,7 @@ Breaking prerelease changes since alpha.1:
   `.name`, including `extraIndexes` callbacks. Keep existing name values and
   catalog versions: the physical PostgreSQL column is still `kind`, so this
   rename alone needs no column rename, data rewrite/reset or migration. See
-  [the API migration contract](./specs/api-refinements.md).
+  [the API migration contract](./specs/core-contract.md#job-api-refinements).
 - Require exact Effect `4.0.5`; the qualified native PostgreSQL companion is
   `@effect/sql-pg@4.0.5`. Optional Drizzle peers are the exact snapshots
   `1.0.0-rc.5-ab785fc` and `1.0.0-rc.5-169397b`.

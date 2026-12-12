@@ -11,7 +11,7 @@ import time
 import shutil
 
 root = pathlib.Path(__file__).resolve().parents[4]
-evidence = root / os.environ.get('PLAYGROUND_EVIDENCE_DIRECTORY', '.multica/actionable')
+evidence = root / os.environ.get('PLAYGROUND_EVIDENCE_DIRECTORY', '.toolchain/actionable')
 evidence.mkdir(parents=True, exist_ok=True)
 if (evidence / 'resource-receipt.json').exists():
     archive = evidence / ('attempt-' + datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S'))

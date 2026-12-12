@@ -58,7 +58,7 @@ try {
   )
   assert.equal(await page.locator("style").count(), 0)
   assert.deepEqual(errors, [])
-  const evidence = resolve(".multica/react-qualification")
+  const evidence = resolve(".toolchain/react-qualification")
   mkdirSync(evidence, { recursive: true })
   const hash = (bytes: string | Uint8Array) =>
     createHash("sha256").update(bytes).digest("hex")

@@ -19,9 +19,9 @@ const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
 for (const path of [
-  process.env.FOCUS_RESULT ?? ".multica/focus-gates/focus-result.json",
-  process.env.FOCUS_ATTEMPT ?? ".multica/focus-gates/focus-attempt.json",
-  process.env.FOCUS_CLEANUP ?? ".multica/focus-gates/focus-cleanup.json"
+  process.env.FOCUS_RESULT ?? ".toolchain/focus-gates/focus-result.json",
+  process.env.FOCUS_ATTEMPT ?? ".toolchain/focus-gates/focus-attempt.json",
+  process.env.FOCUS_CLEANUP ?? ".toolchain/focus-gates/focus-cleanup.json"
 ]) {
   mkdirSync(dirname(resolve(path)), { recursive: true })
 }
@@ -509,7 +509,7 @@ try {
   assert(openSockets.every((socket) => socket.readyState === WebSocket.CLOSED))
   assert(waiting.every((item) => item.res.writableEnded))
   writeFileSync(
-    process.env.FOCUS_CLEANUP ?? ".multica/focus-gates/focus-cleanup.json",
+    process.env.FOCUS_CLEANUP ?? ".toolchain/focus-gates/focus-cleanup.json",
     JSON.stringify({
       serverListening: server.listening,
       socketsClosed: openSockets.every(
@@ -520,13 +520,13 @@ try {
     }) + "\n"
   )
   writeFileSync(
-    process.env.FOCUS_ATTEMPT ?? ".multica/focus-gates/focus-attempt.json",
+    process.env.FOCUS_ATTEMPT ?? ".toolchain/focus-gates/focus-attempt.json",
     JSON.stringify({ observations, requests, pending, errors }, null, 2) + "\n"
   )
 }
 assert(browser)
 writeFileSync(
-  process.env.FOCUS_RESULT ?? ".multica/focus-gates/focus-result.json",
+  process.env.FOCUS_RESULT ?? ".toolchain/focus-gates/focus-result.json",
   JSON.stringify(
     {
       scope: "production Dashboard/Runtime/Client/CSS; gated synthetic HTTP; no PG",

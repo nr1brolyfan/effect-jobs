@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 source = pathlib.Path(__file__).with_name('RunQualification.py')
 root = source.resolve().parents[4]
-out = root / '.qualification/resource-controls'
+out = root / '.toolchain/qualification/resource-controls'
 out.mkdir(parents=True, exist_ok=True)
 tree = ast.parse(source.read_text())
 # Execute the actual definitions, but not the top-level resource acquisition.

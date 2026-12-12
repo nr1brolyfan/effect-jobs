@@ -7,6 +7,7 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
+  rmSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -152,6 +153,7 @@ for (const entry of packedOutput) {
   )
 }
 const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-playground-"))
+process.once("exit", () => rmSync(consumer, { recursive: true, force: true }))
 writeFileSync(
   join(consumer, "package.json"),
   JSON.stringify(
@@ -251,7 +253,7 @@ const inputPaths = run("input-paths", "git", [
   "tsconfig.build.json",
   "tsconfig.json",
   "scripts/pack-release.mjs",
-  "docs/playground-foundation.md"
+  "docs/playground.md"
 ])
   .split("\0")
   .filter(Boolean)

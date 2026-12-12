@@ -11,7 +11,7 @@ import subprocess
 import time
 
 root = pathlib.Path(__file__).resolve().parents[4]
-evidence = root / os.environ.get('PLAYGROUND_EVIDENCE_DIRECTORY', '.multica/ux-runtime')
+evidence = root / os.environ.get('PLAYGROUND_EVIDENCE_DIRECTORY', '.toolchain/ux-runtime')
 evidence.mkdir(parents=True, exist_ok=True)
 image = 'postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea'
 now = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()

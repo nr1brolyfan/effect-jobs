@@ -1,5 +1,5 @@
 import pathlib,subprocess,datetime,json,os,secrets,time,signal,ctypes
-root=pathlib.Path(__file__).resolve().parents[4]; out=root/'.qualification/backend/runtime'; out.mkdir(parents=True,exist_ok=True); base=out
+root=pathlib.Path(__file__).resolve().parents[4]; out=root/'.toolchain/qualification/backend/runtime'; out.mkdir(parents=True,exist_ok=True); base=out
 now=lambda:datetime.datetime.now(datetime.timezone.utc).isoformat()
 r={'issue':'UPVE-2533','start':now(),'commands':[],'hosted':'NotTested'};cid=None;private=out/'generated-config.json';password=secrets.token_hex(32)
 class ResourceCleanupError(RuntimeError):
@@ -50,17 +50,12 @@ def call(args,env=None,timeout=60):
  finally:
   try:
    if alive():
-    # Compare exact owned PIDs before any explicit termination; fail closed if
-    # the daemon identity cannot be obtained. Never match executable names.
-    probe=subprocess.run(['multica','daemon','status','--output','json'],capture_output=True,text=True,timeout=10)
-    if probe.returncode!=0:raise ResourceCleanupError('daemon identity unavailable')
-    daemon=int(json.loads(probe.stdout)['pid'])
     for sig,bound in [(signal.SIGTERM,2),(signal.SIGKILL,3)]:
      deadline=time.monotonic()+bound
      while True:
       live=alive()
       if not live:break
-      if daemon in live or os.getpid() in live:raise ResourceCleanupError('protected process in owned tree')
+      if any(pid in before or pid==os.getpid() for pid in live):raise ResourceCleanupError('protected process in owned tree')
       for pid in live:
        # Recheck identity at the signal boundary. Only this call's descendants.
        current=process_table().get(pid)

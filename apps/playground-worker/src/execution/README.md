@@ -125,7 +125,7 @@ Apply it before running the new executor. The preview launcher explicitly enable
 local mode and creates its own fresh resources; it does not reuse prior configs.
 
 Finite local qualification: build with
-`PLAYGROUND_EVIDENCE_DIRECTORY=.multica/actionable node apps/playground-worker/tests/integration/Build.mjs`,
+`PLAYGROUND_EVIDENCE_DIRECTORY=.toolchain/actionable node apps/playground-worker/tests/integration/Build.ts`,
 bundle `ActionableProbe.ts` to that directory (external Effect/library imports),
 then run `python3 apps/playground-worker/tests/integration/ActionableRunOwned.py`.
 The runner owns a fresh loopback PG16.15 tmpfs container, private random credentials,

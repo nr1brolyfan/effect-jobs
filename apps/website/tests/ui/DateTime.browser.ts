@@ -23,7 +23,7 @@ assert(
   !process.argv.includes("--before"),
   "Historical snapshots are archived evidence, not current source qualification"
 )
-const output = resolve(".multica/datetime-browser/after")
+const output = resolve(".toolchain/datetime-browser/after")
 await mkdir(output, { recursive: true })
 const fixture = await buildFixture("apps/website/tests/ui/DateTime.render.tsx")
 const script = fixture.script

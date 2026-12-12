@@ -8,7 +8,7 @@ import { build } from "vite"
 import { chromium, type Browser } from "playwright"
 import type {} from "./HttpClient.render.js"
 
-const output = resolve(".multica/http-cancellation")
+const output = resolve(".toolchain/http-cancellation")
 await mkdir(output, { recursive: true })
 await build({
   configFile: false,

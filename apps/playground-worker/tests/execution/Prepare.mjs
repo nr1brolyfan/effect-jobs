@@ -18,7 +18,8 @@ import {
   mutationControls
 } from "../qualification/FrozenInputs.mjs"
 const root = resolve(import.meta.dirname, "../../../..")
-const evidence = process.env.EXECUTOR_EVIDENCE ?? join(root, ".multica/executor-evidence")
+const evidence =
+  process.env.EXECUTOR_EVIDENCE ?? join(root, ".toolchain/executor-evidence")
 mkdirSync(evidence, { recursive: true })
 const inputPaths = [
   "apps/playground-worker/src",

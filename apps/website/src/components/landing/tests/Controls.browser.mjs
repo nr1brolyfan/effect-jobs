@@ -7,7 +7,7 @@ import { createRequire } from "node:module"
 const require = createRequire(resolve("apps/website/package.json"))
 const { chromium, expect } = require("@playwright/test")
 const output = resolve("apps/website/dist/site")
-const evidence = resolve(".multica/walkthrough-final/controls-refinement/controls")
+const evidence = resolve(".toolchain/walkthrough-final/controls-refinement/controls")
 await mkdir(evidence, { recursive: true })
 const policy = (await readFile(resolve(output, "_headers"), "utf8")).match(
   /Content-Security-Policy: (.*)/

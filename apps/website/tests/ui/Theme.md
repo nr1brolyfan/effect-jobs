@@ -78,7 +78,7 @@ or compiler relaxation is used.
 Focused qualification uses disposable read-only links to foundation's root and
 website node_modules. A scratch tsconfig extends foundation's
 `tsconfig.playground.json` and includes `apps/playground/src/ui/*.ts` and `*.tsx`.
-`tsc -p .multica/theme-field-fix/tsconfig.json` reproduces the original error and
+`tsc -p .toolchain/theme-field-fix/tsconfig.json` reproduces the original error and
 passes with the correction. No package, lockfile or shared toolchain is changed.
 
 Run `bun apps/website/tests/ui/Field.test.mjs` for label/id behavior evidence.
@@ -90,36 +90,3 @@ style preservation. Scratch modules are removed after the run. Bun uses classic
 JSX for this rendering harness; production uses foundation's automatic JSX build.
 This is rendered markup evidence, not browser label activation, focus or ref
 qualification. Browser/PG and full integrated gates remain the serial task.
-
-`Theme.test.mjs`, focused oxlint and oxfmt also pass with the correction. The
-earlier NotTested/toolchain notes above record the original handoff; they do not
-describe these newly completed focused checks. Documentation was reread for the
-correction: every ai-docs path listed below, architecture decisions, canonical
-workflow attachment, parent/child contracts and foundation's handoff/build config.
-
-## Documentation read
-
-UPVE-2008, parent UPVE-2006, canonical UPVE-1020 and its multica-workflow.md
-attachment; supplied runtime instructions; all accepted decisions in
-`specs/architecture-decisions.md`; existing Design, Jobs contracts, global CSS,
-static Jobs.html guide and repository formatter/TypeScript/lint settings.
-No repository-local AGENTS.md was found outside node_modules.
-
-All ai-docs files were read recursively:
-
-- `ai-docs/README.md`
-- `ai-docs/src/01_services/10_services-and-layers.ts`
-- `ai-docs/src/01_services/20_module-consumption.ts`
-- `ai-docs/src/01_services/30_layer-composition.ts`
-- `ai-docs/src/02_modeling/10_schema-tagged-match.ts`
-- `ai-docs/src/03_errors/10_errors-and-causes.ts`
-- `ai-docs/src/04_observability/10_operation-observability.ts`
-- `ai-docs/src/05_resources/10_resources-interruption-secrets.ts`
-- `ai-docs/src/06_persistence/10_mutation-boundaries.ts`
-- `ai-docs/src/07_transport/10_wire-errors.ts`
-- `ai-docs/src/08_style/10_visible-code-and-modules.ts`
-- `ai-docs/src/09_testing/10_testing-and-review.ts`
-- `ai-docs/src/10_boundaries/10_external-time-regex.ts`
-- `ai-docs/src/fixtures/Auth.ts`
-- `ai-docs/src/index.md`
-- `ai-docs/tsconfig.json`

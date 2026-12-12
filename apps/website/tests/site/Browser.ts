@@ -18,7 +18,7 @@ const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
 const evidence = resolve(
   repository,
-  process.env.SITE_EVIDENCE_DIRECTORY ?? ".multica/evidence"
+  process.env.SITE_EVIDENCE_DIRECTORY ?? ".toolchain/evidence"
 )
 mkdirSync(evidence, { recursive: true })
 const assets = createAssets({

@@ -3,13 +3,16 @@ import { drizzleSource } from "../DrizzleSnapshot.mjs"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { publicModules } from "../../../scripts/SourceExports.mjs"
 const root = resolve(import.meta.dirname, "../../..")
 const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE)
 const work = mkdtempSync(join(tmpdir(), "effect-jobs-public-api-"))
+process.once("exit", () =>
+  rmSync(join(work, "node_modules"), { recursive: true, force: true })
+)
 const run = (name, command, args) => {
   const result = spawnSync(command, args, {
     cwd: work,

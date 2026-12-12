@@ -1,6 +1,6 @@
 import subprocess, json, secrets, os, pathlib, datetime, shutil
 root=pathlib.Path.cwd()
-out=root/'.multica/task/real'
+out=root/'.toolchain/task/real'
 out.mkdir(parents=True,exist_ok=True)
 docker='docker'
 try:

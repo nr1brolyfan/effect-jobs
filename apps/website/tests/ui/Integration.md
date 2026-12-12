@@ -36,13 +36,13 @@ SVG, pointer tooltip, palette, six-state textual equivalent and motion preferenc
 
 ```sh
 bun install --frozen-lockfile
-PLAYGROUND_EVIDENCE_DIRECTORY=.multica/react-qualification node apps/playground-worker/tests/integration/Build.mjs
+PLAYGROUND_EVIDENCE_DIRECTORY=.toolchain/react-qualification node apps/playground-worker/tests/integration/Build.ts
 bun run check
 bun run playground:check
 bun run check:postgresql
 bun run test
 bunx --no-install vitest run --project website-unit apps/website/tests/modernization/StatsChart.unit.ts
-node apps/website/tests/ui/Production.mjs
+node apps/website/tests/ui/Production.ts
 node apps/website/tests/ui/Browser.ts
 node apps/website/tests/ui/StatsChart.browser.ts
 bunx --no-install vitest run --project website-e2e apps/website/tests/modernization/Browser.e2e.ts

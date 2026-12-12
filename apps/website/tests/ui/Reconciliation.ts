@@ -14,7 +14,7 @@ const require = createRequire(
 )
 const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
-const output = resolve(".multica/ui-fixes/dx-browser")
+const output = resolve(".toolchain/ui-fixes/dx-browser")
 await mkdir(output, { recursive: true })
 const fixtures = process.env.DASHBOARD_FIXTURES_DIRECTORY
 if (fixtures === undefined) {

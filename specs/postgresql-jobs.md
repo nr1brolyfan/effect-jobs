@@ -275,153 +275,64 @@ The check reports a count without job identifiers or payloads. An empty result
 from a limited scan, a replica with unknown lag, or a role with incomplete row
 visibility cannot establish compatibility.
 
-## Historical phase-B qualification and integration blockers
+## Connection and transaction checks
 
-On `2026-10-05T15:56Z`, the current production source and final COMMIT-tag manager
-passed **27/27 on Node 24.15.0 and 27/27 on Bun 1.4.2**, against PostgreSQL 16.15,
-pg 8.23.0 and Effect 4.0.0. Each run includes 25 production-backend real-PG tests
-and 2 optional Drizzle declaration tests; no PG tests skipped. Existing tests
-already covered retryBefore and lease-reserve equality and +/-1 ms neighbors;
-they were not reimplemented. The only test-code continuation change pins the
-new coordinator-authorized exact container ID. Phase A was not rerun.
+Run `bun run test:postgresql:matrix all` with Docker. The
+[`d6-pg` fixture](../tests/qualification/d6-pg/) verifies exact connection
+identity, transaction authority, rollback and lost acknowledgements on Node
+and Bun. Its fixture-specific guarantees do not qualify arbitrary drivers.
 
-Both sanitized receipts confirm zero remaining fixture schemas/roles, restored
-TEMP, zero runtime DDL and zero savepoints. Runtime fixture objects remain limited
-to `effect_jobs_d6.backend_fixture` and `backend_fixture_runtime`. The coordinator
-owns container `6afbcddb555e2b546b0b6783a2196e9d8efae6f23950800b2ad1738117217526`,
-loopback port 59465, deadline `2026-10-05T19:28:03.993972Z`. Author PG use ended
-after the two synchronous test runs; no container lifecycle action was performed.
+## Concrete contract and Layer composition
 
-Fixture types and root lint passed. Current root check/build **FAIL** because
-root Drizzle resolution is missing and build `types: []` excludes Node types.
-No shared files were edited, and failed build output is not a qualified installed
-artifact. Root exports/optional peer/lock/Node build types and fixture/installed
-gate registration remain coordinator prerequisites. No push or PR is permitted
-until these shared changes and the final integrated local gates pass.
+`ApplicationTransactions.source(pool)` captures a concrete `pg.Pool`. The
+application owns its configuration, readiness, migrations and closing. Source
+identity is object identity, not DSN equality, nor even Pool equality. A second
+source wrapping the same Pool is foreign.
 
-Current logs, sanitized runtime/time-boundary evidence and a byte-bound receipt
-are retained in `tests/postgresql/artifacts/`. Historical matrices below remain
-historical only; current evidence does not rewrite phase A.
+`ApplicationTransactions.transaction(source, callback)` is an application-owned
+manager, not library code. It acquires one PoolClient, establishes BEGIN, and
+registers a frozen handle in a private WeakMap. The registration binds source,
+exact client, and active invocation lifetime. Its query closure can only use that
+client; expired handles cannot query. Queries are sequenced by the caller.
+Acquisition and controls are bounded by the application's pg timeouts. The
+interruptible callback runs inside an uninterruptible acquire/control/release
+boundary. The application manager rolls back failed, defective or interrupted
+callbacks and owns commit/release. Failed/uncertain connections are destroyed
+rather than reused. It never replays the business operation.
 
-### Preserved earlier qualification history
+`PgBridge.ApplicationSource` is a Context service; `PgBridge.layerNoDeps` produces
+`JobTransactions` and requires that service. Application composition is:
 
-The exploratory Node run at approximately `2026-10-05T10:51Z` exercised production
-source modules against real PostgreSQL 16.15: **22 passed, 2 failed, overall FAIL**.
-Failures were a mistaken Drizzle check-count assertion and readiness receiving
-`name[]` rather than `text[]`. Those were corrected; the pending runtime rerun
-could not connect because the coordinator container was stopped at `11:03:11Z`.
-Do not attribute those 22 intermediate passes to final checkpoint bytes. Earlier
-exploratory runs also exposed and fixed duplicate pg module identity and the
-server-version packaging suffix assertion. No intermediate failed run is a gate
-PASS.
-
-The coordinator recovered the exact same label/image-verified resource at
-`11:28Z`, recorded readiness and updated its private loopback port mapping. The
-expanded phase-B suite then passed **27/27 on Node and 27/27 on Bun** at about
-`11:30Z`: 25 production-backend real-PG tests plus 2 Drizzle declaration tests.
-Receipts include exact actual DB-time equality and +/-1 ms neighbors for due,
-owned expiry, recovery expiry, lease reserve and retryBefore. Both runs
-confirmed zero remaining fixture schemas/roles, restored TEMP, zero runtime DDL
-and zero savepoints. This did not repeat phase A.
-
-Those historical results precede the last fixture-manager COMMIT-tag correction. Its affected
-rerun at `11:37Z` failed before setup with ECONNREFUSED; Docker/WSL integration was
-also unavailable. No final PASS is claimed for that delta. Historical phase-B
-receipts are explicitly named `*-before-commit-tag-*`; the failed final attempt
-has its own log. Root check/build still fail on coordinator-owned peer/Node-type
-registration, and installed-artifact gates remain unqualified.
-
-The expanded tests cover atomic invoice/job/payload/receipt writes and real CHECK
-failures, concurrent duplicate/conflict producers, protected equality, actual held
-row SKIP LOCKED, due equality/neighbors, genuine expiry equality/neighbors,
-attempt/stall limits, durable delays, artifact isolation, bounded pool exhaustion,
-owned-operation rejection, interruption and before/after COMMIT response faults.
-Due boundary fixture DML occurs after a genuine production server-time read;
-expiry tests observe actual clock results in a finite 90-operation budget without
-replacing SQL/time. No timing neighbor is skipped or passed if unobserved.
-COMMIT faults are bounded application-manager injection around actual transactions,
-**not** network proxy/server-crash qualification. The pure core protocol is
-unchanged. Installed backend exports and Drizzle-generated migration execution
-are not yet qualified.
-
-The exact container is coordinator-owned; it was only inspected, not started,
-stopped, removed or replaced by this author. Author fixtures use only
-`effect_jobs_d6`, schema `backend_fixture`, role `backend_fixture_runtime` and
-four owned relations. Runtime has CONNECT/USAGE/DML, no admin/CREATE/TRUNCATE/TEMP.
-Setup tracks objects and PUBLIC TEMP changes, closes application pools, removes
-only owned fixtures, and restores TEMP in cleanup. Prior completed exploratory
-PG runs reached cleanup, including both recovered-resource 27/27 runs. Failed
-connection attempts created no new fixture objects; they cannot certify server
-state while the container is offline.
-
-Remaining coordinator prerequisites:
-
-1. Register exports for the four public PostgreSql modules, preserving core's
-   backend-peer-free graph. Add optional `drizzle-orm@0.45.1` peer metadata and
-   pinned development dependency/lock needed for root type/build/test resolution.
-   The current build config excludes Node types: enable its already-pinned Node
-   declarations for backend `node:crypto`/`node:buffer` imports, or agree a separate
-   backend build project. Production runtime has no direct `pg` import;
-   applications own that driver.
-2. Integrate fixture qualification commands/installed-artifact checks through the
-   coordinator-owned registrars. Fixture-local aliases are not a replacement for
-   root/package integration. Complete final local gates before any authorized push.
-3. Preserve the final source/fixture receipts and historical matrices. The final
-   COMMIT-tag regression is now qualified; do not dispatch confirmation-only work.
-   Run affected integrated gates on exact shared configuration/artifact bytes,
-   then the coordinator chooses the single frozen review set. No author dispatch.
-
-## Finite reproduction
-
-Use the pinned Node 24.15.0 and Bun 1.4.2 runtimes; fixture pins pg 8.23.0,
-@types/pg 8.20.0 and Drizzle 0.45.1. Root retains Effect 4.0.0 and its existing
-toolchain pins. No global/system installation is needed.
-
-```sh
-# Fixture directory: tests/postgresql
-timeout 60s bun install --frozen-lockfile
-# Repository directory; fixture-local paths are for isolated type qualification.
-timeout 180s node_modules/.bin/tsc --project tests/postgresql/tsconfig.json --noEmit
-timeout 180s node node_modules/vitest/vitest.mjs run --config tests/postgresql/vitest.config.ts --reporter=verbose
-timeout 180s bun --bun node_modules/vitest/vitest.mjs run --config tests/postgresql/vitest.config.ts --reporter=verbose
+```ts
+const integrationLayer = PgBridge.layerNoDeps.pipe(
+  Layer.provide(Layer.succeed(PgBridge.ApplicationSource, applicationSource))
+)
 ```
 
-Real PG requires `D6_RESOURCE_DIRECTORY` naming the coordinator's private directory,
-`PG_EXPECT_RUNTIME=node|bun` and optionally `PG_EVIDENCE_FILE` for a sanitized
-receipt. Never print credentials, pass them in argv, or attach their file.
-Without PG configuration the backend suite is skipped: **NotTested, not PASS**.
-Run runtimes serially because fixture object names are exclusive. Root check,
-lint, format:check, build, required script guards and installed checks remain
-separate mandatory gates after shared integration.
+Construction is pure: zero pool borrows, workers, DDL or pool shutdown. A Layer
+captures only the source/manager integration, never an invocation-lifetime handle.
 
-## Documentation read manifest
+`JobTransactions.join(handle, callback)` first checks the private manager
+registration, exact source identity and active lifetime. Query-only objects,
+foreign sources and inactive handles fail with `InvalidHandle`; no fallback
+connection is borrowed. After validation, it calls the existing internal
+`withJoinedTransaction` capability factory. The callback receives a fresh
+`JobsTransaction`; producer enqueue uses that capability and the real
+`PreparedJob`/codec seam. Callback exit invalidates it on success, typed failure,
+defect and interruption. Nested callback lifetimes are independent. A capability
+cannot be kept in an application-lifetime Layer. This is correctness for trusted
+application code, not a sandbox or cryptographic authorization boundary.
 
-All 16 files were read recursively before phase-B implementation, including
-documents, examples and configuration:
+`JobTransactions.withTransaction(callback)` delegates to the application
+manager's `withTransaction`: a compatible active handle joins, an absent handle
+establishes a transaction, and an incompatible active source is rejected. Joining
+performs no BEGIN/savepoint, borrow, independent commit, replay or reconciliation.
+The manager, not the bridge, decides whether establishment is needed. Callback
+success is provisional until the outer owner commits. Values, typed errors,
+defects, interruption and ordinary Context requirements remain caller-owned.
 
-- `ai-docs/README.md`
-- `ai-docs/tsconfig.json`
-- `ai-docs/src/index.md`
-- `ai-docs/src/01_services/10_services-and-layers.ts`
-- `ai-docs/src/01_services/20_module-consumption.ts`
-- `ai-docs/src/01_services/30_layer-composition.ts`
-- `ai-docs/src/02_modeling/10_schema-tagged-match.ts`
-- `ai-docs/src/03_errors/10_errors-and-causes.ts`
-- `ai-docs/src/04_observability/10_operation-observability.ts`
-- `ai-docs/src/05_resources/10_resources-interruption-secrets.ts`
-- `ai-docs/src/06_persistence/10_mutation-boundaries.ts`
-- `ai-docs/src/07_transport/10_wire-errors.ts`
-- `ai-docs/src/08_style/10_visible-code-and-modules.ts`
-- `ai-docs/src/09_testing/10_testing-and-review.ts`
-- `ai-docs/src/10_boundaries/10_external-time-regex.ts`
-- `ai-docs/src/fixtures/Auth.ts`
-
-Also read current UPVE-860, its required thread scan and phase-A report thread,
-canonical UPVE-1020, `specs/multica-workflow.md`, all accepted
-`specs/architecture-decisions.md`, `specs/d6-qualification.md`, retained phase-A
-receipt, package/TypeScript configuration, core definition/transaction/store/
-lifecycle/worker/reconciliation/codec seams and resource ownership metadata.
-There is no repository AGENTS.md in this retained worktree; global Conventional
-Commits instructions apply. No auth source or another project's resources were
-written. The stopped-resource blocker was read after the runtime restart without
-repeating completed phase-A work.
+The internal capability constructor remains internal; the prototype is not a
+public arbitrary-query adapter API. A future auth adapter must explicitly obtain
+its actual source-bound active handle from the owning executor and prove this
+same contract before claiming support. Merely supplying its public `query`
+service or calling a nested SQL `withTransaction` is insufficient.

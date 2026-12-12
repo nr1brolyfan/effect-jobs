@@ -20,7 +20,7 @@ export const runQualification = async (
   } = {}
 ) => {
   const { executable = process.execPath, timeout = 85_000 } = options
-  const directory = resolve(".multica/test-continuation")
+  const directory = resolve(".toolchain/test-continuation")
   await mkdir(directory, { recursive: true })
   const log = resolve(directory, `${name}.log`)
   const execution = promisify(execFile)(executable, [entry], {

@@ -1,4 +1,0 @@
-{
-  "extends": "../tsconfig.json",
-  "include": ["src/04_observability/10_operation-observability.ts"]
-}

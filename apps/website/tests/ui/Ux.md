@@ -39,14 +39,14 @@ bun run build
 bun install --frozen-lockfile
 bun run playground:check
 bun run playground:build
-node_modules/.bin/vitest run --cache=false --exclude 'tests/poc/**' --exclude 'apps/website/tests/ui/Field.test.mjs' --exclude 'apps/website/tests/ui/Theme.test.mjs' --exclude '.multica/**'
+node_modules/.bin/vitest run --cache=false --exclude 'tests/poc/**' --exclude 'apps/website/tests/ui/Field.test.mjs' --exclude 'apps/website/tests/ui/Theme.test.mjs' --exclude '.toolchain/**'
 bun apps/website/tests/ui/Field.test.mjs
 node --test apps/website/tests/ui/Theme.test.mjs
 bun run playground:test:primitives
 bun apps/website/tests/ui/DateTime.browser.ts
 node apps/website/tests/ui/Ux.ts
 bun apps/website/tests/ui/StatsChart.render.tsx
-node apps/website/tests/ui/Production.mjs
+node apps/website/tests/ui/Production.ts
 bun run check:postgresql
 bun run test:release-imports
 bun run check:docs:api
@@ -74,8 +74,8 @@ local workerd to 18842 and never uses preview configuration. Prepare only the
 migration fixture in a fresh evidence directory, then execute synchronously:
 
 ```sh
-apps/playground-worker/node_modules/.bin/esbuild apps/playground-worker/tests/integration/SchemaEntry.ts --bundle --platform=node --format=esm --external:effect '--external:effect/*' '--external:effect-jobs/*' --outfile=.multica/ux-runtime-final/Migrations.mjs
-PLAYGROUND_EVIDENCE_DIRECTORY=.multica/ux-runtime-final python3 apps/playground-worker/tests/integration/UxRunOwned.py
+apps/playground-worker/node_modules/.bin/esbuild apps/playground-worker/tests/integration/SchemaEntry.ts --bundle --platform=node --format=esm --external:effect '--external:effect/*' '--external:effect-jobs/*' --outfile=.toolchain/ux-runtime-final/Migrations.mjs
+PLAYGROUND_EVIDENCE_DIRECTORY=.toolchain/ux-runtime-final python3 apps/playground-worker/tests/integration/UxRunOwned.py
 ```
 
 The wrapper owns `effect-jobs-upve-2046-ux`, pinned PG16.15 tmpfs storage,
@@ -111,7 +111,7 @@ These are automated Chromium observations, not physical-device claims.
 Before screenshots came from an archived exact base built with local pinned
 dependencies, served the same synthetic dataset and date in Europe/Warsaw.
 No source-preview cache or private data was used. `Ux.ts --before` requires
-recreating that base archive under `.multica/ux-base`, with local dependency
+recreating that base archive under `.toolchain/ux-base`, with local dependency
 resolution, and building its website first. The archive is disposable; preserve
 its receipt/artifact hashes and screenshots before removal. Keep generated
 archives excluded from any test or formatting discovery.

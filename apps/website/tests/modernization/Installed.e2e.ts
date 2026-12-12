@@ -5,7 +5,7 @@ import { resolve } from "node:path"
 import { runQualification } from "./Runner.js"
 
 test("fresh packed Bun graph preserves exact-six foreign strict FAIL and independently qualifies own callers", async () => {
-  const evidence = resolve(".multica")
+  const evidence = resolve(".toolchain")
   await mkdir(evidence, { recursive: true })
   const directory = await mkdtemp(resolve(evidence, "packed-contract-"))
   try {

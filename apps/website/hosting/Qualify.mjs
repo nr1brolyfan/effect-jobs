@@ -9,7 +9,7 @@ import { chromium, expect } from "@playwright/test"
 
 const website = fileURLToPath(new URL("../", import.meta.url))
 const directory = join(website, "dist/hosting/client")
-const evidence = resolve(website, "../../.multica/docs-hosting/implementation/workers")
+const evidence = resolve(website, "../../.toolchain/docs-hosting/implementation/workers")
 await mkdir(evidence, { recursive: true })
 const build = JSON.parse(await readFile(join(website, "dist/hosting-build.json"), "utf8"))
 assert.equal(build.assetsOnly, true)

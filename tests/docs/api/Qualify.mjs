@@ -12,7 +12,14 @@ import { checkPeer } from "../../qualification/DrizzleSnapshot.mjs"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync
+} from "node:fs"
 import { join, relative, resolve } from "node:path"
 import * as ts from "typescript/unstable/ast"
 import { publicModules } from "../../../scripts/SourceExports.mjs"
@@ -247,6 +254,9 @@ if (!process.env.EFFECT_JOBS_ARCHIVE) {
   run("npm", ["pack", "--ignore-scripts", "--pack-destination", work])
 }
 const installed = join(work, "packed")
+process.once("exit", () =>
+  rmSync(join(installed, "node_modules"), { recursive: true, force: true })
+)
 prepare(installed, false)
 writeFileSync(
   join(installed, "package.json"),

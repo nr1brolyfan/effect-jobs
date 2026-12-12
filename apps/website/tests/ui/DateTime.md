@@ -84,7 +84,7 @@ Historical `--before` screenshots are archived evidence from frozen base
 `68f19504df18825e7e8db2769d06e18122484887`; current qualification does not rebuild
 that superseded source or maintain a second compiler.
 
-Screenshots and receipts land under `.multica/datetime-browser/after`. Desktop and 390px emulated touch exercise Enter/Space, Escape and focus
+Screenshots and receipts land under `.toolchain/datetime-browser/after`. Desktop and 390px emulated touch exercise Enter/Space, Escape and focus
 return, Tab traversal, outside click/tap, exact Europe/Warsaw and UTC milliseconds,
 semantic `datetime`, normal weight, zero inset, matching date/local left edges,
 44px touch target, viewport bounds and strict CSP. Keyboard tests wait for Base
@@ -97,31 +97,3 @@ and existing shared controls. Build contracts before the full production website
 `bun run playground:build`. Integrated Dashboard locations and real runtime/axe
 qualification remain the integration stream's responsibility; this slice does
 not repeat the previous completed review or backend matrix.
-
-## Documentation read before implementation
-
-Read every file recursively under ai-docs (no documentation files skipped):
-
-```text
-ai-docs/README.md
-ai-docs/tsconfig.json
-ai-docs/src/index.md
-ai-docs/src/01_services/10_services-and-layers.ts
-ai-docs/src/01_services/20_module-consumption.ts
-ai-docs/src/01_services/30_layer-composition.ts
-ai-docs/src/02_modeling/10_schema-tagged-match.ts
-ai-docs/src/03_errors/10_errors-and-causes.ts
-ai-docs/src/04_observability/10_operation-observability.ts
-ai-docs/src/05_resources/10_resources-interruption-secrets.ts
-ai-docs/src/06_persistence/10_mutation-boundaries.ts
-ai-docs/src/07_transport/10_wire-errors.ts
-ai-docs/src/08_style/10_visible-code-and-modules.ts
-ai-docs/src/09_testing/10_testing-and-review.ts
-ai-docs/src/10_boundaries/10_external-time-regex.ts
-ai-docs/src/fixtures/Auth.ts
-```
-
-Also read specs/architecture-decisions.md in full, canonical UPVE-1020 workflow
-attachment, assigned issue and its empty comment scan, existing UI theme and
-primitives, DateTime integration locations and retry tests. No tracked AGENTS.md
-or applicable ancestor/website instructions were present beyond the runtime brief.

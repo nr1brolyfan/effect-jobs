@@ -202,19 +202,3 @@ References: [Cloudflare alarms](https://developers.cloudflare.com/durable-object
 [Hyperdrive freshness](https://developers.cloudflare.com/hyperdrive/concepts/query-caching/),
 [PostgreSQL drivers](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/),
 [Alchemy callbacks](https://alchemy.run/cloudflare/compute/durable-objects/).
-
-## Documentation read before implementation
-
-All 16 recursive ai-docs paths were read: README.md, tsconfig.json, src/index.md;
-src/01_services/{10_services-and-layers,20_module-consumption,30_layer-composition}.ts;
-src/02_modeling/10_schema-tagged-match.ts; src/03_errors/10_errors-and-causes.ts;
-src/04_observability/10_operation-observability.ts;
-src/05_resources/10_resources-interruption-secrets.ts;
-src/06_persistence/10_mutation-boundaries.ts; src/07_transport/10_wire-errors.ts;
-src/08_style/10_visible-code-and-modules.ts; src/09_testing/10_testing-and-review.ts;
-src/10_boundaries/10_external-time-regex.ts; src/fixtures/Auth.ts.
-Also read: applicable AGENTS.md, UPVE-1020 canonical workflow attachment,
-specs/multica-workflow.md, specs/architecture-decisions.md,
-docs/playground-foundation.md, specs/postgresql-backend.md, current source
-worker/native/store/transaction APIs, installed SDK source/declarations and
-UPVE-1863's frozen handoff. No other project's source or resources were changed.

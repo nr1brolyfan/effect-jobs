@@ -10,7 +10,7 @@ const { buildFixture, serve } = (await import(
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
-const output = resolve(".multica/payload-evidence/browser")
+const output = resolve(".toolchain/payload-evidence/browser")
 await mkdir(output, { recursive: true })
 await rm(resolve(output, "receipt.json"), { force: true })
 const { script, css } = await buildFixture("apps/website/tests/ui/payload/Render.tsx")

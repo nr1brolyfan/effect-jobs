@@ -5,7 +5,7 @@ import { createHash } from "node:crypto"
 // Bounded scoped payload qualification. Broader playground gates are reported too.
 
 const root = resolve(import.meta.dirname, "../../../../..")
-const output = resolve(root, ".multica/payload-evidence")
+const output = resolve(root, ".toolchain/payload-evidence")
 mkdirSync(output, { recursive: true })
 const receiptPath = resolve(output, "qualification.json")
 rmSync(receiptPath, { force: true })
@@ -179,7 +179,7 @@ const artifacts = Object.fromEntries(
       ? ["apps/playground/dist/Client.js", "apps/playground/dist/Jobs.css"]
       : []),
     ...(results.find((result) => result.name === "browser")?.exit === 0
-      ? [".multica/payload-evidence/browser/receipt.json"]
+      ? [".toolchain/payload-evidence/browser/receipt.json"]
       : [])
   ].map((path) => [path, hash(path)])
 )

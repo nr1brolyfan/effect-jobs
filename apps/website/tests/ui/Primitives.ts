@@ -11,7 +11,7 @@ import type { Server } from "node:http"
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
-const output = resolve(".multica/primitives-browser")
+const output = resolve(".toolchain/primitives-browser")
 await mkdir(output, { recursive: true })
 const hash = (bytes: string | Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex")

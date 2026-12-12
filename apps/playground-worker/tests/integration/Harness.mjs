@@ -10,7 +10,7 @@ import { createLocal } from "./Local.ts"
 const root = resolve(import.meta.dirname, "../../../..")
 const evidence = resolve(
   root,
-  process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".multica/integration"
+  process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration"
 )
 const { migrations } = await import(`${evidence}/Migrations.mjs`)
 const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))

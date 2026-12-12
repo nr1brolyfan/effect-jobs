@@ -114,3 +114,6 @@ that source's payload and nulls successors' live references, retaining their job
 payloads and original identities. Application associations still own scoped
 reference validation, audit and domain retention. Freeze historical migration
 bytes/checksums before using changed fresh DDL in a registry.
+
+For the application-owned repair receipts, retention and migration preflight,
+see the [playground guide](../docs/playground.md#application-migration-setup).

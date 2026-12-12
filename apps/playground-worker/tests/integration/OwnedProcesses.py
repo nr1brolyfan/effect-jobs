@@ -1,6 +1,5 @@
 """Serial Linux qualification calls own detached descendants through subreaping."""
 import ctypes
-import json
 import os
 import pathlib
 import signal
@@ -89,18 +88,13 @@ def run(args, *, cwd=None, env=None, stdout=None, stderr=None, timeout, receipt)
             reap(remaining())
             if remaining():
                 for sig, bound in [(signal.SIGTERM, 2), (signal.SIGKILL, 3)]:
-                    # Fail closed when the protected daemon identity is unknown.
-                    probe = subprocess.run(['multica', 'daemon', 'status', '--output', 'json'],
-                                           capture_output=True, text=True, timeout=10)
-                    if probe.returncode != 0:
-                        raise ResourceCleanupError('daemon identity unavailable')
-                    daemon = int(json.loads(probe.stdout)['pid'])
                     deadline = time.monotonic() + bound
                     while True:
                         pids = remaining()
                         if not pids:
                             break
-                        if daemon in pids or os.getpid() in pids:
+                        if any(pid == os.getpid() or (pid in before and before[pid][1] == owned[pid])
+                               for pid in pids):
                             raise ResourceCleanupError('protected process in owned tree')
                         for pid in pids:
                             # Recheck start ticks immediately before signalling.

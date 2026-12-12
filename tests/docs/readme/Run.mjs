@@ -137,6 +137,9 @@ assert.equal(Bun.version, "1.4.2")
   )
 
   const consumer = join(evidence, "packed")
+  process.once("exit", () =>
+    rmSync(join(consumer, "node_modules"), { recursive: true, force: true })
+  )
   mkdirSync(consumer)
   const consumerManifest = join(consumer, "package.json")
   const consumerLock = join(consumer, "package-lock.json")

@@ -1,11 +1,11 @@
 # Foreground native resource FFI; exact-ID cleanup on every exit, no existing DB access.
 import subprocess, json, secrets, os, pathlib, datetime, hashlib, time, sys
 root = pathlib.Path(__file__).resolve().parents[4]
-evidence = root / '.multica/a1/runtime'
+evidence = root / '.toolchain/a1/runtime'
 evidence.mkdir(parents=True, exist_ok=True)
 image = 'postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea'
 now = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()
-expiry = os.environ.get('PLAYGROUND_DEADLINE', '2026-10-11T22:18:50Z')
+expiry = os.environ.get('PLAYGROUND_DEADLINE', (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=15)).isoformat())
 receipt = {'owner':'UPVE-1872 / Implementor','startedAt':now(),'expiry':expiry,'image':image,'storage':'tmpfs; no volume','commands':[]}
 cid = None
 private = evidence / ('private-' + secrets.token_hex(6) + '.json')
@@ -21,7 +21,7 @@ try:
     deadline = datetime.datetime.fromisoformat(expiry.replace('Z','+00:00'))
     if datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(minutes=8)>deadline: raise RuntimeError('insufficient finite resource window')
     if '--preview' in sys.argv and deadline-datetime.datetime.now(datetime.timezone.utc)>datetime.timedelta(minutes=30): raise RuntimeError('preview expiry must be within 30 minutes')
-    previous = ['c48c3e059b8840f0b971e283d12d411da3a63e8638250ec4a3f5e81a60a38e58','cc5abde1ad37973a675de3ba0b4a64ac7bab9f72136863b4018e9bac4130c119','31d8e343ea817a4504b93f912759b36ec3057813e7e70b2482a810a1dbacca37','18fd83acfe26704faa4fa4831c311fc2f6506d46c9902afc86b79f09439a4eab','04a25e4d9457d93c327875341cc076cad651f6799fbf942f9c7170b8aa5fe7cf','840685eeadb8b0ef083d08dac0caae25d33c26dfa9ca1ab43e937b3769078b87','4005e807c4d3372f523f8077b8170e43e7cf3aa486e72879eed1cd3196e75a9d','22c1b1d2ca07fc7e1e58d75f3293b317bbe55fb1eefeb90ec3030526449a9f56']
+    previous = []
     # If this integration attempt itself is continued, verify its exact previous resource.
     prior_receipt = evidence/'owned-resource-receipt.json'
     if prior_receipt.exists():

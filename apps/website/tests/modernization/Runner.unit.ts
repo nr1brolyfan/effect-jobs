@@ -9,7 +9,7 @@ import { runQualification } from "./Runner.js"
 test("ordinary child exits retain numeric status and both output streams", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "qualification-exit-"))
   const name = `runner-exit-${randomUUID()}`
-  const log = resolve(".multica/test-continuation", `${name}.log`)
+  const log = resolve(".toolchain/test-continuation", `${name}.log`)
   try {
     const entry = resolve(directory, "exit.mjs")
     await writeFile(
@@ -31,7 +31,7 @@ test("ordinary child exits retain numeric status and both output streams", async
 test("timeout and spawn failures identify the child and leave actionable logs", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "qualification-infrastructure-"))
   const name = `runner-infrastructure-${randomUUID()}`
-  const log = resolve(".multica/test-continuation", `${name}.log`)
+  const log = resolve(".toolchain/test-continuation", `${name}.log`)
   try {
     const entry = resolve(directory, "hang.mjs")
     await writeFile(

@@ -13,7 +13,7 @@ const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
 const evidence = resolve(
-  process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".multica/integration"
+  process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration"
 )
 const receipt = resolve(evidence, "runtime-result.json")
 rmSync(receipt, { force: true })

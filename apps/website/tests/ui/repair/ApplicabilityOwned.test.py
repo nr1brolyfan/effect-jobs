@@ -66,7 +66,7 @@ class CleanupContract(unittest.TestCase):
                     exec(compile(SOURCE.read_text(), str(SOURCE), 'exec'), {'__name__': '__main__'})
                 except SystemExit as error:
                     exit_code = error.code
-            receipt = json.loads((Path(scratch) / '.multica/task/real/owned-resource.json').read_text())
+            receipt = json.loads((Path(scratch) / '.toolchain/task/real/owned-resource.json').read_text())
             self.assertEqual(receipt['status'], 'PASS' if case == 'success' else 'FAIL')
             self.assertEqual(exit_code, 0 if case == 'success' else 1)
             self.assertIn(['docker', 'rm', '--force', 'mock-owned-container'], commands)

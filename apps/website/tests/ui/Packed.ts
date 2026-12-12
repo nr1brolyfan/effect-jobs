@@ -9,6 +9,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  rmSync,
   writeFileSync
 } from "node:fs"
 import { dirname, join, resolve } from "node:path"
@@ -17,7 +18,7 @@ import { pathToFileURL } from "node:url"
 import { tmpdir } from "node:os"
 
 const root = resolve(import.meta.dirname, "../../../..")
-const evidenceRoot = join(root, ".multica/ui-packed")
+const evidenceRoot = join(root, ".toolchain/ui-packed")
 mkdirSync(evidenceRoot, { recursive: true })
 const evidence = mkdtempSync(join(evidenceRoot, "run-"))
 // A local archive can change without changing its package version or filename.
@@ -89,6 +90,12 @@ for (const entry of inventory.filter(
   )
 }
 const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-ui-consumer-"))
+// The accepted foreign declaration failure exits nonzero. Keep the receipt
+// and logs, but never retain the throwaway installation or its private cache.
+process.once("exit", () => {
+  rmSync(consumer, { recursive: true, force: true })
+  rmSync(installCacheDirectory, { recursive: true, force: true })
+})
 const fixture = join(root, "apps/website/tests/packed")
 const consumerManifest = JSON.parse(
   readFileSync(join(fixture, "consumer.json"), "utf8")

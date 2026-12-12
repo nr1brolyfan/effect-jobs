@@ -30,12 +30,12 @@ const { createLocal, readQualificationConfiguration } = (await import(
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
-const output = ".multica/task/real"
+const output = ".toolchain/task/real"
 mkdirSync(output, { recursive: true })
 const cfg = readQualificationConfiguration()
 const { migrations } = (await import(
   process.env.PLAYGROUND_MIGRATIONS_MODULE ??
-    resolve(".multica/integration/Migrations.mjs")
+    resolve(".toolchain/integration/Migrations.mjs")
 )) as typeof import("../../../../playground-worker/tests/integration/SchemaEntry.js")
 const pool = new Pool({
   host: "127.0.0.1",
