@@ -7,12 +7,12 @@ import { resolve } from "node:path"
 import { chromium, expect } from "@playwright/test"
 import { Effect } from "effect"
 import { Pool } from "pg"
-import { createLocal } from "./Local.ts"
+import { createLocal, readQualificationConfiguration } from "./Local.ts"
 const evidence = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
 const { migrations } = await import(`${evidence}/Migrations.mjs`)
 const drizzle = await import(`${evidence}/NativeDrizzleOperators.mjs`)
 const probe = await import(`${evidence}/OperatorProbe.mjs`)
-const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
+const cfg = { ...readQualificationConfiguration(), localPrivate: true }
 
 const pool = new Pool({
   host: "127.0.0.1",
@@ -21,6 +21,8 @@ const pool = new Pool({
   statement_timeout: 5000
 })
 
+const legacySchema = `${cfg.schema}_legacy`
+const legacy = (name) => `"${legacySchema}"."${name}"`
 const table = (name) => `"${cfg.schema}"."${name}"`
 const sql = async (text, values = []) => (await pool.query(text, values)).rows
 
@@ -37,9 +39,8 @@ const check = (name) => {
 
 try {
   assert.match((await sql("SHOW server_version"))[0].server_version, /^16\.15/)
-  await sql(`CREATE SCHEMA "${cfg.schema}"`)
-  const all = migrations(cfg.schema)
-  assert.equal(all.length, 4)
+  await sql(`CREATE SCHEMA "${legacySchema}"`)
+  const all = migrations(legacySchema)
 
   for (const m of all.slice(0, 3)) {
     await sql(m.sql)
@@ -47,20 +48,27 @@ try {
 
   // Populated legacy v1-v3 upgrade: accepted source SQL remains checksummed.
   await sql(
-    `INSERT INTO ${table("sandboxes")}(sandbox_id,generation,expires_at,credential_hash) VALUES ('legacy',1,253402300799999,'legacy')`
+    `INSERT INTO ${legacy("sandboxes")}(sandbox_id,generation,expires_at,credential_hash) VALUES ('legacy',1,253402300799999,'legacy')`
   )
 
   await sql(
-    `INSERT INTO ${table("jobs")}(id,operation,operation_id,slot,queue,kind,version,policy,state,available_at,updated_at) VALUES ('legacy-job','fixture','legacy','job','fixture','fixture',1,'{"maxAttempts":3,"maxStalledCount":1,"leaseDurationMillis":90000,"attemptTimeoutMillis":30000,"retrySchedule":{"_tag":"FixedDelay","delayMillis":5000},"completedRetention":{"_tag":"Duration","durationMillis":2592000000},"deadRetention":{"_tag":"Forever"}}'::jsonb,'Pending',1,1)`
+    `INSERT INTO ${legacy("jobs")}(id,operation,operation_id,slot,queue,kind,version,policy,state,available_at,updated_at) VALUES ('legacy-job','fixture','legacy','job','fixture','fixture',1,'{"maxAttempts":3,"maxStalledCount":1,"leaseDurationMillis":90000,"attemptTimeoutMillis":30000,"retrySchedule":{"_tag":"FixedDelay","delayMillis":5000},"completedRetention":{"_tag":"Duration","durationMillis":2592000000},"deadRetention":{"_tag":"Forever"}}'::jsonb,'Pending',1,1)`
   )
 
-  await sql(`INSERT INTO ${table("associations")} VALUES ('legacy',1,'legacy-job','{}')`)
-  const old = await sql(`SELECT * FROM ${table("jobs")} WHERE id='legacy-job'`)
+  await sql(`INSERT INTO ${legacy("associations")} VALUES ('legacy',1,'legacy-job','{}')`)
+  const old = await sql(`SELECT * FROM ${legacy("jobs")} WHERE id='legacy-job'`)
+  assert.equal(old.length, 1)
   await sql(all[3].sql)
-  assert.deepEqual(await sql(`SELECT * FROM ${table("jobs")} WHERE id='legacy-job'`), old)
+  assert.deepEqual(await sql(`SELECT * FROM ${legacy("jobs")} WHERE id='legacy-job'`), old)
   check("populated legacy v1-v3 additive v4 preserves exact row")
+  await sql(`CREATE SCHEMA "${cfg.schema}"`)
+
+  for (const migration of migrations(cfg.schema)) {
+    await sql(migration.sql)
+  }
+
   cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
-  local = await createLocal(cfg, { https: false })
+  local = await createLocal(cfg, { localPrivate: true })
 
   const dispatch = (origin, path, headers = {}, body) =>
     local.mf.dispatchFetch(origin + path, {
@@ -114,6 +122,16 @@ try {
   }
 
   const execute = (c, who = a) => native(probe.execute(cfg, who.credential, c))
+
+  const repair = (c, who = a) =>
+    native(
+      probe.repair(cfg, who.credential, {
+        ...c,
+        expectedResolutionVersion: 0,
+        reason: "Synthetic operator qualification",
+        investigation: { _tag: "AcceptDuplicateRisk", reason: "Synthetic fixture has no external effects" }
+      })
+    )
 
   const lookup = (c, who = a) =>
     native(probe.lookup(cfg, who.credential, { sandbox: c.sandbox, requestId: c.requestId }))
@@ -172,7 +190,10 @@ try {
   const dead = await seed("Dead", 2)
   const beforeDead = await snapshot(dead)
   const redrive = await command(dead, "redrive")
-  const successor = await execute(redrive)
+  const refusedLegacy = await execute(redrive)
+  assert.equal(refusedLegacy._tag, "Rejected")
+  assert.equal(refusedLegacy.reason, "investigation-required")
+  const successor = await repair(redrive)
   assert.equal(successor._tag, "Committed")
   assert.notEqual(successor.resultJobId, dead)
   assert.deepEqual(await snapshot(dead), beforeDead)
@@ -184,27 +205,26 @@ try {
     assert.deepEqual(fresh[field], beforeDead[field])
   }
 
-  assert.deepEqual(await execute(redrive), successor)
+  assert.deepEqual(await repair(redrive), successor)
 
   const [lineage] = await sql(
-    `SELECT l.xmin::text AS lineage_xid,r.xmin::text AS receipt_xid FROM ${table("operator_redrives")} l JOIN ${table("command_receipts")} r USING(sandbox_id,generation,operation,request_id) WHERE request_id=$1`,
+    `SELECT l.xmin::text AS lineage_xid,r.xmin::text AS receipt_xid FROM ${table("job_repairs")} l JOIN ${table("repair_receipts")} r USING(sandbox_id,generation,request_id) WHERE request_id=$1`,
     [redrive.requestId]
   )
 
   assert.equal(lineage.lineage_xid, lineage.receipt_xid)
-  const second = await execute(await command(dead, "redrive"))
-  assert.notEqual(second.resultJobId, successor.resultJobId)
+  const second = await repair(await command(dead, "redrive"))
+  assert.equal(second._tag, "Rejected")
+  assert.equal(second.reason, "resolution-conflict")
 
-  check(
-    "redrive new ID fresh budget exact bytes unchanged source; atomic lineage; two deliberate confirmations"
-  )
+  check("redrive new ID fresh budget exact bytes unchanged source; atomic lineage; stale resolution refused")
 
   const isolated = await seed("Isolated", 3)
-  assert.equal((await execute(await command(isolated, "redrive")))._tag, "Committed")
+  assert.equal((await repair(await command(isolated, "redrive")))._tag, "Committed")
   const corrupt = await seed("Isolated", 4)
   await sql(`UPDATE ${table("job_payloads")} SET payload=decode('7b7d','hex') WHERE job_id=$1`, [corrupt])
   const corruptBefore = await snapshot(corrupt)
-  const refused = await execute(await command(corrupt, "redrive"))
+  const refused = await repair(await command(corrupt, "redrive"))
   assert.equal(refused._tag, "Rejected")
   assert.equal(refused.reason, "invalid-artifact")
   assert.deepEqual(await snapshot(corrupt), corruptBefore)
@@ -306,16 +326,17 @@ try {
 
   const quotaBefore = await snapshot(quotaSource)
 
-  await sql(`UPDATE ${table("sandboxes")} SET retained_jobs=100 WHERE sandbox_id=$1`, [
-    b.sandbox.ref.sandboxId
+  await sql(`UPDATE ${table("sandboxes")} SET retained_jobs=$2 WHERE sandbox_id=$1`, [
+    b.sandbox.ref.sandboxId,
+    Number.MAX_SAFE_INTEGER
   ])
 
-  await assert.rejects(execute(quotaCommand, b))
+  await assert.rejects(repair(quotaCommand, b), { code: "limit-reached" })
   assert.deepEqual(await snapshot(quotaSource), quotaBefore)
 
   assert.equal(
     (
-      await sql(`SELECT count(*)::int AS n FROM ${table("operator_redrives")} WHERE request_id=$1`, [
+      await sql(`SELECT count(*)::int AS n FROM ${table("job_repairs")} WHERE request_id=$1`, [
         quotaCommand.requestId
       ])
     )[0].n,
@@ -433,7 +454,7 @@ try {
 
     await page.getByRole("button", { name: "Confirm action", exact: true }).click()
 
-    await expect(page.locator('[aria-label="Job details"]')).toContainText("Cancelled", {
+    await expect(page.getByRole("dialog", { name: "Quick job details" })).toContainText("Cancelled", {
       timeout: 15000
     })
 
@@ -445,7 +466,7 @@ try {
     )
 
     assert.equal(total.Cancelled, 1)
-    assert.equal(total.total, 1)
+    assert.equal(total.total, view.capacity.retainedJobs + 1)
 
     const filtered = await page.evaluate(
       async (ref) => (await fetch("/api/jobs?" + new URLSearchParams({ ...ref, state: "Cancelled" }))).json(),
@@ -487,7 +508,7 @@ try {
       400
     )
 
-    await page.getByRole("button", { name: "Close details" }).click()
+    await page.getByRole("button", { name: "Close job details" }).click()
     const text = await page.locator(".results-count").textContent()
     const label = page.locator(".results-count")
     await expect(label).toHaveText(text)
@@ -531,7 +552,7 @@ try {
 
     await page.getByRole("button", { name: "Confirm action", exact: true }).click()
 
-    await expect(page.locator('[aria-label="Operator outcome"]')).toContainText("acknowledged", {
+    await expect(page.getByRole("dialog", { name: "Quick job details" })).toContainText("acknowledged", {
       ignoreCase: true
     })
 
@@ -547,13 +568,20 @@ try {
     assert.equal(retryReceipt.receipt.result._tag, "Committed")
     assert.equal(retryReceipt.receipt.result.resultJobId, retryUi)
     check(`${host} retry-now keyboard/touch preserves ID/policy and accelerates authoritative availability`)
-    await page.getByRole("button", { name: "Close details" }).click()
+    await page.getByRole("button", { name: "Close job details" }).click()
 
     // A confirmed response lost after actual server COMMIT retains the request.
     const lostId = await seed("Pending", 0, view.ref)
     await page.reload()
     await page.getByRole("button", { name: lostId, exact: true }).click()
     let lostCommand
+    let operatorRequests = 0
+
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/jobs/operator") {
+        operatorRequests++
+      }
+    })
 
     await page.route("**/api/jobs/operator", async (route) => {
       lostCommand = route.request().postDataJSON()
@@ -564,12 +592,13 @@ try {
 
     await page.getByRole("button", { name: "Cancel job", exact: true }).click()
     await page.getByRole("button", { name: "Confirm action", exact: true }).click()
-    await expect(page.getByRole("button", { name: "Check exact request receipt" })).toBeVisible()
+    const receiptButton = page.getByRole("button", { name: "Check exact operator receipt" })
+    await expect(receiptButton).toBeEnabled()
     assert.equal((await snapshot(lostId)).state, "Cancelled")
-    await expect(page.getByRole("button", { name: "Check exact request receipt" })).toBeEnabled()
     await page.unroute("**/api/jobs/operator")
-    await page.getByRole("button", { name: "Check exact request receipt" }).click()
-    await expect(page.getByRole("button", { name: "Check exact request receipt" })).toHaveCount(0)
+    await receiptButton.click()
+    await expect(receiptButton).toHaveCount(0)
+    assert.equal(operatorRequests, 1)
 
     assert.equal(
       (
@@ -581,7 +610,7 @@ try {
     )
 
     check(`${host} accepted-response-lost UI exact receipt without replay`)
-    await page.getByRole("button", { name: "Close details" }).click()
+    await page.getByRole("button", { name: "Close job details" }).click()
     const deadUi = await seed("Dead", 2, view.ref)
     await page.reload()
     await page.getByRole("button", { name: deadUi, exact: true }).click()
@@ -598,15 +627,22 @@ try {
       await page.keyboard.press("Enter")
     }
 
-    await expect(page.getByRole("dialog").last()).toContainText("can repeat those effects")
-    await page.getByRole("button", { name: "Confirm possible duplicate effects" }).click()
-    await expect(page.getByRole("button", { name: "Confirm possible duplicate effects" })).toHaveCount(0)
+    const dialog = page.getByRole("dialog", { name: "Confirm a new repair job" })
+    await expect(dialog).toContainText("External effects may repeat")
+    await dialog.getByLabel("Reason (synthetic context only)").fill("Operator qualification")
+    await dialog.getByLabel("Investigation", { exact: true }).selectOption("AcceptDuplicateRisk")
+    await dialog.getByLabel("Investigation reason").fill("Synthetic fixture has no external effects")
+    const submit = dialog.getByRole("button", { name: "Submit repair" })
+    await expect(submit).toBeDisabled()
+    await dialog.getByLabel("I confirm possible duplicate effects").check()
+    await submit.click()
+    await expect(dialog).toHaveCount(0)
 
     await expect
       .poll(
         async () =>
           (
-            await sql(`SELECT count(*)::int AS n FROM ${table("operator_redrives")} WHERE source_job_id=$1`, [
+            await sql(`SELECT count(*)::int AS n FROM ${table("job_repairs")} WHERE source_job_id=$1`, [
               deadUi
             ])
           )[0].n

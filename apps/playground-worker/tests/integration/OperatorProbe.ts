@@ -2,6 +2,7 @@ import type {
   JobOperatorCommand,
   JobOperatorReceiptRequest
 } from "@effect-jobs/playground-contracts/Operators"
+import type { JobRepairCommand } from "@effect-jobs/playground-contracts/Repairs"
 import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 // Qualification fixtures use public lifecycle ports; application SQL only owns associations.
 // @effect-diagnostics unstableApiUsage:off
@@ -34,7 +35,7 @@ export const seed = (
       const jobs = yield* PostgreSqlJobs
       const sql = yield* SqlClient
 
-      const id = yield* jobs.withTransaction(() =>
+      const { id, catalog } = yield* jobs.withTransaction(() =>
         Effect.gen(function* () {
           const [clock] = yield* sql.unsafe<{ now: string }>(
             "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now"
@@ -49,7 +50,9 @@ export const seed = (
             },
             ref,
             workload,
-            state === "Pending" ? Number(clock!.now) + 3600000 : Number(clock!.now)
+            // Claims order by availability, then ID. Put the fixture ahead of
+            // already-due starter jobs and earlier operator successors.
+            state === "Pending" ? Number(clock!.now) + 3600000 : 1
           )
 
           const result = yield* Plan.enqueue({
@@ -68,21 +71,27 @@ export const seed = (
             [ref.sandboxId]
           )
 
-          return result.jobId
+          // A slot can move to a new catalog while historical definitions stay registered.
+          const slot = definitions.Producer.slots[job!.workload]
+
+          return {
+            id: result.jobId,
+            catalog: { queue: slot.queue.name, name: slot.job.name, version: slot.job.version }
+          }
         })
       )
 
       if (state !== "Pending") {
-        const definition = definitions.definitions[workload]!
-
         const claim = yield* jobs.store.claim({
-          queue: definitions.catalogFor(definition).queue,
-          supportedCatalog: [definitions.catalogFor(definition)],
+          queue: catalog.queue,
+          supportedCatalog: [catalog],
           leaseToken: crypto.randomUUID()
         })
 
         if (claim._tag !== "Claimed" || claim.claim.snapshot.jobId !== id) {
-          return yield* Effect.die("fixture claim failed")
+          return yield* Effect.die(
+            `fixture claim for ${catalog.name}: ${claim._tag === "Claimed" ? "wrong job" : claim._tag}`
+          )
         }
 
         if (state !== "Active") {
@@ -124,6 +133,18 @@ export const execute = (config: Event.Config, credential: string, command: JobOp
     }),
     eventDefinitions
   )
+export const repair = (config: Event.Config, credential: string, command: JobRepairCommand) =>
+  Event.run(
+    config,
+    Effect.void,
+    Effect.gen(function* () {
+      const app = yield* Application
+
+      return yield* app.repairs.execute(yield* app.authenticate(Redacted.make(credential)), command)
+    }),
+    eventDefinitions
+  )
+
 export const lookup = (config: Event.Config, credential: string, request: JobOperatorReceiptRequest) =>
   Event.run(
     config,
