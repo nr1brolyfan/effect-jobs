@@ -52,8 +52,7 @@ const run = (name, command, args, cwd = consumer, extra = {}, expectedFailure = 
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex")
 assert(process.env.EFFECT_JOBS_ARCHIVE, "EFFECT_JOBS_ARCHIVE must name the immutable qualified tarball")
 const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE)
-copyFileSync(join(root, "tests/qualification/Resource.mjs"), join(consumer, "Resource.mjs"))
-copyFileSync(join(root, "tests/qualification/Resource.d.mts"), join(consumer, "Resource.d.mts"))
+copyFileSync(join(root, "tests/qualification/Resource.ts"), join(consumer, "Resource.ts"))
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 checkDevelopmentPin(manifest)
 
@@ -123,8 +122,8 @@ for (const file of ["NativeApplication.mts", "NativeQualification.mts", "NativeA
   writeFileSync(
     join(consumer, file),
     readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8").replace(
-      '"../Resource.mjs"',
-      '"./Resource.mjs"'
+      '"../Resource.js"',
+      '"./Resource.js"'
     )
   )
 }
@@ -169,7 +168,6 @@ writeFileSync(
 )
 
 run("consumer-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"])
-copyFileSync(join(consumer, "Resource.mjs"), join(consumer, "compiled/Resource.mjs"))
 writeFileSync(join(consumer, "BundledDriverDeclarations.mts"), 'import "drizzle-orm/postgres/effect"\n')
 
 // Audit the actual current declarations. Historical snapshot exceptions do not

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url"
 import * as Schema from "effect/Schema"
 import manifest from "../package.json" with { type: "json" }
 import * as Drizzle from "../tests/qualification/DrizzleSnapshot.ts"
+import { readQualificationResource } from "../tests/qualification/Resource.ts"
 import { installedConsumer } from "./InstalledConsumer.ts"
 import { publicModules } from "./SourceExports.ts"
 
@@ -13,9 +14,7 @@ import { publicModules } from "./SourceExports.ts"
 const root = fileURLToPath(new URL("../", import.meta.url))
 const resources = process.env.D6_RESOURCE_DIRECTORY
 assert(resources, "D6_RESOURCE_DIRECTORY is required; skipped PG is not qualification")
-const decodeOwnership = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ deadline: Schema.String })))
-const ownership = decodeOwnership(readFileSync(join(resources, "ownership.json"), "utf8"))
-assert(Date.now() < Date.parse(ownership.deadline) - 60000, "PG deadline reached")
+readQualificationResource(resources)
 using fixture = installedConsumer("postgresql")
 const directory = fixture.directory
 
@@ -113,8 +112,7 @@ const suites = [
 ]
 
 for (const pathName of [
-  "tests/qualification/Resource.mjs",
-  "tests/qualification/Resource.d.mts",
+  "tests/qualification/Resource.ts",
   ...suites,
   "tests/core/codec/EncryptedFixture.ts",
   "tests/postgresql/Adapter.ts",

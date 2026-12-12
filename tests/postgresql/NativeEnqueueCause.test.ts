@@ -26,7 +26,7 @@ import * as Jobs from "../../src/postgresql/PostgreSqlJobs.js"
 import * as Native from "../../src/postgresql/PostgreSqlNative.js"
 import * as Tables from "../../src/postgresql/PostgreSqlSchema.js"
 import { PostgreSqlApplication, PostgreSqlFailure } from "../../src/postgresql/PostgreSqlTransaction.js"
-import { readQualificationResource } from "../qualification/Resource.mjs"
+import { readQualificationResource } from "../qualification/Resource.js"
 
 const resource = process.env.D6_RESOURCE_DIRECTORY
 const configFile = process.env.OPERATORS_PG_CONFIG_FILE

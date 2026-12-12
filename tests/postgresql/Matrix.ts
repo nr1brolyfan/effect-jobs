@@ -7,11 +7,8 @@ import { setTimeout as delay } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { Schema } from "effect"
 import pg from "pg"
-import { readQualificationResource } from "../qualification/Resource.mjs"
-
-const { assertComplete } = (await import(
-  new URL("./MatrixReport.ts", import.meta.url).href
-)) as typeof import("./MatrixReport.js")
+import { readQualificationResource } from "../qualification/Resource.ts"
+import { assertComplete } from "./MatrixReport.ts"
 
 const root = fileURLToPath(new URL("../../", import.meta.url))
 const runtime = process.argv[2]
