@@ -18,6 +18,7 @@ import * as Retry from "effect-jobs/JobRetryPolicy"
 
 export const limits = Object.freeze({
   rotationMillis: 86_400_000,
+  preparationMillis: 600_000,
   tickMillis: 5_000,
   seedJobs: 30,
   maxJobs: Traffic.maxRetainedJobs,
@@ -256,6 +257,19 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
             return { phase: "preparing" as const, id: d!.candidate_id }
           }
           if (!candidate.ready) {
+            // A crash between reservation and admission cannot be resolved by
+            // replay. Retire only the unpublished candidate after a bounded
+            // preparation window. Normal guarded cleanup owns its remaining jobs.
+            const expired = yield* sql.unsafe(
+              `SELECT 1 FROM ${t.associations} a JOIN ${t.jobs} j ON j.id=a.job_id
+               WHERE a.sandbox_id=$1 AND a.generation=$2 AND ${RepairShowcase.markerIdentity}
+               AND j.created_at <= $3 LIMIT 1`,
+              [d!.candidate_id, candidate.generation, now - limits.preparationMillis]
+            )
+            if (expired.length) {
+              yield* sql.unsafe(`UPDATE ${control} SET candidate_id=NULL WHERE singleton`)
+              return { phase: "retired" as const }
+            }
             const sandbox = yield* Schema.decodeUnknownEffect(DemoViewRow)(candidate)
             return { phase: "prepare-showcase" as const, sandbox }
           }

@@ -20,11 +20,17 @@ import { maxRetainedJobs } from "./Traffic.js"
 
 const requestId = "synthetic-corrected-showcase-v1"
 
+// Ordinary seed batches use the same catalog. Only this producer tuple is
+// the reservation for the associated generation (`a` association, `j` job).
+export const markerIdentity = `j.operation='${Definitions.showcaseOperation}'
+  AND j.operation_id=(a.sandbox_id || ':' || a.generation::text) AND j.slot='encrypted-document'`
+
 // Shared by the publication transaction and public admission. `s` is their
 // sandbox row, so proof from another generation cannot qualify this one.
 export const readiness = (schema: string) => {
   const t = Tables.relations(schema)
-  return `EXISTS(SELECT 1 FROM ${t.associations} a JOIN ${t.jobs} j ON j.id=a.job_id WHERE a.sandbox_id=s.sandbox_id AND a.generation=s.generation AND j.kind='playground.synthetic-document-export' AND j.queue='playground-private' AND j.version=1 AND j.state='Completed')
+  return `EXISTS(SELECT 1 FROM ${t.associations} a JOIN ${t.jobs} j ON j.id=a.job_id WHERE a.sandbox_id=s.sandbox_id AND a.generation=s.generation AND ${markerIdentity}
+      AND j.kind='playground.synthetic-document-export' AND j.queue='playground-private' AND j.version=1 AND j.state='Completed')
     AND EXISTS(SELECT 1 FROM "${schema}"."repair_receipts" r JOIN "${schema}"."job_problems" p ON p.sandbox_id=r.sandbox_id AND p.generation=r.generation AND p.root_job_id=r.receipt->'result'->'problem'->>'rootJobId'
       JOIN ${t.jobs} original ON original.id=r.receipt->'result'->>'sourceJobId'
       WHERE r.sandbox_id=s.sandbox_id AND r.generation=s.generation AND r.operation='Repair' AND r.request_id='${requestId}' AND r.receipt->'result'->>'_tag'='Committed' AND original.state='Dead' AND p.problem->>'state'='Resolved' AND p.problem->'resolution'->>'kind'='SuccessorCompleted'
@@ -65,7 +71,15 @@ export const run = (schema: string, sandbox: SandboxView) =>
     const jobs = yield* PostgreSqlJobs
     const repairs = yield* SyntheticRepairs
     const read = yield* JobsRead
-    const owned = yield* NativeTransaction.withTransaction(
+    // The unique generation-scoped showcase job doubles as a durable first
+    // attempt marker. Only its acknowledged creator can dispatch the repair.
+    // An interrupted creator may leave a marker without any admission.
+    const operationId = `${ref.sandboxId}:${ref.generation}`
+    const marker = sql.unsafe(
+      `SELECT id FROM ${t.jobs} WHERE operation=$1 AND operation_id=$2 AND slot='encrypted-document'`,
+      [producer.operation, operationId]
+    )
+    const reserveAttempt = NativeTransaction.withTransaction(
       sql,
       Effect.gen(function* () {
         const owned = yield* sql.unsafe(
@@ -73,14 +87,11 @@ export const run = (schema: string, sandbox: SandboxView) =>
           [ref.sandboxId, ref.generation]
         )
         if (owned.length !== 1) {
-          return false
+          return "waiting" as const
         }
-        const existing = yield* sql.unsafe(
-          `SELECT id FROM ${t.jobs} WHERE operation=$1 AND operation_id=$2 AND slot='encrypted-document'`,
-          [producer.operation, `${ref.sandboxId}:${ref.generation}`]
-        )
+        const existing = yield* marker
         if (existing.length) {
-          return true
+          return "lookup" as const
         }
         const reserved = yield* sql.unsafe(
           `UPDATE ${t.sandboxes} SET retained_jobs=retained_jobs+1 WHERE sandbox_id=$1 AND retained_jobs<$2 RETURNING sandbox_id`,
@@ -107,11 +118,14 @@ export const run = (schema: string, sandbox: SandboxView) =>
         const result = yield* producer
           .enqueue({
             slot: "encrypted-document",
-            operationId: `${ref.sandboxId}:${ref.generation}`,
+            operationId,
             policy: Policy.defaultPolicy,
             payload
           })
           .pipe(Effect.provideService(JobEnqueue, jobs.producer))
+        if (result._tag !== "Inserted") {
+          return yield* new PlaygroundError({ code: "unavailable" })
+        }
         yield* sql.unsafe(
           `INSERT INTO ${t.associations}(sandbox_id,generation,job_id,relations) VALUES($1,$2,$3,$4::jsonb)`,
           [
@@ -125,26 +139,22 @@ export const run = (schema: string, sandbox: SandboxView) =>
             })
           ]
         )
-        return true
+        return "dispatch" as const
       })
     )
-    if (!owned) {
-      return "waiting" as const
-    }
-
     const request = yield* Schema.decodeUnknownEffect(JobRepairReceiptRequest)({
       sandbox: ref,
       requestId
     })
-    // Durable first admission absence is checked separately. Unknown receipt never permits replay.
+    const lookup = repairs
+      .receipt({ sandbox }, request)
+      .pipe(Effect.map(admissionOutcome))
     const admitted = yield* sql.unsafe(
       `SELECT request_id FROM "${schema}"."repair_admission" WHERE sandbox_id=$1 AND generation=$2 AND operation='Repair' AND request_id=$3`,
       [ref.sandboxId, ref.generation, request.requestId]
     )
-    if (admitted.length) {
-      return yield* repairs
-        .receipt({ sandbox }, request)
-        .pipe(Effect.map(admissionOutcome))
+    if (admitted.length || (yield* marker).length) {
+      return yield* lookup
     }
     const rows = yield* sql.unsafe<{ id: string }>(
       `SELECT j.id FROM ${t.jobs} j JOIN ${t.associations} a ON a.job_id=j.id JOIN ${t.ledger} l ON l.job_id=j.id AND l.sandbox_id=a.sandbox_id AND l.generation=a.generation WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.state='Dead' AND j.kind='playground.welcome-email' AND NOT l.accepted AND j.last_failure_code IN ('fake_provider_terminal_rejected','fake_provider_retry_rejected') AND NOT EXISTS(SELECT 1 FROM "${schema}"."job_repair_members" m WHERE m.sandbox_id=a.sandbox_id AND m.generation=a.generation AND m.job_id=j.id) ORDER BY j.id COLLATE "C" LIMIT 1`,
@@ -182,5 +192,11 @@ export const run = (schema: string, sandbox: SandboxView) =>
       },
       { onExcessProperty: "error" }
     )
-    return yield* repairs.execute({ sandbox }, command).pipe(Effect.map(admissionOutcome))
+    const attempt = yield* reserveAttempt
+    if (attempt === "waiting") {
+      return "waiting" as const
+    }
+    return yield* attempt === "lookup"
+      ? lookup
+      : repairs.execute({ sandbox }, command).pipe(Effect.map(admissionOutcome))
   })

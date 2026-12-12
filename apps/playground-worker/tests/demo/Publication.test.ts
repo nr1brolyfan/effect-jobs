@@ -1,5 +1,7 @@
 // @effect-diagnostics unstableApiUsage:off
-import { Cause, Deferred, Effect, Exit, Fiber } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Redacted } from "effect"
+import { captureTrace } from "../../../../tests/core/worker/CaptureTrace.js"
+import { Application } from "../../src/server/Services.js"
 import { SqlClient } from "effect/sql/SqlClient"
 import { Pool } from "pg"
 import { expect, it } from "vitest"
@@ -16,9 +18,9 @@ import { definitions } from "../scenarios/Setup.js"
 import { migrationCommand } from "../repairs/PostgreSqlQualification.js"
 
 const connectionString = process.env.DEMO_TEST_PG_URL
-it.skipIf(!connectionString)(
-  "publishes the ready candidate once and keeps serving current during uncertain preparation",
-  async () => {
+it.skipIf(!connectionString).each(["late", "missing"])(
+  "keeps serving current until durable readiness with a %s first admission",
+  async (admission) => {
     const schema = `demo_publication_${crypto.randomUUID().replaceAll("-", "")}`
     const config = {
       connectionString: connectionString!,
@@ -67,6 +69,87 @@ it.skipIf(!connectionString)(
       await run(reconcile)
       expect((await run(tick)).phase).toBe("published")
       const current = await run(read)
+      const trace = await Effect.runPromise(
+        captureTrace(
+          Event.run(
+            config,
+            Effect.void,
+            Effect.gen(function* () {
+              const app = yield* Application
+              yield* read
+              const missing = yield* Effect.result(
+                app.authenticate(Redacted.make("ab".repeat(32)))
+              )
+              expect(missing._tag).toBe("Failure")
+              const request = {
+                sandbox: current.ref,
+                requestId: "synthetic-private-request"
+              }
+              const denied = yield* Effect.result(
+                app.receipt({ sandbox: current }, request)
+              )
+              expect(denied).toMatchObject({
+                _tag: "Failure",
+                failure: { code: "capability-unavailable" }
+              })
+              const repairs = yield* SyntheticRepairs
+              expect((yield* repairs.receipt({ sandbox: current }, request))._tag).toBe(
+                "OutcomeUnknown"
+              )
+              const sql = yield* SqlClient
+              return yield* sql.unsafe("SELECT $1::integer /* synthetic_sql_canary */", [
+                "synthetic_error_canary"
+              ])
+            }),
+            definitions
+          )
+        )
+      )
+      expect(Exit.isFailure(trace.exit)).toBe(true)
+      const reads = trace.spans.filter(
+        (span) =>
+          span.parentSpanId === trace.parent.spanId &&
+          span.attributes.some(
+            (attribute) => attribute.key === "playground.native.outcome"
+          )
+      )
+      expect(reads.length).toBeGreaterThanOrEqual(3)
+      expect(
+        reads.some((span) =>
+          span.attributes.some((attribute) => attribute.value.stringValue === "unknown")
+        )
+      ).toBe(true)
+      expect(trace.bytes).not.toContain(schema)
+      expect(trace.bytes).not.toContain(current.ref.sandboxId)
+      expect(trace.bytes).not.toContain("synthetic-private-request")
+      const operator = trace.spans.find((span) => span.name === "Operators.receipt")
+      expect(operator).toMatchObject({
+        parentSpanId: trace.parent.spanId,
+        events: [],
+        attributes: [{ key: "playground.outcome", value: { stringValue: "failure" } }]
+      })
+      // The core also probes the client in a separate jobs-owned transaction.
+      const transactions = trace.spans.filter(
+        (span) =>
+          span.name === "sql.transaction" &&
+          span.attributes.some((attr) => attr.key === "playground.native.outcome")
+      )
+      expect(transactions).toHaveLength(2)
+      for (const owner of [operator!, trace.parent]) {
+        const tx = transactions.find((span) => span.parentSpanId === owner.spanId)
+        expect(tx).toBeDefined()
+        expect(
+          trace.spans.some(
+            (span) =>
+              span.parentSpanId === tx!.spanId &&
+              span.attributes.some((attr) => attr.key === "playground.native.outcome") &&
+              span.attributes.some((attr) => attr.key === "effect.sql.method")
+          )
+        ).toBe(true)
+      }
+      expect(trace.bytes).not.toMatch(
+        /synthetic_(sql|error)_canary|db\.query\.text|exception\.(message|stacktrace)/
+      )
 
       await pool.query(`UPDATE "${schema}".demo_control SET rotate_at=0`)
       expect((await run(tick)).phase).toBe("preparing")
@@ -104,52 +187,87 @@ it.skipIf(!connectionString)(
           const repairs = yield* SyntheticRepairs
           const entered = yield* Deferred.make<void>()
           const resume = yield* Deferred.make<void>()
+          let delayed!: ReturnType<typeof repairs.execute>
+          let rejection!: ReturnType<typeof repairs.receipt>
           const inFlight = yield* tick.pipe(
             Effect.provideService(SyntheticRepairs, {
               ...repairs,
-              execute: (_access, command) =>
-                Deferred.succeed(entered, undefined).pipe(
+              execute: (access, command) => {
+                delayed = repairs.execute(access, command)
+                rejection = Effect.succeed({
+                  _tag: "Rejected" as const,
+                  sandbox: command.sandbox,
+                  requestId: command.requestId,
+                  jobId: command.jobId,
+                  reason: "resolution-conflict" as const
+                })
+                return Deferred.succeed(entered, undefined).pipe(
                   Effect.andThen(Deferred.await(resume)),
-                  Effect.as({
-                    _tag: "Rejected" as const,
-                    sandbox: command.sandbox,
-                    requestId: command.requestId,
-                    jobId: command.jobId,
-                    reason: "resolution-conflict" as const
-                  })
-                )
-            }),
-            Effect.forkScoped
-          )
-          yield* Deferred.await(entered)
-          expect((yield* read).ref).toEqual(current.ref)
-          yield* Deferred.succeed(resume, undefined)
-          expect(yield* Fiber.join(inFlight)).toEqual({
-            phase: "preparing",
-            id: candidate,
-            showcase: "rejected"
-          })
-
-          // A real committed repair whose reply is unconfirmed retains its
-          // durable admission. Subsequent ticks must look it up, never execute again.
-          const unknown = yield* tick.pipe(
-            Effect.provideService(SyntheticRepairs, {
-              ...repairs,
-              execute: (access, command) =>
-                repairs.execute(access, command).pipe(
                   Effect.as({
                     _tag: "OutcomeUnknown" as const,
                     sandbox: command.sandbox,
                     requestId: command.requestId
                   })
                 )
+              }
+            }),
+            Effect.forkScoped
+          )
+          yield* Deferred.await(entered)
+          expect((yield* read).ref).toEqual(current.ref)
+          const lookupOnly = tick.pipe(
+            Effect.provideService(SyntheticRepairs, {
+              ...repairs,
+              execute: () => Effect.die("unexpected replay before admission")
             })
           )
-          expect(unknown).toEqual({
+          expect(yield* lookupOnly).toMatchObject({ showcase: "outcome-unknown" })
+          expect(
+            yield* tick.pipe(
+              Effect.provideService(SyntheticRepairs, {
+                ...repairs,
+                receipt: () => rejection
+              })
+            )
+          ).toEqual({ phase: "preparing", id: candidate, showcase: "rejected" })
+          yield* Deferred.succeed(resume, undefined)
+          expect(yield* Fiber.join(inFlight)).toEqual({
             phase: "preparing",
             id: candidate,
             showcase: "outcome-unknown"
           })
+          expect(yield* lookupOnly).toMatchObject({ showcase: "outcome-unknown" })
+          const sql = yield* SqlClient
+          for (const table of ["repair_admission", "repair_receipts"]) {
+            expect(
+              yield* sql.unsafe(
+                `SELECT 1 FROM "${schema}"."${table}" WHERE sandbox_id=$1`,
+                [candidate]
+              )
+            ).toHaveLength(0)
+          }
+          if (admission === "missing") {
+            const olderSeeds = yield* sql.unsafe(
+              `UPDATE "${schema}".jobs j SET created_at=created_at-600001
+               FROM "${schema}".associations a WHERE j.id=a.job_id AND a.sandbox_id=$1
+               AND j.kind='playground.synthetic-document-export' AND j.slot='private-data-export' RETURNING j.id`,
+              [candidate]
+            )
+            expect(olderSeeds.length).toBeGreaterThan(0)
+            expect(yield* lookupOnly).toMatchObject({ showcase: "outcome-unknown" })
+            const aged = yield* sql.unsafe(
+              `UPDATE "${schema}".jobs j SET created_at=created_at-600001
+               FROM "${schema}".associations a WHERE j.id=a.job_id AND a.sandbox_id=$1
+               AND j.operation='playground.synthetic-showcase' AND j.slot='encrypted-document' RETURNING j.id`,
+              [candidate]
+            )
+            expect(aged).toHaveLength(1)
+            expect(yield* lookupOnly).toEqual({ phase: "retired" })
+            return
+          }
+          // The original request finally arrives. Its response is never
+          // delivered to the generator, which can only consult the receipt.
+          expect((yield* delayed)._tag).toBe("Committed")
           const failed = yield* tick.pipe(
             Effect.provideService(SyntheticRepairs, {
               ...repairs,
@@ -168,6 +286,14 @@ it.skipIf(!connectionString)(
           expect((yield* read).ref).toEqual(current.ref)
         }).pipe(Effect.scoped)
       )
+      if (admission === "missing") {
+        expect(await pointer()).toEqual({
+          current_id: current.ref.sandboxId,
+          candidate_id: null
+        })
+        expect((await run(read)).ref).toEqual(current.ref)
+        return
+      }
       expect(await pointer()).toEqual({
         current_id: current.ref.sandboxId,
         candidate_id: candidate
