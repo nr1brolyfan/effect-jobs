@@ -1,6 +1,7 @@
 // Foreground real PG/workerd/production browser slice; no HTTP fixture replacement.
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
+import { isDeepStrictEqual } from "node:util"
 import { chromium, expect } from "@playwright/test"
 import { Pool } from "pg"
 import { createLocal } from "./Local.ts"
@@ -11,12 +12,18 @@ cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.p
 const pool = new Pool({ ...cfg, connectionTimeoutMillis: 2000, statement_timeout: 5000 })
 const report = { checks: [], failures: [], stage: "stored seed", success: false }
 const remainingOnly = process.env.REPAIR_REMAINING_ONLY === "true"
-const selectedGroup = process.env.REPAIR_BROWSER_GROUP
+const selectedGroups = process.env.REPAIR_BROWSER_GROUP?.split(",").map((group) => group.trim())
+const matched = new Set()
 const missingOnly = process.env.REPAIR_MISSING_ONLY === "true"
 let local, browser, publicLocal
 let safeFailure
 
 try {
+  if (selectedGroups) {
+    assert(remainingOnly && selectedGroups.every(Boolean), "Expected remaining browser group names")
+  }
+
+  assert(!(missingOnly && remainingOnly), "Select one repair continuation")
   process.env.REPAIR_PREPARE_ONLY = "true"
   const runtime = await import(`${directory}/RepairPg.mjs`)
   const { prepareRecorded } = runtime
@@ -120,8 +127,16 @@ try {
   const origin = local.origin
 
   const scenario = async (name, run) => {
-    if (selectedGroup && !selectedGroup.split(",").some((group) => name.includes(group))) {
-      return
+    if (selectedGroups) {
+      const groups = selectedGroups.filter((group) => name.includes(group))
+
+      if (!groups.length) {
+        return
+      }
+
+      for (const group of groups) {
+        matched.add(group)
+      }
     }
 
     report.stage = name
@@ -138,7 +153,7 @@ try {
     }
   }
 
-  if (!missingOnly && !selectedGroup) {
+  if (!missingOnly && !selectedGroups) {
     if (remainingOnly) {
       await page.goto(`${origin}/demo`)
       await expect(page.getByRole("table", { name: "Background jobs" })).toBeVisible()
@@ -241,6 +256,13 @@ try {
   }
 
   if (remainingOnly) {
+    const listResponse = (path, key, value) =>
+      page.waitForResponse((response) => {
+        const url = new URL(response.url())
+
+        return url.pathname === path && url.searchParams.get(key) === value && response.status() === 200
+      })
+
     await scenario("actual stored page/cursor/scroll/full/browser Back preservation", async () => {
       await page.goto(`${origin}/demo`)
       await expect(page.getByRole("table", { name: "Background jobs" })).toBeVisible()
@@ -299,11 +321,23 @@ try {
 
     await scenario("actual stored problem view/filter/full/related/Back preservation", async () => {
       await page.goto(`${origin}/demo`)
+      const resolved = listResponse("/api/demo/jobs/problems", "resolution", "Resolved")
       await page.getByLabel("Resolution", { exact: true }).selectOption("Resolved")
-      await page.getByLabel("Kind (exact)").fill("playground.welcome-email")
-      await page.getByRole("button", { name: "Apply filters", exact: true }).click()
-      await expect(page.locator("button[data-job-id]").first()).toBeVisible()
-      const id = await page.locator("button[data-job-id]").first().innerText()
+      const response = await resolved
+      // Kind is an API-only filter. Reuse the real browser query and prove
+      // that the selected row belongs to the stored showcase repair.
+      const exact = new URL(response.url())
+      exact.searchParams.set("name", "playground.welcome-email")
+      const filtered = await context.request.get(exact.href)
+      assert.equal(filtered.status(), 200)
+      const { items } = await filtered.json()
+      const root = repair.receipt.result.sourceJobId
+      const item = items.find((row) => row.problem.rootJobId === root)
+      assert.equal(item.problem.state, "Resolved")
+      assert.equal(item.representative.catalog.name, "playground.welcome-email")
+      const id = item.representative.jobId
+      const row = page.getByRole("row").filter({ has: page.getByRole("button", { name: id, exact: true }) })
+      await expect(row.locator("strong")).toHaveAttribute("title", "playground.welcome-email v1")
       await page.getByRole("button", { name: id, exact: true }).click()
       await page.getByRole("button", { name: "Open full details", exact: true }).click()
       await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
@@ -314,7 +348,8 @@ try {
       await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
       await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
       await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("Resolved")
-      await expect(page.getByLabel("Kind (exact)")).toHaveValue("playground.welcome-email")
+      await expect(row.locator("strong")).toHaveAttribute("title", "playground.welcome-email v1")
+      assert.equal(new URL(page.url()).searchParams.get("resolution"), "Resolved")
       assert.equal(new URL(page.url()).searchParams.get("view"), "problems")
       await expect(page.getByRole("button", { name: id, exact: true })).toBeFocused()
     })
@@ -363,10 +398,12 @@ try {
 
     await scenario("actual stored state-filter full/Back preservation", async () => {
       await page.goto(`${origin}/demo`)
+      const completed = listResponse("/api/demo/jobs", "state", "Completed")
       await page.getByRole("tab", { name: /^Completed/ }).click()
-      await page.getByRole("button", { name: "Apply filters", exact: true }).click()
+      const { items } = await (await completed).json()
       await expect(page.getByRole("tab", { name: /^Completed/ })).toHaveAttribute("aria-selected", "true")
-      const id = await page.locator("button[data-job-id]").first().innerText()
+      const id = items[0].jobId
+      assert.equal(items[0].state, "Completed")
       await page.getByRole("button", { name: id, exact: true }).click()
       await page.getByRole("button", { name: "Open full details", exact: true }).click()
       await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
@@ -407,7 +444,12 @@ try {
         await expect.poll(() => page.evaluate(() => window.__repairDecrypt.entered)).toBe(true)
         await page.getByRole("button", { name: "Back to jobs", exact: true }).click()
         await expect(page.getByRole("table", { name: "Background jobs" })).toBeVisible()
-        const id = await page.locator("button[data-job-id]").first().innerText()
+
+        const id = await page
+          .locator(`button[data-job-id]:not([data-job-id="${encrypted.id}"])`)
+          .first()
+          .innerText()
+
         assert.notEqual(id, encrypted.id)
         await page.getByRole("button", { name: id, exact: true }).click()
         await expect(page.getByRole("dialog")).toBeVisible()
@@ -416,15 +458,10 @@ try {
         await expect(page.getByLabel("Readable payload")).toHaveCount(0)
         await page.keyboard.press("Escape")
         // Reopen original identity without full document reload; old completion stays revoked.
-        await page.getByLabel("Search job ID on this page").fill(encrypted.id)
-
-        if (await page.getByRole("button", { name: encrypted.id, exact: true }).count()) {
-          await page.getByRole("button", { name: encrypted.id, exact: true }).click()
-          await expect(page.getByLabel("Demo unlock code")).toHaveValue("")
-          await expect(page.getByLabel("Readable payload")).toHaveCount(0)
-        } else {
-          throw new Error("Original encrypted identity not retained on this page")
-        }
+        await expect(page.getByRole("dialog")).toHaveCount(0)
+        await page.getByRole("button", { name: encrypted.id, exact: true }).click()
+        await expect(page.getByLabel("Demo unlock code")).toHaveValue("")
+        await expect(page.getByLabel("Readable payload")).toHaveCount(0)
 
         await page.evaluate(() => {
           crypto.subtle.decrypt = window.__repairDecrypt.original
@@ -463,6 +500,7 @@ try {
       }
     })
 
+    assert.deepEqual(matched, new Set(selectedGroups), "Unknown repair browser group")
     assert.deepEqual(errors, [])
     assert.ok(requests.every((request) => request.method === "GET"))
     assert.ok(requests.every((request) => !request.url.includes(cfg.encryptionKey)))
@@ -615,23 +653,43 @@ try {
     }
 
     const base = `sandboxId=${ref.sandboxId}&generation=${ref.generation}`
-    const jobs = await get(`/api/jobs?${base}&limit=1`)
-    const problems = await get(`/api/jobs/problems?${base}&limit=1`)
 
-    const counts = await query(
-      `SELECT j.state,count(*)::int AS n FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 AND a.generation=$2 GROUP BY j.state`,
-      [ref.sandboxId, ref.generation]
-    )
+    // The local worker keeps producing and completing jobs. Compare reads from
+    // one stable interval, identified by every execution's lifecycle version.
+    const executions = () =>
+      query(
+        `SELECT j.id,j.state,j.lifecycle_version FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 AND a.generation=$2 ORDER BY j.id`,
+        [ref.sandboxId, ref.generation]
+      )
 
-    for (const { state, n } of counts) {
+    const observe = async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const before = await executions()
+        const jobs = await get(`/api/jobs?${base}&limit=1`)
+        const problems = await get(`/api/jobs/problems?${base}&limit=1`)
+        const filtered = await get(`/api/jobs/problems?${base}&limit=1&resolution=Resolved`)
+        const after = await executions()
+
+        if (isDeepStrictEqual(before, after)) {
+          return { jobs, problems, filtered, rows: after }
+        }
+      }
+
+      throw new Error("No stable execution snapshot for scoped statistics")
+    }
+
+    const { jobs, problems, filtered, rows } = await observe()
+    const counts = new Map()
+
+    for (const row of rows) {
+      counts.set(row.state, (counts.get(row.state) ?? 0) + 1)
+    }
+
+    for (const [state, n] of counts) {
       assert.equal(jobs.stats[state], n)
     }
 
-    assert.equal(
-      jobs.stats.total,
-      counts.reduce((n, row) => n + row.n, 0)
-    )
-
+    assert.equal(jobs.stats.total, rows.length)
     assert.deepEqual(problems.stats, jobs.stats)
 
     assert.equal(
@@ -646,7 +704,6 @@ try {
     )
 
     assert.notEqual(next.items[0].problem.rootJobId, problems.items[0].problem.rootJobId)
-    const filtered = await get(`/api/jobs/problems?${base}&limit=1&resolution=Resolved`)
     assert.equal(filtered.items[0].problem.state, "Resolved")
     assert.deepEqual(filtered.stats, jobs.stats)
 
