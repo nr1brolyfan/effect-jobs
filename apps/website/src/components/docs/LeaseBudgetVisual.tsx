@@ -37,16 +37,16 @@ export default function LeaseBudgetVisual() {
   return (
     <figure className="wd lb" aria-label="Claim lease and response budget simulator">
       <div className="wd-settings" role="group" aria-label="Timing settings">
-        {fields.map(({ name, label, min, max }) => (
+        {fields.map((field) => (
           <LabSlider
-            key={name}
-            label={label}
-            min={min}
-            max={max}
+            key={field.name}
+            label={field.label}
+            min={field.min}
+            max={field.max}
             step={100}
-            value={values[name]}
+            value={values[field.name]}
             format={ms}
-            onChange={(value) => setValues((previous) => ({ ...previous, [name]: value }))}
+            onChange={(value) => setValues((previous) => ({ ...previous, [field.name]: value }))}
           />
         ))}
       </div>

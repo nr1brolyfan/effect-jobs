@@ -176,12 +176,9 @@ describe("contract-first producer binding", () => {
         expect(prepared[0]!.policy).toEqual(Policy.defaultPolicy)
         const test = harness(prepared)
 
-        const worker = yield* Worker.make(
-          Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-          {
-            queues: [{ queue }, { queue: other }]
-          }
-        ).pipe(
+        const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+          queues: [{ queue }, { queue: other }]
+        }).pipe(
           Effect.provide(
             Storage.layer({
               store: test.store,
@@ -433,31 +430,27 @@ describe("contract-first producer binding", () => {
         const entered = yield* Deferred.make<void>()
         const proceed = yield* Deferred.make<void>()
 
-        const payload = Effect.runSync(
-          Payload.encrypted({
-            schema: Document,
-            codec: {
-              ...DocumentEncryption,
-              seal: (input) =>
-                Deferred.succeed(entered, undefined).pipe(
-                  Effect.andThen(Deferred.await(proceed)),
-                  Effect.andThen(DocumentEncryption.seal(input))
-                )
-            }
-          })
-        )
+        const payload = yield* Payload.encrypted({
+          schema: Document,
+          codec: {
+            ...DocumentEncryption,
+            seal: (input) =>
+              Deferred.succeed(entered, undefined).pipe(
+                Effect.andThen(Deferred.await(proceed)),
+                Effect.andThen(DocumentEncryption.seal(input))
+              )
+          }
+        })
 
-        const producer = Effect.runSync(
-          Producer.make("billing.snapshot-input").pipe(
-            Producer.withSlot(
-              "receipt",
-              { ...job, payload },
-              { queues: [queue, Effect.runSync(Queue.make("billing-priority"))] }
-            )
+        const producer = yield* Producer.make("billing.snapshot-input").pipe(
+          Producer.withSlot(
+            "receipt",
+            { ...job, payload },
+            { queues: [queue, yield* Queue.make("billing-priority")] }
           )
         )
 
-        const destination = { ...Effect.runSync(Queue.make("billing-priority")) }
+        const destination = { ...(yield* Queue.make("billing-priority")) }
 
         const configured = {
           ...Policy.defaultPolicy,

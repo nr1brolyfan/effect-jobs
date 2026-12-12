@@ -7,7 +7,7 @@ import { releaseImports } from "../../scripts/release-imports.mjs"
 
 const root = resolve(import.meta.dirname, "../..")
 
-test("obsolete registry/consumer/plan concepts are not public package subpaths", async () => {
+void test("obsolete registry/consumer/plan concepts are not public package subpaths", async () => {
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 
   for (const name of ["JobRegistry", "JobConsumer", "JobPlan", "JobWorkerRuntime", "PollingJobWorker"]) {
@@ -19,7 +19,7 @@ test("obsolete registry/consumer/plan concepts are not public package subpaths",
   }
 })
 
-test("archive graph ignores comments and literal prose, and parses import syntax", () => {
+void test("archive graph ignores comments and literal prose, and parses import syntax", () => {
   const result = releaseImports([
     {
       filename: "Job.js",
@@ -51,7 +51,7 @@ export { Job as Other } from "actual-export"
   ])
 
   assert.deepEqual(
-    result.map(({ imports }) => imports),
+    result.map((entry) => entry.imports),
     [
       [
         "effect",
@@ -67,7 +67,7 @@ export { Job as Other } from "actual-export"
   )
 })
 
-test("release guard still rejects actual disallowed imports", () => {
+void test("release guard still rejects actual disallowed imports", () => {
   const scratch = join(root, ".toolchain")
   mkdirSync(scratch, { recursive: true })
   const directory = mkdtempSync(join(scratch, "release-import-regression-"))

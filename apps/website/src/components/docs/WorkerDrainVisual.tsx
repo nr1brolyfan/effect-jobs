@@ -45,13 +45,13 @@ export default function WorkerDrainVisual() {
   return (
     <figure className="wd" aria-label="Simulated PostgreSQL worker drain">
       <div className="wd-settings" role="group" aria-label="Drain settings">
-        {fields.map(({ name, label, max }) => (
+        {fields.map((field) => (
           <LabSlider
-            key={name}
-            label={label}
-            max={max}
-            value={limits[name]}
-            onChange={(value) => change(name, value)}
+            key={field.name}
+            label={field.label}
+            max={field.max}
+            value={limits[field.name]}
+            onChange={(value) => change(field.name, value)}
           />
         ))}
       </div>

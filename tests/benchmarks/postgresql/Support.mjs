@@ -117,20 +117,20 @@ export const rates = (before, after) => {
   }
 }
 
-export const healthChecks = ({ counters, durable, history, orphanPayloads, options }) => {
-  const inserted = counters["enqueue.Inserted"] ?? 0
-  const deleted = counters["cleanup.rows"] ?? 0
-  const retained = durable.reduce((sum, row) => sum + row.count, 0)
+export const healthChecks = (entry) => {
+  const inserted = entry.counters["enqueue.Inserted"] ?? 0
+  const deleted = entry.counters["cleanup.rows"] ?? 0
+  const retained = entry.durable.reduce((sum, row) => sum + row.count, 0)
 
   return {
-    allOfferedInserted: inserted === (counters["producer.offered"] ?? 0) && inserted > 0,
-    allInsertedCompleted: (counters["completed.Applied"] ?? 0) === inserted,
-    onlyCompletedRemain: durable.every((row) => row.state === "Completed"),
-    historyPreserved: history === options.history,
-    accounting: retained + deleted === options.history + inserted,
-    noOrphanPayloads: orphanPayloads === 0,
-    cleanupExercised: options.durationSeconds <= options.churnRetentionSeconds + 2 || deleted > 0,
-    noOperationFailures: !Object.entries(counters).some(
+    allOfferedInserted: inserted === (entry.counters["producer.offered"] ?? 0) && inserted > 0,
+    allInsertedCompleted: (entry.counters["completed.Applied"] ?? 0) === inserted,
+    onlyCompletedRemain: entry.durable.every((row) => row.state === "Completed"),
+    historyPreserved: entry.history === entry.options.history,
+    accounting: retained + deleted === entry.options.history + inserted,
+    noOrphanPayloads: entry.orphanPayloads === 0,
+    cleanupExercised: entry.options.durationSeconds <= entry.options.churnRetentionSeconds + 2 || deleted > 0,
+    noOperationFailures: !Object.entries(entry.counters).some(
       ([name, value]) => /\.(Failure|Unknown|Backoff)$/.test(name) && value > 0
     )
   }

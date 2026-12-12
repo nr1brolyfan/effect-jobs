@@ -263,7 +263,7 @@ it.each(["claim", "reconciliation"] as const)(
         assert.equal(claims, 2)
 
         assert.deepEqual(
-          test.rows.map(({ snapshot }) => snapshot.state),
+          test.rows.map((observation) => observation.snapshot.state),
           ["Active", "Active"]
         )
 
@@ -273,7 +273,7 @@ it.each(["claim", "reconciliation"] as const)(
         assert.deepEqual(test.calls.recoveries, [1, 1])
 
         assert.deepEqual(
-          test.rows.map(({ snapshot }) => snapshot.state),
+          test.rows.map((observation) => observation.snapshot.state),
           ["Pending", "Active"]
         )
 
@@ -359,7 +359,7 @@ it.each(["claim", "reconciliation"] as const)(
           assert.deepEqual(events, [])
 
           assert.deepEqual(
-            test.rows.map(({ snapshot }) => snapshot.state),
+            test.rows.map((observation) => observation.snapshot.state),
             ["Active", "Active"]
           )
 
@@ -370,7 +370,7 @@ it.each(["claim", "reconciliation"] as const)(
         assert.deepEqual(limits, [1, 1, 1])
 
         assert.deepEqual(
-          test.rows.map(({ snapshot }) => snapshot.state),
+          test.rows.map((observation) => observation.snapshot.state),
           ["Pending", "Active"]
         )
 
@@ -473,7 +473,7 @@ it("validates every plan queue before spawning loops and rejects invalid polling
     Effect.gen(function* () {
       const test = harness()
       const worker = yield* make(test.store)
-      const mixed = [queue, Effect.runSync(Queue.make("missing"))]
+      const mixed = [queue, yield* Queue.make("missing")]
 
       const failed = yield* Layer.build(
         Polling.layer(mixed, pollingOptions).pipe(Layer.provide(Layer.succeed(Worker.JobWorker, worker)))
@@ -584,12 +584,9 @@ it("captures provider requirements once at worker construction, not as ambient p
           })
       }
 
-      const worker = yield* Worker.make(
-        Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-        {
-          queues: [{ queue, concurrency: 2 }]
-        }
-      ).pipe(
+      const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+        queues: [{ queue, concurrency: 2 }]
+      }).pipe(
         Effect.provide(
           Layer.mergeAll(Storage.layer({ store, operationResponseBudget: Duration.millis(100) }), handlers)
         ),
@@ -637,12 +634,9 @@ it("zero grace interrupts active executions and never releases after execution b
         )
       )
 
-      const worker = yield* Worker.make(
-        Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-        {
-          queues: [{ queue, concurrency: 2 }]
-        }
-      ).pipe(
+      const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+        queues: [{ queue, concurrency: 2 }]
+      }).pipe(
         Effect.provide(
           Layer.mergeAll(
             Storage.layer({

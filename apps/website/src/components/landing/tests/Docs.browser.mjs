@@ -1,6 +1,7 @@
 // F1 integration regression: actual public bytes, emitted CSP and browser CSSOM.
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { createRequire } from "node:module"
@@ -20,7 +21,7 @@ await mkdir(evidence, { recursive: true })
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex")
 const policy = (await readFile(resolve(output, "_headers"), "utf8")).match(/Content-Security-Policy: (.*)/)[1]
 
-const server = createServer(async (request, response) => {
+const server = createServer((request, response) => {
   try {
     let path = decodeURIComponent(new URL(request.url, "http://localhost").pathname)
 
@@ -44,7 +45,7 @@ const server = createServer(async (request, response) => {
       }[extname(file)] ?? "application/octet-stream"
     )
 
-    response.end(await readFile(file))
+    response.end(readFileSync(file))
   } catch {
     response.writeHead(404)
     response.end()

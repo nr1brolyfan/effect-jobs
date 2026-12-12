@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { createRequire } from "node:module"
@@ -11,7 +12,7 @@ const evidence = resolve(".toolchain/walkthrough-final/controls-refinement/contr
 await mkdir(evidence, { recursive: true })
 const policy = (await readFile(resolve(output, "_headers"), "utf8")).match(/Content-Security-Policy: (.*)/)[1]
 
-const server = createServer(async (request, response) => {
+const server = createServer((request, response) => {
   try {
     const path = new URL(request.url, "http://localhost").pathname
     const file = resolve(output, "." + (path === "/" ? "/index.html" : path))
@@ -28,7 +29,7 @@ const server = createServer(async (request, response) => {
       }[extname(file)] ?? "application/octet-stream"
     )
 
-    response.end(await readFile(file))
+    response.end(readFileSync(file))
   } catch {
     response.writeHead(404)
     response.end()

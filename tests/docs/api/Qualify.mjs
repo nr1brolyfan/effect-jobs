@@ -305,7 +305,7 @@ const receipt = {
   base,
   inventory,
   sourceHashes,
-  examples: examples.map(({ name }) => name),
+  examples: examples.map((entry) => entry.name),
   commentOnlySource: base === null ? "NotTested (no baseline requested)" : "PASS token equality",
   sourceTypes: "PASS skipLibCheck:false",
   sourceRuntime: "PASS Node+Bun",

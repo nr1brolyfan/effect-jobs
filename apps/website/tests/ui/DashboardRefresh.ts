@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs"
+import type { IncomingMessage, ServerResponse } from "node:http"
 import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
@@ -44,7 +45,7 @@ const requests: Array<Record<string, string>> = [],
   errors: string[] = [],
   checks: string[] = []
 
-const server = createServer(async (req, res) => {
+const serve = async (req: IncomingMessage, res: ServerResponse) => {
   const url = new URL(req.url ?? "/", "http://localhost")
 
   res.setHeader(
@@ -105,6 +106,10 @@ const server = createServer(async (req, res) => {
   } else {
     res.writeHead(404).end()
   }
+}
+
+const server = createServer((request, response) => {
+  serve(request, response).catch((error) => response.destroy(error))
 })
 
 const signals = new WebSocketServer({ server })

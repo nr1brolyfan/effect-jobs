@@ -302,7 +302,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const worker = yield* Worker.make(
-            Effect.runSync(JobApi.make(workerGroup.name).pipe(JobApi.addGroup(workerGroup))),
+            yield* JobApi.make(workerGroup.name).pipe(JobApi.addGroup(workerGroup)),
             {
               queues: [{ queue }]
             }
@@ -641,7 +641,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
             const finish = yield* Deferred.make<void>()
 
             const worker = Worker.layer(
-              Effect.runSync(JobApi.make(workerGroup.name).pipe(JobApi.addGroup(workerGroup))),
+              yield* JobApi.make(workerGroup.name).pipe(JobApi.addGroup(workerGroup)),
               { queues: [{ queue }] }
             ).pipe(
               Layer.provide(

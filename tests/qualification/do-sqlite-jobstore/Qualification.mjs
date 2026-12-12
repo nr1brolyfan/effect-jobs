@@ -197,7 +197,7 @@ const claim = async (host, request) => {
 
 const recover = (host, queue, limit) => host.call("/recover", { queue, limit })
 
-test("repeatable: bounded SQLite reads and durable rotation across 5000 due keys", () =>
+void test("repeatable: bounded SQLite reads and durable rotation across 5000 due keys", () =>
   withStore(async (host) => {
     const first = await host.call("/repeat", "backlog")
     assert.equal(first.key, "bad0001")
@@ -216,7 +216,7 @@ test("repeatable: bounded SQLite reads and durable rotation across 5000 due keys
     }
   }))
 
-test("repeatable: calendar registration survives workerd restart in the named zone", () =>
+void test("repeatable: calendar registration survives workerd restart in the named zone", () =>
   withStore(async (host) => {
     const before = (await host.state()).now
     const first = await host.call("/repeat", "calendar")
@@ -233,7 +233,7 @@ test("repeatable: calendar registration survives workerd restart in the named zo
     assert.deepEqual(await host.call("/repeat", "calendar"), first)
   }))
 
-test("repeatable: concurrent wakeups across a restart publish one claimable job", () =>
+void test("repeatable: concurrent wakeups across a restart publish one claimable job", () =>
   withStore(async (host) => {
     const registered = await host.call("/repeat", "register")
     await host.restart()
@@ -249,7 +249,7 @@ test("repeatable: concurrent wakeups across a restart publish one claimable job"
     assert.deepEqual(await host.call("/repeat", "tick"), [])
   }))
 
-test("repeatable: fenced rollback, lost publication sync and restart", () =>
+void test("repeatable: fenced rollback, lost publication sync and restart", () =>
   withStore(async (host) => {
     await host.call("/repeat", "register")
     const [rejected] = await host.call("/repeat", "rollback")
@@ -284,7 +284,7 @@ const artifact = (state, id) => {
 }
 
 const compareAscii = (left, right) => (left < right ? -1 : Number(left > right))
-const persisted = ({ rows, artifacts }) => ({ rows, artifacts })
+const persisted = (entry) => ({ rows: entry.rows, artifacts: entry.artifacts })
 
 const expectTransition = (row, state, version, attempts, stalls) => {
   assert.deepEqual(
@@ -379,7 +379,7 @@ const waitForExpiry = async (host, leaseExpiresAt) => {
   assert.fail("SQLite time did not reach the lease expiry within the deadline")
 }
 
-test("separate concurrent requests claim only one supported row and its exact artifact", () =>
+void test("separate concurrent requests claim only one supported row and its exact artifact", () =>
   withStore(async (host) => {
     const unsupported = await seed(host, "unsupported", { artifact: "unsupported" })
     const other = await seed(host, "other-queue", { queue: "other" })
@@ -406,7 +406,7 @@ test("separate concurrent requests claim only one supported row and its exact ar
     })
   }))
 
-test("SQLite time gates queue-scoped bounded recovery, fresh claims and stale fencing", () =>
+void test("SQLite time gates queue-scoped bounded recovery, fresh claims and stale fencing", () =>
   withStore(async (host) => {
     const pending = [
       await seed(host, "expiry-a", { lease: "short" }),
@@ -416,7 +416,7 @@ test("SQLite time gates queue-scoped bounded recovery, fresh claims and stale fe
     const other = await seed(host, "expiry-other", { lease: "short", queue: "other" })
     const initial = await host.state()
     const claims = [await claim(host, requestFor()), await claim(host, requestFor())]
-    assert.deepEqual(new Set(claims.map(({ ownership }) => ownership.jobId)), new Set(pending))
+    assert.deepEqual(new Set(claims.map((entry) => entry.ownership.jobId)), new Set(pending))
 
     const [firstClaim, secondClaim] = claims.sort(
       (a, b) =>
@@ -531,7 +531,7 @@ test("SQLite time gates queue-scoped bounded recovery, fresh claims and stale fe
     assert.deepEqual(job(end, other), job(expired, other), "recovery must stay in the requested queue")
   }))
 
-test("finalization limit counts attempts while stall limit and OutcomeUnknown do not", () =>
+void test("finalization limit counts attempts while stall limit and OutcomeUnknown do not", () =>
   withStore(async (host) => {
     const limited = await seed(host, "attempt-limit", { maxFinalizedAttempts: 1 })
     const active = await claim(host, requestFor())
@@ -579,7 +579,7 @@ test("finalization limit counts attempts while stall limit and OutcomeUnknown do
     assert.deepEqual(persisted(await host.state()), persisted(after))
   }))
 
-test("finalize and reconcile reject invalid request ownership before reading SQLite", () =>
+void test("finalize and reconcile reject invalid request ownership before reading SQLite", () =>
   withStore(async (host) => {
     const target = await seed(host, "validate-finalization")
     const active = await claim(host, requestFor())
@@ -636,7 +636,7 @@ test("finalize and reconcile reject invalid request ownership before reading SQL
     assert.deepEqual(persisted(await host.state()), persisted(corrupted))
   }))
 
-test("lost claim and finalization reconcile exactly before and after workerd restart", () =>
+void test("lost claim and finalization reconcile exactly before and after workerd restart", () =>
   withStore(async (host) => {
     const target = await seed(host, "lost-responses", {
       maxFinalizedAttempts: 1,
@@ -756,7 +756,7 @@ test("lost claim and finalization reconcile exactly before and after workerd res
     assert.deepEqual(persisted(await host.state()), persisted(altered))
   }))
 
-test("incompatible policies and invalid catalog selection do not write", () =>
+void test("incompatible policies and invalid catalog selection do not write", () =>
   withStore(async (host) => {
     await seed(host, "incompatible", { lease: "incompatible" }, "/fixture-seed-legacy")
     const before = await host.state()
@@ -781,7 +781,7 @@ test("incompatible policies and invalid catalog selection do not write", () =>
     assert.deepEqual(persisted(await host.state()), persisted(before))
   }))
 
-test("pre-execution release clears exact ownership without finalizing or stalling", () =>
+void test("pre-execution release clears exact ownership without finalizing or stalling", () =>
   withStore(async (host) => {
     const target = await seed(host, "release")
     const owned = await claim(host, requestFor())
@@ -800,7 +800,7 @@ test("pre-execution release clears exact ownership without finalizing or stallin
   }))
 
 for (const operation of ["claim", "finalize", "reconcile-claim", "reconcile-finalization"]) {
-  test(`held native sync orders dropped ${operation}`, () => {
+  void test(`held native sync orders dropped ${operation}`, () => {
     const observations = []
     const firstObservation = Promise.withResolvers()
     const release = Promise.withResolvers()
@@ -874,7 +874,7 @@ for (const operation of ["claim", "finalize", "reconcile-claim", "reconcile-fina
   })
 }
 
-test("claim quarantines one corrupt due row and the next claim reaches healthy work", () =>
+void test("claim quarantines one corrupt due row and the next claim reaches healthy work", () =>
   withStore(async (host) => {
     const bad = await seed(host, "corrupt-head", { availableAt: 1 })
     assert.equal(await host.call("/fixture-corrupt-policy", bad), bad)
@@ -891,7 +891,7 @@ test("claim quarantines one corrupt due row and the next claim reaches healthy w
     assert.equal(row.finalizationReceipt, null)
   }))
 
-test("claim reconciliation accounts for lease time spent at the acknowledgement barrier", () => {
+void test("claim reconciliation accounts for lease time spent at the acknowledgement barrier", () => {
   const entered = Promise.withResolvers()
   const released = Promise.withResolvers()
 
@@ -934,7 +934,7 @@ test("claim reconciliation accounts for lease time spent at the acknowledgement 
   )
 })
 
-test("a bounded recovery batch isolates corrupt expired metadata and recovers its healthy neighbor", () =>
+void test("a bounded recovery batch isolates corrupt expired metadata and recovers its healthy neighbor", () =>
   withStore(async (host) => {
     const ids = await Promise.all([
       seed(host, "recovery-corrupt"),
@@ -961,7 +961,7 @@ const recoveryFailures = /** @type {const} */ ([
 ])
 
 for (const [fault, expected] of recoveryFailures) {
-  test(`recovery rolls back its first update after a second-row ${fault} failure`, () =>
+  void test(`recovery rolls back its first update after a second-row ${fault} failure`, () =>
     withStore(async (host) => {
       const ids = [
         await seed(host, "rollback-a", { lease: "short" }),
@@ -998,7 +998,7 @@ for (const [fault, expected] of recoveryFailures) {
     }))
 }
 
-test("recovery includes expiry equal to the same SQLite sample", () =>
+void test("recovery includes expiry equal to the same SQLite sample", () =>
   withStore(async (host) => {
     const ids = [
       await seed(host, "boundary-before"),
@@ -1043,7 +1043,7 @@ test("recovery includes expiry equal to the same SQLite sample", () =>
     assert.equal(count, 2)
   }))
 
-test("new incompatible job leaves no queue head or payload, including after restart", () =>
+void test("new incompatible job leaves no queue head or payload, including after restart", () =>
   withStore(async (host) => {
     const before = await host.state()
     assert.deepEqual(persisted(before), { rows: [], artifacts: [] })
@@ -1078,7 +1078,7 @@ test("new incompatible job leaves no queue head or payload, including after rest
     expectClaim(await claim(host, request), request, inserted, await host.state(), compatible)
   }))
 
-test("incompatible replay retains the first route, policy, availability and artifact", () =>
+void test("incompatible replay retains the first route, policy, availability and artifact", () =>
   withStore(async (host) => {
     for (const [operationId, first, replay] of [
       ["triage-retained", {}, {}],
@@ -1112,7 +1112,7 @@ test("incompatible replay retains the first route, policy, availability and arti
     }
   }))
 
-test("new admission requires an inclusive response reserve and representable SQLite lease expiry", () =>
+void test("new admission requires an inclusive response reserve and representable SQLite lease expiry", () =>
   withStore(async (host) => {
     const before = await host.state()
     assert.ok(before.now > 0, "SQLite time must make a maximumMillis lease overflow")

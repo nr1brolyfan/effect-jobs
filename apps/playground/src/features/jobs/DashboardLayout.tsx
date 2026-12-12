@@ -1,4 +1,3 @@
-/* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
 import * as stylex from "@stylexjs/stylex"
 import type { ReactNode, RefObject } from "react"
 import { Button, Icon } from "../../ui/Primitives.js"

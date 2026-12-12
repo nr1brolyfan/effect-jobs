@@ -187,7 +187,7 @@ if (process.argv[2] === "--claim") {
 
       try {
         for (const child of children) {
-          child.stdin.end()
+          await child.stdin.end()
         }
 
         await Bun.sleep(50)

@@ -182,8 +182,10 @@ const withStore = async (run) => {
     await withDeadline("workerd startup", runtime.ready)
   }
 
-  const call = (path, { status = 200, method = "GET" } = {}) =>
-    withDeadline(
+  const call = (path, options = {}) => {
+    const { status = 200, method = "GET" } = options
+
+    return withDeadline(
       path,
       (async () => {
         const response = await runtime.dispatchFetch("http://qualification.local" + path, {
@@ -197,6 +199,7 @@ const withStore = async (run) => {
         return { body, headers: response.headers }
       })()
     )
+  }
 
   try {
     await restart()
@@ -287,21 +290,21 @@ const assertCommitted = (state, receipt) => {
   ])
 }
 
-test("commit uses a real suspended Context codec and closes both write capabilities", () =>
-  withStore(async ({ mutate, state, receipt }) => {
-    const result = await mutate("commit")
+void test("commit uses a real suspended Context codec and closes both write capabilities", () =>
+  withStore(async (fixture) => {
+    const result = await fixture.mutate("commit")
     assert.deepEqual(result, { outcome: "Success", escaped, receipt: result.receipt })
-    const rows = await state()
+    const rows = await fixture.state()
     assert.deepEqual(rows.events, [...bodyWritten, ...committed])
     assertCommitted(rows, result.receipt)
-    assert.equal(await receipt("operation=issue-42"), JSON.stringify(result.receipt))
-    assertEmpty(await state("?object=separate-store"))
+    assert.equal(await fixture.receipt("operation=issue-42"), JSON.stringify(result.receipt))
+    assertEmpty(await fixture.state("?object=separate-store"))
   }))
 
-test("an equal enqueue compares the stored bytes and preserves all four rows", () =>
-  withStore(async ({ mutate, state }) => {
-    const result = await mutate("commit")
-    const duplicate = await mutate("duplicate")
+void test("an equal enqueue compares the stored bytes and preserves all four rows", () =>
+  withStore(async (fixture) => {
+    const result = await fixture.mutate("commit")
+    const duplicate = await fixture.mutate("duplicate")
 
     assert.deepEqual(duplicate, {
       outcome: "Success",
@@ -315,29 +318,29 @@ test("an equal enqueue compares the stored bytes and preserves all four rows", (
       }
     })
 
-    assertCommitted(await state(), result.receipt)
+    assertCommitted(await fixture.state(), result.receipt)
   }))
 
-test("propagated admission failure rolls back preceding domain, job, payload and receipt", () =>
-  withStore(async ({ mutate, state, receipt, restart }) => {
-    assert.deepEqual(await mutate("incompatible"), {
+void test("propagated admission failure rolls back preceding domain, job, payload and receipt", () =>
+  withStore(async (fixture) => {
+    assert.deepEqual(await fixture.mutate("incompatible"), {
       ...failure("Fail", { tag: "JobPolicyIncompatible" }),
       escaped
     })
 
-    const rolledBack = await state()
+    const rolledBack = await fixture.state()
     assert.deepEqual(rolledBack.events, [...bodyWritten, "codec-entered", ...codec, ...closed])
     assertEmpty(rolledBack)
-    await restart()
-    assertEmpty(await state())
-    assert.equal(await receipt("operation=issue-42", 404), "")
+    await fixture.restart()
+    assertEmpty(await fixture.state())
+    assert.equal(await fixture.receipt("operation=issue-42", 404), "")
   }))
 
-test("a caught admission failure allows a subsequent domain write and commit", () =>
-  withStore(async ({ mutate, state, receipt }) => {
-    const result = await mutate("incompatible-caught")
+void test("a caught admission failure allows a subsequent domain write and commit", () =>
+  withStore(async (fixture) => {
+    const result = await fixture.mutate("incompatible-caught")
     assert.deepEqual(result, { outcome: "Success", escaped, receipt: result.receipt })
-    const rows = await state()
+    const rows = await fixture.state()
 
     assert.deepEqual(rows.events, [
       ...bodyWritten,
@@ -349,7 +352,7 @@ test("a caught admission failure allows a subsequent domain write and commit", (
     ])
 
     assertCommitted(rows, result.receipt)
-    assert.equal(await receipt("operation=issue-42"), JSON.stringify(result.receipt))
+    assert.equal(await fixture.receipt("operation=issue-42"), JSON.stringify(result.receipt))
   }))
 
 /** @type {Array<[string, ReturnType<typeof failure>, string[]]>} */
@@ -405,26 +408,26 @@ const rollbackCases = [
 ]
 
 for (const [mode, result, events] of rollbackCases) {
-  test(`${mode} rolls back and rejects escaped writes`, (t) =>
-    withStore(async ({ mutate, state, receipt }) => {
+  void test(`${mode} rolls back and rejects escaped writes`, (t) =>
+    withStore(async (fixture) => {
       const start = performance.now()
-      const response = await mutate(mode)
+      const response = await fixture.mutate(mode)
       const elapsedMs = Math.round(performance.now() - start)
       assert.ok(elapsedMs < deadlineMs, "mutation must settle within the request deadline")
       t.diagnostic(`transaction request settled in ${elapsedMs} ms`)
       assert.deepEqual(response, { ...result, escaped })
-      const rows = await state()
+      const rows = await fixture.state()
       assert.deepEqual(rows.events, events)
       assertEmpty(rows)
-      assert.equal(await receipt("operation=issue-42", 404), "")
+      assert.equal(await fixture.receipt("operation=issue-42", 404), "")
     }))
 }
 
-test("the commit oracle rejects a fulfilled transaction that always rolls back", () =>
-  withStore(async ({ mutate, state, receipt }) => {
-    const result = await mutate("negative-control")
+void test("the commit oracle rejects a fulfilled transaction that always rolls back", () =>
+  withStore(async (fixture) => {
+    const result = await fixture.mutate("negative-control")
     assert.deepEqual(result, { outcome: "Success", escaped, receipt: result.receipt })
-    const rows = await state()
+    const rows = await fixture.state()
 
     assert.deepEqual(rows.events, [
       ...bodyWritten,
@@ -439,36 +442,36 @@ test("the commit oracle rejects a fulfilled transaction that always rolls back",
     })
 
     assertEmpty(rows)
-    assert.equal(await receipt("operation=issue-42", 404), "")
+    assert.equal(await fixture.receipt("operation=issue-42", 404), "")
   }))
 
-test("loss after the native barrier reconciles by operation ID through restart", () =>
-  withStore(async ({ loseResponse, state, receipt, restart }) => {
-    const lost = await loseResponse()
+void test("loss after the native barrier reconciles by operation ID through restart", () =>
+  withStore(async (fixture) => {
+    const lost = await fixture.loseResponse()
     assert.deepEqual(JSON.parse(lost.body), { outcome: "Unknown" })
-    const original = await receipt("operation=issue-42")
+    const original = await fixture.receipt("operation=issue-42")
 
     assert.equal(
       createHash("sha256").update(original).digest("base64"),
       lost.headers.get("x-fixture-ack-sha256")
     )
 
-    const rows = await state()
+    const rows = await fixture.state()
     assert.deepEqual(rows.events, [...bodyWritten, ...committed])
     assertCommitted(rows, JSON.parse(original))
-    assert.equal(await receipt("operation=unrelated", 404), "")
-    assert.deepEqual(await state(), rows)
+    assert.equal(await fixture.receipt("operation=unrelated", 404), "")
+    assert.deepEqual(await fixture.state(), rows)
 
-    await restart()
-    const restarted = await state()
+    await fixture.restart()
+    const restarted = await fixture.state()
     assert.notEqual(restarted.epoch, rows.epoch)
     assert.deepEqual(restarted.events, [])
     assertCommitted(restarted, JSON.parse(original))
-    assert.equal(await receipt("operation=issue-42"), original)
-    assert.deepEqual(await state(), restarted)
+    assert.equal(await fixture.receipt("operation=issue-42"), original)
+    assert.deepEqual(await fixture.state(), restarted)
   }))
 
-test("the DO creates its lost response only after the held sync settles", () =>
+void test("the DO creates its lost response only after the held sync settles", () =>
   withStore(async (store) => {
     const lost = store.loseResponse("?hold-barrier")
 
@@ -500,22 +503,22 @@ test("the DO creates its lost response only after the held sync settles", () =>
     )
   }))
 
-test("forced DO abort resets the object and discards the open transaction", () =>
-  withStore(async ({ mutate, state, receipt, observations }) => {
-    const baseline = await mutate("commit")
-    const before = await state()
+void test("forced DO abort resets the object and discards the open transaction", () =>
+  withStore(async (fixture) => {
+    const baseline = await fixture.mutate("commit")
+    const before = await fixture.state()
     assertCommitted(before, baseline.receipt)
 
-    assert.deepEqual(await mutate("forced-abort", 503, "aborted-operation"), {
+    assert.deepEqual(await fixture.mutate("forced-abort", 503, "aborted-operation"), {
       outcome: "NativeAbortObserved"
     })
 
-    const after = await state()
+    const after = await fixture.state()
     assert.notEqual(after.epoch, before.epoch)
     assert.deepEqual(after.events, [])
 
     assert.deepEqual(
-      observations,
+      fixture.observations,
       [
         {
           phase: "abort-after-writes",
@@ -529,6 +532,6 @@ test("forced DO abort resets the object and discards the open transaction", () =
     )
 
     assertCommitted(after, baseline.receipt)
-    assert.equal(await receipt("operation=aborted-operation", 404), "")
-    assert.equal(await receipt("operation=issue-42"), JSON.stringify(baseline.receipt))
+    assert.equal(await fixture.receipt("operation=aborted-operation", 404), "")
+    assert.equal(await fixture.receipt("operation=issue-42"), JSON.stringify(baseline.receipt))
   }))

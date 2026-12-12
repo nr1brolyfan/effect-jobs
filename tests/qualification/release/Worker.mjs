@@ -126,10 +126,9 @@ await Effect.runPromise(
         )
       )
 
-      const worker = yield* Worker.make(
-        Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-        { queues: [{ queue }] }
-      ).pipe(
+      const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+        queues: [{ queue }]
+      }).pipe(
         Effect.provide(
           Layer.mergeAll(Storage.layer({ store, operationResponseBudget: Duration.millis(100) }), handlers)
         )

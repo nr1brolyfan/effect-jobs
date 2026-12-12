@@ -32,10 +32,10 @@ export function drainTrace(limits: Limits) {
     recovered,
     completed,
     active: claimed - completed,
-    workers: workers.map(({ slots, packets, ...worker }) => ({
+    workers: workers.map((worker) => ({
       ...worker,
-      slots: [...slots],
-      packets: [...packets]
+      slots: [...worker.slots],
+      packets: [...worker.packets]
     })),
     running: workers.reduce(
       (sum, worker) => sum + worker.slots.filter((job) => job?.phase === "run").length,

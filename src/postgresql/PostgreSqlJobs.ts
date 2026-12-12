@@ -10,6 +10,14 @@ import * as Schedule from "../JobSchedule.js"
 import * as Storage from "../JobStorage.js"
 import { JobStoreProtocolError, type JobCleanupService, type JobStoreService } from "../JobStore.js"
 import type { JobsTransaction } from "../JobTransaction.js"
+import {
+  captureSettings,
+  makeAttemptHistory,
+  makeHistoryWriter,
+  readyHistory,
+  type AttemptHistoryCapture,
+  type AttemptHistoryService
+} from "./internal/AttemptHistory.js"
 import { makeHealth } from "./internal/Health.js"
 import * as Operators from "./internal/Operators.js"
 import { insertOrCompare } from "./internal/Producer.js"
@@ -31,14 +39,6 @@ import {
   type TransactionQuery
 } from "./PostgreSqlTransaction.js"
 export { makeRepeatable } from "./internal/Repeatable.js"
-import {
-  captureSettings,
-  makeAttemptHistory,
-  makeHistoryWriter,
-  readyHistory,
-  type AttemptHistoryCapture,
-  type AttemptHistoryService
-} from "./internal/AttemptHistory.js"
 
 export type {
   AttemptHistoryCapture,

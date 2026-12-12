@@ -147,7 +147,7 @@ describe("group-backed worker construction", () => {
   it("recovers only the drained queue, preserving another queue's expired ownership", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
-        const other = Effect.runSync(Queue.make("billing-other"))
+        const other = yield* Queue.make("billing-other")
 
         const encoded = yield* Codec.encodeJobPayload(definition.payload, {
           invoiceId: "one"
@@ -179,12 +179,9 @@ describe("group-backed worker construction", () => {
         const untouched = test.rows[1]!.snapshot
         yield* TestClock.adjust(policy.leaseDurationMillis)
 
-        const worker = yield* Worker.make(
-          Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-          {
-            queues: [{ queue }, { queue: other }]
-          }
-        ).pipe(
+        const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+          queues: [{ queue }, { queue: other }]
+        }).pipe(
           Effect.provide(
             Storage.layer({
               store: test.store,
@@ -218,12 +215,9 @@ describe("group-backed worker construction", () => {
       Effect.gen(function* () {
         const test = yield* seed(2)
 
-        const worker = yield* Worker.make(
-          Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-          {
-            queues: [{ queue, concurrency: 1 }]
-          }
-        ).pipe(
+        const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+          queues: [{ queue, concurrency: 1 }]
+        }).pipe(
           Effect.provide(
             Storage.layer({
               store: test.store,
@@ -286,12 +280,9 @@ describe("group-backed worker construction", () => {
           )
         )
 
-        const worker = yield* Worker.make(
-          Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-          {
-            queues: [{ queue, concurrency: 1 }]
-          }
-        ).pipe(
+        const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+          queues: [{ queue, concurrency: 1 }]
+        }).pipe(
           Effect.provide(
             Layer.mergeAll(
               Storage.layer({
@@ -376,10 +367,9 @@ describe("group-backed worker construction", () => {
       Effect.gen(function* () {
         const test = yield* seed()
 
-        const worker = yield* Worker.make(
-          Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-          { queues: [{ queue }] }
-        ).pipe(
+        const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+          queues: [{ queue }]
+        }).pipe(
           Effect.provide(
             Storage.layer({
               store: test.store,
@@ -402,7 +392,7 @@ describe("group-backed worker construction", () => {
           expect(result).toMatchObject({ _tag: "Failure", failure: { field: "drain" } })
         }
 
-        const foreign = yield* worker.drain(Effect.runSync(Queue.make("other"))).pipe(Effect.result)
+        const foreign = yield* worker.drain(yield* Queue.make("other")).pipe(Effect.result)
         expect(foreign).toMatchObject({ _tag: "Failure", failure: { field: "queues" } })
         expect(test.calls.claims).toHaveLength(0)
         expect(test.calls.recoveries).toHaveLength(0)
@@ -417,12 +407,9 @@ describe("group-backed worker construction", () => {
       Effect.gen(function* () {
         const test = harness()
 
-        const worker = yield* Worker.make(
-          Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-          {
-            queues: [{ queue, concurrency: 64 }]
-          }
-        ).pipe(
+        const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+          queues: [{ queue, concurrency: 64 }]
+        }).pipe(
           Effect.provide(
             Storage.layer({
               store: test.store,
@@ -455,10 +442,9 @@ describe("group-backed worker construction", () => {
       Effect.gen(function* () {
         const test = yield* seed()
 
-        const worker = yield* Worker.make(
-          Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-          { queues: [{ queue }] }
-        ).pipe(
+        const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+          queues: [{ queue }]
+        }).pipe(
           Effect.provide(
             Storage.layer({
               operationResponseBudget: Duration.millis(100),

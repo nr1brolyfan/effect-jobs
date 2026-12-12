@@ -25,11 +25,11 @@ export type Trace = {
   readonly scenarios: readonly Scenario[]
 }
 
-export default function DocsTrace({ trace }: { readonly trace: Trace }) {
+export default function DocsTrace(props: { readonly trace: Trace }) {
   const [selected, select] = useState(0)
   const [step, seek] = useState(0)
   const [playing, play] = useState(false)
-  const { frames } = trace.scenarios[selected]!
+  const { frames } = props.trace.scenarios[selected]!
   const frame = frames[step]!
   const last = step === frames.length - 1
   const packet = frame.packet
@@ -46,10 +46,10 @@ export default function DocsTrace({ trace }: { readonly trace: Trace }) {
   }, [playing, last, step, selected])
 
   return (
-    <figure className="wd dt" aria-label={trace.title}>
-      {trace.scenarios.length > 1 && (
+    <figure className="wd dt" aria-label={props.trace.title}>
+      {props.trace.scenarios.length > 1 && (
         <div className="dt-modes wd-actions" role="group" aria-label="Scenario">
-          {trace.scenarios.map((scenario, index) => (
+          {props.trace.scenarios.map((scenario, index) => (
             <button
               key={scenario.title}
               type="button"
@@ -66,7 +66,7 @@ export default function DocsTrace({ trace }: { readonly trace: Trace }) {
         </div>
       )}
       <div className="dt-stage">
-        {trace.nodes.map((node, index) => {
+        {props.trace.nodes.map((node, index) => {
           const values = frame.nodes[index]!
 
           return (
@@ -90,7 +90,7 @@ export default function DocsTrace({ trace }: { readonly trace: Trace }) {
                   ))}
                 </dl>
               </LabNode>
-              {index < trace.nodes.length - 1 && (
+              {index < props.trace.nodes.length - 1 && (
                 <div className="dt-edge" aria-hidden="true">
                   <div className="dt-wire" />
                   {edge === index && packet && (

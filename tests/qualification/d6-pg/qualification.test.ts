@@ -307,7 +307,9 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
     const rollbackPool = new Pool(runtimeConfig)
     const rollbackSource = App.source(rollbackPool)
     const client = await rollbackPool.connect()
-    vi.spyOn(rollbackPool, "connect").mockImplementationOnce(() => Promise.resolve(client))
+    // The bridge uses pg's promise overload, not the callback overload returning void.
+    const checkout: { connect(): Promise<typeof client> } = rollbackPool
+    vi.spyOn(checkout, "connect").mockResolvedValueOnce(client)
     const defect = new Error("body-defect")
 
     try {
@@ -316,9 +318,7 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
           Effect.gen(function* () {
             yield* handle.query("INSERT INTO d6_fixture.invoices VALUES ($1)", ["failed-rollback"])
 
-            vi.spyOn(client, "query").mockImplementationOnce(() =>
-              Promise.reject(new Error("rollback transport failure"))
-            )
+            vi.spyOn(client, "query").mockRejectedValueOnce(new Error("rollback transport failure"))
 
             return yield* Effect.die(defect)
           })
@@ -656,17 +656,15 @@ describe.skipIf(!enabled)("D6 real pg qualification", () => {
       Bridge.make.pipe(Effect.provideService(Bridge.ApplicationSource, other))
     )
 
+    // The negative control needs a separate runtime with no ambient transaction.
+    const independentCommit = () =>
+      Effect.runPromise(bridge.withTransaction((tx) => producer.enqueueInTransaction(tx, input("negative"))))
+
     const exit = await Effect.runPromiseExit(
       App.transaction(source, (h) =>
         Effect.gen(function* () {
           yield* h.query("INSERT INTO d6_fixture.invoices (id) VALUES ('negative')")
-
-          // Explicitly leave the ambient scope: this independent operation commits separately.
-          yield* Effect.promise(() =>
-            Effect.runPromise(
-              bridge.withTransaction((tx) => producer.enqueueInTransaction(tx, input("negative")))
-            )
-          )
+          yield* Effect.promise(independentCommit)
 
           return yield* Effect.fail("parent rollback")
         })

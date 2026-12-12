@@ -1,5 +1,6 @@
 // Browser/HTTP/filesystem automation is a test-owned foreign-function boundary.
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { readFile, mkdir, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { createRequire } from "node:module"
@@ -11,7 +12,7 @@ const output = resolve("apps/website/dist/site")
 const evidence = resolve(process.env.LANDING_EVIDENCE_DIRECTORY ?? ".toolchain/walkthrough-final")
 await mkdir(evidence, { recursive: true })
 
-const server = createServer(async (request, response) => {
+const server = createServer((request, response) => {
   try {
     const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname)
     const file = resolve(output, "." + (path === "/" ? "/index.html" : path))
@@ -27,7 +28,7 @@ const server = createServer(async (request, response) => {
       }[extname(file)] ?? "application/octet-stream"
     )
 
-    response.end(await readFile(file))
+    response.end(readFileSync(file))
   } catch {
     response.writeHead(404)
     response.end()

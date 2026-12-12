@@ -166,7 +166,7 @@ it("accepts ordinary unions beside encryption and unions inside an encrypted fie
   const seal = (value: "email" | "sms") => {
     providerCalls++
 
-    return Effect.map(Key, ({ label }) => ({ fingerprint: label, ciphertext: value }))
+    return Effect.map(Key, (key) => ({ fingerprint: key.label, ciphertext: value }))
   }
 
   const open = () => {

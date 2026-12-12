@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { healthChecks, Measurements, nextArrival, ownedContainer, parseOptions, rates } from "./Support.mjs"
 
-test("plan is inert and soak defaults retain real library policy", () => {
+void test("plan is inert and soak defaults retain real library policy", () => {
   const options = parseOptions([])
   assert.equal(options.run, false)
   assert.equal(options.durationSeconds, 1800)
@@ -11,7 +11,7 @@ test("plan is inert and soak defaults retain real library policy", () => {
   assert.equal(parseOptions(["--run", "--smoke"]).durationSeconds, 12)
 })
 
-test("reject unbounded runs, foreign database arguments and unpinned images", () => {
+void test("reject unbounded runs, foreign database arguments and unpinned images", () => {
   for (const args of [
     ["--duration", "0"],
     ["--rate", "NaN"],
@@ -25,13 +25,13 @@ test("reject unbounded runs, foreign database arguments and unpinned images", ()
   }
 })
 
-test("arrivals skip missed slots without a catch-up burst", () => {
+void test("arrivals skip missed slots without a catch-up burst", () => {
   assert.deepEqual(nextArrival(0, 0, 0, 4, 100, -1), { slot: 0, due: 0, missed: 0 })
   assert.deepEqual(nextArrival(210, 0, 0, 4, 100, 0), { slot: 5, due: 200, missed: 4 })
   assert.deepEqual(nextArrival(10, 0, 1, 4, 100, -1), { slot: 0, due: 10, missed: 0 })
 })
 
-test("histograms and counters are bounded aggregate measurements", () => {
+void test("histograms and counters are bounded aggregate measurements", () => {
   const measurements = new Measurements()
   measurements.count("enqueue.Inserted", 10)
 
@@ -65,7 +65,7 @@ test("histograms and counters are bounded aggregate measurements", () => {
   )
 })
 
-test("container target must have exact owner label and loopback binding", () => {
+void test("container target must have exact owner label and loopback binding", () => {
   const inspection = {
     Config: { Labels: { "effect-jobs.soak.owner": "mine" } },
     NetworkSettings: { Ports: { "5432/tcp": [{ HostIp: "127.0.0.1" }] } }
@@ -77,7 +77,7 @@ test("container target must have exact owner label and loopback binding", () => 
   assert.equal(ownedContainer(inspection, "mine"), false)
 })
 
-test("health checks reject lost work, failed operations, missing cleanup and broken accounting", () => {
+void test("health checks reject lost work, failed operations, missing cleanup and broken accounting", () => {
   const healthy = () => ({
     counters: {
       "producer.offered": 100,

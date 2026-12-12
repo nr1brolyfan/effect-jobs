@@ -55,11 +55,11 @@ export default defineConfig({
     {
       name: "docs-preview-prefetch",
       hooks: {
-        "astro:config:setup": ({ command, updateConfig }) => {
+        "astro:config:setup": (setup) => {
           // Rendering a prefetched page can collect new StyleX rules and trigger
           // a dev-server reload while the pointer is still over the link.
-          if (command === "dev") {
-            updateConfig({ prefetch: false })
+          if (setup.command === "dev") {
+            setup.updateConfig({ prefetch: false })
           }
         }
       }

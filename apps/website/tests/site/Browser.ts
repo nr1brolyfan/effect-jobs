@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs"
+import type { IncomingMessage, ServerResponse } from "node:http"
 import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
@@ -25,10 +26,14 @@ const assets = createAssets({
   dashboard: {}
 })
 
-const server = createServer(async (request, response) => {
+const serve = async (request: IncomingMessage, response: ServerResponse) => {
   const result = assets(new Request(`http://127.0.0.1${request.url}`))
   response.writeHead(result.status, Object.fromEntries(result.headers))
   response.end(Buffer.from(await result.arrayBuffer()))
+}
+
+const server = createServer((request, response) => {
+  serve(request, response).catch((error) => response.destroy(error))
 })
 
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))

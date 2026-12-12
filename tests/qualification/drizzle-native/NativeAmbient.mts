@@ -310,12 +310,10 @@ try {
       assert.equal(conflict.filter(Exit.isSuccess).length, 1)
       assert.equal(conflict.filter(Exit.isFailure).length, 1)
       checks.push("parallel isolated transactions and matching/conflicting dedup")
-      const priority = Effect.runSync(Queue.make("billing-priority"))
+      const priority = yield* Queue.make("billing-priority")
 
-      const selectable = Effect.runSync(
-        Producer.make("billing.issue").pipe(
-          Producer.withSlot("receipt", definition, { queues: [queue, priority] })
-        )
+      const selectable = yield* Producer.make("billing.issue").pipe(
+        Producer.withSlot("receipt", definition, { queues: [queue, priority] })
       )
 
       const priorityPolicy = { ...Policy.defaultPolicy, maxFinalizedAttempts: 7 }
@@ -418,51 +416,49 @@ try {
 
       // Deterministic after-durable-COMMIT response loss injection on the actual native connection.
       // This is not a real lost-network / server-crash claim.
-      const lostContract = Effect.runSync(
-        Job.make({
-          name: definition.name,
-          payload: definition.payload.pipe(
-            Schema.decodeTo(definition.payload, {
-              decode: SchemaGetter.passthrough(),
-              encode: SchemaGetter.transformEffect((value) =>
-                Effect.gen(function* () {
-                  const active = yield* Effect.serviceOption(client.transactionService)
-                  assert(Option.isSome(active))
-                  const connection = active.value[0]
-                  const executeRaw = connection.executeRaw.bind(connection)
+      const lostContract = yield* Job.make({
+        name: definition.name,
+        payload: definition.payload.pipe(
+          Schema.decodeTo(definition.payload, {
+            decode: SchemaGetter.passthrough(),
+            encode: SchemaGetter.transformEffect((value) =>
+              Effect.gen(function* () {
+                const active = yield* Effect.serviceOption(client.transactionService)
+                assert(Option.isSome(active))
+                const connection = active.value[0]
+                const executeRaw = connection.executeRaw.bind(connection)
 
-                  Object.assign(connection, {
-                    executeRaw: (...args: Parameters<typeof executeRaw>) => {
-                      if (args[0] !== "COMMIT") {
-                        return executeRaw(...args)
-                      }
+                Object.assign(connection, {
+                  executeRaw: (...args: Parameters<typeof executeRaw>) => {
+                    if (args[0] !== "COMMIT") {
+                      return executeRaw(...args)
+                    }
 
-                      Object.assign(connection, { executeRaw })
+                    Object.assign(connection, { executeRaw })
 
-                      return executeRaw(...args).pipe(
-                        Effect.andThen(
-                          Effect.fail(
-                            new SqlError({
-                              reason: new ConnectionError({
-                                cause: "synthetic post-commit response loss"
-                              })
+                    return executeRaw(...args).pipe(
+                      Effect.andThen(
+                        Effect.fail(
+                          new SqlError({
+                            reason: new ConnectionError({
+                              cause: "synthetic post-commit response loss"
                             })
-                          )
+                          })
                         )
                       )
-                    }
-                  })
-
-                  return value
+                    )
+                  }
                 })
-              )
-            })
-          )
-        })
-      )
 
-      const lost = Effect.runSync(
-        Producer.make(producer.operation).pipe(Producer.withSlot("receipt", lostContract, { queue }))
+                return value
+              })
+            )
+          })
+        )
+      })
+
+      const lost = yield* Producer.make(producer.operation).pipe(
+        Producer.withSlot("receipt", lostContract, { queue })
       )
 
       const unknown = yield* Effect.flip(lost.enqueueStandalone(input("lost-commit")))
@@ -491,54 +487,50 @@ try {
       const fingerprintKey = randomBytes(32)
       let keyId: "old" | "current" = "old"
 
-      const protectedJob = Effect.runSync(
-        Job.make({
-          name: "private.receipt",
-          payload: Effect.runSync(
-            Payload.encrypted({
-              schema: Schema.String,
-              codec: {
-                envelope: Envelope,
-                seal: (value) =>
-                  Effect.sync(() => {
-                    const nonce = randomBytes(12)
-                    const cipher = createCipheriv("aes-256-gcm", localKeys[keyId], nonce)
-                    const ciphertext = Buffer.concat([cipher.update(value, "utf8"), cipher.final()])
+      const protectedJob = yield* Job.make({
+        name: "private.receipt",
+        payload: yield* Payload.encrypted({
+          schema: Schema.String,
+          codec: {
+            envelope: Envelope,
+            seal: (value) =>
+              Effect.sync(() => {
+                const nonce = randomBytes(12)
+                const cipher = createCipheriv("aes-256-gcm", localKeys[keyId], nonce)
+                const ciphertext = Buffer.concat([cipher.update(value, "utf8"), cipher.final()])
 
-                    return {
-                      ciphertext: ciphertext.toString("base64"),
-                      nonce: nonce.toString("base64"),
-                      tag: cipher.getAuthTag().toString("base64"),
-                      keyId,
-                      fingerprint: createHmac("sha256", fingerprintKey).update(value).digest("hex")
-                    }
-                  }),
-                open: (envelope) =>
-                  Effect.try({
-                    try: () => {
-                      const decipher = createDecipheriv(
-                        "aes-256-gcm",
-                        localKeys[envelope.keyId],
-                        Buffer.from(envelope.nonce, "base64")
-                      )
+                return {
+                  ciphertext: ciphertext.toString("base64"),
+                  nonce: nonce.toString("base64"),
+                  tag: cipher.getAuthTag().toString("base64"),
+                  keyId,
+                  fingerprint: createHmac("sha256", fingerprintKey).update(value).digest("hex")
+                }
+              }),
+            open: (envelope) =>
+              Effect.try({
+                try: () => {
+                  const decipher = createDecipheriv(
+                    "aes-256-gcm",
+                    localKeys[envelope.keyId],
+                    Buffer.from(envelope.nonce, "base64")
+                  )
 
-                      decipher.setAuthTag(Buffer.from(envelope.tag, "base64"))
+                  decipher.setAuthTag(Buffer.from(envelope.tag, "base64"))
 
-                      return Buffer.concat([
-                        decipher.update(Buffer.from(envelope.ciphertext, "base64")),
-                        decipher.final()
-                      ]).toString("utf8")
-                    },
-                    catch: () => new Payload.JobEncryptionError()
-                  })
-              }
-            })
-          )
+                  return Buffer.concat([
+                    decipher.update(Buffer.from(envelope.ciphertext, "base64")),
+                    decipher.final()
+                  ]).toString("utf8")
+                },
+                catch: () => new Payload.JobEncryptionError()
+              })
+          }
         })
-      )
+      })
 
-      const protectedProducer = Effect.runSync(
-        Producer.make(producer.operation).pipe(Producer.withSlot("receipt", protectedJob, { queue }))
+      const protectedProducer = yield* Producer.make(producer.operation).pipe(
+        Producer.withSlot("receipt", protectedJob, { queue })
       )
 
       const protectedInput = (payload: string) => ({ ...input("encrypted"), payload })

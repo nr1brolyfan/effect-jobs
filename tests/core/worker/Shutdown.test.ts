@@ -74,7 +74,7 @@ const fixture = Effect.fnUntraced(function* (
     )
   )
 
-  const worker = yield* Worker.make(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
+  const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
     queues: queues.map((selected) => ({
       queue: selected,
       concurrency: queues.length === 1 ? 2 : 1
@@ -163,7 +163,7 @@ it("stops admission blocked on permits while executions complete and finalize wi
 it.each([false, true])("uses one grace deadline for all executions, multi-queue=%s", async (multiple) => {
   await run(
     Effect.gen(function* () {
-      const queues = multiple ? [queue, Effect.runSync(Queue.make("shutdown-second"))] : [queue]
+      const queues = multiple ? [queue, yield* Queue.make("shutdown-second")] : [queue]
       const test = yield* fixture(Effect.never, queues)
       yield* test.start(1000)
       yield* Deferred.await(test.reached)
@@ -387,7 +387,7 @@ it("retains provided handler resources until graceful finalization is done", asy
         )
       )
 
-      const worker = Worker.layer(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
+      const worker = Worker.layer(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
         queues: [{ queue }]
       }).pipe(
         Layer.provide(

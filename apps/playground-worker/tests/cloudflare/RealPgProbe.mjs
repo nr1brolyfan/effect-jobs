@@ -45,7 +45,7 @@ export const probe = (url, schema, alarm, checks = []) =>
 
       yield* jobs.ready
       checks.push("real connection and packed backend readiness")
-      const queue = Effect.runSync(Queue.make("cf-real"))
+      const queue = yield* Queue.make("cf-real")
 
       const definition = yield* Job.make({
         name: "synthetic",
@@ -217,9 +217,9 @@ export const probe = (url, schema, alarm, checks = []) =>
         checks.push("interruption during genuine SQL; rollback and reusable client")
         yield* producer.enqueueStandalone(input("worker"))
         let calls = 0
-        const group = Effect.runSync(Group.make("cloudflare-real-pg", { synthetic: definition }))
+        const group = yield* Group.make("cloudflare-real-pg", { synthetic: definition })
 
-        const worker = Worker.layer(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
+        const worker = Worker.layer(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
           queues: [{ queue, concurrency: 2 }]
         }).pipe(
           Layer.provide(Layer.succeed(Storage.JobStorage, jobs.storage)),

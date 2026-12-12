@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs"
+import type { IncomingMessage, ServerResponse } from "node:http"
 import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
@@ -58,7 +59,7 @@ const requests: Array<Record<string, string>> = [],
   heights: Record<number, { height: number; tableY: number; overflow: boolean; headingHeight: number }> = {},
   mobileTabs: Record<number, unknown> = {}
 
-const server = createServer(async (req, res) => {
+const serve = async (req: IncomingMessage, res: ServerResponse) => {
   const url = new URL(req.url ?? "/", "http://localhost")
 
   if (url.pathname === "/Client.js" || url.pathname === "/Jobs.css") {
@@ -138,6 +139,10 @@ const server = createServer(async (req, res) => {
   }
 
   res.writeHead(404).end('{"code":"not-found"}')
+}
+
+const server = createServer((request, response) => {
+  serve(request, response).catch((error) => response.destroy(error))
 })
 
 const signals = new WebSocketServer({ server })

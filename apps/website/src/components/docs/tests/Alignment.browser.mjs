@@ -4,6 +4,7 @@
 // DOCS_ALIGNMENT_EVIDENCE_DIRECTORY redirects reports only, never served inputs.
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
 import { readFile, mkdir, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { createRequire } from "node:module"
@@ -30,7 +31,7 @@ const preservation =
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex")
 const policy = (await readFile(resolve(output, "_headers"), "utf8")).match(/Content-Security-Policy: (.*)/)[1]
 
-const server = createServer(async (request, response) => {
+const server = createServer((request, response) => {
   try {
     let path = decodeURIComponent(new URL(request.url, "http://localhost").pathname)
 
@@ -54,7 +55,7 @@ const server = createServer(async (request, response) => {
       }[extname(file)] ?? "application/octet-stream"
     )
 
-    response.end(await readFile(file))
+    response.end(readFileSync(file))
   } catch {
     response.writeHead(404)
     response.end()

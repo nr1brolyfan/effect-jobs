@@ -229,7 +229,6 @@ export const handlers = <
   })
 
   // The erased runtime record is backed by exact builder E/R and completeness.
-  // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context, effecttsgo/unsafe-effect-type-assertion -- The existential record is validated at installation; B retains every concrete handler R, checked by positive and missing-service type fixtures.
   return install(declaration, acquisition) as Layer.Layer<
     Handlers<Name, D>,
     E | JobGroupConfigurationError,

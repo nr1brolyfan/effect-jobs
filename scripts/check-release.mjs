@@ -58,7 +58,7 @@ const graph = { javascriptFiles: 0, declarationFiles: 0, externalImports: new Se
 const sources = entries
   .filter((entry) => /\.(js|d\.ts)$/.test(entry))
   .map((entry) => ({ filename: entry, source: run("tar", ["-xOf", archive, entry]) }))
-const importsByFile = new Map(releaseImports(sources).map(({ filename, imports }) => [filename, imports]))
+const importsByFile = new Map(releaseImports(sources).map((entry) => [entry.filename, entry.imports]))
 for (const { filename: entry, source } of sources) {
   if (entry.endsWith(".js")) {
     graph.javascriptFiles++

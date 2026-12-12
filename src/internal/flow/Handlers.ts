@@ -23,7 +23,6 @@ type ResultSchema<C extends ChildDefinitions> = ChildResultSchema<C[keyof C]>
 type ChildCallbacks<C extends ChildDefinitions> = {
   readonly [K in keyof C]: (
     input: HandlerInput<C[K]["job"]["payload"]["Type"]>
-    // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- Existential upper bound; H captures each actual requirement separately.
   ) => Effect.Effect<ChildValue<C, K>, JobFailure, unknown>
 }
 type ChildServices<H> = {

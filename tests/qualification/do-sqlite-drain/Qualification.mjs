@@ -135,7 +135,7 @@ const registerPackedBoundaryTests = () => {
     return { root, child, waiting }
   }
 
-  test("packed SQLite flow never dispatches a claim whose reconciliation barrier also fails", async () => {
+  void test("packed SQLite flow never dispatches a claim whose reconciliation barrier also fails", async () => {
     await withJobs(async (fixture) => {
       const { request } = fixture
       const { child, waiting } = await parkedFlow(request)
@@ -165,7 +165,7 @@ const registerPackedBoundaryTests = () => {
   })
 
   for (const finalAck of ["acknowledged", "reconciled", "unknown"]) {
-    test(`packed SQLite flow preserves ${finalAck} terminal settlement and never replays`, async () => {
+    void test(`packed SQLite flow preserves ${finalAck} terminal settlement and never replays`, async () => {
       await withJobs(async (fixture) => {
         const { request, restart } = fixture
         const { root, child } = await parkedFlow(request)
@@ -236,7 +236,7 @@ const registerPackedBoundaryTests = () => {
   }
 
   for (const mode of ["lifecycle", "expired", "link", "corrupt-link"]) {
-    test(`packed SQLite flow handles ${mode} corruption without inventing a result`, async () => {
+    void test(`packed SQLite flow handles ${mode} corruption without inventing a result`, async () => {
       await withJobs(async (fixture) => {
         const { request } = fixture
         const { root, child, waiting } = await parkedFlow(request)
@@ -331,7 +331,8 @@ const bounded = async (label, operation) => {
   }
 }
 
-const withJobs = async (run, { crashGate = false } = {}) => {
+const withJobs = async (run, options = {}) => {
+  const { crashGate = false } = options
   const resourcePersistencePath = await mkdtemp(join(tmpdir(), "jobs-do-sqlite-drain-"))
   const recovered = Promise.withResolvers()
   let ownedProcess
@@ -488,7 +489,7 @@ const awaitSnapshot = async (read, accept, deadline) => {
 if (packed) {
   registerPackedBoundaryTests()
 
-  test("packed SQLite flow claims children only for its installed parent version", async () => {
+  void test("packed SQLite flow claims children only for its installed parent version", async () => {
     await withJobs(async (fixture) => {
       const { request } = fixture
       await request("POST", "/flow/migrate")
@@ -513,7 +514,7 @@ if (packed) {
     })
   })
 
-  test("packed SQLite flow resumes both queues by native alarm after restart without requests", async () => {
+  void test("packed SQLite flow resumes both queues by native alarm after restart without requests", async () => {
     await withJobs(async (fixture) => {
       const { request, restart, stop, resourcePersistencePath } = fixture
       await request("POST", "/flow/migrate")
@@ -576,7 +577,7 @@ if (packed) {
     })
   })
 
-  test("packed SQLite flow survives SIGKILL after the last child commit before its acknowledgement", async () => {
+  void test("packed SQLite flow survives SIGKILL after the last child commit before its acknowledgement", async () => {
     await withJobs(
       async (fixture) => {
         const { request, crash, resourcePersistencePath } = fixture
@@ -638,7 +639,7 @@ if (packed) {
     )
   })
 
-  test("packed SQLite flow commits with its domain receipt and resumes Collect after restart", async () => {
+  void test("packed SQLite flow commits with its domain receipt and resumes Collect after restart", async () => {
     await withJobs(async (fixture) => {
       const { request, restart } = fixture
       const state = () => request("GET", "/flow/state")
@@ -756,7 +757,7 @@ if (packed) {
   })
 }
 
-test("one explicit source drain delivers and finalizes a DO SQLite job", async (t) => {
+void test("one explicit source drain delivers and finalizes a DO SQLite job", async (t) => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
     const payload = { invoiceId: "fixture-invoice", amountCents: 4200 }
@@ -885,7 +886,7 @@ test("one explicit source drain delivers and finalizes a DO SQLite job", async (
   })
 })
 
-test("same-object flow publication rolls back a partial plan and reconciles the exact committed command", async () => {
+void test("same-object flow publication rolls back a partial plan and reconciles the exact committed command", async () => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
     const state = () => request("GET", "/flow/state")
@@ -990,7 +991,7 @@ test("same-object flow publication rolls back a partial plan and reconciles the 
   })
 })
 
-test("an empty SQLite flow plan makes Collect runnable without spending an attempt", async () => {
+void test("an empty SQLite flow plan makes Collect runnable without spending an attempt", async () => {
   await withJobs(async (fixture) => {
     const { request } = fixture
     await request("POST", "/flow/enqueue")
@@ -1008,7 +1009,7 @@ test("an empty SQLite flow plan makes Collect runnable without spending an attem
   })
 })
 
-test("the last SQLite child commits its exact result, outcome and Collect eligibility together", async () => {
+void test("the last SQLite child commits its exact result, outcome and Collect eligibility together", async () => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
     const state = () => request("GET", "/flow/state")
@@ -1111,7 +1112,7 @@ for (const scenario of [
     attempt: 1
   }
 ]) {
-  test(`SQLite ${scenario.join} resolves only after the remaining child settles`, async () => {
+  void test(`SQLite ${scenario.join} resolves only after the remaining child settles`, async () => {
     await withJobs(async (fixture) => {
       const { request } = fixture
       const root = (await request("POST", `/flow/${scenario.enqueue}`)).success.jobId
@@ -1154,7 +1155,7 @@ for (const scenario of [
   })
 }
 
-test("SQLite retains a child's retry lower bound and unsealed edge across restart", async () => {
+void test("SQLite retains a child's retry lower bound and unsealed edge across restart", async () => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
     const root = (await request("POST", "/flow/enqueue")).success.jobId
@@ -1221,11 +1222,11 @@ test("SQLite retains a child's retry lower bound and unsealed edge across restar
   })
 })
 
-test("SQLite rejects a different retry lower bound even when it produces the same row", async () => {
-  await withJobs(async ({ request }) => {
-    await request("POST", "/flow/enqueue")
-    await request("POST", "/flow/publish")
-    const retried = await request("POST", "/flow/retry-policy-wins")
+void test("SQLite rejects a different retry lower bound even when it produces the same row", async () => {
+  await withJobs(async (entry) => {
+    await entry.request("POST", "/flow/enqueue")
+    await entry.request("POST", "/flow/publish")
+    const retried = await entry.request("POST", "/flow/retry-policy-wins")
     assert.equal(retried.applied._tag, "Unknown")
     assert.equal(retried.observed.state, "RetryScheduled")
     assert.ok(retried.observed.availableAt > retried.retryNotBefore + 1)
@@ -1236,7 +1237,7 @@ test("SQLite rejects a different retry lower bound even when it produces the sam
   })
 })
 
-test("terminal lease recovery can seal the last SQLite edge", async () => {
+void test("terminal lease recovery can seal the last SQLite edge", async () => {
   await withJobs(async (fixture) => {
     const { request } = fixture
     await request("POST", "/flow/enqueue")
@@ -1251,7 +1252,7 @@ test("terminal lease recovery can seal the last SQLite edge", async () => {
   })
 })
 
-test("the SQLite flow worker reopens directly into Collect and reads both typed pages", async () => {
+void test("the SQLite flow worker reopens directly into Collect and reads both typed pages", async () => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
     const state = () => request("GET", "/flow/state")
@@ -1309,7 +1310,7 @@ test("the SQLite flow worker reopens directly into Collect and reads both typed 
   })
 })
 
-test("SQLite Collect reads a failure and a typed success under allSettled", async () => {
+void test("SQLite Collect reads a failure and a typed success under allSettled", async () => {
   await withJobs(async (fixture) => {
     const { request } = fixture
     const root = (await request("POST", "/flow/enqueue")).success.jobId
@@ -1342,7 +1343,7 @@ test("SQLite Collect reads a failure and a typed success under allSettled", asyn
   })
 })
 
-test("SQLite flow readiness rejects missing and incompatible DDL without writes", async () => {
+void test("SQLite flow readiness rejects missing and incompatible DDL without writes", async () => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
     const ready = () => request("GET", "/flow/ready")
@@ -1375,7 +1376,7 @@ test("SQLite flow readiness rejects missing and incompatible DDL without writes"
 })
 
 for (const kind of ["publication", "settlement"]) {
-  test(`SQLite cleanup keeps ${kind} evidence after a lost acknowledgement`, async () => {
+  void test(`SQLite cleanup keeps ${kind} evidence after a lost acknowledgement`, async () => {
     await withJobs(async (fixture) => {
       const { request } = fixture
       await request("POST", "/flow/enqueue")
@@ -1401,7 +1402,7 @@ for (const kind of ["publication", "settlement"]) {
   })
 }
 
-test("SQLite cleanup respects a domain hold, releases children, and keeps their own retention", async () => {
+void test("SQLite cleanup respects a domain hold, releases children, and keeps their own retention", async () => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
     const state = () => request("GET", "/flow/state")
@@ -1484,7 +1485,7 @@ test("SQLite cleanup respects a domain hold, releases children, and keeps their 
   })
 })
 
-test("SQLite flow cleanup enforces both batch limits and rolls back earlier deletes in a held batch", async () => {
+void test("SQLite flow cleanup enforces both batch limits and rolls back earlier deletes in a held batch", async () => {
   await withJobs(async (fixture) => {
     const { request } = fixture
     const state = () => request("GET", "/flow/state")

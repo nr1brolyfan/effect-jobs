@@ -22,7 +22,7 @@ await new Promise((ok) => reserved.close(ok))
 const base = `http://127.0.0.1:${port}`
 const metrics = []
 
-const metricServer = createServer(async (request, response) => {
+const serve = async (request, response) => {
   if (request.url === "/v1/metrics" && request.method === "POST") {
     const chunks = []
 
@@ -37,6 +37,10 @@ const metricServer = createServer(async (request, response) => {
   } else {
     response.writeHead(404).end()
   }
+}
+
+const metricServer = createServer((request, response) => {
+  serve(request, response).catch((error) => response.destroy(error))
 })
 
 await new Promise((ok) => metricServer.listen(0, "127.0.0.1", ok))

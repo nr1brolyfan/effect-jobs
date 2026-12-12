@@ -281,9 +281,9 @@ try {
   page.on("websocket", (socket) => {
     ws++
 
-    socket.on("framereceived", ({ payload }) => {
+    socket.on("framereceived", (entry) => {
       try {
-        const signal = JSON.parse(String(payload))
+        const signal = JSON.parse(String(entry.payload))
 
         if (signal.kind === "ready") {
           readyFrames++
