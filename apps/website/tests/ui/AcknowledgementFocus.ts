@@ -5,6 +5,7 @@ import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve, dirname } from "node:path"
 import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { Ack } from "@effect-jobs/playground-contracts/LiveProtocol"
 import { Schema } from "effect"
 import { WebSocketServer, WebSocket } from "ws"
 
@@ -188,7 +189,9 @@ const server = createServer((req, res) => {
 })
 
 const signals = new WebSocketServer({ server })
+const decodeAck = Schema.decodeSync(Schema.fromJsonString(Ack), { onExcessProperty: "error" })
 let signalSequence = 0
+let readyAcknowledged = false
 
 const signal = (socket: WebSocket, kind: "ready" | "invalidate") => {
   socket.send(
@@ -202,6 +205,13 @@ const signal = (socket: WebSocket, kind: "ready" | "invalidate") => {
 }
 
 signals.on("connection", (socket) => {
+  const readySequence = signalSequence + 1
+
+  socket.once("message", (data, binary) => {
+    readyAcknowledged =
+      !binary && Buffer.isBuffer(data) && decodeAck(data.toString()).sequence === readySequence
+  })
+
   signal(socket, "ready")
 })
 
@@ -304,6 +314,9 @@ try {
   page.on("pageerror", (e) => errors.push(e.message))
   await page.goto(origin + "/jobs")
   await expect(page.locator('.connection-status[data-connection="connected"]')).toBeVisible()
+
+  // Admission and initial reads can coalesce. Verify the actual ready handshake.
+  await expect.poll(() => readyAcknowledged).toBe(true)
   await expect(page.getByRole("button", { name: job.jobId, exact: true })).toBeVisible()
   await received(page, () => page.getByRole("button", { name: job.jobId, exact: true }).click())
   release()

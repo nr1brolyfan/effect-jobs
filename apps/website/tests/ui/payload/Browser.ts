@@ -3,12 +3,9 @@ import { createHash } from "node:crypto"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
+import { buildFixture, serve } from "../../modernization/FixtureServer.ts"
 
 // Standalone tooling FFI; canonical Vite/StyleX build, complete retained browser oracle.
-const { buildFixture, serve } = (await import(
-  new URL("../../modernization/FixtureServer.ts", import.meta.url).href
-)) as typeof import("../../modernization/FixtureServer.js")
-
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(".toolchain/payload-evidence/browser")
@@ -423,6 +420,7 @@ await using scope = new AsyncDisposableStack()
   assert.equal(await page.locator("style").count(), 0)
   assert(requests.some((request) => new URL(request.url).pathname === "/Payload.js"))
   assert(requests.every((request) => request.method === "GET" && request.body === null))
+  assert(requests.every((request) => !request.url.includes("secret")))
   const historyState = await page.evaluate(() => JSON.stringify(history.state))
 
   for (const [sink, data] of Object.entries({ requests, logs, historyState })) {
