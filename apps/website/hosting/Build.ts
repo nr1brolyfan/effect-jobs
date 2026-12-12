@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { writeFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
-// The same beta.85 source provider used by Website.Astro. Node is required by
+// The same source provider used by Website.Astro. Node is required by
 // the existing StyleX media-query parser; no cloud access or deployment occurs.
 import source from "@alchemy.run/frontend-frameworks/astro/source"
 import { PlatformServices } from "alchemy/Util/PlatformServices"

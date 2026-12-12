@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 
-const { test } = await import(process.env.VITEST ? "vitest" : "node:test")
+const test: (name: string, check: () => Promise<void>) => void = process.env.VITEST
+  ? (await import("vitest")).test
+  : (await import("node:test")).test
 const assets = new URL("../../public/", import.meta.url)
 
 test("vector favicon uses the header badge geometry, colours and font", async () => {
@@ -53,7 +55,7 @@ test("Apple touch icon is a standard 180-pixel PNG", async () => {
   assert.equal(png.readUInt32BE(16), 180)
   assert.equal(png.readUInt32BE(20), 180)
   assert.equal(png[24], 8)
-  assert([2, 6].includes(png[25]))
+  assert(png[25] === 2 || png[25] === 6)
 })
 
 test("landing and docs advertise SVG, ICO and Apple touch variants", async () => {
@@ -67,9 +69,9 @@ test("landing and docs advertise SVG, ICO and Apple touch variants", async () =>
 })
 
 test("local assets serve the same icon bytes with image MIME types", async () => {
-  const { createAssets } = await import(
+  const { createAssets } = (await import(
     new URL("../../../playground-worker/src/assets/StaticAssets.ts", import.meta.url).href
-  )
+  )) as typeof import("../../../playground-worker/src/assets/StaticAssets.js")
 
   const serve = createAssets({
     siteDirectory: new URL("../../public/", import.meta.url).pathname,
@@ -80,7 +82,7 @@ test("local assets serve the same icon bytes with image MIME types", async () =>
     ["favicon.svg", "image/svg+xml"],
     ["favicon.ico", "image/vnd.microsoft.icon"],
     ["apple-touch-icon.png", "image/png"]
-  ]) {
+  ] as const) {
     const response = serve(new Request("http://localhost/" + name))
     assert.equal(response.status, 200)
     assert.equal(response.headers.get("content-type"), type)

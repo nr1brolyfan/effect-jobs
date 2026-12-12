@@ -19,7 +19,7 @@
     "site:test": "cd ../.. && vp test run --project website-unit apps/website/tests/modernization/Extraction.unit.ts apps/website/tests/modernization/StaticAssets.unit.ts",
     "site:browser": "node tests/site/Browser.ts",
     "site:routes": "node tests/site/Routes.ts",
-    "hosting:build": "node hosting/Build.mjs",
+    "hosting:build": "node hosting/Build.ts",
     "hosting:check": "tsc -p tsconfig.hosting.json --noEmit",
     "hosting:test": "node hosting/Qualify.mjs"
   },
