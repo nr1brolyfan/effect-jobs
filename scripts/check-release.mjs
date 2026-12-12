@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { posix, resolve } from "node:path"
 import { checkDevelopmentPin } from "../tests/qualification/DrizzleSnapshot.mjs"
-import { releaseImports } from "./release-imports.mjs"
+import { releaseImports } from "./release-imports.ts"
 
 assert(process.env.EFFECT_JOBS_ARCHIVE, "EFFECT_JOBS_ARCHIVE is required")
 const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE)

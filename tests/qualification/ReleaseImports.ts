@@ -1,15 +1,17 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { test } from "node:test"
-import { releaseImports } from "../../scripts/release-imports.mjs"
+import manifest from "../../package.json" with { type: "json" }
+
+const { releaseImports } = (await import(
+  new URL("../../scripts/release-imports.ts", import.meta.url).href
+)) as typeof import("../../scripts/release-imports.js")
 
 const root = resolve(import.meta.dirname, "../..")
 
 void test("obsolete registry/consumer/plan concepts are not public package subpaths", async () => {
-  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-
   for (const name of ["JobRegistry", "JobConsumer", "JobPlan", "JobWorkerRuntime", "PollingJobWorker"]) {
     assert.equal(Object.hasOwn(manifest.exports, `./${name}`), false)
 
@@ -75,7 +77,6 @@ void test("release guard still rejects actual disallowed imports", () => {
   try {
     const packageDirectory = join(directory, "package")
     mkdirSync(join(packageDirectory, "dist"), { recursive: true })
-    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
     writeFileSync(join(packageDirectory, "package.json"), JSON.stringify(manifest))
 
     for (const target of Object.values(manifest.exports)) {
