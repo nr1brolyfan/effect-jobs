@@ -146,7 +146,7 @@ export declare const makeRepeatable: (
   }
 ) => Effect.Effect<
   Service,
-  Schema.PostgreSqlConfigurationError | import("../../JobRepeat.js").JobRepeatError,
+  Schema.PostgreSqlConfigurationError | JobRepeatError,
   PostgreSqlApplication
 >
 ```

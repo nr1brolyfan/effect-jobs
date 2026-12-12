@@ -1,18 +1,31 @@
 import { Effect, Result, type Duration } from "effect"
 import * as Plan from "../../internal/repeat/Plan.js"
 import * as Scheduler from "../../internal/repeat/Scheduler.js"
-import type { Service } from "../../JobRepeat.js"
-import { PostgreSqlApplication } from "../PostgreSqlTransaction.js"
+import { JobRepeatError, type Service } from "../../JobRepeat.js"
+import {
+  PostgreSqlApplication,
+  PostgreSqlInvalidHandle
+} from "../PostgreSqlTransaction.js"
 import * as Schema from "../PostgreSqlSchema.js"
 import { dbTime } from "./Rows.js"
 import { insertOrCompareAt } from "./Producer.js"
+
+const safe = <A, E>(effect: Effect.Effect<A, E>) =>
+  Scheduler.safe(effect, (error) =>
+    error instanceof PostgreSqlInvalidHandle && error.reason === "active-transaction"
+      ? new JobRepeatError({
+          reason: "active-transaction",
+          commitKnowledge: "NotCommitted"
+        })
+      : undefined
+  )
 
 /** Explicit scheduler for an ordinary jobs mapping with repeatableMigration applied. No loop or DDL. */
 export const makeRepeatable = (
   options: Schema.TableOptions & { readonly operationResponseBudget: Duration.Duration }
 ): Effect.Effect<
   Service,
-  Schema.PostgreSqlConfigurationError | import("../../JobRepeat.js").JobRepeatError,
+  Schema.PostgreSqlConfigurationError | JobRepeatError,
   PostgreSqlApplication
 > =>
   Effect.gen(function* () {
@@ -33,7 +46,7 @@ export const makeRepeatable = (
           : new Schema.PostgreSqlConfigurationError({ field: "jobsTable" })
     })
     const transact: Scheduler.Store["transact"] = (key, create, decide) =>
-      Scheduler.safe(
+      safe(
         adapter.ownedTransaction((query) =>
           Effect.gen(function* () {
             // A new key needs serialization too. A temporary cancelled row is
@@ -110,7 +123,7 @@ export const makeRepeatable = (
       {
         transact,
         select: (limit) =>
-          Scheduler.safe(
+          safe(
             adapter.ownedTransaction((query) =>
               Effect.gen(function* () {
                 const now = yield* dbTime(query)
@@ -131,7 +144,7 @@ export const makeRepeatable = (
               })
             )
           ),
-        observe: Scheduler.safe(
+        observe: safe(
           adapter.ownedTransaction((query) =>
             Effect.gen(function* () {
               const now = yield* dbTime(query)

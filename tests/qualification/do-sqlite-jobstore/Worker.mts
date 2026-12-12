@@ -220,10 +220,30 @@ export class Store extends DurableObject<Bindings> {
       const storage = this.ctx.storage
       storage.sql.exec(repeatableDdl)
       let acknowledgements = 0
+      let reads = 0
       const scheduler = await Effect.runPromise(
         makeRepeatable(
           {
-            sql: storage.sql,
+            sql: {
+              exec<Row extends Record<string, SqlStorageValue>>(
+                query: string,
+                ...bindings: unknown[]
+              ) {
+                const cursor = storage.sql.exec<Row>(query, ...bindings)
+                return {
+                  one: () => {
+                    const row = cursor.one()
+                    reads += cursor.rowsRead
+                    return row
+                  },
+                  toArray: () => {
+                    const rows = cursor.toArray()
+                    reads += cursor.rowsRead
+                    return rows
+                  }
+                }
+              }
+            },
             transactionSync: (action) => storage.transactionSync(action),
             sync: async () => {
               await storage.sync()
@@ -236,6 +256,19 @@ export class Store extends DurableObject<Bindings> {
         )
       )
       const id = { key: "invoice", revision: 1 }
+      if (body === "backlog" || body === "resume" || body === "tail") {
+        if (body === "backlog") {
+          storage.sql
+            .exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<5000)
+            INSERT INTO jobRepeats(key,revision,definition,next_at)
+            SELECT printf('bad%04d',i),1,'invalid',1 FROM n`)
+        }
+        if (body === "tail") {
+          storage.sql.exec("UPDATE jobRepeatSweep SET key='bad4999'")
+        }
+        const [item] = await Effect.runPromise(scheduler.tick({ limit: 1 }))
+        return json({ key: item?.key, outcome: item?._tag, reads })
+      }
       if (body === "calendar") {
         return json(
           await Effect.runPromise(
@@ -264,7 +297,8 @@ export class Store extends DurableObject<Bindings> {
         return json(status)
       }
       if (body === "cancel") {
-        return json(await Effect.runPromise(scheduler.cancel(id)))
+        const current = await Effect.runPromise(scheduler.inspect(id.key))
+        return json(await Effect.runPromise(scheduler.cancel(current!)))
       }
       if (body === "rollback") {
         storage.sql

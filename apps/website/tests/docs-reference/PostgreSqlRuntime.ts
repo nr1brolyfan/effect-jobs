@@ -328,11 +328,17 @@ try {
       }
       const scheduler = yield* Repeats.makeScheduler
       yield* Repeats.register(scheduler)
-      const outcomes = yield* Repeats.sweep(scheduler)
-      assert.equal(outcomes.find((item) => item.key === "stock.west")?._tag, "Enqueued")
       const next = yield* scheduler.inspect("stock.west")
       yield* Repeats.register(scheduler)
       assert.deepEqual(yield* scheduler.inspect("stock.west"), next)
+      const east = yield* scheduler.inspect("stock.east")
+      assert.ok(east)
+      yield* scheduler.cancel(east)
+      const restarted = yield* Repeats.makeScheduler
+      const outcomes = yield* Repeats.sweep(restarted)
+      assert.equal(outcomes.find((item) => item.key === "stock.west")?._tag, "Enqueued")
+      assert.equal((yield* restarted.inspect("stock.east"))?.state, "Cancelled")
+      assert.equal((yield* restarted.inspect("stock.west"))?.state, "Active")
       assert.deepEqual(
         yield* client`SELECT state FROM jobs WHERE operation = 'stock.check' AND operation_id LIKE 'repeat:stock.west:1:%'`,
         [{ state: "Pending" }]

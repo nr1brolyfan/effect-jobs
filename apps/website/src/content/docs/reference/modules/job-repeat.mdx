@@ -50,6 +50,7 @@ declare const JobRepeatError_base: new <A extends Record<string, any> = {}>(
 export declare class JobRepeatError extends JobRepeatError_base<{
   readonly reason:
     | "invalid-input"
+    | "active-transaction"
     | "invalid-definition"
     | "revision-conflict"
     | "incompatible-policy"

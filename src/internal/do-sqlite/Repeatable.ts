@@ -1,5 +1,5 @@
-import { Effect, Match, Result, type Duration } from "effect"
-import { maximumMillis } from "../../JobPolicy.js"
+import { Effect, Match, Result, Schema, type Duration } from "effect"
+import { EpochMillis, maximumMillis } from "../../JobPolicy.js"
 import type { JobRepeatError, Service } from "../../JobRepeat.js"
 import * as Plan from "../repeat/Plan.js"
 import * as Scheduler from "../repeat/Scheduler.js"
@@ -14,12 +14,70 @@ export const repeatableDdl = `
     revision INTEGER NOT NULL CHECK (revision BETWEEN 1 AND 2147483647),
     definition TEXT,
     next_at INTEGER CHECK (next_at BETWEEN 1 AND ${maximumMillis}),
-    turn INTEGER NOT NULL DEFAULT 0,
     CHECK (definition IS NOT NULL OR next_at IS NULL)
   ) STRICT;
   CREATE INDEX IF NOT EXISTS repeatDue ON jobRepeats(next_at,key) WHERE next_at IS NOT NULL;
-  CREATE INDEX IF NOT EXISTS repeatTurn ON jobRepeats(turn);
+  CREATE TABLE IF NOT EXISTS jobRepeatSweep (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    cutoff INTEGER NOT NULL,
+    next_at INTEGER NOT NULL,
+    key TEXT NOT NULL
+  ) STRICT;
 `
+
+const decodeSweep = Schema.decodeUnknownResult(
+  Schema.Struct({ cutoff: EpochMillis, next_at: EpochMillis, key: Plan.key })
+)
+
+// Seek through a finite round on the due index. Only the small cursor moves
+// before publication, so a failed key can't stall the page or a later wake.
+const selectPage = (sql: Storage["sql"], now: number, limit: number) =>
+  Result.gen(function* () {
+    const [raw] = yield* attemptSql(() =>
+      sql
+        .exec("SELECT cutoff,next_at,key FROM jobRepeatSweep WHERE singleton=1")
+        .toArray()
+    )
+    const cursor = raw ? yield* Result.mapError(decodeSweep(raw), Plan.corrupt) : null
+    let cutoff = cursor ? Math.min(cursor.cutoff, now) : now
+    const query = "SELECT key,revision,next_at FROM jobRepeats WHERE next_at <= ?"
+    const order = " ORDER BY next_at,key LIMIT ?"
+    let rows = cursor
+      ? yield* attemptSql(() =>
+          sql
+            .exec(
+              query + " AND (next_at,key) > (?,?)" + order,
+              cutoff,
+              cursor.next_at,
+              cursor.key,
+              limit
+            )
+            .toArray()
+        )
+      : []
+    if (rows.length === 0) {
+      cutoff = now
+      rows = yield* attemptSql(() => sql.exec(query + order, cutoff, limit).toArray())
+    }
+    const page = yield* Result.mapError(Plan.decodePage(rows), Plan.corrupt)
+    const last = page.at(-1)
+    if (last) {
+      const saved = yield* attemptSql(() =>
+        sql
+          .exec(
+            "INSERT OR REPLACE INTO jobRepeatSweep(singleton,cutoff,next_at,key) VALUES (1,?,?,?) RETURNING singleton",
+            cutoff,
+            last.next_at,
+            last.key
+          )
+          .toArray()
+      )
+      if (saved.length !== 1) {
+        return yield* Result.fail(Plan.corrupt())
+      }
+    }
+    return page
+  })
 
 /** Same-object scheduler. Owns transactionSync and awaits sync before acknowledging writes. */
 export const makeRepeatable = (
@@ -110,19 +168,7 @@ export const makeRepeatable = (
                 Result.gen(function* () {
                   yield* checkOrdinaryLayout(sql)
                   const now = yield* storageTime(sql)
-                  const rows = yield* attemptSql(() =>
-                    sql
-                      .exec(
-                        `
-          UPDATE jobRepeats SET turn=(SELECT coalesce(max(turn),0)+1 FROM jobRepeats)
-          WHERE key IN (SELECT key FROM jobRepeats WHERE next_at <= ? ORDER BY turn,next_at,key LIMIT ?)
-          RETURNING key,revision,next_at`,
-                        now,
-                        limit
-                      )
-                      .toArray()
-                  )
-                  return yield* Result.mapError(Plan.decodePage(rows), Plan.corrupt)
+                  return yield* selectPage(sql, now, limit)
                 })
               )
               .pipe(Effect.tap(tx.sync))

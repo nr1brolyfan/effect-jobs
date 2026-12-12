@@ -69,6 +69,7 @@ export const occurrence = (
 export class JobRepeatError extends Data.TaggedError("JobRepeatError")<{
   readonly reason:
     | "invalid-input"
+    | "active-transaction"
     | "invalid-definition"
     | "revision-conflict"
     | "incompatible-policy"

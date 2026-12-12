@@ -23,8 +23,9 @@ The stateless Worker forwards `scheduled` to `invoice-example` via `wake()`.
 Set `crons: ["* * * * *"]` on the Alchemy `Cloudflare.Worker` to wake it
 every minute. The schedule remains in the object's SQLite database. A late
 wake takes one current count, not a series of invented historical snapshots.
-The test stack disables automatic triggers and uses `POST /tick` to exercise
-that RPC twice. Remove the manual test routes before serving traffic.
+Call `setup()` once from a trusted deployment step, independently of wakes.
+The test stack disables automatic triggers, calls `POST /setup` for registration
+and uses `POST /tick` for wakes. Remove the manual test routes before serving traffic.
 
 The jobs store keeps evidence of the most recent exact worker finalization
 until the next state change or deletion. There is no separate receipt TTL.

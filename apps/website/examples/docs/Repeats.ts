@@ -77,7 +77,6 @@ export const sweep = (scheduler: Repeat.Service) =>
 // Run as a supervised service with the application's scoped PgClient Layer.
 export const schedulerProcess = Effect.gen(function* () {
   const scheduler = yield* makeScheduler
-  yield* register(scheduler)
   yield* sweep(scheduler).pipe(
     Effect.catchTags({
       JobRepeatError: (error) => Effect.logWarning("Schedule sweep failed", error.reason)

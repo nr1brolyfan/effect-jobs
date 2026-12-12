@@ -114,25 +114,40 @@ export class InvoiceJobs extends DurableObject<Bindings> {
     )
   }
 
-  // The host can deliver a wake twice, or lose one. Only SQLite owns the grid.
+  private scheduler() {
+    return Sqlite.makeRepeatable(this.ctx.storage, {
+      operationResponseBudget: Duration.millis(responseBudgetMillis)
+    })
+  }
+
+  // Deployment/setup only. Obsolete definitions must not block a wake.
+  setup() {
+    return Effect.runPromise(
+      this.scheduler().pipe(
+        Effect.flatMap((schedule) =>
+          schedule.register(
+            reports,
+            {
+              key: "daily-count",
+              revision: 1,
+              every: Duration.days(1),
+              firstAt: DateTime.makeUnsafe("2026-01-01T09:00:00Z")
+            },
+            { slot: "snapshot", payload: "daily" }
+          )
+        ),
+        Effect.asVoid
+      )
+    )
+  }
+
   wake() {
     const storage = this.ctx.storage
     const drain = this.drain()
+    const scheduler = this.scheduler()
     return Effect.runPromise(
       Effect.gen(function* () {
-        const schedule = yield* Sqlite.makeRepeatable(storage, {
-          operationResponseBudget: Duration.millis(responseBudgetMillis)
-        })
-        yield* schedule.register(
-          reports,
-          {
-            key: "daily-count",
-            revision: 1,
-            every: Duration.days(1),
-            firstAt: DateTime.makeUnsafe("2026-01-01T09:00:00Z")
-          },
-          { slot: "snapshot", payload: "daily" }
-        )
+        const schedule = yield* scheduler
         const outcomes = yield* schedule.tick({ limit: 4 })
         // Drain even on an empty tick: the last invocation could have stopped after commit.
         const result = yield* drain
@@ -245,6 +260,10 @@ export default {
   async fetch(request: Request, env: Bindings) {
     const invoices = env.INVOICES.getByName("invoice-example")
     // Local qualification only. Do not expose schedule controls publicly.
+    if (request.method === "POST" && new URL(request.url).pathname === "/setup") {
+      await invoices.setup()
+      return Response.json({ registered: true })
+    }
     if (request.method === "POST" && new URL(request.url).pathname === "/tick") {
       return Response.json(await invoices.wake())
     }

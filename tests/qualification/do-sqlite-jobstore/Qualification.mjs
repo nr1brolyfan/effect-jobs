@@ -184,6 +184,23 @@ const claim = async (host, request) => {
   return result.claim
 }
 const recover = (host, queue, limit) => host.call("/recover", { queue, limit })
+test("repeatable: bounded SQLite reads and durable rotation across 5000 due keys", () =>
+  withStore(async (host) => {
+    const first = await host.call("/repeat", "backlog")
+    assert.equal(first.key, "bad0001")
+    assert.equal(first.outcome, "Failed")
+    await host.restart()
+    const next = await host.call("/repeat", "resume")
+    assert.equal(next.key, "bad0002")
+    const tail = await host.call("/repeat", "tail")
+    assert.equal(tail.key, "bad5000")
+    const wrapped = await host.call("/repeat", "resume")
+    assert.equal(wrapped.key, first.key)
+    for (const page of [first, next, tail, wrapped]) {
+      console.log(page.key, "rowsRead", page.reads)
+      assert.ok(page.reads > 0 && page.reads < 100, `rowsRead: ${page.reads}`)
+    }
+  }))
 test("repeatable: calendar registration survives workerd restart in the named zone", () =>
   withStore(async (host) => {
     const before = (await host.state()).now

@@ -27,7 +27,10 @@ export interface Store {
   readonly observe: Service["observe"]
 }
 
-export const safe = <A, E>(effect: Effect.Effect<A, E>) =>
+export const safe = <A, E>(
+  effect: Effect.Effect<A, E>,
+  classify?: (error: E) => JobRepeatError | undefined
+) =>
   effect.pipe(
     Effect.catchCause((cause) =>
       Effect.failCause(
@@ -35,10 +38,13 @@ export const safe = <A, E>(effect: Effect.Effect<A, E>) =>
           if (error instanceof JobRepeatError) {
             return error
           }
-          return new JobRepeatError({
-            reason: "unavailable",
-            commitKnowledge: commitEvidence(error).commitKnowledge ?? "Unknown"
-          })
+          return (
+            classify?.(error) ??
+            new JobRepeatError({
+              reason: "unavailable",
+              commitKnowledge: commitEvidence(error).commitKnowledge ?? "Unknown"
+            })
+          )
         })
       )
     )
@@ -63,7 +69,8 @@ const decodeTick = Schema.decodeUnknownResult(
   Schema.Struct({ limit: BatchLimit }),
   Plan.strict
 )
-const decodeIdentity = Schema.decodeUnknownResult(Plan.identity, Plan.strict)
+// Status and Options are both valid identities. Project just the revision fence.
+const decodeIdentity = Schema.decodeUnknownResult(Plan.identity)
 
 export const make = (store: Store, budget: number): Service => ({
   register: <D extends Bindings, const K extends keyof D & string>(
@@ -137,15 +144,27 @@ export const make = (store: Store, budget: number): Service => ({
         page,
         (candidate) =>
           store.transact(candidate.key, false, Plan.publish(candidate)).pipe(
-            Effect.catchTags({
-              JobRepeatError: (error) =>
-                Effect.succeed(
-                  Outcome.Failed({
-                    key: candidate.key,
-                    revision: candidate.revision,
-                    error
-                  })
-                )
+            Effect.catchCause((cause) => {
+              // A query failure can be followed by an unacknowledged rollback.
+              // Never recover a mixed cause containing a defect or interruption.
+              let error: JobRepeatError | undefined
+              for (const reason of cause.reasons) {
+                if (!Cause.isFailReason(reason)) {
+                  return Effect.failCause(cause)
+                }
+                if (!error || reason.error.commitKnowledge === "Unknown") {
+                  error = reason.error
+                }
+              }
+              return error
+                ? Effect.succeed(
+                    Outcome.Failed({
+                      key: candidate.key,
+                      revision: candidate.revision,
+                      error
+                    })
+                  )
+                : Effect.failCause(cause)
             })
           ),
         { concurrency: 1 }

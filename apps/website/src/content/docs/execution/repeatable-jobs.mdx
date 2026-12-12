@@ -78,6 +78,11 @@ ordinary mapping for schedules, not a flow or mixed mapping.
 
 <CodeExample sourcePath="Repeats.ts" region="postgres" />
 
+Run `register(scheduler)` in a separate deployment step. A stale deployment
+then reports a revision conflict without stopping other schedules. Call scheduler
+operations outside application transactions: the PostgreSQL adapter needs
+its own transaction and rejects an active one before writing.
+
 Run this Effect as the process's supervised main task, or fork it in the
 application Scope and supervise the fiber. Its first sweep runs immediately.
 Shutdown interrupts the loop before closing the pool.
@@ -126,7 +131,8 @@ inside `transactionSync` and awaits `storage.sync()` before reporting success.
 
 The [Alchemy invoice example](https://github.com/nr1brolyfan/effect-jobs/tree/main/examples/cloudflare-do-sqlite)
 uses an async Worker. Configure `crons: ["* * * * *"]` on `Cloudflare.Worker`
-and forward `scheduled` to the object's `wake()` RPC. Its local test calls
+and call `setup()` from a trusted deployment step. Forward `scheduled` to
+the object's `wake()` RPC. Its local test calls
 the same RPC twice without waiting for the platform clock.
 
 For finer timing, a single application-owned alarm can use `scheduler.observe`
@@ -146,7 +152,7 @@ from 1 through 2,147,483,647.
 const stopWest = Effect.gen(function* () {
   const current = yield* scheduler.inspect("stock.west")
   if (current?.revision === 1 && current.state === "Active") {
-    yield* scheduler.cancel({ key: "stock.west", revision: 1 })
+    yield* scheduler.cancel(current)
   }
 })
 ```

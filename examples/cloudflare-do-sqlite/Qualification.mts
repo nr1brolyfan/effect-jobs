@@ -123,6 +123,10 @@ test(
     assert.deepEqual(yield* drain(), { _tag: "Idle", claimed: 0, recovered: 0 })
     yield* Effect.logInfo("one bounded drain recorded the invoice and finalized the job")
     const wake = () => request(url, "/tick", { method: "POST" })
+    assert.deepEqual(yield* wake(), { claimed: 0, snapshots: [] })
+    assert.deepEqual(yield* request(url, "/setup", { method: "POST" }), {
+      registered: true
+    })
     const snapshots = [{ label: "daily", invoiceCount: 1 }]
     assert.deepEqual(yield* wake(), { claimed: 1, snapshots })
     assert.deepEqual(yield* wake(), { claimed: 0, snapshots })

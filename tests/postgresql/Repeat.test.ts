@@ -192,10 +192,11 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
     await tick()
     const prior = await run(scheduler.inspect(id.key))
     expect((await register(id.key, 2, "new")).nextAt).toEqual(prior?.nextAt)
-    await expect(run(scheduler.cancel(id))).rejects.toMatchObject({
+    await expect(run(scheduler.cancel(prior!))).rejects.toMatchObject({
       reason: "revision-conflict"
     })
-    expect((await run(scheduler.cancel({ ...id, revision: 2 }))).state).toBe("Cancelled")
+    const current = await run(scheduler.inspect(id.key))
+    expect((await run(scheduler.cancel(current!))).state).toBe("Cancelled")
     await expect(register(id.key, 2, "new")).rejects.toMatchObject({
       reason: "revision-conflict"
     })
