@@ -896,7 +896,7 @@
   {
     "subpath": "effect-jobs/JobStorage",
     "filename": "src/JobStorage.ts",
-    "sha256": "380eb488dfe24e2905b477b4378b5ac4f29e9101d22751c688c6fb1186976068",
+    "sha256": "78d4c3bdac3c3c25e4d5d85b8616bc546f960a0c5113add22ff40558ba8bfa2b",
     "symbols": [
       {
         "name": "JobStorage",
@@ -1261,7 +1261,7 @@
   {
     "subpath": "effect-jobs/JobStore",
     "filename": "src/JobStore.ts",
-    "sha256": "f27803332edd80de4030bdc8fbd4153cf491b2e113a06dce6a9815e5f5dbdb9f",
+    "sha256": "26240527191a6971d57fc78e6148c8f7242adff8ed5e7d39bc2981463759a787",
     "symbols": [
       {
         "name": "ClaimedJob",

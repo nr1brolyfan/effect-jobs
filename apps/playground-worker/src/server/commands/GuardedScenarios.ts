@@ -1,4 +1,5 @@
 import type { PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
+import { operationSpan } from "../../OperationSpan.js"
 import { Effect, Layer, Schema } from "effect"
 import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import type { SandboxAccess, SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
@@ -56,7 +57,7 @@ export const make = Effect.gen(function* () {
     return { sandbox: view }
   })
   return Scenarios.of({
-    run: Effect.fn("Commands.run")(function* (access, input) {
+    run: Effect.fnUntraced(function* (access, input) {
       const command = yield* decode(ScenarioCommand, input)
       const admitted = yield* authorize(access, command.sandbox, "runScenario")
       const result = yield* decode(
@@ -73,8 +74,8 @@ export const make = Effect.gen(function* () {
         return yield* fail("unavailable")
       }
       return result
-    }),
-    reset: Effect.fn("Commands.reset")(function* (access, input) {
+    }, operationSpan("Commands.run")),
+    reset: Effect.fnUntraced(function* (access, input) {
       const command = yield* decode(ResetCommand, input)
       const admitted = yield* authorize(access, command.sandbox, "resetSandbox")
       const result = yield* decode(
@@ -90,8 +91,8 @@ export const make = Effect.gen(function* () {
         return yield* fail("unavailable")
       }
       return result
-    }),
-    scenarioReceipt: Effect.fn("Commands.scenarioReceipt")(function* (access, input) {
+    }, operationSpan("Commands.reset")),
+    scenarioReceipt: Effect.fnUntraced(function* (access, input) {
       const request = yield* decode(ReceiptRequest, input)
       // Persistence rechecks scope and DB-time expiry without renewing the viewer.
       const result = yield* decode(
@@ -107,8 +108,8 @@ export const make = Effect.gen(function* () {
         return yield* fail("unavailable")
       }
       return result
-    }),
-    resetReceipt: Effect.fn("Commands.resetReceipt")(function* (access, input) {
+    }, operationSpan("Commands.scenarioReceipt")),
+    resetReceipt: Effect.fnUntraced(function* (access, input) {
       const request = yield* decode(ReceiptRequest, input)
       const result = yield* decode(
         ResetResult,
@@ -123,7 +124,7 @@ export const make = Effect.gen(function* () {
         return yield* fail("unavailable")
       }
       return result
-    })
+    }, operationSpan("Commands.resetReceipt"))
   })
 })
 export const layerNoDeps = Layer.effect(Scenarios, make)

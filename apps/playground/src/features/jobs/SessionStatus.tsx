@@ -12,6 +12,8 @@ export const SessionStatus = (props: {
   const sandbox = useAtomValue(props.runtime.atoms.sandbox)
   const loading = useAtomValue(props.runtime.atoms.loading)
   const pending = useAtomValue(props.runtime.atoms.pending)
+  const historical = useAtomValue(props.runtime.atoms.historical)
+  const busy = useAtomValue(props.runtime.atoms.busy)
   const state = { ...status, sandbox, loading, pending }
   return (
     <div {...classes("session-bar")}>
@@ -43,6 +45,15 @@ export const SessionStatus = (props: {
         <Icon name="refresh" />
         Refresh reads
       </Button>
+      {historical && (
+        <Button
+          disabled={busy}
+          onClick={() => void props.runtime.run(props.runtime.historicalReceipt)}
+        >
+          Check {historical.kind} receipt from generation{" "}
+          {historical.request.sandbox.generation}
+        </Button>
+      )}
       {state.error === "sandbox-expired" && (
         <Button disabled={state.pending !== undefined} onClick={() => location.reload()}>
           Recover session

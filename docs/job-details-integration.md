@@ -25,6 +25,13 @@ only their separate exact receipt ports can reconcile it.
 Apply `MigrationRegistry.migrations(schema)` in application-owned migration
 transactions before persistence readiness. Historical v1-v5 generators/bytes are
 preserved; v6 first applies mapped core lineage and then app repair schema.
+Immediately before applying v6, execute `MigrationRegistry.preflightRepairs(schema)`
+on the same client in the same transaction. It locks historical receipts and
+edges against concurrent writes and rejects inconsistent observation times.
+For installations already on v6 or later, run the read-only SQL returned by
+`MigrationRegistry.auditRedriveTimes(schema)`. A nonzero `mismatches` count
+requires investigation against independent evidence. Neither timestamp wins by
+default; do not rewrite receipts or a problem's newer `updatedAt` from either.
 After v6, explicitly run `MigrationRegistry.backfillSyntheticTenants(schema)`
 inside the same native migration client/transaction. The hook validates exact
 catalog, canonical payload/projection and existing scope/actor/order before

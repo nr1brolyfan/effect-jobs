@@ -618,22 +618,30 @@ const makeStorage = (
               row
             ).pipe(Effect.mapError(inputError))
             const status = yield* fromResult(
-              Reconciliation.inspectFinalization(request, observed, observation.dbNow)
+              Reconciliation.inspectTransition(request, observed, observation.dbNow)
             )
+            if (status !== "MatchingSnapshot") {
+              return status
+            }
             if (
-              status._tag === "Applied" &&
               flow !== undefined &&
               observed !== null &&
               (encoded !== undefined ||
                 (row.operation === childOperation &&
                   (observed.state === "Completed" ||
                     observed.state === "Dead" ||
-                    observed.state === "Isolated"))) &&
-              !(yield* flow.settlementMatches(query, request, observed.state, encoded))
+                    observed.state === "Isolated")))
             ) {
-              return Store.FinalizationReconciliation.Unknown()
+              return (yield* flow.settlementMatches(
+                query,
+                request,
+                observed.state,
+                encoded
+              ))
+                ? Store.FinalizationReconciliation.Applied()
+                : Store.FinalizationReconciliation.Unknown()
             }
-            return status
+            return Reconciliation.withoutReceipt(request)
           })
         ),
         Store.FinalizationReconciliation.Unknown
@@ -682,6 +690,11 @@ const makeStorage = (
                 Lifecycle.recoverExpired(stored, lockedAt)
               )
               if (Result.isFailure(plan)) {
+                // The scan's cutoff is not a lease fence. DB time can move
+                // backwards while we acquire the parent and child locks.
+                if (plan.failure.reason === "not-eligible") {
+                  continue
+                }
                 yield* isolate(query, jobs, id, lockedAt)
                 if (parent !== undefined) {
                   yield* flow.settle(query, parent, id, "Isolated", lockedAt)

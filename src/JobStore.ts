@@ -181,7 +181,11 @@ export interface JobStoreService<E = never, R = never> {
   readonly reconcileFinalization: (
     request: FinalizationRequest
   ) => Effect.Effect<FinalizationReconciliation, E | JobStoreProtocolError, R>
-  /** Atomic queue-scoped 1–500 batch; expiry <= DB time; no handler invocation. */
+  /**
+   * Atomic queue-scoped 1–500 batch; expiry <= DB time; no handler invocation.
+   * Only an acknowledged batch returns a count. Report uncertain writes through
+   * E with commitKnowledge: "Unknown"; only proven rollback is "NotCommitted".
+   */
   readonly recoverExpired: (
     queue: string,
     limit: number

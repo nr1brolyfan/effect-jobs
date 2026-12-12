@@ -15,7 +15,13 @@ rotation. DO storage is a wakeup hint, not database authority.
   No SQL fabricates lifecycle states, attempts or leases.
 - Publish only after all 30 associations exist and at least six jobs each have
   actually reached Completed, Dead and Isolated. The remaining seed initially
-  includes Pending and RetryScheduled. No partial seed is exposed.
+  includes Pending and RetryScheduled. Also require completion of the specific
+  encrypted showcase job and the audited repair successor. Other encrypted seed
+  jobs cannot satisfy this check.
+- Only the acknowledged creator of the generation's encrypted showcase job
+  may dispatch its repair. Later alarms read the receipt, even when the first
+  admission is not visible yet. After ten minutes from reservation, an unready
+  candidate retires without replacing the current feed.
 - Irregular batches of 1–3 jobs every 5–15 seconds, cycling workloads. Most succeed;
   about 30% retry once, with rare permanent failures/isolation/unknown responses.
   About 80% are scheduled 15–60 seconds ahead, and retries wait 45–90 seconds, keeping

@@ -80,6 +80,7 @@ import {
   PostgreSqlApplication,
   PostgreSqlFailure,
   PostgreSqlInvalidHandle,
+  type ApplicationAdapter,
   type PostgreSqlError,
   type TransactionQuery
 } from "../../src/postgresql/PostgreSqlTransaction.js"
@@ -1218,6 +1219,85 @@ describe.skipIf(resource === undefined)(
       )
     })
 
+    for (const layout of ["flow", "mixed"]) {
+      test.each(["allSettled", "allSucceeded"] as const)(
+        `${layout} rechecks expiry after locking without settling a live child (%s)`,
+        async (join) => {
+          const root = await start(join, 3)
+          await Effect.runPromise((await root.make()).write)
+          const cutoff = 2_000_000_000_000
+          for (const offset of [0, 1, "invalid"] as const) {
+            const active = await claimOne(childQueue.name, child.name)
+            const id = active.ownership.jobId
+            await pool.query(
+              `UPDATE ${tables.jobs} SET lease_expires_at=$2,stalled_count=$3 WHERE id=$1`,
+              [id, cutoff, defaultPolicy.maxStalledCount]
+            )
+            const recover = async (delta: number) => {
+              let reads = 0
+              const controlled: ApplicationAdapter = {
+                ...application,
+                ownedTransaction: (body) =>
+                  application.ownedTransaction((tx) =>
+                    body({
+                      query: (text, values) =>
+                        text === dbTimeSql
+                          ? Effect.succeed([
+                              { now: String(cutoff + (reads++ === 0 ? 0 : delta)) }
+                            ])
+                          : tx.query(text, values)
+                    })
+                  )
+              }
+              const storage =
+                layout === "mixed"
+                  ? makeMixedStore(
+                      controlled,
+                      tables.jobs,
+                      tables.payloads,
+                      100,
+                      flows,
+                      makeMixedRouting(tables, [childRoute])
+                    )
+                  : makeStore(
+                      controlled,
+                      tables.jobs,
+                      tables.payloads,
+                      100,
+                      undefined,
+                      flows,
+                      rootRoute.catalog
+                    )
+              const count = await Effect.runPromise(
+                storage.recoverExpired(childQueue.name, 1)
+              )
+              expect(reads).toBe(2)
+              return count
+            }
+            const read = async () =>
+              (await pool.query(`SELECT * FROM ${tables.jobs} WHERE id=$1`, [id])).rows[0]
+            const before = await read()
+            const parentBefore = await state(root.id)
+            expect(await recover(-1)).toBe(0)
+            expect(await read()).toEqual(before)
+            expect(await state(root.id)).toEqual(parentBefore)
+            if (offset === "invalid") {
+              await pool.query(`UPDATE ${tables.jobs} SET policy='{}' WHERE id=$1`, [id])
+              expect(await recover(0)).toBe(1)
+              expect(await read()).toMatchObject({ state: "Isolated" })
+            } else {
+              expect(await recover(offset)).toBe(1)
+              expect(await read()).toMatchObject({ state: "Dead" })
+            }
+          }
+          expect(await state(root.id)).toMatchObject({
+            phase: join === "allSettled" ? "Collect" : "JoinFailed",
+            outcomes: expect.arrayContaining(["Dead", "Isolated"])
+          })
+        }
+      )
+    }
+
     test("mixed recovery scopes expiry selection before the limit and seals only its last child", async () => {
       const root = await start("allSucceeded", 1)
       await Effect.runPromise((await root.make()).write)
@@ -1469,6 +1549,50 @@ describe.skipIf(resource === undefined)(
         })
       }
     )
+
+    test("mixed recovery signals an installed route with a broken slot without blocking healthy work", async () => {
+      const root = await start("allSettled", 2)
+      await Effect.runPromise((await root.make()).write)
+      const bad = await claimOne(childQueue.name, child.name)
+      const good = await claimOne(childQueue.name, child.name)
+      await pool.query(
+        `UPDATE ${tables.jobs} SET slot='broken',lease_expires_at=1 WHERE id=$1`,
+        [bad.ownership.jobId]
+      )
+      await pool.query(`UPDATE ${tables.jobs} SET lease_expires_at=2 WHERE id=$1`, [
+        good.ownership.jobId
+      ])
+      const registry = new Map()
+      const run = Effect.provideService(Metric.MetricRegistry, registry)
+      const recover = (storage: NonNullable<typeof indexed>) =>
+        Effect.runPromise(storage.recoverExpired(childQueue.name, 1).pipe(run))
+      const foreign = makeMixedStore(
+        application,
+        tables.jobs,
+        tables.payloads,
+        100,
+        flows,
+        makeMixedRouting(tables, [standaloneRoute])
+      )
+      expect(await recover(foreign)).toBe(0)
+      expect(await Effect.runPromise(Metric.snapshot.pipe(run))).toEqual([])
+      expect(await recover(indexed!)).toBe(1)
+      expect(await recover(indexed!)).toBe(0)
+      expect(await Effect.runPromise(Metric.snapshot.pipe(run))).toMatchObject([
+        { id: "effect_jobs_mixed_expiry_repair_total", state: { count: 2 } }
+      ])
+      expect(
+        (
+          await pool.query(`SELECT state,lease_token FROM ${tables.jobs} WHERE id=$1`, [
+            bad.ownership.jobId
+          ])
+        ).rows[0]
+      ).toEqual({ state: "Active", lease_token: bad.ownership.leaseToken })
+      expect(await state(root.id)).toMatchObject({
+        phase: "WaitingChildren",
+        outcomes: [null, null]
+      })
+    })
 
     test("mixed recovery skips a corrupt expired child ahead of valid work at limit one", async () => {
       const root = await start("allSettled", 2)

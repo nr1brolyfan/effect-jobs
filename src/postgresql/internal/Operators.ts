@@ -1,4 +1,4 @@
-import { Effect, Match, Result, Schema } from "effect"
+import { Effect, Exit, Match, References, Result, Schema } from "effect"
 import type { JobDefinition } from "../../Job.js"
 import type {
   JobOperatorsService,
@@ -27,6 +27,35 @@ import { insertOrCompareAt } from "./Producer.js"
 import { JobPolicyIncompatible } from "../../JobContract.js"
 import { childOperation } from "../../internal/flow/Plan.js"
 import type { FlowRelations } from "./FlowSchema.js"
+
+// Named Effect.fn spans normally receive the full failed Exit. These
+// operations are provisional; even a successful call is not a commit.
+const operatorSpan =
+  (action: keyof JobOperatorsService<never>) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const annotations = yield* References.TracerSpanAnnotations
+        const links = yield* References.TracerSpanLinks
+        let exit!: Exit.Exit<A, E>
+        yield* restore(effect).pipe(
+          Effect.provideService(References.TracerSpanAnnotations, annotations),
+          Effect.provideService(References.TracerSpanLinks, links),
+          Effect.exit,
+          Effect.flatMap((result) => {
+            exit = result
+            return Effect.annotateCurrentSpan(
+              "jobs.outcome",
+              Exit.isSuccess(result) ? "success" : "failure"
+            )
+          }),
+          Effect.withSpan(`JobOperators.${action}`),
+          Effect.provideService(References.TracerSpanAnnotations, {}),
+          Effect.provideService(References.TracerSpanLinks, [])
+        )
+        return yield* exit
+      })
+    )
 
 const reject = (reason: JobOperatorRejected["reason"]) =>
   new JobOperatorRejected({ reason })
@@ -126,7 +155,7 @@ export const makeOperatorsWithQuery = (
       return { row, before }
     })
   const transition = (action: "retryNow" | "cancel") =>
-    Effect.fn(`JobOperators.${action}`)(function* (input: JobOperatorExpected) {
+    Effect.fnUntraced(function* (input: JobOperatorExpected) {
       const query = yield* activeQuery
       const expected = yield* Schema.decodeEffect(
         JobOperatorExpected,
@@ -162,7 +191,7 @@ export const makeOperatorsWithQuery = (
         beforeVersion: before.lifecycleVersion,
         after
       }
-    })
+    }, operatorSpan(action))
   const sourceMetadata = Schema.Struct({
     catalog: PreparedArtifact.fields.catalog,
     producer: PreparedArtifact.fields.producer,
@@ -278,17 +307,13 @@ export const makeOperatorsWithQuery = (
   return {
     retryNow: transition("retryNow"),
     cancel: transition("cancel"),
-    redrive: Effect.fn("JobOperators.redrive")(
-      <S extends Schema.Top>(
-        definition: Pick<JobDefinition<S>, "name" | "version" | "payload">,
-        request: JobRedriveRequest
-      ) => repair(definition, request, false)
-    ),
-    correctedRedrive: Effect.fn("JobOperators.correctedRedrive")(
-      <S extends Schema.Top>(
-        definition: Pick<JobDefinition<S>, "name" | "version" | "payload">,
-        request: JobCorrectedRedriveRequest<S["Type"]>
-      ) => repair(definition, request, true)
-    )
+    redrive: <S extends Schema.Top>(
+      definition: Pick<JobDefinition<S>, "name" | "version" | "payload">,
+      request: JobRedriveRequest
+    ) => repair(definition, request, false).pipe(operatorSpan("redrive")),
+    correctedRedrive: <S extends Schema.Top>(
+      definition: Pick<JobDefinition<S>, "name" | "version" | "payload">,
+      request: JobCorrectedRedriveRequest<S["Type"]>
+    ) => repair(definition, request, true).pipe(operatorSpan("correctedRedrive"))
   }
 }

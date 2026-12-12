@@ -27,7 +27,13 @@ export const drainWithOptions = (consumer: QueueRun, options: DrainOptions = {})
         : runtime.recover(consumer.queue.name, consumer.recoveryLimitPerRun)
     ).pipe(Effect.result)
     if (recovery._tag === "Failure") {
-      return DrainResult.Backoff({ phase: "recovery", claimed: 0 })
+      const { recovered, commitKnowledge } = recovery.failure
+      return DrainResult.Backoff({
+        phase: "recovery",
+        claimed: 0,
+        recovered,
+        ...(commitKnowledge === undefined ? {} : { commitKnowledge })
+      })
     }
     return yield* Effect.scoped(
       Effect.gen(function* () {
@@ -108,6 +114,7 @@ export const drainWithOptions = (consumer: QueueRun, options: DrainOptions = {})
           return DrainResult.Backoff({
             phase: terminal === "Unresolved" ? "reconciliation" : "claim",
             claimed,
+            recovered: recovery.success,
             ...(terminal === "JobPolicyIncompatible" ? { reason: terminal } : {})
           })
         }

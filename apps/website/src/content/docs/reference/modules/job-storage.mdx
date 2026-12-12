@@ -65,7 +65,11 @@ declare const JobStorageUnavailable_base: new <A extends Record<string, any> = {
   readonly _tag: "JobStorageUnavailable"
 } & Readonly<A>
 
-export declare class JobStorageUnavailable extends JobStorageUnavailable_base<{}> {}
+export declare class JobStorageUnavailable extends JobStorageUnavailable_base<{
+  readonly commitKnowledge?: "Unknown" | "NotCommitted"
+}> {
+  constructor(details?: { readonly commitKnowledge?: "Unknown" | "NotCommitted" })
+}
 ```
 
 ## layer

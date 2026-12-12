@@ -6,6 +6,10 @@ export type DrainResult = Data.TaggedEnum<{
   Backoff: {
     readonly phase: "claim" | "recovery" | "reconciliation"
     readonly claimed: number
+    /** Acknowledged prefix only; excludes the batch that forced backoff. */
+    readonly recovered: number
+    /** Evidence about the failed recovery batch, never about the prefix. */
+    readonly commitKnowledge?: "Unknown" | "NotCommitted"
     readonly reason?: "JobPolicyIncompatible"
   }
 }>

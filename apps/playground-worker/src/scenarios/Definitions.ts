@@ -19,6 +19,7 @@ export {
 } from "@effect-jobs/playground-contracts/ScenarioPayloads"
 
 export const operation = "playground.synthetic"
+export const showcaseOperation = "playground.synthetic-showcase"
 
 export const make = Effect.gen(function* () {
   const SyntheticExportPayload = Schema.Struct({
@@ -98,7 +99,7 @@ export const make = Effect.gen(function* () {
       })
     )
   const Producer = yield* makeProducer()
-  const ShowcaseProducer = yield* JobProducer.make("playground.synthetic-showcase").pipe(
+  const ShowcaseProducer = yield* JobProducer.make(showcaseOperation).pipe(
     JobProducer.withSlot("encrypted-document", SyntheticDocumentExport, {
       queue: privateData
     })

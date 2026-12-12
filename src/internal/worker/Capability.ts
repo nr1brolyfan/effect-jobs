@@ -7,6 +7,10 @@ import type { QueueRun } from "./QueueRun.js"
 export const WorkerCapability: unique symbol = Symbol("effect-jobs/worker/capability")
 
 export class JobWorkerUnavailable extends Data.TaggedError("JobWorkerUnavailable")<{}> {}
+export class RecoveryUnavailable extends Data.TaggedError("RecoveryUnavailable")<{
+  readonly recovered: number
+  readonly commitKnowledge?: "Unknown" | "NotCommitted"
+}> {}
 /** Experimental store stopped before writing a lease. Never reconcile this as a lost commit. */
 export class ClaimContended extends Data.TaggedError("ClaimContended")<{}> {}
 export class JobWorkerNotReady extends Data.TaggedError("JobWorkerNotReady")<{}> {}
@@ -47,5 +51,5 @@ export interface RuntimeCapability {
   readonly recover: (
     queue: string,
     limit: number
-  ) => Effect.Effect<number, JobWorkerUnavailable>
+  ) => Effect.Effect<number, RecoveryUnavailable>
 }

@@ -570,10 +570,10 @@ export const makeStoreWithFinalization = (
         const row = yield* readJob(request.ownership.jobId)
         const before = row === undefined ? null : yield* snapshot(row)
         const result = yield* Result.mapError(
-          Reconciliation.inspectFinalization(request, before, now),
+          Reconciliation.inspectTransition(request, before, now),
           commandError
         )
-        if (result._tag !== "Applied") {
+        if (result !== "MatchingSnapshot") {
           return result
         }
         const receipt = row?.finalizationReceipt
@@ -593,7 +593,7 @@ export const makeStoreWithFinalization = (
         ) {
           return Store.FinalizationReconciliation.OwnershipLost()
         }
-        return result
+        return Store.FinalizationReconciliation.Applied()
       })
     ).pipe(
       Effect.tap((result) => (result._tag === "Applied" ? sync : Effect.void)),

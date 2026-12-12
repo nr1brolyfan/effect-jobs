@@ -1,4 +1,5 @@
 import * as Definitions from "../../scenarios/Definitions.js"
+import { operationSpan } from "../../OperationSpan.js"
 import { Cause, Effect, Layer, Schema } from "effect"
 import { EpochMillis } from "effect-jobs/JobPolicy"
 import { JobPersistenceError, JobEnqueue } from "effect-jobs/JobEnqueue"
@@ -137,7 +138,7 @@ export const make = Effect.gen(function* () {
         Effect.provideService(JobEnqueue, producer),
         Effect.provideService(DocumentKeys, keys)
       )
-  const run = Effect.fn("Commands.persistScenario")(function* (
+  const run = Effect.fnUntraced(function* (
     access: SandboxAccess,
     input: ScenarioCommand
   ) {
@@ -228,11 +229,8 @@ export const make = Effect.gen(function* () {
           )
         )
       )
-  })
-  const reset = Effect.fn("Commands.persistReset")(function* (
-    access: SandboxAccess,
-    input: ResetCommand
-  ) {
+  }, operationSpan("Commands.persistScenario"))
+  const reset = Effect.fnUntraced(function* (access: SandboxAccess, input: ResetCommand) {
     const command = yield* decode(ResetCommand, input)
     return yield* transactions
       .owned(access, command, "Reset", (tx) =>
@@ -288,7 +286,7 @@ export const make = Effect.gen(function* () {
           })
         )
       )
-  })
+  }, operationSpan("Commands.persistReset"))
   const lookup = (
     operation: "Scenario" | "Reset",
     access: SandboxAccess,
@@ -313,11 +311,11 @@ export const make = Effect.gen(function* () {
   return CommandPersistence.of({
     run,
     reset,
-    scenarioReceipt: Effect.fn("Commands.scenarioReceipt")(function* (access, request) {
+    scenarioReceipt: Effect.fnUntraced(function* (access, request) {
       const receipt = yield* lookup("Scenario", access, request)
       if (receipt === null) {
         return {
-          _tag: "OutcomeUnknown",
+          _tag: "OutcomeUnknown" as const,
           sandbox: request.sandbox,
           requestId: request.requestId
         }
@@ -326,12 +324,12 @@ export const make = Effect.gen(function* () {
         return yield* fail("unavailable")
       }
       return receipt.result
-    }),
-    resetReceipt: Effect.fn("Commands.resetReceipt")(function* (access, request) {
+    }, operationSpan("Commands.scenarioReceipt")),
+    resetReceipt: Effect.fnUntraced(function* (access, request) {
       const receipt = yield* lookup("Reset", access, request)
       if (receipt === null) {
         return {
-          _tag: "OutcomeUnknown",
+          _tag: "OutcomeUnknown" as const,
           previous: request.sandbox,
           requestId: request.requestId
         }
@@ -340,7 +338,7 @@ export const make = Effect.gen(function* () {
         return yield* fail("unavailable")
       }
       return receipt.result
-    })
+    }, operationSpan("Commands.resetReceipt"))
   })
 })
 

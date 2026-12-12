@@ -1,4 +1,5 @@
 import * as Definitions from "../scenarios/Definitions.js"
+import * as NativeTransaction from "../persistence/NativeTransaction.js"
 import * as Repairs from "../persistence/commands/RepairPersistence.js"
 import * as RepairTransactions from "../persistence/authority/PostgreSqlRepairTransactions.js"
 import { Operators as OperatorService } from "@effect-jobs/playground-contracts/Operators"
@@ -213,6 +214,7 @@ export const run = <A, E>(
       )
     })
   ).pipe(
+    NativeTransaction.withStatements,
     Effect.provideService(Mode.LocalPrivate, config.localPrivate === true),
     Effect.provide(Reactivity.layer)
   )

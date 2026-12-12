@@ -21,6 +21,7 @@ import { inspectClaim, inspectFinalization } from "../lifecycle/Reconciliation.j
 interface Row {
   readonly prepared: PreparedJob
   snapshot: Lifecycle.JobSnapshot
+  receipt?: Store.FinalizationRequest
 }
 
 const responseBudgetMillis = 100
@@ -43,7 +44,7 @@ const sameAddress = Schema.toEquivalence(JobAddress)
 const sameIdentity = Schema.toEquivalence(ProducerIdentity)
 const sameSnapshot = Schema.toEquivalence(Lifecycle.JobSnapshot)
 const isOwnership = Schema.is(Lifecycle.JobOwnership)
-const isFinalizationRequest = Schema.is(FinalizationRequest)
+const decodeFinalizationRequest = Schema.decodeUnknownResult(FinalizationRequest)
 const invalidInput = () => new Store.JobStoreProtocolError({ reason: "invalid-input" })
 const lifecycleFailure = Match.type<Lifecycle.JobLifecycleError>().pipe(
   Match.when({ reason: "ownership-lost" }, () => new Store.JobOwnershipLost()),
@@ -112,6 +113,7 @@ const make = Effect.gen(function* () {
             () => new Store.JobStoreProtocolError({ reason: "invalid-artifact" })
           )
           selected.snapshot = next
+          delete selected.receipt
           return Store.ClaimResult.Claimed({ claim })
         })
       ),
@@ -152,22 +154,27 @@ const make = Effect.gen(function* () {
     finalize: (request) =>
       withTime((now) =>
         Result.gen(function* () {
-          if (!isFinalizationRequest(request) || !Schema.is(EpochMillis)(now)) {
+          if (!Schema.is(EpochMillis)(now)) {
             return yield* Result.fail(invalidInput())
           }
-          const row = rows.get(request.ownership.jobId)
-          if (row === undefined || !sameSnapshot(row.snapshot, request.before)) {
+          const receipt = yield* Result.mapError(
+            decodeFinalizationRequest(request),
+            invalidInput
+          )
+          const row = rows.get(receipt.ownership.jobId)
+          if (row === undefined || !sameSnapshot(row.snapshot, receipt.before)) {
             return yield* Result.fail(new Store.JobOwnershipLost())
           }
           row.snapshot = yield* Result.mapError(
             Lifecycle.finalize(
               row.snapshot,
-              request.ownership,
-              request.finalization,
+              receipt.ownership,
+              receipt.finalization,
               now
             ),
             lifecycleFailure
           )
+          row.receipt = receipt
           return Store.FinalizationResult.Applied()
         })
       ),
@@ -177,7 +184,8 @@ const make = Effect.gen(function* () {
           inspectFinalization(
             request,
             rows.get(request.ownership.jobId)?.snapshot ?? null,
-            now
+            now,
+            rows.get(request.ownership.jobId)?.receipt
           ),
           invalidInput
         )

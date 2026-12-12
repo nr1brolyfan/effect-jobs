@@ -195,7 +195,12 @@ for (const count of [-1, 1.5, 2, NaN, Infinity]) {
         const result = yield* drain(consumer).pipe(
           Effect.provideService(Worker.JobWorker, worker)
         )
-        assert.deepEqual(result, { _tag: "Backoff", phase: "recovery", claimed: 0 })
+        assert.deepEqual(result, {
+          _tag: "Backoff",
+          phase: "recovery",
+          claimed: 0,
+          recovered: 0
+        })
         assert.equal(test.calls.claims.length, 0)
       }).pipe(
         Effect.provide(

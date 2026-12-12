@@ -65,7 +65,12 @@ describe("reconciliation evidence", () => {
   ])("exact reconciliation of $._tag", (command) => {
     const input = finalizationRequest(command)
     const applied = value(L.finalize(input.before, input.ownership, command, now + 1))
-    expect(value(R.inspectFinalization(input, applied, now + 200))._tag).toBe("Applied")
+    expect(value(R.inspectFinalization(input, applied, now + 200, input))._tag).toBe(
+      "Applied"
+    )
+    expect(value(R.inspectFinalization(input, applied, now + 200))._tag).toBe(
+      command._tag === "Dead" || command._tag === "Retry" ? "Unknown" : "Applied"
+    )
     expect(value(R.inspectFinalization(input, input.before, now + 1))._tag).toBe(
       "StillOwned"
     )

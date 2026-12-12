@@ -1,4 +1,5 @@
 import { DateTime, Data, Duration, Effect, Match, Schema } from "effect"
+import { operationSpan } from "../OperationSpan.js"
 import {
   ScenarioCommand,
   type ScenarioId
@@ -33,7 +34,7 @@ const behavior = (scenario: ScenarioId): Definitions.Behavior =>
  * The caller supplies authenticated authority and a fixed server-owned seed.
  * Admission/expiry, quotas, receipts and atomic enqueue are the command adapter's job.
  */
-export const plan = Effect.fn("Playground.plan")(function* (
+export const plan = Effect.fnUntraced(function* (
   input: unknown,
   authorized: SandboxRef,
   seed: number,
@@ -98,7 +99,7 @@ export const plan = Effect.fn("Playground.plan")(function* (
         } satisfies PlannedJob
       })
   )
-})
+}, operationSpan("Playground.plan"))
 
 export const exportPayload = (
   payload: Definitions.Payload

@@ -101,6 +101,7 @@ try {
         report.stage = "populated additive v6 and same-client tenant backfill"
         yield* client.withTransaction(
           Effect.gen(function* () {
+            yield* client.unsafe(Migrations.preflightRepairs(schema))
             yield* client.unsafe(Qualification.migrationCommand(descriptors[5]!.sql))
             yield* Migrations.backfillSyntheticTenants(schema).pipe(
               Effect.provideService(SqlClient, client),

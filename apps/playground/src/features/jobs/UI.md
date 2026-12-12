@@ -23,6 +23,12 @@ are dereferenced; this does not promise zeroization of browser/provider copies.
 Commands receive only authenticated encoded replacements, retaining exact pending
 request/receipt identity and unknown-outcome behavior.
 
+On generation change within the same sandbox the session can check the latest
+unresolved non-reset receipt by operation and original request reference. It
+discards the command and payload. The historical answer only updates the notice;
+it cannot replace current rows or resend a command. Revocation, switching to a
+different sandbox or closing the session clears the reference.
+
 Run the focused semantic browser qualification from the repository root:
 
 ```sh

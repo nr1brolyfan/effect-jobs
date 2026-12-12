@@ -33,6 +33,11 @@ ownership and increments `stalledCount`, leaving `finalizedAttempts` unchanged. 
 returns the job to `Pending` while the stored stall budget permits; exceeding that
 budget makes it `Dead`. Recovery is not confirmation that a previous effect failed.
 
+On `Backoff`, `recovered` counts only the rows from acknowledged recovery
+batches. For example, `claimed: 0, recovered: 500` can mean a later batch
+timed out before any claim. `commitKnowledge`, when present, concerns that
+failed batch. Wait before scanning again; do not replay a presumed rollback.
+
 If the handler reports `OutcomeUnknown`, the job can remain `Active` until its
 lease expires and recovery runs. This differs from a confirmed safe retry,
 which applies the stored retry policy. See the [full lifecycle diagram](/docs/concepts/lifecycle)
@@ -47,6 +52,10 @@ for all state transitions.
 | Finalization not acknowledged                      | Reconcile the exact original finalization request                                                    |
 | Reconciliation proves `StillOwned`                 | Permit one fenced repeat of that same finalization; never rerun the handler as part of this protocol |
 | Finalization remains unresolved                    | Leave durable ownership/outcome unresolved for bounded expiry recovery                               |
+
+An identical stored row can result from `Dead` or an exhausted `Retry`.
+Without enough evidence to identify the command, reconciliation returns
+`Unknown`. See the [PostgreSQL storage contract](https://github.com/nr1brolyfan/effect-jobs/blob/main/specs/postgresql-jobs.md#lifecycle-unknown-outcomes-and-cleanup).
 
 Release is allowed only before execution, under valid ownership. Once execution
 starts, interruption must not release the job as if no effect could have happened.

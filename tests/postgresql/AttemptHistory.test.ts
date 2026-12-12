@@ -214,7 +214,7 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
     ).toMatchObject({ _tag: "Owned", claim: held })
     expect(
       await Effect.runPromise(on.store.reconcileFinalization(retryRequest))
-    ).toMatchObject({ _tag: "Applied" })
+    ).toMatchObject({ _tag: "Unknown" })
     expect(
       await Effect.runPromise(
         on.attemptHistory.read({ jobId: scheduled.jobId, limit: 10 })
@@ -510,7 +510,7 @@ describe.skipIf(resource === undefined)("attempt history on real PostgreSQL", ()
     })
     expect(
       await Effect.runPromise(jobs.store.reconcileFinalization(finalization))
-    ).toMatchObject({ _tag: "Applied" })
+    ).toMatchObject({ _tag: "Unknown" })
     await expect(
       Effect.runPromise(jobs.store.finalize(finalization))
     ).rejects.toMatchObject({ _tag: "JobOwnershipLost" })

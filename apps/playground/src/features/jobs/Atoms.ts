@@ -75,6 +75,13 @@ export interface State {
   readonly connection: Connection
   readonly error: PublicErrorCode | undefined
   readonly detailError: PublicErrorCode | undefined
+  /** Latest unresolved prior generation only. Never retain a command or payload here. */
+  readonly historical:
+    | {
+        readonly kind: "scenario" | "operator" | "repair" | "resolution"
+        readonly request: ReceiptRequest
+      }
+    | undefined
   readonly pending:
     | { readonly kind: "scenario" | "reset"; readonly request: ReceiptRequest }
     | {
@@ -140,6 +147,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
     error: Atom.make<PublicErrorCode | undefined>(undefined).pipe(Atom.keepAlive),
     detailError: Atom.make<PublicErrorCode | undefined>(undefined).pipe(Atom.keepAlive),
     pending: Atom.make<State["pending"]>(undefined).pipe(Atom.keepAlive),
+    historical: Atom.make<State["historical"]>(undefined).pipe(Atom.keepAlive),
     busy: Atom.make(false).pipe(Atom.keepAlive),
     notice: Atom.make("").pipe(Atom.keepAlive),
     loading: Atom.make(false).pipe(Atom.keepAlive)
@@ -201,6 +209,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
     })),
     commands: Atom.make((get) => ({
       pending: get(atoms.pending),
+      historical: get(atoms.historical),
       busy: get(atoms.busy),
       notice: get(atoms.notice)
     })),
@@ -260,6 +269,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
       write("error")
       write("detailError")
       write("pending")
+      write("historical")
       write("busy")
       write("notice")
     })
@@ -278,6 +288,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
     selected: undefined,
     detailError: undefined,
     pending: undefined,
+    historical: undefined,
     cursor: undefined,
     pageNumber: 1,
     cursors: [undefined]
@@ -418,6 +429,14 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
               sameSandbox && previous.pending?.kind === "reset"
                 ? previous.pending
                 : undefined,
+            historical: !sameSandbox
+              ? undefined
+              : previous.pending && previous.pending.kind !== "reset"
+                ? Object.freeze({
+                    kind: previous.pending.kind,
+                    request: previous.pending.request
+                  })
+                : previous.historical,
             notice:
               "Sandbox generation changed. Old data and selection were revoked; filters retained."
           })
@@ -681,6 +700,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
             // Revoke displayed old data immediately, even if describe subsequently fails.
             revoke({
               sandbox: { ...snapshot().sandbox, ref: result.current },
+              historical: snapshot().historical,
               notice:
                 "New generation with starter jobs. Old jobs and receipts are retained; reset does not cancel running jobs."
             })
@@ -1020,6 +1040,63 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
         })
       )
     )
+  const historicalReceipt = exclusive(
+    Effect.gen(function* () {
+      const historical = snapshot().historical
+      if (!historical) {
+        return
+      }
+      const client = yield* JobsClient
+      const { request, kind } = historical
+      const lookup = Match.value(kind).pipe(
+        Match.when("scenario", () =>
+          bounded(client.scenarioReceipt(request)).pipe(
+            Effect.flatMap(decode(ScenarioResult))
+          )
+        ),
+        Match.when("operator", () =>
+          bounded(client.operatorReceipt(request)).pipe(
+            Effect.flatMap(decode(JobOperatorResult))
+          )
+        ),
+        Match.when("repair", () =>
+          bounded(client.repairReceipt(request)).pipe(
+            Effect.flatMap(decode(JobRepairResult))
+          )
+        ),
+        Match.when("resolution", () =>
+          bounded(client.resolutionReceipt(request)).pipe(
+            Effect.flatMap(decode(JobResolutionResult))
+          )
+        ),
+        Match.exhaustive
+      )
+      const result = yield* Effect.result<
+        ScenarioResult | JobOperatorResult | JobRepairResult | JobResolutionResult,
+        PlaygroundError,
+        never
+      >(lookup)
+      if (disposed || snapshot().historical !== historical) {
+        return
+      }
+      if (
+        result._tag === "Failure" ||
+        result.success.requestId !== request.requestId ||
+        !sameRef(result.success.sandbox, request.sandbox) ||
+        result.success._tag === "OutcomeUnknown"
+      ) {
+        update({
+          notice:
+            "Historical outcome unknown. Do not replay. Check the exact receipt again."
+        })
+        return
+      }
+      update({
+        historical: undefined,
+        notice: `Historical ${kind} request: ${result.success._tag}. Current jobs are unchanged.`
+      })
+    })
+  )
   const receipt = exclusive(
     Effect.gen(function* () {
       const pending = snapshot().pending
@@ -1090,6 +1167,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
     operate,
     repair: repairCommand,
     receipt,
+    historicalReceipt,
     restore: (context: JobReturnContext | null, notice: string) => {
       ++listRevision
       ++detailRevision
