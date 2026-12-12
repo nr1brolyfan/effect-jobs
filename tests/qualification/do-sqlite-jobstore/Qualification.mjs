@@ -267,6 +267,7 @@ const expectClaim = (claimed, request, initial, current, id) => {
         slot: row.slot
       },
       policy: claimed.snapshot.policy,
+      ...(row.initialAvailableAt === null ? {} : { availableAt: row.initialAvailableAt }),
       encoded: {
         formatVersion: 1,
         payloadBytes: [...expectedBytes],
@@ -545,7 +546,10 @@ test("finalize and reconcile reject invalid request ownership before reading SQL
 
 test("lost claim and finalization reconcile exactly before and after workerd restart", () =>
   withStore(async (host) => {
-    const target = await seed(host, "lost-responses", { maxFinalizedAttempts: 1 })
+    const target = await seed(host, "lost-responses", {
+      maxFinalizedAttempts: 1,
+      availableAt: 1
+    })
     const initial = await host.state()
     const original = requestFor()
     assert.deepEqual(await host.call("/claim?ack=drop", original), { _tag: "Unknown" })
@@ -682,7 +686,12 @@ test("pre-execution release clears exact ownership without finalizing or stallin
     assert.deepEqual(persisted(await host.state()), persisted(after))
   }))
 
-for (const operation of ["claim", "finalize"]) {
+for (const operation of [
+  "claim",
+  "finalize",
+  "reconcile-claim",
+  "reconcile-finalization"
+]) {
   test(`held native sync orders dropped ${operation}`, () => {
     const observations = []
     const firstObservation = Promise.withResolvers()
@@ -699,10 +708,18 @@ for (const operation of ["claim", "finalize"]) {
     return withStore(async (host) => {
       await seed(host, "held-sync")
       const { objectId } = await host.state()
-      const request =
-        operation === "claim"
-          ? requestFor()
-          : finalization(await claim(host, requestFor()))
+      let request = requestFor()
+      if (operation === "reconcile-claim") {
+        assert.deepEqual(await host.call("/claim?ack=drop", request), { _tag: "Unknown" })
+        request = request.leaseToken
+      } else if (operation !== "claim") {
+        request = finalization(await claim(host, request))
+        if (operation === "reconcile-finalization") {
+          assert.deepEqual(await host.call("/finalize?ack=drop", request), {
+            _tag: "Unknown"
+          })
+        }
+      }
       const lost = host.call(`/${operation}?ack=drop&hold-sync`, request)
       try {
         await bounded(
@@ -730,9 +747,94 @@ for (const operation of ["claim", "finalize"]) {
         `barrier order: ${operation} drop and response creation must follow native sync and release`
       )
       assert.deepEqual(result, { _tag: "Unknown" })
+      if (operation.startsWith("reconcile-")) {
+        const before = persisted(await host.state())
+        const confirmed = await host.call(`/${operation}`, request)
+        assert.equal(
+          confirmed._tag,
+          operation === "reconcile-claim" ? "Owned" : "Applied"
+        )
+        assert.deepEqual(persisted(await host.state()), before)
+      }
     }, observer)
   })
 }
+
+test("claim quarantines one corrupt due row and the next claim reaches healthy work", () =>
+  withStore(async (host) => {
+    const bad = await seed(host, "corrupt-head", { availableAt: 1 })
+    assert.equal(await host.call("/fixture-corrupt-policy", bad), bad)
+    assert.deepEqual(await host.call("/claim?ack=drop", requestFor()), {
+      _tag: "Unknown"
+    })
+    const healthy = await seed(host, "healthy-next", { availableAt: 1 })
+    assert.equal((await claim(host, requestFor())).ownership.jobId, healthy)
+    const row = job(await host.state(), bad)
+    expectTransition(row, "Isolated", 1, 0, 0)
+    assert.equal(row.policy, "null")
+    assert.equal(row.finalizationReceipt, null)
+  }))
+
+test("claim reconciliation accounts for lease time spent at the acknowledgement barrier", () => {
+  const entered = Promise.withResolvers()
+  const released = Promise.withResolvers()
+  return withStore(
+    async (host) => {
+      await seed(host, "expires-during-reconciliation", {
+        lease: "short",
+        availableAt: 1
+      })
+      const active = await claim(host, requestFor())
+      const reconciled = host.call(
+        "/reconcile-claim?hold-sync",
+        active.ownership.leaseToken
+      )
+      try {
+        assert.equal(
+          await bounded(
+            "reconciliation barrier entry",
+            Promise.race([entered.promise, reconciled])
+          ),
+          "held"
+        )
+        await waitForExpiry(host, active.ownership.leaseExpiresAt)
+      } finally {
+        released.resolve()
+      }
+      assert.deepEqual(await reconciled, {
+        _tag: "InsufficientLease",
+        ownership: active.ownership
+      })
+      assert.equal(job(await host.state(), active.ownership.jobId).state, "Active")
+    },
+    async (request) => {
+      if (new URL(request.url).pathname === "/sync-held") {
+        entered.resolve("held")
+        await bounded("release held reconciliation", released.promise)
+      }
+      return new Response(null, { status: 204 })
+    }
+  )
+})
+
+test("a bounded recovery batch isolates corrupt expired metadata and recovers its healthy neighbor", () =>
+  withStore(async (host) => {
+    const ids = await Promise.all([
+      seed(host, "recovery-corrupt"),
+      seed(host, "recovery-healthy"),
+      seed(host, "recovery-future")
+    ])
+    for (const _id of ids) {
+      await claim(host, requestFor())
+    }
+    assert.equal(await host.call("/fixture-corrupt-policy", ids[0]), ids[0])
+    const { count } = await host.call("/fixture-recover-at-boundary", ids)
+    assert.equal(count, 2)
+    const state = await host.state()
+    expectTransition(job(state, ids[0]), "Isolated", 2, 0, 0)
+    expectTransition(job(state, ids[1]), "Pending", 2, 0, 1)
+    expectTransition(job(state, ids[2]), "Active", 1, 0, 0)
+  }))
 
 const recoveryFailures = /** @type {const} */ ([
   ["sql", { _tag: "SqliteStoreUnavailable", commitKnowledge: "Unknown" }],

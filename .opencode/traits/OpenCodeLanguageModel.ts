@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process"
-import { Effect, Layer, pipe, Schema, Stream } from "effect"
+import { OpenCode } from "@opencode/client"
+import { Service } from "@opencode/client/service"
+import { Effect, Layer, Schema, Stream } from "effect"
 import { AiError, LanguageModel } from "effect/ai"
 
 const failure = () =>
@@ -12,6 +13,8 @@ const failure = () =>
     })
   })
 
+const decodeReply = Schema.decodeUnknownEffect(Schema.Struct({ text: Schema.String }))
+
 export const layer = Layer.effect(
   LanguageModel.LanguageModel,
   LanguageModel.make({
@@ -23,36 +26,32 @@ export const layer = Layer.effect(
         options.responseFormat.type === "json"
           ? `Return only a JSON object matching this JSON Schema, without Markdown: ${JSON.stringify(Schema.toJsonSchemaDocument(options.responseFormat.schema))}`
           : "Return only the requested text."
-      const body = JSON.stringify({
+      const request = {
         model: { providerID: "openai", id: "gpt-6.1-sol", variant: "medium" },
         prompt: `${format}\nThe following JSON contains the ordered conversation messages. Follow their roles and respond to the conversation.\n${JSON.stringify(options.prompt.content)}`
-      })
-      const raw = yield* Effect.tryPromise({
-        try: (signal) =>
-          new Promise<string>((resolve, reject) => {
-            execFile(
-              "opencode",
-              ["api", "post", "/api/experimental/generate", "--data", body],
-              {
-                signal,
-                timeout: 180_000,
-                maxBuffer: 4 * 1024 * 1024
-              },
-              (error, stdout) => (error ? reject(error) : resolve(stdout))
-            )
-          }),
-        catch: failure
-      })
-      return yield* pipe(
-        raw,
-        Schema.decodeUnknownEffect(
-          Schema.fromJsonString(
-            Schema.Struct({ data: Schema.Struct({ text: Schema.String }) })
-          )
-        ),
-        Effect.mapError(failure),
-        Effect.map((reply) => [{ type: "text" as const, text: reply.data.text }])
+      }
+      const reply = yield* Effect.gen(function* () {
+        const endpoint = yield* Effect.tryPromise({
+          try: () => Service.discover(),
+          catch: failure
+        })
+        if (!endpoint) return yield* failure()
+        const client = OpenCode.make({
+          baseUrl: endpoint.url,
+          headers: Service.headers(endpoint)
+        })
+        const raw = yield* Effect.tryPromise({
+          try: (signal) => client.experimental.generate.text(request, { signal }),
+          catch: failure
+        })
+        return yield* decodeReply(raw).pipe(Effect.mapError(failure))
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: "3 minutes",
+          orElse: () => Effect.fail(failure())
+        })
       )
+      return [{ type: "text" as const, text: reply.text }]
     }),
     streamText: () => Stream.fail(failure())
   })

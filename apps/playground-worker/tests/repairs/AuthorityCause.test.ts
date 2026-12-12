@@ -13,6 +13,9 @@ import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import * as Authority from "../../src/persistence/authority/PostgreSqlAuthority.js"
+import * as OperatorTransactions from "../../src/persistence/authority/PostgreSqlOperatorTransactions.js"
+import * as RepairTransactions from "../../src/persistence/authority/PostgreSqlRepairTransactions.js"
+import { CommandTransactionFailure } from "../../src/persistence/commands/Transactions.js"
 import * as Documents from "../../src/scenarios/PrivateDocument.js"
 import { Application } from "../../src/server/Services.js"
 import * as Http from "../../src/server/HttpApplication.js"
@@ -20,7 +23,11 @@ import { LocalPrivate } from "../../src/persistence/authority/PrivateMode.js"
 
 const sqlFailure = () =>
   new SqlError({ reason: new ConnectionError({ cause: "private-provider-diagnostic" }) })
-const fixture = (failure?: Cause.Cause<SqlError>, rollbackFails = false) =>
+const fixture = (
+  failure?: Cause.Cause<SqlError>,
+  rollbackFails = false,
+  failInTraffic = false
+) =>
   Effect.gen(function* () {
     const statements: string[] = []
     const row = {
@@ -28,7 +35,8 @@ const fixture = (failure?: Cause.Cause<SqlError>, rollbackFails = false) =>
       generation: 1,
       expires_at: 100000,
       db_now: 1000,
-      demo_owned: true
+      retained_jobs: 0,
+      demo_owned: !failInTraffic
     }
     const execute: Connection["execute"] = (text) =>
       Effect.suspend(() => {
@@ -39,7 +47,10 @@ const fixture = (failure?: Cause.Cause<SqlError>, rollbackFails = false) =>
         if (["BEGIN", "COMMIT", "ROLLBACK"].includes(text)) {
           return Effect.succeed([])
         }
-        return failure ? Effect.failCause(failure) : Effect.succeed([row])
+        if (failure && (!failInTraffic || text.includes("operation='PrivateTraffic'"))) {
+          return Effect.failCause(failure)
+        }
+        return Effect.succeed([row])
       })
     const connection: Connection = {
       execute,
@@ -73,11 +84,46 @@ const fixture = (failure?: Cause.Cause<SqlError>, rollbackFails = false) =>
       Effect.provide(Layer.mock(JobEnqueue, {})),
       Effect.provide(Documents.keysLayer)
     )
-    return { authority: services.authority, statements }
+    return { authority: services.authority, sql, statements }
   })
 
 const operations = ["issue", "describe", "authenticate"] as const
 const access = { sandbox: Fixtures.sandbox }
+
+describe.each(["operator", "repair"] as const)("%s receipt transaction", (kind) => {
+  const defect = Cause.die({ reason: "sql fixture defect" })
+  const interrupted = Cause.interrupt(41)
+
+  it.each([defect, interrupted])("preserves mixed SQL failure reasons", async (other) => {
+    await runPromise(
+      Effect.gen(function* () {
+        const db = yield* fixture(Cause.combine(Cause.fail(sqlFailure()), other))
+        const request = { sandbox: Fixtures.sandbox.ref, requestId: "receipt-probe" }
+        const result = yield* Effect.gen(function* () {
+          if (kind === "operator") {
+            const transactions = yield* OperatorTransactions.make("authority_cause")
+            return yield* transactions.lookup(access, request).pipe(Effect.asVoid)
+          }
+          const transactions = yield* RepairTransactions.make("authority_cause")
+          return yield* transactions.lookup(access, request, "Repair").pipe(Effect.asVoid)
+        }).pipe(Effect.provideService(SqlClient.SqlClient, db.sql), Effect.exit)
+        expect(Exit.isFailure(result)).toBe(true)
+        if (Exit.isFailure(result)) {
+          expect(result.cause.reasons).toEqual([
+            Cause.makeFailReason(
+              new CommandTransactionFailure({ commitKnowledge: "Unknown" })
+            ),
+            ...other.reasons
+          ])
+          expect(result.cause.reasons[1]).toBe(other.reasons[0])
+        }
+        expect(db.statements.filter((text) => text === "BEGIN")).toHaveLength(1)
+        expect(db.statements.filter((text) => text === "ROLLBACK")).toHaveLength(1)
+        expect(db.statements).not.toContain("COMMIT")
+      })
+    )
+  })
+})
 
 describe("authority preserves bounded native failure reasons", () => {
   it("preserves expected domain codes together with rollback defects", async () => {
@@ -185,6 +231,40 @@ describe("authority preserves bounded native failure reasons", () => {
     )
   }
 
+  it.each([
+    ["Die", Cause.die("private-traffic-defect")],
+    ["Interrupt", Cause.interrupt(41)]
+  ] as const)(
+    "describe preserves Fail+%s during private traffic refresh",
+    async (tag, other) => {
+      await runPromise(
+        Effect.gen(function* () {
+          const db = yield* fixture(
+            Cause.combine(Cause.fail(sqlFailure()), other),
+            false,
+            true
+          )
+          const result = yield* Effect.exit(db.authority.describe(access))
+          expect(Exit.isFailure(result)).toBe(true)
+          if (Exit.isFailure(result)) {
+            const [failure] = result.cause.reasons
+            expect(result.cause.reasons.map((reason) => reason._tag)).toEqual([
+              "Fail",
+              tag
+            ])
+            expect(failure && Cause.isFailReason(failure) && failure.error).toEqual(
+              new PlaygroundError({ code: "unavailable" })
+            )
+            expect(JSON.stringify(result.cause)).not.toContain("private-")
+          }
+          expect(db.statements.filter((text) => text === "BEGIN")).toHaveLength(1)
+          expect(db.statements.filter((text) => text === "ROLLBACK")).toHaveLength(1)
+          expect(db.statements).not.toContain("COMMIT")
+        })
+      )
+    }
+  )
+
   it.each(["issue", "describe"] as const)(
     "%s retains native rollback Die and HTTP exports only unavailable",
     async (operation) => {
@@ -205,21 +285,32 @@ describe("authority preserves bounded native failure reasons", () => {
           }
           expect(db.statements.filter((text) => text === "ROLLBACK")).toHaveLength(1)
           const repairs = yield* Repairs.pipe(Effect.provide(Layer.mock(Repairs, {})))
+          const origin = "https://playground.example"
+          const token = "b".repeat(64)
+          const headers = {
+            Origin: origin,
+            "Content-Type": "application/json",
+            ...(operation === "describe"
+              ? {
+                  Cookie: `__Host-playground=${"a".repeat(64)}; __Host-playground-csrf=${token}`,
+                  "X-Playground-CSRF": token
+                }
+              : {})
+          }
           const response = yield* Http.handle(
-            new Request("https://playground.example/api/sandbox/issue", {
+            new Request(`${origin}/api/sandbox${operation === "issue" ? "/issue" : ""}`, {
               method: "POST",
-              headers: {
-                Origin: "https://playground.example",
-                "Content-Type": "application/json"
-              }
+              headers
             }),
-            "https://playground.example",
+            origin,
             () => true
           ).pipe(
             Effect.provide(
               Layer.mock(Application, {
                 repairs,
-                issue: db.authority.issue
+                issue: db.authority.issue,
+                authenticate: () => Effect.succeed(access),
+                describe: db.authority.describe
               })
             ),
             Effect.provideService(LocalPrivate, true)
@@ -228,6 +319,7 @@ describe("authority preserves bounded native failure reasons", () => {
           const text = yield* Effect.promise(() => response.text())
           expect(JSON.parse(text)).toEqual({ code: "unavailable" })
           expect(response.headers.has("Set-Cookie")).toBe(false)
+          expect(db.statements.filter((text) => text === "ROLLBACK")).toHaveLength(2)
         })
       )
     }

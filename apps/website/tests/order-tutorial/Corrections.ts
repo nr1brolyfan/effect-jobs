@@ -44,9 +44,16 @@ for (const file of readdirSync(built, { recursive: true, encoding: "utf8" }).fil
   (file) => !file.endsWith("/") && /\.[^/]+$/.test(file)
 )) {
   const local = readFileSync(join(built, file))
-  const response: Response = await fetch(origin + "/" + file)
-  assert.equal(response.status, 200, file)
-  const served = Buffer.from(await response.arrayBuffer())
+  // Keep the same deadline through headers and complete body consumption.
+  const signal = AbortSignal.timeout(10_000)
+  let served: Buffer
+  try {
+    const response: Response = await fetch(origin + "/" + file, { signal })
+    assert.equal(response.status, 200)
+    served = Buffer.from(await response.arrayBuffer())
+  } catch (cause) {
+    throw new Error(`Could not read served asset ${file}`, { cause })
+  }
   assert.equal(hash(served), hash(local), file + ": exact served bytes")
   receipt.served[file] = hash(served)
 }

@@ -2,13 +2,17 @@
  * Explicit Node/Bun polling owned by the application Layer Scope.
  */
 import {
+  Cause,
   Clock,
   Duration,
   Effect,
+  Exit,
+  Fiber,
   FiberSet,
   Layer,
   Match,
   Random,
+  References,
   Schema,
   Scope
 } from "effect"
@@ -45,6 +49,12 @@ const OptionsSchema = Schema.Struct({
   shutdownGrace: Schema.Duration.pipe(Schema.optionalKey)
 })
 const backoffMillis = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000] as const
+const warnAdmissionStopped = Effect.logWarning(
+  "effect-jobs polling admission terminated unexpectedly"
+).pipe(
+  Effect.provideService(References.CurrentLogAnnotations, {}),
+  Effect.provideService(References.CurrentLogSpans, [])
+)
 const sleepWithJitter = (millis: number) =>
   Random.next.pipe(
     Effect.flatMap((random) =>
@@ -183,6 +193,7 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
       }
       // One owner finalizer controls both sets even if the surrounding Scope uses
       // parallel finalizers. Neither set can close before the graceful wait.
+      let shutdownFiberId: number | undefined
       const lifetime = yield* Effect.acquireRelease(
         Effect.gen(function* () {
           const scope = yield* Scope.make()
@@ -194,7 +205,8 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
         }),
         (owned, exit) =>
           Effect.gen(function* () {
-            yield* FiberSet.clear(owned.admissions)
+            shutdownFiberId = yield* Effect.fiberId
+            yield* Fiber.interruptAllAs(owned.admissions, shutdownFiberId)
             if (shutdownGraceMillis > 0) {
               // Only the race children are interruptible. Restoring interruptibility
               // on the finalizer itself would re-observe the shutdown interruption
@@ -209,7 +221,28 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
       for (const consumer of consumers) {
         yield* FiberSet.run(
           lifetime.admissions,
-          loop(consumer, idlePollMillis, recoveryRetryIntervalMillis, lifetime.executions)
+          loop(
+            consumer,
+            idlePollMillis,
+            recoveryRetryIntervalMillis,
+            lifetime.executions
+          ).pipe(
+            Effect.onExit((exit) => {
+              // Only interruption from this lifetime's shutdown is expected.
+              if (
+                shutdownFiberId !== undefined &&
+                Exit.isFailure(exit) &&
+                Cause.hasInterruptsOnly(exit.cause) &&
+                exit.cause.reasons.every(
+                  (reason) =>
+                    Cause.isInterruptReason(reason) && reason.fiberId === shutdownFiberId
+                )
+              ) {
+                return Effect.void
+              }
+              return warnAdmissionStopped
+            })
+          )
         )
       }
     })

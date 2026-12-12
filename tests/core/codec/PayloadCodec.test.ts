@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { Context, Effect, Schema, SchemaGetter } from "effect"
+import { Cause, Context, Effect, Schema, SchemaGetter } from "effect"
 import { it } from "vitest"
 import { JobPayloadCodecError, type EncodedJobPayload } from "../../../src/JobContract.js"
 import * as JobPayload from "../../../src/JobPayload.js"
@@ -64,6 +64,74 @@ it("emits exact canonical golden bytes, locale-independent keys, finite fraction
     const encoded = await Effect.runPromise(encodeJobPayload(Schema.Number, value))
     assert.equal(await Effect.runPromise(decodeJobPayload(Schema.Number, encoded)), value)
   }
+})
+
+it("validates the canonical zero against encoded-side checks before returning bytes", async () => {
+  const checked: Array<number> = []
+  const NegativeZero = Schema.Finite.check(
+    Schema.makeFilter((value) => {
+      checked.push(value)
+      return Object.is(value, -0)
+    })
+  )
+  const Payload = NegativeZero.pipe(
+    Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.transform(() => "domain"),
+      encode: SchemaGetter.transform(() => -0)
+    })
+  )
+  const encode = Schema.encodeEffect(Payload)
+  assert.equal(await Effect.runPromise(encode("domain")), -0)
+  checked.length = 0
+
+  const exit = await Effect.runPromiseExit(encodeJobPayload(Payload, "domain"))
+  assert.deepEqual(checked, [-0, 0])
+  assert.ok(exit._tag === "Failure")
+  assert.equal(exit.cause.reasons.length, 1)
+  const reason = exit.cause.reasons[0]!
+  assert.ok(Cause.isFailReason(reason))
+  assert.ok(reason.error instanceof JobPayloadCodecError)
+  assert.equal(reason.error.reason, "invalid-schema")
+})
+
+it("projects the branch selected by the persisted zero, with nonzero as a control", async () => {
+  const Envelope = Schema.Struct({
+    ciphertext: Schema.String,
+    fingerprint: Schema.String
+  })
+  const Payload = Schema.Union([
+    Schema.Struct({
+      amount: Schema.Finite.check(Schema.makeFilter((value) => !Object.is(value, 0))),
+      value: Envelope
+    }),
+    Schema.Struct({ amount: Schema.Finite, value: JobPayload.protected(Envelope) })
+  ])
+  const value = { ciphertext: "fixture", fingerprint: "stable" }
+  const canonicalZero = await Effect.runPromise(
+    encodeJobPayload(Payload, { amount: 0, value })
+  )
+  const rounded = await Effect.runPromise(
+    encodeJobPayload(Payload, { amount: -0, value })
+  )
+  assert.equal(
+    text(rounded.payloadBytes),
+    '{"amount":0,"value":{"ciphertext":"fixture","fingerprint":"stable"}}'
+  )
+  assert.equal(
+    text(rounded.semanticProjectionBytes),
+    '{"data":{"amount":0,"value":null},"protected":{"/value":"stable"}}'
+  )
+  assert.deepEqual(rounded, canonicalZero)
+  assert.deepEqual(await Effect.runPromise(decodeJobPayload(Payload, rounded)), {
+    amount: 0,
+    value
+  })
+
+  const nonzero = await Effect.runPromise(encodeJobPayload(Payload, { amount: 1, value }))
+  assert.equal(
+    text(nonzero.semanticProjectionBytes),
+    '{"data":{"amount":1,"value":{"ciphertext":"fixture","fingerprint":"stable"}},"protected":{}}'
+  )
 })
 
 it("projects selected Union branches through structs, arrays and optional fields (qualified auth regression)", async () => {
@@ -166,6 +234,61 @@ it("keeps overlapping transformed wire branches with the same protection replaya
   assert.notDeepEqual(first.payloadBytes, replay.payloadBytes)
   assert.deepEqual(first.semanticProjectionBytes, replay.semanticProjectionBytes)
   assert.deepEqual(await Effect.runPromise(decodeJobPayload(schema, first)), input)
+})
+
+it("preserves defects from an additional wire branch during projection", async () => {
+  const defect = new Error("wire branch check defect")
+  const Selected = Schema.Struct({ tag: Schema.Literal("selected"), value: Protected })
+  const Alternative = Schema.Struct({
+    tag: Schema.String.check(
+      Schema.makeFilter(() => {
+        throw defect
+      })
+    ).pipe(Schema.decodeTo(Schema.Literal("alternative"))),
+    value: Protected
+  })
+  const schema = Schema.Union([Selected, Alternative])
+  const input = { tag: "selected" as const, value: protectedValue() }
+  const retained = await Effect.runPromise(encodeJobPayload(Selected, input))
+
+  for (const exit of [
+    await Effect.runPromiseExit(encodeJobPayload(schema, input)),
+    await Effect.runPromiseExit(decodeJobPayload(schema, retained))
+  ]) {
+    assert.equal(exit._tag, "Failure")
+    assert.equal(exit.cause.reasons.length, 1)
+    const reason = exit.cause.reasons[0]!
+    assert(Cause.isDieReason(reason))
+    assert.equal(reason.defect, defect)
+  }
+})
+
+it("keeps a root-checked protection marker when a child changes representation", async () => {
+  const checked = JobPayload.protected(
+    Schema.Struct({
+      ciphertext: Schema.String,
+      fingerprint: Schema.FiniteFromString
+    }).check(
+      Schema.makeFilter(
+        (value: { readonly fingerprint: number }) => value.fingerprint > 0
+      )
+    )
+  )
+  const retained = artifact(
+    '{"ciphertext":"sealed","fingerprint":"1.5"}',
+    '{"data":null,"protected":{"":"1.5"}}'
+  )
+  const input = { ciphertext: "sealed", fingerprint: 1.5 }
+  assert.deepEqual(await Effect.runPromise(encodeJobPayload(checked, input)), retained)
+  assert.deepEqual(await Effect.runPromise(decodeJobPayload(checked, retained)), input)
+  await failure(
+    decodeJobPayload(checked, artifact('{"ciphertext":"sealed","fingerprint":"1.5"}')),
+    "projection-mismatch"
+  )
+  await failure(
+    encodeJobPayload(checked, { ...input, fingerprint: -1 }),
+    "invalid-schema"
+  )
 })
 
 it("preserves ordered protection for identity unions checked at the union or member", async () => {

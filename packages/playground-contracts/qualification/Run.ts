@@ -2,11 +2,12 @@
 import assert from "node:assert/strict"
 import { fileURLToPath } from "node:url"
 import { createHash } from "node:crypto"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import {
   cpSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   writeFileSync
@@ -19,23 +20,21 @@ const evidence = join(root, ".toolchain/playground")
 mkdirSync(evidence, { recursive: true })
 const work = mkdtempSync(join(evidence, "packed-"))
 const run = (name: string, command: string, args: string[], cwd = root): string => {
-  try {
-    const output = execFileSync(command, args, {
-      cwd,
-      timeout: 600_000,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"]
-    })
-    writeFileSync(join(work, `${name}.log`), output)
-    return output
-  } catch (error) {
-    const failure = error as { readonly stdout?: string; readonly stderr?: string }
-    writeFileSync(
-      join(work, `${name}.log`),
-      `${failure.stdout ?? ""}\n${failure.stderr ?? ""}`
+  const result = spawnSync(command, args, {
+    cwd,
+    timeout: 600_000,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"]
+  })
+  const log = join(work, `${name}.log`)
+  writeFileSync(log, `${result.stdout ?? ""}${result.stderr ? `\n${result.stderr}` : ""}`)
+  if (result.error || result.status !== 0) {
+    throw new Error(
+      `${name}: ${command} failed (${result.signal ?? result.status ?? "spawn error"}); see ${log}`,
+      { cause: result.error }
     )
-    throw error
   }
+  return result.stdout
 }
 const exportTarget = (subpath: string, entry: unknown): string => {
   assert(subpath === "." || /^\.\/[A-Za-z][A-Za-z0-9]*$/.test(subpath))
@@ -112,6 +111,7 @@ const archive =
     ? join(work, "artifact", `effect-jobs-${manifest.version}.tgz`)
     : realpathSync(resolve(root, suppliedArchive))
 const entries = run("inventory", "tar", ["-tzf", archive]).trim().split("\n")
+assert.equal(new Set(entries).size, entries.length, "Duplicate archive paths")
 assert(
   entries.every((entry) =>
     /^package\/(dist\/|specs\/|docs\/observability(?:-checklist)?\.md$|package.json$|README.md$|CHANGELOG.md$|LICENSE$)/.test(
@@ -124,12 +124,31 @@ const packedManifest = JSON.parse(
   run("manifest", "tar", ["-xOf", archive, "package/package.json"])
 )
 assert.deepEqual(packedManifest, manifest)
-for (const entry of entries.filter(
+const packedOutput = entries.filter(
   (entry) => entry.startsWith("package/dist/") && !entry.endsWith("/")
-)) {
+)
+const expectedOutput = readdirSync(outputRoot, { recursive: true, withFileTypes: true })
+  .filter((entry) => !entry.isDirectory())
+  .map((entry) => {
+    assert(entry.isFile(), `Expected regular dist file: ${entry.name}`)
+    const path = relative(outputRoot, join(entry.parentPath, entry.name))
+    return `package/dist/${path.split(sep).join("/")}`
+  })
+const packedPaths = new Set(packedOutput)
+const expectedPaths = new Set(expectedOutput)
+assert.deepEqual(
+  {
+    missing: expectedOutput.filter((path) => !packedPaths.has(path)).sort(),
+    unexpected: packedOutput.filter((path) => !expectedPaths.has(path)).sort()
+  },
+  { missing: [], unexpected: [] },
+  "Archive dist inventory differs from the built library"
+)
+for (const entry of packedOutput) {
   assert.deepEqual(
     execFileSync("tar", ["-xOf", archive, entry], { timeout: 60_000 }),
-    readFileSync(join(root, entry.slice(8)))
+    readFileSync(join(root, entry.slice(8))),
+    `Archive bytes differ for ${entry}`
   )
 }
 const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-playground-"))
@@ -229,6 +248,9 @@ const inputPaths = run("input-paths", "git", [
   "package.json",
   "bun.lock",
   "tsconfig.playground.json",
+  "tsconfig.build.json",
+  "tsconfig.json",
+  "scripts/pack-release.mjs",
   "docs/playground-foundation.md"
 ])
   .split("\0")
@@ -245,6 +267,7 @@ const receipt = {
     ])
   ),
   archiveSha256: createHash("sha256").update(readFileSync(archive)).digest("hex"),
+  distFilesCompared: packedOutput.length,
   libraryVersion: manifest.version,
   tools: {
     node: process.version,
@@ -254,7 +277,7 @@ const receipt = {
     "manifest export targets, containment and negative controls",
     "root file dependency matches dist",
     "contracts workspace link",
-    "pack inventory and byte equality",
+    "complete dist inventory and byte equality",
     "independent strict packed contracts compile",
     "Node and Bun codec/mock smoke",
     "browser bundle without jobs peers"

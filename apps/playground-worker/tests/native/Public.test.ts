@@ -46,10 +46,16 @@ api.test(
       "/jobs",
       "/jobs/foreign",
       "/jobs.html",
+      "/jobs.html?fixture=1",
+      "/%6aobs.html",
+      "//jobs.html",
       "/api",
+      "/api?fixture=1",
       "/api.html",
+      "/api.html?fixture=1",
       "/demo.html",
       "/demo/foreign",
+      "/demo/foreign?fixture=1",
       "/api/sandbox/issue",
       "/api/jobs",
       "/api/changes",
@@ -57,6 +63,8 @@ api.test(
     ]) {
       const response = yield* Effect.promise(() =>
         fetch(base + path, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(5000),
           headers: {
             "X-Local-Private": "true",
             LOCAL_PRIVATE: "true",
@@ -66,6 +74,7 @@ api.test(
         })
       )
       expect(response.status).toBe(404)
+      yield* Effect.promise(() => response.body?.cancel() ?? Promise.resolve())
     }
     const forbiddenWrite = yield* Effect.promise(() =>
       fetch(base + "/api/demo/jobs", { method: "POST", headers: { Origin: base } })

@@ -3,6 +3,7 @@
 import { Data, Effect, Schema, type Duration } from "effect"
 import type { ChildDefinitions, FlowDefinition, InstalledHandlers } from "../JobFlow.js"
 import { PositiveMillis } from "../JobPolicy.js"
+import { observe } from "../JobTelemetry.js"
 import type { Options as WorkerOptions } from "../JobWorker.js"
 import { flowDdl, rootTransaction } from "../internal/do-sqlite/Flow.js"
 import {
@@ -61,7 +62,7 @@ const enqueueFor =
     tx: NativeTx
   ) =>
   (input: RootInput<S["Type"]>) =>
-    insertPreparing(tx, prepareRoot(flow, input))
+    insertPreparing(tx, prepareRoot(flow, input)).pipe(observe("enqueue", "provisional"))
 
 /** Check the layout and compose an inert flow runtime. `withTransaction` opens
  * one native transaction and resolves only after the storage sync barrier.

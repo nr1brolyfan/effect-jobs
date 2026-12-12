@@ -64,13 +64,27 @@ export const makeOperators = (
   payloads: string,
   operationResponseBudgetMillis: number,
   flow?: FlowRelations
+): JobOperatorsService<PostgreSqlError> =>
+  makeOperatorsWithQuery(
+    adapter.ambient ??
+      Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" })),
+    jobs,
+    payloads,
+    operationResponseBudgetMillis,
+    flow
+  )
+
+/** Reuse the operator protocol with the bridge's validated, invocation-bound query. */
+export const makeOperatorsWithQuery = (
+  activeQuery: Effect.Effect<TransactionQuery, PostgreSqlError>,
+  jobs: string,
+  payloads: string,
+  operationResponseBudgetMillis: number,
+  flow?: FlowRelations
 ): JobOperatorsService<PostgreSqlError> => {
   if (!Schema.is(EpochMillis)(operationResponseBudgetMillis)) {
     throw new PostgreSqlConfigurationError({ field: "operationResponseBudgetMillis" })
   }
-  const ambient =
-    adapter.ambient ??
-    Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" }))
   const lock = (
     query: TransactionQuery,
     expected: JobOperatorExpected,
@@ -113,7 +127,7 @@ export const makeOperators = (
     })
   const transition = (action: "retryNow" | "cancel") =>
     Effect.fn(`JobOperators.${action}`)(function* (input: JobOperatorExpected) {
-      const query = yield* ambient
+      const query = yield* activeQuery
       const expected = yield* Schema.decodeEffect(
         JobOperatorExpected,
         strict
@@ -162,7 +176,7 @@ export const makeOperators = (
   ) =>
     Effect.gen(function* () {
       // Establish authority before any payload preparation or codec service access.
-      const query = yield* ambient
+      const query = yield* activeQuery
       const request = yield* Schema.decodeUnknownEffect(
         corrected
           ? Schema.Struct({ ...JobRedriveRequest.fields, payload: Schema.Unknown })

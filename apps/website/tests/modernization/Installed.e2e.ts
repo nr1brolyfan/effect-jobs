@@ -1,11 +1,13 @@
 import assert from "node:assert/strict"
 import { test } from "vitest"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
 import { resolve } from "node:path"
 import { runQualification } from "./Runner.js"
 
 test("fresh packed Bun graph preserves exact-six foreign strict FAIL and independently qualifies own callers", async () => {
-  const directory = await mkdtemp(resolve(".multica/packed-contract-"))
+  const evidence = resolve(".multica")
+  await mkdir(evidence, { recursive: true })
+  const directory = await mkdtemp(resolve(evidence, "packed-contract-"))
   try {
     const receiptPath = resolve(directory, "receipt.json")
     const result = await runQualification(

@@ -1,10 +1,9 @@
 import assert from "node:assert/strict"
-import { createServer } from "node:http"
-import { readFile, mkdir, writeFile } from "node:fs/promises"
+import { copyFile, readFile, mkdir, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { execFileSync } from "node:child_process"
-import type { Browser, Locator } from "@playwright/test"
+import type { Locator } from "@playwright/test"
 import type {} from "./BrowserEntry.js"
 import { createHash } from "node:crypto"
 
@@ -16,32 +15,44 @@ const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(".multica/ui-browser")
 await mkdir(output, { recursive: true })
-const { buildFixture } = (await import(
-  new URL("../../../playground/tests/fixtures/BuildFixture.ts", import.meta.url).href
-)) as typeof import("../../../playground/tests/fixtures/BuildFixture.js")
-const fixture = await buildFixture(
-  resolve("apps/playground/tests/fixtures/FixtureEntry.ts"),
-  resolve(output, "fixture")
-)
-const live = await buildFixture(
-  resolve("apps/website/tests/ui/BrowserEntry.ts"),
-  resolve(output, "browser")
-)
-await writeFile(resolve(output, "FixtureEntry.js"), fixture.script)
-await writeFile(resolve(output, "BrowserEntry.js"), live.script)
-await writeFile(resolve(output, "Jobs.css"), Buffer.concat([fixture.css, live.css]))
+await rm(resolve(output, "receipt.json"), { force: true })
+const fixtures = process.env.DASHBOARD_FIXTURES_DIRECTORY
+if (fixtures === undefined) {
+  const { buildFixture } = (await import(
+    new URL("../../../playground/tests/fixtures/BuildFixture.ts", import.meta.url).href
+  )) as typeof import("../../../playground/tests/fixtures/BuildFixture.js")
+  const fixture = await buildFixture(
+    resolve("apps/playground/tests/fixtures/FixtureEntry.ts"),
+    resolve(output, "fixture")
+  )
+  const live = await buildFixture(
+    resolve("apps/website/tests/ui/BrowserEntry.ts"),
+    resolve(output, "browser")
+  )
+  await writeFile(resolve(output, "FixtureEntry.js"), fixture.script)
+  await writeFile(resolve(output, "BrowserEntry.js"), live.script)
+  await writeFile(resolve(output, "Jobs.css"), Buffer.concat([fixture.css, live.css]))
+} else {
+  for (const file of ["FixtureEntry.js", "BrowserEntry.js", "Jobs.css"]) {
+    await copyFile(resolve(fixtures, file), resolve(output, file))
+  }
+}
 const css = await readFile(resolve(output, "Jobs.css"))
 const html = await readFile("apps/playground/tests/fixtures/Fixture.html", "utf8")
 const { guideAssets } = (await import(
   new URL("../modernization/Guide.ts", import.meta.url).href
 )) as typeof import("../modernization/Guide.js")
+const { serve } = (await import(
+  new URL("../modernization/FixtureServer.ts", import.meta.url).href
+)) as typeof import("../modernization/FixtureServer.js")
 const canonicalAssets = guideAssets()
 const scripts: Record<string, Buffer> = {
   "/FixtureEntry.js": await readFile(resolve(output, "FixtureEntry.js")),
   "/BrowserEntry.js": await readFile(resolve(output, "BrowserEntry.js"))
 }
 const axeScript = await readFile(require.resolve("axe-core/axe.min.js"))
-const server = createServer((req, res) => {
+await using scope = new AsyncDisposableStack()
+const server = await serve(async (req, res) => {
   const path = new URL(req.url ?? "/", "http://localhost").pathname
   if (path === "/axe.js") {
     res.setHeader("content-type", "text/javascript")
@@ -62,10 +73,7 @@ const server = createServer((req, res) => {
       new Request(new URL(req.url ?? "/", "http://localhost"))
     )
     res.writeHead(asset.status, Object.fromEntries(asset.headers))
-    asset
-      .arrayBuffer()
-      .then((bytes) => res.end(Buffer.from(bytes)))
-      .catch((error) => res.destroy(error))
+    res.end(Buffer.from(await asset.arrayBuffer()))
   } else if (["/jobs", "/demo", "/commands", "/fixture", "/poll"].includes(path)) {
     res.setHeader("content-type", "text/html")
     res.end(
@@ -78,24 +86,20 @@ const server = createServer((req, res) => {
     res.end()
   }
 })
-await new Promise<void>((resolveListening) =>
-  server.listen(0, "127.0.0.1", resolveListening)
-)
-const address = server.address()
-assert(address && typeof address === "object")
-const url = `http://127.0.0.1:${address.port}`
-let browser: Browser | undefined
+scope.defer(server.close)
+const url = server.origin
 const checks: string[] = []
 const errors: string[] = []
 const accessibilityFailures: unknown[] = []
 const focusableChartNodes: unknown[] = []
-try {
-  browser = await chromium.launch({
+{
+  const browser = await chromium.launch({
     headless: true,
     ...(process.env.UI_CHROMIUM_PATH === undefined
       ? {}
       : { executablePath: process.env.UI_CHROMIUM_PATH })
   })
+  scope.defer(() => browser.close())
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   const page = await context.newPage()
   page.on("pageerror", (error) => {
@@ -135,8 +139,15 @@ try {
       }))
     )
     accessibilityFailures.push(...violations)
+  }
+  const checkChart = async () => {
+    const chart = page.getByRole("region", {
+      name: "Job distribution",
+      includeHidden: true
+    })
+    await expect(chart.locator("svg.recharts-surface")).toHaveCount(1)
     focusableChartNodes.push(
-      ...(await page
+      ...(await chart
         .locator('[aria-hidden="true"] [tabindex="0"]')
         .evaluateAll((nodes) => nodes.map((node) => node.outerHTML)))
     )
@@ -274,6 +285,7 @@ try {
     "stale-data retention, online reconnect and keyboard activation/focus stability"
   )
   await accessibility()
+  await checkChart()
   await page.screenshot({ path: resolve(output, "desktop.png"), fullPage: true })
 
   await page.setViewportSize({ width: 390, height: 844 })
@@ -293,11 +305,9 @@ try {
     true
   )
   await accessibility()
+  await checkChart()
   await page.screenshot({ path: resolve(output, "mobile.png"), fullPage: true })
   checks.push("390px viewport without horizontal overflow, keyboard detail navigation")
-  checks.push(
-    `axe-core WCAG 2 A/AA and 2.1 AA: ${accessibilityFailures.length} violations across desktop/mobile audits`
-  )
   await page.evaluate(() => window.jobsBrowserTest.generation())
   await read()
   await text(page.locator("main"), "generation 2")
@@ -352,9 +362,13 @@ try {
   )
   await page.goto(`${url}/jobs?poll=1`)
   await text(status(), "connected")
-  await page.waitForFunction(() => window.jobsBrowserTest.requests().length >= 2, null, {
-    timeout: 8_000
-  })
+  const initialReads = await page.evaluate(() => window.jobsBrowserTest.requests().length)
+  assert(initialReads > 0)
+  await page.waitForFunction(
+    (initial) => window.jobsBrowserTest.requests().length > initial,
+    initialReads,
+    { timeout: 8_000 }
+  )
   await page.evaluate(() => window.jobsBrowserTest.dispose())
   assert.equal(await page.locator("main").innerText(), "")
   const disposed = await page.evaluate(() => ({
@@ -377,7 +391,7 @@ try {
     disposed
   )
   checks.push(
-    "StrictMode mount refreshes; disposal stops reads, writes and events beyond the next poll"
+    "disposal stops counted reads, descriptions and writes beyond the next poll and after browser events"
   )
   checks.push("real five-second visible-page reconciliation and cleanup")
   await page.goto(`${url}/jobs?fixture=1`)
@@ -389,7 +403,6 @@ try {
     await page.getByRole("button", { name: "Run scenario", exact: true }).isDisabled(),
     true
   )
-  assert.deepEqual(errors, [])
   checks.push("standalone development fixture entry loads without browser errors")
   await page.goto(`${url}/docs/jobs`)
   await page.waitForURL("**/docs/playground")
@@ -421,6 +434,9 @@ try {
     .toBeGreaterThan(scrollBefore)
   checks.push("official guide scroller readiness, real Tab focus and Arrow scrolling")
   await accessibility()
+  checks.push(
+    `axe-core WCAG 2 A/AA and 2.1 AA: ${accessibilityFailures.length} violations across desktop, mobile and guide audits`
+  )
   await page.locator('main a[href="#commands-and-receipts"]').first().click()
   assert.equal(new URL(page.url()).hash, "#commands-and-receipts")
   assert.equal(await page.locator('main a[href="/demo"]').count(), 0)
@@ -438,17 +454,34 @@ try {
       ...scripts,
       "/Jobs.css": css,
       "/Fixture.html": Buffer.from(html),
+      "/axe.js": axeScript,
       "/docs/jobs": Buffer.from(
         await canonicalAssets(new Request("http://localhost/docs/jobs")).arrayBuffer()
+      ),
+      "/docs/playground": Buffer.from(
+        await canonicalAssets(
+          new Request("http://localhost/docs/playground")
+        ).arrayBuffer()
       )
     }).map(([path, bytes]) => [path, createHash("sha256").update(bytes).digest("hex")])
   )
   const receipt = {
-    result: accessibilityFailures.length ? "FAIL" : "PASS",
+    result:
+      accessibilityFailures.length || focusableChartNodes.length || errors.length
+        ? "FAIL"
+        : "PASS",
     accessibilityFailures,
+    errors,
     focusableChartNodes,
     head: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
-    tree: execFileSync("git", ["write-tree"], { encoding: "utf8" }).trim(),
+    headTree: execFileSync("git", ["rev-parse", "HEAD^{tree}"], {
+      encoding: "utf8"
+    }).trim(),
+    trackedDiffSha256: createHash("sha256")
+      .update(
+        execFileSync("git", ["diff", "--binary", "HEAD"], { maxBuffer: 8 * 1024 * 1024 })
+      )
+      .digest("hex"),
     source: "local Chromium / UI fixtures only",
     browser: browser.version(),
     playwright: require("@playwright/test/package.json").version,
@@ -456,17 +489,13 @@ try {
     checks,
     hashes
   }
+  await scope.disposeAsync()
   await writeFile(
     resolve(output, "receipt.json"),
     JSON.stringify(receipt, null, 2) + "\n"
   )
   console.log(JSON.stringify(receipt, null, 2))
+  assert.deepEqual(errors, [])
   assert.deepEqual(accessibilityFailures, [])
-} finally {
-  if (browser !== undefined) {
-    await browser.close()
-  }
-  await new Promise<void>((resolveClosed, reject) =>
-    server.close((error) => (error ? reject(error) : resolveClosed()))
-  )
+  assert.deepEqual(focusableChartNodes, [])
 }

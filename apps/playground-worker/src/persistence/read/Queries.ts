@@ -122,6 +122,24 @@ export const make = (mapping: Mapping) => {
     FROM ${audit} a WHERE a.sandbox_id=$1 AND a.generation=$2 AND a.root_job_id=coalesce(
       (SELECT root_job_id FROM ${members} WHERE sandbox_id=$1 AND generation=$2 AND job_id=$3),$3)
   )`
+  // JSON can expand each control character to six bytes before the signed
+  // cursor's base64url encoding. Escape only keys over budget, with at most
+  // three UTF-8 bytes per request-ID UTF-16 unit. The 1024-character token
+  // allows 735 JSON bytes after accounting for the signature and base64url,
+  // leaving room for the cursor envelope and native sandbox/job IDs.
+  // The '~' prefix is disjoint from legacy timestamp-prefixed keys. Compare
+  // the decoded key under the original collation, including for old cursors.
+  const historyKey = `CASE WHEN octet_length(to_json(id)::text)>420 THEN
+    '~'||(SELECT string_agg(CASE WHEN ascii(ch)<32 OR ch IN ('%','"',chr(92))
+      THEN '%'||lpad(to_hex(ascii(ch)),2,'0') ELSE ch END,'' ORDER BY n)
+      FROM regexp_split_to_table(id,'') WITH ORDINALITY AS chars(ch,n))
+    ELSE id END`
+  const historyBoundary = `CASE WHEN left($4::text,1)='~' THEN
+    (SELECT convert_from(string_agg(CASE WHEN left(token[1],1)='%'
+      THEN decode(substr(token[1],2),'hex') ELSE convert_to(token[1],'UTF8') END,
+      ''::bytea ORDER BY n),'UTF8')
+      FROM regexp_matches(substr($4::text,2),'%[0-9a-f]{2}|[^%]','g') WITH ORDINALITY AS parts(token,n))
+    ELSE $4::text END`
   return {
     list: (ref: SandboxRef, request: ListJobs, after: string | null): Query => ({
       text: `${authority}${roots}${totals}, page AS (
@@ -178,7 +196,7 @@ export const make = (mapping: Mapping) => {
         (SELECT payload FROM ${payloads} WHERE job_id=$3 AND EXISTS(SELECT 1 FROM retained WHERE id=$3)) AS payload,
         (SELECT projection FROM ${payloads} WHERE job_id=$3 AND EXISTS(SELECT 1 FROM retained WHERE id=$3)) AS projection,
         coalesce((SELECT jsonb_agg(item ORDER BY id COLLATE "C") FROM related_page),'[]'::jsonb) AS related,
-        coalesce((SELECT jsonb_agg(jsonb_build_object('key',id,'item',item) ORDER BY id COLLATE "C") FROM history_page),'[]'::jsonb) AS history`,
+        coalesce((SELECT jsonb_agg(jsonb_build_object('key',${historyKey},'item',item) ORDER BY id COLLATE "C") FROM history_page),'[]'::jsonb) AS history`,
       values: [...refValues(ref), request.jobId]
     }),
     related: (
@@ -195,8 +213,9 @@ export const make = (mapping: Mapping) => {
       request: JobDetailRequest & { readonly limit: number },
       after: string | null
     ): Query => ({
-      text: `${authority}${roots}${facts}, page AS (SELECT * FROM facts WHERE ($4::text IS NULL OR id COLLATE "C">$4 COLLATE "C") ORDER BY id COLLATE "C" LIMIT $5)
-      SELECT (SELECT code FROM status) AS status,EXISTS(SELECT 1 FROM retained WHERE id=$3) AS found,coalesce(jsonb_agg(jsonb_build_object('key',id,'item',item) ORDER BY id COLLATE "C"),'[]'::jsonb) AS items FROM page`,
+      text: `${authority}${roots}${facts}, boundary AS (SELECT ${historyBoundary} AS after),
+      page AS (SELECT facts.* FROM facts CROSS JOIN boundary WHERE (after IS NULL OR id COLLATE "C">after COLLATE "C") ORDER BY id COLLATE "C" LIMIT $5)
+      SELECT (SELECT code FROM status) AS status,EXISTS(SELECT 1 FROM retained WHERE id=$3) AS found,coalesce(jsonb_agg(jsonb_build_object('key',${historyKey},'item',item) ORDER BY id COLLATE "C"),'[]'::jsonb) AS items FROM page`,
       values: [...refValues(ref), request.jobId, after, request.limit + 1]
     })
   }

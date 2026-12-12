@@ -128,6 +128,7 @@ export const Reason = Schema.String.pipe(
         value.length <= 512 &&
         value.trim().length > 0 &&
         !value.includes("\0") &&
+        scalars(value) &&
         new TextEncoder().encode(value).length <= 1024
     )
   )

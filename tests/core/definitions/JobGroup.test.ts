@@ -1,8 +1,10 @@
-import { Context, Effect, Layer, Schema, Scope } from "effect"
+import { Cause, Context, Effect, Exit, Layer, Option, Schema, Scope } from "effect"
+import type { Tracer } from "effect"
 import { describe, expect, it, vi } from "vitest"
 import * as Group from "../../../src/JobGroup.js"
 import * as Codec from "../../../src/JobPayloadCodec.js"
 import type { HandlerContext } from "../../../src/JobContract.js"
+import { JobFailures } from "../../../src/JobFailure.js"
 import { JobId } from "../../../src/JobId.js"
 
 const receipt = {
@@ -67,6 +69,27 @@ describe("contract-first groups", () => {
     expect(group.definitions.receipt.payload).toBe(receipt.payload)
   })
 
+  it("snapshots prototype and non-enumerable definition fields", () => {
+    class Definition {
+      version = 1
+      readonly note = "retained"
+      get name() {
+        return receipt.name
+      }
+      get payload() {
+        return receipt.payload
+      }
+    }
+    const definition = new Definition()
+    Object.defineProperty(definition, "version", { enumerable: false })
+    const group = Effect.runSync(Group.make("structural", { receipt: definition }))
+    definition.version = 2
+    expect(group.definitions.receipt).toEqual({ ...receipt, note: "retained" })
+    expect(group.definitions.receipt.payload).toBe(receipt.payload)
+    expect(Object.isFrozen(group.definitions.receipt)).toBe(true)
+    expect(Object.isFrozen(definition)).toBe(false)
+  })
+
   it("captures handler dependencies and decodes before invocation", async () => {
     class Mailer extends Context.Service<Mailer, { readonly prefix: string }>()(
       "tests/JobGroup/Mailer"
@@ -88,13 +111,50 @@ describe("contract-first groups", () => {
         const encoded = yield* Codec.encodeJobPayload(receipt.payload, {
           invoiceId: "one"
         })
-        yield* installed.receipt(encoded, metadata)
+        yield* installed
+          .receipt(encoded, metadata)
+          .pipe(Effect.provideService(Mailer, { prefix: "invocation:" }))
         yield* installed
           .receipt({ ...encoded, payloadBytes: new Uint8Array([0]) }, metadata)
           .pipe(Effect.flip)
       }).pipe(Effect.provide(handlers))
     )
     expect(received).toEqual(["invoice:one"])
+  })
+
+  it("uses a root span without an invocation parent and keeps mixed failures out of its Exit", async () => {
+    const group = Effect.runSync(Group.make("root-span", { receipt }))
+    const failure = JobFailures.OutcomeUnknown()
+    const defect = "synthetic private canary"
+    const cause = Cause.combine(Cause.fail(failure), Cause.die(defect))
+    let span: Tracer.Span | undefined
+    const handlers = Group.handlers(group, (h) =>
+      h.handle("receipt", () =>
+        Effect.gen(function* () {
+          span = yield* Effect.currentSpan.pipe(Effect.orDie)
+          return yield* Effect.failCause(cause)
+        })
+      )
+    ).pipe(Layer.withSpan("installation"))
+    const exit = await Effect.runPromise(
+      Effect.gen(function* () {
+        const installed = yield* group.handlers
+        const encoded = yield* Codec.encodeJobPayload(receipt.payload, {
+          invoiceId: "one"
+        })
+        return yield* installed.receipt(encoded, metadata).pipe(Effect.exit)
+      }).pipe(Effect.provide(handlers))
+    )
+    if (!Exit.isFailure(exit)) {
+      throw new Error("expected invocation failure")
+    }
+    const [fail, die] = exit.cause.reasons
+    expect(exit.cause.reasons).toHaveLength(2)
+    expect(fail && Cause.isFailReason(fail) && fail.error).toBe(failure)
+    expect(die && Cause.isDieReason(die) && die.defect).toBe(defect)
+    expect(span?.name).toBe("effect-jobs.invoke")
+    expect(span?.parent).toEqual(Option.none())
+    expect(span?.status).toMatchObject({ _tag: "Ended", exit: Exit.void })
   })
 
   it("does not share Context keys between separately constructed identical groups", async () => {

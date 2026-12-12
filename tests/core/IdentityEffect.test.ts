@@ -1,10 +1,11 @@
-import { Effect, Result, Schema } from "effect"
+import { Effect, Layer, Result, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Job from "../../src/Job.js"
 import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
 import { validateOperationId } from "../../src/JobIdentity.js"
 import { JobEnqueue } from "../../src/JobEnqueue.js"
+import * as Testing from "../../src/Testing.js"
 import {
   enqueueReport,
   ReportDefinitionsLayer
@@ -107,24 +108,45 @@ describe("lazy typed identity", () => {
     ).toMatchObject({ _tag: "InvalidJobInput", field: "producer" })
   })
 
-  it("the actual report caller returns typed InvalidOperationId before persistence for an empty ID", () => {
-    const pending = enqueueReport("", { reportId: "r", rows: [] })
-    expect(Effect.isEffect(pending)).toBe(true)
-    // The authority-owning service evaluates preparation before encoding or SQL.
-    expect(
-      Effect.runSync(
-        Effect.flip(pending).pipe(
-          Effect.provideService(
-            JobEnqueue,
-            JobEnqueue.of({
-              enqueue: (prepared) =>
-                Effect.flatMap(prepared, () => Effect.die("unexpected persistence call")),
-              enqueueStandalone: () => Effect.die("unexpected backend call")
-            })
-          ),
-          Effect.provide(ReportDefinitionsLayer)
+  it("the report caller validates the operation ID before payload encoding in a joined test scope", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const invalidPayload = { reportId: "INVALID", rows: [] }
+        const pending = enqueueReport("", invalidPayload)
+        const unjoined = yield* Effect.flip(pending)
+        expect(unjoined).toMatchObject({
+          _tag: "JobPersistenceError",
+          reason: "transaction-required",
+          commitKnowledge: "NotCommitted"
+        })
+        const invalidId = yield* Effect.flip(pending.pipe(Testing.withJoinedEnqueue))
+        expect(invalidId).toMatchObject({
+          _tag: "InvalidOperationId",
+          rule: "utf8-length",
+          byteLength: 0
+        })
+        const invalidReport = yield* Effect.flip(
+          enqueueReport("request-1", invalidPayload).pipe(Testing.withJoinedEnqueue)
         )
-      )
-    ).toMatchObject({ _tag: "InvalidOperationId", rule: "utf8-length" })
+        expect(invalidReport).toMatchObject({ _tag: "JobPayloadCodecError" })
+        expect(yield* Testing.enqueued).toEqual([])
+
+        const accepted = yield* enqueueReport("request-1", {
+          reportId: "r",
+          rows: []
+        }).pipe(Testing.withJoinedEnqueue)
+        expect(yield* Testing.enqueued).toMatchObject([
+          {
+            jobId: accepted.jobId,
+            mode: "joined",
+            producer: {
+              operation: "report.request",
+              operationId: "request-1",
+              slot: "generate"
+            }
+          }
+        ])
+      }).pipe(Effect.provide(Layer.merge(ReportDefinitionsLayer, Testing.layer)))
+    )
   })
 })

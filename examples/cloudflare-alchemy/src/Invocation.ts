@@ -21,6 +21,8 @@ import {
 } from "./Domain.js"
 import type { IssueRequest } from "./Domain.js"
 
+export type CommitKnowledge = "unconfirmed" | "acknowledged"
+
 export interface Settings<R = never> {
   readonly databaseUrl:
     | Redacted.Redacted<string>
@@ -77,6 +79,7 @@ export const openInvocation = <R = never>(settings: Settings<R>) =>
                   try: (signal) =>
                     fetch(settings.providerUrl, {
                       method: "POST",
+                      redirect: "manual",
                       signal: AbortSignal.any([signal, controller.signal]),
                       headers: {
                         "content-type": "application/json",
@@ -123,34 +126,47 @@ export const openInvocation = <R = never>(settings: Settings<R>) =>
       )
     )
     return {
-      issue: (tenantId: string, request: IssueRequest) =>
-        client.withTransaction(
-          Effect.gen(function* () {
-            yield* lookup(tenantId, request.invoiceId)
-            // Application-owned, globally unambiguous ID across tenants. Stable on retries.
-            const operationId = `${tenantId}/${request.requestId}`
-            yield* client`INSERT INTO alchemy_example.receipts (operation_id, tenant_id, invoice_id)
+      issue: (
+        tenantId: string,
+        request: IssueRequest,
+        reportCommit?: (knowledge: CommitKnowledge) => void
+      ) =>
+        client
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* lookup(tenantId, request.invoiceId)
+              // Application-owned, globally unambiguous ID across tenants. Stable on retries.
+              const operationId = `${tenantId}/${request.requestId}`
+              yield* client`INSERT INTO alchemy_example.receipts (operation_id, tenant_id, invoice_id)
         VALUES (${operationId}, ${tenantId}, ${request.invoiceId}) ON CONFLICT DO NOTHING`
-            const receipts = yield* client<{ invoice_id: string; job_id: string | null }>`
+              const receipts = yield* client<{
+                invoice_id: string
+                job_id: string | null
+              }>`
         SELECT invoice_id, job_id FROM alchemy_example.receipts
         WHERE operation_id = ${operationId} AND tenant_id = ${tenantId} FOR UPDATE`
-            const receipt = receipts[0]
-            if (!receipt || receipt.invoice_id !== request.invoiceId) {
-              return yield* new AdmissionRejected()
-            }
-            if (receipt.job_id !== null) {
-              return { jobId: receipt.job_id }
-            }
-            yield* client`UPDATE alchemy_example.invoices SET issued = true WHERE tenant_id = ${tenantId} AND invoice_id = ${request.invoiceId}`
-            const produced = yield* declarations.IssueInvoice.enqueue({
-              operationId,
-              slot: "deliver",
-              payload: { tenantId, invoiceId: request.invoiceId }
-            })
-            yield* client`UPDATE alchemy_example.receipts SET job_id = ${produced.jobId} WHERE operation_id = ${operationId}`
-            return { jobId: produced.jobId }
-          }).pipe(Effect.provideService(JobEnqueue, jobs.producer))
-        ),
+              const receipt = receipts[0]
+              if (!receipt || receipt.invoice_id !== request.invoiceId) {
+                return yield* new AdmissionRejected()
+              }
+              if (receipt.job_id !== null) {
+                return { jobId: receipt.job_id }
+              }
+              yield* client`UPDATE alchemy_example.invoices SET issued = true WHERE tenant_id = ${tenantId} AND invoice_id = ${request.invoiceId}`
+              const produced = yield* declarations.IssueInvoice.enqueue({
+                operationId,
+                slot: "deliver",
+                payload: { tenantId, invoiceId: request.invoiceId }
+              })
+              yield* client`UPDATE alchemy_example.receipts SET job_id = ${produced.jobId} WHERE operation_id = ${operationId}`
+              return { jobId: produced.jobId }
+            }).pipe(
+              // Staging succeeded; the native transaction still owns COMMIT.
+              Effect.tap(() => Effect.sync(() => reportCommit?.("unconfirmed"))),
+              Effect.provideService(JobEnqueue, jobs.producer)
+            )
+          )
+          .pipe(Effect.tap(() => Effect.sync(() => reportCommit?.("acknowledged")))),
       drain: Worker.drain(BillingQueue, { maxJobs: 4, recoveryLimit: 4 }).pipe(
         Effect.provide(WorkerLayer)
       ),

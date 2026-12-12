@@ -2,7 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import type { Callback } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import { Cause, Effect, Exit } from "effect"
+import { Cause, Effect, Exit, References } from "effect"
 import { WakeAlarm, WakeUnavailable } from "./WakeCycle.js"
 
 // One callback ID owns the alarm. SQLite scheduling and PG commits are distinct;
@@ -49,11 +49,37 @@ export const make = <E>(
             }).pipe(Effect.exit)
           )
           if (Exit.isFailure(result)) {
-            // The native host logs failures. Preserve cancellation without exposing
-            // provider SQL, credentials or arbitrary internal Causes to that sink.
-            return yield* Cause.hasInterrupts(result.cause)
-              ? Effect.interrupt
-              : Effect.fail(new WakeUnavailable())
+            const cause = result.cause
+            // Keep each reason's channel, without exporting provider details
+            // or annotations to Alchemy's native failure boundary.
+            const failure = Effect.failCause(
+              Cause.fromReasons(
+                cause.reasons.map((reason) => {
+                  if (Cause.isFailReason(reason)) {
+                    return Cause.makeFailReason(new WakeUnavailable())
+                  }
+                  if (Cause.isDieReason(reason)) {
+                    return Cause.makeDieReason(new WakeUnavailable())
+                  }
+                  return Cause.makeInterruptReason(reason.fiberId)
+                })
+              )
+            )
+            // Alchemy skips logging causes containing interruption.
+            if (Cause.hasInterrupts(cause) && !Cause.hasInterruptsOnly(cause)) {
+              return yield* failure.pipe(
+                Effect.onError(() =>
+                  Effect.logWarning({
+                    event: "playground.wake.failed",
+                    outcome: "mixed-interruption"
+                  }).pipe(
+                    Effect.provideService(References.CurrentLogAnnotations, {}),
+                    Effect.provideService(References.CurrentLogSpans, [])
+                  )
+                )
+              )
+            }
+            return yield* failure
           }
         }),
       { retry: { delay: "1 second", maxAttempts: 8, parkedDelay: "1 hour" } }

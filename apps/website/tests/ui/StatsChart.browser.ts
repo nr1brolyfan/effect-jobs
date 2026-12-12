@@ -5,7 +5,11 @@ import { createRequire } from "node:module"
 import { resolve } from "node:path"
 // Finite browser regression over the real compiled UI fixture; HTTP/Playwright are test FFI.
 
-// First run the original Browser.mjs oracle, which builds these exact assets.
+declare global {
+  interface Window {
+    chartGeometry: Set<string>
+  }
+}
 const fixture = resolve(process.env.STATS_CHART_BROWSER_FIXTURE ?? ".")
 const require = createRequire(resolve(fixture, "apps/playground-worker/package.json"))
 const { chromium, expect } =
@@ -74,7 +78,10 @@ try {
     assert.equal(
       await chart
         .locator('[aria-hidden="true"] [tabindex]')
-        .evaluateAll((nodes) => nodes.filter((node) => node.tabIndex >= 0).length),
+        .evaluateAll(
+          (nodes) =>
+            nodes.filter((node) => Number(node.getAttribute("tabindex")) >= 0).length
+        ),
       0
     )
     await expect(
@@ -85,6 +92,7 @@ try {
     assert.match(await chart.innerText(), /13\s*Total jobs/)
     const box = await chart.locator("svg.recharts-surface").boundingBox()
     assert(box && box.width > 0 && box.width <= 220 && box.height > 0)
+    await expect(chart.locator("path.recharts-sector").first()).toBeVisible()
     const fills = await chart
       .locator("path.recharts-sector")
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("fill")))
@@ -123,23 +131,57 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 })
   await chart.scrollIntoViewIfNeeded()
   await expect(chart.locator("svg.recharts-surface")).toHaveAttribute("width", "220")
-  const box = await chart.locator("svg.recharts-surface").boundingBox()
-  // Hover within the ring rather than the transparent center of a sector's box.
-  assert(box)
-  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.2)
-  await expect(chart.locator(".recharts-tooltip-wrapper")).toBeVisible()
-  await expect(chart.locator(".recharts-tooltip-wrapper")).toContainText(/jobs · \d+%/)
+  await page.clock.install()
+  await page.addInitScript(() => {
+    // Start before React mounts; a final screenshot alone cannot detect
+    // Recharts' JavaScript entrance animation.
+    const frames = new Set<string>()
+    window.chartGeometry = frames
+    const sample = () => {
+      const sectors = [...document.querySelectorAll("path.recharts-sector")]
+      if (sectors.length > 0) {
+        frames.add(JSON.stringify(sectors.map((sector) => sector.getAttribute("d"))))
+      }
+      requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  })
   for (const reducedMotion of ["reduce", "no-preference"] as const) {
     await page.emulateMedia({ reducedMotion })
+    await page.reload()
+    assert.equal(
+      await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches),
+      reducedMotion === "reduce"
+    )
+    await expect(chart.locator("svg.recharts-surface")).toHaveAttribute("width", "220")
     await expect(chart.locator("g.recharts-pie")).toHaveAttribute("tabindex", "-1")
+    await page.waitForFunction(() => window.chartGeometry.size > 0)
+    await page.clock.runFor(2000)
+    assert.equal(
+      await page.evaluate(() => window.chartGeometry.size),
+      1,
+      `${reducedMotion}: pie geometry must be static from the first rendered sectors`
+    )
+    await chart.scrollIntoViewIfNeeded()
+    const box = await chart.locator("svg.recharts-surface").boundingBox()
+    assert(box)
+    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.2)
+    const tooltip = chart.locator(".recharts-tooltip-wrapper")
+    await expect(tooltip).toBeVisible()
+    await expect(tooltip).toContainText(/jobs · \d+%/)
+    await expect(tooltip).toHaveCSS("transition-duration", "0s")
   }
   assert.deepEqual(errors, [])
   console.log(
-    `PASS: Chromium ${browser.version()}; chart DOM, seven-state legend/total/palette, responsive SVG, bidirectional Tab exclusion, pointer tooltip and motion preferences`
+    `PASS: Chromium ${browser.version()}; chart DOM, seven-state legend/total/palette, responsive SVG, bidirectional Tab exclusion, pointer tooltip; static pie and tooltip under both motion preferences`
   )
 } finally {
-  await browser?.close()
-  await new Promise<void>((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
+  try {
+    await browser?.close()
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done()))
+    )
+  }
 }

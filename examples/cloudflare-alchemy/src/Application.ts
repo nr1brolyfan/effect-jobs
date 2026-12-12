@@ -2,14 +2,8 @@
 // The native HTTP/SQL APIs are intentionally pinned to Effect 4.1.0.
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Effect } from "effect"
-import { HttpServerRequest, HttpServerResponse } from "effect/http"
-import {
-  admitDevelopment,
-  AdmissionRejected,
-  decodeRequest,
-  OperationUnconfirmed
-} from "./Domain.js"
 import { openInvocation } from "./Invocation.js"
+import { handleIssue } from "./Issue.js"
 import { SharedConfig } from "./SharedConfig.js"
 import CoordinatorLayer, { BillingCoordinator } from "./Coordinator.js"
 import type { HttpEffect } from "alchemy/Http"
@@ -30,36 +24,13 @@ export default InvoiceApplication.make(
     const config = yield* SharedConfig
     return {
       // A real traffic path bootstraps the dormant DO before accepting production.
-      fetch: Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest
-        const tenantId = yield* admitDevelopment(request.headers.authorization ?? "")
-        const input = yield* request.json.pipe(Effect.flatMap(decodeRequest))
-        // The namespace is stable; obtain its RPC stub in this invocation.
-        const coordinator = coordinators.getByName("billing")
-        yield* coordinator
-          .prearm()
-          .pipe(Effect.mapError(() => new OperationUnconfirmed()))
-        const result = yield* Effect.scoped(
+      fetch: handleIssue(
+        () => coordinators.getByName("billing"),
+        (tenantId, input, reportCommit) =>
           Effect.gen(function* () {
             const invocation = yield* openInvocation(config)
-            return yield* invocation.issue(tenantId, input)
+            return yield* invocation.issue(tenantId, input, reportCommit)
           })
-        ).pipe(
-          Effect.mapError((error) =>
-            error instanceof AdmissionRejected ? error : new OperationUnconfirmed()
-          )
-        )
-        // Failure cannot undo PostgreSQL COMMIT. Prearmed repair remains durable.
-        yield* coordinator.wake().pipe(Effect.catch(() => Effect.void))
-        return HttpServerResponse.jsonUnsafe(result)
-      }).pipe(
-        Effect.catchTags({
-          AdmissionRejected: () =>
-            Effect.succeed(HttpServerResponse.empty({ status: 403 })),
-          OperationUnconfirmed: () =>
-            Effect.succeed(HttpServerResponse.empty({ status: 503 }))
-        }),
-        Effect.catch(() => Effect.succeed(HttpServerResponse.empty({ status: 400 })))
       )
     }
   }).pipe(Effect.provide(CoordinatorLayer))

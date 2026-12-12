@@ -1,6 +1,6 @@
 // Native SQL APIs are pinned to @effect/sql-pg 4.1.3.
 // @effect-diagnostics unstableApiUsage:off
-import { Config, Effect, Layer } from "effect"
+import { Cause, Config, Effect, Exit, Layer, Runtime } from "effect"
 import { NodeRuntime } from "@effect/platform-node"
 import * as PgClient from "@effect/sql-pg/PgClient"
 import { drainReports, pollReports } from "./PostgreSqlReports.js"
@@ -48,7 +48,15 @@ const program = Effect.gen(function* () {
   yield* drainReports(directory)
 }).pipe(Effect.provide(ApplicationLayer))
 
-NodeRuntime.runMain(program)
+NodeRuntime.runMain(program, {
+  disableErrorReporting: true,
+  teardown: (exit, onExit) => {
+    if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
+      console.error("Reports command failed.")
+    }
+    Runtime.defaultTeardown(exit, onExit)
+  }
+})
 // NodeRuntime owns signal handling and scoped client/polling shutdown.
 // SQL server deadlines bound healthy-server work, not every network failure.
 // Deployments must also bound native acquisition/control/release at their host.

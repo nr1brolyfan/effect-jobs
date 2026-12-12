@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Exit, Schema } from "effect"
+import { Cause, Context, Effect, Exit, Layer, Option, Schema, Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import * as JobApi from "../../../src/JobApi.js"
 import * as Schedule from "../../../src/JobSchedule.js"
@@ -135,7 +135,6 @@ describe("JobSchedule observations", () => {
     { ...request, limit: 501 },
     { ...request, limit: 1.5 },
     { ...request, queue: "BAD" },
-    { ...request, supportedCatalog: [] },
     { ...request, supportedCatalog: [{ ...catalog, queue: "another" }] },
     { ...request, supportedCatalog: Array.from({ length: 501 }, () => catalog) },
     { ...request, extra: true }
@@ -204,6 +203,96 @@ describe("JobSchedule observations", () => {
       ).toMatchObject({ _tag: "Failure", failure: { reason: "invalid-input" } })
     }
     expect(seen).toHaveLength(1)
+  })
+
+  it("uses the observation trace, even when the reader was installed under another span", async () => {
+    class Source extends Context.Service<Source, { readonly value: number }>()(
+      "tests/schedule/TracedSource"
+    ) {}
+    const parents: Array<string | undefined> = []
+    const reader: Schedule.Reader<never, Source> = {
+      read: Effect.fn("schedule.read")(function* () {
+        const span = yield* Effect.currentSpan.pipe(Effect.orDie)
+        parents.push(Option.getOrUndefined(span.parent)?.spanId)
+        const source = yield* Source
+        return {
+          observedAt: source.value,
+          nextAvailableAt: null,
+          nextRecoveryAt: null,
+          saturated: false
+        }
+      })
+    }
+    const installed = Schedule.layer(reader).pipe(
+      Layer.provide(Layer.succeed(Source, { value: 1234 })),
+      Layer.withSpan("schedule.install")
+    )
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        expect(parents).toEqual([])
+        const observed = Schedule.observe(group, queue).pipe(
+          Effect.provideService(Source, { value: 5678 })
+        )
+        const invocation = yield* Effect.gen(function* () {
+          const span = yield* Effect.currentSpan.pipe(Effect.orDie)
+          expect((yield* observed).observedAt).toBe(1234)
+          return span
+        }).pipe(Effect.withSpan("schedule.invocation"))
+        yield* observed
+        expect(parents).toEqual([invocation.spanId, undefined])
+      }).pipe(Effect.provide(installed))
+    )
+  })
+
+  it("uses the caller's scope and finalizes unscoped calls before returning", async () => {
+    let released = 0
+    const reader: Schedule.Reader<never, Scope.Scope> = {
+      read: () =>
+        Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            released++
+          })
+        ).pipe(
+          Effect.as({
+            observedAt: 1234,
+            nextAvailableAt: null,
+            nextRecoveryAt: null,
+            saturated: false
+          })
+        )
+    }
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const observed = Schedule.observe(group, queue)
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* observed
+            expect(released).toBe(0)
+          })
+        )
+        expect(released).toBe(1)
+        yield* observed
+        expect(released).toBe(2)
+      }).pipe(Effect.provide(Schedule.layer(reader)))
+    )
+  })
+
+  it("observes queue recovery and a bounded pending head with an empty catalog", async () => {
+    const api = Effect.runSync(JobApi.make("empty-schedule"))
+    const test = fixture([row("supported", 2, "900", "800"), row("supported", 2, "901")])
+    const observed = await Effect.runPromise(
+      Schedule.observe(api, queue, { limit: 1 }).pipe(
+        Effect.provide(Schedule.layer(test.reader))
+      )
+    )
+    expect(observed).toEqual({
+      observedAt: 1000,
+      nextAvailableAt: null,
+      nextRecoveryAt: 800,
+      saturated: true
+    })
+    expect(test.transactions()).toBe(1)
+    expect(test.queries[0]!.values).toEqual([queue.name, 2])
   })
 
   it("accepts 500 catalog identities and rejects 501 before reading", async () => {

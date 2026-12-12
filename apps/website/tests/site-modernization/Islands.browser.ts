@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { createServer } from "node:http"
 import { resolve } from "node:path"
 import { mkdir, writeFile } from "node:fs/promises"
-import { chromium, expect, type Locator } from "@playwright/test"
+import { chromium, expect, type Browser, type Locator } from "@playwright/test"
 import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.js"
 
 // Expected palette is independent of renderer attributes and StyleX output.
@@ -77,13 +77,14 @@ const server = createServer(async (request, response) => {
   response.end(Buffer.from(await result.arrayBuffer()))
 })
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
-const address = server.address()
-assert(address && typeof address !== "string")
-const origin = `http://127.0.0.1:${address.port}`
-const browser = await chromium.launch({ headless: true })
-const evidence = resolve(".toolchain/site/browser")
-await mkdir(evidence, { recursive: true })
+let browser: Browser | undefined
 try {
+  const address = server.address()
+  assert(address && typeof address !== "string")
+  const origin = `http://127.0.0.1:${address.port}`
+  browser = await chromium.launch({ headless: true })
+  const evidence = resolve(".toolchain/site/browser")
+  await mkdir(evidence, { recursive: true })
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
@@ -253,8 +254,11 @@ try {
     "PASS: independent Atom islands, geometry, rollback, keyboard, reduced motion, mobile and no-JS legacy route"
   )
 } finally {
-  await browser.close()
-  await new Promise<void>((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
+  try {
+    await browser?.close()
+  } finally {
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done()))
+    )
+  }
 }

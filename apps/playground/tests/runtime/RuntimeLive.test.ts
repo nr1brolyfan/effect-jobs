@@ -1,21 +1,27 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { Clock, Deferred, Effect, Exit, Scope } from "effect"
+import { Clock, Deferred, Effect, Exit, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { SandboxId } from "@effect-jobs/playground-contracts/Sandbox"
 import * as FixtureClient from "../fixtures/FixtureClient.js"
 import { JobsClient } from "../../src/features/jobs/Adapter.js"
 import * as Runtime from "../../src/features/jobs/Runtime.js"
 
 class Socket extends EventTarget {
   onmessage: ((event: { data: string }) => void) | null = null
-  onclose = null
+  onclose: ((event: CloseEvent) => void) | null = null
   onerror = null
   closes = 0
   close() {
     this.closes++
   }
   send() {}
+  revoke() {
+    const event = Object.assign(new Event("close"), { code: 4003 }) as CloseEvent
+    this.dispatchEvent(event)
+    this.onclose?.(event)
+  }
   signal(sequence: number) {
     this.onmessage?.({
       data: JSON.stringify({
@@ -32,6 +38,95 @@ afterEach(() => vi.unstubAllGlobals())
 // Exercise the real Runtime -> BrowserLive -> Atoms publication path. Only the
 // browser/client boundaries are synthetic; Effect scheduling uses TestClock.
 describe("live dashboard publication", () => {
+  it("discovers a replacement demo after a terminal socket close, through reads only", async () => {
+    const sockets: Socket[] = []
+    vi.stubGlobal(
+      "WebSocket",
+      class extends Socket {
+        constructor() {
+          super()
+          sockets.push(this)
+        }
+      }
+    )
+    const document = Object.assign(new EventTarget(), { visibilityState: "visible" })
+    const window = Object.assign(new EventTarget(), {
+      location: { href: "http://localhost:8787/demo" },
+      navigator: { onLine: true },
+      history: { pushState() {}, replaceState() {}, back() {} }
+    })
+    vi.stubGlobal("document", document)
+    vi.stubGlobal("window", window)
+    const original = { ...Fixtures.sandbox, expiresAt: 100_000 }
+    const replacement = {
+      ...original,
+      ref: {
+        ...original.ref,
+        sandboxId: Schema.decodeSync(SandboxId)("replacement-demo")
+      }
+    }
+    let advertised: typeof original | undefined = original
+    const describe = vi.fn(() =>
+      Effect.suspend(() =>
+        advertised
+          ? Effect.succeed(advertised)
+          : Effect.fail(new PlaygroundError({ code: "unavailable" }))
+      )
+    )
+    const list = vi.fn((request: Parameters<typeof FixtureClient.client.list>[0]) =>
+      Effect.succeed({ ...FixtureClient.page, sandbox: request.sandbox })
+    )
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const runtime = yield* Runtime.scoped(
+          { ...FixtureClient.client, describe, list },
+          original,
+          { demo: true, liveUrl: "ws://synthetic.test/api/demo/changes" }
+        )
+        yield* TestClock.adjust(0)
+        expect(runtime.snapshot().page?.sandbox).toEqual(original.ref)
+        const readsBeforeRevocation = list.mock.calls.length
+        const descriptionsBeforeRevocation = describe.mock.calls.length
+        advertised = undefined
+        sockets[0]!.revoke()
+        yield* TestClock.adjust(5_000)
+        expect(describe).toHaveBeenCalledTimes(descriptionsBeforeRevocation + 1)
+        expect(runtime.snapshot().page).toBeUndefined()
+        expect(sockets[0]!.closes).toBe(1)
+        expect(sockets).toHaveLength(1)
+
+        advertised = original
+        yield* TestClock.adjust(5_000)
+        expect(describe).toHaveBeenCalledTimes(descriptionsBeforeRevocation + 2)
+        expect(list).toHaveBeenCalledTimes(readsBeforeRevocation)
+        expect(runtime.snapshot().page).toBeUndefined()
+
+        window.navigator.onLine = false
+        window.dispatchEvent(new Event("offline"))
+        const descriptions = describe.mock.calls.length
+        advertised = replacement
+        yield* TestClock.adjust(10_000)
+        expect(describe).toHaveBeenCalledTimes(descriptions)
+        expect(sockets).toHaveLength(1)
+
+        advertised = undefined
+        window.navigator.onLine = true
+        window.dispatchEvent(new Event("online"))
+        yield* TestClock.adjust(0)
+        expect(runtime.snapshot().page).toBeUndefined()
+        advertised = replacement
+        yield* TestClock.adjust(5_000)
+        expect(runtime.snapshot().sandbox.ref).toEqual(replacement.ref)
+        expect(runtime.snapshot().page?.sandbox).toEqual(replacement.ref)
+        expect(sockets).toHaveLength(2)
+        yield* Effect.promise(runtime.dispose)
+        expect(sockets[1]!.closes).toBe(1)
+        const afterDispose = describe.mock.calls.length
+        yield* TestClock.adjust(10_000)
+        expect(describe).toHaveBeenCalledTimes(afterDispose)
+      }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    )
+  })
   for (const replacementFails of [false, true]) {
     it(`discards the invalidated list before a replacement ${replacementFails ? "failure" : "success"}`, async () => {
       const sockets: Socket[] = []
@@ -155,11 +250,13 @@ describe("live dashboard publication", () => {
           const release = Deferred.makeUnsafe<void>()
           let hold = false
           let generation = 1
+          let descriptions = 0
           const published: number[] = []
           const client = {
             ...FixtureClient.client,
             describe: () =>
               Effect.gen(function* () {
+                descriptions++
                 if ((yield* Clock.currentTimeMillis) >= 100_000) {
                   return yield* new PlaygroundError({ code: "sandbox-expired" })
                 }
@@ -228,6 +325,9 @@ describe("live dashboard publication", () => {
           if (transition === "expiry") {
             expect(runtime.snapshot().error).toBe("sandbox-expired")
             expect(runtime.snapshot().page).toBeUndefined()
+            const afterExpiry = descriptions
+            yield* TestClock.adjust(10_000)
+            expect(descriptions).toBe(afterExpiry)
           }
           unsubscribe()
           yield* Scope.close(scope, Exit.void)

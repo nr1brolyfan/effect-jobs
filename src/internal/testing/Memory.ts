@@ -1,4 +1,4 @@
-import { Clock, Context, Duration, Effect, Layer, Result, Schema } from "effect"
+import { Clock, Context, Duration, Effect, Layer, Match, Result, Schema } from "effect"
 import {
   EnqueueResult,
   JobIntegrityConflict,
@@ -12,8 +12,10 @@ import * as Lifecycle from "../../JobLifecycle.js"
 import { EpochMillis, maximumMillis } from "../../JobPolicy.js"
 import * as Storage from "../../JobStorage.js"
 import * as Store from "../../JobStore.js"
+import { NonDurableEnqueue } from "../EnqueueObservation.js"
 import { bytesEqual } from "../codec/CanonicalJson.js"
 import { PreparedArtifact } from "../lifecycle/Artifacts.js"
+import { FinalizationRequest } from "../lifecycle/FinalizationReceipt.js"
 import { inspectClaim, inspectFinalization } from "../lifecycle/Reconciliation.js"
 
 interface Row {
@@ -40,11 +42,14 @@ const copyPrepared = (input: unknown): Result.Result<PreparedJob, Schema.SchemaE
 const sameAddress = Schema.toEquivalence(JobAddress)
 const sameIdentity = Schema.toEquivalence(ProducerIdentity)
 const sameSnapshot = Schema.toEquivalence(Lifecycle.JobSnapshot)
+const isOwnership = Schema.is(Lifecycle.JobOwnership)
+const isFinalizationRequest = Schema.is(FinalizationRequest)
 const invalidInput = () => new Store.JobStoreProtocolError({ reason: "invalid-input" })
-const lifecycleFailure = (error: Lifecycle.JobLifecycleError) =>
-  error.reason === "ownership-lost"
-    ? new Store.JobOwnershipLost()
-    : new Store.JobStoreProtocolError({ reason: "invalid-artifact" })
+const lifecycleFailure = Match.type<Lifecycle.JobLifecycleError>().pipe(
+  Match.when({ reason: "ownership-lost" }, () => new Store.JobOwnershipLost()),
+  Match.when({ reason: "invalid-command" }, invalidInput),
+  Match.orElse(() => new Store.JobStoreProtocolError({ reason: "invalid-artifact" }))
+)
 
 // Sample time and mutate in one synchronous step. No operation holds a lock
 // across an Effect boundary, including preparation or handler execution.
@@ -126,6 +131,13 @@ const make = Effect.gen(function* () {
     release: (owner, phase) =>
       withTime((now) =>
         Result.gen(function* () {
+          if (
+            phase !== "BeforeExecution" ||
+            !isOwnership(owner) ||
+            !Schema.is(EpochMillis)(now)
+          ) {
+            return yield* Result.fail(invalidInput())
+          }
           const row = rows.get(owner.jobId)
           if (row === undefined) {
             return yield* Result.fail(new Store.JobOwnershipLost())
@@ -140,6 +152,9 @@ const make = Effect.gen(function* () {
     finalize: (request) =>
       withTime((now) =>
         Result.gen(function* () {
+          if (!isFinalizationRequest(request) || !Schema.is(EpochMillis)(now)) {
+            return yield* Result.fail(invalidInput())
+          }
           const row = rows.get(request.ownership.jobId)
           if (row === undefined || !sameSnapshot(row.snapshot, request.before)) {
             return yield* Result.fail(new Store.JobOwnershipLost())
@@ -283,16 +298,20 @@ const make = Effect.gen(function* () {
   return Context.make(Storage.JobStorage, storage).pipe(
     Context.add(
       JobEnqueue,
-      JobEnqueue.of({
-        enqueue: () =>
-          Effect.fail(
-            new JobPersistenceError({
-              reason: "transaction-required",
-              commitKnowledge: "NotCommitted"
-            })
-          ),
-        enqueueStandalone: Effect.flatMap(insert)
-      })
+      Object.defineProperty(
+        JobEnqueue.of({
+          enqueue: () =>
+            Effect.fail(
+              new JobPersistenceError({
+                reason: "transaction-required",
+                commitKnowledge: "NotCommitted"
+              })
+            ),
+          enqueueStandalone: Effect.flatMap(insert)
+        }),
+        NonDurableEnqueue,
+        { value: true }
+      )
     )
   )
 })

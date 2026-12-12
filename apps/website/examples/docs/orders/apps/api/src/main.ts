@@ -1,6 +1,6 @@
 // Platform and native SQL APIs are intentionally pinned to Effect 4.1.3 here.
 // @effect-diagnostics unstableApiUsage:off
-import { Config, Effect, Layer } from "effect"
+import { Cause, Config, Effect, Layer, Match } from "effect"
 import * as PgClient from "@effect/sql-pg/PgClient"
 import { NodeRuntime } from "@effect/platform-node"
 import { PersistenceLayer } from "#database/Database"
@@ -37,7 +37,34 @@ const submit = Effect.gen(function* () {
 // CLI boundary; an HTTP host instead supplies its admitted/authorized request.
 if (import.meta.main) {
   NodeRuntime.runMain(
-    submit.pipe(Effect.provide(ProducerLayer.pipe(Layer.provideMerge(ClientLayer))))
+    submit.pipe(
+      Effect.provide(ProducerLayer.pipe(Layer.provideMerge(ClientLayer))),
+      Effect.tapCause((cause) => {
+        if (Cause.hasInterruptsOnly(cause)) {
+          return Effect.void
+        }
+        const [reason] = cause.reasons
+        const tag =
+          cause.reasons.length === 1 && reason && Cause.isFailReason(reason)
+            ? reason.error._tag
+            : undefined
+        // A missing acknowledgement does not authorize another submission.
+        return Effect.logError(
+          Match.value(tag).pipe(
+            Match.when(
+              "EffectDrizzleQueryError",
+              () => "Order submission failed: database query rejected"
+            ),
+            Match.when(
+              "OrderConflict",
+              () => "Order submission failed: conflicting order"
+            ),
+            Match.orElse(() => "Order submission was not confirmed")
+          )
+        )
+      })
+    ),
+    { disableErrorReporting: true }
   )
 }
 // #endregion composition

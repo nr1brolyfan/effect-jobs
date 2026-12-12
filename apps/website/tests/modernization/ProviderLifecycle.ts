@@ -10,31 +10,45 @@ const evidence = resolve(".multica/test-continuation")
 await mkdir(evidence, { recursive: true })
 if (!process.argv.includes("--child")) {
   const directory = "apps/website/tests/modernization"
-  const files = (await readdir(directory)).sort()
-  // Preserve the original complete 24-test, three-project host qualification.
-  // New adapter waves receive their own complete finite host lifetimes.
-  const originalE2e = new Set([
+  const files = (await readdir(directory))
+    .filter((file) => /\.(?:unit\.ts|e2e\.ts|browser\.tsx)$/.test(file))
+    .sort()
+  // The original 24 tests at 32b68b1 must share one three-project host.
+  const original = [
     "Browser.e2e.ts",
     "Dashboard.e2e.ts",
     "Details.e2e.ts",
-    "Installed.e2e.ts"
-  ])
+    "Docs.unit.ts",
+    "Extraction.unit.ts",
+    "Field.browser.tsx",
+    "FormAtoms.browser.tsx",
+    "Installed.e2e.ts",
+    "StaticAssets.unit.ts",
+    "StatsChart.unit.ts",
+    "Theme.unit.ts"
+  ]
+  // Only the adapter wave added at 6eabbea has separate full host lifetimes.
+  const laterAdapters = [
+    "DateTime.e2e.ts",
+    "RepairAdapters.e2e.ts",
+    "RetainedAdapters.e2e.ts",
+    "RetainedComponents.e2e.ts",
+    "SiteAdapters.e2e.ts"
+  ]
+  for (const file of [...original, ...laterAdapters]) {
+    assert(files.includes(file), `Missing registered provider test module: ${file}`)
+  }
   const partitions = [
-    files.filter(
-      (file) =>
-        file.endsWith(".unit.ts") ||
-        file.endsWith(".browser.tsx") ||
-        originalE2e.has(file)
-    ),
-    ...files
-      .filter((file) => file.endsWith(".e2e.ts") && !originalE2e.has(file))
-      .map((file) => [file])
+    files.filter((file) => !laterAdapters.includes(file)),
+    ...laterAdapters.map((file) => [file])
   ].map((group) => group.map((file) => `${directory}/${file}`))
   const results = []
   for (const [index, partition] of partitions.entries()) {
-    let stdout = "",
-      stderr = "",
-      exitCode = 0
+    const started = performance.now()
+    let stdout = ""
+    let stderr = ""
+    let exitCode: number | null = 0
+    let termination: string | null = null
     try {
       const result = await promisify(execFile)(
         process.execPath,
@@ -47,15 +61,26 @@ if (!process.argv.includes("--child")) {
       stdout = result.stdout
       stderr = result.stderr
     } catch (caught) {
-      const error = caught as Error & { stdout?: string; stderr?: string; code?: number }
+      const error = caught as Error & {
+        stdout?: string
+        stderr?: string
+        code?: number | string | null
+        signal?: string | null
+        killed?: boolean
+      }
       stdout = error.stdout ?? ""
       stderr = error.stderr ?? ""
-      exitCode = error.code ?? -1
+      exitCode = typeof error.code === "number" ? error.code : null
+      if (error.killed || error.signal || exitCode === null) {
+        termination = error.message
+      }
     }
     await writeFile(resolve(evidence, `provider-partition-${index}.log`), stdout + stderr)
     results.push({
       partition,
+      elapsedMillis: Math.round(performance.now() - started),
       exitCode,
+      termination,
       resourcesReleased: stdout.includes("PROVIDER_RESOURCES_RELEASED"),
       closeWarning: /close timed out|error during close/.test(stdout + stderr)
     })
@@ -65,7 +90,10 @@ if (!process.argv.includes("--child")) {
     JSON.stringify(results, null, 2) + "\n"
   )
   assert(
-    results.every((result) => result.resourcesReleased && !result.closeWarning),
+    results.every(
+      (result) =>
+        result.termination === null && result.resourcesReleased && !result.closeWarning
+    ),
     "Every complete partition must close resources and exit naturally within the unchanged bound"
   )
   console.log(
@@ -106,6 +134,15 @@ if (!process.argv.includes("--child")) {
     assert.deepEqual(result.unhandledErrors, [])
     for (const module of result.testModules) {
       assert.equal(module.state(), "passed", module.moduleId)
+      const tests = [...module.children.allTests()]
+      assert(tests.length > 0, `No tests ran in ${module.moduleId}`)
+      for (const test of tests) {
+        assert.equal(
+          test.result().state,
+          "passed",
+          `${module.moduleId}: ${test.fullName}`
+        )
+      }
     }
     assert.equal(process.exitCode ?? 0, 0)
   } catch (error) {

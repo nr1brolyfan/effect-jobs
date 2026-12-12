@@ -11,6 +11,9 @@ export default defineConfig({
       "drizzle-orm/pg-core": fileURLToPath(
         new URL("./node_modules/drizzle-orm/pg-core/index.js", import.meta.url)
       ),
+      "drizzle-orm/postgres/effect": fileURLToPath(
+        new URL("./node_modules/drizzle-orm/postgres/effect.js", import.meta.url)
+      ),
       "drizzle-orm": fileURLToPath(
         new URL("./node_modules/drizzle-orm/index.js", import.meta.url)
       )

@@ -2,21 +2,13 @@
  * @title Visible code, wrappers, naming, and modules
  */
 import { Effect, Match, Schedule, Schema } from "effect"
-import {
-  RegistrationStore,
-  RegistrationUnavailable,
-  type RegistrationInput
-} from "../fixtures/Auth.js"
+import { RegistrationStore, type RegistrationInput } from "../fixtures/Auth.js"
 
-declare const input: RegistrationInput
-
-export const visible = Effect.gen(function* () {
+export const create = Effect.fnUntraced(function* (input: RegistrationInput) {
   const store = yield* RegistrationStore
 
-  // Keep ownership changes visible at the call site.
-  return yield* store
-    .create(input)
-    .pipe(Effect.mapError(() => new RegistrationUnavailable({})))
+  // The store already owns these errors. Preserve conflict and commit knowledge.
+  return yield* store.create(input)
 })
 
 class ProviderReadUnavailable extends Schema.TaggedError<ProviderReadUnavailable>()(
@@ -50,13 +42,13 @@ const withReadOnlyProviderPolicy = <A, R>(
     Effect.retry(readRetry)
   )
 
-declare const loadIdentityProfile: Effect.Effect<string, ProviderReadUnavailable>
-
-export const identityProfile = loadIdentityProfile.pipe(withReadOnlyProviderPolicy)
+export const identityProfile = (
+  loadIdentityProfile: Effect.Effect<string, ProviderReadUnavailable>
+) => loadIdentityProfile.pipe(withReadOnlyProviderPolicy)
 
 /*
 // Avoid: aliases hide one obvious constructor.
-const unavailable = () => new RegistrationUnavailable({})
+const unavailable = () => new ProviderReadUnavailable({ reason: "transient" })
 effect.pipe(Effect.mapError(unavailable))
 
 // Avoid: forwarding wrappers add no semantics to a trusted Effect service.

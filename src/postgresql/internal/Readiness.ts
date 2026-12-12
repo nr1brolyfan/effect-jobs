@@ -12,6 +12,7 @@ const operatorChecks = {
   identity: "original_source_job_id<>id",
   live: "source_job_id=original_source_job_id"
 } as const
+const producerColumns = ["operation", "operation_id", "slot"] as const
 
 /** Explicit bounded introspection of only the two configured relations, never DDL. */
 export const ready = (
@@ -98,7 +99,7 @@ export const ready = (
       )
       if (
         !has("jobs", "p", ["id"]) ||
-        !has("jobs", "u", ["operation", "operation_id", "slot"]) ||
+        !has("jobs", "u", producerColumns) ||
         !has("jobs", "u", ["lease_token"])
       ) {
         return yield* new PostgreSqlFailure({
@@ -154,11 +155,32 @@ export const ready = (
       }
       const indexes = yield* query.query(
         `SELECT ARRAY(SELECT a.attname::text FROM unnest(i.indkey::smallint[]) WITH ORDINALITY k(n,o)
-      JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.n ORDER BY k.o) AS columns,
-    pg_catalog.pg_get_expr(i.indpred,i.indrelid) AS predicate FROM pg_catalog.pg_index i
-    WHERE i.indrelid=$1::regclass AND i.indisvalid AND i.indisready`,
+       JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.n ORDER BY k.o) AS columns,
+     pg_catalog.pg_get_expr(i.indpred,i.indrelid) AS predicate,
+     (i.indislive AND i.indisunique AND NOT i.indisexclusion AND i.indpred IS NULL
+       AND i.indexprs IS NULL AND i.indnkeyatts=3) AS producer_candidate,
+     i.indimmediate AS immediate FROM pg_catalog.pg_index i
+     WHERE i.indrelid=$1::regclass AND i.indisvalid AND i.indisready`,
         [jobs]
       )
+      // ON CONFLICT infers all matching unique indexes, regardless of key order
+      // or INCLUDE columns. Any inferred deferrable index makes the insert fail.
+      const producerArbiters = indexes.filter((index) => {
+        if (index.producer_candidate !== true || !Array.isArray(index.columns)) {
+          return false
+        }
+        const keyColumns = index.columns.slice(0, producerColumns.length)
+        return producerColumns.every((column) => keyColumns.includes(column))
+      })
+      if (
+        producerArbiters.length === 0 ||
+        producerArbiters.some((index) => index.immediate !== true)
+      ) {
+        return yield* new PostgreSqlFailure({
+          commitKnowledge: "NotCommitted",
+          readiness: { reason: "missing-required-constraint", check: "job-keys" }
+        })
+      }
       const required = [
         {
           check: "lineage",

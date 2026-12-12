@@ -14,25 +14,32 @@ const failure = <A>(work: Effect.Effect<A, Fixture.PayloadUnlockError>) =>
 const independentEnvelope = async (
   plaintext: string | Uint8Array,
   keys: Fixture.DocumentKeys,
-  aad = "playground-private-document-v1"
+  options?: { readonly aad?: string; readonly fingerprintMessage?: string }
 ) => {
+  const encoder = new TextEncoder()
   const bytes =
-    typeof plaintext === "string"
-      ? new TextEncoder().encode(plaintext)
-      : new Uint8Array(plaintext)
+    typeof plaintext === "string" ? encoder.encode(plaintext) : new Uint8Array(plaintext)
   const nonce = new Uint8Array(12).fill(9)
   const ciphertext = await crypto.subtle.encrypt(
     {
       name: "AES-GCM",
       iv: nonce,
-      additionalData: new TextEncoder().encode(aad),
+      additionalData: encoder.encode(options?.aad ?? "playground-private-document-v1"),
       tagLength: 128
     },
     keys.encryption,
     bytes
   )
   const fingerprint = Array.from(
-    new Uint8Array(await crypto.subtle.sign("HMAC", keys.fingerprint, bytes)),
+    new Uint8Array(
+      await crypto.subtle.sign(
+        "HMAC",
+        keys.fingerprint,
+        options?.fingerprintMessage === undefined
+          ? bytes
+          : encoder.encode(options.fingerprintMessage)
+      )
+    ),
     (byte) => byte.toString(16).padStart(2, "0")
   ).join("")
   return {
@@ -107,21 +114,22 @@ describe("explicit public synthetic document fixture", () => {
       (
         await failure(
           Fixture.openSyntheticDocument(
-            await independentEnvelope(JSON.stringify(document), good, "wrong-aad")
+            await independentEnvelope(JSON.stringify(document), good, {
+              aad: "wrong-aad"
+            })
           )
         )
       ).reason
     ).toBe("authentication-failed")
   })
 
-  it("rejects authenticated but malformed JSON, UTF-8/domain/excess fields and Schema bounds", async () => {
+  it("rejects authenticated but malformed JSON, UTF-8/domain fields and Schema bounds", async () => {
     const keys = await Effect.runPromise(Fixture.syntheticDocumentKeys())
     for (const plaintext of [
       "{",
       new Uint8Array([0xc0, 0xaf]),
       JSON.stringify({ ...document, subject: "foreign" }),
       JSON.stringify({ ...document, tenant: "foreign" }),
-      JSON.stringify({ ...document, extra: true }),
       JSON.stringify({ ...document, note: "x".repeat(257) })
     ]) {
       const error = await failure(
@@ -140,6 +148,19 @@ describe("explicit public synthetic document fixture", () => {
         )
       ).reason
     ).toBe("authentication-failed")
+  })
+
+  it("rejects an excess plaintext field even when the allowed fields have a valid fingerprint", async () => {
+    const keys = await Effect.runPromise(Fixture.syntheticDocumentKeys())
+    const canonical = JSON.stringify(document)
+    const envelope = await independentEnvelope(
+      JSON.stringify({ ...document, extra: true }),
+      keys,
+      { fingerprintMessage: canonical }
+    )
+    expect((await failure(Fixture.openSyntheticDocument(envelope))).reason).toBe(
+      "authentication-failed"
+    )
   })
 
   it("clears owned decrypted byte buffers on success and document rejection", async () => {

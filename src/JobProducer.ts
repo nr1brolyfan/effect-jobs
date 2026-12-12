@@ -22,6 +22,7 @@ import { observe } from "./JobTelemetry.js"
 import { declaration } from "./internal/ProducerDeclaration.js"
 import { insertPreparing } from "./internal/JobTransaction.js"
 import type { IsUnion, SingleKey } from "./internal/DeclarationTypes.js"
+import { NonDurableEnqueue } from "./internal/EnqueueObservation.js"
 import { JobInstant } from "./internal/Time.js"
 import { prepareProjection } from "./internal/codec/ProtectedProjection.js"
 
@@ -269,7 +270,8 @@ export const withSlot =
           "queues" in options
             ? { queues: Object.freeze(destinations) }
             : { queue: destinations[0]! }
-        const policy = snapshotPolicy(options.policy ?? defaultPolicy)
+        const { policy: configured = defaultPolicy } = options
+        const policy = snapshotPolicy(configured)
         if (!Schema.is(JobPolicy)(policy)) {
           return yield* new InvalidProducerBinding({ slot, field: "policy" })
         }
@@ -365,9 +367,10 @@ const assemble = <Operation extends string, D extends Bindings>(
       input: Input<D, K> & { readonly slot: K }
     ) {
       const enqueueService = yield* JobEnqueue
-      return yield* enqueueService
-        .enqueueStandalone(prepare(input))
-        .pipe(observe("enqueue-standalone", "committed"))
+      const standalone = enqueueService.enqueueStandalone(prepare(input))
+      return yield* Object.hasOwn(enqueueService, NonDurableEnqueue)
+        ? standalone
+        : standalone.pipe(observe("enqueue-standalone", "committed"))
     }),
     enqueueInTransaction: <E, R, const K extends keyof D & string>(
       tx: JobsTransaction<E, R>,

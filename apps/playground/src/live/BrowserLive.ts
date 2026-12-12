@@ -1,4 +1,4 @@
-import { Clock, Deferred, Effect, Exit, Queue, Schema, Scope } from "effect"
+import { Clock, Deferred, Effect, Exit, Queue, References, Schema, Scope } from "effect"
 import type { Fiber } from "effect"
 import { limits } from "@effect-jobs/playground-contracts/Sandbox"
 import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
@@ -22,6 +22,18 @@ export interface BrowserOptions<A> {
 }
 
 const decodeSignal = Schema.decodeUnknownSync(Signal, { onExcessProperty: "error" })
+
+interface SocketFailure {
+  readonly phase: "admission" | "connected"
+  readonly reason:
+    | "constructor"
+    | "socket-error"
+    | "socket-close"
+    | "ready-timeout"
+    | "invalid-signal"
+    | "scope-mismatch"
+    | "signal-processing"
+}
 
 // Each visible lifetime has its own queue, socket and child fibers. Hiding or
 // replacing the view fences that lifetime before another one can publish.
@@ -132,17 +144,23 @@ export const scoped = <A>(options: BrowserOptions<A>) =>
         const socketAttempt = Effect.scoped(
           Effect.gen(function* () {
             const admitted = Deferred.makeUnsafe<void>()
-            const ended = Deferred.makeUnsafe<void>()
+            const ended = Deferred.makeUnsafe<SocketFailure>()
             let listening = true
             let sequence = 0
-            const finish = () => {
+            const finish = (reason: SocketFailure["reason"]) => {
               if (!active || !listening) {
                 return
               }
               listening = false
               options.connection?.("reconnecting")
               request(true)
-              Deferred.doneUnsafe(ended, Effect.void)
+              Deferred.doneUnsafe(
+                ended,
+                Effect.succeed({
+                  phase: Deferred.isDoneUnsafe(admitted) ? "connected" : "admission",
+                  reason
+                })
+              )
             }
             function closed(event: CloseEvent) {
               if (!active || !listening) {
@@ -151,7 +169,7 @@ export const scoped = <A>(options: BrowserOptions<A>) =>
               if (event.code === 4003) {
                 expire()
               } else {
-                finish()
+                finish("socket-close")
               }
             }
             const admissionClosed = (event: CloseEvent) => {
@@ -161,9 +179,14 @@ export const scoped = <A>(options: BrowserOptions<A>) =>
             }
             options.connection?.("reconnecting")
             const socket = yield* Effect.acquireRelease(
-              Effect.try(() =>
-                (options.connect ?? ((url) => new WebSocket(url)))(options.url)
-              ),
+              Effect.try({
+                try: () =>
+                  (options.connect ?? ((url) => new WebSocket(url)))(options.url),
+                catch: (): SocketFailure => ({
+                  phase: "admission",
+                  reason: "constructor"
+                })
+              }),
               (socket) =>
                 Effect.sync(() => {
                   listening = false
@@ -176,7 +199,7 @@ export const scoped = <A>(options: BrowserOptions<A>) =>
             )
             socket.addEventListener("close", admissionClosed)
             socket.onclose = closed
-            socket.onerror = finish
+            socket.onerror = () => finish("socket-error")
             socket.onmessage = (event) => {
               if (!active || !listening) {
                 return
@@ -186,12 +209,12 @@ export const scoped = <A>(options: BrowserOptions<A>) =>
                   typeof event.data !== "string" ||
                   event.data.length > liveLimits.messageBytes
                 ) {
-                  finish()
+                  finish("invalid-signal")
                   return
                 }
                 const signal = decodeSignal(JSON.parse(event.data))
                 if (!sameSandbox(signal.sandbox, options.sandbox.ref)) {
-                  finish()
+                  finish("scope-mismatch")
                   return
                 }
                 socket.send(JSON.stringify({ kind: "ack", sequence: signal.sequence }))
@@ -203,14 +226,14 @@ export const scoped = <A>(options: BrowserOptions<A>) =>
                 options.connection?.("connected")
                 request(signal.kind === "ready" || signal.reason === "jobs-changed")
               } catch {
-                finish()
+                finish("signal-processing")
               }
             }
-            yield* Effect.sleep("3 seconds").pipe(
+            return yield* Effect.sleep("3 seconds").pipe(
               Effect.andThen(
                 Effect.sync(() => {
                   if (!Deferred.isDoneUnsafe(admitted)) {
-                    finish()
+                    finish("ready-timeout")
                   }
                 })
               ),
@@ -228,7 +251,12 @@ export const scoped = <A>(options: BrowserOptions<A>) =>
             if (!active) {
               return
             }
-            yield* socketAttempt.pipe(Effect.catch(() => Effect.void))
+            const failure = yield* socketAttempt.pipe(Effect.catch(Effect.succeed))
+            yield* Effect.logWarning("Playground live socket attempt failed").pipe(
+              Effect.annotateLogs({ attempt: attempt + 1, ...failure }),
+              Effect.provideService(References.CurrentLogAnnotations, {}),
+              Effect.provideService(References.CurrentLogSpans, [])
+            )
           }
         })
         const periodic = Effect.sleep(limits.reconciliationMillis).pipe(

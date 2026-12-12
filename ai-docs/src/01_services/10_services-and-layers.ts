@@ -4,7 +4,7 @@
  * Yield runtime dependencies from Context, keep operations named, and expose
  * the bare constructor Layer before supplying local defaults.
  */
-import { Effect, Layer, Redacted, Schema } from "effect"
+import { Effect, Exit, Layer, Redacted, Schema } from "effect"
 import {
   CreatedRegistration,
   Registration,
@@ -13,6 +13,7 @@ import {
   RegistrationInputRejected,
   RegistrationStore,
   RegistrationUnavailable,
+  type RegistrationFailure,
   type RegistrationService
 } from "../fixtures/Auth.js"
 
@@ -34,24 +35,42 @@ export const make = (options: RegistrationLayerOptions) =>
       )
     )
 
-    const create = Effect.fn("Registration.create")(function* (input: RegistrationInput) {
-      const decoded = yield* Schema.decodeEffect(RegistrationInput)(input, {
-        onExcessProperty: "error"
-      }).pipe(
-        Effect.mapError(() => new RegistrationInputRejected({ reason: "malformed" }))
-      )
+    const create = Effect.fnUntraced(
+      function* (input: RegistrationInput) {
+        const decoded = yield* Schema.decodeEffect(RegistrationInput)(input, {
+          onExcessProperty: "error"
+        }).pipe(
+          Effect.mapError(() => new RegistrationInputRejected({ reason: "malformed" }))
+        )
 
-      yield* Schema.decodeEffect(
-        Schema.String.pipe(Schema.check(Schema.isMaxLength(maximumUsernameLength)))
-      )(Redacted.value(decoded.username)).pipe(
-        Effect.mapError(() => new RegistrationInputRejected({ reason: "malformed" }))
-      )
+        yield* Schema.decodeEffect(
+          Schema.String.pipe(Schema.check(Schema.isMaxLength(maximumUsernameLength)))
+        )(Redacted.value(decoded.username)).pipe(
+          Effect.mapError(() => new RegistrationInputRejected({ reason: "malformed" }))
+        )
 
-      const created = yield* store.create(decoded)
-      return yield* Schema.decodeUnknownEffect(CreatedRegistration)(created, {
-        onExcessProperty: "error"
-      }).pipe(Effect.mapError(() => new RegistrationUnavailable({})))
-    })
+        const created = yield* store.create(decoded)
+        return yield* Schema.decodeUnknownEffect(CreatedRegistration)(created, {
+          onExcessProperty: "error"
+        }).pipe(
+          Effect.mapError(
+            () => new RegistrationUnavailable({ commitKnowledge: "Committed" })
+          )
+        )
+      },
+      (operation) =>
+        Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            // Keep the result and all Cause reasons out of the owned span's end.
+            // An adapter that opens its own spans must protect those separately.
+            let exit!: Exit.Exit<CreatedRegistration, RegistrationFailure>
+            yield* Effect.gen(function* () {
+              exit = yield* Effect.exit(restore(operation))
+            }).pipe(Effect.withSpan("Registration.create"))
+            return yield* exit
+          })
+        )
+    )
 
     return Registration.of({ create } satisfies RegistrationService)
   })

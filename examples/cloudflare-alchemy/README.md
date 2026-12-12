@@ -96,13 +96,23 @@ operation ID includes the admitted tenant and caller's bounded request ID.
 The acknowledged receipt response can be read again after response loss. A new
 request ID denotes a new operation. Unknown transaction results are unconfirmed;
 no blind mutation replay is performed by the application or callback.
+The HTTP response stays `200` with `{ jobId }` on success, empty `403` for
+admission rejection, empty `400` for invalid input, and empty `503` for typed
+prearm or issue failures. A `503` alone does not establish rollback. The local
+`billing issue completed` Effect log records the phase, commit knowledge, nudge
+acknowledgement and response preparation separately. `unconfirmed` means
+staging finished but the invocation did not observe a commit acknowledgement;
+use the durable receipt to reconcile. An unconfirmed nudge after acknowledged
+commit is degraded latency and still returns the receipt. Response preparation
+does not prove delivery to the caller.
 Applications own migrations, tenant configuration, IDs, receipt retention and
 pool policy. The example performs no automatic runtime DDL. `tests/Migrate.mjs`
 is explicit disposable-fixture setup, not a production migration runner.
 
 The handler rechecks tenant/invoice authority and calls the configured HTTP
 provider with the durable job ID as idempotency key. Ambiguous HTTP errors become
-OutcomeUnknown; confirmed denial becomes Dead. `tests/DevelopmentProvider.mjs`
+OutcomeUnknown; a redirect is never followed or credited as delivery. Confirmed
+tenant/invoice denial becomes Dead. `tests/DevelopmentProvider.mjs`
 is a synthetic idempotent HTTP sink: equal key/content has one effect, changed
 content conflicts. Its Map is not durable across restarts. A real external
 provider must durably retain and reconcile equal-content keys for the entire
@@ -159,6 +169,11 @@ Follow one wake through [`src/Wake.ts`](./src/Wake.ts),
 If database acquisition, drain or observation fails, the prearmed repair wake
 remains pending. The DO alarm and PostgreSQL changes commit independently.
 The application owns resource lifetime, alarm scheduling and repair policy.
+The local `billing callback ended without completion` warning identifies the
+callback phase and distinguishes the invocation's own deadline, interruption,
+and other failures. It does not acknowledge the callback or replace the repair
+policy. Both app logs carry only bounded annotations; they omit payload,
+credentials, identifiers and raw causes.
 
 The application-owned Durable Object coordinator schedules wakeups for the
 billing queue. Group membership places no requirement on coordinator count.
@@ -232,8 +247,12 @@ cross-tenant rejection and bounded workerd drain through both the focused callba
 harness and the complete maintained Worker/DO entrypoint, then checks durable results and
 zero surviving SQL sessions. The callback harness also verifies that an idle
 saturated PostgreSQL sample schedules a finite recheck and a later wake claims
-the supported job once due. The all-four-exit cleanup fixture covers success,
-typed failure, defect and interruption. A separate experimental flow probe uses
+the supported job once due. It checks that 303 and 307 replies leave the job
+Active with no finalized attempt and make no request to the redirect destination.
+The commit fixture drops the driver's reply after a real `COMMIT` and checks
+the empty 503, local diagnostic, durable receipt, and absence of replay or nudge.
+The cleanup fixture observes a real pool closing its connections on each of
+success, typed failure, defect and interruption. A separate experimental flow probe uses
 the installed `PostgreSqlFlow` API on its own mapping. It settles two children
 without nudging the parent, checks the committed `Pending` / `Collect` state,
 then only reads PostgreSQL until the native workerd repair alarm runs `collect`

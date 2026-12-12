@@ -20,7 +20,7 @@ const sources = join(root, "apps/website/examples/docs")
 const scratch = join(root, ".toolchain/docs-reference")
 mkdirSync(scratch, { recursive: true })
 const work = mkdtempSync(join(scratch, "run-"))
-const results: Array<{ name: string; status: number | null }> = []
+const results: Array<{ name: string; status: number | null; error?: string }> = []
 const run = (
   name: string,
   command: string,
@@ -35,8 +35,17 @@ const run = (
     timeout: 120_000,
     maxBuffer: 8 * 1024 * 1024
   })
+  results.push({
+    name,
+    status: result.status,
+    ...(result.error ? { error: result.error.message } : {})
+  })
   writeFileSync(join(work, `${name}.log`), (result.stdout ?? "") + (result.stderr ?? ""))
-  results.push({ name, status: result.status })
+  if (result.error) {
+    throw new Error(`${name} could not complete; see ${join(work, `${name}.log`)}`, {
+      cause: result.error
+    })
+  }
   assert.equal(result.status, 0, `${name} failed; see ${join(work, `${name}.log`)}`)
   console.log(`${name} PASS`)
   return result.stdout.trim()
@@ -64,13 +73,13 @@ assert.deepEqual(Object.keys(sourceHashes), [
 ])
 const receipt: {
   sourceHashes: Record<string, string>
-  results: Array<{ name: string; status: number | null; error?: string | undefined }>
+  results: typeof results
   limitations: string
   node?: string
   qualificationHashes?: Record<string, string>
   archiveSha256?: string
   postgresImage?: string
-  status?: string
+  status: "PASS" | "FAIL" | "STALE"
   sourceUnchanged?: boolean
 } = {
   node: process.version,
@@ -81,10 +90,12 @@ const receipt: {
       .map((file) => [file, hash(readFileSync(join(import.meta.dirname, file)))])
   ),
   results,
+  status: "FAIL",
   limitations:
     "Local synthetic reports; no provider or cloud delivery. Real-PG tests prove the listed cases, not crash/network-loss durability. Core strict declarations use skipLibCheck:false; native PG uses approved dependency skipLibCheck:true. No Drizzle declaration-C PASS is claimed."
 }
 let container: string | undefined
+const failures: unknown[] = []
 try {
   assert.equal(process.version, "v24.15.0")
   assert.equal(run("bun-version", "bun", ["--version"]), "1.4.2")
@@ -291,18 +302,32 @@ try {
       }
     )
   }
-  receipt.status = "PASS"
-} finally {
-  if (container) {
-    run("pg-stop", "docker", ["stop", container!])
+} catch (error) {
+  failures.push(error)
+}
+if (container) {
+  try {
+    run("pg-stop", "docker", ["stop", container])
+  } catch (error) {
+    failures.push(error)
   }
+}
+try {
   receipt.sourceUnchanged = Object.entries(sourceHashes).every(
     ([file, sha]) => hash(readFileSync(join(sources, file))) === sha
   )
-  if (!receipt.sourceUnchanged) {
-    receipt.status = "STALE"
-  }
-  writeFileSync(join(work, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
   assert(receipt.sourceUnchanged, "Canonical examples changed during qualification")
+} catch (error) {
+  failures.push(error)
+}
+receipt.status =
+  receipt.sourceUnchanged === false ? "STALE" : failures.length === 0 ? "PASS" : "FAIL"
+try {
+  writeFileSync(join(work, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
   console.log(`Evidence: ${work}`)
+} catch (error) {
+  failures.push(error)
+}
+if (failures.length > 0) {
+  throw new AggregateError(failures, `Docs qualification failed; evidence: ${work}`)
 }

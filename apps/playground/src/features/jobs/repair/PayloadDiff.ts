@@ -139,6 +139,8 @@ export const parseReplacement = (
       ) {
         return { valid: false as const, rule: "identity-mismatch" }
       }
+    } else if (detail.relations.syntheticTenant !== payload.tenant) {
+      return { valid: false as const, rule: "identity-mismatch" }
     }
     return {
       valid: true as const,

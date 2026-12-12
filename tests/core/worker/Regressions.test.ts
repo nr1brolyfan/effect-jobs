@@ -3,6 +3,7 @@ import { inspect } from "node:util"
 import {
   Cause,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -14,13 +15,16 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { it } from "vitest"
-import * as Job from "../definitions/ProtocolJob.js"
+import * as Job from "../../../src/Job.js"
+import * as JobApi from "../../../src/JobApi.js"
+import * as Group from "../../../src/JobGroup.js"
+import * as Storage from "../../../src/JobStorage.js"
+import * as Worker from "../../../src/JobWorker.js"
 import * as Queue from "../../../src/JobQueue.js"
 import * as Consumer from "../definitions/ProtocolConsumer.js"
 import * as Codec from "../../../src/JobPayloadCodec.js"
-import * as Worker from "./ProtocolWorker.js"
+import * as ProtocolWorker from "./ProtocolWorker.js"
 import { observe } from "../../../src/JobTelemetry.js"
-import { drain } from "./ProtocolWorker.js"
 import { layer as registryLayer } from "../definitions/ProtocolRegistry.js"
 import { WorkerCapability } from "../../../src/internal/worker/Capability.js"
 import { harness, policy } from "./Harness.js"
@@ -135,13 +139,14 @@ it("keeps telemetry capture invocation-local for reused and concurrent Effects",
 const queue = Effect.runSync(Queue.make("permit-regression"))
 const job = Effect.runSync(
   Job.make({
-    queue,
     name: "neutral",
     version: 1,
-    payload: Schema.String,
-    encodePayload: Codec.encodeJobPayload
+    payload: Schema.String
   })
 )
+const catalog = { queue: queue.name, name: job.name, version: job.version }
+const group = Effect.runSync(Group.make("permit-regression", { run: job }))
+const api = Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group)))
 const consumer = (concurrency: number) =>
   Effect.runSync(
     Consumer.make(queue, {
@@ -158,7 +163,7 @@ for (const maxOps of [3, 2048]) {
         const encoded = yield* Codec.encodeJobPayload(job.payload, "neutral")
         const test = harness(
           Array.from({ length: 20 }, (_, index) => ({
-            catalog: job.catalog,
+            catalog,
             producer: {
               operation: "neutral",
               operationId: `fixture-${index}`,
@@ -171,36 +176,45 @@ for (const maxOps of [3, 2048]) {
         const gate = yield* Deferred.make<void>()
         let active = 0
         let maxActive = 0
-        yield* Layer.build(
-          job.handlerLayer(
-            () =>
-              Effect.sync(() => {
-                active++
-                maxActive = Math.max(active, maxActive)
-              }).pipe(
-                Effect.andThen(Deferred.await(gate)),
-                Effect.ensuring(
-                  Effect.sync(() => {
-                    active--
-                  })
-                )
-              ),
-            Codec.decodeJobPayload
+        const handlers = Group.handlers(group, (handlers) =>
+          handlers.handle("run", () =>
+            Effect.sync(() => {
+              active++
+              maxActive = Math.max(active, maxActive)
+            }).pipe(
+              Effect.andThen(Deferred.await(gate)),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  active--
+                })
+              )
+            )
           )
         )
-        const worker = yield* Worker.make(test.store, {
-          catalog: [job],
-          operationResponseBudgetMillis: 100
-        })
-        const group = yield* Effect.all(
-          Array.from({ length: 20 }, () =>
-            drain(consumer(1)).pipe(Effect.provideService(Worker.JobWorker, worker))
-          ),
+        const worker = yield* Worker.make(api, {
+          queues: [{ queue, concurrency: 1 }]
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              handlers,
+              Storage.layer({
+                store: test.store,
+                operationResponseBudget: Duration.millis(100)
+              })
+            )
+          )
+        )
+        const drain = Worker.drain(queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
+          Effect.provideService(Worker.JobWorker, worker)
+        )
+        const drains = yield* Effect.all(
+          Array.from({ length: 20 }, () => drain),
           { concurrency: "unbounded" }
         ).pipe(Effect.forkChild)
         for (let index = 0; index < 500; index++) {
           yield* Effect.yieldNow
         }
+        assert.equal(test.calls.recoveries.length, 20)
         assert.deepEqual(
           {
             activeBeforeGate: active,
@@ -214,13 +228,22 @@ for (const maxOps of [3, 2048]) {
           }
         )
         yield* Deferred.succeed(gate, undefined)
-        yield* Fiber.join(group)
+        const results = yield* Fiber.join(drains)
+        assert.deepEqual(
+          results,
+          Array.from({ length: 20 }, () => ({
+            _tag: "MoreWork",
+            claimed: 1,
+            recovered: 0
+          }))
+        )
+        assert.equal(test.calls.claims.length, 20)
+        assert.equal(test.calls.finalizations.length, 20)
+        assert.ok(test.rows.every((row) => row.snapshot.state === "Completed"))
         assert.equal(maxActive, 1)
         assert.equal(active, 0)
       }).pipe(
-        Effect.provide(
-          Layer.mergeAll(registryLayer, TestClock.layer(), Logger.layer([]))
-        ),
+        Effect.provide(Layer.mergeAll(TestClock.layer(), Logger.layer([]))),
         Effect.provideService(Scheduler.MaxOpsBeforeYield, maxOps),
         Effect.scoped
       )
@@ -231,8 +254,8 @@ for (const maxOps of [3, 2048]) {
 it("rejects differing concurrency on simultaneous first access", async () => {
   await Effect.runPromise(
     Effect.gen(function* () {
-      const worker = yield* Worker.make(harness().store, {
-        catalog: [job],
+      const worker = yield* ProtocolWorker.make(harness().store, {
+        catalog: [{ catalog }],
         operationResponseBudgetMillis: 100
       })
       const capability = worker[WorkerCapability]

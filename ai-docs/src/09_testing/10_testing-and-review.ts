@@ -53,17 +53,20 @@ export const RecordStoreReadTestLayer = Layer.mock(RecordStore, {
   read: (key) => Effect.succeed(key)
 })
 
-declare const operation: Effect.Effect<CreatedRegistration, RegistrationConflict>
-
-export const assertConflict = operation.pipe(
-  Effect.exit,
-  Effect.map(
-    Exit.match({
-      onFailure: Cause.hasFails,
-      onSuccess: () => false
+export const assertConflict = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
+  operation.pipe(
+    Effect.exit,
+    Effect.map((exit) => {
+      if (Exit.isSuccess(exit)) return false
+      const [reason] = exit.cause.reasons
+      return (
+        exit.cause.reasons.length === 1 &&
+        reason !== undefined &&
+        Cause.isFailReason(reason) &&
+        reason.error instanceof RegistrationConflict
+      )
     })
   )
-)
 
 // Clock-dependent operations stay deterministic without sleeping in real time.
 export const advanceSessionClock = TestClock.adjust("24 hours")

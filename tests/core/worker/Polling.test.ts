@@ -9,6 +9,7 @@ import {
   Layer,
   Logger,
   Random,
+  References,
   Result,
   Schema,
   Scope
@@ -99,6 +100,64 @@ it("performs one recovery and one empty claim, idles, and closes all polling wor
     })
   )
 })
+
+it.each(["defect", "scope cancellation"] as const)(
+  "warns only for unexpected polling admission termination: %s",
+  async (termination) => {
+    const logs: Array<ReturnType<typeof Logger.formatStructured.log>> = []
+    const logger = Logger.make((entry) => logs.push(Logger.formatStructured.log(entry)))
+    await run(
+      Effect.gen(function* () {
+        const test = harness()
+        const worker = yield* make(test.store)
+        const scope = yield* Scope.fork(yield* Scope.Scope)
+        let idleSleeps = 0
+        yield* Scope.provide(scope)(start(worker)).pipe(
+          Effect.provide(Logger.layer([logger])),
+          Effect.provideService(References.MinimumLogLevel, "Info"),
+          Effect.annotateLogs("request.id", "PRIVATE_POLLING_REQUEST"),
+          Effect.provideService(Random.Random, {
+            nextDoubleUnsafe: () => {
+              idleSleeps++
+              if (termination === "defect") {
+                throw new Error("PRIVATE_POLLING_DEFECT")
+              }
+              return 0
+            },
+            nextIntUnsafe: () => 0
+          })
+        )
+        yield* Effect.yieldNow
+        assert.equal(idleSleeps, 1)
+        assert.equal(test.calls.claims.length, 1)
+        assert.equal(logs.length, termination === "defect" ? 1 : 0)
+        if (termination === "defect") {
+          yield* TestClock.adjust(60_000)
+          assert.equal(test.calls.claims.length, 1)
+        }
+        yield* Scope.close(scope, Exit.void)
+        yield* TestClock.adjust(60_000)
+        assert.equal(test.calls.claims.length, 1)
+        assert.deepEqual(test.calls.recoveries, [1])
+        assert.equal(test.calls.releases, 0)
+        assert.equal(test.calls.finalizations.length, 0)
+      })
+    )
+    assert.deepEqual(
+      logs.map((entry) => [entry.level, entry.message, entry.annotations, entry.cause]),
+      termination === "defect"
+        ? [
+            [
+              "WARN",
+              "effect-jobs polling admission terminated unexpectedly",
+              {},
+              undefined
+            ]
+          ]
+        : []
+    )
+  }
+)
 
 it("preserves capped claim backoff while retrying recovery at the default threshold", async () => {
   await run(

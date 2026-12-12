@@ -208,8 +208,10 @@ try {
   await nav.getByRole("button", { name: "Page 9", exact: true }).click()
   await expect(nav.getByRole("button", { name: "Next page", exact: true })).toBeDisabled()
   const sparse = page.locator('[aria-label="Sparse known history"]')
+  await expect(sparse.getByRole("button", { name: "Page 3", exact: true })).toBeVisible()
   await expect(sparse.getByRole("button", { name: "Page 2", exact: true })).toHaveCount(0)
-  await expect(sparse.locator('[aria-label="More known pages"]')).toHaveCount(0)
+  await expect(nav.locator('[aria-label="More pages"]')).toHaveCount(1)
+  await expect(sparse.locator('[aria-label="More pages"]')).toHaveCount(0)
   await page.getByRole("button", { name: "Toggle loading" }).click()
   await expect(nav).toHaveAttribute("aria-busy", "true")
   for (const button of await nav.getByRole("button").all()) {

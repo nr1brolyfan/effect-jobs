@@ -29,17 +29,25 @@ test.each([
   expect(additive).not.toContain("CASCADE")
   expect(additive).not.toContain("UPDATE")
   const dialect = new PgDialect()
-  for (const check of config.checks.filter((c) =>
+  const checks = config.checks.filter((c) =>
     /_(lineage|edge_kind|edge_id|edge_live)$/.test(c.name)
-  )) {
+  )
+  const prefix = Storage.indexPrefix(mapping)
+  expect(checks.map((check) => check.name).sort()).toEqual(
+    ["lineage", "edge_kind", "edge_id", "edge_live"]
+      .map((suffix) => `${prefix}_${suffix}`)
+      .sort()
+  )
+  for (const check of checks) {
     expect(Buffer.byteLength(check.name)).toBeLessThanOrEqual(63)
     const text = dialect
       .sqlToQuery(check.value)
       .sql.replace(/"[a-z_][a-z0-9_]*"\./g, "")
       .replaceAll('"', "")
       .replace(/\s/g, "")
-    expect(fresh.replace(/\s/g, "")).toContain(text)
-    expect(additive.replace(/\s/g, "")).toContain(text)
+    const constraint = `CONSTRAINT"${check.name}"CHECK(${text})`
+    expect(fresh.replace(/\s/g, "")).toContain(constraint)
+    expect(additive.replace(/\s/g, "")).toContain(constraint)
   }
   const sourceIndex = config.indexes.find((i) => i.config.name?.endsWith("_source"))!
   expect(sourceIndex).toBeDefined()
@@ -48,5 +56,3 @@ test.each([
     `CREATE INDEX "${sourceIndex.config.name}" ON ${rel.jobs} (source_job_id) WHERE source_job_id IS NOT NULL`
   )
 })
-
-// This introspection fixture tests readiness refusal, not SQL execution.

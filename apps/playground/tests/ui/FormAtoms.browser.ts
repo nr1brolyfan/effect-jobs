@@ -22,7 +22,7 @@ await build({
   }
 })
 const script = await readFile(resolve(output, "FixtureEntry.js"))
-const css = await readFile(resolve(output, "Jobs.css"))
+const css = await readFile(resolve(output, "FixtureEntry.css"))
 const errors: string[] = []
 const server = createServer((request, response) => {
   const path = new URL(request.url!, "http://localhost").pathname

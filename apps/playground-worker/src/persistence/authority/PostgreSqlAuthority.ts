@@ -117,6 +117,16 @@ export const make = (schema: string, client: Pg.PgClient) =>
       operation,
       requestId
     })
+    const now = Effect.gen(function* () {
+      const [clock] = yield* query(`SELECT ${dbTime} AS db_now`)
+      return yield* CommandRows.decodeMillis(clock?.db_now)
+    })
+    const assertLive = (expiresAt: number) =>
+      Effect.gen(function* () {
+        if (expiresAt <= (yield* now)) {
+          return yield* fail("sandbox-expired")
+        }
+      })
     const described = (id: string) =>
       query(
         `SELECT s.*,((SELECT count(*) FROM ${t.admission} WHERE sandbox_id=s.sandbox_id)+(SELECT count(*) FROM "${schema}"."repair_admission" WHERE sandbox_id=s.sandbox_id)) AS admitted_commands FROM ${t.sandboxes} s WHERE sandbox_id=$1`,
@@ -128,8 +138,8 @@ export const make = (schema: string, client: Pg.PgClient) =>
           `SELECT * FROM ${t.sandboxes} WHERE sandbox_id=$1 FOR UPDATE`,
           [id]
         )
-        const [clock] = yield* query(`SELECT ${dbTime} AS db_now`)
-        return rows.map((row) => ({ ...row, db_now: clock?.db_now }))
+        const dbNow = yield* now
+        return rows.map((row) => ({ ...row, db_now: dbNow }))
       })
     const guard = (rows: ReadonlyArray<Record<string, unknown>>, expected?: SandboxRef) =>
       Effect.gen(function* () {
@@ -191,13 +201,23 @@ export const make = (schema: string, client: Pg.PgClient) =>
           )
           if (row.demo_owned !== true) {
             yield* traffic.ensure((yield* view(row, local)).ref, Number(row.db_now)).pipe(
-              Effect.catchTags({
-                PlaygroundError: (error) =>
-                  error.code === "limit-reached" ? Effect.void : Effect.fail(error)
+              Effect.catchCause((cause) => {
+                const reason = cause.reasons.length === 1 ? cause.reasons[0] : undefined
+                return reason &&
+                  Cause.isFailReason(reason) &&
+                  reason.error instanceof PlaygroundError &&
+                  reason.error.code === "limit-reached"
+                  ? Effect.void
+                  : Effect.failCause(cause)
               })
             )
           }
-          return yield* view((yield* described(String(row.sandbox_id)))[0]!, local)
+          const result = yield* view(
+            (yield* described(access.sandbox.ref.sandboxId))[0]!,
+            local
+          )
+          yield* assertLive(row.expires_at)
+          return result
         })
       ).pipe(publicEffect)
     const authority = SandboxAuthority.of({
@@ -223,8 +243,10 @@ export const make = (schema: string, client: Pg.PgClient) =>
                 Number(rows[0]!.db_now)
               )
               const [created] = yield* described(id)
+              const sandbox = yield* view(created!, local)
+              yield* assertLive(sandbox.expiresAt)
               return {
-                sandbox: yield* view(created!, local),
+                sandbox,
                 credential: Redacted.make(credential)
               }
             })
@@ -280,6 +302,9 @@ export const make = (schema: string, client: Pg.PgClient) =>
                 if (admitted.demo_owned === true) {
                   return yield* fail("capability-unavailable")
                 }
+                if (request.sandbox.generation > admitted.generation) {
+                  return yield* fail("stale-generation")
+                }
                 const prior = yield* typed(
                   db
                     .select({ request_id: tables.admission.requestId })
@@ -296,6 +321,9 @@ export const make = (schema: string, client: Pg.PgClient) =>
                 if ((yield* CommandRows.decodeAdmissionRows(prior)).length) {
                   return false
                 }
+                if (request.sandbox.generation !== admitted.generation) {
+                  return yield* fail("stale-generation")
+                }
                 const [budget] = yield* query(
                   `SELECT count(*) AS n FROM ${t.admission} WHERE sandbox_id=$1`,
                   [request.sandbox.sandboxId]
@@ -310,7 +338,12 @@ export const make = (schema: string, client: Pg.PgClient) =>
                     .onConflictDoNothing()
                     .returning({ request_id: tables.admission.requestId })
                 )
-                return (yield* CommandRows.decodeAdmissionRows(inserted)).length === 1
+                const fresh =
+                  (yield* CommandRows.decodeAdmissionRows(inserted)).length === 1
+                if (fresh) {
+                  yield* assertLive(admitted.expires_at)
+                }
+                return fresh
               })
             )
           )
@@ -318,7 +351,10 @@ export const make = (schema: string, client: Pg.PgClient) =>
             NativeTransaction.withTransaction(
               sql,
               Effect.gen(function* () {
-                const row = yield* guard(yield* locked(request.sandbox.sandboxId))
+                const row = yield* guard(
+                  yield* locked(request.sandbox.sandboxId),
+                  fresh ? request.sandbox : undefined
+                )
                 if (
                   request.requestId.startsWith("auto-") &&
                   (yield* CommandRows.decodeCount(row.viewer_until)) <= row.db_now
@@ -329,7 +365,7 @@ export const make = (schema: string, client: Pg.PgClient) =>
                   return yield* fail("capability-unavailable")
                 }
                 const current = (yield* view(row, local)).ref
-                return yield* body({
+                const result = yield* body({
                   admission: fresh ? "Fresh" : "Unresolved",
                   current,
                   dbNow: row.db_now,
@@ -405,6 +441,10 @@ export const make = (schema: string, client: Pg.PgClient) =>
                       entry.count
                     ]).pipe(Effect.asVoid)
                 })
+                if (fresh) {
+                  yield* assertLive(row.expires_at)
+                }
+                return result
               })
             )
           )

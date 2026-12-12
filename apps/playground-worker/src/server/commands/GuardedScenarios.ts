@@ -32,7 +32,7 @@ export const make = Effect.gen(function* () {
   const authorize = Effect.fnUntraced(function* (
     access: SandboxAccess,
     expected: SandboxRef,
-    operation: "runScenario" | "resetSandbox" | "receipt"
+    operation: "runScenario" | "resetSandbox"
   ) {
     const view = yield* decode(
       SandboxView,
@@ -45,16 +45,12 @@ export const make = Effect.gen(function* () {
     ) {
       return yield* fail("not-found")
     }
-    if (
-      operation === "receipt"
-        ? expected.generation > view.ref.generation
-        : expected.generation !== view.ref.generation
-    ) {
+    if (expected.generation !== view.ref.generation) {
       return yield* fail("stale-generation")
     }
     // Authority.describe owns persisted DB-time expiry. Booleans from the caller
     // are ignored; these hints come from the freshly authenticated authority.
-    if (operation !== "receipt" && !view.capabilities[operation]) {
+    if (!view.capabilities[operation]) {
       return yield* fail("capability-unavailable")
     }
     return { sandbox: view }
@@ -97,10 +93,10 @@ export const make = Effect.gen(function* () {
     }),
     scenarioReceipt: Effect.fn("Commands.scenarioReceipt")(function* (access, input) {
       const request = yield* decode(ReceiptRequest, input)
-      const admitted = yield* authorize(access, request.sandbox, "receipt")
+      // Persistence rechecks scope and DB-time expiry without renewing the viewer.
       const result = yield* decode(
         ScenarioResult,
-        yield* persistence.scenarioReceipt(admitted, request),
+        yield* persistence.scenarioReceipt(access, request),
         "unavailable"
       )
       if (
@@ -114,10 +110,9 @@ export const make = Effect.gen(function* () {
     }),
     resetReceipt: Effect.fn("Commands.resetReceipt")(function* (access, input) {
       const request = yield* decode(ReceiptRequest, input)
-      const admitted = yield* authorize(access, request.sandbox, "receipt")
       const result = yield* decode(
         ResetResult,
-        yield* persistence.resetReceipt(admitted, request),
+        yield* persistence.resetReceipt(access, request),
         "unavailable"
       )
       if (

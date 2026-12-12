@@ -1,14 +1,16 @@
 // Actual pinned Drizzle/native PgClient transaction joining; no library-owned pool.
 // @effect-diagnostics unstableApiUsage:off
-import { Duration, Data, Effect, Redacted } from "effect"
+import { Duration, Effect, Redacted } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
 import * as Pg from "@effect/sql-pg/PgClient"
+import { sql } from "drizzle-orm"
 import * as Drizzle from "drizzle-orm/effect-postgres"
+import { bigint, pgSchema, text } from "drizzle-orm/pg-core"
 import * as Jobs from "effect-jobs/PostgreSqlJobs"
 import * as Native from "effect-jobs/PostgreSqlNative"
 import { PostgreSqlApplication } from "effect-jobs/PostgreSqlTransaction"
-import type { JobOperatorExpected, JobOperatorTransition } from "effect-jobs/JobOperators"
-class DrizzleProbeFailure extends Data.TaggedError("DrizzleProbeFailure")<{}> {}
+import type { JobOperatorExpected } from "effect-jobs/JobOperators"
+
 export const cancel = (
   connectionString: string,
   schema: string,
@@ -22,7 +24,13 @@ export const cancel = (
         maxConnections: 2,
         minConnections: 0,
         prepare: false,
-        connectTimeout: "2 seconds"
+        connectTimeout: "2 seconds",
+        acquireTimeout: "2 seconds",
+        startupParameters: {
+          statement_timeout: "2000",
+          lock_timeout: "1000",
+          idle_in_transaction_session_timeout: "5000"
+        }
       })
       const jobs = yield* Jobs.make({
         schema,
@@ -36,21 +44,22 @@ export const cancel = (
       const db = yield* Drizzle.makeWithDefaults().pipe(
         Effect.provideService(Pg.PgClient, client)
       )
-      const transaction: Effect.Effect<JobOperatorTransition, DrizzleProbeFailure> = db
-        .transaction(() =>
-          Effect.gen(function* () {
-            const result = yield* jobs.operators.cancel(expected)
-            yield* client.unsafe(
-              `INSERT INTO "${schema}".drizzle_operator_receipts(job_id,xid) VALUES ($1,txid_current())`,
-              [expected.jobId]
-            )
-            if (rollback) {
-              return yield* Effect.fail("fixture-rollback" as const)
-            }
-            return result
+      const receipts = pgSchema(schema).table("drizzle_operator_receipts", {
+        jobId: text("job_id").primaryKey(),
+        xid: bigint("xid", { mode: "bigint" }).notNull()
+      })
+      return yield* client.withTransaction(
+        Effect.gen(function* () {
+          const result = yield* jobs.operators.cancel(expected)
+          yield* db.insert(receipts).values({
+            jobId: expected.jobId,
+            xid: sql`txid_current()`
           })
-        )
-        .pipe(Effect.mapError(() => new DrizzleProbeFailure()))
-      return yield* transaction
+          if (rollback) {
+            return yield* Effect.fail("fixture-rollback" as const)
+          }
+          return result
+        })
+      )
     })
   ).pipe(Effect.provide(Reactivity.layer))

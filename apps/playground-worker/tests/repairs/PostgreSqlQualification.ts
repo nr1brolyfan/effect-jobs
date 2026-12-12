@@ -5,6 +5,7 @@
 import assert from "node:assert/strict"
 import { Duration, Effect, Exit, Schema } from "effect"
 import { SqlClient } from "effect/sql/SqlClient"
+import type * as Pg from "@effect/sql-pg/PgClient"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import { JobFinalization } from "effect-jobs/JobLifecycle"
 import * as Jobs from "effect-jobs/PostgreSqlJobs"
@@ -24,6 +25,7 @@ import * as Provider from "../../src/execution/PostgreSqlProvider.js"
 import * as Definitions from "../../src/scenarios/Definitions.js"
 import { keysLayer } from "../../src/scenarios/PrivateDocument.js"
 import * as Fixture from "./Fixtures.js"
+import * as Authority from "./AuthorityPostgreSqlQualification.js"
 
 // PgClient uses the extended protocol even for unprepared statements. Send one
 // DO command and let PostgreSQL parse the unchanged descriptor through EXECUTE.
@@ -42,7 +44,7 @@ export const migrationCommand = (sql: string): string => {
   return `DO ${body} BEGIN EXECUTE ${command}${sql}${command}; END ${body} LANGUAGE plpgsql;`
 }
 
-export const qualify = (client: SqlClient, schema: string) =>
+export const qualify = (client: Pg.PgClient & SqlClient, schema: string) =>
   Effect.scoped(
     Effect.gen(function* () {
       const definitions = yield* Definitions.Definitions
@@ -346,6 +348,10 @@ export const qualify = (client: SqlClient, schema: string) =>
           closed.problem.state === "Resolved" &&
           closed.problem.outcomeKnowledge === "Unknown"
       )
+      const authorityChecks = yield* Authority.qualify(client, schema).pipe(
+        Effect.provideService(JobEnqueue, jobs.producer),
+        Effect.provide(keysLayer)
+      )
       return {
         checks: [
           "registered v1-v6 and same-transaction synthetic tenant backfill",
@@ -354,7 +360,8 @@ export const qualify = (client: SqlClient, schema: string) =>
           "one scoped successor",
           "known-success reconciliation",
           "scoped source-deleted retention and exact receipt",
-          "unknown-success reopening and confirmed manual closure"
+          "unknown-success reopening and confirmed manual closure",
+          ...authorityChecks
         ]
       }
     })

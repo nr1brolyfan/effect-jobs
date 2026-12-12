@@ -3,6 +3,7 @@ import * as FailureCodes from "../../src/FailureCode.js"
 import { readFileSync, writeFileSync } from "node:fs"
 import { randomBytes, randomUUID } from "node:crypto"
 import {
+  Cause,
   DateTime,
   Effect,
   Exit,
@@ -930,6 +931,39 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       await admin.query(
         `CREATE INDEX "${name}" ON jobs_fixture.tasks(queue,kind,version,available_at,id) WHERE state IN ('Pending','RetryScheduled')`
       )
+    }
+    await Effect.runPromise(jobs.ready)
+  })
+  test.each([
+    { layout: "as the only producer key", replaceCanonical: true },
+    { layout: "alongside the canonical producer key", replaceCanonical: false }
+  ])("readiness rejects a deferrable arbiter $layout", async (variant) => {
+    await Effect.runPromise(jobs.ready)
+    const table = "jobs_fixture.tasks"
+    const canonical = "tasks_operation_operation_id_slot_key"
+    const columns = "operation, operation_id, slot"
+    const deferred = variant.replaceCanonical
+      ? `UNIQUE (${columns}) DEFERRABLE INITIALLY DEFERRED`
+      : "UNIQUE (slot, operation_id, operation) INCLUDE (queue) DEFERRABLE INITIALLY IMMEDIATE"
+    await admin.query(`ALTER TABLE ${table}
+      ${variant.replaceCanonical ? `DROP CONSTRAINT ${canonical},` : ""}
+      ADD CONSTRAINT readiness_deferred_producer_key ${deferred}`)
+    try {
+      await expect(
+        observer.query(`INSERT INTO ${table}
+          (id, operation, operation_id, slot, queue, kind, version, policy, state, available_at, updated_at)
+          VALUES ('readiness-probe', 'fixture', 'probe', 'job', 'fixture', 'fixture', 1, '{}', 'Pending', 0, 0)
+          ON CONFLICT (${columns}) DO NOTHING`)
+      ).rejects.toMatchObject({ code: "55000" })
+      await expect(Effect.runPromise(jobs.ready)).rejects.toMatchObject({
+        _tag: "PostgreSqlFailure",
+        commitKnowledge: "NotCommitted",
+        readiness: { reason: "missing-required-constraint", check: "job-keys" }
+      })
+    } finally {
+      await admin.query(`ALTER TABLE ${table}
+        DROP CONSTRAINT readiness_deferred_producer_key
+        ${variant.replaceCanonical ? `, ADD CONSTRAINT ${canonical} UNIQUE (${columns})` : ""}`)
     }
     await Effect.runPromise(jobs.ready)
   })
@@ -2390,7 +2424,8 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
   })
   test("interruption preserves caller interruption and rolls back domain+job writes", async () => {
     await clear()
-    const exit = await Effect.runPromise(
+    const sqlBefore = source.counters.sql.length
+    const { exit, interruptor } = await Effect.runPromise(
       Effect.gen(function* () {
         const ready = yield* Deferred.make<void>()
         const fiber = yield* adapter
@@ -2408,11 +2443,24 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
           )
           .pipe(Effect.forkChild)
         yield* Deferred.await(ready)
+        const interruptor = yield* Effect.fiberId
         yield* Fiber.interrupt(fiber)
-        return yield* Fiber.await(fiber)
+        return { exit: yield* Fiber.await(fiber), interruptor }
       })
     )
-    expect(Exit.isFailure(exit)).toBe(true)
-    expect(await row("interrupted")).toBeUndefined()
+    if (Exit.isSuccess(exit)) {
+      throw new Error("Expected the joined transaction to be interrupted")
+    }
+    expect(exit.cause.reasons).toEqual([Cause.makeInterruptReason(interruptor)])
+    expect(
+      source.counters.sql
+        .slice(sqlBefore)
+        .filter((text) => /^(COMMIT|ROLLBACK)$/.test(text))
+    ).toEqual(["ROLLBACK"])
+    const durable = await observer.query(`SELECT
+      (SELECT count(*)::int FROM jobs_fixture.invoices) AS invoices,
+      (SELECT count(*)::int FROM jobs_fixture.tasks) AS jobs,
+      (SELECT count(*)::int FROM jobs_fixture.task_artifacts) AS payloads`)
+    expect(durable.rows).toEqual([{ invoices: 0, jobs: 0, payloads: 0 }])
   })
 })

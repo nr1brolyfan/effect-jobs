@@ -34,7 +34,12 @@ export const buildFixture = async (entry: string, directory: string) => {
     ],
     build: {
       outDir: directory,
-      lib: { entry: resolve(entry), formats: ["es"], fileName: "Fixture" },
+      lib: {
+        entry: resolve(entry),
+        formats: ["es"],
+        fileName: "Fixture",
+        cssFileName: "Jobs"
+      },
       rolldownOptions: { output: { entryFileNames: "Fixture.js" } }
     }
   })

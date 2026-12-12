@@ -8,10 +8,6 @@ import type {
   ClaimResult,
   FinalizationResult
 } from "../../src/JobStore.js"
-import {
-  resolveClaim,
-  resolveFinalization
-} from "../../src/internal/lifecycle/Reconciliation.js"
 import type { ClaimRequest, FinalizationRequest } from "../../src/JobStore.js"
 import type { JobPolicyIncompatible } from "../../src/JobContract.js"
 
@@ -32,8 +28,8 @@ export const finalized: Effect.Effect<
   "provider-failure" | JobStoreProtocolError | JobOwnershipLost,
   Connection
 > = store.finalize(finalization)
-export const resolvedClaim = resolveClaim(store, claim)
-export const resolvedFinalization = resolveFinalization(store, finalization)
+export const reconciledClaim = store.reconcileClaim(claim.leaseToken)
+export const reconciledFinalization = store.reconcileFinalization(finalization)
 export const cleaned: Effect.Effect<
   number,
   "cleanup-failure" | JobStoreProtocolError,
@@ -41,10 +37,10 @@ export const cleaned: Effect.Effect<
 > = cleanup.cleanup(100)
 type ExpectFalse<A extends false> = A
 export type MissingRequirement = ExpectFalse<
-  typeof resolvedClaim extends Effect.Effect<unknown, unknown> ? true : false
+  typeof reconciledClaim extends Effect.Effect<unknown, unknown> ? true : false
 >
 export type MissingProviderError = ExpectFalse<
-  typeof resolvedFinalization extends Effect.Effect<
+  typeof reconciledFinalization extends Effect.Effect<
     unknown,
     JobStoreProtocolError | JobOwnershipLost,
     Connection

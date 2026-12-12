@@ -228,6 +228,10 @@ const connect = async (
   const frames: Array<Signal> = []
   let closed: number | undefined
   let failure: Error | undefined
+  let upgradeStatus: number | undefined
+  socket.on("upgrade", (response) => {
+    upgradeStatus = response.statusCode
+  })
   socket.on("message", (data) => {
     const bytes = Array.isArray(data)
       ? Buffer.concat(data)
@@ -252,6 +256,7 @@ const connect = async (
     }
     return frames.length > 0
   }, "native socket admission")
+  expect(upgradeStatus).toBe(101)
   return { socket, frames, closed: () => closed }
 }
 api.test(
@@ -259,6 +264,22 @@ api.test(
   Effect.promise(async () => {
     const owner = await issue()
     const foreign = await issue()
+    const deniedUpgrade = await fetch(origin() + routes.changes, {
+      headers: { Origin: origin(), Upgrade: "websocket" },
+      signal: AbortSignal.timeout(5000)
+    })
+    expect(deniedUpgrade.status).toBe(503)
+    expect(await deniedUpgrade.json()).toEqual({ code: "unavailable" })
+    const foreignOriginUpgrade = await fetch(origin() + routes.changes, {
+      headers: {
+        Origin: "https://foreign.example",
+        Upgrade: "websocket",
+        Cookie: owner.cookie
+      },
+      signal: AbortSignal.timeout(5000)
+    })
+    expect(foreignOriginUpgrade.status).toBe(400)
+    expect(await foreignOriginUpgrade.json()).toEqual({ code: "invalid-request" })
     expect((await post("/api/scenarios", owner, {}, "wrong")).status).toBe(400)
     expect(
       (await fetch(origin() + query(owner), { headers: { Cookie: foreign.cookie } }))

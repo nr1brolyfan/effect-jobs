@@ -1,5 +1,6 @@
 /** Pure immutable catalogs of job contracts. Imports and assembly start no work. */
 import { Context, Data, Effect, Pipeable, Schema } from "effect"
+import type { JobDefinition } from "./Job.js"
 import type { Definitions, InstalledHandlers } from "./JobGroup.js"
 import { OperationName, JobName, JobVersion } from "./JobIdentity.js"
 import type { IsUnion, SingleKey } from "./internal/DeclarationTypes.js"
@@ -66,60 +67,65 @@ export const addGroup =
   > =>
     Effect.flatMap(setup, (self) =>
       Effect.gen(function* () {
+        if (typeof group !== "object" || group === null) {
+          return yield* new InvalidJobApi({ reason: "invalid-group" })
+        }
+        const { name, definitions, handlers, ...properties } = group
         if (
-          typeof group !== "object" ||
-          group === null ||
-          typeof group.definitions !== "object" ||
-          group.definitions === null ||
-          !Context.isKey(group.handlers)
+          typeof definitions !== "object" ||
+          definitions === null ||
+          !Context.isKey(handlers)
         ) {
           return yield* new InvalidJobApi({ reason: "invalid-group" })
         }
-        if (!Schema.is(OperationName)(group.name)) {
+        if (!Schema.is(OperationName)(name)) {
           return yield* new InvalidJobApi({ reason: "invalid-name" })
         }
-        if (Object.hasOwn(self.groups, group.name)) {
+        if (Object.hasOwn(self.groups, name)) {
           return yield* new InvalidJobApi({ reason: "duplicate-group" })
         }
-        const definitions = Object.entries(group.definitions)
-        if (definitions.length === 0 || !group.handlers) {
+        const entries = Object.entries(definitions)
+        if (entries.length === 0) {
           return yield* new InvalidJobApi({ reason: "invalid-group" })
         }
         const prior = Object.values(self.groups).flatMap((entry) =>
           Object.values(entry.definitions)
         )
-        for (const entry of definitions) {
+        const snapshotEntries: Array<readonly [string, JobDefinition]> = []
+        for (const [alias, definition] of entries) {
+          if (typeof definition !== "object" || definition === null) {
+            return yield* new InvalidJobApi({ reason: "invalid-group" })
+          }
+          const { name: jobName, version, payload, ...jobProperties } = definition
           if (
-            typeof entry[1] !== "object" ||
-            entry[1] === null ||
-            !Schema.is(JobName)(entry[1].name) ||
-            !Schema.is(JobVersion)(entry[1].version) ||
-            !Schema.isSchema(entry[1].payload)
+            !Schema.is(JobName)(jobName) ||
+            !Schema.is(JobVersion)(version) ||
+            !Schema.isSchema(payload)
           ) {
             return yield* new InvalidJobApi({ reason: "invalid-group" })
           }
-          if (
-            prior.some(
-              (job) => job.name === entry[1].name && job.version === entry[1].version
-            )
-          ) {
+          if (prior.some((job) => job.name === jobName && job.version === version)) {
             return yield* new InvalidJobApi({ reason: "duplicate-contract" })
           }
-          prior.push(entry[1])
+          const snapshot = Object.freeze({
+            name: jobName,
+            version,
+            payload,
+            ...jobProperties
+          })
+          prior.push(snapshot)
+          snapshotEntries.push([alias, snapshot])
         }
-        // Group.make owns its immutable declarations and distinct Context key. Copy
-        // only declaration structure here, retaining Schema and installation identity.
-        const snapshot = Object.freeze({
-          ...group,
-          definitions: Object.freeze(
-            Object.fromEntries(
-              definitions.map((entry) => [entry[0], Object.freeze({ ...entry[1] })])
-            )
-          )
+        // Retain structural contract fields even when a spread would skip them.
+        const snapshot: Group = Object.freeze({
+          name,
+          definitions: Object.freeze(Object.fromEntries(snapshotEntries)),
+          handlers,
+          ...properties
         })
         return assemble(
           self.name,
-          Object.freeze({ ...self.groups, [group.name]: snapshot })
+          Object.freeze({ ...self.groups, [name]: snapshot as G })
         ) as JobApi<Name, Existing & { readonly [K in G["name"]]: G }>
       })
     )

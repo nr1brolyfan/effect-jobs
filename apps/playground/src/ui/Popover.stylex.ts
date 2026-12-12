@@ -3,7 +3,8 @@ import * as stylex from "@stylexjs/stylex"
 import { colors, radii, shadows, spacing, typography } from "./Theme.stylex.js"
 
 export const styles = stylex.create({
-  positioner: { isolation: "isolate", zIndex: 50, maxWidth: "100vw" },
+  // Portalled timestamp popovers must paint above their details drawer (51).
+  positioner: { isolation: "isolate", zIndex: 52, maxWidth: "100vw" },
   popup: {
     display: "flex",
     flexDirection: "column",

@@ -1,5 +1,6 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import * as Job from "effect-jobs/Job"
+import * as JobGroup from "effect-jobs/JobGroup"
 import { OrderId } from "#orders/contracts/jobs"
 
 // #region delivery-contract
@@ -11,7 +12,10 @@ const invoiceDeliveryJobs = Effect.gen(function* () {
   })
   // #endregion delivery-contract
 
-  return { SendInvoice }
+  const RecipientDeliveryJobs = yield* JobGroup.make("recipient-delivery", {
+    delivery: SendInvoice
+  })
+  return { SendInvoice, RecipientDeliveryJobs }
 })
 export class InvoiceDeliveryJobs extends Context.Service<
   InvoiceDeliveryJobs,

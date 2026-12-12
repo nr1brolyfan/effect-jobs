@@ -57,7 +57,7 @@ function SelectedDrawer(props: JobDetailsProps) {
           {open && (
             <div {...stylex.props(styles.content)}>
               <JobOverview detail={detail} />
-              <JobScheduling detail={detail} />
+              <JobScheduling detail={detail} now={props.now} />
               {payloadSlot}
               {repairSlot}
               <JobTimeline detail={detail} />

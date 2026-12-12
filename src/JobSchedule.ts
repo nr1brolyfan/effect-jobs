@@ -1,5 +1,15 @@
 /** Explicit read-only wake hints. No alarms, polling or execution start on import. */
-import { Cause, Context, Data, Effect, Layer, Schema } from "effect"
+import {
+  Cause,
+  Context,
+  Data,
+  Effect,
+  Layer,
+  Option,
+  Schema,
+  Scope,
+  Tracer
+} from "effect"
 import type { Groups, JobApi } from "./JobApi.js"
 import { BatchLimit } from "./JobLifecycle.js"
 import { EpochMillis } from "./JobPolicy.js"
@@ -62,12 +72,27 @@ export class JobSchedule extends Context.Service<JobSchedule, JobScheduleService
 /** Capture source requirements without performing reads or owning its resource lifetime. */
 export const make = <E, R>(source: Reader<E, R>) =>
   Effect.gen(function* () {
-    const services = yield* Effect.context<R>()
+    const services = Context.omit(
+      Scope.Scope,
+      Tracer.ParentSpan
+    )(yield* Effect.context<R>())
     return Object.freeze(
       JobSchedule.of({
         read: (request) =>
-          Effect.suspend(() => source.read(request)).pipe(
-            Effect.provide(services),
+          Effect.gen(function* () {
+            const scope = yield* Effect.serviceOption(Scope.Scope)
+            const read = Effect.suspend(() => source.read(request)).pipe(
+              Effect.provide(services)
+            )
+            const invocation = Option.isSome(scope) ? read : Effect.scoped(read)
+            // Captured providers satisfy the source requirements; the scope and
+            // trace parent are invocation-local. A standalone read owns a scope.
+            // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion -- TypeScript cannot subtract the captured part of the generic source context.
+            return yield* invocation as Effect.Effect<
+              Observation,
+              E | JobScheduleProtocolError
+            >
+          }).pipe(
             Effect.catchCause((cause) =>
               Effect.failCause(
                 Cause.map(cause, (error) =>
@@ -83,7 +108,9 @@ export const make = <E, R>(source: Reader<E, R>) =>
   })
 
 /** Provide an explicit observation source. No polling, alarms or migrations are installed. */
-export const layer = <E, R>(source: Reader<E, R>) =>
+export const layer = <E, R>(
+  source: Reader<E, R>
+): Layer.Layer<JobSchedule, never, Exclude<R, import("effect/Scope").Scope>> =>
   Layer.effect(JobSchedule, make(source))
 
 /** Per-observation metadata sample size; defaults to 100, maximum 500. */

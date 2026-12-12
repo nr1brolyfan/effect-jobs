@@ -566,6 +566,7 @@ export const make = (
       id,
       failed ? "JoinFailed" : "Collect"
     ])
+    return failed ? ("Dead" as const) : undefined
   })
 
   return {

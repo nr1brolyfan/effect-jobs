@@ -14,7 +14,6 @@ import * as Event from "../../src/execution/Event.js"
 import * as Executor from "../../src/execution/Executor.js"
 import * as Drain from "effect-jobs/JobWorker"
 import * as Manager from "../../src/demo/Manager.js"
-import * as Showcase from "../../src/demo/RepairShowcase.js"
 import * as DemoHttp from "../../src/demo/Http.js"
 
 const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG!, "utf8"))
@@ -99,7 +98,8 @@ export const prepareRecorded = async () => {
     ).pipe(Effect.provide(Reactivity.layer))
   )
   report.stage = "actual trusted demo seed and handlers"
-  await run(Manager.tick(cfg.schema))
+  const seeded = await run(Manager.tick(cfg.schema))
+  assert.equal(seeded.phase, "preparing")
   const drain = Effect.gen(function* () {
     for (const queue of Executor.queues) {
       yield* Drain.drain(queue, {
@@ -111,18 +111,19 @@ export const prepareRecorded = async () => {
   // Finite bounded drains, not sleep/polling or fabricated lifecycle changes.
   await run(drain)
   await run(drain)
-  await run(Manager.tick(cfg.schema))
+  const prepared = await run(Manager.tick(cfg.schema))
+  assert.equal(prepared.phase, "preparing")
+  assert.equal("showcase" in prepared && prepared.showcase, "committed")
+  await assert.rejects(run(DemoHttp.readyCurrent(cfg.schema)))
   report.stage = "actual stored encrypted fixture and trusted repair"
-  const sandbox = await run(Manager.current(cfg.schema))
-  await run(Showcase.run(cfg.schema, sandbox))
   await run(drain)
   await run(drain)
   // Worker reconciliation is an application operation, independent of execution state.
   const Reconcile = await import("../../src/execution/RepairReconciliation.js")
   await run(Reconcile.run(cfg.schema, { limit: 50 }))
-  await run(Showcase.run(cfg.schema, sandbox))
-  await run(drain)
-  await run(Reconcile.run(cfg.schema, { limit: 50 }))
+  const published = await run(Manager.tick(cfg.schema))
+  assert.equal(published.phase, "published")
+  const sandbox = await run(Manager.current(cfg.schema))
   const ready = await run(DemoHttp.readyCurrent(cfg.schema))
   assert.deepEqual(ready.ref, sandbox.ref)
   report.checks.push(

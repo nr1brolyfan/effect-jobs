@@ -16,8 +16,9 @@ for (const entry of [
     const assets = guideAssets()
     const server = await serve(async (request, response) => {
       const asset = assets(new Request(new URL(request.url ?? "/", "http://localhost")))
+      const body = Buffer.from(await asset.arrayBuffer())
       response.writeHead(asset.status, Object.fromEntries(asset.headers))
-      response.end(Buffer.from(await asset.arrayBuffer()))
+      response.end(body)
     })
     try {
       const result = await runQualification(

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { createPool } from "drizzle-orm/postgres/client"
 import { Miniflare, convertV4MiniflareOptions } from "miniflare"
 import { makeDevelopmentProvider } from "./DevelopmentProvider.mjs"
 const database = process.env.EXAMPLE_TEST_DATABASE_URL
@@ -61,8 +62,35 @@ try {
     const duplicate = await issue(request)
     assert.equal(duplicate.status, 200)
     assert.deepEqual(await duplicate.json(), value)
-    for (let index = 0; index < 150 && provider.effects.size === 0; index++) {
-      await new Promise((resolve) => setTimeout(resolve, 100))
+    const reader = createPool({
+      url: database,
+      connectTimeout: 2000,
+      statementTimeout: 2000,
+      max: 1,
+      reconnect: false
+    })
+    try {
+      const deadline = Date.now() + 15_000
+      let state
+      do {
+        const { rows } = await reader.query(
+          "SELECT state FROM alchemy_example.jobs WHERE id = $1",
+          [value.jobId],
+          { mode: "object" }
+        )
+        state = rows[0]?.state
+        if (state === "Completed") {
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      } while (Date.now() < deadline)
+      assert.equal(
+        state,
+        "Completed",
+        "the returned job must finalize before host disposal"
+      )
+    } finally {
+      await reader.end()
     }
     assert.equal(
       provider.effects.size,

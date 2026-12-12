@@ -79,6 +79,7 @@ const run = (
 }
 let container: string | undefined
 let consumer: string | undefined
+const failures: unknown[] = []
 try {
   assert.equal(process.version, "v24.15.0")
   assert.equal(run("bun-version", "bun", ["--version"]), "1.4.2")
@@ -149,7 +150,21 @@ try {
   run(
     "install",
     "npm",
-    ["install", "--save-exact", "--ignore-scripts", "--no-audit", "--no-fund", archive],
+    [
+      "install",
+      "--package-lock-only",
+      "--save-exact",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      archive
+    ],
+    consumer
+  )
+  run(
+    "install-frozen",
+    "npm",
+    ["ci", "--ignore-scripts", "--no-audit", "--no-fund"],
     consumer
   )
   run("peers", "npm", ["ls", "--all"], consumer)
@@ -239,8 +254,8 @@ try {
     ),
     /\/jobs\/(?:SendConfirmation|EmailCodes)\.js/
   )
-  const startDatabase = () => {
-    container = run("pg-start", "docker", [
+  const startDatabase = (runtime: string) => {
+    container = run(`pg-${runtime}-start`, "docker", [
       "run",
       "--rm",
       "-d",
@@ -257,13 +272,13 @@ try {
       "postgres:17"
     ])
     assert.match(container, /^[a-f0-9]{64}$/)
-    receipt.postgresImage = run("pg-image", "docker", [
+    receipt.postgresImage = run(`pg-${runtime}-image`, "docker", [
       "inspect",
       "--format",
       "{{.Image}}",
       container
     ])
-    const port = run("pg-port", "docker", ["port", container, "5432/tcp"])
+    const port = run(`pg-${runtime}-port`, "docker", ["port", container, "5432/tcp"])
       .split(":")
       .at(-1)!
     let ready = false
@@ -283,34 +298,55 @@ try {
     assert(ready)
     return port
   }
-  let port = startDatabase()
   for (const runtime of ["node", "bun"]) {
-    if (runtime === "bun") {
-      run("pg-node-stop", "docker", ["stop", container!])
+    if (container) {
+      run("pg-node-stop", "docker", ["stop", container])
       container = undefined
-      port = startDatabase()
     }
+    const port = startDatabase(runtime)
     run(`postgresql-${runtime}`, runtime, ["PostgreSql.ts"], consumer, {
       DOCS_TEST_PG_PORT: port
     })
   }
-  receipt.status = receipt.results.every((r) => r.status === 0)
-    ? "PASS"
-    : "INCOMPLETE: unwaived source diagnostics"
+} catch (error) {
+  failures.push(error)
 } finally {
   if (container) {
-    run("pg-stop", "docker", ["stop", container!])
+    try {
+      run("pg-stop", "docker", ["stop", container])
+    } catch (error) {
+      failures.push(error)
+    }
   }
   if (consumer) {
-    rmSync(consumer, { recursive: true, force: true })
+    try {
+      rmSync(consumer, { recursive: true, force: true })
+      receipt.results.push({ name: "consumer-cleanup", status: 0 })
+    } catch (error) {
+      receipt.results.push({ name: "consumer-cleanup", status: 1 })
+      failures.push(error)
+    }
   }
-  receipt.sourceUnchanged =
-    JSON.stringify(receipt.sourceHashes) === JSON.stringify(hashes())
-  receipt.status ??= "INCOMPLETE"
+  try {
+    receipt.sourceUnchanged =
+      JSON.stringify(receipt.sourceHashes) === JSON.stringify(hashes())
+    assert(receipt.sourceUnchanged)
+  } catch (error) {
+    failures.push(error)
+  }
+  receipt.status =
+    failures.length === 0 && receipt.results.every((r) => r.status === 0)
+      ? "PASS"
+      : "INCOMPLETE"
   writeFileSync(join(work, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
   console.log(`Evidence: ${work}`)
-  assert(receipt.sourceUnchanged)
-  if (receipt.status !== "PASS") {
-    process.exitCode = 1
-  }
+}
+if (failures.length === 1) {
+  throw failures[0]
+}
+if (failures.length > 1) {
+  throw new AggregateError(failures, "Order qualification failed")
+}
+if (receipt.status !== "PASS") {
+  process.exitCode = 1
 }

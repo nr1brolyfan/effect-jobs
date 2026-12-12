@@ -59,6 +59,18 @@ const CursorTypeId: unique symbol = Symbol("effect-jobs/flow/ResultCursor")
 interface Cursor {
   readonly [CursorTypeId]: typeof CursorTypeId
 }
+const decodePageRequest = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    child: Schema.String,
+    limit: Schema.Int.pipe(
+      Schema.check(Schema.isBetween({ minimum: 1, maximum: maximumResultPage })),
+      Schema.optional
+    ),
+    cursor: Schema.ObjectKeyword.pipe(Schema.optional),
+    result: Schema.Never.pipe(Schema.optionalKey)
+  })
+)
+
 type ResultSchema = Schema.Top | undefined
 type Value<S extends ResultSchema> =
   | NonNullable<S>["Type"]
@@ -80,7 +92,7 @@ export interface ResultsReader {
     readonly child: string
     readonly result: S
     readonly limit: number
-    readonly cursor?: Cursor
+    readonly cursor?: object
   }) => Effect.Effect<
     {
       readonly entries: ReadonlyArray<Outcome<Value<S>>>
@@ -122,22 +134,21 @@ export const bindResults = <const C extends ResultBindings>(
   reader: ResultsReader
 ): BoundResults<C> => {
   const page: BoundResults<C>["page"] = (request) =>
-    Effect.suspend(() => {
-      const child = children[request.child]
-      if (
-        child === undefined ||
-        !Object.hasOwn(children, request.child) ||
-        Object.hasOwn(request, "result")
-      ) {
-        return Effect.fail(new FlowResultReadError({ reason: "invalid-request" }))
+    Effect.gen(function* () {
+      const input = yield* decodePageRequest(request).pipe(
+        Effect.mapError(() => new FlowResultReadError({ reason: "invalid-request" }))
+      )
+      const child = children[input.child]
+      if (child === undefined || !Object.hasOwn(children, input.child)) {
+        return yield* new FlowResultReadError({ reason: "invalid-request" })
       }
       // SchemaFor only removes the optional constraint field for an alias without it.
       const result = child.result as SchemaFor<C, typeof request.child>
-      return reader.page({
-        child: request.child,
+      return yield* reader.page({
+        child: input.child,
         result,
-        limit: request.limit ?? maximumResultPage,
-        ...(request.cursor === undefined ? {} : { cursor: request.cursor })
+        limit: input.limit ?? maximumResultPage,
+        ...(input.cursor === undefined ? {} : { cursor: input.cursor })
       })
     })
   return { page }
@@ -149,7 +160,7 @@ export const makeReader = (
   read: (request: RawRequest) => Effect.Effect<RawPage, FlowResultReadError>
 ): ResultsReader => {
   const cursors = new WeakMap<
-    Cursor,
+    object,
     { readonly child: string; readonly ordinal: number }
   >()
   const page: ResultsReader["page"] = (request) =>

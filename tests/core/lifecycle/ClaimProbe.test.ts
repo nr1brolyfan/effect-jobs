@@ -1,4 +1,4 @@
-import { Cause, Effect, Schema } from "effect"
+import { Cause, Effect, Exit, Metric, Schema } from "effect"
 import { PersistedJobPolicy } from "../../../src/JobPolicy.js"
 import { expect, it } from "vitest"
 import { ClaimResult } from "../../../src/JobStore.js"
@@ -48,25 +48,28 @@ const unknown = new PostgreSqlFailure({ commitKnowledge: "Unknown" })
 const notCommitted = new PostgreSqlFailure({ commitKnowledge: "NotCommitted" })
 const invalidHandle = new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
 const defect = new Error("probe defect")
-const failures: ReadonlyArray<readonly [string, Cause.Cause<PostgreSqlError>]> = [
-  ["unknown commit", Cause.fail(unknown)],
-  ["known failure", Cause.fail(notCommitted)],
-  ["unhandled tag", Cause.fail(invalidHandle)],
-  ["defect", Cause.die(defect)],
-  ["interruption", Cause.interrupt()],
+const failures: ReadonlyArray<readonly [string, Cause.Cause<PostgreSqlError>, boolean]> =
   [
-    "mixed failure and defect",
-    Cause.fromReasons([Cause.makeFailReason(unknown), Cause.makeDieReason(defect)])
-  ],
-  [
-    "mixed failure and interruption",
-    Cause.fromReasons([Cause.makeFailReason(unknown), Cause.makeInterruptReason()])
+    ["unknown commit", Cause.fail(unknown), true],
+    ["known observation failure", Cause.fail(notCommitted), true],
+    ["unhandled tag", Cause.fail(invalidHandle), false],
+    ["defect", Cause.die(defect), false],
+    ["interruption", Cause.interrupt(41), false],
+    [
+      "mixed failure and defect",
+      Cause.combine(Cause.fail(unknown), Cause.die(defect)),
+      false
+    ],
+    [
+      "mixed failure and interruption",
+      Cause.combine(Cause.fail(unknown), Cause.interrupt(42)),
+      false
+    ]
   ]
-]
 
 it.each(failures)(
   "preserves claim probe recovery for %s without replay",
-  async (_name, cause) => {
+  async (_name, cause, isUnconfirmed) => {
     let transactions = 0
     let writes = 0
     const query: TransactionQuery = {
@@ -99,17 +102,65 @@ it.each(failures)(
     const actual = await Effect.runPromiseExit(
       makeStore(adapter, "jobs", "payloads", 10).claim(request)
     )
-    // Frozen original recovery operator is the differential oracle, including
-    // Effect's handling of compound Causes; no database/commit guarantee is inferred.
-    const expected = await Effect.runPromiseExit(
-      Effect.failCause(cause).pipe(
-        Effect.catchTags({
-          PostgreSqlFailure: () => Effect.succeed(ClaimResult.Unknown())
-        })
-      )
-    )
-    expect(actual).toEqual(expected)
+    if (isUnconfirmed) {
+      expect(actual).toEqual(Exit.succeed(ClaimResult.Unknown()))
+    } else {
+      expect(Exit.isFailure(actual) && actual.cause.reasons).toEqual(cause.reasons)
+    }
     expect(transactions).toBe(2)
     expect(writes).toBe(1)
+  }
+)
+
+it.each(["acknowledged", "response lost"] as const)(
+  "counts a quarantined row only when commit is %s",
+  async (acknowledgement) => {
+    let writes = 0
+    const query: TransactionQuery = {
+      query: (sql) => {
+        if (sql.startsWith("SELECT floor")) {
+          return Effect.succeed([{ now }])
+        }
+        if (sql.startsWith("SELECT j.*")) {
+          return Effect.succeed([{ ...row(), last_failure_code: "x".repeat(129) }])
+        }
+        if (sql.startsWith("UPDATE") && sql.includes("state='Isolated'")) {
+          writes++
+          return Effect.succeed([])
+        }
+        return Effect.die("unexpected quarantine query")
+      }
+    }
+    const adapter: ApplicationAdapter = {
+      validate: () => Effect.succeed(query),
+      withTransaction: (body) => body({}),
+      ownedTransaction: (body) =>
+        Effect.suspend(() => {
+          const transaction = body(query)
+          return acknowledgement === "acknowledged"
+            ? transaction
+            : transaction.pipe(Effect.andThen(Effect.fail(unknown)))
+        })
+    }
+    const isolated = Metric.snapshot.pipe(
+      Effect.map((metrics) => {
+        const metric = metrics.find(
+          (entry) =>
+            entry.id === "effect_jobs_transition_total" &&
+            entry.attributes?.["jobs.state"] === "Isolated"
+        )
+        return metric?.type === "Counter" ? Number(metric.state.count) : 0
+      })
+    )
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const before = yield* isolated
+        const result = yield* makeStore(adapter, "jobs", "payloads", 10).claim(request)
+        const committed = acknowledgement === "acknowledged"
+        expect(result).toEqual(committed ? ClaimResult.Empty() : ClaimResult.Unknown())
+        expect(writes).toBe(1)
+        expect((yield* isolated) - before).toBe(committed ? 1 : 0)
+      })
+    )
   }
 )

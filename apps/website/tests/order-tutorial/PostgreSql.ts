@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { symlinkSync, unlinkSync } from "node:fs"
 import { Effect, Exit, Cause, Schema } from "effect"
 import * as PgClient from "@effect/sql-pg/PgClient"
-import { eq } from "drizzle-orm"
+import { and, eq, like } from "drizzle-orm"
 import { pgTable, text, integer } from "drizzle-orm/pg-core"
 import * as Producer from "effect-jobs/JobProducer"
 import { JobPersistenceError } from "effect-jobs/JobEnqueue"
@@ -44,6 +44,7 @@ import {
 import * as Scenarios from "../../examples/docs/orders/apps/api/src/orders/SubmissionScenarios.js"
 import { matchesSubmission } from "../../examples/docs/orders/apps/api/src/orders/OrderSubmission.js"
 import { ApiDefinitions } from "../../examples/docs/orders/apps/api/src/orders/Definitions.js"
+import { urgentResend } from "../../examples/docs/orders/apps/api/src/orders/InvoiceDelivery.js"
 // Native SQL APIs are intentionally pinned to Effect 4.1.3 by this qualification.
 // @effect-diagnostics unstableApiUsage:off
 // Disposable owned PG only. Executes the exact compiled canonical application.
@@ -384,8 +385,6 @@ await Effect.runPromise(
         beforeReplay,
         "repeated completed handoff creates nothing"
       )
-      yield* Scenarios.deliveryReasons
-      yield* qualifyBindings(pg)
     }).pipe(Effect.provide(ProducerLayer))
   }).pipe(Effect.provide(ClientLayer))
 )
@@ -402,12 +401,18 @@ const cliEnvironment = {
   WITH_INVOICE: "false",
   WORKER_MODE: "confirmation"
 }
-const invoke = (env: NodeJS.ProcessEnv, ...args: string[]) => {
+const runCli = (env: NodeJS.ProcessEnv, ...args: string[]) => {
   const result = spawnSync(process.execPath, args, {
     env,
     encoding: "utf8",
     timeout: 30000
   })
+  assert.ifError(result.error)
+  assert.equal(result.signal, null)
+  return result
+}
+const invoke = (env: NodeJS.ProcessEnv, ...args: string[]) => {
+  const result = runCli(env, ...args)
   assert.equal(result.status, 0, `CLI ${args.join(" ")}: ${result.stderr}`)
 }
 const producerEntry = "dist/apps/api/src/main.js"
@@ -423,16 +428,26 @@ const expandedEnvironment = {
 invoke(expandedEnvironment, producerEntry)
 invoke(expandedEnvironment, "dist/apps/worker/src/main.js")
 invoke(expandedEnvironment, "dist/apps/worker/src/main.js")
+const duplicate = runCli(cliEnvironment, producerEntry)
+assert.equal(duplicate.status, 1)
+const diagnostic = duplicate.stdout + duplicate.stderr
+assert.match(diagnostic, /Order submission failed: database query rejected/)
+assert.doesNotMatch(
+  diagnostic,
+  /cli-submission|cli-order|postgres:\/\/|insert into|params:|EffectDrizzleQueryError|orders_pkey|\bat\s+\S+/i
+)
 await Effect.runPromise(
   Effect.gen(function* () {
     const db = yield* Database
     assert.equal((yield* db.select().from(orders)).length, 6)
     assert.equal((yield* db.select().from(invoices)).length, 3)
     assert.equal((yield* db.select().from(syntheticMail)).length, 9)
+    assert.equal((yield* db.select().from(orderReceipts)).length, 5)
+    assert.equal((yield* db.select().from(jobTables.jobs)).length, 12)
   }).pipe(Effect.provide(PersistenceLayer), Effect.provide(ClientLayer))
 )
 console.log(
-  "PASS: installed producer and worker CLI execution for confirmation-only and expanded invoice submissions"
+  "PASS: installed producer and worker CLI for both modes; duplicate exits nonzero with a bounded diagnostic and no extra writes"
 )
 
 await Effect.runPromise(
@@ -615,3 +630,240 @@ try {
 } finally {
   unlinkSync(linkedEntry)
 }
+
+// Drive the shipped worker CLI, including both delivery contracts and SQL
+// failures at different boundaries. All schema changes are on disposable PG.
+const withApplication = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.provide(ProducerLayer), Effect.provide(ClientLayer))
+const workerEntry = "dist/apps/worker/src/main.js"
+await Effect.runPromise(
+  withApplication(
+    Effect.gen(function* () {
+      const pg = yield* PgClient.PgClient
+      yield* placeOrderWithInvoice({
+        ...input,
+        orderId: "invoice-1",
+        operationId: "recipe-order"
+      })
+      yield* createInvoice("invoice-1").pipe(withWorker)
+      yield* Scenarios.deliveryReasons
+      yield* qualifyBindings(pg)
+      yield* pg.withTransaction(urgentResend)
+    })
+  )
+)
+invoke(expandedEnvironment, workerEntry)
+invoke(expandedEnvironment, workerEntry)
+
+const jobsTable = jobTables.jobs
+const jobOutcome = Effect.fnUntraced(function* (
+  operation: string,
+  operationId: string,
+  slot: string
+) {
+  const db = yield* Database
+  const [job] = yield* db
+    .select()
+    .from(jobsTable)
+    .where(
+      and(
+        eq(jobsTable.operation, operation),
+        eq(jobsTable.operationId, operationId),
+        eq(jobsTable.slot, slot)
+      )
+    )
+  assert(job, `${operation}/${operationId}/${slot} exists`)
+  return [job.state, job.finalizedAttempts, job.lastFailureCode] as const
+})
+const drainUntilClaimed = async (
+  operation: string,
+  operationId: string,
+  slot: string
+) => {
+  const outcome = withApplication(jobOutcome(operation, operationId, slot))
+  // A bounded drain may back off without claiming. Only drain again while
+  // the fixture is still Pending; never rerun a failed attempt for this check.
+  for (let drain = 0; drain < 5; drain++) {
+    const observed = await Effect.runPromise(outcome)
+    if (observed[0] !== "Pending") {
+      return observed
+    }
+    const result = runCli(expandedEnvironment, workerEntry)
+    assert.equal(result.status, 0, `Worker CLI: ${result.stderr}`)
+    if (result.stdout || result.stderr) {
+      console.log(result.stdout + result.stderr)
+    }
+  }
+  const observed = await Effect.runPromise(outcome)
+  assert.notEqual(observed[0], "Pending", `${operationId} was not claimed`)
+  return observed
+}
+await Effect.runPromise(
+  withApplication(
+    Effect.gen(function* () {
+      const db = yield* Database
+      const recipients = yield* db
+        .select()
+        .from(jobsTable)
+        .where(eq(jobsTable.name, "orders.send-invoice-to-recipient"))
+      assert.deepEqual(
+        recipients.map((job) => `${job.operation}/${job.operationId}/${job.slot}`).sort(),
+        [
+          "invoice.copies/copy-request-1/accountant",
+          "invoice.copies/copy-request-1/customer",
+          "invoice.initial-delivery/invoice-1/recipient",
+          "invoice.resend/resend-request-1/recipient",
+          "invoice.resend/resend-request-2/recipient"
+        ]
+      )
+      const [invoice] = yield* db
+        .select()
+        .from(invoices)
+        .where(eq(invoices.invoiceId, "invoice-1"))
+      assert(invoice)
+      const deliveries = [invoice.deliveryJobId]
+      for (const job of recipients) {
+        assert.deepEqual(
+          [job.version, job.state, job.finalizedAttempts],
+          [1, "Completed", 1]
+        )
+        deliveries.push(job.id)
+      }
+      for (const deliveryKey of deliveries) {
+        assert.deepEqual(
+          yield* db
+            .select()
+            .from(syntheticMail)
+            .where(eq(syntheticMail.deliveryKey, deliveryKey)),
+          [{ deliveryKey, subject: "Synthetic order invoice", body: invoice.document }]
+        )
+      }
+
+      const pg = yield* PgClient.PgClient
+      // Same SQLSTATE at the body and COMMIT boundaries. Only the body
+      // rejection is classified as a known permanent handoff failure.
+      yield* pg.unsafe(
+        "ALTER TABLE invoices ADD CONSTRAINT handoff_body CHECK (order_id <> 'sql-body')"
+      )
+      // Unlike table writes, a sequence increment survives the rollback.
+      yield* pg.unsafe("CREATE SEQUENCE handoff_commit_calls")
+      yield* pg.unsafe(`CREATE FUNCTION reject_handoff_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          PERFORM nextval('handoff_commit_calls');
+          RAISE check_violation USING MESSAGE = 'private-commit-fixture';
+        END $$`)
+      yield* pg.unsafe(`CREATE CONSTRAINT TRIGGER handoff_commit AFTER INSERT ON invoices
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.order_id = 'sql-commit')
+        EXECUTE FUNCTION reject_handoff_commit()`)
+      for (const id of ["sql-body", "sql-commit"]) {
+        yield* placeOrderWithInvoice({ ...input, operationId: id, orderId: id })
+      }
+    })
+  )
+)
+assert.deepEqual(await drainUntilClaimed("order.place", "sql-body", "create-invoice"), [
+  "Isolated",
+  1,
+  "invoice_handoff_rejected"
+])
+assert.deepEqual(await drainUntilClaimed("order.place", "sql-commit", "create-invoice"), [
+  "Active",
+  0,
+  null
+])
+invoke(expandedEnvironment, workerEntry)
+await Effect.runPromise(
+  withApplication(
+    Effect.gen(function* () {
+      assert.deepEqual(yield* jobOutcome("order.place", "sql-commit", "create-invoice"), [
+        "Active",
+        0,
+        null
+      ])
+      const pg = yield* PgClient.PgClient
+      assert.deepEqual(
+        yield* pg.unsafe(
+          "SELECT last_value::int AS calls, is_called FROM handoff_commit_calls"
+        ),
+        [{ calls: 1, is_called: true }],
+        "the second drain does not replay the unconfirmed transaction"
+      )
+      const db = yield* Database
+      assert.deepEqual(
+        yield* db.select().from(invoices).where(like(invoices.orderId, "sql-%")),
+        []
+      )
+      assert.deepEqual(
+        yield* db
+          .select()
+          .from(jobsTable)
+          .where(
+            and(
+              eq(jobsTable.operation, "invoice.create"),
+              like(jobsTable.operationId, "sql-%")
+            )
+          ),
+        []
+      )
+    })
+  )
+)
+
+const enqueueReadFailure = (operationId: string) =>
+  withApplication(
+    Effect.gen(function* () {
+      const pg = yield* PgClient.PgClient
+      const { ResendInvoice } = yield* ApiDefinitions
+      yield* pg.withTransaction(
+        ResendInvoice.enqueue({
+          operationId,
+          slot: "recipient",
+          payload: { invoiceId: "invoice-1", recipient: "fixture@example.test" }
+        })
+      )
+    })
+  )
+const sqlFixture = (...statements: string[]) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const pg = yield* PgClient.PgClient
+      for (const statement of statements) {
+        yield* pg.unsafe(statement)
+      }
+    }).pipe(Effect.provide(ClientLayer))
+  )
+await sqlFixture("ALTER TABLE invoices RENAME TO read_failure_invoices")
+await Effect.runPromise(enqueueReadFailure("read-permanent"))
+assert.deepEqual(
+  await drainUntilClaimed("invoice.resend", "read-permanent", "recipient"),
+  ["Isolated", 1, "invoice_read_rejected"]
+)
+await sqlFixture(
+  `CREATE FUNCTION reject_invoice_read() RETURNS text LANGUAGE plpgsql AS $$
+    BEGIN RAISE lock_not_available USING MESSAGE = 'private-read-fixture'; END $$`,
+  `CREATE VIEW invoices AS
+    SELECT invoice_id, order_id, reject_invoice_read() AS document, delivery_job_id
+    FROM read_failure_invoices`
+)
+await Effect.runPromise(enqueueReadFailure("read-transient"))
+assert.deepEqual(
+  await drainUntilClaimed("invoice.resend", "read-transient", "recipient"),
+  ["RetryScheduled", 1, "invoice_read_failed"]
+)
+await Effect.runPromise(
+  withApplication(
+    Effect.gen(function* () {
+      const pg = yield* PgClient.PgClient
+      assert.deepEqual(
+        yield* pg.unsafe(`
+        SELECT m.delivery_key FROM synthetic_mail m JOIN jobs j ON m.delivery_key = j.id
+        WHERE j.operation_id IN ('read-permanent', 'read-transient')
+      `),
+        []
+      )
+    })
+  )
+)
+console.log(
+  "PASS: shipped worker executes five V1 recipient recipes and the existing V1 delivery; permanent body/read, uncertain COMMIT and transient read keep distinct durable outcomes"
+)

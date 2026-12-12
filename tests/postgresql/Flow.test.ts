@@ -11,11 +11,16 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Layer,
+  Metric,
   Option,
   Redacted,
-  Schema
+  References,
+  Result,
+  Schema,
+  Tracer
 } from "effect"
 import { TestClock } from "effect/testing"
 import {
@@ -29,9 +34,17 @@ import {
 } from "vitest"
 import { define } from "../../src/FailureCode.js"
 import * as Job from "../../src/Job.js"
+import type {
+  EnqueueResult,
+  InvalidJobInput,
+  JobIntegrityConflict,
+  JobPayloadCodecError,
+  JobPolicyIncompatible
+} from "../../src/JobContract.js"
 import * as JobFlow from "../../src/JobFlow.js"
 import { JobFailures } from "../../src/JobFailure.js"
 import { JobId } from "../../src/JobId.js"
+import type { InvalidOperationId } from "../../src/JobIdentity.js"
 import * as Lifecycle from "../../src/JobLifecycle.js"
 import { decodeJobPayload } from "../../src/JobPayloadCodec.js"
 import { defaultPolicy } from "../../src/JobPolicy.js"
@@ -39,7 +52,12 @@ import * as Policy from "../../src/JobPolicy.js"
 import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
 import * as Retry from "../../src/JobRetryPolicy.js"
-import type { ClaimedJob } from "../../src/JobStore.js"
+import {
+  FinalizationResult,
+  JobOwnershipLost,
+  type ClaimedJob
+} from "../../src/JobStore.js"
+import type { JobsTransactionClosed } from "../../src/JobTransaction.js"
 import { JobWorker } from "../../src/JobWorker.js"
 import { installedHandlers } from "../../src/internal/flow/Handlers.js"
 import { makePlan, maximumChildren } from "../../src/internal/flow/Plan.js"
@@ -57,10 +75,13 @@ import { makeWithHandlers } from "../../src/internal/worker/Runtime.js"
 import * as Tables from "../../src/postgresql/PostgreSqlSchema.js"
 import * as PostgreSqlFlow from "../../src/postgresql/PostgreSqlFlow.js"
 import * as PostgreSqlJobs from "../../src/postgresql/PostgreSqlJobs.js"
+import * as PostgreSqlMixed from "../../src/postgresql/PostgreSqlMixed.js"
 import {
   PostgreSqlApplication,
   PostgreSqlFailure,
-  PostgreSqlInvalidHandle
+  PostgreSqlInvalidHandle,
+  type PostgreSqlError,
+  type TransactionQuery
 } from "../../src/postgresql/PostgreSqlTransaction.js"
 import { makeHistoryWriter } from "../../src/postgresql/internal/AttemptHistory.js"
 import * as Flow from "../../src/postgresql/internal/Flow.js"
@@ -307,6 +328,206 @@ describe.skipIf(resource === undefined)(
           operationResponseBudget: Duration.millis(250)
         }).pipe(Effect.provideService(PostgreSqlApplication, application))
       )
+
+    test.each(["joined", "flow", "mixed"] as const)(
+      "%s root enqueue observes the provisional result exactly once",
+      async (path) => {
+        const definition = await Effect.runPromise(
+          JobFlow.make({ name: parent.name, payload: parent.payload, children: {} })
+        )
+        const request = {
+          operation: "report.observe",
+          operationId: "private-operation-id",
+          queue: parentQueue,
+          payload: "private-root-payload"
+        }
+        type Enqueue = (
+          input: typeof request
+        ) => Effect.Effect<
+          EnqueueResult,
+          | InvalidJobInput
+          | InvalidOperationId
+          | JobIntegrityConflict
+          | JobPayloadCodecError
+          | JobPolicyIncompatible
+          | JobsTransactionClosed
+          | PostgreSqlError
+        >
+        const spans: Tracer.NativeSpan[] = []
+        const tracer = Tracer.make({
+          span(options) {
+            const span = new Tracer.NativeSpan(options)
+            if (
+              span.name === "effect-jobs.enqueue" ||
+              span.name === "effect-jobs.enqueue-standalone"
+            ) {
+              spans.push(span)
+            }
+            return span
+          }
+        })
+        const exercise = (
+          run: <A, F>(
+            body: (enqueue: Enqueue) => Effect.Effect<A, F>
+          ) => Effect.Effect<A, InvalidJobInput | PostgreSqlError | F>
+        ) =>
+          Effect.gen(function* () {
+            const rolledBack = yield* Effect.result(
+              run((enqueue) =>
+                Effect.gen(function* () {
+                  expect((yield* enqueue(request))._tag).toBe("Inserted")
+                  expect(spans.map((span) => span.attributes.get("jobs.result"))).toEqual(
+                    ["Inserted"]
+                  )
+                  return yield* Effect.fail("abort-domain")
+                })
+              )
+            )
+            expect(rolledBack).toMatchObject({ _tag: "Failure", failure: "abort-domain" })
+            expect(yield* Effect.promise(counts)).toEqual({
+              jobs: 0,
+              payloads: 0,
+              members: 0
+            })
+
+            const inserted = yield* run((enqueue) => enqueue(request))
+            expect(inserted._tag).toBe("Inserted")
+            expect(yield* run((enqueue) => enqueue(request))).toEqual({
+              _tag: "AlreadyPresent",
+              jobId: inserted.jobId
+            })
+            // The provider can include row contents in its constraint error.
+            yield* Effect.promise(() =>
+              pool.query(
+                `ALTER TABLE ${tables.jobs} ADD CHECK (operation_id <> 'private-refused-id')`
+              )
+            )
+            const refused = yield* Effect.result(
+              run((enqueue) => enqueue({ ...request, operationId: "private-refused-id" }))
+            )
+            expect(refused).toMatchObject({
+              _tag: "Failure",
+              failure: { _tag: "PostgreSqlFailure", commitKnowledge: "NotCommitted" }
+            })
+            const fields = {
+              "jobs.operation": "enqueue",
+              "jobs.phase": "provisional"
+            }
+            const insertedFields = {
+              ...fields,
+              "jobs.outcome": "success",
+              "jobs.result": "Inserted"
+            }
+            const duplicateFields = { ...insertedFields, "jobs.result": "AlreadyPresent" }
+            const failedFields = {
+              ...fields,
+              "jobs.outcome": "failure",
+              "jobs.result": "none",
+              "jobs.cause_kind": "failure",
+              "jobs.reason_count_bucket": "1"
+            }
+            const expected = [
+              insertedFields,
+              insertedFields,
+              duplicateFields,
+              failedFields
+            ]
+            expect(spans.map((span) => Object.fromEntries(span.attributes))).toEqual(
+              expected
+            )
+            for (const [index, span] of spans.entries()) {
+              expect(span.name).toBe("effect-jobs.enqueue")
+              expect(span.status._tag === "Ended" && span.status.exit).toEqual(Exit.void)
+              expect(span.events).toEqual(
+                index === 3
+                  ? [
+                      [
+                        "effect-jobs operation completed",
+                        expect.any(BigInt),
+                        {
+                          ...failedFields,
+                          "effect.fiberId": expect.any(Number),
+                          "effect.logLevel": "WARN"
+                        }
+                      ]
+                    ]
+                  : []
+              )
+            }
+            const samples = yield* Metric.snapshot
+            expect(
+              samples
+                .filter((sample) => sample.type === "Counter")
+                .map((sample) => [sample.id, sample.attributes, sample.state.count])
+            ).toEqual([
+              ["effect_jobs_operation_total", insertedFields, 2],
+              ["effect_jobs_operation_total", duplicateFields, 1],
+              ["effect_jobs_operation_total", failedFields, 1]
+            ])
+            expect(yield* Effect.promise(counts)).toEqual({
+              jobs: 1,
+              payloads: 1,
+              members: 0
+            })
+          }).pipe(
+            Effect.withTracer(tracer),
+            Effect.provideService(References.MinimumLogLevel, "Info"),
+            Effect.provideService(Metric.MetricRegistry, new Map()),
+            Effect.provideService(Metric.CurrentMetricAttributes, {
+              "request.id": "private-metric-label"
+            })
+          )
+
+        if (path === "mixed") {
+          const runtimeRole = `flow_observe_${randomBytes(6).toString("hex")}`
+          const password = randomBytes(24).toString("hex")
+          await pool.query(`CREATE ROLE ${runtimeRole} LOGIN PASSWORD '${password}'`)
+          try {
+            await pool.query(`GRANT USAGE ON SCHEMA "${mapping.schema}" TO ${runtimeRole};
+              GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "${mapping.schema}" TO ${runtimeRole}`)
+            await Effect.runPromise(
+              Effect.gen(function* () {
+                const client = yield* Pg.PgClient
+                const mixed = yield* PostgreSqlMixed.make({
+                  ...mapping,
+                  client,
+                  runtimeRole,
+                  operationTimeout: Duration.seconds(2),
+                  operationResponseBudget: Duration.millis(250)
+                })
+                yield* exercise((body) => mixed.withFlowTransaction(definition, body))
+              }).pipe(
+                Effect.provide(
+                  Pg.layer({
+                    host: "127.0.0.1",
+                    port: pool.options.port!,
+                    database: pool.options.database!,
+                    username: runtimeRole,
+                    password: Redacted.make(password),
+                    maxConnections: 1,
+                    connectTimeout: "2 seconds",
+                    startupParameters: { statement_timeout: "2000" }
+                  })
+                )
+              )
+            )
+          } finally {
+            await pool.query(`DROP OWNED BY ${runtimeRole}; DROP ROLE ${runtimeRole}`)
+          }
+          return
+        }
+        const pg = await makePublic()
+        await Effect.runPromise(
+          exercise((body) =>
+            path === "joined"
+              ? application.applicationTransaction((handle) =>
+                  pg.joinTransaction(handle, definition, body)
+                )
+              : pg.withTransaction(definition, body)
+          )
+        )
+      }
+    )
 
     test("public PostgreSQL API joins domain production and drains installed typed handlers only for flows", async () => {
       const pg = await makePublic()
@@ -3293,15 +3514,33 @@ describe.skipIf(resource === undefined)(
         encodeResult(ResultSchema, DateTime.makeUnsafe("2026-01-03T03:04:05Z"))
       )
       fault = "after-durable"
-      expect(await Effect.runPromise(store.finalize(body, encoded))).toMatchObject({
-        _tag: "Unknown"
-      })
-      expect(
-        await Effect.runPromise(store.reconcileFinalization(body, encoded))
-      ).toMatchObject({ _tag: "Applied" })
-      expect(
-        await Effect.runPromise(store.reconcileFinalization(body, wrong))
-      ).toMatchObject({ _tag: "Unknown" })
+      expect(await Effect.runPromise(store.finalize(body, encoded))).toEqual(
+        FinalizationResult.Unknown()
+      )
+      expect(await Effect.runPromise(store.reconcileFinalization(body, encoded))).toEqual(
+        FinalizationResult.Applied()
+      )
+      // Change each byte field independently so either missing comparison is detectable.
+      for (const mismatch of [
+        { ...encoded, payloadBytes: wrong.payloadBytes },
+        { ...encoded, semanticProjectionBytes: wrong.semanticProjectionBytes }
+      ]) {
+        expect(
+          await Effect.runPromise(store.reconcileFinalization(body, mismatch))
+        ).toEqual(FinalizationResult.Unknown())
+      }
+      const { rows: saved } = await pool.query(
+        `SELECT result_format, result_payload, result_projection FROM ${tables.members}
+         WHERE child_job_id=$1`,
+        [active.ownership.jobId]
+      )
+      expect(saved).toEqual([
+        {
+          result_format: encoded.formatVersion,
+          result_payload: Buffer.from(encoded.payloadBytes),
+          result_projection: Buffer.from(encoded.semanticProjectionBytes)
+        }
+      ])
       const remaining = await claimOne(childQueue.name, child.name)
       await Effect.runPromise(
         store.finalize(
@@ -3323,20 +3562,37 @@ describe.skipIf(resource === undefined)(
       ).rejects.toMatchObject({ reason: "invalid-request" })
       const next = await Effect.runPromise(reader.page({ ...spec, cursor }))
       expect(next.next).toBeUndefined()
-      expect([...first.entries, ...next.entries]).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            _tag: "Completed",
-            result: resultValue,
-            childJobId: active.ownership.jobId
-          }),
-          expect.objectContaining({
-            _tag: "Failed",
-            failureCode: codes.rejected,
-            childJobId: remaining.ownership.jobId
-          })
-        ])
+      const { rows: members } = await pool.query<{ child_job_id: string }>(
+        `SELECT child_job_id FROM ${tables.members} WHERE parent_job_id=$1 ORDER BY ordinal`,
+        [root.id]
       )
+      expect(members).toHaveLength(2)
+      expect(members.map((member) => member.child_job_id).sort()).toEqual(
+        [active.ownership.jobId, remaining.ownership.jobId].sort()
+      )
+      const completed = {
+        _tag: "Completed",
+        result: resultValue,
+        childJobId: active.ownership.jobId
+      }
+      const failed = {
+        _tag: "Failed",
+        state: "Dead",
+        failureCode: codes.rejected,
+        childJobId: remaining.ownership.jobId
+      }
+      expect(first.entries).toEqual([
+        {
+          ...(members[0]!.child_job_id === completed.childJobId ? completed : failed),
+          key: "0"
+        }
+      ])
+      expect(next.entries).toEqual([
+        {
+          ...(members[1]!.child_job_id === completed.childJobId ? completed : failed),
+          key: "1"
+        }
+      ])
     })
 
     test("refuses to invoke an ordinary handler on a flow root with the same catalog", async () => {
@@ -3438,19 +3694,49 @@ describe.skipIf(resource === undefined)(
         claimOne(childQueue.name, child.name),
         claimOne(childQueue.name, child.name)
       ])
+      expect(one.ownership.jobId).not.toBe(two.ownership.jobId)
       const results = await Effect.runPromise(
-        Effect.forEach(
-          [one, two, one],
-          (child) => store.finalize(input(child)).pipe(Effect.result),
-          { concurrency: "unbounded" }
-        )
-      )
-      expect(results.filter((result) => result._tag === "Success")).toHaveLength(2)
-      expect(results.filter((result) => result._tag === "Failure")).toEqual([
-        expect.objectContaining({
-          failure: expect.objectContaining({ _tag: "JobOwnershipLost" })
+        Effect.gen(function* () {
+          const allOpen = yield* Deferred.make<void>()
+          let opened = 0
+          const overlapping: typeof application = {
+            ...application,
+            ownedTransaction: <A, E, R>(
+              body: (query: TransactionQuery) => Effect.Effect<A, E, R>
+            ) =>
+              application.ownedTransaction((query) =>
+                Effect.gen(function* () {
+                  if (++opened === 3) {
+                    yield* Deferred.succeed(allOpen, undefined)
+                  }
+                  yield* Deferred.await(allOpen).pipe(
+                    Effect.timeout("2 seconds"),
+                    Effect.orDie
+                  )
+                  return yield* body(query)
+                })
+              )
+          }
+          const settling = makeStore(
+            overlapping,
+            tables.jobs,
+            tables.payloads,
+            100,
+            makeHistoryWriter(history, { mode: "all", ttlMillis: 60_000 }),
+            flows
+          )
+          // Each command has begun a real owned transaction before any can lock the root.
+          return yield* Effect.forEach(
+            [one, two, one],
+            (child) => settling.finalize(input(child)).pipe(Effect.result),
+            { concurrency: "unbounded" }
+          )
         })
-      ])
+      )
+      const applied = Result.succeed(FinalizationResult.Applied())
+      const lost = Result.fail(new JobOwnershipLost())
+      expect(results[1]).toEqual(applied)
+      expect([results[0], results[2]]).toEqual(expect.arrayContaining([applied, lost]))
       expect(await state(root.id)).toMatchObject({
         state: "Pending",
         phase: "Collect",
@@ -3466,14 +3752,21 @@ describe.skipIf(resource === undefined)(
       expect(await Effect.runPromise(publish.reconcile)).toMatchObject({
         _tag: "Applied"
       })
-      const log = await pool.query(`SELECT job_id,state,ordinal FROM ${history}`)
-      expect(log.rows).toHaveLength(2)
-      expect(log.rows.map((row) => row.job_id)).toEqual(
-        expect.arrayContaining([one.ownership.jobId, two.ownership.jobId])
+      const log = await pool.query(
+        `SELECT job_id,kind,state,ordinal::int,lifecycle_version::int FROM ${history}`
       )
-      expect(
-        log.rows.every((row) => row.state === "Completed" && Number(row.ordinal) === 1)
-      ).toBe(true)
+      expect(log.rows).toHaveLength(2)
+      expect(log.rows).toEqual(
+        expect.arrayContaining(
+          [one, two].map((owned) => ({
+            job_id: owned.ownership.jobId,
+            kind: "Finalization",
+            state: "Completed",
+            ordinal: 1,
+            lifecycle_version: owned.snapshot.lifecycleVersion + 1
+          }))
+        )
+      )
     })
 
     test("rolls back the entire batch if the final write fails, then accepts the same plan", async () => {
@@ -3563,9 +3856,15 @@ describe.skipIf(resource === undefined)(
       })
     })
 
-    test.each(["allSettled", "allSucceeded"] as const)(
-      "keeps retry nonterminal, waits for both children, and seals %s",
-      async (policy) => {
+    test.each([
+      { policy: "allSettled", responseLost: false },
+      { policy: "allSettled", responseLost: true },
+      { policy: "allSucceeded", responseLost: false },
+      { policy: "allSucceeded", responseLost: true }
+    ] as const)(
+      "keeps retry nonterminal and seals $policy with response lost $responseLost",
+      async (scenario) => {
+        const { policy, responseLost } = scenario
         const root = await start(policy, 2)
         const publish = await root.make()
         await Effect.runPromise(publish.write)
@@ -3588,11 +3887,15 @@ describe.skipIf(resource === undefined)(
           _tag: "Empty"
         })
 
-        fault = "after-durable"
+        fault = responseLost ? "after-durable" : undefined
         const finish = input(two)
-        expect(await Effect.runPromise(store.finalize(finish))).toMatchObject({
-          _tag: "Unknown"
-        })
+        const registry = new Map()
+        const settled = await Effect.runPromise(
+          store
+            .finalize(finish)
+            .pipe(Effect.provideService(Metric.MetricRegistry, registry))
+        )
+        expect(settled._tag).toBe(responseLost ? "Unknown" : "Applied")
         expect(await state(root.id)).toMatchObject(
           policy === "allSucceeded"
             ? {
@@ -3608,8 +3911,25 @@ describe.skipIf(resource === undefined)(
         expect(outcomes).toHaveLength(2)
         expect(outcomes).toEqual(expect.arrayContaining(["Completed", "Dead"]))
         expect(
-          await Effect.runPromise(store.reconcileFinalization(finish))
+          await Effect.runPromise(
+            store
+              .reconcileFinalization(finish)
+              .pipe(Effect.provideService(Metric.MetricRegistry, registry))
+          )
         ).toMatchObject({ _tag: "Applied" })
+        const transitions = await Effect.runPromise(
+          Metric.snapshot.pipe(Effect.provideService(Metric.MetricRegistry, registry))
+        )
+        const count = (state: "Completed" | "Dead") => {
+          const metric = transitions.find(
+            (entry) =>
+              entry.id === "effect_jobs_transition_total" &&
+              entry.attributes?.["jobs.state"] === state
+          )
+          return metric?.type === "Counter" ? metric.state.count : 0
+        }
+        expect(count("Completed")).toBe(responseLost ? 0 : 1)
+        expect(count("Dead")).toBe(!responseLost && policy === "allSucceeded" ? 1 : 0)
 
         const pg = await makePublic()
         const definition = await Effect.runPromise(

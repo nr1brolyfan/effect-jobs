@@ -82,7 +82,7 @@ count nor an external idempotency key. Health/telemetry performs no lifecycle re
 
 | Additional name                          | OTLP unit / labels                                     | Interpretation                                                                                                  |
 | ---------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `effect_jobs_transition_total`           | `1`; jobs.state=Completed/RetryScheduled/Dead/Isolated | Actual PostgreSQL plan after acknowledged commit; lower bound, lost acknowledgements not reconstructed          |
+| `effect_jobs_transition_total`           | `1`; jobs.state=Completed/RetryScheduled/Dead/Isolated | PostgreSQL transitions after commit acknowledgement and Durable Object SQLite flow transitions after storage sync; lower bound, lost acknowledgements not reconstructed |
 | `effect_jobs_maintenance_rows_total`     | `1`; jobs.operation=cleanup/recover-expired            | Confirmed removed/recovered row counts, not invocation counts                                                   |
 | `effect_jobs_execution_in_flight`        | `1`; none                                              | Non-monotonic sum, balanced entry/exit per process registry; sum across workers                                 |
 | operation duration, permit-wait/dispatch | `ms`; operation labels above                           | Local semaphore wait; includes interrupted wait                                                                 |
@@ -92,12 +92,19 @@ count nor an external idempotency key. Health/telemetry performs no lifecycle re
 | `effect_jobs_health_oldest_age_seconds`  | `s`; jobs.backlog                                      | DB-sampled age of oldest candidate; -1 means no row; not zero age                                               |
 | `effect_jobs_health_sample_time_seconds` | `s`; none                                              | Last successful sample's DB epoch seconds; absent/stale is not healthy zero                                     |
 
+Recovery counts each acknowledged, validated batch even if a later batch
+fails or is interrupted. The operation outcome still describes the whole call.
+
 Operation logs use the constant message `effect-jobs operation completed` and put
 query fields in **annotations**. The `success`, `retry`, and `interrupted` outcomes
 use Debug. The `failure`, `unknown`, `timeout`, `isolate`, and `dead` outcomes use
 Warning. An Info threshold filters out Debug logs, including expected retries.
 The log threshold has no effect on metric collection. Query the jobs fields for
 degradation since operation spans finish with `Success(void)` for privacy.
+
+If a polling admission loop stops unexpectedly, the application logger receives
+`effect-jobs polling admission terminated unexpectedly` once for that loop.
+Closing the polling scope normally emits no such warning.
 
 ```ts
 import { Effect, References } from "effect"

@@ -125,8 +125,6 @@ export declare const install: <
   | Exclude<F, Scope.Scope>
   | Exclude<ChildServices<H>, Scope.Scope>
   | Exclude<S["DecodingServices"], Scope.Scope>
-  | Exclude<ResultSchema<C>["DecodingServices"], Scope.Scope>
-  | Exclude<ResultSchema<C>["EncodingServices"], Scope.Scope>
   | Exclude<C[keyof C]["job"]["payload"]["DecodingServices"], Scope.Scope>
   | Exclude<
       {
@@ -136,6 +134,8 @@ export declare const install: <
       }[keyof C & string]["job"]["payload"]["EncodingServices"],
       Scope.Scope
     >
+  | Exclude<ChildResultSchema<C[keyof C]>["DecodingServices"], Scope.Scope>
+  | Exclude<ChildResultSchema<C[keyof C]>["EncodingServices"], Scope.Scope>
 >
 ```
 

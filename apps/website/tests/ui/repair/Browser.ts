@@ -42,6 +42,7 @@ declare global {
       readonly: () => void
       encrypted: () => void
       uncertain: () => void
+      missingSource: (tenant: "demo-tenant-a" | undefined) => void
     }
   }
 }
@@ -112,6 +113,46 @@ try {
   await expect(correct).toBeFocused()
   checks.push(
     "strict validation/diff/reason/investigation/duplicate guard; Escape focus restoration; zero WCAG A/AA violations"
+  )
+  for (const tenant of ["demo-tenant-a", undefined] as const) {
+    await page.evaluate(
+      (retained) => window.repairFixture.missingSource(retained),
+      tenant
+    )
+    await correct.click()
+    await expect(editor).toHaveValue("")
+    await page
+      .getByLabel("Reason (synthetic context only)")
+      .fill("Source is no longer retained")
+    await page.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
+    await page.getByLabel("I confirm possible duplicate effects").check()
+    const submit = page.getByRole("button", { name: "Submit repair" })
+    await editor.fill(
+      JSON.stringify({ ...payload, behavior: "success", tenant: "demo-tenant-b" })
+    )
+    await expect(
+      page.getByText("Validation: identity-mismatch", { exact: true })
+    ).toBeVisible()
+    await expect(submit).toBeDisabled()
+    await editor.fill(JSON.stringify({ ...payload, behavior: "success" }))
+    if (tenant !== undefined) {
+      await expect(
+        page.getByText("Source diff unavailable", { exact: true })
+      ).toBeVisible()
+      await expect(submit).toBeEnabled()
+    } else {
+      await expect(
+        page.getByText("Validation: identity-mismatch", { exact: true })
+      ).toBeVisible()
+      await expect(submit).toBeDisabled()
+    }
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+  }
+  assert.deepEqual(await page.evaluate(() => window.repairFixture.commands), [])
+  await page.evaluate(() => window.repairFixture.reset())
+  checks.push(
+    "source-missing preview requires a matching retained tenant and reports no source diff"
   )
   await correct.click()
   await page

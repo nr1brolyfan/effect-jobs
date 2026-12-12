@@ -4,6 +4,16 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs"
 import { createRequire } from "node:module"
 import { createHash } from "node:crypto"
 import { resolve, dirname } from "node:path"
+import { Schema } from "effect"
+import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { WebSocketServer, WebSocket } from "ws"
+
+declare global {
+  interface Window {
+    consumedLateVersions: Set<number>
+    focusedExpiredHeading?: boolean
+  }
+}
 const root = resolve(import.meta.dirname, "../../../..")
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } =
@@ -162,10 +172,10 @@ const server = createServer((req, res) => {
     res.end('{"code":"not-found"}')
   }
 })
-const sockets = new Set<import("node:stream").Duplex>()
+const signals = new WebSocketServer({ server })
 let signalSequence = 0
-const signal = (socket: import("node:stream").Duplex, kind: string) => {
-  const bytes = Buffer.from(
+const signal = (socket: WebSocket, kind: "ready" | "invalidate") => {
+  socket.send(
     JSON.stringify({
       kind,
       sandbox: sandbox.ref,
@@ -173,32 +183,20 @@ const signal = (socket: import("node:stream").Duplex, kind: string) => {
       sequence: ++signalSequence
     })
   )
-  const header =
-    bytes.length < 126
-      ? Buffer.from([0x81, bytes.length])
-      : Buffer.from([0x81, 126, bytes.length >> 8, bytes.length & 255])
-  socket.write(Buffer.concat([header, bytes]))
 }
-server.on("upgrade", (req, socket) => {
-  const accept = createHash("sha1")
-    .update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
-    .digest("base64")
-  socket.write(
-    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
-      accept +
-      "\r\n\r\n"
-  )
-  sockets.add(socket)
-  socket.on("close", () => sockets.delete(socket))
-  socket.on("error", () => sockets.delete(socket))
+signals.on("connection", (socket) => {
   signal(socket, "ready")
 })
-const release = (jobId = job.jobId, failure?: string) => {
+const release = (jobId = job.jobId, failure?: string, late = false) => {
   const matching = waiting.filter((item) => item.jobId === jobId)
-  assert.ok(matching.length, "delayed detail request reached transport")
+  assert(matching.length > 0, "delayed detail request reached transport")
   waiting = waiting.filter((item) => item.jobId !== jobId)
-  responseVersion++
-  for (const { res } of matching) {
+  return matching.map((item) => {
+    const { res } = item
+    const version = ++responseVersion
+    if (late) {
+      res.setHeader("X-Late-Detail", String(version))
+    }
     if (failure) {
       res.statusCode = 404
       res.end(JSON.stringify({ code: failure }))
@@ -206,7 +204,7 @@ const release = (jobId = job.jobId, failure?: string) => {
       res.end(
         JSON.stringify({
           ...detail,
-          job: { ...job, jobId, lifecycleVersion: responseVersion },
+          job: { ...job, jobId, lifecycleVersion: version },
           problem: { ...problem, rootJobId: jobId },
           related: {
             items: [
@@ -222,7 +220,8 @@ const release = (jobId = job.jobId, failure?: string) => {
         })
       )
     }
-  }
+    return version
+  })
 }
 const received = async (
   page: import("@playwright/test").Page,
@@ -235,9 +234,31 @@ const received = async (
       new URL(req.url()).searchParams.get("jobId") === jobId
   )
   await action()
-  await request
+  const pending = await request
+  assert.equal(pending.method(), "GET")
+  assert.deepEqual(Object.fromEntries(new URL(pending.url()).searchParams), {
+    ...sandbox.ref,
+    generation: String(sandbox.ref.generation),
+    jobId
+  })
   // A request event precedes server receipt; this RPC response confirms the server has the gated request.
   await expect.poll(() => waiting.some((item) => item.jobId === jobId)).toBe(true)
+  return pending
+}
+const settledDetail = async (
+  request: import("@playwright/test").Request,
+  versions: readonly number[]
+) => {
+  const response = await request.response()
+  assert(response && response.ok(), "the gated detail request must receive HTTP 200")
+  assert.equal(await response.finished(), null)
+  const body = Schema.decodeUnknownSync(JobDetail, { onExcessProperty: "error" })(
+    await response.json()
+  )
+  assert.deepEqual(body.sandbox, sandbox.ref)
+  assert.equal(body.job.jobId, new URL(request.url()).searchParams.get("jobId"))
+  assert(versions.includes(body.job.lifecycleVersion))
+  return body.job.lifecycleVersion
 }
 const focused = (page: import("@playwright/test").Page) =>
   page.evaluate(
@@ -259,10 +280,9 @@ try {
   page.setDefaultTimeout(5000)
   page.on("pageerror", (e) => errors.push(e.message))
   await page.goto(origin + "/jobs")
-  // Consume ready admission's initial authoritative refresh before starting gated navigation.
-  await expect
-    .poll(() => requests.filter((request) => request.path === "/api/jobs").length)
-    .toBeGreaterThanOrEqual(2)
+  await expect(
+    page.locator('.connection-status[data-connection="connected"]')
+  ).toBeVisible()
   await expect(page.getByRole("button", { name: job.jobId, exact: true })).toBeVisible()
   await received(page, () =>
     page.getByRole("button", { name: job.jobId, exact: true }).click()
@@ -294,16 +314,13 @@ try {
   })
   const back = page.getByRole("button", { name: "Back to jobs", exact: true })
   await back.focus()
-  await received(page, async () => {
-    for (const socket of sockets) {
+  const update = await received(page, async () => {
+    assert.equal(signals.clients.size, 1)
+    for (const socket of signals.clients) {
       signal(socket, "invalidate")
     }
   })
-  const update = page.waitForResponse(
-    (res) => new URL(res.url()).pathname === "/api/jobs/detail"
-  )
-  release()
-  await update
+  await settledDetail(update, release())
   await page.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
   )
@@ -372,21 +389,65 @@ try {
   })
   await stale.close()
   const expired = await browser.newPage()
-  await expired.clock.install()
-  await received(expired, () =>
+  expired.setDefaultTimeout(5000)
+  const clockStart = Date.now()
+  await expired.clock.install({ time: clockStart })
+  await expired.clock.pauseAt(clockStart + 1000)
+  await expired.addInitScript(() => {
+    window.consumedLateVersions = new Set()
+    document.addEventListener("focusin", (event) => {
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.hasAttribute("data-job-details-heading")
+      ) {
+        window.focusedExpiredHeading = true
+      }
+    })
+    const json: Response["json"] = Reflect.get(Response.prototype, "json")
+    Response.prototype.json = async function (this: Response) {
+      const body: unknown = await json.call(this)
+      const version = this.headers.get("X-Late-Detail")
+      if (version !== null) {
+        window.consumedLateVersions.add(Number(version))
+      }
+      return body
+    }
+  })
+  sandbox.expiresAt = clockStart + 5000
+  const expiredRead = await received(expired, () =>
     expired.goto(origin + "/jobs/" + job.jobId + "?generation=1")
   )
-  await expired.clock.fastForward(130000)
-  release()
+  await expect(expired.getByRole("status")).toContainText("Loading job details")
+  await expired.clock.fastForward(4000)
+  await expect(expired.getByRole("status")).toContainText("Stale generation")
+  await expired.clock.resume()
+  const expiryVersion = await settledDetail(
+    expiredRead,
+    release(job.jobId, undefined, true)
+  )
+  await expired.waitForFunction(
+    (version) => window.consumedLateVersions.has(version),
+    expiryVersion
+  )
+  await expired.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+  )
   await expect(heading(expired)).toHaveCount(0)
+  await expect(expired.getByRole("status")).toContainText("Stale generation")
+  assert.equal(await focused(expired), false)
+  assert.equal(await expired.evaluate(() => window.focusedExpiredHeading === true), false)
   observations.push({
     scenario: "expiry before delayed response never focuses old heading",
-    headingFocused: await focused(expired)
+    headingFocused: false,
+    lateLifecycleVersion: expiryVersion
   })
   await expired.close()
+  sandbox.expiresAt = Date.now() + 120000
   const raced = await browser.newPage()
   raced.setDefaultTimeout(5000)
-  await received(raced, () => raced.goto(origin + "/jobs/" + job.jobId + "?generation=1"))
+  const staleRead = await received(raced, () =>
+    raced.goto(origin + "/jobs/" + job.jobId + "?generation=1")
+  )
   await received(
     raced,
     () =>
@@ -400,13 +461,7 @@ try {
   await expect(heading(raced)).toBeFocused()
   const chosen = raced.getByRole("button", { name: "Back to jobs", exact: true })
   await chosen.focus()
-  const oldResponse = raced.waitForResponse(
-    (res) =>
-      new URL(res.url()).pathname === "/api/jobs/detail" &&
-      new URL(res.url()).searchParams.get("jobId") === job.jobId
-  )
-  release()
-  await oldResponse
+  await settledDetail(staleRead, release())
   await raced.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
   )
@@ -428,50 +483,62 @@ try {
   })
   await raced.close()
   assert.deepEqual(errors, [])
-  writeFileSync(
-    process.env.FOCUS_RESULT ?? ".multica/focus-gates/focus-result.json",
-    JSON.stringify(
-      {
-        scope: "production Dashboard/Runtime/Client/CSS; gated synthetic HTTP; no PG",
-        bundleSha256: createHash("sha256").update(script).digest("hex"),
-        cssSha256: createHash("sha256").update(css).digest("hex"),
-        chromium: browser.version(),
-        observations,
-        requests,
-        errors
-      },
-      null,
-      2
-    ) + "\n"
-  )
-  console.log(JSON.stringify(observations))
 } finally {
-  writeFileSync(
-    process.env.FOCUS_ATTEMPT ?? ".multica/focus-gates/focus-attempt.json",
-    JSON.stringify(
-      { observations, requests, pending: waiting.map((item) => item.jobId), errors },
-      null,
-      2
-    ) + "\n"
-  )
-  for (const { res } of waiting) {
-    res.end("{}")
+  const pending = waiting.map((item) => item.jobId)
+  const openSockets = [...signals.clients]
+  try {
+    for (const { res } of waiting) {
+      res.end("{}")
+    }
+    for (const socket of openSockets) {
+      socket.terminate()
+    }
+    await browser?.close()
+  } finally {
+    server.closeAllConnections()
+    await Promise.all([
+      new Promise<void>((done, reject) =>
+        signals.close((error) => (error ? reject(error) : done()))
+      ),
+      new Promise<void>((done, reject) =>
+        server.close((error) => (error ? reject(error) : done()))
+      )
+    ])
   }
-  for (const socket of sockets) {
-    socket.destroy()
-  }
-  await browser?.close()
-  server.closeAllConnections()
-  await new Promise<void>((done, reject) =>
-    server.close((error) => (error ? reject(error) : done()))
-  )
+  assert(!server.listening && !browser?.isConnected())
+  assert(openSockets.every((socket) => socket.readyState === WebSocket.CLOSED))
+  assert(waiting.every((item) => item.res.writableEnded))
   writeFileSync(
     process.env.FOCUS_CLEANUP ?? ".multica/focus-gates/focus-cleanup.json",
     JSON.stringify({
       serverListening: server.listening,
-      socketsDestroyed: Array.from(sockets).every((socket) => socket.destroyed),
-      browserClosed: true,
-      pendingResponsesEnded: true
+      socketsClosed: openSockets.every(
+        (socket) => socket.readyState === WebSocket.CLOSED
+      ),
+      browserClosed: !browser?.isConnected(),
+      pendingResponsesEnded: waiting.every((item) => item.res.writableEnded)
     }) + "\n"
   )
+  writeFileSync(
+    process.env.FOCUS_ATTEMPT ?? ".multica/focus-gates/focus-attempt.json",
+    JSON.stringify({ observations, requests, pending, errors }, null, 2) + "\n"
+  )
 }
+assert(browser)
+writeFileSync(
+  process.env.FOCUS_RESULT ?? ".multica/focus-gates/focus-result.json",
+  JSON.stringify(
+    {
+      scope: "production Dashboard/Runtime/Client/CSS; gated synthetic HTTP; no PG",
+      bundleSha256: createHash("sha256").update(script).digest("hex"),
+      cssSha256: createHash("sha256").update(css).digest("hex"),
+      chromium: browser.version(),
+      observations,
+      requests,
+      errors
+    },
+    null,
+    2
+  ) + "\n"
+)
+console.log(JSON.stringify(observations))

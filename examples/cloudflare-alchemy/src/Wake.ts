@@ -1,11 +1,23 @@
 import * as Alchemy from "alchemy/Callback"
-import { Clock, Effect, Schema, Semaphore } from "effect"
+import { Cause, Clock, Data, Effect, Exit, References, Schema, Semaphore } from "effect"
 import { DurableObjectState } from "@alchemy.run/cloudflare/Workers/DurableObjectState"
 import type { Observation } from "effect-jobs/JobSchedule"
 import type { DrainResult } from "effect-jobs/JobWorker"
+import { OperationUnconfirmed } from "./Domain.js"
 
 export const repairMillis = 60_000
 const saturatedRecheckMillis = 5_000
+class BillingCallbackDeadline extends Data.TaggedError("BillingCallbackDeadline")<{}> {}
+
+export const withinBillingCallbackDeadline = <A, E, R>(run: Effect.Effect<A, E, R>) =>
+  run.pipe(
+    Effect.mapError(() => new OperationUnconfirmed()),
+    Effect.timeoutOrElse({
+      duration: "12 seconds",
+      orElse: () => Effect.fail(new BillingCallbackDeadline())
+    })
+  )
+
 // Uses a database-relative delay. Null/saturated/Idle never cancels the repair path.
 export const nextDelay = (result: DrainResult, hint: Observation) => {
   if (result._tag === "Backoff") {
@@ -59,14 +71,40 @@ export const makeWake = <E, R>(
     const callback: Alchemy.Callback<null> = yield* Alchemy.makeCallback(
       "billing-drain",
       (_payload: null) =>
-        Effect.gen(function* () {
-          yield* Schema.decodeUnknownEffect(Schema.Null)(_payload)
-          // Durable prearm BEFORE any SQL/external execution. Replacement survives old-version ack.
-          yield* scheduling.withPermit(
-            callback.schedule("billing", { after: repairMillis, payload: null })
+        Effect.suspend(() => {
+          let phase: "prearm" | "invocation" | "reschedule" = "prearm"
+          return Effect.gen(function* () {
+            yield* Schema.decodeUnknownEffect(Schema.Null)(_payload)
+            // Durable prearm BEFORE any SQL/external execution. Replacement survives old-version ack.
+            yield* scheduling.withPermit(
+              callback.schedule("billing", { after: repairMillis, payload: null })
+            )
+            phase = "invocation"
+            const value = yield* run
+            phase = "reschedule"
+            yield* ensureEarlier(nextDelay(value.result, value.hint))
+          }).pipe(
+            Effect.onExit((exit) => {
+              if (Exit.isSuccess(exit)) {
+                return Effect.void
+              }
+              const [reason] = exit.cause.reasons
+              const deadline =
+                exit.cause.reasons.length === 1 &&
+                reason !== undefined &&
+                Cause.isFailReason(reason) &&
+                reason.error instanceof BillingCallbackDeadline
+              const outcome = deadline
+                ? "timeout"
+                : Cause.hasInterruptsOnly(exit.cause)
+                  ? "interrupted"
+                  : "failed"
+              return Effect.logWarning("billing callback ended without completion").pipe(
+                Effect.annotateLogs({ phase, outcome }),
+                Effect.provideService(References.CurrentLogAnnotations, {})
+              )
+            })
           )
-          const value = yield* run
-          yield* ensureEarlier(nextDelay(value.result, value.hint))
         }),
       { retry: { delay: "1 second", maxAttempts: 8, parkedDelay: "1 hour" } }
     )

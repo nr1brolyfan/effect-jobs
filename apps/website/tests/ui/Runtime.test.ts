@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Deferred, Effect } from "effect"
+import { TestClock } from "effect/testing"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
+import { limits } from "@effect-jobs/playground-contracts/Sandbox"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import { makeServer } from "./ReadsFixtures.js"
 import * as Runtime from "../../../playground/src/features/jobs/Runtime.js"
@@ -18,55 +20,63 @@ const browser = () => {
 }
 afterEach(() => {
   vi.unstubAllGlobals()
-  vi.useRealTimers()
 })
 
 describe("mounted Effect Scope", () => {
   it("keeps polling and visibility reconciliation silent across many observed cycles and recovers actual offline status", async () => {
     const { document, window } = browser()
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
     const server = makeServer()
     server.keep(50)
-    const runtime = Runtime.make(server.client, Fixtures.sandbox)
-    try {
-      await runtime.run(runtime.refresh)
-      const observed: Array<unknown> = []
-      const unsubscribe = runtime.registry.subscribe(runtime.stateAtom, (value) => {
-        observed.push([
-          value.loading,
-          value.resultsCurrent,
-          value.connection,
-          value.notice
-        ])
-      })
-      for (let index = 0; index < 20; index++) {
-        await vi.advanceTimersByTimeAsync(5000)
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const runtime = yield* Runtime.scoped(server.client, Fixtures.sandbox)
+        yield* TestClock.adjust(0)
+        const observed: Array<unknown> = []
+        const unsubscribe = runtime.registry.subscribe(runtime.stateAtom, (value) => {
+          observed.push([
+            value.loading,
+            value.resultsCurrent,
+            value.connection,
+            value.notice
+          ])
+        })
+        const initialReadCount = server.requests.length
+        yield* TestClock.adjust(999)
+        expect(runtime.registry.get(runtime.now)).toBe(0)
+        yield* TestClock.adjust(1)
+        expect(runtime.registry.get(runtime.now)).toBe(1000)
+        yield* TestClock.adjust(limits.reconciliationMillis - 1001)
+        expect(server.requests).toHaveLength(initialReadCount)
+        yield* TestClock.adjust(1)
+        expect(server.requests).toHaveLength(initialReadCount + 1)
+        for (let cycle = 2; cycle <= 20; cycle++) {
+          yield* TestClock.adjust(limits.reconciliationMillis)
+          expect(server.requests).toHaveLength(initialReadCount + cycle)
+          expect(runtime.snapshot().pagination).toMatchObject({ total: 50, pageCount: 3 })
+        }
+        unsubscribe()
+        expect(observed.length).toBeGreaterThan(0)
+        for (const value of observed) {
+          expect(value).toEqual([false, true, "connected", ""])
+        }
+        window.dispatchEvent(new Event("offline"))
+        expect(runtime.snapshot().connection).toBe("stale")
+        window.dispatchEvent(new Event("online"))
+        yield* TestClock.adjust(0)
+        expect(runtime.snapshot().connection).toBe("connected")
+        yield* Effect.promise(runtime.dispose)
+        const readsAtDisposal = server.requests.length
+        window.dispatchEvent(new Event("online"))
         document.dispatchEvent(new Event("visibilitychange"))
-        await runtime.run(runtime.backgroundRefresh)
-        expect(runtime.snapshot().pagination).toMatchObject({ total: 50, pageCount: 3 })
-      }
-      unsubscribe()
-      expect(server.requests.length).toBeGreaterThan(20)
-      expect(observed.length).toBeGreaterThan(0)
-      expect(
-        observed.every(
-          (value) =>
-            JSON.stringify(value) === JSON.stringify([false, true, "connected", ""])
-        )
-      ).toBe(true)
-      window.dispatchEvent(new Event("offline"))
-      expect(runtime.snapshot().connection).toBe("stale")
-      window.dispatchEvent(new Event("online"))
-      await vi.waitFor(() => expect(runtime.snapshot().connection).toBe("connected"))
-    } finally {
-      await runtime.dispose()
-    }
-    expect(vi.getTimerCount()).toBe(0)
+        yield* TestClock.adjust(limits.reconciliationMillis * 2)
+        expect(server.requests).toHaveLength(readsAtDisposal)
+        expect(() => runtime.registry.get(runtime.now)).toThrow("registry is disposed")
+      }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+    )
   })
 
   it("interrupts an outstanding request, removes events/timers, and permits a fresh lifetime", async () => {
     const { document, window } = browser()
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
     let descriptions = 0
     let interruptions = 0
     let enter: () => void = () => {}
@@ -87,10 +97,8 @@ describe("mounted Effect Scope", () => {
     expect(first.reading()).toBe(true)
     await first.dispose()
     expect(interruptions).toBe(1)
-    expect(vi.getTimerCount()).toBe(0)
     window.dispatchEvent(new Event("online"))
     document.dispatchEvent(new Event("visibilitychange"))
-    await vi.advanceTimersByTimeAsync(10_000)
     expect(descriptions).toBe(1)
     expect(() => first.snapshot()).toThrow("registry is disposed")
     const second = Runtime.make(FixtureClient.client, Fixtures.sandbox, { poll: false })
@@ -98,12 +106,10 @@ describe("mounted Effect Scope", () => {
     expect(second.snapshot().connection).toBe("connected")
     expect(second.registry).not.toBe(first.registry)
     await second.dispose()
-    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("owns and closes the WebSocket alongside HTTP reads", async () => {
     browser()
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
     const sockets: Array<{ close: ReturnType<typeof vi.fn> }> = []
     vi.stubGlobal(
       "WebSocket",
@@ -127,12 +133,10 @@ describe("mounted Effect Scope", () => {
     expect(sockets).toHaveLength(1)
     await runtime.dispose()
     expect(sockets[0]?.close).toHaveBeenCalledOnce()
-    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("reconciles a WebSocket invalidation through HTTP without clearing retained rows/stats", async () => {
     browser()
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
     const sockets: Array<Socket> = []
     class Socket extends EventTarget {
       onmessage: ((event: { data: string }) => void) | null = null
@@ -215,12 +219,10 @@ describe("mounted Effect Scope", () => {
     } finally {
       await runtime.dispose()
     }
-    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("WebSocket admission revocation fences an in-flight private read immediately", async () => {
     browser()
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
     const sockets: Array<Socket> = []
     class Socket extends EventTarget {
       onmessage: ((event: { data: string }) => void) | null = null
@@ -282,6 +284,5 @@ describe("mounted Effect Scope", () => {
     } finally {
       await runtime.dispose()
     }
-    expect(vi.getTimerCount()).toBe(0)
   })
 })

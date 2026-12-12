@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { Duration, Effect, Match, Option, Result, Schema } from "effect"
+import { Duration, Effect, Match, Metric, Option, Result, Schema } from "effect"
 import * as Sqlite from "effect-jobs/DurableObjectSqlite"
 import * as Flows from "effect-jobs/DurableObjectSqliteFlow"
 import * as Job from "effect-jobs/Job"
@@ -88,6 +88,29 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
     })
   }
 
+  private startObserved(mode: "abort" | "lose" | "replay") {
+    return Effect.runPromise(
+      Effect.gen({ self: this }, function* () {
+        const result = yield* Effect.result(this.start(mode))
+        const metrics = yield* Metric.snapshot
+        const operations = metrics
+          .filter((sample) => sample.type === "Counter")
+          .map((sample) => ({
+            id: sample.id,
+            attributes: sample.attributes,
+            count: sample.state.count
+          }))
+        return Response.json({
+          ...Result.match(result, {
+            onSuccess: (value) => ({ value }),
+            onFailure: (error) => ({ error })
+          }),
+          operations
+        })
+      }).pipe(Effect.provideService(Metric.MetricRegistry, new Map()))
+    )
+  }
+
   private worker(
     native: Flows.Storage = this.ctx.storage,
     workerOptions = options,
@@ -132,6 +155,62 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
     return this.worker(this.ctx.storage, options, definition).pipe(
       Effect.flatMap((worker) =>
         worker.drain(role === "parent" ? parents : children, limits)
+      )
+    )
+  }
+
+  private drainObserved(role: "parent" | "child", drops: ReadonlyArray<number>) {
+    const storage = this.ctx.storage
+    const barriers: Array<{ ordinal: number; calls: number; dropped: boolean }> = []
+    const native: Flows.Storage = {
+      sql: storage.sql,
+      transaction: (body) => storage.transaction(body),
+      transactionSync: (body) => storage.transactionSync(body),
+      sync: async () => {
+        await storage.sync()
+        const ordinal = barriers.length + 1
+        const dropped = drops.includes(ordinal)
+        const { calls } = storage.sql.exec("SELECT COUNT(*) AS calls FROM calls").one()
+        if (typeof calls !== "number") {
+          throw new Error("expected call count")
+        }
+        barriers.push({ ordinal, calls, dropped })
+        if (dropped) {
+          throw new Error("fixture loses the acknowledgement after storage.sync")
+        }
+      }
+    }
+    return reply(
+      Effect.gen({ self: this }, function* () {
+        const worker = yield* this.worker(native)
+        const value = yield* Effect.result(
+          worker.drain(role === "parent" ? parents : children, limits)
+        )
+        const metrics = yield* Metric.snapshot
+        return {
+          barriers,
+          drain: Result.match(value, {
+            onSuccess: (report) => report,
+            onFailure: (error) => error
+          }),
+          counters: metrics
+            .filter((sample) => sample.type === "Counter")
+            .filter(
+              (sample) =>
+                sample.id === "effect_jobs_transition_total" ||
+                sample.id === "effect_jobs_operation_total"
+            )
+            .map((sample) => ({
+              id: sample.id,
+              attributes: sample.attributes,
+              count: sample.state.count
+            }))
+        }
+      }).pipe(
+        Effect.provideService(Metric.CurrentMetricAttributes, {
+          fixture: "do-not-export"
+        }),
+        Effect.provideService(Metric.MetricRegistry, new Map())
       )
     )
   }
@@ -237,15 +316,57 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
         )
         return Response.json(null)
       }),
-      Match.when("/flow/abort", () => reply(this.start("abort"))),
-      Match.when("/flow/start", () => reply(this.start("lose"))),
+      Match.when("/flow/abort", () => this.startObserved("abort")),
+      Match.when("/flow/start", () => this.startObserved("lose")),
       Match.when("/flow/start-alarmed", () => this.startAlarmed()),
-      Match.when("/flow/replay", () => reply(this.start("replay"))),
+      Match.when("/flow/replay", () => this.startObserved("replay")),
       Match.when("/flow/start-v2", () => reply(this.start("replay", reportV2))),
       Match.when("/flow/drain-parent", () => reply(this.drain("parent"))),
       Match.when("/flow/drain-children", () => reply(this.drain("child"))),
       Match.when("/flow/drain-parent-v2", () => reply(this.drain("parent", reportV2))),
       Match.when("/flow/drain-children-v2", () => reply(this.drain("child", reportV2))),
+      Match.whenOr("/flow/observe-parent", "/flow/observe-child", (path) =>
+        this.drainObserved(
+          path === "/flow/observe-parent" ? "parent" : "child",
+          url.searchParams.getAll("drop").map(Number)
+        )
+      ),
+      Match.when("/flow/corrupt-child", () => {
+        const mode = url.searchParams.get("mode")
+        storage.transactionSync(() => {
+          if (mode === "link" || mode === "corrupt-link") {
+            storage.sql.exec("UPDATE flowMembers SET childKey='wrong'")
+          }
+          if (mode !== "link") {
+            storage.sql.exec(
+              "UPDATE jobs SET policy='null' WHERE jobId IN (SELECT childJobId FROM flowMembers)"
+            )
+          }
+          if (mode === "expired") {
+            storage.sql.exec("UPDATE jobs SET leaseExpiresAt=1 WHERE state='Active'")
+          }
+        })
+        return Response.json(null)
+      }),
+      Match.when("/flow/lifecycle", () =>
+        Response.json(
+          storage.sql
+            .exec(
+              "SELECT jobId,state,lifecycleVersion,finalizedAttempts,stalledCount,leaseToken,lastFailureCode FROM jobs"
+            )
+            .toArray()
+        )
+      ),
+      Match.when("/flow/due", () =>
+        Response.json(
+          storage.sql
+            .exec(
+              `SELECT jobId FROM jobs WHERE state='Pending'
+           AND availableAt <= CAST(round(unixepoch('subsec') * 1000) AS INTEGER)`
+            )
+            .toArray()
+        )
+      ),
       Match.when("/flow/ordinary", () =>
         reply(
           Sqlite.makeStore(storage, 250).claim({

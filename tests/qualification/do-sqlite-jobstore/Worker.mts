@@ -254,6 +254,8 @@ export class Store extends DurableObject<Bindings> {
       ? Match.value(url.pathname).pipe(
           Match.when("/claim", () => "claim" as const),
           Match.when("/finalize", () => "finalize" as const),
+          Match.when("/reconcile-claim", () => "reconcile-claim" as const),
+          Match.when("/reconcile-finalization", () => "reconcile-finalization" as const),
           Match.orElse(() => undefined)
         )
       : undefined
@@ -287,10 +289,12 @@ export class Store extends DurableObject<Bindings> {
             this.acknowledgments[operationToAck]++
             if (drop) {
               this.dropped[operationToAck]++
-              // Preserve the fixture's distinction between held and unheld barriers.
-              dropPhase = heldOperation === undefined ? "not-started" : barrierPhase
-              throw new Error("fixture lost the acknowledgment after native sync")
             }
+          }
+          if (drop) {
+            // Preserve the fixture's distinction between held and unheld barriers.
+            dropPhase = heldOperation === undefined ? "not-started" : barrierPhase
+            throw new Error("fixture lost the acknowledgment after native sync")
           }
         },
         sql: {

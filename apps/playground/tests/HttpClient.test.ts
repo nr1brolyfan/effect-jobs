@@ -184,6 +184,13 @@ describe("HTTP fetch and body cancellation lifetime", () => {
     [new Response("{"), "unavailable"],
     [Response.json({ ...Fixtures.sandbox, extra: true }), "unavailable"],
     [Response.json({ code: "stale-generation" }, { status: 409 }), "stale-generation"],
+    [
+      Response.json(
+        { code: "sandbox-expired", diagnostic: "synthetic-private-diagnostic" },
+        { status: 401 }
+      ),
+      "unavailable"
+    ],
     [Response.json({ code: "raw-provider-diagnostic" }, { status: 503 }), "unavailable"]
   ])(
     "maps JSON/schema/HTTP failures to the existing bounded channel",

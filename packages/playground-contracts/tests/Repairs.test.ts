@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { Schema } from "effect"
-import { JsonValue, JobRepairCommand, Reason } from "../src/Repairs.js"
+import {
+  JsonValue,
+  JobRepairCommand,
+  JobResolutionCommand,
+  Reason
+} from "../src/Repairs.js"
 import * as Fixtures from "../src/Fixtures.js"
 
 const input = {
@@ -73,5 +78,30 @@ describe("strict bounded repair wire contract", () => {
     expect(Schema.is(Reason)(" \n")).toBe(false)
     expect(Schema.is(Reason)("a\0b")).toBe(false)
     expect(Schema.is(Reason)("😀".repeat(257))).toBe(false)
+  })
+  it("rejects non-scalar reasons at every command field before admission hashing", () => {
+    const strict = { onExcessProperty: "error" } as const
+    const decodeRepair = Schema.decodeUnknownSync(JobRepairCommand, strict)
+    const decodeResolution = Schema.decodeUnknownSync(JobResolutionCommand, strict)
+    const resolution = {
+      sandbox: input.sandbox,
+      requestId: input.requestId,
+      rootJobId: input.jobId,
+      expectedResolutionVersion: input.expectedResolutionVersion,
+      action: "manual-close"
+    }
+    for (const reason of ["\ud800", "unpaired \udc00"]) {
+      expect(() => decodeRepair({ ...input, reason })).toThrow()
+      expect(() =>
+        decodeRepair({
+          ...input,
+          investigation: { _tag: "AcceptDuplicateRisk", reason }
+        })
+      ).toThrow()
+      expect(() => decodeResolution({ ...resolution, reason })).toThrow()
+    }
+    const reason = "😀".repeat(256)
+    expect(decodeRepair({ ...input, reason }).reason).toBe(reason)
+    expect(decodeResolution({ ...resolution, reason }).reason).toBe(reason)
   })
 })

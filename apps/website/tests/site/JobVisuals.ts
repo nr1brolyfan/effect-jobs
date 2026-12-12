@@ -162,16 +162,23 @@ try {
     assert.equal(new Set(markerIds).size, 3)
 
     if (width === 1440) {
+      await page.clock.install()
       await reset(overview)
       await overview.getByRole("button", { name: "Play", exact: true }).click()
       const packet = overview.locator(".jv-packet").first()
-      await expect.poll(() => packet.getAttribute("opacity")).not.toBe("0")
+      await page.clock.runFor(550)
+      await expect(packet).toHaveAttribute("opacity", "1")
       await overview.getByRole("button", { name: "Pause", exact: true }).click()
       const frozen = await packet.getAttribute("transform")
       assert(frozen)
-      await page.waitForTimeout(200)
+      await page.clock.runFor(200)
       assert.equal(await packet.getAttribute("transform"), frozen)
+      await expect(packet).toHaveAttribute("opacity", "1")
       await overview.getByRole("button", { name: "Play", exact: true }).click()
+      await page.clock.runFor(64)
+      await expect(packet).toHaveAttribute("opacity", "1")
+      assert.notEqual(await packet.getAttribute("transform"), frozen)
+      await page.clock.runFor(8000)
       await expect(overview).toHaveAttribute("data-step", "6", { timeout: 12000 })
       await expect(overview).toHaveAttribute("data-playing", "false")
       await overview.getByRole("button", { name: "Replay", exact: true }).click()
@@ -185,15 +192,33 @@ try {
       await step(overview)
       await expect(overview).toHaveAttribute("data-step", "2")
       receipt.checks.push(
-        "play/pause freezes packet; finite playback; replay; keyboard; reduced-motion manual stepping"
+        "pause preserves visible packet; resume advances from its position; finite playback; replay; keyboard; reduced motion"
       )
+
+      await page.emulateMedia({ reducedMotion: "no-preference" })
+      await reset(handoff)
+      await handoff.getByRole("button", { name: "Play", exact: true }).click()
+      await page.clock.runFor(400)
+      await expect(handoff.locator(".jv-packet").first()).toHaveAttribute("opacity", "1")
+      const island = await handoff.elementHandle()
+      assert(island)
+      const parent = await island.evaluateHandle((element) => element.parentElement!)
+      const detach = await island.evaluate((element) => {
+        element.remove()
+        return element.querySelector(".jv-packet")!.getAttribute("transform")
+      })
+      await page.clock.runFor(200)
+      assert.equal(
+        await island.evaluate((element) =>
+          element.querySelector(".jv-packet")!.getAttribute("transform")
+        ),
+        detach
+      )
+      await parent.evaluate((element, child) => element.append(child), island)
+      await expect(handoff).toHaveAttribute("data-step", "0")
+      await expect(handoff).toHaveAttribute("data-playing", "false")
+      receipt.checks.push("active playback stops on disconnect and resets on reconnect")
     }
-    // Observe clean disconnection/reconnection rather than leaving RAF/listeners alive.
-    await handoff.evaluate((element) => {
-      const parent = element.parentElement
-      element.remove()
-      parent!.append(element)
-    })
     await expect(handoff.locator(".jv-wire")).toHaveCount(3)
     await expect(handoff.locator(".jv-packet")).toHaveCount(3)
     receipt.checks.push(`responsive semantic states ${width}`)

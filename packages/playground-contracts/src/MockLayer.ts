@@ -1,7 +1,8 @@
-import { Clock, Effect, Layer } from "effect"
+import { Clock, Effect, Layer, Schema } from "effect"
 import { Changes, JobsRead, PlaygroundError, Scenarios } from "./Services.js"
 import type { SandboxAccess, SandboxRef } from "./Sandbox.js"
 import * as Fixtures from "./Fixtures.js"
+import { JobDetailPageRequest, JobDetailRequest, ListJobs } from "./Jobs.js"
 
 // Fixture adapter for UI/transport development. No authority or durable execution.
 const authorize = Effect.fnUntraced(function* (
@@ -28,15 +29,49 @@ const authorize = Effect.fnUntraced(function* (
     return yield* new PlaygroundError({ code: "sandbox-expired" })
   }
 })
+
+const strict = { onExcessProperty: "error" } as const
+const decodeList = Schema.decodeUnknownEffect(ListJobs, strict)
+const decodeDetail = Schema.decodeUnknownEffect(JobDetailRequest, strict)
+const decodeDetailPage = Schema.decodeUnknownEffect(JobDetailPageRequest, strict)
+const invalid = () => new PlaygroundError({ code: "invalid-request" })
+
+// Each fixture collection fits on its first page, even at the minimum limit.
+const firstPageOnly = (request: ListJobs | JobDetailPageRequest) =>
+  request.cursor === undefined ? Effect.void : Effect.fail(invalid())
+
+const findDetail = (request: JobDetailRequest) =>
+  request.jobId === Fixtures.detail.job.jobId
+    ? Effect.succeed(Fixtures.detail)
+    : Effect.fail(new PlaygroundError({ code: "not-found" }))
+
+const detailPage = Effect.fnUntraced(function* (
+  access: SandboxAccess,
+  input: JobDetailPageRequest
+) {
+  const request = yield* decodeDetailPage(input).pipe(Effect.mapError(invalid))
+  yield* authorize(access, request.sandbox)
+  if (request.jobId.length > 128) {
+    return yield* invalid()
+  }
+  yield* firstPageOnly(request)
+  return yield* findDetail(request)
+})
+
 export const layer = Layer.mergeAll(
   Layer.succeed(
     JobsRead,
     JobsRead.of({
-      list: Effect.fn("MockJobsRead.list")(function* (access, request) {
-        yield* authorize(access, request.sandbox)
-        if (request.cursor !== undefined) {
-          return yield* new PlaygroundError({ code: "invalid-request" })
+      list: Effect.fn("MockJobsRead.list")(function* (access, input) {
+        const request = yield* decodeList(input).pipe(Effect.mapError(invalid))
+        if (
+          request.filters.resolution !== undefined ||
+          request.filters.needsAttention !== undefined
+        ) {
+          return yield* invalid()
         }
+        yield* authorize(access, request.sandbox)
+        yield* firstPageOnly(request)
         const items = Fixtures.page.items.filter(
           (job) =>
             (request.filters.state === undefined ||
@@ -50,16 +85,24 @@ export const layer = Layer.mergeAll(
           items: items.slice(0, request.limit)
         }
       }),
-      problems: () =>
-        Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
-      history: () => Effect.succeed(Fixtures.detail.history),
-      related: () => Effect.succeed(Fixtures.detail.related),
-      detail: Effect.fn("MockJobsRead.detail")(function* (access, request) {
+      problems: Effect.fn("MockJobsRead.problems")(function* (access, input) {
+        const request = yield* decodeList(input).pipe(Effect.mapError(invalid))
         yield* authorize(access, request.sandbox)
-        if (request.jobId !== Fixtures.detail.job.jobId) {
-          return yield* new PlaygroundError({ code: "not-found" })
+        yield* firstPageOnly(request)
+        // The completed fixture job has no problem chain.
+        return { ...Fixtures.page, items: [], filteredTotal: 0 }
+      }),
+      history: (access, request) =>
+        detailPage(access, request).pipe(Effect.map((detail) => detail.history)),
+      related: (access, request) =>
+        detailPage(access, request).pipe(Effect.map((detail) => detail.related)),
+      detail: Effect.fn("MockJobsRead.detail")(function* (access, input) {
+        const request = yield* decodeDetail(input).pipe(Effect.mapError(invalid))
+        if (request.jobId.length > 128) {
+          return yield* invalid()
         }
-        return Fixtures.detail
+        yield* authorize(access, request.sandbox)
+        return yield* findDetail(request)
       })
     })
   ),

@@ -1,30 +1,13 @@
-import { Cause, Effect, Match, Schema } from "effect"
+import { Effect, Match, Schema } from "effect"
 import {
   JobDetailRequest,
   ListJobs,
   Cursor
 } from "@effect-jobs/playground-contracts/Jobs"
 import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
-import {
-  JobsRead,
-  PlaygroundError,
-  toPublicError
-} from "@effect-jobs/playground-contracts/Services"
+import { JobsRead, PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import { recover, response } from "../HttpDiagnostics.js"
 
-const statuses = {
-  "invalid-request": 400,
-  "not-found": 404,
-  "sandbox-expired": 401,
-  "stale-generation": 409,
-  "limit-reached": 429,
-  "capability-unavailable": 501,
-  unavailable: 503
-} as const
-const response = (value: unknown, status = 200) =>
-  Response.json(value, {
-    status,
-    headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
-  })
 // The route owner authenticates the HttpOnly capability BEFORE calling this.
 // `access` is trusted Context output, never decoded from request parameters.
 // Path matching is owned by Routes.ts; this handler only implements GET reads.
@@ -129,22 +112,4 @@ export const handle = (
         ? yield* service.problems(access, input)
         : yield* service.list(access, input)
     )
-  }).pipe(
-    Effect.catchCause((cause) => {
-      // Resource release can add a typed failure to an interrupted read.
-      // Inspect the full Cause before recovering any public error.
-      if (cause.reasons.some(Cause.isInterruptReason)) {
-        return Effect.failCause(cause)
-      }
-      const reason = cause.reasons.length === 1 ? cause.reasons[0] : undefined
-      const failure =
-        reason && Cause.isFailReason(reason) && reason.error instanceof PlaygroundError
-          ? reason
-          : undefined
-      return Effect.succeed(
-        failure === undefined
-          ? response({ code: "unavailable" }, 503)
-          : response(toPublicError(failure.error), statuses[failure.error.code])
-      )
-    })
-  )
+  }).pipe(recover("read", operation))

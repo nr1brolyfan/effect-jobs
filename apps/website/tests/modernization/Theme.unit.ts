@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "vitest"
+import { JobState } from "../../../../src/JobLifecycle.js"
 
 const theme = await readFile(
   new URL("../../../playground/src/ui/Theme.stylex.ts", import.meta.url),
@@ -31,16 +32,7 @@ const contrast = (foreground: string, background: string) => {
 
 test("small semantic and state text has at least 4.5:1 contrast on supported surfaces", () => {
   for (const surface of ["canvas", "sidebar", "surface", "raised"]) {
-    for (const text of [
-      "text",
-      "muted",
-      "Completed",
-      "Active",
-      "Pending",
-      "RetryScheduled",
-      "Dead",
-      "Isolated"
-    ]) {
+    for (const text of ["text", "muted", ...JobState.literals]) {
       const ratio = contrast(palette[text]!, palette[surface]!)
       assert.ok(ratio >= 4.5, `${text} on ${surface}: ${ratio.toFixed(2)}:1`)
     }
@@ -48,7 +40,7 @@ test("small semantic and state text has at least 4.5:1 contrast on supported sur
   assert.ok(contrast(palette.accentText!, palette.accent!) >= 4.5)
   assert.ok(contrast(palette.accentText!, palette.Completed!) >= 4.5)
   console.log(
-    `Minimum state contrast on badge surface: ${Math.min(...["Completed", "Active", "Pending", "RetryScheduled", "Dead", "Isolated"].map((state) => contrast(palette[state]!, palette.surface!))).toFixed(2)}:1`
+    `Minimum state contrast on badge surface: ${Math.min(...JobState.literals.map((state) => contrast(palette[state]!, palette.surface!))).toFixed(2)}:1`
   )
 })
 

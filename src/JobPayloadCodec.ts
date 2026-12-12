@@ -67,7 +67,7 @@ export const encodeJobPayload: JobPayloadEncoder = Effect.fnUntraced(function* <
   yield* checkDecodedContainers(payload)
   // Check own marker fields before Schema can rebuild inherited properties.
   yield* project(SchemaAST.toType(schema.ast), payload)
-  const value = yield* Schema.encodeEffect(
+  const encoded = yield* Schema.encodeEffect(
     schema,
     strict
   )(payload).pipe(
@@ -78,10 +78,12 @@ export const encodeJobPayload: JobPayloadEncoder = Effect.fnUntraced(function* <
     )
   )
   const payloadBytes = yield* canonicalBytes(
-    value,
+    encoded,
     maximumJobPayloadBytes,
     "payload-too-large"
   )
+  // Canonicalization can change what wire checks and union selection observe.
+  const value = yield* parse(payloadBytes)
   yield* Schema.decodeUnknownEffect(
     Schema.make<Schema.Codec<unknown>>(ast),
     strict

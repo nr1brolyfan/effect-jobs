@@ -4,6 +4,7 @@ import type { Groups, JobApi } from "../JobApi.js"
 import type { ChildDefinitions, FlowDefinition, InstalledHandlers } from "../JobFlow.js"
 import { PositiveMillis } from "../JobPolicy.js"
 import type { JobQueue } from "../JobQueue.js"
+import { observe } from "../JobTelemetry.js"
 import {
   JobWorker,
   JobWorkerConfigurationError,
@@ -100,7 +101,9 @@ export const make = (options: Options) =>
         transaction: Transaction
       ) =>
       (input: RootInput<S["Type"]>) =>
-        insertPreparing(transaction, prepareRoot(flow, input))
+        insertPreparing(transaction, prepareRoot(flow, input)).pipe(
+          observe("enqueue", "provisional")
+        )
     type EnqueueRoot<S extends Schema.Top, C extends ChildDefinitions> = ReturnType<
       typeof enqueueRoot<S, C>
     >

@@ -37,6 +37,12 @@ type AttemptResult = Data.TaggedEnum<{
 }>
 const AttemptResult = Data.taggedEnum<AttemptResult>()
 
+class FlowPhaseResponseTimeout extends Data.TaggedError("FlowPhaseResponseTimeout")<{}> {}
+
+class AttemptDependencyTimeout extends Data.TaggedError("AttemptDependencyTimeout")<{
+  readonly cause: Cause.TimeoutError
+}> {}
+
 const PreparedMetadata = Schema.Struct({
   catalog: JobAddress,
   producer: ProducerIdentity,
@@ -247,12 +253,17 @@ export const executionFor = <E, F>(
         payloadBytes: new Uint8Array(encoded.payloadBytes),
         semanticProjectionBytes: new Uint8Array(encoded.semanticProjectionBytes)
       }
-      yield* Effect.annotateCurrentSpan({ "jobs.attempt_phase": "decode-and-handler" })
       const phase =
         flow === undefined
           ? null
-          : yield* flow.phase(ownership).pipe(Effect.timeout(responseBudgetMillis))
+          : yield* flow.phase(ownership).pipe(
+              Effect.timeoutOrElse({
+                duration: responseBudgetMillis,
+                orElse: () => Effect.fail(new FlowPhaseResponseTimeout())
+              })
+            )
       if ("fanOut" in handler && flow !== undefined && phase === "FanOut") {
+        yield* Effect.annotateCurrentSpan({ "jobs.attempt_phase": "decode-and-handler" })
         const planned = yield* Effect.suspend(() => handler.fanOut(copied, context)).pipe(
           observe("execute", "handler"),
           Effect.exit
@@ -293,6 +304,7 @@ export const executionFor = <E, F>(
       if (execute === undefined) {
         return AttemptResult.Unsupported()
       }
+      yield* Effect.annotateCurrentSpan({ "jobs.attempt_phase": "decode-and-handler" })
       const exit = yield* Effect.suspend(execute).pipe(
         observe("execute", "handler"),
         Effect.exit
@@ -305,7 +317,15 @@ export const executionFor = <E, F>(
         )
       }
       return AttemptResult.Unknown()
-    }).pipe(Effect.timeout(before.policy.attemptTimeoutMillis))
+    }).pipe(
+      // Only the timer outside this mapping can send a TimeoutError to the attempt observer.
+      Effect.mapError((error) =>
+        error instanceof Cause.TimeoutError
+          ? new AttemptDependencyTimeout({ cause: error })
+          : error
+      ),
+      Effect.timeout(before.policy.attemptTimeoutMillis)
+    )
   }).pipe(observe("attempt", "protocol"), Effect.asVoid, Effect.ignore)
 
 const internalCodes = defineFailureCodes({

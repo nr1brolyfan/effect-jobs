@@ -75,12 +75,17 @@ export const connectionMap: Record<Variant, ReadonlyArray<Connection>> = {
 export const useGeometry = (
   root: RefObject<HTMLElement | null>,
   connections: ReadonlyArray<Connection>,
-  step: number,
-  enabled: boolean,
-  running: boolean,
+  playback: {
+    readonly step: number
+    readonly revision: number
+    readonly enabled: boolean
+    readonly running: boolean
+  },
   advance: () => void
 ) => {
+  const { step, revision, enabled, running } = playback
   const onAdvance = useRef(advance)
+  const progress = useRef(0)
   onAdvance.current = advance
   useEffect(() => {
     const element = root.current
@@ -152,8 +157,15 @@ export const useGeometry = (
     return () => observer.disconnect()
   }, [root, connections])
   useEffect(() => {
+    progress.current = 0
+    root.current
+      ?.querySelectorAll("[data-packet]")
+      .forEach((packet) => packet.setAttribute("opacity", "0"))
+  }, [root, connections, step, revision, enabled])
+
+  useEffect(() => {
     const element = root.current
-    if (!element) {
+    if (!element || !running) {
       return
     }
     const packets = connections.map((connection) => ({
@@ -163,21 +175,19 @@ export const useGeometry = (
       )!,
       packet: element.querySelector<SVGGElement>(`[data-packet="${connection.id}"]`)!
     }))
-    for (const item of packets) {
-      item.packet.setAttribute("opacity", "0")
-    }
-    if (!running) {
-      return
-    }
     let frame: number
     let previous: number | undefined
-    let progress = 0
     const tick = (now: number) => {
+      // A frame already queued can run before React cleans up after disconnection.
+      if (!element.isConnected) {
+        return
+      }
       if (previous !== undefined) {
-        progress += Math.min(now - previous, 100) / 1300
+        progress.current += Math.min(now - previous, 100) / 1300
       }
       previous = now
-      if (progress >= 1) {
+      const position = progress.current
+      if (position >= 1) {
         onAdvance.current()
         return
       }
@@ -185,21 +195,16 @@ export const useGeometry = (
         if (!enabled || item.connection.at !== step + 1) {
           continue
         }
-        const point = item.path.getPointAtLength(item.path.getTotalLength() * progress)
+        const point = item.path.getPointAtLength(item.path.getTotalLength() * position)
         item.packet.setAttribute("transform", `translate(${point.x} ${point.y})`)
         item.packet.setAttribute(
           "opacity",
-          String(Math.min(1, progress * 8, (1 - progress) * 8))
+          String(Math.min(1, position * 8, (1 - position) * 8))
         )
       }
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
-    return () => {
-      cancelAnimationFrame(frame)
-      for (const item of packets) {
-        item.packet.setAttribute("opacity", "0")
-      }
-    }
-  }, [root, connections, step, enabled, running])
+    return () => cancelAnimationFrame(frame)
+  }, [root, connections, step, revision, enabled, running])
 }

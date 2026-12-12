@@ -8,21 +8,32 @@ export class ProviderUnavailable extends Schema.TaggedError<ProviderUnavailable>
   {}
 ) {}
 
-declare const client: {
+// Stand-in for a concrete foreign client's documented transport error.
+export class TransportRejected extends Error {}
+
+interface Client {
   readonly request: (options: { readonly signal: AbortSignal }) => Promise<unknown>
 }
 
-export const request = Effect.tryPromise({
-  try: (signal) => client.request({ signal }),
-  catch: () => new ProviderUnavailable()
-})
+export const request = (client: Client) =>
+  Effect.tryPromise({
+    try: (signal) => client.request({ signal }),
+    catch: (error) => {
+      if (error instanceof TransportRejected) return new ProviderUnavailable()
+      // Other throws/rejections are defects, not known transport failures.
+      throw error
+    }
+  })
 
-declare const throwingLibrary: { readonly parse: (input: string) => unknown }
+export class InvalidJson extends Schema.TaggedError<InvalidJson>()("InvalidJson", {}) {}
 
-export const parse = (input: string) =>
+export const parse = (input: string): Effect.Effect<unknown, InvalidJson> =>
   Effect.try({
-    try: () => throwingLibrary.parse(input),
-    catch: () => new ProviderUnavailable()
+    try: () => JSON.parse(input) as unknown,
+    catch: (error) => {
+      if (error instanceof SyntaxError) return new InvalidJson()
+      throw error
+    }
   })
 
 export const now = Clock.currentTimeMillis

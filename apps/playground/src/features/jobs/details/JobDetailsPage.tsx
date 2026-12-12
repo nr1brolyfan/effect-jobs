@@ -38,7 +38,7 @@ export function JobDetailsPage(props: JobDetailsProps) {
       <div {...stylex.props(styles.layout)}>
         <div {...stylex.props(styles.sections)}>
           <JobOverview detail={props.detail} />
-          <JobScheduling detail={props.detail} />
+          <JobScheduling detail={props.detail} now={props.now} />
           <div
             key={detailIdentityKey(props.detail)}
             {...stylex.props(styles.slots, !props.repairSlot && styles.payloadOnly)}

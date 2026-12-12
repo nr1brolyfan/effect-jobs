@@ -1,5 +1,6 @@
-import { Cause, Effect, Exit, Schema } from "effect"
-import { expect, test } from "vitest"
+import assert from "node:assert/strict"
+import { Cause, Effect, Exit, Schema, SchemaGetter } from "effect"
+import { expect, test, vi } from "vitest"
 import { makeOperators } from "../../../src/postgresql/internal/Operators.js"
 import {
   PostgreSqlFailure,
@@ -24,12 +25,9 @@ const definition = {
   payload: Schema.Struct({ value: Schema.String })
 }
 const unavailable: ApplicationAdapter = {
-  validate: () =>
-    Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" })),
-  withTransaction: () =>
-    Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" })),
-  ownedTransaction: () =>
-    Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" }))
+  validate: () => Effect.die("unexpected validate"),
+  withTransaction: () => Effect.die("unexpected transaction"),
+  ownedTransaction: () => Effect.die("unexpected owned transaction")
 }
 const error = <A, E>(exit: Exit.Exit<A, E>) =>
   Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : undefined
@@ -53,10 +51,28 @@ test.each(["foreign-source", "inactive-handle"] as const)(
   }
 )
 test("absent ambient fails and never falls back to a transaction", async () => {
-  const service = makeOperators(unavailable, '"jobs"', '"payloads"', 10)
-  expect(error(await Effect.runPromiseExit(service.cancel(expected)))).toMatchObject({
-    value: { reason: "unqualified-handle" }
-  })
+  const fallback = vi.fn(() =>
+    Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" }))
+  )
+  const service = makeOperators(
+    {
+      validate: fallback,
+      withTransaction: fallback,
+      ownedTransaction: fallback
+    },
+    '"jobs"',
+    '"payloads"',
+    10
+  )
+  const exit = await Effect.runPromiseExit(service.cancel(expected))
+  expect(fallback).not.toHaveBeenCalled()
+  assert(Exit.isFailure(exit))
+  expect(exit.cause.reasons).toMatchObject([
+    {
+      _tag: "Fail",
+      error: { _tag: "PostgreSqlInvalidHandle", reason: "unqualified-handle" }
+    }
+  ])
 })
 test("unknown provider query failure is preserved without retry", async () => {
   let calls = 0
@@ -77,16 +93,35 @@ test("unknown provider query failure is preserved without retry", async () => {
   })
   expect(calls).toBe(1)
 })
-test("redrive uses copied bytes, no handler and one post-validation DB sample", async () => {
+test("redrive snapshots both source buffers before decoding and samples DB time afterward", async () => {
   const encoded = await Effect.runPromise(
     encodeJobPayload(definition.payload, { value: "safe" })
   )
   const calls: string[] = []
+  const originalPayload = new Uint8Array(encoded.payloadBytes)
+  const originalProjection = new Uint8Array(encoded.semanticProjectionBytes)
+  const payload = Schema.Struct({
+    value: Schema.String.pipe(
+      Schema.decodeTo(Schema.String, {
+        decode: SchemaGetter.transformEffect((value) =>
+          Effect.sync(() => {
+            calls.push("decode")
+            encoded.payloadBytes.fill(0)
+            encoded.semanticProjectionBytes.fill(0)
+            return value
+          })
+        ),
+        encode: SchemaGetter.passthrough()
+      })
+    )
+  })
   const query: TransactionQuery = {
     query: (sql, values) =>
       Effect.sync(() => {
-        calls.push(sql)
         if (sql.startsWith("SELECT j.*")) {
+          calls.push("lock")
+          expect(sql).toContain("FOR UPDATE OF j")
+          expect(values).toEqual([expected.jobId])
           return [
             {
               id: "source",
@@ -119,14 +154,21 @@ test("redrive uses copied bytes, no handler and one post-validation DB sample", 
           ]
         }
         if (sql.startsWith("SELECT floor")) {
+          calls.push("DB time")
           return [{ now: "200" }]
         }
         if (sql.startsWith('INSERT INTO "jobs"')) {
+          calls.push("insert job")
           expect(values?.slice(8, 11)).toEqual([200, 200, 200])
           return [{ id: values?.[0] }]
         }
         if (sql.startsWith('INSERT INTO "payloads"')) {
-          expect(values?.[2]).toEqual(encoded.payloadBytes)
+          calls.push("insert payload")
+          expect(values?.slice(1)).toEqual([
+            encoded.formatVersion,
+            originalPayload,
+            originalProjection
+          ])
           return []
         }
         throw new Error("unexpected SQL")
@@ -139,12 +181,15 @@ test("redrive uses copied bytes, no handler and one post-validation DB sample", 
     10
   )
   const result = await Effect.runPromise(
-    service.redrive(definition, {
-      expected,
-      producer: { operation: "manual", operationId: "new", slot: "replacement" }
-    })
+    service.redrive(
+      { ...definition, payload },
+      {
+        expected,
+        producer: { operation: "manual", operationId: "new", slot: "replacement" }
+      }
+    )
   )
   expect(result).toMatchObject({ source: expected, inserted: true, dbNow: 200 })
   expect(result.jobId).not.toBe(expected.jobId)
-  expect(calls).toHaveLength(4)
+  expect(calls).toEqual(["lock", "decode", "DB time", "insert job", "insert payload"])
 })

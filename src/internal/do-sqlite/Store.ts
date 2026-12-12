@@ -1,9 +1,11 @@
 import { Data, Effect, Result, Schema } from "effect"
 import type { EncodedJobPayload } from "../../JobContract.js"
+import { JobId } from "../../JobId.js"
 import { QueueName } from "../../JobIdentity.js"
 import * as Lifecycle from "../../JobLifecycle.js"
 import { PersistedJobPolicy } from "../../JobPolicy.js"
 import * as Store from "../../JobStore.js"
+import { confirmedTransition } from "../../JobTelemetry.js"
 import { ResultArtifact } from "../flow/Results.js"
 import { validateClaimArtifact } from "../lifecycle/Artifacts.js"
 import {
@@ -24,7 +26,9 @@ import {
   type Storage
 } from "./Storage.js"
 
-const selectClaim = `SELECT j.*, p.formatVersion, p.payload, p.projection
+const quarantineFence = `CAST(j.lifecycleVersion AS TEXT) AS versionFence,
+  CAST(j.leaseExpiresAt AS TEXT) AS expiryFence`
+const selectClaim = `SELECT j.*, ${quarantineFence}, p.formatVersion, p.payload, p.projection
   FROM jobs j LEFT JOIN payloads p ON p.jobId = j.jobId`
 
 const sameSnapshot = Schema.toEquivalence(Lifecycle.JobSnapshot)
@@ -43,6 +47,43 @@ export class SqliteStoreUnavailable extends Data.TaggedError("SqliteStoreUnavail
 const invalidInput = () => new Store.JobStoreProtocolError({ reason: "invalid-input" })
 const invalidArtifact = () =>
   new Store.JobStoreProtocolError({ reason: "invalid-artifact" })
+
+const quarantine = (sql: SqlStorage, row: JobRow, now: number) =>
+  Result.gen(function* () {
+    const fence = yield* Result.mapError(decodeQuarantineFence(row), invalidArtifact)
+    const updated = yield* attemptSql(() =>
+      sql
+        .exec(
+          `UPDATE jobs SET state='Isolated', updatedAt=?, completedAt=NULL,
+            lastFailureCode=NULL, leaseToken=NULL, leaseExpiresAt=NULL,
+            finalizationReceipt=NULL,
+            lifecycleVersion=CASE WHEN lifecycleVersion BETWEEN 0 AND ${Number.MAX_SAFE_INTEGER - 1}
+              THEN lifecycleVersion+1 ELSE lifecycleVersion END
+          WHERE jobId=? AND state=? AND CAST(lifecycleVersion AS TEXT)=?
+            AND leaseToken IS ? AND CAST(leaseExpiresAt AS TEXT) IS ? RETURNING jobId`,
+          now,
+          fence.jobId,
+          fence.state,
+          fence.versionFence,
+          fence.leaseToken,
+          fence.expiryFence
+        )
+        .toArray()
+    )
+    return updated.length === 1 ? fence.jobId : yield* Result.fail(invalidArtifact())
+  })
+
+// Use SQLite's exact integer text for fencing even when a corrupt counter is
+// outside the JavaScript safe integer range. Isolation does not repair metadata.
+const decodeQuarantineFence = Schema.decodeUnknownResult(
+  Schema.Struct({
+    jobId: JobId,
+    state: Schema.Literals(["Active", "Pending", "RetryScheduled"]),
+    versionFence: Schema.String,
+    leaseToken: Schema.String.pipe(Schema.NullOr),
+    expiryFence: Schema.String.pipe(Schema.NullOr)
+  })
+)
 
 const decode = <S extends Schema.Decoder<unknown>>(schema: S, input: unknown) =>
   Result.mapError(Schema.decodeUnknownResult(schema, strict)(input), invalidInput)
@@ -221,17 +262,42 @@ interface LinkedFinalization {
     readonly predicate: string
     readonly params: ReadonlyArray<string | number>
   }
+  readonly checkClaimLink: (
+    id: JobId
+  ) => Result.Result<void, Store.JobStoreProtocolError | SqliteSqlFault>
   readonly settle: (
-    before: Lifecycle.JobSnapshot,
-    after: Lifecycle.JobSnapshot,
+    id: JobId,
+    state: typeof Lifecycle.JobState.Type,
     now: number,
     result: EncodedJobPayload | undefined
-  ) => Result.Result<void, Store.JobStoreProtocolError | SqliteSqlFault>
+  ) => Result.Result<"Dead" | undefined, Store.JobStoreProtocolError | SqliteSqlFault>
   readonly matches: (
     row: Lifecycle.JobSnapshot,
     result: EncodedJobPayload | undefined
   ) => Result.Result<boolean, Store.JobStoreProtocolError | SqliteSqlFault>
 }
+
+type ConfirmedState = Parameters<typeof confirmedTransition>[0]
+const flowTransitions = (
+  state: typeof Lifecycle.JobState.Type,
+  parent: "Dead" | undefined
+) => {
+  const states: Array<ConfirmedState> = []
+  if (
+    state === "Completed" ||
+    state === "Dead" ||
+    state === "Isolated" ||
+    state === "RetryScheduled"
+  ) {
+    states.push(state)
+  }
+  if (parent !== undefined) {
+    states.push(parent)
+  }
+  return states
+}
+
+const emitTransitions = Effect.forEach(confirmedTransition, { discard: true })
 
 /** Hooks are synchronous and run inside the SAME native transaction as the job write. */
 export const makeStoreWithFinalization = (
@@ -247,6 +313,15 @@ export const makeStoreWithFinalization = (
     )
   const candidates = linked === undefined ? "" : `AND (${linked.candidates})`
   const claimScope = linked?.claimScope
+  const isolate = (row: JobRow, now: number) =>
+    Result.gen(function* () {
+      const id = yield* quarantine(sql, row, now)
+      if (linked === undefined) {
+        return []
+      }
+      const parent = yield* linked.settle(id, "Isolated", now, undefined)
+      return flowTransitions("Isolated", parent)
+    })
 
   const claim = (input: unknown) =>
     Effect.suspend(() => {
@@ -273,45 +348,83 @@ export const makeStoreWithFinalization = (
               .toArray()
           )
           if (row === undefined) {
-            return Store.ClaimResult.Empty()
+            return undefined
           }
-          const before = yield* snapshot(row)
+          const before = snapshot(row)
+          if (Result.isFailure(before)) {
+            return {
+              result: Store.ClaimResult.Empty(),
+              transitions: yield* isolate(row, now)
+            }
+          }
           const incompatible = incompatiblePolicy(
-            before.policy,
+            before.success.policy,
             now,
             responseBudgetMillis
           )
           if (incompatible !== undefined) {
             return yield* Result.fail(incompatible)
           }
-          const after = yield* Result.mapError(
-            Lifecycle.claim(before, request.leaseToken, now, responseBudgetMillis),
-            commandError
+          const claimed = Result.flatMap(
+            Result.mapError(
+              Lifecycle.claim(
+                before.success,
+                request.leaseToken,
+                now,
+                responseBudgetMillis
+              ),
+              commandError
+            ),
+            (after) => claimedJob(row, after)
           )
-          const claim = yield* claimedJob(row, after)
-          yield* write(sql, before, after, null, invalidArtifact)
-          return Store.ClaimResult.Claimed({ claim })
+          if (Result.isFailure(claimed)) {
+            if (claimed.failure.reason === "invalid-input") {
+              return yield* Result.fail(claimed.failure)
+            }
+            return {
+              result: Store.ClaimResult.Empty(),
+              transitions: yield* isolate(row, now)
+            }
+          }
+          if (linked !== undefined) {
+            yield* linked.checkClaimLink(before.success.jobId)
+          }
+          yield* write(
+            sql,
+            before.success,
+            claimed.success.snapshot,
+            null,
+            invalidArtifact
+          )
+          return {
+            result: Store.ClaimResult.Claimed({ claim: claimed.success }),
+            transitions: []
+          }
         })
       ).pipe(
         Effect.flatMap(
-          (result): Effect.Effect<Store.ClaimResult, SqliteStoreUnavailable> =>
-            result._tag === "Empty"
-              ? Effect.succeed(result)
-              : sync.pipe(
-                  Effect.map(() => {
-                    const snapshot = result.claim.snapshot
-                    // The only absolute time comes from SQLite. Subtract the entire
-                    // operation's elapsed time conservatively, including the barrier.
-                    const elapsed = Math.ceil(performance.now() - startedAt) + 1
-                    return Lifecycle.usableLease(
-                      snapshot,
-                      snapshot.updatedAt + elapsed,
-                      responseBudgetMillis
-                    )
-                      ? result
-                      : Store.ClaimResult.Unknown()
-                  })
-                )
+          Effect.fnUntraced(function* (written) {
+            if (written === undefined) {
+              return Store.ClaimResult.Empty()
+            }
+            yield* sync
+            yield* emitTransitions(written.transitions)
+            const result = written.result
+            if (result._tag !== "Claimed") {
+              return result
+            }
+            const snapshot = result.claim.snapshot
+            // The only absolute time comes from SQLite. Account for the entire
+            // operation conservatively, including the barrier.
+            const elapsed = Math.ceil(performance.now() - startedAt) + 1
+            return Lifecycle.usableLease(
+              snapshot,
+              snapshot.updatedAt + elapsed,
+              responseBudgetMillis
+            )
+              ? result
+              : Store.ClaimResult.Unknown()
+          })
         ),
         Effect.catchTags({
           SqliteStoreUnavailable: () => Effect.succeed(Store.ClaimResult.Unknown())
@@ -319,8 +432,9 @@ export const makeStoreWithFinalization = (
       )
     })
 
-  const reconcileClaim = (input: unknown) =>
-    transact(() =>
+  const reconcileClaim = Effect.fnUntraced(function* (input: unknown) {
+    const startedAt = performance.now()
+    return yield* transact(() =>
       Result.gen(function* () {
         const token = yield* decode(Lifecycle.LeaseToken, input)
         const now = yield* storageTime(sql)
@@ -333,16 +447,37 @@ export const makeStoreWithFinalization = (
           row === undefined
             ? null
             : yield* Result.flatMap(snapshot(row), (stored) => claimedJob(row, stored))
-        return yield* Result.mapError(
-          Reconciliation.inspectClaim(token, claim, now, responseBudgetMillis),
-          commandError
-        )
+        if (claim !== null && linked !== undefined) {
+          yield* linked.checkClaimLink(claim.ownership.jobId)
+        }
+        return { token, claim, now }
       })
     ).pipe(
+      Effect.flatMap(
+        Effect.fnUntraced(function* (observed) {
+          if (observed.claim === null) {
+            return Store.ClaimReconciliation.NotOwned()
+          }
+          yield* sync
+          const elapsed = Math.ceil(performance.now() - startedAt) + 1
+          return yield* Effect.fromResult(
+            Result.mapError(
+              Reconciliation.inspectClaim(
+                observed.token,
+                observed.claim,
+                observed.now + elapsed,
+                responseBudgetMillis
+              ),
+              commandError
+            )
+          )
+        })
+      ),
       Effect.catchTags({
         SqliteStoreUnavailable: () => Effect.succeed(Store.ClaimReconciliation.Unknown())
       })
     )
+  })
 
   const readJob = (jobId: Lifecycle.JobOwnership["jobId"]) =>
     Result.map(
@@ -410,12 +545,16 @@ export const makeStoreWithFinalization = (
           invalidInput
         )
         yield* write(sql, before, after, receipt, ownershipLost)
-        if (linked !== undefined) {
-          yield* linked.settle(before, after, now, encoded)
+        if (linked === undefined) {
+          return []
         }
+        const parent = yield* linked.settle(before.jobId, after.state, now, encoded)
+        return flowTransitions(after.state, parent)
       })
     ).pipe(
-      Effect.andThen(sync),
+      Effect.tap((transitions) =>
+        sync.pipe(Effect.andThen(emitTransitions(transitions)))
+      ),
       Effect.as(Store.FinalizationResult.Applied()),
       Effect.catchTags({
         SqliteStoreUnavailable: () => Effect.succeed(Store.FinalizationResult.Unknown())
@@ -457,9 +596,7 @@ export const makeStoreWithFinalization = (
         return result
       })
     ).pipe(
-      Effect.tap((result) =>
-        linked !== undefined && result._tag === "Applied" ? sync : Effect.void
-      ),
+      Effect.tap((result) => (result._tag === "Applied" ? sync : Effect.void)),
       Effect.catchTags({
         SqliteStoreUnavailable: () =>
           Effect.succeed(Store.FinalizationReconciliation.Unknown())
@@ -475,7 +612,7 @@ export const makeStoreWithFinalization = (
         const rows = yield* attemptSql(() =>
           sql
             .exec<JobRow>(
-              `SELECT j.* FROM jobs j WHERE j.queue = ? AND j.state = 'Active' AND j.leaseExpiresAt <= ? ${candidates}
+              `SELECT j.*, ${quarantineFence} FROM jobs j WHERE j.queue = ? AND j.state = 'Active' AND j.leaseExpiresAt <= ? ${candidates}
         ORDER BY leaseExpiresAt, jobId LIMIT ?`,
               queue,
               now,
@@ -483,20 +620,32 @@ export const makeStoreWithFinalization = (
             )
             .toArray()
         )
+        const transitions: Array<ConfirmedState> = []
         for (const row of rows) {
-          const before = yield* snapshot(row)
-          const after = yield* Result.mapError(
-            Lifecycle.recoverExpired(before, now),
-            invalidArtifact
-          )
+          const plan = Result.gen(function* () {
+            const before = yield* snapshot(row)
+            const after = yield* Lifecycle.recoverExpired(before, now)
+            return { before, after }
+          })
+          if (Result.isFailure(plan)) {
+            transitions.push(...(yield* isolate(row, now)))
+            continue
+          }
+          const { before, after } = plan.success
           yield* write(sql, before, after, null, invalidArtifact)
           if (linked !== undefined) {
-            yield* linked.settle(before, after, now, undefined)
+            const parent = yield* linked.settle(before.jobId, after.state, now, undefined)
+            transitions.push(...flowTransitions(after.state, parent))
           }
         }
-        return rows.length
+        return { count: rows.length, transitions }
       })
-    ).pipe(Effect.tap(() => sync))
+    ).pipe(
+      Effect.tap((written) =>
+        sync.pipe(Effect.andThen(emitTransitions(written.transitions)))
+      ),
+      Effect.map((written) => written.count)
+    )
 
   const store = {
     claim,

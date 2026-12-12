@@ -15,8 +15,8 @@ export const CreatedRegistration = Schema.Struct({
   userId: UserId
 })
 
-export type CommitKnowledge = typeof CommitKnowledge.Type
-export const CommitKnowledge = Schema.Literals(["Committed", "NotCommitted", "Unknown"])
+export type KnownCommitKnowledge = typeof KnownCommitKnowledge.Type
+export const KnownCommitKnowledge = Schema.Literals(["Committed", "NotCommitted"])
 
 export class RegistrationInputRejected extends Schema.TaggedError<RegistrationInputRejected>()(
   "RegistrationInputRejected",
@@ -32,19 +32,20 @@ export class RegistrationConflict extends Data.TaggedError("RegistrationConflict
 
 export class RegistrationUnavailable extends Schema.TaggedError<RegistrationUnavailable>()(
   "RegistrationUnavailable",
-  { commitKnowledge: CommitKnowledge.pipe(Schema.optional) }
+  { commitKnowledge: KnownCommitKnowledge }
 ) {}
 
 export class RegistrationOutcomeUnknown extends Schema.TaggedError<RegistrationOutcomeUnknown>()(
   "RegistrationOutcomeUnknown",
-  { commitKnowledge: CommitKnowledge }
+  { commitKnowledge: Schema.Literal("Unknown") }
 ) {}
 
-export type RegistrationFailure =
-  | RegistrationInputRejected
+export type RegistrationStoreFailure =
   | RegistrationConflict
   | RegistrationUnavailable
   | RegistrationOutcomeUnknown
+
+export type RegistrationFailure = RegistrationInputRejected | RegistrationStoreFailure
 
 export interface RegistrationService {
   readonly create: (
@@ -57,9 +58,11 @@ export class Registration extends Context.Service<Registration, RegistrationServ
 ) {}
 
 export interface RegistrationStoreService {
+  // This fixture owns the transaction. Success acknowledges commit, before the
+  // service decodes the returned record; the value is not a provisional result.
   readonly create: (
     input: RegistrationInput
-  ) => Effect.Effect<unknown, RegistrationConflict | RegistrationUnavailable>
+  ) => Effect.Effect<unknown, RegistrationStoreFailure>
 }
 
 export class RegistrationStore extends Context.Service<

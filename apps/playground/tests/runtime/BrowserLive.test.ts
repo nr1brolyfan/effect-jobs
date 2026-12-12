@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Deferred, Effect } from "effect"
+import { Deferred, Effect, Logger, References } from "effect"
 import { TestClock } from "effect/testing"
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import * as Live from "../../src/live/BrowserLive.js"
@@ -26,8 +26,8 @@ class Socket extends EventTarget {
       })
     })
   }
-  revoked() {
-    const event = Object.assign(new Event("close"), { code: 4003 }) as CloseEvent
+  serverClose(code: number) {
+    const event = Object.assign(new Event("close"), { code }) as CloseEvent
     this.dispatchEvent(event)
     this.onclose?.(event)
   }
@@ -35,6 +35,15 @@ class Socket extends EventTarget {
 const sandbox = { ...Fixtures.sandbox, expiresAt: 100_000 }
 const run = (program: Effect.Effect<void, never, import("effect").Scope.Scope>) =>
   Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(TestClock.layer())))
+const captureLogs = (logs: unknown[]) =>
+  Logger.layer([
+    Logger.make((entry) => {
+      logs.push({
+        message: entry.message,
+        annotations: entry.fiber.getRef(References.CurrentLogAnnotations)
+      })
+    })
+  ])
 
 // TestClock drives the real pinned Effect scheduler/sleeps. WebSocket is the
 // only synthetic platform boundary; HTTP interruption uses real Effect fibers.
@@ -139,7 +148,7 @@ describe("scoped browser live resources", () => {
         yield* TestClock.adjust(0)
         expect(sockets).toHaveLength(2)
         oldCallback({ data: "broken" })
-        sockets[0]!.revoked()
+        sockets[0]!.serverClose(4003)
         expect(revoked).toBe(0)
         client.dispose()
         yield* TestClock.adjust(0)
@@ -147,8 +156,9 @@ describe("scoped browser live resources", () => {
       })
     ))
 
-  it("limits admission retries to five while retaining periodic reconciliation", () =>
-    run(
+  it("reports bounded socket failures while retaining periodic reconciliation", () => {
+    const logs: unknown[] = []
+    return run(
       Effect.gen(function* () {
         let attempts = 0
         let reads = 0
@@ -157,7 +167,7 @@ describe("scoped browser live resources", () => {
           url: "ws://synthetic.test/changes",
           connect: () => {
             attempts++
-            throw new Error("offline")
+            throw new Error("synthetic-private-constructor-error")
           },
           snapshot: () => Effect.sync(() => ++reads),
           render: () => {},
@@ -167,15 +177,27 @@ describe("scoped browser live resources", () => {
         yield* TestClock.adjust(60_000)
         expect(attempts).toBe(6)
         expect(reads).toBeGreaterThan(1)
+        expect(logs).toEqual(
+          Array.from({ length: 6 }, (_, index) => ({
+            message: ["Playground live socket attempt failed"],
+            annotations: { attempt: index + 1, phase: "admission", reason: "constructor" }
+          }))
+        )
         const previous = reads
         yield* TestClock.adjust(60_000)
         expect(attempts).toBe(6)
         expect(reads).toBeGreaterThan(previous)
         client.dispose()
-      })
-    ))
+        yield* TestClock.adjust(0)
+        expect(logs).toHaveLength(6)
+      }).pipe(
+        Effect.provide(captureLogs(logs)),
+        Effect.annotateLogs({ ambient: "synthetic-private-log-context" })
+      )
+    )
+  })
 
-  it("revokes once at the expiry boundary and on admission rejection", () =>
+  it("revokes once at the local expiry boundary", () =>
     run(
       Effect.gen(function* () {
         const socket = new Socket()
@@ -200,7 +222,7 @@ describe("scoped browser live resources", () => {
         yield* TestClock.adjust(1)
         expect(expired).toBe(1)
         expect(unavailable).toBe(1)
-        socket.revoked()
+        socket.serverClose(4003)
         client.setVisible(false)
         client.setVisible(true)
         yield* TestClock.adjust(5_000)
@@ -208,4 +230,91 @@ describe("scoped browser live resources", () => {
         expect(socket.closes).toBe(1)
       })
     ))
+
+  it("treats a pre-ready 4003 protocol close as terminal before local expiry", () =>
+    run(
+      Effect.gen(function* () {
+        const socket = new Socket()
+        let attempts = 0
+        let reads = 0
+        let expired = 0
+        let unavailable = 0
+        const client = yield* Live.scoped({
+          sandbox,
+          url: "ws://synthetic.test/changes",
+          connect: () => {
+            attempts++
+            return socket as unknown as WebSocket
+          },
+          snapshot: () => Effect.sync(() => ++reads),
+          render: () => {},
+          expired: () => {
+            expired++
+          },
+          unavailable: () => {
+            unavailable++
+          }
+        })
+        client.setVisible(true)
+        yield* TestClock.adjust(0)
+        expect(reads).toBe(1)
+        expect(expired).toBe(0)
+        expect(socket.sent).toEqual([])
+        socket.serverClose(4003)
+        yield* TestClock.adjust(0)
+        expect(expired).toBe(1)
+        expect(unavailable).toBe(1)
+        expect(socket.closes).toBe(1)
+        client.setVisible(false)
+        client.setVisible(true)
+        yield* TestClock.adjust(30_000)
+        expect(attempts).toBe(1)
+        expect(reads).toBe(1)
+        expect(expired).toBe(1)
+      })
+    ))
+
+  it("reconnects after an opaque handshake failure without revoking authority", () => {
+    const logs: unknown[] = []
+    return run(
+      Effect.gen(function* () {
+        const sockets: Socket[] = []
+        let expired = 0
+        const client = yield* Live.scoped({
+          sandbox,
+          url: "ws://synthetic.test/changes",
+          connect: () => {
+            const socket = new Socket()
+            sockets.push(socket)
+            return socket as unknown as WebSocket
+          },
+          snapshot: () => Effect.succeed(1),
+          render: () => {},
+          unavailable: () => {},
+          expired: () => {
+            expired++
+          }
+        })
+        client.setVisible(true)
+        sockets[0]!.onerror?.()
+        sockets[0]!.serverClose(1006)
+        yield* TestClock.adjust(500)
+        expect(sockets[0]!.closes).toBe(1)
+        expect(sockets).toHaveLength(2)
+        yield* TestClock.adjust(3_000)
+        expect(sockets[1]!.closes).toBe(1)
+        expect(expired).toBe(0)
+        expect(logs).toEqual([
+          {
+            message: ["Playground live socket attempt failed"],
+            annotations: { attempt: 1, phase: "admission", reason: "socket-error" }
+          },
+          {
+            message: ["Playground live socket attempt failed"],
+            annotations: { attempt: 2, phase: "admission", reason: "ready-timeout" }
+          }
+        ])
+      }).pipe(Effect.provide(captureLogs(logs)))
+    )
+  })
 })

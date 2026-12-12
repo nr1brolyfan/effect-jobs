@@ -6,6 +6,7 @@ import { JobState } from "effect-jobs/JobLifecycle"
 import { JobId } from "effect-jobs/JobId"
 import { Generation, type SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import type { Cursor, JobFilters } from "@effect-jobs/playground-contracts/Jobs"
+import { JobResolutionState } from "@effect-jobs/playground-contracts/Repairs"
 
 export type JobMode = "private" | "demo"
 export interface JobReturnContext {
@@ -33,12 +34,23 @@ const listPath = (mode: JobMode) => (mode === "demo" ? "/demo" : "/jobs")
 const detailPrefix = (mode: JobMode) => (mode === "demo" ? "/demo/jobs/" : "/jobs/")
 const sameScope = (a: SandboxRef, b: SandboxRef) =>
   a.sandboxId === b.sandboxId && a.generation === b.generation
-const shareableFilterKeys = new Set(["state", "resolution", "needsAttention"])
+const shareableFilterKeys = ["state", "resolution", "needsAttention"] as const
+
+const singleParam = (params: URLSearchParams, key: string) => {
+  const values = params.getAll(key)
+  return values.length === 1 ? values[0] : undefined
+}
 
 export function listStateFilters(url: URL): JobFilters {
-  const values = url.searchParams.getAll("state")
-  const state = values[0]
-  return values.length === 1 && Schema.is(JobState)(state) ? { state } : {}
+  const state = singleParam(url.searchParams, "state")
+  const resolution = singleParam(url.searchParams, "resolution")
+  return {
+    ...(Schema.is(JobState)(state) ? { state } : {}),
+    ...(Schema.is(JobResolutionState)(resolution) ? { resolution } : {}),
+    ...(singleParam(url.searchParams, "needsAttention") === "true"
+      ? { needsAttention: true }
+      : {})
+  }
 }
 
 export function detailPath(mode: JobMode, jobId: JobId, generation: number) {
@@ -86,9 +98,12 @@ export function readRoute(url: URL, mode: JobMode, sandbox: SandboxRef): JobRout
 // Explicit projection prevents extra runtime fields (including payloads) from
 // being retained even when a caller passes a wider object. One bounded anchor.
 export function captureReturnContext(context: JobReturnContext): JobReturnContext {
-  const filters = Object.fromEntries(
-    Object.entries(context.filters).filter(([key]) => shareableFilterKeys.has(key))
-  ) as JobFilters
+  const { state, resolution, needsAttention } = context.filters
+  const filters: JobFilters = {
+    ...(state === undefined ? {} : { state }),
+    ...(resolution === undefined ? {} : { resolution }),
+    ...(needsAttention === undefined ? {} : { needsAttention })
+  }
   const bounded =
     context.filters.name === undefined &&
     context.cursors.length <= 100 &&
@@ -111,17 +126,28 @@ export function captureReturnContext(context: JobReturnContext): JobReturnContex
   }
 }
 
-const returnPath = (mode: JobMode, context: JobReturnContext) => {
+const returnParams = (context: JobReturnContext) => {
   const params = new URLSearchParams({
     generation: String(context.sandbox.generation),
     view: context.view
   })
-  for (const [key, value] of Object.entries(context.filters)) {
-    if (shareableFilterKeys.has(key) && value !== undefined) {
+  for (const key of shareableFilterKeys) {
+    const value = context.filters[key]
+    if (value !== undefined) {
       params.set(key, String(value))
     }
   }
-  return `${listPath(mode)}?${params}`
+  return params
+}
+
+const matchesReturnParams = (url: URL, context: JobReturnContext) => {
+  const params = returnParams(context)
+  return ["generation", "view", ...shareableFilterKeys].every((key) => {
+    const expected = params.get(key)
+    return expected === null
+      ? !url.searchParams.has(key)
+      : singleParam(url.searchParams, key) === expected
+  })
 }
 
 export interface NavigationBrowser {
@@ -152,8 +178,7 @@ export const make = (
   Effect.gen(function* () {
     // Normalize legacy dashboard controls on entry and every history navigation.
     // Keep state tabs and unrelated parameters; backend filtering is unchanged.
-    const currentRoute = () => {
-      const url = new URL(browser.location.href)
+    const currentRoute = (url: URL) => {
       const parsed = readRoute(url, bindings.mode, bindings.sandbox())
       if (
         parsed._tag === "List" &&
@@ -165,9 +190,13 @@ export const make = (
       }
       return parsed
     }
-    const route = Atom.make<JobRoute>(currentRoute()).pipe(Atom.keepAlive)
+    const route = Atom.make<JobRoute>(currentRoute(new URL(browser.location.href))).pipe(
+      Atom.keepAlive
+    )
     const returnContext = Atom.make<JobReturnContext | null>(null).pipe(Atom.keepAlive)
-    let pushedFromList = false
+    // Keep only the current list/detail pair. A list-to-list traversal cannot
+    // borrow its cursor, even when both list entries have the same URL.
+    let returnDetailPath: string | undefined
     let disposed = false
     let detailScope = bindings.sandbox()
     let scopeRevoked = false
@@ -176,8 +205,10 @@ export const make = (
       if (disposed) {
         return
       }
+      const previous = registry.get(route)
       bindings.relock()
-      const parsed = currentRoute()
+      const url = new URL(browser.location.href)
+      const parsed = currentRoute(url)
       const next =
         parsed._tag === "Detail" &&
         (scopeRevoked || !sameScope(detailScope, bindings.sandbox()))
@@ -188,7 +219,13 @@ export const make = (
         detailScope = bindings.sandbox()
         scopeRevoked = false
         const saved = registry.get(returnContext)
-        const valid = saved !== null && sameScope(saved.sandbox, bindings.sandbox())
+        const valid =
+          saved !== null &&
+          previous._tag === "Detail" &&
+          detailPath(previous.mode, previous.jobId, previous.generation) ===
+            returnDetailPath &&
+          sameScope(saved.sandbox, detailScope) &&
+          matchesReturnParams(url, saved)
         bindings.restore(
           valid ? captureReturnContext(saved) : null,
           valid
@@ -197,14 +234,15 @@ export const make = (
         )
         if (!valid) {
           registry.set(returnContext, null)
+          returnDetailPath = undefined
+          returnNotice = ""
         }
-        pushedFromList = false
       }
     }
     const clear = () => {
       bindings.relock()
       registry.set(returnContext, null)
-      pushedFromList = false
+      returnDetailPath = undefined
       returnNotice = ""
     }
     const pagehide = () => {
@@ -252,20 +290,22 @@ export const make = (
           clear()
           return
         }
+        returnDetailPath = detailPath(bindings.mode, jobId, context.sandbox.generation)
         registry.set(returnContext, context)
-        browser.history.replaceState(null, "", returnPath(bindings.mode, context))
-        browser.history.pushState(
-          null,
-          "",
-          detailPath(bindings.mode, jobId, context.sandbox.generation)
-        )
-        pushedFromList = true
-      } else {
         browser.history.replaceState(
           null,
           "",
-          detailPath(bindings.mode, jobId, bindings.sandbox().generation)
+          `${listPath(bindings.mode)}?${returnParams(context)}`
         )
+        browser.history.pushState(null, "", returnDetailPath)
+      } else {
+        const path = detailPath(bindings.mode, jobId, current.generation)
+        if (
+          detailPath(current.mode, current.jobId, current.generation) === returnDetailPath
+        ) {
+          returnDetailPath = path
+        }
+        browser.history.replaceState(null, "", path)
       }
       publish()
     }
@@ -290,9 +330,15 @@ export const make = (
       }
       bindings.relock()
       const saved = registry.get(returnContext)
-      if (pushedFromList && saved && sameScope(saved.sandbox, bindings.sandbox())) {
+      const url = new URL(browser.location.href)
+      if (
+        `${url.pathname}${url.search}` === returnDetailPath &&
+        saved &&
+        sameScope(saved.sandbox, bindings.sandbox())
+      ) {
         browser.history.back()
       } else {
+        returnDetailPath = undefined
         browser.history.replaceState(null, "", listPath(bindings.mode))
         publish()
       }
@@ -307,8 +353,13 @@ export const make = (
       if (!sameScope(context.sandbox, bindings.sandbox())) {
         return
       }
+      returnNotice = ""
       registry.set(returnContext, context)
-      browser.history.replaceState(null, "", returnPath(bindings.mode, context))
+      browser.history.replaceState(
+        null,
+        "",
+        `${listPath(bindings.mode)}?${returnParams(context)}`
+      )
     }
     // Call after sandbox replacement/expiry. A stale URL is never retargeted.
     const scopeChanged = () => {

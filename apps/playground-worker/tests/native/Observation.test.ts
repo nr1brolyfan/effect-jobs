@@ -1,13 +1,21 @@
+// @effect-diagnostics unstableApiUsage:off
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Test from "@alchemy.run/test/Bun"
 import { afterAll, expect } from "bun:test"
 import { Effect } from "effect"
+import type { OtlpTracer } from "effect/observability"
 import { Pool } from "pg"
 import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
 import { migrations } from "../../src/persistence/MigrationRegistry.js"
 import Stack from "./ObservationStack.js"
 import * as Observation from "./QueueObservation.js"
 import * as Client from "./ObservationClient.js"
+import {
+  callerCanary,
+  mixedCanary,
+  postgresCanary,
+  sqlCanary
+} from "./NativeTransactionObservation.js"
 
 const api = Test.make({
   providers: Cloudflare.providers(),
@@ -31,20 +39,27 @@ const ready = api.beforeAll(
 const stack = api.beforeAll(Effect.andThen(ready, api.deploy(Stack)))
 const origin = process.env.ORIGIN!
 const snapshots: Record<string, ReadonlyArray<Observation.Observation>> = {}
-const read = () => Client.read(origin)
+const read = (remainingMillis?: number) => Client.read(origin, remainingMillis)
 const until = async (
   predicate: (rows: ReadonlyArray<Observation.Observation>) => boolean
 ) => {
-  const deadline = Date.now() + 18000
+  const deadline = performance.now() + 18_000
   while (true) {
-    const rows = await read()
-    if (predicate(rows)) {
-      return rows
-    }
-    if (Date.now() >= deadline) {
+    const remaining = deadline - performance.now()
+    if (remaining <= 0) {
       throw new Error("Native queue observation deadline")
     }
-    await Bun.sleep(100)
+    // The read-only RPC shares the queue's concurrency gate with the alarm.
+    const rows = await read(Math.ceil(remaining)).catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "TimeoutError") {
+        return undefined
+      }
+      throw error
+    })
+    if (rows !== undefined && performance.now() < deadline && predicate(rows)) {
+      return rows
+    }
+    await Bun.sleep(Math.min(100, Math.max(0, deadline - performance.now())))
   }
 }
 
@@ -193,6 +208,91 @@ api.test(
     })
   }),
   { timeout: 90000 }
+)
+
+api.test(
+  "exports bounded app-owned transaction spans while preserving the caller's span",
+  Effect.gen(function* () {
+    yield* stack
+    yield* Effect.promise(async () => {
+      await pool.query("CREATE TABLE native_application.native_privacy_rows (id int)")
+      const response = await fetch(origin + "/_integration/native-transaction", {
+        signal: AbortSignal.timeout(10_000)
+      })
+      expect(response.status).toBe(200)
+      const bytes = await response.text()
+      expect(
+        (await pool.query("SELECT id FROM native_application.native_privacy_rows")).rows
+      ).toEqual([{ id: 1 }])
+      expect({
+        sqlText: bytes.includes(sqlCanary),
+        postgresError: bytes.includes(postgresCanary),
+        mixedDefect: bytes.includes(mixedCanary),
+        callerError: bytes.includes(callerCanary)
+      }).toEqual({
+        sqlText: false,
+        postgresError: false,
+        mixedDefect: false,
+        callerError: true
+      })
+      const frame = JSON.parse(bytes) as OtlpTracer.TraceData
+      const spans = frame.resourceSpans.flatMap((resource) =>
+        resource.scopeSpans.flatMap((scope) => scope.spans)
+      )
+      const parent = spans.find((span) => span.name === "fixture.parent")!
+      const body = spans.find((span) => span.name === "fixture.body")!
+      const caller = spans.find((span) =>
+        span.attributes.some((attribute) => attribute.key === "fixture.caller")
+      )!
+      expect(caller.name).toBe("native_application")
+      expect(caller.parentSpanId).toBe(body.spanId)
+      expect(caller.status).toEqual({ code: 2, message: callerCanary })
+      expect(caller.events.map((event) => event.name)).toEqual(["exception"])
+      const sql = spans.filter(
+        (span) => span !== parent && span !== body && span !== caller
+      )
+      const attribute = (span: (typeof spans)[number], key: string) =>
+        span.attributes.find((entry) => entry.key === key)?.value.stringValue
+      expect(attribute(caller, "db.query.text")).toBe("caller-owned")
+      const outcome = (span: (typeof spans)[number]) =>
+        attribute(span, "playground.native.outcome")
+      const transactions = sql.filter((span) => span.name === "sql.transaction")
+      expect(transactions.map(outcome)).toEqual(["success", "unknown"])
+      expect(transactions.map((span) => span.parentSpanId)).toEqual([
+        parent.spanId,
+        parent.spanId
+      ])
+      expect(body.parentSpanId).toBe(transactions[1]!.spanId)
+      const children = (spanId: string) =>
+        sql.filter((span) => span.parentSpanId === spanId)
+      const operations = (spanId: string) =>
+        children(spanId).map((span) => [
+          attribute(span, "db.operation.name") ?? attribute(span, "effect.sql.method"),
+          outcome(span)
+        ])
+      expect(operations(transactions[0]!.spanId)).toEqual([
+        ["BEGIN", "success"],
+        ["execute", "success"],
+        ["COMMIT", "success"]
+      ])
+      expect(operations(transactions[1]!.spanId)).toEqual([
+        ["BEGIN", "success"],
+        ["ROLLBACK", "success"]
+      ])
+      expect(operations(body.spanId)).toEqual([
+        ["execute", "success"],
+        ["execute", "unknown"]
+      ])
+      expect(sql.length).toBe(9)
+      for (const span of sql) {
+        expect(span.traceId).toBe(parent.traceId)
+        expect(span.status).toEqual({ code: 0 })
+        expect(span.events).toEqual([])
+        expect(attribute(span, "db.query.text")).toBeUndefined()
+      }
+    })
+  }),
+  { timeout: 20_000 }
 )
 
 api.afterAll(
