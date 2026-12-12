@@ -64,11 +64,11 @@ with tempfile.TemporaryDirectory(dir=out) as temp:
             raise AssertionError('failed cleanup must fail the call')
         finally:
             # Recover only this test's exact child identity, never a process name.
-            daemon = json.loads(subprocess.check_output(['multica', 'daemon', 'status', '--output', 'json'], text=True))['pid']
             for owned in receipt['ownedProcesses']:
                 row = OwnedProcesses.process_table().get(owned['pid'])
                 if row and row[1] == owned['startTicks']:
-                    assert owned['pid'] not in [daemon, os.getpid(), sentinel.pid]
+                    assert owned['pid'] == int(marker.read_text())
+                    assert owned['pid'] not in [os.getpid(), sentinel.pid]
                     os.kill(owned['pid'], signal.SIGKILL)
                     os.waitpid(owned['pid'], 0)
         assert sentinel.poll() is None

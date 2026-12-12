@@ -6,7 +6,7 @@ The setup follows `https://github.com/crosshatch/traits/blob/main/SETUP.md`.
 - Decision provider: Cloudflare Workers AI. Clef Flash (`@cf/cloudflare/clef-flash`) is the default for routine checks. Select full Clef 27B (`@cf/cloudflare/clef`) for a difficult review or trait-relationship decision by setting `TRAITS_CLEF_MODEL=clef` in the server's environment before starting it. Model selection is per server, not per file or automatic escalation.
 - Generation provider: the local OpenCode API, model `openai/gpt-6.1-sol`, variant `medium`.
 - `traits.ts` owns this project's configuration. Rules belong in `.agents/traits/` after approval through `derive_trait`.
-- `.agents/skills/traits/SKILL.md` is a regular snapshot of the installed package's bundled skill. Refresh it after updating Traits. A dependency symlink is not used because Multica cannot replay an untracked symlink into isolated task worktrees.
+- `.agents/skills/traits/SKILL.md` is a tracked snapshot of the installed package's bundled skill. Refresh it after updating Traits so it is available in fresh worktrees before dependency installation.
 
 Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the MCP process environment or the Git-ignored repository-root `.env`. The token needs Workers AI access on that account. Never commit it or paste it into a report. Decision requests send the selected source excerpts to Workers AI; keep the secret and generated-file exclusions. There is no fallback provider or model.
 
