@@ -1,9 +1,9 @@
 import * as PgClient from "@effect/sql-pg/PgClient"
-/* oxlint-disable effecttsgo/unstable-api-usage -- Integration fixture pins native PgClient to the qualified Effect version. */
 import { Duration, Effect, ManagedRuntime, Redacted, Schema } from "effect"
 import * as Job from "../../../dist/Job.js"
 import * as JobApi from "../../../dist/JobApi.js"
 import * as Group from "../../../dist/JobGroup.js"
+import * as Lifecycle from "../../../dist/JobLifecycle.js"
 import * as Policy from "../../../dist/JobPolicy.js"
 import * as Producer from "../../../dist/JobProducer.js"
 import * as Queue from "../../../dist/JobQueue.js"
@@ -47,7 +47,28 @@ export const catalog = {
 export const group = Effect.runSync(Group.make("crash", { delivery: definition }))
 export const api = Effect.runSync(JobApi.make("crash-test").pipe(JobApi.addGroup(group)))
 
-export const makeJobs = async (connection) => {
+export type Connection = typeof Connection.Type
+export const Connection = Schema.Struct({
+  host: Schema.Literal("127.0.0.1"),
+  port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 })),
+  database: Schema.Literal("effect_jobs_crash"),
+  password: Schema.String.check(Schema.isPattern(/^[a-f0-9]{48}$/)),
+  idle_in_transaction_session_timeout: Schema.Literal(5000)
+})
+
+export type Message = typeof Message.Type
+export const Message = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("claimed"),
+    ownership: Lifecycle.JobOwnership,
+    snapshot: Lifecycle.JobSnapshot
+  }),
+  Schema.Struct({ type: Schema.Literal("effect-committed") }),
+  Schema.Struct({ type: Schema.Literal("drained"), claimed: Schema.Int }),
+  Schema.Struct({ type: Schema.Literal("failed") })
+])
+
+export const makeJobs = async (connection: Connection) => {
   const runtime = ManagedRuntime.make(
     PgClient.layer({
       host: connection.host,

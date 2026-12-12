@@ -22,7 +22,15 @@
         "name": "@effect/language-service",
         "diagnosticSeverity": {
           "floatingEffect": "error"
-        }
+        },
+        "overrides": [
+          {
+            "include": ["tests/integration/worker-crash/Scenario.ts"],
+            "options": {
+              "allowedUnstableApis": ["@effect/sql-pg/PgClient#layer", "@effect/sql-pg/PgClient#PgClient"]
+            }
+          }
+        ]
       }
     ]
   },

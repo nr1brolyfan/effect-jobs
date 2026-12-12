@@ -1,16 +1,18 @@
-/* oxlint-disable effecttsgo/any-unknown-in-error-context -- Private subprocess fixture reports sanitized status over IPC. */
 import { readFileSync } from "node:fs"
-import { Duration, Effect, Layer } from "effect"
+import { Duration, Effect, Layer, Schema } from "effect"
 import pg from "pg"
 import * as Group from "../../../dist/JobGroup.js"
 import * as Storage from "../../../dist/JobStorage.js"
 import * as Worker from "../../../dist/JobWorker.js"
-import { api, group, queue, makeJobs } from "./Scenario.mjs"
+import * as Scenario from "./Scenario.ts"
 
-const configuration = JSON.parse(readFileSync(process.argv[2], "utf8"))
-const connection = configuration.connection
+const decodeConfig = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ connection: Scenario.Connection }))
+)
+
+const { connection } = decodeConfig(readFileSync(process.argv[2]!, "utf8"))
 const hold = process.argv[3] === "hold"
-const send = (message) => process.send?.(message)
+const send = (message: Scenario.Message) => process.send?.(message)
 
 const provider = new pg.Pool({
   ...connection,
@@ -21,25 +23,21 @@ const provider = new pg.Pool({
   query_timeout: 3000
 })
 
-let resume
-
-const resumed = new Promise((resolve) => {
-  resume = resolve
+const resumed = new Promise<void>((resolve) => {
+  process.on("message", (message) => {
+    if (message === "resume") {
+      resolve()
+    }
+  })
 })
 
-process.on("message", (message) => {
-  if (message === "resume") {
-    resume()
-  }
-})
-
-let composition
+let composition: Awaited<ReturnType<typeof Scenario.makeJobs>> | undefined
 
 try {
-  composition = await makeJobs(connection)
+  composition = await Scenario.makeJobs(connection)
   const { jobs, runtime } = composition
 
-  const store = {
+  const store: typeof jobs.store = {
     ...jobs.store,
     claim: (request) =>
       jobs.store.claim(request).pipe(
@@ -57,12 +55,12 @@ try {
       )
   }
 
-  const handler = Group.handlers(group, (handlers) =>
+  const handler = Group.handlers(Scenario.group, (handlers) =>
     handlers.handle("delivery", (input) =>
       Effect.gen(function* () {
         // Separate committed provider ledger, outside the queue transaction. The key is
         // the business consequence, never the attempt/lease/process ID.
-        yield* Effect.tryPromise(() =>
+        yield* Effect.promise(() =>
           provider.query(
             `INSERT INTO crash_provider.effects (idempotency_key,requests)
       VALUES ($1,1) ON CONFLICT (idempotency_key) DO UPDATE SET requests=crash_provider.effects.requests+1`,
@@ -80,9 +78,9 @@ try {
   )
 
   const result = await runtime.runPromise(
-    Worker.drain(queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
+    Worker.drain(Scenario.queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
       Effect.provide(
-        Worker.layer(api, { queues: [{ queue, concurrency: 1 }] }).pipe(
+        Worker.layer(Scenario.api, { queues: [{ queue: Scenario.queue, concurrency: 1 }] }).pipe(
           Layer.provide(
             Layer.mergeAll(handler, Storage.layer({ store, operationResponseBudget: Duration.millis(1000) }))
           )
@@ -91,7 +89,7 @@ try {
     )
   )
 
-  send({ type: "drained", result })
+  send({ type: "drained", claimed: result.claimed })
 } catch {
   send({ type: "failed" })
   process.exitCode = 1

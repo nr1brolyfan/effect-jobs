@@ -1,17 +1,17 @@
-import { Effect, Exit } from "effect"
+import assert from "node:assert/strict"
+import { Cause, Effect, Exit } from "effect"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { createFixture } from "./Fixture.mjs"
-import { producer, catalog, queue, makeJobs } from "./Scenario.mjs"
+import type { JobId } from "../../../dist/JobId.js"
+import { createFixture, type Child } from "./Fixture.ts"
+import * as Scenario from "./Scenario.ts"
 
 describe.sequential("real PostgreSQL worker process crash", () => {
-  /** @type {Awaited<ReturnType<typeof createFixture>>} */
-  let fixture
-  /** @type {Awaited<ReturnType<typeof makeJobs>>} */
-  let composition
+  let fixture: Awaited<ReturnType<typeof createFixture>>
+  let composition: Awaited<ReturnType<typeof Scenario.makeJobs>>
 
   beforeAll(async () => {
     fixture = await createFixture()
-    composition = await makeJobs(fixture.connection)
+    composition = await Scenario.makeJobs(fixture.connection)
     console.log(`Worker crash test evidence: ${fixture.directory}`)
   })
 
@@ -23,12 +23,12 @@ describe.sequential("real PostgreSQL worker process crash", () => {
     }
   })
 
-  const run = (effect) => composition.runtime.runPromise(effect)
+  const run = <A, E>(effect: Effect.Effect<A, E>) => composition.runtime.runPromise(effect)
 
-  const enqueue = (id) =>
+  const enqueue = (id: string) =>
     run(
       composition.jobs.withTransaction((tx) =>
-        producer.enqueueInTransaction(tx, {
+        Scenario.producer.enqueueInTransaction(tx, {
           operationId: id,
           slot: "delivery",
           payload: { consequenceId: id }
@@ -36,15 +36,29 @@ describe.sequential("real PostgreSQL worker process crash", () => {
       )
     )
 
-  const row = async (id) =>
-    (await fixture.pool.query("SELECT * FROM crash_fixture.jobs WHERE id=$1", [id])).rows[0]
+  const row = async (id: JobId) => {
+    const result = await fixture.pool.query<{
+      state: string
+      lease_token: string | null
+      attempts_made: number
+      stalled_count: number
+      policy: unknown
+    }>("SELECT * FROM crash_fixture.jobs WHERE id=$1", [id])
 
-  const provider = async (id) =>
+    assert.equal(result.rows.length, 1)
+
+    return result.rows[0]!
+  }
+
+  const provider = async (id: string) =>
     (await fixture.pool.query("SELECT * FROM crash_provider.effects WHERE idempotency_key=$1", [id])).rows
 
-  const message = async (child, type) => {
+  const message = async <T extends Scenario.Message["type"]>(child: Child, type: T) => {
+    const find = () =>
+      child.messages.find((value): value is Extract<Scenario.Message, { type: T }> => value.type === type)
+
     await expect
-      .poll(() => child.messages.find((value) => value.type === type), {
+      .poll(find, {
         timeout: 8000,
         interval: 25
       })
@@ -52,7 +66,7 @@ describe.sequential("real PostgreSQL worker process crash", () => {
 
     expect(child.messages.some((value) => value.type === "failed")).toBe(false)
 
-    return child.messages.find((value) => value.type === type)
+    return find()!
   }
 
   it("control: a normal worker executes the effect and confirms completion once", async () => {
@@ -61,7 +75,7 @@ describe.sequential("real PostgreSQL worker process crash", () => {
 
     try {
       await message(child, "effect-committed")
-      await message(child, "drained")
+      expect((await message(child, "drained")).claimed).toBe(1)
       expect(await child.closed).toEqual({ code: 0, signal: null })
       const stored = await row(inserted.jobId)
       expect(stored.state).toBe("Completed")
@@ -110,13 +124,13 @@ describe.sequential("real PostgreSQL worker process crash", () => {
     ).rows[0]
 
     expect(Number(remaining.millis)).toBeGreaterThan(1000)
-    expect(await run(composition.jobs.store.recoverExpired(queue.name, 1))).toBe(0)
+    expect(await run(composition.jobs.store.recoverExpired(Scenario.queue.name, 1))).toBe(0)
 
     expect(
       await run(
         composition.jobs.store.claim({
-          queue: queue.name,
-          supportedCatalog: [catalog],
+          queue: Scenario.queue.name,
+          supportedCatalog: [Scenario.catalog],
           leaseToken: crypto.randomUUID()
         })
       )
@@ -139,7 +153,7 @@ describe.sequential("real PostgreSQL worker process crash", () => {
       )
       .toBe(true)
 
-    expect(await run(composition.jobs.store.recoverExpired(queue.name, 1))).toBe(1)
+    expect(await run(composition.jobs.store.recoverExpired(Scenario.queue.name, 1))).toBe(1)
     const recovered = await row(inserted.jobId)
     expect(recovered.state).toBe("Pending")
     expect(recovered.lease_token).toBeNull()
@@ -170,19 +184,26 @@ describe.sequential("real PostgreSQL worker process crash", () => {
           .pipe(Effect.exit)
       )
 
-      expect(Exit.isFailure(stale)).toBe(true)
-      expect(stale.cause.reasons[0].error._tag).toBe("JobOwnershipLost")
+      assert(Exit.isFailure(stale))
+
+      expect(stale.cause.reasons.filter(Cause.isFailReason)).toMatchObject([
+        { error: { _tag: "JobOwnershipLost" } }
+      ])
 
       const staleRelease = await run(
         composition.jobs.store.release(oldClaim.ownership, "BeforeExecution").pipe(Effect.exit)
       )
 
-      expect(Exit.isFailure(staleRelease)).toBe(true)
-      expect(staleRelease.cause.reasons[0].error._tag).toBe("JobOwnershipLost")
+      assert(Exit.isFailure(staleRelease))
+
+      expect(staleRelease.cause.reasons.filter(Cause.isFailReason)).toMatchObject([
+        { error: { _tag: "JobOwnershipLost" } }
+      ])
+
       expect(await row(inserted.jobId)).toEqual(newActive)
 
       second.process.send("resume")
-      await message(second, "drained")
+      expect((await message(second, "drained")).claimed).toBe(1)
       expect(await second.closed).toEqual({ code: 0, signal: null })
       const completed = await row(inserted.jobId)
       expect(completed.state).toBe("Completed")
