@@ -696,6 +696,7 @@ try {
   await sql(`UPDATE "${schema}".sandboxes SET viewer_until=1`)
   await describe(b)
   const alive = await (await dispatch("/_integration/queues")).json()
+  assert.equal(alive.length, 4)
   assert(alive.every((queue) => queue.alarm !== null))
   await sql(`UPDATE "${schema}".sandboxes SET viewer_until=1`)
 
@@ -706,11 +707,33 @@ try {
     8000
   )
 
+  const authority = () =>
+    sql(
+      `SELECT sandbox_id,generation,retained_jobs,next_generation_at FROM "${schema}".sandboxes ORDER BY sandbox_id`
+    )
+
+  const lifecycle = () =>
+    sql(
+      `SELECT count(*)::int AS jobs, coalesce(sum(lifecycle_version),0)::text AS versions FROM "${schema}".jobs`
+    )
+
+  const authorityBefore = await authority()
+  const rowsBefore = await lifecycle()
+  await new Promise((done) => setTimeout(done, 600))
+  assert.deepEqual(await lifecycle(), rowsBefore)
+  assert.deepEqual(await authority(), authorityBefore)
+
   const retired = await (await dispatch("/_integration/queues")).json()
+  assert.equal(retired.length, alive.length)
+  assert(retired.every((queue, i) => queue.alarm === null && queue.calls > alive[i].calls))
+  report.observations.retired = retired
+  report.observations.noGenerationOrDrain = true
   await describe(b)
   const resumed = await (await dispatch("/_integration/queues")).json()
+  assert.equal(resumed.length, retired.length)
   assert(resumed.every((queue) => queue.alarm !== null))
   assert(resumed.every((queue, i) => queue.activations > retired[i].activations))
+  report.observations.resumed = resumed
   await sql(`UPDATE "${schema}".sandboxes SET expires_at=1 WHERE sandbox_id=$1`, [b.sandbox.ref.sandboxId])
   assert.equal((await describe(b)).status, 401)
   assert.equal((await dispatch(query(b), { headers: { Cookie: b.cookie } })).status, 401)
