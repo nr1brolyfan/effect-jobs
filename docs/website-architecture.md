@@ -16,17 +16,7 @@ worker and its asset adapter. Moving a source file does not change a public URL.
 | Scenario catalog identities                  | `packages/playground-contracts/src/ScenarioCatalogs.ts`   | `@effect-jobs/playground-contracts/ScenarioCatalogs` |
 | UI fixture entry, client and HTML            | `apps/playground/tests/fixtures`                          | Explicit fixture build only                          |
 
-The existing `Definitions` contract export still describes the original scenario
-command job. It is distinct from `ScenarioPayloads` and `ScenarioCatalogs`.
-Worker execution definitions stay in `apps/playground-worker/src/scenarios/Definitions.ts`;
-private document keys and codecs stay in the adjacent `PrivateDocument.ts`.
-The browser imports portable schemas and catalog identities, never worker source.
-
-Browser module paths under `src` retain their original suffixes: `Client.ts`,
-`integration/HttpClient.ts`, `live/BrowserLive.ts`, `features/jobs/**`, `ui/**`
-and `styles/Jobs.css`. Fixture modules use their new location under `tests`.
-Server module paths retain the suffix beneath `server`, except `Routes.ts`,
-which is now a portable package export. All previous contract exports remain.
+For local setup and private API access see [the playground guide](playground.md).
 
 ## Commands and compiler contract
 
@@ -48,7 +38,7 @@ bun run playground:lint
 bun run site:check
 bun run site:test
 bun run site:routes
-node apps/website/tests/ui/Production.mjs
+node apps/website/tests/ui/Production.ts
 ```
 
 The first two build commands are independent; `playground:build` assembles
@@ -64,50 +54,6 @@ There is no production Babel source mirror or Bun compiler. `build.ts` is a
 fixture orchestration entrypoint using Vite's build API. The build rejects worker
 imports and production test imports and emits a module inventory for each entry.
 
-The existing app-owned document resets in `Jobs.css` are carried forward.
-Component styles remain StyleX. Legacy test compilers retain their dependencies
-until the separate test modernization replaces them; those compilers do not
-participate in the production browser build.
-
-The site uses `astro.config.ts`, Astro 7.4.2, Starlight 0.42.6 and React 19.3.0.
-The compatible React integration is 7.1.5 with `oxc-transform-react` 0.156.0.
-Prerendering bundles the React renderer using Vite’s supported environment
-configuration, so its virtual options are resolved. An actual SSR/hydration
-probe verifies this with extracted StyleX variables. React integration 7.1.6 failed its real config-load probe because its released
-helper dependency lacks the requested `renderer` export. No installed baseline
-dependency was downgraded to accommodate it. Vite is 8.3.4 and StyleX remains
-0.19.1. Library Effect and its peers remain unchanged.
-
-Integration references: [official StyleX Vite guide](https://stylexjs.com/docs/learn/installation/vite/)
-and [official Astro React guide](https://docs.astro.build/en/guides/integrations-guide/react/).
-
-## Ownership for subsequent slices
-
-- Runtime/state work owns `apps/playground/src/{Client.ts,live/BrowserLive.ts,integration/HttpClient.ts}`
-  and `features/jobs/{Adapter.ts,Atoms.ts,Runtime.ts,Mount.tsx}`.
-- Dashboard/UI work owns the remaining `apps/playground/src/{features,ui,styles}`.
-  Detail plaintext state remains scoped to its detail component.
-- Site work owns public site content/components/styles, retaining no-JS docs.
-- Test modernization owns existing `apps/website/tests/**`, worker tests and
-  playground fixtures after the foundation handoff. Mechanical path migration
-  here preserves their assertions; behavioral test changes belong to that slice.
-- Native Alchemy work owns worker runtime composition, including relocated
-  `server/live/{PostCommit,Upgrade}.ts`. Foundation moves do not qualify the
-  existing platform wrappers as native Alchemy. Native implementation and local
-  runtime proof remain prerequisites for the complete integrated delivery.
-- Foundation/integration is the sole writer for manifests, lockfiles, root
-  scripts, TypeScript/Vite/Astro configuration and CI. Other authors request
-  finite edits through their assigned issues.
-
-The typed local asset adapter is `apps/playground-worker/src/assets/StaticAssets.ts`.
-Its CSP and reserved-route behavior are unchanged. The legacy guide remains at `apps/website/content/docs/Jobs.html`
-because active consumers still serve it. Removing it requires updating those
-consumers in the site/test slices.
-
-No source moves authorize a cloud deployment, provisioning, publication or
-remote Git operation. Review is performed once on the complete integrated diff,
-after all implementation slices and their local gates.
-
 ## Canonical installation and website test projects
 
 Bun 1.4.2 uses the hoisted linker in `bunfig.toml`. Keep one root library
@@ -116,11 +62,6 @@ workspace-relative links in this Bun release. A clean locked install must
 resolve every consumer to the root library, without manual node_modules aliases.
 The contracts qualification runner resolves ESM exports and checks their bytes;
 its independent packed consumer also installs with Bun.
-
-Vite is pinned to 8.3.4 throughout the tool graph, including Vitest's transitive
-Vite, through the narrow root override. Root and browser-provider resolution must
-agree; pinning only the direct development dependency leaves the older nested
-Vitest copy in the lock. No library dependency or optional peer is overridden.
 
 The shared Vitest registrar consumes `websiteProjects(playwright())` from the
 test slice: website-unit, website-e2e and website-browser. Existing workspace
@@ -132,25 +73,37 @@ bun run test:browser:install
 bun run test:website
 bun run site:models
 bun run site:browser
-bun run site:landing
-bun run site:islands
 ```
 
-The website declares its own Effect Atom, Lucide and browser/test consumers.
-Site type checking includes authored landing/docs TS and TSX with React JSX;
-workspace checking includes typed test fixtures, asset declarations and shared
-configuration. No diagnostic symlinks or alternate Astro configuration are part
-of these commands.
+## Editorial and executable examples
 
-StyleX's official transforms run in both Astro environments. Only its extraction
-hooks run during prerender, targeting the shared `Playback.*.css` asset. Client
-extraction would rename Expressive Code's CSS after prerender freezes its href.
-`inlineStylesheets: "never"` keeps extracted styles external. This environment
-adapter preserves the existing CSP and uses the official unplugin hooks.
+Use the checked synthetic order confirmation/invoice narrative for the guided
+path. Retain report examples as checked reference recipes. No real provider
+credentials, email delivery or cloud resources are needed for examples. Introduce
+a realistic problem before the solution: slow request, crash between application
+write and enqueue, duplicated request, interrupted worker, ambiguous external
+outcome. Then show the smallest useful code, visual or table and the result.
+Avoid long prose and repeated paragraphs; use concise connective explanation.
+Reference entries need not invent a story. Never omit essential correctness or
+security constraints merely to shorten a page.
 
-The three website projects are registered without changing their assertions.
-Combined execution reproduces a Vite/Rolldown shutdown timeout after all tests
-pass. Separate invocations, project ordering and a browser-only root config also
-reproduced the timeout; they are not retained as workarounds. Provider teardown
-qualification remains incomplete. No timeout increase, forced process exit or
-warning suppression is applied.
+All executable-looking examples must correspond to actual current public APIs.
+Use public imports, explicit service requirements, realistic resource ownership
+and honest error channels. No copied library internals, fabricated API, production
+claims, placeholder no-op presented as a working integration, or silent replay
+of unknown outcomes. Mark partial snippets as partial and link their complete
+checked example.
+
+## Visual and accessibility contract
+
+Dark neutral surfaces, high-contrast body text, muted secondary text and restrained
+status accents. Color never carries state alone. Shared tokens for site/docs;
+Starlight styling uses its supported CSS customization rather than forced StyleX.
+Readable line lengths/code overflow, clear sidebar/TOC hierarchy and useful search.
+Native navigation remains fast and keyboard/focus/browser-history behavior correct.
+No page-transition system solely for visual smoothness.
+
+Verify mobile, keyboard-only usage, focus visibility, zoom, contrast and
+prefers-reduced-motion. Reduced-motion and no-JavaScript landing remain meaningful;
+docs prose/code are statically readable. Motion is progressive enhancement, not
+the sole explanation. Do not embed private dashboard data in screenshots.

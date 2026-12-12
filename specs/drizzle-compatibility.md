@@ -210,33 +210,3 @@ for the qualified schema and producer path. The coordinator may register the
 new runner as a shared CI/package gate; that registry is outside author ownership.
 Publication, deployment, push, PR, merge and review dispatch remain outside this
 author's scope. Final exact Git and artifact receipts accompany the issue handoff.
-
-## Documentation read manifest
-
-All 16 recursive ai-docs files were read before implementation:
-
-- `ai-docs/README.md`
-- `ai-docs/tsconfig.json`
-- `ai-docs/src/index.md`
-- `ai-docs/src/01_services/10_services-and-layers.ts`
-- `ai-docs/src/01_services/20_module-consumption.ts`
-- `ai-docs/src/01_services/30_layer-composition.ts`
-- `ai-docs/src/02_modeling/10_schema-tagged-match.ts`
-- `ai-docs/src/03_errors/10_errors-and-causes.ts`
-- `ai-docs/src/04_observability/10_operation-observability.ts`
-- `ai-docs/src/05_resources/10_resources-interruption-secrets.ts`
-- `ai-docs/src/06_persistence/10_mutation-boundaries.ts`
-- `ai-docs/src/07_transport/10_wire-errors.ts`
-- `ai-docs/src/08_style/10_visible-code-and-modules.ts`
-- `ai-docs/src/09_testing/10_testing-and-review.ts`
-- `ai-docs/src/10_boundaries/10_external-time-regex.ts`
-- `ai-docs/src/fixtures/Auth.ts`
-
-Also read canonical UPVE-1020, assigned issue and required empty thread scan,
-the owner's parent decision thread, `specs/multica-workflow.md`, accepted
-`specs/architecture-decisions.md`, `specs/core-contract.md`,
-`specs/postgresql-jobs.md`, `specs/d6-qualification.md`, current manifests,
-TypeScript configuration, production schema/producer/transaction seams, retained
-application-manager fixture, installed gate and actual installed Drizzle/native
-driver/codecs/Effect SQL transaction implementations. The author worktree has no
-repository-owned AGENTS.md. No auth repository or issue was written.

@@ -1,15 +1,8 @@
-This contract includes the current API refinements in [api-refinements.md](api-refinements.md).
-The native ambient producer and explicit standalone contract replaces mandatory
-transaction-capability arguments for the qualified native integration.
-
 # Shared core contracts
 
-The original serial prerequisite for UPVE-1031 was implemented against accepted
-D1–D8 at `0e10e8a5a0b21101c00ea064e87ac641b73743c3`. Its unit-specific ownership and
-qualification record below is historical. The public contracts here incorporate
-the breaking contract-first redesign (source-only `specs/api-redesign.md`); use
-the [current README](../README.md) for complete worker/group/storage composition. The earlier
-`core-contract-proposal.md` is historical, not a merge input.
+See the [README](../README.md) for complete compositions, the
+[retry policy](retry-policy.md) for the persisted protocol and
+[architecture decisions](architecture-decisions.md) for the design constraints.
 
 ## Modules and import directions
 
@@ -357,38 +350,420 @@ it must not instantiate a second engine/pool. Explicit persistence join must nev
 open a new connection/transaction/savepoint, or independently commit/replay.
 Application owner retains whole-operation commit knowledge and replay authority.
 
-## Historical serial-unit qualification and ownership
+## Responsibilities and names
 
-Tests under `tests/core` exercise identity diagnostics, defaults and policy bounds,
-strict timeout edge, failure bounds, forwarding and capability lifetimes.
-`tests/types/contracts.ts` is included by the existing strict compiler gate,
-using positive assertions, checked `@ts-expect-error` cases and type-level
-service/error-negative assertions. Tests cover distinct Schema encode/decode
-requirements against real Effect 4.0.0 declarations.
+| Module          | Responsibility                                                      |
+| --------------- | ------------------------------------------------------------------- |
+| `Job`           | Immutable, namespaced name/version and payload Schema contract.     |
+| `JobGroup`      | Pure named collection of job definitions.                           |
+| `JobApi`        | Pure immutable aggregate of named groups.                           |
+| `JobProducer`   | Immutable operation/slot bindings to job and default queue/policy.  |
+| `JobWorker`     | Worker construction, queue concurrency and bounded `drain`.         |
+| `JobPolling`    | Explicit scoped polling; independent of storage and migrations.     |
+| `JobStorage`    | Portable configured execution store and its single response budget. |
+| `JobSchedule`   | Read-only, bounded next-wakeup observations.                        |
 
-Source reference inspected read-only at auth revision
-`5c2e2b81c1aabb102d71894ecb6977611028b78a`: JobQueue, AuthJobs, AuthJobData and
-JobPayloadCodec bounds. Auth remains independent and untouched.
+Names are selected for the target API rather than retained for compatibility.
+Persistence-specific entrypoints continue to be separate from portable contracts.
+`JobRegistry`, `JobConsumer`, `JobPlan` and `JobWorkerRuntime` are not required
+public concepts in the target. Internal helpers may remain when they have a real
+responsibility; removal of public ceremony does not require rewriting the engine.
 
-This serial unit owns these six public contract modules, their internal
-transaction leaf, tests/core and tests/types/contracts, this specification and
-required package/root export integration. Later units must not edit shared
-contracts, package/lock/config or exports concurrently; request serial changes.
-No dependency/toolchain upgrade, worker, store, producer/registry, full codec,
-generic crypto, migration or persistence is included.
+## Definitions, routing and identity
 
-The current repository has no tracked `.github` workflow or extra gate scripts.
-The actual local CI-equivalent gate is package `verify`: check, lint, whole-tree
-format check, build and tests. Harness-generated untracked files are not owned:
-if whole-tree format fails on them, report that failure and independently check
-tracked/owned files without modifying runtime files. Exact command results,
-tool versions, read manifest and immutable base/head/tree are delivered in the
-issue report; this document does not invent successful future receipts.
+A job contract consists of namespaced name, version and payload Schema. Queue is
+execution routing, not contract identity. Group keys are local implementation
+aliases, not persisted job identities. Different versions can coexist in a group.
 
-That serial-unit authorization did not include PG or packed worker/persistence
-qualification, database operations, push, PR, publication, runtime modification or
-merge. Subsequent local redesign authorization and current qualification are
-recorded in `api-redesign.md`, not inferred from this historical unit. Temporal runtime edges
-(due `<=`, owned `>`, expiry `<=`, usable lease `>= timeout + budget`, retry cutoff
-`>= retryBefore`, one DB-time snapshot) remain accepted obligations of later units;
-contract tests qualify only the policy inequality, not those unimplemented writes.
+A producer declares its operation and consequence slots once. Each slot binds a
+contract and resolved default policy to either a fixed `{ queue: JobQueue }` route
+or an explicit closed `{ queues: [JobQueue, ...JobQueue[]] }` choice. Fixed enqueue
+forbids a `queue` property, including `undefined`; selectable enqueue requires a
+member queue-name string, even with one choice. There is no implicit/default choice.
+Missing/both routing declarations, empty/invalid/duplicate lists and `defaultQueue`
+fail through the typed error channel when setup executes. All three methods preserve per-slot payload/queue/
+encoding-service correlation and accept independently optional complete `policy`
+replacements. Configuration is copied without freezing caller objects; choice and
+policy are captured before asynchronous encoding. Invalid routing reports typed
+`InvalidJobInput.field = "catalog"` after authority/lifetime checks and before
+encoding/insertion; invalid policy reports `"policy"`.
+Dynamic IDs are rejected through the typed
+enqueue error channel, not synchronous exceptions from a runtime-value builder.
+Job and producer declarations validate lazily through their typed setup Effect.
+Pure group/catalog declaration combinators remain synchronous.
+`Job.make({ name, version?, payload })` returns a lazy Effect with
+`InvalidJobDefinition`; the value contains only those contract fields.
+`JobProducer.make(operation)` returns a lazy Effect starting with no slots; successive
+`Producer.withSlot(name, job, { queue, policy? })` stages in `.pipe(...)` return
+new producer Effects, retaining operation literals, per-slot payload and encoding
+service inference. Each stage validates/snapshots its new binding and preserves
+earlier bindings. Known duplicate names fail statically and every duplicate fails
+through the typed setup channel at runtime, never replacing a slot. Empty declarations have no
+legal typed enqueue slot. There is no `build`, replacement combinator or former
+record-constructor overload. No constructor starts persistence work or codec services.
+
+Deduplication remains scoped to one configured storage and keyed by
+`(operation, operationId, slot)`. Duplicate semantic comparison includes name,
+version and canonical payload/fingerprints. A matching duplicate retains the first
+job ID, queue, policy and availability. A deployment routing change neither moves
+an existing job nor creates another consequence. A changed semantic contract or
+payload is still an integrity conflict. Moving production between databases or DO
+instances does not preserve deduplication evidence automatically.
+
+There is no mandatory tenant identity, per-tenant queue or DO topology. Shared
+queues by work class are a supported application starting point; tenant authority,
+globally unambiguous operation IDs, physical placement, fairness, DO alarm ownership
+and any later tenant/shard routing remain application-owned. A logical queue name
+does not create infrastructure or provide a storage/security/region boundary.
+
+All actual migrations remain application-owned. Breaking source API changes do
+not authorize reinterpretation or destruction of retained artifacts.
+
+## Group handler contract
+
+`JobGroup.make(name, { alias: definition, ... })` produces an immutable declaration through an Effect.
+The name distinguishes group service requirements statically; it is not a durable
+job identity. Separately constructed groups have distinct runtime Context keys.
+Yielding `JobApi.make(name).pipe(JobApi.addGroup(group), ...)` aggregates groups without
+routing or infrastructure. Assembly snapshots declaration structure, retaining exact
+Schema and installation identity, without freezing caller-owned values. Earlier and
+sibling catalogs stay unchanged. Names must be unique; duplicate name/version pairs
+across groups fail rather than selecting a handler. Repeated aliases and differing
+versions are valid. An empty catalog can be assembled but cannot run a worker.
+
+`JobGroup.handlers(group, handlers => ...)` installs one existing group.
+Chain `handlers.handle(alias, implementation)` for every alias exactly once; return
+the complete builder directly or through an Effect. Builders are immutable. Unknown,
+duplicate, missing and foreign implementations fail static checks where knowable
+and typed Layer configuration validation for JavaScript/type bypass. A union-valued
+alias does not establish that every possible member was implemented. Each handler
+infers its exact decoded payload and context and returns `Effect<void, JobFailure, R>`.
+Callback build E/R, handler R and Schema decoding services remain in Layer E/R.
+Dependencies yielded by the callback are acquired once per Layer acquisition;
+invocations retain individual Scopes. There is no public record installer or shim.
+
+Worker construction accepts the complete catalog and requires every group's installed
+service plus JobStorage. All groups share one execution engine and each configured
+queue's permits across parallel drains. Group names/aliases add no prefix to durable
+identity or artifacts. Separate same-shaped group declarations remain structurally
+indistinguishable in TypeScript but have distinct runtime Context keys: supplying an
+unrelated installation fails safely through worker configuration E. Reuse the exact
+declaration used by the worker. Construction starts no polling, claim or migration.
+
+## Worker and execution limits
+
+Queue concurrency belongs to the worker instance and is shared across concurrent
+drains of that instance. Drain options describe a single invocation: bounded
+claims and bounded recovery. Concurrency is not set by the first drain call and
+cannot be changed accidentally by a later call.
+
+Recovery invoked by a queue drain is scoped to that queue. Any global maintenance
+operation is separate and explicit. Existing ownership fencing, original-token
+reconciliation and bounded unknown-outcome handling remain mandatory.
+
+Graceful shutdown stops new claims and awaits existing executions within a finite
+grace period. Forced shutdown may leave unknown outcomes for lease recovery. No
+shutdown result promises that external side effects did not happen.
+
+`JobPolling.layer` owns graceful shutdown through its application Scope. It first
+quiesces admission loops, then gives started executions one shared
+`shutdownGrace` (a whole-millisecond `Duration` from zero through five minutes,
+defaulting to 30 seconds). `Duration.zero` requests immediate interruption. After expiry, remaining execution fibers are interrupted before
+provided worker resources close. Admission/control/release and handler finalizers
+must be finitely bounded and interruption-cooperative; no timer hard-kills arbitrary
+uninterruptible or native code. In-flight claims can remain unknown. Direct bounded
+drain interruption keeps its immediate scoped-interruption behavior.
+
+## Policy, codecs and errors
+
+The configured storage owns one finite response budget. Worker construction uses
+that same budget, not a second caller-supplied copy. New jobs are rejected before
+insertion when policy cannot reserve attempt timeout plus response budget.
+Historical configuration incompatibility is distinguished from payload corruption.
+Any automatically derived lease includes meaningful headroom for claim/commit and
+scheduling; simple equality with timeout plus reserve is not sufficient.
+
+The artifact codec is library-owned. Custom domain encoding and encryption use
+Schema transformations with explicit services. Remove per-definition artifact
+encoder overrides and per-handler decoder arguments rather than preserving an
+extension point that operators do not honor. Enqueue, execution and operator
+redrive use the same artifact semantics.
+
+Static unsupported Schema structures are diagnosed while declaring or building
+the group, before accepting production traffic. Errors distinguish unsupported
+declarations, invalid input and invalid durable artifacts. Diagnostics can expose
+static Schema paths and declaration names, never private payload values.
+
+Use `retryBefore` for the retry-scheduling cutoff, not an apparent execution
+deadline. Use `finalizedAttempts`, `maxFinalizedAttempts` and
+`nextFinalizationNumber` rather than claiming to count every handler invocation.
+The ordinal is `finalizedAttempts + 1` and may repeat after unknown outcomes.
+Retain physical `attempts_made` and JSON `maxAttempts` through the storage codec.
+Preserve counter arithmetic and recovery semantics;
+do not add or change a delivery budget merely as a naming cleanup.
+
+## Transactions and persistence guarantees
+
+Joined enqueue requires the exact application's active storage transaction, never
+an implicit second connection or independently committed consequence. A callback
+bridge supplies an invocation-bound producer based on its already validated
+transaction. It must not advertise ambient production and then reject it because
+the adapter only supports explicit handles. Escaped operations fail after callback
+exit, before payload preparation. Standalone production remains explicit and
+rejects active parent transactions.
+
+Integrity conflicts must prevent committing partial business consequences even
+when the typed conflict is caught. Persistence qualification must establish a real
+rollback-only mechanism or equivalent transaction-owner enforcement. PostgreSQL's
+deliberate SQL error is not a portable SQLite implementation. Unknown commits
+remain unknown; absence of a receipt never authorizes replay.
+
+## Wakeups and future storage
+
+`JobSchedule` provides bounded observations of the next availability and expired
+lease recovery time using the storage's authoritative clock. These are hints, not
+proof that no concurrent insertion can occur. External wake notifications require
+a repair mechanism. Alarm ownership remains explicit and exclusive.
+
+SQLite and DO SQLite require separate transaction and runtime qualification.
+DO `transactionSync` cannot run arbitrary asynchronous Schema services; the async
+storage transaction route or a separately prepared synchronous write route must
+be tested. A job in DO SQLite cannot atomically accompany business writes in a
+different PostgreSQL/D1 database. No new persistence support claim follows from this
+redesign alone.
+
+## Job API refinements
+
+`Job.make({ name, version?, payload })` returns a lazy
+`Effect<JobDefinition<Payload, Name, Version>, InvalidJobDefinition>` with no
+constructor services. Omitted version is exactly `1`; optional version variables
+include `1`. A job contains only its name, version and payload Schema. Routing,
+policy and production methods belong to the producer. The standard artifact codec
+is fixed; Schema owns transformations and encryption.
+
+### Lazy setup and shared application definitions
+
+`JobPayload.encrypted`, `Job.make`, `JobProducer.make` and `JobPolicy.make`
+validate in their typed Effect channels. `JobProducer.withSlot` composes the
+producer Effect through `Effect.flatMap`. Calling these constructors starts no
+validation, encoding, key lookup, SQL, worker or background activity. Each
+execution reads and snapshots caller configuration into fresh owned values;
+previous snapshots remain unchanged. Encoding/decoding services stay on the
+subsequent operations. Encrypted callbacks retain their original receiver.
+
+Compose setup once in an application-owned Effect/Layer, and reuse the same
+memoized definitions graph for producers, catalogs and handler installation.
+Pure `JobGroup` and `JobApi` declarations stay synchronous and inert. There is
+no hidden `runSync` adapter or public mutable registry.
+
+### Names, bindings and policy
+
+The public contract spelling is `name`. Physical PostgreSQL remains `jobs.kind`;
+Drizzle exposes `name: text("kind").notNull()`. Signed cursor encodings keep their
+durable `kind` key through an explicit Schema map. Identifier values are unchanged;
+no row rewrite, migration or reset follows from the public spelling.
+
+```ts
+const DefinitionsProgram = Effect.gen(function* () {
+  const invoice = yield* Job.make({ name: "invoice.generate", payload: Invoice })
+  const producer = yield* JobProducer.make("order.place").pipe(
+    JobProducer.withSlot("invoice", invoice, { queue: BillingQueue })
+  )
+  return { invoice, producer }
+})
+// Use the installed definitions rather than rerunning setup per request.
+definitions.producer.enqueue({
+  slot: "invoice",
+  operationId: "submission-1",
+  payload: { invoiceId: "invoice-1" }
+})
+```
+
+Empty producer declarations are valid and have no legal typed enqueue slot.
+Each `withSlot` addition snapshots only its new binding, preserves earlier values
+and exact payload/service types, and rejects known duplicate names statically and
+every duplicate through `JobDeclarationError` when setup executes. There is no
+record constructor, `build`, `replaceSlot`, producer `identity` method or job-level
+enqueue method. Low-level `ProducerIdentity` remains a structural persistence
+contract; it does not prove a slot association.
+
+A fixed `{ queue }` binding forbids an enqueue `queue` property, including
+`undefined`. A nonempty `{ queues: [first, ...rest] }` binding requires a member
+queue-name string on every enqueue, including singleton choices. Both/missing
+routing declarations, duplicate names and `defaultQueue` fail typed setup.
+Routing and complete optional policy replacements are snapshotted before
+asynchronous encoding, after transaction authority checks. Omitted policy uses
+`defaultPolicy`; workers use only persisted policy. Matching duplicates compare
+job name/version and semantic payload, excluding queue/policy/availability, and
+retain the first complete durable configuration and artifact. Changed job/version
+or semantic content conflicts. This does not provide exactly-once external work.
+
+Yield `JobApi.make(name).pipe(JobApi.addGroup(group), ...)` to assemble an immutable catalog.
+`JobGroup.handlers(group, handlers => handlers.handle(alias, handler))`
+requires complete handler coverage. Worker construction requires all catalog group
+installations and one configured `JobStorage`, with shared queue concurrency and
+one response budget. Queue-scoped recovery and read-only bounded `JobSchedule`
+remain explicit; polling shutdown has finite grace. There are no public Consumer,
+Registry, Plan or old Runtime compatibility exports.
+
+Retry configuration uses the typed `Policy.make({ retry })` construction in
+[retry-policy.md](retry-policy.md). Stored `maxAttempts`/`attempts_made` keys map to
+public `maxFinalizedAttempts`/`finalizedAttempts`. Upgrade readers before producing
+new BackoffV1/ProportionalV1 rows; old fixed-delay rows retain their semantics.
+
+### Diagnostic codes
+
+Import `* as FailureCode` from `effect-jobs/FailureCode`. Define application
+catalogs before startup with `FailureCode.define({ busy: "provider_busy" })`.
+Values retain their literals and the validated `FailureCode` brand; outcome
+constructors take branded codes and do not repeat code validation. Retry cutoff
+validation is independent. `FailureCode.parse(dynamic)` returns an explicit Result.
+Catalog definition reports the offending entry and expected grammar without the
+supplied value. Grammar is 1–128 ASCII characters `^[a-z0-9][a-z0-9_-]*$`.
+Codes are diagnostic identifiers, not provider messages or private identifiers;
+syntax validation cannot prove privacy. Stored codes are validated independently
+of current catalog membership. Existing SQL/Drizzle fields are unconstrained text;
+no database migration is needed for the expanded Schema boundary.
+
+### Schema-bound encryption
+
+`JobPayload.encrypted({ schema, codec })` returns a lazy
+`Effect<Schema.Codec<...>, InvalidEncryptedSchema>` with constructor R=never.
+The success value is a native Effect Schema transformation.
+The app codec declares an identity JSON envelope Schema with an own required
+`fingerprint`, and these operations:
+
+```ts
+interface EncryptionCodec<Encoded, Envelope extends Schema.Codec<unknown>, RE, RD> {
+  readonly envelope: Envelope
+  readonly seal: (
+    value: Encoded
+  ) => Effect.Effect<Envelope["Type"], JobEncryptionError, RE>
+  readonly open: (
+    value: Envelope["Type"]
+  ) => Effect.Effect<Encoded, JobEncryptionError, RD>
+}
+```
+
+Domain validation/encoding precedes seal. Open returns encoded domain data before
+Schema decoding/validation. The helper propagates independent encoding/decoding
+services. Multiple fields may have independent codecs/key Layers. Native structs,
+arrays, optionals and unions with consistent declared encryption coverage are
+supported. Recursive schemas, encrypted-within-
+encrypted and unsupported protected mappings reject explicitly. Envelope transforms,
+records and tuples are unsupported. The decoded handler receives domain fields,
+never an envelope or codec wrapper. All encrypted fields open before invocation;
+this provides no selective authorization. Admin/listing paths do not decode.
+
+Encryption, allowlisted key selection, authenticated envelopes, canonical content
+and stable keyed fingerprints are application responsibilities. No library crypto
+algorithm, unkeyed sensitive-content hash or automatic key rotation is supplied.
+Separate encryption and fingerprint key lifecycles; keep the fingerprint key
+stable and retain old decryption keys while retained artifacts need them.
+The fixture qualifies local AES-256-GCM/HMAC behavior, not all application codecs.
+No cryptographic correctness or cross-field/AAD binding follows from this helper.
+
+The first version uses application Layers loading/validating env/config keys before
+worker startup. Missing/invalid configuration fails app initialization. Modules and
+`Job.make` do no key lookup. Seal/open resolve typed services lazily. Remote KMS
+unavailability/retry is outside this contract; no `JobPayloadUnavailable`, persisted
+Retry or pre-handler infrastructure attempt consumption is introduced. Malformed/
+tampered artifacts and invalid opened domain data follow existing bounded decode/
+isolation semantics. Defects, interruption and timeouts keep existing worker behavior.
+
+Encoded ciphertext and semantic projection each retain the 64 KiB bound, depth 32,
+16 protected subtrees and a 1,024-byte UTF-8 limit on codec paths. Projection excludes encrypted
+content/randomness and uses only the app fingerprint; it is not authentication.
+Local encryption may run inside the owning transaction: apps must keep codec work
+bounded and account for lock duration. `protected(schema)` remains independently
+useful for already-protected envelopes and custom codecs.
+
+### Native transactions
+
+`PostgreSqlNative.layer({ client, operationTimeout })` supplies the adapter
+for the application's SAME native `PgClient@4.1.0`. `PostgreSqlJobs.layerNoDeps`
+provides `PostgreSqlJobs`, `JobEnqueue`, `JobOperators`, `JobStorage` and `JobSchedule`. Public
+`client.withTransaction(body)` owns the transaction; Drizzle schema/queries run
+in that same client/Context. `db.transaction` retains its upstream type limitation
+and is excluded from positive qualification, without a local type correction. `producer.enqueue(input)` requires it; it has no transaction
+argument or implicit fallback. Jobs/domain/receipts must share the same source.
+
+`jobs.withTransaction(() => producer.enqueue(input))` delegates explicit manager
+join-or-establish and supplies the producer service. `enqueueStandalone(input)`
+owns bounded preparation plus atomic job/payload/dedup insertion, rejects an active
+configured-client transaction and resolves after acknowledged commit. Unknown
+outcomes remain unknown, without replay. The application owns pool, migrations,
+and finite native control/release timeouts. The library body/query deadlines do not
+promise a network timeout for an uninterruptible native transaction finalizer.
+Escaping the owning callback with retained/forked context is unsupported.
+Nested transactions/options/isolation are not automatically Drizzle-equivalent.
+A+B strict/exactOptional source checks use approved dependency skipLibCheck:true;
+C remains separately recorded known upstream FAIL and is nonblocking.
+
+Generic producer errors are bounded `JobPersistenceError` values with transaction
+misuse reason and `NotCommitted | Unknown` knowledge. Schema services remain in
+E/R composition. The native adapter's structural input type does not qualify other
+SQL drivers. Explicit-handle adapters retain `enqueueInTransaction` and their
+invocation-scoped bridge, independently of native convenience. Worker ownership,
+fencing, attempts, recovery and cleanup remain unchanged.
+
+### Application-owned Drizzle indexes
+
+`makeJobTables({ extraIndexes: jobs => [index(...).on(jobs.state, jobs.id)] })`
+accepts only IndexBuilder entries and actual typed required jobs columns. Partial
+indexes, order and supported expressions use the pinned Drizzle API. Library
+columns/constraints/default indexes remain present; payloads are not extended.
+`mapping` remains names-only. Application index names must be unique schema-wide;
+neither the library callback nor `getTableConfig` promises fail-fast name collision
+validation. Drizzle/application migration generation owns these extra indexes.
+`PostgreSqlSchema.migration` remains baseline-only and readiness does not require
+application indexes. No dashboard/query/index performance recommendation is implied.
+
+The earlier index qualification used ORM `1.0.0-rc.5-169397b` and migration tool
+`drizzle-kit@1.0.0-rc.5-5935859`: generated DDL/snapshot contains custom and mandatory
+indexes; unchanged repeated generation proposes no drop. Upstream full strict
+Drizzle declaration failure remains separately reported, not declared fixed.
+
+### Typed setup and job addressing
+
+Build a domain's declarations in one setup Effect. Queue, group and catalog
+validation report typed failures in that Effect. Use the resulting group both
+for handler installation and catalog composition.
+
+```ts
+const makeOrderJobs = Effect.gen(function* () {
+  const ordersQueue = yield* JobQueue.make("orders")
+  const sendConfirmation = yield* Job.make({
+    name: "orders.send-confirmation",
+    payload: Schema.Struct({ orderId: Schema.String })
+  })
+  const placeOrder = yield* JobProducer.make("orders.place").pipe(
+    JobProducer.withSlot("confirmation", sendConfirmation, { queue: ordersQueue })
+  )
+  const confirmations = yield* JobGroup.make("confirmations", {
+    confirmation: sendConfirmation
+  })
+  const catalog = yield* JobApi.make("orders").pipe(JobApi.addGroup(confirmations))
+  return { ordersQueue, placeOrder, confirmations, catalog }
+})
+```
+
+Use `JobGroup.handlers(group, build)` in place of
+`JobApiBuilder.group(catalog, name, build)`. Use
+`yield* JobApi.pick(catalog, ["confirmations"])` to select existing groups.
+Both the full and picked catalogs use the same installation key for each
+selected group. A separately constructed group gets a distinct key.
+
+Import the `JobAddress` type and Schema from `effect-jobs/JobIdentity` in
+place of `CatalogIdentity`. The three identities serve different purposes:
+
+- The job contract is `{ name, version }` and binds a payload Schema.
+- The job address is `{ queue, name, version }` and tells the worker where the
+  job is routed and which implementation to use.
+- The enqueue deduplication key is `{ operation, operationId, slot }`.
+
+For example, enqueue `invoice.email` version 1 on `billing` with operation
+`invoice.issue`, operation ID `req-42` and slot `email`. A replay with the
+same deduplication key, job contract and payload targeting `billing-priority`
+returns `AlreadyPresent` with the original job ID. The job remains on
+`billing`. The stored fields and schema are unchanged by the rename.

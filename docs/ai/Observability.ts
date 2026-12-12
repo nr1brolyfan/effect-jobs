@@ -4,10 +4,10 @@
  * See docs/observability.md and load its checklist with each complete source file.
  */
 import { Effect, Schema } from "effect"
-import * as Job from "../../../src/Job.js"
-import * as Group from "../../../src/JobGroup.js"
-import { JobFailures } from "../../../src/JobFailure.js"
-import { define } from "../../../src/FailureCode.js"
+import * as Job from "../../src/Job.js"
+import * as Group from "../../src/JobGroup.js"
+import { JobFailures } from "../../src/JobFailure.js"
+import { define } from "../../src/FailureCode.js"
 
 const codes = define({ temporarilyUnavailable: "temporarily_unavailable" })
 export const makeInvoiceHandlers = Effect.gen(function* () {
@@ -33,4 +33,3 @@ export const makeInvoiceHandlers = Effect.gen(function* () {
 // Exit outside the span. A red span is not a durable-job/availability counter.
 // App-owned named failing spans can still export raw provider errors: sanitize at
 // their actual construction boundary. An outer observer cannot redact ended children.
-// Do not reuse the old auth sanitization imports; they are not jobs APIs.

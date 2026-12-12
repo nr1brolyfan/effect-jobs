@@ -1,21 +1,11 @@
 # Architecture decisions
 
-D1–D8 are accepted. This document is the canonical extraction contract, including
-later refinements recorded within the decisions. Earlier Multica proposals and
-auth specifications are historical reference where they conflict with it.
-Statements about downstream gates describe dependencies, not unaccepted choices
-now that all eight decisions are recorded. Exact API spellings and supported
-adapter coverage still need specification and qualification.
-
-Decision acceptance alone did not dispatch implementation. The owner subsequently
-authorized continuing the extraction and committing these decisions. Execution
-must still follow task dependencies, isolated ownership, and the agreed review
-workflow; this does not authorize push, publication, database resets, or changes
-to unrelated auth work.
+D1–D8 record the accepted extraction decisions. The [core contract](core-contract.md)
+defines current APIs, including features added after the initial scope.
 
 ## D1 — focused initial scope and package boundary
 
-Status: accepted by the owner on 2026-10-04. Tracked in Multica as UPVE-849.
+Status: accepted by the owner on 2026-10-04.
 
 ### Decision
 
@@ -88,7 +78,7 @@ authorize implementation, merge, push, or publication.
 ## D2 — domain payload, envelope, and handler input
 
 Status: accepted by the owner on 2026-10-04 after clarification of the existing
-auth API. Tracked in Multica as UPVE-851.
+auth API.
 
 Choose variant B: a definition's payload Schema describes domain data only.
 The library owns the standard envelope Schema, separate from mutable lifecycle
@@ -124,7 +114,7 @@ bridge. No runtime exports or implementation are introduced by this decision.
 
 ## D3 — producer identity, IDs, and semantic deduplication
 
-Status: accepted by the owner on 2026-10-04. Tracked in Multica as UPVE-852.
+Status: accepted by the owner on 2026-10-04.
 
 ### Producer identity and declaration
 
@@ -227,7 +217,7 @@ mandatory generic event ID; event IDs remain domain-owned.
 
 ### Typed producer bindings and policy defaults
 
-The accepted public API is specified in [api-refinements.md](api-refinements.md).
+The accepted public API is specified in [core-contract.md#job-api-refinements](core-contract.md#job-api-refinements).
 `Job.make` uses `name`; physical PostgreSQL `kind` is unchanged. Producers bind
 slots to jobs and routing near the owning use case. Omitted policy resolves to the
 library default; explicit complete overrides replace it and matching duplicates keep
@@ -291,8 +281,7 @@ This decision records a contract, not implementation or dispatch authorization.
 ## D4 — handler error adapter and execution outcomes
 
 Status: accepted by the owner on 2026-10-04, including the clarified
-`OutcomeUnknown` name and separation from durable lifecycle status. Tracked in
-Multica as UPVE-854.
+`OutcomeUnknown` name and separation from durable lifecycle status.
 
 Choose ordinary Effect composition in the handler adapter rather than a separate
 `classifyError` callback in handler configuration. Domain services retain their
@@ -433,8 +422,7 @@ not unknown-outcome recovery, and does not authorize publication or deployment.
 ## D5 — explicit application-owned protection and codec boundaries
 
 Status: accepted by the owner on 2026-10-04, including variant A, the separate-key
-contract, deferred generic binding, and codec/equality direction. Tracked in
-Multica as UPVE-856.
+contract, deferred generic binding, and codec/equality direction.
 
 Choose explicit application-owned protection rather than automatic encryption
 of Schema-marked subtrees. Producers call a protection service to seal sensitive
@@ -663,7 +651,7 @@ contain no PG/Drizzle dependency and do not start database or worker activity.
 
 ## D7 — new generic PostgreSQL storage without legacy compatibility
 
-Status: accepted by the owner on 2026-10-04. Tracked in Multica as UPVE-859.
+Status: accepted by the owner on 2026-10-04.
 The owner confirmed effect-auth has no users or data requiring preservation.
 
 Choose variant B: design the generic storage directly, without an auth-specific
@@ -738,7 +726,6 @@ database resets, commit, push, or publication.
 ## D8 — replaceable cleanup with application-domain retention integration
 
 Status: variant A and terminal-state rules accepted by the owner on 2026-10-04.
-Tracked in Multica as UPVE-862.
 
 ### Decision and ownership
 

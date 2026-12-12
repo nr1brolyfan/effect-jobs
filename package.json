@@ -162,7 +162,6 @@
     "specs/core-contract.md",
     "specs/drizzle-compatibility.md",
     "specs/release-qualification.md",
-    "specs/api-refinements.md",
     "specs/operator-contract.md",
     "specs/postgresql-jobs.md",
     "specs/postgresql-attempt-history.md",
@@ -226,7 +225,7 @@
     "test:website:provider": "node apps/website/tests/modernization/ProviderLifecycle.ts",
     "check:capnp-runtime": "bun run --cwd apps/playground-worker check:capnp-runtime",
     "test:playground:native": "bun run --cwd apps/playground-worker test:native",
-    "check:docs:observability": "tsc --project ai-docs/tsconfig.observability.json --noEmit",
+    "check:docs:observability": "tsc --project docs/ai/tsconfig.json --noEmit",
     "qualify:observability": "node tests/qualification/observability/Run.mjs",
     "qualify:cloudflare:alchemy": "bun run --cwd examples/cloudflare-alchemy qualify",
     "qualify:cloudflare:hosted": "env -i HOME=\"$HOME\" PATH=\"$PATH\" node apps/playground-worker/tests/hosted/Run.mjs"

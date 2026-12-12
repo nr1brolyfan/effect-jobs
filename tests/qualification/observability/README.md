@@ -48,7 +48,6 @@ lifetimes. `Sustained.mjs` provides positive slow/offline overload controls and
 unchanged business outcomes. Its limits and loss semantics are documented in the
 guide; no new library exporter API/default or provider registry is introduced.
 
-`bun run verify` includes the jobs-only observability compiler gate. Full inherited
-auth ai-docs checking is a separate diagnostic; unrelated imports are not jobs APIs.
+`bun run verify` includes the [observability example](../../../docs/ai/Observability.ts).
 An unavailable Traits tool, baseline formatter/linter failure, skipped backend or
 empty capture is never PASS. Attach the actual byte-bound receipt when handing off.

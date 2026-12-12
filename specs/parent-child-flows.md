@@ -383,5 +383,5 @@ release. Do not mix these with a one-store atomicity guarantee.
 References: [effect-mq flows](https://www.effect-mq.com/guide/flows),
 [Cloudflare alarms](https://developers.cloudflare.com/durable-objects/api/alarms/),
 [Hyperdrive transaction pooling](https://developers.cloudflare.com/hyperdrive/concepts/connection-pooling/),
-[local DO SQLite qualification](do-sqlite-local-qualification.md), and
+[local DO SQLite qualification](../tests/qualification/do-sqlite-jobstore/README.md), and
 [release qualification](release-qualification.md).
