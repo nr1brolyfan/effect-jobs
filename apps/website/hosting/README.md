@@ -25,6 +25,11 @@ No inline script wildcard or JavaScript `unsafe-eval` is permitted. HTML and
 search assets revalidate; hashed Astro assets have immutable caching. Unknown
 paths use the generated 404, including private/API routes.
 
+For an authorized, disposable check on workers.dev, follow the
+[hosted qualification](../../playground-worker/tests/hosted/README.md).
+It uploads the checked client directory to a separate assets-only Worker and
+verifies effective observability settings and HTTP responses.
+
 After local qualification and independent review, the authorized operator runs
 from `apps/website` using the explicit production stage and default profile:
 

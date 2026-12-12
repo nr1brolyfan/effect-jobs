@@ -223,7 +223,8 @@
     "test:playground:native": "bun run --cwd apps/playground-worker test:native",
     "check:docs:observability": "tsc --project ai-docs/tsconfig.observability.json --noEmit",
     "qualify:observability": "node tests/qualification/observability/Run.mjs",
-    "qualify:cloudflare:alchemy": "bun run --cwd examples/cloudflare-alchemy qualify"
+    "qualify:cloudflare:alchemy": "bun run --cwd examples/cloudflare-alchemy qualify",
+    "qualify:cloudflare:hosted": "env -i HOME=\"$HOME\" PATH=\"$PATH\" node apps/playground-worker/tests/hosted/Run.mjs"
   },
   "peerDependencies": {
     "drizzle-orm": "1.0.0-rc.6-effect-jobs.1",
