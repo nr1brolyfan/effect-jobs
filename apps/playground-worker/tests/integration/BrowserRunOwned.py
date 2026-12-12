@@ -18,6 +18,7 @@ integration = Path(__file__).resolve().parent
 image = 'postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea'
 programs = {
     'react': (integration / 'React.ts', 'react-qualification', 'UPVE-2010', 240),
+    'refresh': (integration / 'RefreshRuntime.ts', 'refresh-qualification', 'UPVE-2077', 240),
     'native-host': (integration / 'NativeHostQualification.ts', 'react-qualification', 'UPVE-2010', 240),
     'operators': (integration / 'Operators.mjs', 'operators-qualification', 'UPVE-2093', 900),
     'website': (root / 'apps/website/tests/ui/RealPg.ts', 'website-qualification', 'UPVE-2534', 360),
@@ -40,16 +41,21 @@ def write(path, value):
     path.write_text(json.dumps(value, indent=2) + '\n')
 
 
-def website_build(directory):
+def browser_build(directory, refresh):
     esbuild = output('node', '--input-type=module', '-e',
                      "import { createRequire } from 'node:module';"
                      "console.log(createRequire(process.argv[1]).resolve('esbuild/bin/esbuild'))",
                      str(root / 'apps/playground-worker/package.json'))
-    migrations = directory / 'Migrations.mjs'
-    subprocess.run([esbuild, integration / 'SchemaEntry.ts', '--bundle', '--platform=node', '--format=esm',
-                    '--external:effect', '--external:effect/*', '--external:effect-jobs/*',
-                    '--outfile=' + str(migrations)], cwd=root, check=True, capture_output=True, timeout=60)
-    paths = ['apps/playground/dist/Client.js', 'apps/playground/dist/Jobs.css', str(migrations)]
+    entries = {'SchemaEntry': 'Migrations'}
+    if refresh:
+        entries['RefreshSeed'] = 'RefreshSeed'
+    paths = ['apps/playground/dist/Client.js', 'apps/playground/dist/Jobs.css']
+    for source, name in entries.items():
+        bundle = directory / (name + '.mjs')
+        subprocess.run([esbuild, integration / (source + '.ts'), '--bundle', '--platform=node', '--format=esm',
+                        '--external:effect', '--external:effect/*', '--external:effect-jobs/*',
+                        '--outfile=' + str(bundle)], cwd=root, check=True, capture_output=True, timeout=60)
+        paths.append(str(bundle))
     return {'files': {path: digest(root / path) for path in paths},
             'nativeBuild': json.loads(output('node', integration / 'NativeArtifacts.ts'))}
 
@@ -124,9 +130,9 @@ def qualify(suite, combined_private):
     receipt = {'owner': task, 'startedAt': now().isoformat(), 'deadline': deadline.isoformat(),
                'image': image, 'storage': 'tmpfs', 'status': 'FAIL'}
     try:
-        if suite == 'website':
+        if suite in ('website', 'refresh'):
             prior = set(directory.glob('native-host-*'))
-            artifacts = website_build(directory)
+            artifacts = browser_build(directory, suite == 'refresh')
             write(directory / 'artifact-hashes.json', artifacts)
         elif suite == 'operators':
             receipt.update(operator_inputs(directory))
@@ -148,11 +154,14 @@ def qualify(suite, combined_private):
             raise RuntimeError('expected a loopback-only PG binding')
         port = int(binding['HostPort'])
         wait_ready(cid, port)
+        receipt['hostTcpReady'] = True
         cfg = {'user': 'react_probe', 'database': 'react_probe', 'password': password, 'port': port,
                'schema': 'operators_probe' if suite == 'operators' else 'react_probe',
                **{key: secrets.token_hex(32) for key in ['encryptionKey', 'fingerprintKey', 'cursorKey']}}
         with os.fdopen(os.open(private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as stream:
             json.dump(cfg, stream)
+        receipt.update(privateConfigSha256=digest(private), scriptSha256=digest(entry),
+                       runnerSha256=digest(Path(__file__)))
 
         env = dict(os.environ, PLAYGROUND_PRIVATE_CONFIG=str(private), PLAYGROUND_EVIDENCE_DIRECTORY=str(directory))
         if suite == 'operators':
@@ -170,7 +179,7 @@ def qualify(suite, combined_private):
         with (directory / 'runtime.log').open('w') as log:
             receipt['exit'] = OwnedProcesses.run(args, cwd=root, env=env, stdout=log, stderr=log,
                                                  timeout=timeout, receipt=receipt['processCleanup'])
-        if suite == 'website':
+        if suite in ('website', 'refresh'):
             hosts = sorted(set(directory.glob('native-host-*')) - prior)
             if not hosts:
                 raise RuntimeError('expected actual executed native host provenance')

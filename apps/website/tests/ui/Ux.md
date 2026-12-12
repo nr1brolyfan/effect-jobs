@@ -50,19 +50,23 @@ bun run test:release-imports
 bun run check:docs:api
 ```
 
-For the local PostgreSQL and workerd run, use Docker and the pinned Chromium.
-Bundle the registered migrations in a separate evidence directory:
+For local PostgreSQL and workerd, use Docker and the pinned Chromium. Build
+once and keep separate evidence directories for the two browser runs:
 
 ```sh
 export PLAYGROUND_EVIDENCE_DIRECTORY="$(mktemp -d "$PWD/.toolchain/ux-runtime-XXXXXX")"
-node_modules/.bin/esbuild apps/playground-worker/tests/integration/SchemaEntry.ts --bundle --platform=node --format=esm --external:effect '--external:effect/*' '--external:effect-jobs/*' --outfile="$PLAYGROUND_EVIDENCE_DIRECTORY/Migrations.mjs"
-python3 apps/playground-worker/tests/integration/UxRunOwned.py
+node apps/playground-worker/tests/integration/Build.ts
+python3 apps/playground-worker/tests/integration/BrowserRunOwned.py react
+PLAYGROUND_EVIDENCE_DIRECTORY="$PLAYGROUND_EVIDENCE_DIRECTORY/refresh" \
+  python3 apps/playground-worker/tests/integration/BrowserRunOwned.py refresh
 ```
 
-`UxRuntime.mjs` verifies retry, focus, eviction, reconnect, rotation, private
+`React.ts` verifies delayed navigation, retry, focus, eviction, reconnect, rotation, private
 reset and expiry. The generator deadline is independent of reset admission.
 The test holds a real RetryScheduled row until its persisted deadline and
 requires worker completion without rewriting job lifecycle timestamps.
+`RefreshRuntime.ts` checks stable background reads, cursor recovery, authorization
+changes and keyboard navigation against a separate disposable database.
 
 ## Browser and design evidence
 

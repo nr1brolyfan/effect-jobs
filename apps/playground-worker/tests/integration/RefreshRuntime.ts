@@ -3,42 +3,33 @@ import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import { chromium, expect } from "@playwright/test"
-import { Effect } from "effect"
+import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
+import { JobPage } from "@effect-jobs/playground-contracts/Jobs"
+import { SandboxId, SandboxRef, SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import { chromium, expect, type Browser, type Page } from "@playwright/test"
+import { Effect, Schema } from "effect"
 import { Pool } from "pg"
+import { observeRefresh } from "../../../website/tests/modernization/BrowserObservations.ts"
+import { browserTransport } from "./BrowserTransport.ts"
+import { readQualificationConfiguration } from "./Configuration.ts"
 import { createLocal } from "./Local.ts"
-const evidence = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
-const { migrations } = await import(`${evidence}/Migrations.mjs`)
-const { seed } = await import(`${evidence}/RefreshSeed.mjs`)
-const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
-const pool = new Pool({ host: "127.0.0.1", ...cfg, connectionTimeoutMillis: 2000 })
-const requestedQueries = []
 
-const checks = [],
-  observations = [],
-  network = [],
-  errors = [],
-  cspErrors = []
+const directory = process.env.PLAYGROUND_EVIDENCE_DIRECTORY
+assert(directory)
+const evidence = resolve(directory)
+const { migrations }: typeof import("./SchemaEntry.js") = await import(`${evidence}/Migrations.mjs`)
+const { seed }: typeof import("./RefreshSeed.js") = await import(`${evidence}/RefreshSeed.mjs`)
+const cfg = { ...readQualificationConfiguration(), localPrivate: true }
+const pool = new Pool({ ...cfg, connectionTimeoutMillis: 2000 })
+const requestedQueries: Array<{ cycle: number; cursor: boolean }> = []
+const checks: string[] = []
+const { observe, counts, network, errors, cspErrors } = browserTransport()
+const table = (name: string) => `"${cfg.schema}"."${name}"`
+const decodeJobs = Schema.decodeUnknownSync(JobPage)
 
-let local,
-  browser,
-  page,
-  sockets = 0,
-  frames = 0,
-  reads = 0
-
-const table = (name) => `"${cfg.schema}"."${name}"`
-const status = () => page.locator(".results-count")
-
-const connected = () =>
-  expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "connected")
-
-const query = async (extra = {}) =>
-  page.evaluate(async (extra) => {
-    const response = await fetch("/api/jobs?" + new URLSearchParams(extra))
-
-    return { status: response.status, body: await response.json() }
-  }, extra)
+let local: Awaited<ReturnType<typeof createLocal>> | undefined
+let browser: Browser | undefined
+let activePage: Page | undefined
 
 try {
   assert.match((await pool.query("SHOW server_version")).rows[0].server_version, /^16\.15/)
@@ -48,12 +39,11 @@ try {
     await pool.query(migration.sql)
   }
 
-  cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
-  local = await createLocal(cfg, { port: 18874 })
-  const dispatch = (path) => local.mf.dispatchFetch(local.origin + path)
+  local = await createLocal(cfg, { localPrivate: true })
+  const { origin, mf } = local
 
   assert.equal(
-    await (await dispatch("/Jobs.css")).text(),
+    await (await mf.dispatchFetch(origin + "/Jobs.css")).text(),
     readFileSync("apps/playground/dist/Jobs.css", "utf8")
   )
 
@@ -68,65 +58,57 @@ try {
     timezoneId: "Europe/Warsaw"
   })
 
-  page = await context.newPage()
+  const page = await context.newPage()
+  activePage = page
+  await observe(page)
+  const status = () => page.locator(".results-count")
 
-  await page.addInitScript(() => {
-    const Native = window.WebSocket
-    window.qualificationSockets = []
+  const connected = () =>
+    expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "connected")
 
-    window.WebSocket = class extends Native {
-      constructor(...args) {
-        super(...args)
-        window.qualificationSockets.push(this)
-      }
+  const query = (params: Record<string, string>) =>
+    page.evaluate(async (values) => {
+      const response = await fetch("/api/jobs?" + new URLSearchParams(values))
+      const body: unknown = await response.json()
+
+      return { status: response.status, body }
+    }, params)
+
+  const list = async (params: Record<string, string>) => {
+    const result = await query(params)
+    assert.equal(result.status, 200)
+
+    return decodeJobs(result.body)
+  }
+
+  // Every new read cycle revalidates sandbox authority; cursor recovery within
+  // that cycle issues one additional list request without another admission.
+  let cycle = 0
+
+  page.on("request", (request) => {
+    const url = new URL(request.url())
+
+    if (url.pathname === "/api/sandbox") {
+      cycle++
     }
-  })
 
-  page.on("pageerror", (e) => errors.push(e.message))
-
-  page.on("console", (m) => {
-    if (/content security policy/i.test(m.text())) {
-      cspErrors.push(m.text())
-    }
-  })
-
-  page.on("websocket", (ws) => {
-    sockets++
-    ws.on("framereceived", () => frames++)
-  })
-
-  page.on("response", (r) => {
-    if (new URL(r.url()).pathname.startsWith("/api/")) {
-      network.push({ path: new URL(r.url()).pathname, status: r.status() })
-    }
-  })
-
-  page.on("request", (r) => {
-    if (/\/api\/jobs\?/.test(r.url())) {
-      reads++
-      requestedQueries.push(Object.fromEntries(new URL(r.url()).searchParams))
+    if (url.pathname === "/api/jobs") {
+      requestedQueries.push({ cycle, cursor: url.searchParams.has("cursor") })
     }
   })
 
   await page.goto(local.origin + "/jobs")
   await connected()
 
-  const view = await page.evaluate(async () =>
-    (
-      await fetch("/api/sandbox", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Playground-CSRF": document.cookie
-            .split("; ")
-            .find((p) => p.startsWith("__Host-playground-csrf="))
-            .split("=")[1]
-        }
-      })
-    ).json()
-  )
+  const csrf = (await context.cookies()).find((cookie) => cookie.name === Cookies.names(origin, true).csrf)
+  assert(csrf)
 
-  const ref = view.ref
+  const response = await context.request.post(origin + "/api/sandbox", {
+    headers: { Origin: origin, "Content-Type": "application/json", "X-Playground-CSRF": csrf.value }
+  })
+
+  assert.equal(response.status(), 200)
+  const { ref } = Schema.decodeUnknownSync(SandboxView)(await response.json())
 
   // Freeze only this disposable sandbox's app-owned generation schedule. Existing
   // auto-job associations are removed before the finite controlled membership fixture.
@@ -137,18 +119,21 @@ try {
   await pool.query(`DELETE FROM ${table("provider_ledger")} WHERE sandbox_id=$1`, [ref.sandboxId])
   await pool.query(`DELETE FROM ${table("associations")} WHERE sandbox_id=$1`, [ref.sandboxId])
   await pool.query(`UPDATE ${table("sandboxes")} SET retained_jobs=0 WHERE sandbox_id=$1`, [ref.sandboxId])
-  const ids = await Effect.runPromise(seed(cfg, ref, 51))
-  await Effect.runPromise(seed(cfg, ref, 5, 1))
+  const ids = await Effect.runPromise(seed(cfg, ref, 51, "pending"))
+  // Name is an API-only filter. Let the real worker finish a second kind so
+  // the Pending tab selects exactly the same membership without rewriting URLs.
+  await Effect.runPromise(seed(cfg, ref, 5, "due"))
   const arrival = ids[0]
+  assert(arrival)
   await pool.query(`DELETE FROM ${table("associations")} WHERE job_id=$1`, [arrival])
-  const foreign = { sandboxId: "refresh-foreign", generation: 1 }
+  const foreign = SandboxRef.make({ sandboxId: SandboxId.make("refresh-foreign"), generation: 1 })
 
   await pool.query(
     `INSERT INTO ${table("sandboxes")}(sandbox_id,generation,expires_at,credential_hash,next_generation_at) VALUES($1,1,9000000000000,'synthetic-foreign',9000000000000)`,
     [foreign.sandboxId]
   )
 
-  await Effect.runPromise(seed(cfg, foreign, 4))
+  await Effect.runPromise(seed(cfg, foreign, 4, "pending"))
 
   const params = {
     sandboxId: ref.sandboxId,
@@ -158,35 +143,32 @@ try {
     name: "playground.welcome-email"
   }
 
-  const first = await query(params)
-  assert.equal(first.status, 200)
-  assert.equal(first.body.filteredTotal, 50)
-  assert.equal(first.body.items.length, 20)
-  assert.equal(first.body.stats.total, 55)
-  const second = await query({ ...params, cursor: first.body.nextCursor })
-  const third = await query({ ...params, cursor: second.body.nextCursor })
-  assert.equal(second.body.filteredTotal, 50)
-  assert.equal(third.body.filteredTotal, 50)
-  assert.equal(second.body.items.length, 20)
-  assert.equal(third.body.items.length, 10)
+  await expect.poll(async () => (await list(params)).stats.Completed, { timeout: 20000 }).toBe(5)
+  const first = await list(params)
+  assert.equal(first.filteredTotal, 50)
+  assert.equal(first.items.length, 20)
+  assert.equal(first.stats.total, 55)
+  assert(first.nextCursor)
+  const second = await list({ ...params, cursor: first.nextCursor })
+  assert(second.nextCursor)
+  const third = await list({ ...params, cursor: second.nextCursor })
+  assert.equal(second.filteredTotal, 50)
+  assert.equal(third.filteredTotal, 50)
+  assert.equal(second.items.length, 20)
+  assert.equal(third.items.length, 10)
 
-  assert.equal(
-    new Set([...first.body.items, ...second.body.items, ...third.body.items].map((j) => j.jobId)).size,
-    50
-  )
+  assert.equal(new Set([...first.items, ...second.items, ...third.items].map((j) => j.jobId)).size, 50)
 
-  const unfiltered = await query({
+  const unfiltered = await list({
     sandboxId: ref.sandboxId,
     generation: "1",
     limit: "50"
   })
 
-  assert.equal(unfiltered.body.filteredTotal, 55)
+  assert.equal(unfiltered.filteredTotal, 55)
   const foreignRead = await query({ ...params, sandboxId: foreign.sandboxId })
   assert.equal(foreignRead.status, 404)
   await page.getByRole("tab", { name: /^Pending/ }).click()
-  await page.getByLabel("Kind (exact)", { exact: true }).fill("playground.welcome-email")
-  await page.getByRole("button", { name: "Apply filters", exact: true }).click()
   await expect(status()).toContainText("50 results")
   await expect(page.locator(".job-list tr")).toHaveCount(20)
   assert.equal(await page.getByRole("button", { name: "Page 3", exact: true }).count(), 0)
@@ -209,64 +191,14 @@ try {
   })
 
   const size = page.getByLabel("Rows per page", { exact: true })
-  await size.focus()
-
-  await page.evaluate(() => {
-    window.refreshFocus = document.activeElement
-    window.refreshScroll = scrollY
-
-    window.refreshNodes = [
-      document.querySelector(".jobs-app"),
-      document.querySelector(".jobs-table"),
-      document.querySelector("svg.recharts-surface")
-    ]
-
-    window.refreshObserved = []
-
-    const record = () =>
-      window.refreshObserved.push({
-        label: document.querySelector(".results-count").textContent,
-        connection: document.querySelector(".connection-status").textContent,
-        controls: [...document.querySelectorAll(".pagination button,.pagination select")].map((n) => [
-          n.disabled,
-          n.getAttribute("aria-disabled"),
-          n.getAttribute("aria-current")
-        ]),
-        size: document.querySelector(".pagination select").value,
-        busy: document.querySelector("nav[aria-label=Pagination]").getAttribute("aria-busy"),
-        focus: document.activeElement === window.refreshFocus,
-        scroll: scrollY === window.refreshScroll,
-        mounted: window.refreshNodes.every((n) => n.isConnected),
-        announcements: [...document.querySelectorAll("[role=status]")].map((n) => n.textContent)
-      })
-
-    window.refreshObserver = new MutationObserver(record)
-
-    window.refreshObserver.observe(document.querySelector(".jobs-app"), {
-      subtree: true,
-      attributes: true,
-      childList: true,
-      characterData: true
-    })
-
-    record()
-  })
-
-  const startReads = reads,
-    startFrames = frames,
-    startSockets = sockets
+  const finishObserving = await observeRefresh(page)
+  const start = { ...counts }
 
   // Actual server alarm signals plus independent browser periodic reads. Delayed
   // deliveries exercise intermediate DOM commits, not merely final screenshots.
-  await expect.poll(() => reads, { timeout: 55000 }).toBeGreaterThan(startReads + 15)
-
-  const stable = await page.evaluate(() => {
-    window.refreshObserver.disconnect()
-
-    return window.refreshObserved
-  })
-
-  observations.push(...stable)
+  await expect.poll(() => counts.reads, { timeout: 55000 }).toBeGreaterThan(start.reads + 15)
+  const stable = await finishObserving()
+  writeFileSync(`${evidence}/observations.json`, JSON.stringify(stable, null, 2))
   assert(stable.length > 1)
   assert.equal(new Set(stable.map((n) => JSON.stringify(n))).size, 1, "transient background DOM churn")
 
@@ -276,7 +208,7 @@ try {
     )
   )
 
-  assert(frames > startFrames + 5 && sockets === startSockets)
+  assert(counts.frames > start.frames + 5 && counts.sockets === start.sockets)
 
   checks.push(
     "16 real delayed background reads across repeated server WS alarm signals/browser polls; all transient labels/progress/controls/select/transport/focus/scroll/live announcements stable"
@@ -286,16 +218,11 @@ try {
   await page2.focus()
   await page.keyboard.press("Enter")
   await expect(status()).toHaveText("Loading…")
-  assert.equal(await page2.evaluate((n) => n.disabled), false)
+  await expect(page2).not.toHaveAttribute("disabled")
   await expect(page2).toBeFocused()
 
-  await expect(page.getByRole("button", { name: "Page 2", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page"
-  )
-
-  await expect(page2).toBeFocused()
   await expect(page2).toHaveAttribute("aria-current", "page")
+  await expect(page2).toBeFocused()
   const last = page.getByRole("button", { name: "Page 3", exact: true })
   await last.click()
   await expect(page.locator(".job-list tr")).toHaveCount(10)
@@ -308,10 +235,10 @@ try {
 
   delayReads = false
 
-  await pool.query(`INSERT INTO ${table("associations")} VALUES($1,1,$2,'{}'::jsonb)`, [
-    ref.sandboxId,
-    arrival
-  ])
+  await pool.query(
+    `INSERT INTO ${table("associations")}(sandbox_id,generation,job_id,relations) VALUES($1,1,$2,'{}'::jsonb)`,
+    [ref.sandboxId, arrival]
+  )
 
   await expect(status()).toContainText("51 results", { timeout: 12000 })
   assert(!(await page.locator(".job-list .job-id").filter({ hasText: arrival }).count()))
@@ -337,8 +264,14 @@ try {
 
   await expect(status()).toContainText("5 results")
   const shrinkQueries = requestedQueries.slice(beforeShrink)
-  assert.equal(shrinkQueries.filter((q) => !q.cursor).length, 1, "exactly one first-page recovery")
-  assert(shrinkQueries.at(-2).cursor && !shrinkQueries.at(-1).cursor)
+  const recovery = shrinkQueries.find((request) => !request.cursor)
+  assert(recovery)
+
+  assert.deepEqual(
+    shrinkQueries.filter((request) => request.cycle === recovery.cycle).map((request) => request.cursor),
+    [true, false],
+    "one invalidated cursor and exactly one first-page recovery in the same read cycle"
+  )
 
   await pool.query(`DELETE FROM ${table("associations")} WHERE sandbox_id=$1 AND job_id=ANY($2::text[])`, [
     ref.sandboxId,
@@ -347,15 +280,17 @@ try {
 
   await expect(status()).toContainText("0 results")
   await expect(page.locator(".job-list tr")).toHaveCount(0)
-  assert.equal((await query(params)).body.stats.total, 5)
+  assert.equal((await list(params)).stats.total, 5)
 
   checks.push(
     "latest visible numbered neighbor works; pre-anchor arrival live count51, first reveals it; 20/50 count; page2 shrink normalizes atomically to5/first and empty0 with independent global5"
   )
 
-  await page.getByLabel("Kind (exact)", { exact: true }).fill("playground.image-processing")
-  await page.getByRole("button", { name: "Apply filters", exact: true }).click()
+  const completed = await list({ ...params, name: "playground.image-processing", state: "Completed" })
+  assert.equal(completed.filteredTotal, 5)
+  await page.getByRole("tab", { name: /^Completed/ }).click()
   await expect(page.locator(".job-list tr")).toHaveCount(5)
+  await expect(page.locator(".job-list .job-id")).toHaveText(completed.items.map((item) => item.jobId))
   const timestamp = page.locator(".updated-cell button").first()
   await timestamp.focus()
   await page.keyboard.press("Enter")
@@ -363,6 +298,7 @@ try {
   await expect(popup).toContainText("Europe/Warsaw")
   assert.equal(await popup.getByRole("button", { name: "Close", exact: true }).count(), 0)
   const dt = await timestamp.locator("time").getAttribute("datetime")
+  assert(dt)
   await expect(popup).toContainText(dt)
   await page.keyboard.press("Escape")
   await expect(timestamp).toBeFocused()
@@ -374,8 +310,8 @@ try {
 
   const align = await timestamp.evaluate((n) => ({
     button: n.getBoundingClientRect().x,
-    time: n.querySelector("time").getBoundingClientRect().x,
-    cell: n.closest("td").getBoundingClientRect().x
+    time: n.querySelector("time")!.getBoundingClientRect().x,
+    cell: n.closest("td")!.getBoundingClientRect().x
   }))
 
   assert(Math.abs(align.button - align.time) < 2 && align.button - align.cell < 16)
@@ -403,7 +339,7 @@ try {
     "actual compiled timestamp left alignment, ISO/local popover, Enter/Space/Escape/outside/focus without Close; desktop/mobile axe0/CSP/no overflow"
   )
 
-  const beforeDisconnect = sockets
+  const beforeDisconnect = counts.sockets
   await context.setOffline(true)
 
   await page.evaluate(() => {
@@ -415,7 +351,7 @@ try {
   await expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "reconnecting")
   await context.setOffline(false)
   await connected()
-  assert(sockets > beforeDisconnect)
+  assert(counts.sockets > beforeDisconnect)
   checks.push("real transport disconnect displays reconnecting and admitted new WS restores connected")
 
   // Generation and auth are real persisted authority changes, with no fabricated rows.
@@ -457,14 +393,12 @@ try {
       {
         result: "PASS",
         checks,
-        observations,
+        observations: stable,
         network,
         requestedQueries,
-        sockets,
-        frames,
-        reads,
+        ...counts,
         browser: browser.version(),
-        port: 18874,
+        port: new URL(origin).port,
         remainingSessions: 0,
         finishedAt: new Date().toISOString()
       },
@@ -473,31 +407,35 @@ try {
     )
   )
 
-  console.log(JSON.stringify({ result: "PASS", checks, sockets, frames, reads }))
+  console.log(JSON.stringify({ result: "PASS", checks, ...counts }))
 } catch (error) {
-  if (page) {
-    await page.screenshot({ path: `${evidence}/failure.png`, fullPage: true }).catch(() => {})
+  if (activePage) {
+    await activePage.screenshot({ path: `${evidence}/failure.png`, fullPage: true }).catch(() => {})
+  }
+
+  const failure = {
+    result: "FAIL",
+    checks,
+    ...counts,
+    failureClass: error instanceof Error ? error.name : "Unknown",
+    site: error instanceof Error ? error.stack?.match(/RefreshRuntime\.ts:\d+:\d+/)?.[0] : undefined
   }
 
   writeFileSync(
     `${evidence}/failure-diagnostics.json`,
-    JSON.stringify({ checks, network, errors, cspErrors, observations, failure: error.message }, null, 2)
+    JSON.stringify({ ...failure, network, requestedQueries, errors, cspErrors }, null, 2)
   )
 
-  console.error(
-    JSON.stringify({
-      result: "FAIL",
-      checks,
-      failure: error.message,
-      stack: String(error.stack)
-        .split("\n")
-        .filter((s) => s.trim().startsWith("at "))
-    })
-  )
-
+  console.error(JSON.stringify(failure))
   process.exitCode = 1
 } finally {
-  await browser?.close()
-  await local?.mf.dispose()
-  await pool.end()
+  try {
+    await browser?.close()
+  } finally {
+    try {
+      await local?.mf.dispose()
+    } finally {
+      await pool.end()
+    }
+  }
 }

@@ -8,7 +8,7 @@ import { resolve } from "node:path"
 import { performance } from "node:perf_hooks"
 import { limits } from "@effect-jobs/playground-contracts/Sandbox"
 import * as Fixtures from "../../../../packages/playground-contracts/dist/Fixtures.js"
-import type {} from "../modernization/BrowserObservations.js"
+import { observeRefresh } from "../modernization/BrowserObservations.ts"
 // Production browser FFI with synthetic HTTP only; never owner/runtime data.
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
@@ -145,48 +145,7 @@ try {
 
   await expect(page.locator('.connection-status[data-connection="connected"]')).toBeVisible()
   await expect.poll(() => requests.length).toBe(beforeReady + 1)
-  const stableFocus = page.getByLabel("Rows per page", { exact: true })
-  await stableFocus.focus()
-
-  await page.evaluate(() => {
-    window.stableFocus = document.activeElement
-    window.stableScroll = scrollY
-
-    window.stableNodes = [
-      document.querySelector(".jobs-table")!,
-      document.querySelector("svg.recharts-surface")
-    ]
-
-    window.refreshChurn = []
-
-    const record = () =>
-      window.refreshChurn.push({
-        text: document.querySelector(".results-count")!.textContent,
-        connection: document.querySelector(".connection-status")!.textContent,
-        size: document.querySelector<HTMLSelectElement>(".pagination select")!.value,
-        busy: document.querySelector("nav[aria-label=Pagination]")!.getAttribute("aria-busy"),
-        focus: document.activeElement === window.stableFocus,
-        scroll: scrollY === window.stableScroll,
-        mounted: window.stableNodes.every((n) => n!.isConnected),
-        announcements: [...document.querySelectorAll("[role=status]")].map((n) => n.textContent),
-        disabled: [
-          ...document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-            ".pagination button, .pagination select"
-          )
-        ].map((n) => (n as HTMLButtonElement).disabled)
-      })
-
-    window.observer = new MutationObserver(record)
-
-    window.observer.observe(document.querySelector(".dashboard-canvas")!, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      characterData: true
-    })
-
-    record()
-  })
+  const finishObserving = await observeRefresh(page)
 
   // Change a rendered row while keeping totals stable. Require publication before
   // the first periodic read is eligible, with no further user or visibility events.
@@ -225,11 +184,7 @@ try {
   const afterSignals = requests.length
   await expect.poll(() => requests.length, { timeout: 17000 }).toBeGreaterThan(afterSignals + 2)
 
-  const churn = await page.evaluate(() => {
-    window.observer.disconnect()
-
-    return window.refreshChurn
-  })
+  const churn = await finishObserving()
 
   await page.screenshot({ path: `${output}/desktop.png`, fullPage: true })
   const beforeNavigation = await page.locator(".results-count").innerText()

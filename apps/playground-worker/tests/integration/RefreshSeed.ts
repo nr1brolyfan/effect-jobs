@@ -8,7 +8,7 @@ import * as Event from "../../src/execution/Event.js"
 import * as Plan from "../../src/scenarios/Plan.js"
 import { definitions as eventDefinitions } from "../scenarios/Setup.js"
 
-export const seed = (config: Event.Config, ref: SandboxRef, count: number, workload = 0) =>
+export const seed = (config: Event.Config, ref: SandboxRef, count: number, group: "pending" | "due") =>
   Event.run(
     config,
     Effect.void,
@@ -27,6 +27,9 @@ export const seed = (config: Event.Config, ref: SandboxRef, count: number, workl
             return yield* Effect.die("invalid qualification seed")
           }
 
+          const workload = group === "pending" ? 0 : 1
+          const availableAt = group === "pending" ? Number(authority[0]!.now) + 3600000 : 1
+
           const ids = yield* Effect.forEach(
             Array.from({ length: count }, (_, index) => index),
             (index) =>
@@ -40,13 +43,13 @@ export const seed = (config: Event.Config, ref: SandboxRef, count: number, workl
                   },
                   ref,
                   workload,
-                  Number(authority[0]!.now) + 3600000
+                  availableAt
                 )
 
                 const result = yield* Plan.enqueue(job!)
 
                 yield* sql.unsafe(
-                  `INSERT INTO "${config.schema}".associations VALUES($1,$2,$3,'{}'::jsonb)`,
+                  `INSERT INTO "${config.schema}".associations(sandbox_id,generation,job_id,relations) VALUES($1,$2,$3,'{}'::jsonb)`,
                   [ref.sandboxId, ref.generation, result.jobId]
                 )
 
