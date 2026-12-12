@@ -3,9 +3,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
 import { afterEach, expect, test } from "vitest"
-import { collectNativeBuild, collectNativeHost } from "./NativeArtifacts.mjs"
+import { collectNativeBuild, collectNativeHost } from "./NativeArtifacts.js"
 
-const roots = []
+const roots: string[] = []
 
 afterEach(() => {
   for (const root of roots.splice(0)) {

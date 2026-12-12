@@ -15,8 +15,9 @@ test("both historical receipt branches use the pinned baseline build contract", 
 
   const cachedAssertion = source.match(
     /assert\.equal\(\s*prior\.baseline\.clientSha256,\s*hash\(readFileSync\(`\$\{baselineRoot\}\/[^`]+\/Client\.js`\)\)\s*\)/
-  )[0]
+  )?.[0]
 
+  assert(cachedAssertion, "Missing historical client hash assertion")
   const root = mkdtempSync(resolve(tmpdir(), "historical-client-path-"))
 
   try {
@@ -24,7 +25,7 @@ test("both historical receipt branches use the pinned baseline build contract", 
     const client = resolve(root, "apps/website/dist/Client.js")
     mkdirSync(resolve(root, "apps/website/dist"), { recursive: true })
     writeFileSync(client, "historical client fixture")
-    const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
+    const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
     const expected = hash(readFileSync(client))
 
     const context = {

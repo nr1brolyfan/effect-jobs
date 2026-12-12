@@ -19,7 +19,7 @@ now = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()
 receipt = {'deadline': (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=8)).isoformat(), 'owner': 'UPVE-2534', 'startedAt': now(), 'image': image, 'storage': 'tmpfs', 'status': 'FAIL'}
 cid = None
 private = evidence / ('private-' + secrets.token_hex(8) + '.json')
-native_collector = root / 'apps/playground-worker/tests/integration/NativeArtifacts.mjs'
+native_collector = root / 'apps/playground-worker/tests/integration/NativeArtifacts.ts'
 prior_hosts = set(evidence.glob('native-host-*'))
 try:
     esbuild = subprocess.check_output(['node', '--input-type=module', '-e', "import { createRequire } from 'node:module'; import { resolve } from 'node:path'; console.log(createRequire(resolve('apps/playground-worker/package.json')).resolve('esbuild/bin/esbuild'))"], cwd=root, text=True, timeout=10).strip()

@@ -2,8 +2,18 @@ import { createHash } from "node:crypto"
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { build } from "esbuild"
-import { collectNativeBuild } from "./NativeArtifacts.mjs"
-const directory = resolve(process.env.D6_RESOURCE_DIRECTORY)
+
+const { collectNativeBuild } = (await import(
+  new URL("./NativeArtifacts.ts", import.meta.url).href
+)) as typeof import("./NativeArtifacts.js")
+
+const target = process.env.D6_RESOURCE_DIRECTORY
+
+if (!target) {
+  throw new Error("Expected D6_RESOURCE_DIRECTORY for qualification artifacts")
+}
+
+const directory = resolve(target)
 mkdirSync(directory, { recursive: true })
 
 for (const name of ["RepairPg", "RepairHistorical", "SchemaEntry"]) {
