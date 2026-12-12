@@ -6,6 +6,20 @@ It does not publish, deploy, push changes or modify branch protection. Repositor
 owners can make `Verify`, `PostgreSQL (node)`, `PostgreSQL (bun)` and
 `PostgreSQL crash recovery` required checks separately.
 
+## Local toolchain
+
+Use Node 24.15.0 and Bun 1.4.2. Run `bun install --frozen-lockfile --ignore-scripts`
+then `bun run workspace:prepare` to build the library and refresh local packages.
+When upgrading an existing checkout, start with a clean dependency installation:
+an old `node_modules/oxlint-tsgolint` can override the version supplied by Vite+.
+
+`vite.config.ts` defines the workspace test projects, formatter and lint rules.
+Use `bun run format` to format and sort imports, and `bun run lint` and
+`bun run playground:lint` for type-aware checks. For fixes on selected files,
+run `bun run effect-tsgo vp lint --fix <paths>`. The wrapper loads the Effect
+rules from `tools/lint/oxlint.json`. Runtime-specific PostgreSQL tests invoke
+Vitest directly so the chosen Node or Bun process runs the tests.
+
 ## Jobs
 
 - **Verify** installs with the frozen Bun lockfile, then runs `bun run verify`
@@ -21,7 +35,7 @@ owners can make `Verify`, `PostgreSQL (node)`, `PostgreSQL (bun)` and
   and schema suites against a fresh `postgres:16.15-alpine` container per runtime.
   Root and both fixture dependency trees use frozen Bun locks. Files run serially
   because backend/D6 fixtures revoke and restore database-wide PUBLIC TEMP privileges.
-  The runner checks the JSON report for all four files and passing assertions only:
+  The runner checks the JSON report against [the suite inventory](../tests/postgresql/MatrixReport.mjs):
   missing, empty, skipped, pending or failed suites/tests cannot produce a green job.
   The matrix does not add database versions or new failure scenarios.
   Setup waits up to 30 seconds for an authenticated query through the same host
@@ -32,7 +46,7 @@ Third-party actions are pinned to full commit SHAs; comments identify releases.
 No repository/application secrets or existing database URLs are required.
 The workflow uses `pull_request`, not `pull_request_target`, read-only contents
 permission, and checkout without persisted credentials. New runs cancel older
-runs for the same PR/ref. Timeouts are 15 minutes for Verify and 10 for integration.
+runs for the same PR/ref. Timeouts are 20 minutes for Verify and 10 for integration.
 
 The **30-minute soak is deliberately not part of this PR workflow**. Its
 [development harness](../tests/benchmarks/postgresql/README.md) is available through
@@ -63,10 +77,13 @@ Bash `-e -o pipefail`, including pipelines through `tee`.
 
 ## Local reproduction
 
-With the pinned tools installed, the Verify job's commands are:
+With the pinned tools installed, reproduce the main Verify steps:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
+npm ci --prefix tests/qualification/do-sqlite-atomicity --ignore-scripts --no-audit --no-fund
+npm ci --prefix tests/qualification/do-sqlite-alchemy --ignore-scripts --no-audit --no-fund
+bun run test:browser:install
 bun run verify
 bun run playground:check
 bun run playground:lint

@@ -29,9 +29,7 @@ Invalid observation request or malformed storage metadata; never includes row va
 
 ```ts title="Type declaration"
 declare const JobScheduleProtocolError_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => Cause.YieldableError & {
   readonly _tag: "JobScheduleProtocolError"
 } & Readonly<A>
@@ -56,9 +54,7 @@ Safe source failure; no provider diagnostics or database parameters are retained
 
 ```ts title="Type declaration"
 declare const JobScheduleUnavailable_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => Cause.YieldableError & {
   readonly _tag: "JobScheduleUnavailable"
 } & Readonly<A>

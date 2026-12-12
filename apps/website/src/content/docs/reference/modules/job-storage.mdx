@@ -25,9 +25,7 @@ Invalid storage configuration; no provider or payload values are retained.
 
 ```ts title="Type declaration"
 declare const JobStorageConfigurationError_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => Cause.YieldableError & {
   readonly _tag: "JobStorageConfigurationError"
 } & Readonly<A>
@@ -54,9 +52,7 @@ Safe infrastructure failure. Does not prove that a dispatched write rolled back.
 
 ```ts title="Type declaration"
 declare const JobStorageUnavailable_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => Cause.YieldableError & {
   readonly _tag: "JobStorageUnavailable"
 } & Readonly<A>

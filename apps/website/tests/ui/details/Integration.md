@@ -67,8 +67,8 @@ bun run build
 bun install --frozen-lockfile --ignore-scripts --force
 bun run --filter @effect-jobs/playground-contracts build
 bunx --no-install tsc -p apps/website/tests/ui/details/tsconfig.navigation.json
-bunx --no-install vitest run apps/website/tests/ui/details/Navigation.test.ts
-bunx --no-install vitest run --project website-e2e apps/website/tests/modernization/Details.e2e.ts
+bun run vp test run apps/website/tests/ui/details/Navigation.test.ts
+bun run vp test run --project website-e2e apps/website/tests/modernization/Details.e2e.ts
 bun run effect-tsgo vp lint --deny-warnings apps/playground/src/features/jobs/details apps/website/tests/ui/details
 bun run vp fmt --check apps/playground/src/features/jobs/details apps/website/tests/ui/details
 ```

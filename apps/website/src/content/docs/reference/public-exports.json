@@ -8,7 +8,7 @@
   {
     "subpath": "effect-jobs/Job",
     "filename": "src/Job.ts",
-    "sha256": "5159462c9900a47dee4a307655654a902b33d5125139f3f71115be5bf5d9bf11",
+    "sha256": "12cdcee037af08bb2fcaa06c5277a5394f4cb00b12e2b248bfcb17c0a7d13211",
     "symbols": [
       {
         "name": "InvalidJobDefinition",
@@ -33,7 +33,7 @@
   {
     "subpath": "effect-jobs/JobFlow",
     "filename": "src/JobFlow.ts",
-    "sha256": "ae030aaf937a46c1d9dcce8f63af4f0493c784da473e59cdeab4291cf9d4ef36",
+    "sha256": "0155b14f0c40f7bdac9a746dd680b063ceba57dc9491379b0f552f56d46a1cff",
     "symbols": [
       {
         "name": "ChildDefinitions",
@@ -106,7 +106,7 @@
   {
     "subpath": "effect-jobs/JobQueue",
     "filename": "src/JobQueue.ts",
-    "sha256": "ca1cdb3e13118f43f4aab9a18df8330487f52e78eafe385100094ba1a7ae292a",
+    "sha256": "abbb5868c3978a4066acdee1a08eb149feb89846117b827511ba05644a17230c",
     "symbols": [
       {
         "name": "InvalidJobQueue",
@@ -131,7 +131,7 @@
   {
     "subpath": "effect-jobs/JobProducer",
     "filename": "src/JobProducer.ts",
-    "sha256": "dbc4a2b4d033c12396409536a42b020c7838afed15351e0386b927e8bf53427c",
+    "sha256": "376eec27779efd02e6006478964655ecfa0bcd10d4cb709364b7fe8f6404008e",
     "symbols": [
       {
         "name": "Binding",
@@ -186,7 +186,7 @@
   {
     "subpath": "effect-jobs/JobGroup",
     "filename": "src/JobGroup.ts",
-    "sha256": "71d7db36ce62336c2e8e1064f4c9160f953a7bc253efb9eef4537c78e79a46be",
+    "sha256": "8b3a3aacd85bc81368dd933b38bbc80bbab752c4251f201a673794e8484b4453",
     "symbols": [
       {
         "name": "BoundHandler",
@@ -271,7 +271,7 @@
   {
     "subpath": "effect-jobs/JobApi",
     "filename": "src/JobApi.ts",
-    "sha256": "3c8dd0f9455d3edc833d5dae1693b9e972a3036169a277c08e48053b1c4eb6d7",
+    "sha256": "36410669ade1dab475e8fdc3246f60753eb620f4334ba6b27b9cad817a45a4a5",
     "symbols": [
       {
         "name": "addGroup",
@@ -326,7 +326,7 @@
   {
     "subpath": "effect-jobs/JobIdentity",
     "filename": "src/JobIdentity.ts",
-    "sha256": "ca154f4fdeabf8697f1cb2d8a15def79c6879ae07e3017c792a27c1efb40b718",
+    "sha256": "56404bf30fed66a4efe4a54f92718a6866c2fcffe2d753316b7b98d74a5e7599",
     "symbols": [
       {
         "name": "InvalidOperationId",
@@ -424,7 +424,7 @@
   {
     "subpath": "effect-jobs/JobContract",
     "filename": "src/JobContract.ts",
-    "sha256": "418a849a3ad71e9249e2cd209512a43b08b94aabc622794624256175b07310b7",
+    "sha256": "34aa82fbc57ba95fed44f3e1df84641deec4e986c806298cfba793be4c352ddc",
     "symbols": [
       {
         "name": "EncodedJobPayload",
@@ -539,7 +539,7 @@
   {
     "subpath": "effect-jobs/JobEnqueue",
     "filename": "src/JobEnqueue.ts",
-    "sha256": "e42155ce47532efe4d449e319d8c4929b576fd5419fd0f33788730c16bd97955",
+    "sha256": "11470bd8bb19e24ae3f0d42b24cc36a1b9510c0d4459d534a3458e5850d6f4b0",
     "symbols": [
       {
         "name": "JobEnqueue",
@@ -564,7 +564,7 @@
   {
     "subpath": "effect-jobs/JobTransaction",
     "filename": "src/JobTransaction.ts",
-    "sha256": "7c856864fcc44fe45afcd267962fa339b8a24bddc0f406bea2924548b8092219",
+    "sha256": "d5f5beaccce33b36e07e91e969c0df66d9227f4150eed6988ea5ce76769763c1",
     "symbols": [
       {
         "name": "JobEnqueueError",
@@ -595,7 +595,7 @@
   {
     "subpath": "effect-jobs/testing",
     "filename": "src/Testing.ts",
-    "sha256": "27d79f965f00f34370b8b51d57ec8c836084b5db5e601ffb3a2af33e995d740f",
+    "sha256": "6238eb54e46e1025c5ca2250adb0b2850de7ab8689245f946084937cbca8c699",
     "symbols": [
       {
         "name": "checkStorage",
@@ -656,7 +656,7 @@
   {
     "subpath": "effect-jobs/JobPayload",
     "filename": "src/JobPayload.ts",
-    "sha256": "ea091b6e077e84df996d8f34320c59794090eb1cc8378f1ffc114314de44c3f3",
+    "sha256": "e5380f9be596c735fdda2736c7bf6b1bcc396871e71d9295f941da89dc47f9b1",
     "symbols": [
       {
         "name": "encrypted",
@@ -693,7 +693,7 @@
   {
     "subpath": "effect-jobs/JobPayloadCodec",
     "filename": "src/JobPayloadCodec.ts",
-    "sha256": "1949a8d791d3127268ce15b16504f5048156348b7d82d6a28b77320b057ba2e0",
+    "sha256": "6a682fa697aaa436072c2e564de4a99eacb66e656729577e3a62a66b87b5f9e9",
     "symbols": [
       {
         "name": "decodeJobPayload",
@@ -712,7 +712,7 @@
   {
     "subpath": "effect-jobs/JobPolicy",
     "filename": "src/JobPolicy.ts",
-    "sha256": "3f736162c4349617882d1cdc9f6ac425e864cb0540299064938adab8d722a9ac",
+    "sha256": "4f33674c4cb838f3bc975114679f5457ef78fb576628f003ba9e71296f1d7636",
     "symbols": [
       {
         "name": "defaultPolicy",
@@ -791,7 +791,7 @@
   {
     "subpath": "effect-jobs/JobRetryPolicy",
     "filename": "src/JobRetryPolicy.ts",
-    "sha256": "6b9d78f48af00430a89e2ec59ea3492fe95ed1e5c8a0ff82b4ae6ebc452008c2",
+    "sha256": "8e148fffc6da09f0f038e3c3b8add8751b3390ebb8230d20455830ad1d2a7659",
     "symbols": [
       {
         "name": "capped",
@@ -840,7 +840,7 @@
   {
     "subpath": "effect-jobs/JobFailure",
     "filename": "src/JobFailure.ts",
-    "sha256": "4b3089063cf4085bc009ff9c96329537f25b125619d4d2dc3954a6a48779c175",
+    "sha256": "591de4a570d67a5560fd38d6e58aa499cc7ac829d672f629d78879e326b03c37",
     "symbols": [
       {
         "name": "FailureCode",
@@ -871,7 +871,7 @@
   {
     "subpath": "effect-jobs/FailureCode",
     "filename": "src/FailureCode.ts",
-    "sha256": "6702e145766a71c187f03959a55cce3f9e86fcb1a1938b8f752629f7bc4a7459",
+    "sha256": "315896764d8d62e1403edc43d424b2d9c539cb531a46bfb91ea2dd859c1139f6",
     "symbols": [
       {
         "name": "define",
@@ -902,7 +902,7 @@
   {
     "subpath": "effect-jobs/JobStorage",
     "filename": "src/JobStorage.ts",
-    "sha256": "78d4c3bdac3c3c25e4d5d85b8616bc546f960a0c5113add22ff40558ba8bfa2b",
+    "sha256": "af9e4800cab0662c320f9de00e0817635f9b65bd58d1a49a89f979da44778377",
     "symbols": [
       {
         "name": "JobStorage",
@@ -951,7 +951,7 @@
   {
     "subpath": "effect-jobs/JobWorker",
     "filename": "src/JobWorker.ts",
-    "sha256": "5c1fd060758233bf5da4c482186b01f5ff3fd9cf4ecd65aeadb1d9837eedd115",
+    "sha256": "090a06c4f773dfcaa3d140c1875a3421a5c05f22ad7214563cb8735c2ebd91f8",
     "symbols": [
       {
         "name": "drain",
@@ -1030,7 +1030,7 @@
   {
     "subpath": "effect-jobs/JobPolling",
     "filename": "src/JobPolling.ts",
-    "sha256": "40c4b77f4818967115f02a4c2771ea0ac13db84c7a7af4344734872b49be8749",
+    "sha256": "940805a5094afe2f8dfaf994487b0b7a51033953208cba04fd8a5263fbdf5054",
     "symbols": [
       {
         "name": "layer",
@@ -1049,7 +1049,7 @@
   {
     "subpath": "effect-jobs/JobSchedule",
     "filename": "src/JobSchedule.ts",
-    "sha256": "1126b1e903585334eb4a70948b29cac4ccf4c8308c86ac50eae065be1bb4cbff",
+    "sha256": "55beae65033b4ff403965a92e9527836b8422a1366e2cb2d20d8359c93842f17",
     "symbols": [
       {
         "name": "JobSchedule",
@@ -1122,7 +1122,7 @@
   {
     "subpath": "effect-jobs/JobRepeat",
     "filename": "src/JobRepeat.ts",
-    "sha256": "b0ec3a9a8b9fac160f64aa63666a78ac7fbf5139e04a1edb42c8f1e2c2c5c87c",
+    "sha256": "388594787d72cd7fdb1adbb29d608606af959dd2a3ad889aaceca4bc078346d5",
     "symbols": [
       {
         "name": "Identity",
@@ -1183,7 +1183,7 @@
   {
     "subpath": "effect-jobs/JobLifecycle",
     "filename": "src/JobLifecycle.ts",
-    "sha256": "f6a21783cd0f3809cac9c22326050caa3a00fd1fed731584712fefca9c9399a2",
+    "sha256": "4dd879dd8a1dcaeedf766bf2ce2064c118e230e70af3dee872c25f4ca9d8841b",
     "symbols": [
       {
         "name": "addTimestamp",
@@ -1328,7 +1328,7 @@
   {
     "subpath": "effect-jobs/JobStore",
     "filename": "src/JobStore.ts",
-    "sha256": "26240527191a6971d57fc78e6148c8f7242adff8ed5e7d39bc2981463759a787",
+    "sha256": "df6547eb37bbbec969a72665f1cf117c1e2d99cd43afb3a17642cfccc2c08507",
     "symbols": [
       {
         "name": "ClaimedJob",
@@ -1407,7 +1407,7 @@
   {
     "subpath": "effect-jobs/JobOperators",
     "filename": "src/JobOperators.ts",
-    "sha256": "22c9fe1505edf47a3b787ac829f40fb6fced1c1ef5f1b34f9fb1d66c751912f7",
+    "sha256": "0ed6e319ea4eb45c615f2d402a40a157eca2d7518d10c376ea7482ef1401ba10",
     "symbols": [
       {
         "name": "JobCorrectedRedriveRequest",
@@ -1474,7 +1474,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlJobs",
     "filename": "src/postgresql/PostgreSqlJobs.ts",
-    "sha256": "2868429b8418485e4f909a08726ba2b9c12ae0579dcffa712bfb0cf261e40f81",
+    "sha256": "98156b2d6212b3c48eecc554c6695faeb570d42948e324a26b059c113bde60bc",
     "symbols": [
       {
         "name": "AttemptHistoryCapture",
@@ -1553,7 +1553,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlFlow",
     "filename": "src/postgresql/PostgreSqlFlow.ts",
-    "sha256": "e3c20109fd5d61c184380db1c6259e2b6882ade2cd16a9a624a8f5347ed455a1",
+    "sha256": "98d09a2c0dc21c0bef74be71d21878205206bd356c33e65aa03d00f759f241e2",
     "symbols": [
       {
         "name": "CleanupLimits",
@@ -1590,7 +1590,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlMixed",
     "filename": "src/postgresql/PostgreSqlMixed.ts",
-    "sha256": "9eaa3f7e8e2dee7d9fac2a8c616043372aaec8367a9c62b035459cba6a38d46c",
+    "sha256": "38998e5c724a9b9cb32dc412a88946b1ac15018d41fb957391e9fbf792c48d3e",
     "symbols": [
       {
         "name": "Handlers",
@@ -1627,7 +1627,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlTransaction",
     "filename": "src/postgresql/PostgreSqlTransaction.ts",
-    "sha256": "f267602e3e2e70d556185179270a9f369dab008083717f3f05d4177035a69e13",
+    "sha256": "cdbcbc83b9ceea7c79add1272d4b97ce9599e91c341f8ad70854e9c4b75051a3",
     "symbols": [
       {
         "name": "ApplicationAdapter",
@@ -1670,7 +1670,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlNative",
     "filename": "src/postgresql/PostgreSqlNative.ts",
-    "sha256": "87cd904a9767f46ea97796759836a5e178ce3f973002bb9622ab3f4447f2bb57",
+    "sha256": "faa76a9abcdffb5880562d425d733f21d010ac616fbc09fbace6cdc24bf9ca48",
     "symbols": [
       {
         "name": "layer",
@@ -1695,7 +1695,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlSchema",
     "filename": "src/postgresql/PostgreSqlSchema.ts",
-    "sha256": "389a0515c3acebc44a4c2e233eab835e1ea9688607be1c08224464ae0412acf7",
+    "sha256": "fc0f4d59457edb013b917035e3b1796b7ee2e08cdbc93efdc1c372092c9aca62",
     "symbols": [
       {
         "name": "attemptHistoryMigration",
@@ -1786,7 +1786,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlDrizzleSchema",
     "filename": "src/postgresql/PostgreSqlDrizzleSchema.ts",
-    "sha256": "0dd18792d50406d257951aaaf280648d58fdcbd07ff4a8cc4e1cdf3ab6f3c1a2",
+    "sha256": "29a2bfec68d32b10c377e669796bf450c2919f7753b8cd0ea6256217e7b0c940",
     "symbols": [
       {
         "name": "JobsIndexColumns",
@@ -1817,7 +1817,7 @@
   {
     "subpath": "effect-jobs/DurableObjectSqlite",
     "filename": "src/cloudflare/DurableObjectSqlite.ts",
-    "sha256": "5bfc78275747cad279e8c9d0909ffebf1b6da3942449b5bc1b343610196dcbf2",
+    "sha256": "6d7dd78b1bc48d7d55992e780f8efdefdb1ccf77434fca8052ce59c63862db01",
     "symbols": [
       {
         "name": "ddl",
@@ -1896,7 +1896,7 @@
   {
     "subpath": "effect-jobs/DurableObjectSqliteFlow",
     "filename": "src/cloudflare/DurableObjectSqliteFlow.ts",
-    "sha256": "3e99a39e43756f0c0d4c50a8619ed4f4b63ad5b30216bfaeb7581b5a3cb0563e",
+    "sha256": "c4b15ba1e3baf6eac2f33e6ddeee517610b4eadd476476aa4d43807df563d707",
     "symbols": [
       {
         "name": "CleanupLimits",

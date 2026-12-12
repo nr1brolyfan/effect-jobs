@@ -219,9 +219,7 @@ Bounded validation, arithmetic, eligibility or ownership failure for a pure plan
 
 ```ts title="Type declaration"
 declare const JobLifecycleError_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "JobLifecycleError"
 } & Readonly<A>

@@ -15,9 +15,7 @@ Typed identifier failure; reports the violated rule without echoing the ID.
 
 ```ts title="Type declaration"
 declare const InvalidOperationId_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "InvalidOperationId"
 } & Readonly<A>
@@ -56,9 +54,7 @@ Declaration validation failure with an actionable field/name constraint.
 
 ```ts title="Type declaration"
 declare const JobDeclarationError_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "JobDeclarationError"
 } & Readonly<A>

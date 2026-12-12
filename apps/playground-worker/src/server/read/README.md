@@ -103,28 +103,15 @@ actual query plans rather than an assumed extra global index.
 
 ## Qualification
 
+From the repository root, run:
+
 ```sh
 bun run playground:check
 bun run playground:lint
-bun x vitest run apps/website/tests/read/Read.test.ts packages/playground-contracts/tests
-bun run vp fmt --check apps/website/src/server/read apps/website/tests/read apps/playground-worker/src/persistence/read
-bun run playground:build
-node apps/website/tests/read/QualifyPacked.mjs
+bun run vp test run apps/website/tests/ui/Reads.test.ts apps/website/tests/ui/ReadMetadata.test.ts packages/playground-contracts/tests
+bun run vp fmt --check apps/playground-worker/src/server/read apps/playground-worker/src/persistence/read
+bun run test:playground:native
 ```
 
-Packed qualification copies exact app and private contract source into an
-independent npm consumer, uses the immutable packed library (no source aliases),
-checks packed/root dist equality, strict declarations, Node/Bun signed cursors,
-mocked SQL/HTTP results and bundles. Each subprocess has a ten-minute deadline.
-Receipts/logs/hashes live in `.toolchain/read/packed-*`. No packed backend peers
-are installed. This does not qualify SQL execution or the native driver.
-
-`apps/website/tests/read/PostgreSqlQualification.ts` exports `qualify` for an
-explicitly authorized disposable PG connection and a fresh schema name. It
-never reads env/DSNs, installs a driver or starts a database/container. It creates
-seed tables within one rollback-only transaction, seeds 100 jobs in each of two
-sandboxes, checks unique paging/scoping/detail/filter/DB expiry/generation and
-returns an actual EXPLAIN plan. It refuses absent explicit disposable authorization.
-Run only after the owner supplies permission and a connection. Real PostgreSQL,
-seed/EXPLAIN, cross-connection races, CF/workerd/hosted runtime and registrar
-integration remain NotTested until their actual dependencies are supplied.
+See the [local playground guide](../../../../../docs/playground.md) for the
+disposable PostgreSQL integration and browser checks.

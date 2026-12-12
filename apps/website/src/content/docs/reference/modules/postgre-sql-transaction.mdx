@@ -58,9 +58,7 @@ Sanitized adapter failure. Unknown commit knowledge must stay unknown; never att
 
 ```ts title="Type declaration"
 declare const PostgreSqlFailure_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "PostgreSqlFailure"
 } & Readonly<A>
@@ -96,9 +94,7 @@ Typed rejection of foreign, unqualified, inactive or ambient transaction handles
 
 ```ts title="Type declaration"
 declare const PostgreSqlInvalidHandle_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "PostgreSqlInvalidHandle"
 } & Readonly<A>

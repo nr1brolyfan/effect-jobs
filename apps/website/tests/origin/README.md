@@ -63,7 +63,7 @@ qualification. Existing preview8787 must remain untouched.
 ## Slice qualification
 
 Build root and playground-contracts before running
-`bunx vitest run apps/website/tests/origin`. In a fresh Bun file-dependency install,
+`bun run vp test run apps/website/tests/origin`. In a fresh Bun file-dependency install,
 materialize the just-built root `dist` into the worktree's own installed
 `effect-jobs` file dependency before building contracts. Do not borrow another
 preview's dependency/config/runtime artifacts.

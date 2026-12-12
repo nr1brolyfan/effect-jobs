@@ -15,9 +15,7 @@ Invalid static declaration. Schema issues include a stable reason and a bounded 
 
 ```ts title="Type declaration"
 declare const InvalidJobDefinition_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "InvalidJobDefinition"
 } & Readonly<A>

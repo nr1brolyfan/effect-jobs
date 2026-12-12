@@ -95,7 +95,7 @@ are illustrative, not historical evidence.
 
 ## Focused qualification
 
-Run `bunx vitest run apps/playground-worker/tests/scenarios`,
+Run `bun run vp test run apps/playground-worker/tests/scenarios`,
 `bun run playground:check`, `bun run playground:lint`, and
 `bun run vp fmt --check apps/playground-worker/src/scenarios
 apps/playground-worker/src/providers apps/playground-worker/tests/scenarios`.

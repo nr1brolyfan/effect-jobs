@@ -6,9 +6,9 @@
     "beforeSourcePath": "orders/packages/orders/src/contracts/jobs.ts",
     "beforeRegion": "shared-contract",
     "role": "Shared contract",
-    "beforeSha256": "01f2c3f4a302038b719c783e701b501dcdf02e9046330520f7ab7baaab24196d",
-    "afterSha256": "b3984084739f0044ae872e3998301f4bcdb8869f4d3d27b3363060520541a35f",
-    "added": [27, 28, 29, 30, 32, 33, 34, 35]
+    "beforeSha256": "48bba4f979be5a442542f435303cdf1afee2536e5034884d6c49a6b7f33f28f7",
+    "afterSha256": "911236e5abc51fce30feb5169be64a193c8678701370272ae12ca2727c82c2b0",
+    "added": [23, 24, 25, 26, 28, 29, 30, 31]
   },
   {
     "sourcePath": "orders/apps/api/src/orders/Definitions.ts",

@@ -39,7 +39,7 @@ bun run build
 bun install --frozen-lockfile
 bun run playground:check
 bun run playground:build
-node_modules/.bin/vitest run --cache=false --exclude 'tests/poc/**' --exclude 'apps/website/tests/ui/Field.test.mjs' --exclude 'apps/website/tests/ui/Theme.test.mjs' --exclude '.toolchain/**'
+bun run vp test run --cache=false --exclude 'tests/poc/**' --exclude 'apps/website/tests/ui/Field.test.mjs' --exclude 'apps/website/tests/ui/Theme.test.mjs' --exclude '.toolchain/**'
 bun apps/website/tests/ui/Field.test.mjs
 node --test apps/website/tests/ui/Theme.test.mjs
 bun run playground:test:primitives
@@ -52,44 +52,19 @@ bun run test:release-imports
 bun run check:docs:api
 ```
 
-Use task-local dependencies/caches. Vitest excludes generated evidence and has
-cache disabled. A first broad invocation accidentally included the temporary
-exact-base archive, duplicated suites and failed its Bun-only test under Node.
-That archive was removed after retaining its built artifacts and screenshot
-receipts. The corrected invocation tests current sources only; 499 PASS and
-50 skipped PG tests, which remain NotTested.
-
-The historical Browser.ts/Browser.e2e.ts five-row fixture assumptions are not reused
-as evidence for this twenty-row UI. Ux.ts qualifies the new production HTTP
-behavior; UxRuntime.ts reproduces original real-PG retry, focus, eviction,
-reconnect, rotation, private reset and expiry contracts with current controls.
-Existing historical reports are preserved, rather than declared valid for a
-changed UI bundle. Original Runtime/Atoms/Reads tests cover lifetime/races/WS
-admission/authority revocation and run against this integration.
-
-The real gate needs Docker, local Playwright Chromium and the existing pinned
-worker toolchain. Explicit authorization is limited to three sequential attempts,
-one disposable exact-owned container at a time; stop at final PASS. It binds
-local workerd to 18842 and never uses preview configuration. Prepare only the
-migration fixture in a fresh evidence directory, then execute synchronously:
+For the local PostgreSQL and workerd run, use Docker and the pinned Chromium.
+Bundle the registered migrations in a separate evidence directory:
 
 ```sh
-apps/playground-worker/node_modules/.bin/esbuild apps/playground-worker/tests/integration/SchemaEntry.ts --bundle --platform=node --format=esm --external:effect '--external:effect/*' '--external:effect-jobs/*' --outfile=.toolchain/ux-runtime-final/Migrations.mjs
-PLAYGROUND_EVIDENCE_DIRECTORY=.toolchain/ux-runtime-final python3 apps/playground-worker/tests/integration/UxRunOwned.py
+export PLAYGROUND_EVIDENCE_DIRECTORY="$(mktemp -d "$PWD/.toolchain/ux-runtime-XXXXXX")"
+node_modules/.bin/esbuild apps/playground-worker/tests/integration/SchemaEntry.ts --bundle --platform=node --format=esm --external:effect '--external:effect/*' '--external:effect-jobs/*' --outfile="$PLAYGROUND_EVIDENCE_DIRECTORY/Migrations.mjs"
+python3 apps/playground-worker/tests/integration/UxRunOwned.py
 ```
 
-The wrapper owns `effect-jobs-upve-2046-ux`, pinned PG16.15 tmpfs storage,
-loopback port, fresh synthetic credentials, and exact-ID cleanup. It removes its
-private configuration and verifies the child node/workerd/Chromium group is absent.
-Runtime checks also require zero remaining PG sessions. The second attempt
-exposed a historical oracle error: next_generation_at is the automatic generator
-deadline, continuously advanced by Executor.generate, rather than reset admission
-cooldown. The current reset path has no such time guard. The harness now calls
-the actual reset and requires generation 2 in DB/UI plus exact stale-read denial;
-no generator/job/authority deadline is altered to make reset pass. The harness changes only
-the application-owned demo rotation deadline, holds a real RetryScheduled row
-until its persisted deadline, and requires actual worker completion after release.
-It never rewrites job lifecycle timestamps or substitutes simulated success.
+`UxRuntime.mjs` verifies retry, focus, eviction, reconnect, rotation, private
+reset and expiry. The generator deadline is independent of reset admission.
+The test holds a real RetryScheduled row until its persisted deadline and
+requires worker completion without rewriting job lifecycle timestamps.
 
 ## Browser and design evidence
 

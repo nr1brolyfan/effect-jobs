@@ -64,7 +64,7 @@ rotation metadata during integration so no human-facing date remains raw ISO.
 Run from the repository root with isolated, lockfile-pinned dependencies:
 
 ```sh
-node_modules/.bin/vitest run apps/website/tests/ui/DateTimeFormat.test.ts apps/website/tests/ui/RetryTime.test.ts
+bun run vp test run apps/website/tests/ui/DateTimeFormat.test.ts apps/website/tests/ui/RetryTime.test.ts
 bun apps/website/tests/ui/DateTime.browser.ts
 bun run effect-tsgo vp lint --deny-warnings apps/playground/src/ui/DateTime.tsx apps/playground/src/ui/DateTime.stylex.ts apps/playground/src/ui/DateTimeFormat.ts apps/website/tests/ui/DateTimeFormat.test.ts apps/website/tests/ui/DateTime.browser.ts
 bun run vp fmt --check apps/playground/src/ui/DateTime.tsx apps/playground/src/ui/DateTime.stylex.ts apps/playground/src/ui/DateTimeFormat.ts apps/website/tests/ui/DateTimeFormat.test.ts apps/website/tests/ui/DateTime.browser.ts apps/website/tests/ui/DateTime.md

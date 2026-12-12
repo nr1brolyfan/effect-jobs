@@ -17,7 +17,7 @@ lint/format failures remain explicit below; this is not a full CI PASS claim.
 The build uses pinned Babel TypeScript and automatic React JSX transforms before
 StyleX extraction, correcting unbound JSX functions in the original standalone
 transpiler output. Production and development artifacts execute in Chromium;
-355 StyleX rules are extracted with runtime injection disabled. Production.mjs
+355 StyleX rules are extracted with runtime injection disabled. Production.ts
 checks the actual production Client.js with synthetic HTTP responses, semantic
 computed CSS, and absence of injected style elements; this is not PG qualification.
 
@@ -41,11 +41,11 @@ bun run check
 bun run playground:check
 bun run check:postgresql
 bun run test
-bunx --no-install vitest run --project website-unit apps/website/tests/modernization/StatsChart.unit.ts
+bun run vp test run --project website-unit apps/website/tests/modernization/StatsChart.unit.ts
 node apps/website/tests/ui/Production.ts
 node apps/website/tests/ui/Browser.ts
 node apps/website/tests/ui/StatsChart.browser.ts
-bunx --no-install vitest run --project website-e2e apps/website/tests/modernization/Browser.e2e.ts
+bun run vp test run --project website-e2e apps/website/tests/modernization/Browser.e2e.ts
 node apps/website/tests/ui/Reconciliation.ts
 python3 apps/playground-worker/tests/integration/ReactRunOwned.py
 ```
@@ -54,7 +54,7 @@ Runtime attempts require an explicitly authorized finite disposable-resource
 window. The first continuation exhausted three attempts before final focus
 qualification. A second authorized window completed the full gate in its third
 attempt, then stopped. Set PLAYGROUND_EVIDENCE_DIRECTORY to a fresh directory
-containing the Build.mjs fixture outputs to preserve prior attempt receipts.
+containing the Build.ts fixture outputs to preserve prior attempt receipts.
 
 ## Completed final runtime gate
 

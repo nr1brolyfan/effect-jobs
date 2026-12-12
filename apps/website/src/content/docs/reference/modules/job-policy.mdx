@@ -100,9 +100,7 @@ Expected validation failure in make's typed error channel; supplied values are n
 
 ```ts title="Type declaration"
 declare const JobPolicyConfigurationError_base: new <A extends Record<string, any> = {}>(
-  args: import("effect/Types").VoidIfEmpty<{
-    readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]
-  }>
+  args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
 ) => import("effect/Cause").YieldableError & {
   readonly _tag: "JobPolicyConfigurationError"
 } & Readonly<A>
