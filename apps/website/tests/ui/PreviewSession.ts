@@ -11,12 +11,15 @@ const origin = new URL(process.env.PLAYGROUND_PREVIEW_ORIGIN)
 assert.equal(origin.protocol, "http:")
 assert.equal(origin.hostname, "127.0.0.1")
 assert(origin.port && origin.href === `${origin.origin}/`, "Expected a bare loopback origin with a port")
+
 const require = createRequire(
   resolve(process.env.UI_PLAYWRIGHT_PACKAGE ?? "apps/playground-worker/package.json")
 )
+
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const browser = await chromium.launch({ headless: true })
 let checks: string[]
+
 try {
   const context = await browser.newContext()
   const page = await context.newPage()
@@ -33,12 +36,15 @@ try {
   assert.equal(credential.secure, false)
   await page.reload()
   await connected()
+
   assert(
     (await context.cookies()).find((cookie) => cookie.name === name)?.value === credential.value,
     "Valid credential changed on reload"
   )
+
   // Keep the real CSRF cookie but replace the credential with a previous DB's invalid token.
   await context.addCookies([{ ...credential, value: "obsolete-preview-credential" }])
+
   const [list] = await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -48,10 +54,12 @@ try {
     ),
     page.reload()
   ])
+
   const before = Schema.decodeUnknownSync(JobPage)(await list.json(), strict)
   assert.equal(before.nextCursor, null, "The disposable sandbox must fit on one page before submission")
   await connected()
   const recovered = (await context.cookies()).find((cookie) => cookie.name === name)
+
   assert(
     recovered?.httpOnly &&
       !recovered.secure &&
@@ -59,10 +67,12 @@ try {
       recovered.value !== credential.value,
     "Obsolete credential did not get replaced by a new local credential"
   )
+
   const previousIds = new Set(before.items.map((job) => job.jobId))
   await page.getByRole("button", { name: "Create jobs", exact: true }).click()
   await page.getByLabel("Fake provider behavior").selectOption("success")
   await page.getByLabel("Jobs (1–10)").fill("3")
+
   const [response] = await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -70,6 +80,7 @@ try {
     ),
     page.getByRole("button", { name: "Run scenario", exact: true }).click()
   ])
+
   assert.equal(response.status(), 200)
   const command = Schema.decodeUnknownSync(ScenarioCommand)(response.request().postDataJSON(), strict)
   const receipt = Schema.decodeUnknownSync(ScenarioResult)(await response.json(), strict)
@@ -83,6 +94,7 @@ try {
   assert.equal(new Set(receipt.jobIds).size, command.count)
   assert(!receipt.jobIds.some((id) => previousIds.has(id)), "Scenario returned an existing job")
   await page.getByText(/Enqueue acknowledged for 3 job\(s\)/).waitFor()
+
   await Promise.all(
     receipt.jobIds.map((id) =>
       expect(
@@ -93,7 +105,9 @@ try {
       ).toBeVisible({ timeout: 20_000 })
     )
   )
+
   assert.deepEqual(errors, [])
+
   checks = [
     "HTTP without TLS exceptions",
     "port-scoped HttpOnly cookie",
@@ -101,8 +115,10 @@ try {
     "obsolete credential recovered",
     "all three exact committed scenario job IDs rendered Completed"
   ]
+
   await context.close()
 } finally {
   await browser.close()
 }
+
 console.log(JSON.stringify({ result: "PASS", checks }))

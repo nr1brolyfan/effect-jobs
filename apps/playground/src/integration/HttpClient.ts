@@ -10,15 +10,18 @@ import { Effect, Schema } from "effect"
 import type { Client } from "../features/jobs/Adapter.js"
 
 export const csrfCookieName = Cookies.names(location.origin, true).csrf
+
 const decodePublicError = Schema.decodeUnknownEffect(PublicError, {
   onExcessProperty: "error"
 })
+
 const csrf = () =>
   document.cookie
     .split(";")
     .map((part) => part.trim())
     .find((part) => part.startsWith(`${csrfCookieName}=`))
     ?.split("=")[1] ?? ""
+
 const request = <S extends Schema.Top & { readonly DecodingServices: never }>(
   path: string,
   schema: S,
@@ -35,7 +38,9 @@ const request = <S extends Schema.Top & { readonly DecodingServices: never }>(
         headers: method === "POST" ? { "Content-Type": "application/json", "X-Playground-CSRF": csrf() } : {},
         ...(body === undefined ? {} : { body: JSON.stringify(body) })
       })
+
       const raw: unknown = await response.json()
+
       return { ok: response.ok, raw }
     },
     catch: () => new PlaygroundError({ code: "unavailable" })
@@ -55,6 +60,7 @@ const request = <S extends Schema.Top & { readonly DecodingServices: never }>(
       orElse: () => Effect.fail(new PlaygroundError({ code: "unavailable" }))
     })
   )
+
 const params = (
   input: { sandbox: { sandboxId: string; generation: number } },
   extra: Record<string, string | undefined> = {}
@@ -66,6 +72,7 @@ const params = (
       Object.entries(extra).filter((entry): entry is [string, string] => entry[1] !== undefined)
     )
   }).toString()
+
 export const issue = () => request("/api/sandbox/issue", SandboxView, "POST")
 export const client: Client = {
   source: "workerd",

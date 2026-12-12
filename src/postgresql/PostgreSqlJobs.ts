@@ -75,6 +75,7 @@ const neutralProducer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
             ) {
               return Cause.makeFailReason(persistenceError(reason.error))
             }
+
             // The two native Fail variants were exhausted above. Defects/interruption
             // are retained by identity, and arbitrary application errors stay generic.
             return reason as Cause.Reason<Exclude<E, PostgreSqlError>>
@@ -259,19 +260,24 @@ export class PostgreSqlJobs extends Context.Service<PostgreSqlJobs, Service>()(
 export const make = (options: Options) =>
   Effect.gen(function* () {
     const adapter = yield* PostgreSqlApplication
+
     const mapping = yield* Effect.try({
       try: () => tables(options),
       catch: (error) => error as PostgreSqlConfigurationError
     })
+
     const operationResponseBudget = options.operationResponseBudget
     const budget = durationMillis(operationResponseBudget)
     const { jobs, payloads } = relations(mapping)
     const capture = yield* captureSettings(options.attemptHistory)
+
     const historyRelation = Effect.try({
       try: () => `"${mapping.schema}"."${attemptHistoryTableName(mapping)}"`,
       catch: () => new PostgreSqlConfigurationError({ field: "attemptHistory" })
     })
+
     const history = capture.mode === "off" ? undefined : yield* historyRelation
+
     const withValidatedTransaction = <A, E, R>(
       handle: unknown,
       body: (tx: JobsTransaction<PostgreSqlError>, query: TransactionQuery) => Effect.Effect<A, E, R>
@@ -284,10 +290,12 @@ export const make = (options: Options) =>
           )
         )
       )
+
     const joinTransaction: Service["joinTransaction"] = (handle, body) =>
       withValidatedTransaction(handle, (tx) =>
         Effect.suspend(() => body(tx)).pipe(Effect.provideService(JobEnqueue, transactionProducer(tx)))
       )
+
     const producer: JobEnqueueService = {
       enqueue: (prepared) =>
         Effect.gen(function* () {
@@ -297,10 +305,13 @@ export const make = (options: Options) =>
               commitKnowledge: "NotCommitted"
             })
           }
+
           const query = yield* adapter.ambient.pipe(
             Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, persistenceError)))
           )
+
           const value = yield* prepared
+
           return yield* insertOrCompare(query, jobs, payloads, value, budget).pipe(neutralProducer)
         }),
       enqueueStandalone: (prepared) =>
@@ -308,11 +319,13 @@ export const make = (options: Options) =>
           .ownedTransaction((query) =>
             Effect.gen(function* () {
               const value = yield* prepared
+
               return yield* insertOrCompare(query, jobs, payloads, value, budget)
             })
           )
           .pipe(neutralProducer)
     }
+
     const store = makeStore(
       adapter,
       jobs,
@@ -320,13 +333,16 @@ export const make = (options: Options) =>
       budget,
       history === undefined || capture.mode === "off" ? undefined : makeHistoryWriter(history, capture)
     )
+
     const storage = yield* Storage.make({
       store,
       operationResponseBudget
     }).pipe(Effect.mapError((error) => new PostgreSqlConfigurationError({ field: error.field })))
+
     const operators = Operators.makeOperators(adapter, jobs, payloads, budget)
     const neutral = neutralOperators(operators)
     const readiness = ready(adapter, jobs, payloads)
+
     return PostgreSqlJobs.of({
       operationResponseBudgetMillis: budget,
       storage,
@@ -353,6 +369,7 @@ export const make = (options: Options) =>
                 const assertActive = tx[JobsTransactionTypeId].assertActive.pipe(
                   Effect.mapError(() => new PostgreSqlInvalidHandle({ reason: "inactive-handle" }))
                 )
+
                 // The application query checks its handle; this guard also closes the
                 // inner port when its callback exits, even if the outer handle is live.
                 const scoped = Operators.makeOperatorsWithQuery(
@@ -365,6 +382,7 @@ export const make = (options: Options) =>
                   payloads,
                   budget
                 )
+
                 return body(tx).pipe(
                   Effect.provide(
                     Context.make(JobEnqueue, transactionProducer(tx)).pipe(

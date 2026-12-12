@@ -12,8 +12,10 @@ import * as Source from "./commands/RepairSource.js"
 const decodeScope = Schema.decodeUnknownEffect(
   SandboxRef.pipe(Schema.encodeKeys({ sandboxId: "sandbox_id" }))
 )
+
 const decodeCatalog = Schema.decodeUnknownEffect(JobAddress.pipe(Schema.encodeKeys({ name: "kind" })))
 const decodeJobId = Schema.decodeUnknownEffect(JobId)
+
 const decodeRelations = Schema.decodeUnknownEffect(ApplicationRelations, {
   onExcessProperty: "error"
 })
@@ -28,6 +30,7 @@ export const run = (schema: string) =>
     const t = relations(schema)
     let after = ""
     let skipped = 0
+
     for (;;) {
       // The persisted generation constraint fits exactly in double precision.
       const rows = yield* sql.unsafe<Record<string, unknown> & { job_id: string }>(
@@ -39,28 +42,36 @@ export const run = (schema: string) =>
         ORDER BY a.job_id COLLATE "C" LIMIT 50 FOR UPDATE OF a,j`,
         [after]
       )
+
       if (!rows.length) {
         break
       }
+
       for (const row of rows) {
         after = row.job_id
+
         const evidence = yield* Effect.gen(function* () {
           const ref = yield* decodeScope(row)
           const catalog = yield* decodeCatalog(row)
+
           const definition = definitions.definitions.find(
             (d) =>
               definitions.catalogFor(d).queue === catalog.queue &&
               d.name === catalog.name &&
               d.version === catalog.version
           )
+
           if (!definition) {
             return null
           }
+
           const wire = yield* Codec.decodeJobPayload(
             Schema.toEncoded(definition.payload),
             yield* Source.artifact(row)
           )
+
           const related = yield* decodeRelations(row.relations)
+
           if (
             wire.sandbox.sandboxId !== ref.sandboxId ||
             wire.sandbox.generation !== ref.generation ||
@@ -69,20 +80,26 @@ export const run = (schema: string) =>
           ) {
             return null
           }
+
           const jobId = yield* decodeJobId(row.job_id)
+
           return { ref, jobId, tenant: wire.tenant }
         }).pipe(Effect.option)
+
         if (Option.isNone(evidence) || evidence.value === null) {
           skipped++
           continue
         }
+
         const { ref, jobId, tenant } = evidence.value
+
         yield* sql.unsafe(
           `UPDATE ${t.associations} SET relations=relations||jsonb_build_object('syntheticTenant',$4::text) WHERE sandbox_id=$1 AND generation=$2 AND job_id=$3`,
           [ref.sandboxId, ref.generation, jobId, tenant]
         )
       }
     }
+
     if (skipped > 0) {
       yield* Effect.logWarning("Synthetic tenant backfill skipped invalid or missing evidence").pipe(
         Effect.annotateLogs({ skipped })

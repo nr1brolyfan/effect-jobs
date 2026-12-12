@@ -22,6 +22,7 @@ export default InvoiceApplication.make(
   Effect.gen(function* () {
     const coordinators = yield* BillingCoordinator
     const config = yield* SharedConfig
+
     return {
       // A real traffic path bootstraps the dormant DO before accepting production.
       fetch: handleIssue(
@@ -29,6 +30,7 @@ export default InvoiceApplication.make(
         (tenantId, input, reportCommit) =>
           Effect.gen(function* () {
             const invocation = yield* openInvocation(config)
+
             return yield* invocation.issue(tenantId, input, reportCommit)
           })
       )

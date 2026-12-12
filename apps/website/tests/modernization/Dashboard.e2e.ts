@@ -6,6 +6,7 @@ import { buildFixture } from "./FixtureServer.js"
 import { runQualification } from "./Runner.js"
 
 let fixtures: string
+
 beforeAll(async () => {
   const evidence = resolve(".toolchain")
   await mkdir(evidence, { recursive: true })
@@ -14,12 +15,14 @@ beforeAll(async () => {
   // before the independent browsers run, including the shared build receipts.
   const fixture = await buildFixture("apps/playground/tests/fixtures/FixtureEntry.ts")
   const live = await buildFixture("apps/website/tests/ui/BrowserEntry.ts")
+
   await Promise.all([
     writeFile(resolve(fixtures, "FixtureEntry.js"), fixture.script),
     writeFile(resolve(fixtures, "BrowserEntry.js"), live.script),
     writeFile(resolve(fixtures, "Jobs.css"), Buffer.concat([fixture.css, live.css]))
   ])
 })
+
 afterAll(async () => {
   if (fixtures !== undefined) {
     await rm(fixtures, { recursive: true, force: true })
@@ -32,6 +35,7 @@ for (const name of ["Browser", "Reconciliation", "Primitives"]) {
       ...process.env,
       DASHBOARD_FIXTURES_DIRECTORY: fixtures
     })
+
     assert.equal(result.exitCode, 0, result.stderr)
   })
 }

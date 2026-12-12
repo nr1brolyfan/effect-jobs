@@ -9,6 +9,7 @@ const unavailable = (reason: Extract<JobPayloadView, { _tag: "Unavailable" }>["r
   _tag: "Unavailable",
   reason
 })
+
 // Read only the encoded-side schema. In particular, never provide DocumentKeys
 // or invoke an application decryptor during a detail SELECT.
 export const payload = (
@@ -18,40 +19,50 @@ export const payload = (
 ): Effect.Effect<JobPayloadView> =>
   Effect.gen(function* () {
     const catalog = detail.job.catalog
+
     const definition = definitions.definitions.find(
       (entry) =>
         entry.name === catalog.name &&
         definitions.catalogFor(entry).queue === catalog.queue &&
         entry.version === catalog.version
     )
+
     if (!definition) {
       return unavailable("unsupported-catalog")
     }
+
     if (row.payload === null || row.payload === undefined) {
       return unavailable("not-stored")
     }
+
     const bytes = yield* Source.artifact(row)
     const wire = yield* Codec.decodeJobPayload(Schema.toEncoded(definition.payload), bytes)
+
     if (
       wire.sandbox.sandboxId !== detail.sandbox.sandboxId ||
       wire.sandbox.generation !== detail.sandbox.generation
     ) {
       return unavailable("invalid-artifact")
     }
+
     let encryption: Extract<JobPayloadView, { _tag: "Available" }>["encryption"] = "None"
+
     if ("document" in wire) {
       const document = wire.document as {
         ciphertext: readonly number[]
         fingerprint: string
       }
+
       if (document.ciphertext.length < 16 || !/^[a-f0-9]{64}$/u.test(document.fingerprint)) {
         return unavailable("invalid-artifact")
       }
+
       encryption =
         String(definition.name) === "playground.synthetic-document-export"
           ? "SyntheticDocumentV1"
           : "PrivateDocumentV1"
     }
+
     return {
       _tag: "Available" as const,
       formatVersion: 1 as const,
@@ -81,8 +92,10 @@ export const eligibility = (
       definitions.catalogFor(entry).queue === detail.job.catalog.queue &&
       entry.version === detail.job.catalog.version
   )
+
   const entry = (reason: JobRepairReason | null) => ({ enabled: reason === null, reason })
   const state = detail.job.state
+
   const common: JobRepairReason | null =
     state === "Active"
       ? "active-execution"
@@ -95,6 +108,7 @@ export const eligibility = (
             : problem && (problem.activeSuccessorJobId ?? problem.rootJobId) !== detail.job.jobId
               ? "resolution-conflict"
               : null
+
   const plain =
     common ??
     (payloadView._tag === "Unavailable"
@@ -102,6 +116,7 @@ export const eligibility = (
         ? "unsupported-catalog"
         : "invalid-artifact"
       : null)
+
   const correction =
     common ??
     (selected === definitions.SyntheticDocumentExport && payloadView._tag === "Unavailable"
@@ -117,6 +132,7 @@ export const eligibility = (
       : payloadView._tag === "Unavailable" && payloadView.reason === "unsupported-catalog"
         ? "unsupported-catalog"
         : null)
+
   return { redrive: entry(plain), correctedRedrive: entry(correction) }
 }
 

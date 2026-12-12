@@ -50,17 +50,23 @@ export const run = (queue: JobQueue) =>
   Effect.gen(function* () {
     const schedule = yield* WakeSchedule
     const alarm = yield* WakeAlarm
+
     const read = schedule.read.pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(WakeSnapshot, { onExcessProperty: "error" })),
       Effect.mapError(() => new WakeUnavailable())
     )
+
     const initial = yield* read
+
     if (initial.expiresInMillis === 0) {
       yield* alarm.clear
+
       return { _tag: "Expired" as const }
     }
+
     const started = yield* Clock.currentTimeMillis
     yield* alarm.set(started + Math.min(initial.expiresInMillis, limits.repairMillis))
+
     const result = yield* JobWorker.drain(queue, {
       maxJobs: limits.claimLimit,
       recoveryLimit: limits.recoveryLimit
@@ -68,11 +74,15 @@ export const run = (queue: JobQueue) =>
       Effect.timeout(limits.cycleMillis),
       Effect.mapError(() => new WakeUnavailable())
     )
+
     const current = yield* read
+
     if (current.expiresInMillis === 0) {
       yield* alarm.clear
+
       return { _tag: "Expired" as const }
     }
+
     const delay =
       result._tag === "Backoff"
         ? Math.min(current.expiresInMillis, limits.backoffMillis)
@@ -83,9 +93,11 @@ export const run = (queue: JobQueue) =>
             current.recoveryInMillis ?? limits.repairMillis,
             result._tag === "MoreWork" ? limits.backlogMillis : limits.repairMillis
           )
+
     const now = yield* Clock.currentTimeMillis
     // Cloudflare alarms are hints. A small floor avoids an immediate hot alarm loop.
     yield* alarm.set(now + Math.max(limits.backlogMillis, delay))
+
     return result
   }).pipe(
     Effect.timeout(limits.cycleMillis),

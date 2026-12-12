@@ -4,6 +4,7 @@ import * as Mount from "../../../playground/src/features/jobs/Mount.js"
 import * as FixtureClient from "../../../playground/tests/fixtures/FixtureClient.js"
 
 const root = document.getElementById("jobs")
+
 if (root !== null) {
   const mounted = Mount.mount(
     root,
@@ -11,5 +12,6 @@ if (root !== null) {
     { ...Fixtures.sandbox, expiresAt: Date.now() + 600_000 },
     { poll: false }
   )
+
   window.addEventListener("pagehide", () => void mounted.dispose(), { once: true })
 }

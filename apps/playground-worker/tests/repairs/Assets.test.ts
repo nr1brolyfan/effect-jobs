@@ -14,6 +14,7 @@ const policy = (route: string, value = "one") =>
 test("compact equivalent HTML headers without losing prefix overrides", () => {
   const same = new Set([policy("/docs/a*"), policy("/docs/a/index.html")])
   assert.deepEqual(compactHeaderPolicies(same), [policy("/docs/a*")])
+
   for (const rules of [
     [policy("/"), policy("/index.html")],
     [policy("/docs/a*"), policy("/docs/ab/index.html")],
@@ -23,10 +24,12 @@ test("compact equivalent HTML headers without losing prefix overrides", () => {
   ]) {
     assert.deepEqual(compactHeaderPolicies(new Set(rules)), rules)
   }
+
   assert.deepEqual(compactHeaderPolicies(new Set([policy("/docs*", "parent"), ...same])), [
     policy("/docs*", "parent"),
     policy("/docs/a*")
   ])
+
   const nested = [policy("/docs*"), policy("/docs/a*"), policy("/docs/a/index.html")]
   assert.deepEqual(compactHeaderPolicies(new Set(nested)), [nested[0]])
   const conflict = [policy("/docs*"), policy("/docs/a*", "different"), policy("/docs/a/b*")]
@@ -41,11 +44,14 @@ const fixture = async (directory: string, pages: number, scriptCount = pages) =>
     "apps/website/dist/site/index.html": "<!doctype html><script>root()</script>",
     "apps/website/dist/site/404.html": "<!doctype html><script>missing()</script>"
   }
+
   for (let index = 0; index < pages; index++) {
     const external = '<script src="/client.js"></script>'
+
     files[`apps/website/dist/site/docs/page-${index}/index.html`] =
       `<!doctype html>${external.repeat(1 + (index % 3))}<script>page${index % scriptCount}()</script><p>page ${index}</p>`
   }
+
   for (const [path, value] of Object.entries(files)) {
     const target = resolve(directory, path)
     await mkdir(resolve(target, ".."), { recursive: true })
@@ -55,6 +61,7 @@ const fixture = async (directory: string, pages: number, scriptCount = pages) =>
 
 test("genuinely nonredundant rules still fail the native 100-rule bound", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "asset-bound-"))
+
   try {
     await fixture(directory, 50)
     await assert.rejects(stage(directory, resolve(directory, "staged")), /native 100-rule header bound/)
@@ -65,21 +72,26 @@ test("genuinely nonredundant rules still fail the native 100-rule bound", async 
 
 test("classify only exact root platform controls, retaining arbitrary real assets", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "asset-controls-"))
+
   try {
     await fixture(directory, 1)
     const site = resolve(directory, "apps/website/dist/site")
     await mkdir(resolve(site, "nested"))
+
     for (const path of ["_headers", "_redirects", "_public", "nested/_headers", "status"]) {
       await writeFile(resolve(site, path), `source payload ${path}`)
     }
+
     const assets = resolve(directory, "staged")
     const manifest = await stage(directory, assets)
     assert(!manifest.some((entry) => ["/_headers", "/_redirects"].includes(entry.path)))
+
     for (const path of ["/_public", "/nested/_headers", "/status"]) {
       const entry = manifest.find((entry) => entry.path === path)!
       assert(entry, path)
       assert.equal(await readFile(resolve(assets, entry.file), "utf8"), `source payload ${path.slice(1)}`)
     }
+
     assert(!(await readFile(resolve(assets, "_headers"), "utf8")).includes("source payload"))
     assert((await readFile(resolve(assets, "_redirects"), "utf8")).includes(" 200"))
   } finally {
@@ -117,6 +129,7 @@ const nativeAssets = (directory: string) =>
 test("distinct HTML pages can share a target header rule without merging different CSPs", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "asset-header-buckets-"))
   let native: Miniflare | undefined
+
   try {
     await fixture(directory, 50, 2)
     const assets = resolve(directory, "staged")
@@ -129,11 +142,14 @@ test("distinct HTML pages can share a target header rule without merging differe
 
     native = nativeAssets(assets)
     const origin = String(await native.ready).replace(/\/$/, "")
+
     for (const entry of pages) {
       const index = Number(entry.path.split("-").at(-1))
+
       const hash = createHash("sha256")
         .update(`page${index % 2}()`)
         .digest("base64")
+
       for (const path of [entry.path, `/${entry.file.slice(0, -5)}`]) {
         const response = await native.dispatchFetch(origin + path)
         assert.equal(response.status, 200, path)
@@ -151,6 +167,7 @@ test("distinct HTML pages can share a target header rule without merging differe
 
 test("native matching keeps identical alias headers and conflicting prefix overrides equivalent", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "asset-equivalence-"))
+
   try {
     for (const conflict of [false, true]) {
       const rules = new Set([
@@ -160,7 +177,9 @@ test("native matching keeps identical alias headers and conflicting prefix overr
         policy("/docs/a/index.html"),
         policy("/_pages/one*")
       ])
+
       const observations = []
+
       for (const [name, selected] of [
         ["original", [...rules]],
         ["compact", compactHeaderPolicies(rules)]
@@ -169,16 +188,21 @@ test("native matching keeps identical alias headers and conflicting prefix overr
         await mkdir(resolve(assets, "_pages"), { recursive: true })
         await writeFile(resolve(assets, "_pages/one.html"), "<!doctype html>same bytes")
         await writeFile(resolve(assets, "_headers"), [...selected].sort().join("\n"))
+
         await writeFile(
           resolve(assets, "_redirects"),
           "/docs/a /_pages/one 200\n/docs/a/index.html /_pages/one 200\n"
         )
+
         const native = nativeAssets(assets)
+
         try {
           const origin = String(await native.ready).replace(/\/$/, "")
           const responses = []
+
           for (const path of ["/docs/a", "/docs/a/index.html", "/_pages/one"]) {
             const response = await native.dispatchFetch(origin + path)
+
             responses.push({
               path,
               status: response.status,
@@ -187,11 +211,13 @@ test("native matching keeps identical alias headers and conflicting prefix overr
               mime: response.headers.get("content-type")
             })
           }
+
           observations.push(responses)
         } finally {
           await native.dispose()
         }
       }
+
       assert.deepEqual(observations[1], observations[0])
     }
   } finally {
@@ -202,45 +228,56 @@ test("native matching keeps identical alias headers and conflicting prefix overr
 test("real staged public/canonical/alias/internal/dashboard bytes and full owned headers survive native parsing", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "asset-native-"))
   let native: Miniflare | undefined
+
   try {
     const manifest = await stage(process.cwd(), directory)
     assert(!manifest.some((entry) => ["/_headers", "/_redirects"].includes(entry.path)))
     const headers = await readFile(resolve(directory, "_headers"), "utf8")
     const redirects = await readFile(resolve(directory, "_redirects"), "utf8")
+
     assert(
       redirects
         .trim()
         .split("\n")
         .every((line) => /^\S+ \/_pages\/[a-f0-9]{64}\/[a-f0-9]{64} 200$/.test(line))
     )
+
     assert(!headers.includes("\n/*s\n"), "extensionless names must not replace JavaScript MIME")
     assert(headers.split("\n").filter((line) => line.startsWith("/")).length <= 100)
     assert(headers.split("\n").every((line) => line.length <= 2000))
     native = nativeAssets(directory)
     const origin = String(await native.ready).replace(/\/$/, "")
+
     for (const path of ["/_headers", "/_redirects"]) {
       assert.equal((await native.dispatchFetch(origin + path)).status, 404)
     }
+
     for (const entry of manifest) {
       const routes = [entry.path]
+
       if (entry.headers["content-type"]!.startsWith("text/html")) {
         routes.push("/" + entry.file.replace(/\.html$/, ""))
+
         if (entry.path !== "/" && !entry.path.endsWith(".html")) {
           routes.push(entry.path + "/")
         }
       }
+
       for (const route of routes) {
         const response = await native.dispatchFetch(origin + route, {
           redirect: "manual"
         })
+
         assert.equal(response.status, 200, route)
         const bytes = new Uint8Array(await response.arrayBuffer())
         assert.equal(createHash("sha256").update(bytes).digest("hex"), entry.sha256, route)
+
         for (const [name, value] of Object.entries(entry.headers)) {
           assert.equal(response.headers.get(name), value, `${route} ${name}`)
         }
       }
     }
+
     const dashboard = manifest.find((entry) => entry.path === "/jobs")!
     const docs = manifest.find((entry) => entry.path === "/docs")!
     assert.notEqual(dashboard.headers["content-security-policy"], docs.headers["content-security-policy"])

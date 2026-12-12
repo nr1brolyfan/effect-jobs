@@ -24,21 +24,26 @@ const setup = Effect.fnUntraced(function* (
 ) {
   const queue = yield* Queue.make("phase-timeout")
   const job = yield* Job.make({ name: "standalone", payload: Schema.String })
+
   const flow = yield* JobFlow.make({
     name: "flow-root",
     payload: Schema.String,
     children: { child: { job, queue } }
   })
+
   const readsPhase = yield* Deferred.make<void>()
   const entersHandler = yield* Deferred.make<void>()
   const runHandler = Deferred.succeed(entersHandler, undefined).pipe(Effect.andThen(handler))
+
   const installed = yield* JobFlow.handlers(flow, queue, {
     fanOut: () => Effect.die("unexpected fan-out"),
     collect: () => runHandler,
     children: { child: () => runHandler }
   })
+
   const installation = installedHandlers(installed)!
   const handlers = new Map(installation.handlers.map((entry) => [addressKey(entry.catalog), entry]))
+
   const test = harness(
     [
       {
@@ -50,15 +55,20 @@ const setup = Effect.fnUntraced(function* (
     ],
     responseBudget
   )
+
   const spans: Tracer.NativeSpan[] = []
+
   const tracer = Tracer.make({
     span(options) {
       const span = new Tracer.NativeSpan(options)
       spans.push(span)
+
       return span
     }
   })
+
   const unexpected = () => Effect.die("unexpected flow storage call")
+
   const flowPort: FlowRuntime<Effect.Error<typeof phase>> = {
     phase: (ownership) =>
       Effect.sync(() => {
@@ -70,12 +80,14 @@ const setup = Effect.fnUntraced(function* (
     finalizeResult: unexpected,
     reconcileResult: unexpected
   }
+
   const worker = yield* makeWithHandlers(
     test.store,
     { catalog: installation.handlers, operationResponseBudgetMillis: responseBudget },
     { immutable: true, find: (catalog) => handlers.get(addressKey(catalog)) },
     flowPort
   )
+
   const drain = drainWithOptions({
     queue,
     localConcurrency: 1,
@@ -86,6 +98,7 @@ const setup = Effect.fnUntraced(function* (
     Effect.provideService(Metric.MetricRegistry, new Map()),
     Effect.withTracer(tracer)
   )
+
   return { drain, spans, readsPhase, entersHandler, ...test }
 })
 
@@ -141,16 +154,19 @@ it.each([
       const test = yield* setup(scenario.phase)
       const fiber = yield* test.drain.pipe(Effect.forkChild)
       yield* Deferred.await(test.readsPhase)
+
       if (scenario.advanceClock) {
         yield* TestClock.adjust(responseBudget - 1)
         expect(fiber.pollUnsafe()).toBeUndefined()
         yield* TestClock.adjust(1)
       }
+
       expect(yield* Fiber.join(fiber)).toMatchObject({ _tag: "MoreWork", claimed: 1 })
       assertAbandoned(test)
       expect(yield* Deferred.isDone(test.entersHandler)).toBe(false)
       expect(test.spans.some((span) => span.name === "effect-jobs.execute")).toBe(false)
       const attempts = test.spans.filter((span) => span.name === "effect-jobs.attempt")
+
       expect(attempts.map((span) => Object.fromEntries(span.attributes))).toMatchObject([
         {
           "jobs.phase": "protocol",
@@ -176,9 +192,11 @@ it("reports timeout when the owning attempt deadline interrupts collect", async 
       yield* TestClock.adjust(1)
       yield* Fiber.join(fiber)
       assertAbandoned(test)
+
       expect(
         test.spans.find((span) => span.name === "effect-jobs.execute")?.attributes.get("jobs.outcome")
       ).toBe("interrupted")
+
       expect(
         test.spans.find((span) => span.name === "effect-jobs.attempt")?.attributes.get("jobs.outcome")
       ).toBe("timeout")
@@ -193,6 +211,7 @@ it("still executes and finalizes a standalone claim when the phase read returns 
       yield* test.drain
       expect(yield* Deferred.isDone(test.entersHandler)).toBe(true)
       expect(test.calls.finalizations).toHaveLength(1)
+
       expect(test.rows[0]?.snapshot).toMatchObject({
         state: "Completed",
         finalizedAttempts: 1

@@ -99,10 +99,12 @@ const ClientLayer = PgClient.layerConfig({
     idle_in_transaction_session_timeout: "5000"
   })
 })
+
 const program = Effect.gen(function* () {
   const mode = yield* Config.Literals(["confirmation", "drain", "poll"], "WORKER_MODE").pipe(
     Config.withDefault("drain")
   )
+
   return yield* Match.value(mode).pipe(
     Match.when("poll", () => pollOrders),
     Match.when("confirmation", () => drainConfirmations),

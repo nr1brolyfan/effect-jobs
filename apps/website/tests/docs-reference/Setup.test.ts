@@ -18,6 +18,7 @@ it("shares one initialized report graph across handler installation and repeated
   let handled = 0
   let handoffs = 0
   const catalogs: unknown[] = []
+
   const DefinitionsLayer = Layer.effect(
     ReportDefinitions,
     reportDefinitions.pipe(
@@ -28,6 +29,7 @@ it("shares one initialized report graph across handler installation and repeated
       )
     )
   )
+
   const graph = ReportHandlerLayer.pipe(
     Layer.provide(
       Layer.succeed(
@@ -54,7 +56,9 @@ it("shares one initialized report graph across handler installation and repeated
     ),
     Layer.provideMerge(DefinitionsLayer)
   )
+
   const payload = { reportId: "shared-report", rows: [{ product: "widget", units: 1 }] }
+
   await Effect.runPromise(
     Effect.gen(function* () {
       const definitions = yield* ReportDefinitions
@@ -62,6 +66,7 @@ it("shares one initialized report graph across handler installation and repeated
       const handler = handlers.report
       expect(handler).toBeDefined()
       const encoded = yield* Codec.encodeJobPayload(definitions.GenerateReport.payload, payload)
+
       yield* handler!(encoded, {
         jobId: Schema.decodeSync(JobId)("report-job"),
         catalog: {
@@ -76,19 +81,23 @@ it("shares one initialized report graph across handler installation and repeated
         },
         nextFinalizationNumber: 1
       })
+
       yield* enqueueReport("request", payload)
       yield* enqueueReport("request", payload)
       expect(catalogs).toHaveLength(2)
+
       expect(catalogs[0]).toEqual({
         queue: "reports",
         name: definitions.GenerateReport.name,
         version: definitions.GenerateReport.version
       })
+
       expect(catalogs[1]).toEqual({
         queue: "reports",
         name: definitions.GenerateReport.name,
         version: definitions.GenerateReport.version
       })
+
       expect(definitions.RequestReport.slots.generate.job).toEqual(definitions.GenerateReport)
       expect(definitions.GeneratedReport.slots.deliver.job).toEqual(definitions.DeliverReport)
     }).pipe(
@@ -100,6 +109,7 @@ it("shares one initialized report graph across handler installation and repeated
             prepared.pipe(
               Effect.map((job) => {
                 catalogs.push(job.catalog)
+
                 return EnqueueResult.Inserted({
                   jobId: Schema.decodeSync(JobId)("report-job")
                 })
@@ -110,6 +120,7 @@ it("shares one initialized report graph across handler installation and repeated
       )
     )
   )
+
   expect(constructions).toBe(1)
   expect(handled).toBe(1)
   expect(handoffs).toBe(1)

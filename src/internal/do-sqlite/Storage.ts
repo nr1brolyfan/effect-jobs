@@ -79,6 +79,7 @@ export const storageTime = (sql: SqlStorage) =>
     const { now } = yield* attemptSql(() =>
       sql.exec<{ now: SqlValue }>("SELECT CAST(round(unixepoch('subsec') * 1000) AS INTEGER) AS now").one()
     )
+
     return Schema.is(EpochMillis)(now)
       ? now
       : yield* Result.fail(new JobStoreProtocolError({ reason: "invalid-artifact" }))
@@ -88,14 +89,17 @@ export const storageTime = (sql: SqlStorage) =>
 // against its own SQLite time and the worker's current response budget.
 export const incompatiblePolicy = (policy: JobPolicy, now: number, operationResponseBudgetMillis: number) => {
   const reserveMillis = policy.leaseDurationMillis - policy.attemptTimeoutMillis
+
   if (reserveMillis < operationResponseBudgetMillis) {
     return new JobPolicyIncompatible({
       reserveMillis,
       requiredMillis: operationResponseBudgetMillis
     })
   }
+
   if (policy.leaseDurationMillis > maximumMillis - now) {
     return new JobPolicyIncompatible()
   }
+
   return undefined
 }

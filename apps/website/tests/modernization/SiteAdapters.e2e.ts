@@ -14,17 +14,20 @@ for (const entry of [
 ]) {
   test(`${entry}: canonical built documentation, routes, browser and no-JS controls`, async () => {
     const assets = guideAssets()
+
     const server = await serve(async (request, response) => {
       const asset = assets(new Request(new URL(request.url ?? "/", "http://localhost")))
       const body = Buffer.from(await asset.arrayBuffer())
       response.writeHead(asset.status, Object.fromEntries(asset.headers))
       response.end(body)
     })
+
     try {
       const result = await runQualification(entry.replaceAll("/", "-"), `apps/website/tests/${entry}.ts`, {
         ...process.env,
         DOCS_CORRECTIONS_URL: server.origin
       })
+
       assert.equal(result.exitCode, 0, result.stderr)
     } finally {
       await server.close()

@@ -22,6 +22,7 @@ const scratch = join(root, ".toolchain/docs-reference")
 mkdirSync(scratch, { recursive: true })
 const work = mkdtempSync(join(scratch, "run-"))
 const results: Array<{ name: string; status: number | null; error?: string }> = []
+
 const run = (name: string, command: string, args: string[], cwd = root, env: NodeJS.ProcessEnv = {}) => {
   const result = spawnSync(command, args, {
     cwd,
@@ -30,28 +31,36 @@ const run = (name: string, command: string, args: string[], cwd = root, env: Nod
     timeout: 120_000,
     maxBuffer: 8 * 1024 * 1024
   })
+
   results.push({
     name,
     status: result.status,
     ...(result.error ? { error: result.error.message } : {})
   })
+
   writeFileSync(join(work, `${name}.log`), (result.stdout ?? "") + (result.stderr ?? ""))
+
   if (result.error) {
     throw new Error(`${name} could not complete; see ${join(work, `${name}.log`)}`, {
       cause: result.error
     })
   }
+
   assert.equal(result.status, 0, `${name} failed; see ${join(work, `${name}.log`)}`)
   console.log(`${name} PASS`)
+
   return result.stdout.trim()
 }
+
 const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
+
 const sourceHashes = Object.fromEntries(
   readdirSync(sources)
     .filter((file) => file.endsWith(".ts"))
     .sort()
     .map((file) => [file, hash(readFileSync(join(sources, file)))])
 )
+
 assert.deepEqual(Object.keys(sourceHashes), [
   "BillingWorker.ts",
   "CampaignDelivery.ts",
@@ -66,6 +75,7 @@ assert.deepEqual(Object.keys(sourceHashes), [
   "ReportWorkflow.ts",
   "RunReports.ts"
 ])
+
 const receipt: {
   sourceHashes: Record<string, string>
   results: typeof results
@@ -89,29 +99,35 @@ const receipt: {
   limitations:
     "Local synthetic reports; no provider or cloud delivery. Real-PG tests prove the listed cases, not crash/network-loss durability. Core strict declarations use skipLibCheck:false; native PG uses approved dependency skipLibCheck:true. No Drizzle declaration-C PASS is claimed."
 }
+
 let container: string | undefined
 const failures: unknown[] = []
+
 try {
   assert.equal(process.version, "v24.15.0")
   assert.equal(run("bun-version", "bun", ["--version"]), "1.4.2")
   run("reference", "node", ["apps/website/tests/docs-reference/Reference.ts", "--check"])
   run("snippets", "bun", ["run", "check:docs:snippets"])
   const suppliedArchive = process.env.EFFECT_JOBS_ARCHIVE
+
   if (!suppliedArchive) {
     run("build", "bun", ["run", "build"])
     run("pack", "npm", ["pack", "--ignore-scripts", "--pack-destination", work])
   }
+
   const archive = suppliedArchive
     ? resolve(suppliedArchive)
     : join(
         work,
         readdirSync(work).find((file) => file.endsWith(".tgz"))!
       )
+
   assert(statSync(archive).isFile(), "Qualification requires a package archive file")
   receipt.archiveSha256 = hash(readFileSync(archive))
   const consumer = join(work, "consumer")
   process.once("exit", () => rmSync(join(consumer, "node_modules"), { recursive: true, force: true }))
   mkdirSync(consumer)
+
   writeFileSync(
     join(consumer, "package.json"),
     JSON.stringify(
@@ -133,12 +149,16 @@ try {
       2
     )
   )
+
   run("install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], consumer)
   run("peers", "npm", ["ls", "--all"], consumer)
+
   for (const name of Object.keys(sourceHashes)) {
     copyFileSync(join(sources, name), join(consumer, name))
   }
+
   copyFileSync(join(import.meta.dirname, "Negative.ts.txt"), join(consumer, "Negative.ts"))
+
   const options = {
     target: "ES2022",
     module: "NodeNext",
@@ -151,10 +171,12 @@ try {
     outDir: "compiled",
     types: ["node"]
   }
+
   writeFileSync(
     join(consumer, "tsconfig.json"),
     JSON.stringify({ compilerOptions: options, include: ["*.ts"] })
   )
+
   const sourceOptions = {
     ...options,
     rootDir: root,
@@ -170,10 +192,12 @@ try {
       )
     }
   }
+
   writeFileSync(
     join(consumer, "tsconfig.source.json"),
     JSON.stringify({ compilerOptions: sourceOptions, include: ["*.ts"] })
   )
+
   writeFileSync(
     join(consumer, "tsconfig.core.json"),
     JSON.stringify({
@@ -181,9 +205,11 @@ try {
       include: ["ReportWorkflow.ts", "NodeReportFiles.ts", "Migrations.ts", "Negative.ts"]
     })
   )
+
   run("source-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.source.json"], consumer)
   run("packed-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
   run("core-strict", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.core.json"], consumer)
+
   // Fixtures resolve canonical source during repository lint. Relocate only their
   // example imports to the exact JavaScript emitted by the strict packed compile.
   for (const file of [
@@ -195,10 +221,12 @@ try {
     const fixture = readFileSync(join(import.meta.dirname, file), "utf8")
     writeFileSync(join(consumer, file), fixture.replaceAll('"../../examples/docs/', '"./compiled/'))
   }
+
   for (const runtime of ["node", "bun"]) {
     run(`runtime-${runtime}`, runtime, ["Runtime.ts"], consumer)
     run(`drizzle-runtime-${runtime}`, runtime, ["DrizzlePrototypeRuntime.ts"], consumer)
   }
+
   // This gate owns only this exact container; never touches existing databases.
   const startDatabase = () => {
     container = run("pg-start", "docker", [
@@ -217,10 +245,12 @@ try {
       "127.0.0.1::5432",
       "postgres:17"
     ])
+
     assert.match(container, /^[a-f0-9]{64}$/)
     receipt.postgresImage = run("pg-image", "docker", ["inspect", "--format", "{{.Image}}", container])
     const port = run("pg-port", "docker", ["port", container, "5432/tcp"]).split(":").at(-1)!
     let ready = false
+
     for (let attempt = 0; attempt < 100; attempt++) {
       if (
         spawnSync("docker", ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], {
@@ -231,24 +261,32 @@ try {
         ready = true
         break
       }
+
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
     }
+
     assert(ready, "Disposable PG must become ready")
+
     return port
   }
+
   let port = startDatabase()
+
   for (const runtime of ["node", "bun"]) {
     if (runtime === "bun") {
       run("pg-node-stop", "docker", ["stop", container!])
       container = undefined
       port = startDatabase()
     }
+
     run(`postgresql-${runtime}`, runtime, ["PostgreSqlRuntime.ts"], consumer, {
       DOCS_TEST_PG_PORT: port
     })
+
     run(`pg-report-stop-${runtime}`, "docker", ["stop", container!])
     container = undefined
     port = startDatabase()
+
     run(`prototype-postgresql-${runtime}`, runtime, ["DrizzlePrototypePostgreSql.ts"], consumer, {
       DOCS_TEST_PG_PORT: port
     })
@@ -256,6 +294,7 @@ try {
 } catch (error) {
   failures.push(error)
 }
+
 if (container) {
   try {
     run("pg-stop", "docker", ["stop", container])
@@ -263,21 +302,26 @@ if (container) {
     failures.push(error)
   }
 }
+
 try {
   receipt.sourceUnchanged = Object.entries(sourceHashes).every(
     ([file, sha]) => hash(readFileSync(join(sources, file))) === sha
   )
+
   assert(receipt.sourceUnchanged, "Canonical examples changed during qualification")
 } catch (error) {
   failures.push(error)
 }
+
 receipt.status = receipt.sourceUnchanged === false ? "STALE" : failures.length === 0 ? "PASS" : "FAIL"
+
 try {
   writeFileSync(join(work, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
   console.log(`Evidence: ${work}`)
 } catch (error) {
   failures.push(error)
 }
+
 if (failures.length > 0) {
   throw new AggregateError(failures, `Docs qualification failed; evidence: ${work}`)
 }

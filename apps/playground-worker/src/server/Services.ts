@@ -18,6 +18,7 @@ export const layerNoDeps = Layer.effect(
     const scenarios = yield* Scenarios
     const repairs = yield* Repairs
     const operators = yield* Operators
+
     return Application.of({ ...authority, ...read, ...scenarios, ...operators, repairs })
   })
 )

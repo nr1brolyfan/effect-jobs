@@ -39,14 +39,17 @@ it.each([
       completedRetention: { _tag: "Duration", millis: 12345 },
       deadRetention: { _tag: "Forever" }
     }
+
     const decoded = Schema.decodeUnknownSync(Policy.PersistedJobPolicy, strict)(retained)
     expect(decoded.maxFinalizedAttempts).toBe(7)
     expect(decoded).not.toHaveProperty("maxAttempts")
     expect(Schema.encodeSync(Policy.PersistedJobPolicy, strict)(decoded)).toEqual(retained)
     expect(Result.isFailure(Schema.decodeUnknownResult(Policy.JobPolicy, strict)(retained))).toBe(true)
+
     expect(Result.isFailure(Schema.decodeUnknownResult(Policy.PersistedJobPolicy, strict)(decoded))).toBe(
       true
     )
+
     const { deadRetention: _retention, ...incomplete } = retained
     expect(Result.isFailure(Schema.decodeUnknownResult(Policy.PersistedJobPolicy)(incomplete))).toBe(true)
   }
@@ -58,6 +61,7 @@ it("maps physical counters and retained policy once for snapshots and claimed me
       retry: Retry.fixed(Duration.seconds(5)).pipe(Retry.maxFinalizedAttempts(7))
     })
   )
+
   const row = {
     id: pending().jobId,
     policy: Schema.encodeSync(Policy.PersistedJobPolicy)(policy),
@@ -83,6 +87,7 @@ it("maps physical counters and retained policy once for snapshots and claimed me
     payload: new Uint8Array([1]),
     projection: new Uint8Array([1])
   }
+
   const stored = Result.getOrThrow(snapshot(row))
   expect(stored.finalizedAttempts).toBe(2)
   expect(stored).not.toHaveProperty("attemptsMade")
@@ -98,9 +103,11 @@ it("does not consume a finalization on claim or expired-lease recovery", () => {
   expect(recovered.finalizedAttempts).toBe(0)
   expect(recovered.stalledCount).toBe(1)
   expect(Lifecycle.nextFinalizationNumber(recovered)).toBe(1)
+
   const finalized = Result.getOrThrow(
     Lifecycle.finalize(active(), ownership(), Lifecycle.JobFinalizations.Retry({ code }), now + 1)
   )
+
   expect(finalized.finalizedAttempts).toBe(1)
   expect(Lifecycle.nextFinalizationNumber(finalized)).toBe(2)
 })

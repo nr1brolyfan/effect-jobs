@@ -12,6 +12,7 @@ const receipt = {
   version: 1,
   payload: Schema.Struct({ invoiceId: Schema.String })
 }
+
 const metadata: HandlerContext = {
   jobId: Schema.decodeSync(JobId)("group-test"),
   catalog: { queue: "billing", name: receipt.name, version: 1 },
@@ -22,6 +23,7 @@ const metadata: HandlerContext = {
 describe("contract-first groups", () => {
   it("allocates distinct keys across module copies without global-scope crypto", async () => {
     vi.stubGlobal("crypto", undefined)
+
     try {
       const first = Effect.runSync(Group.make("portable", { receipt }))
       vi.resetModules()
@@ -45,6 +47,7 @@ describe("contract-first groups", () => {
         failure: { _tag: "InvalidJobGroup", reason }
       })
     }
+
     expect(
       Effect.runSync(Group.make("versions", { v1: receipt, v2: { ...receipt, version: 2 } })).definitions.v2
         .version
@@ -88,6 +91,7 @@ describe("contract-first groups", () => {
     class Mailer extends Context.Service<Mailer, { readonly prefix: string }>()("tests/JobGroup/Mailer") {}
     const group = Effect.runSync(Group.make("billing", { receipt }))
     const received: string[] = []
+
     const handlers = Group.handlers(group, (_handlers) =>
       _handlers.handle(
         "receipt",
@@ -97,20 +101,25 @@ describe("contract-first groups", () => {
         })
       )
     ).pipe(Layer.provide(Layer.succeed(Mailer, { prefix: "invoice:" })))
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const installed = yield* group.handlers
+
         const encoded = yield* Codec.encodeJobPayload(receipt.payload, {
           invoiceId: "one"
         })
+
         yield* installed
           .receipt(encoded, metadata)
           .pipe(Effect.provideService(Mailer, { prefix: "invocation:" }))
+
         yield* installed
           .receipt({ ...encoded, payloadBytes: new Uint8Array([0]) }, metadata)
           .pipe(Effect.flip)
       }).pipe(Effect.provide(handlers))
     )
+
     expect(received).toEqual(["invoice:one"])
   })
 
@@ -120,26 +129,33 @@ describe("contract-first groups", () => {
     const defect = "synthetic private canary"
     const cause = Cause.combine(Cause.fail(failure), Cause.die(defect))
     let span: Tracer.Span | undefined
+
     const handlers = Group.handlers(group, (h) =>
       h.handle("receipt", () =>
         Effect.gen(function* () {
           span = yield* Effect.currentSpan.pipe(Effect.orDie)
+
           return yield* Effect.failCause(cause)
         })
       )
     ).pipe(Layer.withSpan("installation"))
+
     const exit = await Effect.runPromise(
       Effect.gen(function* () {
         const installed = yield* group.handlers
+
         const encoded = yield* Codec.encodeJobPayload(receipt.payload, {
           invoiceId: "one"
         })
+
         return yield* installed.receipt(encoded, metadata).pipe(Effect.exit)
       }).pipe(Effect.provide(handlers))
     )
+
     if (!Exit.isFailure(exit)) {
       throw new Error("expected invocation failure")
     }
+
     const [fail, die] = exit.cause.reasons
     expect(exit.cause.reasons).toHaveLength(2)
     expect(fail && Cause.isFailReason(fail) && fail.error).toBe(failure)
@@ -154,6 +170,7 @@ describe("contract-first groups", () => {
     const second = Effect.runSync(Group.make("billing", { receipt }))
     expect(first.handlers.key).not.toBe(second.handlers.key)
     const calls: string[] = []
+
     const layers = Layer.mergeAll(
       Group.handlers(first, (_handlers) =>
         _handlers.handle("receipt", () =>
@@ -170,17 +187,21 @@ describe("contract-first groups", () => {
         )
       )
     )
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const a = yield* first.handlers
         const b = yield* second.handlers
+
         const encoded = yield* Codec.encodeJobPayload(receipt.payload, {
           invoiceId: "one"
         })
+
         yield* a.receipt(encoded, metadata)
         yield* b.receipt(encoded, metadata)
       }).pipe(Effect.provide(layers))
     )
+
     expect(calls).toEqual(["first", "second"])
   })
 
@@ -190,6 +211,7 @@ describe("contract-first groups", () => {
         record: { ...receipt, payload: Schema.Record(Schema.String, Schema.String) }
       })
     )
+
     const result = await Effect.runPromise(
       Effect.void.pipe(
         Effect.provide(
@@ -198,6 +220,7 @@ describe("contract-first groups", () => {
         Effect.result
       )
     )
+
     expect(result).toMatchObject({
       _tag: "Failure",
       failure: { reason: "unsupported-schema", alias: "record" }
@@ -207,6 +230,7 @@ describe("contract-first groups", () => {
   it("retains builder errors and closes resources on failed acquisition", async () => {
     const group = Effect.runSync(Group.make("builder", { receipt }))
     let released = false
+
     const handlers = Group.handlers(group, (_handlers) =>
       Effect.gen(function* () {
         yield* Effect.acquireRelease(Effect.void, () =>
@@ -214,9 +238,11 @@ describe("contract-first groups", () => {
             released = true
           })
         )
+
         return yield* Effect.fail("builder-failed" as const)
       })
     )
+
     const result = await Effect.runPromise(Effect.void.pipe(Effect.provide(handlers), Effect.result))
     expect(result).toMatchObject({ _tag: "Failure", failure: "builder-failed" })
     expect(released).toBe(true)
@@ -226,11 +252,13 @@ describe("contract-first groups", () => {
     const group = Effect.runSync(Group.make("scope", { receipt }))
     let finalized = 0
     const scopes: Scope.Scope[] = []
+
     const handlers = Group.handlers(group, (_handlers) =>
       _handlers.handle(
         "receipt",
         Effect.fnUntraced(function* () {
           scopes.push(yield* Scope.Scope)
+
           yield* Effect.addFinalizer(() =>
             Effect.sync(() => {
               finalized++
@@ -239,18 +267,22 @@ describe("contract-first groups", () => {
         })
       )
     )
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const installed = yield* group.handlers
+
         const encoded = yield* Codec.encodeJobPayload(receipt.payload, {
           invoiceId: "one"
         })
+
         yield* installed.receipt(encoded, metadata)
         expect(finalized).toBe(1)
         yield* installed.receipt(encoded, metadata)
         expect(finalized).toBe(2)
       }).pipe(Effect.provide(handlers))
     )
+
     expect(scopes[0]).not.toBe(scopes[1])
   })
 })

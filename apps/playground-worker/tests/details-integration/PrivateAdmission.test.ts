@@ -36,6 +36,7 @@ describe("trusted private admission", () => {
             },
             body: '{"trusted":true}'
           })
+
           const response = await Effect.runPromise(
             Http.handle(request, "http://127.0.0.1:9123", () => true, true).pipe(
               Effect.provideService(LocalPrivate, enabled === true),
@@ -48,6 +49,7 @@ describe("trusted private admission", () => {
               )
             )
           )
+
           expect(response.status).toBe(404)
           expect(await response.json()).toEqual({ code: "not-found" })
         }

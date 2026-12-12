@@ -11,6 +11,7 @@ const configuration = JSON.parse(readFileSync(process.argv[2], "utf8"))
 const connection = configuration.connection
 const hold = process.argv[3] === "hold"
 const send = (message) => process.send?.(message)
+
 const provider = new pg.Pool({
   ...connection,
   user: "crash_runtime",
@@ -19,19 +20,25 @@ const provider = new pg.Pool({
   statement_timeout: 2000,
   query_timeout: 3000
 })
+
 let resume
+
 const resumed = new Promise((resolve) => {
   resume = resolve
 })
+
 process.on("message", (message) => {
   if (message === "resume") {
     resume()
   }
 })
+
 let composition
+
 try {
   composition = await makeJobs(connection)
   const { jobs, runtime } = composition
+
   const store = {
     ...jobs.store,
     claim: (request) =>
@@ -49,6 +56,7 @@ try {
         )
       )
   }
+
   const handler = Group.handlers(group, (handlers) =>
     handlers.handle("delivery", (input) =>
       Effect.gen(function* () {
@@ -61,13 +69,16 @@ try {
             [input.payload.consequenceId]
           )
         )
+
         yield* Effect.sync(() => send({ type: "effect-committed" }))
+
         if (hold) {
           yield* Effect.promise(() => resumed)
         }
       })
     )
   )
+
   const result = await runtime.runPromise(
     Worker.drain(queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
       Effect.provide(
@@ -79,6 +90,7 @@ try {
       )
     )
   )
+
   send({ type: "drained", result })
 } catch {
   send({ type: "failed" })

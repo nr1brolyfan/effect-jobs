@@ -24,6 +24,7 @@ const tracing = Effect.gen(function* () {
         if (!isOwned()) {
           return span.end(time, exit)
         }
+
         span.attribute("playground.native.outcome", Exit.isSuccess(exit) ? "success" : "unknown")
         span.end(time, Exit.void)
       },
@@ -35,13 +36,16 @@ const tracing = Effect.gen(function* () {
       event: span.event.bind(span),
       addLinks: span.addLinks.bind(span)
     }
+
     // The host can return a frozen span or implement its fields as getters.
     const wrapped = new Proxy(Object.create(span) as Tracer.Span, {
       get(_target, key) {
         return Object.hasOwn(methods, key) ? Reflect.get(methods, key) : Reflect.get(span, key, span)
       }
     })
+
     underlying.set(wrapped, span)
+
     return wrapped
   }
 
@@ -49,10 +53,13 @@ const tracing = Effect.gen(function* () {
     context: host.context,
     span(options) {
       const span = start(options)
+
       if (transaction === undefined && options.kind === "internal" && options.name === "sql.transaction") {
         transaction = protect(span, () => true)
+
         return transaction
       }
+
       // The pinned owner uses direct client children for native controls.
       if (
         options.kind === "client" &&
@@ -61,17 +68,22 @@ const tracing = Effect.gen(function* () {
       ) {
         return protect(span, () => true)
       }
+
       return span
     }
   })
+
   const callback = Tracer.make({
     context: host.context,
     span(options) {
       const span = start(options)
+
       if (options.kind !== "client") {
         return span
       }
+
       const candidate = protect(span, () => statements.has(candidate))
+
       return candidate
     }
   })
@@ -82,10 +94,12 @@ const tracing = Effect.gen(function* () {
         // This hook identifies the actual SQL span before compilation.
         // Caller spans can use the same name and kind as the driver.
         statements.add(span)
+
         return transform === undefined ? Effect.succeed(statement) : transform(statement, sql, fiber, span)
       }),
       Effect.withTracer(callback)
     )
+
   return { owner, statementsOnly }
 })
 
@@ -102,6 +116,7 @@ export const withTransaction = <A, E, R>(
 ) =>
   Effect.suspend(() => {
     let bodyCause: Cause.Cause<E> | undefined
+
     const guarded = body.pipe(
       Effect.tapCause((cause) =>
         Effect.sync(() => {
@@ -109,6 +124,7 @@ export const withTransaction = <A, E, R>(
         })
       )
     )
+
     return tracing
       .pipe(
         Effect.flatMap((trace) =>
@@ -118,11 +134,13 @@ export const withTransaction = <A, E, R>(
       .pipe(
         Effect.catchCause((cause) => {
           const original = bodyCause
+
           if (
             original === undefined ||
             original.reasons.length > cause.reasons.length ||
             !original.reasons.every((reason, index) => {
               const current = cause.reasons[index]
+
               return (
                 current === reason ||
                 (Cause.isFailReason(reason) &&
@@ -134,6 +152,7 @@ export const withTransaction = <A, E, R>(
           ) {
             return Effect.failCause(cause)
           }
+
           return Effect.failCause(
             Cause.fromReasons([...original.reasons, ...cause.reasons.slice(original.reasons.length)])
           )

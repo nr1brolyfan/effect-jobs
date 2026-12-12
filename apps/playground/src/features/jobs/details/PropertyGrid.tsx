@@ -52,10 +52,12 @@ export function formatDuration(millis: number): string {
     [60_000, "min"],
     [1_000, "s"]
   ] as const
+
   for (const [scale, unit] of units) {
     if (millis >= scale && millis % scale === 0) {
       return `${millis / scale} ${unit}`
     }
   }
+
   return millis >= 1_000 ? `${millis / 1_000} s` : `${millis} ms`
 }

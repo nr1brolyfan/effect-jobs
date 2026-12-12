@@ -13,6 +13,7 @@ const encrypted = await Effect.runPromise(
     note: "payload-browser-secret-synthetic"
   })
 )
+
 const original = {
   sandbox: { sandboxId: "fixture-sandbox", generation: 1 },
   job: { jobId: "fixture-job" },
@@ -31,6 +32,7 @@ const Harness = () => {
   const [detail, setDetail] = useState(original)
   const [identity, setIdentity] = useState("demo:1:fixture-job")
   const [shown, setShown] = useState(true)
+
   return (
     <>
       <h1>Isolated payload qualification</h1>
@@ -179,6 +181,7 @@ const Harness = () => {
     </>
   )
 }
+
 createRoot(document.getElementById("fixture")!).render(
   <StrictMode>
     <Harness />

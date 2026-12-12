@@ -6,12 +6,15 @@ import { defineConfig } from "vite"
 export default defineConfig((environment) => {
   const fixture = environment.mode === "fixtures"
   const browser = environment.mode === "browser-test"
+
   const entry = browser
     ? "../website/tests/ui/BrowserEntry.ts"
     : fixture
       ? "tests/fixtures/FixtureEntry.ts"
       : "src/Client.ts"
+
   const name = browser ? "BrowserEntry" : fixture ? "FixtureEntry" : "Client"
+
   return {
     plugins: [
       stylex.vite({
@@ -24,12 +27,14 @@ export default defineConfig((environment) => {
         name: "playground-browser-boundary",
         generateBundle() {
           const repository = resolve(import.meta.dirname, "../..")
+
           const modules = Array.from(this.getModuleIds())
             .filter(
               (path) => path.startsWith(repository + "/apps/") || path.startsWith(repository + "/packages/")
             )
             .map((path) => relative(repository, path))
             .sort()
+
           for (const path of modules) {
             if (
               path.startsWith("apps/playground-worker/") ||
@@ -38,6 +43,7 @@ export default defineConfig((environment) => {
               this.error(`Forbidden browser dependency: ${path}`)
             }
           }
+
           this.emitFile({
             type: "asset",
             fileName: `${name}.modules.json`,

@@ -14,6 +14,7 @@ assert.equal(manifest.version, "2.0.0-beta.81")
 const callback = await import(pathToFileURL(join(directory, "lib/Callback.js")).href)
 assert.equal(typeof callback.makeCallback, "function")
 const files = ["src/Callback.ts", "src/Cloudflare/Workers/DurableObject.ts"]
+
 const snapshots = Object.fromEntries(
   files.map((file) => [
     file,
@@ -22,6 +23,7 @@ const snapshots = Object.fromEntries(
       .digest("hex")
   ])
 )
+
 console.log(
   JSON.stringify(
     {

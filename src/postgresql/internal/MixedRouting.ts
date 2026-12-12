@@ -10,6 +10,7 @@ import { matchesChildIdentity, type FlowRelations } from "./FlowSchema.js"
 import { Integer } from "./Rows.js"
 
 export type MixedRoute = typeof MixedRoute.Type
+
 const MixedRoute = Schema.Union([
   Schema.TaggedStruct("Standalone", { catalog: JobAddress }),
   Schema.TaggedStruct("Root", { catalog: JobAddress }),
@@ -19,6 +20,7 @@ const MixedRoute = Schema.Union([
     alias: ChildName
   })
 ])
+
 const decodeRoute = Schema.decodeUnknownResult(MixedRoute, { onExcessProperty: "error" })
 const RouteId: unique symbol = Symbol("effect-jobs/prototype/mixed-route")
 
@@ -27,17 +29,21 @@ const address = (catalog: JobAddress) => ({
   name: catalog.name,
   version: catalog.version
 })
+
 export const routeIdentity = (route: MixedRoute): MixedRoute => {
   const catalog = address(route.catalog)
+
   return route._tag === "Child"
     ? { _tag: "Child", catalog, parent: address(route.parent), alias: route.alias }
     : { _tag: route._tag, catalog }
 }
+
 export const routeKey = (route: MixedRoute) => JSON.stringify(routeIdentity(route))
 
 export const mixedClaimAttempts = 8
 const Expired = Schema.Struct({ id: JobId, mixed_route_key: MixedRoute })
 export type MixedClaimCandidate = typeof MixedClaimCandidate.Type
+
 const MixedClaimCandidate = Schema.Struct({
   ...Expired.fields,
   // Keep the exact int8 values for the fixed-row fence. Validate the lifecycle
@@ -45,6 +51,7 @@ const MixedClaimCandidate = Schema.Struct({
   available_at: Schema.BigIntFromString,
   lifecycle_version: Schema.BigIntFromString
 })
+
 const CandidateObservation = Schema.Struct({
   ...MixedClaimCandidate.fields,
   locked_at: Integer.pipe(Schema.decodeTo(EpochMillis), Schema.NullOr)
@@ -56,17 +63,22 @@ const CandidateObservation = Schema.Struct({
     lifecycle_version: "candidate_version"
   })
 )
+
 const decodeObservation = Schema.decodeUnknownEffect(CandidateObservation)
+
 const decodeRows = <S extends Schema.Top>(row: S) => {
   const decode = Schema.decodeUnknownEffect(Schema.Array(row), {
     onExcessProperty: "error"
   })
+
   return (rows: unknown) =>
     decode(rows).pipe(Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-artifact" })))
 }
+
 const decodeExpired = decodeRows(
   Schema.Union([Expired, Schema.Struct({ id: Schema.Null, mixed_route_key: Schema.Null })])
 )
+
 const repairSignals = Metric.counter("effect_jobs_mixed_expiry_repair_total", {
   incremental: true
 })
@@ -75,7 +87,9 @@ export const claimedRoute = (claim: ClaimedJob) => {
   if (!(RouteId in claim)) {
     return undefined
   }
+
   const route = decodeRoute(claim[RouteId])
+
   return Result.isSuccess(route) ? route.success : undefined
 }
 
@@ -86,16 +100,20 @@ export const makeMixedRouting = (
   const catalog = `jsonb_build_object('queue',j.queue,'name',j.kind,'version',j.version)`
   const installed = new Map<string, Map<string, MixedRoute>>()
   const decodeInstalled = Schema.decodeSync(MixedRoute, { onExcessProperty: "error" })
+
   for (const raw of routes) {
     const route = decodeInstalled(raw)
     const byKey = installed.get(route.catalog.queue) ?? new Map<string, MixedRoute>()
     const key = routeKey(route)
+
     if (byKey.size >= 128 || byKey.has(key)) {
       throw new JobStoreProtocolError({ reason: "invalid-input" })
     }
+
     byKey.set(key, routeIdentity(route))
     installed.set(route.catalog.queue, byKey)
   }
+
   // Both 1:1 joins are backed by the flow relation's keys. Inconsistent rows
   // have no route; in particular a detached child never becomes standalone.
   const joins = `LEFT JOIN ${relations.roots} r ON r.parent_job_id=j.id
@@ -113,29 +131,35 @@ export const makeMixedRouting = (
           THEN jsonb_build_object('_tag',CASE WHEN r.parent_job_id IS NULL THEN 'Standalone' ELSE 'Root' END,
             'catalog',${catalog})
         END AS value) route`
+
   const routeMatches = "j.mixed_route_key=route.value"
   const identityMatches = `(route.value->>'_tag'<>'Child' OR ${matchesChildIdentity})`
   const matches = `${routeMatches} AND ${identityMatches}`
+
   // Verify within the ordered index scan. Keep the point lookup correlated so
   // the planner does not flatten the flow joins and sort an entire route.
   const verifiedRoute = `CROSS JOIN LATERAL (
     SELECT m.parent_job_id,${identityMatches} AS identity_ok FROM (VALUES (1)) seed(n) ${joins}
     WHERE ${routeMatches} OFFSET 0
   ) verified`
+
   const dueJobs = `FROM ${relations.jobs} j ${verifiedRoute}
     WHERE j.queue=$2 AND j.mixed_route_key=allowed.value
       AND j.state IN ('Pending','RetryScheduled') AND j.available_at <= cutoff.now`
+
   const keysFor = (queue: string, supported?: ReadonlyArray<JobAddress>) => {
     const wanted =
       supported === undefined
         ? undefined
         : new Set(supported.map((catalog) => JSON.stringify(address(catalog))))
+
     return JSON.stringify(
       [...(installed.get(queue)?.values() ?? [])].filter(
         (route) => wanted === undefined || wanted.has(JSON.stringify(route.catalog))
       )
     )
   }
+
   return {
     joins,
     matches,
@@ -178,15 +202,19 @@ export const makeMixedRouting = (
            WHERE c.id IS NOT NULL OR repair.bad_child_slot`,
           [keys, queue, skipped]
         )
+
         if (row === undefined) {
           return undefined
         }
+
         if (row.bad_child_slot === true) {
           return yield* new JobStoreProtocolError({ reason: "invalid-artifact" })
         }
+
         const { locked_at: lockedAt, ...candidate } = yield* decodeObservation(row).pipe(
           Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-artifact" }))
         )
+
         return { candidate, lockedAt, row }
       }),
     expired: (query: TransactionQuery, queue: string, cutoff: number, limit: number, keys: string) =>
@@ -220,6 +248,7 @@ export const makeMixedRouting = (
             // At most one signal per scan. A malformed head cannot consume
             // the limit, fail the transaction or stop subsequent claims.
             const candidates = rows.filter((row) => row.id !== null)
+
             return rows.length === candidates.length
               ? Effect.succeed(candidates)
               : Metric.update(repairSignals, 1).pipe(

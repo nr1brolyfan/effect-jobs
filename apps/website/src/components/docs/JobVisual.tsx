@@ -13,12 +13,14 @@ registerPlaybackHost("job-visual")
 interface Props {
   readonly variant: Variant
 }
+
 const playbackAtom = Atom.make({
   step: 0,
   mode: "commit" as Outcome,
   playing: false,
   revision: 0
 })
+
 const icons = {
   client: AppWindow,
   api: Braces,
@@ -28,8 +30,10 @@ const icons = {
   invoice: FileText,
   order: ReceiptText
 }
+
 function Icon(props: { readonly name: keyof typeof icons }) {
   const Component = icons[props.name]
+
   return (
     <Component
       className={[
@@ -42,9 +46,11 @@ function Icon(props: { readonly name: keyof typeof icons }) {
     />
   )
 }
+
 function Illustration(props: Props) {
   const root = useRef<HTMLElement>(null)
   const [playback, setPlayback] = useAtom(playbackAtom)
+
   const reset = (mode: Outcome) =>
     setPlayback((current) => ({
       step: 0,
@@ -52,6 +58,7 @@ function Illustration(props: Props) {
       playing: false,
       revision: current.revision + 1
     }))
+
   const environment = useVisibility(
     root,
     () => reset("commit"),
@@ -62,30 +69,36 @@ function Illustration(props: Props) {
         revision: current.revision + 1
       }))
   )
+
   const isOverview = props.variant === "overview"
   const isTransaction = props.variant === "transaction"
   const isHandoff = props.variant === "handoff"
   const marker = `jv-arrow-${useId()}`
+
   // Render meaningful final output on the server; start interactive playback after hydration.
   const view = presentation(
     props.variant,
     environment.ready ? playback.step : maximum(props.variant),
     playback.mode
   )
+
   const connections = connectionMap[props.variant]
   const enabled = props.variant !== "transaction" || playback.mode !== "rollback"
+
   const step = () =>
     setPlayback((current) => ({
       ...current,
       step: Math.min(maximum(props.variant), current.step + 1),
       playing: false
     }))
+
   const toggle = () =>
     setPlayback((current) => ({
       ...current,
       step: current.step === maximum(props.variant) ? 0 : current.step,
       playing: !current.playing
     }))
+
   useGeometry(
     root,
     connections,
@@ -98,9 +111,11 @@ function Illustration(props: Props) {
     () =>
       setPlayback((current) => {
         const next = Math.min(maximum(props.variant), current.step + 1)
+
         return { ...current, step: next, playing: next < maximum(props.variant) }
       })
   )
+
   return createElement(
     "job-visual",
     {
@@ -170,6 +185,7 @@ function Illustration(props: Props) {
           </defs>
           {connections.map((connection) => {
             const width = Math.max(44, connection.label.length * 6 + 12)
+
             return (
               <g key={connection.id}>
                 <path
@@ -756,6 +772,7 @@ function Illustration(props: Props) {
     </figure>
   )
 }
+
 export default function JobVisual(props: Props) {
   return (
     <RegistryProvider>

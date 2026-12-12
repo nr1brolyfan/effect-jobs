@@ -26,6 +26,7 @@ const Payload = Schema.Struct({
   invoiceId: Schema.String.pipe(Schema.check(Schema.isNonEmpty())),
   amountCents: Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)))
 })
+
 const Enqueue = Schema.Struct({ operationId: Schema.String, payload: Payload })
 const decodeEnqueue = Schema.decodeUnknownEffect(Enqueue, { onExcessProperty: "error" })
 
@@ -33,11 +34,14 @@ const { api, group, producer, queue } = Effect.runSync(
   Effect.gen(function* () {
     const queue = yield* JobQueue.make("invoices")
     const invoice = yield* Job.make({ name: "invoice.deliver", payload: Payload })
+
     const producer = yield* JobProducer.make("invoice.issue").pipe(
       JobProducer.withSlot("deliver", invoice, { queue })
     )
+
     const group = yield* JobGroup.make("invoices", { invoice })
     const api = yield* JobApi.make("qualification").pipe(JobApi.addGroup(group))
+
     return { api, group, producer, queue }
   })
 )
@@ -51,6 +55,7 @@ export class Jobs extends DurableObject<Bindings> {
   constructor(ctx: DurableObjectState, env: Bindings) {
     super(ctx, env)
     ctx.storage.sql.exec(ddl)
+
     ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS invoice_deliveries (
         jobId TEXT PRIMARY KEY REFERENCES jobs(jobId),
@@ -73,10 +78,12 @@ export class Jobs extends DurableObject<Bindings> {
               this.scopes.released++
             })
         )
+
         return builder.handle("invoice", (input) =>
           Effect.sync(() => {
             this.entries.push(input)
             const { invoiceId, amountCents } = input.payload
+
             this.ctx.storage.sql.exec(
               "INSERT INTO invoice_deliveries VALUES (?, ?, ?, ?)",
               input.context.jobId,
@@ -88,10 +95,12 @@ export class Jobs extends DurableObject<Bindings> {
         )
       })
     )
+
     const storage = JobStorage.layer({
       store: makeStore(this.ctx.storage, responseBudgetMillis),
       operationResponseBudget: Duration.millis(responseBudgetMillis)
     })
+
     return JobWorker.layer(api, { queues: [{ queue, concurrency: 1 }] }).pipe(
       Layer.provide(Layer.mergeAll(handlers, storage))
     )
@@ -102,28 +111,35 @@ export class Jobs extends DurableObject<Bindings> {
 
   protected enqueue(request: Request) {
     const native = this.ctx.storage
+
     return Effect.gen({ self: this }, function* () {
       const input: unknown = yield* Effect.promise(() => request.json())
       const command = yield* decodeEnqueue(input)
+
       const result = yield* withTransaction(native, responseBudgetMillis, (tx, write) =>
         Effect.gen({ self: this }, function* () {
           const result = yield* producer.enqueueInTransaction(tx, {
             slot: "deliver",
             ...command
           })
+
           if (result._tag === "Inserted") {
             yield* write((sql) => this.writeDomain?.(sql, command.operationId, command.payload))
           }
+
           return result
         })
       )
+
       yield* Effect.promise(() => native.sync())
+
       return result
     })
   }
 
   private state() {
     const native = this.ctx.storage
+
     // Raw SQLite rows let the runner check persisted state independently of the worker port.
     return native.transactionSync(() => ({
       epoch: this.epoch,
@@ -138,12 +154,15 @@ export class Jobs extends DurableObject<Bindings> {
 
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname
+
     if (request.method === "GET" && path === "/state") {
       return Response.json(this.state())
     }
+
     if (request.method !== "POST") {
       return new Response(null, { status: 404 })
     }
+
     return Match.value(path).pipe(
       Match.when("/enqueue", async () => Response.json(await Effect.runPromise(this.enqueue(request)))),
       Match.when("/assemble", async () => {
@@ -152,14 +171,17 @@ export class Jobs extends DurableObject<Bindings> {
           Effect.provide(this.workerLayer()),
           Effect.timeout("2 seconds")
         )
+
         return Response.json(await Effect.runPromise(worker))
       }),
       Match.when("/drain", async () => {
         this.drains++
+
         const drain = JobWorker.drain(queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
           Effect.provide(this.workerLayer()),
           Effect.timeout("2 seconds")
         )
+
         return Response.json(await Effect.runPromise(drain))
       }),
       Match.orElse(() => new Response(null, { status: 404 }))

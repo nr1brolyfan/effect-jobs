@@ -23,6 +23,7 @@ const output = resolve(root, ".toolchain/t1/composition")
 mkdirSync(output, { recursive: true })
 const script = readFileSync(resolve(root, "apps/playground/dist/Client.js"))
 const css = readFileSync(resolve(root, "apps/playground/dist/Jobs.css"))
+
 const sandbox = {
   ref: { sandboxId: "review-sandbox", generation: 1 },
   expiresAt: Date.now() + 120000,
@@ -34,6 +35,7 @@ const sandbox = {
     redriveJob: true
   }
 }
+
 const job = {
   jobId: "review-dead",
   catalog: {
@@ -50,6 +52,7 @@ const job = {
   lifecycleVersion: 2,
   lastFailureCode: "fake_provider_terminal_rejected"
 }
+
 const problem = {
   rootJobId: "review-root",
   state: "Open",
@@ -59,6 +62,7 @@ const problem = {
   outcomeKnowledge: "KnownFailure",
   resolution: null
 }
+
 const detail = {
   sandbox: sandbox.ref,
   job,
@@ -119,6 +123,7 @@ const detail = {
     correctedRedrive: { enabled: true, reason: null }
   }
 }
+
 const pageData = {
   sandbox: sandbox.ref,
   items: [job],
@@ -138,6 +143,7 @@ const pageData = {
 }
 
 const strict = { onExcessProperty: "error" } as const
+
 const requests: Array<{
     path: string
     command: JobRepairCommand | JobResolutionCommand
@@ -149,22 +155,31 @@ const requests: Array<{
   }> = [],
   checks: unknown[] = [],
   errors: unknown[] = []
+
 const committed = new Map<string, { path: string; result: JobRepairResult | JobResolutionResult }>()
+
 const handle = async (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => {
   const path = new URL(req.url ?? "/", "http://localhost").pathname
+
   if (path === "/Client.js" || path === "/Jobs.css") {
     res.setHeader("Content-Type", path.endsWith(".js") ? "text/javascript" : "text/css")
     res.end(path.endsWith(".js") ? script : css)
+
     return
   }
+
   if (path === "/jobs" || path.startsWith("/jobs/")) {
     res.setHeader("Content-Type", "text/html")
+
     res.end(
       '<!doctype html><html lang="en"><head><title>Repair composition</title><link rel="stylesheet" href="/Jobs.css"></head><body><main id="jobs"></main><script type="module" src="/Client.js"></script></body></html>'
     )
+
     return
   }
+
   res.setHeader("Content-Type", "application/json")
+
   if (path === "/api/sandbox" || path === "/api/sandbox/issue") {
     res.end(JSON.stringify(sandbox))
   } else if (path === "/api/jobs") {
@@ -181,10 +196,13 @@ const handle = async (req: import("node:http").IncomingMessage, res: import("nod
     assert.equal(req.url, path)
     assert.equal(req.headers["content-type"], "application/json")
     let body = ""
+
     for await (const chunk of req) {
       body += chunk
     }
+
     const raw: unknown = JSON.parse(body)
+
     if (path === "/api/jobs/repair/receipt" || path === "/api/jobs/resolution/receipt") {
       const request = Schema.decodeUnknownSync(JobRepairReceiptRequest, strict)(raw)
       const stored = committed.get(request.requestId)
@@ -198,11 +216,13 @@ const handle = async (req: import("node:http").IncomingMessage, res: import("nod
         path === "/api/jobs/resolution"
           ? Schema.decodeUnknownSync(JobResolutionCommand, strict)(raw)
           : Schema.decodeUnknownSync(JobRepairCommand, strict)(raw)
+
       requests.push({ path, command })
       assert.deepEqual(command.sandbox, sandbox.ref)
       assert(!committed.has(command.requestId), "duplicate command identity")
       const observedAt = Date.now()
       const resolving = "rootJobId" in command
+
       const result = {
         _tag: "Committed",
         sandbox: command.sandbox,
@@ -232,12 +252,14 @@ const handle = async (req: import("node:http").IncomingMessage, res: import("nod
               resultJobId: "review-successor"
             })
       }
+
       committed.set(command.requestId, {
         path: `${path}/receipt`,
         result: resolving
           ? Schema.decodeUnknownSync(JobResolutionResult, strict)(result)
           : Schema.decodeUnknownSync(JobRepairResult, strict)(result)
       })
+
       res.writeHead(202).end(
         JSON.stringify({
           _tag: "OutcomeUnknown",
@@ -251,32 +273,39 @@ const handle = async (req: import("node:http").IncomingMessage, res: import("nod
     res.end('{"code":"not-found"}')
   }
 }
+
 const server = createServer((req, res) => {
   void handle(req, res).catch((error: unknown) => {
     errors.push(error)
     res.writeHead(500).end()
   })
 })
+
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
 const port = (server.address() as import("node:net").AddressInfo).port
 let browser: import("@playwright/test").Browser | undefined
+
 try {
   browser = await chromium.launch({
     headless: true,
     ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
   })
+
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
   page.setDefaultTimeout(3500)
   page.on("pageerror", (error) => errors.push(error.message))
+
   const open = async (surface: string) => {
     await page.goto(`http://127.0.0.1:${port}/jobs`)
     await page.getByRole("button", { name: job.jobId, exact: true }).click()
     await expect(page.getByRole("heading", { name: "Quick job details", exact: true })).toBeVisible()
+
     if (surface === "full") {
       await page.getByRole("button", { name: "Open full details", exact: true }).click()
       await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
     }
   }
+
   for (const surface of ["drawer", "full"]) {
     for (const [triggerName, action] of [
       ["Redrive as new job", "redrive"],
@@ -287,24 +316,29 @@ try {
       await open(surface)
       const before = requests.length
       const trigger = page.getByRole("button", { name: triggerName, exact: true })
+
       for (const cancel of ["button", "Escape"]) {
         await trigger.click()
         const reason = page.getByLabel("Reason (synthetic context only)")
         await reason.click()
         await reason.fill("Cancel only this confirmation")
+
         if (cancel === "button") {
           await page.getByRole("button", { name: "Keep current problem", exact: true }).click()
         } else {
           await page.keyboard.press("Escape")
         }
+
         await expect(reason).toHaveCount(0)
         await expect(trigger).toBeFocused()
+
         await expect(
           page.getByRole("heading", {
             name: surface === "drawer" ? "Quick job details" : "Job details",
             exact: true
           })
         ).toBeVisible()
+
         checks.push({
           surface,
           action,
@@ -313,21 +347,25 @@ try {
           selectionRetained: true
         })
       }
+
       assert.equal(requests.length, before, "cancelling confirmation must not submit")
       await trigger.click()
       const reason = page.getByLabel("Reason (synthetic context only)")
       await reason.click()
       await reason.fill("Repair synthetic behavior")
       const repairing = action === "redrive" || action === "corrected-redrive"
+
       const submit = page.getByRole("button", {
         name: repairing ? "Submit repair" : "Record resolution",
         exact: true
       })
+
       if (repairing) {
         await expect(submit).toBeDisabled()
         await page.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
         await page.getByLabel("I confirm possible duplicate effects").check()
       }
+
       if (action === "corrected-redrive") {
         const editor = page.getByLabel("Validated synthetic replacement JSON")
         const payload = JSON.parse(await editor.inputValue())
@@ -335,17 +373,22 @@ try {
         await editor.fill(JSON.stringify({ ...payload, behavior: "success" }))
         await expect(page.getByText("Changed: /behavior", { exact: true })).toBeVisible()
       }
+
       await expect(submit).toBeEnabled()
       const commandPath = repairing ? "/api/jobs/repair" : "/api/jobs/resolution"
+
       const accepted = page.waitForResponse(
         (response) =>
           new URL(response.url()).pathname === commandPath && response.request().method() === "POST"
       )
+
       await submit.click()
+
       const receiptButton = page.getByRole("button", {
         name: repairing ? "Check repair receipt" : "Check exact resolution receipt",
         exact: true
       })
+
       const acknowledgementLost = await accepted
       assert.equal(acknowledgementLost.status(), 202)
       await expect(receiptButton).toBeEnabled()
@@ -358,12 +401,15 @@ try {
       assert.deepEqual(sent.command.sandbox, sandbox.ref)
       assert(typeof sent.command.requestId === "string")
       assert.match(sent.command.requestId, /^[0-9a-f-]{36}$/u)
+
       assert.deepEqual(await acknowledgementLost.json(), {
         _tag: "OutcomeUnknown",
         sandbox: sandbox.ref,
         requestId: sent.command.requestId
       })
+
       assert.equal(sent.command.expectedResolutionVersion, problem.version)
+
       if ("jobId" in sent.command) {
         assert.equal(sent.command.confirmDuplicateEffects, true)
         assert.deepEqual(sent.command.investigation, { _tag: "KnownFailure" })
@@ -373,37 +419,46 @@ try {
       } else {
         assert.equal(sent.command.rootJobId, problem.rootJobId)
       }
+
       if (sent.command.action === "corrected-redrive") {
         assert.deepEqual(sent.command.payload, {
           ...detail.payload.encoded,
           behavior: "success"
         })
       }
+
       await receiptButton.click()
+
       const acknowledgement =
         surface === "drawer" ? page.getByRole("dialog", { name: "Quick job details", exact: true }) : page
+
       await expect(
         acknowledgement.getByText(
           "Acknowledged. Refreshing retained facts; execution state remains truthful.",
           { exact: true }
         )
       ).toBeVisible()
+
       await expect(receiptButton).toHaveCount(0)
       const receipt = receipts.at(-1)
       assert(receipt)
       assert.equal(receipt.path, `${sent.path}/receipt`)
+
       assert.deepEqual(receipt.request, {
         sandbox: sandbox.ref,
         requestId: sent.command.requestId
       })
+
       assert.equal(receipt.result._tag, "Committed")
       assert.equal(requests.length, receipts.length)
+
       await expect(
         page.getByRole("heading", {
           name: surface === "drawer" ? "Quick job details" : "Job details",
           exact: true
         })
       ).toBeVisible()
+
       checks.push({
         surface,
         action,
@@ -413,7 +468,9 @@ try {
       })
     }
   }
+
   assert.deepEqual(errors, [])
+
   writeFileSync(
     resolve(output, "result.json"),
     JSON.stringify(
@@ -431,6 +488,7 @@ try {
       2
     ) + "\n"
   )
+
   console.log(
     JSON.stringify({
       result: "PASS",
@@ -446,20 +504,26 @@ try {
     server.closeAllConnections()
     await new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
   }
+
   assert.equal(server.listening, false)
   assert.equal(browser?.isConnected() ?? false, false)
+
   const absent = await new Promise((done) => {
     const socket = connect(port, "127.0.0.1")
+
     socket.once("error", (error) => {
       socket.destroy()
       done((error as NodeJS.ErrnoException).code === "ECONNREFUSED")
     })
+
     socket.once("connect", () => {
       socket.destroy()
       done(false)
     })
   })
+
   assert.equal(absent, true)
+
   writeFileSync(
     resolve(output, "cleanup.json"),
     JSON.stringify({

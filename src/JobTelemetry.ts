@@ -65,6 +65,7 @@ const resultTags = [
   "Unsupported",
   "Abandoned"
 ] as const
+
 const resultOf = (value: unknown): (typeof resultTags)[number] | "none" => {
   if (typeof value === "object" && value !== null && "_tag" in value) {
     for (const tag of resultTags) {
@@ -73,6 +74,7 @@ const resultOf = (value: unknown): (typeof resultTags)[number] | "none" => {
       }
     }
   }
+
   return "none"
 }
 
@@ -126,21 +128,26 @@ export const classify = <A, E>(exit: Exit.Exit<A, E>, phase: Phase): Outcome => 
   }
 
   const reasons = exit.cause.reasons
+
   if (Cause.hasInterruptsOnly(exit.cause)) {
     return "interrupted"
   }
+
   const [reason] = reasons
+
   if (reasons.length === 1 && reason !== undefined && Cause.isFailReason(reason)) {
     // A handler-local TimeoutError does not establish that the attempt expired.
     if (phase !== "handler" && reason.error instanceof Cause.TimeoutError) {
       return "timeout"
     }
+
     if (
       Schema.is(UnknownCommit)(reason.error) ||
       (phase === "maintenance" && commitEvidence(reason.error).commitKnowledge === "Unknown")
     ) {
       return "unknown"
     }
+
     if (Schema.is(JobFailure)(reason.error)) {
       return Match.value<JobFailure>(reason.error).pipe(
         Match.tag("Retry", () => "retry" as const),
@@ -151,16 +158,20 @@ export const classify = <A, E>(exit: Exit.Exit<A, E>, phase: Phase): Outcome => 
       )
     }
   }
+
   return "failure"
 }
 
 const total = Metric.counter("effect_jobs_operation_total", { incremental: true })
+
 const duration = Metric.histogram("effect_jobs_operation_duration_millis", {
   boundaries: [1, 10, 100, 1000, 10_000, 60_000],
   attributes: { unit: "ms" }
 })
+
 const inFlight = Metric.counter("effect_jobs_execution_in_flight", { incremental: false })
 const transitions = Metric.counter("effect_jobs_transition_total", { incremental: true })
+
 const maintained = Metric.counter("effect_jobs_maintenance_rows_total", {
   incremental: true
 })
@@ -195,17 +206,21 @@ export const observe =
         const spanAnnotations = yield* References.TracerSpanAnnotations
         const spanLinks = yield* References.TracerSpanLinks
         let exit!: Exit.Exit<A, E>
+
         yield* Effect.gen(function* () {
           const started = yield* Clock.monotonicTimeNanos
           exit = yield* Effect.exit(restore(effect))
           const ended = yield* Clock.monotonicTimeNanos
           const reasons = Exit.isFailure(exit) ? exit.cause.reasons : []
+
           const kinds = new Set(
             reasons.map((reason) =>
               Cause.isFailReason(reason) ? "failure" : Cause.isDieReason(reason) ? "defect" : "interrupted"
             )
           )
+
           const outcome = classify(exit, phase)
+
           const fields = {
             "jobs.operation": operation,
             "jobs.phase": phase,
@@ -218,7 +233,9 @@ export const observe =
                   "jobs.reason_count_bucket": reasons.length === 1 ? "1" : reasons.length === 2 ? "2" : "3+"
                 })
           }
+
           const [reason] = reasons
+
           const error =
             operation === "claim" &&
             reasons.length === 1 &&
@@ -226,6 +243,7 @@ export const observe =
             Cause.isFailReason(reason)
               ? reason.error
               : undefined
+
           const diagnostic =
             error instanceof JobPolicyIncompatible
               ? {
@@ -240,20 +258,25 @@ export const observe =
                     : {})
                 }
               : {}
+
           yield* Effect.annotateCurrentSpan({ ...fields, ...diagnostic })
           yield* isolated(Metric.update(Metric.withAttributes(total, fields), 1))
+
           yield* isolated(
             Metric.update(Metric.withAttributes(duration, fields), Math.max(0, Number(ended - started) / 1e6))
           )
+
           if (operation === "cleanup" && Exit.isSuccess(exit) && typeof exit.value === "number") {
             yield* confirmedMaintenanceRows(operation, exit.value)
           }
+
           const degraded =
             outcome === "failure" ||
             outcome === "unknown" ||
             outcome === "timeout" ||
             outcome === "isolate" ||
             outcome === "dead"
+
           yield* (
             degraded
               ? Effect.logWarning("effect-jobs operation completed")
@@ -273,6 +296,7 @@ export const observe =
           Effect.provideService(References.TracerSpanAnnotations, {}),
           Effect.provideService(References.TracerSpanLinks, [])
         )
+
         // Replay the Exit before restoring interruptibility: a pending interrupt
         // can replace a successful handoff of the Exit and discard its defects.
         return yield* exit
@@ -280,13 +304,17 @@ export const observe =
     )
 
 const healthDepth = Metric.gauge("effect_jobs_health_rows")
+
 const healthAge = Metric.gauge("effect_jobs_health_oldest_age_seconds", {
   attributes: { unit: "s" }
 })
+
 const healthSaturated = Metric.gauge("effect_jobs_health_saturated")
+
 const healthTime = Metric.gauge("effect_jobs_health_sample_time_seconds", {
   attributes: { unit: "s" }
 })
+
 /** Explicit reporter only. Never install once per worker sharing the same queue. */
 export const recordHealth = (sample: HealthSample) =>
   Effect.gen(function* () {
@@ -295,6 +323,7 @@ export const recordHealth = (sample: HealthSample) =>
       const labels = { "jobs.backlog": kind }
       yield* isolated(Metric.update(Metric.withAttributes(healthSaturated, labels), bucket.saturated ? 1 : 0))
       yield* isolated(Metric.update(Metric.withAttributes(healthDepth, labels), bucket.count))
+
       // A missing oldest row is represented by -1; absent/stale never becomes zero age.
       yield* isolated(
         Metric.update(
@@ -303,6 +332,7 @@ export const recordHealth = (sample: HealthSample) =>
         )
       )
     }
+
     yield* isolated(Metric.update(healthTime, sample.sampledAt / 1000))
   })
 
@@ -310,6 +340,7 @@ const lag = Metric.histogram("effect_jobs_scheduling_lag_millis", {
   boundaries: [1, 100, 1000, 10_000, 60_000, 300_000],
   attributes: { unit: "ms" }
 })
+
 /** Uses the validated claim's DB-time updatedAt sample, never a process clock. */
 export const schedulingLag = (claimedAt: number, availableAt: number) =>
   isolated(Metric.update(lag, Math.max(0, claimedAt - availableAt)))

@@ -20,14 +20,18 @@ const fixtureStyles = (): Plugin => {
     treeshakeCompensation: true,
     unstable_moduleResolution: { type: "commonJS", rootDir: repository }
   }) as Plugin
+
   const configure = plugin.configureServer
+
   return {
     ...plugin,
     configureServer(server) {
       if (server.httpServer === null || configure === undefined) {
         return
       }
+
       const handler = typeof configure === "function" ? configure : configure.handler
+
       return handler.call(this, server)
     }
   }

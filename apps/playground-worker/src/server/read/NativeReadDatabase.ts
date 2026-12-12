@@ -9,6 +9,7 @@ export const layerNoDeps = Layer.effect(
   ReadDatabase,
   Effect.gen(function* () {
     const client = yield* SqlClient
+
     return ReadDatabase.of({
       execute: (query) =>
         client.unsafe(query.text, query.values).pipe(

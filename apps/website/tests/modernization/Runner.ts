@@ -23,24 +23,30 @@ export const runQualification = async (
   const directory = resolve(".toolchain/test-continuation")
   await mkdir(directory, { recursive: true })
   const log = resolve(directory, `${name}.log`)
+
   const execution = promisify(execFile)(executable, [entry], {
     env,
     timeout,
     maxBuffer: 32 * 1024 * 1024
   })
+
   let output: { stdout: string; stderr: string }
   let failure: ChildFailure | undefined
+
   try {
     output = await execution
   } catch (error) {
     failure = error as ChildFailure
+
     output = {
       stdout: failure.stdout ?? "",
       stderr: failure.stderr ?? ""
     }
   }
+
   const { stdout, stderr } = output
   const exitCode = failure === undefined ? 0 : failure.code
+
   if (execution.child.killed || typeof exitCode !== "number") {
     const reason =
       typeof exitCode === "string"
@@ -48,11 +54,14 @@ export const runQualification = async (
         : execution.child.killed
           ? `timed out after ${timeout} ms (sent SIGTERM)`
           : `terminated by ${failure?.signal}`
+
     const message = `${name}: ${executable} ${entry}: ${reason}; see ${log}`
     const detail = failure === undefined ? "" : `${failure.message}\n`
     await writeFile(log, `${message}\n${detail}${stdout}${stderr}`)
     throw new Error(message, { cause: failure })
   }
+
   await writeFile(log, stdout + stderr)
+
   return { exitCode, stdout, stderr }
 }

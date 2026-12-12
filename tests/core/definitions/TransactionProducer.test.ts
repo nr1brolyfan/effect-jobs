@@ -29,25 +29,32 @@ const fixture = (native: boolean) => {
   const handle = {}
   const calls: string[] = []
   let active = false
+
   const query: TransactionQuery = {
     query: (text, values = []) =>
       Effect.suspend((): ReturnType<TransactionQuery["query"]> => {
         calls.push(text)
+
         if (!active) {
           return Effect.fail(new PostgreSqlInvalidHandle({ reason: "inactive-handle" }))
         }
+
         if (text.startsWith("SELECT floor")) {
           return Effect.succeed([{ now: 100000 }])
         }
+
         if (text.includes("'Pending'")) {
           return Effect.succeed([{ id: values[0] }])
         }
+
         if (text.startsWith("INSERT INTO")) {
           return Effect.succeed([])
         }
+
         return Effect.die("Unexpected query in production bridge fixture")
       })
   }
+
   const adapter: ApplicationAdapter = {
     ...(native
       ? {
@@ -77,6 +84,7 @@ const fixture = (native: boolean) => {
       ),
     ownedTransaction: () => Effect.die("Bound standalone must not open an independent transaction")
   }
+
   return { adapter, calls }
 }
 
@@ -85,12 +93,15 @@ describe("invocation-bound ambient production", () => {
     "provides ambient production through an adapter with native ambient=%s",
     async (native) => {
       const test = fixture(native)
+
       await Effect.runPromise(
         Effect.gen(function* () {
           const jobs = yield* Jobs.make({ operationResponseBudget: Duration.millis(100) })
+
           const result = yield* jobs.withTransaction(() =>
             producer.enqueue({ slot: "receipt", operationId: "one", payload: "one" })
           )
+
           expect(result._tag).toBe("Inserted")
           expect(test.calls).toHaveLength(3)
         }).pipe(Effect.provideService(PostgreSqlApplication, test.adapter))
@@ -100,14 +111,17 @@ describe("invocation-bound ambient production", () => {
 
   it("joinTransaction supplies its validated capability without an ambient adapter", async () => {
     const test = fixture(false)
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const jobs = yield* Jobs.make({ operationResponseBudget: Duration.millis(100) })
+
         const result = yield* test.adapter.withTransaction((handle) =>
           jobs.joinTransaction(handle, () =>
             producer.enqueue({ slot: "receipt", operationId: "one", payload: "one" })
           )
         )
+
         expect(result._tag).toBe("Inserted")
         expect(test.calls).toHaveLength(3)
       }).pipe(Effect.provideService(PostgreSqlApplication, test.adapter))
@@ -120,12 +134,15 @@ describe("invocation-bound ambient production", () => {
       const test = fixture(native)
       let escaped: JobEnqueueService | undefined
       let preparations = 0
+
       await Effect.runPromise(
         Effect.gen(function* () {
           const jobs = yield* Jobs.make({ operationResponseBudget: Duration.millis(100) })
+
           yield* jobs.withTransaction(() =>
             Effect.gen(function* () {
               escaped = yield* JobEnqueue
+
               const standalone = yield* producer
                 .enqueueStandalone({
                   slot: "receipt",
@@ -133,6 +150,7 @@ describe("invocation-bound ambient production", () => {
                   payload: "one"
                 })
                 .pipe(Effect.result)
+
               expect(standalone).toMatchObject({
                 _tag: "Failure",
                 failure: { reason: "active-transaction" }
@@ -141,17 +159,21 @@ describe("invocation-bound ambient production", () => {
           )
         }).pipe(Effect.provideService(PostgreSqlApplication, test.adapter))
       )
+
       const prepare = Effect.sync((): PreparedJob => {
         preparations++
         throw new Error("Escaped preparation must never run")
       })
+
       for (const effect of [escaped!.enqueue(prepare), escaped!.enqueueStandalone(prepare)]) {
         const result = await Effect.runPromise(effect.pipe(Effect.result))
+
         expect(result).toMatchObject({
           _tag: "Failure",
           failure: { _tag: "JobsTransactionClosed" }
         })
       }
+
       expect(preparations).toBe(0)
       expect(test.calls).toHaveLength(0)
     }

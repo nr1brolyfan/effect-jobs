@@ -15,6 +15,7 @@ import { Document, DocumentEncryption, keys, keysLayer } from "../codec/Encrypte
 const bulk = Effect.runSync(Queue.make("emails.bulk"))
 const priority = Effect.runSync(Queue.make("emails.priority"))
 const job = Effect.runSync(Job.make({ name: "email.send", payload: Schema.String }))
+
 const producer = Effect.runSync(
   Producer.make("campaign.deliver").pipe(
     Producer.withSlot("fixed", job, { queue: bulk }),
@@ -22,21 +23,26 @@ const producer = Effect.runSync(
     Producer.withSlot("single", job, { queues: [bulk] })
   )
 )
+
 const methods = ["enqueue", "enqueueStandalone", "enqueueInTransaction"] as const
 const jobId = Schema.decodeSync(JobId)("route-result")
 
 describe("fixed and explicit selectable producer routes", () => {
   it.each(methods)("%s applies both routes with independent policy and availability", async (method) => {
     const prepared: PreparedJob[] = []
+
     const insert = (value: PreparedJob) =>
       Effect.sync(() => {
         prepared.push(value)
+
         return EnqueueResult.Inserted({ jobId })
       })
+
     const service = JobEnqueue.of({
       enqueue: Effect.flatMap(insert),
       enqueueStandalone: Effect.flatMap(insert)
     })
+
     for (const input of [
       { slot: "fixed", operationId: "private-id", payload: "private-payload" },
       {
@@ -58,13 +64,16 @@ describe("fixed and explicit selectable producer routes", () => {
           availableAt: DateTime.makeUnsafe(1),
           ...(policy === undefined ? {} : { policy })
         }
+
         const effect =
           method === "enqueueInTransaction"
             ? withJoinedTransaction(insert, (tx) => producer.enqueueInTransaction(tx, command))
             : producer[method](command).pipe(Effect.provideService(JobEnqueue, service))
+
         await Effect.runPromise(effect)
       }
     }
+
     expect(prepared.map((value) => value.catalog.queue)).toEqual([
       bulk.name,
       bulk.name,
@@ -73,6 +82,7 @@ describe("fixed and explicit selectable producer routes", () => {
       bulk.name,
       bulk.name
     ])
+
     expect(prepared.map((value) => value.policy.maxFinalizedAttempts)).toEqual([3, 7, 3, 7, 3, 7])
     expect(prepared.every((value) => value.availableAt === 1)).toBe(true)
   })
@@ -82,6 +92,7 @@ describe("fixed and explicit selectable producer routes", () => {
     async (method) => {
       let seals = 0
       let inserts = 0
+
       const payload = Effect.runSync(
         Payload.encrypted({
           schema: Document,
@@ -90,12 +101,15 @@ describe("fixed and explicit selectable producer routes", () => {
             seal: (value) =>
               Effect.suspend(() => {
                 seals++
+
                 return DocumentEncryption.seal(value)
               })
           }
         })
       )
+
       const secureJob = Effect.runSync(Job.make({ name: "email.secure", payload }))
+
       const secure = Effect.runSync(
         Producer.make("campaign.secure").pipe(
           Producer.withSlot("fixed", secureJob, { queue: bulk }),
@@ -103,16 +117,21 @@ describe("fixed and explicit selectable producer routes", () => {
           Producer.withSlot("single", secureJob, { queues: [bulk] })
         )
       )
+
       const insert = () =>
         Effect.sync(() => {
           inserts++
+
           return EnqueueResult.Inserted({ jobId })
         })
+
       const service = JobEnqueue.of({
         enqueue: Effect.flatMap(insert),
         enqueueStandalone: Effect.flatMap(insert)
       })
+
       let closed!: JobsTransaction
+
       await Effect.runPromise(
         withJoinedTransaction(insert, (tx) =>
           Effect.sync(() => {
@@ -120,6 +139,7 @@ describe("fixed and explicit selectable producer routes", () => {
           })
         )
       )
+
       for (const routing of [
         { slot: "fixed", queue: bulk },
         { slot: "fixed", queue: bulk.name },
@@ -138,16 +158,21 @@ describe("fixed and explicit selectable producer routes", () => {
           operationId: "private-id",
           payload: { recipient: "private-payload", total: 1n }
         } as never
+
         const execute =
           method === "enqueueInTransaction"
             ? withJoinedTransaction(insert, (tx) => secure.enqueueInTransaction(tx, input))
             : secure[method](input).pipe(Effect.provideService(JobEnqueue, service))
+
         const result = await Effect.runPromise(execute.pipe(Effect.provide(keysLayer(keys())), Effect.result))
+
         expect(result).toMatchObject({
           _tag: "Failure",
           failure: { _tag: "InvalidJobInput", field: "catalog" }
         })
+
         expect(JSON.stringify(result)).not.toMatch(/private-id|private-payload/)
+
         const denied = JobEnqueue.of({
           enqueue: () =>
             Effect.fail(
@@ -164,10 +189,12 @@ describe("fixed and explicit selectable producer routes", () => {
               })
             )
         })
+
         const unauthorized =
           method === "enqueueInTransaction"
             ? secure.enqueueInTransaction(closed, input)
             : secure[method](input).pipe(Effect.provideService(JobEnqueue, denied))
+
         expect(
           await Effect.runPromise(unauthorized.pipe(Effect.provide(keysLayer(keys())), Effect.result))
         ).toMatchObject({
@@ -177,6 +204,7 @@ describe("fixed and explicit selectable producer routes", () => {
           }
         })
       }
+
       expect(seals).toBe(0)
       expect(inserts).toBe(0)
     }
@@ -196,6 +224,7 @@ describe("fixed and explicit selectable producer routes", () => {
     { queues: [bulk], defaultQueue: undefined }
   ])("rejects malformed declaration safely when applied", (options) => {
     const bind = Producer.withSlot("email", job, options as never)
+
     expect(() => Effect.runSync(Producer.make("campaign.deliver").pipe(bind))).toThrow(
       expect.objectContaining({
         _tag: "InvalidProducerBinding",
@@ -209,6 +238,7 @@ describe("fixed and explicit selectable producer routes", () => {
     const mutableBulk = { ...bulk, name: bulk.name as string }
     const destinations: [Queue.JobQueue, ...Queue.JobQueue[]] = [mutableBulk, priority]
     const options = { queues: destinations }
+
     // Bypass the static tuple restriction to exercise snapshots across mutable JS input.
     const bind = Producer.withSlot(
       "email",
@@ -217,6 +247,7 @@ describe("fixed and explicit selectable producer routes", () => {
         readonly queues: readonly [typeof bulk, typeof priority]
       }
     )
+
     const first = Effect.runSync(Effect.succeed(producer).pipe(bind))
     mutableBulk.name = "emails.changed"
     destinations.pop()

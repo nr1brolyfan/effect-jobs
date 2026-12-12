@@ -22,11 +22,14 @@ import * as Queue from "../../../src/JobQueue.js"
 
 const budget = 250
 const codes = define({ rejected: "fixture_rejected", retry: "fixture_retry" })
+
 const renderItems = [
   { key: "a", payload: "first" },
   { key: "b", payload: "second" }
 ] as const
+
 const renderValue = (payload: string) => (payload === "first" ? 11 : 22)
+
 const respond = <A, E>(effect: Effect.Effect<A, E>) =>
   Effect.runPromise(
     effect.pipe(
@@ -41,12 +44,14 @@ const respond = <A, E>(effect: Effect.Effect<A, E>) =>
       )
     )
   )
+
 const { parents, root, flow, strictFlow, producer } = Effect.runSync(
   Effect.gen(function* () {
     const parents = yield* Queue.make("flow-parents")
     const children = yield* Queue.make("flow-children")
     const root = yield* Job.make({ name: "flows.root", payload: Schema.String })
     const child = yield* Job.make({ name: "flows.child", payload: Schema.String })
+
     const options = {
       name: root.name,
       payload: root.payload,
@@ -54,11 +59,14 @@ const { parents, root, flow, strictFlow, producer } = Effect.runSync(
         render: { job: child, queue: children, result: Schema.NumberFromString }
       }
     }
+
     const flow = yield* JobFlow.make(options)
     const strictFlow = yield* JobFlow.make({ ...options, join: "allSucceeded" })
+
     const producer = yield* JobProducer.make("flows.submit").pipe(
       JobProducer.withSlot("root", root, { queue: parents })
     )
+
     return { parents, root, flow, strictFlow, producer }
   })
 )
@@ -68,15 +76,19 @@ export class FlowProbe extends DurableObject<object> {
 
   constructor(ctx: DurableObjectState, env: object) {
     super(ctx, env)
+
     ctx.storage.transactionSync(() => {
       const { sql } = ctx.storage
+
       if (sql.exec("SELECT name FROM sqlite_master WHERE name='flowRoots'").toArray().length === 0) {
         sql.exec(ddl)
         sql.exec(flowDdl)
         sql.exec("CREATE TABLE flowDomain (request TEXT PRIMARY KEY NOT NULL) STRICT")
+
         sql.exec(
           "CREATE TABLE flowHolds (jobId TEXT PRIMARY KEY NOT NULL REFERENCES jobs(jobId) ON DELETE RESTRICT) STRICT"
         )
+
         sql.exec(`CREATE TABLE flowCalls (
           ordinal INTEGER PRIMARY KEY, phase TEXT NOT NULL, jobId TEXT NOT NULL, detail TEXT NOT NULL
         ) STRICT`)
@@ -86,6 +98,7 @@ export class FlowProbe extends DurableObject<object> {
 
   private inspect() {
     const { sql } = this.ctx.storage
+
     return this.ctx.storage.transactionSync(() => ({
       epoch: this.epoch,
       jobs: sql.exec("SELECT * FROM jobs ORDER BY operation, slot").toArray(),
@@ -107,23 +120,27 @@ export class FlowProbe extends DurableObject<object> {
 
   private enqueue(mode: "abort" | "commit" | "conflict" | "strict", operationId = "same-operation") {
     const storage = this.ctx.storage
+
     return rootTransaction(mode === "conflict" || mode === "strict" ? "allSucceeded" : "allSettled")(
       storage,
       budget,
       (tx, write) =>
         Effect.gen(function* () {
           yield* write((sql) => sql.exec("INSERT INTO flowDomain VALUES (?) ON CONFLICT DO NOTHING", mode))
+
           const enqueue = producer.enqueueInTransaction(tx, {
             slot: "root",
             operationId,
             payload: "parent"
           })
+
           const result =
             mode === "conflict"
               ? yield* Effect.catchTags(enqueue, {
                   JobIntegrityConflict: () => Effect.void
                 })
               : yield* enqueue
+
           return mode === "abort" ? yield* Effect.fail("abort-domain") : result
         })
     ).pipe(
@@ -142,29 +159,37 @@ export class FlowProbe extends DurableObject<object> {
     return Effect.gen({ self: this }, function* () {
       const storage = this.ctx.storage
       const { store } = makeFlowSettlement(storage, budget)
+
       const claim = yield* store.claim({
         queue: parents.name,
         leaseToken: crypto.randomUUID(),
         supportedCatalog: [{ queue: parents.name, name: root.name, version: root.version }]
       })
+
       if (claim._tag !== "Claimed" || claim.claim.ownership.jobId !== id) {
         return yield* Effect.die("expected to own the parent in Collect")
       }
+
       const finalized = yield* store.finalize({
         ownership: claim.claim.ownership,
         before: claim.claim.snapshot,
         finalization: Lifecycle.JobFinalizations.Complete()
       })
+
       yield* Effect.sync(() =>
         storage.sql.exec("UPDATE jobs SET completedAt=1, createdAt=1, updatedAt=1 WHERE jobId=?", id)
       )
+
       const cleanup = makeFlowCleanup(storage).cleanupFlows({ roots: 1, memberships: 2 })
       const protectedCleanup = yield* cleanup
       const exact = yield* reconcile
+
       yield* Effect.sync(() =>
         storage.sql.exec("UPDATE flowRoots SET reconcileUntil=0 WHERE parentJobId=?", id)
       )
+
       const expiredCleanup = yield* cleanup
+
       return { finalized, protectedCleanup, exact, expiredCleanup }
     })
   }
@@ -172,27 +197,34 @@ export class FlowProbe extends DurableObject<object> {
   private publish(empty: boolean, checkWindow = false) {
     return Effect.gen({ self: this }, function* () {
       const storage = this.ctx.storage
+
       const claim = yield* makeFlowSettlement(storage, budget).store.claim({
         queue: parents.name,
         leaseToken: crypto.randomUUID(),
         supportedCatalog: [{ queue: parents.name, name: root.name, version: root.version }]
       })
+
       if (claim._tag !== "Claimed") {
         return yield* Effect.die("expected an owned parent")
       }
+
       const { ownership } = claim.claim
       const plan = makePlan(flow.children)
+
       const children = yield* plan.prepare(
         ownership.jobId,
         empty ? [] : [plan.builder.group("render", renderItems)]
       )
+
       let loseAck = !empty || checkWindow
+
       const publication = makePublication(
         {
           sql: storage.sql,
           transactionSync: (run) => storage.transactionSync(run),
           sync: async () => {
             await storage.sync()
+
             if (loseAck) {
               loseAck = false
               throw new Error("synthetic loss after native sync")
@@ -201,15 +233,19 @@ export class FlowProbe extends DurableObject<object> {
         },
         checkWindow ? 2_000 : budget
       )
+
       const command = yield* publication(ownership, children)
+
       if (empty) {
         const applied = yield* command.write
+
         if (checkWindow) {
           return {
             applied,
             cleanup: yield* this.completeWhileReconciling(ownership.jobId, command.reconcile)
           }
         }
+
         return { applied }
       }
 
@@ -219,6 +255,7 @@ export class FlowProbe extends DurableObject<object> {
         BEFORE INSERT ON flowMembers WHEN NEW.ordinal=1
         BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END;`)
       )
+
       const rolledBack = yield* command.write
       const stillOwned = yield* command.reconcile
       const afterRollback = this.inspect()
@@ -229,6 +266,7 @@ export class FlowProbe extends DurableObject<object> {
       const applied = yield* command.reconcile
       const unrelated = yield* other.reconcile
       const staleWrite = yield* Effect.result(other.write)
+
       return {
         rolledBack,
         stillOwned,
@@ -248,12 +286,14 @@ export class FlowProbe extends DurableObject<object> {
     return Effect.gen({ self: this }, function* () {
       const storage = this.ctx.storage
       let loseAck = false
+
       const settlement = makeFlowSettlement(
         {
           sql: storage.sql,
           transactionSync: (run) => storage.transactionSync(run),
           sync: async () => {
             await storage.sync()
+
             if (loseAck) {
               loseAck = false
               throw new Error("synthetic loss after native sync")
@@ -262,7 +302,9 @@ export class FlowProbe extends DurableObject<object> {
         },
         mode === "cleanup-with-loss" ? 2_000 : budget
       )
+
       const binding = flow.children.render
+
       const claim = yield* settlement.store.claim({
         queue: binding.queue.name,
         leaseToken: crypto.randomUUID(),
@@ -274,10 +316,13 @@ export class FlowProbe extends DurableObject<object> {
           }
         ]
       })
+
       if (claim._tag !== "Claimed") {
         return yield* Effect.die("expected an owned child")
       }
+
       const { ownership, snapshot } = claim.claim
+
       if (mode === "expire") {
         // Force just this lease to be due at the stall limit, not a second scheduler.
         yield* Effect.sync(() =>
@@ -287,12 +332,16 @@ export class FlowProbe extends DurableObject<object> {
             ownership.jobId
           )
         )
+
         const recovered = yield* settlement.store.recoverExpired(binding.queue.name, 1)
+
         return { recovered, childId: ownership.jobId }
       }
+
       if (mode === "dead" || mode === "retry") {
         // The default fixed policy masks both tiny offsets in the receipt-only case.
         const retryNotBefore = snapshot.updatedAt + (retryFloorWins ? 60_000 : 1)
+
         const request = {
           ownership,
           before: snapshot,
@@ -301,11 +350,14 @@ export class FlowProbe extends DurableObject<object> {
               ? Lifecycle.JobFinalizations.Dead({ code: codes.rejected })
               : Lifecycle.JobFinalizations.Retry({ code: codes.retry, retryNotBefore })
         }
+
         loseAck = mode === "retry"
         const applied = yield* settlement.store.finalize(request)
+
         if (mode === "dead") {
           return { applied, childId: ownership.jobId }
         }
+
         const alternative = {
           ...request,
           finalization: Lifecycle.JobFinalizations.Retry({
@@ -313,8 +365,10 @@ export class FlowProbe extends DurableObject<object> {
             retryNotBefore: retryNotBefore + 1
           })
         }
+
         const exact = yield* settlement.store.reconcileFinalization(request)
         const different = yield* settlement.store.reconcileFinalization(alternative)
+
         const evidence = {
           applied,
           exact,
@@ -322,40 +376,50 @@ export class FlowProbe extends DurableObject<object> {
           childId: ownership.jobId,
           retryNotBefore
         }
+
         if (retryFloorWins) {
           return evidence
         }
+
         const observed = yield* Effect.fromResult(
           decodeStoredSnapshot(storage.sql.exec("SELECT * FROM jobs WHERE jobId=?", ownership.jobId).one())
         )
+
         const originalPlan = yield* Effect.fromResult(
           Lifecycle.finalize(snapshot, ownership, request.finalization, observed.updatedAt)
         )
+
         const alternativePlan = yield* Effect.fromResult(
           Lifecycle.finalize(snapshot, ownership, alternative.finalization, observed.updatedAt)
         )
+
         return { ...evidence, observed, originalPlan, alternativePlan }
       }
 
       const prepared = yield* Effect.fromResult(validateClaimArtifact(claim.claim))
       const payload = yield* decodeJobPayload(binding.job.payload, prepared.encoded)
       const encoded = yield* encodeResult(binding.result, renderValue(payload))
+
       const request = {
         ownership,
         before: snapshot,
         finalization: Lifecycle.JobFinalizations.Complete()
       }
+
       if (mode === "cleanup-with-loss") {
         const row = storage.sql
           .exec("SELECT parentJobId FROM flowMembers WHERE childJobId=?", ownership.jobId)
           .one()
+
         if (!Schema.is(JobId)(row.parentJobId)) {
           return yield* Effect.die("expected a linked parent")
         }
+
         // The older publication must not be the evidence keeping this root alive.
         storage.sql.exec("UPDATE flowRoots SET reconcileUntil=0 WHERE parentJobId=?", row.parentJobId)
         loseAck = true
         const applied = yield* settlement.finalizeResult(request, encoded)
+
         return {
           applied,
           cleanup: yield* this.completeWhileReconciling(
@@ -364,9 +428,11 @@ export class FlowProbe extends DurableObject<object> {
           )
         }
       }
+
       if (mode === "complete") {
         const missing = yield* Effect.result(settlement.store.finalize(request))
         const applied = yield* settlement.finalizeResult(request, encoded)
+
         return { missing, applied, childId: ownership.jobId }
       }
 
@@ -375,6 +441,7 @@ export class FlowProbe extends DurableObject<object> {
         BEFORE UPDATE OF phase ON flowRoots WHEN NEW.phase='Collect'
         BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END;`)
       )
+
       const rolledBack = yield* settlement.finalizeResult(request, encoded)
       const afterRollback = this.inspect()
       const retryable = yield* settlement.reconcileResult(request, encoded)
@@ -383,15 +450,19 @@ export class FlowProbe extends DurableObject<object> {
       const lostAck = yield* settlement.finalizeResult(request, encoded)
       const exact = yield* settlement.reconcileResult(request, encoded)
       const other = new TextEncoder().encode("99")
+
       const differentValue = yield* settlement.reconcileResult(request, {
         ...encoded,
         payloadBytes: other
       })
+
       const differentProjection = yield* settlement.reconcileResult(request, {
         ...encoded,
         semanticProjectionBytes: other
       })
+
       const noResult = yield* settlement.store.reconcileFinalization(request)
+
       return {
         childId: ownership.jobId,
         afterRollback,
@@ -408,6 +479,7 @@ export class FlowProbe extends DurableObject<object> {
 
   private drain(role: "parent" | "child") {
     const storage = this.ctx.storage
+
     const record = (phase: string, jobId: string, detail: unknown) =>
       Effect.sync(() => {
         storage.sql.exec(
@@ -417,6 +489,7 @@ export class FlowProbe extends DurableObject<object> {
           JSON.stringify(detail)
         )
       })
+
     return Effect.gen(function* () {
       const handlers = yield* JobFlow.handlers(flow, parents, {
         fanOut: (input, plan) =>
@@ -430,19 +503,23 @@ export class FlowProbe extends DurableObject<object> {
         collect: (input, results) =>
           Effect.gen(function* () {
             const first = yield* results.page({ child: "render", limit: 1 })
+
             const second =
               first.next === undefined
                 ? undefined
                 : yield* results.page({ child: "render", limit: 1, cursor: first.next })
+
             yield* record("collect", input.context.jobId, {
               pages: second === undefined ? [first.entries] : [first.entries, second.entries],
               exhausted: (second ?? first).next === undefined
             })
           })
       })
+
       const worker = yield* makeFlowWorker(storage, budget, handlers, {
         queues: [{ queue: parents }, { queue: flow.children.render.queue, concurrency: 2 }]
       })
+
       return yield* role === "parent"
         ? worker.drain(parents, { maxJobs: 1, recoveryLimit: 1 })
         : worker.drain(flow.children.render.queue, { maxJobs: 2, recoveryLimit: 2 })
@@ -451,16 +528,20 @@ export class FlowProbe extends DurableObject<object> {
 
   async fetch(request: Request) {
     const url = new URL(request.url)
+
     return Match.value(url.pathname).pipe(
       Match.when("/flow/state", () => Response.json(this.inspect())),
       Match.when("/flow/progress", () =>
         respond(
           Effect.gen({ self: this }, function* () {
             const id = yield* Schema.decodeUnknownEffect(JobId)(url.searchParams.get("id"))
+
             const runtime = yield* SqliteFlow.make(this.ctx.storage, {
               operationResponseBudget: Duration.millis(budget)
             })
+
             const definition = url.searchParams.get("join") === "allSucceeded" ? strictFlow : flow
+
             return Option.getOrNull(yield* runtime.inspect(definition, id))
           })
         )
@@ -507,6 +588,7 @@ export class FlowProbe extends DurableObject<object> {
   private maintenance(url: URL) {
     const storage = this.ctx.storage
     const { sql } = storage
+
     return Match.value(url.pathname).pipe(
       Match.when("/flow/ready", () => respond(readyFlow(storage))),
       Match.when("/flow/flip-sealed-phase", () => {
@@ -515,28 +597,34 @@ export class FlowProbe extends DurableObject<object> {
           WHERE phase IN ('Collect','JoinFailed') AND parentJobId=?`,
           url.searchParams.get("id")
         )
+
         return Response.json(null)
       }),
       Match.when("/flow/disabled-constraint", () => {
         const foreignKeys = url.searchParams.get("guard") === "foreign-keys"
         sql.exec(foreignKeys ? "PRAGMA foreign_keys=OFF" : "PRAGMA ignore_check_constraints=ON")
+
         return respond(readyFlow(storage))
       }),
       Match.when("/flow/drop-cleanup-index", () => {
         sql.exec("DROP INDEX flowCleanupDue")
+
         return Response.json(null)
       }),
       Match.when("/flow/wrong-cleanup-index", () => {
         sql.exec("CREATE INDEX flowCleanupDue ON jobs(jobId)")
+
         return Response.json(null)
       }),
       Match.when("/flow/try-drain", () => respond(this.drain("parent"))),
       Match.when("/flow/hold", () => {
         sql.exec("INSERT INTO flowHolds VALUES (?)", url.searchParams.get("jobId"))
+
         return Response.json(null)
       }),
       Match.when("/flow/unhold", () => {
         sql.exec("DELETE FROM flowHolds WHERE jobId=?", url.searchParams.get("jobId"))
+
         return Response.json(null)
       }),
       Match.when("/flow/age", () => {
@@ -547,9 +635,11 @@ export class FlowProbe extends DurableObject<object> {
             url.searchParams.get("jobId")
           )
           .toArray()
+
         if (url.searchParams.get("expireProof") === "true") {
           sql.exec("UPDATE flowRoots SET reconcileUntil=0 WHERE parentJobId=?", url.searchParams.get("jobId"))
         }
+
         return Response.json(rows.length)
       }),
       Match.when("/flow/cleanup", () =>

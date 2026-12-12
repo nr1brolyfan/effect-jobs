@@ -15,6 +15,7 @@ const evidence = mkdtempSync(join(evidenceRoot, "run-"))
 const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-cloudflare-"))
 const steps = []
 const startedAt = Date.now()
+
 const run = (name, command, args, cwd = consumer) => {
   const result = spawnSync(command, args, {
     cwd,
@@ -22,18 +23,24 @@ const run = (name, command, args, cwd = consumer) => {
     encoding: "utf8",
     maxBuffer: 8 * 1024 * 1024
   })
+
   writeFileSync(join(evidence, `${name}.log`), (result.stdout ?? "") + (result.stderr ?? ""))
   steps.push({ name, status: result.status, signal: result.signal })
   writeFileSync(join(evidence, "steps.json"), JSON.stringify(steps, null, 2) + "\n")
   assert.equal(result.status, 0, `${name} failed; retained evidence: ${evidence}`)
+
   return result.stdout
 }
+
 const hash = (path) => createHash("sha256").update(readFileSync(path)).digest("hex")
+
 const pack = JSON.parse(
   run("pack", "npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", evidence], root)
 )[0]
+
 assert(pack.files.every((entry) => !/^(apps|packages|node_modules|src)\//.test(entry.path)))
 const archive = join(evidence, pack.filename)
+
 writeFileSync(
   join(consumer, "package.json"),
   JSON.stringify(
@@ -58,16 +65,19 @@ writeFileSync(
     2
   )
 )
+
 run("install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"])
 run("dependency-tree", "npm", ["ls", "--all"])
 copyFileSync(join(consumer, "package-lock.json"), join(evidence, "consumer-lock.json"))
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+
 for (const exported of Object.values(manifest.exports)) {
   assert.equal(
     hash(join(root, exported.import)),
     hash(join(consumer, "node_modules/effect-jobs", exported.import))
   )
 }
+
 for (const file of [
   "WorkerdProbe.mts",
   "Workerd.mjs",
@@ -83,7 +93,9 @@ for (const file of [
     ).replace("../../src/cloudflare/WakeCycle.js", "./WakeCycle.js")
   )
 }
+
 copyFileSync(join(root, "apps/playground-worker/src/cloudflare/WakeCycle.ts"), join(consumer, "WakeCycle.ts"))
+
 writeFileSync(
   join(consumer, "tsconfig.json"),
   JSON.stringify({
@@ -102,14 +114,17 @@ writeFileSync(
     include: ["WakeCycle.ts", "WorkerdProbe.mts", "CloudflareModule.d.mts"]
   })
 )
+
 // Driver optionality: separately qualify pg and native Drizzle imports on Node;
 // no transaction, SQL or migration is executed by these inert imports.
 writeFileSync(
   join(consumer, "Optional.mjs"),
   'import pg from "pg"\nimport * as drizzle from "drizzle-orm/effect-postgres"\nimport assert from "node:assert/strict"\nassert.equal(typeof pg.Client, "function")\nassert.equal(typeof drizzle.makeWithDefaults, "function")\nconsole.log("Node optional pg/Drizzle imports PASS; workerd compatibility remains separate")\n'
 )
+
 run("optional-node-imports", "node", ["Optional.mjs"])
 run("types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
+
 run("bundle", join(consumer, "node_modules/.bin/esbuild"), [
   "WorkerdProbe.mts",
   "--bundle",
@@ -119,7 +134,9 @@ run("bundle", join(consumer, "node_modules/.bin/esbuild"), [
   "--external:node:*",
   "--outfile=Worker.js"
 ])
+
 run("workerd", "node", ["Workerd.mjs"])
+
 run("optional-bundle", join(consumer, "node_modules/.bin/esbuild"), [
   "OptionalWorker.mjs",
   "--bundle",
@@ -130,7 +147,9 @@ run("optional-bundle", join(consumer, "node_modules/.bin/esbuild"), [
   '--banner:js=import { createRequire } from "node:module"; const require = createRequire("/worker.js");',
   "--outfile=OptionalWorker.js"
 ])
+
 run("optional-workerd", "node", ["OptionalWorkerd.mjs"])
+
 writeFileSync(
   join(evidence, "receipt.json"),
   JSON.stringify(
@@ -155,4 +174,5 @@ writeFileSync(
     2
   ) + "\n"
 )
+
 console.log(`Local packed/workerd evidence: ${resolve(evidence)}`)

@@ -34,12 +34,15 @@ const constraints = (): Array<Record<string, unknown>> => [
     deletion: "n"
   }
 ]
+
 const fixture = (change: string) => {
   const calls: string[] = []
+
   const query: TransactionQuery = {
     query: (sql) =>
       Effect.sync(() => {
         calls.push(sql)
+
         if (sql.includes("attname='created_at'")) {
           return change === "missing-created-at"
             ? []
@@ -51,6 +54,7 @@ const fixture = (change: string) => {
                 }
               ]
         }
+
         if (sql.includes("FROM pg_catalog.pg_attribute WHERE")) {
           return ["original_source_job_id", "source_job_id", "redrive_kind"]
             .filter((name) => change !== "missing-column" || name !== "source_job_id")
@@ -60,6 +64,7 @@ const fixture = (change: string) => {
               text: change !== "non-text"
             }))
         }
+
         if (sql.includes("FROM pg_catalog.pg_constraint")) {
           return constraints()
             .filter(
@@ -75,6 +80,7 @@ const fixture = (change: string) => {
                 : c
             )
         }
+
         if (sql.includes("FROM pg_catalog.pg_index")) {
           return [
             ...(change === "missing-producer-arbiter"
@@ -101,22 +107,27 @@ const fixture = (change: string) => {
               : [{ columns: ["source_job_id"], predicate: "source_job_idISNOTNULL" }])
           ]
         }
+
         return []
       })
   }
+
   const adapter: ApplicationAdapter = {
     validate: () => Effect.die("unexpected validate"),
     withTransaction: () => Effect.die("unexpected transaction"),
     ownedTransaction: (body) => body(query)
   }
+
   return { calls, program: ready(adapter, '"scope"."jobs"', '"scope"."payloads"') }
 }
+
 test("mapped readiness is bounded introspection without DDL", async () => {
   const { calls, program } = fixture("valid")
   await Effect.runPromise(program)
   expect(calls).toHaveLength(6)
   expect(calls.every((sql) => sql.startsWith("SELECT"))).toBe(true)
 })
+
 test.each([
   ["missing-created-at", "invalid-column-definition", "created-at"],
   ["required-created-at", "invalid-column-definition", "created-at"],
@@ -134,6 +145,7 @@ test.each([
   const { program } = fixture(change)
   const failure = await Effect.runPromise(Effect.flip(program))
   expect(failure).toBeInstanceOf(PostgreSqlFailure)
+
   expect(failure).toMatchObject({
     commitKnowledge: "NotCommitted",
     readiness: { reason, check }

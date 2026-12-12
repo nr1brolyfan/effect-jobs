@@ -1,9 +1,11 @@
 import { relations, tables, type Tables } from "effect-jobs/PostgreSqlSchema"
+
 // Frozen v4 SQL; never regenerate historical checksums.
 const operatorChecks = {
   state: "state=ANYARRAY['Pending','Active','RetryScheduled','Completed','Dead','Isolated','Cancelled']",
   terminal: "state=ANYARRAY['Completed','Dead','Cancelled']=completed_atISNOTNULL"
 } as const
+
 /** Adds Cancelled to exactly the two known legacy CHECKs; refuses unexpected schema.
  * Does not alter rows, indexes or unrelated constraints. The application runs it
  * in its migration transaction after preserving historical migration bytes.
@@ -14,6 +16,7 @@ export const operatorMigration = (mapping: Tables = tables()): string => {
   const oldState = "state=ANYARRAY['Pending','Active','RetryScheduled','Completed','Dead','Isolated']"
   const oldTerminal = "state=ANYARRAY['Completed','Dead']=completed_atISNOTNULL"
   const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+
   return `DO $operator_migration$
 DECLARE c record; state_name text; terminal_name text; state_count integer := 0; terminal_count integer := 0;
 BEGIN

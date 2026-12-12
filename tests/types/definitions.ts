@@ -65,6 +65,7 @@ export const missingQueue = job.queue
 job.enqueue(input)
 // @ts-expect-error Handler installation belongs to a complete group.
 job.handlerLayer(() => Effect.void)
+
 Effect.runSync(
   Job.make({
     name: "invoice.generate",
@@ -73,6 +74,7 @@ Effect.runSync(
     encodePayload: () => Effect.void
   })
 )
+
 // @ts-expect-error Queue is not contract identity.
 Effect.runSync(Job.make({ name: "invoice.generate", payload: schema, queue }))
 
@@ -85,6 +87,7 @@ export const handler = JobGroup.handlers(group, (_handlers) =>
       const attempt: number = input.context.nextFinalizationNumber
       // @ts-expect-error Handler context has no finalization authority.
       input.context.complete()
+
       if (amount < attempt) {
         return yield* Effect.fail(
           JobFailures.Dead({ code: FailureCodes.define({ value: "rejected" }).value })

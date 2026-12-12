@@ -22,29 +22,36 @@ export const makeWorker = <E, R, F>(
 ) =>
   Effect.gen(function* () {
     const installation = installedHandlers(installed)
+
     if (installation === undefined) {
       return yield* new JobWorkerConfigurationError({ field: "catalog" })
     }
+
     const { parent, handlers } = installation
     const queues = yield* resolveQueues(options)
     const installedQueues = new Set(handlers.map((entry) => entry.catalog.queue))
+
     if (queues.some((entry) => !installedQueues.has(entry.queue.name))) {
       return yield* new JobWorkerConfigurationError({ field: "queues" })
     }
+
     const { store, flow } = makePorts(parent)
     const byAddress = new Map(handlers.map((entry) => [addressKey(entry.catalog), entry]))
+
     const runtime = yield* makeWithHandlers(
       store,
       { catalog: handlers, operationResponseBudgetMillis: budget },
       { immutable: true, find: (catalog) => byAddress.get(addressKey(catalog)) },
       flow
     )
+
     for (const entry of queues) {
       yield* runtime[WorkerCapability].permits({
         queue: entry.queue,
         localConcurrency: entry.concurrency
       })
     }
+
     return Object.freeze({
       drain: (queue: JobQueue, limits?: DrainLimits) =>
         drain(queue, limits).pipe(Effect.provideService(JobWorker, runtime))

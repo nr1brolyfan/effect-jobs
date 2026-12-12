@@ -17,6 +17,7 @@ export const controls = <A, E, R>(effect: Effect.Effect<A, E | SqlError, R>) =>
             ) {
               return Cause.makeFailReason(new CommandTransactionFailure({ commitKnowledge: "Unknown" }))
             }
+
             // All SqlError failures were replaced above; other reasons retain E.
             return reason as Cause.Reason<E>
           })

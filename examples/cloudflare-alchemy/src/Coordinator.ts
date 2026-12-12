@@ -18,6 +18,7 @@ export default BillingCoordinator.make(
   Effect.gen(function* () {
     // Stable configuration only in construction. No SQL is acquired here.
     const config = yield* SharedConfig
+
     return Effect.gen(function* () {
       // Per-instance init registers the callback before any RPC/alarm delivery.
       const wake = yield* makeWake(
@@ -26,10 +27,12 @@ export default BillingCoordinator.make(
             const invocation = yield* openInvocation(config)
             const result = yield* invocation.drain
             const hint = yield* invocation.observe
+
             return { result, hint }
           })
         ).pipe(withinBillingCallbackDeadline)
       )
+
       return { prearm: () => wake.prearm, wake: () => wake.nudge }
     })
   }).pipe(Effect.orDie)

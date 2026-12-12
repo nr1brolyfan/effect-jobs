@@ -12,10 +12,13 @@ test("both historical receipt branches use the pinned baseline build contract", 
   const source = readFileSync(new URL("./DemoUnlock.mjs", import.meta.url), "utf8")
   const reads = [...source.matchAll(/hash\(readFileSync\(`\$\{baselineRoot\}\/[^`]+\/Client\.js`\)\)/g)]
   expect(reads).toHaveLength(2)
+
   const cachedAssertion = source.match(
     /assert\.equal\(\s*prior\.baseline\.clientSha256,\s*hash\(readFileSync\(`\$\{baselineRoot\}\/[^`]+\/Client\.js`\)\)\s*\)/
   )[0]
+
   const root = mkdtempSync(resolve(tmpdir(), "historical-client-path-"))
+
   try {
     // A bounded path/hash fixture, never a historical runtime qualification receipt.
     const client = resolve(root, "apps/website/dist/Client.js")
@@ -23,6 +26,7 @@ test("both historical receipt branches use the pinned baseline build contract", 
     writeFileSync(client, "historical client fixture")
     const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
     const expected = hash(readFileSync(client))
+
     const context = {
       assert,
       hash,
@@ -30,12 +34,16 @@ test("both historical receipt branches use the pinned baseline build contract", 
       baselineRoot: root,
       prior: { baseline: { clientSha256: expected } }
     }
+
     expect(() => runInNewContext(cachedAssertion, context)).not.toThrow()
+
     for (const read of reads) {
       expect(runInNewContext(read[0], context)).toBe(expected)
     }
+
     writeFileSync(client, "tampered historical fixture")
     expect(() => runInNewContext(cachedAssertion, context)).toThrow()
+
     for (const read of reads) {
       expect(runInNewContext(read[0], context)).not.toBe(expected)
     }

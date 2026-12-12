@@ -7,6 +7,7 @@ import { createAssets } from "../../../playground-worker/src/assets/StaticAssets
 
 test("static serving keeps dashboard policy, reserves APIs and serves docs with no database", async () => {
   const directory = await mkdtemp(join(tmpdir(), "effect-jobs-site-"))
+
   try {
     await mkdir(join(directory, "docs"))
     await mkdir(join(directory, "api"))
@@ -14,6 +15,7 @@ test("static serving keeps dashboard policy, reserves APIs and serves docs with 
     await writeFile(join(directory, "index.html"), "<h1>Landing</h1>")
     await writeFile(join(directory, "api/private.html"), "never served")
     await writeFile(join(directory, "jobs.html"), "never served")
+
     const fetch = createAssets({
       siteDirectory: directory,
       dashboard: {
@@ -21,8 +23,10 @@ test("static serving keeps dashboard policy, reserves APIs and serves docs with 
         "/Client.js": ["dashboard", "text/javascript"]
       }
     })
+
     const request = (path: string, method = "GET") =>
       fetch(new Request("http://localhost" + path, { method }))
+
     assert.equal(await request("/").text(), "<h1>Landing</h1>")
     assert.equal(await request("/docs").text(), "<h1>Static docs</h1>")
     assert.equal(await request("/docs/").text(), "<h1>Static docs</h1>")

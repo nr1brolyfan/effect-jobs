@@ -122,6 +122,7 @@ export function make<
   readonly payload: Payload
   readonly encodePayload?: JobPayloadEncoder
 }): Effect.Effect<JobDefinition<Payload, Kind, Version | 1, Queue>, InvalidJobDefinition>
+
 export function make<
   Payload extends Schema.Top,
   Kind extends string,
@@ -139,6 +140,7 @@ export function make<
     const version = options.version === undefined ? 1 : options.version
     const encodePayload = options.encodePayload ?? encodeJobPayload
     const catalog = Object.freeze({ queue: queue.name, name, version })
+
     if (!Schema.is(JobAddress)(catalog) || !Schema.isSchema(payload)) {
       return Effect.fail(
         new InvalidJobDefinition({
@@ -146,30 +148,38 @@ export function make<
         })
       )
     }
+
     const prepare = Effect.fnUntraced(function* (input: EnqueueInput<Payload["Type"]>) {
       if (!Schema.is(ProducerIdentity)(input.producer)) {
         return yield* new InvalidJobInput({ field: "producer" })
       }
+
       if (!Schema.is(PersistedJobPolicy)(input.policy)) {
         return yield* new InvalidJobInput({ field: "policy" })
       }
+
       if (input.availableAt !== undefined && !Schema.is(JobInstant)(input.availableAt)) {
         return yield* new InvalidJobInput({ field: "availableAt" })
       }
+
       const producer = Object.freeze({
         operation: input.producer.operation,
         operationId: input.producer.operationId,
         slot: input.producer.slot
       })
+
       const policy = Object.freeze({
         ...input.policy,
         retrySchedule: Object.freeze({ ...input.policy.retrySchedule }),
         completedRetention: Object.freeze({ ...input.policy.completedRetention }),
         deadRetention: Object.freeze({ ...input.policy.deadRetention })
       })
+
       const availableAt =
         input.availableAt === undefined ? undefined : DateTime.toEpochMillis(input.availableAt)
+
       const encoded = yield* encodePayload(payload, input.payload)
+
       return Object.freeze({
         catalog,
         producer,
@@ -178,6 +188,7 @@ export function make<
         ...(availableAt === undefined ? {} : { availableAt })
       })
     })
+
     return Effect.succeed(
       Object.freeze({
         name,
@@ -187,11 +198,13 @@ export function make<
         catalog,
         enqueue: Effect.fnUntraced(function* (input: EnqueueInput<Payload["Type"]>) {
           const enqueueService = yield* JobEnqueue
+
           // Check transaction presence before potentially asynchronous encryption.
           return yield* enqueueService.enqueue(prepare(input)).pipe(observe("enqueue", "provisional"))
         }),
         enqueueStandalone: Effect.fnUntraced(function* (input: EnqueueInput<Payload["Type"]>) {
           const enqueueService = yield* JobEnqueue
+
           return yield* enqueueService
             .enqueueStandalone(prepare(input))
             .pipe(observe("enqueue-standalone", "committed"))
@@ -210,6 +223,7 @@ export function make<
             Effect.gen(function* () {
               const registry = yield* JobRegistry
               const services = yield* Effect.context<R | Payload["DecodingServices"]>()
+
               yield* registry.install({
                 catalog,
                 execute: (encoded, context) =>

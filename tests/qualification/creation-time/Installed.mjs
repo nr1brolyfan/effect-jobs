@@ -12,6 +12,7 @@ const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE)
 mkdirSync(out, { recursive: true })
 const work = mkdtempSync(join(out, "installed-"))
 const gates = []
+
 const run = (label, command, args) => {
   const result = spawnSync(command, args, {
     cwd: work,
@@ -19,10 +20,13 @@ const run = (label, command, args) => {
     timeout: 60000,
     maxBuffer: 8 * 1024 * 1024
   })
+
   writeFileSync(join(work, label + ".log"), (result.stdout ?? "") + (result.stderr ?? ""))
   gates.push({ label, command: [command, ...args], exit: result.status })
+
   return result.status
 }
+
 writeFileSync(
   join(work, "package.json"),
   JSON.stringify(
@@ -41,7 +45,9 @@ writeFileSync(
     2
   ) + "\n"
 )
+
 assert.equal(run("install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"]), 0)
+
 writeFileSync(
   join(work, "Consumer.mts"),
   `
@@ -65,6 +71,7 @@ assert(Storage.migration().includes("created_at bigint,"))
 console.log("installed creation schema/types/mapped migration PASS")
 `
 )
+
 writeFileSync(
   join(work, "Drizzle.mts"),
   `
@@ -79,6 +86,7 @@ assert.equal(column.getSQLType(), "bigint")
 console.log("installed Drizzle creation metadata PASS")
 `
 )
+
 const compilerOptions = {
   target: "ES2022",
   module: "NodeNext",
@@ -90,15 +98,19 @@ const compilerOptions = {
   types: ["node"],
   outDir: "compiled"
 }
+
 writeFileSync(
   join(work, "tsconfig.json"),
   JSON.stringify({ compilerOptions, include: ["Consumer.mts"] }, null, 2)
 )
+
 assert.equal(run("strict-core", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"]), 0)
+
 for (const runtime of ["node", "bun"]) {
   assert.equal(run(runtime + "-core-runtime", runtime, ["compiled/Consumer.mjs"]), 0)
   assert.equal(run(runtime + "-drizzle-runtime", runtime, ["Drizzle.mts"]), 0)
 }
+
 writeFileSync(
   join(work, "tsconfig.drizzle.json"),
   JSON.stringify(
@@ -110,12 +122,15 @@ writeFileSync(
     2
   )
 )
+
 const drizzleExit = run("drizzle-consumer", "node", [
   "node_modules/typescript/bin/tsc",
   "-p",
   "tsconfig.drizzle.json"
 ])
+
 assert.equal(drizzleExit, 0)
+
 // Keep the complete foreign-declaration audit separate from the normal consumer
 // gate. Its raw result is diagnostic, never rewritten into a strict PASS.
 const foreignExit = run("foreign-drizzle", "node", [
@@ -125,6 +140,7 @@ const foreignExit = run("foreign-drizzle", "node", [
   "--skipLibCheck",
   "false"
 ])
+
 writeFileSync(
   join(out, "installed-receipt.json"),
   JSON.stringify(
@@ -141,6 +157,7 @@ writeFileSync(
     2
   ) + "\n"
 )
+
 console.log(
   JSON.stringify({
     strictCore: "PASS",

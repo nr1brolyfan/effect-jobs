@@ -67,10 +67,13 @@ describe("immutable catalogs and complete installation", () => {
     expect(Object.isFrozen(snapshot.definitions.run)).toBe(true)
     expect(Object.isFrozen(inputDefinitions)).toBe(false)
     const duplicate = Effect.runSync(Group.make("different", { run: one }))
+
     expect(
       Effect.runSync(Effect.succeed(catalog).pipe(Api.addGroup(duplicate), Effect.result))
     ).toMatchObject({ _tag: "Failure", failure: { reason: "duplicate-contract" } })
+
     const received: string[] = []
+
     const handlers = Group.handlers(first, (h) =>
       h.handle("run", (input) =>
         Effect.sync(() => {
@@ -78,9 +81,11 @@ describe("immutable catalogs and complete installation", () => {
         })
       )
     )
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const encoded = yield* Codec.encodeJobPayload(one.payload, "one")
+
         const test = harness([
           {
             catalog: { queue: queue.name, name: one.name, version: one.version },
@@ -89,6 +94,7 @@ describe("immutable catalogs and complete installation", () => {
             encoded
           }
         ])
+
         const worker = yield* Worker.make(picked, { queues: [{ queue }] }).pipe(
           Effect.provide(
             Storage.layer({
@@ -97,22 +103,27 @@ describe("immutable catalogs and complete installation", () => {
             })
           )
         )
+
         yield* worker.drain(queue)
         expect(test.rows[0]!.snapshot.state).toBe("Completed")
       }).pipe(Effect.provide(Layer.mergeAll(handlers, TestClock.layer())))
     )
+
     expect(received).toEqual(["one"])
   })
 
   it("rejects duplicate names and cross-group contracts but permits aliases and versions", () => {
     const setup = Effect.succeed(api)
+
     const duplicate = setup.pipe(
       // @ts-expect-error Known duplicate group names cannot be added.
       Api.addGroup(first)
     )
+
     const third = Effect.runSync(Group.make("third", { other: one }))
     const newVersion = Effect.runSync(Group.make("third", { run: { ...one, version: 2 } }))
     const malformed = { ...first, definitions: { run: null } } as unknown as typeof first
+
     for (const [effect, reason] of [
       [duplicate, "duplicate-group"],
       [setup.pipe(Api.addGroup(third)), "duplicate-contract"],
@@ -124,6 +135,7 @@ describe("immutable catalogs and complete installation", () => {
         failure: { _tag: "InvalidJobApi", reason }
       })
     }
+
     expect(Effect.runSync(setup.pipe(Api.addGroup(newVersion))).groups.third.definitions.run.version).toBe(2)
   })
 
@@ -135,8 +147,10 @@ describe("immutable catalogs and complete installation", () => {
     expect(picked.groups.first).toBe(api.groups.first)
     expect(picked.groups.first.handlers).toBe(first.handlers)
     expect(Object.isFrozen(picked.groups)).toBe(true)
+
     for (const name of ["missing", "constructor"]) {
       const result = Effect.runSync(Effect.result(Api.pick(api, ["first", name as "second"])))
+
       expect(result).toMatchObject({
         _tag: "Failure",
         failure: { _tag: "InvalidJobApi", reason: "unknown-group" }
@@ -150,12 +164,14 @@ describe("immutable catalogs and complete installation", () => {
     expect(names.pop()).toBe("second")
     const initial = Effect.runSync(setup)
     const repeated = Effect.runSync(setup)
+
     for (const picked of [initial, repeated]) {
       expect(Object.keys(picked.groups)).toEqual(["first", "second"])
       expect(picked.groups.second.definitions.run.payload).toBe(two.payload)
       expect(picked.groups.first.handlers).toBe(first.handlers)
       expect(picked.groups.second.handlers).toBe(second.handlers)
     }
+
     expect(Object.keys(api.groups)).toEqual(["first", "second"])
   })
 
@@ -166,32 +182,41 @@ describe("immutable catalogs and complete installation", () => {
     let acquired = 0
     const received: string[] = []
     const spans: Tracer.NativeSpan[] = []
+
     const tracer = Tracer.make({
       span(options) {
         const span = new Tracer.NativeSpan(options)
         spans.push(span)
+
         return span
       }
     })
+
     const handlers = Group.handlers(first, (h) =>
       Effect.gen(function* () {
         acquired++
         const dependency = yield* Dependency
+
         const complete = h.handle("run", (input) =>
           Effect.sync(() => {
             received.push(dependency.value + input.payload)
           }).pipe(Effect.withSpan("application-handler"))
         )
+
         expect(Object.isFrozen(h)).toBe(true)
         expect(Object.isFrozen(complete)).toBe(true)
+
         return complete
       })
     ).pipe(Layer.withSpan("installation"))
+
     expect(acquired).toBe(0)
     expect(received).toEqual([])
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const encoded = yield* Codec.encodeJobPayload(one.payload, "one")
+
         const test = harness(
           [0, 1].map((index) => ({
             catalog: { queue: queue.name, name: one.name, version: one.version },
@@ -200,6 +225,7 @@ describe("immutable catalogs and complete installation", () => {
             encoded
           }))
         )
+
         const worker = yield* Worker.make(yield* Api.pick(api, ["first"]), {
           queues: [{ queue }]
         }).pipe(
@@ -210,6 +236,7 @@ describe("immutable catalogs and complete installation", () => {
             })
           )
         )
+
         expect(received).toEqual([])
         yield* worker.drain(queue).pipe(Effect.withSpan("drain"))
         expect(acquired).toBe(1)
@@ -221,6 +248,7 @@ describe("immutable catalogs and complete installation", () => {
         Effect.provide(TestClock.layer())
       )
     )
+
     const installation = spans.find((span) => span.name === "installation")!
     const executeSpans = spans.filter((span) => span.name === "effect-jobs.execute")
     const invokeSpans = spans.filter((span) => span.name === "effect-jobs.invoke")
@@ -229,6 +257,7 @@ describe("immutable catalogs and complete installation", () => {
     expect(executeSpans).toHaveLength(2)
     expect(invokeSpans).toHaveLength(2)
     expect(handlerSpans).toHaveLength(2)
+
     for (const [index, invoke] of invokeSpans.entries()) {
       expect(Option.getOrUndefined(invoke.parent)?.spanId).toBe(executeSpans[index]!.spanId)
       expect(invoke.traceId).not.toBe(installation.traceId)
@@ -256,6 +285,7 @@ describe("immutable catalogs and complete installation", () => {
       // @ts-expect-error A record is not a complete builder.
       Group.handlers(first, () => ({ run: () => Effect.void }))
     ]
+
     for (const layer of builds) {
       const result = await Effect.runPromise(
         Effect.void.pipe(
@@ -264,20 +294,26 @@ describe("immutable catalogs and complete installation", () => {
           Effect.result
         )
       )
+
       expect(result).toMatchObject({
         _tag: "Failure",
         failure: { _tag: "JobGroupConfigurationError", reason: "invalid-handlers" }
       })
     }
+
     /* oxlint-enable effecttsgo/any-unknown-in-error-context */
     let foreign: Group.HandlerBuilder<typeof first.definitions, never> | undefined
+
     const original = Group.handlers(first, (h) => {
       foreign = h.handle("run", () => Effect.void)
+
       return foreign
     })
+
     await Effect.runPromise(Effect.void.pipe(Effect.provide(original)))
     const other = Effect.runSync(Group.make("first", { run: one }))
     const unrelated = Group.handlers(other, () => foreign!)
+
     expect(await Effect.runPromise(Effect.void.pipe(Effect.provide(unrelated), Effect.result))).toMatchObject(
       { _tag: "Failure", failure: { reason: "invalid-handlers" } }
     )
@@ -287,6 +323,7 @@ describe("immutable catalogs and complete installation", () => {
     const test = harness()
     const same = Effect.runSync(Group.make("first", { run: one }))
     const installed = Group.handlers(first, (h) => h.handle("run", () => Effect.void))
+
     for (const catalog of [
       Effect.runSync(Api.make("empty")),
       Effect.runSync(Api.make("app").pipe(Api.addGroup(same)))
@@ -305,11 +342,13 @@ describe("immutable catalogs and complete installation", () => {
           Effect.result
         )
       )
+
       expect(result).toMatchObject({
         _tag: "Failure",
         failure: { _tag: "JobWorkerConfigurationError", field: "catalog" }
       })
     }
+
     expect(test.calls.claims).toEqual([])
   })
 
@@ -319,15 +358,18 @@ describe("immutable catalogs and complete installation", () => {
         run: Effect.runSync(Job.make({ ...one, version: 2 }))
       })
     )
+
     const all = Effect.runSync(Effect.succeed(api).pipe(Api.addGroup(third)))
     const slow = Effect.runSync(Queue.make("catalog-slow"))
     const seen: string[] = []
     const active = new Map<string, number>()
     const maxima = new Map<string, number>()
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const ready = yield* Deferred.make<void>()
         const release = yield* Deferred.make<void>()
+
         const execute = (input: {
           readonly payload: unknown
           readonly context: {
@@ -344,17 +386,21 @@ describe("immutable catalogs and complete installation", () => {
             active.set(identity.queue, current)
             maxima.set(identity.queue, Math.max(current, maxima.get(identity.queue) ?? 0))
             seen.push(`${identity.queue}/${identity.name}/${identity.version}/${String(input.payload)}`)
+
             if ((active.get(queue.name) ?? 0) + (active.get(slow.name) ?? 0) === 3) {
               yield* Deferred.succeed(ready, undefined)
             }
+
             yield* Deferred.await(release).pipe(
               Effect.ensuring(Effect.sync(() => active.set(identity.queue, active.get(identity.queue)! - 1)))
             )
           })
+
         const prepared = yield* Effect.forEach([queue, slow], (destination) =>
           Effect.forEach([one, two, third.definitions.run], (job) =>
             Effect.gen(function* () {
               const encoded = yield* Codec.encodeJobPayload(job.payload, job.name === two.name ? 42 : "one")
+
               return {
                 catalog: {
                   queue: destination.name,
@@ -372,7 +418,9 @@ describe("immutable catalogs and complete installation", () => {
             })
           )
         )
+
         const test = harness(prepared.flat())
+
         const worker = yield* Worker.make(all, {
           queues: [
             { queue, concurrency: 2 },
@@ -391,11 +439,13 @@ describe("immutable catalogs and complete installation", () => {
             )
           )
         )
+
         const drains = yield* Effect.forkScoped(
           Effect.all([worker.drain(queue), worker.drain(queue), worker.drain(slow), worker.drain(slow)], {
             concurrency: "unbounded"
           })
         )
+
         yield* Deferred.await(ready)
         expect(maxima.get(queue.name)).toBe(2)
         expect(maxima.get(slow.name)).toBe(1)
@@ -403,9 +453,11 @@ describe("immutable catalogs and complete installation", () => {
         yield* Fiber.join(drains)
         expect(seen).toHaveLength(6)
         expect(new Set(seen).size).toBe(6)
+
         expect(
           test.rows.every((row) => row.snapshot.state === "Completed" && row.snapshot.finalizedAttempts === 1)
         ).toBe(true)
+
         expect(maxima.get(queue.name)).toBe(2)
         expect(maxima.get(slow.name)).toBe(1)
       }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))

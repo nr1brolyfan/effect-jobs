@@ -14,21 +14,26 @@ export const mount = (
 ) => {
   let current: Runtime.Runtime | undefined
   const cleanups = new Set<Promise<void>>()
+
   const Session = () => {
     const [runtime, setRuntime] = useState<Runtime.Runtime>()
+
     useEffect(() => {
       const next = Runtime.make(client, sandbox, options)
       current = next
       setRuntime(next)
+
       return () => {
         if (current === next) {
           current = undefined
         }
+
         const closing = next.dispose()
         cleanups.add(closing)
         void closing.finally(() => cleanups.delete(closing))
       }
     }, [])
+
     return runtime ? (
       // oxlint-disable-next-line effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 exposes only unstable providers; this supplies the Scope-owned registry.
       <RegistryContext.Provider value={runtime.registry}>
@@ -39,26 +44,33 @@ export const mount = (
       <p role="status">Preparing dashboard…</p>
     )
   }
+
   const reactRoot = createRoot(root)
+
   reactRoot.render(
     <StrictMode>
       <Session />
     </StrictMode>
   )
+
   const dispose = async () => {
     window.removeEventListener("pagehide", pagehide)
     reactRoot.unmount()
     await Promise.all(cleanups)
   }
+
   const pagehide = () => {
     void dispose()
   }
+
   window.addEventListener("pagehide", pagehide, { once: true })
+
   return {
     get runtime() {
       if (!current) {
         throw new Error("Dashboard is not mounted")
       }
+
       return current
     },
     dispose

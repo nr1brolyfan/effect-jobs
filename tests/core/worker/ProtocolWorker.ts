@@ -20,6 +20,7 @@ export const make = Effect.fnUntraced(function* <E, R>(
   options: RuntimeOptions
 ) {
   const handlers = yield* JobRegistry
+
   return yield* makeWithHandlers(store, options, handlers)
 })
 

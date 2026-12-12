@@ -18,12 +18,14 @@ export function drainTrace(limits: Limits) {
   let claimed = 0
   let completed = 0
   type Job = { id: number; phase: Phase; next: number }
+
   const workers = Array.from({ length: limits.workers }, () => ({
     started: 0,
     recovered: 0,
     slots: Array.from<Job | null>({ length: limits.concurrency }).fill(null),
     packets: [] as Packet[]
   }))
+
   const snapshot = () => ({
     pending,
     expired,
@@ -40,19 +42,24 @@ export function drainTrace(limits: Limits) {
       0
     )
   })
+
   const frames = [snapshot()]
   let peak = 0
   let durationSeconds = 0
   let done = false
+
   for (let tick = 1; !done; tick++) {
     let changed = false
+
     for (const worker of workers) {
       worker.packets = []
+
       if (tick === 1) {
         worker.packets.push({ kind: "recover", text: `≤${limits.recovery} leases` })
         changed = true
         continue
       }
+
       if (tick === 2) {
         worker.recovered = Math.min(expired, limits.recovery)
         expired -= worker.recovered
@@ -63,11 +70,14 @@ export function drainTrace(limits: Limits) {
         changed = true
         continue
       }
+
       for (const [slot, job] of worker.slots.entries()) {
         if (!job || job.next !== tick) {
           continue
         }
+
         changed = true
+
         if (job.phase === "claim") {
           worker.slots[slot] = {
             ...job,
@@ -82,33 +92,41 @@ export function drainTrace(limits: Limits) {
           completed++
         }
       }
+
       const open = worker.slots.indexOf(null)
+
       if (open !== -1 && worker.started < limits.maxJobs && pending > 0) {
         const id = ++claimed
         pending--
         worker.started++
         worker.slots[open] = { id, phase: "claim", next: tick + 1 }
+
         worker.packets.push({
           kind: "claim",
           text: jobLabel(id),
           ordinal: worker.started
         })
+
         changed = true
       }
     }
+
     if (changed) {
       const frame = snapshot()
       frames.push(frame)
       peak = Math.max(peak, frame.running)
     }
+
     done = workers.every(
       (worker) =>
         (worker.started === limits.maxJobs || pending === 0) && worker.slots.every((slot) => slot === null)
     )
+
     if (done) {
       durationSeconds = tick * tickSeconds
     }
   }
+
   return {
     frames,
     peak,

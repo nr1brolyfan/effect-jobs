@@ -180,10 +180,12 @@ export const JobProblemPage = Schema.Struct({
   stats: JobStats,
   attentionStats: JobAttentionStats
 })
+
 const repairEligibility = Schema.Struct({
   enabled: Schema.Boolean,
   reason: JobRepairReason.pipe(Schema.NullOr)
 })
+
 export type JobDetail = typeof JobDetail.Type
 export const JobDetail = Schema.Struct({
   sandbox: SandboxRef,

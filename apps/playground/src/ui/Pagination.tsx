@@ -33,11 +33,13 @@ export function Pagination(props: PaginationProps) {
 
   const known = [...new Set(pages)].sort((a, b) => a - b)
   const index = known.indexOf(current)
+
   // Omit only entries that actually exist in known cursor history. Numeric gaps
   // alone never imply that unknown pages can be reached.
   const visible = known.flatMap((page, i) =>
     i === 0 || i === known.length - 1 || Math.abs(i - index) <= 1 ? [{ page, index: i }] : []
   )
+
   return (
     <nav {...stylex.props(styles.root)} aria-label="Pagination" aria-busy={busy}>
       <ul {...stylex.props(styles.list)}>

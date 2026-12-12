@@ -12,6 +12,7 @@ export const Document = Schema.Struct({
   tenant: Schema.Literals(["demo-tenant-a", "demo-tenant-b"]),
   note: Schema.String.pipe(Schema.check(Schema.isMaxLength(256)))
 })
+
 const Envelope = Schema.Struct({
   nonce: Schema.Array(Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 255 })))).pipe(
     Schema.check(Schema.isMinLength(12), Schema.isMaxLength(12))
@@ -21,11 +22,15 @@ const Envelope = Schema.Struct({
   ).pipe(Schema.check(Schema.isMaxLength(2048))),
   fingerprint: Schema.String.pipe(Schema.check(Schema.isMinLength(64), Schema.isMaxLength(64)))
 })
+
 const aad = new TextEncoder().encode("playground-private-document-v1")
+
 const canonical = (value: typeof Document.Encoded) =>
   new TextEncoder().encode(JSON.stringify({ subject: value.subject, tenant: value.tenant, note: value.note }))
+
 const hex = (value: ArrayBuffer) =>
   Array.from(new Uint8Array(value), (byte) => byte.toString(16).padStart(2, "0")).join("")
+
 const cryptoOperation = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: () => new JobPayload.JobEncryptionError() })
 
@@ -53,15 +58,19 @@ const codec: JobPayload.EncryptionCodec<
   seal: (value) =>
     Effect.gen(function* () {
       const keys = yield* DocumentKeys
+
       return yield* cryptoOperation(async () => {
         const bytes = canonical(value)
         const nonce = crypto.getRandomValues(new Uint8Array(12))
+
         const ciphertext = await crypto.subtle.encrypt(
           { name: "AES-GCM", iv: nonce, additionalData: aad },
           keys.encryption,
           bytes
         )
+
         const fingerprint = hex(await crypto.subtle.sign("HMAC", keys.fingerprint, bytes))
+
         return {
           nonce: Array.from(nonce),
           ciphertext: Array.from(new Uint8Array(ciphertext)),
@@ -72,6 +81,7 @@ const codec: JobPayload.EncryptionCodec<
   open: (envelope) =>
     Effect.gen(function* () {
       const keys = yield* DocumentKeys
+
       const plaintext = yield* cryptoOperation(() =>
         crypto.subtle.decrypt(
           { name: "AES-GCM", iv: new Uint8Array(envelope.nonce), additionalData: aad },
@@ -79,19 +89,24 @@ const codec: JobPayload.EncryptionCodec<
           new Uint8Array(envelope.ciphertext)
         )
       )
+
       const parsed = yield* Effect.try({
         try: (): unknown => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext)),
         catch: () => new JobPayload.JobEncryptionError()
       })
+
       const value = yield* Schema.decodeUnknownEffect(Document)(parsed, {
         onExcessProperty: "error"
       }).pipe(Effect.mapError(() => new JobPayload.JobEncryptionError()))
+
       const expected = yield* cryptoOperation(async () =>
         hex(await crypto.subtle.sign("HMAC", keys.fingerprint, canonical(value)))
       )
+
       if (expected !== envelope.fingerprint) {
         return yield* new JobPayload.JobEncryptionError()
       }
+
       return value
     })
 }

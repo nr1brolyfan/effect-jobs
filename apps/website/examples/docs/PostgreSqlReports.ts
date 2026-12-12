@@ -32,9 +32,11 @@ export const recordGeneratedReport = (generatedJobId: JobId, payload: ReportPayl
     const { GeneratedReport } = yield* ReportDefinitions
     const db = yield* Database
     const jobs = yield* PostgreSqlJobs.PostgreSqlJobs
+
     yield* jobs.withTransaction(() =>
       Effect.gen(function* () {
         yield* verifyReportOwnership(generatedJobId, payload)
+
         yield* db
           .insert(generatedReports)
           .values({ reportId: payload.reportId, generatedBy: generatedJobId })
@@ -73,6 +75,7 @@ const ReportHandoffLayer = Layer.effect(
     const client = yield* PgClient.PgClient
     const db = yield* Database
     const jobs = yield* PostgreSqlJobs.PostgreSqlJobs
+
     return ReportHandoff.of({
       verifyOwnership: (jobId, payload) =>
         verifyReportOwnership(jobId, payload).pipe(
@@ -104,6 +107,7 @@ const localDeliveryLayer = (directory: string) =>
     ReportDelivery,
     Effect.gen(function* () {
       const storage = yield* ReportStorage
+
       return ReportDelivery.of({
         send: (payload) =>
           storage.put(payload.reportId, renderReport(payload)).pipe(Effect.mapError(() => new DeliveryBusy()))
@@ -135,6 +139,7 @@ export const drainReports = (directory: string) =>
   Effect.gen(function* () {
     const jobs = yield* PostgreSqlJobs.PostgreSqlJobs
     yield* jobs.ready
+
     return yield* JobWorker.drain(ReportsQueue, { maxJobs: 20, recoveryLimit: 20 }).pipe(
       Effect.provide(makeWorkerLayer(jobs, directory))
     )
@@ -146,11 +151,13 @@ export const pollReports = (directory: string) =>
   Effect.gen(function* () {
     const jobs = yield* PostgreSqlJobs.PostgreSqlJobs
     yield* jobs.ready
+
     const PollingLayer = JobPolling.layer([ReportsQueue], {
       maxJobs: 20,
       recoveryLimit: 20,
       shutdownGrace: Duration.millis(30_000)
     }).pipe(Layer.provide(makeWorkerLayer(jobs, directory)))
+
     return yield* Effect.never.pipe(Effect.provide(PollingLayer))
   }).pipe(Effect.scoped)
 // Application shutdown interrupts polling by closing this Scope.

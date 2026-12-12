@@ -16,13 +16,16 @@ const extraction: Plugin = stylex.vite({
   unstable_moduleResolution: { type: "commonJS", rootDir: import.meta.dirname },
   cssInjectionTarget: (file: string) => /\/Playback\.[^/]+\.css$/.test(file)
 })
+
 const generateBundle = extraction.generateBundle
 const writeBundle = extraction.writeBundle
+
 extraction.generateBundle = function (options, bundle, isWrite) {
   if (this.environment.name === "prerender" && typeof generateBundle === "function") {
     return generateBundle.call(this, options, bundle, isWrite)
   }
 }
+
 extraction.writeBundle = function (options, bundle) {
   if (this.environment.name === "prerender" && typeof writeBundle === "function") {
     return writeBundle.call(this, options, bundle)

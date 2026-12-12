@@ -17,10 +17,12 @@ export const repeatSql = PostgreSqlSchema.repeatableMigration(mapping)
 
 export const makeScheduler = Effect.gen(function* () {
   const client = yield* PgClient.PgClient
+
   const application = PostgreSqlNative.layer({
     client,
     operationTimeout: Duration.seconds(2)
   })
+
   return yield* PostgreSqlJobs.makeRepeatable({
     ...mapping,
     operationResponseBudget: Duration.millis(100)
@@ -32,11 +34,14 @@ export const makeScheduler = Effect.gen(function* () {
 export const register = (scheduler: Repeat.Service) =>
   Effect.gen(function* () {
     const queue = yield* Queue.make("inventory")
+
     const refresh = yield* Job.make({
       name: "stock.refresh",
       payload: Schema.Struct({ warehouse: Schema.String })
     })
+
     const stock = yield* Producer.make("stock.check").pipe(Producer.withSlot("refresh", refresh, { queue }))
+
     yield* scheduler.register(
       stock,
       {
@@ -47,6 +52,7 @@ export const register = (scheduler: Repeat.Service) =>
       },
       { slot: "refresh", payload: { warehouse: "west" } }
     )
+
     yield* scheduler.register(
       stock,
       { key: "stock.east", revision: 1, cron: "0 9 * * 1-5", timeZone: "Europe/Warsaw" },
@@ -59,6 +65,7 @@ export const register = (scheduler: Repeat.Service) =>
 export const sweep = (scheduler: Repeat.Service) =>
   Effect.gen(function* () {
     const outcomes = yield* scheduler.tick({ limit: 10 })
+
     for (const outcome of outcomes) {
       if (outcome._tag === "Failed") {
         yield* Effect.logWarning("Schedule publication failed", {
@@ -67,6 +74,7 @@ export const sweep = (scheduler: Repeat.Service) =>
         })
       }
     }
+
     return outcomes
   })
 // #endregion sweep
@@ -75,6 +83,7 @@ export const sweep = (scheduler: Repeat.Service) =>
 // Run as a supervised service with the application's scoped PgClient Layer.
 export const schedulerProcess = Effect.gen(function* () {
   const scheduler = yield* makeScheduler
+
   yield* sweep(scheduler).pipe(
     Effect.catchTags({
       JobRepeatError: (error) => Effect.logWarning("Schedule sweep failed", error.reason)

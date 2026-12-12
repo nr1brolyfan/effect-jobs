@@ -18,6 +18,7 @@ const unknown = new PostgreSqlFailure({ commitKnowledge: "Unknown" })
 const notCommitted = new PostgreSqlFailure({ commitKnowledge: "NotCommitted" })
 const invalidHandle = new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
 const callerDefect = new Error("synthetic caller defect")
+
 const cases: ReadonlyArray<readonly [string, Cause.Cause<PostgreSqlError>]> = [
   ["lone unknown", Cause.fail(unknown)],
   ["not committed", Cause.fail(notCommitted)],
@@ -60,21 +61,26 @@ for (const operation of operations) {
     const cause = Cause.annotate(original, Context.make(Diagnostic, "retained"))
     let transactions = 0
     let queries = 0
+
     const query: TransactionQuery = {
       query: () => {
         queries++
+
         return Effect.failCause(cause)
       }
     }
+
     const adapter: ApplicationAdapter = {
       validate: () => Effect.die("unexpected validate"),
       withTransaction: () => Effect.die("unexpected caller transaction"),
       ownedTransaction: (body) =>
         Effect.suspend(() => {
           transactions++
+
           return body(query)
         })
     }
+
     const exit = await Effect.runPromiseExit(operation[1](makeStore(adapter, "jobs", "payloads", 10)))
 
     if (name === "lone unknown") {
@@ -83,13 +89,16 @@ for (const operation of operations) {
     } else {
       assert(Exit.isFailure(exit))
       expect(exit.cause.reasons).toHaveLength(cause.reasons.length)
+
       for (let index = 0; index < cause.reasons.length; index++) {
         const actual = exit.cause.reasons[index]!
         const expected = cause.reasons[index]!
         expect(actual._tag).toBe(expected._tag)
         expect(Context.getOrUndefined(Cause.reasonAnnotations(actual), Diagnostic)).toBe("retained")
+
         if (Cause.isFailReason(actual) && Cause.isFailReason(expected)) {
           expect(actual.error).toBe(expected.error)
+
           // PostgreSQL failures are already sanitized at the application adapter.
           expect(Object.keys(actual.error).sort()).toEqual(
             actual.error instanceof PostgreSqlFailure ? ["_tag", "commitKnowledge"] : ["_tag", "reason"]
@@ -103,6 +112,7 @@ for (const operation of operations) {
         }
       }
     }
+
     expect(transactions).toBe(1)
     expect(queries).toBe(1)
   })
@@ -110,18 +120,22 @@ for (const operation of operations) {
 
 it("preserves successful claim and reconciliation values without another transaction", async () => {
   let transactions = 0
+
   const query: TransactionQuery = {
     query: (sql) => Effect.succeed(sql.startsWith("SELECT floor") ? [{ now: 100_000 }] : [])
   }
+
   const adapter: ApplicationAdapter = {
     validate: () => Effect.die("unexpected validate"),
     withTransaction: () => Effect.die("unexpected caller transaction"),
     ownedTransaction: (body) =>
       Effect.suspend(() => {
         transactions++
+
         return body(query)
       })
   }
+
   const store = makeStore(adapter, "jobs", "payloads", 10)
   expect(await Effect.runPromise(store.claim(request))).toEqual(Store.ClaimResult.Empty())
   expect(await Effect.runPromise(store.reconcileClaim(token))).toEqual(Store.ClaimReconciliation.NotOwned())

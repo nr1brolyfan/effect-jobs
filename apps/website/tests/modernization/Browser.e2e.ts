@@ -8,8 +8,10 @@ import { launch, serveFixture } from "./FixtureServer.js"
 
 let browser: Browser
 let server: Awaited<ReturnType<typeof serveFixture>>
+
 beforeAll(async () => {
   server = await serveFixture("apps/website/tests/ui/BrowserEntry.ts", "jobs")
+
   try {
     browser = await launch()
   } catch (error) {
@@ -17,6 +19,7 @@ beforeAll(async () => {
     throw error
   }
 })
+
 afterAll(async () => {
   try {
     await browser?.close()
@@ -27,6 +30,7 @@ afterAll(async () => {
 
 const connected = (page: Page) =>
   expect(page.locator('.connection-status[data-connection="connected"]')).toBeVisible()
+
 const rows = (page: Page) => page.locator(".job-list tr")
 
 // The component fixture uses row IDs as cursors. The built-client HTTP test
@@ -35,6 +39,7 @@ test("default page size is 20; current page and filtered rows survive reconcilia
   const page = await browser.newPage()
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
+
   try {
     await page.goto(server.origin + "/jobs")
     await connected(page)
@@ -47,10 +52,13 @@ test("default page size is 20; current page and filtered rows survive reconcilia
     await expect(rows(page)).toHaveCount(20)
     await expect(rows(page).first().locator("button[data-job-id]")).toHaveText("demo-job-21")
     const cursor = await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor)
+
     await page.evaluate(() => {
       window.jobsBrowserTest.update()
+
       return window.jobsBrowserTest.reconcile()
     })
+
     await expect(rows(page).first()).toContainText("Completed")
     assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor), cursor)
     await page.evaluate(() => window.jobsBrowserTest.mode("invalid-cursor"))
@@ -76,46 +84,58 @@ test("default page size is 20; current page and filtered rows survive reconcilia
 test("the built client sends the exact opaque server cursor on next page and refresh", async () => {
   const script = await readFile("apps/playground/dist/Client.js")
   const css = await readFile("apps/playground/dist/Jobs.css")
+
   const items = Array.from({ length: 21 }, (_, index) => ({
     ...Fixtures.page.items[0]!,
     jobId: `demo-job-${String(index + 1).padStart(2, "0")}`
   }))
+
   const cursor = "fixture-v1.eyJrIjoiMjAifQ.signature"
   const sandbox = { ...Fixtures.sandbox, expiresAt: Date.now() + 120_000 }
   const page = await browser.newPage()
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
+
   const expectCursorRead = async (button: string) => {
     const [response] = await Promise.all([
       page.waitForResponse((response) => new URL(response.url()).pathname === "/api/demo/jobs"),
       page.getByRole("button", { name: button, exact: true }).click()
     ])
+
     assert.equal(new URL(response.url()).searchParams.get("cursor"), cursor, button)
     assert.equal(response.status(), 200, button)
   }
+
   try {
     await page.route("http://cursor.fixture/**", async (route) => {
       const url = new URL(route.request().url())
+
       if (url.pathname === "/demo") {
         return route.fulfill({
           contentType: "text/html",
           body: '<!doctype html><link rel="stylesheet" href="/Jobs.css"><main id="jobs"></main><script type="module" src="/Client.js"></script>'
         })
       }
+
       if (url.pathname === "/Client.js") {
         return route.fulfill({ contentType: "text/javascript", body: script })
       }
+
       if (url.pathname === "/Jobs.css") {
         return route.fulfill({ contentType: "text/css", body: css })
       }
+
       if (url.pathname === "/api/demo") {
         return route.fulfill({ json: sandbox })
       }
+
       if (url.pathname === "/api/demo/jobs") {
         const requested = url.searchParams.get("cursor")
+
         if (url.searchParams.get("limit") !== "20" || (requested !== null && requested !== cursor)) {
           return route.fulfill({ status: 400, json: { code: "invalid-request" } })
         }
+
         return route.fulfill({
           json: {
             ...Fixtures.page,
@@ -131,8 +151,10 @@ test("the built client sends the exact opaque server cursor on next page and ref
           }
         })
       }
+
       return route.fulfill({ status: 404 })
     })
+
     await page.goto("http://cursor.fixture/demo")
     await expect(rows(page)).toHaveCount(20)
     await expect(rows(page).last()).toContainText(items[19]!.jobId)
@@ -149,6 +171,7 @@ test("the built client sends the exact opaque server cursor on next page and ref
 
 test("unknown command outcome and absent receipt never replay the write", async () => {
   const page = await browser.newPage()
+
   try {
     await page.goto(server.origin + "/jobs?commands=1")
     await connected(page)
@@ -162,10 +185,12 @@ test("unknown command outcome and absent receipt never replay the write", async 
     await expect(page.getByRole("button", { name: "Reset my sandbox", exact: true })).toBeDisabled()
     await page.getByRole("button", { name: "Check exact request receipt", exact: true }).click()
     await expect(launcher).toContainText("Absence does not authorize replay")
+
     await page.evaluate(() => {
       window.dispatchEvent(new Event("online"))
       document.dispatchEvent(new Event("visibilitychange"))
     })
+
     await page.evaluate(() => window.jobsBrowserTest.reconcile())
     assert.equal(await page.evaluate(() => window.jobsBrowserTest.runs()), 1)
     await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeDisabled()
@@ -176,30 +201,37 @@ test("unknown command outcome and absent receipt never replay the write", async 
 
 test("visible polling refreshes; disposal stops reads and events beyond the next poll", async () => {
   const page = await browser.newPage()
+
   try {
     await page.goto(server.origin + "/jobs?poll=1")
     await connected(page)
     const initial = await page.evaluate(() => window.jobsBrowserTest.requests().length)
+
     await expect
       .poll(() => page.evaluate(() => window.jobsBrowserTest.requests().length), {
         timeout: 8_000
       })
       .toBeGreaterThan(initial)
+
     await page.evaluate(() => window.jobsBrowserTest.dispose())
     await expect(page.locator("main")).toBeEmpty()
+
     const disposed = await page.evaluate(() => ({
       reads: window.jobsBrowserTest.requests().length,
       descriptions: window.jobsBrowserTest.descriptions(),
       runs: window.jobsBrowserTest.runs()
     }))
+
     await page.evaluate(() => {
       window.dispatchEvent(new Event("online"))
       window.dispatchEvent(new Event("offline"))
       document.dispatchEvent(new Event("visibilitychange"))
     })
+
     // Observation window deliberately exceeds the production five-second poll.
     // The runtime owner's TestClock tests cover scheduler internals separately.
     await page.waitForTimeout(5_500)
+
     assert.deepEqual(
       await page.evaluate(() => ({
         reads: window.jobsBrowserTest.requests().length,
@@ -208,6 +240,7 @@ test("visible polling refreshes; disposal stops reads and events beyond the next
       })),
       disposed
     )
+
     await expect(page.locator("main")).toBeEmpty()
   } finally {
     await page.close()
@@ -216,6 +249,7 @@ test("visible polling refreshes; disposal stops reads and events beyond the next
 
 test("Escape/Close restore row focus; eviction uses the safe list fallback", async () => {
   const page = await browser.newPage()
+
   try {
     await page.goto(server.origin + "/jobs")
     await connected(page)
@@ -232,6 +266,7 @@ test("Escape/Close restore row focus; eviction uses the safe list fallback", asy
     await expect(row).toHaveCount(0)
     await page.keyboard.press("Escape")
     await expect(page.getByRole("dialog")).toHaveCount(0)
+
     await expect(
       page.getByRole("region", { name: "Jobs list", exact: true }).getByRole("tab", { name: /^All jobs/ })
     ).toBeFocused()

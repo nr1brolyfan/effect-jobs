@@ -8,6 +8,7 @@ import { styles } from "./PropertyGrid.stylex.js"
 
 export function JobScheduling(props: { readonly detail: JobDetail; readonly now: number }) {
   const { job } = props.detail
+
   return (
     <Panel {...stylex.props(styles.panel)}>
       <h2 {...stylex.props(styles.heading)}>Scheduling</h2>
@@ -44,6 +45,7 @@ export function JobScheduling(props: { readonly detail: JobDetail; readonly now:
 
 export function JobMetadata(inputProps: { readonly detail: JobDetail }) {
   const { job, producer, policy } = inputProps.detail
+
   return (
     <Panel {...stylex.props(styles.panel)}>
       <details>

@@ -21,6 +21,7 @@ export const insertOrCompare = (
 ) =>
   Effect.gen(function* () {
     const id = yield* Effect.sync(() => globalThis.crypto.randomUUID() as JobId)
+
     const now = yield* dbTime(query).pipe(
       Effect.catchCause((cause) =>
         Effect.failCause(
@@ -32,6 +33,7 @@ export const insertOrCompare = (
         )
       )
     )
+
     return yield* insertOrCompareAt(
       query,
       jobs,
@@ -67,13 +69,17 @@ export const insertOrCompareAt = (
 ) =>
   Effect.gen(function* () {
     const { catalog, producer, encoded } = prepared
+
     const admissible =
       prepared.policy.leaseDurationMillis - prepared.policy.attemptTimeoutMillis >=
         operationResponseBudgetMillis && prepared.policy.leaseDurationMillis <= maximumMillis - now
+
     const id = generatedId ?? (yield* Effect.sync(() => globalThis.crypto.randomUUID() as JobId))
+
     const persistedPolicy = yield* Schema.encodeEffect(PersistedJobPolicy)(prepared.policy).pipe(
       Effect.mapError(() => new JobPolicyIncompatible())
     )
+
     const rows = yield* query.query(
       `INSERT INTO ${jobs} (id,operation,operation_id,slot,queue,kind,version,policy,initial_available_at,state,available_at,updated_at,original_source_job_id,source_job_id,redrive_kind,created_at${mixedRoute === undefined ? "" : ",mixed_route_key"})
       SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,'Pending',$10,$11,$12,$13,$14,$11${mixedRoute === undefined ? "" : ",$16::jsonb"} WHERE $15::boolean
@@ -97,6 +103,7 @@ export const insertOrCompareAt = (
         ...(mixedRoute === undefined ? [] : [mixedRoute])
       ]
     )
+
     if (rows.length === 0) {
       // Hold the parent until comparison completes: cleanup cannot remove evidence in between.
       const prior = (yield* query.query(
@@ -104,12 +111,15 @@ export const insertOrCompareAt = (
         WHERE j.operation=$1 AND j.operation_id=$2 AND j.slot=$3 FOR KEY SHARE OF j`,
         [producer.operation, producer.operationId, producer.slot]
       ))[0]
+
       const projection = prior?.projection
+
       // Admission gates only new rows. A retained matching consequence owns its
       // original policy, regardless of the producer's current defaults or route.
       if (prior === undefined && !admissible) {
         return yield* new JobPolicyIncompatible()
       }
+
       if (
         prior === undefined ||
         !Schema.is(JobIdSchema)(prior.id) ||
@@ -123,9 +133,12 @@ export const insertOrCompareAt = (
         // Poison this producer transaction even if trusted application code catches the typed error.
         // A real SQL error forces the outer owner to roll back all domain writes.
         yield* query.query("SELECT 1/0").pipe(Effect.ignore)
+
         return yield* new JobIntegrityConflict()
       }
+
       const edge = yield* readLineage(prior).pipe(Effect.orElseSucceed(() => undefined))
+
       if (
         edge === undefined ||
         (lineage === undefined
@@ -135,12 +148,15 @@ export const insertOrCompareAt = (
             edge.kind !== lineage.kind)
       ) {
         yield* query.query("SELECT 1/0").pipe(Effect.ignore)
+
         return yield* lineage === undefined
           ? new JobIntegrityConflict()
           : new JobOperatorRejected({ reason: "lineage-conflict" })
       }
+
       return EnqueueResult.AlreadyPresent({ jobId: prior.id as JobId })
     }
+
     yield* query.query(
       `INSERT INTO ${payloads} (job_id,format_version,payload,projection) VALUES ($1,$2,$3,$4)`,
       [
@@ -150,5 +166,6 @@ export const insertOrCompareAt = (
         new Uint8Array(encoded.semanticProjectionBytes)
       ]
     )
+
     return EnqueueResult.Inserted({ jobId: id })
   })

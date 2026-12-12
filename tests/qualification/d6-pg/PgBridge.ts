@@ -27,6 +27,7 @@ const insert = (handle: App.Handle, prepared: PreparedJob) =>
   Effect.gen(function* () {
     const { producer, catalog, encoded } = prepared
     const id = randomUUID() as JobId
+
     const rows = yield* handle.query<{ id: JobId }>(
       `INSERT INTO d6_fixture.jobs (id, operation, operation_id, slot, catalog, policy)
      VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (operation,operation_id,slot) DO NOTHING RETURNING id`,
@@ -39,6 +40,7 @@ const insert = (handle: App.Handle, prepared: PreparedJob) =>
         JSON.stringify(Schema.encodeSync(PersistedJobPolicy)(prepared.policy))
       ]
     )
+
     if (rows.length === 0) {
       const existing = yield* handle.query<{
         id: JobId
@@ -50,7 +52,9 @@ const insert = (handle: App.Handle, prepared: PreparedJob) =>
        WHERE operation=$1 AND operation_id=$2 AND slot=$3`,
         [producer.operation, producer.operationId, producer.slot]
       )
+
       const prior = existing[0]
+
       if (
         prior === undefined ||
         prior.name !== catalog.name ||
@@ -59,22 +63,27 @@ const insert = (handle: App.Handle, prepared: PreparedJob) =>
       ) {
         return yield* new JobIntegrityConflict()
       }
+
       return EnqueueResult.AlreadyPresent({ jobId: prior.id })
     }
+
     yield* handle.query("INSERT INTO d6_fixture.job_payloads (job_id,payload,projection) VALUES ($1,$2,$3)", [
       id,
       Buffer.from(encoded.payloadBytes),
       Buffer.from(encoded.semanticProjectionBytes)
     ])
+
     return EnqueueResult.Inserted({ jobId: id })
   })
 
 export const make = Effect.gen(function* () {
   const source = yield* ApplicationSource
+
   const join: Integration["join"] = (handle, body) =>
     App.validate(source, handle).pipe(
       Effect.flatMap(() => withJoinedTransaction((prepared) => insert(handle, prepared), body))
     )
+
   return JobTransactions.of({
     join,
     withTransaction: (body) => App.withTransaction(source, (handle) => join(handle, (tx) => body(tx, handle)))

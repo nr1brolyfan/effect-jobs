@@ -14,10 +14,12 @@ export const makeFlowProgress = (adapter: ApplicationAdapter, tables: ReturnType
     if (!Schema.is(JobId)(id)) {
       return yield* new FlowProgressReadError({ reason: "invalid-request" })
     }
+
     // Generated IDs cannot contain NUL; PostgreSQL cannot bind it as text.
     if (id.includes("\0")) {
       return Option.none()
     }
+
     const rows = yield* adapter
       .ownedTransaction((query) =>
         // One statement snapshot, no locks, payloads, result artifacts or receipts.
@@ -44,8 +46,10 @@ export const makeFlowProgress = (adapter: ApplicationAdapter, tables: ReturnType
         )
       )
       .pipe(Effect.mapError(() => new FlowProgressReadError({ reason: "unavailable" })))
+
     if (rows.some((row) => row.member_identity_ok === false)) {
       return yield* new FlowProgressReadError({ reason: "invalid-artifact" })
     }
+
     return yield* Effect.fromResult(readProgress(rows, id, flow.children, flow.join))
   })

@@ -18,10 +18,12 @@ function SelectedDrawer(props: JobDetailsProps) {
   const { detail, onClose, onOpenFull, onRelated, payloadSlot, repairSlot } = props
 
   const [open, setOpen] = useFormAtom(true)
+
   const leave = (action: () => void) => {
     setOpen(false)
     action()
   }
+
   return (
     <Dialog.Root
       open={open}

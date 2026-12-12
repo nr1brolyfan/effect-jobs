@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect"
 import type { JobQueue } from "../../../src/JobQueue.js"
 
 type ConsumerOptions = typeof ConsumerOptions.Type
+
 const ConsumerOptions = Schema.Struct({
   /** Shared per-worker queue permits, acquired before claim; integer 1–64. */
   localConcurrency: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 64 }))),

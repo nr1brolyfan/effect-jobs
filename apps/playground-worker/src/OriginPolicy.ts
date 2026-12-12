@@ -14,8 +14,10 @@ const parse = (origin: string): URL | undefined => {
   if (origin.length === 0 || origin.length > 4096) {
     return undefined
   }
+
   try {
     const url = new URL(origin)
+
     return url.origin === origin && !url.hostname.includes("*") && url.port !== "0" ? url : undefined
   } catch {
     return undefined
@@ -25,6 +27,7 @@ const parse = (origin: string): URL | undefined => {
 export const make = (props: Config): Policy => {
   const configured = parse(props.configuredOrigin)
   const allowed = new Set<string>()
+
   if (configured) {
     if (props.localPreview) {
       if (
@@ -39,7 +42,9 @@ export const make = (props: Config): Policy => {
       allowed.add(props.configuredOrigin)
     }
   }
+
   const resolve = (requestOrigin: string) => (allowed.has(requestOrigin) ? requestOrigin : undefined)
+
   return {
     resolve,
     matches: (requestOrigin, suppliedOrigin) =>

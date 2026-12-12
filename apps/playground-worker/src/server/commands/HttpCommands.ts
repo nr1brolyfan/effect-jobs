@@ -34,28 +34,36 @@ const body = (request: Request) =>
         : Effect.gen(function* () {
             const chunks: Uint8Array[] = []
             let size = 0
+
             for (;;) {
               const chunk = yield* Effect.tryPromise({
                 try: () => reader.read(),
                 catch: invalid
               })
+
               if (chunk.done) {
                 break
               }
+
               size += chunk.value.byteLength
+
               if (size > 4096) {
                 return yield* invalid()
               }
+
               chunks.push(chunk.value)
             }
+
             return yield* Effect.try({
               try: () => {
                 const bytes = new Uint8Array(size)
                 let offset = 0
+
                 for (const chunk of chunks) {
                   bytes.set(chunk, offset)
                   offset += chunk.byteLength
                 }
+
                 return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown
               },
               catch: invalid
@@ -93,9 +101,12 @@ export const handle = (
     ) {
       return yield* invalid()
     }
+
     const raw = yield* body(request)
+
     if (operation === "operator" || operation === "operatorReceipt") {
       const operators = yield* Operators
+
       const result =
         operation === "operator"
           ? yield* operators.execute(
@@ -110,30 +121,38 @@ export const handle = (
                 onExcessProperty: "error"
               }).pipe(Effect.mapError(invalid))
             )
+
       return yield* Schema.decodeUnknownEffect(JobOperatorResult)(result, {
         onExcessProperty: "error"
       }).pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
     }
+
     const service = yield* Scenarios
+
     if (operation === "run") {
       const command = yield* Schema.decodeUnknownEffect(ScenarioCommand)(raw, {
         onExcessProperty: "error"
       }).pipe(Effect.mapError(invalid))
+
       return yield* Schema.decodeUnknownEffect(ScenarioResult)(yield* service.run(access, command), {
         onExcessProperty: "error"
       }).pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
     }
+
     if (operation === "reset") {
       const command = yield* Schema.decodeUnknownEffect(ResetCommand)(raw, {
         onExcessProperty: "error"
       }).pipe(Effect.mapError(invalid))
+
       return yield* Schema.decodeUnknownEffect(ResetResult)(yield* service.reset(access, command), {
         onExcessProperty: "error"
       }).pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
     }
+
     const receipt = yield* Schema.decodeUnknownEffect(ReceiptRequest)(raw, {
       onExcessProperty: "error"
     }).pipe(Effect.mapError(invalid))
+
     return operation === "scenarioReceipt"
       ? yield* Schema.decodeUnknownEffect(ScenarioResult)(yield* service.scenarioReceipt(access, receipt), {
           onExcessProperty: "error"
@@ -147,12 +166,14 @@ export const handle = (
       if (result instanceof Response) {
         return Effect.succeed(result)
       }
+
       const hint =
         result._tag === "Committed" &&
         "sandbox" in result &&
         (operation === "operator" || operation === "operatorReceipt")
           ? notifyCommitted(result.sandbox)
           : Effect.void
+
       return Effect.andThen(hint, commandResponse("command", operation, result))
     })
   )

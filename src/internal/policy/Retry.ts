@@ -73,21 +73,28 @@ export const delay = (
   if (schedule._tag === "FixedDelayV1") {
     return schedule.delayMillis
   }
+
   // Saturate before multiplying: even a huge finite factor cannot overflow.
   let limit = Math.min(schedule.delayMillis, schedule.maxDelayMillis)
+
   for (let index = 1; index < finalizedAttempts && limit < schedule.maxDelayMillis; index++) {
     limit =
       limit >= schedule.maxDelayMillis / schedule.factor ? schedule.maxDelayMillis : limit * schedule.factor
   }
+
   limit = Math.floor(limit)
+
   if (schedule.jitter === "None") {
     return limit
   }
+
   // Full is the original stored algorithm. Never reinterpret existing rows.
   // Proportional bounds use exact integer arithmetic before sampling, not a
   // final clamp that would concentrate samples at the cap.
   const lower = schedule.jitter === "Full" ? 0 : Number((BigInt(limit) * 4n + 4n) / 5n)
+
   const upper =
     schedule.jitter === "Full" ? limit : Math.min(schedule.maxDelayMillis, Number((BigInt(limit) * 6n) / 5n))
+
   return lower + Math.min(upper - lower, Math.floor(jitterSample! * (upper - lower + 1)))
 }

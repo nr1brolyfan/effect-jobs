@@ -5,6 +5,7 @@ import { Button, Icon } from "../../ui/Primitives.js"
 import type { IconName } from "../../ui/Primitives.js"
 import { layout } from "./Dashboard.stylex.js"
 import { classes } from "./DashboardClasses.js"
+
 const navigation: ReadonlyArray<readonly [string, IconName]> = [
   ["Overview", "grid"],
   ["Background Jobs", "jobs"],
@@ -96,10 +97,12 @@ export const DashboardLayout = (props: {
                 onClick={() => {
                   if (props.scenariosPanel.current) {
                     props.scenariosPanel.current.open = true
+
                     props.scenariosPanel.current.scrollIntoView({
                       behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
                       block: "center"
                     })
+
                     props.scenarioControl.current?.focus({ preventScroll: true })
                   }
                 }}

@@ -4,6 +4,7 @@ import { publicModules } from "../../scripts/SourceExports.mjs"
 const manifest = (target: unknown, subpath = "./PostgreSqlJobs") => ({
   exports: { [subpath]: target }
 })
+
 const target = {
   types: "./dist/postgresql/PostgreSqlJobs.d.ts",
   import: "./dist/postgresql/PostgreSqlJobs.js"
@@ -20,6 +21,7 @@ describe("public export source mapping", () => {
         types: "dist/postgresql/PostgreSqlJobs.d.ts"
       }
     ])
+
     expect(
       publicModules(manifest({ types: "./dist/index.d.ts", import: "./dist/index.js" }, "."))[0]?.source
     ).toBe("src/index.ts")
@@ -44,6 +46,7 @@ describe("public export source mapping", () => {
     for (const subpath of ["./postgresql/PostgreSqlJobs", "./*", "./../Job"]) {
       expect(() => publicModules(manifest(target, subpath))).toThrow()
     }
+
     expect(() => publicModules(manifest({ ...target, types: "./dist/Job.d.ts" }))).toThrow()
     expect(() => publicModules(manifest({ ...target, default: target.import }))).toThrow()
     expect(() => publicModules({ exports: null })).toThrow()

@@ -27,6 +27,7 @@ export function LabNode({
   readonly children: ReactNode
 }) {
   const Icon = icons[icon]
+
   return (
     <section
       className={className ? `wd-node ${className}` : "wd-node"}
@@ -102,6 +103,7 @@ export function LabPlayback({
   readonly onReset: () => void
 }) {
   const active = playing && !ended
+
   return (
     <div className="wd-actions" role="group" aria-label="Playback">
       {onPrevious && (

@@ -20,6 +20,7 @@ describe("playground publication ownership", () => {
     "discards a late committed %s after revocation without refreshing or replaying",
     async (kind) => {
       const state = Atoms.make(sandbox)
+
       try {
         await Effect.runPromise(
           Effect.gen(function* () {
@@ -27,18 +28,22 @@ describe("playground publication ownership", () => {
             const release = yield* Deferred.make<void>()
             let descriptions = 0
             let writes = 0
+
             const respond = <A>(result: A) =>
               Effect.gen(function* () {
                 writes++
                 yield* Deferred.succeed(entered, undefined)
                 yield* Deferred.await(release)
+
                 return result
               })
+
             const client: Client = {
               ...FixtureClient.client,
               describe: () =>
                 Effect.sync(() => {
                   descriptions++
+
                   return sandbox
                 }),
               run: (input) =>
@@ -56,6 +61,7 @@ describe("playground publication ownership", () => {
                   requestId: input.requestId
                 })
             }
+
             yield* Effect.gen(function* () {
               const old = yield* Effect.forkChild(state.command(kind, "late-command", "success", 1))
               yield* Deferred.await(entered)
@@ -78,11 +84,13 @@ describe("playground publication ownership", () => {
 
   it("discards a failed receipt lookup after its scope is revoked", async () => {
     const state = Atoms.make(sandbox)
+
     try {
       await Effect.runPromise(
         Effect.gen(function* () {
           const entered = yield* Deferred.make<void>()
           const release = yield* Deferred.make<void>()
+
           const client: Client = {
             ...FixtureClient.client,
             run: (input) =>
@@ -97,11 +105,14 @@ describe("playground publication ownership", () => {
                   sandbox: sandbox.ref,
                   requestId: "late-receipt"
                 })
+
                 yield* Deferred.succeed(entered, undefined)
                 yield* Deferred.await(release)
+
                 return yield* new PlaygroundError({ code: "not-found" })
               })
           }
+
           yield* Effect.gen(function* () {
             yield* state.command("scenario", "late-receipt", "success", 1)
             const lookup = yield* Effect.forkChild(state.receipt)
@@ -110,6 +121,7 @@ describe("playground publication ownership", () => {
             state.restore(null, "New navigation notice")
             yield* Deferred.succeed(release, undefined)
             yield* Fiber.join(lookup)
+
             expect(state.snapshot()).toMatchObject({
               pending: undefined,
               error: "stale-generation",
@@ -126,6 +138,7 @@ describe("playground publication ownership", () => {
 
   it("publishes the new generation together with cleared problem rows, before any replacement page", async () => {
     const state = Atoms.make(sandbox)
+
     const problem = {
       rootJobId: Fixtures.detail.job.jobId,
       state: "Open" as const,
@@ -135,8 +148,10 @@ describe("playground publication ownership", () => {
       outcomeKnowledge: "Unknown" as const,
       resolution: null
     }
+
     const current = { ...sandbox, ref: { ...sandbox.ref, generation: 2 } }
     let view = sandbox
+
     const client: Client = {
       ...FixtureClient.client,
       describe: () => Effect.succeed(view),
@@ -149,22 +164,27 @@ describe("playground publication ownership", () => {
               filteredTotal: 1
             })
     }
+
     try {
       await Effect.runPromise(
         Effect.gen(function* () {
           yield* state.filter({ needsAttention: true })
           expect(state.snapshot().problemRows).toEqual([{ problem, representative: null }])
           const observed: Atoms.State[] = []
+
           const unsubscribe = state.registry.subscribe(state.stateAtom, (value) => {
             observed.push(value)
           })
+
           view = current
           yield* state.backgroundRefresh
           unsubscribe()
           expect(observed.length).toBeGreaterThan(0)
+
           for (const published of observed) {
             expect(published.sandbox.ref.generation === 2).toBe(published.problemRows === undefined)
           }
+
           expect(state.snapshot()).toMatchObject({
             sandbox: current,
             problemRows: undefined,
@@ -180,6 +200,7 @@ describe("playground publication ownership", () => {
 
   it("fences an automatic detail read when its live snapshot is superseded", async () => {
     const state = Atoms.make(sandbox)
+
     try {
       await Effect.runPromise(
         Effect.gen(function* () {
@@ -187,6 +208,7 @@ describe("playground publication ownership", () => {
           const release = yield* Deferred.make<void>()
           const jobId = FixtureClient.page.items[0]!.jobId
           let current = true
+
           const client: Client = {
             ...FixtureClient.client,
             describe: () => Effect.succeed(sandbox),
@@ -203,11 +225,14 @@ describe("playground publication ownership", () => {
                 }))
               )
           }
+
           yield* state.select(jobId)
           const original = state.snapshot().detail
+
           const old = yield* Effect.forkChild(
             state.backgroundRefreshWhen(() => current).pipe(Effect.provideService(JobsClient, client))
           )
+
           yield* Deferred.await(entered)
           current = false
           yield* Deferred.succeed(release, undefined)
@@ -223,11 +248,13 @@ describe("playground publication ownership", () => {
 
   it("releases foreground loading when route restore invalidates the outstanding revision", async () => {
     const state = Atoms.make(sandbox)
+
     try {
       await Effect.runPromise(
         Effect.gen(function* () {
           const entered = yield* Deferred.make<void>()
           const release = yield* Deferred.make<void>()
+
           const client: Client = {
             ...FixtureClient.client,
             list: (input) =>
@@ -236,6 +263,7 @@ describe("playground publication ownership", () => {
                 Effect.andThen(FixtureClient.client.list(input))
               )
           }
+
           const old = yield* Effect.forkChild(state.refresh.pipe(Effect.provideService(JobsClient, client)))
           yield* Deferred.await(entered)
           expect(state.snapshot().loading).toBe(true)

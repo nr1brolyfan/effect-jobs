@@ -5,11 +5,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type * as HttpClient from "../src/integration/HttpClient.js"
 
 let http: typeof HttpClient
+
 beforeAll(async () => {
   vi.stubGlobal("location", { origin: "http://localhost" })
   vi.stubGlobal("document", { cookie: "" })
   http = await import("../src/integration/HttpClient.js")
 })
+
 afterEach(() => vi.restoreAllMocks())
 afterAll(() => vi.unstubAllGlobals())
 
@@ -19,6 +21,7 @@ const pendingBody = (honorAbort = true) => {
   const entered = Promise.withResolvers<void>()
   const completed = Promise.withResolvers<void>()
   let body: ReadableStreamDefaultController<Uint8Array>
+
   const response = new Response(
     new ReadableStream<Uint8Array>({
       start(controller) {
@@ -26,19 +29,27 @@ const pendingBody = (honorAbort = true) => {
       }
     })
   )
+
   const json = response.json.bind(response)
+
   vi.spyOn(response, "json").mockImplementation(() => {
     entered.resolve()
+
     return json().finally(completed.resolve)
   })
+
   let signal: AbortSignal | null | undefined
+
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((_path, options) => {
     signal = options?.signal
+
     if (honorAbort) {
       signal?.addEventListener("abort", () => body.error(signal?.reason), { once: true })
     }
+
     return Promise.resolve(response)
   })
+
   return {
     entered: entered.promise,
     completed: completed.promise,
@@ -58,18 +69,25 @@ describe("HTTP fetch and body cancellation lifetime", () => {
     const entered = Promise.withResolvers<void>()
     const native = Promise.withResolvers<Response>()
     let signal: AbortSignal | null | undefined
+
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((_path, options) => {
       signal = options?.signal
+
       signal?.addEventListener("abort", () => native.reject(signal?.reason), {
         once: true
       })
+
       entered.resolve()
+
       return native.promise
     })
+
     const controller = new AbortController()
+
     const result = Effect.runPromiseExit(http.client.describe(), {
       signal: controller.signal
     })
+
     try {
       await entered.promise
       controller.abort()
@@ -88,10 +106,12 @@ describe("HTTP fetch and body cancellation lifetime", () => {
     const pending = pendingBody()
     const controller = new AbortController()
     const rendered: unknown[] = []
+
     const result = Effect.runPromiseExit(
       http.client.describe().pipe(Effect.tap((value) => Effect.sync(() => rendered.push(value)))),
       { signal: controller.signal }
     )
+
     try {
       await pending.entered
       controller.abort()
@@ -112,10 +132,12 @@ describe("HTTP fetch and body cancellation lifetime", () => {
     const pending = pendingBody(false)
     const controller = new AbortController()
     const rendered: unknown[] = []
+
     const result = Effect.runPromiseExit(
       http.client.describe().pipe(Effect.tap((value) => Effect.sync(() => rendered.push(value)))),
       { signal: controller.signal }
     )
+
     try {
       await pending.entered
       controller.abort()
@@ -127,11 +149,13 @@ describe("HTTP fetch and body cancellation lifetime", () => {
       await pending.completed
       await result
     }
+
     expect(rendered).toEqual([])
   })
 
   it("keeps the eight second timeout across the body and aborts it", async () => {
     const pending = pendingBody()
+
     try {
       await Effect.runPromise(
         Effect.gen(function* () {
@@ -142,11 +166,13 @@ describe("HTTP fetch and body cancellation lifetime", () => {
           yield* TestClock.adjust(1)
           const exit = yield* Fiber.await(fiber)
           expect(Exit.isFailure(exit)).toBe(true)
+
           if (Exit.isFailure(exit)) {
             expect(exit.cause.reasons).toMatchObject([
               { _tag: "Fail", error: { _tag: "PlaygroundError", code: "unavailable" } }
             ])
           }
+
           expect(pending.signal()?.aborted).toBe(true)
         }).pipe(Effect.provide(TestClock.layer()))
       )
@@ -154,6 +180,7 @@ describe("HTTP fetch and body cancellation lifetime", () => {
       pending.finish()
       await pending.completed
     }
+
     expect(pending.fetch).toHaveBeenCalledTimes(1)
   })
 
@@ -161,8 +188,10 @@ describe("HTTP fetch and body cancellation lifetime", () => {
     vi.stubGlobal("document", {
       cookie: `other=value; ${http.csrfCookieName}=synthetic-csrf`
     })
+
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(Fixtures.sandbox))
     expect(await Effect.runPromise(http.client.describe())).toEqual(Fixtures.sandbox)
+
     expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/sandbox", {
       method: "POST",
       credentials: "same-origin",

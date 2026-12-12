@@ -10,17 +10,21 @@ const { test } = await import(process.env.VITEST ? "vitest" : "node:test")
 test("Definition modules stay in the API reference, separate from Getting Started", async () => {
   const sidebar = await readFile("apps/website/src/components/docs/Sidebar.astro", "utf8")
   assert(sidebar.includes('href="/docs" aria-current={gettingStarted ? "page" : undefined}>Getting Started'))
+
   const groups = JSON.parse(
     await readFile("apps/website/src/content/docs/reference/module-navigation.json", "utf8")
   )
+
   const definition = groups.find((group) => group.href === "/docs/reference/definitions")
   assert(definition)
+
   for (const title of ["Job", "JobQueue", "JobProducer", "JobGroup", "JobApi"]) {
     assert(
       definition.modules.some((module) => module.title === title),
       title
     )
   }
+
   assert(!sidebar.includes("#1-place-an-order-without-waiting-for-email"))
   assert(!sidebar.includes("Durable by design"))
   assert(!sidebar.includes("Effect-native. PostgreSQL-backed."))
@@ -44,14 +48,18 @@ test("docs use a supported Github Dark theme without painting token spans", asyn
 
 test("explicit owner references fail actionably instead of becoming a skipped PASS", async () => {
   const directory = await mkdtemp(join(tmpdir(), "docs-preservation-input-"))
+
   try {
     const path = join(directory, "approved.json")
+
     await assert.rejects(
       readOwnerPreservation(path),
       /Requested owner preservation: cannot read reference manifest/
     )
+
     await writeFile(path, "not JSON")
     await assert.rejects(readOwnerPreservation(path), /must be valid JSON/)
+
     await writeFile(
       path,
       JSON.stringify({
@@ -60,6 +68,7 @@ test("explicit owner references fail actionably instead of becoming a skipped PA
         landingReadOnlyManifest: {}
       })
     )
+
     await assert.rejects(readOwnerPreservation(path), /original complete 21-file/)
   } finally {
     await rm(directory, { recursive: true, force: true })

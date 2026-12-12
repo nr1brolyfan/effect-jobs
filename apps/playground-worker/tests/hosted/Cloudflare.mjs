@@ -20,9 +20,11 @@ export async function connect(stage) {
       Effect.scoped
     )
   )
+
   assert.equal(credentials.accountId, Target.account)
   const token = Redacted.value(credentials.accessToken ?? credentials.apiToken)
   const base = `https://api.cloudflare.com/client/v4/accounts/${Target.account}/workers`
+
   async function api(path, query) {
     const response = await fetch(`${base}/${path}`, {
       method: query ? "POST" : "GET",
@@ -31,7 +33,9 @@ export async function connect(stage) {
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(query)
     })
+
     const data = await response.json()
+
     if (
       path.endsWith("/settings") &&
       response.status === 404 &&
@@ -39,33 +43,42 @@ export async function connect(stage) {
     ) {
       return undefined
     }
+
     assert.ok(response.ok && data.success === true)
+
     return data
   }
 
   const probe = `${stage}-probe`
   const docs = `${stage}-docs`
+
   async function settings(name) {
     const data = await api(`scripts/${name}/settings`)
+
     if (!data) {
       return undefined
     }
+
     const tags = data.result.tags
     assert.ok(tags.includes(`alchemy:stack:${Target.stack}`))
     assert.ok(tags.includes(`alchemy:stage:${stage}`))
+
     return data.result
   }
 
   const ownedNamespaces = new Set()
+
   async function inventory() {
     const namespaces = []
     let seen = 0
+
     for (let page = 1; ; page++) {
       assert.ok(page <= 20)
       const data = await api(`durable_objects/namespaces?page=${page}&per_page=100`)
       const info = data.result_info
       assert.equal(info.page, page)
       assert.equal(info.count, data.result.length)
+
       for (const namespace of data.result) {
         if (namespace.script === probe || namespace.script === docs || ownedNamespaces.has(namespace.id)) {
           assert.ok(namespace.id)
@@ -73,17 +86,22 @@ export async function connect(stage) {
           namespaces.push(namespace)
         }
       }
+
       seen += data.result.length
+
       if (seen === info.total_count) {
         break
       }
+
       assert.ok(info.count > 0 && seen < info.total_count)
     }
+
     return { probe: await settings(probe), docs: await settings(docs), namespaces }
   }
 
   async function logs(name, from) {
     const limit = 100
+
     const data = await api("observability/telemetry/query", {
       queryId: "events",
       view: "events",
@@ -93,13 +111,16 @@ export async function connect(stage) {
         filters: [{ key: "$workers.scriptName", operation: "eq", type: "string", value: name }]
       }
     })
+
     const result = data.result.events
     assert.ok(Array.isArray(result.events) && result.events.length < limit)
     assert.equal(result.count, result.events.length)
+
     for (const event of result.events) {
       assert.equal(event.$workers.scriptName, name)
       assert.notEqual(event.$workers.truncated, true)
     }
+
     return result.events
   }
 
@@ -111,6 +132,7 @@ export async function connect(stage) {
     async origins() {
       const { subdomain } = (await api("subdomain")).result
       assert.match(subdomain, /^[a-z0-9-]+$/)
+
       return {
         probe: `https://${probe}.${subdomain}.workers.dev`,
         docs: `https://${docs}.${subdomain}.workers.dev`
@@ -128,6 +150,7 @@ export async function connect(stage) {
       assert.equal(versions.length, 1)
       assert.equal(versions[0].percentage, 100)
       assert.match(versions[0].version_id, /^[a-f0-9-]{36}$/)
+
       return versions[0].version_id
     }
   }

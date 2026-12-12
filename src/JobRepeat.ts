@@ -49,11 +49,14 @@ export const occurrence = (
   operationId: string
 ): (Identity & { readonly scheduledFor: DateTime.Utc }) | null => {
   const parts = /^repeat:([a-z][a-z0-9.-]{0,127}):([1-9][0-9]{0,9}):([1-9][0-9]{0,14})$/u.exec(operationId)
+
   if (!parts) {
     return null
   }
+
   const revision = Number(parts[2])
   const at = Number(parts[3])
+
   return revision <= 2_147_483_647 && Schema.is(EpochMillis)(at)
     ? { key: parts[1]!, revision, scheduledFor: DateTime.makeUnsafe(at) }
     : null

@@ -9,6 +9,7 @@ export const inspectTransition = (request: Store.FinalizationRequest, observed: 
   Result.gen(function* () {
     const before = yield* Lifecycle.validateSnapshot(request.before)
     const originalOwnership = yield* Lifecycle.ownershipOf(before)
+
     if (
       !Schema.is(Lifecycle.JobOwnership)(request.ownership) ||
       !Schema.is(Lifecycle.JobFinalization)(request.finalization) ||
@@ -17,14 +18,18 @@ export const inspectTransition = (request: Store.FinalizationRequest, observed: 
     ) {
       return yield* Result.fail(new Lifecycle.JobLifecycleError({ reason: "invalid-command" }))
     }
+
     if (observed === null) {
       return Store.FinalizationReconciliation.OwnershipLost()
     }
+
     const row = yield* Lifecycle.validateSnapshot(observed)
     const expected = Lifecycle.finalize(before, request.ownership, request.finalization, row.updatedAt)
+
     if (Result.isSuccess(expected) && Schema.toEquivalence(Lifecycle.JobSnapshot)(row, expected.success)) {
       return "MatchingSnapshot" as const
     }
+
     return Lifecycle.isOwned(row, request.ownership, dbNow) &&
       Schema.toEquivalence(Lifecycle.JobSnapshot)(row, before)
       ? Store.FinalizationReconciliation.StillOwned()
@@ -48,9 +53,11 @@ export const inspectFinalization = (
     if (status !== "MatchingSnapshot") {
       return status
     }
+
     if (receipt === undefined) {
       return withoutReceipt(request)
     }
+
     return sameFinalizationRequest(receipt, request)
       ? Store.FinalizationReconciliation.Applied()
       : Store.FinalizationReconciliation.OwnershipLost()
@@ -71,20 +78,25 @@ export const inspectClaim = (
     ) {
       return yield* Result.fail(new Lifecycle.JobLifecycleError({ reason: "invalid-command" }))
     }
+
     if (observed === null) {
       return Store.ClaimReconciliation.NotOwned()
     }
+
     const row = yield* Lifecycle.validateSnapshot(observed.snapshot)
     const ownership = yield* Lifecycle.ownershipOf(row)
+
     if (
       !Schema.is(Lifecycle.JobOwnership)(observed.ownership) ||
       !Schema.toEquivalence(Lifecycle.JobOwnership)(ownership, observed.ownership)
     ) {
       return yield* Result.fail(new Lifecycle.JobLifecycleError({ reason: "invalid-command" }))
     }
+
     if (ownership.leaseToken !== leaseToken) {
       return Store.ClaimReconciliation.NotOwned()
     }
+
     return Lifecycle.usableLease(row, dbNow, operationResponseBudgetMillis)
       ? Store.ClaimReconciliation.Owned({ claim: observed })
       : Store.ClaimReconciliation.InsufficientLease({ ownership })

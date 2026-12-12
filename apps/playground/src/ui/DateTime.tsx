@@ -15,6 +15,7 @@ export function DateTime(props: DateTimeProps) {
 
   const headingId = useId()
   const formatted = formatDateTime(value, { seconds })
+
   if (!formatted) {
     return (
       <span {...stylex.props(styles.absent)}>
@@ -22,6 +23,7 @@ export function DateTime(props: DateTimeProps) {
       </span>
     )
   }
+
   return (
     <Popover.Root>
       <Popover.Trigger

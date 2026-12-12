@@ -56,10 +56,12 @@ const classStyles = {
   "sandbox-scope": layout.scope,
   muted: styles.muted
 } satisfies Record<string, stylex.StyleXStyles>
+
 export const classes = (names: string) => {
   const props = stylex.props(
     names.endsWith("-cell") && layout.td,
     ...names.split(" ").map((name) => classStyles[name as keyof typeof classStyles])
   )
+
   return { ...props, className: [names, props.className].filter(Boolean).join(" ") }
 }

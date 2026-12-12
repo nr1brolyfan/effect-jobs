@@ -15,37 +15,46 @@ const { HttpBody, HttpClient, HttpClientRequest } = await load("effect/http")
 const { OtlpExporter, OtlpSerialization, OtlpTracer } = await load("effect/observability")
 const libraryRoot = process.env.OBS_PACKED ? resolve(root, "node_modules/effect-jobs") : root
 const libraryManifest = JSON.parse(readFileSync(resolve(libraryRoot, "package.json"), "utf8"))
+
 const libraryProvenance = {
   root: libraryRoot,
   mode: process.env.OBS_PACKED ? "packed" : process.env.OBS_SOURCE ? "source" : "built",
   modules: {}
 }
+
 const library = (name) => {
   const target = libraryManifest.exports[`./${name}`]?.import
   assert.equal(typeof target, "string", `Missing public import target for ${name}`)
   assert.match(target, /^\.\/dist\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.js$/)
+
   const selected =
     process.env.OBS_SOURCE && !process.env.OBS_PACKED
       ? target.replace(/^\.\/dist\//, "./src/").replace(/\.js$/, ".ts")
       : target
+
   const path = resolve(libraryRoot, selected)
   libraryProvenance.modules[name] = path
+
   return import(pathToFileURL(path).href)
 }
+
 const [Job, JobQueue, Codec, Policy, Group, Worker, Storage, JobApi] = await Promise.all(
   ["Job", "JobQueue", "JobPayloadCodec", "JobPolicy", "JobGroup", "JobWorker", "JobStorage", "JobApi"].map(
     library
   )
 )
+
 const queue = Effect.runSync(JobQueue.make("load-proof"))
 const definition = Effect.runSync(Job.make({ name: "load-proof", payload: Schema.String }))
 const catalog = { queue: queue.name, name: definition.name, version: definition.version }
 const group = Effect.runSync(Group.make("load-proof", { synthetic: definition }))
+
 const runJob = () =>
   Effect.gen(function* () {
     const encoded = yield* Codec.encodeJobPayload(definition.payload, "synthetic")
     let invoked = 0
     let finalized = false
+
     const handlers = Group.handlers(group, (_handlers) =>
       _handlers.handle("synthetic", () =>
         Effect.sync(() => {
@@ -53,6 +62,7 @@ const runJob = () =>
         })
       )
     )
+
     const store = {
       recoverExpired: () => Effect.succeed(0),
       claim: (request) =>
@@ -94,12 +104,14 @@ const runJob = () =>
       finalize: () =>
         Effect.sync(() => {
           finalized = true
+
           return { _tag: "Applied" }
         }),
       release: () => Effect.succeed({ _tag: "Applied" }),
       reconcileClaim: () => Effect.succeed({ _tag: "Unknown" }),
       reconcileFinalization: () => Effect.succeed({ _tag: "Unknown" })
     }
+
     const worker = yield* Worker.make(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
       queues: [{ queue }]
     }).pipe(
@@ -107,14 +119,19 @@ const runJob = () =>
         Layer.mergeAll(Storage.layer({ store, operationResponseBudget: Duration.millis(100) }), handlers)
       )
     )
+
     yield* Worker.drain(queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
       Effect.provideService(Worker.JobWorker, worker)
     )
+
     assert.equal(invoked, 1)
     assert.equal(finalized, true)
+
     return { invoked, finalized }
   })
+
 const limits = BoundedSink.limits
+
 const report = {
   library: libraryProvenance,
   runtime: process.version,
@@ -122,22 +139,28 @@ const report = {
   limits,
   cases: []
 }
+
 for (const fault of ["slow", "offline"]) {
   let attempts = 0
+
   const server = createServer(() => {
     attempts++
   })
+
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok))
   const base = `http://127.0.0.1:${server.address().port}`
+
   if (fault === "offline") {
     await new Promise((ok) => server.close(ok))
   }
+
   let stats
   let snapshot
   let sourceInvocations = 0
   let afterClose
   let jobResult
   const start = performance.now()
+
   try {
     const result = await Effect.runPromise(
       Effect.gen(function* () {
@@ -146,7 +169,9 @@ for (const fault of ["slow", "offline"]) {
           logs: `${base}/v1/logs`,
           metrics: `${base}/v1/metrics`
         })
+
         stats = sink.stats
+
         return yield* Effect.gen(function* () {
           const host = yield* OtlpTracer.make({
             url: `${base}/v1/traces`,
@@ -155,7 +180,9 @@ for (const fault of ["slow", "offline"]) {
             exportInterval: "1 hour",
             shutdownTimeout: "100 millis"
           })
+
           const tracer = sink.tracer(host)
+
           // Positive item-limit oracle: consume actual serialized local admissions,
           // including one oversize frame. No telemetry result changes business work.
           for (let i = 0; i < limits.queueItems * 2; i++) {
@@ -167,6 +194,7 @@ for (const fault of ["slow", "offline"]) {
               )
             )
           }
+
           yield* sink.client.execute(
             HttpClientRequest.post(`${base}/v1/metrics`).pipe(
               HttpClientRequest.setBody(
@@ -174,7 +202,9 @@ for (const fault of ["slow", "offline"]) {
               )
             )
           )
+
           yield* sink.flush
+
           // Source admission positive control: many unfinished owned spans cannot
           // accumulate an unbounded native exporter queue/fiber backlog.
           yield* Effect.forEach(
@@ -183,6 +213,7 @@ for (const fault of ["slow", "offline"]) {
               Effect.sleep(2).pipe(Effect.withSpan("application.source-control"), Effect.withTracer(tracer)),
             { concurrency: "unbounded", discard: true }
           )
+
           for (let i = 0; i < 3000; i++) {
             yield* Effect.sync(() => {
               sourceInvocations++
@@ -196,15 +227,19 @@ for (const fault of ["slow", "offline"]) {
               }),
               Effect.withTracer(tracer)
             )
+
             if (i === 1500) {
               jobResult = yield* runJob().pipe(Effect.withTracer(tracer))
             }
+
             if (i % 32 === 0) {
               yield* Effect.sleep(2)
             }
           }
+
           yield* (yield* OtlpExporter.Flusher).flush
           snapshot = yield* Metric.snapshot
+
           // Return normally while exports are still backlogged. Scope shutdown has
           // its own finite drain/drop deadline and interrupts its ONE worker.
           return "business-success"
@@ -217,6 +252,7 @@ for (const fault of ["slow", "offline"]) {
         Effect.scoped
       )
     )
+
     afterClose = performance.now()
     assert.equal(result, "business-success")
     assert.equal(sourceInvocations, 3000)
@@ -225,13 +261,16 @@ for (const fault of ["slow", "offline"]) {
     assert.equal(stats.maxInFlight, 1)
     assert.ok(stats.maxInFlightBytes <= limits.itemBytes)
     assert.equal(stats.maxQueuedItems, limits.queueItems, "positive item-cap oracle")
+
     assert.ok(
       stats.maxQueuedBytes > limits.queueBytes / 2 && stats.maxQueuedBytes <= limits.queueBytes,
       "positive byte-pressure oracle"
     )
+
     assert.equal(stats.maxSourcePending, limits.sourceRecords)
     assert.ok(stats.droppedSource > 0 && stats.droppedQueue > 0 && stats.droppedOversize >= 1)
     assert.ok(stats.failed >= 2, "multiple actual failed requests during sustained admission")
+
     assert.ok(
       snapshot.some(
         (metric) =>
@@ -241,10 +280,13 @@ for (const fault of ["slow", "offline"]) {
           metric.attributes.outcome === "queue-overflow"
       )
     )
+
     if (fault === "slow") {
       assert.ok(attempts >= 2)
     }
+
     assert.ok(afterClose - start < 15000, "finite total workload and bounded shutdown")
+
     report.cases.push({
       fault,
       status: "PASS",
@@ -258,9 +300,11 @@ for (const fault of ["slow", "offline"]) {
     })
   } finally {
     server.closeAllConnections()
+
     if (fault !== "offline") {
       await new Promise((ok) => server.close(ok))
     }
   }
 }
+
 writeFileSync(process.env.OBS_RECEIPT, JSON.stringify(report, null, 2))

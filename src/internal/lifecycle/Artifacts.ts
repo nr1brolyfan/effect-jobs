@@ -9,6 +9,7 @@ const bytes = (maximum: number) =>
   Schema.instanceOf(Uint8Array).pipe(
     Schema.check(Schema.makeFilter((value) => value.byteLength > 0 && value.byteLength <= maximum))
   )
+
 export const PreparedArtifact = Schema.Struct({
   catalog: JobAddress,
   producer: ProducerIdentity,
@@ -28,20 +29,24 @@ export const validateClaimArtifact = (
     const fail = () => new JobStoreProtocolError({ reason: "invalid-artifact" })
     const row = yield* Result.mapError(Lifecycle.validateSnapshot(claim.snapshot), fail)
     const ownership = yield* Result.mapError(Lifecycle.ownershipOf(row), fail)
+
     const suppliedOwnership = yield* Result.mapError(
       Schema.decodeResult(Lifecycle.JobOwnership, { onExcessProperty: "error" })(claim.ownership),
       fail
     )
+
     const prepared = yield* Result.mapError(
       Schema.decodeUnknownResult(PreparedArtifact, { onExcessProperty: "error" })(claim.prepared),
       fail
     )
+
     if (
       !Schema.toEquivalence(Lifecycle.JobOwnership)(ownership, suppliedOwnership) ||
       !Schema.toEquivalence(JobPolicy)(row.policy, prepared.policy)
     ) {
       return yield* Result.fail(fail())
     }
+
     return Object.freeze({
       catalog: Object.freeze(prepared.catalog),
       producer: Object.freeze(prepared.producer),

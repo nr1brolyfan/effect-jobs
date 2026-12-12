@@ -17,9 +17,11 @@ export const relations = (mapping: Schema.Tables) => {
   const prefix = Schema.indexPrefix(checked)
   const roots = `${prefix}_flows`
   const members = `${prefix}_flow_members`
+
   if ([roots, members].some((name) => name === checked.jobsTable || name === checked.payloadsTable)) {
     throw new PostgreSqlConfigurationError({ field: "jobsTable" })
   }
+
   return {
     ...Schema.relations(checked),
     roots: `"${checked.schema}"."${roots}"`,
@@ -31,6 +33,7 @@ export const relations = (mapping: Schema.Tables) => {
  * and legacy mutation paths have not been upgraded to accept this layout. */
 export const migration = (mapping: Schema.Tables): string => {
   const { jobs, roots, members } = relations(mapping)
+
   return `
 DO $effect_jobs_flow$
 DECLARE state_constraint text; state_count integer;

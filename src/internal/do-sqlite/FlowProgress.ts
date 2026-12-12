@@ -6,6 +6,7 @@ import { FlowProgressReadError, readProgress } from "../flow/Progress.js"
 import { attemptSql, type SqlStorage } from "./Storage.js"
 
 const Json = Schema.fromJsonString(Schema.Unknown)
+
 const decodeRows = Schema.decodeUnknownResult(
   Schema.Array(
     Schema.Struct({
@@ -23,9 +24,11 @@ export const makeFlowProgress = (sql: SqlStorage) =>
     if (!Schema.is(JobId)(id)) {
       return yield* new FlowProgressReadError({ reason: "invalid-request" })
     }
+
     if (id.includes("\0")) {
       return Option.none()
     }
+
     return yield* Effect.fromResult(
       Result.gen(function* () {
         // One local SQLite statement; no sync barrier, lease or write authority.
@@ -56,9 +59,11 @@ export const makeFlowProgress = (sql: SqlStorage) =>
             )
             .toArray()
         ).pipe(Result.mapError(() => new FlowProgressReadError({ reason: "unavailable" })))
+
         const rows = yield* decodeRows(raw).pipe(
           Result.mapError(() => new FlowProgressReadError({ reason: "invalid-artifact" }))
         )
+
         return yield* readProgress(rows, id, flow.children, flow.join)
       })
     )

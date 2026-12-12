@@ -30,6 +30,7 @@ export const decodeProblem = (input: unknown) =>
 export const proposal = (schema: string): string => {
   const t = relations(schema)
   const legacy = `"${schema}"."operator_redrives"`
+
   return `LOCK TABLE ${t.jobs},${t.associations},${legacy} IN ACCESS EXCLUSIVE MODE;
 CREATE TABLE ${t.admission} (
     sandbox_id text NOT NULL REFERENCES ${t.sandboxes}(sandbox_id),

@@ -10,6 +10,7 @@ const cursorFixture = async () => {
     "sign",
     "verify"
   ])
+
   const position: Cursor.Position = {
     version: 2,
     view: "jobs",
@@ -17,6 +18,7 @@ const cursorFixture = async () => {
     filters: {},
     after: "example-job"
   }
+
   return { codec: Cursor.make(key), key, position }
 }
 
@@ -24,9 +26,11 @@ describe("owned cursor validation uses the bounded typed channel", () => {
   it("roundtrips a signed cursor and supports independent concurrent decodes", async () => {
     const { codec, position } = await cursorFixture()
     const cursor = await Effect.runPromise(codec.encode(position))
+
     const values = await Effect.runPromise(
       Effect.all([codec.decode(cursor), codec.decode(cursor)], { concurrency: 2 })
     )
+
     expect(values).toEqual([position, position])
   })
 
@@ -36,9 +40,11 @@ describe("owned cursor validation uses the bounded typed channel", () => {
       const { codec } = await cursorFixture()
       const exit = await Effect.runPromiseExit(codec.decode(cursor))
       expect(Exit.isFailure(exit)).toBe(true)
+
       if (Exit.isFailure(exit)) {
         expect(exit.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail"])
         const reason = exit.cause.reasons[0]!
+
         if (Cause.isFailReason(reason)) {
           expect(reason.error).toEqual(new PlaygroundError({ code: "invalid-request" }))
         }
@@ -57,20 +63,25 @@ describe("private document validation composes outside the crypto adapter", () =
     await Effect.runPromise(
       Effect.gen(function* () {
         const encryptedDocument = yield* Documents.EncryptedDocument
+
         const document = {
           subject: "demo-customer" as const,
           tenant: "demo-tenant-a" as const,
           note: "Synthetic example"
         }
+
         const sealed = yield* Schema.encodeEffect(encryptedDocument)(document)
         expect(yield* Schema.decodeEffect(encryptedDocument)(sealed)).toEqual(document)
+
         const mismatch = {
           ...sealed,
           fingerprint: sealed.fingerprint === "0".repeat(64) ? "1".repeat(64) : "0".repeat(64)
         }
+
         for (const input of [mismatch, { ...sealed, ciphertext: [0] }]) {
           const exit = yield* Effect.exit(Schema.decodeEffect(encryptedDocument)(input))
           expect(Exit.isFailure(exit)).toBe(true)
+
           if (Exit.isFailure(exit)) {
             expect(exit.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail"])
             expect(JSON.stringify(exit.cause)).not.toContain(document.note)
@@ -87,10 +98,13 @@ describe("private document validation composes outside the crypto adapter", () =
         Effect.gen(function* () {
           const encryptedDocument = yield* Documents.EncryptedDocument
           const keys = yield* Documents.DocumentKeys
+
           const bytes = new TextEncoder().encode(
             kind === "invalid-json" ? "{" : JSON.stringify({ subject: "wrong" })
           )
+
           const nonce = crypto.getRandomValues(new Uint8Array(12))
+
           const ciphertext = yield* Effect.promise(() =>
             crypto.subtle.encrypt(
               {
@@ -102,6 +116,7 @@ describe("private document validation composes outside the crypto adapter", () =
               bytes
             )
           )
+
           const exit = yield* Effect.exit(
             Schema.decodeEffect(encryptedDocument)({
               nonce: Array.from(nonce),
@@ -109,7 +124,9 @@ describe("private document validation composes outside the crypto adapter", () =
               fingerprint: "0".repeat(64)
             })
           )
+
           expect(Exit.isFailure(exit)).toBe(true)
+
           if (Exit.isFailure(exit)) {
             expect(exit.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail"])
           }

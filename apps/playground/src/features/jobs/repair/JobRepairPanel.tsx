@@ -30,30 +30,38 @@ export interface Props {
   readonly onReceipt: () => void
   readonly onResolve: (command: JobResolutionCommand) => void
 }
+
 // Ephemeral form state only. The existing Atom integrator owns request/outcome
 // identity, immutable pending commands, network and authoritative refresh.
 export const JobRepairPanel = (props: Props) => {
   const identity = `${props.detail.sandbox.sandboxId}:${props.detail.sandbox.generation}:${props.detail.job.jobId}`
+
   return <RepairForm key={identity} {...props} />
 }
+
 const RepairForm = (props: Props) => {
   const { detail, readOnly, blocked = false, pending, onSubmit, onReceipt, onResolve } = props
 
   const session = useSyntheticDocumentSession()
+
   const synthetic =
     detail.payload._tag === "Available" &&
     detail.payload.encryption === "SyntheticDocumentV1" &&
     BrowserDocumentCrypto.isSyntheticCatalog(detail.job.catalog)
+
   const [sealing, setSealing] = useFormAtom(false)
   const [cryptoError, setCryptoError] = useFormAtom("")
+
   const lifetime = useRef({
     revision: 0,
     mounted: true,
     controller: null as AbortController | null
   })
+
   const [action, setAction] = useFormAtom<
     "redrive" | "corrected-redrive" | "manual-close" | "reconcile-applied" | null
   >(null)
+
   const [reason, setReason] = useFormAtom("")
   const [investigation, setInvestigation] = useFormAtom<Investigation["_tag"]>("Unconfirmed")
   const [investigationReason, setInvestigationReason] = useFormAtom("")
@@ -68,6 +76,7 @@ const RepairForm = (props: Props) => {
   const versionKey = `${detail.job.lifecycleVersion}:${detail.problem?.version ?? 0}:${readOnly}:${synthetic ? session?.revision : "plain"}`
   const currentVersion = useRef(versionKey)
   currentVersion.current = versionKey
+
   const close = () => {
     lifetime.current.revision++
     lifetime.current.controller?.abort()
@@ -83,10 +92,12 @@ const RepairForm = (props: Props) => {
     setEditor("")
     setSnapshot(null)
   }
+
   useLayoutEffect(() => {
     lifetime.current.mounted = true
     window.addEventListener("pagehide", close)
     window.addEventListener("popstate", close)
+
     return () => {
       lifetime.current.mounted = false
       lifetime.current.revision++
@@ -95,20 +106,25 @@ const RepairForm = (props: Props) => {
       window.removeEventListener("popstate", close)
     }
   }, [])
+
   useLayoutEffect(() => {
     if (action !== null && snapshot !== versionKey) {
       close()
     }
   }, [versionKey, action, snapshot])
+
   const correction =
     action === "corrected-redrive"
       ? PayloadDiff.parseReplacement(detail, editor, session?.document ?? null)
       : null
+
   const resolving = action === "manual-close" || action === "reconcile-applied"
+
   const investigationValid =
     investigation === "KnownFailure" ||
     ((investigation === "ConfirmedNotApplied" || investigation === "AcceptDuplicateRisk") &&
       PayloadDiff.validReason(investigationReason))
+
   const disabled =
     sealing ||
     readOnly ||
@@ -119,11 +135,13 @@ const RepairForm = (props: Props) => {
     (resolving
       ? action === "manual-close" && detail.problem?.outcomeKnowledge === "Unknown" && !unknownConfirmed
       : !confirmed || !investigationValid || (action === "corrected-redrive" && !correction?.valid))
+
   const begin = (next: NonNullable<typeof action>, button: HTMLButtonElement) => {
     trigger.current = button
     submitted.current = false
     setSnapshot(versionKey)
     setAction(next)
+
     setEditor(
       synthetic && session?.document && detail.payload._tag === "Available"
         ? JSON.stringify({ ...(detail.payload.encoded as object), document: session.document }, null, 2)
@@ -132,18 +150,22 @@ const RepairForm = (props: Props) => {
           : ""
     )
   }
+
   const submit = () => {
     if (disabled || action === null || submitted.current) {
       return
     }
+
     submitted.current = true
     // Identity allocated once on deliberate submission, then handed immediately
     // to Atom ownership. Unknown receipts never regenerate this identity.
     const requestId = crypto.randomUUID()
+
     if (resolving) {
       if (!detail.problem) {
         return
       }
+
       onResolve({
         sandbox: detail.sandbox,
         requestId,
@@ -157,12 +179,14 @@ const RepairForm = (props: Props) => {
       if (detail.job.state !== "Dead" && detail.job.state !== "Isolated") {
         return
       }
+
       const checkedInvestigation: Investigation =
         investigation === "KnownFailure"
           ? { _tag: "KnownFailure" }
           : investigation === "ConfirmedNotApplied"
             ? { _tag: "ConfirmedNotApplied", reason: investigationReason }
             : { _tag: "AcceptDuplicateRisk", reason: investigationReason }
+
       const base = {
         sandbox: detail.sandbox,
         requestId,
@@ -174,11 +198,13 @@ const RepairForm = (props: Props) => {
         confirmDuplicateEffects: true as const,
         investigation: checkedInvestigation
       }
+
       if (action === "corrected-redrive" && correction?.valid) {
         if (correction.document) {
           if (!session?.document) {
             return
           }
+
           const ticket = lifetime.current.revision
           const sessionRevision = session.revision
           const controller = new AbortController()
@@ -188,14 +214,17 @@ const RepairForm = (props: Props) => {
           // Explicit submit owns WebCrypto FFI. Only the freshly authenticated
           // encoded representation crosses into Atom/network command ownership.
           const correctedDocument = correction.document
+
           const work = Effect.gen(function* () {
             const envelope = yield* sealSyntheticDocument(correctedDocument)
             yield* openSyntheticDocument(envelope)
+
             return yield* Schema.decodeUnknownEffect(Schema.toEncoded(Definitions.SyntheticExportPayload))(
               { ...correction.payload, document: envelope },
               { onExcessProperty: "error" }
             )
           })
+
           void Effect.runPromiseExit(work, { signal: controller.signal }).then((exit) => {
             if (
               !lifetime.current.mounted ||
@@ -206,8 +235,10 @@ const RepairForm = (props: Props) => {
             ) {
               return
             }
+
             lifetime.current.controller = null
             setSealing(false)
+
             if (Exit.isSuccess(exit)) {
               onSubmit({ ...base, action, payload: exit.value })
               session.revoke()
@@ -217,19 +248,25 @@ const RepairForm = (props: Props) => {
               setCryptoError("Encryption verification failed. Try again or relock.")
             }
           })
+
           return
         }
+
         onSubmit({ ...base, action, payload: correction.payload })
       } else if (action === "redrive") {
         onSubmit({ ...base, action })
       }
     }
+
     close()
   }
+
   const { redrive, correct, resolve } = repairApplicability(detail, readOnly)
+
   if (!redrive && !correct && !resolve && (readOnly || !pending)) {
     return null
   }
+
   return (
     <section ref={panel} tabIndex={-1} {...stylex.props(styles.panel)} aria-label="Repair and resolution">
       <h3 {...stylex.props(styles.heading)}>Repair and resolution</h3>

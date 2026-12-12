@@ -37,9 +37,11 @@ export const unlockPrivateDocument = (encoded: unknown, encryptionHex: string, f
     const encryption = yield* Schema.decodeUnknownEffect(Key)(encryptionHex).pipe(
       Effect.mapError(() => new PayloadUnlockError({ reason: "invalid-key" }))
     )
+
     const fingerprint = yield* Schema.decodeUnknownEffect(Key)(fingerprintHex).pipe(
       Effect.mapError(() => new PayloadUnlockError({ reason: "invalid-key" }))
     )
+
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => ({
         encryption: Uint8Array.from({ length: 32 }, (_, index) =>

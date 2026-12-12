@@ -29,6 +29,7 @@ export const removedReplacement = Producer.replaceSlot
 declare const privatePayload: Schema.Codec<string, string, never, Keys>
 declare const tx: JobsTransaction<"database-error", Database>
 const queue = Effect.runSync(Queue.make("billing"))
+
 const producer = Effect.runSync(
   Producer.make("billing.issue").pipe(
     Producer.withSlot(
@@ -43,6 +44,7 @@ const producer = Effect.runSync(
     Producer.withSlot("private", { name: "billing.private", version: 1, payload: privatePayload }, { queue })
   )
 )
+
 export const ordinary: Effect.Effect<EnqueueResult, JobEnqueueError | JobPersistenceError, JobEnqueue> =
   producer.enqueue({ slot: "public", operationId: "one", payload: { id: "one" } })
 
@@ -50,17 +52,21 @@ export const operationLiteral: "billing.issue" = producer.operation
 export const publicKind: "billing.public" = producer.slots.public.job.name
 export const queueLiteral: "billing" = producer.slots.public.queue.name
 export const resolvedDefault: Policy.JobPolicy = producer.slots.public.policy
+
 Effect.succeed(producer).pipe(
   // @ts-expect-error Known duplicate slot names are rejected during assembly.
   Producer.withSlot("public", producer.slots.public.job, { queue })
 )
+
 // @ts-expect-error withSlot requires a default queue.
 Producer.withSlot("missing", producer.slots.public.job, {})
+
 Producer.withSlot("bad-policy", producer.slots.public.job, {
   queue,
   // @ts-expect-error A slot policy is resolved, not a partial patch.
   policy: { maxFinalizedAttempts: 4 }
 })
+
 export const withAnother = Effect.runSync(
   Effect.succeed(producer).pipe(
     Producer.withSlot("number", { name: "billing.number", version: 1, payload: Schema.Finite }, { queue })
@@ -161,6 +167,7 @@ export const changedContract = producer.enqueue({
 
 const priority = Effect.runSync(Queue.make("priority"))
 export const choices = [queue, priority] as const
+
 const mixed = Effect.runSync(
   Effect.succeed(producer).pipe(
     Producer.withSlot(
@@ -175,17 +182,20 @@ const mixed = Effect.runSync(
     )
   )
 )
+
 Producer.withSlot("inline", producer.slots.public.job, { queues: [queue, priority] })
 // @ts-expect-error Routing declarations are mutually exclusive.
 Producer.withSlot("both", producer.slots.public.job, { queue, queues: choices })
 // @ts-expect-error Empty choices cannot supply a selection.
 Producer.withSlot("empty", producer.slots.public.job, { queues: [] })
+
 Producer.withSlot("default", producer.slots.public.job, {
   // @ts-expect-error Per-slot routing and payload must remain correlated.
   queues: choices,
   // @ts-expect-error Per-slot routing and payload must remain correlated.
   defaultQueue: queue
 })
+
 export const selected: Effect.Effect<
   EnqueueResult,
   JobEnqueueError | JobPersistenceError,
@@ -498,12 +508,14 @@ export const narrowSetup = (slot: "public" | "private", routing: Producer.Routin
       const configured = yield* Producer.make("billing.narrowed").pipe(
         Producer.withSlot(slot, producer.slots.public.job, { queue: routing.queue })
       )
+
       return yield* configured.enqueue({
         slot,
         operationId: "one",
         payload: { id: "one" }
       })
     }
+
     return yield* producer.enqueue({
       slot: "private",
       operationId: "one",
@@ -514,6 +526,7 @@ export const narrowSetup = (slot: "public" | "private", routing: Producer.Routin
 // An erased Codec can come from one branch even though its annotation admits both.
 const choosePayload = (numeric: boolean): Schema.Codec<string | number, string | number> =>
   numeric ? Schema.Int : Schema.String
+
 Producer.withSlot(
   "widened",
   // @ts-expect-error Reject the widened codec at slot declaration.
@@ -542,6 +555,7 @@ const unionProducer = Effect.runSync(
     )
   )
 )
+
 export const enqueueUnion = (payload: number | string) =>
   unionProducer.enqueue({ slot: "union", operationId: "one", payload })
 

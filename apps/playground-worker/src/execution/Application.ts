@@ -18,10 +18,12 @@ export const layerNoDeps = (schema: string) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const jobs = yield* PostgreSqlJobs
+
       const commands = Commands.layerNoDeps.pipe(
         Layer.provide(Authority.transactionsLayerNoDeps(schema)),
         Layer.provide(Layer.succeed(JobEnqueue, jobs.producer))
       )
+
       return Layer.mergeAll(
         Authority.authorityLayerNoDeps(schema),
         commands,

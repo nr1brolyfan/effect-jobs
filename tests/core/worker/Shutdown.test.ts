@@ -17,10 +17,12 @@ import { harness, policy } from "./Harness.js"
 const queue = Effect.runSync(Queue.make("shutdown"))
 const definition = Effect.runSync(Job.make({ name: "shutdown", payload: Schema.String }))
 const group = Effect.runSync(Group.make("shutdown", { run: definition }))
+
 const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
   Effect.runPromise(
     effect.pipe(Effect.provide(Layer.mergeAll(TestClock.layer(), Logger.layer([]))), Effect.scoped)
   )
+
 const fixture = Effect.fnUntraced(function* (
   execute: Effect.Effect<void>,
   queues: ReadonlyArray<Queue.JobQueue> = [queue],
@@ -28,6 +30,7 @@ const fixture = Effect.fnUntraced(function* (
     store
 ) {
   const encoded = yield* Codec.encodeJobPayload(definition.payload, "fixture")
+
   const test = harness(
     queues.flatMap((selected) =>
       Array.from({ length: 4 }, (_, index) => ({
@@ -46,16 +49,20 @@ const fixture = Effect.fnUntraced(function* (
       }))
     )
   )
+
   const reached = yield* Deferred.make<void>()
   let started = 0
   let interrupted = 0
+
   const handlers = Group.handlers(group, (_handlers) =>
     _handlers.handle("run", () =>
       Effect.gen(function* () {
         started++
+
         if (started === 2) {
           yield* Deferred.succeed(reached, undefined)
         }
+
         return yield* execute.pipe(
           Effect.onInterrupt(() =>
             Effect.sync(() => {
@@ -66,6 +73,7 @@ const fixture = Effect.fnUntraced(function* (
       })
     )
   )
+
   const worker = yield* Worker.make(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
     queues: queues.map((selected) => ({
       queue: selected,
@@ -82,8 +90,10 @@ const fixture = Effect.fnUntraced(function* (
       )
     )
   )
+
   // Polling must own its shutdown ordering, not depend on ambient sequential finalizers.
   const scope = yield* Scope.fork(yield* Scope.Scope, "parallel")
+
   const start = (shutdownGraceMillis?: number) =>
     Scope.provide(scope)(
       Layer.build(
@@ -96,6 +106,7 @@ const fixture = Effect.fnUntraced(function* (
         }).pipe(Layer.provide(Layer.succeed(Worker.JobWorker, worker)))
       )
     )
+
   return {
     test,
     reached,
@@ -114,6 +125,7 @@ it("stops admission blocked on permits while executions complete and finalize wi
       yield* test.start(1000)
       yield* Deferred.await(test.reached)
       let closed = false
+
       const closing = yield* Scope.close(test.scope, Exit.void).pipe(
         Effect.tap(() =>
           Effect.sync(() => {
@@ -122,6 +134,7 @@ it("stops admission blocked on permits while executions complete and finalize wi
         ),
         Effect.forkChild
       )
+
       yield* TestClock.adjust(500)
       assert.equal(closed, false)
       assert.equal(test.test.calls.claims.length, 2)
@@ -130,14 +143,17 @@ it("stops admission blocked on permits while executions complete and finalize wi
       assert.equal(test.interrupted(), 0)
       assert.equal(test.test.calls.releases, 0)
       assert.equal(test.test.calls.finalizations.length, 2)
+
       assert.deepEqual(
         test.test.rows.map((row) => row.snapshot.state),
         ["Completed", "Completed", "Pending", "Pending"]
       )
+
       assert.deepEqual(
         test.test.rows.map((row) => row.snapshot.finalizedAttempts),
         [1, 1, 0, 0]
       )
+
       yield* TestClock.adjust(60000)
       assert.equal(test.test.calls.claims.length, 2)
     })
@@ -152,6 +168,7 @@ it.each([false, true])("uses one grace deadline for all executions, multi-queue=
       yield* test.start(1000)
       yield* Deferred.await(test.reached)
       let closed = false
+
       const closing = yield* Scope.close(test.scope, Exit.void).pipe(
         Effect.tap(() =>
           Effect.sync(() => {
@@ -160,6 +177,7 @@ it.each([false, true])("uses one grace deadline for all executions, multi-queue=
         ),
         Effect.forkChild
       )
+
       yield* TestClock.adjust(999)
       assert.equal(closed, false)
       assert.equal(test.interrupted(), 0)
@@ -196,6 +214,7 @@ it.each([false, true])("preserves grace during application interruption, complet
     Effect.gen(function* () {
       const finish = yield* Deferred.make<void>()
       const test = yield* fixture(Deferred.await(finish))
+
       const owner = yield* test
         .start(1000)
         .pipe(
@@ -203,16 +222,19 @@ it.each([false, true])("preserves grace during application interruption, complet
           Effect.ensuring(Scope.close(test.scope, Exit.void)),
           Effect.forkChild
         )
+
       yield* Deferred.await(test.reached)
       const interrupting = yield* Fiber.interrupt(owner).pipe(Effect.forkChild)
       yield* TestClock.adjust(500)
       assert.equal(test.interrupted(), 0)
       assert.equal(test.test.calls.claims.length, 2)
+
       if (completes) {
         yield* Deferred.succeed(finish, undefined)
       } else {
         yield* TestClock.adjust(500)
       }
+
       yield* Fiber.join(interrupting)
       const exit = yield* Fiber.await(owner)
       assert.equal(Exit.isFailure(exit), true)
@@ -230,6 +252,7 @@ it.each(["claim", "reconciliation"] as const)(
       Effect.gen(function* () {
         const reached = yield* Deferred.make<void>()
         const responseExits: Array<Exit.Exit<never>> = []
+
         const loseResponse = Deferred.succeed(reached, undefined).pipe(
           Effect.andThen(Effect.never),
           Effect.onExit((exit) =>
@@ -238,6 +261,7 @@ it.each(["claim", "reconciliation"] as const)(
             })
           )
         )
+
         const test = yield* fixture(Effect.void, [queue], (store) => ({
           ...store,
           claim: (request) =>
@@ -253,15 +277,18 @@ it.each(["claim", "reconciliation"] as const)(
               }
             : {})
         }))
+
         yield* test.start(1000)
         yield* Deferred.await(reached)
         const snapshots = test.test.rows.map((row) => row.snapshot)
         const token = test.test.calls.claims[0]!.leaseToken
         assert.equal(snapshots[0]!.leaseToken, token)
+
         assert.deepEqual(
           snapshots.map((row) => row.state),
           ["Active", "Pending", "Pending", "Pending"]
         )
+
         yield* Scope.close(test.scope, Exit.void)
         yield* TestClock.adjust(60_000)
         assert.equal(responseExits.length, 1)
@@ -273,10 +300,12 @@ it.each(["claim", "reconciliation"] as const)(
         assert.equal(test.started(), 0)
         assert.equal(test.test.calls.releases, 0)
         assert.equal(test.test.calls.finalizations.length, 0)
+
         assert.deepEqual(
           test.test.rows.map((row) => row.snapshot),
           snapshots
         )
+
         assert.equal(test.test.rows[0]!.snapshot.finalizedAttempts, 0)
       })
     )
@@ -287,6 +316,7 @@ it("forced shutdown during a lost finalization response does not rerun or releas
   await run(
     Effect.gen(function* () {
       const committed = yield* Deferred.make<void>()
+
       const test = yield* fixture(Effect.void, [queue], (store) => ({
         ...store,
         finalize: (request) =>
@@ -294,6 +324,7 @@ it("forced shutdown during a lost finalization response does not rerun or releas
             .finalize(request)
             .pipe(Effect.andThen(Deferred.succeed(committed, undefined)), Effect.andThen(Effect.never))
       }))
+
       yield* test.start(50)
       yield* Deferred.await(test.reached)
       yield* Deferred.await(committed)
@@ -304,10 +335,12 @@ it("forced shutdown during a lost finalization response does not rerun or releas
       assert.equal(test.test.calls.finalizationReconciliations.length, 0)
       assert.equal(test.test.calls.releases, 0)
       assert.equal(test.started(), 2)
+
       assert.deepEqual(
         test.test.rows.map((row) => row.snapshot.state),
         ["Completed", "Completed", "Pending", "Pending"]
       )
+
       yield* TestClock.adjust(60000)
       assert.equal(test.started(), 2)
     })
@@ -318,9 +351,11 @@ it("retains provided handler resources until graceful finalization is done", asy
   class Resource extends Context.Service<Resource, { readonly execute: Effect.Effect<void> }>()(
     "tests/shutdown/Resource"
   ) {}
+
   await run(
     Effect.gen(function* () {
       const encoded = yield* Codec.encodeJobPayload(definition.payload, "fixture")
+
       const test = harness([
         {
           catalog: {
@@ -333,9 +368,11 @@ it("retains provided handler resources until graceful finalization is done", asy
           encoded
         }
       ])
+
       const reached = yield* Deferred.make<void>()
       const finish = yield* Deferred.make<void>()
       let disposed = false
+
       const resources = Layer.effect(
         Resource,
         Effect.acquireRelease(
@@ -349,6 +386,7 @@ it("retains provided handler resources until graceful finalization is done", asy
             })
         )
       )
+
       const worker = Worker.layer(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
         queues: [{ queue }]
       }).pipe(
@@ -365,12 +403,15 @@ it("retains provided handler resources until graceful finalization is done", asy
         ),
         Layer.provide(resources)
       )
+
       const scope = yield* Scope.fork(yield* Scope.Scope)
+
       yield* Scope.provide(scope)(
         Layer.build(
           Polling.layer([queue], { shutdownGrace: Duration.millis(1000) }).pipe(Layer.provide(worker))
         )
       )
+
       yield* Deferred.await(reached)
       const closing = yield* Scope.close(scope, Exit.void).pipe(Effect.forkChild)
       yield* TestClock.adjust(500)

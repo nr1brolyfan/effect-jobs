@@ -27,6 +27,7 @@ function Fixture() {
   const [current, setCurrent] = useState(2)
   const [loading, setLoading] = useState(false)
   const [lastAction, setLastAction] = useState("none")
+
   return (
     <Panel ref={panel} aria-label="Primitive fixture">
       <h1>Shared job controls</h1>
@@ -166,7 +167,9 @@ function Fixture() {
     </Panel>
   )
 }
+
 const root = document.getElementById("fixture")
+
 if (root) {
   createRoot(root).render(<Fixture />)
 }

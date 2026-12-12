@@ -22,13 +22,16 @@ const expected = Schema.decodeSync(JobOperatorExpected)({
   state: "Dead",
   lifecycleVersion: 4
 })
+
 const definition = {
   name: "invoice",
   version: 1,
   payload: Schema.Struct({ value: Schema.String })
 }
+
 const catalog = { queue: "billing", name: definition.name, version: definition.version }
 const producer = { operation: "repair", operationId: "new", slot: "replacement" }
+
 const row = () => ({
   id: "source",
   state: "Dead",
@@ -54,42 +57,57 @@ const row = () => ({
   source_job_id: null,
   redrive_kind: null
 })
+
 const unavailable: ApplicationAdapter = {
   validate: () => Effect.die("unexpected validate"),
   withTransaction: () => Effect.die("unexpected transaction"),
   ownedTransaction: () => Effect.die("unexpected owned transaction")
 }
+
 const failure = <A, E>(exit: Exit.Exit<A, E>) =>
   Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : undefined
+
 const expectRefusal = (exit: Exit.Exit<unknown, unknown>, tag: string, reason: string) => {
   assert(Exit.isFailure(exit))
   expect(exit.cause.reasons).toMatchObject([{ _tag: "Fail", error: { _tag: tag, reason } }])
 }
+
 const fixture = (source: Record<string, unknown> | null = row(), events: string[] = []) => {
   const calls: Array<{ sql: string; values: ReadonlyArray<unknown> | undefined }> = []
+
   const query: TransactionQuery = {
     query: (sql, values) =>
       Effect.sync(() => {
         calls.push({ sql, values })
+
         if (sql.startsWith("SELECT *") || sql.startsWith("SELECT j.*")) {
           events.push("lock")
+
           return source === null ? [] : [source]
         }
+
         if (sql.startsWith("SELECT floor")) {
           events.push("DB time")
+
           return [{ now: "200" }]
         }
+
         if (sql.startsWith('INSERT INTO "jobs"')) {
           events.push("insert job")
+
           return [{ id: values![0] }]
         }
+
         if (sql.startsWith('INSERT INTO "payloads"')) {
           events.push("insert payload")
+
           return []
         }
+
         throw new Error("unexpected SQL")
       })
   }
+
   return {
     calls,
     service: makeOperators({ ...unavailable, ambient: Effect.succeed(query) }, '"jobs"', '"payloads"', 10)
@@ -100,6 +118,7 @@ test.each(["unqualified-handle", "foreign-source", "inactive-handle"] as const)(
   "corrected redrive checks %s before preparing protected payload",
   async (reason) => {
     let seals = 0
+
     const payload = await Effect.runPromise(
       encrypted({
         schema: Document,
@@ -108,17 +127,20 @@ test.each(["unqualified-handle", "foreign-source", "inactive-handle"] as const)(
           seal: (value) =>
             Effect.suspend(() => {
               seals++
+
               return DocumentEncryption.seal(value)
             })
         }
       })
     )
+
     const service = makeOperators(
       { ...unavailable, ambient: Effect.fail(new PostgreSqlInvalidHandle({ reason })) },
       '"jobs"',
       '"payloads"',
       10
     )
+
     // Supply keys while checking the transaction error wins before codec work.
     const program = service
       .correctedRedrive(
@@ -126,6 +148,7 @@ test.each(["unqualified-handle", "foreign-source", "inactive-handle"] as const)(
         { expected, producer, payload: { recipient: "fixture", total: 12n } }
       )
       .pipe(Effect.provideService(DocumentKeys, keys()))
+
     expectRefusal(await Effect.runPromiseExit(program), "PostgreSqlInvalidHandle", reason)
     expect(seals).toBe(0)
   }
@@ -177,13 +200,16 @@ test.each([
   "corrected redrive locks and checks source authority before replacement codec: $reason",
   async (scenario) => {
     const events: string[] = []
+
     const record = (phase: string) =>
       SchemaGetter.transformEffect((value: string) =>
         Effect.sync(() => {
           events.push(phase)
+
           return value
         })
       )
+
     const payload = Schema.Struct({
       value: Schema.String.pipe(
         Schema.decodeTo(Schema.String, {
@@ -192,22 +218,28 @@ test.each([
         })
       )
     })
+
     const { calls, service } = fixture(scenario.source, events)
+
     const exit = await Effect.runPromiseExit(
       service.correctedRedrive(
         { ...definition, payload },
         { ...scenario.request, payload: { value: "fixed" } }
       )
     )
+
     expect(calls[0]).toEqual({
       sql: 'SELECT * FROM "jobs" WHERE id=$1 FOR UPDATE',
       values: [expected.jobId]
     })
+
     if (scenario.reason !== null) {
       expectRefusal(exit, "JobOperatorRejected", scenario.reason)
       expect(events).toEqual(["lock"])
+
       return
     }
+
     expect(Exit.isSuccess(exit)).toBe(true)
     expect(events).toEqual(["lock", "encode", "decode", "DB time", "insert job", "insert payload"])
   }
@@ -219,6 +251,7 @@ test.each(["Dead", "Isolated"] as const)(
     const source = { ...row(), state, completed_at: state === "Dead" ? 100 : null }
     const before = structuredClone(source)
     const { calls, service } = fixture(source)
+
     const result = await Effect.runPromise(
       service.correctedRedrive(definition, {
         expected: { ...expected, state },
@@ -226,7 +259,9 @@ test.each(["Dead", "Isolated"] as const)(
         payload: { value: "fixed" }
       })
     )
+
     expect(source).toEqual(before)
+
     expect(result).toMatchObject({
       inserted: true,
       dbNow: 200,
@@ -236,8 +271,10 @@ test.each(["Dead", "Isolated"] as const)(
         kind: "CorrectedRedrive"
       }
     })
+
     expect(calls[0]!.sql).not.toContain("JOIN")
     const values = calls.find((c) => c.sql.startsWith('INSERT INTO "jobs"'))!.values!
+
     expect(values.slice(7)).toEqual([
       JSON.stringify(Schema.encodeSync(PersistedJobPolicy)(defaultPolicy)),
       200,
@@ -248,6 +285,7 @@ test.each(["Dead", "Isolated"] as const)(
       "CorrectedRedrive",
       true
     ])
+
     expect(new TextDecoder().decode(calls.at(-1)!.values![2] as Uint8Array)).toBe('{"value":"fixed"}')
     expect(result.jobId).not.toBe(expected.jobId)
   }
@@ -265,6 +303,7 @@ test.each([
   { original_source_job_id: "other", redrive_kind: null }
 ])("invalid source metadata cannot be repaired: %j", async (change) => {
   const { calls, service } = fixture({ ...row(), ...change })
+
   expect(
     failure(
       await Effect.runPromiseExit(
@@ -276,6 +315,7 @@ test.each([
       )
     )
   ).toMatchObject({ value: { reason: "invalid-artifact" } })
+
   expect(calls.every((c) => c.sql.startsWith("SELECT"))).toBe(true)
   expect(calls.some((c) => c.sql.startsWith("SELECT floor"))).toBe(false)
 })
@@ -284,6 +324,7 @@ test.each(["Redrive", "CorrectedRedrive"] as const)(
   "%s accepts a queue-independent contract and preserves the source route",
   async (mode) => {
     const encoded = await Effect.runPromise(encodeJobPayload(definition.payload, { value: "original" }))
+
     const source = {
       ...row(),
       queue: "retained-route",
@@ -291,19 +332,24 @@ test.each(["Redrive", "CorrectedRedrive"] as const)(
       payload: encoded.payloadBytes,
       projection: encoded.semanticProjectionBytes
     }
+
     const before = structuredClone(source)
     const { calls, service } = fixture(source)
+
     const contract = {
       name: definition.name,
       version: definition.version,
       payload: definition.payload
     }
+
     const request = { expected, producer }
+
     const result = await Effect.runPromise(
       mode === "Redrive"
         ? service.redrive(contract, request)
         : service.correctedRedrive(contract, { ...request, payload: { value: "fixed" } })
     )
+
     expect(result.inserted).toBe(true)
     const inserted = calls.find((call) => call.sql.startsWith('INSERT INTO "jobs"'))!
     expect(inserted.values!.slice(4, 7)).toEqual(["retained-route", "invoice", 1])
@@ -322,6 +368,7 @@ test.each([9, 10, 11])(
         leaseDurationMillis: defaultPolicy.attemptTimeoutMillis + reserve
       }
     })
+
     const result = await Effect.runPromiseExit(
       service.correctedRedrive(definition, {
         expected,
@@ -329,6 +376,7 @@ test.each([9, 10, 11])(
         payload: { value: "fixed" }
       })
     )
+
     if (reserve < 10) {
       expect(failure(result)).toMatchObject({ value: { reason: "policy-incompatible" } })
       expect(calls.every((call) => call.sql.startsWith("SELECT"))).toBe(true)
@@ -368,6 +416,7 @@ test("replacement enforces schema, canonical bounds, catalog and original produc
 test("protected replacement encodes and decodes with explicit application services", async () => {
   const { calls, service } = fixture()
   const ring = keys()
+
   await Effect.runPromise(
     service
       .correctedRedrive(
@@ -376,7 +425,9 @@ test("protected replacement encodes and decodes with explicit application servic
       )
       .pipe(Effect.provideService(DocumentKeys, ring))
   )
+
   expect(calls).toHaveLength(4)
+
   expect(new TextDecoder().decode(calls.at(-1)!.values![2] as Uint8Array)).not.toContain(
     '"recipient":"fixture"'
   )
@@ -387,16 +438,20 @@ test.each(["source", "kind", "absent", "inconsistent", "semantic"])(
   async (variant) => {
     const encoded = await Effect.runPromise(encodeJobPayload(definition.payload, { value: "fixed" }))
     const calls: string[] = []
+
     const query: TransactionQuery = {
       query: (sql) =>
         Effect.sync(() => {
           calls.push(sql)
+
           if (sql.startsWith("INSERT")) {
             return []
           }
+
           if (sql === "SELECT 1/0") {
             return []
           }
+
           return [
             {
               id: "child",
@@ -420,6 +475,7 @@ test.each(["source", "kind", "absent", "inconsistent", "semantic"])(
           ]
         })
     }
+
     // Real SQL poisoning is qualified separately by the actual PG fixture.
     const exit = await Effect.runPromiseExit(
       insertOrCompareAt(
@@ -437,9 +493,11 @@ test.each(["source", "kind", "absent", "inconsistent", "semantic"])(
         }
       )
     )
+
     expect(failure(exit)).toMatchObject({
       value: variant === "semantic" ? { _tag: "JobIntegrityConflict" } : { reason: "lineage-conflict" }
     })
+
     expect(calls.at(-1)).toBe("SELECT 1/0")
   }
 )
@@ -447,16 +505,20 @@ test.each(["source", "kind", "absent", "inconsistent", "semantic"])(
 test("exact lineage duplicate accepts deleted live reference without reassignment; ordinary enqueue cannot claim it", async () => {
   const encoded = await Effect.runPromise(encodeJobPayload(definition.payload, { value: "fixed" }))
   const calls: string[] = []
+
   const query: TransactionQuery = {
     query: (sql) =>
       Effect.sync(() => {
         calls.push(sql)
+
         if (sql.startsWith("INSERT") || sql === "SELECT 1/0") {
           return []
         }
+
         if (sql.startsWith("SELECT floor")) {
           return [{ now: "200" }]
         }
+
         return [
           {
             id: "child",
@@ -472,12 +534,14 @@ test("exact lineage duplicate accepts deleted live reference without reassignmen
         ]
       })
   }
+
   const prepared = {
     catalog,
     producer,
     policy: defaultPolicy,
     encoded
   }
+
   expect(
     await Effect.runPromise(
       insertOrCompareAt(query, '"jobs"', '"payloads"', prepared, 200, 100, undefined, {
@@ -487,7 +551,9 @@ test("exact lineage duplicate accepts deleted live reference without reassignmen
       })
     )
   ).toMatchObject({ _tag: "AlreadyPresent", jobId: "child" })
+
   expect(calls.some((sql) => sql.startsWith("UPDATE"))).toBe(false)
+
   expect(
     failure(await Effect.runPromiseExit(insertOrCompare(query, '"jobs"', '"payloads"', prepared, 100)))
   ).toMatchObject({ value: { _tag: "JobIntegrityConflict" } })

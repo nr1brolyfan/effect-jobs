@@ -17,6 +17,7 @@ export const Dashboard = (props: { readonly runtime: Runtime; readonly demo: boo
   const scenariosPanel = useRef<HTMLDetailsElement>(null)
   const scenarioControl = useRef<HTMLSelectElement>(null)
   const focusedSelection = useRef<string | undefined>(undefined)
+
   const close = () => {
     if (route._tag === "List") {
       props.runtime.closeDetail()
@@ -24,30 +25,39 @@ export const Dashboard = (props: { readonly runtime: Runtime; readonly demo: boo
       props.runtime.navigation.close()
     }
   }
+
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && props.runtime.snapshot().selected !== undefined) {
         close()
       }
     }
+
     window.addEventListener("keydown", escape)
+
     return () => window.removeEventListener("keydown", escape)
   }, [props.runtime, route])
+
   useLayoutEffect(() => {
     const previous = focusedSelection.current
+
     if (selected === undefined && previous !== undefined && route._tag === "List") {
       const target = Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-job-id]")).find(
         (button) => button.dataset.jobId === previous
       )
+
       ;(target ?? document.querySelector<HTMLElement>("[data-jobs-focus-fallback]"))?.focus({
         preventScroll: true
       })
     }
+
     focusedSelection.current = selected
   }, [selected, route])
+
   if (route._tag !== "List") {
     return <JobDetailView {...props} full close={close} />
   }
+
   return (
     <DashboardLayout demo={props.demo} scenariosPanel={scenariosPanel} scenarioControl={scenarioControl}>
       <JobsOverview runtime={props.runtime} />

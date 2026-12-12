@@ -9,6 +9,7 @@ import { freezeInputs, assertFrozen, mutationControls } from "../qualification/F
 const root = resolve(import.meta.dirname, "../../../..")
 const evidence = process.env.EXECUTOR_EVIDENCE ?? join(root, ".toolchain/executor-evidence")
 mkdirSync(evidence, { recursive: true })
+
 const inputPaths = [
   "apps/playground-worker/src",
   "apps/playground-worker/src/server",
@@ -25,11 +26,14 @@ const inputPaths = [
   "tsconfig.build.json",
   "tsconfig.playground.json"
 ]
+
 const frozen = freezeInputs(root, inputPaths)
 const negativeControls = mutationControls(root)
 const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-executor-"))
+
 try {
   writeFileSync(join(evidence, "consumer-location.json"), JSON.stringify({ consumer }))
+
   const run = (label, cmd, args, cwd = root) => {
     try {
       const output = execFileSync(cmd, args, {
@@ -38,22 +42,27 @@ try {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"]
       })
+
       writeFileSync(join(evidence, `${label}.log`), output)
+
       return output
     } catch (error) {
       writeFileSync(join(evidence, `${label}.log`), String(error.stdout ?? "") + String(error.stderr ?? ""))
       throw new Error(label + " failed; see sanitized build log")
     }
   }
+
   process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY = mkdtempSync(join(evidence, "artifact-"))
   const archive = run("pack", "node", ["scripts/pack-release.mjs"]).trim()
   delete process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY
   const inventory = run("inventory", "tar", ["-tzf", archive]).trim().split("\n")
+
   assert(
     !inventory.some(
       (path) => path.includes("/apps/") || path.includes("/packages/") || path.includes("/node_modules/")
     )
   )
+
   for (const path of inventory.filter((path) => path.startsWith("package/dist/") && !path.endsWith("/"))) {
     assert.deepEqual(
       execFileSync("tar", ["-xOf", archive, path], { timeout: 60000 }),
@@ -65,9 +74,11 @@ try {
     recursive: true,
     filter: (path) => !path.includes("node_modules") && !path.includes("qualification")
   })
+
   const contract = JSON.parse(readFileSync(join(consumer, "contracts/package.json"), "utf8"))
   contract.dependencies["effect-jobs"] = `file:${archive}`
   writeFileSync(join(consumer, "contracts/package.json"), JSON.stringify(contract))
+
   writeFileSync(
     join(consumer, "package.json"),
     JSON.stringify({
@@ -86,7 +97,9 @@ try {
       }
     })
   )
+
   run("consumer-install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], consumer)
+
   // Copy actual transitive application modules with their original relative topology.
   for (const path of [
     "apps/playground-worker/src",
@@ -96,6 +109,7 @@ try {
   ]) {
     cpSync(join(root, path), join(consumer, path), { recursive: true })
   }
+
   for (const name of ["Probe.mjs", "Worker.mjs", "Harness.mjs"]) {
     cpSync(
       join(
@@ -105,12 +119,15 @@ try {
       ),
       join(consumer, name)
     )
+
     const target = join(consumer, name)
+
     writeFileSync(
       target,
       readFileSync(target, "utf8").replaceAll("../../src/", "./dist/playground-worker/src/")
     )
   }
+
   writeFileSync(
     join(consumer, "tsconfig.json"),
     JSON.stringify({
@@ -142,7 +159,9 @@ try {
       ]
     })
   )
+
   run("strict-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
+
   run(
     "worker-bundle",
     "node_modules/.bin/esbuild",
@@ -157,6 +176,7 @@ try {
     ],
     consumer
   )
+
   for (const name of ["RealPgProbe.mjs", "RealPgWorker.mjs", "RealPgHarness.mjs"]) {
     writeFileSync(
       join(consumer, name),
@@ -166,6 +186,7 @@ try {
       )
     )
   }
+
   run(
     "real-pg-worker-bundle",
     "node_modules/.bin/esbuild",
@@ -180,8 +201,10 @@ try {
     ],
     consumer
   )
+
   assertFrozen(frozen, freezeInputs(root, inputPaths))
   const hash = (path) => createHash("sha256").update(readFileSync(path)).digest("hex")
+
   writeFileSync(
     join(evidence, "prepared.json"),
     JSON.stringify(
@@ -202,6 +225,7 @@ try {
       2
     ) + "\n"
   )
+
   console.log(JSON.stringify({ consumer, prepared: true }))
 } catch (error) {
   rmSync(consumer, { recursive: true, force: true })

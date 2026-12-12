@@ -21,6 +21,7 @@ const releaseDefect = { fixture: "release-defect" }
 const envelope = { fingerprint: "stable", ciphertext: "fixture" }
 const Envelope = Schema.Struct({ fingerprint: Schema.String, ciphertext: Schema.String })
 type ReleaseKind = "defect" | "interrupt"
+
 const failureWithRelease = <E>(error: E, kind: ReleaseKind) =>
   Effect.acquireUseRelease(
     Effect.void,
@@ -47,6 +48,7 @@ const assertUnfinalized = async (schema: Schema.Codec<unknown, unknown>, encoded
       payload: schema
     })
   )
+
   const store = harness([
     {
       catalog: definition.catalog,
@@ -55,7 +57,9 @@ const assertUnfinalized = async (schema: Schema.Codec<unknown, unknown>, encoded
       encoded
     }
   ])
+
   let handlerCalls = 0
+
   await Effect.runPromise(
     Effect.gen(function* () {
       yield* Layer.build(
@@ -67,18 +71,22 @@ const assertUnfinalized = async (schema: Schema.Codec<unknown, unknown>, encoded
           Codec.decodeJobPayload
         )
       )
+
       const worker = yield* Worker.make(store.store, {
         catalog: [definition],
         operationResponseBudgetMillis: 100
       })
+
       const consumer = yield* Consumer.make(definition.queue, {
         localConcurrency: 1,
         claimLimitPerRun: 1,
         recoveryLimitPerRun: 1
       })
+
       yield* Runtime.drain(consumer).pipe(Effect.provideService(Worker.JobWorker, worker))
     }).pipe(Effect.provide(Layer.merge(Registry.layer, TestClock.layer())), Effect.scoped)
   )
+
   assert.equal(handlerCalls, 0)
   assert.equal(store.calls.finalizations.length, 0)
   assert.equal(store.calls.finalizationReconciliations.length, 0)
@@ -92,14 +100,17 @@ const assertMixed = (exit: Exit.Exit<unknown, unknown>, kind: ReleaseKind) => {
   assert(Cause.hasFails(exit.cause))
   assert.equal(Cause.hasDies(exit.cause), kind === "defect")
   assert.equal(Cause.hasInterrupts(exit.cause), kind === "interrupt")
+
   for (const reason of exit.cause.reasons) {
     if (Cause.isFailReason(reason)) {
       assert(!JSON.stringify(reason.error).includes(providerDetail))
     }
+
     if (Cause.isDieReason(reason)) {
       assert.equal(reason.defect, releaseDefect)
     }
   }
+
   return exit.cause
 }
 
@@ -109,6 +120,7 @@ it("does not treat a mixed projection probe as a schema mismatch", async () => {
       [],
       () => () => mixedFailure(new SchemaIssue.Forbidden({ message: providerDetail }), kind)
     )
+
     const schema = Schema.Union([member, Schema.String])
     const cause = assertMixed(await Effect.runPromiseExit(project(schema.ast, "fixture")), kind)
     const reason = cause.reasons[0]!
@@ -198,6 +210,7 @@ for (const kind of ["defect", "interrupt"] as const) {
       assert.equal(Cause.hasFails(exit.cause), kind === "interrupt")
       assert.equal(Cause.hasDies(exit.cause), kind === "defect")
       assert.equal(Cause.hasInterrupts(exit.cause), kind === "interrupt")
+
       if (kind === "defect") {
         const first = exit.cause.reasons[0]!
         const second = exit.cause.reasons[1]!
@@ -211,8 +224,10 @@ for (const kind of ["defect", "interrupt"] as const) {
         assert(first.error instanceof JobPayloadCodecError)
       }
     }
+
     for (const direction of ["open", "seal"] as const) {
       const error = new Payload.JobEncryptionError()
+
       const schema = Effect.runSync(
         Payload.encrypted({
           schema: Schema.String,
@@ -223,6 +238,7 @@ for (const kind of ["defect", "interrupt"] as const) {
           }
         })
       )
+
       if (direction === "open") {
         const encoded = await Effect.runPromise(Codec.encodeJobPayload(schema, "fixture"))
         verify(await Effect.runPromiseExit(Codec.decodeJobPayload(schema, encoded)), error)
@@ -231,8 +247,10 @@ for (const kind of ["defect", "interrupt"] as const) {
         verify(await Effect.runPromiseExit(Codec.encodeJobPayload(schema, "fixture")), error)
       }
     }
+
     for (const direction of ["decode", "encode"] as const) {
       const error = new SchemaIssue.Forbidden({ message: "finalizer fixture" })
+
       const schema = Schema.String.pipe(
         Schema.decodeTo(Schema.String, {
           decode: SchemaGetter.transformEffect((value) =>
@@ -243,6 +261,7 @@ for (const kind of ["defect", "interrupt"] as const) {
           )
         })
       )
+
       if (direction === "decode") {
         const encoded = await Effect.runPromise(Codec.encodeJobPayload(schema, "fixture"))
         verify(await Effect.runPromiseExit(Codec.decodeJobPayload(schema, encoded)), error)

@@ -22,6 +22,7 @@ export const fences = (markdown) => {
   const blocks = [...markdown.matchAll(/^```(\w+)\n([\s\S]*?)^```$/gm)]
   assert.equal(blocks.length * 2, [...markdown.matchAll(/^```/gm)].length)
   assert(blocks.every(([, language]) => ["ts", "sh"].includes(language)))
+
   return blocks
 }
 
@@ -37,6 +38,7 @@ export { SendOrderConfirmation }
 // services and values. The linked examples separately exercise the real I/O.
 export const modules = (snippets) => {
   assert.equal(snippets.length, names.length, "Update the visible TypeScript fence inventory")
+
   const [
     job,
     producer,
@@ -54,6 +56,7 @@ export const modules = (snippets) => {
     sqliteDrain,
     slots
   ] = snippets
+
   return {
     VisibleJob: jobDefinition(job),
     VisibleOrders: `

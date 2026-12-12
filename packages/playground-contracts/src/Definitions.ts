@@ -17,9 +17,11 @@ export const ScenarioDefinitionsProgram = Effect.gen(function* () {
     version: 1,
     payload: ScenarioPayload
   })
+
   const ScenarioProducer = yield* JobProducer.make("playground.scenario").pipe(
     JobProducer.withSlot("execute", ScenarioJob, { queue })
   )
+
   return { ScenarioJob, ScenarioProducer }
 })
 

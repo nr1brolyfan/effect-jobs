@@ -20,11 +20,13 @@ const sanitize = <A, E, R>(
           : error
     )
   )
+
 export interface FixtureAdapter extends ApplicationAdapter {
   readonly applicationTransaction: <A, E, R>(
     body: (handle: App.Handle) => Effect.Effect<A, E, R>
   ) => Effect.Effect<A, E | PostgreSqlFailure | PostgreSqlInvalidHandle, R>
 }
+
 export const make = (source: App.Source, fault?: () => App.CommitFault): FixtureAdapter => {
   const validate = (handle: unknown) =>
     App.validate(source, handle as App.Handle).pipe(
@@ -36,6 +38,7 @@ export const make = (source: App.Source, fault?: () => App.CommitFault): Fixture
           )
       }))
     )
+
   return {
     validate,
     applicationTransaction: <A, E, R>(body: (handle: App.Handle) => Effect.Effect<A, E, R>) =>

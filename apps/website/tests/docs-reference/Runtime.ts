@@ -35,17 +35,21 @@ const payload = {
     { product: "=SUM(A1)", units: 1 }
   ]
 }
+
 const encoded = await Effect.runPromise(Codec.encodeJobPayload(ReportPayload, payload))
 assert.deepEqual(await Effect.runPromise(Codec.decodeJobPayload(ReportPayload, encoded)), payload)
 assert.equal(Schema.is(ReportPayload)({ ...payload, reportId: "../escape" }), false)
 assert.equal(Schema.is(ReportPayload)({ ...payload, rows: [{ product: "x", units: -1 }] }), false)
 assert.equal(Schema.is(ReportPayload)({ ...payload, rows: Array(101).fill(payload.rows[0]) }), false)
 const tampered = { ...encoded, semanticProjectionBytes: new TextEncoder().encode("{}") }
+
 assert.equal(
   Exit.isFailure(await Effect.runPromiseExit(Codec.decodeJobPayload(ReportPayload, tampered))),
   true
 )
+
 assert.equal(renderReport(payload), 'product,units\r\n"a,""b",3\r\n"\'=SUM(A1)",1\r\n')
+
 const context = {
   jobId: Schema.decodeSync(JobId)("job-1"),
   catalog: {
@@ -56,8 +60,10 @@ const context = {
   producer: { operation: "report.request", operationId: "op-1", slot: "generate" },
   nextFinalizationNumber: 1
 }
+
 const directory = await mkdtemp(join(import.meta.dirname, "reports-"))
 let handoffs = 0
+
 const HandoffLayer = Layer.succeed(
   ReportHandoff,
   ReportHandoff.of({
@@ -68,6 +74,7 @@ const HandoffLayer = Layer.succeed(
       })
   })
 )
+
 try {
   const program = Effect.gen(function* () {
     const handlers = yield* GenerateJobs.handlers
@@ -84,6 +91,7 @@ try {
       )
     )
   )
+
   await Effect.runPromise(program)
   assert.equal(handoffs, 2, "repeated generation must repeat the durable handoff")
   assert.equal(await readFile(join(directory, "report-1.csv"), "utf8"), renderReport(payload))
@@ -91,16 +99,19 @@ try {
   const cleanupDirectory = join(directory, "cleanup-control")
   const originalRemove = fs.rm
   let cleanupCalls = 0
+
   fs.rm = async (path) => {
     assert.match(String(path), /cleanup-control\/\.report-/)
     cleanupCalls++
     throw new Error("private cleanup path sentinel")
   }
+
   try {
     const put = (reportId: string) =>
       ReportStorage.use((storage) => storage.put(reportId, renderReport(payload))).pipe(
         Effect.provide(Files.layer(cleanupDirectory))
       )
+
     await Effect.runPromise(put("report-1"))
     assert.equal(await readFile(join(cleanupDirectory, "report-1.csv"), "utf8"), renderReport(payload))
     await mkdir(join(cleanupDirectory, "blocked.csv"))
@@ -114,9 +125,11 @@ try {
   } finally {
     fs.rm = originalRemove
   }
+
   const failed = await Effect.runPromiseExit(
     Effect.gen(function* () {
       const handlers = yield* GenerateJobs.handlers
+
       return yield* handlers.report(encoded, context)
     }).pipe(
       Effect.provide(
@@ -133,19 +146,25 @@ try {
       )
     )
   )
+
   assert(Exit.isFailure(failed))
+
   assert.equal(
     Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(Cause.squash(failed.cause))._tag,
     "Retry"
   )
+
   // Erase the known group names to exercise the runtime duplicate check.
   const existing: Api.JobApi<typeof ApplicationJobs.name, {}> = ApplicationJobs
+
   const duplicateGroup = await Effect.runPromise(
     Effect.succeed(existing).pipe(Api.addGroup(GenerateJobs), Effect.flip)
   )
+
   assert(duplicateGroup instanceof Api.InvalidJobApi)
   assert.equal(duplicateGroup.reason, "duplicate-group")
   const unexpectedStorage = () => Effect.die("duplicate queues must fail before storage activity")
+
   const duplicateQueue = await Effect.runPromiseExit(
     Worker.make(Effect.runSync(Api.make("duplicate-queue-control").pipe(Api.addGroup(GenerateJobs))), {
       queues: [{ queue: ReportsQueue }, { queue: ReportsQueue }]
@@ -170,10 +189,12 @@ try {
       )
     )
   )
+
   assert(Exit.isFailure(duplicateQueue))
   const duplicateReason = Cause.squash(duplicateQueue.cause)
   assert(duplicateReason instanceof Worker.JobWorkerConfigurationError)
   assert.equal(duplicateReason.field, "queues")
+
   for (const [failure, expected] of [
     [new DeliveryBusy(), "Retry"],
     [new DeliveryUncertain(), "OutcomeUnknown"]
@@ -181,6 +202,7 @@ try {
     const result = await Effect.runPromiseExit(
       Effect.gen(function* () {
         const handlers = yield* DeliverJobs.handlers
+
         return yield* handlers.report(encoded, {
           ...context,
           catalog: {
@@ -200,7 +222,9 @@ try {
         )
       )
     )
+
     assert(Exit.isFailure(result))
+
     assert.equal(
       Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String }))(Cause.squash(result.cause))._tag,
       expected
@@ -209,6 +233,7 @@ try {
 } finally {
   await rm(directory, { recursive: true, force: true })
 }
+
 console.log(
   "payload/CSV/atomic-file/repeated-handler/retry/duplicate-catalog/duplicate-queue negative controls PASS"
 )

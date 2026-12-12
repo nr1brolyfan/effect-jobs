@@ -51,6 +51,7 @@ export class EnqueueRecorder extends Context.Service<
 const JoinedEnqueue = Context.Reference("effect-jobs/testing/JoinedEnqueue", {
   defaultValue: (): boolean => false
 })
+
 const decodeId = Schema.decodeSync(JobId)
 const decodePolicy = Schema.decodeEffect(JobPolicy, { onExcessProperty: "ignore" })
 
@@ -64,18 +65,22 @@ export const withJoinedEnqueue = Effect.provideService(JoinedEnqueue, true)
 export const layer = Layer.effectContext(
   Effect.sync(() => {
     const captures: Array<Capture> = []
+
     const record = Effect.fnUntraced(function* <E, R>(
       mode: RecordedEnqueue["mode"],
       prepare: Effect.Effect<PreparedJob, E, R>
     ) {
       const joined = yield* JoinedEnqueue
+
       if (joined !== (mode === "joined")) {
         return yield* new JobPersistenceError({
           reason: joined ? "active-transaction" : "transaction-required",
           commitKnowledge: "NotCommitted"
         })
       }
+
       const { encoded, policy, ...metadata } = yield* prepare
+
       const snapshot = yield* decodePolicy(policy).pipe(
         Effect.mapError(
           () =>
@@ -85,8 +90,10 @@ export const layer = Layer.effectContext(
             })
         )
       )
+
       return yield* Effect.sync(() => {
         const jobId = decodeId(`recorded-${captures.length + 1}`)
+
         captures.push({
           request: Object.freeze({
             ...metadata,
@@ -105,9 +112,11 @@ export const layer = Layer.effectContext(
             semanticProjectionBytes: new Uint8Array(encoded.semanticProjectionBytes)
           }
         })
+
         return EnqueueResult.Inserted({ jobId })
       })
     })
+
     return Context.make(
       EnqueueRecorder,
       EnqueueRecorder.of({
@@ -117,6 +126,7 @@ export const layer = Layer.effectContext(
             (capture) =>
               capture.request.catalog.name === job.name && capture.request.catalog.version === job.version
           )
+
           return yield* Effect.forEach(matches, (capture) =>
             decodeJobPayload(job.payload, capture.encoded).pipe(
               Effect.map((payload) => ({ ...capture.request, payload }))

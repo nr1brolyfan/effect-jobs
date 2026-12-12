@@ -59,22 +59,28 @@ const bindingFor = (flow: {
 export const make = (options: Options) =>
   Effect.gen(function* () {
     const adapter = yield* PostgreSqlApplication
+
     const mapping = yield* Effect.try({
       try: () => tables(options),
       catch: (error) => error as PostgreSqlConfigurationError
     })
+
     const budget = durationMillis(options.operationResponseBudget)
+
     if (!Schema.is(PositiveMillis)(budget)) {
       return yield* new PostgreSqlConfigurationError({ field: "operationResponseBudget" })
     }
+
     const relations = yield* Effect.try({
       try: () => FlowSchema.relations(mapping),
       catch: (error) => error as PostgreSqlConfigurationError
     })
+
     yield* readyFlow(adapter, mapping)
     const storage = FlowStorage.make(adapter, mapping, budget)
     const production = FlowProducer.make(adapter, mapping, budget)
     type Transaction = Parameters<Parameters<typeof production.withTransaction>[1]>[0]
+
     const inTransaction =
       <S extends Schema.Top, C extends ChildDefinitions>(
         flow: FlowDefinition<S, string, number, C>,
@@ -82,16 +88,20 @@ export const make = (options: Options) =>
       ) =>
       (input: RootInput<S["Type"]>) =>
         insertPreparing(tx, prepareRoot(flow, input)).pipe(observe("enqueue", "provisional"))
+
     type Enqueue<S extends Schema.Top, C extends ChildDefinitions> = ReturnType<typeof inTransaction<S, C>>
+
     const withTransaction = <S extends Schema.Top, C extends ChildDefinitions, A, E, R>(
       flow: FlowDefinition<S, string, number, C>,
       body: (enqueue: Enqueue<S, C>) => Effect.Effect<A, E, R>
     ) => production.withTransaction(bindingFor(flow), (tx) => body(inTransaction(flow, tx)))
+
     const joinTransaction = <S extends Schema.Top, C extends ChildDefinitions, A, E, R>(
       handle: unknown,
       flow: FlowDefinition<S, string, number, C>,
       body: (enqueue: Enqueue<S, C>) => Effect.Effect<A, E, R>
     ) => production.joinTransaction(handle, bindingFor(flow), (tx) => body(inTransaction(flow, tx)))
+
     const worker = (installed: InstalledHandlers, options: WorkerOptions) =>
       makeWorker(
         (parent) => {
@@ -104,6 +114,7 @@ export const make = (options: Options) =>
             storage,
             parent
           )
+
           return {
             store,
             flow: {
@@ -117,6 +128,7 @@ export const make = (options: Options) =>
         installed,
         options
       )
+
     return Object.freeze({
       withTransaction,
       joinTransaction,

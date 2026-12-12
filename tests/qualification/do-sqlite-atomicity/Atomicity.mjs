@@ -22,13 +22,17 @@ const deadlineMs = 3000
 
 assert.equal(process.env.MINIFLARE_WORKERD_PATH, undefined, "use Miniflare's locked workerd")
 assert.equal(workerd.version, "1.20261006.1")
+
 const workerdVersion = execFileSync(workerd.default, ["--version"], {
   encoding: "utf8",
   timeout: deadlineMs
 }).trim()
+
 assert.match(workerdVersion, /\b2026-10-06\b/)
+
 const version = (name) =>
   JSON.parse(readFileSync(join(fixture, "node_modules", name, "package.json"), "utf8")).version
+
 const pins = {
   node: process.version,
   effect: JSON.parse(readFileSync(join(workerRoot, "node_modules/effect/package.json"), "utf8")).version,
@@ -39,6 +43,7 @@ const pins = {
   workerdVersion,
   compatibilityDate
 }
+
 assert.equal(pins.effect, "4.1.3")
 assert.equal(pins.miniflare, "5.20261006.1-alpha")
 assert.equal(pins.alchemy, "2.0.0-beta.85")
@@ -72,15 +77,19 @@ const bundle = await build({
     }
   ]
 })
+
 const inputs = Object.keys(bundle.metafile.inputs)
+
 assert.ok(
   inputs.every(
     (path) => !path.includes("node_modules/alchemy/") && !path.includes("node_modules/@alchemy.run/")
   )
 )
+
 if (packedConsumer !== undefined) {
   assert.ok(inputs.includes("node_modules/effect-jobs/dist/internal/do-sqlite/Transaction.js"))
   assert.ok(inputs.includes("node_modules/effect-jobs/dist/internal/do-sqlite/Storage.js"))
+
   assert.ok(
     inputs.every(
       (path) =>
@@ -90,11 +99,13 @@ if (packedConsumer !== undefined) {
     )
   )
 }
+
 const effectInputs = inputs.filter((path) => /(?:^|\/)node_modules\/effect\//.test(path))
 assert.ok(effectInputs.length > 0)
 assert.ok(effectInputs.every((path) => path.startsWith("node_modules/effect/")))
 const script = bundle.outputFiles[0].text
 const sha256 = (data) => createHash("sha256").update(data).digest("hex")
+
 console.log(
   JSON.stringify({
     ...pins,
@@ -117,10 +128,12 @@ const workerOptions = {
 
 const withDeadline = async (description, operation) => {
   let timer
+
   try {
     const deadline = new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error(`${description} exceeded ${deadlineMs} ms`)), deadlineMs)
     })
+
     return await Promise.race([operation, deadline])
   } finally {
     clearTimeout(timer)
@@ -133,24 +146,31 @@ const withStore = async (run) => {
   const observations = []
   const entered = Promise.withResolvers()
   const release = Promise.withResolvers()
+
   const observer = async (request) => {
     const phase = new URL(request.url).pathname.slice(1)
     observations.push({ phase, ...(await request.json()) })
+
     if (phase === "sync-entered") {
       entered.resolve()
       await release.promise
     }
+
     return new Response(null, { status: 204 })
   }
+
   const stop = async () => {
     const current = runtime
     runtime = undefined
+
     if (current) {
       await withDeadline("workerd disposal", current.dispose())
     }
   }
+
   const restart = async () => {
     await stop()
+
     runtime = new Miniflare({
       ...convertV4MiniflareOptions({
         ...workerOptions,
@@ -158,8 +178,10 @@ const withStore = async (run) => {
       }),
       resourcePersistencePath
     })
+
     await withDeadline("workerd startup", runtime.ready)
   }
+
   const call = (path, { status = 200, method = "GET" } = {}) =>
     withDeadline(
       path,
@@ -168,13 +190,17 @@ const withStore = async (run) => {
           method,
           signal: AbortSignal.timeout(deadlineMs)
         })
+
         const body = await response.text()
         assert.equal(response.status, status, body)
+
         return { body, headers: response.headers }
       })()
     )
+
   try {
     await restart()
+
     await run({
       state: async (query = "") => JSON.parse((await call("/state" + query)).body),
       mutate: async (mode, status, operation = "issue-42") =>
@@ -202,10 +228,12 @@ const failure = (channel, details = {}) => ({
   outcome: "Failure",
   reasons: [{ channel, ...details }]
 })
+
 const escaped = {
   enqueue: failure("Fail", { tag: "JobsTransactionClosed" }),
   domain: failure("Fail", { tag: "SqliteTransactionClosed" })
 }
+
 const allWrites = ["domain-written", "job-written", "payload-written", "receipt-written"]
 const begin = ["native-start", "native-callback", "effect-callback", "domain-written", "codec-entered"]
 const codec = ["codec-suspended", "codec-resumed", "codec-exited"]
@@ -221,12 +249,14 @@ const assertEmpty = (state) => {
 }
 
 const encodeHex = (value) => Buffer.from(JSON.stringify(value)).toString("hex").toUpperCase()
+
 const assertCommitted = (state, receipt) => {
   assert.equal(receipt.operationId, "issue-42")
   assert.equal(receipt.result._tag, "Inserted")
   const id = receipt.result.jobId
   assert.match(id, /^[0-9a-f-]{36}$/)
   assert.deepEqual(state.domain, [{ operation_id: "issue-42", value: "issued" }], "domain commit")
+
   assert.deepEqual(state.jobs, [
     {
       id,
@@ -238,6 +268,7 @@ const assertCommitted = (state, receipt) => {
       version: 1
     }
   ])
+
   assert.deepEqual(state.payloads, [
     {
       job_id: id,
@@ -246,6 +277,7 @@ const assertCommitted = (state, receipt) => {
       projection: encodeHex({ data: "wire:invoice-42", protected: {} })
     }
   ])
+
   assert.deepEqual(state.receipts, [
     {
       operation_id: "issue-42",
@@ -270,6 +302,7 @@ test("an equal enqueue compares the stored bytes and preserves all four rows", (
   withStore(async ({ mutate, state }) => {
     const result = await mutate("commit")
     const duplicate = await mutate("duplicate")
+
     assert.deepEqual(duplicate, {
       outcome: "Success",
       escaped,
@@ -281,6 +314,7 @@ test("an equal enqueue compares the stored bytes and preserves all four rows", (
         }
       }
     })
+
     assertCommitted(await state(), result.receipt)
   }))
 
@@ -290,6 +324,7 @@ test("propagated admission failure rolls back preceding domain, job, payload and
       ...failure("Fail", { tag: "JobPolicyIncompatible" }),
       escaped
     })
+
     const rolledBack = await state()
     assert.deepEqual(rolledBack.events, [...bodyWritten, "codec-entered", ...codec, ...closed])
     assertEmpty(rolledBack)
@@ -303,6 +338,7 @@ test("a caught admission failure allows a subsequent domain write and commit", (
     const result = await mutate("incompatible-caught")
     assert.deepEqual(result, { outcome: "Success", escaped, receipt: result.receipt })
     const rows = await state()
+
     assert.deepEqual(rows.events, [
       ...bodyWritten,
       "codec-entered",
@@ -311,6 +347,7 @@ test("a caught admission failure allows a subsequent domain write and commit", (
       "domain-write-after-rejection",
       ...committed
     ])
+
     assertCommitted(rows, result.receipt)
     assert.equal(await receipt("operation=issue-42"), JSON.stringify(result.receipt))
   }))
@@ -366,6 +403,7 @@ const rollbackCases = [
     ]
   ]
 ]
+
 for (const [mode, result, events] of rollbackCases) {
   test(`${mode} rolls back and rejects escaped writes`, (t) =>
     withStore(async ({ mutate, state, receipt }) => {
@@ -387,16 +425,19 @@ test("the commit oracle rejects a fulfilled transaction that always rolls back",
     const result = await mutate("negative-control")
     assert.deepEqual(result, { outcome: "Success", escaped, receipt: result.receipt })
     const rows = await state()
+
     assert.deepEqual(rows.events, [
       ...bodyWritten,
       "owner-closed",
       "negative-native-rollback",
       ...committed.slice(1)
     ])
+
     assert.throws(() => assertCommitted(rows, result.receipt), {
       code: "ERR_ASSERTION",
       message: /^domain commit/
     })
+
     assertEmpty(rows)
     assert.equal(await receipt("operation=issue-42", 404), "")
   }))
@@ -406,10 +447,12 @@ test("loss after the native barrier reconciles by operation ID through restart",
     const lost = await loseResponse()
     assert.deepEqual(JSON.parse(lost.body), { outcome: "Unknown" })
     const original = await receipt("operation=issue-42")
+
     assert.equal(
       createHash("sha256").update(original).digest("base64"),
       lost.headers.get("x-fixture-ack-sha256")
     )
+
     const rows = await state()
     assert.deepEqual(rows.events, [...bodyWritten, ...committed])
     assertCommitted(rows, JSON.parse(original))
@@ -428,6 +471,7 @@ test("loss after the native barrier reconciles by operation ID through restart",
 test("the DO creates its lost response only after the held sync settles", () =>
   withStore(async (store) => {
     const lost = store.loseResponse("?hold-barrier")
+
     try {
       await withDeadline(
         "sync entry",
@@ -441,7 +485,9 @@ test("the DO creates its lost response only after the held sync settles", () =>
     } finally {
       store.releaseBarrier()
     }
+
     assert.deepEqual(JSON.parse((await lost).body), { outcome: "Unknown" })
+
     assert.deepEqual(
       store.observations,
       [
@@ -459,12 +505,15 @@ test("forced DO abort resets the object and discards the open transaction", () =
     const baseline = await mutate("commit")
     const before = await state()
     assertCommitted(before, baseline.receipt)
+
     assert.deepEqual(await mutate("forced-abort", 503, "aborted-operation"), {
       outcome: "NativeAbortObserved"
     })
+
     const after = await state()
     assert.notEqual(after.epoch, before.epoch)
     assert.deepEqual(after.events, [])
+
     assert.deepEqual(
       observations,
       [
@@ -478,6 +527,7 @@ test("forced DO abort resets the object and discards the open transaction", () =
       ],
       "abort phase: one witness from the open native callback after all four writes"
     )
+
     assertCommitted(after, baseline.receipt)
     assert.equal(await receipt("operation=aborted-operation", 404), "")
     assert.equal(await receipt("operation=issue-42"), JSON.stringify(baseline.receipt))

@@ -14,6 +14,7 @@ export interface MigrationDescriptor {
   readonly checksum: string
   readonly sql: string
 }
+
 export const migrations = (schema: string): ReadonlyArray<MigrationDescriptor> => {
   const sql =
     LegacyJobsV1.migration(Jobs.tables({ schema })) +
@@ -25,9 +26,11 @@ export const migrations = (schema: string): ReadonlyArray<MigrationDescriptor> =
     ALTER TABLE "${schema}"."associations"
       ADD CHECK (generation BETWEEN 1 AND 9007199254740991),
       ADD CHECK (jsonb_typeof(relations)='object');`
+
   const operators = LegacyOperatorsV4.operatorMigration(Jobs.tables({ schema })) + Operators.proposal(schema)
   const repairs = Jobs.lineageMigration(Jobs.tables({ schema })) + Repairs.proposal(schema)
   const creationTime = Jobs.creationTimeMigration(Jobs.tables({ schema }))
+
   return Object.freeze([
     {
       id: "playground-v1",
@@ -75,6 +78,7 @@ export { run as backfillSyntheticTenants } from "./SyntheticTenantBackfill.js"
 // after its lineage backfill, including after live job references are gone.
 export const auditRedriveTimes = (schema: string) => {
   const { receipts } = Authority.relations(schema)
+
   return `SELECT count(*) AS mismatches FROM "${schema}"."operator_redrives" e
     LEFT JOIN ${receipts} r USING (sandbox_id,generation,operation,request_id)
     WHERE r.receipt->'result'->'observedAt' IS DISTINCT FROM to_jsonb(e.observed_at)`
@@ -83,6 +87,7 @@ export const auditRedriveTimes = (schema: string) => {
 /** Execute in the migration transaction immediately before applying v6. */
 export const preflightRepairs = (schema: string) => {
   const { receipts } = Authority.relations(schema)
+
   return `DO $preflight$ BEGIN
     LOCK TABLE ${receipts}, "${schema}"."operator_redrives" IN SHARE ROW EXCLUSIVE MODE;
     IF (${auditRedriveTimes(schema)}) <> 0 THEN

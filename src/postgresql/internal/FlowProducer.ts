@@ -12,11 +12,13 @@ import { routeKey } from "./MixedRouting.js"
 import { insertOrCompare } from "./Producer.js"
 
 type RootBinding = typeof RootBinding.Type
+
 const RootBinding = Schema.Struct({
   name: JobName,
   version: JobVersion,
   join: Schema.Literals(["allSettled", "allSucceeded"])
 })
+
 const decodeBinding = Schema.decodeUnknownEffect(RootBinding, {
   onExcessProperty: "error"
 })
@@ -24,6 +26,7 @@ const decodeBinding = Schema.decodeUnknownEffect(RootBinding, {
 /** Experimental production port. Use the same adapter/configuration as the flow-aware worker. */
 export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: number, layout?: "mixed") => {
   const { jobs, payloads, roots } = relations(mapping)
+
   const bind = <A, E, R>(
     query: TransactionQuery,
     binding: RootBinding | undefined,
@@ -37,18 +40,21 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
           : yield* decodeBinding(binding).pipe(
               Effect.mapError(() => new InvalidJobInput({ field: "catalog" }))
             )
+
       return yield* withJoinedTransaction(
         (prepared: PreparedJob) =>
           Effect.gen(function* () {
             if (prepared.producer.operation === childOperation) {
               return yield* new InvalidJobInput({ field: "producer" })
             }
+
             if (
               root !== undefined &&
               (prepared.catalog.name !== root.name || prepared.catalog.version !== root.version)
             ) {
               return yield* new InvalidJobInput({ field: "catalog" })
             }
+
             const result = yield* insertOrCompare(
               query,
               jobs,
@@ -62,6 +68,7 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
                   })
                 : undefined
             )
+
             if (result._tag === "Inserted") {
               if (root !== undefined) {
                 yield* query.query(
@@ -69,17 +76,22 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
                   [result.jobId, root.join]
                 )
               }
+
               return result
             }
+
             const [existing] = yield* query.query(`SELECT join_policy FROM ${roots} WHERE parent_job_id=$1`, [
               result.jobId
             ])
+
             if (root === undefined ? existing !== undefined : existing?.join_policy !== root.join) {
               // The global producer tuple did not agree on the execution contract. An
               // outer catch must not let other domain writes commit after this conflict.
               yield* query.query("SELECT 1/0").pipe(Effect.ignore)
+
               return yield* new JobIntegrityConflict()
             }
+
             return result
           }),
         body

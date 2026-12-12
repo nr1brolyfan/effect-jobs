@@ -15,29 +15,37 @@ await mkdir(output, { recursive: true })
 const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 let server: Server | undefined
 let browser: Browser | undefined
+
 const errors: string[] = [],
   csp: string[] = [],
   checks: string[] = []
+
 declare global {
   interface Window {
     primitiveCsp?: string[]
   }
 }
+
 try {
   const { buildFixture } = (await import(
     new URL("../../../playground/tests/fixtures/BuildFixture.ts", import.meta.url).href
   )) as typeof import("../../../playground/tests/fixtures/BuildFixture.js")
+
   const { script, css } = await buildFixture(
     resolve("apps/website/tests/ui/Primitives.render.tsx"),
     resolve(output, "canonical")
   )
+
   assert.doesNotMatch(script.toString(), /\bstylex\.(create|defineVars)\s*\(/)
+
   const inputs = {
     "tests/ui/Primitives.render.tsx": hash(
       await readFile(resolve("apps/website/tests/ui/Primitives.render.tsx"))
     )
   }
+
   const axeScript = await readFile(require.resolve("axe-core/axe.min.js"))
+
   server = createServer((req, res) => {
     if (req.url === "/axe.js") {
       res.setHeader("Content-Type", "text/javascript")
@@ -47,33 +55,41 @@ try {
       res.end(req.url.endsWith("js") ? script : css)
     } else {
       res.setHeader("Content-Type", "text/html")
+
       res.setHeader(
         "Content-Security-Policy",
         "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'"
       )
+
       res.end(
         '<!doctype html><html lang="en"><head><title>Primitives fixture</title><link rel="stylesheet" href="/Jobs.css"></head><body><main id="fixture"></main><script type="module" src="/Primitives.js"></script></body></html>'
       )
     }
   })
+
   await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done))
   const address = server.address()
   assert(address && typeof address === "object")
+
   browser = await chromium.launch({
     headless: true,
     ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
   })
+
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   page.setDefaultTimeout(5000)
+
   page.on("pageerror", (error) => {
     errors.push(error.message)
     console.error("Browser error:", error.message)
   })
+
   await page.addInitScript(() =>
     document.addEventListener("securitypolicyviolation", (event) => {
       window.primitiveCsp = [...(window.primitiveCsp ?? []), event.violatedDirective]
     })
   )
+
   await page.goto(`http://127.0.0.1:${address.port}`)
   const action = page.locator("#action")
   await page.getByRole("button", { name: "Native action", exact: true }).click()
@@ -112,19 +128,25 @@ try {
   await expect(all).toBeFocused()
   await page.keyboard.press("Space")
   await expect(page.locator("#activations")).toHaveText("2")
+
   checks.push(
     "manual controlled tabs: arrow focus includes discoverable disabled tab without action; Enter/Space activate, wrap, real linked panels and global count labels"
   )
+
   const list = page.getByRole("tablist", { name: "Job state", exact: true })
+
   const horizontal = await list.evaluate((el) => ({
     wrap: getComputedStyle(el).flexWrap,
     direction: getComputedStyle(el).flexDirection
   }))
+
   assert.deepEqual(horizontal, { wrap: "wrap", direction: "row" })
+
   // Constrain the existing consumer to demonstrate actual default wrapping.
   await list.evaluate((el) => {
     el.style.width = "180px"
   })
+
   assert(
     await list.evaluate(
       (el) =>
@@ -132,11 +154,14 @@ try {
         1
     )
   )
+
   await list.evaluate((el) => {
     el.style.removeProperty("width")
   })
+
   await page.getByRole("button", { name: "Toggle tabs orientation" }).click()
   await expect(list).toHaveAttribute("aria-orientation", "vertical")
+
   assert.deepEqual(
     await list.evaluate((el) => ({
       wrap: getComputedStyle(el).flexWrap,
@@ -145,6 +170,7 @@ try {
     })),
     { wrap: "wrap", direction: "column", align: "stretch" }
   )
+
   await all.focus()
   await page.keyboard.press("End")
   await expect(pending).toBeFocused()
@@ -155,9 +181,11 @@ try {
   await page.keyboard.press("Enter")
   await expect(all).toHaveAttribute("aria-selected", "true")
   await page.getByRole("button", { name: "Toggle tabs orientation" }).click()
+
   checks.push(
     "default horizontal wrapping preserved; vertical column/stretch and manual End/Home activation preserved"
   )
+
   const trigger = page.getByRole("button", { name: "Exact timestamp", exact: true })
   await trigger.focus()
   await page.keyboard.press("Enter")
@@ -179,10 +207,12 @@ try {
   await page.keyboard.press("Enter")
   await expect(action).toHaveText("page 2")
   await nav.getByRole("button", { name: "Next page", exact: true }).click()
+
   await expect(nav.getByRole("button", { name: "Page 3", exact: true })).toHaveAttribute(
     "aria-current",
     "page"
   )
+
   await expect(action).toHaveText("next")
   await nav.getByRole("button", { name: "Previous page", exact: true }).click()
   await expect(action).toHaveText("previous")
@@ -198,14 +228,18 @@ try {
   await expect(sparse.locator('[aria-label="More pages"]')).toHaveCount(0)
   await page.getByRole("button", { name: "Toggle loading" }).click()
   await expect(nav).toHaveAttribute("aria-busy", "true")
+
   for (const button of await nav.getByRole("button").all()) {
     await expect(button).toBeDisabled()
   }
+
   checks.push(
     "Pagination actual known pages/current/ellipsis, native callbacks, first/previous/next bounds and loading disables every control"
   )
+
   const audit = async () => {
     await page.addScriptTag({ url: "/axe.js" })
+
     const violations = await page.evaluate(async () =>
       (
         await window.axe.run(document, {
@@ -216,8 +250,10 @@ try {
         nodes: violation.nodes.map((node) => node.target)
       }))
     )
+
     assert.deepEqual(violations, [])
   }
+
   await audit()
   await page.screenshot({ path: resolve(output, "desktop.png"), fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
@@ -230,14 +266,17 @@ try {
   csp.push(...(await page.evaluate(() => window.primitiveCsp ?? [])))
   assert.deepEqual(csp, [])
   assert.equal(await page.locator("style").count(), 0)
+
   checks.push(
     "desktop/mobile WCAG A/AA axe passes, 390px no overflow, body14, extracted CSS, strict CSP with no runtime style tags/violations"
   )
+
   const touchContext = await browser.newContext({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     isMobile: true
   })
+
   const touch = await touchContext.newPage()
   await touch.goto(`http://127.0.0.1:${address.port}`)
   await touch.getByRole("button", { name: "Exact timestamp", exact: true }).tap()
@@ -250,6 +289,7 @@ try {
   await touchContext.close()
   checks.push("real touch context: trigger/close tap, popup initial focus, minimum44px target")
   assert.deepEqual(errors, [])
+
   await writeFile(
     resolve(output, "receipt.json"),
     JSON.stringify(
@@ -270,9 +310,11 @@ try {
       2
     ) + "\n"
   )
+
   console.log(JSON.stringify({ result: "PASS", checks }, null, 2))
 } finally {
   await browser?.close()
+
   if (server) {
     await new Promise<void>((done, reject) => {
       server!.close((error) => (error ? reject(error) : done()))

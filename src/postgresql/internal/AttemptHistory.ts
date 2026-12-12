@@ -14,6 +14,7 @@ import {
 import { dbTime, Integer } from "./Rows.js"
 
 const PositiveCounter = Counter.pipe(Schema.check(Schema.isGreaterThan(0)))
+
 const Capture = Schema.Union([
   Schema.Struct({ mode: Schema.Literal("off") }),
   Schema.Struct({
@@ -40,7 +41,9 @@ const common = {
   lifecycleVersion: Integer.pipe(Schema.decodeTo(PositiveCounter)),
   occurredAt: Integer.pipe(Schema.decodeTo(EpochMillis))
 }
+
 const finalizedAttempt = Integer.pipe(Schema.decodeTo(PositiveCounter))
+
 const HistoryRow = Schema.Union([
   Schema.Struct({
     ...common,
@@ -125,6 +128,7 @@ const ReadRequest = Schema.Struct({
   limit: BatchLimit,
   before: Cursor.pipe(Schema.optionalKey)
 })
+
 /** Reads up to 500 unexpired entries for one job.
  * @category models
  */
@@ -166,10 +170,12 @@ export const makeAttemptHistory = (
     Effect.gen(function* () {
       const request = yield* decodeRead(input).pipe(Effect.mapError(invalidInput))
       let before: number | null = null
+
       if (request.before !== undefined) {
         const prefix = `v1:${request.jobId}:`
         const key = request.before.slice(prefix.length)
         const version = Number(key)
+
         if (
           !request.before.startsWith(prefix) ||
           !Schema.is(PositiveCounter)(version) ||
@@ -177,17 +183,22 @@ export const makeAttemptHistory = (
         ) {
           return yield* invalidInput()
         }
+
         before = version
       }
+
       const relation = yield* history
+
       return yield* adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
           const now = yield* dbTime(query)
           const params: Array<unknown> = [request.jobId, now, request.limit + 1]
           const boundary = before === null ? "" : "AND lifecycle_version < $4"
+
           if (before !== null) {
             params.push(before)
           }
+
           const rows = yield* query.query(
             `SELECT job_id AS "jobId", lifecycle_version AS "lifecycleVersion",
                 occurred_at AS "occurredAt", kind, state, failure_code AS "failureCode",
@@ -196,10 +207,13 @@ export const makeAttemptHistory = (
              ORDER BY lifecycle_version DESC LIMIT $3`,
             params
           )
+
           const entries = yield* Effect.forEach(rows.slice(0, request.limit), (row) =>
             decodeHistory(row)
           ).pipe(Effect.mapError(invalidArtifact))
+
           const last = entries.at(-1)
+
           return {
             entries,
             nextCursor:
@@ -214,9 +228,11 @@ export const makeAttemptHistory = (
     Effect.gen(function* () {
       const limit = yield* decodeLimit(input).pipe(Effect.mapError(invalidInput))
       const relation = yield* history
+
       return yield* adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
           const now = yield* dbTime(query)
+
           const rows = yield* query.query(
             `WITH expired AS (
                SELECT job_id,lifecycle_version FROM ${relation}
@@ -227,6 +243,7 @@ export const makeAttemptHistory = (
              WHERE h.job_id=e.job_id AND h.lifecycle_version=e.lifecycle_version RETURNING 1`,
             [now, limit]
           )
+
           return rows.length
         })
       )
@@ -300,6 +317,7 @@ export const readyHistory = (adapter: ApplicationAdapter, jobs: string, history:
              AND indoption[0]=0 AND indoption[1]=0 AND indoption[2]=0) AS expiry`,
         [history, jobs]
       )
+
       if (result?.columns !== true || result.pk !== true || result.fk !== true || result.expiry !== true) {
         return yield* new PostgreSqlFailure({
           commitKnowledge: "NotCommitted",

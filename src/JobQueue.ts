@@ -38,6 +38,8 @@ export const make = <const Name extends string>(name: Name): Effect.Effect<JobQu
         expected: "1–64 ASCII characters matching ^[a-z][a-z0-9.-]*$"
       })
     }
+
     const queue: JobQueue<Name> = { [JobQueueTypeId]: JobQueueTypeId, name }
+
     return Object.freeze(queue)
   })

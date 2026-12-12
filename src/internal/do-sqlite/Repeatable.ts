@@ -36,10 +36,12 @@ const selectPage = (sql: Storage["sql"], now: number, limit: number) =>
     const [raw] = yield* attemptSql(() =>
       sql.exec("SELECT cutoff,next_at,key FROM jobRepeatSweep WHERE singleton=1").toArray()
     )
+
     const cursor = raw ? yield* Result.mapError(decodeSweep(raw), Plan.corrupt) : null
     let cutoff = cursor ? Math.min(cursor.cutoff, now) : now
     const query = "SELECT key,revision,next_at FROM jobRepeats WHERE next_at <= ?"
     const order = " ORDER BY next_at,key LIMIT ?"
+
     let rows = cursor
       ? yield* attemptSql(() =>
           sql
@@ -47,12 +49,15 @@ const selectPage = (sql: Storage["sql"], now: number, limit: number) =>
             .toArray()
         )
       : []
+
     if (rows.length === 0) {
       cutoff = now
       rows = yield* attemptSql(() => sql.exec(query + order, cutoff, limit).toArray())
     }
+
     const page = yield* Result.mapError(Plan.decodePage(rows), Plan.corrupt)
     const last = page.at(-1)
+
     if (last) {
       const saved = yield* attemptSql(() =>
         sql
@@ -64,10 +69,12 @@ const selectPage = (sql: Storage["sql"], now: number, limit: number) =>
           )
           .toArray()
       )
+
       if (saved.length !== 1) {
         return yield* Result.fail(Plan.corrupt())
       }
     }
+
     return page
   })
 
@@ -80,19 +87,23 @@ export const makeRepeatable = (
     const budget = yield* Scheduler.budgetMillis(options.operationResponseBudget)
     const sql = native.sql
     const tx = workerTransactions(native)
+
     const transact: Scheduler.Store["transact"] = (key, _create, decide) =>
       Scheduler.safe(
         tx
           .transact(() =>
             Result.gen(function* () {
               yield* checkOrdinaryLayout(sql)
+
               const [raw] = yield* attemptSql(() =>
                 sql.exec("SELECT key,revision,next_at,definition FROM jobRepeats WHERE key=?", key).toArray()
               )
+
               const row = raw ? yield* Result.mapError(Plan.decodeRow(raw), Plan.corrupt) : null
               const now = yield* storageTime(sql)
               const change = yield* decide(row, now)
               const publication = change.publication
+
               if (publication) {
                 const result = yield* Result.mapError(
                   insertOrCompare(sql, publication.prepared, budget, {
@@ -108,11 +119,14 @@ export const makeRepeatable = (
                       Match.exhaustive
                     )
                 )
+
                 if (result._tag !== "Inserted") {
                   return yield* Result.fail(Plan.collision())
                 }
               }
+
               const save = change.save
+
               if (save) {
                 const rows = yield* attemptSql(() =>
                   publication
@@ -130,15 +144,18 @@ export const makeRepeatable = (
                         )
                         .toArray()
                 )
+
                 if (rows.length !== 1) {
                   return yield* Result.fail(Plan.corrupt())
                 }
               }
+
               return change.value
             })
           )
           .pipe(Effect.tap(tx.sync))
       )
+
     return Scheduler.make(
       {
         transact,
@@ -149,6 +166,7 @@ export const makeRepeatable = (
                 Result.gen(function* () {
                   yield* checkOrdinaryLayout(sql)
                   const now = yield* storageTime(sql)
+
                   return yield* selectPage(sql, now, limit)
                 })
               )
@@ -159,9 +177,11 @@ export const makeRepeatable = (
             .transact(() =>
               Result.gen(function* () {
                 const now = yield* storageTime(sql)
+
                 const row = yield* attemptSql(() =>
                   sql.exec("SELECT min(next_at) AS next_at FROM jobRepeats").one()
                 )
+
                 return yield* Scheduler.wake(now, row)
               })
             )

@@ -40,12 +40,15 @@ export interface Tables {
   readonly jobsTable: string
   readonly payloadsTable: string
 }
+
 const identifier = (value: string, field: "schema" | "jobsTable" | "payloadsTable") => {
   if (!/^[a-z_][a-z0-9_]{0,62}$/.test(value)) {
     throw new PostgreSqlConfigurationError({ field })
   }
+
   return value
 }
+
 /**
  * Validates and freezes mapping without database access. Names match
  * ^[a-z_][a-z0-9_]{0,62}$ and tables must differ; throws PostgreSqlConfigurationError.
@@ -56,11 +59,14 @@ export const tables = (options: TableOptions = {}): Tables => {
   const schema = identifier(options.schema ?? "public", "schema")
   const jobsTable = identifier(options.jobsTable ?? "jobs", "jobsTable")
   const payloadsTable = identifier(options.payloadsTable ?? "job_payloads", "payloadsTable")
+
   if (jobsTable === payloadsTable) {
     throw new PostgreSqlConfigurationError({ field: "payloadsTable" })
   }
+
   return Object.freeze({ schema, jobsTable, payloadsTable })
 }
+
 /**
  * Returns quoted qualified relation names after validating the mapping.
  * Never interpolate producer or catalog values as identifiers.
@@ -69,11 +75,13 @@ export const tables = (options: TableOptions = {}): Tables => {
  */
 export const relations = (mapping: Tables) => {
   const checked = tables(mapping)
+
   return {
     jobs: `"${checked.schema}"."${checked.jobsTable}"`,
     payloads: `"${checked.schema}"."${checked.payloadsTable}"`
   }
 }
+
 /**
  * Bounded schema-wide index prefix retaining a hash of the jobs table name.
  *
@@ -86,9 +94,11 @@ export const indexPrefix = (mapping: Tables): string =>
 export const repeatableTableName = (mapping: Tables): string => {
   const checked = tables(mapping)
   const name = `${indexPrefix(checked)}_repeat`
+
   if (name === checked.jobsTable || name === checked.payloadsTable) {
     throw new PostgreSqlConfigurationError({ field: "jobsTable" })
   }
+
   return name
 }
 
@@ -96,6 +106,7 @@ export const repeatableTableName = (mapping: Tables): string => {
 export const repeatableMigration = (mapping: Tables = tables()): string => {
   const name = repeatableTableName(mapping)
   const relation = `"${mapping.schema}"."${name}"`
+
   return `CREATE TABLE ${relation} (
     key text COLLATE "C" PRIMARY KEY CHECK (key ~ '^[a-z][a-z0-9.-]{0,127}$'),
     revision integer NOT NULL CHECK (revision > 0),
@@ -107,12 +118,15 @@ export const repeatableMigration = (mapping: Tables = tables()): string => {
   CREATE INDEX "${name}_due" ON ${relation}(next_at,key) WHERE next_at IS NOT NULL;
   CREATE INDEX "${name}_turn" ON ${relation}(turn);`
 }
+
 const lineagePresence = `(original_source_job_id IS NULL AND source_job_id IS NULL AND redrive_kind IS NULL)
     OR (original_source_job_id IS NOT NULL AND redrive_kind IS NOT NULL)`
+
 const lineageConstraints = (prefix: string) => `CONSTRAINT "${prefix}_lineage" CHECK (${lineagePresence}),
   CONSTRAINT "${prefix}_edge_kind" CHECK (redrive_kind IN ('Redrive','CorrectedRedrive')),
   CONSTRAINT "${prefix}_edge_id" CHECK (original_source_job_id <> id),
   CONSTRAINT "${prefix}_edge_live" CHECK (source_job_id = original_source_job_id)`
+
 /**
  * Returns DDL for the configured jobs and immutable payload tables and indexes.
  * The application creates the schema and runs migrations; runtime never invokes DDL.
@@ -132,6 +146,7 @@ export const migration = (mapping: Tables = tables()): string => {
   const { jobs, payloads } = relations(mapping)
   // Index names are table-local derivatives bounded below PostgreSQL's 63-byte limit.
   const prefix = indexPrefix(mapping)
+
   return `CREATE TABLE ${jobs} (
   id text PRIMARY KEY,
   operation text NOT NULL, operation_id text NOT NULL, slot text NOT NULL,
@@ -172,6 +187,7 @@ const operatorChecks = {
   state: "state=ANYARRAY['Pending','Active','RetryScheduled','Completed','Dead','Isolated','Cancelled']",
   terminal: "state=ANYARRAY['Completed','Dead','Cancelled']=completed_atISNOTNULL"
 } as const
+
 /** Adds Cancelled to exactly the two known legacy CHECKs; refuses unexpected schema.
  * Does not alter rows, indexes or unrelated constraints. The application runs it
  * in its migration transaction after preserving historical migration bytes.
@@ -182,6 +198,7 @@ export const operatorMigration = (mapping: Tables = tables()): string => {
   const oldState = "state=ANYARRAY['Pending','Active','RetryScheduled','Completed','Dead','Isolated']"
   const oldTerminal = "state=ANYARRAY['Completed','Dead']=completed_atISNOTNULL"
   const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+
   return `DO $operator_migration$
 DECLARE c record; state_name text; terminal_name text; state_count integer := 0; terminal_count integer := 0;
 BEGIN
@@ -210,6 +227,7 @@ END $operator_migration$;`
 export const lineageMigration = (mapping: Tables = tables()): string => {
   const { jobs } = relations(mapping)
   const prefix = indexPrefix(mapping)
+
   return `ALTER TABLE ${jobs}
   ADD COLUMN original_source_job_id text,
   ADD COLUMN source_job_id text,
@@ -233,9 +251,11 @@ export const creationTimeMigration = (mapping: Tables = tables()): string =>
 export const attemptHistoryTableName = (mapping: Tables): string => {
   const checked = tables(mapping)
   const name = `${indexPrefix(checked)}_attempts`
+
   if (name === checked.jobsTable || name === checked.payloadsTable) {
     throw new PostgreSqlConfigurationError({ field: "attemptHistory" })
   }
+
   return name
 }
 
@@ -245,6 +265,7 @@ export const attemptHistoryTableName = (mapping: Tables): string => {
 export const attemptHistoryMigration = (mapping: Tables = tables()): string => {
   const checked = tables(mapping)
   const history = `"${checked.schema}"."${attemptHistoryTableName(checked)}"`
+
   return `CREATE TABLE ${history} (
   job_id text NOT NULL REFERENCES ${relations(checked).jobs}(id) ON DELETE CASCADE,
   lifecycle_version bigint NOT NULL,

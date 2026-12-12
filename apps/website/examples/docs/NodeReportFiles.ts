@@ -15,11 +15,14 @@ export const layer = (directory: string) =>
         if (!/^[a-z0-9-]{1,64}$/.test(reportId)) {
           return yield* new ReportStorageUnavailable()
         }
+
         const target = resolve(directory, `${reportId}.csv`)
+
         yield* Effect.tryPromise({
           try: () => fs.mkdir(directory, { recursive: true, mode: 0o700 }),
           catch: () => new ReportStorageUnavailable()
         })
+
         // The acquired unique directory is exclusively owned by this execution.
         yield* Effect.acquireUseRelease(
           Effect.tryPromise({
@@ -29,10 +32,12 @@ export const layer = (directory: string) =>
           (temporary) =>
             Effect.gen(function* () {
               const file = join(temporary, "report.csv")
+
               yield* Effect.tryPromise({
                 try: () => fs.writeFile(file, csv, { flag: "wx", mode: 0o600 }),
                 catch: () => new ReportStorageUnavailable()
               }).pipe(Effect.uninterruptible)
+
               yield* Effect.tryPromise({
                 try: () => fs.rename(file, target),
                 catch: () => new ReportStorageUnavailable()

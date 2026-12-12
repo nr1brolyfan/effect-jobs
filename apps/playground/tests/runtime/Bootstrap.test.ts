@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Mount from "../../src/features/jobs/Mount.js"
 
 vi.mock("../../src/features/jobs/Mount.js", () => ({ mount: vi.fn() }))
+
 vi.mock("effect", async (importOriginal) => {
   const effect = await importOriginal<typeof import("effect")>()
+
   return {
     ...effect,
     Effect: { ...effect.Effect, runFork: vi.fn(effect.Effect.runFork) }
@@ -25,6 +27,7 @@ const browser = (pathname = "/jobs", cookie = "") => {
   vi.stubGlobal("location", { origin: "http://localhost", pathname })
   vi.stubGlobal("document", { cookie, getElementById: () => root })
   vi.stubGlobal("window", window)
+
   return { root, window }
 }
 
@@ -33,6 +36,7 @@ const bootstrap = async () => {
   const runFork = vi.mocked(Effect.runFork)
   await import("../../src/Client.js")
   expect(runFork).toHaveBeenCalledTimes(1)
+
   return runFork.mock.results[0]!.value
 }
 
@@ -47,6 +51,7 @@ describe("playground browser bootstrap", () => {
     expect(Mount.mount).not.toHaveBeenCalled()
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(log).toHaveBeenCalledTimes(1)
+
     expect(log.mock.calls[0]?.slice(1)).toEqual([
       "Playground bootstrap failed",
       { mode: "private", phase: "issue", failure: "unavailable" }
@@ -56,13 +61,16 @@ describe("playground browser bootstrap", () => {
   it("keeps the confirmed private describe-to-issue fallback", async () => {
     const csrf = Cookies.names("http://localhost", true).csrf
     const { root } = browser("/jobs", `${csrf}=synthetic-csrf`)
+
     const fetch = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(Response.json({ code: "sandbox-expired" }, { status: 401 }))
       .mockResolvedValueOnce(Response.json(Fixtures.sandbox))
+
     const fiber = await bootstrap()
     await Effect.runPromise(Fiber.await(fiber))
     expect(fetch.mock.calls.map((call) => call[0])).toEqual(["/api/sandbox", "/api/sandbox/issue"])
+
     expect(Mount.mount).toHaveBeenCalledExactlyOnceWith(root, expect.any(Object), Fixtures.sandbox, {
       demo: false,
       liveUrl: "ws://localhost/api/changes"
@@ -73,14 +81,17 @@ describe("playground browser bootstrap", () => {
     const { root } = browser("/demo/jobs/synthetic-job")
     const log = vi.spyOn(console, "log").mockImplementation(() => {})
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(Fixtures.sandbox))
+
     vi.mocked(Mount.mount).mockImplementation(() => {
       throw new Error("synthetic-private-mount-error")
     })
+
     const fiber = await bootstrap()
     await Effect.runPromise(Fiber.await(fiber))
     expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/demo", expect.objectContaining({ method: "GET" }))
     expect(root.textContent).toBe("Public demo unavailable. Please reload to retry.")
     expect(log).toHaveBeenCalledTimes(1)
+
     expect(log.mock.calls[0]?.slice(1)).toEqual([
       "Playground bootstrap failed",
       { mode: "demo", phase: "mount", failure: "unexpected" }
@@ -91,6 +102,7 @@ describe("playground browser bootstrap", () => {
     const { window } = browser()
     const log = vi.spyOn(console, "log").mockImplementation(() => {})
     const entered = Promise.withResolvers<AbortSignal>()
+
     vi.spyOn(globalThis, "fetch").mockImplementation(
       (_path, options) =>
         new Promise((_resolve, reject) => {
@@ -99,6 +111,7 @@ describe("playground browser bootstrap", () => {
           entered.resolve(signal)
         })
     )
+
     const fiber = await bootstrap()
     const signal = await entered.promise
     window.dispatchEvent(new Event("pagehide"))

@@ -42,11 +42,13 @@ export const orderJobs = Effect.gen(function* () {
   const InvoiceJobs = yield* JobGroup.make("invoice", { invoice })
   const DeliveryJobs = yield* JobGroup.make("delivery", { delivery })
   const ConfirmationApi = yield* JobApi.make("confirmations").pipe(JobApi.addGroup(ConfirmationJobs))
+
   const ApplicationJobs = yield* JobApi.make("orders").pipe(
     JobApi.addGroup(ConfirmationJobs),
     JobApi.addGroup(InvoiceJobs),
     JobApi.addGroup(DeliveryJobs)
   )
+
   return {
     ConfirmationJobs,
     InvoiceJobs,

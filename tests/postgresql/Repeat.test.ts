@@ -15,20 +15,24 @@ import { readQualificationResource } from "../qualification/Resource.mjs"
 import * as Adapter from "./Adapter.js"
 
 const directory = process.env.D6_RESOURCE_DIRECTORY
+
 const mapping = Tables.tables({
   schema: "repeat_fixture",
   jobsTable: "tasks",
   payloadsTable: "artifacts"
 })
+
 const options = { ...mapping, operationResponseBudget: Duration.millis(100) }
 const { jobs, payloads } = Tables.relations(mapping)
 const repeats = `"${mapping.schema}"."${Tables.repeatableTableName(mapping)}"`
 const queue = Effect.runSync(Queue.make("billing"))
+
 const producer = Effect.runSync(
   Producer.make("invoice").pipe(
     Producer.withSlot("issue", { name: "billing.issue", version: 1, payload: Schema.String }, { queue })
   )
 )
+
 const id = { key: "monthly", revision: 1 }
 const template = { slot: "issue", payload: "v1" } as const
 const period = Duration.days(7)
@@ -38,25 +42,32 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
   let pool: Pool
   let scheduler: Service
   let firstAt: DateTime.Utc
+
   const make = (fault?: () => App.CommitFault) =>
     run(
       Jobs.makeRepeatable(options).pipe(
         Effect.provideService(PostgreSqlApplication, Adapter.make(App.source(pool), fault))
       )
     )
+
   const register = (key = id.key, revision = 1, payload = "v1") =>
     run(scheduler.register(producer, { key, revision, firstAt, every: period }, { ...template, payload }))
+
   const tick = (service = scheduler) => run(service.tick({ limit: 1 }))
+
   const count = async () =>
     (await pool.query(`SELECT id,operation_id,initial_available_at FROM ${jobs}`)).rows
+
   beforeAll(async () => {
     const ownership = readQualificationResource(directory!)
+
     const env = Object.fromEntries(
       readFileSync(join(directory!, "postgres.env"), "utf8")
         .trim()
         .split("\n")
         .map((line) => line.split("="))
     )
+
     pool = new Pool({
       host: "127.0.0.1",
       port: Number(ownership.ports["5432/tcp"][0].HostPort),
@@ -67,37 +78,47 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
       statement_timeout: 5000,
       max: 6
     })
+
     await pool.query(`CREATE SCHEMA "${mapping.schema}"`)
     await pool.query(Tables.migration(mapping))
+
     const ordinary = await run(
       Jobs.make(options).pipe(Effect.provideService(PostgreSqlApplication, Adapter.make(App.source(pool))))
     )
+
     await run(
       ordinary.withTransaction(() => producer.enqueue({ ...template, operationId: "before-migration" }))
     )
+
     await pool.query(Tables.repeatableMigration(mapping))
     expect(await count()).toHaveLength(1)
     scheduler = await make()
   })
+
   beforeEach(async () => {
     await pool.query(`TRUNCATE ${jobs},${payloads},${repeats}`)
     firstAt = DateTime.makeUnsafe(DateTime.toEpochMillis((await run(scheduler.observe)).observedAt) - 60_000)
   })
+
   afterAll(async () => {
     await pool?.query(`DROP SCHEMA IF EXISTS "${mapping.schema}" CASCADE`)
     await pool?.end()
   })
+
   test("concurrent registration and ticks, restart, retention and ordinary claim", async () => {
     await Promise.all([register(), register(), register()])
     const outcomes = (await Promise.all([tick(), tick(), tick(await make())])).flat()
     expect(outcomes.filter((item) => item._tag === "Enqueued")).toHaveLength(1)
     const at = DateTime.toEpochMillis(firstAt)
+
     expect(await count()).toMatchObject([
       { operation_id: `repeat:monthly:1:${at}`, initial_available_at: String(at) }
     ])
+
     const ordinary = await run(
       Jobs.make(options).pipe(Effect.provideService(PostgreSqlApplication, Adapter.make(App.source(pool))))
     )
+
     const claimed = await run(
       ordinary.store.claim({
         queue: queue.name,
@@ -105,7 +126,9 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
         leaseToken: crypto.randomUUID()
       })
     )
+
     expect(claimed._tag).toBe("Claimed")
+
     if (claimed._tag === "Claimed") {
       const request = await run(
         Effect.fromResult(
@@ -114,16 +137,19 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
           )(claimed.claim.prepared)
         )
       )
+
       expect(occurrence(request.producer.operationId)).toEqual({
         ...id,
         scheduledFor: firstAt
       })
     }
+
     await pool.query(`DELETE FROM ${jobs}`)
     const status = await register()
     expect(DateTime.toEpochMillis(status.nextAt!)).toBe(at + Duration.toMillis(period))
     expect(await tick(await make())).toEqual([])
   })
+
   test("registration compares protected projections; publication reuses the first ciphertext without encoding services", async () => {
     const encrypted = Effect.runSync(
       Producer.make("sealed").pipe(
@@ -134,6 +160,7 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
         )
       )
     )
+
     const submit = (active: string, total = 42n) =>
       run(
         scheduler
@@ -147,46 +174,61 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
           )
           .pipe(Effect.provide(keysLayer(keys(active))))
       )
+
     const stored = async () => (await pool.query(`SELECT definition FROM ${repeats}`)).rows[0]!.definition
     await submit("one")
     const initial = await stored()
     await submit("two")
     expect(await stored()).toEqual(initial)
+
     await expect(submit("two", 43n)).rejects.toMatchObject({
       reason: "revision-conflict"
     })
+
     expect(await tick(await make())).toMatchObject([{ _tag: "Enqueued" }])
+
     const published = (await pool.query(`SELECT convert_from(payload,'UTF8') AS body FROM ${payloads}`))
       .rows[0]!
+
     expect(published.body).toContain('"keyId":"one"')
     expect(published.body).not.toContain("private-marker")
   })
+
   test("revision changes preserve cadence and stale deploys cannot revive a cancellation", async () => {
     await register()
+
     await expect(register(id.key, 1, "different")).rejects.toMatchObject({
       reason: "revision-conflict"
     })
+
     await tick()
     const prior = await run(scheduler.inspect(id.key))
     expect((await register(id.key, 2, "new")).nextAt).toEqual(prior?.nextAt)
+
     await expect(run(scheduler.cancel(prior!))).rejects.toMatchObject({
       reason: "revision-conflict"
     })
+
     const current = await run(scheduler.inspect(id.key))
     expect((await run(scheduler.cancel(current!))).state).toBe("Cancelled")
+
     await expect(register(id.key, 2, "new")).rejects.toMatchObject({
       reason: "revision-conflict"
     })
+
     await expect(register()).rejects.toMatchObject({ reason: "revision-conflict" })
     expect((await run(scheduler.observe)).nextAt).toBeNull()
     expect((await register(id.key, 3)).state).toBe("Active")
   })
+
   test("a failed cursor update rolls back the job and a fresh scheduler rotates past that key", async () => {
     await register("a")
     await register("b")
+
     await pool.query(
       `ALTER TABLE ${repeats} ADD CONSTRAINT block_a CHECK (key <> 'a' OR next_at = ${DateTime.toEpochMillis(firstAt)})`
     )
+
     try {
       expect(await tick()).toMatchObject([{ _tag: "Failed", key: "a" }])
       expect(await count()).toHaveLength(0)
@@ -194,8 +236,10 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
     } finally {
       await pool.query(`ALTER TABLE ${repeats} DROP CONSTRAINT block_a`)
     }
+
     expect(await tick()).toMatchObject([{ _tag: "Enqueued", key: "a" }])
   })
+
   test.each(["after-durable", "before-send"] as const)("uncertain publication: %s", async (fault) => {
     await register()
     let calls = 0
@@ -206,11 +250,14 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
     await tick(await make())
     expect(await count()).toHaveLength(1)
   })
+
   test("a matching ordinary producer row cannot stand in for schedule settlement", async () => {
     await register()
+
     const ordinary = await run(
       Jobs.make(options).pipe(Effect.provideService(PostgreSqlApplication, Adapter.make(App.source(pool))))
     )
+
     await run(
       ordinary.withTransaction(() =>
         producer.enqueue({
@@ -219,6 +266,7 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
         })
       )
     )
+
     expect(await tick()).toMatchObject([{ _tag: "Failed", error: { reason: "identity-conflict" } }])
     expect((await run(scheduler.inspect(id.key)))?.nextAt).toEqual(firstAt)
   })

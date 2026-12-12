@@ -22,7 +22,9 @@ const document: Crypto.Document = {
   tenant: "demo-tenant-a",
   note: "volatile-synthetic-ui-secret"
 }
+
 const envelope = await Effect.runPromise(Crypto.sealSyntheticDocument(document))
+
 const detail = {
   ...Fixtures.detail,
   payload: {
@@ -37,11 +39,13 @@ const detail = {
 
 let staleWrite: ((value: string) => void) | undefined
 let listCommits = 0
+
 const runtime = Runtime.make(
   FixtureClient.client,
   { ...Fixtures.sandbox, expiresAt: Date.now() + 60000 },
   { poll: false }
 )
+
 await runtime.run(runtime.refresh)
 declare global {
   interface Window {
@@ -53,12 +57,14 @@ declare global {
     }
   }
 }
+
 window.uiProof = {
   commits: () => listCommits,
   tick: () => runtime.registry.set(runtime.now, runtime.registry.get(runtime.now) + 1000),
   notice: () => runtime.registry.set(runtime.atoms.notice, "Unrelated receipt notice"),
   dispose: runtime.dispose
 }
+
 createRoot(window.document.getElementById("list")!).render(
   <RegistryContext.Provider value={runtime.registry}>
     <Profiler
@@ -71,15 +77,20 @@ createRoot(window.document.getElementById("list")!).render(
     </Profiler>
   </RegistryContext.Provider>
 )
+
 const SessionProbe = () => {
   const session = useSyntheticDocumentSession()
+
   return <output aria-label="Session document">{session?.document?.note ?? "locked"}</output>
 }
+
 const Field = (props: { readonly name: string }) => {
   const [value, setValue] = useFormAtom("")
+
   if (props.name === "First") {
     staleWrite = setValue
   }
+
   return (
     <label>
       {props.name}
@@ -87,10 +98,12 @@ const Field = (props: { readonly name: string }) => {
     </label>
   )
 }
+
 const Harness = () => {
   const [shown, setShown] = useFormAtom(true)
   const [generation, setGeneration] = useFormAtom(1)
   const stale = useRef<((value: string) => void) | undefined>(undefined)
+
   return (
     <>
       <h1>Scoped UI state qualification</h1>

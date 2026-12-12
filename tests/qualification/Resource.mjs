@@ -11,20 +11,25 @@ export const readQualificationResource = (directory) => {
   assert.equal(record.labels.deadline, record.deadline)
   assert(record.labels.issue && record.labels.owner)
   assert(Date.now() < Date.parse(record.deadline) - 60000, "PG resource deadline")
+
   const actual = JSON.parse(
     execFileSync("docker", ["inspect", "--format", "{{json .}}", record.container_id], {
       encoding: "utf8",
       timeout: 10000
     })
   )
+
   assert.equal(actual.Id, record.container_id)
   assert.equal(actual.Image, record.image)
   assert.equal(actual.State.Running, true)
+
   for (const [key, value] of Object.entries(record.labels)) {
     assert.equal(actual.Config.Labels[key], value)
   }
+
   assert.deepEqual(actual.NetworkSettings.Ports, record.ports)
   assert.equal(record.ports["5432/tcp"].length, 1)
   assert.equal(record.ports["5432/tcp"][0].HostIp, "127.0.0.1")
+
   return record
 }

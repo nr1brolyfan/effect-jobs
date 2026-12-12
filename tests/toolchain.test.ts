@@ -10,10 +10,12 @@ const probe = (source: string, tool: "tsc" | "oxlint") => {
   const temporaryRoot = join(root, ".toolchain")
   mkdirSync(temporaryRoot, { recursive: true })
   const directory = mkdtempSync(join(temporaryRoot, "probe-"))
+
   try {
     const file = join(directory, "probe.ts")
     const project = join(directory, "tsconfig.json")
     writeFileSync(file, source)
+
     writeFileSync(
       project,
       JSON.stringify({
@@ -22,10 +24,12 @@ const probe = (source: string, tool: "tsc" | "oxlint") => {
         include: []
       })
     )
+
     const args =
       tool === "tsc"
         ? ["--project", project, "--noEmit", "--pretty", "false"]
         : ["vp", "lint", "--tsconfig", project, "--deny-warnings", "--no-ignore", file]
+
     const result = spawnSync(
       join(root, "node_modules", ".bin", tool === "tsc" ? tool : "effect-tsgo"),
       args,
@@ -35,8 +39,10 @@ const probe = (source: string, tool: "tsc" | "oxlint") => {
         timeout: 20_000
       }
     )
+
     expect(result.error).toBeUndefined()
     expect(result.signal).toBeNull()
+
     return { status: result.status, output: result.stdout + result.stderr }
   } finally {
     rmSync(directory, { recursive: true, force: true })
@@ -48,6 +54,7 @@ it("accepts a properly yielded Effect with the patched compiler", () => {
     'import { Effect } from "effect"\nexport const program = Effect.gen(function* () { return yield* Effect.succeed(1) })\n',
     "tsc"
   )
+
   expect(result.status, result.output).toBe(0)
 }, 30_000)
 
@@ -74,6 +81,7 @@ it("accepts a properly yielded Effect through type-aware Oxlint", () => {
     'import { Effect } from "effect"\nexport const program = Effect.gen(function* () { return yield* Effect.succeed(1) })\n',
     "oxlint"
   )
+
   expect(result.status, result.output).toBe(0)
 }, 30_000)
 

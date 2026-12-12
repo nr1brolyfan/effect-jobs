@@ -13,10 +13,12 @@ import { FakeProvider } from "../../../src/providers/FakeProvider.js"
 import * as Handlers from "../../../src/scenarios/Handlers.js"
 
 const checks = []
+
 for (const field of ["due", "recovery", "generate"]) {
   for (const phase of ["recovery", "claim"]) {
     const alarms = []
     const start = Date.now()
+
     const result = await Effect.runPromise(
       Executor.run("fixed", "playground-media").pipe(
         Effect.provideService(SqlClient, {
@@ -53,6 +55,7 @@ for (const field of ["due", "recovery", "generate"]) {
         })
       )
     )
+
     const end = Date.now()
     assert.equal(result._tag, "Backoff")
     assert.equal(result.phase, phase)
@@ -66,19 +69,23 @@ for (const field of ["due", "recovery", "generate"]) {
 const queryError = new SqlError({
   reason: new ConnectionError({ cause: "synthetic query" })
 })
+
 const defect = new Error("synthetic rollback defect")
 const interruption = Cause.makeInterruptReason(777)
+
 const input = Cause.fromReasons([
   Cause.makeFailReason(queryError),
   Cause.makeDieReason(defect),
   interruption,
   Cause.makeFailReason(queryError)
 ])
+
 const provider = await Effect.runPromise(
   Provider.make("fixed").pipe(
     Effect.provideService(SqlClient, { withTransaction: () => Effect.failCause(input) })
   )
 )
+
 const command = {
   sandbox: { sandboxId: "fixed", generation: 1 },
   producer: {
@@ -90,15 +97,18 @@ const command = {
   behavior: "success",
   semanticProjection: new Uint8Array([42])
 }
+
 const exit = await Effect.runPromiseExit(provider.execute(command))
 assert(Exit.isFailure(exit))
 assert.equal(exit.cause.reasons.length, 4)
 const fails = exit.cause.reasons.filter(Cause.isFailReason)
 assert.equal(fails.length, 2)
+
 for (const reason of fails) {
   assert.equal(reason.error._tag, "ResponseLost")
   assert.deepEqual(Object.keys(reason.error), ["_tag"])
 }
+
 assert.notEqual(fails[0].error, fails[1].error)
 assert.equal(exit.cause.reasons.find(Cause.isDieReason).defect, defect)
 assert.equal(exit.cause.reasons.find(Cause.isInterruptReason), interruption)
@@ -118,17 +128,21 @@ const handlerExit = await Effect.runPromiseExit(
     context: { producer: command.producer }
   }).pipe(Effect.provideService(FakeProvider, provider))
 )
+
 assert(Exit.isFailure(handlerExit))
 assert.equal(handlerExit.cause.reasons.length, 4)
 assert.equal(handlerExit.cause.reasons.find(Cause.isDieReason).defect, defect)
 // Effect.fn adds stack annotations; interruption identity is its original fiber id.
 assert.equal(handlerExit.cause.reasons.find(Cause.isInterruptReason).fiberId, interruption.fiberId)
+
 for (const reason of handlerExit.cause.reasons.filter(Cause.isFailReason)) {
   assert.equal(reason.error._tag, "OutcomeUnknown")
 }
+
 checks.push(
   "Provider and actual handler retain all defects/interruptions; typed failures are fresh bounded values"
 )
+
 console.log(
   JSON.stringify(
     {

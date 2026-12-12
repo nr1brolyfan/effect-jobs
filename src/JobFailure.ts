@@ -38,6 +38,7 @@ const failures = Data.taggedEnum<JobFailure>()
 export class InvalidJobFailure extends Data.TaggedError("InvalidJobFailure")<{
   readonly field: "retryNotBefore" | "retryBefore"
 }> {}
+
 const checked = <A extends JobFailure>(value: A): A => {
   if (
     value._tag === "Retry" &&
@@ -46,6 +47,7 @@ const checked = <A extends JobFailure>(value: A): A => {
   ) {
     throw new InvalidJobFailure({ field: "retryNotBefore" })
   }
+
   if (
     value._tag === "Retry" &&
     value.retryBefore !== undefined &&
@@ -53,8 +55,10 @@ const checked = <A extends JobFailure>(value: A): A => {
   ) {
     throw new InvalidJobFailure({ field: "retryBefore" })
   }
+
   return Object.freeze(value)
 }
+
 /**
  * Frozen outcome factories taking validated codes; invalid retry instants throw InvalidJobFailure.
  * Map domain errors with ordinary Effect composition before installing handlers.

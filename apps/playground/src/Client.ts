@@ -5,23 +5,31 @@ import * as Mount from "./features/jobs/Mount.js"
 import * as Http from "./integration/HttpClient.js"
 
 const root = document.getElementById("jobs")
+
 if (root) {
   const demo = location.pathname === "/demo" || location.pathname.startsWith("/demo/jobs/")
   const client = demo ? Http.demoClient : Http.client
+
   if (demo) {
     root.textContent = "Preparing public demo…"
   }
+
   const pagehide = Effect.callback<never>((resume) => {
     const interrupt = () => resume(Effect.interrupt)
     window.addEventListener("pagehide", interrupt, { once: true })
+
     return Effect.sync(() => window.removeEventListener("pagehide", interrupt))
   })
+
   const bootstrap = Effect.gen(function* () {
     let phase: "describe" | "issue" | "mount" = "describe"
+
     const issue = Effect.suspend(() => {
       phase = "issue"
+
       return Http.issue()
     })
+
     const authority = demo
       ? client
           .describe()
@@ -38,12 +46,14 @@ if (root) {
               )
             )
         : issue
+
     // The bootstrap listener ends on mount. Mount owns the dashboard pagehide
     // listener and StrictMode lifetimes after this synchronous handoff.
     yield* authority.pipe(
       Effect.tap((sandbox) =>
         Effect.sync(() => {
           phase = "mount"
+
           Mount.mount(root, client, sandbox, {
             demo,
             liveUrl: `${location.origin.replace("https:", "wss:").replace("http:", "ws:")}/api/${demo ? "demo/" : ""}changes`
@@ -54,14 +64,17 @@ if (root) {
         if (Cause.hasInterruptsOnly(cause)) {
           return Effect.failCause(cause)
         }
+
         const reason = cause.reasons.length === 1 ? cause.reasons[0] : undefined
         const error = reason && Cause.isFailReason(reason) ? reason.error : undefined
+
         const failure =
           error instanceof PlaygroundError
             ? error.code
             : Cause.isTimeoutError(error)
               ? "timeout"
               : "unexpected"
+
         return Effect.sync(() => {
           root.textContent = demo
             ? "Public demo unavailable. Please reload to retry."
@@ -78,5 +91,6 @@ if (root) {
       })
     )
   }).pipe(Effect.raceFirst(pagehide))
+
   Effect.runFork(bootstrap)
 }

@@ -25,6 +25,7 @@ import { attemptSql, storageTime, type JobRow, type Storage } from "./Storage.js
 import { snapshot, workerTransactions, type SqliteStoreUnavailable } from "./Store.js"
 
 const ordinal = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: maximumChildren - 1 })))
+
 const decodeRequest = Schema.decodeUnknownResult(
   Schema.Struct({
     child: ChildName,
@@ -33,6 +34,7 @@ const decodeRequest = Schema.decodeUnknownResult(
   }),
   { onExcessProperty: "error" }
 )
+
 const decodeMember = Schema.decodeUnknownResult(
   Schema.Struct({
     childJobId: JobId,
@@ -43,6 +45,7 @@ const decodeMember = Schema.decodeUnknownResult(
     resultRequired: Schema.Literals([0, 1])
   })
 )
+
 const invalidArtifact = () => new JobStoreProtocolError({ reason: "invalid-artifact" })
 
 const readArtifact = (row: JobRow, required: boolean) =>
@@ -55,15 +58,19 @@ const readArtifact = (row: JobRow, required: boolean) =>
     ) {
       return null
     }
+
     const { resultPayload, resultProjection } = row
+
     if (!required || !(resultPayload instanceof ArrayBuffer) || !(resultProjection instanceof ArrayBuffer)) {
       return yield* Result.fail(invalidArtifact())
     }
+
     const artifact = {
       formatVersion: row.resultFormat,
       payloadBytes: new Uint8Array(resultPayload),
       semanticProjectionBytes: new Uint8Array(resultProjection)
     }
+
     return Schema.is(ResultArtifact)(artifact) ? artifact : yield* Result.fail(invalidArtifact())
   })
 
@@ -78,6 +85,7 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
       if (!Schema.is(JobOwnership)(ownership)) {
         return yield* Result.fail(new JobStoreProtocolError({ reason: "invalid-input" }))
       }
+
       const [row] = yield* attemptSql(() =>
         sql
           .exec(
@@ -88,14 +96,18 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
           )
           .toArray()
       )
+
       if (row === undefined || row.state !== "Active") {
         return yield* Result.fail(new JobOwnershipLost())
       }
+
       const before = yield* snapshot(row)
       const now = yield* storageTime(sql)
+
       if (!isOwned(before, ownership, now)) {
         return yield* Result.fail(new JobOwnershipLost())
       }
+
       if (row.phase === null) {
         return row.operation === childOperation &&
           Schema.is(JobId)(row.memberOf) &&
@@ -104,10 +116,13 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
           ? null
           : yield* Result.fail(invalidArtifact())
       }
+
       if (row.operation === childOperation || row.memberOf !== null) {
         return yield* Result.fail(invalidArtifact())
       }
+
       const root = yield* Result.mapError(decodeRoot(row), invalidArtifact)
+
       return root.phase === "FanOut" || root.phase === "Collect"
         ? root.phase
         : yield* Result.fail(invalidArtifact())
@@ -115,15 +130,19 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
 
   const readPage = Effect.fnUntraced(function* (ownership: JobOwnership, input: RawRequest) {
     const decoded = decodeRequest(input)
+
     if (Result.isFailure(decoded)) {
       return yield* new FlowResultReadError({ reason: "invalid-request" })
     }
+
     const request = decoded.success
+
     return yield* transact(() =>
       Result.gen(function* () {
         if ((yield* readPhase(ownership)) !== "Collect") {
           return yield* Result.fail(new JobOwnershipLost())
         }
+
         const { pending } = yield* attemptSql(() =>
           sql
             .exec(
@@ -132,9 +151,11 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
             )
             .one()
         )
+
         if (pending !== 0) {
           return yield* Result.fail(invalidArtifact())
         }
+
         const rows = yield* attemptSql(() =>
           sql
             .exec(
@@ -151,10 +172,12 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
             )
             .toArray()
         )
+
         const entries = yield* Result.all(
           rows.slice(0, request.limit).map((row) =>
             Result.gen(function* () {
               const member = yield* Result.mapError(decodeMember(row), invalidArtifact)
+
               if (
                 row.state !== member.outcome ||
                 row.operation !== childOperation ||
@@ -162,10 +185,12 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
               ) {
                 return yield* Result.fail(invalidArtifact())
               }
+
               const encoded = yield* readArtifact(
                 row,
                 member.outcome === "Completed" && member.resultRequired === 1
               )
+
               return {
                 childJobId: member.childJobId,
                 key: member.childKey,
@@ -177,6 +202,7 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
             })
           )
         )
+
         return { rows: entries, more: rows.length > request.limit } satisfies RawPage
       })
     ).pipe(
@@ -197,6 +223,7 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
     preparePublish: makePublication(native, budget),
     readPage
   }
+
   return { store: settlement.store, flow: runtime }
 }
 

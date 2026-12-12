@@ -24,6 +24,7 @@ export const withJoinedTransaction = <A, E, R, StorageError, StorageRequirements
   Effect.acquireUseRelease(
     Effect.sync(() => {
       const lifetime = { active: true }
+
       const transaction: JobsTransaction<StorageError, StorageRequirements> = Object.freeze({
         [JobsTransactionTypeId]: Object.freeze({
           assertActive: Effect.suspend(() =>
@@ -43,6 +44,7 @@ export const withJoinedTransaction = <A, E, R, StorageError, StorageRequirements
             )
         })
       })
+
       return { lifetime, transaction }
     }),
     (resource) => Effect.suspend(() => body(resource.transaction)).pipe(Effect.scoped),

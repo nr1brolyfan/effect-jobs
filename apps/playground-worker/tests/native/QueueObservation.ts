@@ -31,9 +31,11 @@ export const decorate = (name: (typeof names)[number], value: Cloudflare.Durable
         const state = yield* Cloudflare.DurableObjectState
         const runtime = yield* RuntimeContext
         const nativeFactory = runtime.makeCallback
+
         if (!nativeFactory) {
           return yield* Effect.die("Native callback factory missing")
         }
+
         const increment = (key: string) =>
           state.storage.transaction(
             Effect.gen(function* () {
@@ -41,9 +43,11 @@ export const decorate = (name: (typeof names)[number], value: Cloudflare.Durable
               yield* state.storage.put(`fixture:${key}`, count + 1)
             })
           )
+
         let status:
           | (() => Effect.Effect<CallbackStatus | undefined, CallbackError, RuntimeContext>)
           | undefined
+
         const makeCallback: CallbackFactory = <Payload, E, R>(
           callbackName: string,
           handler: (payload: Payload) => Effect.Effect<unknown, E, R>,
@@ -65,14 +69,17 @@ export const decorate = (name: (typeof names)[number], value: Cloudflare.Durable
               })
             )
           )
+
         const shape = yield* initialize.pipe(
           Effect.provideService(RuntimeContext, { ...runtime, makeCallback })
         )
+
         // Native DurableObjectExport deliberately erases non-handler RPC shapes.
         // This fixture decorates only the four known production queue exports.
         const queue = shape as typeof shape & {
           readonly activate: () => Effect.Effect<void>
         }
+
         return {
           ...shape,
           activate: () => queue.activate().pipe(Effect.andThen(increment("activations")), Effect.orDie),
@@ -83,7 +90,9 @@ export const decorate = (name: (typeof names)[number], value: Cloudflare.Durable
                   if (!status) {
                     return yield* Effect.die("Queue callback was not registered")
                   }
+
                   const current = yield* status().pipe(Effect.orDie)
+
                   return {
                     name,
                     activations: (yield* state.storage.get<number>("fixture:activations")) ?? 0,

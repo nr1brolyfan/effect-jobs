@@ -36,10 +36,12 @@ export const reportDefinitions = Effect.gen(function* () {
   const RequestReport = yield* JobProducer.make("report.request").pipe(
     JobProducer.withSlot("generate", GenerateReport, { queue: ReportsQueue })
   )
+
   const GenerateStandaloneReport = yield* Job.make({
     name: "report.generate-standalone",
     payload: ReportPayload
   })
+
   const StandaloneReport = yield* JobProducer.make("report.standalone").pipe(
     JobProducer.withSlot("generate", GenerateStandaloneReport, { queue: ReportsQueue })
   )
@@ -48,20 +50,25 @@ export const reportDefinitions = Effect.gen(function* () {
     name: "report.deliver",
     payload: ReportPayload
   })
+
   const GeneratedReport = yield* JobProducer.make("report.generated").pipe(
     JobProducer.withSlot("deliver", DeliverReport, { queue: ReportsQueue })
   )
 
   const GenerateJobs = yield* JobGroup.make("generate", { report: GenerateReport })
+
   const StandaloneJobs = yield* JobGroup.make("standalone", {
     report: GenerateStandaloneReport
   })
+
   const DeliverJobs = yield* JobGroup.make("deliver", { report: DeliverReport })
+
   const ApplicationJobs = yield* JobApi.make("reports").pipe(
     JobApi.addGroup(GenerateJobs),
     JobApi.addGroup(StandaloneJobs),
     JobApi.addGroup(DeliverJobs)
   )
+
   return {
     GenerateReport,
     RequestReport,
@@ -91,6 +98,7 @@ export const ReportPolicy = JobPolicy.make({
 export const enqueueReport = (operationId: string, payload: ReportPayload) =>
   Effect.gen(function* () {
     const { RequestReport } = yield* ReportDefinitions
+
     return yield* RequestReport.enqueue({
       slot: "generate",
       operationId,
@@ -109,6 +117,7 @@ export const enqueueReport = (operationId: string, payload: ReportPayload) =>
 export const enqueueStandaloneReport = (operationId: string, payload: ReportPayload) =>
   Effect.gen(function* () {
     const { StandaloneReport } = yield* ReportDefinitions
+
     return yield* StandaloneReport.enqueueStandalone({
       slot: "generate",
       operationId,
@@ -136,8 +145,10 @@ export class ReportStorage extends Context.Service<
 // RFC-style CSV escaping; prefix spreadsheet formula initiators for exported text.
 const cell = (value: string) => {
   const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+
   return `"${safe.replaceAll('"', '""')}"`
 }
+
 export const renderReport = (payload: ReportPayload): string =>
   ["product,units", ...payload.rows.map((row) => `${cell(row.product)},${row.units}`)].join("\r\n") + "\r\n"
 
@@ -219,6 +230,7 @@ export const DeliveryHandlerLayer = Layer.unwrap(
         "report",
         Effect.fn("Reports.deliver")(function* (input) {
           const delivery = yield* ReportDelivery
+
           yield* delivery.send(input.payload).pipe(
             Effect.catchTags({
               DeliveryBusy: () => Effect.fail(JobFailures.Retry({ code: DeliveryCodes.busy })),
@@ -250,12 +262,15 @@ export const toMailJobFailure = (error: MailError) =>
   Match.value(error).pipe(
     Match.tag("ProviderBusy", (failure) => {
       const { retryBeforeMillis } = failure
+
       if (retryBeforeMillis === undefined) {
         return JobFailures.Retry({ code: MailCodes.busy })
       }
+
       if (!Schema.is(JobPolicy.EpochMillis)(retryBeforeMillis)) {
         return JobFailures.Isolate({ code: MailCodes.invalidCutoff })
       }
+
       return JobFailures.Retry({
         code: MailCodes.busy,
         retryBefore: DateTime.makeUnsafe(retryBeforeMillis)

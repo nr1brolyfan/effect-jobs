@@ -24,9 +24,11 @@ export const makeRepeatable = (
   Effect.gen(function* () {
     const adapter = yield* PostgreSqlApplication
     const budget = yield* Scheduler.budgetMillis(options.operationResponseBudget)
+
     const { jobs, payloads, schedules, roots } = yield* Effect.try({
       try: () => {
         const mapping = Schema.tables(options)
+
         return {
           ...Schema.relations(mapping),
           schedules: `"${mapping.schema}"."${Schema.repeatableTableName(mapping)}"`,
@@ -38,6 +40,7 @@ export const makeRepeatable = (
           ? error
           : new Schema.PostgreSqlConfigurationError({ field: "jobsTable" })
     })
+
     const transact: Scheduler.Store["transact"] = (key, create, decide) =>
       safe(
         adapter.ownedTransaction((query) =>
@@ -50,24 +53,31 @@ export const makeRepeatable = (
                 `INSERT INTO ${schedules} (key,revision) VALUES ($1,1) ON CONFLICT (key) DO NOTHING RETURNING key`,
                 [key]
               )).length === 1
+
             const [raw] = yield* query.query(
               `SELECT key,revision,next_at::float8 AS next_at,definition FROM ${schedules} WHERE key=$1 FOR UPDATE`,
               [key]
             )
+
             if (create && !raw) {
               return yield* Plan.corrupt()
             }
+
             const row =
               created || !raw
                 ? null
                 : yield* Effect.fromResult(Result.mapError(Plan.decodeRow(raw), Plan.corrupt))
+
             const now = yield* dbTime(query)
             const change = yield* Effect.fromResult(decide(row, now))
+
             if (change.publication) {
               const [layout] = yield* query.query("SELECT to_regclass($1) IS NULL AS ordinary", [roots])
+
               if (layout?.ordinary !== true) {
                 return yield* Plan.corrupt()
               }
+
               const result = yield* insertOrCompareAt(
                 query,
                 jobs,
@@ -83,11 +93,14 @@ export const makeRepeatable = (
                   JobOperatorRejected: () => Effect.fail(Plan.collision())
                 })
               )
+
               if (result._tag !== "Inserted") {
                 return yield* Plan.collision()
               }
             }
+
             const save = change.save
+
             if (save) {
               const updates = change.publication
                 ? yield* query.query(`UPDATE ${schedules} SET next_at=$2 WHERE key=$1 RETURNING key`, [
@@ -98,10 +111,12 @@ export const makeRepeatable = (
                     `UPDATE ${schedules} SET revision=$2,definition=$3,next_at=$4 WHERE key=$1 RETURNING key`,
                     [key, save.revision, save.definition, save.next_at]
                   )
+
               if (updates.length !== 1) {
                 return yield* Plan.corrupt()
               }
             }
+
             return change.value
           })
         )
@@ -115,6 +130,7 @@ export const makeRepeatable = (
             adapter.ownedTransaction((query) =>
               Effect.gen(function* () {
                 const now = yield* dbTime(query)
+
                 // Rotate a bounded page independently of publication. A failing
                 // definition cannot monopolize limit=1, even after process restart.
                 const rows = yield* query.query(
@@ -126,6 +142,7 @@ export const makeRepeatable = (
         FROM page WHERE s.key=page.key RETURNING s.key,s.revision,s.next_at::float8 AS next_at`,
                   [now, limit]
                 )
+
                 return yield* Effect.fromResult(Result.mapError(Plan.decodePage(rows), Plan.corrupt))
               })
             )
@@ -135,6 +152,7 @@ export const makeRepeatable = (
             Effect.gen(function* () {
               const now = yield* dbTime(query)
               const [row] = yield* query.query(`SELECT min(next_at)::float8 AS next_at FROM ${schedules}`)
+
               return yield* Effect.fromResult(Scheduler.wake(now, row))
             })
           )

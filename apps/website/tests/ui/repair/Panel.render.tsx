@@ -7,10 +7,12 @@ import * as Fixture from "./Fixture.js"
 
 const commands: (JobRepairCommand | JobResolutionCommand)[] = []
 let receipts = 0
+
 function App() {
   const [detail, setDetail] = useState(Fixture.detail)
   const [readOnly, setReadOnly] = useState(false)
   const [pending, setPending] = useState<JobRepairCommand | null>(null)
+
   Object.assign(window, {
     repairFixture: {
       commands,
@@ -30,6 +32,7 @@ function App() {
       readonly: () => setReadOnly(true),
       missingSource: (tenant: "demo-tenant-a" | undefined) => {
         const { syntheticTenant: _, ...relations } = Fixture.detail.relations
+
         setDetail({
           ...Fixture.detail,
           payload: { _tag: "Unavailable", reason: "not-stored" },
@@ -58,6 +61,7 @@ function App() {
         }))
     }
   })
+
   return (
     <JobRepairPanel
       detail={detail}
@@ -77,4 +81,5 @@ function App() {
     />
   )
 }
+
 createRoot(document.getElementById("fixture")!).render(<App />)

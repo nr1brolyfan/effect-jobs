@@ -8,19 +8,23 @@ const root = fileURLToPath(new URL("../", import.meta.url))
 
 it("keeps Markdown policy explicit and runtime exclusions disjoint from tracked files", () => {
   const directory = mkdtempSync(join(root, "formatter-probe-"))
+
   try {
     const invalid = "const   x=1;"
     writeFileSync(join(directory, "guide.md"), "# Heading    \n")
+
     for (const name of [".alchemy", ".wrangler", "node_modules", "dist", "coverage", ".toolchain"]) {
       mkdirSync(join(directory, name))
       writeFileSync(join(directory, name, "generated.ts"), invalid)
     }
+
     const check = () =>
       spawnSync(join(root, "node_modules/.bin/vp"), ["fmt", "--check", directory], {
         cwd: root,
         encoding: "utf8",
         timeout: 10000
       })
+
     const source = join(directory, "source.ts")
     writeFileSync(source, "export const x = 1\n")
     const clean = check()
@@ -39,6 +43,7 @@ it("keeps Markdown policy explicit and runtime exclusions disjoint from tracked 
     encoding: "utf8",
     timeout: 10_000
   })
+
   expect(result.error).toBeUndefined()
   expect(result.status, result.stderr).toBe(0)
   const runtime = /(^|\/)(\.toolchain|\.alchemy|\.wrangler|node_modules|coverage|dist)\//

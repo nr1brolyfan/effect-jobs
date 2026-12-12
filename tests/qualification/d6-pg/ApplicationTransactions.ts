@@ -21,9 +21,11 @@ interface State {
   active: boolean
 }
 const handles = new WeakMap<Handle, State>()
+
 const Current = Context.Reference<Option.Option<Handle>>("d6/Current", {
   defaultValue: Option.none
 })
+
 /** Phase-B owned-operation guard reads the manager's real ambient invocation. */
 export const activeHandle = Current
 export interface Counters {
@@ -35,23 +37,28 @@ export interface Source {
   readonly pool: Pool
   readonly counters: Counters
 }
+
 /** Only a concrete pg Pool, with application-managed configuration and lifetime. */
 export const source = (pool: Pool): Source => {
   if (!(pool instanceof Pool)) {
     throw new InvalidHandle({ reason: "unqualified-handle" })
   }
+
   return Object.freeze({ pool, counters: { borrows: 0, sql: [], pids: [] } })
 }
 
 export const validate = (source: Source, handle: Handle) =>
   Effect.suspend(() => {
     const state = handles.get(handle)
+
     if (state === undefined) {
       return Effect.fail(new InvalidHandle({ reason: "unqualified-handle" }))
     }
+
     if (state.source !== source) {
       return Effect.fail(new InvalidHandle({ reason: "foreign-source" }))
     }
+
     return state.active ? Effect.void : Effect.fail(new InvalidHandle({ reason: "inactive-handle" }))
   })
 
@@ -67,12 +74,14 @@ export const transaction = <A, E, R>(
       Effect.tryPromise({
         try: async () => {
           source.counters.borrows++
+
           return await source.pool.connect()
         },
         catch: () => new PgFailure({ commitKnowledge: "NotCommitted" })
       }),
       (client) => {
         const state: State = { source, client, active: true }
+
         const handle: Handle = Object.freeze({
           query: <Row extends QueryResultRow>(text: string, values: ReadonlyArray<unknown> = []) =>
             validate(source, handle).pipe(
@@ -81,6 +90,7 @@ export const transaction = <A, E, R>(
                   try: async () => {
                     source.counters.sql.push(text)
                     const result = await client.query<Row>(text, Array.from(values))
+
                     return result.rows
                   },
                   catch: () => new PgFailure({ commitKnowledge: "NotCommitted" })
@@ -88,11 +98,14 @@ export const transaction = <A, E, R>(
               )
             )
         })
+
         handles.set(handle, state)
+
         const control = (text: string, knowledge: "NotCommitted" | "Unknown") =>
           Effect.tryPromise({
             try: async () => {
               source.counters.sql.push(text)
+
               return await client.query(text)
             },
             catch: () => new PgFailure({ commitKnowledge: knowledge })
@@ -105,32 +118,42 @@ export const transaction = <A, E, R>(
                 : Effect.void
             )
           )
+
         return Effect.gen(function* () {
           yield* control("BEGIN", "NotCommitted")
           const pid = yield* handle.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
           source.counters.pids.push(pid[0]!.pid)
+
           const exit = yield* Effect.exit(
             restore(Effect.suspend(() => body(handle))).pipe(
               Effect.provideService(Current, Option.some(handle))
             )
           )
+
           // Stop admitting application queries before control/cleanup begins.
           state.active = false
+
           if (Exit.isFailure(exit)) {
             const rollback = yield* Effect.exit(control("ROLLBACK", "NotCommitted"))
+
             return yield* Effect.failCause(
               Exit.isFailure(rollback) ? Cause.combine(exit.cause, rollback.cause) : exit.cause
             )
           }
+
           // A fault at the commit boundary is never a grant to replay.
           if (fault === "before-send") {
             yield* control("ROLLBACK", "Unknown")
+
             return yield* new PgFailure({ commitKnowledge: "Unknown" })
           }
+
           yield* control("COMMIT", "Unknown")
+
           if (fault === "after-durable") {
             return yield* new PgFailure({ commitKnowledge: "Unknown" })
           }
+
           return exit.value
         }).pipe(
           Effect.ensuring(

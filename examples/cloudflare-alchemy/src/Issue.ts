@@ -25,6 +25,7 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
     let commit: "not-committed" | CommitKnowledge = "not-committed"
     let wake: "not-attempted" | "unconfirmed" | "acknowledged" = "not-attempted"
     let phase: "admission" | "prearm" | "issue" | "wake" | "response" = "admission"
+
     return Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
       const tenantId = yield* admitDevelopment(request.headers.authorization ?? "")
@@ -33,6 +34,7 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
       const coordinator = getWake()
       yield* coordinator.prearm().pipe(Effect.mapError(() => new OperationUnconfirmed()))
       phase = "issue"
+
       const result = yield* Effect.scoped(
         issue(tenantId, input, (knowledge) => {
           commit = knowledge
@@ -40,9 +42,11 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
       ).pipe(
         Effect.mapError((error) => (error instanceof AdmissionRejected ? error : new OperationUnconfirmed()))
       )
+
       phase = "wake"
       // The durable repair wake already exists. This nudge only shortens latency.
       wake = "unconfirmed"
+
       yield* coordinator.wake().pipe(
         Effect.tap(() =>
           Effect.sync(() => {
@@ -51,7 +55,9 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
         ),
         Effect.catch(() => Effect.void)
       )
+
       phase = "response"
+
       return HttpServerResponse.jsonUnsafe(result)
     }).pipe(
       Effect.catchTags({
@@ -61,15 +67,18 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
       Effect.catch(() => Effect.succeed(HttpServerResponse.empty({ status: 400 }))),
       Effect.onExit((exit) => {
         const status = Exit.isSuccess(exit) ? exit.value.status : "no-response"
+
         const outcome = Exit.isSuccess(exit)
           ? "response-prepared"
           : Cause.hasInterruptsOnly(exit.cause)
             ? "interrupted"
             : "failed"
+
         const log =
           status === 503 || status === "no-response" || wake === "unconfirmed"
             ? Effect.logWarning
             : Effect.logInfo
+
         return log("billing issue completed").pipe(
           Effect.annotateLogs({ phase, commit, wake, status, outcome }),
           Effect.provideService(References.CurrentLogAnnotations, {})

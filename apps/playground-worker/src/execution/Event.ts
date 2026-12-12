@@ -43,19 +43,24 @@ export const mapping = (schema: string) => ({
   sandboxesTable: "sandboxes",
   associationsTable: "associations"
 })
+
 const bytes = (hex: string) =>
   Schema.decodeUnknownEffect(Schema.String.pipe(Schema.check(Schema.isPattern(/^[0-9a-f]{64}$/))))(hex).pipe(
     Effect.mapError(() => new PlaygroundError({ code: "unavailable" })),
     Effect.map((value) => Uint8Array.from(value.match(/../g)!, (byte) => Number.parseInt(byte, 16)))
   )
+
 const keys = (config: Config) =>
   Effect.gen(function* () {
     const encryptionBytes = yield* bytes(config.encryptionKey)
+
     const encryption = yield* Effect.tryPromise({
       try: () => crypto.subtle.importKey("raw", encryptionBytes, "AES-GCM", false, ["encrypt", "decrypt"]),
       catch: () => new PlaygroundError({ code: "unavailable" })
     })
+
     const fingerprintBytes = yield* bytes(config.fingerprintKey)
+
     const fingerprint = yield* Effect.tryPromise({
       try: () =>
         crypto.subtle.importKey("raw", fingerprintBytes, { name: "HMAC", hash: "SHA-256" }, false, [
@@ -64,7 +69,9 @@ const keys = (config: Config) =>
         ]),
       catch: () => new PlaygroundError({ code: "unavailable" })
     })
+
     const cursorBytes = yield* bytes(config.cursorKey)
+
     const cursor = yield* Effect.tryPromise({
       try: () =>
         crypto.subtle.importKey("raw", cursorBytes, { name: "HMAC", hash: "SHA-256" }, false, [
@@ -73,6 +80,7 @@ const keys = (config: Config) =>
         ]),
       catch: () => new PlaygroundError({ code: "unavailable" })
     })
+
     return { encryption, fingerprint, cursor }
   })
 
@@ -114,37 +122,46 @@ export const run = <A, E>(
           idle_in_transaction_session_timeout: "5000"
         }
       })
+
       const jobsContext = yield* Layer.build(
         Jobs.layerNoDeps({
           schema: config.schema,
           operationResponseBudget: Duration.millis(500)
         }).pipe(Layer.provide(Native.layer({ client, operationTimeout: Duration.millis(2000) })))
       )
+
       const jobs = yield* Effect.provide(Jobs.PostgreSqlJobs, jobsContext)
       yield* jobs.ready
       const stable = yield* keys(config)
+
       const authority = (yield* Authority.make(config.schema, client).pipe(
         Effect.provideService(SqlClient, client),
         Effect.provideService(Definitions.Definitions, definitions),
         Effect.provideService(JobEnqueue, jobs.producer),
         Effect.provideService(DocumentKeys, stable)
       )).authority
+
       const activeAuthority = Layer.succeed(SandboxAuthority, {
         ...authority,
         describe: (access) => authority.describe(access).pipe(Effect.tap(() => kick))
       })
+
       const commands = Commands.layerNoDeps.pipe(
         Layer.provide(Authority.transactionsLayerNoDeps(config.schema)),
         Layer.provide(Layer.succeed(JobEnqueue, jobs.producer))
       )
+
       const worker = Executor.workerLayerNoDeps(config.schema).pipe(
         Layer.provide(Layer.succeed(Jobs.PostgreSqlJobs, jobs))
       )
+
       const read = Read.layerNoDeps(mapping(config.schema)).pipe(
         Layer.provide(ReadDatabase.layerNoDeps),
         Layer.provide(Cursor.layer(stable.cursor))
       )
+
       const guarded = Guarded.layerNoDeps.pipe(Layer.provide(Layer.mergeAll(activeAuthority, commands)))
+
       const operators = Layer.effect(
         OperatorService,
         Operators.make.pipe(
@@ -161,13 +178,17 @@ export const run = <A, E>(
           }))
         )
       ).pipe(Layer.provide(OperatorTransactions.layerNoDeps(config.schema)))
+
       const repairs = Repairs.layerNoDeps.pipe(Layer.provide(RepairTransactions.layerNoDeps(config.schema)))
+
       const syntheticRepairs = Repairs.syntheticLayerNoDeps.pipe(
         Layer.provide(RepairTransactions.syntheticLayerNoDeps(config.schema))
       )
+
       const app = Application.layerNoDeps.pipe(
         Layer.provide(Layer.mergeAll(activeAuthority, read, guarded, operators, repairs))
       )
+
       return yield* operation.pipe(
         Effect.provide(
           Layer.mergeAll(app, worker, commands, syntheticRepairs, read).pipe(

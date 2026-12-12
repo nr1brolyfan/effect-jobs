@@ -59,16 +59,21 @@ export const effectiveProblem = (
   if (problem.state !== "InProgress" || problem.activeSuccessorJobId === null) {
     return problem
   }
+
   if (successor && successor.jobId !== problem.activeSuccessorJobId) {
     return problem
   }
+
   if (successor && ["Pending", "RetryScheduled", "Active"].includes(successor.state)) {
     return problem
   }
+
   if (problem.version === Number.MAX_SAFE_INTEGER) {
     throw new Error("Resolution version exhausted")
   }
+
   const resolved = successor?.state === "Completed" && problem.outcomeKnowledge === "KnownFailure"
+
   return {
     ...problem,
     version: problem.version + 1,
@@ -91,45 +96,58 @@ export const reconcileLocked = (schema: string, sandboxId: string, generation: n
   Effect.gen(function* () {
     const sql = yield* SqlClient
     const t = RepairSchema.relations(schema)
+
     const [row] = yield* sql.unsafe<Record<string, unknown>>(
       `SELECT problem FROM ${t.problems} WHERE sandbox_id=$1 AND generation=$2 AND root_job_id=$3 FOR UPDATE`,
       [sandboxId, generation, rootJobId]
     )
+
     if (!row) {
       return null
     }
+
     const problem = yield* RepairSchema.decodeProblem(row.problem)
+
     if (problem.rootJobId !== rootJobId) {
       return yield* new PlaygroundError({ code: "unavailable" })
     }
+
     if (problem.state !== "InProgress") {
       return problem
     }
+
     const [successor] = yield* sql.unsafe<Record<string, unknown>>(
       `SELECT j.* FROM ${t.associations} a JOIN ${t.jobs} j ON j.id=a.job_id WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.id=$3 FOR UPDATE OF j`,
       [sandboxId, generation, problem.activeSuccessorJobId]
     )
+
     const observed = successor
       ? yield* Schema.decodeUnknownEffect(SuccessorRow)(successor).pipe(
           Effect.mapError(() => new PlaygroundError({ code: "unavailable" }))
         )
       : null
+
     const [clock] = yield* sql.unsafe<{ now: string }>(
       `SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now`
     )
+
     const next = effectiveProblem(problem, observed, Number(clock!.now))
+
     if (next === problem) {
       return problem
     }
+
     yield* sql.unsafe(
       `UPDATE ${t.problems} SET problem=$4::jsonb WHERE sandbox_id=$1 AND generation=$2 AND root_job_id=$3`,
       [sandboxId, generation, rootJobId, JSON.stringify(next)]
     )
+
     const identity = yield* RepairSource.digestJson([
       rootJobId,
       problem.activeSuccessorJobId,
       observed?.lifecycleVersion ?? null
     ]).pipe(Effect.mapError(() => new PlaygroundError({ code: "unavailable" })))
+
     yield* sql.unsafe(
       `INSERT INTO ${t.audit}(sandbox_id,generation,identity,root_job_id,successor_job_id,observed_lifecycle_version,action,fact,observed_at)
      VALUES ($1,$2,$3,$4,$5,$6,'reconciliation',$7::jsonb,$8) ON CONFLICT DO NOTHING`,
@@ -151,6 +169,7 @@ export const reconcileLocked = (schema: string, sandboxId: string, generation: n
         next.updatedAt
       ]
     )
+
     return next
   })
 
@@ -159,8 +178,10 @@ export const run = (schema: string, options: { readonly limit: number }) =>
     if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 50) {
       return yield* new PlaygroundError({ code: "invalid-request" })
     }
+
     const sql = yield* SqlClient
     const t = RepairSchema.relations(schema)
+
     const candidates = yield* sql.unsafe<{
       sandbox_id: string
       generation: string
@@ -173,7 +194,9 @@ export const run = (schema: string, options: { readonly limit: number }) =>
      ORDER BY p.root_job_id COLLATE "C" LIMIT $1`,
       [options.limit]
     )
+
     let changed = 0
+
     // Serial native transactions, bounded by caller, under the existing executor.
     for (const candidate of candidates) {
       changed += yield* NativeTransaction.withTransaction(
@@ -183,9 +206,11 @@ export const run = (schema: string, options: { readonly limit: number }) =>
             `SELECT generation,expires_at FROM ${t.sandboxes} WHERE sandbox_id=$1 FOR UPDATE`,
             [candidate.sandbox_id]
           )
+
           const [clock] = yield* sql.unsafe<{ now: string }>(
             `SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now`
           )
+
           if (
             !sandbox ||
             Number(sandbox.generation) !== Number(candidate.generation) ||
@@ -193,21 +218,26 @@ export const run = (schema: string, options: { readonly limit: number }) =>
           ) {
             return 0
           }
+
           const next = yield* reconcileLocked(
             schema,
             candidate.sandbox_id,
             Number(candidate.generation),
             candidate.root_job_id
           )
+
           const [finalClock] = yield* sql.unsafe<{ now: string }>(
             `SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now`
           )
+
           if (Number(sandbox.expires_at) <= Number(finalClock!.now)) {
             return yield* new PlaygroundError({ code: "sandbox-expired" })
           }
+
           return next?.state !== "InProgress" ? 1 : 0
         })
       )
     }
+
     return { inspected: candidates.length, changed }
   })

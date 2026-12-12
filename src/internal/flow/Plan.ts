@@ -87,10 +87,12 @@ export const makePlan = <const C extends ChildBindings>(children: C) => {
       readonly items: ReadonlyArray<unknown>
     }
   >()
+
   const builder = Object.freeze<PlanBuilder<C>>({
     group: (alias, items) => {
       const token = Object.freeze<PlanGroup>({ [PlanGroupTypeId]: PlanGroupTypeId })
       groups.set(token, { alias, items })
+
       return token
     }
   })
@@ -99,19 +101,25 @@ export const makePlan = <const C extends ChildBindings>(children: C) => {
     if (!Schema.is(OperationId)(parentJobId)) {
       return yield* new InvalidFlowPlan({ reason: "invalid-parent" })
     }
+
     if (!Array.isArray(input) || input.length > maximumChildren) {
       return yield* new InvalidFlowPlan({ reason: "invalid-groups" })
     }
+
     const seenAliases = new Set<string>()
+
     const plan: Array<
       ChildItem<unknown> & {
         readonly alias: Alias<C>
         readonly binding: C[Alias<C>]
       }
     > = []
+
     const groupCount = input.length
+
     for (let index = 0; index < groupCount; index++) {
       const group = groups.get(input[index])
+
       if (
         group === undefined ||
         !Schema.is(ChildName)(group.alias) ||
@@ -119,25 +127,34 @@ export const makePlan = <const C extends ChildBindings>(children: C) => {
       ) {
         return yield* new InvalidFlowPlan({ reason: "invalid-group" })
       }
+
       if (seenAliases.has(group.alias)) {
         return yield* new InvalidFlowPlan({ reason: "duplicate-alias" })
       }
+
       seenAliases.add(group.alias)
+
       if (!Array.isArray(group.items)) {
         return yield* new InvalidFlowPlan({ reason: "invalid-items" })
       }
+
       if (group.items.length > maximumChildren - plan.length) {
         return yield* new InvalidFlowPlan({ reason: "too-many-children" })
       }
+
       const items = yield* decodeItems(group.items).pipe(
         Effect.mapError(() => new InvalidFlowPlan({ reason: "invalid-items" }))
       )
+
       const seenKeys = new Set<string>()
+
       for (const item of items) {
         if (seenKeys.has(item.key)) {
           return yield* new InvalidFlowPlan({ reason: "duplicate-key" })
         }
+
         seenKeys.add(item.key)
+
         plan.push({
           key: item.key,
           payload: item.payload,
@@ -148,21 +165,25 @@ export const makePlan = <const C extends ChildBindings>(children: C) => {
     }
 
     let remainingBytes = maximumPlanBytes
+
     const prepared = yield* Effect.forEach(
       plan,
       (item, ordinal) =>
         Effect.gen(function* () {
           const schema: C[Alias<C>]["job"]["payload"] = item.binding.job.payload
           const encoded = yield* encodeJobPayload(schema, item.payload)
+
           // Names are ASCII. Count both artifacts plus the plan membership keys.
           remainingBytes -=
             encoded.payloadBytes.byteLength +
             encoded.semanticProjectionBytes.byteLength +
             item.alias.length +
             item.key.length
+
           if (remainingBytes < 0) {
             return yield* new InvalidFlowPlan({ reason: "plan-too-large" })
           }
+
           const child: PreparedChild = {
             alias: item.alias,
             key: item.key,
@@ -181,10 +202,12 @@ export const makePlan = <const C extends ChildBindings>(children: C) => {
             resultRequired: item.binding.result !== undefined,
             encoded
           }
+
           return Object.freeze(child)
         }),
       { concurrency: 1 }
     )
+
     return Object.freeze(prepared)
   })
 

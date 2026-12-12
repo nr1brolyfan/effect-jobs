@@ -11,6 +11,7 @@ import * as FixtureClient from "../../../../playground/tests/fixtures/FixtureCli
 
 let releases: Array<() => void> = []
 let hold = true
+
 const mountDashboard = () => {
   const mounted = Mount.mount(
     document.getElementById("fixture")!,
@@ -25,6 +26,7 @@ const mountDashboard = () => {
                   ...Fixtures.detail,
                   job: FixtureClient.page.items.find((job) => job.jobId === request.jobId)!
                 })
+
               if (hold) {
                 releases.push(release)
               } else {
@@ -36,9 +38,12 @@ const mountDashboard = () => {
     { ...Fixtures.sandbox, expiresAt: Date.now() + 600_000 },
     { demo: true, poll: false }
   )
+
   const focusEvents: Array<{ tag: string; jobId: string | null; text: string | null }> = []
+
   document.addEventListener("focusin", (event) => {
     const target = event.target
+
     if (target instanceof HTMLElement) {
       focusEvents.push({
         tag: target.tagName,
@@ -47,6 +52,7 @@ const mountDashboard = () => {
       })
     }
   })
+
   Object.assign(window, {
     focusFixture: {
       pending: () => releases.length,
@@ -54,6 +60,7 @@ const mountDashboard = () => {
         hold = false
         const pending = releases
         releases = []
+
         for (const release of pending) {
           release()
         }
@@ -70,6 +77,7 @@ function IsolatedDrawer() {
   const [revision, setRevision] = useState(0)
   const [visible, setVisible] = useState(true)
   const [snapshot, setSnapshot] = useState(Fixtures.detail)
+
   useEffect(() => {
     Object.assign(window, {
       focusFixture: {
@@ -80,6 +88,7 @@ function IsolatedDrawer() {
       }
     })
   }, [])
+
   return (
     <main>
       <button data-jobs-focus-fallback="">Jobs list</button>
@@ -102,20 +111,24 @@ function IsolatedDrawer() {
     </main>
   )
 }
+
 function VolatileSlot() {
   const [unlocked, setUnlocked] = useState(false)
+
   useEffect(
     () => () => {
       document.documentElement.dataset.closedSlot = "true"
     },
     []
   )
+
   return (
     <button onClick={() => setUnlocked(!unlocked)}>
       {unlocked ? "Synthetic unlocked" : "Synthetic locked"}
     </button>
   )
 }
+
 if (location.pathname === "/isolated") {
   createRoot(document.getElementById("fixture")!).render(<IsolatedDrawer />)
 } else {

@@ -22,6 +22,7 @@ export const makeFlowProbe = (
     const parents = yield* Queue.make(`${scenario}-parents`)
     const children = yield* Queue.make(`${scenario}-children`)
     const child = yield* Job.make({ name: "example.double", payload: Schema.Int })
+
     const definition = yield* JobFlow.make({
       name: "example.sum",
       payload: Schema.Int,
@@ -33,6 +34,7 @@ export const makeFlowProbe = (
 
     const open = Effect.gen(function* () {
       const client = yield* PostgresClient.make(yield* databaseUrl)
+
       const flow = yield* Flow.make({
         schema: "alchemy_flow_probe",
         operationResponseBudget: Duration.millis(500)
@@ -42,12 +44,14 @@ export const makeFlowProbe = (
           Native.make({ client, operationTimeout: Duration.millis(2500) })
         )
       )
+
       // Append every call rather than deduplicating, so the oracle can see duplicates.
       const record = (stage: string, jobId: string, value: number) =>
         client`INSERT INTO alchemy_flow_probe.calls (stage, job_id, value)
                VALUES (${stage}, ${jobId}, ${value})`.pipe(
           Effect.mapError(() => JobFailures.OutcomeUnknown())
         )
+
       const handlers = yield* JobFlow.handlers(definition, parents, {
         fanOut: (input, plan) =>
           record("fan-out", input.context.jobId, input.payload).pipe(
@@ -66,17 +70,21 @@ export const makeFlowProbe = (
           Effect.gen(function* () {
             const page = yield* results.page({ child: "double" })
             let sum = 0
+
             for (const entry of page.entries) {
               if (entry._tag === "Completed") {
                 sum += entry.result
               }
             }
+
             yield* record("collect", input.context.jobId, sum)
           })
       })
+
       const worker = yield* flow.worker(handlers, {
         queues: [{ queue: parents }, { queue: children, concurrency: 2 }]
       })
+
       return { flow, worker }
     }).pipe(Effect.provide(Reactivity.layer))
 
@@ -89,13 +97,16 @@ export const makeFlowProbe = (
           // both children still pending. The next alarm can drain both queues.
           const childResult = scenario === "restart" ? yield* worker.drain(children, limits) : undefined
           const parentResult = yield* worker.drain(parents, limits)
+
           const result =
             childResult?._tag === "Backoff" ||
             (parentResult._tag === "Idle" && childResult?._tag === "MoreWork")
               ? childResult
               : parentResult
+
           // No schedule observation in this fixture: exercise the finite Idle repair.
           const observedAt = yield* Clock.currentTimeMillis
+
           return {
             result,
             hint: {
@@ -113,6 +124,7 @@ export const makeFlowProbe = (
       start: () =>
         Effect.gen(function* () {
           yield* wake.prearm
+
           const enqueued = yield* Effect.scoped(
             Effect.flatMap(open, (runtime) =>
               runtime.flow.withTransaction(definition, (enqueue) =>
@@ -125,7 +137,9 @@ export const makeFlowProbe = (
               )
             )
           )
+
           yield* wake.nudge
+
           return enqueued
         }),
       drainChild: () =>
@@ -135,8 +149,10 @@ export const makeFlowProbe = (
               runtime.worker.drain(children, { maxJobs: 1, recoveryLimit: 1 })
             )
           )
+
           // Deliberately omit the parent nudge after child commit. Only read the existing alarm.
           const alarm = yield* state.storage.getAlarm()
+
           return { result, alarm }
         })
     }

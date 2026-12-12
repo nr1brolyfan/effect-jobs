@@ -11,29 +11,35 @@ assert(origin, "Provide the actual local preview origin")
 const output = process.env.JOB_VISUAL_EVIDENCE ?? join(root, ".toolchain/job-visuals")
 mkdirSync(output, { recursive: true })
 const browser = await chromium.launch({ headless: true })
+
 const receipt = {
   screenshots: [] as string[],
   checks: [] as string[],
   pageErrors: [] as string[],
   mutations: [] as string[]
 }
+
 const label = (figure: import("@playwright/test").Locator, name: string) =>
   figure.locator(`[data-label="${name}"]`)
+
 const step = async (figure: import("@playwright/test").Locator) => {
   await figure.scrollIntoViewIfNeeded()
   await figure.locator("[data-action=step]").click()
 }
+
 const reset = (figure: import("@playwright/test").Locator) => figure.locator("[data-action=reset]").click()
 
 try {
   for (const width of [1920, 1440, 1024, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 1000 } })
     page.on("pageerror", (error) => receipt.pageErrors.push(error.message))
+
     page.on("request", (request) => {
       if (!["GET", "HEAD"].includes(request.method())) {
         receipt.mutations.push(request.url())
       }
     })
+
     await page.goto(origin + "/docs")
     await page.evaluate(() => document.fonts.ready)
     const overview = page.locator('[data-job-visual="overview"]')
@@ -41,26 +47,32 @@ try {
     const handoff = page.locator('[data-job-visual="handoff"]')
     await overview.scrollIntoViewIfNeeded()
     await expect(overview.locator(".jv-controls")).toBeVisible()
+
     const position = await overview.evaluate((element) => {
       const host = element.closest("astro-island") ?? element
       let next = host.nextElementSibling
+
       while (next?.matches("script, style")) {
         next = next.nextElementSibling
       }
+
       return {
         before: host.previousElementSibling!.textContent,
         after: next!.textContent
       }
     })
+
     assert(position.before!.includes("For local runs"))
     assert(position.after!.includes("Keep heavy dependencies out of the API"))
 
     await expect(label(overview, "order")).toHaveText("—")
     await expect(label(overview, "jobState")).toHaveText("—")
     await step(overview)
+
     await expect(overview.locator('[data-node="client"] [data-label="response"]')).toHaveText(
       "Waiting for API"
     )
+
     await expect(label(overview, "apiState")).toHaveText("Saving order")
     await expect(label(overview, "jobState")).toHaveText("—")
     // Both durable records appear at one commit, before the response or external call.
@@ -97,9 +109,11 @@ try {
     await transaction.locator('[data-mode="rollback"]').focus()
     await page.keyboard.press("Space")
     await expect(transaction).toHaveAttribute("data-step", "0")
+
     for (let i = 0; i < 4; i++) {
       await step(transaction)
     }
+
     await expect(label(transaction, "decision")).toHaveText("ROLLBACK")
     await expect(label(transaction, "order")).toHaveText("—")
     await expect(label(transaction, "job")).toHaveText("—")
@@ -111,6 +125,7 @@ try {
       await handoff.locator(".jv-wire").evaluateAll((paths) => paths.map((path) => path.dataset.connection)),
       ["confirmation", "invoice", "delivery"]
     )
+
     await step(handoff)
     await expect(label(handoff, "confirmationState")).toHaveText("Pending")
     await expect(label(handoff, "invoiceState")).toHaveText("Pending")
@@ -127,13 +142,16 @@ try {
 
     for (const variant of ["overview", "transaction", "handoff"]) {
       const figure = page.locator(`[data-job-visual="${variant}"]`)
+
       const boxes = await figure.locator(".jv-node").evaluateAll((nodes) =>
         nodes.map((node) => ({
           width: node.getBoundingClientRect().width,
           font: parseFloat(getComputedStyle(node.querySelector("strong")!).fontSize)
         }))
       )
+
       assert(boxes.every((box) => box.width >= 110 && box.font >= 12))
+
       assert(
         await figure
           .locator(".jv-wire")
@@ -144,14 +162,17 @@ try {
             )
           )
       )
+
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       const name = `${variant}-${width}.png`
       await figure.screenshot({ path: join(output, name) })
       receipt.screenshots.push(name)
     }
+
     const markerIds = await page
       .locator(".jv-wires marker")
       .evaluateAll((nodes) => nodes.map((node) => node.id))
+
     assert.equal(new Set(markerIds).size, 3)
 
     if (width === 1440) {
@@ -184,6 +205,7 @@ try {
       await expect(overview.locator(".jv-play")).not.toBeVisible()
       await step(overview)
       await expect(overview).toHaveAttribute("data-step", "2")
+
       receipt.checks.push(
         "pause preserves visible packet; resume advances from its position; finite playback; replay; keyboard; reduced motion"
       )
@@ -196,30 +218,39 @@ try {
       const island = await handoff.elementHandle()
       assert(island)
       const parent = await island.evaluateHandle((element) => element.parentElement!)
+
       const detach = await island.evaluate((element) => {
         element.remove()
+
         return element.querySelector(".jv-packet")!.getAttribute("transform")
       })
+
       await page.clock.runFor(200)
+
       assert.equal(
         await island.evaluate((element) => element.querySelector(".jv-packet")!.getAttribute("transform")),
         detach
       )
+
       await parent.evaluate((element, child) => element.append(child), island)
       await expect(handoff).toHaveAttribute("data-step", "0")
       await expect(handoff).toHaveAttribute("data-playing", "false")
       receipt.checks.push("active playback stops on disconnect and resets on reconnect")
     }
+
     await expect(handoff.locator(".jv-wire")).toHaveCount(3)
     await expect(handoff.locator(".jv-packet")).toHaveCount(3)
     receipt.checks.push(`responsive semantic states ${width}`)
     await page.close()
   }
+
   const noJs = await browser.newPage({
     javaScriptEnabled: false,
     viewport: { width: 390, height: 1000 }
   })
+
   await noJs.goto(origin + "/docs")
+
   for (const variant of ["overview", "transaction", "handoff"]) {
     const figure = noJs.locator(`[data-job-visual="${variant}"]`)
     await expect(figure.locator(".jv-controls")).not.toBeVisible()
@@ -227,9 +258,11 @@ try {
     await expect(figure.locator("figure")).toHaveAttribute("aria-label", /Illustration/)
     await figure.screenshot({ path: join(output, `${variant}-no-js.png`) })
   }
+
   await noJs.close()
   assert.deepEqual(receipt.pageErrors, [])
   assert.deepEqual(receipt.mutations, [])
+
   console.log(
     "PASS: 3 responsive illustrations; commit/rollback, after-commit worker, independent slots/handoff; playback/pause/replay, keyboard, reduced motion, noJS and cleanup; no mutation requests"
   )

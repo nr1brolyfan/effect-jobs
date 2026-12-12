@@ -44,14 +44,18 @@ const privateValue = {
 it("closes telemetry spans with void while preserving every original channel", async () => {
   const spans: Tracer.NativeSpan[] = []
   const logs: string[] = []
+
   const tracer = Tracer.make({
     span(options) {
       const span = new Tracer.NativeSpan(options)
       spans.push(span)
+
       return span
     }
   })
+
   const composite = Cause.combine(Cause.fail(privateValue), Cause.die(privateValue))
+
   const operations: ReadonlyArray<
     Effect.Effect<typeof privateValue, typeof privateValue | Cause.TimeoutError>
   > = [
@@ -62,8 +66,10 @@ it("closes telemetry spans with void while preserving every original channel", a
     Effect.fail(new Cause.TimeoutError()),
     Effect.interrupt
   ]
+
   for (const operation of operations) {
     const expected = await Effect.runPromiseExit(operation)
+
     const actual = await Effect.runPromiseExit(
       operation.pipe(
         observe("execute", "handler"),
@@ -71,7 +77,9 @@ it("closes telemetry spans with void while preserving every original channel", a
         Effect.provide(Logger.layer([Logger.make((options) => logs.push(Logger.formatJson.log(options)))]))
       )
     )
+
     assert.equal(actual._tag, expected._tag)
+
     if (Exit.isSuccess(actual) && Exit.isSuccess(expected)) {
       assert.equal(actual.value, expected.value)
     } else if (Exit.isFailure(actual) && Exit.isFailure(expected)) {
@@ -81,8 +89,10 @@ it("closes telemetry spans with void while preserving every original channel", a
         actual.cause.reasons.map((reason) => reason._tag),
         expected.cause.reasons.map((reason) => reason._tag)
       )
+
       actual.cause.reasons.forEach((reason, index) => {
         const original = expected.cause.reasons[index]!
+
         if (Cause.isFailReason(reason) && Cause.isFailReason(original)) {
           assert.equal(reason.error, original.error)
         } else if (Cause.isDieReason(reason) && Cause.isDieReason(original)) {
@@ -91,16 +101,22 @@ it("closes telemetry spans with void while preserving every original channel", a
       })
     }
   }
+
   assert.equal(spans.length, operations.length)
+
   for (const span of spans) {
     assert.equal(span.status._tag, "Ended")
+
     if (span.status._tag !== "Ended") {
       throw new Error("span not ended")
     }
+
     // Structural oracle: no nested value/Cause/buffer can survive a void completion.
     assert.deepEqual(span.status.exit, Exit.succeed(undefined))
   }
+
   const exported = inspect(spans, { depth: null }) + logs.join("\n")
+
   for (const sentinel of [
     "TOKEN_PRIVATE",
     "OPERATION_PRIVATE",
@@ -113,16 +129,20 @@ it("closes telemetry spans with void while preserving every original channel", a
 
 it("keeps telemetry capture invocation-local for reused and concurrent Effects", async () => {
   let sequence = 0
+
   const observed = Effect.suspend(() => {
     const value = { ...privateValue, sequence: sequence++ }
+
     return Effect.yieldNow.pipe(Effect.andThen(Effect.succeed(value)))
   }).pipe(observe("claim", "dispatch"))
+
   await Effect.runPromise(
     Effect.gen(function* () {
       const values = yield* Effect.all(
         Array.from({ length: 20 }, () => observed),
         { concurrency: "unbounded" }
       )
+
       assert.equal(new Set(values.map((value) => value.sequence)).size, 20)
       assert.equal((yield* observed).sequence, 20)
     }).pipe(Effect.provide(Logger.layer([])), Effect.provideService(Scheduler.MaxOpsBeforeYield, 3))
@@ -130,6 +150,7 @@ it("keeps telemetry capture invocation-local for reused and concurrent Effects",
 })
 
 const queue = Effect.runSync(Queue.make("permit-regression"))
+
 const job = Effect.runSync(
   Job.make({
     name: "neutral",
@@ -137,9 +158,11 @@ const job = Effect.runSync(
     payload: Schema.String
   })
 )
+
 const catalog = { queue: queue.name, name: job.name, version: job.version }
 const group = Effect.runSync(Group.make("permit-regression", { run: job }))
 const api = Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group)))
+
 const consumer = (concurrency: number) =>
   Effect.runSync(
     Consumer.make(queue, {
@@ -154,6 +177,7 @@ for (const maxOps of [3, 2048]) {
     await Effect.runPromise(
       Effect.gen(function* () {
         const encoded = yield* Codec.encodeJobPayload(job.payload, "neutral")
+
         const test = harness(
           Array.from({ length: 20 }, (_, index) => ({
             catalog,
@@ -166,9 +190,11 @@ for (const maxOps of [3, 2048]) {
             encoded
           }))
         )
+
         const gate = yield* Deferred.make<void>()
         let active = 0
         let maxActive = 0
+
         const handlers = Group.handlers(group, (handlers) =>
           handlers.handle("run", () =>
             Effect.sync(() => {
@@ -184,6 +210,7 @@ for (const maxOps of [3, 2048]) {
             )
           )
         )
+
         const worker = yield* Worker.make(api, {
           queues: [{ queue, concurrency: 1 }]
         }).pipe(
@@ -197,17 +224,22 @@ for (const maxOps of [3, 2048]) {
             )
           )
         )
+
         const drain = Worker.drain(queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
           Effect.provideService(Worker.JobWorker, worker)
         )
+
         const drains = yield* Effect.all(
           Array.from({ length: 20 }, () => drain),
           { concurrency: "unbounded" }
         ).pipe(Effect.forkChild)
+
         for (let index = 0; index < 500; index++) {
           yield* Effect.yieldNow
         }
+
         assert.equal(test.calls.recoveries.length, 20)
+
         assert.deepEqual(
           {
             activeBeforeGate: active,
@@ -220,8 +252,10 @@ for (const maxOps of [3, 2048]) {
             maxActive: 1
           }
         )
+
         yield* Deferred.succeed(gate, undefined)
         const results = yield* Fiber.join(drains)
+
         assert.deepEqual(
           results,
           Array.from({ length: 20 }, () => ({
@@ -230,6 +264,7 @@ for (const maxOps of [3, 2048]) {
             recovered: 0
           }))
         )
+
         assert.equal(test.calls.claims.length, 20)
         assert.equal(test.calls.finalizations.length, 20)
         assert.ok(test.rows.every((row) => row.snapshot.state === "Completed"))
@@ -251,11 +286,14 @@ it("rejects differing concurrency on simultaneous first access", async () => {
         catalog: [{ catalog }],
         operationResponseBudgetMillis: 100
       })
+
       const capability = worker[WorkerCapability]
+
       const exits = yield* Effect.all(
         [1, 2].map((count) => Effect.exit(capability.permits(consumer(count)))),
         { concurrency: "unbounded" }
       )
+
       assert.equal(exits.filter(Exit.isSuccess).length, 1)
       const failed = exits.find(Exit.isFailure)
       assert.ok(failed !== undefined && Exit.isFailure(failed))

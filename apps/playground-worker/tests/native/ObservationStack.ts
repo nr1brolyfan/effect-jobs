@@ -9,6 +9,7 @@ export default Alchemy.Stack(
   { providers: Cloudflare.providers(), state: Alchemy.localState() },
   Effect.gen(function* () {
     const worker = yield* Worker
+
     return {
       url: worker.url,
       namespaces: worker.durableObjectNamespaces.pipe(

@@ -49,34 +49,42 @@ export const make = Effect.gen(function* () {
   const media = yield* JobQueue.make(Catalogs.ImageProcessing.catalog.queue)
   const commerce = yield* JobQueue.make(Catalogs.CatalogSync.catalog.queue)
   const privateData = yield* JobQueue.make(Catalogs.PrivateDataExport.catalog.queue)
+
   const WelcomeEmail = yield* Job.make({
     name: Catalogs.WelcomeEmail.catalog.name,
     payload: Payload
   })
+
   const ImageProcessing = yield* Job.make({
     name: Catalogs.ImageProcessing.catalog.name,
     payload: Payload
   })
+
   const WebhookDelivery = yield* Job.make({
     name: Catalogs.WebhookDelivery.catalog.name,
     payload: Payload
   })
+
   const PrivateDataExport = yield* Job.make({
     name: Catalogs.PrivateDataExport.catalog.name,
     payload: ExportPayload
   })
+
   const CatalogSync = yield* Job.make({
     name: Catalogs.CatalogSync.catalog.name,
     payload: Payload
   })
+
   const SimulatedPayment = yield* Job.make({
     name: Catalogs.SimulatedPayment.catalog.name,
     payload: Payload
   })
+
   const SyntheticDocumentExport = yield* Job.make({
     name: Catalogs.SyntheticDocumentExport.catalog.name,
     payload: SyntheticExportPayload
   })
+
   const makeProducer = (policy: JobPolicy = defaultPolicy) =>
     JobProducer.make(operation).pipe(
       JobProducer.withSlot("welcome-email", WelcomeEmail, {
@@ -98,12 +106,15 @@ export const make = Effect.gen(function* () {
         policy
       })
     )
+
   const Producer = yield* makeProducer()
+
   const ShowcaseProducer = yield* JobProducer.make(showcaseOperation).pipe(
     JobProducer.withSlot("encrypted-document", SyntheticDocumentExport, {
       queue: privateData
     })
   )
+
   const routes = [
     { job: WelcomeEmail, queue: communications },
     { job: ImageProcessing, queue: media },
@@ -113,11 +124,13 @@ export const make = Effect.gen(function* () {
     { job: SimulatedPayment, queue: commerce },
     { job: SyntheticDocumentExport, queue: privateData }
   ] as const
+
   const catalogFor = (job: (typeof routes)[number]["job"]) => ({
     queue: routes.find((route) => route.job === job)!.queue.name,
     name: job.name,
     version: job.version
   })
+
   const group = yield* JobGroup.make("playground-scenarios", {
     welcomeEmail: WelcomeEmail,
     imageProcessing: ImageProcessing,

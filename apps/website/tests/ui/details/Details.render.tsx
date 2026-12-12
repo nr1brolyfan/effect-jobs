@@ -26,6 +26,7 @@ const mode = location.pathname.startsWith("/demo") ? "demo" : "private"
 const source = Schema.decodeSync(JobId)("synthetic-source")
 const successor = Schema.decodeSync(JobId)("synthetic-successor")
 let pendingRestore = false
+
 const nav = Effect.runSync(
   Navigation.make(registry, window, {
     mode,
@@ -58,6 +59,7 @@ function detail(jobId: JobId): JobDetail {
     stalledCount: 1,
     completedAt: Fixtures.detail.job.updatedAt
   }
+
   return {
     ...Fixtures.detail,
     job,
@@ -129,6 +131,7 @@ function detail(jobId: JobId): JobDetail {
 
 function VolatilePayload() {
   const [unlocked, setUnlocked] = useState(false)
+
   useEffect(
     () => () => {
       document.documentElement.dataset.slotUnmounts = String(
@@ -137,6 +140,7 @@ function VolatilePayload() {
     },
     []
   )
+
   return (
     <Panel aria-label="Synthetic payload slot">
       <h2>Payload</h2>
@@ -151,16 +155,20 @@ function Fixture() {
   const chosen = useAtomValue(selected)
   const saved = useAtomValue(restored)
   const explanation = useAtomValue(notice)
+
   useLayoutEffect(() => {
     if (route._tag === "List" && pendingRestore) {
       pendingRestore = false
       Navigation.restoreViewport(saved, document, window)
     }
+
     if (route._tag === "Detail") {
       document.querySelector<HTMLElement>("[data-job-details-heading]")?.focus()
     }
   }, [route, saved])
+
   const jobId = route._tag === "Detail" ? route.jobId : chosen
+
   const props =
     jobId === null
       ? null
@@ -178,6 +186,7 @@ function Fixture() {
             </Panel>
           )
         }
+
   if (route._tag === "Stale" || route._tag === "Invalid") {
     return (
       <main>
@@ -187,9 +196,11 @@ function Fixture() {
       </main>
     )
   }
+
   if (route._tag === "Detail" && props) {
     return <JobDetailsPage {...props} />
   }
+
   return (
     <main>
       <h1>Jobs fixture</h1>
@@ -208,7 +219,9 @@ function Fixture() {
     </main>
   )
 }
+
 const root = document.getElementById("fixture")!
+
 createRoot(root).render(
   <RegistryContext.Provider value={registry}>
     <Fixture />

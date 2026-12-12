@@ -70,6 +70,7 @@ export function make<
   readonly version?: Version | undefined
   readonly payload: Payload
 }): Effect.Effect<JobDefinition<Payload, Name, Version | 1>, InvalidJobDefinition>
+
 export function make<Payload extends Schema.Top, Name extends string, Version extends number>(options: {
   readonly name: Name
   readonly version?: Version | undefined
@@ -81,10 +82,12 @@ export function make<Payload extends Schema.Top, Name extends string, Version ex
         expected: "name, version and payload Schema only"
       })
     }
+
     const name = options.name
     const configuredVersion = options.version
     const version = configuredVersion === undefined ? 1 : configuredVersion
     const payload = options.payload
+
     if (
       Object.keys(options).some((key) => key !== "name" && key !== "version" && key !== "payload") ||
       !Schema.is(JobName)(name) ||
@@ -95,6 +98,7 @@ export function make<Payload extends Schema.Top, Name extends string, Version ex
         expected: "name, version and payload Schema only"
       })
     }
+
     yield* prepareProjection(payload).pipe(
       Effect.mapError(
         (schemaIssue) =>
@@ -104,6 +108,7 @@ export function make<Payload extends Schema.Top, Name extends string, Version ex
           })
       )
     )
+
     return Object.freeze({ name, version, payload })
   })
 }

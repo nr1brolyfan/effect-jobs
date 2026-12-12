@@ -22,11 +22,13 @@ export const make = (schema: string) =>
     const sql = yield* SqlClient
     const local = yield* Mode.LocalPrivate
     const t = Tables.relations(schema)
+
     return FakeProvider.of({
       execute: (command: ProviderCommand) =>
         Effect.gen(function* () {
           // Copy before the first async boundary; only the hash persists, never payload bytes.
           const projection = new Uint8Array(command.semanticProjection)
+
           const signature = yield* Effect.tryPromise({
             try: async () =>
               JSON.stringify([
@@ -36,6 +38,7 @@ export const make = (schema: string) =>
               ]),
             catch: () => new InvariantViolation()
           })
+
           const outcome = yield* NativeTransaction.withTransaction(
             sql,
             Effect.gen(function* () {
@@ -44,10 +47,13 @@ export const make = (schema: string) =>
           FROM ${t.sandboxes} WHERE sandbox_id=$1 FOR UPDATE`,
                 [command.sandbox.sandboxId]
               )
+
               const sandbox = rows[0]
+
               const [clock] = yield* sql.unsafe<{ now: string }>(
                 "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now"
               )
+
               if (
                 !sandbox ||
                 Number(sandbox.generation) !== command.sandbox.generation ||
@@ -55,6 +61,7 @@ export const make = (schema: string) =>
               ) {
                 return new InvariantViolation()
               }
+
               // A decoded payload is insufficient authority: bind producer to its actual mapped job.
               const jobs = yield* sql.unsafe<Record<string, unknown>>(
                 `SELECT j.id FROM ${t.jobs} j JOIN ${t.associations} a ON a.job_id=j.id
@@ -68,22 +75,28 @@ export const make = (schema: string) =>
                   `playground.${command.workload}`
                 ]
               )
+
               const job = jobs[0]
+
               if (!job) {
                 return new InvariantViolation()
               }
+
               const existing = (yield* sql.unsafe<Record<string, unknown>>(
                 `SELECT * FROM ${t.ledger} WHERE job_id=$1`,
                 [job.id]
               ))[0]
+
               if (existing && existing.signature !== signature) {
                 return new PayloadConflict()
               }
+
               if (!existing) {
                 const size = (yield* sql.unsafe<{ n: number }>(
                   `SELECT count(*) AS n FROM ${t.ledger} WHERE sandbox_id=$1`,
                   [command.sandbox.sandboxId]
                 ))[0]!.n
+
                 if (
                   Number(size) >=
                   (sandbox.demo_owned === true ? maxRetainedJobs : Mode.retainedMaximum(local))
@@ -91,13 +104,16 @@ export const make = (schema: string) =>
                   return new LedgerFull()
                 }
               }
+
               const invocations = Math.min(Number(existing?.invocations ?? 0) + 1, 1_000_000)
               const alreadyAccepted = existing?.accepted === true
+
               const accepted =
                 alreadyAccepted ||
                 (command.behavior !== "dead" &&
                   command.behavior !== "isolated" &&
                   !(command.behavior === "retry-then-success" && invocations === 1))
+
               yield* sql.unsafe(
                 `INSERT INTO ${t.ledger} VALUES ($1,$2,$3,$4,$5,$6)
           ON CONFLICT (sandbox_id,generation,job_id) DO UPDATE SET accepted=EXCLUDED.accepted,invocations=EXCLUDED.invocations`,
@@ -110,9 +126,11 @@ export const make = (schema: string) =>
                   invocations
                 ]
               )
+
               if (alreadyAccepted) {
                 return undefined
               }
+
               return Match.value(command.behavior).pipe(
                 Match.when("success", () => undefined),
                 Match.when("retry-then-success", () => (invocations === 1 ? new RetryRejected() : undefined)),
@@ -123,6 +141,7 @@ export const make = (schema: string) =>
               )
             })
           ).pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, () => new ResponseLost()))))
+
           // Expected synthetic failure is returned AFTER acknowledged ledger commit.
           if (outcome) {
             return yield* outcome

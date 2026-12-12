@@ -15,14 +15,17 @@ const issueInvoice = Effect.gen(function* () {
   const invoice = yield* Job.make({ name: "billing.invoice", payload })
   const laterVersion = yield* Job.make({ name: "billing.invoice", version: 2, payload })
   const queue = yield* Queue.make("billing")
+
   const producer = yield* Producer.make("billing.issue").pipe(
     Producer.withSlot("invoice", invoice, { queue }),
     Producer.withSlot("invoice-v2", laterVersion, { queue })
   )
+
   return { invoice, producer }
 })
 
 const earliest = DateTime.makeUnsafe(1_725_000_000_000)
+
 const input = {
   slot: "invoice",
   operationId: "order-1",
@@ -33,21 +36,27 @@ const input = {
 const captureStandalone = async <A, E>(program: Effect.Effect<A, E>) => {
   const spans: Tracer.NativeSpan[] = []
   const logs: Array<ReturnType<typeof Logger.formatStructured.log>> = []
+
   const tracer = Tracer.make({
     span(options) {
       const span = new Tracer.NativeSpan(options)
+
       if (span.name === "effect-jobs.enqueue-standalone") {
         spans.push(span)
       }
+
       return span
     }
   })
+
   const logger = Logger.make((event) => {
     const log = Logger.formatStructured.log(event)
+
     if (log.annotations["jobs.operation"] === "enqueue-standalone") {
       logs.push(log)
     }
   })
+
   const metrics = await Effect.runPromise(
     program.pipe(
       Effect.andThen(Metric.snapshot),
@@ -57,6 +66,7 @@ const captureStandalone = async <A, E>(program: Effect.Effect<A, E>) => {
       Effect.provideService(Metric.MetricRegistry, new Map())
     )
   )
+
   return {
     spans,
     logs,
@@ -72,6 +82,7 @@ it.each(["recorder", "memory"] as const)(
       const first = yield* producer.enqueueStandalone(input)
       const second = yield* producer.enqueueStandalone(input)
       expect(first._tag).toBe("Inserted")
+
       if (fixture === "memory") {
         expect(second).toEqual(EnqueueResult.AlreadyPresent({ jobId: first.jobId }))
       } else {
@@ -79,11 +90,13 @@ it.each(["recorder", "memory"] as const)(
         expect(second.jobId).not.toBe(first.jobId)
       }
     })
+
     const signals = await captureStandalone(
       fixture === "memory"
         ? Effect.provide(enqueueTwice, Testing.memoryLayer)
         : Effect.provide(enqueueTwice, Testing.layer)
     )
+
     expect.soft(signals.metrics).toEqual([])
     expect.soft(signals.spans).toEqual([])
     expect.soft(signals.logs).toEqual([])
@@ -94,14 +107,17 @@ it("observes unmarked custom standalone success and preserves unknown commit kno
   const inserted = EnqueueResult.Inserted({
     jobId: Schema.decodeSync(JobId)("recorded-1")
   })
+
   const unknown = new JobPersistenceError({
     reason: "storage-failure",
     commitKnowledge: "Unknown"
   })
+
   const signals = await captureStandalone(
     Effect.gen(function* () {
       const fixture = yield* JobEnqueue
       const { producer } = yield* issueInvoice
+
       const custom = JobEnqueue.of({
         ...fixture,
         enqueueStandalone: (prepare) =>
@@ -111,21 +127,26 @@ it("observes unmarked custom standalone success and preserves unknown commit kno
               : Effect.fail(unknown)
           )
       })
+
       yield* Effect.gen(function* () {
         expect(yield* producer.enqueueStandalone(input)).toBe(inserted)
+
         const result = yield* Effect.result(
           producer.enqueueStandalone({ ...input, operationId: "unknown-order" })
         )
+
         expect(result._tag === "Failure" && result.failure).toBe(unknown)
       }).pipe(Effect.provideService(JobEnqueue, custom))
     }).pipe(Effect.provide(Testing.layer))
   )
+
   const success = {
     "jobs.operation": "enqueue-standalone",
     "jobs.phase": "committed",
     "jobs.outcome": "success",
     "jobs.result": "Inserted"
   }
+
   const unconfirmed = {
     ...success,
     "jobs.outcome": "unknown",
@@ -133,6 +154,7 @@ it("observes unmarked custom standalone success and preserves unknown commit kno
     "jobs.cause_kind": "failure",
     "jobs.reason_count_bucket": "1"
   }
+
   expect(
     signals.metrics.map((metric) => [
       metric.id,
@@ -145,10 +167,13 @@ it("observes unmarked custom standalone success and preserves unknown commit kno
     ["effect_jobs_operation_total", unconfirmed, 1],
     ["effect_jobs_operation_duration_millis", { ...unconfirmed, unit: "ms" }, 1]
   ])
+
   expect(signals.spans.map((span) => Object.fromEntries(span.attributes))).toEqual([success, unconfirmed])
+
   for (const span of signals.spans) {
     expect(span.status._tag === "Ended" && span.status.exit).toEqual(Exit.void)
   }
+
   expect(signals.logs.map((log) => [log.message, log.annotations])).toEqual([
     ["effect-jobs operation completed", success],
     ["effect-jobs operation completed", unconfirmed]
@@ -168,17 +193,21 @@ it("records both production entrypoints with typed payload and exact job version
     expect(recorded.map((item) => item.jobId)).toEqual([first.jobId, second.jobId])
     expect(first.jobId).not.toBe(second.jobId)
     expect(recorded.map((item) => item.mode)).toEqual(["joined", "standalone"])
+
     expect(recorded[0]?.producer).toEqual({
       operation: "billing.issue",
       operationId: "order-1",
       slot: "invoice"
     })
+
     expect(recorded[0]?.catalog.queue).toBe("billing")
     expect(recorded[0]?.availableAt).toBe(DateTime.toEpochMillis(earliest))
+
     expect(recorded.map((item) => DateTime.toEpochMillis(item.payload.createdAt))).toEqual(
       [earliest, earliest].map(DateTime.toEpochMillis)
     )
   }).pipe(Effect.provide(Testing.layer))
+
   await Effect.runPromise(program)
   expect(await Effect.runPromise(Testing.enqueued.pipe(Effect.provide(Testing.layer)))).toEqual([])
 })
@@ -203,22 +232,28 @@ it("snapshots only declared policy fields from both slot policy and enqueue over
     Effect.gen(function* () {
       const { invoice } = yield* issueInvoice
       const queue = yield* Queue.make("billing")
+
       const backoff = yield* Policy.make({
         retry: Retry.exponential(Duration.seconds(2)),
         deadRetention: Duration.days(7)
       })
+
       const withExtras = (policy: Policy.JobPolicy) => ({
         ...policy,
         fixtureOnly: { value: "private" },
         retrySchedule: { ...policy.retrySchedule, fixtureOnly: { value: "private" } },
         deadRetention: { ...policy.deadRetention, fixtureOnly: { value: "private" } }
       })
+
       const slot = withExtras(Policy.defaultPolicy)
       const override = withExtras(backoff)
+
       const producer = yield* Producer.make("billing.issue").pipe(
         Producer.withSlot("invoice", invoice, { queue, policy: slot })
       )
+
       yield* producer.enqueueStandalone(input)
+
       yield* producer.enqueueStandalone({
         ...input,
         operationId: "order-2",
@@ -227,15 +262,19 @@ it("snapshots only declared policy fields from both slot policy and enqueue over
 
       const metadata = yield* Testing.enqueued
       const decoded = yield* Testing.enqueuedOf(invoice)
+
       for (const policy of [slot, override]) {
         policy.fixtureOnly.value = "mutated"
         policy.retrySchedule.fixtureOnly.value = "mutated"
         policy.deadRetention.fixtureOnly.value = "mutated"
       }
+
       const reread = yield* Testing.enqueued
       const decodedAgain = yield* Testing.enqueuedOf(invoice)
+
       for (const records of [metadata, decoded, reread, decodedAgain]) {
         expect(records.map((item) => item.policy)).toEqual([Policy.defaultPolicy, backoff])
+
         for (const item of records) {
           expect(Object.isFrozen(item.policy)).toBe(true)
           expect(Object.isFrozen(item.policy.retrySchedule)).toBe(true)

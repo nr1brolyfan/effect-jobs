@@ -48,6 +48,7 @@ export const database = (path: string) =>
       }),
       (connection) => Effect.sync(() => connection.close())
     )
+
     yield* Effect.try({
       try: () => {
         db.exec("PRAGMA busy_timeout = 1500")
@@ -55,6 +56,7 @@ export const database = (path: string) =>
       },
       catch: () => new NativeSqlError()
     })
+
     return db
   })
 
@@ -75,20 +77,25 @@ const write = <A, E>(db: Database, body: () => Result.Result<A, E>) =>
     let entered = false
     let readyToCommit = false
     let rejection: { readonly error: E } | undefined
+
     return yield* Effect.try({
       try: () => {
         if (db.inTransaction) {
           throw notCommitted()
         }
+
         return db
           .transaction(() => {
             entered = true
             const value = body()
+
             if (Result.isFailure(value)) {
               rejection = { error: value.failure }
               throw rejection
             }
+
             readyToCommit = true
+
             return value.success
           })
           .immediate()
@@ -97,11 +104,13 @@ const write = <A, E>(db: Database, body: () => Result.Result<A, E>) =>
         if (!entered) {
           return notCommitted()
         }
+
         // Bun rolls back on throw. If the callback returned, COMMIT can
         // already have run. An open transaction also leaves us uncertain.
         if (readyToCommit || db.inTransaction) {
           return unknownWrite()
         }
+
         return rejection === undefined ? notCommitted() : rejection.error
       }
     })
@@ -123,9 +132,11 @@ const storageTime = (db: Database) =>
 
 const admit = (policy: JobPolicy, now: number) => {
   const reserveMillis = policy.leaseDurationMillis - policy.attemptTimeoutMillis
+
   if (reserveMillis < responseBudgetMillis) {
     return Result.fail(new JobPolicyIncompatible({ reserveMillis, requiredMillis: responseBudgetMillis }))
   }
+
   return policy.leaseDurationMillis <= maximumMillis - now
     ? Result.succeed(undefined)
     : Result.fail(new JobPolicyIncompatible())
@@ -136,6 +147,7 @@ const snapshotJson = Schema.fromJsonString(Lifecycle.JobSnapshot)
 const readSnapshot = (raw: string) => Result.mapError(Schema.decodeResult(snapshotJson)(raw), invalidArtifact)
 const encodeSnapshot = Schema.encodeSync(snapshotJson)
 const decodeId = Schema.decodeSync(JobId)
+
 const decodeExisting = Schema.decodeUnknownResult(
   Schema.Struct({
     id: JobId,
@@ -149,6 +161,7 @@ const decodeExisting = Schema.decodeUnknownResult(
 const insertOrCompare = (db: Database, job: PreparedJob) =>
   Result.gen(function* () {
     const { producer, catalog, encoded } = job
+
     const row = db
       .query<
         { id: string; name: string; version: number; equalProjection: number },
@@ -158,8 +171,10 @@ const insertOrCompare = (db: Database, job: PreparedJob) =>
       FROM jobs WHERE operation = ? AND operationId = ? AND slot = ?
     `)
       .get(encoded.semanticProjectionBytes, producer.operation, producer.operationId, producer.slot)
+
     if (row !== null) {
       const existing = yield* Result.mapError(decodeExisting(row), invalidArtifact)
+
       if (
         existing.name !== catalog.name ||
         existing.version !== catalog.version ||
@@ -167,12 +182,14 @@ const insertOrCompare = (db: Database, job: PreparedJob) =>
       ) {
         return yield* Result.fail(new JobIntegrityConflict())
       }
+
       return EnqueueResult.AlreadyPresent({ jobId: existing.id })
     }
 
     const now = yield* storageTime(db)
     yield* admit(job.policy, now)
     const jobId = decodeId(crypto.randomUUID())
+
     db.query(`
       INSERT INTO jobs (id, operation, operationId, slot, queue, name, version,
         formatVersion, payload, projection, initialAvailableAt, snapshot)
@@ -205,6 +222,7 @@ const insertOrCompare = (db: Database, job: PreparedJob) =>
         lastFailureCode: null
       })
     )
+
     return EnqueueResult.Inserted({ jobId })
   })
 // #endregion insert
@@ -227,7 +245,9 @@ export const producerLayer = (db: Database) =>
             commitKnowledge: "NotCommitted"
           })
         }
+
         const job = yield* prepare
+
         return yield* write(db, () => insertOrCompare(db, job)).pipe(
           Effect.catchTags({
             SqliteWriteFailed: (error) =>
@@ -289,27 +309,36 @@ export const claim =
     Effect.gen(function* () {
       const request = yield* Effect.fromResult(Store.validateClaimRequest(input))
       const started = performance.now()
+
       const result = yield* write(db, () =>
         Result.gen(function* () {
           const now = yield* storageTime(db)
           const row = selectDue(db, request, now)
+
           if (row === null) {
             return Store.ClaimResult.Empty()
           }
+
           const before = yield* readSnapshot(row.snapshot)
+
           if (before.jobId !== row.id) {
             return yield* Result.fail(invalidArtifact())
           }
+
           yield* admit(before.policy, now)
+
           const after = yield* Result.mapError(
             Lifecycle.claim(before, request.leaseToken, now, responseBudgetMillis),
             invalidArtifact
           )
+
           const ownership = yield* Result.mapError(Lifecycle.ownershipOf(after), invalidArtifact)
+
           db.query("UPDATE jobs SET snapshot = ?, receipt = NULL WHERE id = ?").run(
             encodeSnapshot(after),
             row.id
           )
+
           return Store.ClaimResult.Claimed({
             claim: { ownership, snapshot: after, prepared: preparedFrom(row, before) }
           })
@@ -322,11 +351,14 @@ export const claim =
               : Effect.fail(error)
         })
       )
+
       if (result._tag !== "Claimed") {
         return result
       }
+
       const snapshot = result.claim.snapshot
       const elapsed = Math.ceil(performance.now() - started) + 1
+
       return Lifecycle.usableLease(snapshot, snapshot.updatedAt + elapsed, responseBudgetMillis)
         ? result
         : Store.ClaimResult.Unknown()
@@ -358,22 +390,29 @@ export const release =
           invalidInput
         )
       )
+
       if (phase !== "BeforeExecution") {
         return yield* invalidInput()
       }
+
       return yield* write(db, () =>
         Result.gen(function* () {
           const now = yield* storageTime(db)
+
           const row = db
             .query<{ snapshot: string }, [string]>("SELECT snapshot FROM jobs WHERE id = ?")
             .get(owner.jobId)
+
           if (row === null) {
             return yield* Result.fail(new Store.JobOwnershipLost())
           }
+
           const before = yield* readSnapshot(row.snapshot)
+
           const after = yield* Result.mapError(Lifecycle.release(before, owner, now, phase), (error) =>
             error.reason === "ownership-lost" ? new Store.JobOwnershipLost() : invalidArtifact()
           )
+
           const result = db
             .query(`
         UPDATE jobs SET snapshot = ? WHERE id = ? AND state = 'Active'
@@ -389,9 +428,11 @@ export const release =
               owner.leaseExpiresAt,
               now
             )
+
           if (result.changes !== 1) {
             return yield* Result.fail(new Store.JobOwnershipLost())
           }
+
           return Store.FinalizationResult.Applied()
         })
       ).pipe(
@@ -406,6 +447,7 @@ export const release =
 // #endregion release
 
 type Port = Store.JobStoreService<WriteFailed>
+
 const reconcileClaim =
   (db: Database): Port["reconcileClaim"] =>
   (token) =>
@@ -413,26 +455,34 @@ const reconcileClaim =
       if (!Schema.is(Lifecycle.LeaseToken)(token)) {
         return yield* invalidInput()
       }
+
       const start = performance.now()
+
       const found = yield* write(db, () =>
         Result.gen(function* () {
           const now = yield* storageTime(db)
           const row = db.query<ClaimRow, [string]>("SELECT * FROM jobs WHERE leaseToken = ?").get(token)
+
           if (!row) {
             return null
           }
+
           const snapshot = yield* readSnapshot(row.snapshot)
           const ownership = yield* Result.mapError(Lifecycle.ownershipOf(snapshot), invalidArtifact)
+
           return {
             now,
             claim: { ownership, snapshot, prepared: preparedFrom(row, snapshot) }
           }
         })
       )
+
       if (found === null) {
         return Store.ClaimReconciliation.NotOwned()
       }
+
       const elapsed = Math.ceil(performance.now() - start) + 1
+
       return Lifecycle.usableLease(found.claim.snapshot, found.now + elapsed, responseBudgetMillis)
         ? Store.ClaimReconciliation.Owned({ claim: found.claim })
         : Store.ClaimReconciliation.InsufficientLease({
@@ -445,24 +495,31 @@ const Request = Schema.Struct({
   before: Lifecycle.JobSnapshot,
   finalization: Lifecycle.JobFinalization
 })
+
 const decodeRequest = Schema.decodeUnknownResult(Request, { onExcessProperty: "error" })
 const receiptJson = Schema.fromJsonString(Request)
 const encodeReceipt = Schema.encodeSync(receiptJson)
+
 const decodeReceipt = Schema.decodeUnknownResult(receiptJson, {
   onExcessProperty: "error"
 })
+
 const sameRequest = Schema.toEquivalence(Request)
 const sameSnapshot = Schema.toEquivalence(Lifecycle.JobSnapshot)
 const sameOwner = Schema.toEquivalence(Lifecycle.JobOwnership)
+
 const validate = (input: Store.FinalizationRequest) =>
   Result.gen(function* () {
     const command = yield* Result.mapError(decodeRequest(input), invalidInput)
     const owner = yield* Result.mapError(Lifecycle.ownershipOf(command.before), invalidInput)
+
     if (!sameOwner(owner, command.ownership)) {
       return yield* Result.fail(invalidInput())
     }
+
     return command
   })
+
 const read = (db: Database, id: JobId) =>
   db
     .query<{ snapshot: string; receipt: string | null }, [string]>(
@@ -479,18 +536,22 @@ const finalize =
         const command = yield* validate(input)
         const now = yield* storageTime(db)
         const row = read(db, command.ownership.jobId)
+
         if (!row || !sameSnapshot(yield* readSnapshot(row.snapshot), command.before)) {
           return yield* Result.fail(new Store.JobOwnershipLost())
         }
+
         const next = yield* Result.mapError(
           Lifecycle.finalize(command.before, command.ownership, command.finalization, now),
           (error) => (error.reason === "ownership-lost" ? new Store.JobOwnershipLost() : invalidInput())
         )
+
         db.query("UPDATE jobs SET snapshot = ?, receipt = ? WHERE id = ?").run(
           encodeSnapshot(next),
           encodeReceipt(command),
           next.jobId
         )
+
         return Store.FinalizationResult.Applied()
       })
     ).pipe(
@@ -512,26 +573,34 @@ const reconcileFinalization =
         const command = yield* validate(input)
         const now = yield* storageTime(db)
         const row = read(db, command.ownership.jobId)
+
         if (!row) {
           return Store.FinalizationReconciliation.OwnershipLost()
         }
+
         const current = yield* readSnapshot(row.snapshot)
+
         if (sameSnapshot(current, command.before) && Lifecycle.isOwned(current, command.ownership, now)) {
           return Store.FinalizationReconciliation.StillOwned()
         }
+
         const expected = Lifecycle.finalize(
           command.before,
           command.ownership,
           command.finalization,
           current.updatedAt
         )
+
         if (Result.isFailure(expected) || !sameSnapshot(current, expected.success)) {
           return Store.FinalizationReconciliation.OwnershipLost()
         }
+
         if (row.receipt === null) {
           return Store.FinalizationReconciliation.Unknown()
         }
+
         const receipt = yield* Result.mapError(decodeReceipt(row.receipt), invalidArtifact)
+
         return sameRequest(receipt, command)
           ? Store.FinalizationReconciliation.Applied()
           : Store.FinalizationReconciliation.OwnershipLost()
@@ -548,19 +617,24 @@ const recoverExpired =
         if (!Schema.is(QueueName)(queue) || !Schema.is(Lifecycle.BatchLimit)(limit)) {
           return yield* Result.fail(invalidInput())
         }
+
         const now = yield* storageTime(db)
+
         const rows = db
           .query<{ snapshot: string }, [string, number, number]>(`
       SELECT snapshot FROM jobs WHERE queue = ? AND state = 'Active' AND expires <= ?
       ORDER BY expires, id LIMIT ?
     `)
           .all(queue, now, limit)
+
         const update = db.query("UPDATE jobs SET snapshot = ?, receipt = NULL WHERE id = ?")
+
         for (const row of rows) {
           const before = yield* readSnapshot(row.snapshot)
           const next = yield* Result.mapError(Lifecycle.recoverExpired(before, now), invalidArtifact)
           update.run(encodeSnapshot(next), next.jobId)
         }
+
         return rows.length
       })
     )
@@ -576,6 +650,7 @@ export const sqliteLayer = (db: Database) => {
     reconcileFinalization: reconcileFinalization(db),
     recoverExpired: recoverExpired(db)
   }
+
   return Layer.merge(
     JobStorage.layer({
       store,

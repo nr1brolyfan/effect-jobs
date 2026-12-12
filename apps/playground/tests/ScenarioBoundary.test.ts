@@ -30,7 +30,9 @@ describe("portable scenario boundary", () => {
         fingerprint: "a".repeat(64)
       }
     }
+
     const worker = Schema.toEncoded(definitions.SyntheticExportPayload)
+
     for (const candidate of [
       { value: valid, accepted: true },
       { value: { ...valid, sequence: 0 }, accepted: false },
@@ -53,11 +55,14 @@ describe("portable scenario boundary", () => {
           onExcessProperty: "error"
         })
       )
+
       const workerResult = Effect.runSyncExit(
         Schema.decodeUnknownEffect(worker)(candidate.value, { onExcessProperty: "error" })
       )
+
       expect(Exit.isSuccess(browserResult)).toBe(candidate.accepted)
       expect(Exit.isSuccess(workerResult)).toBe(candidate.accepted)
+
       if (Exit.isSuccess(browserResult) && Exit.isSuccess(workerResult)) {
         expect(browserResult.value).toEqual(workerResult.value)
       }

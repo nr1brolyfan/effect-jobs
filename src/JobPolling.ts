@@ -42,21 +42,26 @@ export interface Options extends DrainLimits {
   readonly idlePoll?: Duration.Duration
   readonly shutdownGrace?: Duration.Duration
 }
+
 const OptionsSchema = Schema.Struct({
   ...DrainLimitsSchema.fields,
   recoveryRetryInterval: Schema.Duration.pipe(Schema.optionalKey),
   idlePoll: Schema.Duration.pipe(Schema.optionalKey),
   shutdownGrace: Schema.Duration.pipe(Schema.optionalKey)
 })
+
 const backoffMillis = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000] as const
+
 const warnAdmissionStopped = Effect.logWarning("effect-jobs polling admission terminated unexpectedly").pipe(
   Effect.provideService(References.CurrentLogAnnotations, {}),
   Effect.provideService(References.CurrentLogSpans, [])
 )
+
 const sleepWithJitter = (millis: number) =>
   Random.next.pipe(
     Effect.flatMap((random) => Effect.sleep(Math.max(1, Math.round(millis * (0.8 + random * 0.4)))))
   )
+
 const loop = (
   consumer: QueueRun,
   idlePollMillis: number,
@@ -69,30 +74,38 @@ const loop = (
     let retryRecovery = false
     let lastRecovery = 0n
     const recoveryInterval = BigInt(recoveryRetryIntervalMillis) * 1_000_000n
+
     yield* Effect.whileLoop({
       while: () => true,
       body: () =>
         Effect.gen(function* () {
           const now = yield* Clock.monotonicTimeNanos
           const recover = recoverNormally || retryRecovery || now - lastRecovery >= recoveryInterval
+
           if (recover) {
             lastRecovery = now
           }
+
           const result = yield* drainWithOptions(consumer, { recover, executions }).pipe(
             observe("polling", "dispatch")
           )
+
           // Retry a failed recovery after backoff without resetting a claim failure streak.
           retryRecovery = result._tag === "Backoff" && result.phase === "recovery"
+
           yield* Match.value(result).pipe(
             Match.tag("Backoff", (result) =>
               Effect.gen(function* () {
                 if (result.claimed > 0 || (recoverNormally && result.phase !== "recovery")) {
                   failures = 0
                 }
+
                 yield* sleepWithJitter(
                   backoffMillis[Math.min(failures, backoffMillis.length - 1)] ?? 30_000
                 ).pipe(observe("backoff", "maintenance"))
+
                 failures = Math.min(failures + 1, backoffMillis.length - 1)
+
                 if (result.phase !== "recovery") {
                   recoverNormally = false
                 }
@@ -139,18 +152,24 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
       const decoded = yield* Schema.decodeEffect(OptionsSchema)(options, {
         onExcessProperty: "error"
       }).pipe(Effect.mapError(() => new JobWorkerConfigurationError({ field: "polling" })))
+
       const idlePollMillis = decoded.idlePoll === undefined ? 1_000 : durationMillis(decoded.idlePoll)
+
       if (!Schema.is(EpochMillis)(idlePollMillis)) {
         return yield* new JobWorkerConfigurationError({ field: "idlePoll" })
       }
+
       const recoveryRetryIntervalMillis = durationMillis(
         decoded.recoveryRetryInterval ?? Duration.seconds(30)
       )
+
       if (!Schema.is(EpochMillis)(recoveryRetryIntervalMillis)) {
         return yield* new JobWorkerConfigurationError({ field: "polling" })
       }
+
       const shutdownGraceMillis =
         decoded.shutdownGrace === undefined ? 30_000 : durationMillis(decoded.shutdownGrace)
+
       if (
         !Number.isInteger(shutdownGraceMillis) ||
         shutdownGraceMillis < 0 ||
@@ -158,10 +177,13 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
       ) {
         return yield* new JobWorkerConfigurationError({ field: "polling" })
       }
+
       if (queues.length === 0 || new Set(queues.map((queue) => queue.name)).size !== queues.length) {
         return yield* new JobWorkerConfigurationError({ field: "queues" })
       }
+
       const worker = yield* JobWorker
+
       // Validate every queue and limit before starting even one child fiber.
       const consumers = yield* Effect.forEach(queues, (queue) =>
         runFor(queue, {
@@ -169,26 +191,32 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
           ...(decoded.recoveryLimit === undefined ? {} : { recoveryLimit: decoded.recoveryLimit })
         })
       )
+
       for (const consumer of consumers) {
         yield* worker[WorkerCapability].ready(consumer.queue.name)
         yield* worker[WorkerCapability].permits(consumer)
       }
+
       // One owner finalizer controls both sets even if the surrounding Scope uses
       // parallel finalizers. Neither set can close before the graceful wait.
       let shutdownFiberId: number | undefined
+
       const lifetime = yield* Effect.acquireRelease(
         Effect.gen(function* () {
           const scope = yield* Scope.make()
           const executions = yield* Scope.provide(scope)(FiberSet.make<void, never>())
+
           const admissions = yield* Scope.provide(scope)(
             FiberSet.make<void, JobWorkerConfigurationError | JobWorkerNotReady>()
           )
+
           return { scope, executions, admissions }
         }),
         (owned, exit) =>
           Effect.gen(function* () {
             shutdownFiberId = yield* Effect.fiberId
             yield* Fiber.interruptAllAs(owned.admissions, shutdownFiberId)
+
             if (shutdownGraceMillis > 0) {
               // Only the race children are interruptible. Restoring interruptibility
               // on the finalizer itself would re-observe the shutdown interruption
@@ -200,6 +228,7 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
             }
           }).pipe(Effect.ensuring(Scope.close(owned.scope, exit)))
       )
+
       for (const consumer of consumers) {
         yield* FiberSet.run(
           lifetime.admissions,
@@ -216,6 +245,7 @@ export const layer = (queues: ReadonlyArray<JobQueue>, options: Options = {}) =>
               ) {
                 return Effect.void
               }
+
               return warnAdmissionStopped
             })
           )

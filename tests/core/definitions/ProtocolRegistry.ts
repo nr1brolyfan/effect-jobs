@@ -57,19 +57,24 @@ const key = (catalog: JobAddress) => `${catalog.queue}\u0000${catalog.name}\u000
  */
 export const layer = Layer.sync(JobRegistry, () => {
   const handlers = new Map<string, JobHandler>()
+
   return JobRegistry.of({
     install: (handler) =>
       Effect.suspend(() => {
         const catalogKey = key(handler.catalog)
+
         if (handlers.has(catalogKey)) {
           return Effect.fail(new DuplicateJobHandler(handler.catalog))
         }
+
         const catalog = Object.freeze({
           queue: handler.catalog.queue,
           name: handler.catalog.name,
           version: handler.catalog.version
         })
+
         handlers.set(catalogKey, Object.freeze({ catalog, execute: handler.execute }))
+
         return Effect.void
       }),
     find: (catalog) => handlers.get(key(catalog))
@@ -96,12 +101,16 @@ export const catalog = <const Entries extends ReadonlyArray<CatalogEntry>>(
 ): Effect.Effect<Readonly<Entries>, DuplicateJobCatalogEntry> =>
   Effect.suspend(() => {
     const seen = new Set<string>()
+
     for (const entry of entries) {
       const catalogKey = key(entry.catalog)
+
       if (seen.has(catalogKey)) {
         return Effect.fail(new DuplicateJobCatalogEntry(entry.catalog))
       }
+
       seen.add(catalogKey)
     }
+
     return Effect.succeed(Object.freeze([...entries]) as unknown as Readonly<Entries>)
   })

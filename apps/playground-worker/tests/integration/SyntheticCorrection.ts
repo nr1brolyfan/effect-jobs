@@ -22,6 +22,7 @@ export const seed = (config: Event.Config, input: unknown, behavior: Definitions
         const ref = yield* Schema.decodeUnknownEffect(SandboxRef)(input)
         const sql = yield* SqlClient
         const jobs = yield* PostgreSqlJobs
+
         return yield* sql.withTransaction(
           Effect.gen(function* () {
             const payload: Definitions.SyntheticExportPayload = {
@@ -35,14 +36,17 @@ export const seed = (config: Event.Config, input: unknown, behavior: Definitions
               order: "demo-order-a",
               document: { subject: "demo-customer", tenant: "demo-tenant-a", note }
             }
+
             const producer = yield* Producer.make("playground.correction-qualification").pipe(
               Producer.withSlot("document", definitions.SyntheticDocumentExport, {
                 queue: definitions.PrivateDataQueue
               })
             )
+
             const result = yield* producer
               .enqueue({ operationId: crypto.randomUUID(), slot: "document", payload })
               .pipe(Effect.provideService(JobEnqueue, jobs.producer))
+
             yield* sql.unsafe(
               `INSERT INTO "${config.schema}".associations(sandbox_id,generation,job_id,relations) VALUES($1,$2,$3,$4::jsonb)`,
               [
@@ -56,10 +60,12 @@ export const seed = (config: Event.Config, input: unknown, behavior: Definitions
                 })
               ]
             )
+
             yield* sql.unsafe(
               `UPDATE "${config.schema}".sandboxes SET retained_jobs=retained_jobs+1 WHERE sandbox_id=$1`,
               [ref.sandboxId]
             )
+
             return result.jobId
           })
         )

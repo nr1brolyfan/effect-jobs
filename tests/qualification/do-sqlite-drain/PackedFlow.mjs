@@ -8,6 +8,7 @@ import { join, resolve } from "node:path"
 assert.equal(process.argv.length, 3, "Pass the immutable local npm archive")
 const archive = resolve(process.argv[2])
 const consumer = await mkdtemp(join(tmpdir(), "jobs-sqlite-flow-consumer-"))
+
 const run = (binary, args, extraEnv) =>
   execFileSync(binary, args, {
     cwd: consumer,
@@ -15,6 +16,7 @@ const run = (binary, args, extraEnv) =>
     stdio: "inherit",
     timeout: 90_000
   })
+
 try {
   await writeFile(
     join(consumer, "package.json"),
@@ -25,7 +27,9 @@ try {
       devDependencies: { "@cloudflare/workers-types": "5.20261108.1" }
     })
   )
+
   await copyFile(join(import.meta.dirname, "packed/Worker.mts"), join(consumer, "Worker.mts"))
+
   run("npm", [
     "install",
     "--ignore-scripts",
@@ -35,6 +39,7 @@ try {
     "--no-fund",
     "--prefer-offline"
   ])
+
   run(resolve(import.meta.dirname, "../do-sqlite-atomicity/node_modules/.bin/tsc"), [
     "--noEmit",
     "--strict",
@@ -49,6 +54,7 @@ try {
     "@cloudflare/workers-types",
     "Worker.mts"
   ])
+
   console.log(
     JSON.stringify({
       archiveSha256: createHash("sha256")
@@ -56,6 +62,7 @@ try {
         .digest("hex")
     })
   )
+
   run(
     process.execPath,
     [

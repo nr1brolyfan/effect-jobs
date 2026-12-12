@@ -9,6 +9,7 @@ import * as Policy from "effect-jobs/JobPolicy"
 const ref = Schema.decodeSync(SandboxRef)({ sandboxId: "repair-test", generation: 1 })
 const sourceId = Schema.decodeSync(JobId)("repair-source")
 const successorId = Schema.decodeSync(JobId)("repair-successor")
+
 const payload = {
   sandbox: ref,
   version: 1,
@@ -19,6 +20,7 @@ const payload = {
   tenant: "demo-tenant-a",
   order: "demo-order-a"
 }
+
 const problem = Schema.decodeUnknownSync(JobProblem)({
   rootJobId: sourceId,
   state: "InProgress",
@@ -28,6 +30,7 @@ const problem = Schema.decodeUnknownSync(JobProblem)({
   outcomeKnowledge: "KnownFailure",
   resolution: null
 })
+
 export const detail = Schema.decodeUnknownSync(JobDetail)({
   sandbox: ref,
   job: {

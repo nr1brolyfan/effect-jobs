@@ -6,6 +6,7 @@ export class Probe extends DurableObject {
   async fetch() {
     return this.ctx.blockConcurrencyWhile(async () => {
       const checks = []
+
       try {
         const result = await Effect.runPromise(
           probe(
@@ -25,11 +26,14 @@ export class Probe extends DurableObject {
             checks
           )
         )
+
         result.nativeAlarmSet = (await this.ctx.storage.getAlarm()) !== null
         await this.ctx.storage.deleteAlarm()
+
         return Response.json(result)
       } catch {
         await this.ctx.storage.deleteAlarm()
+
         return Response.json(
           { status: "FAIL", checks, failure: "bounded executor probe failure" },
           { status: 500 }

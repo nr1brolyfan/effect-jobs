@@ -8,6 +8,7 @@ import * as Navigation from "../../../../playground/src/features/jobs/details/Na
 
 const sandbox = Schema.decodeSync(SandboxRef)({ sandboxId: "synthetic", generation: 2 })
 const jobId = Schema.decodeSync(JobId)("job a/#%")
+
 const context: Navigation.JobReturnContext = {
   sandbox,
   filters: { state: "Dead" },
@@ -26,6 +27,7 @@ function browser(initial = "https://example.test/jobs") {
   const states: unknown[] = []
   let index = 0
   const emit = (type: string) => listeners.get(type)?.forEach((fn) => fn())
+
   return {
     location,
     states,
@@ -48,6 +50,7 @@ function browser(initial = "https://example.test/jobs") {
         if (index > 0) {
           index--
           location.href = entries[index]!
+
           if (dispatch) {
             emit("popstate")
           }
@@ -57,6 +60,7 @@ function browser(initial = "https://example.test/jobs") {
         if (index + 1 >= entries.length) {
           return
         }
+
         location.href = entries[++index]!
         emit("popstate")
       }
@@ -85,14 +89,17 @@ describe("detail navigation in the existing Atom registry", () => {
     ]) {
       expect(Navigation.listStateFilters(new URL(`https://example.test/jobs?${query}`))).toEqual({})
     }
+
     expect(
       Navigation.listStateFilters(new URL("https://example.test/jobs?state=Pending&name=hidden&due=true"))
     ).toEqual({ state: "Pending" })
+
     expect(
       Navigation.listStateFilters(
         new URL("https://example.test/jobs?view=problems&state=Dead&resolution=Open")
       )
     ).toEqual({ state: "Dead", resolution: "Open" })
+
     expect(
       Navigation.listStateFilters(new URL("https://example.test/demo?view=problems&needsAttention=true"))
     ).toEqual({ needsAttention: true })
@@ -106,6 +113,7 @@ describe("detail navigation in the existing Atom registry", () => {
         sandbox
       )
     ).toEqual({ _tag: "Detail", mode: "private", jobId, generation: 2 })
+
     for (const path of [
       "/jobs/x",
       "/jobs/%zz?generation=2",
@@ -119,6 +127,7 @@ describe("detail navigation in the existing Atom registry", () => {
         "Invalid"
       )
     }
+
     expect(
       Navigation.readRoute(new URL("https://example.test/jobs/x?generation=1"), "private", sandbox)._tag
     ).toBe("Stale")
@@ -130,6 +139,7 @@ describe("detail navigation in the existing Atom registry", () => {
     const scope = Scope.makeUnsafe()
     const restored: Array<Navigation.JobReturnContext | null> = []
     let relocks = 0
+
     const nav = Effect.runSync(
       Navigation.make(registry, port, {
         mode: "private",
@@ -141,6 +151,7 @@ describe("detail navigation in the existing Atom registry", () => {
         restore: (saved) => restored.push(saved)
       }).pipe(Scope.provide(scope))
     )
+
     try {
       nav.openFull(jobId)
       expect(registry.get(nav.returnContext)).toEqual(context)
@@ -163,6 +174,7 @@ describe("detail navigation in the existing Atom registry", () => {
       Effect.runSync(Scope.close(scope, Exit.void))
       registry.dispose()
     }
+
     expect(port.listeners.get("popstate")?.size).toBe(0)
     expect(port.listeners.get("pagehide")?.size).toBe(0)
   })
@@ -173,6 +185,7 @@ describe("detail navigation in the existing Atom registry", () => {
     const scope = Scope.makeUnsafe()
     let current = context
     const restored: Array<Navigation.JobReturnContext | null> = []
+
     const nav = Effect.runSync(
       Navigation.make(registry, port, {
         mode: "private",
@@ -182,15 +195,18 @@ describe("detail navigation in the existing Atom registry", () => {
         restore: (saved) => restored.push(saved)
       }).pipe(Scope.provide(scope))
     )
+
     try {
       nav.openFull(jobId)
       nav.close()
+
       current = {
         ...context,
         filters: {},
         pageNumber: 1,
         cursors: [undefined]
       }
+
       nav.syncList()
       expect(new URL(port.location.href).searchParams.get("state")).toBeNull()
       expect(new URL(port.location.href).searchParams.get("name")).toBeNull()
@@ -217,6 +233,7 @@ describe("detail navigation in the existing Atom registry", () => {
       const scope = Scope.makeUnsafe()
       const restored: Array<Navigation.JobReturnContext | null> = []
       const legacy = { ...context, filters: { state: "Dead" as const, name: "hidden" } }
+
       const nav = Effect.runSync(
         Navigation.make(registry, port, {
           mode,
@@ -226,6 +243,7 @@ describe("detail navigation in the existing Atom registry", () => {
           restore: (saved) => restored.push(saved)
         }).pipe(Scope.provide(scope))
       )
+
       try {
         expect(port.location.href).toBe(`https://example.test${path}?state=Dead#jobs`)
         nav.openFull(jobId)
@@ -255,6 +273,7 @@ describe("detail navigation in the existing Atom registry", () => {
     const registry = AtomRegistry.make()
     const scope = Scope.makeUnsafe()
     const restored: Array<Navigation.JobReturnContext | null> = []
+
     const nav = Effect.runSync(
       Navigation.make(registry, port, {
         mode: "private",
@@ -264,6 +283,7 @@ describe("detail navigation in the existing Atom registry", () => {
         restore: (saved) => restored.push(saved)
       }).pipe(Scope.provide(scope))
     )
+
     try {
       nav.openFull(jobId)
       port.history.back()
@@ -281,6 +301,7 @@ describe("detail navigation in the existing Atom registry", () => {
     const registry = AtomRegistry.make()
     const scope = Scope.makeUnsafe()
     const restore = vi.fn()
+
     const nav = Effect.runSync(
       Navigation.make(registry, port, {
         mode: "private",
@@ -290,6 +311,7 @@ describe("detail navigation in the existing Atom registry", () => {
         restore
       }).pipe(Scope.provide(scope))
     )
+
     try {
       nav.openFull(jobId)
       port.history.back(false)
@@ -300,9 +322,11 @@ describe("detail navigation in the existing Atom registry", () => {
       port.history.replaceState(null, "", url)
       port.emit("popstate")
       expect(restore).toHaveBeenCalledExactlyOnceWith(null, expect.stringContaining("Showing the first page"))
+
       expect(Navigation.listStateFilters(new URL(port.location.href))).toEqual({
         resolution: "Open"
       })
+
       expect(registry.get(nav.returnContext)).toBeNull()
     } finally {
       Effect.runSync(Scope.close(scope, Exit.void))
@@ -316,6 +340,7 @@ describe("detail navigation in the existing Atom registry", () => {
     const scope = Scope.makeUnsafe()
     let current = sandbox
     let restored: Navigation.JobReturnContext | null | undefined
+
     const nav = Effect.runSync(
       Navigation.make(registry, port, {
         mode: "demo",
@@ -327,6 +352,7 @@ describe("detail navigation in the existing Atom registry", () => {
         }
       }).pipe(Scope.provide(scope))
     )
+
     try {
       nav.close()
       expect(port.location.href).toBe("https://example.test/demo")
@@ -356,6 +382,7 @@ describe("detail navigation in the existing Atom registry", () => {
       cursors: Array.from({ length: 101 }, () => "cursor"),
       pageNumber: 101
     }
+
     const saved = Navigation.captureReturnContext(wide)
     expect(saved).not.toHaveProperty("payload")
     expect(saved.filters).not.toHaveProperty("plaintext")
@@ -370,6 +397,7 @@ describe("detail navigation in the existing Atom registry", () => {
     const registry = AtomRegistry.make()
     const scope = Scope.makeUnsafe()
     let current = sandbox
+
     const nav = Effect.runSync(
       Navigation.make(registry, port, {
         mode: "private",
@@ -379,11 +407,13 @@ describe("detail navigation in the existing Atom registry", () => {
         restore: () => undefined
       }).pipe(Scope.provide(scope))
     )
+
     try {
       current = Schema.decodeSync(SandboxRef)({
         sandboxId: "another-sandbox",
         generation: 2
       })
+
       nav.scopeChanged()
       expect(registry.get(nav.route)._tag).toBe("Stale")
       nav.openFull(jobId)
@@ -400,6 +430,7 @@ describe("detail navigation in the existing Atom registry", () => {
       Effect.runSync(Scope.close(scope, Exit.void))
       registry.dispose()
     }
+
     const before = port.location.href
     nav.openFull(jobId)
     nav.close()

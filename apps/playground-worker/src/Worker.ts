@@ -44,6 +44,7 @@ export { SandboxLive }
 export type Env = Configuration.Configuration & {
   readonly LIVE: PostCommit.LiveNamespace
 }
+
 const WakeScopeRow = Schema.Struct({
   sandbox_id: Schema.Unknown.pipe(Schema.optionalKey),
   generation: Schema.Unknown.pipe(Schema.optionalKey)
@@ -58,20 +59,25 @@ const WakeScopeRow = Schema.Struct({
     encode: SchemaGetter.forbiddenEncoding
   })
 )
+
 const yieldRef = Schema.decodeUnknownSync(WakeScopeRow)
 const unavailable = () => Http.response({ code: "unavailable" }, 503)
+
 const recoverUnavailable =
   <A>(respond: () => A) =>
   <E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const exit = yield* Effect.exit(restore(effect))
+
         if (Exit.isSuccess(exit)) {
           return exit.value
         }
+
         if (!Cause.hasInterrupts(exit.cause)) {
           return respond()
         }
+
         // Alchemy reports non-interrupt reasons at its HTTP boundary. Give
         // it only bounded reasons while preserving cancellation and channels.
         return yield* Effect.failCause(
@@ -87,9 +93,11 @@ const recoverUnavailable =
                   })
                 )
               }
+
               if (Cause.isDieReason(reason)) {
                 return Cause.makeDieReason("Playground request defect during interruption")
               }
+
               return reason
             })
           )
@@ -148,13 +156,16 @@ const queue = (name: Executor.QueueName) =>
     const state = yield* Cloudflare.DurableObjectState
     const env = yield* Configuration.configuration
     const live = yield* SandboxLive
+
     return Effect.gen(function* () {
       const runtime = yield* RuntimeContext
       const storage = state.storage
+
       const wake = yield* DurableWake.make("queue", (alarm) =>
         Effect.gen(function* () {
           const reconcile = Effect.gen(function* () {
             const sql = yield* SqlClient
+
             const rows = yield* sql.unsafe<{
               sandbox_id: string
               generation: string
@@ -172,10 +183,12 @@ const queue = (name: Executor.QueueName) =>
           LEFT JOIN "${env.SCHEMA}"."jobs" j ON j.id=a.job_id
           GROUP BY v.sandbox_id,v.generation ORDER BY v.sandbox_id`
             )
+
             // No terminal deletion exists: count + monotone lifecycle versions detect
             // changes without payload reads. Persist a bounded hint cache, not authority.
             const previous = yield* storage.get<Record<string, string>>("hints")
             const current = Object.fromEntries(rows.map((row) => [objectName(yieldRef(row)), row.signature]))
+
             yield* Effect.forEach(
               rows.filter((row) => previous?.[objectName(yieldRef(row))] !== row.signature),
               (row) =>
@@ -185,6 +198,7 @@ const queue = (name: Executor.QueueName) =>
                 }),
               { concurrency: 4, discard: true }
             ).pipe(Effect.timeout("1 second"), Effect.ignore)
+
             yield* storage.put("hints", current)
           }).pipe(Effect.ignore)
 
@@ -201,6 +215,7 @@ const queue = (name: Executor.QueueName) =>
           )
         })
       )
+
       return {
         activate: () =>
           Clock.currentTimeMillis.pipe(
@@ -210,6 +225,7 @@ const queue = (name: Executor.QueueName) =>
       }
     })
   })
+
 export class Communications extends Cloudflare.DurableObject<Communications>()(
   "Communications",
   queue("playground-communications")
@@ -226,6 +242,7 @@ const queueKick = Effect.gen(function* () {
   const media = yield* Media
   const commerce = yield* Commerce
   const privateQueue = yield* Private
+
   return Effect.suspend(() =>
     Effect.all(
       [
@@ -249,20 +266,25 @@ export class Gateway extends Cloudflare.DurableObject<Gateway>()(
     const LIVE = yield* SandboxLive
     const kick = yield* queueKick
     const env = { ...configuration, LIVE }
+
     return Effect.succeed({
       fetch: Effect.gen(function* () {
         const request = yield* HttpRequest.toWeb(yield* HttpServerRequest).pipe(Effect.orDie)
         const url = new URL(request.url)
+
         const result = yield* state
           .blockConcurrencyWhile(() =>
             Effect.gen(function* () {
               const minute = Math.floor((yield* Clock.currentTimeMillis) / 60000)
+
               const previous = yield* state.storage.get<{
                 minute: number
                 total: number
                 counts: Record<string, number>
               }>("rates")
+
               const budget = previous?.minute === minute ? previous : { minute, total: 0, counts: {} }
+
               const admit = (key: string) => {
                 if (
                   budget.total >= 600 ||
@@ -271,31 +293,42 @@ export class Gateway extends Cloudflare.DurableObject<Gateway>()(
                 ) {
                   return false
                 }
+
                 budget.total++
                 budget.counts[key] = (budget.counts[key] ?? 0) + 1
+
                 return true
               }
+
               if (!admit("request")) {
                 yield* state.storage.put("rates", budget)
+
                 return Http.response({ code: "limit-reached" }, 429)
               }
+
               const originConfig = {
                 configuredOrigin: env.ORIGIN,
                 localPreview: env.LOCAL_PREVIEW === "true"
               }
+
               const policy = OriginPolicy.make(originConfig)
+
               if (policy.resolve(url.origin) === undefined) {
                 yield* state.storage.put("rates", budget)
+
                 return Http.response({ code: "invalid-request" }, 400)
               }
+
               if (!isDemoApi(url.pathname) && env.LOCAL_PRIVATE !== "true") {
                 return Http.response({ code: "not-found" }, 404)
               }
+
               const operation = isDemoApi(url.pathname)
                 ? DemoHttp.handle(request, env)
                 : url.pathname === "/api/changes"
                   ? Effect.gen(function* () {
                       const app = yield* Application
+
                       return yield* Upgrade.upgrade(request, policy, env.LIVE, (req) =>
                         Http.authenticate(req, originConfig).pipe(
                           Effect.provideService(Application, app),
@@ -304,6 +337,7 @@ export class Gateway extends Cloudflare.DurableObject<Gateway>()(
                       )
                     })
                   : Http.handle(request, env.ORIGIN, admit, originConfig.localPreview)
+
               return yield* Event.run(
                 Configuration.database(env),
                 kick,
@@ -322,8 +356,10 @@ export class Gateway extends Cloudflare.DurableObject<Gateway>()(
             // admission/rate state and per-call PG Scope stay serialized as before.
             Effect.provideService(Scheduler.Scheduler, new Scheduler.MixedScheduler("sync"))
           )
+
         // Keep a cancelled operation out of the native gate's rejection/reset path.
         const response = yield* result.pipe(recoverUnavailable(unavailable))
+
         return Upgrade.response(response)
       })
     })
@@ -337,20 +373,24 @@ export class DemoGenerator extends Cloudflare.DurableObject<DemoGenerator>()(
 
     const env = yield* Configuration.configuration
     const kick = yield* queueKick
+
     return Effect.gen(function* () {
       const wake = yield* DurableWake.make("demo", (alarm) =>
         Effect.gen(function* () {
           yield* alarm.set((yield* Clock.currentTimeMillis) + 5000)
+
           const result = yield* Event.run(
             Configuration.database(env),
             Effect.void,
             Effect.gen(function* () {
               const result = yield* Demo.tick(env.SCHEMA, env.DEMO_ROTATION_MS)
               let showcase = "showcase" in result ? result.showcase : undefined
+
               if (result.phase === "published" || result.phase === "running" || result.phase === "waiting") {
                 const sandbox = yield* Demo.current(env.SCHEMA)
                 showcase = yield* RepairShowcase.run(env.SCHEMA, sandbox)
               }
+
               // Only persisted readiness qualifies publication. Neither outcome
               // authorizes a replay; a later tick follows the existing receipt path.
               if (showcase === "rejected" || showcase === "outcome-unknown") {
@@ -362,14 +402,17 @@ export class DemoGenerator extends Cloudflare.DurableObject<DemoGenerator>()(
                   Effect.provideService(References.CurrentLogSpans, [])
                 )
               }
+
               return result
             }),
             definitions
           )
+
           yield* kick
           yield* alarm.set((yield* Clock.currentTimeMillis) + (result.phase === "preparing" ? 1000 : 5000))
         })
       )
+
       return {
         activate: () =>
           Clock.currentTimeMillis.pipe(
@@ -385,9 +428,11 @@ export const [properties, implementation] = [
   Effect.gen(function* () {
     const origin = yield* Config.String("ORIGIN")
     const preview = yield* Config.String("LOCAL_PREVIEW").pipe(Config.withDefault("false"))
+
     const directory = yield* Config.String("ASSET_DIRECTORY").pipe(
       Config.withDefault("./.alchemy/playground-assets")
     )
+
     return {
       main: import.meta.url,
       compatibility: { date: "2026-10-12", flags: ["nodejs_compat"] },
@@ -415,18 +460,22 @@ export const [properties, implementation] = [
     yield* Commerce
     yield* Private
     yield* SandboxLive
+
     return {
       fetch: Effect.gen(function* () {
         const incoming = yield* HttpServerRequest
         const request = yield* HttpRequest.toWeb(incoming).pipe(Effect.orDie)
         const url = new URL(request.url)
+
         const policy = OriginPolicy.make({
           configuredOrigin: env.ORIGIN,
           localPreview: env.LOCAL_PREVIEW === "true"
         })
+
         if (policy.resolve(url.origin) === undefined) {
           return HttpResponse.fromWeb(Http.response({ code: "invalid-request" }, 400))
         }
+
         const demoReads = new Set([
           "/api/demo",
           "/api/demo/jobs",
@@ -436,42 +485,53 @@ export const [properties, implementation] = [
           "/api/demo/jobs/related",
           "/api/demo/changes"
         ])
+
         if (isDemoApi(url.pathname) && (request.method !== "GET" || !demoReads.has(url.pathname))) {
           return HttpResponse.fromWeb(Http.response({ code: "not-found" }, 404))
         }
+
         const assets = (pathname: string, search = "") =>
           Effect.gen(function* () {
             if (request.method !== "GET" && request.method !== "HEAD") {
               return HttpResponse.empty({ status: 405 })
             }
+
             const assetPath = assetPathname(pathname)
+
             const reserved = ["/jobs", "/api", "/demo"].some(
               (prefix) =>
                 assetPath === prefix || assetPath === prefix + ".html" || assetPath.startsWith(prefix + "/")
             )
+
             if (reserved && pathname !== "/jobs" && pathname !== "/demo") {
               return HttpResponse.text("Not found", { status: 404 })
             }
+
             // Static assets expose a native Fetcher rather than an Effect binding.
             const bindings = yield* Cloudflare.WorkerEnvironment
             const target = new URL(url)
             target.pathname = pathname
             target.search = search
+
             return yield* Effect.promise(() =>
               (bindings.ASSETS as Workers.Fetcher).fetch(
                 new Request(target, request) as unknown as Workers.Request
               )
             ).pipe(Effect.map((response) => Upgrade.response(response as unknown as Response)))
           })
+
         if (url.pathname === "/demo" || url.pathname.startsWith("/demo/jobs/") || isDemoApi(url.pathname)) {
           return yield* Effect.gen(function* () {
             yield* demo.getByName("shared").activate()
+
             if (url.pathname === "/demo" || url.pathname.startsWith("/demo/jobs/")) {
               return yield* assets("/demo")
             }
+
             return yield* gateway.getByName("shared").fetch(incoming)
           }).pipe(recoverUnavailable(() => HttpResponse.fromWeb(unavailable())))
         }
+
         if (
           (url.pathname === "/jobs" ||
             url.pathname.startsWith("/jobs/") ||
@@ -480,12 +540,14 @@ export const [properties, implementation] = [
         ) {
           return HttpResponse.fromWeb(Http.response({ code: "not-found" }, 404))
         }
+
         if (url.pathname.startsWith("/api/")) {
           return yield* gateway
             .getByName("shared")
             .fetch(incoming)
             .pipe(recoverUnavailable(() => HttpResponse.fromWeb(unavailable())))
         }
+
         return yield* url.pathname.startsWith("/jobs/") ? assets("/jobs") : assets(url.pathname, url.search)
       }).pipe(observeFetch)
     }

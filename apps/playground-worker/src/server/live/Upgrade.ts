@@ -30,6 +30,7 @@ export const upgrade = (
   // Legacy string callers remain hosted-only; preview must supply its policy.
   const policy =
     typeof origin === "string" ? OriginPolicy.make({ configuredOrigin: origin, localPreview: false }) : origin
+
   if (
     request.url.length > 4096 ||
     request.method !== "GET" ||
@@ -38,17 +39,22 @@ export const upgrade = (
   ) {
     return Effect.succeed(Response.json({ code: "invalid-request" }, { status: 400 }))
   }
+
   return Effect.suspend(() => {
     let stage: "authority" | "authority-view" | "construct" | "forward" = "authority"
+
     return Effect.gen(function* () {
       const authorized = yield* authorize(request)
       stage = "authority-view"
+
       const view = yield* Schema.decodeUnknownEffect(SandboxView)(authorized, {
         onExcessProperty: "error"
       })
+
       stage = "construct"
       const forward = namespace.getByName(objectName(view.ref)).fetch(HttpRequest.fromWeb(request))
       stage = "forward"
+
       return HttpResponse.toWeb(yield* forward)
     }).pipe(
       Effect.onError((cause) => reportInterrupted("upgrade", stage, cause)),

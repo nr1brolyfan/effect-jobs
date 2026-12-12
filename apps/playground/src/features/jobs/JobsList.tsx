@@ -18,6 +18,7 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
   const stats = useAtomValue(props.runtime.atoms.stats)
   const state = { ...query, ...list, ...status }
   useLayoutEffect(() => props.runtime.restoreViewport(), [props.runtime, state.resultsCurrent, state.page])
+
   return (
     <section data-jobs-focus-fallback tabIndex={-1} {...classes("jobs-panel")} aria-label="Jobs list">
       <div {...classes("panel-heading")}>

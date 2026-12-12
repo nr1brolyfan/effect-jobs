@@ -79,6 +79,7 @@ const SnapshotStruct = Schema.Struct({
   completedAt: EpochMillis.pipe(Schema.NullOr),
   lastFailureCode: FailureCode.pipe(Schema.NullOr)
 })
+
 /** Decoded complete lifecycle metadata; does not include or validate the payload. */
 export type JobSnapshot = typeof JobSnapshot.Type
 /** Complete durable metadata. Payload validation belongs to the codec, not this Schema. */
@@ -140,15 +141,19 @@ export class JobLifecycleError extends Data.TaggedError("JobLifecycleError")<{
     | "already-due"
 }> {}
 const invalid = (reason: JobLifecycleError["reason"]) => new JobLifecycleError({ reason })
+
 const decodeSnapshot = Schema.decodeUnknownResult(JobSnapshot, {
   onExcessProperty: "error"
 })
+
 const decodeOwnership = Schema.decodeUnknownResult(JobOwnership, {
   onExcessProperty: "error"
 })
+
 const decodeFinalization = Schema.decodeUnknownResult(JobFinalization, {
   onExcessProperty: "error"
 })
+
 /**
  * Validates complete lifecycle metadata and cross-field invariants, returning
  * Result rather than raw Schema diagnostics; does not validate payload artifacts.
@@ -168,10 +173,13 @@ export const addTimestamp = (dbNow: number, millis: number): Result.Result<numbe
   Schema.is(EpochMillis)(dbNow) && Schema.is(EpochMillis)(millis) && millis <= maximumMillis - dbNow
     ? Result.succeed(dbNow + millis)
     : Result.fail(invalid("arithmetic-bound"))
+
 const increment = (n: number): Result.Result<number, JobLifecycleError> =>
   n < Number.MAX_SAFE_INTEGER ? Result.succeed(n + 1) : Result.fail(invalid("arithmetic-bound"))
+
 const validateTime = (dbNow: number): Result.Result<number, JobLifecycleError> =>
   Schema.is(EpochMillis)(dbNow) ? Result.succeed(dbNow) : Result.fail(invalid("invalid-command"))
+
 /**
  * Checks exact Active job/token/version/expiry and leaseExpiresAt > dbNow.
  * A lease at the expiry millisecond is no longer owned.
@@ -225,9 +233,11 @@ export const claim = (
   Result.gen(function* () {
     const row = yield* validateSnapshot(input)
     yield* validateTime(dbNow)
+
     if (!Schema.is(LeaseToken)(leaseToken) || !Schema.is(EpochMillis)(operationResponseBudgetMillis)) {
       return yield* Result.fail(invalid("invalid-command"))
     }
+
     if (
       !(row.state === "Pending" || row.state === "RetryScheduled") ||
       row.availableAt > dbNow ||
@@ -235,8 +245,10 @@ export const claim = (
     ) {
       return yield* Result.fail(invalid("not-eligible"))
     }
+
     const leaseExpiresAt = yield* addTimestamp(dbNow, row.policy.leaseDurationMillis)
     const lifecycleVersion = yield* increment(row.lifecycleVersion)
+
     return {
       ...row,
       state: "Active",
@@ -278,13 +290,17 @@ export const release = (
     const row = yield* validateSnapshot(input)
     const ownership = yield* Result.mapError(decodeOwnership(expected), () => invalid("invalid-command"))
     yield* validateTime(dbNow)
+
     if (phase !== "BeforeExecution") {
       return yield* Result.fail(invalid("execution-started"))
     }
+
     if (!isOwned(row, ownership, dbNow)) {
       return yield* Result.fail(invalid("ownership-lost"))
     }
+
     const lifecycleVersion = yield* increment(row.lifecycleVersion)
+
     return {
       ...row,
       state: "Pending",
@@ -314,13 +330,17 @@ export const finalize = (
     const ownership = yield* Result.mapError(decodeOwnership(expected), () => invalid("invalid-command"))
     const finalization = yield* Result.mapError(decodeFinalization(command), () => invalid("invalid-command"))
     yield* validateTime(dbNow)
+
     if (!isOwned(row, ownership, dbNow)) {
       return yield* Result.fail(invalid("ownership-lost"))
     }
+
     const lifecycleVersion = yield* increment(row.lifecycleVersion)
     const finalizedAttempts = yield* increment(row.finalizedAttempts)
+
     const shouldSchedule =
       finalization._tag === "Retry" && finalizedAttempts < row.policy.maxFinalizedAttempts
+
     if (
       shouldSchedule &&
       finalization._tag === "Retry" &&
@@ -330,16 +350,20 @@ export const finalize = (
     ) {
       return yield* Result.fail(invalid("invalid-command"))
     }
+
     const delay =
       shouldSchedule && finalization._tag === "Retry"
         ? Retry.delay(row.policy.retrySchedule, finalizedAttempts, finalization.jitterSample)
         : undefined
+
     const policyAvailableAt =
       delay === undefined ? row.availableAt : delay === 0 ? dbNow : yield* addTimestamp(dbNow, delay)
+
     const nextAvailableAt =
       shouldSchedule && finalization._tag === "Retry" && finalization.retryNotBefore !== undefined
         ? Math.max(policyAvailableAt, finalization.retryNotBefore)
         : policyAvailableAt
+
     const state = Match.value(finalization).pipe(
       Match.tag("Complete", () => "Completed" as const),
       Match.tag("Isolate", () => "Isolated" as const),
@@ -352,6 +376,7 @@ export const finalize = (
       ),
       Match.exhaustive
     )
+
     return {
       ...row,
       state,
@@ -379,12 +404,15 @@ export const recoverExpired = (
   Result.gen(function* () {
     const row = yield* validateSnapshot(input)
     yield* validateTime(dbNow)
+
     if (row.state !== "Active" || row.leaseExpiresAt === null || row.leaseExpiresAt > dbNow) {
       return yield* Result.fail(invalid("not-eligible"))
     }
+
     const stalledCount = yield* increment(row.stalledCount)
     const lifecycleVersion = yield* increment(row.lifecycleVersion)
     const dead = stalledCount > row.policy.maxStalledCount
+
     return {
       ...row,
       state: dead ? "Dead" : "Pending",
@@ -415,10 +443,13 @@ export const finalizationFromFailure = (
       if (failure._tag === "OutcomeUnknown") {
         return null
       }
+
       if (failure._tag !== "Retry") {
         return failure
       }
+
       const { retryNotBefore, retryBefore, ...retry } = failure
+
       return {
         ...retry,
         ...(retryNotBefore === undefined ? {} : { retryNotBefore: DateTime.toEpochMillis(retryNotBefore) }),
@@ -438,15 +469,20 @@ export const cleanupEligible = (row: JobSnapshot, dbNow: number): Result.Result<
   Result.gen(function* () {
     const stored = yield* validateSnapshot(row)
     yield* validateTime(dbNow)
+
     if ((stored.state !== "Completed" && stored.state !== "Dead") || stored.completedAt === null) {
       return false
     }
+
     const retention =
       stored.state === "Completed" ? stored.policy.completedRetention : stored.policy.deadRetention
+
     if (retention._tag === "Forever") {
       return false
     }
+
     const expiresAt = yield* addTimestamp(stored.completedAt, retention.millis)
+
     return expiresAt <= dbNow
   })
 
@@ -458,6 +494,7 @@ const operatorExpected = Schema.Struct({
   state: JobState,
   lifecycleVersion: Counter
 })
+
 const operatorPlan = (
   input: unknown,
   expected: {
@@ -470,11 +507,14 @@ const operatorPlan = (
 ): Result.Result<JobSnapshot, JobLifecycleError> =>
   Result.gen(function* () {
     const row = yield* validateSnapshot(input)
+
     const guard = yield* Result.mapError(
       Schema.decodeResult(operatorExpected, { onExcessProperty: "error" })(expected),
       () => invalid("invalid-command")
     )
+
     yield* validateTime(dbNow)
+
     if (
       row.jobId !== guard.jobId ||
       row.state !== guard.state ||
@@ -482,6 +522,7 @@ const operatorPlan = (
     ) {
       return yield* Result.fail(invalid("state-version-conflict"))
     }
+
     if (
       action === "retryNow"
         ? row.state !== "RetryScheduled"
@@ -489,10 +530,13 @@ const operatorPlan = (
     ) {
       return yield* Result.fail(invalid("not-eligible"))
     }
+
     if (action === "retryNow" && row.availableAt <= dbNow) {
       return yield* Result.fail(invalid("already-due"))
     }
+
     const lifecycleVersion = yield* increment(row.lifecycleVersion)
+
     return {
       ...row,
       lifecycleVersion,
@@ -502,6 +546,7 @@ const operatorPlan = (
         : { state: "Cancelled" as const, completedAt: dbNow })
     }
   })
+
 /** Strictly accelerates a future stored retry without changing any budget or policy.
  * @category operations
  */

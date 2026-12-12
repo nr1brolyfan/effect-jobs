@@ -28,6 +28,7 @@ export interface Options {
 // Neither ordinary SQLSTATE failures at COMMIT nor subsequent cleanup prove this.
 const acknowledgedCommitRollback = (driver: unknown, error: SqlError) => {
   const reason = error.reason
+
   if (
     reason._tag !== "UnknownError" ||
     !(reason.cause instanceof Error) ||
@@ -35,6 +36,7 @@ const acknowledgedCommitRollback = (driver: unknown, error: SqlError) => {
   ) {
     return false
   }
+
   return (
     (driver === "pg" &&
       reason.operation === "commit" &&
@@ -58,11 +60,14 @@ const acknowledgedCommitRollback = (driver: unknown, error: SqlError) => {
  */
 export const make = (options: Options): ApplicationAdapter => {
   const operationTimeoutMillis = durationMillis(options.operationTimeout)
+
   if (!Schema.is(EpochMillis)(operationTimeoutMillis)) {
     throw new PostgreSqlConfigurationError({ field: "operationTimeout" })
   }
+
   const { client } = options
   const driver = "driver" in client ? client.driver : undefined
+
   // Protect the native transaction and its direct transaction-control spans. Restore the host tracer
   // inside the callback: application spans retain their own failure semantics.
   // Controls still see the original Exit, including rollback/release failures.
@@ -70,11 +75,13 @@ export const make = (options: Options): ApplicationAdapter => {
     Effect.gen(function* () {
       const host = yield* Tracer.Tracer
       let transactionSpan: Tracer.Span | undefined
+
       const tracer = Tracer.make({
         context: host.context,
         span(options) {
           const span = host.span(options)
           const isTransaction = transactionSpan === undefined && options.name === "sql.transaction"
+
           if (
             !isTransaction &&
             !(
@@ -86,6 +93,7 @@ export const make = (options: Options): ApplicationAdapter => {
           ) {
             return span
           }
+
           const protectedSpan: Tracer.Span = {
             _tag: span._tag,
             name: span.name,
@@ -116,16 +124,20 @@ export const make = (options: Options): ApplicationAdapter => {
             event: (name, time, attributes) => span.event(name, time, attributes),
             addLinks: (links) => span.addLinks(links)
           }
+
           if (isTransaction) {
             transactionSpan = protectedSpan
           }
+
           return protectedSpan
         }
       })
+
       // Capture the callback Exit before native controls and release can combine
       // it with their own reasons. Keep the driver's interruptibility; project
       // the settled cause under the mask even when the caller has interrupted.
       let bodyExit: Exit.Exit<A, E> | undefined
+
       const transaction = client
         .withTransaction(
           body.pipe(
@@ -138,10 +150,12 @@ export const make = (options: Options): ApplicationAdapter => {
           )
         )
         .pipe(Effect.withTracer(tracer))
+
       return yield* Effect.uninterruptibleMask((restore) =>
         restore(transaction).pipe(
           Effect.catchCause((cause) => {
             const original = bodyExit && Exit.isFailure(bodyExit) ? bodyExit.cause.reasons : []
+
             // Effect 4.1 can promote a body Fail to Die when a finalizer dies.
             const isBodyReason = (reason: Cause.Reason<E>, current: Cause.Reason<E | SqlError> | undefined) =>
               reason === current ||
@@ -149,15 +163,18 @@ export const make = (options: Options): ApplicationAdapter => {
                 Cause.isFailReason(reason) &&
                 Cause.isDieReason(current) &&
                 reason.error === current.defect)
+
             const hasBodyPrefix = original.every((reason, index) =>
               isBodyReason(reason, cause.reasons[index])
             )
+
             // Combining with a finalizer can also deduplicate original reasons.
             const lifecycle = hasBodyPrefix
               ? cause.reasons.slice(original.length)
               : cause.reasons.filter(
                   (reason) => !original.some((bodyReason) => isBodyReason(bodyReason, reason))
                 )
+
             return Effect.failCause(
               Cause.fromReasons<E | PostgreSqlFailure>([
                 ...original,
@@ -167,15 +184,18 @@ export const make = (options: Options): ApplicationAdapter => {
                     : Cause.isDieReason(reason)
                       ? reason.defect
                       : undefined
+
                   if (!isSqlError(error)) {
                     return reason as Cause.Reason<E>
                   }
+
                   const rolledBack =
                     index === 0 &&
                     bodyExit !== undefined &&
                     Exit.isSuccess(bodyExit) &&
                     Cause.isFailReason(reason) &&
                     acknowledgedCommitRollback(driver, error)
+
                   return Cause.makeFailReason(
                     new PostgreSqlFailure({
                       commitKnowledge: rolledBack ? "NotCommitted" : "Unknown"
@@ -188,19 +208,25 @@ export const make = (options: Options): ApplicationAdapter => {
         )
       )
     })
+
   const ambient: Effect.Effect<TransactionQuery, PostgreSqlError> = Effect.gen(function* () {
     const active = yield* Effect.serviceOption(client.transactionService)
+
     if (Option.isNone(active)) {
       return yield* new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
     }
+
     const connection = active.value[0]
+
     return {
       query: (text, values = []) =>
         Effect.gen(function* () {
           const current = yield* Effect.serviceOption(client.transactionService)
+
           if (Option.isNone(current) || current.value[0] !== connection) {
             return yield* new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
           }
+
           return yield* connection.execute(text, values, undefined).pipe(
             Effect.map((rows) =>
               rows.map((row) =>
@@ -236,12 +262,15 @@ export const make = (options: Options): ApplicationAdapter => {
         })
     } satisfies TransactionQuery
   })
+
   const withTransaction: ApplicationAdapter["withTransaction"] = (body) =>
     Effect.gen(function* () {
       const active = yield* Effect.serviceOption(client.transactionService)
       const run = Effect.flatMap(ambient, (query) => Effect.suspend(() => body(query)))
+
       return yield* Option.isSome(active) ? run : ownedNative(run)
     })
+
   return {
     ambient,
     // Explicit handles are not used to infer binding on this adapter.
@@ -250,9 +279,11 @@ export const make = (options: Options): ApplicationAdapter => {
     ownedTransaction: (body) =>
       Effect.gen(function* () {
         const active = yield* Effect.serviceOption(client.transactionService)
+
         if (Option.isSome(active)) {
           return yield* new PostgreSqlInvalidHandle({ reason: "active-transaction" })
         }
+
         return yield* ownedNative(
           Effect.flatMap(ambient, (query) =>
             Effect.suspend(() => body(query)).pipe(
@@ -266,6 +297,7 @@ export const make = (options: Options): ApplicationAdapter => {
       })
   }
 }
+
 /** Supply the application-owned native client explicitly; starts no work.
  * @category layers
  */

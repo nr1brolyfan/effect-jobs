@@ -112,6 +112,7 @@ const outcomeStart: TraceFrame = {
     ["Not called", "—"]
   ]
 }
+
 const outcomeClaim: TraceFrame = {
   label: "Claim committed",
   detail: "The job is Active. The worker hasn't finalized anything yet.",
@@ -122,6 +123,7 @@ const outcomeClaim: TraceFrame = {
   ],
   packet: { from: 0, to: 1, label: "Claim J19" }
 }
+
 const outcomes: Trace = {
   title: "Job outcome simulation",
   nodes: [
@@ -244,6 +246,7 @@ const rolloutStart: TraceFrame = {
   detail: "Two v1 jobs still need execution. One of them is currently waiting for its retry time.",
   nodes: [["v1"], ["v1", "v1: 2 · v2: 0"], ["v1"]]
 }
+
 const migrations: Trace = {
   title: "Payload rollout simulation",
   nodes: [
@@ -331,6 +334,7 @@ const protectionStart: TraceFrame = {
     ["K1", "—"]
   ]
 }
+
 const protectionSeal: TraceFrame = {
   label: "The app codec seals the note",
   detail:
@@ -342,6 +346,7 @@ const protectionSeal: TraceFrame = {
   ],
   packet: { from: 0, to: 1, label: "K1 envelope" }
 }
+
 const encryption: Trace = {
   title: "Payload protection simulation",
   nodes: [

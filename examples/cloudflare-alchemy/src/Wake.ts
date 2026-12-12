@@ -23,10 +23,13 @@ export const nextDelay = (result: DrainResult, hint: Observation) => {
   if (result._tag === "Backoff") {
     return repairMillis
   }
+
   if (result._tag === "MoreWork") {
     return 1000
   }
+
   const deadlines = [hint.nextAvailableAt, hint.nextRecoveryAt].filter((time) => time !== null)
+
   return Math.min(
     hint.saturated ? saturatedRecheckMillis : repairMillis,
     ...deadlines.map((time) => Math.max(1000, time - hint.observedAt))
@@ -38,14 +41,17 @@ export const makeWake = <E, R>(run: Effect.Effect<{ result: DrainResult; hint: O
   Effect.gen(function* () {
     const state = yield* DurableObjectState
     const scheduling = yield* Semaphore.make(1)
+
     // Serialize sibling fibers too: the native transaction is owned by one fiber.
     const atomic = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       scheduling.withPermit(state.storage.transaction(effect))
+
     const ensureEarlier = (delay: number, absentOnly = false) =>
       atomic(
         Effect.gen(function* () {
           const status = yield* callback.getStatus("billing")
           const at = (yield* Clock.currentTimeMillis) + delay
+
           // retryAt can be later than scheduledAt, especially for parked callbacks.
           if (
             status === undefined ||
@@ -64,11 +70,13 @@ export const makeWake = <E, R>(run: Effect.Effect<{ result: DrainResult; hint: O
               })
         )
       )
+
     const callback: Alchemy.Callback<null> = yield* Alchemy.makeCallback(
       "billing-drain",
       (_payload: null) =>
         Effect.suspend(() => {
           let phase: "prearm" | "invocation" | "reschedule" = "prearm"
+
           return Effect.gen(function* () {
             yield* Schema.decodeUnknownEffect(Schema.Null)(_payload)
             // Durable prearm BEFORE any SQL/external execution. Replacement survives old-version ack.
@@ -82,17 +90,21 @@ export const makeWake = <E, R>(run: Effect.Effect<{ result: DrainResult; hint: O
               if (Exit.isSuccess(exit)) {
                 return Effect.void
               }
+
               const [reason] = exit.cause.reasons
+
               const deadline =
                 exit.cause.reasons.length === 1 &&
                 reason !== undefined &&
                 Cause.isFailReason(reason) &&
                 reason.error instanceof BillingCallbackDeadline
+
               const outcome = deadline
                 ? "timeout"
                 : Cause.hasInterruptsOnly(exit.cause)
                   ? "interrupted"
                   : "failed"
+
               return Effect.logWarning("billing callback ended without completion").pipe(
                 Effect.annotateLogs({ phase, outcome }),
                 Effect.provideService(References.CurrentLogAnnotations, {})
@@ -102,6 +114,7 @@ export const makeWake = <E, R>(run: Effect.Effect<{ result: DrainResult; hint: O
         }),
       { retry: { delay: "1 second", maxAttempts: 8, parkedDelay: "1 hour" } }
     )
+
     return {
       // Before accepting production; after commit this is only a latency nudge.
       // Preserve earlier pending work instead of postponing it on every request.

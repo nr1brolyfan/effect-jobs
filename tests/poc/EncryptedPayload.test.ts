@@ -21,16 +21,20 @@ import { containsUnavailable, encrypted, native, ProtectionFailure } from "./Enc
 import type { EncryptionCodec } from "./EncryptedPayload.js"
 
 type EnvelopeValue = typeof Envelope.Type
+
 const Envelope = Schema.Struct({
   keyId: Schema.String,
   ciphertext: Schema.String,
   fingerprint: Schema.String
 })
+
 type DocumentEncoded = typeof Document.Encoded
+
 const Document = Schema.Struct({
   recipient: Schema.NonEmptyString,
   amount: Schema.FiniteFromString.pipe(Schema.check(Schema.isGreaterThan(0)))
 })
+
 interface Keys {
   readonly seal: (value: DocumentEncoded) => Effect.Effect<EnvelopeValue, ProtectionFailure>
   readonly open: (envelope: EnvelopeValue) => Effect.Effect<DocumentEncoded, ProtectionFailure>
@@ -46,16 +50,19 @@ const keyFixture = (namespace: string) => {
   let unavailable = false
   let seals = 0
   let opens = 0
+
   const service: Keys = {
     seal: (value) =>
       Effect.suspend(() => {
         if (unavailable) {
           return Effect.fail(new ProtectionFailure({ reason: "key-unavailable" }))
         }
+
         assert.equal(typeof value.amount, "string")
         const ciphertext = randomUUID()
         seals++
         values.set(ciphertext, { keyId: activeKeyId, value })
+
         return Effect.succeed({
           keyId: activeKeyId,
           ciphertext,
@@ -67,16 +74,21 @@ const keyFixture = (namespace: string) => {
     open: (envelope) =>
       Effect.suspend(() => {
         opens++
+
         if (unavailable) {
           return Effect.fail(new ProtectionFailure({ reason: "key-unavailable" }))
         }
+
         const stored = values.get(envelope.ciphertext)
+
         if (stored === undefined || stored.keyId !== envelope.keyId) {
           return Effect.fail(new ProtectionFailure({ reason: "invalid-envelope" }))
         }
+
         return Effect.succeed(stored.value)
       })
   }
+
   return {
     service,
     rotate: () => {
@@ -94,41 +106,50 @@ const keyFixture = (namespace: string) => {
     counts: () => ({ seals, opens })
   }
 }
+
 const ReceiptCodec: EncryptionCodec<DocumentEncoded, typeof Envelope, ReceiptKeys, ReceiptKeys> = {
   envelope: Envelope,
   seal: (value) => Effect.flatMap(ReceiptKeys, (keys) => keys.seal(value)),
   open: (value) => Effect.flatMap(ReceiptKeys, (keys) => keys.open(value))
 }
+
 const PersonalCodec: EncryptionCodec<DocumentEncoded, typeof Envelope, PersonalKeys, PersonalKeys> = {
   envelope: Envelope,
   seal: (value) => Effect.flatMap(PersonalKeys, (keys) => keys.seal(value)),
   open: (value) => Effect.flatMap(PersonalKeys, (keys) => keys.open(value))
 }
+
 export const PrivateDocument = encrypted({ schema: Document, codec: ReceiptCodec })
 export const Payload = Schema.Struct({
   invoiceId: Schema.String,
   document: PrivateDocument
 })
+
 const input = {
   invoiceId: "synthetic-invoice",
   document: { recipient: "synthetic-recipient", amount: 12.5 }
 }
+
 const strict = { onExcessProperty: "error" } as const
 
 it("native schema composes encoded-domain seal/open with validation and lazy services", async () => {
   const keys = keyFixture("receipt")
+
   const program = Effect.gen(function* () {
     assert.deepEqual(keys.counts(), { seals: 0, opens: 0 })
     const encoded = yield* Schema.encodeEffect(Payload, strict)(input)
     assert.equal(encoded.invoiceId, input.invoiceId)
     assert.equal(Object.hasOwn(encoded.document, "recipient"), false)
     assert.deepEqual(yield* Schema.decodeEffect(Payload, strict)(encoded), input)
+
     const invalid = yield* Schema.encodeEffect(
       Payload,
       strict
     )({ ...input, document: { recipient: "", amount: 12.5 } }).pipe(Effect.result)
+
     assert.equal(invalid._tag, "Failure")
     assert.equal(keys.counts().seals, 1)
+
     for (const document of [
       { ...encoded.document, keyId: "wrong-key" },
       { ...encoded.document, ciphertext: "tampered" },
@@ -138,12 +159,15 @@ it("native schema composes encoded-domain seal/open with validation and lazy ser
         Payload,
         strict
       )({ ...encoded, document }).pipe(Effect.result)
+
       assert.equal(result._tag, "Failure")
     }
+
     keys.invalidDomain(encoded.document)
     const invalidOpened = yield* Schema.decodeEffect(Payload, strict)(encoded).pipe(Effect.result)
     assert.equal(invalidOpened._tag, "Failure")
   })
+
   await Effect.runPromise(program.pipe(Effect.provide(Layer.succeed(ReceiptKeys, keys.service))))
 })
 
@@ -151,6 +175,7 @@ it("native structs, optional fields, arrays and discriminated unions retain inde
   const first = keyFixture("receipt")
   const second = keyFixture("personal")
   const personal = encrypted({ schema: Document, codec: PersonalCodec })
+
   const schemas = [
     Schema.Struct({ document: PrivateDocument, personal }),
     Schema.Struct({
@@ -163,12 +188,14 @@ it("native structs, optional fields, arrays and discriminated unions retain inde
       Schema.Struct({ kind: Schema.Literal("public"), note: Schema.String })
     ])
   ] as const
+
   const values = [
     { document: input.document, personal: { recipient: "synthetic-other", amount: 1 } },
     { nested: { document: input.document } },
     [input.document, input.document],
     { kind: "private", document: input.document }
   ] as const
+
   // Dynamic matrix runs as unknown; the concrete schema/service types are qualified separately.
   const program = Effect.gen(function* () {
     for (let index = 0; index < schemas.length; index++) {
@@ -176,6 +203,7 @@ it("native structs, optional fields, arrays and discriminated unions retain inde
       const encoded = yield* Schema.encodeUnknownEffect(schema, strict)(values[index])
       assert.deepEqual(yield* Schema.decodeUnknownEffect(schema, strict)(encoded), values[index])
       const projection = yield* project(SchemaAST.toEncoded(schema.ast), encoded)
+
       assert.equal(
         Result.getOrThrow(canonicalText(projection, 65_536, "projection-too-large")).includes(
           "synthetic-recipient"
@@ -183,17 +211,21 @@ it("native structs, optional fields, arrays and discriminated unions retain inde
         false
       )
     }
+
     const publicValue = { kind: "public", note: "synthetic-public" } as const
     const publicWire = yield* Schema.encodeEffect(schemas[3], strict)(publicValue)
     assert.deepEqual(yield* Schema.decodeEffect(schemas[3], strict)(publicWire), publicValue)
     const dual = yield* Schema.encodeEffect(schemas[0], strict)(values[0])
+
     const swapped = yield* Schema.decodeEffect(
       schemas[0],
       strict
     )({ document: dual.personal, personal: dual.document }).pipe(Effect.result)
+
     assert.equal(swapped._tag, "Failure")
     assert.equal(second.counts().seals, 2)
   })
+
   await Effect.runPromise(
     program.pipe(
       Effect.provide(
@@ -201,6 +233,7 @@ it("native structs, optional fields, arrays and discriminated unions retain inde
       )
     )
   )
+
   assert.throws(
     () =>
       encrypted({
@@ -217,6 +250,7 @@ it("native structs, optional fields, arrays and discriminated unions retain inde
 
 it("encoded protected projection remains stable across random ciphertext and key rotation, changes with content", async () => {
   const keys = keyFixture("receipt")
+
   await Effect.runPromise(
     Effect.gen(function* () {
       const first = yield* Schema.encodeEffect(Payload, strict)(input)
@@ -225,19 +259,24 @@ it("encoded protected projection remains stable across random ciphertext and key
       assert.notEqual(first.document.ciphertext, second.document.ciphertext)
       assert.notEqual(first.document.keyId, second.document.keyId)
       const ast = SchemaAST.toEncoded(Payload.ast)
+
       const projection = (wire: typeof Payload.Encoded) =>
         project(ast, wire).pipe(
           Effect.map((value) => Result.getOrThrow(canonicalText(value, 65_536, "projection-too-large")))
         )
+
       assert.equal(yield* projection(first), yield* projection(second))
       assert.deepEqual(yield* Schema.decodeEffect(Payload, strict)(first), input)
+
       const changed = yield* Schema.encodeEffect(
         Payload,
         strict
       )({ ...input, document: { ...input.document, amount: 13 } })
+
       assert.notEqual(yield* projection(first), yield* projection(changed))
       const current = yield* Codec.encodeJobPayload(Payload, input).pipe(Effect.result)
       assert.equal(current._tag, "Failure")
+
       if (current._tag === "Failure") {
         assert.deepEqual(current.failure, new JobPayloadCodecError({ reason: "invalid-schema" }))
       }
@@ -251,6 +290,7 @@ const UnmarkedPayload = Schema.Struct({
   invoiceId: Schema.String,
   document: native({ schema: Document, codec: ReceiptCodec }, false)
 })
+
 const definition = Effect.runSync(
   Job.make({
     queue: Effect.runSync(Queue.make("poc")),
@@ -260,8 +300,10 @@ const definition = Effect.runSync(
     encodePayload: Codec.encodeJobPayload
   })
 )
+
 const artifact = (wire: unknown): EncodedJobPayload => {
   const json = Result.getOrThrow(canonicalText(wire, 65_536, "payload-too-large"))
+
   return {
     formatVersion: 1,
     payloadBytes: new TextEncoder().encode(json),
@@ -275,35 +317,45 @@ for (const mode of ["valid", "malformed", "tampered", "invalid-domain", "unavail
   it(`current registry/worker control: ${mode}`, async () => {
     const keys = keyFixture("receipt")
     let handlerCalls = 0
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const wire = yield* Schema.encodeEffect(UnmarkedPayload, strict)(input)
+
         if (mode === "unavailable") {
           keys.outage(true)
         }
+
         if (mode === "invalid-domain") {
           keys.invalidDomain(wire.document)
         }
+
         const changed =
           mode === "tampered"
             ? { ...wire, document: { ...wire.document, ciphertext: "tampered" } }
             : mode === "malformed"
               ? { ...wire, document: { keyId: "v1" } }
               : wire
+
         const encoded = artifact(changed)
+
         if (mode === "unavailable") {
           const nativeError = yield* Schema.decodeEffect(UnmarkedPayload, strict)(wire).pipe(Effect.result)
           assert.equal(nativeError._tag, "Failure")
+
           if (nativeError._tag === "Failure") {
             assert.equal(containsUnavailable(nativeError.failure), true)
           }
+
           const collapsed = yield* Codec.decodeJobPayload(UnmarkedPayload, encoded).pipe(Effect.result)
           assert.equal(collapsed._tag, "Failure")
+
           if (collapsed._tag === "Failure") {
             assert.deepEqual(collapsed.failure, new JobPayloadCodecError({ reason: "invalid-schema" }))
             assert.equal(containsUnavailable(collapsed.failure), false)
           }
         }
+
         const prepared: PreparedJob = {
           catalog: definition.catalog,
           producer: {
@@ -314,7 +366,9 @@ for (const mode of ["valid", "malformed", "tampered", "invalid-domain", "unavail
           policy: Policy.defaultPolicy,
           encoded
         }
+
         const test = harness([prepared])
+
         yield* Layer.build(
           definition.handlerLayer(
             (received) =>
@@ -325,32 +379,41 @@ for (const mode of ["valid", "malformed", "tampered", "invalid-domain", "unavail
             Codec.decodeJobPayload
           )
         )
+
         const registry = yield* JobRegistry
+
         const claim = yield* test.store.claim({
           queue: definition.queue.name,
           supportedCatalog: [definition.catalog],
           leaseToken: "00000000-0000-4000-8000-000000000001"
         })
+
         assert.equal(claim._tag, "Claimed")
+
         if (claim._tag !== "Claimed") {
           return
         }
+
         yield* executionFor(test.store, claim.claim, registry.find, [definition.catalog], 100)
         assert.equal(handlerCalls, mode === "valid" ? 1 : 0)
         assert.equal(test.rows[0]!.snapshot.state, mode === "valid" ? "Completed" : "Isolated")
         assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 1)
+
         if (mode !== "valid") {
           assert.equal(test.rows[0]!.snapshot.lastFailureCode, "invalid_claimed_artifact")
         }
+
         if (mode === "unavailable") {
           keys.outage(false)
           yield* TestClock.adjust("2 minutes")
           assert.equal(yield* test.store.recoverExpired(definition.queue.name, 1), 0)
+
           const afterRecovery = yield* test.store.claim({
             queue: definition.queue.name,
             supportedCatalog: [definition.catalog],
             leaseToken: "00000000-0000-4000-8000-000000000002"
           })
+
           assert.equal(afterRecovery._tag, "Empty")
           assert.equal(test.rows[0]!.snapshot.state, "Isolated")
           assert.equal(handlerCalls, 0)
@@ -374,11 +437,13 @@ for (const maxFinalizedAttempts of [1, 3]) {
   it(`proposal control: explicit transient decode Retry with maxFinalizedAttempts=${maxFinalizedAttempts}`, async () => {
     const keys = keyFixture("receipt")
     let handlerCalls = 0
+
     await Effect.runPromise(
       Effect.gen(function* () {
         const wire = yield* Schema.encodeEffect(UnmarkedPayload, strict)(input)
         keys.outage(true)
         const encoded = artifact(wire)
+
         const test = harness([
           {
             catalog: definition.catalog,
@@ -393,7 +458,9 @@ for (const maxFinalizedAttempts of [1, 3]) {
             encoded
           }
         ])
+
         const registry = yield* JobRegistry
+
         // Test-only adapter: bypass standard decoder to retain native error identity.
         // This demonstrates requested policy, not changed production semantics.
         yield* registry.install({
@@ -420,15 +487,19 @@ for (const maxFinalizedAttempts of [1, 3]) {
               Effect.provideService(ReceiptKeys, keys.service)
             )
         })
+
         const claim = yield* test.store.claim({
           queue: definition.queue.name,
           supportedCatalog: [definition.catalog],
           leaseToken: "00000000-0000-4000-8000-000000000001"
         })
+
         assert.equal(claim._tag, "Claimed")
+
         if (claim._tag !== "Claimed") {
           return
         }
+
         yield* executionFor(test.store, claim.claim, registry.find, [definition.catalog], 100)
         assert.equal(test.rows[0]!.snapshot.state, maxFinalizedAttempts === 1 ? "Dead" : "RetryScheduled")
         assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 1)
@@ -437,18 +508,22 @@ for (const maxFinalizedAttempts of [1, 3]) {
         assert.equal(handlerCalls, 0)
         keys.outage(false)
         yield* TestClock.adjust("5 seconds")
+
         const resumed = yield* test.store.claim({
           queue: definition.queue.name,
           supportedCatalog: [definition.catalog],
           leaseToken: "00000000-0000-4000-8000-000000000002"
         })
+
         if (maxFinalizedAttempts === 1) {
           assert.equal(resumed._tag, "Empty")
         } else {
           assert.equal(resumed._tag, "Claimed")
+
           if (resumed._tag === "Claimed") {
             yield* executionFor(test.store, resumed.claim, registry.find, [definition.catalog], 100)
           }
+
           assert.equal(test.rows[0]!.snapshot.state, "Completed")
           assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 2)
           assert.equal(handlerCalls, 1)

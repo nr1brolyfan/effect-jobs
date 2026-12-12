@@ -14,12 +14,14 @@ export const prepare = (config: Event.Config) =>
     Effect.void,
     Effect.gen(function* () {
       yield* Demo.tick(config.schema)
+
       for (const queue of Executor.queues) {
         yield* Runtime.drain(queue, {
           maxJobs: Executor.limits.claimLimit,
           recoveryLimit: Executor.limits.recoveryLimit
         })
       }
+
       return yield* Demo.tick(config.schema)
     }),
     eventDefinitions
@@ -30,10 +32,13 @@ export const tick = (config: Event.Config) =>
     Effect.void,
     Effect.gen(function* () {
       const sql = yield* SqlClient
+
       const [row] = yield* sql.unsafe<{ retained_jobs: unknown }>(
         `SELECT retained_jobs FROM "${config.schema}".sandboxes WHERE demo_owned`
       )
+
       const exit = yield* Effect.exit(Demo.tick(config.schema))
+
       const result = Exit.isSuccess(exit)
         ? exit.value
         : {
@@ -44,6 +49,7 @@ export const tick = (config: Event.Config) =>
                 : { type: reason._tag }
             )
           }
+
       return {
         retainedJobs: String(row!.retained_jobs),
         driverType: typeof row!.retained_jobs,

@@ -140,6 +140,7 @@ export const make = <const Operation extends string>(
 ): Effect.Effect<JobProducer<Operation, {}>, JobDeclarationError> =>
   Effect.gen(function* () {
     yield* Effect.fromResult(declaration({ operation, slots: [] }))
+
     return assemble(operation, Object.freeze({}))
   })
 
@@ -171,6 +172,7 @@ export const withSlot =
       effect,
       Effect.fnUntraced(function* (self) {
         const field = `slots[${Object.keys(self.slots).length}]` as const
+
         if (!Schema.is(SlotName)(slot)) {
           return yield* new JobDeclarationError({
             field,
@@ -178,6 +180,7 @@ export const withSlot =
             expected: `1–128 ASCII characters matching ${nameFormat}`
           })
         }
+
         if (Object.hasOwn(self.slots, slot)) {
           return yield* new JobDeclarationError({
             field,
@@ -185,14 +188,17 @@ export const withSlot =
             expected: "unique declared slot"
           })
         }
+
         if (job === null || typeof job !== "object") {
           return yield* new InvalidProducerBinding({ slot, field: "job" })
         }
+
         const contract = Object.freeze({
           name: job.name,
           version: job.version,
           payload: job.payload
         })
+
         if (
           !Schema.is(JobName)(contract.name) ||
           !Schema.is(JobVersion)(contract.version) ||
@@ -200,6 +206,7 @@ export const withSlot =
         ) {
           return yield* new InvalidProducerBinding({ slot, field: "job" })
         }
+
         // Validate only the newly applied declaration; never freeze caller-owned values.
         if (
           options === null ||
@@ -209,32 +216,43 @@ export const withSlot =
         ) {
           return yield* new InvalidProducerBinding({ slot, field: "queue" })
         }
+
         const declaredDestinations = "queues" in options ? options.queues : [options.queue]
+
         if (!Array.isArray(declaredDestinations) || declaredDestinations.length === 0) {
           return yield* new InvalidProducerBinding({ slot, field: "queue" })
         }
+
         const configuredDestinations = Array.from(declaredDestinations)
+
         if (configuredDestinations.some((queue) => typeof queue !== "object" || queue === null)) {
           return yield* new InvalidProducerBinding({ slot, field: "queue" })
         }
+
         const destinations = configuredDestinations.map((queue) => Object.freeze({ ...queue }))
+
         if (
           destinations.some((queue) => !Schema.is(QueueName)(queue.name)) ||
           new Set(destinations.map((queue) => queue.name)).size !== destinations.length
         ) {
           return yield* new InvalidProducerBinding({ slot, field: "queue" })
         }
+
         const route =
           "queues" in options ? { queues: Object.freeze(destinations) } : { queue: destinations[0]! }
+
         const { policy: configured = defaultPolicy } = options
         const policy = snapshotPolicy(configured)
+
         if (!Schema.is(JobPolicy)(policy)) {
           return yield* new InvalidProducerBinding({ slot, field: "policy" })
         }
+
         // Declaration-time traversal is pure and requires no Schema encoding services.
         yield* prepareProjection(contract.payload).pipe(
           Effect.mapError(() => new InvalidProducerBinding({ slot, field: "payload" }))
         )
+
         return assemble(
           self.operation,
           Object.freeze({
@@ -254,6 +272,7 @@ const assemble = <Operation extends string, D extends Bindings>(
   slots: D
 ): JobProducer<Operation, D> => {
   const prepare = prepareFor(operation, slots)
+
   return Object.freeze({
     ...Pipeable.Prototype,
     operation,
@@ -262,6 +281,7 @@ const assemble = <Operation extends string, D extends Bindings>(
       input: Input<D, K> & { readonly slot: K }
     ) {
       const enqueueService = yield* JobEnqueue
+
       return yield* enqueueService.enqueue(prepare(input)).pipe(observe("enqueue", "provisional"))
     }),
     enqueueStandalone: Effect.fnUntraced(function* <const K extends keyof D & string>(
@@ -269,6 +289,7 @@ const assemble = <Operation extends string, D extends Bindings>(
     ) {
       const enqueueService = yield* JobEnqueue
       const standalone = enqueueService.enqueueStandalone(prepare(input))
+
       return yield* Object.hasOwn(enqueueService, NonDurableEnqueue)
         ? standalone
         : standalone.pipe(observe("enqueue-standalone", "committed"))

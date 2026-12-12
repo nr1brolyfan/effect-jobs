@@ -11,6 +11,7 @@ const root = resolve(import.meta.dirname, "../../../..")
 const evidence = resolve(root, process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration")
 const { migrations } = await import(`${evidence}/Migrations.mjs`)
 const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
+
 const pool = new Pool({
   host: "127.0.0.1",
   port: cfg.port,
@@ -20,7 +21,9 @@ const pool = new Pool({
   connectionTimeoutMillis: 2000,
   statement_timeout: 5000
 })
+
 const schema = cfg.schema
+
 const report = {
   at: new Date().toISOString(),
   checks: [],
@@ -28,34 +31,45 @@ const report = {
   hosted: "NotTested",
   runtime: process.version
 }
+
 const sql = async (text, values = []) => (await pool.query(text, values)).rows
 const check = (name) => report.checks.push({ name, at: new Date().toISOString() })
+
 const until = async (test, label, budget = 15000) => {
   const deadline = Date.now() + budget
+
   for (;;) {
     if (await test()) {
       return
     }
+
     if (Date.now() >= deadline) {
       throw new Error(label)
     }
+
     await new Promise((done) => setTimeout(done, 250))
   }
 }
+
 let mf, browser, local
+
 try {
   assert.match((await sql("SHOW server_version"))[0].server_version, /^16\.15/)
   await sql("CREATE EXTENSION pg_stat_statements")
   await sql(`CREATE SCHEMA "${schema}"`)
+
   for (const migration of migrations(schema)) {
     await sql(migration.sql)
   }
+
   cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
   const quotaSchema = `${schema}_quota`
   await sql(`CREATE SCHEMA "${quotaSchema}"`)
+
   for (const migration of migrations(quotaSchema)) {
     await sql(migration.sql)
   }
+
   const { qualify } = await import(`${evidence}/QuotaProbe.mjs`)
   report.observations.nonlocalQuota = await Effect.runPromise(qualify({ ...cfg, schema: quotaSchema }))
   check("production nonlocal cap100 refusal / exact persistence / unknown receipt no replay")
@@ -63,6 +77,7 @@ try {
   mf = local.mf
   const cookieNames = Cookies.names(local.origin, true)
   const dispatch = (path, options = {}) => mf.dispatchFetch(local.origin + path, options)
+
   const post = (path, cookie, token, body) =>
     dispatch(path, {
       method: "POST",
@@ -73,10 +88,12 @@ try {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
     })
+
   const issue = async () => {
     const response = await post("/api/sandbox/issue")
     assert.equal(response.status, 200)
     const cookies = response.headers.getSetCookie()
+
     assert(
       cookies.some(
         (value) =>
@@ -86,13 +103,17 @@ try {
           value.includes("SameSite=Strict")
       )
     )
+
     const cookie = cookies.map((value) => value.split(";")[0]).join("; ")
+
     const token = cookies
       .find((value) => value.startsWith(cookieNames.csrf + "="))
       .split(";")[0]
       .split("=")[1]
+
     return { sandbox: await response.json(), cookie, token }
   }
+
   assert.equal(
     (
       await dispatch("/api/sandbox/issue", {
@@ -102,8 +123,10 @@ try {
     ).status,
     400
   )
+
   const a = await issue(),
     b = await issue()
+
   const run = async (who, id, scenario = "success", count = 6) => {
     const response = await post("/api/scenarios", who.cookie, who.token, {
       sandbox: who.sandbox.ref,
@@ -111,48 +134,61 @@ try {
       scenario,
       count
     })
+
     const result = await response.json()
     assert.equal(response.status, 200)
     assert.equal(result._tag, "Committed")
+
     return result
   }
+
   const describe = (who) => post("/api/sandbox", who.cookie, who.token)
+
   const query = (who, extra = "") =>
     `/api/jobs?sandboxId=${who.sandbox.ref.sandboxId}&generation=${who.sandbox.ref.generation}&limit=5${extra}`
+
   assert.equal((await post("/api/scenarios", a.cookie, "wrong", {})).status, 400)
   assert.equal((await dispatch(query(a), { headers: { Cookie: b.cookie } })).status, 404)
   // Issuance now admits one six-job traffic batch. Freeze its next admission
   // while measuring the explicit command, then retain the exact +6/+1/+1 oracle.
   const originalNextGeneration = await sql(`SELECT sandbox_id,next_generation_at FROM "${schema}".sandboxes`)
   await sql(`UPDATE "${schema}".sandboxes SET next_generation_at=expires_at`)
+
   const beforeCommand = (
     await sql(
       `SELECT (SELECT count(*) FROM "${schema}".associations WHERE sandbox_id=$1) AS jobs,(SELECT count(*) FROM "${schema}".command_receipts WHERE sandbox_id=$1) AS receipts,(SELECT count(*) FROM "${schema}".command_admission WHERE sandbox_id=$1) AS admissions`,
       [a.sandbox.ref.sandboxId]
     )
   )[0]
+
   assert.deepEqual(Object.values(beforeCommand).map(Number), [6, 1, 1])
   const initial = await run(a, "http-atomic")
   const replay = await run(a, "http-atomic")
   assert.deepEqual(replay.jobIds, initial.jobIds)
+
   const receipt = await post("/api/scenarios/receipt", a.cookie, a.token, {
     sandbox: a.sandbox.ref,
     requestId: "http-atomic"
   })
+
   assert.deepEqual((await receipt.json()).jobIds, initial.jobIds)
+
   const counts = (
     await sql(
       `SELECT (SELECT count(*) FROM "${schema}".associations WHERE sandbox_id=$1) AS jobs,(SELECT count(*) FROM "${schema}".command_receipts WHERE sandbox_id=$1) AS receipts,(SELECT count(*) FROM "${schema}".command_admission WHERE sandbox_id=$1) AS admissions`,
       [a.sandbox.ref.sandboxId]
     )
   )[0]
+
   assert.deepEqual(
     Object.values(counts).map((value, index) => Number(value) - Number(Object.values(beforeCommand)[index])),
     [6, 1, 1]
   )
+
   check("actual HTTP guarded command / atomic jobs associations receipt / exact replay")
   const view = await describe(a)
   assert.equal(view.status, 200)
+
   await until(
     async () =>
       (
@@ -162,78 +198,97 @@ try {
       )[0].n === 6,
     "four queues did not complete six real handlers"
   )
+
   check("four registered native DOs / automatic local alarms / six real handlers")
   const first = await (await dispatch(query(a), { headers: { Cookie: a.cookie } })).json()
   assert.equal(first.items.length, 5)
   assert(first.nextCursor)
   assert(!/ciphertext|fingerprint|payload|leaseToken|synthetic private export/.test(JSON.stringify(first)))
+
   const second = await (
     await dispatch(query(a, `&cursor=${first.nextCursor}`), {
       headers: { Cookie: a.cookie }
     })
   ).json()
+
   assert.equal(second.items.length, 5)
   assert(second.nextCursor)
+
   const third = await (
     await dispatch(query(a, `&cursor=${second.nextCursor}`), {
       headers: { Cookie: a.cookie }
     })
   ).json()
+
   assert.equal(third.items.length, 2)
   assert.equal(third.nextCursor, null)
   const pages = [...first.items, ...second.items, ...third.items]
   assert.equal(new Set(pages.map((job) => job.jobId)).size, 12)
   assert(initial.jobIds.every((id) => pages.some((job) => job.jobId === id)))
   assert(!first.items.some((job) => second.items.some((other) => other.jobId === job.jobId)))
+
   const privateJob = (
     await sql(
       `SELECT id FROM "${schema}".jobs WHERE kind='playground.synthetic-document-export' AND id=ANY($1)`,
       [initial.jobIds]
     )
   )[0]
+
   const detail = await (
     await dispatch(
       `/api/jobs/detail?sandboxId=${a.sandbox.ref.sandboxId}&generation=1&jobId=${privateJob.id}`,
       { headers: { Cookie: a.cookie } }
     )
   ).json()
+
   assert.equal(detail.job.jobId, privateJob.id)
   assert(!/ciphertext|fingerprint|payload|leaseToken/.test(JSON.stringify(detail.job)))
   assert(!/synthetic private export v1|leaseToken/.test(JSON.stringify(detail)))
   assert.equal(detail.payload._tag, "Available")
   assert.equal(detail.payload.encryption, "SyntheticDocumentV1")
+
   const [storedPayload] = await sql(`SELECT payload FROM "${schema}".job_payloads WHERE job_id=$1`, [
     privateJob.id
   ])
+
   assert.deepEqual(detail.payload.encoded, JSON.parse(Buffer.from(storedPayload.payload).toString("utf8")))
   check("real SELECT-only projection / keyset pages / private detail / no decrypt on list")
+
   browser = await chromium.launch({
     headless: true,
     args: ["--ignore-certificate-errors"]
   })
+
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
   const page = await context.newPage()
+
   let reads = 0,
     describes = 0,
     ws = 0,
     readyFrames = 0,
     changedFrames = 0
+
   page.on("request", (req) => {
     if (req.url().includes("/api/jobs?")) {
       reads++
     }
+
     if (req.url().endsWith("/api/sandbox")) {
       describes++
     }
   })
+
   page.on("websocket", (socket) => {
     ws++
+
     socket.on("framereceived", ({ payload }) => {
       try {
         const signal = JSON.parse(String(payload))
+
         if (signal.kind === "ready") {
           readyFrames++
         }
+
         if (signal.reason === "jobs-changed") {
           changedFrames++
         }
@@ -242,6 +297,7 @@ try {
       }
     })
   })
+
   await page.goto(local.origin + "/jobs")
   await page.getByRole("heading", { name: "Background Jobs", exact: true }).waitFor()
   await until(() => Promise.resolve(readyFrames > 0), "browser received no live ready frame", 10000)
@@ -250,6 +306,7 @@ try {
   await page.getByRole("button", { name: "Run scenario", exact: true }).click()
   await page.getByText(/Enqueue acknowledged for/).waitFor()
   await page.locator(".job-list .job-id").first().waitFor()
+
   await until(
     async () =>
       (await page.locator(".job-list .status-cell").allTextContents()).some((text) =>
@@ -258,18 +315,23 @@ try {
     "browser did not reconcile persisted completion",
     15000
   )
+
   await page.locator(".job-list .job-id").first().click()
+
   await page
     .getByRole("dialog", { name: "Quick job details", exact: true })
     .locator("summary")
     .filter({ hasText: "Identity & execution policy" })
     .click()
+
   await page.getByText("Retry delay", { exact: true }).waitFor()
   await page.getByRole("button", { name: "Close job details", exact: true }).click()
+
   assert.equal(
     await page.evaluate((name) => document.cookie.includes(name + "="), cookieNames.credential),
     false
   )
+
   page.once("dialog", (dialog) => dialog.accept())
   await page.getByRole("button", { name: "Reset my sandbox" }).click()
   await page.locator(".sandbox-scope").filter({ hasText: "generation 2" }).waitFor({ timeout: 10000 })
@@ -277,16 +339,19 @@ try {
   await context.setOffline(true)
   await page.waitForTimeout(500)
   await context.setOffline(false)
+
   await until(
     () => Promise.resolve(reads > readsBeforeDisconnect),
     "browser did not reconcile after reconnect",
     10000
   )
+
   await until(() => Promise.resolve(ws >= 2), "reset did not reconnect live scope", 10000)
   const secondPage = await context.newPage()
   await secondPage.goto(local.origin + "/jobs")
   await secondPage.getByRole("heading", { name: "Background Jobs", exact: true }).waitFor()
   await secondPage.close()
+
   report.observations.browser = {
     reads,
     describes,
@@ -297,6 +362,7 @@ try {
     chromium: browser.version(),
     reconnectRead: reads > readsBeforeDisconnect
   }
+
   assert(ws > 0)
   await until(() => Promise.resolve(readyFrames >= 2), "new scope did not deliver live ready", 10000)
   await until(() => Promise.resolve(changedFrames > 0), "no post-commit live invalidation received", 10000)
@@ -305,13 +371,16 @@ try {
   await context.close()
   // Keep authorized viewers alive during retry and unknown recovery; heartbeat kicks every queue.
   let heartbeatError
+
   const heartbeat = setInterval(() => {
     void Promise.all([describe(a), describe(b)]).catch((error) => {
       heartbeatError = error.constructor.name
     })
   }, 5000)
+
   try {
     const retry = await run(a, "http-retry", "retry-then-success")
+
     await until(
       async () =>
         (
@@ -323,7 +392,9 @@ try {
       "retry did not persist then complete",
       140000
     )
+
     const dead = await run(b, "http-dead", "terminal-failure")
+
     await until(
       async () =>
         (
@@ -333,7 +404,9 @@ try {
         )[0].n === 6,
       "terminal scenario not persisted"
     )
+
     const unknown = await run(b, "http-unknown", "unknown-outcome")
+
     await until(
       async () =>
         (
@@ -343,6 +416,7 @@ try {
         )[0].n === 6,
       "unknown not Active"
     )
+
     await until(
       async () =>
         (
@@ -354,6 +428,7 @@ try {
       "unknown recovery did not complete",
       110000
     )
+
     assert.equal(
       (
         await sql(`SELECT max(invocations) AS n FROM "${schema}".provider_ledger WHERE job_id=ANY($1)`, [
@@ -362,24 +437,30 @@ try {
       )[0].n,
       2
     )
+
     assert.equal(heartbeatError, undefined)
     check("integrated persisted retry/dead/unknown/lease recovery / idempotent provider ledger")
   } finally {
     clearInterval(heartbeat)
   }
+
   for (const row of originalNextGeneration) {
     await sql(`UPDATE "${schema}".sandboxes SET next_generation_at=$2 WHERE sandbox_id=$1`, [
       row.sandbox_id,
       row.next_generation_at
     ])
   }
+
   const old = a.sandbox.ref
+
   const reset = await post("/api/sandbox/reset", a.cookie, a.token, {
     sandbox: old,
     requestId: "reset-http"
   })
+
   assert.equal(reset.status, 200)
   a.sandbox.ref = (await reset.json()).current
+
   assert.equal(
     (
       await post("/api/scenarios", a.cookie, a.token, {
@@ -391,11 +472,14 @@ try {
     ).status,
     409
   )
+
   const resetReceipt = await post("/api/sandbox/reset/receipt", a.cookie, a.token, {
     sandbox: old,
     requestId: "reset-http"
   })
+
   assert.equal(resetReceipt.status, 200)
+
   assert(
     (
       await sql(
@@ -404,35 +488,44 @@ try {
       )
     )[0].n >= 12
   )
+
   check("reset fences old generation / retains jobs and quota / old exact receipt")
   const { delayed } = await import(`${evidence}/Admit.mjs`)
+
   const credential = a.cookie
     .split("; ")
     .find((part) => part.startsWith(cookieNames.credential + "="))
     .split("=")[1]
+
   const delayedId = await Effect.runPromise(delayed(cfg, credential, "delayed-native"))
   assert.equal((await sql(`SELECT state FROM "${schema}".jobs WHERE id=$1`, [delayedId]))[0].state, "Pending")
   await sql(`UPDATE "${schema}".sandboxes SET viewer_until=1 WHERE sandbox_id=$1`, [a.sandbox.ref.sandboxId])
   await describe(b)
+
   await until(
     async () =>
       (await sql(`SELECT state FROM "${schema}".jobs WHERE id=$1`, [delayedId]))[0].state === "Completed",
     "admitted unattended delayed work did not complete",
     8000
   )
+
   check(
     "public native enqueue fixture / delayed scheduling / another sandbox viewer permits admitted unattended work"
   )
+
   // Larger bounded retained backlog; no lifecycle SQL mutation or deletions.
   await sql(`UPDATE "${schema}".sandboxes SET next_generation_at=expires_at`)
+
   const beforeCost = (
     await sql(
       "SELECT sum(calls)::bigint AS calls, sum(total_exec_time)::float8 AS millis FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())"
     )
   )[0]
+
   const beforeQueues = await (await dispatch("/_integration/queues")).json()
   const larger = []
   let mutationPage
+
   for (let batch = 0; batch < 12; batch++) {
     const retained = Number(
       (
@@ -441,11 +534,14 @@ try {
         ])
       )[0].retained_jobs
     )
+
     if (retained === 100) {
       break
     }
+
     const result = await run(a, `backlog-${batch}`, "success", Math.min(10, 100 - retained))
     larger.push(...result.jobIds)
+
     if (batch === 0) {
       mutationPage = await (await dispatch(query(a), { headers: { Cookie: a.cookie } })).json()
     } else if (batch === 1 && mutationPage.nextCursor) {
@@ -454,12 +550,15 @@ try {
           headers: { Cookie: a.cookie }
         })
       ).json()
+
       assert(!mutationPage.items.some((job) => afterMutation.items.some((next) => job.jobId === next.jobId)))
       assert(afterMutation.items.every((job) => job.jobId > mutationPage.items.at(-1).jobId))
       check("real keyset pagination retained across concurrent admission and lifecycle mutation")
     }
   }
+
   assert(larger.length >= 50)
+
   await until(
     async () =>
       (
@@ -470,6 +569,7 @@ try {
     "bounded backlog not completed",
     25000
   )
+
   const boundarySnapshot = async () =>
     (
       await sql(
@@ -481,15 +581,18 @@ try {
         [a.sandbox.ref.sandboxId]
       )
     )[0]
+
   const beforeBoundary = await boundarySnapshot()
   assert.equal(beforeBoundary.retained, 100)
   assert.equal(beforeBoundary.jobs, 100)
+
   const aboveBoundaryCommand = {
     sandbox: a.sandbox.ref,
     requestId: "local-private-above100",
     scenario: "success",
     count: 1
   }
+
   const admitted = await post("/api/scenarios", a.cookie, a.token, aboveBoundaryCommand)
   assert.equal(admitted.status, 200)
   const aboveBoundary = await admitted.json()
@@ -499,22 +602,26 @@ try {
   assert.equal(aboveBoundary.jobIds.length, 1)
   assert(!larger.includes(aboveBoundary.jobIds[0]))
   const afterBoundary = await boundarySnapshot()
+
   assert.deepEqual(afterBoundary, {
     retained: 101,
     jobs: 101,
     receipts: beforeBoundary.receipts + 1,
     admissions: beforeBoundary.admissions + 1
   })
+
   const exactReceipt = await post("/api/scenarios/receipt", a.cookie, a.token, {
     sandbox: a.sandbox.ref,
     requestId: aboveBoundaryCommand.requestId
   })
+
   assert.equal(exactReceipt.status, 200)
   assert.deepEqual(await exactReceipt.json(), aboveBoundary)
   const replayBoundary = await post("/api/scenarios", a.cookie, a.token, aboveBoundaryCommand)
   assert.equal(replayBoundary.status, 200)
   assert.deepEqual(await replayBoundary.json(), aboveBoundary)
   assert.deepEqual(await boundarySnapshot(), afterBoundary)
+
   const [storedBoundary] = await sql(
     `SELECT r.receipt,j.id,p.job_id FROM "${schema}".command_receipts r
       JOIN "${schema}".associations a USING(sandbox_id,generation)
@@ -523,22 +630,27 @@ try {
       WHERE r.sandbox_id=$1 AND r.request_id=$2 AND j.id=$3`,
     [a.sandbox.ref.sandboxId, aboveBoundaryCommand.requestId, aboveBoundary.jobIds[0]]
   )
+
   assert.deepEqual(storedBoundary.receipt.command, aboveBoundaryCommand)
   assert.deepEqual(storedBoundary.receipt.result, aboveBoundary)
   assert.equal(storedBoundary.id, aboveBoundary.jobIds[0])
   assert.equal(storedBoundary.job_id, aboveBoundary.jobIds[0])
+
   await until(
     async () =>
       (await sql(`SELECT state FROM "${schema}".jobs WHERE id=$1`, aboveBoundary.jobIds))[0].state ===
       "Completed",
     "local-private job above100 not completed"
   )
+
   const afterCost = (
     await sql(
       "SELECT sum(calls)::bigint AS calls, sum(total_exec_time)::float8 AS millis FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())"
     )
   )[0]
+
   const afterQueues = await (await dispatch("/_integration/queues")).json()
+
   report.observations.backlog = {
     inserted: larger.length,
     workloadSize: 100,
@@ -552,16 +664,19 @@ try {
     queueAlarmCallbacks: afterQueues.map((q, i) => q.calls - beforeQueues[i].calls),
     queueActivations: afterQueues.map((q, i) => q.activations - beforeQueues[i].activations)
   }
+
   const filtered = await (
     await dispatch(query(a, "&state=Completed&name=playground.welcome-email"), {
       headers: { Cookie: a.cookie }
     })
   ).json()
+
   assert(
     filtered.items.every(
       (job) => job.state === "Completed" && job.catalog.name === "playground.welcome-email"
     )
   )
+
   if (filtered.nextCursor) {
     assert.equal(
       (
@@ -572,21 +687,25 @@ try {
       400
     )
   }
+
   check(
     "bounded100 workload / local-private admission above100 / exact receipt and atomic increment / filters / measured PG and DO costs"
   )
+
   // One authorized viewer keeps all four shared queues alive; zero viewers retires all.
   await sql(`UPDATE "${schema}".sandboxes SET viewer_until=1`)
   await describe(b)
   const alive = await (await dispatch("/_integration/queues")).json()
   assert(alive.every((queue) => queue.alarm !== null))
   await sql(`UPDATE "${schema}".sandboxes SET viewer_until=1`)
+
   await until(
     async () =>
       (await (await dispatch("/_integration/queues")).json()).every((queue) => queue.alarm === null),
     "all shared queues did not retire",
     8000
   )
+
   const retired = await (await dispatch("/_integration/queues")).json()
   await describe(b)
   const resumed = await (await dispatch("/_integration/queues")).json()
@@ -600,6 +719,7 @@ try {
 } catch (error) {
   report.status = "FAIL"
   report.failureClass = error.constructor.name
+
   if (error.code === "ERR_ASSERTION") {
     report.assertion = {
       actual: error.actual,
@@ -607,27 +727,33 @@ try {
       operator: error.operator
     }
   }
+
   report.frames = String(error.stack ?? "")
     .split("\n")
     .filter((line) => line.trim().startsWith("at "))
     .map((line) => line.replace(/postgres[^ ]*/g, "[redacted]"))
+
   process.exitCode = 1
 } finally {
   if (browser) {
     await browser.close()
   }
+
   if (mf) {
     await mf.dispose()
   }
+
   report.remainingSessions = (
     await sql(
       "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()"
     )
   )[0].n
+
   if (report.remainingSessions !== 0) {
     report.status = "FAIL"
     process.exitCode = 1
   }
+
   await pool.end()
   report.finishedAt = new Date().toISOString()
   writeFileSync(`${evidence}/integrated-receipt.json`, JSON.stringify(report, null, 2) + "\n")

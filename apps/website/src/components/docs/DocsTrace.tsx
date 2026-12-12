@@ -39,7 +39,9 @@ export default function DocsTrace({ trace }: { readonly trace: Trace }) {
     if (!playing || last) {
       return
     }
+
     const next = window.setTimeout(() => seek(step + 1), 1350)
+
     return () => window.clearTimeout(next)
   }, [playing, last, step, selected])
 
@@ -66,6 +68,7 @@ export default function DocsTrace({ trace }: { readonly trace: Trace }) {
       <div className="dt-stage">
         {trace.nodes.map((node, index) => {
           const values = frame.nodes[index]!
+
           return (
             <div className="dt-cell" key={node.title}>
               <LabNode
@@ -125,6 +128,7 @@ export default function DocsTrace({ trace }: { readonly trace: Trace }) {
             if (last) {
               seek(0)
             }
+
             play(last || !playing)
           }}
           onNext={() => {

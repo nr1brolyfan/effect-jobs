@@ -14,17 +14,22 @@ export const parseOptions = (args) => {
       image: { type: "string", default: "postgres:16.15-alpine" }
     }
   }).values
+
   const integer = (key, fallback, min, max) => {
     const text = values[key] ?? String(fallback)
     const number = Number(text)
+
     if (!/^\d+$/.test(text) || !Number.isSafeInteger(number) || number < min || number > max) {
       throw new Error(`Invalid --${key}: expected integer ${min}–${max}`)
     }
+
     return number
   }
+
   if (!/^postgres:(\d+\.)+\d+(-alpine)?$/.test(values.image)) {
     throw new Error("Use an explicitly versioned official postgres image")
   }
+
   const options = {
     run: values.run,
     smoke: values.smoke,
@@ -45,9 +50,11 @@ export const parseOptions = (args) => {
     churnRetentionSeconds: values.smoke ? 2 : 30,
     drainSeconds: values.smoke ? 10 : 60
   }
+
   if (options.rate * options.durationSeconds + options.history > 1000000) {
     throw new Error("Run exceeds the 1,000,000-job budget")
   }
+
   return options
 }
 
@@ -59,10 +66,12 @@ export class Measurements {
   }
   record(key, millis) {
     let histogram = this.histograms.get(key)
+
     if (!histogram) {
       histogram = createHistogram({ lowest: 1, highest: 3600000000, figures: 3 })
       this.histograms.set(key, histogram)
     }
+
     histogram.record(Math.max(1, Math.min(3600000000, Math.round(millis * 1000))))
   }
   snapshot() {
@@ -88,6 +97,7 @@ export const nextArrival = (now, start, lane, lanes, rate, previous) => {
   const interval = (1000 * lanes) / rate
   const first = start + (1000 * lane) / rate
   const slot = Math.max(previous + 1, Math.floor((now - first) / interval))
+
   return { slot, due: first + slot * interval, missed: slot - previous - 1 }
 }
 
@@ -98,6 +108,7 @@ export const ownedContainer = (inspection, token) =>
 export const rates = (before, after) => {
   const seconds = (after.elapsedMillis - before.elapsedMillis) / 1000
   const difference = (name) => (after.counters[name] ?? 0) - (before.counters[name] ?? 0)
+
   return {
     seconds,
     insertedPerSecond: difference("enqueue.Inserted") / seconds,
@@ -110,6 +121,7 @@ export const healthChecks = ({ counters, durable, history, orphanPayloads, optio
   const inserted = counters["enqueue.Inserted"] ?? 0
   const deleted = counters["cleanup.rows"] ?? 0
   const retained = durable.reduce((sum, row) => sum + row.count, 0)
+
   return {
     allOfferedInserted: inserted === (counters["producer.offered"] ?? 0) && inserted > 0,
     allInsertedCompleted: (counters["completed.Applied"] ?? 0) === inserted,

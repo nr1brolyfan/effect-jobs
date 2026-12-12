@@ -12,6 +12,7 @@ import { observe } from "../../../src/JobTelemetry.js"
 const assertJobExport = (body: string) => {
   const trace = JSON.parse(body) as OtlpTracer.TraceData
   const spans = trace.resourceSpans.flatMap((resource) => resource.scopeSpans.flatMap((scope) => scope.spans))
+
   assert.deepEqual(
     spans.map((span) => span.name),
     ["effect-jobs.execute"]
@@ -25,18 +26,23 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
       url: string | undefined
       body: string
     }> = []
+
     const statuses: number[] = []
     const errors: string[] = []
     let attempts = 0
     let interrupted = 0
+
     const server = createServer((request, response) => {
       request.setEncoding("utf8")
       let body = ""
+
       request.on("data", (chunk: string) => {
         body += chunk
       })
+
       request.on("end", () => {
         received.push({ method: request.method, url: request.url, body })
+
         if (mode === "disconnected") {
           request.socket.destroy()
         } else if (mode !== "slow") {
@@ -44,11 +50,14 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
         }
       })
     })
+
     await once(server.listen(0, "127.0.0.1"), "listening")
+
     const transport = Layer.effect(
       HttpClient.HttpClient,
       Effect.gen(function* () {
         const client = yield* HttpClient.HttpClient
+
         return client.pipe(
           HttpClient.tapRequest(() =>
             Effect.sync(() => {
@@ -67,10 +76,13 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
         )
       })
     ).pipe(Layer.provide(FetchHttpClient.layer))
+
     const started = performance.now()
+
     try {
       const address = server.address()
       assert.ok(address !== null && typeof address !== "string")
+
       const { result, flush } = await Effect.runPromise(
         Effect.gen(function* () {
           const tracer = yield* OtlpTracer.make({
@@ -80,17 +92,22 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
             maxBatchSize: 128,
             shutdownTimeout: "500 millis"
           })
+
           const work = Effect.succeed(42)
+
           const result = yield* work.pipe(
             mode === "unrelated" ? Effect.withSpan("application.unrelated") : observe("execute", "handler"),
             Effect.withTracer(tracer)
           )
+
           assert.equal(attempts, 0, "job completes before export begins")
+
           // Leave the slow collector to the exporter's scoped shutdown flush.
           const flush =
             mode === "slow"
               ? undefined
               : yield* (yield* OtlpExporter.Flusher).flush.pipe(Effect.timeoutOption("500 millis"))
+
           return { result, flush }
         }).pipe(
           Effect.provide(
@@ -104,6 +121,7 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
           Effect.scoped
         )
       )
+
       assert.equal(result, 42)
       assert.equal(attempts, 1)
       assert.equal(received.length, 1)
@@ -111,21 +129,26 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
       assert.ok(request)
       assert.equal(request.method, "POST")
       assert.equal(request.url, "/v1/traces")
+
       if (mode === "unrelated") {
         // The old attempt counter and business result pass with unrelated telemetry.
         assert.throws(() => assertJobExport(request.body), assert.AssertionError)
       } else {
         assertJobExport(request.body)
       }
+
       assert.deepEqual(
         statuses,
         mode === "slow" || mode === "disconnected" ? [] : [mode === "rejected" ? 400 : 200]
       )
+
       assert.deepEqual(errors, mode === "disconnected" ? ["TransportError"] : [])
       assert.equal(interrupted, mode === "slow" ? 1 : 0)
+
       if (mode === "accepted" || mode === "rejected" || mode === "unrelated") {
         assert.ok(flush && Option.isSome(flush))
       }
+
       assert.ok(performance.now() - started < 2500, "bounded finite workload/shutdown")
     } finally {
       await new Promise<void>((resolve, reject) => {
@@ -140,22 +163,27 @@ it("metrics survive disabled tracing/logs; synchronous sink defects remain defec
   const samples = await Effect.runPromise(
     Effect.gen(function* () {
       yield* Effect.void.pipe(observe("execute", "handler"), Effect.withTracerEnabled(false))
+
       return yield* Metric.snapshot
     }).pipe(
       Effect.provideService(Metric.MetricRegistry, new Map()),
       Effect.provideService(References.MinimumLogLevel, "None")
     )
   )
+
   assert.ok(
     samples.some(
       (metric) =>
         metric.id === "effect_jobs_operation_total" && metric.type === "Counter" && metric.state.count === 1
     )
   )
+
   const defect = new Error("SYNTHETIC_SYNC_SINK_DEFECT")
+
   const logger = Logger.make(() => {
     throw defect
   })
+
   const exit = await Effect.runPromiseExit(
     Effect.void.pipe(
       observe("execute", "handler"),
@@ -163,6 +191,7 @@ it("metrics survive disabled tracing/logs; synchronous sink defects remain defec
       Effect.provideService(References.MinimumLogLevel, "Debug")
     )
   )
+
   const assertSinkDefect = (candidate: Exit.Exit<unknown, unknown>) => {
     assert.ok(Exit.isFailure(candidate))
     assert.equal(candidate.cause.reasons.length, 1)
@@ -170,6 +199,7 @@ it("metrics survive disabled tracing/logs; synchronous sink defects remain defec
     assert.ok(reason && Cause.isDieReason(reason))
     assert.equal(reason.defect, defect)
   }
+
   assertSinkDefect(exit)
 
   const unrelatedFailure = await Effect.runPromiseExit(
@@ -178,6 +208,7 @@ it("metrics survive disabled tracing/logs; synchronous sink defects remain defec
       Effect.provide(Logger.layer([]))
     )
   )
+
   assert.equal(unrelatedFailure._tag, "Failure")
   assert.throws(() => assertSinkDefect(unrelatedFailure), assert.AssertionError)
 })

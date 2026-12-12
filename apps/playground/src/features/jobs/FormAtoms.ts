@@ -11,6 +11,7 @@ export const useFormAtom = <A>(initial: A): readonly [A, (value: A) => void] => 
     const atom = Atom.make(initial)
     let registry: AtomRegistry.AtomRegistry | undefined
     let active = true
+
     return {
       get: () => (registry ? registry.get(atom) : initial),
       subscribe: (notify: () => void) => {
@@ -18,10 +19,12 @@ export const useFormAtom = <A>(initial: A): readonly [A, (value: A) => void] => 
         registry = current
         const unmount = current.mount(atom)
         const unsubscribe = current.subscribe(atom, notify)
+
         return () => {
           if (registry === current) {
             registry = undefined
           }
+
           unsubscribe()
           unmount()
           current.dispose()
@@ -43,9 +46,12 @@ export const useFormAtom = <A>(initial: A): readonly [A, (value: A) => void] => 
     // Initial values belong to the keyed component lifetime, like uncontrolled
     // input defaults. Prop identity/version changes must key or revoke the form.
   }, [])
+
   useLayoutEffect(() => {
     store.acquire()
+
     return store.release
   }, [store])
+
   return [useSyncExternalStore(store.subscribe, store.get, store.get), store.set]
 }

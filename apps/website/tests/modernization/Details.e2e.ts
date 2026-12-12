@@ -17,14 +17,17 @@ test("detail drawer/full/history preserve focus, filters, generation and volatil
   const checks: string[] = []
   const server = await serveFixture("apps/website/tests/ui/details/Details.render.tsx")
   let browser: Browser | undefined
+
   try {
     browser = await launch()
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
     page.setDefaultTimeout(5000)
     page.on("pageerror", (error) => errors.push(error.message))
     const origin = server.origin
+
     const audit = async () => {
       await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") })
+
       const violations = await page.evaluate(async () =>
         (
           await window.axe.run(document, {
@@ -35,8 +38,10 @@ test("detail drawer/full/history preserve focus, filters, generation and volatil
           targets: item.nodes.map((node) => node.target)
         }))
       )
+
       assert.deepEqual(violations, [])
     }
+
     await page.goto(`${origin}/jobs`)
     const trigger = page.getByRole("button", { name: "Inspect synthetic source" })
     await trigger.click()
@@ -53,9 +58,11 @@ test("detail drawer/full/history preserve focus, filters, generation and volatil
     await audit()
     await page.getByRole("button", { name: "Close job details" }).click()
     await expect(trigger).toBeFocused()
+
     checks.push(
       "named Base UI dialog, initial focus, Escape/Close restoration and payload slot unmount/relock"
     )
+
     await trigger.click()
     await page.getByRole("button", { name: "Toggle synthetic unlock" }).click()
     await page.getByRole("button", { name: "Open full details" }).click()
@@ -77,9 +84,11 @@ test("detail drawer/full/history preserve focus, filters, generation and volatil
     await expect(page.locator("#return-context")).toHaveText("Page 3; Dead; (not retained); fixture-3")
     assert((await page.evaluate(() => scrollY)) > 0)
     assert.equal(await page.evaluate(() => history.state), null)
+
     checks.push(
       "full page and same-mode related routes, identity relock, real history Back with volatile filters/page/cursors/scroll/focus"
     )
+
     await page.setViewportSize({ width: 390, height: 844 })
     await trigger.click()
     await audit()

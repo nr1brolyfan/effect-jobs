@@ -12,6 +12,7 @@ const percentage = (count: number, total: number) => `${total === 0 ? 0 : Math.r
 export const StatsChart = (props: { readonly stats: JobStats | undefined }) => {
   const stats = props.stats
   const headingId = useId()
+
   const data = stateOrder.map((state) => ({
     state,
     name: stateLabels[state],
@@ -56,9 +57,11 @@ export const StatsChart = (props: { readonly stats: JobStats | undefined }) => {
                     isAnimationActive={false}
                     content={(tooltip) => {
                       const item = tooltip.payload?.[0]
+
                       if (!tooltip.active || typeof item?.value !== "number") {
                         return null
                       }
+
                       return (
                         <div {...stylex.props(styles.tooltip)}>
                           <strong>{item.name}</strong>

@@ -17,6 +17,7 @@ const invalidArtifact = () => new JobStoreProtocolError({ reason: "invalid-artif
 const invalidInput = () => new JobStoreProtocolError({ reason: "invalid-input" })
 const Terminal = Schema.Literals(["Completed", "Dead", "Isolated", "Cancelled"])
 const terminal = Schema.is(Terminal)
+
 const decodeLink = Schema.decodeUnknownResult(
   Schema.Struct({
     parentJobId: JobId,
@@ -31,6 +32,7 @@ const decodeLink = Schema.decodeUnknownResult(
 /** Use this port instead of the ordinary SQLite store on the isolated flow layout. */
 export const makeFlowSettlement = (native: Storage, budget: number, parent?: JobAddress) => {
   const { sql } = native
+
   const memberOf = (id: JobId, expected: EncodedJobPayload | undefined) =>
     Result.gen(function* () {
       const [row] = yield* attemptSql(() =>
@@ -48,6 +50,7 @@ export const makeFlowSettlement = (native: Storage, budget: number, parent?: Job
           )
           .toArray()
       )
+
       if (
         row === undefined ||
         (row.operation === childOperation) !== (row.parentJobId !== null) ||
@@ -55,10 +58,13 @@ export const makeFlowSettlement = (native: Storage, budget: number, parent?: Job
       ) {
         return yield* Result.fail(invalidArtifact())
       }
+
       if (row.parentJobId === null) {
         return undefined
       }
+
       const link = yield* Result.mapError(decodeLink(row), invalidArtifact)
+
       return row.operationId === link.parentJobId &&
         row.slot === `c${link.alias.length}.${link.alias}.${link.childKey}` &&
         link.parentJobId !== id
@@ -69,9 +75,11 @@ export const makeFlowSettlement = (native: Storage, budget: number, parent?: Job
   const unsettledMember = (id: JobId) =>
     Result.gen(function* () {
       const link = yield* memberOf(id, undefined)
+
       if (link !== undefined && (link.outcome !== null || link.sameResult !== 1)) {
         return yield* Result.fail(invalidArtifact())
       }
+
       return link
     })
 
@@ -83,25 +91,35 @@ export const makeFlowSettlement = (native: Storage, budget: number, parent?: Job
   ) =>
     Result.gen(function* () {
       const link = yield* unsettledMember(id)
+
       if (link === undefined) {
         return result === undefined ? undefined : yield* Result.fail(invalidInput())
       }
+
       const needsResult = state === "Completed" && link.resultRequired === 1
+
       if (needsResult !== (result !== undefined)) {
         return yield* Result.fail(invalidInput())
       }
+
       if (!terminal(state)) {
         return
       }
+
       const parent = yield* readRoot(sql, link.parentJobId)
+
       if (parent?.state !== "WaitingChildren") {
         return yield* Result.fail(invalidArtifact())
       }
+
       const root = yield* Result.mapError(decodeRoot(parent), invalidArtifact)
+
       if (root.phase !== "WaitingChildren") {
         return yield* Result.fail(invalidArtifact())
       }
+
       const parked = yield* snapshot({ ...parent, state: "Pending" })
+
       const edge = yield* attemptSql(() =>
         sql
           .exec(
@@ -116,9 +134,11 @@ export const makeFlowSettlement = (native: Storage, budget: number, parent?: Job
           )
           .toArray()
       )
+
       if (edge.length !== 1) {
         return yield* Result.fail(invalidArtifact())
       }
+
       yield* attemptSql(() =>
         sql.exec(
           `UPDATE flowRoots SET reconcileUntil=MAX(COALESCE(reconcileUntil,0),?) WHERE parentJobId=?`,
@@ -126,6 +146,7 @@ export const makeFlowSettlement = (native: Storage, budget: number, parent?: Job
           link.parentJobId
         )
       )
+
       const join = yield* attemptSql(() =>
         sql
           .exec(
@@ -136,13 +157,17 @@ export const makeFlowSettlement = (native: Storage, budget: number, parent?: Job
           )
           .one()
       )
+
       if (join.pending === 1) {
         return
       }
+
       if (parked.lifecycleVersion === Number.MAX_SAFE_INTEGER) {
         return yield* Result.fail(invalidArtifact())
       }
+
       const failed = root.joinPolicy === "allSucceeded" && join.failed === 1
+
       const job = yield* attemptSql(() =>
         sql
           .exec(
@@ -160,6 +185,7 @@ export const makeFlowSettlement = (native: Storage, budget: number, parent?: Job
           )
           .toArray()
       )
+
       const flow = yield* attemptSql(() =>
         sql
           .exec(
@@ -169,18 +195,22 @@ export const makeFlowSettlement = (native: Storage, budget: number, parent?: Job
           )
           .toArray()
       )
+
       if (job.length !== 1 || flow.length !== 1) {
         return yield* Result.fail(invalidArtifact())
       }
+
       return failed ? ("Dead" as const) : undefined
     })
 
   const matches = (row: JobSnapshot, result: EncodedJobPayload | undefined) =>
     Result.gen(function* () {
       const link = yield* memberOf(row.jobId, result)
+
       if (link === undefined) {
         return result === undefined
       }
+
       return link.outcome === (terminal(row.state) ? row.state : null) && link.sameResult === 1
     })
 

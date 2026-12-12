@@ -13,26 +13,32 @@ const pagePath = join(root, "apps/website/src/content/docs/concepts/api-design-d
 const page = readFileSync(pagePath, "utf8")
 const snippets = [...page.matchAll(/```ts\n([\s\S]*?)\n```/g)].map((match) => match[1]!)
 assert.equal(snippets.length, 5, "All displayed TypeScript fragments must be checked")
+
 const assertYieldFormatting = (source: string) => {
   assert.doesNotMatch(source, /\byield\s+\*/, "Keep yield* together")
   assert.doesNotMatch(source, /\byield\*[\t ]*\r?\n/, "Keep the delegated expression on the same line")
 }
+
 for (const snippet of snippets) {
   assertYieldFormatting(snippet)
 }
+
 const formatted = execFileSync(join(root, "node_modules/.bin/vp"), ["fmt", "--stdin-filepath", pagePath], {
   cwd: root,
   input: page,
   encoding: "utf8"
 })
+
 assert.deepEqual(
   [...formatted.matchAll(/```ts\n([\s\S]*?)\n```/g)].map((match) => match[1]!),
   snippets,
   "The repository formatter must preserve displayed TypeScript fragments"
 )
+
 for (const broken of ["yield * send", "yield*\n  send", "yield *\n  send"]) {
   assert.throws(() => assertYieldFormatting(broken), /Keep/)
 }
+
 assert.ok(!page.includes("Fragments below omit imports"), "No redundant setup disclaimer")
 assert.ok(!page.includes("<JobVisual"), "Do not repeat the tutorial transaction visual")
 
@@ -53,6 +59,7 @@ const Codes = FailureCode.define({
   ResponseLost: "response_lost"
 })
 `
+
 const application = `
 declare const jobs: Service
 declare const saveOrder: Effect.Effect<void>
@@ -61,9 +68,12 @@ declare const send: Effect.Effect<void,
   { readonly _tag: "InvalidCredentials" } | { readonly _tag: "ResponseLost" }
 >
 `
+
 const directory = mkdtempSync("/tmp/opencode/jobs-api-design-")
+
 try {
   writeFileSync(join(directory, "package.json"), '{"type":"module"}\n')
+
   const program = `${imports}\n${application}\nEffect.gen(function* () {\n${snippets.join("\n\n")}\n
     // @ts-expect-error Fixed routing forbids any queue property.
     yield* PlaceOrder.enqueue({ slot: "confirmation", ...request, queue: MailQueue.name })
@@ -74,7 +84,9 @@ try {
     // @ts-expect-error An override replaces the whole policy; partial configuration is invalid.
     yield* PlaceOrder.enqueue({ slot: "confirmation", ...request, policy: { maxFinalizedAttempts: 2 } })
   })\n`
+
   writeFileSync(join(directory, "Snippets.ts"), program)
+
   writeFileSync(
     join(directory, "tsconfig.json"),
     JSON.stringify({
@@ -106,11 +118,13 @@ try {
       files: ["Snippets.ts"]
     })
   )
+
   execFileSync(
     process.execPath,
     [join(sourceRoot, "node_modules/typescript/bin/tsc"), "-p", join(directory, "tsconfig.json")],
     { stdio: "inherit" }
   )
+
   console.log("PASS: all five displayed fragments and four negative queue/policy/slot controls typecheck")
 } finally {
   rmSync(directory, { recursive: true, force: true })
@@ -120,12 +134,15 @@ const built = readFileSync(
   join(root, "apps/website/dist/site/docs/concepts/api-design-decisions/index.html"),
   "utf8"
 )
+
 assert.match(built, /<title>API design decisions/)
 assert.doesNotMatch(built, /data-job-visual=/)
 assert.doesNotMatch(built, /Immutable assembly|How this differs from other queues/)
 assert.match(built, /aria-current="page"[^>]*>API design decisions/)
+
 for (const tag of ["Retry", "Dead", "Isolate", "OutcomeUnknown"]) {
   assert.ok(built.includes(tag), `Built page must explain ${tag}`)
 }
+
 assert.ok(!/```/.test(built), "No raw Markdown fences in rendered output")
 console.log("PASS: built route, active sidebar entry, failure outcomes and compact content")

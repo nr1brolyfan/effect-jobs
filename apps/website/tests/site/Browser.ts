@@ -4,10 +4,12 @@ import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+
 // Built static docs only. No backend, private data, or hosted qualification.
 const { createAssets } = (await import(
   new URL("../../../playground-worker/src/assets/StaticAssets.ts", import.meta.url).href
 )) as typeof import("../../../playground-worker/src/assets/StaticAssets.js")
+
 const { extractRegion } = (await import(
   new URL("../../src/components/docs/ExtractExample.ts", import.meta.url).href
 )) as typeof import("../../src/components/docs/ExtractExample.js")
@@ -17,18 +19,22 @@ const require = createRequire(resolve(repository, "apps/playground-worker/packag
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const evidence = resolve(repository, process.env.SITE_EVIDENCE_DIRECTORY ?? ".toolchain/evidence")
 mkdirSync(evidence, { recursive: true })
+
 const assets = createAssets({
   siteDirectory: resolve(repository, "apps/website/dist/site"),
   dashboard: {}
 })
+
 const server = createServer(async (request, response) => {
   const result = assets(new Request(`http://127.0.0.1${request.url}`))
   response.writeHead(result.status, Object.fromEntries(result.headers))
   response.end(Buffer.from(await result.arrayBuffer()))
 })
+
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
 let browser: import("@playwright/test").Browser | undefined
 const failures: string[] = []
+
 try {
   const origin = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`
   browser = await chromium.launch({ headless: true })
@@ -37,12 +43,15 @@ try {
   const artifactAudit = []
   const parser = await browser.newPage()
   const built = resolve(repository, "apps/website/dist/site")
+
   for (const file of readdirSync(built, { recursive: true, encoding: "utf8" }).filter((file) =>
     file.endsWith(".html")
   )) {
     const html = readFileSync(resolve(built, file), "utf8")
+
     const audit = await parser.evaluate((html) => {
       const doc = new DOMParser().parseFromString(html, "text/html")
+
       return {
         sourceParagraphs: (html.match(/<p(?:\s|>)/g) ?? []).length,
         parsedParagraphs: doc.querySelectorAll("p").length,
@@ -52,34 +61,44 @@ try {
         blockInParagraph: doc.querySelectorAll("p :is(p,div,ul,ol,pre,section)").length
       }
     }, html)
+
     if (process.env.SITE_TYPOGRAPHY_BASELINE !== "1") {
       assert.equal(
         audit.parsedParagraphs,
         audit.sourceParagraphs,
         `${file}: parser must not create repaired paragraphs`
       )
+
       assert.equal(audit.emptyParagraphs, 0, `${file}: no stray empty paragraphs`)
       assert.equal(audit.blockInParagraph, 0, `${file}: valid prose content`)
     }
+
     artifactAudit.push({ file, ...audit })
   }
+
   await parser.close()
   writeFileSync(`${evidence}/artifact-audit.json`, JSON.stringify(artifactAudit, null, 2) + "\n")
   const typography: Array<ReturnType<typeof inspectTypography> & { route: string; codeStyle?: unknown }> = []
   const baseline = process.env.SITE_TYPOGRAPHY_BASELINE === "1"
+
   const inspectTypography = () => {
     const box = (element: Element | null | undefined) => {
       if (!element) {
         return null
       }
+
       const { x, y, width, height, right, bottom } = element.getBoundingClientRect()
+
       return { x, y, width, height, right, bottom }
     }
+
     const article = document.querySelector(".sl-markdown-content")!
+
     const paragraphs = [...article.querySelectorAll(":scope > p")].map((p) => {
       const style = getComputedStyle(p)
       const range = document.createRange()
       range.selectNodeContents(p)
+
       return {
         text: p.textContent,
         box: box(p),
@@ -90,6 +109,7 @@ try {
         breaks: p.querySelectorAll("br").length
       }
     })
+
     return {
       viewport: innerWidth,
       article: box(article),
@@ -111,17 +131,21 @@ try {
       }))
     }
   }
+
   const assertTypography = (value: ReturnType<typeof inspectTypography>) => {
     assert(value.heading && value.article)
     assert.equal(value.overflow, false, "page overflow")
     assert.ok(Math.abs(value.heading.x - value.article.x) < 1, "shared title start")
+
     for (const heading of value.headings) {
       assert(heading)
       assert.ok(Math.abs(heading.x - value.article.x) < 1, "shared heading start")
     }
+
     if (value.code) {
       assert.ok(Math.abs(value.code.x - value.article.x) < 1, "shared code start")
     }
+
     for (const p of value.paragraphs) {
       assert.equal(p.whiteSpace, "normal", "normal prose whitespace")
       assert.equal(p.textWrap, "wrap", "natural prose wrap")
@@ -129,9 +153,11 @@ try {
       assert.equal(p.breaks, 0, "no manual prose line breaks")
       assert.ok(Math.abs(p.box!.width - value.article.width) < 1, "prose fills article")
     }
+
     if (value.rows.length) {
       assert.equal(value.rows.length, 3)
     }
+
     for (const row of value.rows) {
       assert.deepEqual(row.tags, ["STRONG", "DIV"], "exact label and prose cell; no parser repairs")
       assert.ok(row.texts.every(Boolean), "no empty grid cells")
@@ -139,6 +165,7 @@ try {
       assert.equal(row.empty, 0)
       assert.equal(row.nestedBlocks, 0)
       const stacked = value.viewport < 800 || value.article.width <= 608
+
       if (stacked) {
         assert.ok(row.description!.y >= row.label!.bottom - 1, "stacked description")
         assert.ok(Math.abs(row.description!.width - row.box!.width) < 1, "full stacked width")
@@ -148,10 +175,12 @@ try {
         assert.ok(Math.abs(row.description!.right - row.box!.right) < 1)
       }
     }
+
     if (value.viewport >= 1152) {
       assert.ok(value.toc!.x >= value.article.right + 30, "TOC has its own track")
     }
   }
+
   for (const route of [
     "concepts/api-design-decisions",
     "persistence/transactions",
@@ -162,46 +191,59 @@ try {
       viewport: { width: 1920, height: 1000 },
       reducedMotion: "reduce"
     })
+
     page.on("pageerror", (error) => failures.push(error.message))
     const response = await page.goto(origin + (route ? "/docs/" + route : "/docs"))
     assert(response)
+
     assert.equal(
       await response.text(),
       readFileSync(resolve(repository, "apps/website/dist/site/docs", route, "index.html"), "utf8"),
       "HTTP serves exact built artifact"
     )
+
     await page.evaluate(() => document.fonts.ready)
+
     for (const width of [1920, 1440, 1024, 390, 1100, 1040, 980, 440, 360]) {
       await page.setViewportSize({ width, height: width < 500 ? 844 : 1000 })
+
       const value: ReturnType<typeof inspectTypography> & {
         route: string
         codeStyle?: unknown
       } = { ...(await page.evaluate(inspectTypography)), route }
+
       typography.push(value)
+
       if (!baseline) {
         assertTypography(value)
       }
+
       if (route === "concepts/api-design-decisions") {
         const source = readFileSync(
           resolve(repository, "apps/website/src/content/docs/concepts/api-design-decisions.mdx"),
           "utf8"
         )
+
         const snippets = [...source.matchAll(/```ts\n([\s\S]*?)\n```/g)]
         const panels = page.locator(".expressive-code")
         await expect(panels).toHaveCount(snippets.length)
         await expect(page.locator("job-visual")).toHaveCount(0)
+
         for (let index = 0; index < snippets.length; index++) {
           const lines = await panels.nth(index).locator(".ec-line .code").allTextContents()
+
           assert.equal(
             lines.map((line) => line.replaceAll("\u200b", "").replaceAll("\n", "")).join("\n"),
             snippets[index]![1],
             "API design snippet matches typechecked source"
           )
+
           assert.ok(
             lines.every((line) => !/\byield\s+\*|\byield\*[\t ]*$/.test(line)),
             "Rendered yield* stays joined to its expression"
           )
         }
+
         if ([1440, 390].includes(width)) {
           await panels.nth(1).screenshot({
             path: `${evidence}/api-design-yield-${width}.png`
@@ -212,37 +254,46 @@ try {
           "persistence/transactions": ["apps/api/src/orders/PlaceOrder.ts", "request"],
           "": ["apps/api/src/orders/Orders.ts", "request"]
         }
+
         const [sourcePath, region] = sourceByRoute[route]!
+
         const panel = page
           .locator(".expressive-code")
           .filter({
             has: page.locator(".title").getByText(sourcePath, { exact: true })
           })
           .first()
+
         const expected = extractRegion(
           readFileSync(resolve(repository, "apps/website/examples/docs/orders", sourcePath), "utf8"),
           region
         )
+
         await expect(panel.locator(".title")).toHaveText(sourcePath)
         await expect(page.locator(".ej-code-role").first()).toBeVisible()
         const rendered = await panel.locator(".ec-line .code").allTextContents()
+
         assert.equal(
           rendered.map((line) => line.replaceAll("\u200b", "").replaceAll("\n", "")).join("\n"),
           expected,
           "snippet indentation and logical blank lines"
         )
+
         await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
         await panel.getByRole("button", { name: "Copy to clipboard" }).click()
+
         assert.equal(
           await page.evaluate(() => navigator.clipboard.readText()),
           expected,
           "actual source copy"
         )
+
         value.codeStyle = await panel
           .locator(".code")
           .first()
           .evaluate((code) => {
             const style = getComputedStyle(code)
+
             return {
               whiteSpace: style.whiteSpace,
               fontSize: style.fontSize,
@@ -251,6 +302,7 @@ try {
             }
           })
       }
+
       const labels = await page.locator(".expressive-code .header .title").evaluateAll((elements) =>
         elements
           .filter((e) => e.getBoundingClientRect().width > 0)
@@ -262,18 +314,23 @@ try {
             clientWidth: e.clientWidth
           }))
       )
+
       for (const label of labels) {
         assert.ok(label.scrollHeight <= label.clientHeight + 1, `fully readable file label: ${label.text}`)
         assert.ok(label.scrollWidth <= label.clientWidth + 1, `wrapped file label: ${label.text}`)
       }
+
       await page.evaluate(() => {
         scrollTo(0, 0)
+
         return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
       })
+
       if ([1920, 1440, 1024, 390].includes(width)) {
         await page.screenshot({
           path: `${evidence}/${route.replaceAll("/", "-")}-${width}-prose.png`
         })
+
         if (await page.locator(".expressive-code").count()) {
           await page
             .locator(".expressive-code")
@@ -282,53 +339,66 @@ try {
               panel.scrollIntoView({ block: "start" })
               scrollBy(0, -145)
             })
+
           await page.screenshot({
             path: `${evidence}/${route.replaceAll("/", "-")}-${width}-code.png`
           })
         }
+
         const middle = page.locator(".sl-markdown-content > .sl-heading-wrapper").nth(1)
+
         if (await middle.count()) {
           await middle.evaluate((heading) => {
             heading.scrollIntoView({ block: "start" })
             scrollBy(0, -145)
           })
+
           await page.screenshot({
             path: `${evidence}/${route.replaceAll("/", "-")}-${width}-middle.png`
           })
         }
+
         if (route === "") {
           await page
             .locator('[data-job-visual="handoff"]')
             .screenshot({ path: `${evidence}/order-flow-${width}.png` })
         }
+
         if (value.rows.length) {
           await page
             .locator(".ej-outcome-list > div")
             .last()
             .evaluate((row) => row.scrollIntoView({ block: "center" }))
+
           await page.evaluate(
             () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
           )
+
           await page.screenshot({ path: `${evidence}/unknown-${width}.png` })
           await page.evaluate(() => scrollTo(0, 0))
         }
       }
     }
+
     if (!baseline) {
       const variations = typography.filter((v) => v.route === route && [1100, 1040, 980].includes(v.viewport))
+
       assert.equal(
         new Set(variations.map((v) => Math.round(v.paragraphs[0]!.box!.width))).size,
         3,
         "prose width follows available track"
       )
+
       assert.ok(
         new Set(variations.map((v) => v.paragraphs.map((p) => p.lines).join(","))).size > 1,
         "natural line reflow at nearby widths"
       )
     }
+
     if (route === "persistence/transactions" && !baseline) {
       await page.setViewportSize({ width: 1920, height: 1000 })
       const original = await page.locator(".ej-outcome-list").innerHTML()
+
       await page
         .locator(".ej-outcome-list > div")
         .last()
@@ -336,28 +406,37 @@ try {
           row.innerHTML =
             "<strong>Commit outcome Unknown</strong><p><p>A lost response does not prove rollback.</p></p>"
         })
+
       const repaired = await page.evaluate(inspectTypography)
+
       assert.throws(
         () => assertTypography(repaired),
         /exact label and prose cell/,
         "old nested markup negative control"
       )
+
       await page.locator(".ej-outcome-list").evaluate((list, html) => {
         list.innerHTML = html
       }, original)
+
       const narrow = await page.addStyleTag({
         content: ".sl-markdown-content > p { width: min(100%, 38rem) !important; }"
       })
+
       const badWidth = await page.evaluate(inspectTypography)
+
       assert.throws(
         () => assertTypography(badWidth),
         /prose fills article/,
         "old narrow prose negative control"
       )
+
       await narrow.evaluate((element) => element.parentNode?.removeChild(element))
     }
+
     await page.close()
   }
+
   for (const route of [
     "concepts/api-design-decisions",
     "persistence/transactions",
@@ -369,13 +448,17 @@ try {
       javaScriptEnabled: false,
       viewport: { width: 390, height: 844 }
     })
+
     await noJs.goto(origin + (route ? "/docs/" + route : "/docs"))
     await expect(noJs.getByRole("heading", { level: 1 })).toBeVisible()
+
     if (!baseline) {
       assertTypography(await noJs.evaluate(inspectTypography))
     }
+
     await noJs.close()
   }
+
   writeFileSync(
     `${evidence}/typography.json`,
     JSON.stringify(
@@ -390,17 +473,20 @@ try {
       2
     ) + "\n"
   )
+
   for (const viewport of [
     { width: 1440, height: 1000 },
     { width: 390, height: 844 }
   ]) {
     const page = await browser.newPage({ viewport, reducedMotion: "reduce" })
     page.on("pageerror", (error) => failures.push(error.message))
+
     page.on("console", (message) => {
       if (message.type() === "error") {
         failures.push(message.text())
       }
     })
+
     await page.goto(origin + "/docs")
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Getting Started")
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark")
@@ -413,6 +499,7 @@ try {
     await page.keyboard.press("Escape")
     await expect(page.getByRole("dialog")).not.toBeVisible()
     await expect(page.getByRole("button", { name: "Search", exact: true })).toBeFocused()
+
     const contrast = await page.evaluate(() => {
       const luminance = (color: string) => {
         const values = color
@@ -421,66 +508,85 @@ try {
           .map(Number)
           .map((value) => {
             const channel = value / 255
+
             return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
           })
+
         return values[0]! * 0.2126 + values[1]! * 0.7152 + values[2]! * 0.0722
       }
+
       const style = getComputedStyle(document.body)
       const foreground = luminance(style.color)
       const background = luminance(style.backgroundColor)
+
       return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)
     })
+
     assert.ok(contrast >= 4.5, "body text contrast")
+
     await page.evaluate(() => {
       document.documentElement.style.zoom = "2"
     })
+
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       true,
       "200% zoom overflow"
     )
+
     await page.evaluate(() => {
       document.documentElement.style.zoom = ""
     })
+
     await page.screenshot({
       path: `${evidence}/docs-${viewport.width}.png`,
       fullPage: true
     })
+
     await page
       .locator(".sl-markdown-content")
       .getByRole("link", { name: "production checklist", exact: true })
       .click()
+
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Production checklist")
     await expect(page.locator('.ej-nav-group a[aria-current="page"]')).toHaveText("Production checklist")
     await expect(page.locator(".sl-markdown-content input[type=checkbox]")).toHaveCount(21)
     await expect(page.locator(".sl-markdown-content pre")).toHaveCount(5)
+
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       true,
       "production checklist has no document overflow"
     )
+
     await page.screenshot({
       path: `${evidence}/production-checklist-${viewport.width}.png`,
       fullPage: true
     })
+
     await page.close()
   }
+
   for (const width of [1440, 390]) {
     const navigation = await browser.newPage({ viewport: { width, height: 850 } })
     navigation.on("pageerror", (error) => failures.push(error.message))
     await navigation.goto(`${origin}/docs/reference`)
     await expect(navigation).toHaveURL(`${origin}/docs/reference/modules`)
     const reference = navigation.getByRole("region", { name: "API Reference" })
+
     const openMobileMenu = async () => {
       if (width < 768) {
         await navigation.locator(".sl-menu-button").click()
       }
     }
+
     await openMobileMenu()
+
     await expect(reference.getByRole("link", { name: "Public modules" })).toHaveAttribute(
       "aria-current",
       "page"
     )
+
     await expect(reference.getByRole("link", { name: "Overview", exact: true })).toHaveCount(0)
 
     await navigation.goto(`${origin}/docs/reference/modules/postgre-sql-drizzle-schema`)
@@ -490,11 +596,14 @@ try {
     await expect(active).toBeVisible()
     await expect(reference.getByRole("link", { name: "PostgreSqlJobs", exact: true })).toBeVisible()
     await expect(reference.getByRole("link", { name: "JobWorker", exact: true })).toHaveCount(0)
+
     if (width >= 800) {
       const sidebar = navigation.locator("#starlight__sidebar")
+
       await sidebar.evaluate((pane) => {
         pane.scrollTop = 350
       })
+
       assert.equal(await sidebar.evaluate((pane) => pane.scrollTop), 350)
       await navigation.goto(`${origin}/docs/reference/modules/postgre-sql-jobs`)
       await expect.poll(() => sidebar.evaluate((pane) => pane.scrollTop)).toBe(350)
@@ -504,13 +613,16 @@ try {
       await expect.poll(() => sidebar.evaluate((pane) => pane.scrollTop)).toBe(350)
       assert.equal(await navigation.evaluate(() => window.scrollY), 0)
     }
+
     await navigation.close()
 
     const page = await browser.newPage({
       viewport: { width, height: 850 },
       reducedMotion: "reduce"
     })
+
     page.on("pageerror", (error) => failures.push(error.message))
+
     const openLab = async (slug: string) => {
       const response = await page.goto(`${origin}/docs/deep-dives/${slug}`)
       assert.equal(response?.status(), 200)
@@ -518,59 +630,74 @@ try {
       await lab.scrollIntoViewIfNeeded()
       await expect(lab.locator("xpath=ancestor::astro-island")).not.toHaveAttribute("ssr", "")
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+
       return lab
     }
+
     const worker = await openLab("worker-limits")
     await worker.getByRole("slider", { name: "Workers", exact: true }).press("End")
     await expect(worker.getByRole("region", { name: "Worker 3" })).toBeVisible()
+
     await expect(worker.getByRole("group", { name: "Simulated drain statistics" })).toContainText(
       "peak running"
     )
 
     const budgets = await openLab("budgets")
     const elapsed = budgets.getByRole("slider", { name: "Elapsed since claim" })
+
     for (let i = 0; i < 3; i++) {
       await elapsed.press("ArrowRight")
     }
+
     await expect(budgets.getByRole("status")).toContainText("Missing 100 ms")
 
     const retry = await openLab("durable-retries")
+
     for (let i = 0; i < 4; i++) {
       await retry.getByRole("button", { name: "Step" }).click()
     }
+
     await expect(retry.getByRole("region", { name: "PostgreSQL" })).toContainText("RetryScheduled")
     await expect(retry.getByRole("region", { name: "Worker" })).toContainText("Too early to claim")
 
     const outcomes = await openLab("job-states")
     await outcomes.getByRole("button", { name: "Lost response" }).click()
+
     for (let i = 0; i < 3; i++) {
       await outcomes.getByRole("button", { name: "Step" }).click()
     }
+
     await expect(outcomes.getByRole("region", { name: "PostgreSQL" })).toContainText("Active")
     await expect(outcomes.getByRole("region", { name: "Worker" })).toContainText("OutcomeUnknown")
 
     const rollout = await openLab("migrations")
     await rollout.getByRole("button", { name: "Producer first" }).click()
+
     for (let i = 0; i < 2; i++) {
       await rollout.getByRole("button", { name: "Step" }).click()
     }
+
     await expect(rollout.getByRole("region", { name: "Worker fleet" })).toContainText("v1 only")
     await expect(rollout.locator("figcaption")).toContainText("v2 remains pending")
 
     const encryption = await openLab("encryption")
     await encryption.getByRole("button", { name: "Remove K1 too soon" }).click()
+
     for (let i = 0; i < 3; i++) {
       await encryption.getByRole("button", { name: "Step" }).click()
     }
+
     await expect(encryption.getByRole("region", { name: "Worker" })).toContainText("Open failed")
     await page.close()
   }
+
   const page = await browser.newPage({ javaScriptEnabled: false })
   await page.goto(origin + "/docs")
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
   await expect(page.getByRole("heading", { name: "Your first job" })).toBeVisible()
   await page.close()
   assert.deepEqual(failures, [])
+
   writeFileSync(
     `${evidence}/browser.json`,
     JSON.stringify(
@@ -589,6 +716,7 @@ try {
       2
     ) + "\n"
   )
+
   console.log("PASS: built docs desktop/mobile, keyboard, reduced motion, no-JS and Pagefind search")
 } catch (error) {
   writeFileSync(`${evidence}/browser-failure.json`, JSON.stringify({ errors: failures }, null, 2))

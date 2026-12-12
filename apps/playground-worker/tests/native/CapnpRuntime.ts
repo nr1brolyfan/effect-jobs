@@ -10,6 +10,7 @@ import { build } from "esbuild"
 const require = createRequire(import.meta.url)
 const runtime = dirname(require.resolve("@alchemy.run/cloudflare-runtime/package.json"))
 const serializer = join(runtime, "src/core/workerd/internal/config.serialize.ts")
+
 const result = await build({
   entryPoints: [serializer],
   bundle: true,
@@ -18,12 +19,14 @@ const result = await build({
   write: false,
   metafile: true
 })
+
 const inputs = Object.keys(result.metafile.inputs)
 assert(inputs.some((path) => path.endsWith("/internal/config.capnp.ts")))
 assert(inputs.some((path) => path.includes("/capnp-es/dist/")))
 assert(!inputs.some((path) => path.includes("/compiler/") || path.includes("/typescript/")))
 const output = result.outputFiles[0]
 assert(output)
+
 // Reject compiler/codegen imports and commands in application-owned code and
 // the shipped host sources, beyond the serializer's statically bundled graph.
 const inspect = async (directory: string): Promise<void> => {
@@ -31,7 +34,9 @@ const inspect = async (directory: string): Promise<void> => {
     if (["node_modules", "dist", ".astro", ".alchemy"].includes(entry.name)) {
       continue
     }
+
     const path = join(directory, entry.name)
+
     if (entry.isDirectory()) {
       await inspect(path)
     } else if (/\.(?:[cm]?[jt]sx?|json)$/.test(entry.name)) {
@@ -40,11 +45,13 @@ const inspect = async (directory: string): Promise<void> => {
     }
   }
 }
+
 await inspect(join(import.meta.dirname, "../../src"))
 await inspect(join(runtime, "src"))
 const manifest = await readFile(join(import.meta.dirname, "../../package.json"), "utf8")
 assert(!/capnp-es\/compiler|capnpc-(?:js|ts|dts)|capnp-es\s+-/.test(manifest))
 const schema = join(runtime, "src/core/workerd/internal/config.capnp.ts")
+
 console.log(
   JSON.stringify(
     {

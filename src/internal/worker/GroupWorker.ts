@@ -26,6 +26,7 @@ export interface DrainLimits {
 }
 
 const Concurrency = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 64 })))
+
 const WorkerQueues = Schema.Struct({
   queues: Schema.Array(
     Schema.Struct({
@@ -39,6 +40,7 @@ const WorkerQueues = Schema.Struct({
     )
   )
 })
+
 const decodeQueues = Schema.decodeUnknownEffect(WorkerQueues)
 
 /** Ordinary and flow workers use the same local queue configuration contract. */
@@ -62,12 +64,15 @@ export const DrainLimitsSchema = Schema.Struct({
 export const resolveGroupHandlers = <A extends JobApi<string, Groups>>(api: A) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<HandlerServices<A["groups"]>>()
+
     return yield* Effect.forEach(Object.values(api.groups), (group) =>
       Effect.gen(function* () {
         const installed = Context.getOption(services, group.handlers)
+
         if (Option.isNone(installed)) {
           return yield* new JobWorkerConfigurationError({ field: "catalog" })
         }
+
         return { group, handlers: installed.value }
       })
     )
@@ -99,14 +104,17 @@ export const bindGroupHandlers = (
 export const make = <A extends JobApi<string, Groups>>(api: A, options: Options) =>
   Effect.gen(function* () {
     const groups = yield* resolveGroupHandlers(api)
+
     if (groups.length === 0) {
       return yield* new JobWorkerConfigurationError({ field: "catalog" })
     }
+
     const storage = yield* JobStorage
     const queues = yield* resolveQueues(options)
     const installed = bindGroupHandlers(groups, queues)
     const catalog = installed.map((entry) => ({ catalog: entry.catalog }))
     const byAddress = new Map(installed.map((entry) => [addressKey(entry.catalog), entry]))
+
     const worker = yield* makeWithHandlers(
       storage.store,
       { catalog, operationResponseBudgetMillis: storage.operationResponseBudgetMillis },
@@ -115,6 +123,7 @@ export const make = <A extends JobApi<string, Groups>>(api: A, options: Options)
         find: (identity) => byAddress.get(addressKey(identity))
       }
     )
+
     // Initialize before exposing the worker. Concurrent drains cannot choose a
     // different concurrency through whichever call happens to execute first.
     for (const entry of queues) {
@@ -123,6 +132,7 @@ export const make = <A extends JobApi<string, Groups>>(api: A, options: Options)
         localConcurrency: entry.concurrency
       })
     }
+
     return Object.freeze({
       ...worker,
       drain: (queue: JobQueue, limits?: DrainLimits) =>
@@ -135,21 +145,26 @@ export const runFor = Effect.fnUntraced(function* (queue: JobQueue, limits: Drai
   const decoded = yield* Schema.decodeEffect(DrainLimitsSchema)(limits, {
     onExcessProperty: "error"
   }).pipe(Effect.mapError(() => new JobWorkerConfigurationError({ field: "drain" })))
+
   const worker = yield* JobWorker
   const concurrency = worker[WorkerCapability].concurrency(queue.name)
+
   if (concurrency === undefined) {
     return yield* new JobWorkerConfigurationError({ field: "queues" })
   }
+
   const run: QueueRun = Object.freeze({
     queue: Object.freeze({ ...queue }),
     localConcurrency: concurrency,
     claimLimitPerRun: decoded.maxJobs ?? 20,
     recoveryLimitPerRun: decoded.recoveryLimit ?? 20
   })
+
   return run
 })
 
 export const drain = Effect.fnUntraced(function* (queue: JobQueue, limits: DrainLimits = {}) {
   const consumer = yield* runFor(queue, limits)
+
   return yield* drainWithOptions(consumer)
 })

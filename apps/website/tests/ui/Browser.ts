@@ -11,23 +11,28 @@ import type {} from "./BrowserEntry.js"
 const require = createRequire(
   resolve(process.env.UI_PLAYWRIGHT_PACKAGE ?? "apps/playground-worker/package.json")
 )
+
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(".toolchain/ui-browser")
 await mkdir(output, { recursive: true })
 await rm(resolve(output, "receipt.json"), { force: true })
 const fixtures = process.env.DASHBOARD_FIXTURES_DIRECTORY
+
 if (fixtures === undefined) {
   const { buildFixture } = (await import(
     new URL("../../../playground/tests/fixtures/BuildFixture.ts", import.meta.url).href
   )) as typeof import("../../../playground/tests/fixtures/BuildFixture.js")
+
   const fixture = await buildFixture(
     resolve("apps/playground/tests/fixtures/FixtureEntry.ts"),
     resolve(output, "fixture")
   )
+
   const live = await buildFixture(
     resolve("apps/website/tests/ui/BrowserEntry.ts"),
     resolve(output, "browser")
   )
+
   await writeFile(resolve(output, "FixtureEntry.js"), fixture.script)
   await writeFile(resolve(output, "BrowserEntry.js"), live.script)
   await writeFile(resolve(output, "Jobs.css"), Buffer.concat([fixture.css, live.css]))
@@ -36,23 +41,31 @@ if (fixtures === undefined) {
     await copyFile(resolve(fixtures, file), resolve(output, file))
   }
 }
+
 const css = await readFile(resolve(output, "Jobs.css"))
 const html = await readFile("apps/playground/tests/fixtures/Fixture.html", "utf8")
+
 const { guideAssets } = (await import(
   new URL("../modernization/Guide.ts", import.meta.url).href
 )) as typeof import("../modernization/Guide.js")
+
 const { serve } = (await import(
   new URL("../modernization/FixtureServer.ts", import.meta.url).href
 )) as typeof import("../modernization/FixtureServer.js")
+
 const canonicalAssets = guideAssets()
+
 const scripts: Record<string, Buffer> = {
   "/FixtureEntry.js": await readFile(resolve(output, "FixtureEntry.js")),
   "/BrowserEntry.js": await readFile(resolve(output, "BrowserEntry.js"))
 }
+
 const axeScript = await readFile(require.resolve("axe-core/axe.min.js"))
 await using scope = new AsyncDisposableStack()
+
 const server = await serve(async (req, res) => {
   const path = new URL(req.url ?? "/", "http://localhost").pathname
+
   if (path === "/axe.js") {
     res.setHeader("content-type", "text/javascript")
     res.end(axeScript)
@@ -73,6 +86,7 @@ const server = await serve(async (req, res) => {
     res.end(Buffer.from(await asset.arrayBuffer()))
   } else if (["/jobs", "/demo", "/commands", "/fixture", "/poll"].includes(path)) {
     res.setHeader("content-type", "text/html")
+
     res.end(
       new URL(req.url ?? "/", "http://localhost").searchParams.has("fixture")
         ? html
@@ -83,40 +97,51 @@ const server = await serve(async (req, res) => {
     res.end()
   }
 })
+
 scope.defer(server.close)
 const url = server.origin
 const checks: string[] = []
 const errors: string[] = []
 const accessibilityFailures: unknown[] = []
 const focusableChartNodes: unknown[] = []
+
 {
   const browser = await chromium.launch({
     headless: true,
     ...(process.env.UI_CHROMIUM_PATH === undefined ? {} : { executablePath: process.env.UI_CHROMIUM_PATH })
   })
+
   scope.defer(() => browser.close())
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   const page = await context.newPage()
+
   page.on("pageerror", (error) => {
     errors.push(error.message)
     console.error("Browser error:", error.message)
   })
+
   const text = async (locator: Locator, expected: string) => {
     await locator.filter({ hasText: expected }).first().waitFor({ timeout: 10_000 })
+
     await page.evaluate(
       () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
     )
   }
+
   const status = () => page.locator(".connection-status")
   const rows = () => page.locator(".job-list tr")
+
   const read = async () => {
     await page.evaluate(() => window.jobsBrowserTest.reconcile())
+
     await page.evaluate(
       () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
     )
   }
+
   const accessibility = async () => {
     await page.addScriptTag({ url: "/axe.js" })
+
     const violations = await page.evaluate(async () =>
       (
         await window.axe.run(document, {
@@ -127,20 +152,25 @@ const focusableChartNodes: unknown[] = []
         nodes: item.nodes.map((node) => ({ target: node.target, html: node.html }))
       }))
     )
+
     accessibilityFailures.push(...violations)
   }
+
   const checkChart = async () => {
     const chart = page.getByRole("region", {
       name: "Job distribution",
       includeHidden: true
     })
+
     await expect(chart.locator("svg.recharts-surface")).toHaveCount(1)
+
     focusableChartNodes.push(
       ...(await chart
         .locator('[aria-hidden="true"] [tabindex="0"]')
         .evaluateAll((nodes) => nodes.map((node) => node.outerHTML)))
     )
   }
+
   await page.goto(`${url}/jobs`)
   await text(status(), "connected")
   await expect(rows()).toHaveCount(20)
@@ -148,10 +178,12 @@ const focusableChartNodes: unknown[] = []
   assert.equal(await page.getByRole("table", { name: "Background jobs" }).count(), 1)
   assert.equal(await page.locator(".stat-card").count(), 4)
   assert.equal(await page.locator(".stat-value").first().textContent(), "43")
+
   assert.equal(
     await page.getByRole("region", { name: "Job distribution" }).locator("svg.recharts-surface").count(),
     1
   )
+
   assert.equal(
     await page
       .locator(
@@ -160,12 +192,15 @@ const focusableChartNodes: unknown[] = []
       .count(),
     0
   )
+
   assert.equal(await page.locator('.sidebar-item[aria-current="page"]').innerText(), "Background Jobs")
   assert.equal(await page.locator(".sidebar-item:disabled").count(), 4)
+
   await page.screenshot({
     path: resolve(output, "dashboard-desktop.png"),
     fullPage: true
   })
+
   checks.push("dark workspace shell, jobs-only navigation, global statistics/chart and semantic jobs table")
   assert(await page.getByRole("button", { name: "Create jobs", exact: true }).isEnabled())
   await page.locator(".scenario-panel summary").click()
@@ -173,10 +208,12 @@ const focusableChartNodes: unknown[] = []
   assert.equal(await page.getByRole("button", { name: "Reset my sandbox", exact: true }).isDisabled(), true)
   await page.getByRole("button", { name: "demo-job-02", exact: true }).click()
   await text(page.getByRole("dialog"), "Active")
+
   assert.equal(
     await page.evaluate(() => window.jobsBrowserTest.snapshot().detail?.observation?.outcome),
     "unknown"
   )
+
   assert.equal(await page.getByRole("button", { name: /Cancel/ }).count(), 0)
   await expect(page.getByLabel("Payload unavailable: not stored.", { exact: true })).toBeVisible()
   await expect(page.getByLabel("Encoded payload", { exact: true })).toHaveCount(0)
@@ -185,10 +222,12 @@ const focusableChartNodes: unknown[] = []
   checks.push("own sandbox, mock source, disabled commands, unknown observation and private detail allowlist")
 
   await page.getByRole("button", { name: "Next page", exact: true }).click()
+
   await expect(page.getByRole("button", { name: "Page 2", exact: true })).toHaveAttribute(
     "aria-current",
     "page"
   )
+
   await text(status(), "connected")
   assert.equal(await rows().first().locator("button[data-job-id]").innerText(), "demo-job-21")
   const cursor = await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor)
@@ -197,6 +236,7 @@ const focusableChartNodes: unknown[] = []
   assert.match(await rows().first().innerText(), /Completed/)
   assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().cursor), cursor)
   assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().selected), undefined)
+
   checks.push(
     "page 2 lifecycle update replaces metadata and retains opaque cursor after explicit detail close"
   )
@@ -224,12 +264,14 @@ const focusableChartNodes: unknown[] = []
   await page.getByRole("button", { name: "Refresh reads", exact: true }).focus()
   await page.keyboard.press("Enter")
   await text(status(), "connected")
+
   assert.equal(
     await page
       .getByRole("button", { name: "Refresh reads", exact: true })
       .evaluate((node) => node === document.activeElement),
     true
   )
+
   checks.push("stale-data retention, online reconnect and keyboard activation/focus stability")
   await accessibility()
   await checkChart()
@@ -280,22 +322,28 @@ const focusableChartNodes: unknown[] = []
   await text(status(), "connected")
   const initialReads = await page.evaluate(() => window.jobsBrowserTest.requests().length)
   assert(initialReads > 0)
+
   await page.waitForFunction((initial) => window.jobsBrowserTest.requests().length > initial, initialReads, {
     timeout: 8_000
   })
+
   await page.evaluate(() => window.jobsBrowserTest.dispose())
   assert.equal(await page.locator("main").innerText(), "")
+
   const disposed = await page.evaluate(() => ({
     reads: window.jobsBrowserTest.requests().length,
     descriptions: window.jobsBrowserTest.descriptions(),
     writes: window.jobsBrowserTest.runs()
   }))
+
   await page.evaluate(() => {
     window.dispatchEvent(new Event("online"))
     window.dispatchEvent(new Event("offline"))
     document.dispatchEvent(new Event("visibilitychange"))
   })
+
   await page.waitForTimeout(5500)
+
   assert.deepEqual(
     await page.evaluate(() => ({
       reads: window.jobsBrowserTest.requests().length,
@@ -304,9 +352,11 @@ const focusableChartNodes: unknown[] = []
     })),
     disposed
   )
+
   checks.push(
     "disposal stops counted reads, descriptions and writes beyond the next poll and after browser events"
   )
+
   checks.push("real five-second visible-page reconciliation and cleanup")
   await page.goto(`${url}/jobs?fixture=1`)
   await text(status(), "connected")
@@ -323,13 +373,16 @@ const focusableChartNodes: unknown[] = []
   const guideCode = page.locator('pre[data-language="sh"]')
   await expect(guideCode).toHaveAttribute("tabindex", "0")
   let reachedGuideCode = false
+
   for (let step = 0; step < 30; step++) {
     await page.keyboard.press("Tab")
+
     if (await guideCode.evaluate((node) => node === document.activeElement)) {
       reachedGuideCode = true
       break
     }
   }
+
   assert.equal(reachedGuideCode, true)
   assert(await guideCode.evaluate((node) => node.matches(":focus-visible")))
   assert.equal(await guideCode.evaluate((node) => getComputedStyle(node).outlineStyle), "solid")
@@ -338,9 +391,11 @@ const focusableChartNodes: unknown[] = []
   await expect.poll(() => guideCode.evaluate((node) => node.scrollLeft)).toBeGreaterThan(scrollBefore)
   checks.push("official guide scroller readiness, real Tab focus and Arrow scrolling")
   await accessibility()
+
   checks.push(
     `axe-core WCAG 2 A/AA and 2.1 AA: ${accessibilityFailures.length} violations across desktop, mobile and guide audits`
   )
+
   await page.locator('main a[href="#commands-and-receipts"]').first().click()
   assert.equal(new URL(page.url()).hash, "#commands-and-receipts")
   assert.equal(await page.locator('main a[href="/demo"]').count(), 0)
@@ -351,6 +406,7 @@ const focusableChartNodes: unknown[] = []
   await page.waitForURL("**/demo")
   await text(status(), "connected")
   checks.push("canonical guide alias, receipts anchor, local-only guidance, local demo and WCAG checks")
+
   const hashes = Object.fromEntries(
     Object.entries({
       ...scripts,
@@ -365,6 +421,7 @@ const focusableChartNodes: unknown[] = []
       )
     }).map(([path, bytes]) => [path, createHash("sha256").update(bytes).digest("hex")])
   )
+
   const receipt = {
     result: accessibilityFailures.length || focusableChartNodes.length || errors.length ? "FAIL" : "PASS",
     accessibilityFailures,
@@ -384,6 +441,7 @@ const focusableChartNodes: unknown[] = []
     checks,
     hashes
   }
+
   await scope.disposeAsync()
   await writeFile(resolve(output, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
   console.log(JSON.stringify(receipt, null, 2))

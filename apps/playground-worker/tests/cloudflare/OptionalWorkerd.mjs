@@ -11,12 +11,15 @@ const mf = new Miniflare(
     outboundService: () => new Response("Outbound denied", { status: 403 })
   })
 )
+
 try {
   const result = await (await mf.dispatchFetch("https://probe.invalid/")).json()
+
   assert.deepEqual(result, {
     pgClientConstructor: "function",
     nativeDrizzleFactory: "function"
   })
+
   console.log("Local workerd optional pg/Drizzle imports PASS; database operations NotTested")
 } finally {
   await mf.dispose()

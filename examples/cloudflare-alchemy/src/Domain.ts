@@ -37,14 +37,17 @@ export const definitions = Effect.gen(function* () {
     name: "invoice.deliver",
     payload: Schema.Struct({ tenantId: identifier, invoiceId: identifier })
   })
+
   const IssueInvoice = yield* Producer.make("billing.issue-invoice").pipe(
     Producer.withSlot("deliver", DeliverInvoice, {
       queue: BillingQueue,
       policy: Policy.defaultPolicy
     })
   )
+
   const BillingJobs = yield* Group.make("alchemy-billing", { deliver: DeliverInvoice })
   const api = yield* JobApi.make("billing").pipe(JobApi.addGroup(BillingJobs))
+
   return { DeliverInvoice, IssueInvoice, BillingJobs, api }
 })
 export class Definitions extends Context.Service<Definitions, Effect.Success<typeof definitions>>()(
@@ -66,12 +69,14 @@ export class InvoiceDelivery extends Context.Service<
 const codes = Codes.define({
   forbidden: "invoice_forbidden"
 })
+
 export const Handlers = Layer.unwrap(
   Effect.map(Definitions, (declarations) =>
     Group.handlers(declarations.BillingJobs, (_handlers) =>
       _handlers.handle("deliver", (input) =>
         Effect.gen(function* () {
           const delivery = yield* InvoiceDelivery
+
           yield* delivery.deliver(input.payload.tenantId, input.payload.invoiceId, input.context.jobId).pipe(
             Effect.catchTags({
               AdmissionRejected: () => Effect.fail(JobFailures.Dead({ code: codes.forbidden })),

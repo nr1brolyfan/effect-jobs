@@ -24,6 +24,7 @@ export const detailIdentityKey = (detail: JobDetail) =>
 
 export function JobDetailsPage(props: JobDetailsProps) {
   const { job } = props.detail
+
   return (
     <main aria-label="Job details" {...stylex.props(styles.page)}>
       <header {...stylex.props(styles.header)}>

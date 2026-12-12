@@ -38,9 +38,11 @@ const HandlersTypeId: unique symbol = Symbol("effect-jobs/JobGroup/Handlers")
 // Context keys need realm-local uniqueness, not randomness or durable identity.
 // Share the counter across module copies without requiring request-scoped crypto.
 const sequenceId = Symbol.for("effect-jobs/JobGroup/sequence")
+
 const realm = globalThis as typeof globalThis & {
   [sequenceId]?: { value: bigint }
 }
+
 const sequence = (realm[sequenceId] ??= { value: 0n })
 
 /** The group name and definitions participate in the worker's service requirement. */
@@ -95,34 +97,46 @@ export const make = <const Name extends string, const D extends Definitions>(
     if (!Schema.is(OperationName)(name)) {
       return yield* new InvalidJobGroup({ reason: "invalid-name" })
     }
+
     if (typeof definitions !== "object" || definitions === null || Array.isArray(definitions)) {
       return yield* new InvalidJobGroup({ reason: "invalid-definition" })
     }
+
     const entries = Object.entries(definitions)
+
     if (entries.length === 0) {
       return yield* new InvalidJobGroup({ reason: "empty-group" })
     }
+
     const versions = new Map<string, Set<number>>()
     const snapshotEntries: Array<readonly [string, JobDefinition]> = []
+
     for (const [alias, definition] of entries) {
       if (typeof definition !== "object" || definition === null) {
         return yield* new InvalidJobGroup({ reason: "invalid-definition", alias })
       }
+
       const { name, version, payload, ...properties } = definition
+
       if (!Schema.is(JobName)(name) || !Schema.is(JobVersion)(version) || !Schema.isSchema(payload)) {
         return yield* new InvalidJobGroup({ reason: "invalid-definition", alias })
       }
+
       const seen = versions.get(name) ?? new Set<number>()
+
       if (seen.has(version)) {
         return yield* new InvalidJobGroup({ reason: "duplicate-contract", alias })
       }
+
       seen.add(version)
       versions.set(name, seen)
       // Contract fields can be inherited or non-enumerable. Keep the validated
       // values as own fields and retain the original Schema.
       snapshotEntries.push([alias, Object.freeze({ name, version, payload, ...properties })])
     }
+
     const snapshot = Object.freeze(Object.fromEntries(snapshotEntries)) as D
+
     const service = Context.Service<Handlers<Name, D>, InstalledHandlers<D>>(
       `effect-jobs/JobGroup/${name}/${sequence.value++}`
     )
@@ -165,6 +179,7 @@ const builder = <D extends Definitions, Remaining extends keyof D, R>(
         typeof handler !== "function",
       implementations: Object.freeze({ ...state.implementations, [alias]: handler })
     })
+
   const result: HandlerBuilder<D, Remaining, R> = Object.freeze({
     // Phantom fields carry only completeness and inferred requirements.
     [BuilderTypeId]: Object.freeze({
@@ -173,7 +188,9 @@ const builder = <D extends Definitions, Remaining extends keyof D, R>(
     }),
     handle
   })
+
   states.set(result, state)
+
   return result
 }
 
@@ -199,14 +216,18 @@ export const handlers = <
       implementations: Object.freeze({}),
       invalid: false
     })
+
     const built = build(initial)
     const complete = Effect.isEffect(built) ? yield* built : built
     const state = typeof complete === "object" && complete !== null ? states.get(complete) : undefined
+
     if (!state || state.invalid || state.owner !== declaration.handlers) {
       return yield* new JobGroupConfigurationError({ reason: "invalid-handlers" })
     }
+
     return state.implementations as HandlersFrom<D>
   })
+
   // The erased runtime record is backed by exact builder E/R and completeness.
   // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context, effecttsgo/unsafe-effect-type-assertion -- The existential record is validated at installation; B retains every concrete handler R, checked by positive and missing-service type fixtures.
   return install(declaration, acquisition) as Layer.Layer<
@@ -235,6 +256,7 @@ const install = <I, D extends Definitions, H extends HandlersFrom<D>, E, R>(
     const implementations = yield* build
     const aliases = Object.keys(group.definitions)
     const supplied = Object.keys(implementations)
+
     if (
       supplied.length !== aliases.length ||
       !aliases.every(
@@ -243,13 +265,17 @@ const install = <I, D extends Definitions, H extends HandlersFrom<D>, E, R>(
     ) {
       return yield* new JobGroupConfigurationError({ reason: "invalid-handlers" })
     }
+
     const bound = yield* Effect.forEach(aliases, (alias) =>
       Effect.gen(function* () {
         const definition = group.definitions[alias]!
+
         yield* prepareProjection(definition.payload).pipe(
           Effect.mapError(() => new JobGroupConfigurationError({ reason: "unsupported-schema", alias }))
         )
+
         const execute = implementations[alias]!
+
         const handler: BoundHandler = (encoded, context) =>
           decodeJobPayload(definition.payload, encoded).pipe(
             Effect.flatMap((payload) =>
@@ -258,11 +284,14 @@ const install = <I, D extends Definitions, H extends HandlersFrom<D>, E, R>(
             Effect.provide(services),
             Effect.scoped
           )
+
         return [alias, handler] as const
       })
     )
+
     return Object.freeze(Object.fromEntries(bound)) as InstalledHandlers<D>
   })
+
   // Object iteration erases the mapped record's existential key and its R.
   // Acquisition captures exactly those requirements described by install.
   return Layer.effect(

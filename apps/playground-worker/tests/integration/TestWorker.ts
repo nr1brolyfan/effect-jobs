@@ -10,40 +10,51 @@ import ObservationStack from "../native/ObservationStack.js"
 const Stack = process.env.NATIVE_HOST_OBSERVE === "true" ? ObservationStack : ProductionStack
 
 const scope = Scope.makeUnsafe("sequential")
+
 const options = {
   providers: Cloudflare.providers(),
   dev: true,
   stage: process.env.NATIVE_HOST_STAGE!,
   sidecar: { omitEnv: ["CLOUDFLARE_"] }
 }
+
 const sidecar = Core.makeSidecarHandle(options)
 const controller = new AbortController()
 let stop!: () => void
+
 const stopped = new Promise<void>((done) => {
   stop = done
 })
+
 const requestStop = () => {
   controller.abort()
   stop()
 }
+
 const input = createInterface({ input: process.stdin })
 input.on("line", requestStop)
 input.on("close", requestStop)
 process.on("SIGTERM", requestStop)
 process.on("SIGINT", requestStop)
+
 try {
   const output = await Effect.runPromise(
     Core.toEffect(Core.makeDeploy(options, scope)(Stack), options, scope, sidecar),
     { signal: controller.signal }
   )
+
   const origin = process.env.ORIGIN!
+
   if (!output.url || new URL(output.url).port !== new URL(origin).port) {
     throw new Error("Native output does not match the reserved loopback port")
   }
+
   let ready = false
+
   for (let attempt = 0; attempt < 50 && !controller.signal.aborted; attempt++) {
     try {
       const response = await fetch(origin, { signal: AbortSignal.timeout(1000) })
+
       if (response.status === 200) {
         ready = true
         break
@@ -51,11 +62,14 @@ try {
     } catch {
       /* Workerd is not listening yet. */
     }
+
     await new Promise((done) => setTimeout(done, 100))
   }
+
   if (!ready) {
     throw new Error("Native HTTP readiness failed")
   }
+
   console.log("NATIVE_HOST_READY " + origin)
   await stopped
 } finally {

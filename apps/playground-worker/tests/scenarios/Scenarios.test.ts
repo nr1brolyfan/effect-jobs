@@ -23,14 +23,18 @@ const command = {
   scenario: "success" as const,
   count: 6
 }
+
 const jobs = () => Plan.plan(command, sandbox.ref, 0)
 const jobId = Schema.decodeSync(JobId)("synthetic-job")
+
 const unwrap = <A, E>(result: Result.Result<A, E>): A => {
   if (Result.isFailure(result)) {
     throw new Error("unexpected lifecycle result")
   }
+
   return result.success
 }
+
 const initial = (availableAt = 1000): Lifecycle.JobSnapshot => ({
   jobId,
   policy: Policy.defaultPolicy,
@@ -50,10 +54,12 @@ describe("deterministic application planning", () => {
   it("shares the named private-data queue with production and routing inventory", () => {
     expect(definitions.PrivateDataQueue.name).toBe("playground-private")
     expect(definitions.Producer.slots["private-data-export"].queue).toEqual(definitions.PrivateDataQueue)
+
     for (const job of [definitions.PrivateDataExport, definitions.SyntheticDocumentExport]) {
       expect(definitions.routes.find((route) => route.job === job)?.queue).toBe(definitions.PrivateDataQueue)
     }
   })
+
   it.each([
     ["success", "success"],
     ["deduplication", "success"],
@@ -64,18 +70,21 @@ describe("deterministic application planning", () => {
     ["unknown-outcome", "accepted-response-lost"]
   ] as const)("maps frozen command %s to reproducible %s outcomes", async (scenario, expected) => {
     const planned = await runPromise(Plan.plan({ ...command, scenario }, sandbox.ref, 123))
+
     expect(
       planned.every(
         (job) => job.payload.version === 1 && job.payload.seed === 123 && job.payload.behavior === expected
       )
     ).toBe(true)
   })
+
   it("keeps internal traffic producer identities separate from matching manual request IDs", async () => {
     const manual = await runPromise(Plan.plan(command, sandbox.ref, 0))
     const internal = await runPromise(Plan.plan(command, sandbox.ref, 0, undefined, "private-traffic-v1"))
     expect(internal[0]!.producer.operationId).not.toBe(manual[0]!.producer.operationId)
     expect(internal[0]!.payload).toEqual(manual[0]!.payload)
   })
+
   it("replays a seed/version/request and spans six kinds, four queues and six slots", async () => {
     const first = await runPromise(jobs())
     expect(await runPromise(jobs())).toEqual(first)
@@ -94,6 +103,7 @@ describe("deterministic application planning", () => {
     expect(next[0]?.producer).not.toEqual(first[0]?.producer)
     const other = await runPromise(Plan.plan({ ...command, requestId: "other" }, sandbox.ref, 0))
     expect(other[0]?.producer).not.toEqual(first[0]?.producer)
+
     for (const input of [
       { ...command, count: 11 },
       { ...command, producer: "foreign" },
@@ -104,13 +114,17 @@ describe("deterministic application planning", () => {
       )
     }
   })
+
   it("only exports the planner outcome for both accepted and invalid requests", async () => {
     for (const count of [1, 11]) {
       const requestId = "synthetic-private-plan"
+
       const trace = await runPromise(
         captureTrace(Plan.plan({ ...command, count, requestId }, sandbox.ref, 0))
       )
+
       expect(Exit.isSuccess(trace.exit)).toBe(count === 1)
+
       expect(trace.spans.find((span) => span.name === "Playground.plan")).toMatchObject({
         parentSpanId: trace.parent.spanId,
         events: [],
@@ -121,6 +135,7 @@ describe("deterministic application planning", () => {
           }
         ]
       })
+
       expect(trace.bytes).not.toContain(requestId)
       expect(trace.bytes).not.toContain(sandbox.ref.sandboxId)
       expect(trace.bytes).not.toMatch(/InvalidScenario|exception\.stacktrace/)
@@ -143,10 +158,13 @@ describe("deterministic application planning", () => {
     expect(new Set(dashboard.map((entry) => entry.detail.job.state))).toEqual(
       new Set(Lifecycle.JobState.literals)
     )
+
     expect(dashboard.find((entry) => entry.label === "unknown")?.detail.job.state).toBe("Active")
+
     expect(dashboard.find((entry) => entry.label === "delayed")?.detail.job.availableAt).toBeGreaterThan(
       1_800_000_000_000
     )
+
     expect(JSON.stringify(dashboard)).not.toMatch(
       /ciphertext|fingerprint|leaseToken|synthetic private export/
     )
@@ -161,6 +179,7 @@ describe("fake provider ledger", () => {
         Effect.gen(function* () {
           const provider = yield* FakeProvider
           const job = (yield* jobs())[0]!
+
           const input = {
             ...job,
             sandbox: job.payload.sandbox,
@@ -168,18 +187,22 @@ describe("fake provider ledger", () => {
             behavior: "success" as const,
             semanticProjection: new Uint8Array([1])
           }
+
           yield* Effect.all([provider.execute(input), provider.execute(input)], {
             concurrency: 2
           })
+
           expect(yield* provider.inspect(input)).toEqual({
             source: "mock",
             accepted: true,
             invocations: 2,
             effects: 1
           })
+
           const conflict = yield* Effect.flip(
             provider.execute({ ...input, semanticProjection: new Uint8Array([2]) })
           )
+
           expect(conflict._tag).toBe("PayloadConflict")
           expect((yield* provider.inspect(input))?.effects).toBe(1)
         }).pipe(Effect.provide(Provider.layer))
@@ -192,6 +215,7 @@ describe("fake provider ledger", () => {
       Effect.gen(function* () {
         const provider = yield* FakeProvider
         const job = (yield* jobs())[0]!
+
         const input = {
           sandbox: job.payload.sandbox,
           producer: job.producer,
@@ -199,10 +223,12 @@ describe("fake provider ledger", () => {
           behavior: "retry-then-success" as const,
           semanticProjection: new Uint8Array([1])
         }
+
         expect((yield* Effect.flip(provider.execute(input)))._tag).toBe("RetryRejected")
         expect((yield* provider.inspect(input))?.effects).toBe(0)
         yield* provider.execute(input)
         expect((yield* provider.inspect(input))?.effects).toBe(1)
+
         const lost = {
           ...input,
           producer: {
@@ -212,17 +238,20 @@ describe("fake provider ledger", () => {
           },
           behavior: "accepted-response-lost" as const
         }
+
         const failure = yield* Effect.flip(provider.execute(lost))
         expect(Handlers.toJobFailure(failure)._tag).toBe("OutcomeUnknown")
         expect(unwrap(Lifecycle.finalizationFromFailure(Handlers.toJobFailure(failure)))).toBeNull()
         expect((yield* provider.inspect(lost))?.accepted).toBe(true)
         yield* provider.execute(lost)
+
         expect(yield* provider.inspect(lost)).toEqual({
           source: "mock",
           accepted: true,
           invocations: 2,
           effects: 1
         })
+
         expect(
           yield* provider.inspect({
             ...lost,
@@ -238,6 +267,7 @@ describe("fake provider ledger", () => {
       Effect.gen(function* () {
         const provider = yield* FakeProvider
         const job = (yield* jobs())[0]!
+
         const inputs = Array.from({ length: 100 }, (_, index) => ({
           sandbox: job.payload.sandbox,
           producer: {
@@ -249,8 +279,10 @@ describe("fake provider ledger", () => {
           behavior: "success" as const,
           semanticProjection: new Uint8Array([index])
         }))
+
         yield* Effect.all(inputs.map(provider.execute), { concurrency: 10 })
         expect((yield* provider.inspect(inputs[99]!))?.effects).toBe(1)
+
         const overflow = {
           ...inputs[0]!,
           producer: {
@@ -259,6 +291,7 @@ describe("fake provider ledger", () => {
             operationId: "overflow"
           }
         }
+
         expect((yield* Effect.flip(provider.execute(overflow)))._tag).toBe("LedgerFull")
         expect(yield* provider.inspect(overflow)).toBeUndefined()
       }).pipe(Effect.provide(Provider.layer))
@@ -274,6 +307,7 @@ describe("encrypted consumer payload and installed handlers", () => {
         Cause.fail(new RetryRejected()),
         kind === "defect" ? Cause.die("synthetic-defect") : Cause.interrupt()
       )
+
       const providerLayer = Layer.succeed(
         FakeProvider,
         FakeProvider.of({
@@ -281,12 +315,15 @@ describe("encrypted consumer payload and installed handlers", () => {
           inspect: () => Effect.undefined
         })
       )
+
       const payload = (await runPromise(jobs()))[0]!.payload
+
       const producer = {
         operation: definitions.Producer.operation,
         operationId: "mixed",
         slot: "welcome-email"
       }
+
       const trace = await runPromise(
         captureTrace(
           Handlers.execute("welcome-email")({
@@ -300,15 +337,19 @@ describe("encrypted consumer payload and installed handlers", () => {
           }).pipe(Effect.provide(providerLayer))
         )
       )
+
       const result = trace.exit
+
       expect(trace.spans.find((span) => span.name === "Playground.execute")).toMatchObject({
         parentSpanId: trace.parent.spanId,
         events: [],
         status: { code: 0 },
         attributes: [{ key: "playground.outcome", value: { stringValue: "failure" } }]
       })
+
       expect(trace.bytes).not.toMatch(/synthetic-defect|fake_provider_retry_rejected|exception\.stacktrace/)
       expect(Exit.isFailure(result)).toBe(true)
+
       if (Exit.isFailure(result)) {
         expect(result.cause.reasons).toHaveLength(2)
         expect(Cause.hasFails(result.cause)).toBe(true)
@@ -317,27 +358,34 @@ describe("encrypted consumer payload and installed handlers", () => {
       }
     }
   )
+
   it("rejects a private document under fresh keys and mismatched tenant before provider acceptance", async () => {
     const payload = await runPromise(Effect.map(jobs(), (planned) => Plan.exportPayload(planned[3]!.payload)))
+
     const artifact = await runPromise(
       Codec.encodeJobPayload(definitions.ExportPayload, payload).pipe(
         Effect.provide(PrivateDocument.keysLayer)
       )
     )
+
     const failure = await runPromise(
       Effect.flip(Codec.decodeJobPayload(definitions.ExportPayload, artifact)).pipe(
         Effect.provide(PrivateDocument.keysLayer)
       )
     )
+
     expect(failure._tag).toBe("JobPayloadCodecError")
+
     await runPromise(
       Effect.gen(function* () {
         const provider = yield* FakeProvider
+
         const producer = {
           operation: definitions.Producer.operation,
           operationId: "wrong-tenant",
           slot: "private-data-export"
         }
+
         const result = yield* Effect.flip(
           Handlers.executeExport({
             payload: { ...payload, tenant: "demo-tenant-a" },
@@ -349,6 +397,7 @@ describe("encrypted consumer payload and installed handlers", () => {
             }
           })
         )
+
         expect(result._tag).toBe("Isolate")
         expect(yield* provider.inspect({ sandbox: payload.sandbox, producer })).toBeUndefined()
       }).pipe(Effect.provide(Layer.merge(Provider.layer, PrivateDocument.keysLayer)))
@@ -359,6 +408,7 @@ describe("encrypted consumer payload and installed handlers", () => {
     "executes %s through installed handlers and actual lifecycle plans",
     async (behavior) => {
       const dependencies = Layer.mergeAll(Provider.layer, PrivateDocument.keysLayer)
+
       await runPromise(
         Effect.gen(function* () {
           const handlers = yield* definitions.group.handlers
@@ -367,27 +417,33 @@ describe("encrypted consumer payload and installed handlers", () => {
           const payload = { ...job.payload, behavior }
           const encoded = yield* Codec.encodeJobPayload(Definitions.Payload, payload)
           const handler = handlers.welcomeEmail
+
           const context = {
             jobId,
             catalog: definitions.catalogFor(definitions.WelcomeEmail),
             producer: job.producer,
             nextFinalizationNumber: 1
           }
+
           const active = unwrap(Lifecycle.claim(initial(), "a", 1000, 1))
           const failure = yield* Effect.flip(handler(encoded, context))
           expect(failure._tag).toBe(behavior === "retry-then-success" ? "Retry" : "OutcomeUnknown")
           const finalization = unwrap(Lifecycle.finalizationFromFailure(failure))
+
           const waiting =
             finalization === null
               ? unwrap(Lifecycle.recoverExpired(active, active.leaseExpiresAt!))
               : unwrap(Lifecycle.finalize(active, unwrap(Lifecycle.ownershipOf(active)), finalization, 1001))
+
           const resumedAt = finalization === null ? active.leaseExpiresAt! : waiting.availableAt
           const resumed = unwrap(Lifecycle.claim(waiting, "b", resumedAt, 1))
           expect(Lifecycle.nextFinalizationNumber(resumed)).toBe(finalization === null ? 1 : 2)
+
           yield* handler(encoded, {
             ...context,
             nextFinalizationNumber: Lifecycle.nextFinalizationNumber(resumed)
           })
+
           const completed = unwrap(
             Lifecycle.finalize(
               resumed,
@@ -396,7 +452,9 @@ describe("encrypted consumer payload and installed handlers", () => {
               resumedAt + 1
             )
           )
+
           expect(completed.state).toBe("Completed")
+
           expect(
             (yield* provider.inspect({
               sandbox: payload.sandbox,
@@ -419,17 +477,21 @@ describe("encrypted consumer payload and installed handlers", () => {
         expect(new TextDecoder().decode(one.payloadBytes)).not.toContain(payload.document.note)
         expect(new TextDecoder().decode(one.semanticProjectionBytes)).not.toContain(payload.document.note)
         expect(yield* Codec.decodeJobPayload(definitions.ExportPayload, one)).toEqual(payload)
+
         const changed = yield* Codec.encodeJobPayload(definitions.ExportPayload, {
           ...payload,
           document: { ...payload.document, note: "changed synthetic document" }
         })
+
         expect(changed.semanticProjectionBytes).not.toEqual(one.semanticProjectionBytes)
         const wire = JSON.parse(new TextDecoder().decode(one.payloadBytes))
         wire.document.ciphertext[0] ^= 1
+
         const tampered = {
           ...one,
           payloadBytes: new TextEncoder().encode(JSON.stringify(wire))
         }
+
         const failure = yield* Effect.flip(Codec.decodeJobPayload(definitions.ExportPayload, tampered))
         expect(failure._tag).toBe("JobPayloadCodecError")
         expect(JSON.stringify(failure)).not.toContain(payload.document.note)
@@ -440,6 +502,7 @@ describe("encrypted consumer payload and installed handlers", () => {
   it("captures actual prepared bytes through enqueue and propagates changed-payload conflicts", async () => {
     // Public producer port mock, not a PG transaction or atomicity qualification.
     const stored = new Map<string, PreparedJob>()
+
     const enqueueLayer = Layer.succeed(
       JobEnqueue,
       JobEnqueue.of({
@@ -448,6 +511,7 @@ describe("encrypted consumer payload and installed handlers", () => {
             Effect.suspend<EnqueueResult, JobIntegrityConflict, never>(() => {
               const id = JSON.stringify(prepared.producer)
               const previous = stored.get(id)
+
               if (previous) {
                 if (
                   JSON.stringify(Array.from(previous.encoded.semanticProjectionBytes)) !==
@@ -455,9 +519,12 @@ describe("encrypted consumer payload and installed handlers", () => {
                 ) {
                   return Effect.fail(new JobIntegrityConflict())
                 }
+
                 return Effect.succeed(EnqueueResult.AlreadyPresent({ jobId }))
               }
+
               stored.set(id, prepared)
+
               return Effect.succeed(EnqueueResult.Inserted({ jobId }))
             })
           ),
@@ -470,11 +537,13 @@ describe("encrypted consumer payload and installed handlers", () => {
           )
       })
     )
+
     await runPromise(
       Effect.gen(function* () {
         const planned = (yield* jobs())[3]!
         expect((yield* Plan.enqueue(planned))._tag).toBe("Inserted")
         expect((yield* Plan.enqueue(planned))._tag).toBe("AlreadyPresent")
+
         expect(
           (yield* Effect.flip(
             Plan.enqueue({
@@ -483,11 +552,14 @@ describe("encrypted consumer payload and installed handlers", () => {
             })
           ))._tag
         ).toBe("JobIntegrityConflict")
+
         const prepared = [...stored.values()][0]!
         expect(prepared.catalog).toEqual(definitions.catalogFor(definitions.SyntheticDocumentExport))
+
         expect(yield* Codec.decodeJobPayload(definitions.SyntheticExportPayload, prepared.encoded)).toEqual(
           Plan.exportPayload(planned.payload)
         )
+
         const bytes = prepared.encoded.payloadBytes
         expect(new TextDecoder().decode(bytes)).not.toContain("synthetic private export")
       }).pipe(Effect.provide(enqueueLayer))
@@ -497,14 +569,17 @@ describe("encrypted consumer payload and installed handlers", () => {
   it("installs every group handler and maps known terminal/invariant outcomes", async () => {
     const dependencies = Layer.mergeAll(Provider.layer, PrivateDocument.keysLayer)
     const installed = Handlers.layerNoDeps.pipe(Layer.provideMerge(dependencies))
+
     await runPromise(
       Effect.gen(function* () {
         const handlers = yield* definitions.group.handlers
         const aliases = Object.keys(definitions.group.definitions) as Array<keyof typeof handlers>
         const planned = yield* jobs()
+
         for (let index = 0; index < definitions.definitions.length; index++) {
           const definition = definitions.definitions[index]!
           const job = planned[index % planned.length]!
+
           const encoded =
             definition === definitions.SyntheticDocumentExport
               ? yield* Codec.encodeJobPayload(definitions.SyntheticExportPayload, {
@@ -518,9 +593,11 @@ describe("encrypted consumer payload and installed handlers", () => {
               : definition === definitions.PrivateDataExport
                 ? yield* Codec.encodeJobPayload(definitions.ExportPayload, Plan.exportPayload(job.payload))
                 : yield* Codec.encodeJobPayload(Definitions.Payload, job.payload)
+
           const alias = aliases.find(
             (alias) => definitions.group.definitions[alias].name === definition.name
           )!
+
           yield* handlers[alias](encoded, {
             jobId,
             catalog: definitions.catalogFor(definition),
@@ -535,15 +612,18 @@ describe("encrypted consumer payload and installed handlers", () => {
             nextFinalizationNumber: 1
           })
         }
+
         for (const [behavior, expected] of [
           ["dead", "Dead"],
           ["isolated", "Isolate"]
         ] as const) {
           const job = planned[0]!
+
           const encoded = yield* Codec.encodeJobPayload(Definitions.Payload, {
             ...job.payload,
             behavior
           })
+
           const failure = yield* Effect.flip(
             handlers.welcomeEmail(encoded, {
               jobId,
@@ -556,9 +636,11 @@ describe("encrypted consumer payload and installed handlers", () => {
               nextFinalizationNumber: 1
             })
           )
+
           expect(failure._tag).toBe(expected)
           const finalization = unwrap(Lifecycle.finalizationFromFailure(failure))!
           const active = unwrap(Lifecycle.claim(initial(), "a", 1000, 1))
+
           expect(
             unwrap(Lifecycle.finalize(active, unwrap(Lifecycle.ownershipOf(active)), finalization, 1001))
               .state

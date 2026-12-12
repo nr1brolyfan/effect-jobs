@@ -7,23 +7,29 @@ import { resolve } from "node:path"
 import type { JobRepairCommand, JobResolutionCommand } from "@effect-jobs/playground-contracts/Repairs"
 import type { Browser } from "@playwright/test"
 import type {} from "../../modernization/Details.e2e.js"
+
 // Standalone tooling FFI; canonical Vite/StyleX build, complete retained browser oracle.
 const { buildFixture } = (await import(
   new URL("../../modernization/FixtureServer.ts", import.meta.url).href
 )) as typeof import("../../modernization/FixtureServer.js")
+
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(".toolchain/repairs/browser")
 await mkdir(output, { recursive: true })
 const { script, css } = await buildFixture("apps/website/tests/ui/repair/Panel.render.tsx")
+
 const inputs = {
   entry: "apps/website/tests/ui/repair/Panel.render.tsx",
   compiler: "canonical Vite"
 }
+
 const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 const axe = await readFile(require.resolve("axe-core/axe.min.js"))
+
 const errors: string[] = [],
   checks: string[] = []
+
 let server: Server | undefined, browser: Browser | undefined
 declare global {
   interface Window {
@@ -39,6 +45,7 @@ declare global {
     }
   }
 }
+
 try {
   server = createServer((req, res) => {
     if (req.url === "/Panel.js" || req.url === "/axe.js") {
@@ -49,16 +56,20 @@ try {
       res.end(css)
     } else {
       res.setHeader("Content-Type", "text/html")
+
       res.end(
         '<!doctype html><html lang="en"><head><title>Repair fixture</title><link rel="stylesheet" href="/Panel.css"></head><body><main id="fixture"></main><script type="module" src="/Panel.js"></script></body></html>'
       )
     }
   })
+
   await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done))
+
   browser = await chromium.launch({
     headless: true,
     ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
   })
+
   const page = await browser.newPage({ viewport: { width: 1000, height: 900 } })
   page.setDefaultTimeout(5000)
   page.on("pageerror", (error) => errors.push(error.message))
@@ -77,9 +88,11 @@ try {
   await editor.fill(JSON.stringify({ ...payload, behavior: "success" }))
   await expect(page.getByText("Changed: /behavior", { exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "Submit repair" })).toBeEnabled()
+
   await page.addScriptTag({
     url: `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/axe.js`
   })
+
   const violations = await page.evaluate(
     async () =>
       (
@@ -88,17 +101,21 @@ try {
         })
       ).violations
   )
+
   assert.deepEqual(
     violations.map((v) => ({ id: v.id, impact: v.impact })),
     []
   )
+
   await page.screenshot({ path: resolve(output, "repair-panel.png"), fullPage: true })
   await page.keyboard.press("Escape")
   await expect(page.getByRole("dialog")).toHaveCount(0)
   await expect(correct).toBeFocused()
+
   checks.push(
     "strict validation/diff/reason/investigation/duplicate guard; Escape focus restoration; zero WCAG A/AA violations"
   )
+
   for (const tenant of ["demo-tenant-a", undefined] as const) {
     await page.evaluate((retained) => window.repairFixture.missingSource(retained), tenant)
     await correct.click()
@@ -111,6 +128,7 @@ try {
     await expect(page.getByText("Validation: identity-mismatch", { exact: true })).toBeVisible()
     await expect(submit).toBeDisabled()
     await editor.fill(JSON.stringify({ ...payload, behavior: "success" }))
+
     if (tenant !== undefined) {
       await expect(page.getByText("Source diff unavailable", { exact: true })).toBeVisible()
       await expect(submit).toBeEnabled()
@@ -118,9 +136,11 @@ try {
       await expect(page.getByText("Validation: identity-mismatch", { exact: true })).toBeVisible()
       await expect(submit).toBeDisabled()
     }
+
     await page.keyboard.press("Escape")
     await expect(page.getByRole("dialog")).toHaveCount(0)
   }
+
   assert.deepEqual(await page.evaluate(() => window.repairFixture.commands), [])
   await page.evaluate(() => window.repairFixture.reset())
   checks.push("source-missing preview requires a matching retained tenant and reports no source diff")
@@ -150,27 +170,33 @@ try {
   await expect(page.getByRole("region", { name: "Repair and resolution", exact: true })).toHaveCount(0)
   await expect(correct).toHaveCount(0)
   checks.push("stale lifecycle/version closes editor; read-only removes mutation controls")
+
   await page.evaluate(() => {
     window.repairFixture.reset()
     window.repairFixture.encrypted()
   })
+
   await expect(correct).toHaveCount(0)
+
   await page.evaluate(() => {
     window.repairFixture.reset()
     window.repairFixture.uncertain()
   })
+
   await page.getByRole("button", { name: "Close problem", exact: true }).click()
   await page.getByLabel("Reason (synthetic context only)").fill("Unknown effects reviewed")
   await expect(page.getByRole("button", { name: "Record resolution" })).toBeDisabled()
   await page.getByLabel("I acknowledge unresolved external effects").check()
   await expect(page.getByRole("button", { name: "Record resolution" })).toBeEnabled()
   await page.getByRole("button", { name: "Record resolution" }).click()
+
   assert.equal(
     await page.evaluate(
       () => (window.repairFixture.commands[0] as JobResolutionCommand).confirmUnknownOutcome
     ),
     true
   )
+
   checks.push("unsupported encrypted correction absent; unknown manual close requires explicit confirmation")
   await page.evaluate(() => window.repairFixture.reset())
   await page.setViewportSize({ width: 360, height: 700 })
@@ -182,6 +208,7 @@ try {
   assert.deepEqual(errors, [])
   assert.equal(await page.locator("style").count(), 0)
   checks.push("narrow viewport access; Base UI close focus; compiled StyleX without runtime injection")
+
   await writeFile(
     resolve(output, "receipt.json"),
     JSON.stringify(
@@ -199,6 +226,7 @@ try {
       2
     ) + "\n"
   )
+
   console.log(
     JSON.stringify({
       result: "PASS",
@@ -211,6 +239,7 @@ try {
   if (browser) {
     await browser.close()
   }
+
   if (server) {
     await new Promise<void>((done, reject) => server!.close((error) => (error ? reject(error) : done())))
   }

@@ -28,6 +28,7 @@ export const diagnostic = (boundary: Boundary, operation: string, outcome: strin
 
 const singleFailure = <E>(cause: Cause.Cause<E>) => {
   const reason = cause.reasons.length === 1 ? cause.reasons[0] : undefined
+
   return reason !== undefined && Cause.isFailReason(reason) ? reason.error : undefined
 }
 
@@ -35,9 +36,11 @@ const causeOutcome = <E>(cause: Cause.Cause<E>) => {
   if (Cause.hasInterrupts(cause)) {
     return "mixed-interruption"
   }
+
   if (Cause.hasDies(cause)) {
     return "defect"
   }
+
   return cause.reasons.length === 1 ? "typed-failure" : "unexpected-cause"
 }
 
@@ -45,7 +48,9 @@ export const reportFailure = <E>(boundary: Boundary, operation: string, cause: C
   if (Cause.hasInterruptsOnly(cause)) {
     return Effect.void
   }
+
   const failure = singleFailure(cause)
+
   return diagnostic(
     boundary,
     operation,
@@ -66,10 +71,13 @@ export const recover =
         if (Cause.hasInterrupts(cause)) {
           return Effect.failCause(cause)
         }
+
         const failure = singleFailure(cause)
+
         if (failure instanceof PlaygroundError && failure.code !== "unavailable") {
           return Effect.succeed(response({ code: failure.code }, statuses[failure.code]))
         }
+
         return Effect.as(reportFailure(boundary, operation, cause), response({ code: "unavailable" }, 503))
       })
     )

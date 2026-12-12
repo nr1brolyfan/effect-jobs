@@ -4,21 +4,27 @@ export const jobIcon = (name: string): LucideIcon => {
   if (name.includes("email") || name.includes("welcome")) {
     return Mail
   }
+
   if (name.includes("image")) {
     return Image
   }
+
   if (name.includes("webhook")) {
     return Webhook
   }
+
   if (name.includes("export")) {
     return Upload
   }
+
   if (name.includes("catalog")) {
     return Layers
   }
+
   if (name.includes("payment")) {
     return ShieldCheck
   }
+
   return Terminal
 }
 

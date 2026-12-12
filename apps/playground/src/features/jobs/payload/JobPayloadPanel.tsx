@@ -12,10 +12,12 @@ import { useSyntheticDocumentSession } from "./SyntheticDocumentSession.js"
 
 const HighlightedJson = (props: { readonly value: unknown }) => {
   const text = JSON.stringify(props.value, null, 2)
+
   // Static JSON token grammar; React escapes every token, including markup strings.
   const tokens = text.split(
     /("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\btrue\b|\bfalse\b|\bnull\b)/g
   )
+
   return (
     <>
       {tokens.map((token, index) => (
@@ -38,12 +40,14 @@ const HighlightedJson = (props: { readonly value: unknown }) => {
 
 const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCopyEncoded: boolean }) => {
   const session = useSyntheticDocumentSession()
+
   const lockedStatus =
     inputProps.detail.payload._tag === "Unavailable"
       ? "Payload unavailable."
       : inputProps.detail.payload.encryption === "None"
         ? "Encoded payload."
         : "Locked."
+
   const [plaintext, setPlaintext] = useFormAtom<Document | null>(null)
   const [status, setStatus] = useFormAtom(lockedStatus)
   const [busy, setBusy] = useFormAtom(false)
@@ -51,11 +55,13 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
   const code = useRef<HTMLInputElement>(null)
   const encryption = useRef<HTMLInputElement>(null)
   const fingerprint = useRef<HTMLInputElement>(null)
+
   const lifetime = useRef({
     revision: 0,
     mounted: true,
     controller: null as AbortController | null
   })
+
   const clearInputs = () => {
     for (const input of [code.current, encryption.current, fingerprint.current]) {
       if (input) {
@@ -63,6 +69,7 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
       }
     }
   }
+
   const revoke = () => {
     session?.revoke()
     lifetime.current.revision++
@@ -71,16 +78,19 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
     setCopyBusy(false)
     clearInputs()
   }
+
   const relock = () => {
     revoke()
     setPlaintext(null)
     setBusy(false)
     setStatus(lockedStatus)
   }
+
   useLayoutEffect(() => {
     lifetime.current.mounted = true
     window.addEventListener("pagehide", relock)
     window.addEventListener("popstate", relock)
+
     return () => {
       lifetime.current.mounted = false
       revoke()
@@ -88,27 +98,33 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
       window.removeEventListener("popstate", relock)
     }
   }, [])
+
   const payload = inputProps.detail.payload
+
   const synthetic =
     payload._tag === "Available" &&
     payload.encryption === "SyntheticDocumentV1" &&
     BrowserDocumentCrypto.isSyntheticCatalog(payload.catalog)
+
   const compatible =
     payload._tag === "Available" &&
     payload.encryption === "PrivateDocumentV1" &&
     payload.catalog.queue === "playground-private" &&
     payload.catalog.name === "playground.private-data-export" &&
     payload.catalog.version === 1
+
   useLayoutEffect(() => {
     if (synthetic && session && session.document === null) {
       setPlaintext(null)
       setStatus(lockedStatus)
     }
   }, [synthetic, session?.document])
+
   const unlock = () => {
     if (payload._tag !== "Available" || busy || (!synthetic && !compatible)) {
       return
     }
+
     // Read local input only for this operation. No client or shared Atom receives these values.
     const work = synthetic
       ? BrowserDocumentCrypto.unlockSyntheticDocument(payload.encoded, code.current?.value ?? "")
@@ -117,6 +133,7 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
           encryption.current?.value ?? "",
           fingerprint.current?.value ?? ""
         )
+
     revoke()
     setPlaintext(null)
     const revision = lifetime.current.revision
@@ -124,27 +141,33 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
     lifetime.current.controller = controller
     setBusy(true)
     setStatus("Verifying…")
+
     // React event/Web Crypto boundary; cancellation plus revision blocks stale completions.
     void Effect.runPromiseExit(work, { signal: controller.signal }).then((exit) => {
       if (!lifetime.current.mounted || revision !== lifetime.current.revision || controller.signal.aborted) {
         return
       }
+
       lifetime.current.controller = null
       setBusy(false)
+
       if (Exit.isSuccess(exit)) {
         if (synthetic) {
           session?.unlock(exit.value)
         }
+
         setPlaintext(exit.value)
         setStatus("Unlocked · verified locally.")
       } else {
         setPlaintext(null)
+
         setStatus(
           synthetic ? "Locked · authentication failed. Demo code: 123." : "Locked · authentication failed."
         )
       }
     })
   }
+
   // Only the allowlisted synthetic fixture may export a locally decrypted document.
   // Real private envelopes keep their existing encoded-only copy policy.
   const displayed =
@@ -157,14 +180,18 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
       : payload._tag === "Available"
         ? payload.encoded
         : null
+
   const canCopy = synthetic || inputProps.canCopyEncoded
+
   const copyPayload = () => {
     if (payload._tag !== "Available" || !canCopy || copyBusy || busy) {
       return
     }
+
     const revision = lifetime.current.revision
     setCopyBusy(true)
     setStatus("Copying payload…")
+
     // Explicit browser gesture/Clipboard FFI; no shared Atom, server or storage receives JSON.
     void Effect.runPromiseExit(
       Effect.tryPromise({
@@ -176,10 +203,12 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
       if (!lifetime.current.mounted || revision !== lifetime.current.revision) {
         return
       }
+
       setCopyBusy(false)
       setStatus(Exit.isSuccess(exit) ? "Payload copied." : "Clipboard unavailable.")
     })
   }
+
   return (
     <section {...stylex.props(styles.panel)} aria-label="Job payload">
       <h3 {...stylex.props(styles.heading)}>Payload</h3>
@@ -296,6 +325,7 @@ export const JobPayloadPanel = (inputProps: {
   readonly allowCopyEncoded?: boolean
 }) => {
   const { detail, identityKey, allowCopyEncoded = false } = inputProps
+
   return (
     <PayloadContent
       key={JSON.stringify([identityKey, detail.sandbox, detail.job.jobId, detail.payload])}

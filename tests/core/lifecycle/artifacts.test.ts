@@ -9,6 +9,7 @@ it("validates claimed metadata and copies retained byte arrays", () => {
   const claim = { ...claimed(), prepared: artifact }
   const decoded = Result.getOrThrow(validateClaimArtifact(claim))
   expect(decoded).toEqual(artifact)
+
   for (const part of [
     decoded,
     decoded.catalog,
@@ -21,6 +22,7 @@ it("validates claimed metadata and copies retained byte arrays", () => {
   ]) {
     expect(Object.isFrozen(part)).toBe(true)
   }
+
   expect(decoded.encoded.payloadBytes).not.toBe(artifact.encoded.payloadBytes)
   expect(decoded.encoded.semanticProjectionBytes).not.toBe(artifact.encoded.semanticProjectionBytes)
   artifact.encoded.payloadBytes.fill(0)
@@ -28,6 +30,7 @@ it("validates claimed metadata and copies retained byte arrays", () => {
   expect([...decoded.encoded.payloadBytes]).toEqual([123, 125])
   expect([...decoded.encoded.semanticProjectionBytes]).toEqual([123, 125])
 })
+
 it("accepts Buffer artifacts and copies both retained byte arrays without aliasing", () => {
   const artifact = prepared()
   artifact.encoded.payloadBytes = Buffer.from("{}")
@@ -42,6 +45,7 @@ it("accepts Buffer artifacts and copies both retained byte arrays without aliasi
   expect([...decoded.encoded.payloadBytes]).toEqual([123, 125])
   expect([...decoded.encoded.semanticProjectionBytes]).toEqual([123, 125])
 })
+
 it.each([
   null,
   {},
@@ -67,13 +71,16 @@ it.each([
 ])("rejects malformed persisted artifacts without raw diagnostics %j", (artifact) => {
   const result = validateClaimArtifact({ ...claimed(), prepared: artifact })
   expect(Result.isFailure(result)).toBe(true)
+
   if (Result.isFailure(result)) {
     expect(result.failure.reason).toBe("invalid-artifact")
     expect(JSON.stringify(result.failure)).not.toContain("private")
   }
 })
+
 it("rejects stale ownership and invalid snapshot, with no partial fallback", () => {
   const claim = claimed()
+
   expect(
     Result.isFailure(
       validateClaimArtifact({
@@ -82,6 +89,7 @@ it("rejects stale ownership and invalid snapshot, with no partial fallback", () 
       })
     )
   ).toBe(true)
+
   expect(
     Result.isFailure(
       validateClaimArtifact({
@@ -91,6 +99,7 @@ it("rejects stale ownership and invalid snapshot, with no partial fallback", () 
     )
   ).toBe(true)
 })
+
 it("structural validation does not claim codec schema/projection correctness", () => {
   const artifact = prepared()
   artifact.encoded.payloadBytes = new TextEncoder().encode("not json")

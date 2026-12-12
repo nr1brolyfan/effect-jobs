@@ -22,11 +22,13 @@ interface CommandAuthority<A> {
 const runCommand = <A, E, R>(authority: CommandAuthority<A>, operate: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const jobs = yield* PostgreSqlJobs
+
     return yield* jobs.withTransaction(() =>
       Effect.gen(function* () {
         yield* authority.authorizeAndAdmit
         const result = yield* operate // Provisional here.
         yield* authority.saveReceipt(result)
+
         return result
       })
     )
@@ -79,8 +81,10 @@ export const redriveReport = (authority: RedriveAuthority, request: JobRedriveRe
         kind: "redrive",
         request
       })
+
       const { GenerateReport } = yield* ReportDefinitions
       const operators = yield* JobOperators
+
       return yield* operators.redrive(GenerateReport, request)
     })
   )
@@ -94,16 +98,19 @@ export const correctedRedriveReport = (
     authority,
     Effect.gen(function* () {
       const corrected = { ...request, payload: replacement }
+
       yield* requireDuplicateEffectsConfirmation(authority, {
         kind: "correctedRedrive",
         request: corrected
       })
+
       // Confirmation is not a reservation. This example can repair a job only
       // if the replacement preserves the report proven by its request receipt.
       // Changing the report needs an application-owned artifact policy.
       yield* verifyReportOwnership(request.expected.jobId, corrected.payload)
       const { GenerateReport } = yield* ReportDefinitions
       const operators = yield* JobOperators
+
       return yield* operators.correctedRedrive(GenerateReport, corrected)
     })
   )

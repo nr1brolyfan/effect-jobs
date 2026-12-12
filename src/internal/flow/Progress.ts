@@ -11,12 +11,14 @@ import { ChildName, childOperation, maximumChildren } from "./Plan.js"
 const Phase = Schema.Literals(["FanOut", "WaitingChildren", "Collect", "JoinFailed"])
 const RootState = Schema.Union([JobState, Schema.Literal("WaitingChildren")])
 const Outcome = Schema.Literals(["Completed", "Dead", "Isolated", "Cancelled"])
+
 const Root = Schema.Struct({
   phase: Phase,
   state: RootState,
   availableAt: EpochMillis,
   updatedAt: EpochMillis
 })
+
 const Child = Schema.Struct({
   alias: ChildName,
   key: ChildName,
@@ -33,6 +35,7 @@ const Child = Schema.Struct({
   failureCode: FailureCode.pipe(Schema.NullOr),
   resultRequired: Schema.Literals([0, 1])
 })
+
 const decodeRoot = Schema.decodeUnknownResult(Root)
 const decodeChild = Schema.decodeUnknownResult(Child)
 
@@ -78,20 +81,25 @@ export const readProgress = (
 ): Result.Result<Option.Option<FlowProgress>, FlowProgressReadError> =>
   Result.gen(function* () {
     const first = rows[0]
+
     if (first === undefined) {
       return Option.none()
     }
+
     if (rows.length > maximumChildren) {
       return yield* Result.fail(invalidArtifact())
     }
+
     const root = yield* decodeRoot(first.root).pipe(Result.mapError(invalidArtifact))
     const members = first.child === null && rows.length === 1 ? [] : rows
     let settled = 0
     let failed = false
     const children: Array<ChildProgress> = []
+
     for (const row of members) {
       const child = yield* decodeChild(row.child).pipe(Result.mapError(invalidArtifact))
       const binding = Object.hasOwn(bindings, child.alias) ? bindings[child.alias] : undefined
+
       if (
         binding === undefined ||
         child.operationId !== id ||
@@ -104,10 +112,12 @@ export const readProgress = (
       ) {
         return yield* Result.fail(invalidArtifact())
       }
+
       if (child.outcome !== null) {
         settled++
         failed ||= child.outcome !== "Completed"
       }
+
       children.push({
         alias: child.alias,
         key: child.key,
@@ -117,7 +127,9 @@ export const readProgress = (
         failureCode: child.failureCode
       })
     }
+
     const joinFailed = join === "allSucceeded" && failed
+
     if (
       (root.phase === "WaitingChildren") !== (root.state === "WaitingChildren") ||
       (root.phase === "FanOut" && children.length !== 0) ||
@@ -127,6 +139,7 @@ export const readProgress = (
     ) {
       return yield* Result.fail(invalidArtifact())
     }
+
     return Option.some({
       phase: root.phase,
       state: root.state,

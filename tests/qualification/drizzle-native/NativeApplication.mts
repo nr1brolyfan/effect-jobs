@@ -23,6 +23,7 @@ interface State {
   active: boolean
 }
 const handles = new WeakMap<Handle, State>()
+
 const Current = Context.Reference<Option.Option<Handle>>("drizzle-native/Current", {
   defaultValue: Option.none
 })
@@ -40,12 +41,14 @@ export const sanitizeControls = <A, E, R>(
             if (Cause.isFailReason(reason) && reason.error instanceof EffectDrizzleQueryError) {
               return Cause.fail(new PostgreSqlFailure({ commitKnowledge: "NotCommitted" })).reasons
             }
+
             if (
               (Cause.isFailReason(reason) && isSqlError(reason.error)) ||
               (Cause.isDieReason(reason) && isSqlError(reason.defect))
             ) {
               return Cause.fail(new PostgreSqlFailure({ commitKnowledge: "Unknown" })).reasons
             }
+
             return [reason as Cause.Reason<E>]
           })
         )
@@ -64,21 +67,27 @@ export interface NativeApplication extends ApplicationAdapter {
   readonly sanitizeControls: typeof sanitizeControls
   readonly controls: Array<string>
 }
+
 export const make = (client: PgClient): NativeApplication => {
   const source = Object.freeze({ client })
   const controls: Array<string> = []
+
   const validate = (handle: unknown): Effect.Effect<TransactionQuery, PostgreSqlError> =>
     Effect.suspend(() => {
       const state = handles.get(handle as Handle)
+
       if (!state) {
         return Effect.fail(new PostgreSqlInvalidHandle({ reason: "unqualified-handle" }))
       }
+
       if (state.source !== source) {
         return Effect.fail(new PostgreSqlInvalidHandle({ reason: "foreign-source" }))
       }
+
       if (!state.active) {
         return Effect.fail(new PostgreSqlInvalidHandle({ reason: "inactive-handle" }))
       }
+
       return Effect.succeed({
         query: (text, values = []) =>
           validate(handle).pipe(
@@ -103,15 +112,19 @@ export const make = (client: PgClient): NativeApplication => {
           )
       } satisfies TransactionQuery)
     })
+
   const register: NativeApplication["register"] = (body) =>
     Effect.gen(function* () {
       const active = yield* Effect.serviceOption(client.transactionService)
+
       if (Option.isNone(active)) {
         return yield* new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
       }
+
       const state: State = { source, connection: active.value[0], active: true }
       const handle = Object.freeze({ token: Symbol() })
       handles.set(handle, state)
+
       return yield* Effect.suspend(() => body(handle)).pipe(
         Effect.provideService(Current, Option.some(handle)),
         Effect.ensuring(
@@ -121,6 +134,7 @@ export const make = (client: PgClient): NativeApplication => {
         )
       )
     })
+
   const withTransaction: ApplicationAdapter["withTransaction"] = <A, E, R>(
     body: (handle: unknown) => Effect.Effect<A, E, R>
   ) =>
@@ -139,6 +153,7 @@ export const make = (client: PgClient): NativeApplication => {
             )
       )
     )
+
   const ownedTransaction: ApplicationAdapter["ownedTransaction"] = <A, E, R>(
     body: (query: TransactionQuery) => Effect.Effect<A, E, R>
   ) =>
@@ -151,35 +166,43 @@ export const make = (client: PgClient): NativeApplication => {
             )
       )
     )
+
   // Observe actual native controls, including the raw checked COMMIT. Wrappers
   // belong to the reserved native ConnectionImpl, not a shared driver prototype.
   const instrument: NativeApplication["instrument"] = (body) =>
     register((handle) =>
       Effect.gen(function* () {
         const active = yield* Effect.serviceOption(client.transactionService)
+
         if (Option.isNone(active)) {
           return yield* new PostgreSqlInvalidHandle({ reason: "inactive-handle" })
         }
+
         const [connection] = active.value
         const execute = connection.execute.bind(connection)
         const executeRaw = connection.executeRaw.bind(connection)
+
         Object.assign(connection, {
           execute: (...args: Parameters<typeof execute>) => {
             if (/^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)/.test(args[0])) {
               controls.push(args[0])
             }
+
             return execute(...args)
           },
           executeRaw: (...args: Parameters<typeof executeRaw>) => {
             if (/^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)/.test(args[0])) {
               controls.push(args[0])
             }
+
             return executeRaw(...args)
           }
         })
+
         return yield* body(handle)
       })
     )
+
   return {
     source,
     validate,

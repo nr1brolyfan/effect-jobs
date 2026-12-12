@@ -29,11 +29,13 @@ export const toJobFailure = Match.type<ProviderFailure>().pipe(
 export const execute = (workload: Exclude<Definitions.Workload, "private-data-export">) =>
   Effect.fnUntraced(function* (input: HandlerInput<Definitions.Payload>) {
     const provider = yield* FakeProvider
+
     const encoded = yield* Codec.encodeJobPayload(Definitions.Payload, input.payload).pipe(
       Effect.catchCause((cause) =>
         Effect.failCause(Cause.map(cause, () => JobFailures.Isolate({ code: codes.codec })))
       )
     )
+
     yield* provider
       .execute({
         sandbox: input.payload.sandbox,
@@ -49,17 +51,20 @@ export const executeExport = Effect.fnUntraced(function* (input: HandlerInput<De
   const definitions = yield* Definitions.Definitions
 
   const provider = yield* FakeProvider
+
   if (
     input.payload.document.subject !== input.payload.actor ||
     input.payload.document.tenant !== input.payload.tenant
   ) {
     return yield* Effect.fail(JobFailures.Isolate({ code: codes.invariant }))
   }
+
   const encoded = yield* Codec.encodeJobPayload(definitions.ExportPayload, input.payload).pipe(
     Effect.catchCause((cause) =>
       Effect.failCause(Cause.map(cause, () => JobFailures.Isolate({ code: codes.codec })))
     )
   )
+
   yield* provider
     .execute({
       sandbox: input.payload.sandbox,
@@ -77,17 +82,20 @@ export const executeSyntheticExport = Effect.fnUntraced(function* (
   const definitions = yield* Definitions.Definitions
 
   const provider = yield* FakeProvider
+
   if (
     input.payload.document.subject !== input.payload.actor ||
     input.payload.document.tenant !== input.payload.tenant
   ) {
     return yield* Effect.fail(JobFailures.Isolate({ code: codes.invariant }))
   }
+
   const encoded = yield* Codec.encodeJobPayload(definitions.SyntheticExportPayload, input.payload).pipe(
     Effect.catchCause((cause) =>
       Effect.failCause(Cause.map(cause, () => JobFailures.Isolate({ code: codes.codec })))
     )
   )
+
   yield* provider
     .execute({
       sandbox: input.payload.sandbox,

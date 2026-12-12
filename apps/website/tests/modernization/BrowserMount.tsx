@@ -9,6 +9,7 @@ export const mount = async (content: ReactNode) => {
   document.body.append(container)
   const root: Root = createRoot(container)
   await act(async () => root.render(content))
+
   return {
     container,
     dispose: async () => {

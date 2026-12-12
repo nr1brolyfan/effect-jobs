@@ -37,6 +37,7 @@ export const harness = (prepared: ReadonlyArray<PreparedJob> = [], responseBudge
       lastFailureCode: null
     } as Lifecycle.JobSnapshot
   }))
+
   const calls = {
     claims: [] as Array<ClaimRequest>,
     recoveries: [] as Array<number>,
@@ -45,11 +46,14 @@ export const harness = (prepared: ReadonlyArray<PreparedJob> = [], responseBudge
     claimReconciliations: [] as Array<string>,
     finalizationReconciliations: [] as Array<FinalizationRequest>
   }
+
   let locked = false
+
   const atomic = <A>(body: (now: number) => A) =>
     Clock.currentTimeMillis.pipe(
       Effect.map((now) => {
         locked = true
+
         try {
           return body(epoch + now)
         } finally {
@@ -57,17 +61,21 @@ export const harness = (prepared: ReadonlyArray<PreparedJob> = [], responseBudge
         }
       })
     )
+
   const claimOf = (row: (typeof rows)[number]) => ({
     snapshot: row.snapshot,
     ownership: Result.getOrThrow(Lifecycle.ownershipOf(row.snapshot)),
     prepared: row.prepared
   })
+
   const store: JobStoreService<JobOwnershipLost> = {
     claim: (request) =>
       atomic<Result.Result<ClaimResult, JobPolicyIncompatible>>((now) => {
         calls.claims.push(request)
+
         const row = rows.find((row) => {
           const job = prepared[rows.indexOf(row)]!
+
           return (
             (row.snapshot.state === "Pending" || row.snapshot.state === "RetryScheduled") &&
             row.snapshot.availableAt <= now &&
@@ -79,28 +87,37 @@ export const harness = (prepared: ReadonlyArray<PreparedJob> = [], responseBudge
             )
           )
         })
+
         if (row === undefined) {
           return Result.succeed(ClaimResult.Empty())
         }
+
         const reserveMillis =
           row.snapshot.policy.leaseDurationMillis - row.snapshot.policy.attemptTimeoutMillis
+
         if (reserveMillis < responseBudget) {
           return Result.fail(new JobPolicyIncompatible({ reserveMillis, requiredMillis: responseBudget }))
         }
+
         const next = Lifecycle.claim(row.snapshot, request.leaseToken, now, responseBudget)
+
         if (Result.isFailure(next)) {
           return Result.succeed(ClaimResult.Empty())
         }
+
         row.snapshot = next.success
+
         return Result.succeed(ClaimResult.Claimed({ claim: claimOf(row) }))
       }).pipe(Effect.flatMap(Effect.fromResult)),
     reconcileClaim: (token) =>
       atomic((now) => {
         calls.claimReconciliations.push(token)
         const row = rows.find((row) => row.snapshot.leaseToken === token)
+
         if (row === undefined) {
           return ClaimReconciliation.NotOwned()
         }
+
         return Lifecycle.usableLease(row.snapshot, now, responseBudget)
           ? ClaimReconciliation.Owned({ claim: claimOf(row) })
           : ClaimReconciliation.InsufficientLease({ ownership: claimOf(row).ownership })
@@ -110,10 +127,13 @@ export const harness = (prepared: ReadonlyArray<PreparedJob> = [], responseBudge
         calls.releases++
         const row = rows.find((row) => row.snapshot.jobId === ownership.jobId)!
         const next = Lifecycle.release(row.snapshot, ownership, now, phase)
+
         if (Result.isFailure(next)) {
           return false
         }
+
         row.snapshot = next.success
+
         return true
       }).pipe(
         Effect.flatMap((applied) =>
@@ -124,14 +144,19 @@ export const harness = (prepared: ReadonlyArray<PreparedJob> = [], responseBudge
       atomic((now) => {
         calls.finalizations.push(request)
         const row = rows.find((row) => row.snapshot.jobId === request.ownership.jobId)
+
         if (row === undefined || !snapshotEquals(row.snapshot, request.before)) {
           return false
         }
+
         const next = Lifecycle.finalize(row.snapshot, request.ownership, request.finalization, now)
+
         if (Result.isFailure(next)) {
           return false
         }
+
         row.snapshot = next.success
+
         return true
       }).pipe(
         Effect.flatMap((applied) =>
@@ -142,20 +167,24 @@ export const harness = (prepared: ReadonlyArray<PreparedJob> = [], responseBudge
       atomic((now) => {
         calls.finalizationReconciliations.push(request)
         const row = rows.find((row) => row.snapshot.jobId === request.ownership.jobId)
+
         if (row === undefined) {
           return FinalizationReconciliation.OwnershipLost()
         }
+
         if (Lifecycle.isOwned(row.snapshot, request.ownership, now)) {
           return snapshotEquals(row.snapshot, request.before)
             ? FinalizationReconciliation.StillOwned()
             : FinalizationReconciliation.OwnershipLost()
         }
+
         const expected = Lifecycle.finalize(
           request.before,
           request.ownership,
           request.finalization,
           row.snapshot.updatedAt
         )
+
         return Result.isSuccess(expected) && snapshotEquals(expected.success, row.snapshot)
           ? FinalizationReconciliation.Applied()
           : FinalizationReconciliation.OwnershipLost()
@@ -164,22 +193,28 @@ export const harness = (prepared: ReadonlyArray<PreparedJob> = [], responseBudge
       atomic((now) => {
         calls.recoveries.push(limit)
         let count = 0
+
         for (const row of rows) {
           if ((row.prepared as PreparedJob).catalog.queue !== queue) {
             continue
           }
+
           if (count === limit) {
             break
           }
+
           const next = Lifecycle.recoverExpired(row.snapshot, now)
+
           if (Result.isSuccess(next)) {
             row.snapshot = next.success
             count++
           }
         }
+
         return count
       })
   }
+
   return { rows, calls, store, isLocked: () => locked }
 }
 

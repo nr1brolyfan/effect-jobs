@@ -16,35 +16,45 @@ interface Props {
 }
 const reports = ["Monthly revenue", "Usage summary", "Invoice export", "Audit archive"]
 const playbackAtom = Atom.make({ frame: 0, selected: 0, playing: false })
+
 const escapeSource = (source: string) =>
   source.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 
 function Simulation(props: Props) {
   const root = useRef<HTMLElement>(null)
   const [playback, setPlayback] = useAtom(playbackAtom)
+
   const environment = useVisibility(
     root,
     () => setPlayback({ frame: 0, selected: 0, playing: false }),
     () => setPlayback((current) => ({ ...current, playing: false }))
   )
+
   const [announcement, setAnnouncement] = useState("")
   const { frame, selected } = playback
   const values: ReadonlyArray<string> = frames[frame]!
   const state = stateOf(values[selected]!)
   const region = state === "Pending" || state === "Awaiting request" ? "enqueue" : "handler"
+
   const update = (next: typeof playback) => {
     setPlayback(next)
+
     setAnnouncement(
       `${reports[next.selected]}: ${stateOf(frames[next.frame]![next.selected]!)}. Step ${next.frame + 1} of ${frames.length}.`
     )
   }
+
   const select = (index: number) => update({ ...playback, selected: index, playing: false })
+
   const workerLabel = (worker: number) => {
     const job = values.findIndex((value) => value === `Active:${worker}`)
+
     return job < 0 ? "ready" : `report 0${job + 1}`
   }
+
   const detail = (index: number) => {
     const value = values[index]!
+
     return Match.value(stateOf(value)).pipe(
       Match.when(
         "Active",
@@ -57,20 +67,26 @@ function Simulation(props: Props) {
       Match.exhaustive
     )
   }
+
   // Observation and one bounded timeout are browser FFI, owned by this React effect.
   const initialized = useRef(false)
+
   useEffect(() => {
     if (!environment.ready || initialized.current) {
       return
     }
+
     initialized.current = true
     setPlayback((current) => ({ ...current, playing: !environment.reduced }))
   }, [environment.ready, environment.reduced, setPlayback])
+
   const running = playback.playing && environment.visible && !environment.reduced
+
   useEffect(() => {
     if (!running || frame === frames.length - 1) {
       return
     }
+
     const timer = setTimeout(
       () =>
         setPlayback((current) => ({
@@ -80,8 +96,10 @@ function Simulation(props: Props) {
         })),
       2200
     )
+
     return () => clearTimeout(timer)
   }, [running, frame, setPlayback])
+
   return createElement(
     "ej-job-system",
     {
@@ -389,6 +407,7 @@ function Simulation(props: Props) {
     </>
   )
 }
+
 export default function System(props: Props) {
   return (
     <RegistryProvider>

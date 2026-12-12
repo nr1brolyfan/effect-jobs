@@ -21,10 +21,13 @@ export class Probe extends DurableObject {
 export default {
   async fetch(request, env) {
     const stub = env.COORDINATOR.getByName("reports")
+
     if (new URL(request.url).pathname === "/produce") {
       await stub.produce()
+
       return new Response("produced")
     }
+
     return new Response((await stub.status()) ? "drained" : "pending")
   }
 }

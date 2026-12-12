@@ -10,9 +10,11 @@ import { styles, layout } from "./Dashboard.stylex.js"
 import { classes } from "./DashboardClasses.js"
 import { jobIcon, jobName } from "./Design.js"
 import type { Runtime } from "./Runtime.js"
+
 export const JobsTable = (props: { readonly runtime: Runtime; readonly data: ReadonlyArray<JobSummary> }) => {
   // oxlint-disable-next-line effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 has no stable subscription hook; preserve the shared Atom registry and cleanup.
   const selected = useAtomValue(props.runtime.atoms.selected)
+
   const columns = useMemo<ColumnDef<JobSummary>[]>(
     () => [
       {
@@ -89,7 +91,9 @@ export const JobsTable = (props: { readonly runtime: Runtime; readonly data: Rea
     ],
     [props.runtime, selected]
   )
+
   const rows = useMemo(() => [...props.data], [props.data])
+
   const table = useReactTable({
     data: rows,
     columns,
@@ -98,6 +102,7 @@ export const JobsTable = (props: { readonly runtime: Runtime; readonly data: Rea
     manualPagination: true,
     manualFiltering: true
   })
+
   return (
     <>
       <div {...classes("table-scroll")}>
@@ -145,5 +150,6 @@ export const JobsTable = (props: { readonly runtime: Runtime; readonly data: Rea
 
 const JobCatalogIcon = (props: { readonly name: string }) => {
   const Component = jobIcon(props.name)
+
   return <Component size={18} strokeWidth={1.5} aria-hidden="true" focusable="false" />
 }

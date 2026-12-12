@@ -15,23 +15,28 @@ import { PostgreSqlApplication } from "../../../dist/postgresql/PostgreSqlTransa
 export const mapping = Tables.tables({ schema: "crash_fixture" })
 export const migration = Tables.migration(mapping)
 export const queue = Effect.runSync(Queue.make("crash.delivery"))
+
 const declarations = Effect.runSync(
   Effect.gen(function* () {
     const definition = yield* Job.make({
       name: "delivery.send",
       payload: Schema.Struct({ consequenceId: Schema.String })
     })
+
     const policy = yield* Policy.make({
       leaseDuration: Duration.seconds(12),
       attemptTimeout: Duration.seconds(10),
       maxStalledCount: 1
     })
+
     const producer = yield* Producer.make("crash.enqueue").pipe(
       Producer.withSlot("delivery", definition, { queue, policy })
     )
+
     return { definition, producer }
   })
 )
+
 export const definition = declarations.definition
 export const producer = declarations.producer
 export const catalog = {
@@ -60,8 +65,10 @@ export const makeJobs = async (connection) => {
       }
     })
   )
+
   try {
     const client = await runtime.runPromise(PgClient.PgClient)
+
     const jobs = await runtime.runPromise(
       Jobs.make({ ...mapping, operationResponseBudget: Duration.millis(1000) }).pipe(
         Effect.provideService(
@@ -70,7 +77,9 @@ export const makeJobs = async (connection) => {
         )
       )
     )
+
     await runtime.runPromise(jobs.ready)
+
     return { jobs, runtime }
   } catch (error) {
     await runtime.dispose()

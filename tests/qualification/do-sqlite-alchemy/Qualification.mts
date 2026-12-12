@@ -26,6 +26,7 @@ const providers = Cloudflare.providers()
 const state = Alchemy.localState()
 const stage = "qualification"
 const { test, deploy, destroy, afterAll } = Test.make({ providers, state, stage })
+
 const stack = Alchemy.Stack(
   "SqliteQualification",
   { providers, state },
@@ -50,6 +51,7 @@ const stack = Alchemy.Stack(
       },
       dev: { host: "127.0.0.1", port: 0 }
     })
+
     return {
       url: worker.url,
       workerId: worker.workerId,
@@ -63,6 +65,7 @@ let deployedUrl: URL | undefined
 const request = (method: "GET" | "POST", path: string, body?: unknown) =>
   Effect.tryPromise(async (signal) => {
     assert.ok(deployedUrl)
+
     const response = await fetch(new URL(path, deployedUrl), {
       method,
       signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
@@ -71,8 +74,10 @@ const request = (method: "GET" | "POST", path: string, body?: unknown) =>
         ? {}
         : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
     })
+
     const text = await response.text()
     assert.equal(response.status, 200, text)
+
     return JSON.parse(text)
   })
 
@@ -99,6 +104,7 @@ test(
     const empty = yield* request("GET", "/state")
     assert.deepEqual(yield* request("GET", "/domain"), [])
     assert.match(empty.objectId, /^[a-f0-9]{64}$/)
+
     assert.deepEqual(empty, {
       objectId: empty.objectId,
       epoch: empty.epoch,
@@ -122,6 +128,7 @@ test(
     assert.equal(pending.jobs[0].finalizedAttempts, 0)
     assert.equal(pending.jobs[0].finalizationReceipt, null)
     assert.equal(yield* request("POST", "/assemble"), "assembled")
+
     assert.deepEqual(yield* request("GET", "/state"), {
       ...pending,
       scopes: { acquired: 1, released: 1 }
@@ -132,11 +139,13 @@ test(
       claimed: 1,
       recovered: 0
     })
+
     const after = yield* request("GET", "/state")
     assert.equal(after.objectId, empty.objectId)
     assert.equal(after.epoch, empty.epoch)
     assert.equal(after.drains, 1)
     assert.deepEqual(after.scopes, { acquired: 2, released: 2 })
+
     assert.deepEqual(after.entries, [
       {
         payload,
@@ -148,9 +157,11 @@ test(
         }
       }
     ])
+
     assert.deepEqual(after.deliveries, [
       { jobId, ...payload, confirmation: "delivered:fixture-invoice:4200" }
     ])
+
     assert.equal(after.jobs.length, 1)
     const [job] = after.jobs
     assert.equal(job.jobId, jobId)
@@ -171,9 +182,11 @@ test(
     assert.equal(receipt.ownership.leaseToken, receipt.before.leaseToken)
     assert.ok(receipt.ownership.leaseToken)
     assert.deepEqual(yield* request("GET", "/domain"), domain)
+
     assert.ok(
       readdirSync(".alchemy/local", { recursive: true }).some((path) => path.toString().endsWith(".sqlite"))
     )
+
     yield* Effect.logInfo("fresh storage, domain and Pending observed, one delivery and finalizedAttempts=1")
     assert.notEqual(process.env.JOBS_QUALIFICATION_FAIL, "true", "intentional failure after drain")
   }),
@@ -185,6 +198,7 @@ afterAll(
     yield* destroy(stack)
     assert.equal(existsSync(".alchemy/state/SqliteQualification/qualification"), false)
     const url = deployedUrl
+
     if (url) {
       yield* Effect.promise(async () => {
         const socket = createConnection({
@@ -192,6 +206,7 @@ afterAll(
           port: Number(url.port),
           signal: AbortSignal.timeout(2_000)
         })
+
         try {
           await assert.rejects(once(socket, "connect"), { code: "ECONNREFUSED" })
         } finally {
@@ -199,6 +214,7 @@ afterAll(
         }
       })
     }
+
     yield* Effect.logInfo("destroy removed stack state and closed the HTTP listener")
   }),
   { timeout: 15_000 }

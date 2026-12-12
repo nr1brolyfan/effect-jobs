@@ -8,9 +8,11 @@ import * as Worker from "../../src/JobWorker.js"
 
 class Database extends Context.Service<Database, {}>()("types/group-worker/Database") {}
 declare const store: JobStoreService<"provider-error", Database>
+
 const definitions = {
   receipt: { name: "billing.receipt", version: 1, payload: Schema.String }
 } as const
+
 const group = Effect.runSync(Group.make("billing-worker", definitions))
 const queue = Effect.runSync(Queue.make("billing"))
 export const made = Worker.make(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {

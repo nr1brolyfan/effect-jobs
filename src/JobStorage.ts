@@ -38,7 +38,9 @@ export class JobStorage extends Context.Service<JobStorage, JobStorageService>()
 
 const protocolError = (error: unknown) =>
   error instanceof JobStoreProtocolError ? error : new JobStorageUnavailable(commitEvidence(error))
+
 const ownershipError = (error: unknown) => (error instanceof JobOwnershipLost ? error : protocolError(error))
+
 const admissionError = (error: unknown) =>
   error instanceof JobPolicyIncompatible ? error : protocolError(error)
 
@@ -52,13 +54,16 @@ const admissionError = (error: unknown) =>
 export const make = <E, R>(options: Options<E, R>) =>
   Effect.gen(function* () {
     const budget = durationMillis(options.operationResponseBudget)
+
     if (!Schema.is(EpochMillis)(budget)) {
       return yield* new JobStorageConfigurationError({
         field: "operationResponseBudget"
       })
     }
+
     const source = options.store
     const services = yield* Effect.context<R>()
+
     const store = Object.freeze<JobStoreService<JobStorageUnavailable>>({
       claim: (request) =>
         Effect.suspend(() => source.claim(request)).pipe(
@@ -91,6 +96,7 @@ export const make = <E, R>(options: Options<E, R>) =>
           Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, protocolError)))
         )
     })
+
     return Object.freeze(JobStorage.of({ store, operationResponseBudgetMillis: budget }))
   })
 

@@ -4,6 +4,7 @@ import { StatsChart } from "../../../playground/src/features/jobs/StatsChart.js"
 
 const render = (stats: Parameters<typeof StatsChart>[0]["stats"]) =>
   renderToStaticMarkup(<StatsChart stats={stats} />)
+
 const rows = (html: string) =>
   [...html.matchAll(/<li\b[^>]*>(.*?)<\/li>/g)].map((match) =>
     (match[1] ?? "")
@@ -11,7 +12,9 @@ const rows = (html: string) =>
       .replace(/\s+/g, " ")
       .trim()
   )
+
 const labels = ["Completed", "Active", "Pending", "Retry scheduled", "Dead", "Isolated", "Cancelled"]
+
 const zero = {
   total: 0,
   Completed: 0,
@@ -47,8 +50,10 @@ const populated = render({
   Isolated: 25,
   Cancelled: 0
 })
+
 assert.match(populated, />1,000<\/strong>/)
 assert.match(populated, />Total jobs<\/span>/)
+
 assert.deepEqual(rows(populated), [
   "Completed 500 50%",
   "Active 250 25%",
@@ -58,6 +63,7 @@ assert.deepEqual(rows(populated), [
   "Isolated 25 3%",
   "Cancelled 0 0%"
 ])
+
 assert.match(populated, /aria-label="Jobs by state"/)
 const headingId = populated.match(/<h2[^>]*id="([^"]+)"/)?.[1]
 assert(headingId)

@@ -11,14 +11,18 @@ import * as NativeTransaction from "../../src/persistence/NativeTransaction.js"
 const fixture = (failControl: "COMMIT" | "ROLLBACK" | undefined) =>
   Effect.gen(function* () {
     const statements: string[] = []
+
     const controlError = new SqlError({
       reason: new ConnectionError({ cause: "synthetic-control-failure" })
     })
+
     const execute: Connection["execute"] = (text) =>
       Effect.suspend(() => {
         statements.push(text)
+
         return text === failControl ? Effect.fail(controlError) : Effect.succeed([])
       })
+
     const connection: Connection = {
       execute,
       executeUnprepared: execute,
@@ -27,12 +31,14 @@ const fixture = (failControl: "COMMIT" | "ROLLBACK" | undefined) =>
       executeValues: () => Effect.die("Unexpected values"),
       executeValuesUnprepared: () => Effect.die("Unexpected values")
     }
+
     const sql = yield* SqlClient.make({
       driver: "test",
       acquirer: Effect.succeed(connection),
       compiler: PgClient.makeCompiler(),
       spanAttributes: []
     }).pipe(Effect.provide(Reactivity.layer))
+
     return { sql, statements, controlError }
   })
 
@@ -45,18 +51,22 @@ describe("application native transaction cause preservation", () => {
         const bodyDefect = new Error("synthetic-defect")
         const original = Cause.combine(Cause.fail(bodyError), Cause.die(bodyDefect))
         let runs = 0
+
         const result = yield* Effect.exit(
           NativeTransaction.withTransaction(
             db.sql,
             Effect.suspend(() => {
               runs++
+
               return Effect.failCause(original)
             })
           )
         )
+
         expect(runs).toBe(1)
         expect(db.statements).toEqual(["BEGIN", "ROLLBACK"])
         expect(Exit.isFailure(result)).toBe(true)
+
         if (Exit.isFailure(result)) {
           expect(result.cause.reasons.slice(0, 2)).toEqual(original.reasons)
           expect(result.cause.reasons[0]).toBe(original.reasons[0])
@@ -73,10 +83,13 @@ describe("application native transaction cause preservation", () => {
       Effect.gen(function* () {
         const db = yield* fixture("ROLLBACK")
         const original = Cause.combine(Cause.fail("domain"), Cause.interrupt(41))
+
         const result = yield* Effect.exit(
           NativeTransaction.withTransaction(db.sql, Effect.failCause(original))
         )
+
         expect(Exit.isFailure(result)).toBe(true)
+
         if (Exit.isFailure(result)) {
           expect(result.cause.reasons.slice(0, 2)).toEqual(original.reasons)
           expect(result.cause.reasons[1]).toBe(original.reasons[1])
@@ -84,6 +97,7 @@ describe("application native transaction cause preservation", () => {
         }
       })
     )
+
     expect(Exit.isSuccess(result)).toBe(true)
   })
 
@@ -92,13 +106,17 @@ describe("application native transaction cause preservation", () => {
       Effect.gen(function* () {
         const db = yield* fixture(undefined)
         const original = Cause.fail("domain")
+
         const result = yield* Effect.exit(
           NativeTransaction.withTransaction(db.sql, Effect.failCause(original))
         )
+
         expect(Exit.isFailure(result)).toBe(true)
+
         if (Exit.isFailure(result)) {
           expect(result.cause.reasons).toEqual(original.reasons)
         }
+
         expect(db.statements).toEqual(["BEGIN", "ROLLBACK"])
       })
     )
@@ -109,15 +127,18 @@ describe("application native transaction cause preservation", () => {
       Effect.gen(function* () {
         const db = yield* fixture("COMMIT")
         let runs = 0
+
         const result = yield* Effect.exit(
           NativeTransaction.withTransaction(
             db.sql,
             Effect.sync(() => ++runs)
           )
         )
+
         expect(runs).toBe(1)
         expect(db.statements).toEqual(["BEGIN", "COMMIT"])
         expect(Exit.isFailure(result)).toBe(true)
+
         if (Exit.isFailure(result)) {
           const control = result.cause.reasons[0]!
           expect(Cause.isFailReason(control) && control.error).toBe(db.controlError)

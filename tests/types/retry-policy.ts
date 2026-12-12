@@ -9,6 +9,7 @@ const retry = Retry.exponential(Duration.seconds(1)).pipe(
   Retry.jittered(),
   Retry.maxFinalizedAttempts(5)
 )
+
 export const policy = Policy.make({ retry })
 const typed: Effect.Effect<Policy.JobPolicy, Policy.JobPolicyConfigurationError> = policy
 void typed

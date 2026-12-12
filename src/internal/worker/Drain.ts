@@ -21,13 +21,16 @@ export const drainWithOptions = (consumer: QueueRun, options: DrainOptions = {})
     const runtime = worker[WorkerCapability]
     yield* runtime.ready(consumer.queue.name)
     const permits = yield* runtime.permits(consumer)
+
     const recovery = yield* (
       options.recover === false
         ? Effect.succeed(0)
         : runtime.recover(consumer.queue.name, consumer.recoveryLimitPerRun)
     ).pipe(Effect.result)
+
     if (recovery._tag === "Failure") {
       const { recovered, commitKnowledge } = recovery.failure
+
       return DrainResult.Backoff({
         phase: "recovery",
         claimed: 0,
@@ -35,10 +38,12 @@ export const drainWithOptions = (consumer: QueueRun, options: DrainOptions = {})
         ...(commitKnowledge === undefined ? {} : { commitKnowledge })
       })
     }
+
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const executions: Array<Fiber.Fiber<void>> = []
         let claimed = 0
+
         const install = (
           started: Extract<DispatchResult, { readonly _tag: "Started" }>,
           restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
@@ -47,25 +52,31 @@ export const drainWithOptions = (consumer: QueueRun, options: DrainOptions = {})
             yield* restore(options.beforeExecutionBoundary ?? Effect.void).pipe(
               Effect.onInterrupt(() => started.release)
             )
+
             const fiber = yield* restore(started.execution).pipe(
               trackExecution,
               Effect.ensuring(Semaphore.release(permits, 1)),
               options.executions === undefined ? Effect.forkScoped : FiberSet.run(options.executions)
             )
+
             executions.push(fiber)
           })
+
         let terminal: "Empty" | "Limit" | "Contended" | "Unresolved" | "Failed" | "JobPolicyIncompatible" =
           "Limit"
+
         for (; claimed < consumer.claimLimitPerRun; claimed++) {
           const result = yield* Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
               yield* restore(Semaphore.take(permits, 1)).pipe(observe("permit-wait", "dispatch"))
               let transferred = false
+
               return yield* restore(runtime.claim(consumer.queue.name)).pipe(
                 Effect.flatMap((dispatch) => {
                   if (dispatch._tag !== "Started") {
                     return Effect.succeed(dispatch._tag)
                   }
+
                   return install(dispatch, restore).pipe(
                     Effect.tap(() =>
                       Effect.sync(() => {
@@ -81,16 +92,20 @@ export const drainWithOptions = (consumer: QueueRun, options: DrainOptions = {})
               )
             })
           ).pipe(Effect.result)
+
           if (result._tag === "Failure") {
             terminal = result.failure instanceof JobPolicyIncompatible ? "JobPolicyIncompatible" : "Failed"
             break
           }
+
           if (result.success !== "Started") {
             terminal = result.success
             break
           }
         }
+
         yield* Effect.forEach(executions, Fiber.await, { discard: true })
+
         if (
           terminal === "Failed" ||
           terminal === "Contended" ||
@@ -104,6 +119,7 @@ export const drainWithOptions = (consumer: QueueRun, options: DrainOptions = {})
             ...(terminal === "JobPolicyIncompatible" ? { reason: terminal } : {})
           })
         }
+
         return terminal === "Empty"
           ? DrainResult.Idle({ claimed, recovered: recovery.success })
           : DrainResult.MoreWork({ claimed, recovered: recovery.success })

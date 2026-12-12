@@ -9,6 +9,7 @@ const fixturePath = "apps/website/src/components/landing/LandingExample.ts"
 const sharedPath = "apps/website/src/components/landing/shared/jobs/orders.ts"
 const fixture = await readFile(fixturePath, "utf8")
 const sharedFixture = await readFile(sharedPath, "utf8")
+
 const tokens = (text) =>
   parse(text, { sourceType: "module", plugins: ["typescript"], tokens: true })
     .tokens.filter((token) => token.type.label !== "eof")
@@ -17,21 +18,28 @@ const tokens = (text) =>
 const region = (source, name) => {
   const excerpt = source.split(`// #region ${name}\n`)[1]?.split(`// #endregion ${name}`)[0]
   assert(excerpt, `Missing fixture region: ${name}`)
+
   return excerpt
 }
+
 assert.deepEqual(tokens(content.shared), tokens(region(sharedFixture, "shared")), "shared")
+
 for (const name of ["transaction", "rollback", "handler", "execution"]) {
   assert.deepEqual(tokens(content[name]), tokens(region(fixture, name)), name)
 }
+
 // Setup excerpts pair a module import with a line from inside an Effect generator.
 const setupTokens = (text) => {
   const [importLine, ...body] = text.split("\n")
+
   return tokens(`${importLine}\nfunction* setup() {\n${body.join("\n")}\n}`)
 }
+
 for (const name of ["apiSetup", "workerSetup"]) {
   const excerpt = region(fixture, "setupImport") + region(fixture, name)
   assert.deepEqual(setupTokens(content[name]), setupTokens(excerpt), name)
 }
+
 assert(content.shared.includes("return { OrdersQueue, ConfirmationJobGroup, OrdersJobApi, PlaceOrder }"))
 assert(content.shared.includes("queue: OrdersQueue"))
 assert(content.transaction.includes("PlaceOrder.enqueue"))
@@ -55,6 +63,7 @@ assert(page.includes('class="job-row received-job"'))
 assert(page.indexOf('id="handler"') < page.indexOf('id="shared"'))
 assert(page.includes("shared/jobs/orders.ts"))
 assert(!/\bconst (api|group|definitions)\b/.test(content.shared))
+
 for (const operation of codeOperations) {
   const code = {
     ".commit-code": content.transaction,
@@ -62,16 +71,20 @@ for (const operation of codeOperations) {
     ".worker-code": content.execution,
     ".registration-code": content.handler
   }[operation.selector]
+
   const lines = code.split("\n")
   assert(operation.first >= 1 && operation.last <= lines.length)
   assert(operation.last >= operation.first)
   const first = lines[operation.first - 1]
+
   const expected =
     operation.kind === "transaction"
       ? [/withTransaction/, /db\.insert/, /PlaceOrder\.enqueue/, /\}\)|OrderRejected/][operation.phase]
       : { 0: /JobWorker\.drain/, 3: /handlers\.handle/, 4: /emails\.send/ }[operation.phase]
+
   assert.match(first, expected, operation.label)
 }
+
 console.log(
   JSON.stringify(
     {

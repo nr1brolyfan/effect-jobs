@@ -65,6 +65,7 @@ export const workerLayerNoDeps = (schema: string) =>
       const definitions = yield* Definitions.Definitions
       const jobs = yield* PostgreSqlJobs
       const api = yield* JobApi.make(definitions.group.name).pipe(JobApi.addGroup(definitions.group))
+
       return Worker.layer(api, {
         queues: queues.map((queue) => ({ queue, concurrency: limits.concurrency }))
       }).pipe(
@@ -84,6 +85,7 @@ export const snapshot = (schema: string, queue: QueueName) =>
     const retainedMaximum = Mode.retainedMaximum(local)
     const admissionMaximum = Mode.admissionMaximum(local)
     const t = Tables.relations(schema)
+
     const [row] = yield* sql.unsafe<{
       now: string
       active_until: string | null
@@ -100,7 +102,9 @@ export const snapshot = (schema: string, queue: QueueName) =>
        (SELECT min(s.next_generation_at) FROM ${t.sandboxes} s WHERE NOT s.demo_owned AND s.expires_at>t.now AND s.viewer_until>t.now AND s.retained_jobs<${retainedMaximum} AND (SELECT count(*) FROM ${t.admission} WHERE sandbox_id=s.sandbox_id)<${admissionMaximum}) AS generate FROM t`,
       [queue]
     )
+
     const now = Number(row!.now)
+
     return {
       activeMillis: row!.active_until === null ? 0 : Math.max(0, Number(row!.active_until) - now),
       nextMillis: Math.max(
@@ -124,6 +128,7 @@ export const generate = (schema: string) =>
     const jobs = yield* PostgreSqlJobs
     const traffic = yield* Traffic.make(schema).pipe(Effect.provideService(JobEnqueue, jobs.producer))
     const t = Tables.relations(schema)
+
     return yield* NativeTransaction.withTransaction(
       sql,
       Effect.gen(function* () {
@@ -132,19 +137,26 @@ export const generate = (schema: string) =>
       AND viewer_until>floor(extract(epoch FROM clock_timestamp())*1000)::bigint
       AND next_generation_at<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint AND retained_jobs<${retainedMaximum} AND (SELECT count(*) FROM ${t.admission} WHERE sandbox_id=s.sandbox_id)<${admissionMaximum}
       ORDER BY next_generation_at,sandbox_id LIMIT 1 FOR UPDATE SKIP LOCKED`)
+
         const row = rows[0]
+
         if (!row) {
           return
         }
+
         const [clock] = yield* sql.unsafe<{ now: string }>(
           "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now"
         )
+
         const now = Number(clock!.now)
+
         if (Number(row.viewer_until) <= now || Number(row.expires_at) <= now) {
           return
         }
+
         const ref = yield* Schema.decodeUnknownEffect(ScopeRow)(row)
         const sequence = Number(row.retained_jobs)
+
         yield* traffic.append(
           ref,
           `auto-${String(row.next_generation_at)}`,
@@ -152,6 +164,7 @@ export const generate = (schema: string) =>
           now,
           sequence % 0x1_0000_0000
         )
+
         yield* sql.unsafe(
           `UPDATE ${t.sandboxes} SET next_generation_at=$3::bigint+5000 WHERE sandbox_id=$1 AND generation=$2`,
           [ref.sandboxId, ref.generation, now]
@@ -167,12 +180,16 @@ export const run = (schema: string, queue: QueueName) =>
     const alarm = yield* WakeAlarm
     const hints = yield* ExecutionHints
     const before = yield* snapshot(schema, queue)
+
     if (before.activeMillis === 0) {
       yield* alarm.clear
+
       return { _tag: "Retired" as const }
     }
+
     const now = yield* Clock.currentTimeMillis
     yield* alarm.set(now + Math.min(before.activeMillis, limits.repairMillis))
+
     if (queue === "playground-communications") {
       yield* generate(schema).pipe(
         Effect.catchTags({
@@ -183,6 +200,7 @@ export const run = (schema: string, queue: QueueName) =>
         })
       )
     }
+
     const result = yield* Worker.drain(
       queues.find((entry) => entry.name === queue)!,
       {
@@ -190,14 +208,19 @@ export const run = (schema: string, queue: QueueName) =>
         recoveryLimit: limits.recoveryLimit
       }
     )
+
     yield* RepairReconciliation.run(schema, { limit: 50 })
     yield* hints.reconcile
     const after = yield* snapshot(schema, queue)
+
     if (after.activeMillis === 0) {
       yield* alarm.clear
+
       return { _tag: "Retired" as const }
     }
+
     const at = yield* Clock.currentTimeMillis
+
     yield* alarm.set(
       at +
         Math.max(
@@ -214,6 +237,7 @@ export const run = (schema: string, queue: QueueName) =>
           )
         )
     )
+
     return result
   }).pipe(
     Effect.timeoutOrElse({

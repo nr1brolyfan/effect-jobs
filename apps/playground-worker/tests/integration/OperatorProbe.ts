@@ -33,11 +33,13 @@ export const seed = (
       const definitions = yield* Definitions.Definitions
       const jobs = yield* PostgreSqlJobs
       const sql = yield* SqlClient
+
       const id = yield* jobs.withTransaction(() =>
         Effect.gen(function* () {
           const [clock] = yield* sql.unsafe<{ now: string }>(
             "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now"
           )
+
           const [job] = yield* Plan.plan(
             {
               sandbox: ref,
@@ -49,32 +51,40 @@ export const seed = (
             workload,
             state === "Pending" ? Number(clock!.now) + 3600000 : Number(clock!.now)
           )
+
           const result = yield* Plan.enqueue({
             ...job!,
             policy: yield* Policy.make({ retry: Retry.fixed(Duration.seconds(600)) })
           })
+
           yield* sql.unsafe(`INSERT INTO "${config.schema}".associations VALUES ($1,$2,$3,'{}'::jsonb)`, [
             ref.sandboxId,
             ref.generation,
             result.jobId
           ])
+
           yield* sql.unsafe(
             `UPDATE "${config.schema}".sandboxes SET retained_jobs=retained_jobs+1 WHERE sandbox_id=$1`,
             [ref.sandboxId]
           )
+
           return result.jobId
         })
       )
+
       if (state !== "Pending") {
         const definition = definitions.definitions[workload]!
+
         const claim = yield* jobs.store.claim({
           queue: definitions.catalogFor(definition).queue,
           supportedCatalog: [definitions.catalogFor(definition)],
           leaseToken: crypto.randomUUID()
         })
+
         if (claim._tag !== "Claimed" || claim.claim.snapshot.jobId !== id) {
           return yield* Effect.die("fixture claim failed")
         }
+
         if (state !== "Active") {
           const finalization =
             state === "RetryScheduled"
@@ -86,16 +96,19 @@ export const seed = (
                   _tag: state === "Dead" ? ("Dead" as const) : ("Isolate" as const),
                   code: Schema.decodeSync(FailureCode)("fixture_terminal")
                 }
+
           const result = yield* jobs.store.finalize({
             ownership: claim.claim.ownership,
             before: claim.claim.snapshot,
             finalization
           })
+
           if (result._tag !== "Applied") {
             return yield* Effect.die("fixture finalize failed")
           }
         }
       }
+
       return id
     }),
     eventDefinitions
@@ -106,6 +119,7 @@ export const execute = (config: Event.Config, credential: string, command: JobOp
     Effect.void,
     Effect.gen(function* () {
       const app = yield* Application
+
       return yield* app.execute(yield* app.authenticate(Redacted.make(credential)), command)
     }),
     eventDefinitions
@@ -116,6 +130,7 @@ export const lookup = (config: Event.Config, credential: string, request: JobOpe
     Effect.void,
     Effect.gen(function* () {
       const app = yield* Application
+
       return yield* app.receipt(yield* app.authenticate(Redacted.make(credential)), request)
     }),
     eventDefinitions
@@ -131,6 +146,7 @@ export const lostCommit = (config: Event.Config, credential: string, command: Jo
       const app = yield* Application
       const access = yield* app.authenticate(Redacted.make(credential))
       const transactions = yield* OperatorAuthority.make(config.schema)
+
       const service = yield* OperatorPersistence.make.pipe(
         Effect.provideService(OperatorTransactions, {
           ...transactions,
@@ -144,6 +160,7 @@ export const lostCommit = (config: Event.Config, credential: string, command: Jo
               )
         })
       )
+
       return yield* service.execute(access, command)
     }),
     eventDefinitions

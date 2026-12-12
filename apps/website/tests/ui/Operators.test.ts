@@ -18,10 +18,12 @@ const sandbox = {
     retryJob: true
   }
 }
+
 const source = Schema.decodeUnknownSync(JobDetail)({
   ...Fixtures.detail,
   job: { ...Fixtures.detail.job, state: "Dead" }
 })
+
 const committed = (command: JobOperatorCommand): JobOperatorResult => ({
   _tag: "Committed",
   sandbox: command.sandbox,
@@ -35,13 +37,16 @@ const committed = (command: JobOperatorCommand): JobOperatorResult => ({
   resultLifecycleVersion: 0,
   observedAt: source.job.updatedAt
 })
+
 const run = <A, E>(operation: Effect.Effect<A, E, JobsClient>, client: Client) =>
   Effect.runPromise(operation.pipe(Effect.provideService(JobsClient, client)))
+
 const setup = () => {
   const controller = Atoms.make(sandbox)
   const calls: JobOperatorCommand[] = []
   const receipts: string[] = []
   const resets: string[] = []
+
   const client: Client = {
     ...FixtureClient.client,
     describe: () => Effect.succeed(sandbox),
@@ -49,6 +54,7 @@ const setup = () => {
     reset: (request) =>
       Effect.sync(() => {
         resets.push(request.requestId)
+
         return {
           _tag: "OutcomeUnknown" as const,
           previous: request.sandbox,
@@ -58,6 +64,7 @@ const setup = () => {
     operate: (command) =>
       Effect.sync(() => {
         calls.push(command)
+
         return {
           _tag: "OutcomeUnknown" as const,
           sandbox: command.sandbox,
@@ -67,9 +74,11 @@ const setup = () => {
     operatorReceipt: (request) =>
       Effect.sync(() => {
         receipts.push(request.requestId)
+
         return committed(calls[0]!)
       })
   }
+
   return { controller, calls, receipts, resets, client }
 }
 
@@ -100,22 +109,27 @@ describe("Atoms operator request ownership", () => {
     expect(resets).toEqual(["reset-control"])
     controller.dispose()
   })
+
   it("keeps pending identity on a mismatched receipt", async () => {
     const { controller, calls, client } = setup()
     await run(controller.select(source.job.jobId), client)
     await run(controller.operate("redrive", "redrive-a", true), client)
     const pending = controller.snapshot().pending
+
     await run(controller.receipt, {
       ...client,
       operatorReceipt: () => Effect.succeed({ ...committed(calls[0]!), requestId: "wrong" })
     })
+
     expect(controller.snapshot().pending).toBe(pending)
     expect(controller.snapshot().notice).toContain("Absence does not authorize replay")
     controller.dispose()
   })
+
   it("clears a definitive rejection without changing the source", async () => {
     const { controller, client } = setup()
     await run(controller.select(source.job.jobId), client)
+
     await run(controller.operate("redrive", "redrive-a", true), {
       ...client,
       operate: (command) =>
@@ -128,49 +142,60 @@ describe("Atoms operator request ownership", () => {
           reason: "invalid-artifact"
         })
     })
+
     expect(controller.snapshot().pending).toBeUndefined()
     expect(controller.snapshot().detail?.job).toEqual(source.job)
     expect(controller.snapshot().notice).toContain("No job was changed")
     controller.dispose()
   })
+
   it("does not dispatch unconfirmed redrive or unavailable Active cancellation", async () => {
     const { controller, calls, client } = setup()
     await run(controller.select(source.job.jobId), client)
     await run(controller.operate("redrive", "redrive-a"), client)
     expect(calls).toHaveLength(0)
     expect(controller.snapshot().pending).toBeUndefined()
+
     const active = {
       ...source,
       job: { ...source.job, state: "Active" as const, completedAt: null }
     }
+
     await run(controller.select(source.job.jobId), {
       ...client,
       detail: () => Effect.succeed(active)
     })
+
     await run(controller.operate("cancel", "cancel-a"), client)
     expect(calls).toHaveLength(0)
     expect(controller.snapshot().notice).toContain("handler may already be executing")
     controller.dispose()
   })
+
   it("accepts a historical receipt after same-selection background refresh", async () => {
     const { controller, client } = setup()
     await run(controller.select(source.job.jobId), client)
+
     await run(
       Effect.gen(function* () {
         const entered = yield* Deferred.make<void>()
         const release = yield* Deferred.make<void>()
+
         const delayed: Client = {
           ...client,
           operate: (command) =>
             Effect.gen(function* () {
               yield* Deferred.succeed(entered, undefined)
               yield* Deferred.await(release)
+
               return committed(command)
             })
         }
+
         const fiber = yield* controller
           .operate("redrive", "background-a", true)
           .pipe(Effect.provideService(JobsClient, delayed), Effect.forkChild)
+
         yield* Deferred.await(entered)
         yield* controller.backgroundRefresh
         yield* Deferred.succeed(release, undefined)
@@ -178,26 +203,32 @@ describe("Atoms operator request ownership", () => {
       }),
       client
     )
+
     expect(controller.snapshot().pending).toBeUndefined()
     expect(controller.snapshot().detail?.job).toEqual(source.job)
     expect(controller.snapshot().notice).toContain("Redrive acknowledged")
     expect(controller.snapshot().loading).toBe(false)
     controller.dispose()
   })
+
   it("fences a changed selection while allowing explicit historical receipt lookup", async () => {
     const { controller, client } = setup()
     let command: JobOperatorCommand | undefined
+
     const selectedClient: Client = {
       ...client,
       detail: (input) => Effect.succeed({ ...source, job: { ...source.job, jobId: input.jobId } }),
       operatorReceipt: () => Effect.succeed(committed(command!))
     }
+
     await run(controller.select(source.job.jobId), selectedClient)
     const other = Schema.decodeSync(JobId)("other-selected-job")
+
     await run(
       Effect.gen(function* () {
         const entered = yield* Deferred.make<void>()
         const release = yield* Deferred.make<void>()
+
         const delayed: Client = {
           ...selectedClient,
           operate: (input) =>
@@ -205,12 +236,15 @@ describe("Atoms operator request ownership", () => {
               command = input
               yield* Deferred.succeed(entered, undefined)
               yield* Deferred.await(release)
+
               return committed(input)
             })
         }
+
         const fiber = yield* controller
           .operate("redrive", "selection-a", true)
           .pipe(Effect.provideService(JobsClient, delayed), Effect.forkChild)
+
         yield* Deferred.await(entered)
         yield* controller.select(other)
         yield* Deferred.succeed(release, undefined)
@@ -218,6 +252,7 @@ describe("Atoms operator request ownership", () => {
       }),
       selectedClient
     )
+
     expect(controller.snapshot().pending?.kind).toBe("operator")
     expect(controller.snapshot().detail?.job.jobId).toBe(other)
     await run(controller.receipt, selectedClient)
@@ -225,25 +260,31 @@ describe("Atoms operator request ownership", () => {
     expect(controller.snapshot().detail?.job.jobId).toBe(other)
     controller.dispose()
   })
+
   it("drops late responses after authority revocation", async () => {
     const { controller, client } = setup()
     await run(controller.select(source.job.jobId), client)
+
     await run(
       Effect.gen(function* () {
         const entered = yield* Deferred.make<void>()
         const release = yield* Deferred.make<void>()
+
         const delayed: Client = {
           ...client,
           operate: (command) =>
             Effect.gen(function* () {
               yield* Deferred.succeed(entered, undefined)
               yield* Deferred.await(release)
+
               return committed(command)
             })
         }
+
         const fiber = yield* controller
           .operate("redrive", "redrive-a", true)
           .pipe(Effect.provideService(JobsClient, delayed), Effect.forkChild)
+
         yield* Deferred.await(entered)
         controller.revokeAuthority("sandbox-expired")
         yield* Deferred.succeed(release, undefined)
@@ -251,20 +292,24 @@ describe("Atoms operator request ownership", () => {
       }),
       client
     )
+
     expect(controller.snapshot().pending).toBeUndefined()
     expect(controller.snapshot().detail).toBeUndefined()
     expect(controller.snapshot().error).toBe("sandbox-expired")
     expect(controller.snapshot().notice).not.toContain("Redrive acknowledged")
     controller.dispose()
   })
+
   it("accepts an exact operator receipt while selection moves, preserving the new detail", async () => {
     const { controller, calls, client } = setup()
     const other = Schema.decodeSync(JobId)("other-selected-job")
+
     try {
       await run(
         Effect.gen(function* () {
           const entered = yield* Deferred.make<void>()
           const release = yield* Deferred.make<void>()
+
           const delayed: Client = {
             ...client,
             detail: (input) => Effect.succeed({ ...source, job: { ...source.job, jobId: input.jobId } }),
@@ -273,9 +318,11 @@ describe("Atoms operator request ownership", () => {
                 expect(request).toEqual({ sandbox: sandbox.ref, requestId: "receipt-a" })
                 yield* Deferred.succeed(entered, undefined)
                 yield* Deferred.await(release)
+
                 return committed(calls[0]!)
               })
           }
+
           yield* Effect.gen(function* () {
             yield* controller.select(source.job.jobId)
             yield* controller.operate("redrive", "receipt-a", true)

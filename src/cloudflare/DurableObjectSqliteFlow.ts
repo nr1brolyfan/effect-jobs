@@ -54,6 +54,7 @@ export const ddl = `${baseDdl}${flowDdl}`
 type NativeBody = Parameters<ReturnType<typeof rootTransaction>>[2]
 type NativeTx = Parameters<NativeBody>[0]
 type Write = Parameters<NativeBody>[1]
+
 const enqueueFor =
   <S extends Schema.Top, C extends ChildDefinitions>(
     flow: FlowDefinition<S, string, number, C>,
@@ -73,15 +74,19 @@ const enqueueFor =
 export const make = (native: Storage, options: Options) =>
   Effect.gen(function* () {
     const budget = durationMillis(options.operationResponseBudget)
+
     if (!Schema.is(PositiveMillis)(budget)) {
       return yield* new SqliteFlowConfigurationError({ field: "operationResponseBudget" })
     }
+
     yield* readyFlow(native)
     const unavailable = () => new SqliteTransactionUnavailable({ commitKnowledge: "Unknown" })
+
     const acknowledge = Effect.tryPromise({
       try: () => native.sync(),
       catch: unavailable
     })
+
     const withTransaction = <S extends Schema.Top, C extends ChildDefinitions, A, E, R>(
       flow: FlowDefinition<S, string, number, C>,
       body: (enqueue: ReturnType<typeof enqueueFor<S, C>>, write: Write) => Effect.Effect<A, E, R>
@@ -91,6 +96,7 @@ export const make = (native: Storage, options: Options) =>
           yield* Effect.fromResult(checkFlowLayout(native.sql)).pipe(
             Effect.mapError((error) => (error instanceof SqliteSqlFault ? unavailable() : error))
           )
+
           return yield* body(enqueueFor(flow, tx), write)
         })
       ).pipe(Effect.tap(() => acknowledge))

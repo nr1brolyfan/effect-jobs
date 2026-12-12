@@ -4,6 +4,7 @@ import { DateTime } from "../../ui/DateTime.js"
 import { Button, Icon } from "../../ui/Primitives.js"
 import { classes } from "./DashboardClasses.js"
 import type { Runtime } from "./Runtime.js"
+
 export const SessionStatus = (props: { readonly runtime: Runtime; readonly demo: boolean }) => {
   const status = useAtomValue(props.runtime.views.status)
   const sandbox = useAtomValue(props.runtime.atoms.sandbox)
@@ -12,6 +13,7 @@ export const SessionStatus = (props: { readonly runtime: Runtime; readonly demo:
   const historical = useAtomValue(props.runtime.atoms.historical)
   const busy = useAtomValue(props.runtime.atoms.busy)
   const state = { ...status, sandbox, loading, pending }
+
   return (
     <div {...classes("session-bar")}>
       <p role="status" {...classes("connection-status")} data-connection={state.connection}>

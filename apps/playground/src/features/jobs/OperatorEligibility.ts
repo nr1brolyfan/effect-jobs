@@ -5,10 +5,12 @@ import { Match } from "effect"
 
 const denied = (reason: JobOperatorReason) => ({ enabled: false, reason })
 const allowed = { enabled: true, reason: null }
+
 // Browser metadata only. DB-time/source/artifact checks remain server authority.
 export const eligibility = (detail: JobDetail, view: SandboxView, now: number): JobOperatorEligibility => {
   const state = detail.job.state
   const active = state === "Active"
+
   return {
     retryNow: !view.capabilities.retryJob
       ? denied("public-read-only")
@@ -35,6 +37,7 @@ export const eligibility = (detail: JobDetail, view: SandboxView, now: number): 
           : denied("not-eligible")
   }
 }
+
 export const explanation = (reason: JobOperatorReason | null): string =>
   Match.value(reason).pipe(
     Match.when(null, () => "Eligibility is checked again by the server."),

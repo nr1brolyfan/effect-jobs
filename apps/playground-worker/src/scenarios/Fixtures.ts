@@ -7,6 +7,7 @@ import * as Definitions from "./Definitions.js"
 import { codes } from "./Handlers.js"
 
 const now = 1_800_000_000_000
+
 // Synthetic DTO fixtures only, never persisted lifecycle writes or observed history.
 // Unknown has Active state; delayed has Pending state and future availability.
 const profiles = [
@@ -37,6 +38,7 @@ const catalogs = [
   Catalogs.SimulatedPayment,
   Catalogs.SyntheticDocumentExport
 ]
+
 export const dashboard = profiles.map((profile, index) => ({
   label: profile.label,
   detail: Schema.decodeUnknownSync(JobDetail)(

@@ -8,30 +8,36 @@ import { Pool } from "pg"
 const { migrations, prepare, tick, batch, maxRetainedJobs } = await import(
   pathToFileURL(process.env.DEMO_COUNTER_PROBE).href
 )
+
 const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
 const pool = new Pool({ connectionString: cfg.connectionString, statement_timeout: 5000 })
 const schema = "demo_counter"
 const config = { ...cfg, schema, localPrivate: true }
+
 const snapshot = async () => {
   const {
     rows: [control]
   } = await pool.query(
     `SELECT current_id,sequence::text,next_tick::text,rotate_at::text FROM "${schema}".demo_control`
   )
+
   const {
     rows: [sandbox]
   } = await pool.query(`SELECT retained_jobs::text FROM "${schema}".sandboxes WHERE sandbox_id=$1`, [
     control.current_id
   ])
+
   const { rows: jobs } = await pool.query(
     `SELECT j.id FROM "${schema}".jobs j JOIN "${schema}".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 ORDER BY j.id`,
     [control.current_id]
   )
+
   const {
     rows: [counts]
   } = await pool.query(
     `SELECT (SELECT count(*)::int FROM "${schema}".jobs) AS jobs,(SELECT count(*)::int FROM "${schema}".associations) AS associations`
   )
+
   return {
     ...control,
     retainedJobs: Number(sandbox.retained_jobs),
@@ -42,15 +48,19 @@ const snapshot = async () => {
 
 try {
   await pool.query(`CREATE SCHEMA "${schema}"`)
+
   for (const migration of migrations(schema).slice(0, 4)) {
     await pool.query(migration.sql)
   }
+
   assert.equal((await Effect.runPromise(prepare(config))).phase, "published")
   const outputs = []
+
   for (const version of [4, 5]) {
     if (version === 5) {
       await pool.query(migrations(schema)[4].sql)
     }
+
     // Schedule-only fixture: all jobs and lifecycle states use real producers/workers.
     await pool.query(`UPDATE "${schema}".demo_control SET next_tick=1`)
     const before = await snapshot()
@@ -81,6 +91,7 @@ try {
     pool.query(`UPDATE "${schema}".sandboxes SET retained_jobs=$1 WHERE demo_owned`, [maxRetainedJobs + 1]),
     (error) => error.code === "23514" && error.constraint === "sandboxes_retained_jobs_check"
   )
+
   await pool.query(`UPDATE "${schema}".sandboxes SET retained_jobs=$1 WHERE demo_owned`, [maxRetainedJobs])
   await pool.query(`UPDATE "${schema}".demo_control SET next_tick=1`)
   const beforeQuota = await snapshot()
@@ -94,14 +105,17 @@ try {
   assert.equal(afterQuota.next_tick, beforeQuota.next_tick)
   assert(Number(afterQuota.rotate_at) < Number(beforeQuota.rotate_at))
   assert.equal((await Effect.runPromise(tick(config))).result.phase, "preparing")
+
   const {
     rows: [rotation]
   } = await pool.query(
     `SELECT d.current_id,d.candidate_id,s.retained_jobs::text FROM "${schema}".demo_control d JOIN "${schema}".sandboxes s ON s.sandbox_id=d.candidate_id`
   )
+
   assert.equal(rotation.current_id, beforeQuota.current_id)
   assert.notEqual(rotation.candidate_id, beforeQuota.current_id)
   assert.equal(Number(rotation.retained_jobs), 30)
+
   console.log(
     JSON.stringify(
       {

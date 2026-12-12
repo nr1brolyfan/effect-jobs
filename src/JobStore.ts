@@ -134,6 +134,7 @@ const ClaimRequestSchema = Schema.Struct({
     )
   )
 )
+
 /**
  * Validates queue, nonempty same-queue catalogs and token before dispatching mutation.
  * Returns Result with sanitized JobStoreProtocolError on malformed input.

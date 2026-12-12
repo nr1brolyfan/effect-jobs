@@ -19,10 +19,12 @@ import { checkPeer } from "../../qualification/DrizzleSnapshot.mjs"
 
 const root = resolve(import.meta.dirname, "../../..")
 const args = process.argv.slice(2)
+
 assert(
   args.length === 0 || (args.length === 2 && args[0] === "--comment-only-base" && args[1]),
   "Usage: node tests/docs/api/Qualify.mjs [--comment-only-base <commit>]"
 )
+
 const base = args[1] ?? null
 const evidence = join(root, ".toolchain/api-docs")
 mkdirSync(evidence, { recursive: true })
@@ -35,6 +37,7 @@ const modulesByName = new Map(modules.map((entry) => [entry.name, entry]))
 const examples = []
 const inventory = []
 const sourceHashes = {}
+
 const run = (command, args, cwd = root) =>
   execFileSync(command, args, {
     cwd,
@@ -42,10 +45,12 @@ const run = (command, args, cwd = root) =>
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"]
   })
+
 const tokens = (source) => {
   const scanner = ts.createScanner(true, ts.LanguageVariant.Standard, source)
   const result = []
   const templates = []
+
   for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFile; token = scanner.scan()) {
     if (token === ts.SyntaxKind.TemplateHead) {
       templates.push(0)
@@ -54,6 +59,7 @@ const tokens = (source) => {
     } else if (templates.length > 0 && token === ts.SyntaxKind.CloseBraceToken) {
       if (templates.at(-1) === 0) {
         token = scanner.reScanTemplateToken(false)
+
         if (token === ts.SyntaxKind.TemplateTail) {
           templates.pop()
         }
@@ -61,8 +67,10 @@ const tokens = (source) => {
         templates[templates.length - 1]--
       }
     }
+
     result.push(scanner.getTokenText())
   }
+
   return result
 }
 
@@ -70,45 +78,61 @@ for (const module of modules) {
   const { subpath, name } = module
   const filename = module.source
   const source = readFileSync(join(root, filename), "utf8")
+
   if (base !== null) {
     const original = run("git", ["show", `${base}:${filename}`])
     assert.deepEqual(tokens(source), tokens(original), `Non-comment source change: ${filename}`)
   }
+
   sourceHashes[filename] = createHash("sha256").update(source).digest("hex")
   const symbols = []
+
   for (const declaration of source.matchAll(/^export (?:const|class|interface|type|function) (\w+)/gm)) {
     const symbol = declaration[1]
+
     if (symbols.includes(symbol) && declaration[0].startsWith("export function")) {
       continue
     }
+
     const prefix = source.slice(0, declaration.index)
+
     assert(
       /\/\*\*(?:(?!\/\*\*|\*\/)[\s\S])*\*\/\s*$/.test(prefix),
       `${filename}:${symbol} lacks public JSDoc`
     )
+
     symbols.push(symbol)
   }
+
   if (name === "JobPayload") {
     symbols.push("protected")
   }
+
   if (name === "JobWorker") {
     symbols.push("DrainResult")
   }
+
   if (name === "JobWorker") {
     symbols.push("JobWorkerConfigurationError", "JobWorkerNotReady", "JobWorkerUnavailable")
   }
+
   inventory.push({ subpath, filename, symbols })
+
   for (const comment of source.matchAll(/\/\*\*[\s\S]*?\*\//g)) {
     if (!comment[0].includes("@example")) {
       continue
     }
+
     const body = comment[0].replace(/^\s*\* ?/gm, "")
+
     for (const match of body.matchAll(/```ts\n([\s\S]*?)```/g)) {
       examples.push({ name: `${name}.ts`, code: match[1] })
     }
   }
 }
+
 assert(examples.length === 8, "Expected the public constructor/codec/runtime examples")
+
 const compilerOptions = {
   target: "ES2022",
   module: "NodeNext",
@@ -122,6 +146,7 @@ const compilerOptions = {
   allowImportingTsExtensions: true,
   types: ["node"]
 }
+
 const checks = `
 import assert from "node:assert/strict"
 import { Duration, Effect } from "effect"
@@ -163,6 +188,7 @@ assert.deepEqual(await Effect.runPromise(Runtime.runOnce({ store, operationRespo
 assert.equal(claims, 1)
 console.log("JSDoc constructor/codec/finite empty-store drain examples PASS")
 `
+
 // Fixed extraction order makes checks fail visibly if the example inventory changes.
 assert.deepEqual(examples.map((example) => example.name).sort(), [
   "Job.ts",
@@ -174,6 +200,7 @@ assert.deepEqual(examples.map((example) => example.name).sort(), [
   "PostgreSqlJobs.ts",
   "PostgreSqlSchema.ts"
 ])
+
 const exportedNames = {
   Job: "definition",
   JobProducer: "setup",
@@ -184,28 +211,37 @@ const exportedNames = {
   JobPayloadCodec: "roundTrip",
   PostgreSqlJobs: "enqueueInside"
 }
+
 const prepare = (directory, source, built = false) => {
   mkdirSync(directory, { recursive: true })
+
   const rewriteSourceImports = (code) =>
     code.replace(/"effect-jobs\/([^"/]+)"/g, (_match, name) => {
       const module = modulesByName.get(name)
       assert(module, `Unknown public module: ${name}`)
+
       return JSON.stringify(relative(directory, join(root, built ? module.import : module.source)))
     })
+
   for (const example of examples) {
     const binding = exportedNames[example.name.slice(0, -3)]
     let code = example.code.replace(new RegExp(`const ${binding}\\b`), `export const ${binding}`)
+
     if (source) {
       code = rewriteSourceImports(code)
     }
+
     writeFileSync(join(directory, example.name), code)
   }
+
   writeFileSync(join(directory, "check.ts"), source ? rewriteSourceImports(checks) : checks)
+
   writeFileSync(
     join(directory, "tsconfig.json"),
     JSON.stringify({ compilerOptions, include: ["*.ts"] }, null, 2)
   )
 }
+
 const source = join(work, "source")
 prepare(source, true)
 writeFileSync(join(source, "package.json"), '{"type":"module","private":true}')
@@ -216,12 +252,15 @@ const built = join(work, "built")
 prepare(built, true, true)
 writeFileSync(join(built, "package.json"), '{"type":"module","private":true}')
 run("node", ["check.ts"], built)
+
 if (!process.env.EFFECT_JOBS_ARCHIVE) {
   run("npm", ["pack", "--ignore-scripts", "--pack-destination", work])
 }
+
 const installed = join(work, "packed")
 process.once("exit", () => rmSync(join(installed, "node_modules"), { recursive: true, force: true }))
 prepare(installed, false)
+
 writeFileSync(
   join(installed, "package.json"),
   JSON.stringify(
@@ -239,21 +278,28 @@ writeFileSync(
     2
   )
 )
+
 run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], installed)
+
 const packedManifest = JSON.parse(
   readFileSync(join(installed, "node_modules/effect-jobs/package.json"), "utf8")
 )
+
 assert.equal(packedManifest.version, manifest.version)
 assert.equal(packedManifest.peerDependencies.effect, "4.1.3")
 checkPeer(packedManifest)
+
 assert(
   !readdirSync(join(installed, "node_modules")).includes("drizzle-orm"),
   "Core examples must retain absent optional peer"
 )
+
 run("node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], installed)
+
 for (const runtime of ["node", "bun"]) {
   run(runtime, ["check.ts"], installed)
 }
+
 const receipt = {
   directory: work,
   base,
@@ -271,8 +317,10 @@ const receipt = {
   limitations:
     "Empty test store proves finite drain/composition only; no PostgreSQL atomicity or handler delivery qualification. Drizzle upstream declarations remain separately limited."
 }
+
 writeFileSync(join(work, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
 writeFileSync(join(evidence, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
+
 console.log(
   `${examples.length} extracted JSDoc examples: source and current packed strict types, Node/Bun runtime PASS; ${inventory.length} subpaths inventoried`
 )

@@ -15,10 +15,13 @@ BEGIN
 END`
 export const routeTriggerName = "mixed_route_immutable"
 export const routeGuardName = (mapping: Schema.Tables) => `${Schema.indexPrefix(mapping)}_route_guard`
+
 export const routeGuard = (mapping: Schema.Tables) => {
   const checked = Schema.tables(mapping)
+
   return `"${checked.schema}"."${routeGuardName(checked)}"`
 }
+
 export const routeIndexes = [
   {
     nameSuffix: "mix_due",
@@ -40,6 +43,7 @@ export const migration = (mapping: Schema.Tables) => {
   const { jobs } = FlowSchema.relations(mapping)
   const prefix = Schema.indexPrefix(mapping)
   const guard = routeGuard(mapping)
+
   return `${Schema.migration(mapping)}
 ${FlowSchema.migration(mapping)}
 ALTER TABLE ${jobs} ADD COLUMN mixed_route_key jsonb NOT NULL

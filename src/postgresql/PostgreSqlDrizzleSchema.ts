@@ -26,6 +26,7 @@ const bytes = customType<{ data: Uint8Array; driverData: Buffer }>({
   toDriver: (value) => Buffer.from(value),
   fromDriver: (value) => new Uint8Array(value)
 })
+
 const makeJobsColumns = () => ({
   id: text("id").primaryKey(),
   operation: text("operation").notNull(),
@@ -52,6 +53,7 @@ const makeJobsColumns = () => ({
   sourceJobId: text("source_job_id"),
   redriveKind: text("redrive_kind")
 })
+
 /** Actual typed required jobs columns supplied to the extraIndexes callback.
  * @category models
  */
@@ -74,9 +76,12 @@ export interface Options extends TableOptions {
  */
 export const makeJobTables = (options: Options = {}) => {
   const mapping = tables(options)
+
   const table: PgTableFn<string | undefined> =
     mapping.schema === "public" ? pgTable : pgSchema(mapping.schema).table
+
   const prefix = indexPrefix(mapping)
+
   const jobs = table(mapping.jobsTable, makeJobsColumns(), (j) => [
     check(
       `${prefix}_lineage`,
@@ -126,6 +131,7 @@ export const makeJobTables = (options: Options = {}) => {
       .where(sql`${j.state} IN ('Completed','Dead')`),
     ...(options.extraIndexes?.(j) ?? [])
   ])
+
   const payloads = table(
     mapping.payloadsTable,
     {
@@ -147,6 +153,7 @@ export const makeJobTables = (options: Options = {}) => {
       )
     ]
   )
+
   return Object.freeze({ mapping, jobs, payloads })
 }
 
@@ -156,8 +163,10 @@ export const makeJobTables = (options: Options = {}) => {
  */
 export const makeAttemptHistoryTable = (jobTables: ReturnType<typeof makeJobTables>) => {
   const { mapping, jobs } = jobTables
+
   const table: PgTableFn<string | undefined> =
     mapping.schema === "public" ? pgTable : pgSchema(mapping.schema).table
+
   return table(
     attemptHistoryTableName(mapping),
     {

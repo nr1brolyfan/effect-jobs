@@ -10,12 +10,14 @@ const config = JSON.parse(readFileSync(process.env.CF_PRIVATE_CONFIG, "utf8"))
 const evidence = process.env.CF_EVIDENCE
 const runtime = process.versions.bun ? "bun" : "node"
 const url = `postgres://${config.user}:${config.password}@127.0.0.1:${config.port}/${config.database}`
+
 const admin = new Pool({
   ...config,
   host: "127.0.0.1",
   connectionTimeoutMillis: 2000,
   statement_timeout: 10000
 })
+
 const report = {
   runtime,
   version: process.versions.bun ?? process.version,
@@ -23,14 +25,18 @@ const report = {
   checks: [],
   hosted: "NotTested"
 }
+
 const schemas = runtime === "node" ? ["cf_node", "cf_workerd"] : ["cf_bun"]
 let mf
+
 try {
   report.serverVersion = (await admin.query("SHOW server_version")).rows[0].server_version
   assert.match(report.serverVersion, /^16\.15/)
+
   for (const schema of schemas) {
     await admin.query(`CREATE SCHEMA ${schema}`)
     await admin.query(Tables.migration(Tables.tables({ schema })))
+
     await admin.query(`CREATE TABLE ${schema}.activation(expires_at bigint);
       INSERT INTO ${schema}.activation VALUES (floor(extract(epoch FROM clock_timestamp())*1000)::bigint+60000);
       CREATE TABLE ${schema}.domain(id text PRIMARY KEY);
@@ -40,7 +46,9 @@ try {
       BEGIN INSERT INTO ${schema}.audit VALUES (NEW.id,pg_backend_pid(),txid_current()::text); RETURN NEW; END $$;
       CREATE TRIGGER audit_job AFTER INSERT ON ${schema}.jobs FOR EACH ROW EXECUTE FUNCTION ${schema}.audit_job();`)
   }
+
   let alarmAt = null
+
   report.local = await Effect.runPromise(
     probe(
       url,
@@ -57,7 +65,9 @@ try {
       report.checks
     )
   )
+
   assert(alarmAt !== null)
+
   if (runtime === "node") {
     mf = new Miniflare(
       convertV4MiniflareOptions({
@@ -71,11 +81,13 @@ try {
         outboundService: () => new Response("HTTP denied", { status: 403 })
       })
     )
+
     const response = await mf.dispatchFetch("https://probe.invalid/real-pg")
     report.workerd = await response.json()
     assert.equal(response.status, 200)
     assert.equal(report.workerd.nativeAlarmSet, true)
   }
+
   report.status = "PASS"
 } catch (error) {
   // Raw SQL/provider Cause may include credentials; retain only bounded failure category.
@@ -87,20 +99,24 @@ try {
   if (mf) {
     await mf.dispose()
   }
+
   // Scope exit must leave no driver sessions or active SQL in these task-only DB schemas.
   report.remainingSessions = (
     await admin.query(
       "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()"
     )
   ).rows[0].n
+
   if (report.remainingSessions !== 0) {
     report.status = "FAIL"
     report.cleanupFailure = "driver sessions remain after Scope exit"
     process.exitCode = 1
   }
+
   for (const schema of schemas) {
     await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`)
   }
+
   await admin.end()
   report.finishedAt = new Date().toISOString()
   writeFileSync(`${evidence}/${runtime}-receipt.json`, JSON.stringify(report, null, 2) + "\n")

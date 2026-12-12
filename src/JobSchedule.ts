@@ -57,6 +57,7 @@ export class JobSchedule extends Context.Service<JobSchedule, JobScheduleService
 export const make = <E, R>(source: Reader<E, R>) =>
   Effect.gen(function* () {
     const services = Context.omit(Scope.Scope, Tracer.ParentSpan)(yield* Effect.context<R>())
+
     return Object.freeze(
       JobSchedule.of({
         read: (request) =>
@@ -64,6 +65,7 @@ export const make = <E, R>(source: Reader<E, R>) =>
             const scope = yield* Effect.serviceOption(Scope.Scope)
             const read = Effect.suspend(() => source.read(request)).pipe(Effect.provide(services))
             const invocation = Option.isSome(scope) ? read : Effect.scoped(read)
+
             // Captured providers satisfy the source requirements; the scope and
             // trace parent are invocation-local. A standalone read owns a scope.
             // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion -- TypeScript cannot subtract the captured part of the generic source context.
@@ -111,7 +113,9 @@ export const observe = <Name extends string, D extends Definitions>(
     const decoded = yield* Schema.decodeEffect(OptionsSchema)(options, {
       onExcessProperty: "error"
     }).pipe(Effect.mapError(() => new JobScheduleProtocolError({ reason: "invalid-input" })))
+
     const groups = "groups" in selection ? Object.values(selection.groups) : [selection]
+
     const supportedCatalog = groups.flatMap((group) =>
       Object.values(group.definitions).map((job) => ({
         queue: queue.name,
@@ -119,13 +123,16 @@ export const observe = <Name extends string, D extends Definitions>(
         version: job.version
       }))
     )
+
     if (supportedCatalog.length > 500) {
       return yield* new JobScheduleProtocolError({
         reason: "invalid-input",
         message: "Schedule observation accepts at most 500 catalog identities"
       })
     }
+
     const source = yield* JobSchedule
+
     return yield* source.read({
       queue: queue.name,
       supportedCatalog,

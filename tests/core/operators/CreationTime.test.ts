@@ -14,15 +14,19 @@ test("store insertion stamps DB time separately from future availability and doe
     encoded: { ...prepared().encoded, formatVersion: 1 as const },
     availableAt: 9_000
   }
+
   const calls: Array<{ text: string; values: ReadonlyArray<unknown> }> = []
   let exists = false
+
   const query: TransactionQuery = {
     query: (text, values = []) =>
       Effect.sync(() => {
         calls.push({ text, values })
+
         if (text.startsWith("INSERT INTO jobs")) {
           return exists ? [] : [{ id: "first" }]
         }
+
         if (text.startsWith("SELECT j.id")) {
           return [
             {
@@ -38,12 +42,15 @@ test("store insertion stamps DB time separately from future availability and doe
             }
           ]
         }
+
         return []
       })
   }
+
   const first = await Effect.runPromise(
     insertOrCompareAt(query, "jobs", "payloads", value, 500, 100, Schema.decodeSync(JobId)("first"))
   )
+
   expect(first._tag).toBe("Inserted")
   expect(calls[0]!.text).toContain("redrive_kind,created_at)")
   expect(calls[0]!.text).toContain("$13,$14,$11 WHERE $15::boolean")
@@ -62,9 +69,11 @@ test.each([{}, { schema: "billing", jobsTable: "tasks", payloadsTable: "artifact
   (options) => {
     const mapping = Tables.tables(options)
     expect(Tables.migration(mapping)).toContain("created_at bigint,")
+
     expect(Tables.creationTimeMigration(mapping)).toBe(
       `ALTER TABLE ${Tables.relations(mapping).jobs} ADD COLUMN created_at bigint;`
     )
+
     const column = getTableConfig(makeJobTables(options).jobs).columns.find((c) => c.name === "created_at")!
     expect(column.notNull).toBe(false)
     expect(column.hasDefault).toBe(false)

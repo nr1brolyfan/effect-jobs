@@ -9,20 +9,25 @@ it("reads each contract option only at execution and takes fresh frozen snapshot
   const reads = { name: 0, version: 0, payload: 0 }
   let name = "before"
   let version = 1
+
   const options = {
     get name() {
       reads.name++
+
       return name
     },
     get version() {
       reads.version++
+
       return version
     },
     get payload() {
       reads.payload++
+
       return Schema.String
     }
   }
+
   const setup = Job.make(options)
   expect(Effect.isEffect(setup)).toBe(true)
   expect(Object.values(reads)).toEqual([0, 0, 0])
@@ -44,14 +49,17 @@ it("reads each contract option only at execution and takes fresh frozen snapshot
 
 it("preserves getter defects rather than misclassifying them as invalid configuration", () => {
   const defect = new Error("synthetic caller getter")
+
   const pending = Job.make({
     get name(): string {
       throw defect
     },
     payload: Schema.String
   })
+
   const exit = Effect.runSyncExit(pending)
   expect(Exit.isFailure(exit)).toBe(true)
+
   if (Exit.isFailure(exit)) {
     expect(exit.cause.reasons).toEqual([expect.objectContaining({ _tag: "Die", defect })])
   }
@@ -70,13 +78,16 @@ it.each([
     payload: Schema.String,
     ...invalid
   })
+
   expect(Effect.isEffect(setup)).toBe(true)
   const result = Effect.runSyncExit(setup)
   expect(Exit.isFailure(result)).toBe(true)
+
   if (Exit.isFailure(result)) {
     expect(result.cause.reasons).toHaveLength(1)
     const reason = result.cause.reasons[0]!
     expect(reason._tag).toBe("Fail")
+
     if (reason._tag === "Fail") {
       expect(reason.error).toBeInstanceOf(Job.InvalidJobDefinition)
       expect(Object.keys(reason.error).sort()).toEqual(["_tag", "expected"])
@@ -92,21 +103,26 @@ it("revalidates on every execution and recovers after caller configuration is co
   options.version = 0
   const rejected = Effect.runSyncExit(setup)
   expect(Exit.isFailure(rejected)).toBe(true)
+
   if (Exit.isFailure(rejected)) {
     expect(rejected.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail"])
   }
+
   options.version = 2
   expect(Effect.runSync(setup).version).toBe(2)
 })
 
 it("identifies nested unsupported schemas using bounded declaration-only diagnostics", () => {
   const tuple = Schema.Tuple([Schema.Literal("PRIVATE literal"), Schema.String])
+
   const issue = (payload: Schema.Top) =>
     Effect.runSync(Effect.flip(Job.make({ name: "order.check", payload }))).schemaIssue
+
   expect(issue(Schema.Struct({ order: Schema.Struct({ range: tuple }) }))).toEqual({
     path: "/order/range",
     reason: "unsupported-tuple"
   })
+
   const escaped = issue(Schema.Struct({ "a~/\n": tuple }))
   expect(escaped).toEqual({ path: "/a~0~1\\u{a}", reason: "unsupported-tuple" })
   expect(JSON.stringify(escaped)).not.toContain("PRIVATE")
@@ -119,6 +135,7 @@ it("rejects differing encryption coverage at a root or nested union during setup
   const first = Schema.Struct({ note: EncryptedDocument, tag: Schema.Literal("receipt") })
   const second = Schema.Struct({ tag: Schema.Literal("reminder") })
   const choice = Schema.Union([first, second])
+
   for (const [payload, path] of [
     [choice, ""],
     [Schema.Struct({ nested: Schema.Struct({ choice }) }), "/nested/choice"],
@@ -127,6 +144,7 @@ it("rejects differing encryption coverage at a root or nested union during setup
   ] as const) {
     const failure = Effect.runSync(Effect.flip(Job.make({ name: "receipt.send", payload })))
     expect(failure).toBeInstanceOf(Job.InvalidJobDefinition)
+
     expect(failure.schemaIssue).toEqual({
       path,
       reason: "inconsistent-encryption-coverage"
@@ -137,19 +155,26 @@ it("rejects differing encryption coverage at a root or nested union during setup
 it("accepts ordinary unions beside encryption and unions inside an encrypted field without services", () => {
   class Key extends Context.Service<Key, { readonly label: string }>()("test/Key") {}
   const channel = Schema.Literals(["email", "sms"])
+
   const envelope = Schema.Struct({
     fingerprint: Schema.String,
     ciphertext: Schema.String
   })
+
   let providerCalls = 0
+
   const seal = (value: "email" | "sms") => {
     providerCalls++
+
     return Effect.map(Key, ({ label }) => ({ fingerprint: label, ciphertext: value }))
   }
+
   const open = () => {
     providerCalls++
+
     return Effect.as(Key, "email" as const)
   }
+
   const encrypted = Effect.runSync(
     Payload.encrypted({
       schema: channel,
@@ -160,6 +185,7 @@ it("accepts ordinary unions beside encryption and unions inside an encrypted fie
       }
     })
   )
+
   const payload = Schema.Struct({ channel, note: encrypted })
   expect(Effect.runSync(Job.make({ name: "order.send", payload })).payload).toBe(payload)
   expect(Effect.runSync(Job.make({ name: "order.send", payload: encrypted })).payload).toBe(encrypted)
@@ -174,6 +200,7 @@ it("accepts and round-trips 1,024-byte plain paths and rejects 1,025 bytes at se
     const encoded = await Effect.runPromise(encodeJobPayload(job.payload, value))
     expect(await Effect.runPromise(decodeJobPayload(job.payload, encoded))).toEqual(value)
   }
+
   for (const valueSchema of [Schema.String, EncryptedDocument]) {
     for (const key of ["x".repeat(1024), "é".repeat(512), "~".repeat(512)]) {
       const payload = Schema.Struct({ [key]: valueSchema })
@@ -181,6 +208,7 @@ it("accepts and round-trips 1,024-byte plain paths and rejects 1,025 bytes at se
       expect(failure.schemaIssue?.reason).toBe("schema-path-too-long")
     }
   }
+
   const key = "x".repeat(1021)
   const payload = Schema.Array(Schema.Struct({ [key]: Schema.String }))
   expect(Effect.runSync(Job.make({ name: "order.check", payload })).payload).toBe(payload)

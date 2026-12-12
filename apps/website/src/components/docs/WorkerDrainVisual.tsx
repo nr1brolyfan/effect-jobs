@@ -30,7 +30,9 @@ export default function WorkerDrainVisual() {
     if (!playing || ended) {
       return
     }
+
     const timer = window.setTimeout(() => setStep(step + 1), step <= 2 ? 850 : 500)
+
     return () => window.clearTimeout(timer)
   }, [ended, playing, step, frames])
 
@@ -89,8 +91,10 @@ export default function WorkerDrainVisual() {
         <div className="wd-workers">
           {current.workers.map((worker, index) => {
             const running = worker.slots.filter((job) => job?.phase === "run").length
+
             const finished =
               (worker.started === limits.maxJobs || ended) && worker.slots.every((job) => job === null)
+
             return (
               <div key={index} className="wd-worker-row">
                 <div className="wd-link" aria-hidden="true">
@@ -219,6 +223,7 @@ export default function WorkerDrainVisual() {
             if (ended) {
               setStep(0)
             }
+
             setPlaying(ended || !playing)
           }}
           onNext={() => {

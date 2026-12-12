@@ -4,12 +4,14 @@ import { LabNode, LabSlider } from "./LabUI.js"
 import "./LeaseBudgetVisual.css"
 
 const initial = { attempt: 2000, lease: 3000, reserve: 700, elapsed: 100 }
+
 const fields = [
   { name: "attempt", label: "Attempt timeout", min: 500, max: 4000 },
   { name: "lease", label: "Lease duration", min: 500, max: 6000 },
   { name: "reserve", label: "Response budget", min: 100, max: 2000 },
   { name: "elapsed", label: "Elapsed since claim", min: 0, max: 3000 }
 ] as const
+
 const ms = (value: number) => `${value} ms`
 
 export default function LeaseBudgetVisual() {
@@ -21,6 +23,7 @@ export default function LeaseBudgetVisual() {
   const usable = compatible && headroom >= 0
   const scale = Math.max(lease, elapsed + attempt + reserve)
   const width = (duration: number) => `${(duration / scale) * 100}%`
+
   const decision = !compatible
     ? "Policy incompatible"
     : remaining <= 0

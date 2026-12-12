@@ -5,6 +5,7 @@ import { Context, Effect, Layer, Schema } from "effect"
 
 const After = Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(128)))
 export type Position = typeof Position.Type
+
 const Position = Schema.Union([
   Schema.Struct({
     version: Schema.Literal(1),
@@ -31,6 +32,7 @@ const Position = Schema.Union([
     after: Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(512)))
   })
 ])
+
 export class CursorCodec extends Context.Service<
   CursorCodec,
   {
@@ -40,32 +42,40 @@ export class CursorCodec extends Context.Service<
 >()("playground/read/CursorCodec") {}
 const utf8 = new TextEncoder()
 const text = new TextDecoder("utf-8", { fatal: true })
+
 const encodeBytes = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replaceAll("=", "")
+
 const decodeBytes = Effect.fnUntraced(function* (value: string) {
   if (!/^[A-Za-z0-9_-]+$/u.test(value)) {
     return yield* new PlaygroundError({ code: "invalid-request" })
   }
+
   const bytes = yield* Effect.try({
     try: () => Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0)),
     catch: () => new PlaygroundError({ code: "invalid-request" })
   })
+
   const canonical = yield* Effect.try({
     try: () => encodeBytes(bytes),
     catch: () => new PlaygroundError({ code: "invalid-request" })
   })
+
   if (canonical !== value) {
     return yield* new PlaygroundError({ code: "invalid-request" })
   }
+
   return bytes
 })
+
 // WebCrypto is the portable FFI. The application supplies an HMAC SHA-256 key;
 // no key/env access or lifetime starts here. Rotation invalidates old cursors.
 export const make = (key: CryptoKey): typeof CursorCodec.Service => {
   const algorithm = key.algorithm as HmacKeyAlgorithm
+
   if (
     key.type !== "secret" ||
     algorithm.name !== "HMAC" ||
@@ -76,6 +86,7 @@ export const make = (key: CryptoKey): typeof CursorCodec.Service => {
   ) {
     throw new Error("Cursor key requires HMAC SHA-256 and sign/verify usages")
   }
+
   return {
     encode: (position) =>
       Schema.encodeEffect(Position)(position, { onExcessProperty: "error" }).pipe(
@@ -85,6 +96,7 @@ export const make = (key: CryptoKey): typeof CursorCodec.Service => {
             try: async () => {
               const body = utf8.encode(JSON.stringify(decoded))
               const signature = await crypto.subtle.sign("HMAC", key, body)
+
               return `${encodeBytes(body)}.${encodeBytes(new Uint8Array(signature))}`
             },
             catch: () => new PlaygroundError({ code: "unavailable" })
@@ -102,25 +114,32 @@ export const make = (key: CryptoKey): typeof CursorCodec.Service => {
         Effect.flatMap(
           Effect.fnUntraced(function* (cursor) {
             const parts = cursor.split(".")
+
             if (parts.length !== 2) {
               return yield* new PlaygroundError({ code: "invalid-request" })
             }
+
             const body = yield* decodeBytes(parts[0]!)
             const signature = yield* decodeBytes(parts[1]!)
+
             if (signature.byteLength !== 32) {
               return yield* new PlaygroundError({ code: "invalid-request" })
             }
+
             const verified = yield* Effect.tryPromise({
               try: () => crypto.subtle.verify("HMAC", key, signature, body),
               catch: () => new PlaygroundError({ code: "invalid-request" })
             })
+
             if (!verified) {
               return yield* new PlaygroundError({ code: "invalid-request" })
             }
+
             const value = yield* Effect.try({
               try: (): unknown => JSON.parse(text.decode(body)),
               catch: () => new PlaygroundError({ code: "invalid-request" })
             })
+
             return yield* Schema.decodeUnknownEffect(Position)(value, {
               onExcessProperty: "error"
             }).pipe(Effect.mapError(() => new PlaygroundError({ code: "invalid-request" })))
@@ -129,4 +148,5 @@ export const make = (key: CryptoKey): typeof CursorCodec.Service => {
       )
   }
 }
+
 export const layer = (key: CryptoKey) => Layer.succeed(CursorCodec, make(key))

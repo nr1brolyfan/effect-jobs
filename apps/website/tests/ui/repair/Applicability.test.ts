@@ -16,6 +16,7 @@ const sandbox = {
     redriveJob: true
   }
 }
+
 const states = ["Pending", "RetryScheduled", "Active", "Completed", "Dead", "Isolated", "Cancelled"] as const
 
 describe("source-projected action applicability", () => {
@@ -29,28 +30,35 @@ describe("source-projected action applicability", () => {
                 state: resolution
               }
             : null
+
         const job = { ...Fixture.detail.job, state, availableAt: 2000 }
+
         const detail: JobDetail = {
           ...Fixture.detail,
           job,
           problem,
           eligibility: Projection.eligibility({ job }, problem, Fixture.detail.payload, definitions)
         }
+
         const terminalFailure = state === "Dead" || state === "Isolated"
         const repair = terminalFailure && (resolution === null || resolution === "Open")
+
         expect(Eligibility.repairApplicability(detail, false)).toEqual({
           redrive: repair,
           correct: repair,
           resolve: resolution !== null && resolution !== "Resolved"
         })
+
         const operators = Eligibility.eligibility(detail, sandbox, 1000)
         expect(operators.retryNow.enabled).toBe(state === "RetryScheduled")
         expect(operators.cancel.enabled).toBe(state === "Pending" || state === "RetryScheduled")
+
         expect(Eligibility.repairApplicability(detail, true)).toEqual({
           redrive: false,
           correct: false,
           resolve: false
         })
+
         const publicView = {
           ...sandbox,
           capabilities: {
@@ -60,9 +68,11 @@ describe("source-projected action applicability", () => {
             redriveJob: false
           }
         }
+
         expect(
           Object.values(Eligibility.eligibility(detail, publicView, 1000)).every((entry) => !entry.enabled)
         ).toBe(true)
+
         if (state === "RetryScheduled") {
           expect(Eligibility.eligibility(detail, sandbox, 2000).retryNow).toEqual({
             enabled: false,

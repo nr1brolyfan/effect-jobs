@@ -11,20 +11,25 @@ class Setup extends Context.Service<Setup, {}>()("types/catalog/Setup") {}
 class Invocation extends Context.Service<Invocation, {}>()("types/catalog/Invocation") {}
 class Decode extends Context.Service<Decode, {}>()("types/catalog/Decode") {}
 declare const schema: Schema.Codec<{ readonly id: number }, string, Decode>
+
 const a = Effect.runSync(
   Group.make("a", {
     run: { name: "a", version: 1, payload: schema },
     other: { name: "other", version: 1, payload: Schema.String }
   })
 )
+
 const b = Effect.runSync(Group.make("b", { run: { name: "b", version: 1, payload: Schema.Int } }))
 const api = Effect.runSync(Api.make("app").pipe(Api.addGroup(a), Api.addGroup(b)))
+
 const handlers = Group.handlers(a, (h) =>
   Effect.gen(function* () {
     yield* Setup
+
     if (yield* Effect.succeed(false)) {
       return yield* Effect.fail("setup-error" as const)
     }
+
     return h
       .handle("run", (input) =>
         Effect.gen(function* () {
@@ -41,6 +46,7 @@ const handlers = Group.handlers(a, (h) =>
       .handle("other", () => Effect.void)
   })
 )
+
 export const channels: Layer.Layer<
   Group.Handlers<"a", typeof a.definitions>,
   "setup-error" | Group.JobGroupConfigurationError,
@@ -61,9 +67,11 @@ export type KeepsBuildError = ExpectFalse<
     ? true
     : false
 >
+
 const worker = Worker.layer(api, {
   queues: [{ queue: Effect.runSync(Queue.make("queue")) }]
 }).pipe(Layer.provide(handlers))
+
 export type KeepsMissingGroup = ExpectFalse<
   typeof worker extends Layer.Layer<unknown, unknown, Storage.JobStorage | Setup | Invocation | Decode>
     ? true
@@ -78,12 +86,14 @@ export const removedGroupWorker = Worker.make(a, { queues: [] })
 Effect.runSync(Effect.succeed(api).pipe(Api.addGroup(a)))
 // @ts-expect-error Every alias must be implemented.
 Group.handlers(a, (h) => h.handle("run", () => Effect.void))
+
 Group.handlers(a, (h) =>
   h
     .handle("run", () => Effect.void)
     // @ts-expect-error Duplicate aliases are unavailable.
     .handle("run", () => Effect.void)
 )
+
 export type RejectsDomainError = ExpectFalse<
   (() => Effect.Effect<void, "domain">) extends Parameters<
     Group.HandlerBuilder<typeof b.definitions, "run">["handle"]
@@ -99,6 +109,7 @@ Group.handlers(b, (h) => h.handle("missing", () => Effect.void))
 /* oxlint-enable effecttsgo/any-unknown-in-error-context */
 export const generic = <E, R>(effect: Effect.Effect<void, E, R>) =>
   Group.handlers(b, (h) => effect.pipe(Effect.as(h.handle("run", () => Effect.void))))
+
 export function genericHandler<R>(
   handler: (input: {
     readonly payload: number

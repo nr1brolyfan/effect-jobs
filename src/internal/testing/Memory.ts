@@ -27,9 +27,11 @@ interface Row {
 const responseBudgetMillis = 100
 const decodeId = Schema.decodeSync(JobId)
 const decodeArtifact = Schema.decodeUnknownResult(PreparedArtifact)
+
 const copyPrepared = (input: unknown): Result.Result<PreparedJob, Schema.SchemaError> =>
   Result.map(decodeArtifact(input), (prepared) => {
     const { availableAt, encoded, ...metadata } = prepared
+
     return {
       ...metadata,
       ...(availableAt === undefined ? {} : { availableAt }),
@@ -40,12 +42,14 @@ const copyPrepared = (input: unknown): Result.Result<PreparedJob, Schema.SchemaE
       }
     }
   })
+
 const sameAddress = Schema.toEquivalence(JobAddress)
 const sameIdentity = Schema.toEquivalence(ProducerIdentity)
 const sameSnapshot = Schema.toEquivalence(Lifecycle.JobSnapshot)
 const isOwnership = Schema.is(Lifecycle.JobOwnership)
 const decodeFinalizationRequest = Schema.decodeUnknownResult(FinalizationRequest)
 const invalidInput = () => new Store.JobStoreProtocolError({ reason: "invalid-input" })
+
 const lifecycleFailure = Match.type<Lifecycle.JobLifecycleError>().pipe(
   Match.when({ reason: "ownership-lost" }, () => new Store.JobOwnershipLost()),
   Match.when({ reason: "invalid-command" }, invalidInput),
@@ -63,6 +67,7 @@ const claimed = (row: Row) =>
   Result.gen(function* () {
     const copy = yield* Lifecycle.validateSnapshot(row.snapshot)
     const ownership = yield* Lifecycle.ownershipOf(copy)
+
     return {
       snapshot: copy,
       ownership,
@@ -78,12 +83,16 @@ const make = Effect.gen(function* () {
       withTime((now) =>
         Result.gen(function* () {
           const request = yield* Store.validateClaimRequest(input)
+
           if (!Schema.is(EpochMillis)(now)) {
             return yield* Result.fail(invalidInput())
           }
+
           let selected: Row | undefined
+
           for (const row of rows.values()) {
             const { state, availableAt } = row.snapshot
+
             if (
               (state === "Pending" || state === "RetryScheduled") &&
               availableAt <= now &&
@@ -93,6 +102,7 @@ const make = Effect.gen(function* () {
               selected = row
             }
           }
+
           if (selected === undefined) {
             return Store.ClaimResult.Empty()
           }
@@ -101,12 +111,15 @@ const make = Effect.gen(function* () {
             Lifecycle.claim(selected.snapshot, request.leaseToken, now, responseBudgetMillis),
             () => new JobPolicyIncompatible()
           )
+
           const claim = yield* Result.mapError(
             claimed({ prepared: selected.prepared, snapshot: next }),
             () => new Store.JobStoreProtocolError({ reason: "invalid-artifact" })
           )
+
           selected.snapshot = next
           delete selected.receipt
+
           return Store.ClaimResult.Claimed({ claim })
         })
       ),
@@ -116,6 +129,7 @@ const make = Effect.gen(function* () {
           Result.gen(function* () {
             const row = Array.from(rows.values()).find((row) => row.snapshot.leaseToken === token)
             const observed = row === undefined ? null : yield* claimed(row)
+
             return yield* inspectClaim(token, observed, now, responseBudgetMillis)
           }),
           invalidInput
@@ -127,14 +141,18 @@ const make = Effect.gen(function* () {
           if (phase !== "BeforeExecution" || !isOwnership(owner) || !Schema.is(EpochMillis)(now)) {
             return yield* Result.fail(invalidInput())
           }
+
           const row = rows.get(owner.jobId)
+
           if (row === undefined) {
             return yield* Result.fail(new Store.JobOwnershipLost())
           }
+
           row.snapshot = yield* Result.mapError(
             Lifecycle.release(row.snapshot, owner, now, phase),
             lifecycleFailure
           )
+
           return Store.FinalizationResult.Applied()
         })
       ),
@@ -144,16 +162,21 @@ const make = Effect.gen(function* () {
           if (!Schema.is(EpochMillis)(now)) {
             return yield* Result.fail(invalidInput())
           }
+
           const receipt = yield* Result.mapError(decodeFinalizationRequest(request), invalidInput)
           const row = rows.get(receipt.ownership.jobId)
+
           if (row === undefined || !sameSnapshot(row.snapshot, receipt.before)) {
             return yield* Result.fail(new Store.JobOwnershipLost())
           }
+
           row.snapshot = yield* Result.mapError(
             Lifecycle.finalize(row.snapshot, receipt.ownership, receipt.finalization, now),
             lifecycleFailure
           )
+
           row.receipt = receipt
+
           return Store.FinalizationResult.Applied()
         })
       ),
@@ -179,29 +202,38 @@ const make = Effect.gen(function* () {
           ) {
             return yield* Result.fail(invalidInput())
           }
+
           const updates: Array<{
             readonly row: Row
             readonly next: Lifecycle.JobSnapshot
           }> = []
+
           for (const row of rows.values()) {
             if (row.prepared.catalog.queue !== queue) {
               continue
             }
+
             const result = Lifecycle.recoverExpired(row.snapshot, now)
+
             if (Result.isFailure(result)) {
               if (result.failure.reason === "not-eligible") {
                 continue
               }
+
               return yield* Result.fail(new Store.JobStoreProtocolError({ reason: "invalid-artifact" }))
             }
+
             updates.push({ row, next: result.success })
+
             if (updates.length === limit) {
               break
             }
           }
+
           for (const { row, next } of updates) {
             row.snapshot = next
           }
+
           return updates.length
         })
       )
@@ -218,10 +250,13 @@ const make = Effect.gen(function* () {
               commitKnowledge: "NotCommitted"
             })
         )
+
         const { producer, catalog, encoded, policy } = prepared
+
         const existing = Array.from(rows.values()).find((row) =>
           sameIdentity(row.prepared.producer, producer)
         )
+
         if (existing !== undefined) {
           if (
             existing.prepared.catalog.name !== catalog.name ||
@@ -230,10 +265,12 @@ const make = Effect.gen(function* () {
           ) {
             return yield* Result.fail(new JobIntegrityConflict())
           }
+
           return EnqueueResult.AlreadyPresent({ jobId: existing.snapshot.jobId })
         }
 
         const reserveMillis = policy.leaseDurationMillis - policy.attemptTimeoutMillis
+
         if (reserveMillis < responseBudgetMillis) {
           return yield* Result.fail(
             new JobPolicyIncompatible({
@@ -242,11 +279,13 @@ const make = Effect.gen(function* () {
             })
           )
         }
+
         if (!Schema.is(EpochMillis)(now) || policy.leaseDurationMillis > maximumMillis - now) {
           return yield* Result.fail(new JobPolicyIncompatible())
         }
 
         const jobId = decodeId(`memory-${rows.size + 1}`)
+
         const row: Row = {
           prepared,
           snapshot: {
@@ -265,7 +304,9 @@ const make = Effect.gen(function* () {
             lastFailureCode: null
           }
         }
+
         rows.set(jobId, row)
+
         return EnqueueResult.Inserted({ jobId })
       })
     )
@@ -274,6 +315,7 @@ const make = Effect.gen(function* () {
     store,
     operationResponseBudget: Duration.millis(responseBudgetMillis)
   })
+
   return Context.make(Storage.JobStorage, storage).pipe(
     Context.add(
       JobEnqueue,

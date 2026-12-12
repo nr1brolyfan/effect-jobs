@@ -3,6 +3,7 @@ import * as Evidence from "./Evidence.mjs"
 
 test("top-level observability alone cannot establish persisted invocation logging", () => {
   const logs = { enabled: true, invocation_logs: true, persist: true }
+
   for (const change of [
     { enabled: false },
     { invocation_logs: false },
@@ -16,6 +17,7 @@ test("top-level observability alone cannot establish persisted invocation loggin
 
 test("a missing, duplicated, plaintext or readable credential fails binding evidence", () => {
   const secret = { name: "CURSOR_KEY", type: "secret_text" }
+
   for (const bindings of [
     [],
     [secret, secret],
@@ -28,6 +30,7 @@ test("a missing, duplicated, plaintext or readable credential fails binding evid
 
 test("delivery needs a correlated callback failure and retry on the same object", () => {
   const scriptVersion = { id: "current" }
+
   const trigger = {
     $workers: {
       eventType: "fetch",
@@ -38,6 +41,7 @@ test("delivery needs a correlated callback failure and retry on the same object"
       }
     }
   }
+
   const alarm = {
     timestamp: 100,
     $workers: {
@@ -50,21 +54,26 @@ test("delivery needs a correlated callback failure and retry on the same object"
     },
     $metadata: { type: "cf-worker-event", requestId: "first" }
   }
+
   const log = {
     ...alarm,
     $metadata: { type: "cf-worker", requestId: "first" },
     source: { message: "Durable Object alarm callback failed" }
   }
+
   const cause = { ...log, source: { message: "WakeUnavailable" } }
+
   const retry = {
     ...alarm,
     timestamp: 1100,
     $metadata: { ...alarm.$metadata, requestId: "second" }
   }
+
   const evidence = [trigger, alarm, log, cause, retry]
   expect(Evidence.alarmEvidence(evidence, "current")).toBeDefined()
   expect(Evidence.alarmEvidence([], "current")).toBeUndefined()
   expect(Evidence.alarmEvidence(evidence, "previous")).toBeUndefined()
+
   for (const missing of evidence) {
     expect(
       Evidence.alarmEvidence(
@@ -73,6 +82,7 @@ test("delivery needs a correlated callback failure and retry on the same object"
       )
     ).toBeUndefined()
   }
+
   cause.$metadata = { ...cause.$metadata, requestId: "second" }
   expect(Evidence.alarmEvidence(evidence, "current")).toBeUndefined()
   cause.$metadata = log.$metadata

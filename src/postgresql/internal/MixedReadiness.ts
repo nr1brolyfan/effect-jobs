@@ -35,13 +35,16 @@ const RouteLayout = Schema.Struct({
   route_constraint: Schema.Boolean,
   route_trigger: Schema.Boolean
 })
+
 const Index = Schema.Struct({
   columns: Schema.Array(Schema.String),
   predicate: Schema.String.pipe(Schema.NullOr)
 })
+
 const decodeIndexes = Schema.decodeUnknownEffect(Schema.Array(Index))
 const decodeRouteLayout = Schema.decodeUnknownEffect(RouteLayout)
 const normalizeExpression = (sql: string) => sql.replace(/\s|\(|\)|::text/g, "")
+
 const decodeRoles = Schema.decodeUnknownEffect(
   Schema.Struct({
     runtime_ok: Schema.Boolean,
@@ -53,6 +56,7 @@ const decodeRoles = Schema.decodeUnknownEffect(
 export const readyMixed = (adapter: ApplicationAdapter, mapping: Tables, roles: MixedRoles) => {
   const { jobs, payloads, roots, members } = relations(mapping)
   const legacyRoles = [...new Set(roles.legacyRoles ?? [])]
+
   return adapter
     .ownedTransaction((query) =>
       Effect.gen(function* () {
@@ -88,18 +92,23 @@ export const readyMixed = (adapter: ApplicationAdapter, mapping: Tables, roles: 
             normalizeExpression(routeConstraint)
           ]
         )
+
         const layout = yield* decodeRouteLayout(rawLayout).pipe(
           Effect.mapError(() => new MixedReadinessError({ check: "route-column" }))
         )
+
         if (!layout.route_column) {
           return yield* new MixedReadinessError({ check: "route-column" })
         }
+
         if (!layout.route_constraint) {
           return yield* new MixedReadinessError({ check: "route-constraint" })
         }
+
         if (!layout.route_trigger) {
           return yield* new MixedReadinessError({ check: "route-trigger" })
         }
+
         const rawIndexes = yield* query.query(
           `SELECT ARRAY(
         SELECT a.attname::text FROM unnest(i.indkey) WITH ORDINALITY AS k(n,o)
@@ -121,9 +130,11 @@ export const readyMixed = (adapter: ApplicationAdapter, mapping: Tables, roles: 
         )`,
           [mapping.schema, mapping.jobsTable]
         )
+
         const indexes = yield* decodeIndexes(rawIndexes).pipe(
           Effect.mapError(() => new MixedReadinessError({ check: "due-index" }))
         )
+
         for (const required of routeIndexes) {
           if (
             !indexes.some(
@@ -137,6 +148,7 @@ export const readyMixed = (adapter: ApplicationAdapter, mapping: Tables, roles: 
             return yield* new MixedReadinessError({ check: required.check })
           }
         }
+
         const [rawRoles] = yield* query.query(
           `WITH namespace AS (
         SELECT oid FROM pg_catalog.pg_namespace WHERE nspname=$4
@@ -188,12 +200,15 @@ export const readyMixed = (adapter: ApplicationAdapter, mapping: Tables, roles: 
       ) AS legacy_ok`,
           [[jobs, payloads, roots, members], roles.runtimeRole, legacyRoles, mapping.schema]
         )
+
         const grants = yield* decodeRoles(rawRoles).pipe(
           Effect.mapError(() => new MixedReadinessError({ check: "runtime-role" }))
         )
+
         if (!grants.runtime_ok) {
           return yield* new MixedReadinessError({ check: "runtime-role" })
         }
+
         if (!grants.legacy_ok) {
           return yield* new MixedReadinessError({ check: "legacy-role" })
         }

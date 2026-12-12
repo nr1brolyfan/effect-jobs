@@ -13,6 +13,7 @@ const Limits = Schema.Struct({
   roots: BatchLimit,
   memberships: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 2048 })))
 })
+
 export type CleanupLimits = typeof Limits.Type
 const decodeLimits = Schema.decodeUnknownResult(Limits, { onExcessProperty: "error" })
 const invalidInput = () => new JobStoreProtocolError({ reason: "invalid-input" })
@@ -21,14 +22,17 @@ const invalidArtifact = () => new JobStoreProtocolError({ reason: "invalid-artif
 export const makeFlowCleanup = (native: Storage) => {
   const { sql } = native
   const { transact, sync } = workerTransactions(native)
+
   const deleteJob = (id: JobId) =>
     Result.gen(function* () {
       // Base SQLite payloads have a NO ACTION reference. Delete the one owned
       // payload first; any later FK rejection rolls it back in the same transaction.
       yield* attemptSql(() => sql.exec("DELETE FROM payloads WHERE jobId=?", id))
+
       const jobs = yield* attemptSql(() =>
         sql.exec("DELETE FROM jobs WHERE jobId=? RETURNING jobId", id).toArray()
       )
+
       if (jobs.length !== 1) {
         return yield* Result.fail(invalidArtifact())
       }
@@ -40,6 +44,7 @@ export const makeFlowCleanup = (native: Storage) => {
         const limits = yield* Result.mapError(decodeLimits(input), invalidInput)
         yield* checkFlowLayout(sql)
         const now = yield* storageTime(sql)
+
         const rows = yield* attemptSql(() =>
           sql
             .exec(
@@ -54,18 +59,24 @@ export const makeFlowCleanup = (native: Storage) => {
             )
             .toArray()
         )
+
         let rootsDeleted = 0
         let membershipsDeleted = 0
+
         for (const row of rows) {
           const stored = yield* snapshot(row)
           const eligible = yield* Result.mapError(cleanupEligible(stored, now), invalidArtifact)
+
           if (!eligible) {
             continue
           }
+
           const root = yield* Result.mapError(decodeRoot(row), invalidArtifact)
+
           if (stored.state === "Completed" && root.phase !== "Collect") {
             return yield* Result.fail(invalidArtifact())
           }
+
           const { total, unresolved } = yield* attemptSql(() =>
             sql
               .exec(
@@ -78,6 +89,7 @@ export const makeFlowCleanup = (native: Storage) => {
               )
               .one()
           )
+
           if (
             typeof total !== "number" ||
             !Number.isInteger(total) ||
@@ -88,13 +100,16 @@ export const makeFlowCleanup = (native: Storage) => {
           ) {
             return yield* Result.fail(invalidArtifact())
           }
+
           if (total > limits.memberships - membershipsDeleted) {
             continue
           }
+
           yield* deleteJob(stored.jobId)
           rootsDeleted++
           membershipsDeleted += total
         }
+
         return { rootsDeleted, membershipsDeleted } as const
       })
     ).pipe(Effect.tap((result) => (result.rootsDeleted === 0 ? Effect.void : sync)))
@@ -105,8 +120,10 @@ export const makeFlowCleanup = (native: Storage) => {
         if (!Schema.is(BatchLimit)(limitInput)) {
           return yield* Result.fail(invalidInput())
         }
+
         yield* checkFlowLayout(sql)
         const now = yield* storageTime(sql)
+
         const rows = yield* attemptSql(() =>
           sql
             .exec(
@@ -120,14 +137,18 @@ export const makeFlowCleanup = (native: Storage) => {
             )
             .toArray()
         )
+
         let deleted = 0
+
         for (const row of rows) {
           const stored = yield* snapshot(row)
+
           if (yield* Result.mapError(cleanupEligible(stored, now), invalidArtifact)) {
             yield* deleteJob(stored.jobId)
             deleted++
           }
         }
+
         return deleted
       })
     ).pipe(Effect.tap((deleted) => (deleted === 0 ? Effect.void : sync)))

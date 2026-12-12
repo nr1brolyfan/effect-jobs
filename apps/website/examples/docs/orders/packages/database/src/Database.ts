@@ -14,19 +14,24 @@ export class Database extends Context.Service<
 
 // #region setup
 const DatabaseLayer = Layer.effect(Database, Drizzle.makeWithDefaults())
+
 const JobsLayer = Layer.unwrap(
   Effect.gen(function* () {
     const pg = yield* PgClient.PgClient
+
     const jobs = yield* PostgreSqlJobs.make({
       operationResponseBudget: Duration.millis(100)
     }).pipe(Effect.provide(PostgreSqlNative.layer({ client: pg, operationTimeout: Duration.millis(2_000) })))
+
     yield* jobs.ready
+
     return Layer.mergeAll(
       Layer.succeed(PostgreSqlJobs.PostgreSqlJobs, jobs),
       Layer.succeed(JobEnqueue, jobs.producer)
     )
   })
 )
+
 export const PersistenceLayer = Layer.mergeAll(DatabaseLayer, JobsLayer)
 // Each application supplies its own scoped PgClient Layer with provideMerge.
 // Within a process, the same client remains available to transaction owners.

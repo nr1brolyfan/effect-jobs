@@ -47,6 +47,7 @@ export const JobRetention = Schema.Union([
  * @category schemas
  */
 export const FixedDelayV1 = Retry.FixedDelayV1
+
 const PolicyStruct = Schema.Struct({
   leaseDurationMillis: PositiveMillis,
   attemptTimeoutMillis: PositiveMillis,
@@ -56,9 +57,11 @@ const PolicyStruct = Schema.Struct({
   completedRetention: JobRetention,
   deadRetention: JobRetention
 })
+
 const OptionsObject = Schema.ObjectKeyword.pipe(
   Schema.check(Schema.makeFilter((value) => !Array.isArray(value)))
 )
+
 /**
  * Complete immutable policy resolved by make; the attempt limit counts finalizations.
  *
@@ -91,10 +94,12 @@ export const PersistedJobPolicy = Schema.Struct({
   Schema.decodeTo(JobPolicy, {
     decode: SchemaGetter.transform((stored) => {
       const { maxAttempts, ...policy } = stored
+
       return { ...policy, maxFinalizedAttempts: maxAttempts }
     }),
     encode: SchemaGetter.transform((resolved) => {
       const { maxFinalizedAttempts, ...policy } = resolved
+
       return { ...policy, maxAttempts: maxFinalizedAttempts }
     })
   })
@@ -122,6 +127,7 @@ export interface JobPolicyOptions {
 }
 
 const OptionalInput = Schema.Unknown.pipe(Schema.optional)
+
 const OptionsFields = Schema.Struct({
   retry: OptionalInput,
   leaseDuration: OptionalInput,
@@ -157,8 +163,10 @@ const positive = Effect.fnUntraced(function* (n: number, field: JobPolicyConfigu
       expected: `finite integer milliseconds in 1–${maximumMillis}`
     })
   }
+
   return n
 })
+
 const millis = (value: Duration.Duration, field: JobPolicyConfigurationField) =>
   positive(Retry.durationMillis(value), field)
 
@@ -181,12 +189,14 @@ const retrySchedule = Effect.fnUntraced(function* (
   const maxDelay = description.maxDelayMillis
   const maxDelayMillis = yield* positive(maxDelay === undefined ? maximumMillis : maxDelay, "retry.maxDelay")
   const factor = description._tag === "Fixed" ? 1 : description.factor
+
   if (description._tag === "Exponential" && (!Schema.is(Retry.Factor)(factor) || factor === 1)) {
     return yield* new JobPolicyConfigurationError({
       field: "retry.factor",
       expected: "finite number greater than 1"
     })
   }
+
   return Object.freeze(
     description._tag === "Fixed" && maxDelay === undefined && description.jitter === "None"
       ? Retry.FixedDelayV1.make({ delayMillis })
@@ -238,43 +248,53 @@ export const make = Effect.fnUntraced(function* (
       expected: "an options object containing only supported policy fields"
     })
   }
+
   const retry = options.retry
+
   if (retry !== undefined && !Schema.is(Retry.RetryInput)(retry)) {
     return yield* new JobPolicyConfigurationError({
       field: "retry",
       expected: "a retry description built by JobRetryPolicy"
     })
   }
+
   const { leaseDuration = Duration.seconds(90) } = options
   const leaseDurationMillis = yield* millis(leaseDuration, "leaseDuration")
   const { attemptTimeout = Duration.seconds(30) } = options
   const attemptTimeoutMillis = yield* millis(attemptTimeout, "attemptTimeout")
+
   if (attemptTimeoutMillis >= leaseDurationMillis) {
     return yield* new JobPolicyConfigurationError({
       field: "attemptTimeout",
       expected: "strictly less than leaseDuration"
     })
   }
+
   const maxFinalizedAttempts =
     retry === undefined ? defaultPolicy.maxFinalizedAttempts : retry.maxFinalizedAttempts
+
   const { maxStalledCount = 1 } = options
+
   if (!Schema.is(Retry.AttemptLimit)(maxFinalizedAttempts)) {
     return yield* new JobPolicyConfigurationError({
       field: "retry.maxFinalizedAttempts",
       expected: "integer in 1–100"
     })
   }
+
   if (!Schema.is(PolicyStruct.fields.maxStalledCount)(maxStalledCount)) {
     return yield* new JobPolicyConfigurationError({
       field: "maxStalledCount",
       expected: "integer in 0–100"
     })
   }
+
   const schedule = retry === undefined ? defaultPolicy.retrySchedule : yield* retrySchedule(retry)
   const { completedRetention = Duration.days(90) } = options
   const completed = yield* retention(completedRetention, "completedRetention")
   const { deadRetention = Duration.infinity } = options
   const dead = yield* retention(deadRetention, "deadRetention")
+
   return Object.freeze({
     leaseDurationMillis,
     attemptTimeoutMillis,

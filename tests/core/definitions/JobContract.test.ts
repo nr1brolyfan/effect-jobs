@@ -30,9 +30,11 @@ describe("pure Job contracts", () => {
 
   it("rejects superseded options even when passed indirectly at runtime", () => {
     const base = { name: "invoice.generate", payload: Schema.String }
+
     expect(() =>
       Effect.runSync(Job.make({ ...base, queue: Effect.runSync(Queue.make("billing")) } as typeof base))
     ).toThrow(Job.InvalidJobDefinition)
+
     expect(() =>
       Effect.runSync(
         Job.make({
@@ -41,7 +43,9 @@ describe("pure Job contracts", () => {
         } as typeof base)
       )
     ).toThrow(Job.InvalidJobDefinition)
+
     expect(() => Effect.runSync(Job.make({ ...base, name: "INVALID" }))).toThrow(Job.InvalidJobDefinition)
+
     expect(() =>
       Effect.runSync(Job.make({ ...base, payload: Schema.Record(Schema.String, Schema.String) }))
     ).toThrow(Job.InvalidJobDefinition)
@@ -51,6 +55,7 @@ describe("pure Job contracts", () => {
     class Prefix extends Context.Service<Prefix, { readonly value: string }>()(
       "tests/pure-contract/Prefix"
     ) {}
+
     const payload = Schema.String.pipe(
       Schema.decodeTo(Schema.String, {
         decode: SchemaGetter.transformEffect((value) => Effect.map(Prefix, (prefix) => prefix.value + value)),
@@ -59,18 +64,22 @@ describe("pure Job contracts", () => {
         )
       })
     )
+
     const job = Effect.runSync(Job.make({ name: "invoice.generate", payload }))
     const a = Effect.runSync(Queue.make("billing-a"))
     const b = Effect.runSync(Queue.make("billing-b"))
+
     const producer = Effect.runSync(
       Producer.make("billing.issue").pipe(
         Producer.withSlot("a", job, { queue: a }),
         Producer.withSlot("b", job, { queue: b })
       )
     )
+
     const prepared: PreparedJob[] = []
     const group = Effect.runSync(Group.make("pure-contract", { generate: job }))
     const seen: string[] = []
+
     await Effect.runPromise(
       Effect.gen(function* () {
         yield* producer.enqueue({
@@ -78,12 +87,15 @@ describe("pure Job contracts", () => {
           operationId: "one",
           payload: "prefix:invoice"
         })
+
         yield* producer.enqueue({
           slot: "b",
           operationId: "two",
           payload: "prefix:invoice"
         })
+
         const handlers = yield* group.handlers
+
         for (const value of prepared) {
           yield* handlers.generate(value.encoded, {
             jobId: yield* Schema.decodeEffect(JobId)("fixture"),
@@ -100,6 +112,7 @@ describe("pure Job contracts", () => {
               Effect.flatMap(prepare, (value) =>
                 Effect.sync(() => {
                   prepared.push(value)
+
                   return EnqueueResult.Inserted({
                     jobId: Schema.decodeSync(JobId)("fixture")
                   })
@@ -120,6 +133,7 @@ describe("pure Job contracts", () => {
         Effect.provideService(Prefix, { value: "prefix:" })
       )
     )
+
     expect(prepared.map((value) => value.catalog.queue)).toEqual(["billing-a", "billing-b"])
     expect(seen).toEqual(["prefix:invoice", "prefix:invoice"])
   })

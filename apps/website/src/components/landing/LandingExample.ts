@@ -68,11 +68,13 @@ const apiSetup = Effect.gen(function* () {
     pg.withTransaction(
       Effect.gen(function* () {
         yield* db.insert(orders).values(input)
+
         yield* PlaceOrder.enqueue({
           slot: "send-confirmation",
           operationId: input.operationId,
           payload: { orderId: input.orderId }
         })
+
         return yield* new OrderRejected()
       })
     )
@@ -92,6 +94,7 @@ const workerSetup = Effect.gen(function* () {
     handlers.handle("confirmation", (input) =>
       Effect.gen(function* () {
         const emails = yield* TransactionalEmails
+
         yield* emails.send({
           deliveryKey: input.context.jobId,
           orderId: input.payload.orderId
@@ -105,7 +108,9 @@ const workerSetup = Effect.gen(function* () {
   const WorkerLayer = JobWorker.layer(OrdersJobApi, {
     queues: [{ queue: OrdersQueue, concurrency: 2 }]
   }).pipe(Layer.provide(HandlerLayer), Layer.provide(Layer.succeed(JobStorage.JobStorage, jobs.storage)))
+
   const workerContext = yield* Layer.build(WorkerLayer)
+
   const processJobs = JobWorker.drain(OrdersQueue, {
     maxJobs: 20,
     recoveryLimit: 20
@@ -119,5 +124,6 @@ const workerSetup = Effect.gen(function* () {
 export const example = Effect.gen(function* () {
   const { placeOrder, rollbackOrder } = yield* apiSetup
   const processJobs = yield* workerSetup
+
   return { placeOrder, rollbackOrder, processJobs }
 })

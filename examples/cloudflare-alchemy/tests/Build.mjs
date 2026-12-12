@@ -10,6 +10,7 @@ import { build } from "esbuild"
 const require = createRequire(import.meta.url)
 const cf = resolve(dirname(require.resolve("@alchemy.run/cloudflare")), "..")
 mkdirSync(".toolchain", { recursive: true })
+
 // Bundle actual installed callback/storage code. Internal imports are confined to tests.
 const runtimeOptions = {
   entryPoints: ["tests/Workerd.mts.txt"],
@@ -31,6 +32,7 @@ const runtimeOptions = {
     "alchemy-test/DurableObjectState": resolve(cf, "src/Workers/DurableObjectState.ts")
   }
 }
+
 await build(runtimeOptions)
 // Exercise the same Cloudflare bundler pipeline as Alchemy's Worker provider,
 // including nodejs_compat plugins; the generic Node bundler leaves createRequire
@@ -38,9 +40,11 @@ await build(runtimeOptions)
 // generated .mts entry preserves the original fixture bytes and relative imports.
 const fullAppEntry = resolve(".toolchain/FullApp.mts")
 writeFileSync(fullAppEntry, readFileSync("tests/FullApp.mts.txt"))
+
 const applicationBundle = await Effect.runPromise(
   Effect.gen(function* () {
     const bundler = yield* WorkerBundle
+
     return yield* bundler.build({
       id: "InvoiceApplication",
       main: fullAppEntry,

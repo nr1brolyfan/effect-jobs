@@ -12,19 +12,23 @@ interface Session {
 }
 const Context = createContext<Session | null>(null)
 export const useSyntheticDocumentSession = () => useContext(Context)
+
 export const SyntheticDocumentSession = (props: { readonly children: ReactNode }) => {
   const [document, setDocument] = useFormAtom<Document | null>(null)
   const [revision, setRevision] = useFormAtom(0)
   const lifetime = useRef({ revision: 0, mounted: true })
+
   const revoke = () => {
     lifetime.current.revision++
     setDocument(null)
     setRevision(lifetime.current.revision)
   }
+
   useLayoutEffect(() => {
     lifetime.current.mounted = true
     window.addEventListener("pagehide", revoke)
     window.addEventListener("popstate", revoke)
+
     return () => {
       lifetime.current.mounted = false
       lifetime.current.revision++
@@ -32,6 +36,7 @@ export const SyntheticDocumentSession = (props: { readonly children: ReactNode }
       window.removeEventListener("popstate", revoke)
     }
   }, [])
+
   return (
     <Context.Provider
       value={{

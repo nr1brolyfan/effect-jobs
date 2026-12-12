@@ -11,6 +11,7 @@ export default Alchemy.Stack(
   },
   Effect.gen(function* () {
     const application = yield* InvoiceApplication.pipe(Effect.provide(ApplicationLayer))
+
     return { url: application.url }
   })
 )

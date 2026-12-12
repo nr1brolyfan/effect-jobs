@@ -16,19 +16,24 @@ export const makeServer = () => {
     completedAt: null,
     finalizedAttempts: 0
   }))
+
   const requests: Array<ListJobs> = []
+
   const client: Client = {
     ...FixtureClient.client,
     list: (request) =>
       Effect.sync(() => {
         requests.push(request)
+
         const filtered = items.filter(
           (job) =>
             (request.filters.state === undefined || job.state === request.filters.state) &&
             (request.filters.name === undefined || job.catalog.name === request.filters.name)
         )
+
         const remaining = filtered.filter((job) => request.cursor === undefined || job.jobId > request.cursor)
         const visible = remaining.slice(0, request.limit)
+
         return Schema.decodeSync(JobPage)({
           sandbox: request.sandbox,
           items: visible,
@@ -49,11 +54,13 @@ export const makeServer = () => {
       }),
     detail: (request) => {
       const job = items.find((item) => item.jobId === request.jobId)
+
       return job === undefined
         ? Effect.fail(new PlaygroundError({ code: "not-found" }))
         : Effect.succeed({ ...Fixtures.detail, sandbox: request.sandbox, job })
     }
   }
+
   return {
     client,
     requests,

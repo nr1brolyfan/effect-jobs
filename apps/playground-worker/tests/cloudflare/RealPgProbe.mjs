@@ -35,40 +35,51 @@ export const probe = (url, schema, alarm, checks = []) =>
         connectTimeout: "2 seconds",
         idleTimeout: "1 second"
       })
+
       const adapter = Native.make({ client, operationTimeout: Duration.millis(2000) })
+
       const jobs = yield* Jobs.make({
         schema,
         operationResponseBudget: Duration.millis(500)
       }).pipe(Effect.provideService(PostgreSqlApplication, adapter))
+
       yield* jobs.ready
       checks.push("real connection and packed backend readiness")
       const queue = Effect.runSync(Queue.make("cf-real"))
+
       const definition = yield* Job.make({
         name: "synthetic",
         payload: Schema.String
       })
+
       const policy = yield* Policy.make({
         leaseDuration: Duration.millis(1800),
         attemptTimeout: Duration.millis(200),
         retry: Retry.fixed(Duration.millis(500)).pipe(Retry.maxFinalizedAttempts(2))
       })
+
       const input = (id, payload = id, availableAt) => ({
         operationId: id,
         slot: "one",
         payload,
         ...(availableAt === undefined ? {} : { availableAt })
       })
+
       const producer = yield* Producer.make("cf.real").pipe(
         Producer.withSlot("one", definition, { queue, policy })
       )
+
       const catalog = {
         queue: queue.name,
         name: definition.name,
         version: definition.version
       }
+
       const sql = (text, values = []) => client.unsafe(text, values)
+
       const row = (id) =>
         sql(`SELECT * FROM ${schema}.jobs WHERE operation_id=$1`, [id]).pipe(Effect.map((r) => r[0]))
+
       const counts = (id) =>
         sql(
           `SELECT
@@ -77,6 +88,7 @@ export const probe = (url, schema, alarm, checks = []) =>
     (SELECT count(*)::int FROM ${schema}.receipts WHERE id=$1) AS receipts`,
           [id]
         ).pipe(Effect.map((r) => r[0]))
+
       const transact = (id, rollback) =>
         client.withTransaction(
           Effect.gen(function* () {
@@ -88,12 +100,15 @@ export const probe = (url, schema, alarm, checks = []) =>
             const audit = (yield* sql(`SELECT pid,xid FROM ${schema}.audit WHERE job_id=$1`, [job.jobId]))[0]
             assert.deepEqual(before, after)
             assert.deepEqual(before, audit)
+
             if (rollback) {
               return yield* Effect.fail("caller-rollback")
             }
+
             return job
           })
         )
+
       return yield* Effect.gen(function* () {
         const absent = yield* Effect.flip(producer.enqueue(input("outside")))
         assert.equal(absent.reason, "transaction-required")
@@ -103,39 +118,47 @@ export const probe = (url, schema, alarm, checks = []) =>
         assert(Exit.isFailure(yield* Effect.exit(transact("rollback", true))))
         assert.deepEqual(yield* counts("rollback"), { domain: 0, jobs: 0, receipts: 0 })
         checks.push("no-active rejection; same-client pid/xid domain+job+receipt commit and rollback")
+
         const duplicates = yield* Effect.all(
           [0, 1].map(() => jobs.withTransaction(() => producer.enqueue(input("duplicate")))),
           { concurrency: 2 }
         )
+
         assert.equal(duplicates[0].jobId, duplicates[1].jobId)
         assert.deepEqual(duplicates.map((r) => r._tag).sort(), ["AlreadyPresent", "Inserted"])
+
         const conflicts = yield* Effect.all(
           ["a", "b"].map((value) =>
             Effect.exit(jobs.withTransaction(() => producer.enqueue(input("conflict", value))))
           ),
           { concurrency: 2 }
         )
+
         assert.equal(conflicts.filter(Exit.isSuccess).length, 1)
         assert.equal(conflicts.filter(Exit.isFailure).length, 1)
         checks.push("concurrent matching and conflicting dedup races")
         // Isolate lifecycle cases using application-owned fixture DML, never executor code.
         yield* sql(`DELETE FROM ${schema}.receipts`)
         yield* sql(`DELETE FROM ${schema}.jobs`)
+
         const claim = () =>
           jobs.store.claim({
             queue: queue.name,
             supportedCatalog: [catalog],
             leaseToken: crypto.randomUUID()
           })
+
         const finish = (c, finalization) =>
           jobs.store.finalize({
             ownership: c.ownership,
             before: c.snapshot,
             finalization
           })
+
         const now = Number(
           (yield* sql("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now"))[0].now
         )
+
         yield* producer.enqueueStandalone(input("delayed", "delayed", now + 1000))
         assert.equal((yield* claim())._tag, "Empty")
         yield* Effect.sleep("1100 millis")
@@ -167,6 +190,7 @@ export const probe = (url, schema, alarm, checks = []) =>
         yield* finish(fresh.claim, { _tag: "Complete" })
         checks.push("real fixed lease expiry, bounded recovery and stale-owner fencing")
         const entered = yield* Deferred.make()
+
         const sleeping = client.withTransaction(
           Effect.gen(function* () {
             yield* sql(`INSERT INTO ${schema}.domain VALUES ('interrupted')`)
@@ -175,22 +199,26 @@ export const probe = (url, schema, alarm, checks = []) =>
             yield* sql("SELECT pg_sleep(8)")
           })
         )
+
         const fiber = yield* Effect.forkScoped(sleeping)
         yield* Deferred.await(entered)
         yield* Effect.sleep("100 millis")
         yield* Fiber.interrupt(fiber)
         const interrupted = yield* Fiber.await(fiber)
         assert(Exit.isFailure(interrupted) && Cause.hasInterrupts(interrupted.cause))
+
         assert.deepEqual(yield* counts("interrupted"), {
           domain: 0,
           jobs: 0,
           receipts: 0
         })
+
         assert.equal(Number((yield* sql("SELECT 1 AS ok"))[0].ok), 1)
         checks.push("interruption during genuine SQL; rollback and reusable client")
         yield* producer.enqueueStandalone(input("worker"))
         let calls = 0
         const group = Effect.runSync(Group.make("cloudflare-real-pg", { synthetic: definition }))
+
         const worker = Worker.layer(Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))), {
           queues: [{ queue, concurrency: 2 }]
         }).pipe(
@@ -205,6 +233,7 @@ export const probe = (url, schema, alarm, checks = []) =>
             )
           )
         )
+
         const schedule =
           sql(`WITH t AS MATERIALIZED (SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now)
       SELECT t.now,a.expires_at,
@@ -218,14 +247,17 @@ export const probe = (url, schema, alarm, checks = []) =>
             })),
             Effect.mapError(() => new Wake.WakeUnavailable())
           )
+
         yield* Wake.run(queue).pipe(
           Effect.provide(worker),
           Effect.provideService(Wake.WakeSchedule, { read: schedule }),
           Effect.provideService(Wake.WakeAlarm, alarm)
         )
+
         assert.equal(calls, 1)
         assert.equal((yield* row("worker")).state, "Completed")
         checks.push("actual finite app wake/drain invokes handler and persists completion")
+
         return {
           checks,
           postgres: "PASS",

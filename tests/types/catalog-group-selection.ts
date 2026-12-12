@@ -10,15 +10,18 @@ const a = Effect.runSync(Group.make("a", { run: { name: "a", version: 1, payload
 const b = Effect.runSync(Group.make("b", { run: { name: "b", version: 1, payload: Schema.String } }))
 const api = Effect.runSync(Api.make("app").pipe(Api.addGroup(a), Api.addGroup(b)))
 const options = { queues: [{ queue: Effect.runSync(Queue.make("queue")) }] }
+
 const one = Group.handlers(a, (h) =>
   h.handle("run", (input) => {
     const payload: string = input.payload
     const context: HandlerContext = input.context
     void payload
     void context
+
     return Effect.void
   })
 )
+
 const two = Group.handlers(b, (h) => h.handle("run", () => Effect.void))
 export const literalOutput: Layer.Layer<
   Group.Handlers<"a", typeof a.definitions>,
@@ -70,6 +73,7 @@ void Api.pick(api, [selected])
 void Api.pick(api, variableLength)
 // @ts-expect-error Alternative tuples also do not prove every listed group is selected.
 void Api.pick(api, alternativeLists)
+
 export function narrowedSelection(name: "a" | "b") {
   return name === "a" ? Api.pick(api, [name]) : Api.pick(api, [name])
 }

@@ -21,18 +21,22 @@ JobFailures.Retry({ code: "provider_busy" })
 // @ts-expect-error Dynamic identifiers must be parsed.
 const rawCode: Codes.FailureCode = "valid"
 void rawCode
+
 const base = {
   name: "receipt",
   payload: Schema.String
 } as const
+
 const omitted = Effect.runSync(Job.make(base))
 export const one: 1 = omitted.version
 export const two: 2 = Effect.runSync(Job.make({ ...base, version: 2 })).version
 const optional: typeof base & { readonly version?: 2 } = base
+
 const explicitOptional: typeof base & { readonly version: 2 | undefined } = {
   ...base,
   version: undefined
 }
+
 export const optionalUnion: 1 | 2 = Effect.runSync(Job.make(explicitOptional)).version
 export const undefinedOne: 1 = Effect.runSync(Job.make({ ...base, version: undefined })).version
 export const union: 1 | 2 = Effect.runSync(Job.make(optional)).version
@@ -42,16 +46,19 @@ void unsound
 // @ts-expect-error Default policy cannot be mutated through public types.
 Policy.defaultPolicy.retrySchedule.delayMillis = 9
 const job = Effect.runSync(Job.make({ ...base, payload: EncryptedDocument }))
+
 const producer = Effect.runSync(
   Producer.make("billing.issue").pipe(
     Producer.withSlot("receipt", job, { queue: Effect.runSync(Queue.make("billing")) })
   )
 )
+
 const input = {
   operationId: "id",
   slot: "receipt" as const,
   payload: { recipient: "private", total: 1n }
 }
+
 export const joined = producer.enqueue(input)
 export const standalone = producer.enqueueStandalone(input)
 type Assert<T extends true> = T
@@ -70,6 +77,7 @@ export const invalidPayload = producer.enqueue({
 })
 const domain: typeof Document.Type = {} as typeof EncryptedDocument.Type
 void domain
+
 makeJobTables({
   extraIndexes: (jobs) => [
     index("by_creation").on(jobs.createdAt),
@@ -78,11 +86,13 @@ makeJobTables({
       .where(sql`${jobs.state} = 'Pending'`)
   ]
 })
+
 makeJobTables({
   extraIndexes: (jobs) => {
     // @ts-expect-error No application-owned columns are fabricated.
     return [index("unknown").on(jobs.applicationOwnedColumn)]
   }
 })
+
 // @ts-expect-error Only index builders, not arbitrary checks/constraints.
 makeJobTables({ extraIndexes: () => [check("extra", sql`true`)] })

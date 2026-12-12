@@ -8,11 +8,13 @@ describe.sequential("real PostgreSQL worker process crash", () => {
   let fixture
   /** @type {Awaited<ReturnType<typeof makeJobs>>} */
   let composition
+
   beforeAll(async () => {
     fixture = await createFixture()
     composition = await makeJobs(fixture.connection)
     console.log(`Worker crash test evidence: ${fixture.directory}`)
   })
+
   afterAll(async () => {
     try {
       await composition?.runtime.dispose()
@@ -20,7 +22,9 @@ describe.sequential("real PostgreSQL worker process crash", () => {
       await fixture?.close()
     }
   })
+
   const run = (effect) => composition.runtime.runPromise(effect)
+
   const enqueue = (id) =>
     run(
       composition.jobs.withTransaction((tx) =>
@@ -31,10 +35,13 @@ describe.sequential("real PostgreSQL worker process crash", () => {
         })
       )
     )
+
   const row = async (id) =>
     (await fixture.pool.query("SELECT * FROM crash_fixture.jobs WHERE id=$1", [id])).rows[0]
+
   const provider = async (id) =>
     (await fixture.pool.query("SELECT * FROM crash_provider.effects WHERE idempotency_key=$1", [id])).rows
+
   const message = async (child, type) => {
     await expect
       .poll(() => child.messages.find((value) => value.type === type), {
@@ -42,13 +49,16 @@ describe.sequential("real PostgreSQL worker process crash", () => {
         interval: 25
       })
       .toBeDefined()
+
     expect(child.messages.some((value) => value.type === "failed")).toBe(false)
+
     return child.messages.find((value) => value.type === type)
   }
 
   it("control: a normal worker executes the effect and confirms completion once", async () => {
     const inserted = await enqueue("control")
     const child = fixture.startWorker()
+
     try {
       await message(child, "effect-committed")
       await message(child, "drained")
@@ -65,12 +75,15 @@ describe.sequential("real PostgreSQL worker process crash", () => {
 
   it("SIGKILL after external commit: recovery re-invokes safely and fences the old owner", async () => {
     const inserted = await enqueue("crash")
+
     const artifacts = (
       await fixture.pool.query("SELECT * FROM crash_fixture.job_payloads WHERE job_id=$1", [inserted.jobId])
     ).rows[0]
+
     const first = fixture.startWorker(true)
     let oldClaim
     let active
+
     try {
       oldClaim = await message(first, "claimed")
       await message(first, "effect-committed")
@@ -95,8 +108,10 @@ describe.sequential("real PostgreSQL worker process crash", () => {
         [inserted.jobId]
       )
     ).rows[0]
+
     expect(Number(remaining.millis)).toBeGreaterThan(1000)
     expect(await run(composition.jobs.store.recoverExpired(queue.name, 1))).toBe(0)
+
     expect(
       await run(
         composition.jobs.store.claim({
@@ -106,6 +121,7 @@ describe.sequential("real PostgreSQL worker process crash", () => {
         })
       )
     ).toEqual({ _tag: "Empty" })
+
     expect(await row(inserted.jobId)).toEqual(active)
     expect(await provider("crash")).toEqual([{ idempotency_key: "crash", requests: 1 }])
 
@@ -122,6 +138,7 @@ describe.sequential("real PostgreSQL worker process crash", () => {
         { timeout: 15000, interval: 50 }
       )
       .toBe(true)
+
     expect(await run(composition.jobs.store.recoverExpired(queue.name, 1))).toBe(1)
     const recovered = await row(inserted.jobId)
     expect(recovered.state).toBe("Pending")
@@ -130,6 +147,7 @@ describe.sequential("real PostgreSQL worker process crash", () => {
     expect(Number(recovered.attempts_made)).toBe(0)
 
     const second = fixture.startWorker(true)
+
     try {
       const newClaim = await message(second, "claimed")
       await message(second, "effect-committed")
@@ -151,11 +169,14 @@ describe.sequential("real PostgreSQL worker process crash", () => {
           })
           .pipe(Effect.exit)
       )
+
       expect(Exit.isFailure(stale)).toBe(true)
       expect(stale.cause.reasons[0].error._tag).toBe("JobOwnershipLost")
+
       const staleRelease = await run(
         composition.jobs.store.release(oldClaim.ownership, "BeforeExecution").pipe(Effect.exit)
       )
+
       expect(Exit.isFailure(staleRelease)).toBe(true)
       expect(staleRelease.cause.reasons[0].error._tag).toBe("JobOwnershipLost")
       expect(await row(inserted.jobId)).toEqual(newActive)
@@ -170,6 +191,7 @@ describe.sequential("real PostgreSQL worker process crash", () => {
       expect(Number(completed.attempts_made)).toBe(1)
       expect(completed.lease_token).toBeNull()
       expect(completed.policy).toEqual(active.policy)
+
       expect(
         (
           await fixture.pool.query("SELECT * FROM crash_fixture.job_payloads WHERE job_id=$1", [
@@ -177,6 +199,7 @@ describe.sequential("real PostgreSQL worker process crash", () => {
           ])
         ).rows[0]
       ).toEqual(artifacts)
+
       expect(await provider("crash")).toEqual([{ idempotency_key: "crash", requests: 2 }])
     } finally {
       await second.kill()

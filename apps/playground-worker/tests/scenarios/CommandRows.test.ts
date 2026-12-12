@@ -8,9 +8,11 @@ import { StoredReceipt } from "../../src/persistence/commands/Transactions.js"
 const assertUnavailable = async (effect: Effect.Effect<unknown, PlaygroundError>) => {
   const exit = await Effect.runPromiseExit(effect)
   expect(Exit.isFailure(exit)).toBe(true)
+
   if (Exit.isFailure(exit)) {
     expect(exit.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail"])
     const reason = exit.cause.reasons[0]!
+
     if (Cause.isFailReason(reason)) {
       expect(reason.error).toEqual(new PlaygroundError({ code: "unavailable" }))
       expect(Object.keys(reason.error).sort()).toEqual(["_tag", "code"])
@@ -76,6 +78,7 @@ describe("command persisted integer decoding", () => {
         expect(await Effect.runPromise(Rows.decodeMillis(input))).toBe(value)
       }
     }
+
     for (const input of [
       ...malformedIntegers,
       0,
@@ -95,6 +98,7 @@ describe("command persisted integer decoding", () => {
         expect(await Effect.runPromise(Rows.decodeGeneration(input))).toBe(value)
       }
     }
+
     for (const input of [...malformedIntegers, 0, 0n, "0"]) {
       await assertUnavailable(Rows.decodeGeneration(input))
     }
@@ -102,6 +106,7 @@ describe("command persisted integer decoding", () => {
 })
 
 const sandbox = { sandboxId: "synthetic-sandbox", generation: 1 }
+
 const scenario = {
   _tag: "Scenario",
   command: { sandbox, requestId: "scenario-request", scenario: "success", count: 1 },
@@ -112,6 +117,7 @@ const scenario = {
     jobIds: ["synthetic-job"]
   }
 }
+
 const reset = {
   _tag: "Reset",
   command: { sandbox, requestId: "reset-request" },
@@ -135,6 +141,7 @@ describe("command persisted receipt decoding", () => {
     const canonical = Schema.decodeUnknownSync(StoredReceipt)(input, {
       onExcessProperty: "error"
     })
+
     expect(await Effect.runPromise(Rows.decodeReceiptRows([{ receipt: input }]))).toEqual(canonical)
   })
 
@@ -164,9 +171,11 @@ describe("command persisted receipt decoding", () => {
 describe("command compiled projection decoding", () => {
   it("uses empty receipt rows as absence and preserves a present JSON receipt", async () => {
     expect(await Effect.runPromise(Rows.decodeReceiptRows([]))).toBeNull()
+
     const canonical = Schema.decodeUnknownSync(StoredReceipt)(scenario, {
       onExcessProperty: "error"
     })
+
     expect(await Effect.runPromise(Rows.decodeReceiptRows([{ receipt: scenario }]))).toEqual(canonical)
   })
 
@@ -188,6 +197,7 @@ describe("command compiled projection decoding", () => {
 
   it("decodes physical request_id columns without identifier normalization", async () => {
     expect(await Effect.runPromise(Rows.decodeAdmissionRows([]))).toEqual([])
+
     for (const requestId of ["request", " request ", "e\u0301", "é"]) {
       expect(await Effect.runPromise(Rows.decodeAdmissionRows([{ request_id: requestId }]))).toEqual([
         { request_id: requestId }

@@ -48,6 +48,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   const { variant = "secondary", type = "button", className, ...props } = inputProps
 
   const styled = stylex.props(styles.button, styles[variant])
+
   return (
     <button
       {...props}
@@ -64,6 +65,7 @@ export const Panel = forwardRef<HTMLElement, ComponentPropsWithoutRef<"section">
     const { className, ...props } = inputProps
 
     const styled = stylex.props(styles.panel)
+
     return (
       <section
         {...props}
@@ -94,22 +96,26 @@ export function Field(inputProps: {
   // Custom controls receive only the association; they must forward id to their
   // labelable input. Native controls get the same compiled focus/control styles.
   let control: ReactNode = cloneElement(inputProps.children, { id })
+
   if (
     inputProps.children.type === "input" ||
     inputProps.children.type === "select" ||
     inputProps.children.type === "textarea"
   ) {
     const native = inputProps.children as ReactElement<ComponentPropsWithoutRef<"input">>
+
     const styled = stylex.props(
       styles.control,
       (native.props.type === "checkbox" || native.props.type === "radio") && styles.checkbox
     )
+
     control = cloneElement(native, {
       id,
       className: [styled.className, native.props.className].filter(Boolean).join(" "),
       style: { ...styled.style, ...native.props.style }
     })
   }
+
   return (
     <div {...stylex.props(styles.field)}>
       <label {...stylex.props(styles.label)} htmlFor={id}>
@@ -148,9 +154,12 @@ const icons = {
   terminal: Terminal,
   globe: Globe
 } as const
+
 export type IconName = keyof typeof icons
+
 export function Icon(inputProps: { readonly name: IconName; readonly size?: number }) {
   const Component = icons[inputProps.name]
+
   return (
     <Component
       {...stylex.props(styles.icon)}

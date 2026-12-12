@@ -30,6 +30,7 @@ assert.equal(process.version, "v24.15.0")
 assert(process.env.D6_RESOURCE_DIRECTORY, "private PG resources required")
 mkdirSync(join(root, ".toolchain"), { recursive: true })
 const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-UPVE864-native-"))
+
 const run = (name, command, args, cwd = consumer, extra = {}, expectedFailure = false) => {
   const result = spawnSync(command, args, {
     cwd,
@@ -38,12 +39,16 @@ const run = (name, command, args, cwd = consumer, extra = {}, expectedFailure = 
     encoding: "utf8",
     maxBuffer: 4 * 1024 * 1024
   })
+
   writeFileSync(join(consumer, `${name}.log`), (result.stdout ?? "") + (result.stderr ?? ""))
+
   if (!expectedFailure) {
     assert.equal(result.status, 0, `${name} failed; see its retained log`)
   }
+
   return result.status
 }
+
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex")
 assert(process.env.EFFECT_JOBS_ARCHIVE, "EFFECT_JOBS_ARCHIVE must name the immutable qualified tarball")
 const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE)
@@ -51,6 +56,7 @@ copyFileSync(join(root, "tests/qualification/Resource.mjs"), join(consumer, "Res
 copyFileSync(join(root, "tests/qualification/Resource.d.mts"), join(consumer, "Resource.d.mts"))
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 checkDevelopmentPin(manifest)
+
 writeFileSync(
   join(consumer, "package.json"),
   JSON.stringify(
@@ -72,10 +78,12 @@ writeFileSync(
     2
   ) + "\n"
 )
+
 // npm uses its normal strict peer resolver. No force or legacy-peer-deps.
 run("npm-install", "npm", ["install", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"])
 run("npm-ci", "npm", ["ci", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"])
 run("npm-tree", "npm", ["ls", "--all"])
+
 const resolvedGraph = checkInstalledGraph(consumer, {
   "@effect/sql-pg": effectVersion,
   pg: "8.23.0",
@@ -83,13 +91,16 @@ const resolvedGraph = checkInstalledGraph(consumer, {
   "@types/node": "26.4.1",
   "@types/pg": "8.20.0"
 })
+
 // Resolve optional native fixture types for repository lint after a fresh
 // checkout, without installing into or editing the root package.
 {
   const fixtureModules = fileURLToPath(new URL("node_modules", import.meta.url))
   mkdirSync(fixtureModules, { recursive: true })
+
   for (const entry of readdirSync(join(consumer, "node_modules"))) {
     const target = join(fixtureModules, entry)
+
     if (
       existsSync(target) ||
       (() => {
@@ -103,6 +114,7 @@ const resolvedGraph = checkInstalledGraph(consumer, {
       assert(lstatSync(target).isSymbolicLink(), "Never replace caller-owned fixture modules")
       unlinkSync(target)
     }
+
     symlinkSync(join(consumer, "node_modules", entry), target)
   }
 }
@@ -116,12 +128,14 @@ for (const file of ["NativeApplication.mts", "NativeQualification.mts", "NativeA
     )
   )
 }
+
 // Negative contract code is a fixture template (like docs fixtures); it is compiled
 // with real strict TypeScript here, including its intentionally missing Context.
 writeFileSync(
   join(consumer, "ContractProbes.mts"),
   readFileSync(fileURLToPath(new URL("ContractProbes.mts.txt", import.meta.url)), "utf8")
 )
+
 writeFileSync(
   join(consumer, "PublicExports.mts"),
   Object.keys(manifest.exports)
@@ -131,6 +145,7 @@ writeFileSync(
     )
     .join("\n") + "\n"
 )
+
 writeFileSync(
   join(consumer, "tsconfig.json"),
   JSON.stringify(
@@ -152,9 +167,11 @@ writeFileSync(
     2
   ) + "\n"
 )
+
 run("consumer-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"])
 copyFileSync(join(consumer, "Resource.mjs"), join(consumer, "compiled/Resource.mjs"))
 writeFileSync(join(consumer, "BundledDriverDeclarations.mts"), 'import "drizzle-orm/postgres/effect"\n')
+
 // Audit the actual current declarations. Historical snapshot exceptions do not
 // transfer to a different release; retain A+B/runtime results independently.
 const upstreamExit = run(
@@ -165,7 +182,9 @@ const upstreamExit = run(
   {},
   true
 )
+
 assert.notEqual(upstreamExit, null, "Foreign declaration audit must execute")
+
 const upstreamAudit = {
   status: upstreamExit === 0 ? "PASS" : "FAIL",
   exitCode: upstreamExit,
@@ -175,13 +194,17 @@ const upstreamAudit = {
   drizzle: drizzleVersion,
   logSha256: sha256(join(consumer, "foreign-declarations-current.log"))
 }
+
 // Unsuppress ONLY the deliberate negative source probes and verify each actual diagnostic.
 const probes = readFileSync(join(consumer, "ContractProbes.mts"), "utf8")
+
 const negative = probes
   .split("\n")
   .filter((line) => !line.includes("@ts-expect-error"))
   .join("\n")
+
 writeFileSync(join(consumer, "Negative.mts"), negative)
+
 writeFileSync(
   join(consumer, "tsconfig.negative.json"),
   JSON.stringify({
@@ -190,6 +213,7 @@ writeFileSync(
     compilerOptions: { noEmit: true }
   })
 )
+
 assert.equal(
   run(
     "negative-contracts",
@@ -201,11 +225,13 @@ assert.equal(
   ),
   1
 )
+
 const diagnostics = [
   ...readFileSync(join(consumer, "negative-contracts.log"), "utf8").matchAll(
     /Negative.mts\((\d+),\d+\): error (TS\d+):/g
   )
 ]
+
 const oracleNames = [
   "decodedAttempts",
   "badQueryError",
@@ -217,21 +243,28 @@ const oracleNames = [
   "badQueueObject",
   "missingQueueChoice"
 ]
+
 assert.equal(diagnostics.length, oracleNames.length)
+
 for (const [i, diagnostic] of diagnostics.entries()) {
   assert(negative.split("\n")[Number(diagnostic[1]) - 1].includes(oracleNames[i]))
 }
+
 const effectPaths = Object.keys(
   JSON.parse(readFileSync(join(consumer, "package-lock.json"), "utf8")).packages
 ).filter((path) => path.endsWith("node_modules/effect"))
+
 assert.deepEqual(effectPaths, ["node_modules/effect"])
 const receipts = []
+
 for (const runtime of ["node", "bun"]) {
   run(`${runtime}-exports`, runtime, ["compiled/PublicExports.mjs"])
   const evidence = join(consumer, `${runtime}-evidence.json`)
+
   run(`${runtime}-native`, runtime, ["compiled/NativeQualification.mjs"], consumer, {
     NATIVE_EVIDENCE_FILE: evidence
   })
+
   const receipt = JSON.parse(readFileSync(evidence, "utf8"))
   assert.equal(receipt.drizzle, drizzleVersion)
   assert.equal(receipt.effect, effectVersion)
@@ -241,14 +274,17 @@ for (const runtime of ["node", "bun"]) {
   assert.equal(receipt.success, true)
   assert.deepEqual(receipt.cleanup, { schemas: 0, roles: 0 })
   const ambientEvidence = join(consumer, `${runtime}-ambient-evidence.json`)
+
   run(`${runtime}-ambient`, runtime, ["compiled/NativeAmbient.mjs"], consumer, {
     AMBIENT_EVIDENCE_FILE: ambientEvidence
   })
+
   const ambient = JSON.parse(readFileSync(ambientEvidence, "utf8"))
   assert.equal(ambient.success, true)
   assert.equal(ambient.runtime, runtime)
   receipts.push({ ...receipt, ambient })
 }
+
 const receipt = {
   normalChecks: { status: "PASS", skipLibCheck: true },
   archiveSha256: sha256(archive),
@@ -264,9 +300,11 @@ const receipt = {
   publicExportCount: Object.keys(manifest.exports).length,
   receipts
 }
+
 writeFileSync(join(consumer, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
 console.log(`Packed native A+B/runtime PASS; artifact sha256=${receipt.archiveSha256}`)
 console.log(`Current foreign declarations: ${upstreamAudit.status}; consumer=${consumer}`)
+
 // Report the independent runtime receipts before propagating the full audit failure.
 if (upstreamAudit.blocking) {
   process.exitCode = 1

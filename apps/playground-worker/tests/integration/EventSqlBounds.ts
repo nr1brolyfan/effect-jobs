@@ -20,18 +20,23 @@ const Configuration = Schema.Struct({
   fingerprintKey: Schema.String,
   cursorKey: Schema.String
 })
+
 const cfg = Schema.decodeUnknownSync(Configuration)(
   JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG!, "utf8"))
 )
+
 const connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
+
 const admin = new Pool({
   connectionString,
   max: 2,
   connectionTimeoutMillis: 2000,
   statement_timeout: 10000
 })
+
 const pids = new Set<number>()
 const checks: Array<{ name: string; millis: number }> = []
+
 const run = <A, E>(body: Effect.Effect<A, E, SqlClient>) =>
   Effect.runPromise(
     Event.run(
@@ -41,15 +46,18 @@ const run = <A, E>(body: Effect.Effect<A, E, SqlClient>) =>
         const sql = yield* SqlClient
         const rows = yield* sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`
         pids.add(rows[0]!.pid)
+
         return yield* body
       }),
       definitions
     )
   )
+
 const failure = <A, E>(exit: Exit.Exit<A, E>) => {
   assert(Exit.isFailure(exit), "Expected a real SQL failure")
   assert(Cause.hasFails(exit.cause), "Expected the typed SQL error channel")
 }
+
 const bounded = async (name: string, body: () => Promise<void>, minimum = 0) => {
   const start = performance.now()
   await body()
@@ -57,29 +65,37 @@ const bounded = async (name: string, body: () => Promise<void>, minimum = 0) => 
   assert(millis >= minimum && millis < 9000, `${name}: finite local contract`)
   checks.push({ name, millis })
 }
+
 try {
   await admin.query(`CREATE SCHEMA "${cfg.schema}"`)
+
   for (const migration of Migrations.migrations(cfg.schema)) {
     await admin.query(migration.sql)
   }
+
   await admin.query(`CREATE TABLE "${cfg.schema}".bounds_parent (id integer PRIMARY KEY)`)
   await admin.query(`INSERT INTO "${cfg.schema}".bounds_parent VALUES (1)`)
+
   await admin.query(
     `CREATE TABLE "${cfg.schema}".bounds_child (id integer REFERENCES "${cfg.schema}".bounds_parent DEFERRABLE INITIALLY DEFERRED)`
   )
+
   await bounded("active startup settings and successful native BEGIN/COMMIT/release", async () => {
     await run(
       Effect.gen(function* () {
         const sql = yield* SqlClient
+
         const settings = yield* sql<{ statement: string; lock: string; idle: string }>`
         SELECT current_setting('statement_timeout') AS statement,
           current_setting('lock_timeout') AS lock,
           current_setting('idle_in_transaction_session_timeout') AS idle`
+
         assert.deepEqual(settings, [{ statement: "2s", lock: "1s", idle: "5s" }])
         yield* sql.withTransaction(sql`SELECT 1`)
       })
     )
   })
+
   await bounded(
     "raw statement timeout and native ROLLBACK",
     async () => {
@@ -87,6 +103,7 @@ try {
         Effect.gen(function* () {
           const sql = yield* SqlClient
           let bodies = 0
+
           const exit = yield* Effect.exit(
             sql.withTransaction(
               Effect.gen(function* () {
@@ -95,6 +112,7 @@ try {
               })
             )
           )
+
           failure(exit)
           assert.equal(bodies, 1, "No transaction replay")
           assert.equal((yield* sql<{ value: number }>`SELECT 1 AS value`)[0]!.value, 1)
@@ -103,10 +121,13 @@ try {
     },
     1800
   )
+
   const locker = await admin.connect()
+
   try {
     await locker.query("BEGIN")
     await locker.query(`UPDATE "${cfg.schema}".bounds_parent SET id = 2 WHERE id = 1`)
+
     await bounded(
       "raw row lock timeout outside Native adapter",
       async () => {
@@ -119,6 +140,7 @@ try {
       },
       800
     )
+
     await bounded(
       "actual deferred-constraint COMMIT lock failure without replay",
       async () => {
@@ -126,6 +148,7 @@ try {
           Effect.gen(function* () {
             const sql = yield* SqlClient
             let bodies = 0
+
             const exit = yield* Effect.exit(
               sql.withTransaction(
                 Effect.gen(function* () {
@@ -134,6 +157,7 @@ try {
                 })
               )
             )
+
             failure(exit)
             assert.equal(bodies, 1)
           })
@@ -145,10 +169,12 @@ try {
     await locker.query("ROLLBACK")
     locker.release()
   }
+
   assert.equal(
     (await admin.query(`SELECT count(*)::int AS count FROM "${cfg.schema}".bounds_child`)).rows[0].count,
     0
   )
+
   await bounded(
     "finite native acquisition with both event connections reserved",
     async () => {
@@ -156,6 +182,7 @@ try {
         Effect.gen(function* () {
           const sql = yield* SqlClient
           const scope = yield* Scope.make()
+
           yield* Effect.acquireUseRelease(
             Effect.succeed(scope),
             () =>
@@ -166,12 +193,14 @@ try {
               }),
             (scope) => Scope.close(scope, Exit.void)
           )
+
           yield* sql`SELECT 1`
         })
       )
     },
     1800
   )
+
   await bounded(
     "idle native transaction is terminated, rollback/release finish",
     async () => {
@@ -179,6 +208,7 @@ try {
         Effect.gen(function* () {
           const sql = yield* SqlClient
           let bodies = 0
+
           const exit = yield* Effect.exit(
             sql.withTransaction(
               Effect.gen(function* () {
@@ -189,21 +219,27 @@ try {
               })
             )
           )
+
           assert(Exit.isFailure(exit))
+
           assert(
             Cause.hasDies(exit.cause),
             "Pinned native rollback failure remains a defect in the complete Cause"
           )
+
           assert.equal(bodies, 1)
         })
       )
     },
     5000
   )
+
   const sessions = await admin.query("SELECT pid FROM pg_stat_activity WHERE pid = ANY($1::int[])", [
     [...pids]
   ])
+
   assert.equal(sessions.rowCount, 0, "Event Scope closes its actual sessions")
+
   writeFileSync(
     `${process.env.PLAYGROUND_EVIDENCE_DIRECTORY}/sql-bounds.json`,
     JSON.stringify(
@@ -212,6 +248,7 @@ try {
       2
     )
   )
+
   console.log(JSON.stringify({ checks, eventSessionsAbsent: true }))
 } finally {
   await admin.end()

@@ -7,15 +7,18 @@ import * as Retry from "../../src/JobRetryPolicy.js"
 const configurationFailure = async (options: JobPolicy.JobPolicyOptions) => {
   // Neither constructing nor running invalid configuration may turn it into a defect.
   let effect: Effect.Effect<JobPolicy.JobPolicy, JobPolicy.JobPolicyConfigurationError>
+
   expect(() => {
     effect = JobPolicy.make(options)
   }).not.toThrow()
+
   const exit = await Effect.runPromiseExit(effect!)
   assert(Exit.isFailure(exit))
   expect(exit.cause.reasons).toHaveLength(1)
   const reason = exit.cause.reasons[0]!
   assert(Cause.isFailReason(reason))
   expect(reason.error).toBeInstanceOf(JobPolicy.JobPolicyConfigurationError)
+
   return reason.error
 }
 
@@ -33,8 +36,10 @@ describe("complete immutable policy with typed validation", () => {
       }
     }
   )
+
   it("accepts exact maximum nanoseconds without rounding integer milliseconds", async () => {
     const maximum = Duration.nanos(253_402_300_799_999_000_000n)
+
     const policy = await Effect.runPromise(
       JobPolicy.make({
         leaseDuration: maximum,
@@ -44,24 +49,30 @@ describe("complete immutable policy with typed validation", () => {
         deadRetention: maximum
       })
     )
+
     expect(policy.leaseDurationMillis).toBe(JobPolicy.maximumMillis)
     expect(policy.attemptTimeoutMillis).toBe(1)
     expect(policy.retrySchedule.delayMillis).toBe(JobPolicy.maximumMillis)
+
     expect(policy.completedRetention).toEqual({
       _tag: "Duration",
       millis: JobPolicy.maximumMillis
     })
+
     expect(policy.deadRetention).toEqual(policy.completedRetention)
     expect(Schema.is(JobPolicy.PersistedJobPolicy)(policy)).toBe(true)
   })
+
   it("does not convert oversized finite nanoseconds into Forever retention", async () => {
     const tooLarge = Duration.nanos(10n ** 400n)
     expect(Duration.isFinite(tooLarge)).toBe(true)
     expect((await configurationFailure({ completedRetention: tooLarge })).field).toBe("completedRetention")
     expect((await configurationFailure({ deadRetention: tooLarge })).field).toBe("deadRetention")
   })
+
   it("resolves all defaults and keeps trusted defaultPolicy as plain immutable data", async () => {
     const policy = await Effect.runPromise(JobPolicy.make())
+
     expect(policy).toEqual({
       leaseDurationMillis: 90_000,
       attemptTimeoutMillis: 30_000,
@@ -71,9 +82,12 @@ describe("complete immutable policy with typed validation", () => {
       completedRetention: { _tag: "Duration", millis: 90 * 86_400_000 },
       deadRetention: { _tag: "Forever" }
     })
+
     expect(JobPolicy.defaultPolicy).toEqual(policy)
+
     for (const complete of [policy, JobPolicy.defaultPolicy]) {
       expect(Schema.is(JobPolicy.PersistedJobPolicy)(complete)).toBe(true)
+
       for (const value of [
         complete,
         complete.retrySchedule,
@@ -84,6 +98,7 @@ describe("complete immutable policy with typed validation", () => {
       }
     }
   })
+
   it("uses the same defaults for JavaScript options explicitly set to undefined", async () => {
     const options = {
       retry: undefined,
@@ -93,14 +108,17 @@ describe("complete immutable policy with typed validation", () => {
       completedRetention: undefined,
       deadRetention: undefined
     } as unknown as JobPolicy.JobPolicyOptions
+
     expect(await Effect.runPromise(JobPolicy.make(options))).toEqual(JobPolicy.defaultPolicy)
   })
+
   it.each(["leaseDuration", "attemptTimeout", "maxStalledCount", "completedRetention", "deadRetention"])(
     "rejects explicit null for %s instead of applying its default",
     async (field) => {
       expect((await configurationFailure({ [field]: null })).field).toBe(field)
     }
   )
+
   it("accepts numeric edges without manual configuration tags", async () => {
     const policy = await Effect.runPromise(
       JobPolicy.make({
@@ -112,9 +130,11 @@ describe("complete immutable policy with typed validation", () => {
         deadRetention: Duration.millis(1)
       })
     )
+
     expect(policy.completedRetention).toEqual({ _tag: "Forever" })
     expect(policy.deadRetention).toEqual({ _tag: "Duration", millis: 1 })
     expect(Schema.is(JobPolicy.PersistedJobPolicy)(policy)).toBe(true)
+
     expect(
       (
         await Effect.runPromise(
@@ -126,6 +146,7 @@ describe("complete immutable policy with typed validation", () => {
       ).maxFinalizedAttempts
     ).toBe(1)
   })
+
   it.each([0, -1, 0.5, JobPolicy.maximumMillis + 1, Infinity, -Infinity])(
     "rejects invalid duration ranges and fractional milliseconds",
     async (n) => {
@@ -138,10 +159,12 @@ describe("complete immutable policy with typed validation", () => {
         if (n === Infinity && (field === "completedRetention" || field === "deadRetention")) {
           continue
         }
+
         expect((await configurationFailure({ [field]: Duration.millis(n) })).field).toBe(field)
       }
     }
   )
+
   it.each([0, -1, 101, 1.5, NaN, Infinity])(
     "rejects attempt limits through Fail",
     async (maxFinalizedAttempts) => {
@@ -154,20 +177,24 @@ describe("complete immutable policy with typed validation", () => {
       ).toBe("retry.maxFinalizedAttempts")
     }
   )
+
   it.each([-1, 101, 0.5, NaN, Infinity])("rejects stall limits through Fail", async (maxStalledCount) => {
     expect((await configurationFailure({ maxStalledCount })).field).toBe("maxStalledCount")
   })
+
   it("enforces the timeout/lease edge on public and persisted values", async () => {
     for (const n of [29_999, 30_000, 30_001]) {
       const options = {
         leaseDuration: Duration.millis(30_000),
         attemptTimeout: Duration.millis(n)
       }
+
       if (n < 30_000) {
         expect((await Effect.runPromise(JobPolicy.make(options))).attemptTimeoutMillis).toBe(n)
       } else {
         expect((await configurationFailure(options)).field).toBe("attemptTimeout")
       }
+
       expect(
         Schema.is(JobPolicy.PersistedJobPolicy)({
           ...JobPolicy.defaultPolicy,
@@ -177,21 +204,25 @@ describe("complete immutable policy with typed validation", () => {
       ).toBe(n < 30_000)
     }
   })
+
   it("decodes complete persisted data without filling deployment defaults", () => {
     const { deadRetention: _dead, ...incomplete } = JobPolicy.defaultPolicy
     expect(Schema.is(JobPolicy.PersistedJobPolicy)(incomplete)).toBe(false)
+
     expect(
       Schema.is(JobPolicy.PersistedJobPolicy)({
         ...JobPolicy.defaultPolicy,
         retrySchedule: { _tag: "Exponential", delayMillis: 5_000 }
       })
     ).toBe(false)
+
     expect(
       Schema.decodeUnknownSync(JobPolicy.PersistedJobPolicy)(
         JSON.parse(JSON.stringify(Schema.encodeSync(JobPolicy.PersistedJobPolicy)(JobPolicy.defaultPolicy)))
       )
     ).toEqual(JobPolicy.defaultPolicy)
   })
+
   it("supports ordinary catchTags recovery from expected configuration failure", async () => {
     const field = await Effect.runPromise(
       JobPolicy.make({
@@ -202,8 +233,10 @@ describe("complete immutable policy with typed validation", () => {
         })
       )
     )
+
     expect(field).toBe("retry.maxFinalizedAttempts")
   })
+
   it("reports malformed JavaScript duration inputs through Fail rather than throwing", async () => {
     for (const field of ["leaseDuration", "attemptTimeout", "completedRetention", "deadRetention"] as const) {
       expect((await configurationFailure({ [field]: 5000 as unknown as Duration.Duration })).field).toBe(
@@ -211,6 +244,7 @@ describe("complete immutable policy with typed validation", () => {
       )
     }
   })
+
   it("rejects malformed JavaScript options objects through the typed channel", async () => {
     for (const input of [null, 5000, "invalid", []]) {
       expect((await configurationFailure(input as unknown as JobPolicy.JobPolicyOptions)).field).toBe(
@@ -218,6 +252,7 @@ describe("complete immutable policy with typed validation", () => {
       )
     }
   })
+
   it("rejects unsupported option names instead of silently treating them as defaults", async () => {
     for (const input of [{ retryDelay: Duration.seconds(5) }, { maxFinalizedAttempts: 3 }, { typo: true }]) {
       expect((await configurationFailure(input as unknown as JobPolicy.JobPolicyOptions)).field).toBe(

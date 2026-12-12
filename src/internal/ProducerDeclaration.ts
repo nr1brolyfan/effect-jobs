@@ -29,14 +29,18 @@ export const declaration = (input: {
   readonly slots: ReadonlyArray<string>
 }): Result.Result<void, JobDeclarationError> => {
   const expected = `1–128 ASCII characters matching ${nameFormat}`
+
   if (!Schema.is(declarationName)(input.operation)) {
     return Result.fail(new JobDeclarationError({ field: "operation", value: input.operation, expected }))
   }
+
   const seen = new Set<string>()
+
   for (const [index, slot] of input.slots.entries()) {
     if (!Schema.is(declarationName)(slot)) {
       return Result.fail(new JobDeclarationError({ field: `slots[${index}]`, value: slot, expected }))
     }
+
     if (seen.has(slot)) {
       return Result.fail(
         new JobDeclarationError({
@@ -46,7 +50,9 @@ export const declaration = (input: {
         })
       )
     }
+
     seen.add(slot)
   }
+
   return Result.succeed(undefined)
 }

@@ -13,12 +13,15 @@ interface Props {
 }
 let code = await extractExample(Astro.props.sourcePath, Astro.props.region, new URL("./examples/docs/", root))
 const directory = new URL("./examples/docs/", root)
+
 if (Astro.props.appendRegion) {
   code += "\n\n" + await extractExample(Astro.props.sourcePath, Astro.props.appendRegion, directory)
 }
+
 const before = Astro.props.beforeSourcePath
   ? await extractExample(Astro.props.beforeSourcePath, Astro.props.beforeRegion, directory)
   : undefined
+
 const inserts = before === undefined ? [] : addedLines(before, code)
 ---
 {Astro.props.role && <p class="ej-code-role">{Astro.props.role}</p>}

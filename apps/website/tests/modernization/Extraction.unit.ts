@@ -11,6 +11,7 @@ test("source regions fail closed for absent, duplicate, reversed or unclosed mar
   const source = "before\n// #region handler\nchecked source\n// #endregion handler\nafter"
   assert.equal(extractRegion(source, "handler"), "checked source")
   assert.equal(extractRegion(source), source)
+
   for (const input of [
     source + source,
     "// #region handler",
@@ -19,6 +20,7 @@ test("source regions fail closed for absent, duplicate, reversed or unclosed mar
   ]) {
     assert.throws(() => extractRegion(input, "handler"))
   }
+
   assert.throws(() => extractRegion(source, "../private"))
 })
 
@@ -29,6 +31,7 @@ test("example boundary rejects non-source and absolute paths before reading", as
 
 test("static serving keeps dashboard policy, reserves APIs and serves docs with no database", async () => {
   const directory = await mkdtemp(join(tmpdir(), "effect-jobs-site-"))
+
   try {
     await mkdir(join(directory, "docs"))
     await mkdir(join(directory, "api"))
@@ -36,6 +39,7 @@ test("static serving keeps dashboard policy, reserves APIs and serves docs with 
     await writeFile(join(directory, "index.html"), "<h1>Landing</h1>")
     await writeFile(join(directory, "api/private.html"), "never served")
     await writeFile(join(directory, "jobs.html"), "never served")
+
     const fetch = createAssets({
       siteDirectory: directory,
       dashboard: {
@@ -43,8 +47,10 @@ test("static serving keeps dashboard policy, reserves APIs and serves docs with 
         "/Client.js": ["dashboard", "text/javascript"]
       }
     })
+
     const request = (path: string, method = "GET") =>
       fetch(new Request("http://localhost" + path, { method }))
+
     assert.equal(await request("/").text(), "<h1>Landing</h1>")
     assert.equal(await request("/docs").text(), "<h1>Static docs</h1>")
     assert.equal(await request("/docs/").text(), "<h1>Static docs</h1>")
@@ -67,12 +73,15 @@ test("static serving keeps dashboard policy, reserves APIs and serves docs with 
 
 test("source extraction uses the configured root after bundling and rejects traversal/symlinks", async () => {
   const directory = await mkdtemp(join(tmpdir(), "effect-jobs-examples-"))
+
   try {
     await mkdir(join(directory, "examples"))
+
     await writeFile(
       join(directory, "examples/Checked.ts"),
       "// #region ready\nexport const ready = true\n// #endregion ready"
     )
+
     await writeFile(join(directory, "Private.ts"), "private")
     await symlink(join(directory, "Private.ts"), join(directory, "examples/Escape.ts"))
     const root = pathToFileURL(join(directory, "examples/"))

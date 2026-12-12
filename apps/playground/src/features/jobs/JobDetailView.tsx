@@ -12,6 +12,7 @@ import { JobPayloadPanel } from "./payload/JobPayloadPanel.js"
 import { SyntheticDocumentSession } from "./payload/SyntheticDocumentSession.js"
 import { JobRepairPanel } from "./repair/JobRepairPanel.js"
 import type { Runtime } from "./Runtime.js"
+
 export const JobDetailView = (props: {
   readonly runtime: Runtime
   readonly demo: boolean
@@ -27,16 +28,22 @@ export const JobDetailView = (props: {
   const close = props.close
   const unavailable = state.busy || state.pending !== undefined || sandbox.expiresAt <= now
   const fullDetailFocus = useRef<{ identity: string; focused: boolean } | undefined>(undefined)
+
   useLayoutEffect(() => {
     if (route._tag !== "Detail") {
       fullDetailFocus.current = undefined
+
       return
     }
+
     const identity = JSON.stringify([route.mode, state.sandbox.ref.sandboxId, route.generation, route.jobId])
+
     if (fullDetailFocus.current?.identity !== identity) {
       fullDetailFocus.current = { identity, focused: false }
     }
+
     const detail = state.detail
+
     if (
       fullDetailFocus.current.focused ||
       state.sandbox.expiresAt <= now ||
@@ -49,16 +56,20 @@ export const JobDetailView = (props: {
     ) {
       return
     }
+
     const heading = document.querySelector<HTMLElement>("[data-job-details-heading]")
+
     if (heading) {
       heading.focus({ preventScroll: true })
       fullDetailFocus.current.focused = true
     }
   }, [route, state.selected, state.detail, state.detailError, state.sandbox, now])
+
   const detail = state.detail
   const identity = `${props.demo ? "demo" : "private"}:${state.sandbox.ref.sandboxId}:${state.sandbox.ref.generation}:${detail?.job.jobId}`
   const repairActions = detail ? OperatorEligibility.repairApplicability(detail, props.demo) : undefined
   const operatorActions = detail ? OperatorEligibility.eligibility(detail, state.sandbox, now) : undefined
+
   const hasActions =
     repairActions &&
     (repairActions.redrive ||
@@ -66,6 +77,7 @@ export const JobDetailView = (props: {
       repairActions.resolve ||
       operatorActions?.retryNow.enabled ||
       operatorActions?.cancel.enabled)
+
   const detailProps = detail
     ? {
         detail,
@@ -115,6 +127,7 @@ export const JobDetailView = (props: {
           ) : null
       }
     : undefined
+
   if (props.full) {
     return (
       <main>

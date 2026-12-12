@@ -5,6 +5,7 @@ import { build } from "esbuild"
 import { collectNativeBuild } from "./NativeArtifacts.mjs"
 const directory = resolve(process.env.D6_RESOURCE_DIRECTORY)
 mkdirSync(directory, { recursive: true })
+
 for (const name of ["RepairPg", "RepairHistorical", "SchemaEntry"]) {
   await build({
     entryPoints: [`apps/playground-worker/tests/integration/${name}.ts`],
@@ -15,11 +16,13 @@ for (const name of ["RepairPg", "RepairHistorical", "SchemaEntry"]) {
     outfile: `${directory}/${name === "SchemaEntry" ? "Migrations" : name}.mjs`
   })
 }
+
 const paths = [
   "apps/playground/dist/Client.js",
   "apps/playground/dist/Jobs.css",
   ...["RepairPg", "RepairHistorical", "Migrations"].map((name) => `${directory}/${name}.mjs`)
 ]
+
 writeFileSync(
   `${directory}/artifacts.json`,
   JSON.stringify(

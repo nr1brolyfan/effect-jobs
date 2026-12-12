@@ -10,6 +10,7 @@ export const issue = (config: Event.Config) =>
     Effect.void,
     Effect.gen(function* () {
       const app = yield* Application
+
       return yield* app.issue()
     }),
     eventDefinitions
@@ -21,6 +22,7 @@ export const describe = (config: Event.Config, credential: string) =>
     Effect.void,
     Effect.gen(function* () {
       const app = yield* Application
+
       return yield* app.describe(yield* app.authenticate(Redacted.make(credential)))
     }),
     eventDefinitions
@@ -36,6 +38,7 @@ export const reset = (
     Effect.void,
     Effect.gen(function* () {
       const app = yield* Application
+
       return yield* app.reset(yield* app.authenticate(Redacted.make(credential)), command)
     }),
     eventDefinitions
@@ -54,6 +57,7 @@ export const scenario = (
     Effect.void,
     Effect.gen(function* () {
       const app = yield* Application
+
       return yield* app.run(yield* app.authenticate(Redacted.make(credential)), command)
     }),
     eventDefinitions
@@ -73,6 +77,7 @@ export const operator = (
     Effect.void,
     Effect.gen(function* () {
       const app = yield* Application
+
       return yield* app.execute(yield* app.authenticate(Redacted.make(credential)), command)
     }),
     eventDefinitions

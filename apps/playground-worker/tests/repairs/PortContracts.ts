@@ -68,11 +68,14 @@ class CallbackFailure extends Schema.TaggedError<CallbackFailure>()("CallbackFai
 class CallbackDependency extends Context.Service<CallbackDependency, { readonly value: string }>()(
   "test/PortCallback"
 ) {}
+
 const callback = Effect.gen(function* () {
   const dependency = yield* CallbackDependency
+
   if (dependency.value === "fail") {
     return yield* new CallbackFailure()
   }
+
   return dependency.value
 })
 
@@ -85,12 +88,15 @@ export const ownedContracts = (
 ) => {
   const commandResult = commands.owned(access, request, "Scenario", () => callback)
   const repairResult = repairs.owned(access, command, "a".repeat(64), () => callback)
+
   // Exact output equality discriminates preserved callback A, arbitrary E and R.
   const commandProof: Assert<
     Equal<typeof commandResult, Effect.Effect<string, CallbackFailure | StoreError, CallbackDependency>>
   > = true
+
   const repairProof: Assert<
     Equal<typeof repairResult, Effect.Effect<string, CallbackFailure | StoreError, CallbackDependency>>
   > = true
+
   return { commandResult, repairResult, commandProof, repairProof }
 }

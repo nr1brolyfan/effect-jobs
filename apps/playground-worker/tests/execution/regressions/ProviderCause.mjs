@@ -3,12 +3,15 @@ import { Cause, Context, Effect, Exit } from "effect"
 import { SqlClient, makeWithTransaction } from "effect/sql/SqlClient"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
 import * as Provider from "../../../src/execution/PostgreSqlProvider.js"
+
 const queryError = new SqlError({
   reason: new ConnectionError({ cause: "synthetic query connection loss" })
 })
+
 const rollbackError = new SqlError({
   reason: new ConnectionError({ cause: "synthetic rollback connection loss" })
 })
+
 // Real Effect 4.0.0 transaction manager; only its driver operations are deterministic fixtures.
 const withTransaction = makeWithTransaction({
   transactionService: Context.Service("review/provider-transaction"),
@@ -20,15 +23,18 @@ const withTransaction = makeWithTransaction({
   rollback: () => Effect.fail(rollbackError),
   rollbackSavepoint: () => Effect.fail(rollbackError)
 })
+
 const unsafe = () => Effect.fail(queryError)
 const raw = await Effect.runPromiseExit(withTransaction(unsafe()))
 assert(Exit.isFailure(raw))
 assert(Cause.hasFails(raw.cause))
 assert(Cause.hasDies(raw.cause))
 assert.equal(raw.cause.reasons.length, 2)
+
 const provider = await Effect.runPromise(
   Provider.make("review").pipe(Effect.provideService(SqlClient, { unsafe, withTransaction }))
 )
+
 const actual = await Effect.runPromiseExit(
   provider.execute({
     sandbox: { sandboxId: "review", generation: 1 },
@@ -42,11 +48,13 @@ const actual = await Effect.runPromiseExit(
     semanticProjection: new Uint8Array([42])
   })
 )
+
 assert(Exit.isFailure(actual))
 assert.equal(actual.cause.reasons.length, 2)
 assert.equal(actual.cause.reasons[0].error._tag, "ResponseLost")
 assert.equal(Cause.hasDies(actual.cause), true)
 assert.equal(actual.cause.reasons.find(Cause.isDieReason).defect, rollbackError)
+
 console.log(
   JSON.stringify(
     {

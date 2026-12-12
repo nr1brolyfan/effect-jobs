@@ -8,6 +8,7 @@ import { styles, layout } from "./Dashboard.stylex.js"
 import { classes } from "./DashboardClasses.js"
 import { useFormAtom } from "./FormAtoms.js"
 import type { Runtime } from "./Runtime.js"
+
 export const ScenarioLauncher = (props: {
   readonly runtime: Runtime
   readonly panel: RefObject<HTMLDetailsElement | null>
@@ -20,6 +21,7 @@ export const ScenarioLauncher = (props: {
   const unavailable = state.busy || state.pending !== undefined || sandbox.expiresAt <= now
   const [scenario, setScenario] = useFormAtom<typeof ScenarioId.Type>("success")
   const [count, setCount] = useFormAtom(1)
+
   return (
     <details ref={props.panel} {...classes("scenario-panel")} role="region" aria-label="Scenario launcher">
       <summary {...stylex.props(layout.summary)}>

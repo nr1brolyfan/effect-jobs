@@ -77,11 +77,13 @@ export class InvalidFlowDefinition extends Data.TaggedError("InvalidFlowDefiniti
 }> {}
 
 const PayloadSchema = Schema.declare(Schema.isSchema)
+
 const Definition = Schema.Struct({
   name: JobName,
   version: JobVersion,
   payload: PayloadSchema
 })
+
 const Child = Schema.Struct({
   job: Definition,
   // JobQueue carries its own non-persisted symbol brand. Read the queue contract
@@ -90,6 +92,7 @@ const Child = Schema.Struct({
   policy: JobPolicy.pipe(Schema.optionalKey),
   result: PayloadSchema.pipe(Schema.optionalKey)
 })
+
 const declaration = Schema.decodeUnknownEffect(
   Schema.Struct({
     name: JobName,
@@ -125,39 +128,53 @@ export const make = <
     const config = yield* declaration(options).pipe(
       Effect.mapError(() => new InvalidFlowDefinition({ reason: "invalid-declaration" }))
     )
+
     const version = config.version ?? 1
     const entries = Object.entries(config.children)
+
     if (entries.length > maximumChildren) {
       return yield* new InvalidFlowDefinition({ reason: "too-many-aliases" })
     }
+
     yield* prepareProjection(config.payload).pipe(
       Effect.mapError(() => new InvalidFlowDefinition({ reason: "unsupported-schema" }))
     )
+
     const jobResults = new Map<string, Map<number, Schema.Top | undefined>>()
+
     const bindings = yield* Effect.forEach(entries, (entry) =>
       Effect.gen(function* () {
         const [alias, child] = entry
+
         if (child.job.name === config.name && child.job.version === version) {
           return yield* new InvalidFlowDefinition({ reason: "nested-flow", alias })
         }
+
         const versions = jobResults.get(child.job.name) ?? new Map<number, Schema.Top | undefined>()
+
         if (versions.has(child.job.version) && versions.get(child.job.version) !== child.result) {
           return yield* new InvalidFlowDefinition({ reason: "conflicting-result", alias })
         }
+
         versions.set(child.job.version, child.result)
         jobResults.set(child.job.name, versions)
+
         yield* prepareProjection(child.job.payload).pipe(
           Effect.mapError(() => new InvalidFlowDefinition({ reason: "unsupported-schema", alias }))
         )
+
         if (child.result !== undefined) {
           yield* prepareProjection(child.result).pipe(
             Effect.mapError(() => new InvalidFlowDefinition({ reason: "unsupported-schema", alias }))
           )
         }
+
         const policy = child.policy ?? defaultPolicy
+
         const queue = yield* Queue.make(child.queue.name).pipe(
           Effect.mapError(() => new InvalidFlowDefinition({ reason: "invalid-declaration", alias }))
         )
+
         return [
           alias,
           Object.freeze({
@@ -174,6 +191,7 @@ export const make = <
         ] as const
       })
     )
+
     return Object.freeze<FlowDefinition<Input, Name, Version, C>>({
       [FlowTypeId]: FlowTypeId,
       // The decoder validates exact, untransformed identity and schema fields.

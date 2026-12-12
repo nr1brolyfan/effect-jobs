@@ -28,16 +28,20 @@ export const layer = (namespace: LiveNamespace) =>
 export const notifyCommitted = (sandbox: SandboxRef) =>
   Effect.gen(function* () {
     const notifications = yield* Effect.serviceOption(LiveNotifications)
+
     if (Option.isNone(notifications)) {
       return
     }
 
     let stage: "construct" | "dispatch" = "construct"
+
     const attempt = Effect.suspend(() => {
       const delivery = notifications.value.committed(sandbox)
       stage = "dispatch"
+
       return delivery
     })
+
     yield* attempt.pipe(
       Effect.onError((cause) => reportInterrupted("live-hint", stage, cause)),
       Effect.as(false),

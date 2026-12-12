@@ -25,11 +25,14 @@ const evidence = mkdtempSync(join(evidenceRoot, "run-"))
 // Give each qualification run a fresh cache so installed-byte guards see its tar.
 const installCacheDirectory = join(evidence, "bun-install-cache")
 mkdirSync(installCacheDirectory)
+
 const installEnvironment: NodeJS.ProcessEnv = {
   ...process.env,
   BUN_INSTALL_CACHE_DIR: installCacheDirectory
 }
+
 const commandResults: Array<{ readonly name: string; readonly exitCode: number }> = []
+
 const run = (
   name: string,
   command: string,
@@ -45,8 +48,10 @@ const run = (
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"]
     })
+
     commandResults.push({ name, exitCode: 0 })
     writeFileSync(join(evidence, `${name}.log`), output)
+
     return output
   } catch (error) {
     const failure = error as Error & {
@@ -54,62 +59,77 @@ const run = (
       readonly stderr?: string
       readonly status?: number
     }
+
     commandResults.push({ name, exitCode: failure.status ?? 1 })
     writeFileSync(join(evidence, `${name}.log`), `${failure.stdout ?? ""}\n${failure.stderr ?? ""}`)
     throw error
   }
 }
+
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const website = JSON.parse(readFileSync(join(root, "apps/playground/package.json"), "utf8"))
 const dependencies = { ...website.dependencies, ...website.devDependencies }
 delete dependencies["@effect-jobs/playground-contracts"]
 delete dependencies["effect-jobs"]
 const suppliedArchive = process.env.EFFECT_JOBS_ARCHIVE
+
 if (!suppliedArchive) {
   run("pack", "node", ["scripts/pack-release.mjs"], root, {
     ...process.env,
     EFFECT_JOBS_ARTIFACT_DIRECTORY: join(evidence, "artifact")
   })
 }
+
 const archive = suppliedArchive
   ? resolve(suppliedArchive)
   : join(evidence, "artifact", `effect-jobs-${manifest.version}.tgz`)
+
 const inventory = run("inventory", "tar", ["-tzf", archive]).trim().split("\n")
 assert(!inventory.some((entry) => /(?:apps|packages|node_modules)\//.test(entry)))
+
 for (const entry of inventory.filter((path) => path.startsWith("package/dist/") && !path.endsWith("/"))) {
   assert.deepEqual(
     execFileSync("tar", ["-xOf", archive, entry], { timeout: 60_000 }),
     readFileSync(join(root, entry.slice(8)))
   )
 }
+
 const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-ui-consumer-"))
+
 // The accepted foreign declaration failure exits nonzero. Keep the receipt
 // and logs, but never retain the throwaway installation or its private cache.
 process.once("exit", () => {
   rmSync(consumer, { recursive: true, force: true })
   rmSync(installCacheDirectory, { recursive: true, force: true })
 })
+
 const fixture = join(root, "apps/website/tests/packed")
+
 const consumerManifest = JSON.parse(readFileSync(join(fixture, "consumer.json"), "utf8")) as {
   dependencies: Record<string, string>
 }
+
 for (const [name, version] of Object.entries(dependencies)) {
   assert.equal(consumerManifest.dependencies[name], version, `Consumer pin differs from playground: ${name}`)
 }
+
 cpSync(join(fixture, "consumer.json"), join(consumer, "package.json"))
 // Only release bytes from the independently packed archive are installed.
 // The file dependency points to a tarball, never the repository.
 cpSync(archive, join(consumer, "effect-jobs.tgz"))
 const contracts = join(evidence, "contracts-package/package")
 mkdirSync(contracts, { recursive: true })
+
 for (const path of ["package.json", "src", "dist"]) {
   cpSync(join(root, "packages/playground-contracts", path), join(contracts, path), {
     recursive: true
   })
 }
+
 const contractsManifest = JSON.parse(readFileSync(join(contracts, "package.json"), "utf8"))
 contractsManifest.dependencies["effect-jobs"] = manifest.version
 writeFileSync(join(contracts, "package.json"), JSON.stringify(contractsManifest, null, 2) + "\n")
+
 run("pack-contracts", "tar", [
   "-czf",
   join(consumer, "contracts.tgz"),
@@ -117,7 +137,9 @@ run("pack-contracts", "tar", [
   join(evidence, "contracts-package"),
   "package"
 ])
+
 const lockTemplatePath = join(fixture, "consumer.lock")
+
 const artifactLock = (template: string) =>
   template
     .split("\n")
@@ -128,73 +150,94 @@ const artifactLock = (template: string) =>
       ] as const) {
         if (line.trimStart().startsWith(`"${name}": ["${name}@./${file}",`)) {
           assert.match(line, /"sha512-[^"]+"\],?$/)
+
           const integrity =
             "sha512-" +
             createHash("sha512")
               .update(readFileSync(join(consumer, file)))
               .digest("base64")
+
           return line.replace(/"sha512-[^"]+"(?=\],?$)/, JSON.stringify(integrity))
         }
       }
+
       return line
     })
     .join("\n")
+
 if (process.argv.includes("--write-consumer-lock")) {
   run("lock-authoring", "bun", ["install", "--ignore-scripts"], consumer, installEnvironment)
   cpSync(join(consumer, "bun.lock"), join(fixture, "consumer.lock"))
+
   console.log(
     "Authored the isolated consumer lock; run again without --write-consumer-lock to qualify fresh installation"
   )
+
   process.exitCode = 0
 } else {
   writeFileSync(join(consumer, "bun.lock"), artifactLock(readFileSync(lockTemplatePath, "utf8")))
   run("install", "bun", ["install", "--frozen-lockfile", "--ignore-scripts"], consumer, installEnvironment)
+
   assert.equal(
     readFileSync(join(consumer, "bun.lock"), "utf8"),
     artifactLock(readFileSync(lockTemplatePath, "utf8"))
   )
 }
+
 const effectManifest = JSON.parse(readFileSync(join(consumer, "node_modules/effect/package.json"), "utf8"))
+
 const atomReactManifest = JSON.parse(
   readFileSync(join(consumer, "node_modules/@effect/atom-react/package.json"), "utf8")
 )
+
 assert.equal(effectManifest.version, manifest.peerDependencies.effect)
 assert.equal(atomReactManifest.version, "4.1.0")
 // The same alpha version may already exist in the registry with older contracts.
 // The consumer's ordinary dependency override binds every internal dependency
 // to this exact candidate archive; verify the contracts package's actual resolver.
 const canonicalJobsManifest = realpathSync(join(consumer, "node_modules/effect-jobs/package.json"))
+
 const contractsBase = pathToFileURL(
   join(consumer, "node_modules/@effect-jobs/playground-contracts/package.json")
 )
+
 const resolvedContractsJobs = findPackageJSON("effect-jobs", contractsBase)
 assert(resolvedContractsJobs, "Contracts must resolve the candidate library")
 const contractsJobsManifest = realpathSync(resolvedContractsJobs)
+
 assert.equal(
   contractsJobsManifest,
   canonicalJobsManifest,
   "Contracts must resolve the exact root candidate, not a same-version registry release"
 )
+
 const resolvedContractsEffect = findPackageJSON("effect", contractsBase)
 assert(resolvedContractsEffect, "Contracts must resolve the selected Effect peer")
+
 assert.equal(
   realpathSync(resolvedContractsEffect),
   realpathSync(join(consumer, "node_modules/effect/package.json"))
 )
+
 const reduxDeclaration = readFileSync(join(consumer, "node_modules/@reduxjs/toolkit/dist/index.d.ts"))
+
 assert.equal(
   createHash("sha256").update(reduxDeclaration).digest("hex"),
   "4ebd4061b84c620b21e519842bab9f1a42b3c48e17ba7742ee172492e81a518d"
 )
+
 const reduxManifest = JSON.parse(
   readFileSync(join(consumer, "node_modules/@reduxjs/toolkit/package.json"), "utf8")
 )
+
 assert.equal(reduxManifest.version, "2.13.0")
+
 for (const entry of inventory.filter((path) => path.startsWith("package/dist/") && !path.endsWith("/"))) {
   for (const installed of [join(consumer, "node_modules/effect-jobs"), dirname(contractsJobsManifest)]) {
     assert.deepEqual(readFileSync(join(installed, entry.slice(8))), readFileSync(join(root, entry.slice(8))))
   }
 }
+
 // Preserve relative imports, including browser-consumed scenario Schemas.
 // Copy source inputs only; dependencies are independently installed above.
 for (const path of [
@@ -205,11 +248,13 @@ for (const path of [
 ]) {
   cpSync(join(root, path), join(consumer, path), { recursive: true })
 }
+
 for (const file of ["Definitions.ts", "PrivateDocument.ts"]) {
   const directory = join(consumer, "apps/playground-worker/src/scenarios")
   mkdirSync(directory, { recursive: true })
   cpSync(join(root, "apps/playground-worker/src/scenarios", file), join(directory, file))
 }
+
 writeFileSync(
   join(consumer, "tsconfig.json"),
   JSON.stringify(
@@ -240,13 +285,17 @@ writeFileSync(
     2
   )
 )
+
 let typeFailure: unknown
+
 try {
   run("types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
 } catch (error) {
   typeFailure = error
 }
+
 const strictOutput = readFileSync(join(evidence, "types.log"), "utf8")
+
 const diagnostics = Array.from(
   strictOutput.matchAll(/^(.+)\((\d+),(\d+)\): error (TS\d+): (.*)$/gm),
   (match) => ({
@@ -257,7 +306,9 @@ const diagnostics = Array.from(
     message: match[5]
   })
 )
+
 assert(typeFailure, "Full foreign strict must retain the accepted six diagnostics")
+
 assert.deepEqual(
   diagnostics.map((diagnostic) => ({
     path: diagnostic.path,
@@ -279,6 +330,7 @@ assert.deepEqual(
     code
   }))
 )
+
 // A supplemental own-code check does not relabel the strict declaration gate.
 run(
   "own-types",
@@ -286,7 +338,9 @@ run(
   ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json", "--skipLibCheck"],
   consumer
 )
+
 run("browser", "node", ["apps/playground/build.ts"], consumer)
+
 writeFileSync(
   join(consumer, "Smoke.ts"),
   `
@@ -325,17 +379,20 @@ controller.dispose()
 console.log("installed UI state and disabled mock command PASS; no jobs peers")
 `
 )
+
 // Type-check the generated caller too, keeping strict/exact-optional own-code checks.
 const configPath = join(consumer, "tsconfig.json")
 const config = JSON.parse(readFileSync(configPath, "utf8"))
 config.include.push("Smoke.ts")
 writeFileSync(configPath, JSON.stringify(config, null, 2))
+
 run(
   "smoke-types",
   "node",
   ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json", "--skipLibCheck"],
   consumer
 )
+
 writeFileSync(
   join(consumer, "Negative.ts"),
   `import type { Client } from "./apps/playground/src/features/jobs/Adapter.js"
@@ -343,9 +400,11 @@ const invalid: Client = { list: () => 1 }
 void invalid
 `
 )
+
 config.include.push("Negative.ts")
 writeFileSync(configPath, JSON.stringify(config, null, 2))
 let negativeFailed = false
+
 try {
   run(
     "negative-types",
@@ -356,20 +415,25 @@ try {
 } catch {
   negativeFailed = true
 }
+
 assert(negativeFailed, "Broken own caller must fail independently of foreign declarations")
 assert.match(readFileSync(join(evidence, "negative-types.log"), "utf8"), /Negative\.ts.*error TS/)
 config.include.pop()
 writeFileSync(configPath, JSON.stringify(config, null, 2))
+
 run(
   "smoke-build",
   "bun",
   ["build", "Smoke.ts", "--target=node", "--packages=external", "--outfile=Smoke.mjs"],
   consumer
 )
+
 for (const runtime of ["node", "bun"]) {
   run(`${runtime}-smoke`, runtime, ["Smoke.mjs"], consumer)
 }
+
 const hashes: Record<string, string> = {}
+
 const record = (directory: string, prefix: string) => {
   for (const item of readdirSync(directory, { withFileTypes: true })) {
     if (item.isDirectory()) {
@@ -381,13 +445,17 @@ const record = (directory: string, prefix: string) => {
     }
   }
 }
+
 record(join(root, "apps/playground/src"), "apps/playground/src")
+
 for (const file of ["Definitions.ts", "PrivateDocument.ts"]) {
   const path = `apps/playground-worker/src/scenarios/${file}`
+
   hashes[path] = createHash("sha256")
     .update(readFileSync(join(root, path)))
     .digest("hex")
 }
+
 const receipt = {
   result: "FAIL",
   acceptedForeignDiagnosticContract: "exact-six FAIL",
@@ -433,10 +501,13 @@ const receipt = {
   ],
   notTested: ["PostgreSQL", "workerd", "hosted", "durable commands", "production route integration"]
 }
+
 writeFileSync(join(evidence, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
+
 if (process.env.UI_PACKED_RECEIPT !== undefined) {
   writeFileSync(process.env.UI_PACKED_RECEIPT, JSON.stringify(receipt, null, 2) + "\n")
 }
+
 console.log(JSON.stringify(receipt, null, 2))
 
 if (typeFailure) {

@@ -12,9 +12,11 @@ export class OperatorSourceRejected extends Schema.TaggedError<OperatorSourceRej
   }
 ) {}
 const invalid = () => new OperatorSourceRejected({ reason: "invalid-artifact" })
+
 const byteBuffer = Schema.instanceOf(Uint8Array).pipe(
   Schema.check(Schema.makeFilter((bytes) => bytes.byteLength > 0 && bytes.byteLength <= 65536))
 )
+
 const artifact = Schema.Struct({
   formatVersion: Schema.Literal(1),
   payloadBytes: byteBuffer,
@@ -37,6 +39,7 @@ const CatalogRow = Schema.Struct({
     encode: SchemaGetter.forbiddenEncoding
   })
 )
+
 const ArtifactRow = Schema.Struct({
   format_version: Schema.Unknown.pipe(Schema.optionalKey),
   payload: Schema.Unknown.pipe(Schema.optionalKey),
@@ -66,6 +69,7 @@ export const producerIdentity = (command: JobOperatorCommand) =>
         command.jobId
       ])
     )
+
     const operationId = yield* Effect.tryPromise({
       try: async () =>
         Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", tuple)), (byte) =>
@@ -73,6 +77,7 @@ export const producerIdentity = (command: JobOperatorCommand) =>
         ).join(""),
       catch: invalid
     })
+
     return Object.freeze({
       operation: "playground.operator-redrive",
       operationId,
@@ -90,23 +95,29 @@ export const validate = (row: Readonly<Record<string, unknown>>, current: Sandbo
     const catalog = yield* Schema.decodeUnknownEffect(CatalogRow)(row).pipe(
       Effect.mapError(() => new OperatorSourceRejected({ reason: "unsupported-catalog" }))
     )
+
     const definition = definitions.definitions.find(
       (candidate) =>
         definitions.catalogFor(candidate).queue === catalog.queue &&
         candidate.name === catalog.name &&
         candidate.version === catalog.version
     )
+
     if (!definition) {
       return yield* new OperatorSourceRejected({ reason: "unsupported-catalog" })
     }
+
     const checked = yield* Schema.decodeUnknownEffect(ArtifactRow)(row).pipe(Effect.mapError(invalid))
+
     const encoded = {
       ...checked,
       payloadBytes: new Uint8Array(checked.payloadBytes),
       semanticProjectionBytes: new Uint8Array(checked.semanticProjectionBytes)
     }
+
     const scoped = (payload: Definitions.Payload) =>
       payload.sandbox.sandboxId === current.sandboxId && payload.sandbox.generation === current.generation
+
     if (definition === definitions.PrivateDataExport || definition === definitions.SyntheticDocumentExport) {
       const payload = yield* Codec.decodeJobPayload(
         definition === definitions.SyntheticDocumentExport
@@ -114,6 +125,7 @@ export const validate = (row: Readonly<Record<string, unknown>>, current: Sandbo
           : definitions.ExportPayload,
         encoded
       ).pipe(Effect.mapError(invalid))
+
       if (
         !scoped(payload) ||
         payload.document.subject !== payload.actor ||
@@ -125,9 +137,11 @@ export const validate = (row: Readonly<Record<string, unknown>>, current: Sandbo
       const payload = yield* Codec.decodeJobPayload(Definitions.Payload, encoded).pipe(
         Effect.mapError(invalid)
       )
+
       if (!scoped(payload)) {
         return yield* invalid()
       }
     }
+
     return definition
   })

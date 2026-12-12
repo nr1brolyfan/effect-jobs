@@ -5,6 +5,7 @@ import * as Popover from "../../../playground/src/ui/Popover.js"
 // Synthetic presentation fixture; no backend, session or private data.
 
 const instant = Date.parse("2026-10-25T00:30:00.123Z")
+
 createRoot(document.getElementById("fixture")!).render(
   <>
     <h1>Timestamp alignment</h1>

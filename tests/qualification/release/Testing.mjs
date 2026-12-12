@@ -15,12 +15,15 @@ await Effect.runPromise(
       name: "billing.invoice",
       payload: Schema.DateTimeUtcFromString
     })
+
     const queue = yield* Queue.make("billing")
     const producer = yield* Producer.make("billing.issue").pipe(Producer.withSlot("invoice", job, { queue }))
     const payload = DateTime.makeUnsafe(1_725_000_000_000)
+
     const result = yield* producer
       .enqueue({ slot: "invoice", operationId: "order-1", payload })
       .pipe(Testing.withJoinedEnqueue)
+
     const captures = yield* Testing.enqueuedOf(job)
     assert.equal(captures.length, 1)
     assert.equal(captures[0].jobId, result.jobId)
@@ -33,12 +36,15 @@ await Effect.runPromise(
     yield* TestClock.setTime(1_725_000_000_000)
     const queue = yield* Queue.make("billing")
     const job = yield* Job.make({ name: "billing.receipt", payload: Schema.String })
+
     const producer = yield* Producer.make("billing.capture").pipe(
       Producer.withSlot("receipt", job, { queue })
     )
+
     const group = yield* Group.make("installed", { receipt: job })
     const api = yield* JobApi.make("testing").pipe(JobApi.addGroup(group))
     const seen = []
+
     const worker = yield* Worker.make(api, { queues: [{ queue }] }).pipe(
       Effect.provide(
         Group.handlers(group, (handlers) =>
@@ -50,13 +56,16 @@ await Effect.runPromise(
         )
       )
     )
+
     const drain = Worker.drain(queue).pipe(Effect.provideService(Worker.JobWorker, worker))
+
     const enqueued = yield* producer.enqueueStandalone({
       slot: "receipt",
       operationId: "order-2",
       payload: "sample",
       availableAt: DateTime.makeUnsafe(1_725_000_001_000)
     })
+
     assert.equal((yield* drain).claimed, 0)
     assert.deepEqual(seen, [])
     yield* TestClock.adjust("1 second")

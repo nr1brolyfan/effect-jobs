@@ -26,6 +26,7 @@ describe("immutable pipeable producer assembly", () => {
     expect(Object.keys(both.slots)).toEqual(["email", "audit"])
     expect(Object.keys(alternative.slots)).toEqual(["sms"])
     expect(both.slots.email).toBe(emails.slots.email)
+
     for (const producer of [empty, emails, both, alternative]) {
       expect(Object.isFrozen(producer)).toBe(true)
       expect(Object.isFrozen(producer.slots)).toBe(true)
@@ -37,12 +38,14 @@ describe("immutable pipeable producer assembly", () => {
   it("snapshots on application and reuses a combinator without sharing mutable caller config", () => {
     const contract = { ...job, name: job.name as string }
     const destination = { ...queue }
+
     const policy = {
       ...Policy.defaultPolicy,
       retrySchedule: { ...Policy.defaultPolicy.retrySchedule },
       completedRetention: { ...Policy.defaultPolicy.completedRetention },
       deadRetention: { ...Policy.defaultPolicy.deadRetention }
     }
+
     const options = { queue: destination, policy }
     const bind = Producer.withSlot("email", contract, options)
     const first = Effect.runSync(Producer.make("campaign.first").pipe(bind))
@@ -56,9 +59,11 @@ describe("immutable pipeable producer assembly", () => {
     expect(second.slots.email.job.name).toBe("email.changed")
     expect(second.slots.email.queue.name).toBe("priority")
     expect(second.slots.email.policy.retrySchedule.delayMillis).toBe(100)
+
     for (const value of [contract, destination, policy, policy.retrySchedule, options]) {
       expect(Object.isFrozen(value)).toBe(false)
     }
+
     for (const value of [
       first.slots.email,
       first.slots.email.job,
@@ -76,7 +81,9 @@ describe("immutable pipeable producer assembly", () => {
     const producer = Effect.runSync(
       Producer.make("campaign.deliver").pipe(Producer.withSlot("email", job, { queue }))
     )
+
     const dynamicName: string = "email"
+
     expect(() =>
       Effect.runSync(
         Effect.succeed(producer).pipe(
@@ -93,12 +100,14 @@ describe("immutable pipeable producer assembly", () => {
         expected: "unique declared slot"
       })
     )
+
     expect(producer.slots.email.queue.name).toBe("emails")
     expect(Object.keys(producer.slots)).toEqual(["email"])
   })
 
   it.each(["", "Bad", "a!", "a".repeat(129)])("rejects declaration name %j", (name) => {
     expect(() => Effect.runSync(Producer.make(name))).toThrow(JobDeclarationError)
+
     expect(() =>
       Effect.runSync(Producer.make("valid").pipe(Producer.withSlot(name as "email", job, { queue })))
     ).toThrow(JobDeclarationError)
@@ -148,26 +157,32 @@ describe("immutable pipeable producer assembly", () => {
     const empty = Effect.runSync(Producer.make("campaign.deliver"))
     const input = { slot: "email", operationId: "one", payload: "private" } as never
     const prepared: PreparedJob[] = []
+
     const insert = (value: PreparedJob) =>
       Effect.sync(() => {
         prepared.push(value)
+
         return EnqueueResult.Inserted({ jobId })
       })
+
     const enqueueService = JobEnqueue.of({
       enqueue: (prepare) => Effect.flatMap(prepare, insert),
       enqueueStandalone: (prepare) => Effect.flatMap(prepare, insert)
     })
+
     const effects = [
       empty.enqueue(input).pipe(Effect.provideService(JobEnqueue, enqueueService)),
       empty.enqueueStandalone(input).pipe(Effect.provideService(JobEnqueue, enqueueService)),
       withJoinedTransaction(insert, (tx) => empty.enqueueInTransaction(tx, input))
     ]
+
     for (const effect of effects) {
       expect(await Effect.runPromise(effect.pipe(Effect.result))).toMatchObject({
         _tag: "Failure",
         failure: { _tag: "InvalidJobInput", field: "producer" }
       })
     }
+
     expect(prepared).toHaveLength(0)
   })
 })

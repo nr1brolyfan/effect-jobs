@@ -15,9 +15,11 @@ export const decodeCount = Effect.fnUntraced(function* (
   if (typeof input === "number" && Number.isSafeInteger(input) && input >= 0) {
     return input
   }
+
   if (typeof input === "bigint" && input >= 0n && input <= 9_007_199_254_740_991n) {
     return Number(input)
   }
+
   if (
     typeof input === "string" &&
     input.length <= maximumIntegerText.length &&
@@ -26,6 +28,7 @@ export const decodeCount = Effect.fnUntraced(function* (
   ) {
     return Number(input)
   }
+
   return yield* new PlaygroundError({ code: "unavailable" })
 })
 
@@ -47,6 +50,7 @@ export const decodeGeneration = (input: unknown): Effect.Effect<number, Playgrou
 const ReceiptRows = Schema.Array(Schema.Struct({ receipt: StoredReceipt })).pipe(
   Schema.check(Schema.isMaxLength(1))
 )
+
 const AdmissionRows = Schema.Array(Schema.Struct({ request_id: RequestId })).pipe(
   Schema.check(Schema.isMaxLength(1))
 )

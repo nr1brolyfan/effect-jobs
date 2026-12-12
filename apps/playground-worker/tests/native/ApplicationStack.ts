@@ -14,6 +14,7 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const worker = yield* Worker
     const lifecycle = yield* LifecycleHost
+
     return {
       url: worker.url,
       lifecycleUrl: lifecycle.url,

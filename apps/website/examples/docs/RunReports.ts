@@ -24,20 +24,26 @@ const program = Effect.gen(function* () {
   const mode = yield* Config.Literals(["request", "drain", "poll"], "REPORT_MODE").pipe(
     Config.withDefault("drain")
   )
+
   const directory = yield* Config.String("REPORT_DIRECTORY").pipe(Config.withDefault("./report-output"))
+
   if (mode === "request") {
     const operationId = yield* Config.String("OPERATION_ID")
     const reportId = yield* Config.String("REPORT_ID")
     yield* checkReportsStorage
+
     yield* requestReport(operationId, {
       reportId,
       rows: [{ product: "widget", units: 3 }]
     })
+
     return
   }
+
   if (mode === "poll") {
     return yield* pollReports(directory)
   }
+
   yield* drainReports(directory)
 }).pipe(Effect.provide(ApplicationLayer))
 
@@ -47,6 +53,7 @@ NodeRuntime.runMain(program, {
     if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
       console.error("Reports command failed.")
     }
+
     Runtime.defaultTeardown(exit, onExit)
   }
 })

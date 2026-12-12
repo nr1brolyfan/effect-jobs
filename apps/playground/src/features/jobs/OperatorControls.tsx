@@ -14,6 +14,7 @@ const labels = {
   cancel: "Cancel job",
   redrive: "Redrive as new job"
 } as const
+
 export const OperatorControls = (props: {
   readonly runtime: Runtime
   readonly detail: JobDetail
@@ -25,37 +26,47 @@ export const OperatorControls = (props: {
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
   const available = Eligibility.eligibility(props.detail, props.sandbox, props.now)
+
   const actionApplicable =
     action === "cancel"
       ? available.cancel.enabled
       : action === "retry-now"
         ? available.retryNow.enabled
         : action === "redrive" && available.redrive.enabled
+
   useEffect(() => {
     if (action !== undefined && !actionApplicable) {
       setAction(undefined)
+
       return
     }
+
     const element = dialog.current
+
     if (action !== undefined && element && !element.open) {
       element.showModal()
     }
+
     return () => {
       if (element?.open) {
         element.close()
       }
     }
   }, [action, actionApplicable])
+
   const dismiss = () => {
     dialog.current?.close()
     setAction(undefined)
     trigger.current?.focus({ preventScroll: true })
   }
+
   const confirm = () => {
     if (action === undefined || props.blocked) {
       return
     }
+
     const state = props.runtime.snapshot()
+
     if (
       state.detail?.job.jobId !== props.detail.job.jobId ||
       state.detail.job.lifecycleVersion !== props.detail.job.lifecycleVersion ||
@@ -63,14 +74,18 @@ export const OperatorControls = (props: {
       state.sandbox.ref.generation !== props.sandbox.ref.generation
     ) {
       dismiss()
+
       return
     }
+
     void props.runtime.run(props.runtime.operate(action, crypto.randomUUID(), action === "redrive"))
     dismiss()
   }
+
   if (!available.retryNow.enabled && !available.cancel.enabled) {
     return null
   }
+
   return (
     <section {...stylex.props(styles.panel)} aria-label="Job operators">
       <div {...stylex.props(styles.actions)}>
@@ -81,6 +96,7 @@ export const OperatorControls = (props: {
               : value === "cancel"
                 ? available.cancel
                 : available.redrive
+
           return entry.enabled ? (
             <Button
               key={value}

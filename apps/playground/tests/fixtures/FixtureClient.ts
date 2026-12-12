@@ -8,6 +8,7 @@ import type { Client } from "../../src/features/jobs/Adapter.js"
 // UI-only metadata. No durable enqueue, reset, provider or authority implementation.
 const items = Array.from({ length: 13 }, (_, index) => {
   const state = (["Pending", "Active", "Completed", "Dead", "Isolated"] as const)[index % 5] ?? "Pending"
+
   return {
     ...Fixtures.detail.job,
     jobId: `demo-job-${String(index + 1).padStart(2, "0")}`,
@@ -18,6 +19,7 @@ const items = Array.from({ length: 13 }, (_, index) => {
     finalizedAttempts: state === "Pending" ? 0 : 1
   }
 })
+
 export const page = Schema.decodeUnknownSync(JobPage)(
   {
     ...Fixtures.page,
@@ -59,17 +61,22 @@ export const client: Client = {
   list: (request) =>
     Effect.gen(function* () {
       yield* check(request.sandbox)
+
       const filtered = page.items.filter(
         (job) =>
           (request.filters.state === undefined || job.state === request.filters.state) &&
           (request.filters.name === undefined || job.catalog.name === request.filters.name)
       )
+
       const start =
         request.cursor === undefined ? 0 : filtered.findIndex((job) => job.jobId === request.cursor) + 1
+
       if (request.cursor !== undefined && start === 0) {
         return yield* new PlaygroundError({ code: "invalid-request" })
       }
+
       const visible = filtered.slice(start, start + request.limit)
+
       return {
         sandbox: request.sandbox,
         items: visible,
@@ -83,9 +90,11 @@ export const client: Client = {
     Effect.gen(function* () {
       yield* check(request.sandbox)
       const job = page.items.find((candidate) => candidate.jobId === request.jobId)
+
       if (job === undefined) {
         return yield* new PlaygroundError({ code: "not-found" })
       }
+
       return yield* Schema.decodeUnknownEffect(JobDetail)(
         {
           ...Fixtures.detail,
