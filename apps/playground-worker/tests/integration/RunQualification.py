@@ -43,10 +43,10 @@ try:
  testenv=os.environ.copy();testenv.update(PLAYGROUND_PRIVATE_CONFIG=str(private),D6_RESOURCE_DIRECTORY=str(out),PLAYGROUND_EVIDENCE_DIRECTORY=str(out))
  if not os.environ.get('QUALIFICATION_BROWSER_ONLY'):
   gate('real-pg',['node',str(out/'RepairPg.mjs')],testenv)
-  gate('live-qualification',['node','apps/playground-worker/tests/integration/LiveQualification.mjs'],testenv)
+  gate('live-qualification',['node','apps/playground-worker/tests/integration/LiveQualification.ts'],testenv)
  cfg['schema']='worker_demo_task'
  private.write_text(json.dumps(cfg))
- gate('real-browser',['node','apps/playground-worker/tests/integration/RepairCombined.mjs'],testenv)
+ gate('real-browser',['node','apps/playground-worker/tests/integration/RepairCombined.ts'],testenv)
  r['status']='PASS' if all(c['exit']==0 for c in r['commands']) else 'FAIL'
 except BaseException as e:r['status']='FAIL';r['failure_class']=type(e).__name__
 finally:

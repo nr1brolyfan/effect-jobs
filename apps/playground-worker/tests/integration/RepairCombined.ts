@@ -1,22 +1,88 @@
 // Foreground real PG/workerd/production browser slice; no HTTP fixture replacement.
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
+import { writeFileSync } from "node:fs"
 import { isDeepStrictEqual } from "node:util"
-import { chromium, expect } from "@playwright/test"
+import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
+import * as Jobs from "@effect-jobs/playground-contracts/Jobs"
+import { JobProblem, JobRepairResult } from "@effect-jobs/playground-contracts/Repairs"
+import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import { SyntheticExportPayload } from "@effect-jobs/playground-contracts/ScenarioPayloads"
+import {
+  ScenarioResult,
+  type ScenarioCommand,
+  type ScenarioId
+} from "@effect-jobs/playground-contracts/Scenarios"
+import { chromium, expect, type Browser } from "@playwright/test"
+import { Schema } from "effect"
+import { JobId } from "effect-jobs/JobId"
+import { JobState } from "effect-jobs/JobLifecycle"
 import { Pool } from "pg"
+import { readQualificationConfiguration } from "./Configuration.ts"
 import { createLocal } from "./Local.ts"
 
+declare global {
+  interface Window {
+    __repairDecrypt: {
+      entered: boolean
+      finished: boolean
+      release: () => void
+      original: SubtleCrypto["decrypt"]
+    }
+  }
+}
+
+const decodeJobs = Schema.decodeUnknownSync(Jobs.JobPage)
+const decodeProblems = Schema.decodeUnknownSync(Jobs.JobProblemPage)
+const decodeId = Schema.decodeUnknownSync(Schema.Struct({ id: JobId }))
+const decodeProblem = Schema.decodeUnknownSync(Schema.Struct({ state: JobState, problem: JobProblem }))
+
+const decodeRepair = Schema.decodeUnknownSync(
+  Schema.Struct({ receipt: Schema.Struct({ result: JobRepairResult }) })
+)
+
+const decodePayload = Schema.decodeUnknownSync(Schema.Struct({ payload: Schema.instanceOf(Buffer) }))
+
+const decodeExecutions = Schema.decodeUnknownSync(
+  Schema.Array(Schema.Struct({ id: JobId, state: JobState, lifecycle_version: Schema.String }))
+)
+
+const isDocument = Schema.is(SyntheticExportPayload)
+
 const directory = process.env.D6_RESOURCE_DIRECTORY
-const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
-cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
+assert(directory)
+const cfg = readQualificationConfiguration()
 const pool = new Pool({ ...cfg, connectionTimeoutMillis: 2000, statement_timeout: 5000 })
-const report = { checks: [], failures: [], stage: "stored seed", success: false }
+
+const report: {
+  checks: string[]
+  failures: Array<{
+    stage: string
+    failureClass: string
+    site?: string | undefined
+    expected?: string
+    activeElement?: unknown
+  }>
+  stage: string
+  runtime?: { chromium: string }
+  success: boolean
+  currentSliceSuccess?: boolean
+  inheritedFailure?: { receipt: string; stage: string }
+  expiryMethod?: string
+  privateRepairObservation?: { regions: number; stored: readonly unknown[] }
+  failureClass?: string
+  failureSite?: Array<string | undefined> | undefined
+  sqlFailure?: ReturnType<typeof import("./RepairPg.js").safeFailure> | undefined
+  servicesClosed?: boolean
+} = { checks: [], failures: [], stage: "stored seed", success: false }
+
 const remainingOnly = process.env.REPAIR_REMAINING_ONLY === "true"
 const selectedGroups = process.env.REPAIR_BROWSER_GROUP?.split(",").map((group) => group.trim())
-const matched = new Set()
+const matched = new Set<string>()
 const missingOnly = process.env.REPAIR_MISSING_ONLY === "true"
-let local, browser, publicLocal
-let safeFailure
+let local: Awaited<ReturnType<typeof createLocal>> | undefined
+let publicLocal: typeof local
+let browser: Browser | undefined
+let safeFailure: typeof import("./RepairPg.js").safeFailure | undefined
 
 try {
   if (selectedGroups) {
@@ -25,48 +91,60 @@ try {
 
   assert(!(missingOnly && remainingOnly), "Select one repair continuation")
   process.env.REPAIR_PREPARE_ONLY = "true"
-  const runtime = await import(`${directory}/RepairPg.mjs`)
+  const runtime: typeof import("./RepairPg.js") = await import(`${directory}/RepairPg.mjs`)
   const { prepareRecorded } = runtime
   safeFailure = runtime.safeFailure
   const sandbox = await prepareRecorded()
-  const query = async (sql, values = []) => (await pool.query(sql, values)).rows
 
-  const [encrypted] = await query(
-    `SELECT j.id FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 AND j.kind='playground.synthetic-document-export' AND j.state='Completed'`,
-    [sandbox.ref.sandboxId]
+  const query = async (sql: string, values: unknown[] = []): Promise<unknown[]> =>
+    (await pool.query(sql, values)).rows
+
+  const firstRow = async (sql: string, values: unknown[]) => (await query(sql, values))[0]
+
+  const encrypted = decodeId(
+    await firstRow(
+      `SELECT j.id FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id
+       WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.operation='playground.synthetic-showcase'
+       AND j.slot='encrypted-document' AND j.kind='playground.synthetic-document-export' AND j.state='Completed'`,
+      [sandbox.ref.sandboxId, sandbox.ref.generation]
+    )
   )
 
-  assert.ok(encrypted)
-
-  const [repair] = await query(
-    `SELECT r.receipt FROM "${cfg.schema}".repair_receipts r WHERE r.sandbox_id=$1 AND r.request_id='synthetic-corrected-showcase-v1'`,
-    [sandbox.ref.sandboxId]
+  const repair = decodeRepair(
+    await firstRow(
+      `SELECT r.receipt FROM "${cfg.schema}".repair_receipts r WHERE r.sandbox_id=$1 AND r.request_id='synthetic-corrected-showcase-v1'`,
+      [sandbox.ref.sandboxId]
+    )
   )
 
   assert.equal(repair.receipt.result._tag, "Committed")
+  const root = repair.receipt.result.sourceJobId
+
+  const storedPayload = async () =>
+    decodePayload(
+      await firstRow(`SELECT payload FROM "${cfg.schema}".job_payloads WHERE job_id=$1`, [encrypted.id])
+    ).payload
+
   report.checks.push("stored encrypted fixture and actual successful trusted repair receipt")
   report.stage = "actual workerd PG admission"
   local = await createLocal(cfg, { https: false, localPrivate: true })
 
   if (!missingOnly && !remainingOnly) {
     for (const host of ["127.0.0.1", "localhost"]) {
-      const origin = local.origin.replace("127.0.0.1", host)
+      const origin: string = local.origin.replace("127.0.0.1", host)
       const base = `sandboxId=${sandbox.ref.sandboxId}&generation=${sandbox.ref.generation}`
 
-      const response = await local.mf.dispatchFetch(
+      const response: Response = await local.mf.dispatchFetch(
         `${origin}/api/demo/jobs/detail?${base}&jobId=${encrypted.id}`
       )
 
       assert.equal(response.status, 200)
-      const detail = await response.json()
+      const detail = Schema.decodeUnknownSync(Jobs.JobDetail)(await response.json())
+      assert.equal(detail.payload._tag, "Available")
       assert.equal(detail.payload.encryption, "SyntheticDocumentV1")
       assert.equal(detail.job.state, "Completed")
 
-      const [artifact] = await query(`SELECT payload FROM "${cfg.schema}".job_payloads WHERE job_id=$1`, [
-        encrypted.id
-      ])
-
-      assert.deepEqual(detail.payload.encoded, JSON.parse(Buffer.from(artifact.payload).toString("utf8")))
+      assert.deepEqual(detail.payload.encoded, JSON.parse((await storedPayload()).toString("utf8")))
 
       assert.equal(
         (
@@ -84,12 +162,13 @@ try {
   }
 
   report.stage = "production browser stored decrypt and navigation"
-  browser = await chromium.launch({ headless: true })
+  const chromiumBrowser = await chromium.launch({ headless: true })
+  browser = chromiumBrowser
   const context = await browser.newContext()
   const page = await context.newPage()
-  const requests = []
+  const requests: Array<{ url: string; method: string }> = []
   page.on("request", (request) => requests.push({ url: request.url(), method: request.method() }))
-  const errors = []
+  const errors: string[] = []
   page.on("pageerror", () => errors.push("pageerror"))
 
   if (!missingOnly && !remainingOnly) {
@@ -126,7 +205,7 @@ try {
   report.runtime = { chromium: browser.version() }
   const origin = local.origin
 
-  const scenario = async (name, run) => {
+  const scenario = async (name: string, run: () => Promise<void>) => {
     if (selectedGroups) {
       const groups = selectedGroups.filter((group) => name.includes(group))
 
@@ -148,7 +227,7 @@ try {
       report.failures.push({
         stage: name,
         failureClass: error instanceof Error ? error.name : "Unknown",
-        site: error instanceof Error ? error.stack?.match(/RepairCombined\.mjs:\d+:\d+/)?.[0] : undefined
+        site: error instanceof Error ? error.stack?.match(/RepairCombined\.ts:\d+:\d+/)?.[0] : undefined
       })
     }
   }
@@ -204,12 +283,16 @@ try {
     if (!remainingOnly) {
       report.stage = "stored ciphertext tamper, relock and generation fencing"
 
-      const [original] = await query(`SELECT payload FROM "${cfg.schema}".job_payloads WHERE job_id=$1`, [
-        encrypted.id
-      ])
-
-      const tampered = JSON.parse(Buffer.from(original.payload).toString("utf8"))
-      tampered.document.ciphertext[0] ^= 1
+      const original = await storedPayload()
+      // Check in place: rebuilding a Struct in schema order changes the
+      // canonical payload bytes before the decrypt check ever runs.
+      const parsed: unknown = JSON.parse(original.toString("utf8"))
+      assert(isDocument(parsed))
+      assert(original.equals(Buffer.from(JSON.stringify(parsed))))
+      const [first, ...rest] = parsed.document.ciphertext
+      assert(first !== undefined)
+      const tampered = { ...parsed, document: { ...parsed.document, ciphertext: [first ^ 1, ...rest] } }
+      assert(isDocument(tampered))
 
       try {
         await query(`UPDATE "${cfg.schema}".job_payloads SET payload=$2 WHERE job_id=$1`, [
@@ -231,7 +314,7 @@ try {
       } finally {
         await query(`UPDATE "${cfg.schema}".job_payloads SET payload=$2 WHERE job_id=$1`, [
           encrypted.id,
-          original.payload
+          original
         ])
       }
 
@@ -256,7 +339,7 @@ try {
   }
 
   if (remainingOnly) {
-    const listResponse = (path, key, value) =>
+    const listResponse = (path: string, key: string, value: string) =>
       page.waitForResponse((response) => {
         const url = new URL(response.url())
 
@@ -330,9 +413,9 @@ try {
       exact.searchParams.set("name", "playground.welcome-email")
       const filtered = await context.request.get(exact.href)
       assert.equal(filtered.status(), 200)
-      const { items } = await filtered.json()
-      const root = repair.receipt.result.sourceJobId
+      const { items } = decodeProblems(await filtered.json())
       const item = items.find((row) => row.problem.rootJobId === root)
+      assert(item?.representative)
       assert.equal(item.problem.state, "Resolved")
       assert.equal(item.representative.catalog.name, "playground.welcome-email")
       const id = item.representative.jobId
@@ -342,7 +425,8 @@ try {
       await page.getByRole("button", { name: "Open full details", exact: true }).click()
       await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
       const related = page.getByRole("button", { name: /^Open related job / }).first()
-      const relatedId = (await related.getAttribute("aria-label")).slice("Open related job ".length)
+      const relatedId = (await related.getAttribute("aria-label"))?.slice("Open related job ".length)
+      assert(relatedId)
       await related.click()
       await expect.poll(() => new URL(page.url()).pathname).toBe(`/demo/jobs/${relatedId}`)
       await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
@@ -355,7 +439,7 @@ try {
     })
 
     await scenario("actual stored direct link/mobile/full/Back safe fallback", async () => {
-      const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } })
+      const mobile = await chromiumBrowser.newContext({ viewport: { width: 390, height: 844 } })
 
       try {
         const tab = await mobile.newPage()
@@ -382,6 +466,7 @@ try {
       await page.getByRole("button", { name: id, exact: true }).click()
       await expect(page.getByRole("dialog")).toBeVisible()
       const dialog = await page.getByRole("dialog").elementHandle()
+      assert(dialog)
 
       const refreshed = page.waitForResponse(
         (response) => new URL(response.url()).pathname === "/api/demo/jobs" && response.status() === 200
@@ -400,7 +485,8 @@ try {
       await page.goto(`${origin}/demo`)
       const completed = listResponse("/api/demo/jobs", "state", "Completed")
       await page.getByRole("tab", { name: /^Completed/ }).click()
-      const { items } = await (await completed).json()
+      const { items } = decodeJobs(await (await completed).json())
+      assert(items[0])
       await expect(page.getByRole("tab", { name: /^Completed/ })).toHaveAttribute("aria-selected", "true")
       const id = items[0].jobId
       assert.equal(items[0].state, "Completed")
@@ -421,9 +507,9 @@ try {
         // Hold the real Web Crypto completion, never substitute ciphertext or HTTP.
         await page.evaluate(() => {
           const original = crypto.subtle.decrypt.bind(crypto.subtle)
-          let release
+          let release!: () => void
 
-          const gate = new Promise((done) => {
+          const gate = new Promise<void>((done) => {
             release = done
           })
 
@@ -459,13 +545,27 @@ try {
         await page.keyboard.press("Escape")
         // Reopen original identity without full document reload; old completion stays revoked.
         await expect(page.getByRole("dialog")).toHaveCount(0)
+        const completed = listResponse("/api/demo/jobs", "state", "Completed")
+        await page.getByRole("tab", { name: /^Completed/ }).click()
+        let jobs = decodeJobs(await (await completed).json())
+        const limit = Number(await page.getByLabel("Rows per page").inputValue())
+        assert(limit > 0)
+        const pages = Math.ceil(jobs.filteredTotal / limit)
+
+        for (let index = 1; !jobs.items.some((job) => job.jobId === encrypted.id); index++) {
+          assert(index < pages && jobs.nextCursor, "Stored encrypted job missing from completed pages")
+          const next = listResponse("/api/demo/jobs", "cursor", jobs.nextCursor)
+          await page.getByRole("button", { name: "Next page", exact: true }).click()
+          jobs = decodeJobs(await (await next).json())
+        }
+
         await page.getByRole("button", { name: encrypted.id, exact: true }).click()
         await expect(page.getByLabel("Demo unlock code")).toHaveValue("")
         await expect(page.getByLabel("Readable payload")).toHaveCount(0)
 
         await page.evaluate(() => {
           crypto.subtle.decrypt = window.__repairDecrypt.original
-          delete window.__repairDecrypt
+          Reflect.deleteProperty(window, "__repairDecrypt")
         })
 
         assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
@@ -473,7 +573,7 @@ try {
     )
 
     await scenario("actual stored browser expiry removes unlocked content and prevents remount", async () => {
-      const expiredContext = await browser.newContext()
+      const expiredContext = await chromiumBrowser.newContext()
 
       try {
         const tab = await expiredContext.newPage()
@@ -514,16 +614,17 @@ try {
     await privatePage.goto(`${origin}/jobs`)
     await expect(privatePage.getByRole("table", { name: "Background jobs" })).toBeVisible()
     const cookies = await privateContext.cookies()
-    const token = cookies.find((cookie) => cookie.name.includes("csrf")).value
+    const token = cookies.find((cookie) => cookie.name === Cookies.names(origin, true).csrf)?.value
+    assert(token)
 
-    const post = async (path, body) => {
+    const post = async (path: string, body?: ScenarioCommand): Promise<unknown> => {
       const response = await privateContext.request.post(origin + path, {
         headers: {
           Origin: origin,
           "X-Playground-CSRF": token,
           "Content-Type": "application/json"
         },
-        data: body
+        ...(body ? { data: body } : {})
       })
 
       assert.equal(response.status(), 200)
@@ -531,25 +632,36 @@ try {
       return response.json()
     }
 
-    const described = await post("/api/sandbox")
+    const described = Schema.decodeUnknownSync(SandboxView)(await post("/api/sandbox"))
     const ref = described.ref
 
-    await post("/api/scenarios", {
-      sandbox: ref,
-      requestId: crypto.randomUUID(),
-      scenario: "terminal-failure",
-      count: 6
-    })
+    const produce = async (scenario: ScenarioId) => {
+      const result = Schema.decodeUnknownSync(ScenarioResult)(
+        await post("/api/scenarios", {
+          sandbox: ref,
+          requestId: crypto.randomUUID(),
+          scenario,
+          count: 6
+        })
+      )
 
+      assert.equal(result._tag, "Committed")
+      assert.equal(result.jobIds.length, 6)
+
+      return result.jobIds
+    }
+
+    const failed = await produce("terminal-failure")
     await runtime.drainRecorded()
     await runtime.drainRecorded()
 
-    const [known] = await query(
-      `SELECT j.id FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.kind='playground.welcome-email' AND j.state='Dead' ORDER BY j.id LIMIT 1`,
-      [ref.sandboxId, ref.generation]
+    const known = decodeId(
+      await firstRow(
+        `SELECT j.id FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.kind='playground.welcome-email' AND j.state='Dead' AND j.id=ANY($3) ORDER BY j.id LIMIT 1`,
+        [ref.sandboxId, ref.generation, failed]
+      )
     )
 
-    assert.ok(known)
     await privatePage.goto(`${origin}/jobs/${known.id}?generation=${ref.generation}`)
     await privatePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
 
@@ -560,7 +672,7 @@ try {
     await privatePage.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
     await privatePage.getByLabel("I confirm possible duplicate effects").check()
     const editor = privatePage.getByLabel("Validated synthetic replacement JSON")
-    const payload = JSON.parse(await editor.inputValue())
+    const payload = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(await editor.inputValue())
     await editor.fill("{}")
     await expect(privatePage.getByRole("button", { name: "Submit repair", exact: true })).toBeDisabled()
     await editor.fill(JSON.stringify({ ...payload, behavior: "success" }))
@@ -581,17 +693,24 @@ try {
 
     await expect(privatePage.getByLabel("Job overview")).toContainText("Resolved")
 
-    const [resolved] = await query(
-      `SELECT j.state,p.problem FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".job_problems p ON p.root_job_id=j.id WHERE j.id=$1`,
-      [known.id]
-    )
+    const problemFor = async (id: JobId) =>
+      decodeProblem(
+        await firstRow(
+          `SELECT j.state,p.problem FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".job_problems p ON p.root_job_id=j.id WHERE j.id=$1`,
+          [id]
+        )
+      )
+
+    const resolved = await problemFor(known.id)
 
     assert.equal(resolved.state, "Dead")
     assert.equal(resolved.problem.state, "Resolved")
 
-    const [successor] = await query(`SELECT state FROM "${cfg.schema}".jobs WHERE id=$1`, [
-      resolved.problem.activeSuccessorJobId
-    ])
+    const successor = Schema.decodeUnknownSync(Schema.Struct({ state: JobState }))(
+      await firstRow(`SELECT state FROM "${cfg.schema}".jobs WHERE id=$1`, [
+        resolved.problem.activeSuccessorJobId
+      ])
+    )
 
     assert.equal(successor.state, "Completed")
 
@@ -601,21 +720,16 @@ try {
 
     report.stage = "actual unknown problem browser manual close"
 
-    await post("/api/scenarios", {
-      sandbox: ref,
-      requestId: crypto.randomUUID(),
-      scenario: "isolated",
-      count: 6
-    })
-
+    const isolated = await produce("isolated")
     await runtime.drainRecorded()
 
-    const [unknown] = await query(
-      `SELECT j.id FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.state='Isolated' ORDER BY j.id LIMIT 1`,
-      [ref.sandboxId, ref.generation]
+    const unknown = decodeId(
+      await firstRow(
+        `SELECT j.id FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.state='Isolated' AND j.id=ANY($3) ORDER BY j.id LIMIT 1`,
+        [ref.sandboxId, ref.generation, isolated]
+      )
     )
 
-    assert.ok(unknown)
     await privatePage.goto(`${origin}/jobs/${unknown.id}?generation=${ref.generation}`)
     await privatePage.getByRole("button", { name: "Close problem", exact: true }).click()
 
@@ -630,14 +744,11 @@ try {
     await privatePage.reload()
     await expect(privatePage.getByLabel("Job overview")).toContainText("Resolved")
 
-    const [manual] = await query(
-      `SELECT j.state,p.problem FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".job_problems p ON p.root_job_id=j.id WHERE j.id=$1`,
-      [unknown.id]
-    )
+    const manual = await problemFor(unknown.id)
 
     assert.equal(manual.state, "Isolated")
     assert.equal(manual.problem.outcomeKnowledge, "Unknown")
-    assert.equal(manual.problem.resolution.kind, "ManualClose")
+    assert.equal(manual.problem.resolution?.kind, "ManualClose")
 
     report.checks.push(
       "actual browser unknown manual close requires acknowledgement and preserves execution/knowledge"
@@ -645,7 +756,7 @@ try {
 
     report.stage = "actual scoped execution and problem counts/pagination"
 
-    const get = async (path) => {
+    const get = async (path: string): Promise<unknown> => {
       const response = await privateContext.request.get(origin + path)
       assert.equal(response.status(), 200)
 
@@ -660,14 +771,14 @@ try {
       query(
         `SELECT j.id,j.state,j.lifecycle_version FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 AND a.generation=$2 ORDER BY j.id`,
         [ref.sandboxId, ref.generation]
-      )
+      ).then(decodeExecutions)
 
     const observe = async () => {
       for (let attempt = 0; attempt < 5; attempt++) {
         const before = await executions()
-        const jobs = await get(`/api/jobs?${base}&limit=1`)
-        const problems = await get(`/api/jobs/problems?${base}&limit=1`)
-        const filtered = await get(`/api/jobs/problems?${base}&limit=1&resolution=Resolved`)
+        const jobs = decodeJobs(await get(`/api/jobs?${base}&limit=1`))
+        const problems = decodeProblems(await get(`/api/jobs/problems?${base}&limit=1`))
+        const filtered = decodeProblems(await get(`/api/jobs/problems?${base}&limit=1&resolution=Resolved`))
         const after = await executions()
 
         if (isDeepStrictEqual(before, after)) {
@@ -679,7 +790,7 @@ try {
     }
 
     const { jobs, problems, filtered, rows } = await observe()
-    const counts = new Map()
+    const counts = new Map<typeof JobState.Type, number>()
 
     for (const row of rows) {
       counts.set(row.state, (counts.get(row.state) ?? 0) + 1)
@@ -699,10 +810,11 @@ try {
 
     assert.ok(problems.nextCursor)
 
-    const next = await get(
-      `/api/jobs/problems?${base}&limit=1&cursor=${encodeURIComponent(problems.nextCursor)}`
+    const next = decodeProblems(
+      await get(`/api/jobs/problems?${base}&limit=1&cursor=${encodeURIComponent(problems.nextCursor)}`)
     )
 
+    assert(next.items[0] && problems.items[0] && filtered.items[0])
     assert.notEqual(next.items[0].problem.rootJobId, problems.items[0].problem.rootJobId)
     assert.equal(filtered.items[0].problem.state, "Resolved")
     assert.deepEqual(filtered.stats, jobs.stats)
@@ -726,7 +838,7 @@ try {
         "/api/demo/jobs/repair",
         "/api/demo/jobs/resolution"
       ]) {
-        const response = await publicLocal.mf.dispatchFetch(publicOrigin + path, {
+        const response: Response = await publicLocal.mf.dispatchFetch(publicOrigin + path, {
           method: path.startsWith("/api") ? "POST" : "GET",
           headers: {
             Origin: publicOrigin,
@@ -756,15 +868,12 @@ try {
 } catch (error) {
   report.failureClass = error instanceof Error ? error.name : "Unknown"
 
-  report.failureSummary =
-    error instanceof Error ? error.message.split("\n").slice(0, 5).join("\n") : undefined
-
   report.failureSite =
     error instanceof Error
       ? error.stack
           ?.split("\n")
-          .filter((line) => /RepairCombined\.mjs:\d+/.test(line))
-          .map((line) => line.match(/RepairCombined\.mjs:\d+:\d+/)?.[0])
+          .filter((line) => /RepairCombined\.ts:\d+/.test(line))
+          .map((line) => line.match(/RepairCombined\.ts:\d+:\d+/)?.[0])
       : undefined
 
   report.sqlFailure = safeFailure?.(error)

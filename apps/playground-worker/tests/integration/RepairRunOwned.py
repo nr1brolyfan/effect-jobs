@@ -16,9 +16,9 @@ import time
 import OwnedProcesses
 
 profiles = {
-    'repair': ('repair-continuation', 'UPVE-2151', 'combined-pg-workerd-browser', 'RepairCombined'),
-    'correction': ('synthetic-correction', 'UPVE-2200', 'synthetic-pg-workerd-browser', 'SyntheticCorrection'),
-    'unlock': ('demo-unlock', 'UPVE-2187', 'demo-unlock', 'DemoUnlock'),
+    'repair': ('repair-continuation', 'UPVE-2151', 'combined-pg-workerd-browser', 'RepairCombined.ts'),
+    'correction': ('synthetic-correction', 'UPVE-2200', 'synthetic-pg-workerd-browser', 'SyntheticCorrection.mjs'),
+    'unlock': ('demo-unlock', 'UPVE-2187', 'demo-unlock', 'DemoUnlock.mjs'),
 }
 parser = argparse.ArgumentParser()
 parser.add_argument('suite', choices=profiles, nargs='?', default='repair')
@@ -186,7 +186,7 @@ try:
         gate('historical-populated-pg', ['node', str(out / 'RepairHistorical.mjs')])
     elif suite == 'correction' or (suite == 'repair' and env.get('REPAIR_PHASE') != 'browser'):
         gate('app-pg', ['node', str(out / 'RepairPg.mjs')])
-    gate(label, ['node', 'apps/playground-worker/tests/integration/' + program + '.mjs'])
+    gate(label, ['node', 'apps/playground-worker/tests/integration/' + program])
     if all(row['exit'] == 0 for row in receipt['gates']):
         receipt['status'] = 'PASS'
 except Exception as error:
