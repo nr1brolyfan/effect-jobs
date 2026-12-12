@@ -21,7 +21,7 @@ import { createLocal } from "../../../../playground-worker/tests/integration/Loc
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
-const output = ".toolchain/task/real"
+const output = process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/task/real"
 mkdirSync(output, { recursive: true })
 const cfg = readQualificationConfiguration()
 

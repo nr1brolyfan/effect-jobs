@@ -88,7 +88,8 @@ bun run playground:test
 node apps/playground-worker/tests/integration/Build.ts
 node apps/website/tests/ui/repair/Applicability.browser.ts
 bun apps/website/tests/ui/repair/Browser.ts
-python3 apps/website/tests/ui/repair/ApplicabilityOwned.py
+python3 apps/playground-worker/tests/integration/BrowserRunOwned.py applicability
+python3 apps/playground-worker/tests/integration/BrowserRunOwned.test.py
 ```
 
 The owned runner provisions only a fresh pinned PostgreSQL 16.15 tmpfs container,

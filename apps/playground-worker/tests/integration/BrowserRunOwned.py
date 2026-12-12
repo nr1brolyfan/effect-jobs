@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import socket
 import subprocess
@@ -22,6 +23,7 @@ programs = {
     'native-host': (integration / 'NativeHostQualification.ts', 'react-qualification', 'UPVE-2010', 240),
     'operators': (integration / 'Operators.mjs', 'operators-qualification', 'UPVE-2093', 900),
     'website': (root / 'apps/website/tests/ui/RealPg.ts', 'website-qualification', 'UPVE-2534', 360),
+    'applicability': (root / 'apps/website/tests/ui/repair/Applicability.real.ts', 'task/real', 'UPVE-2382', 300),
 }
 
 
@@ -71,9 +73,17 @@ def operator_inputs(directory):
     }
 
 
-def wait_ready(cid, port):
+def docker_client():
+    try:
+        output('docker', 'version', '--format', '{{.Server.Version}}')
+        return 'docker'
+    except (OSError, subprocess.SubprocessError):
+        return 'docker.exe'
+
+
+def wait_ready(docker, cid, port):
     for _ in range(40):
-        ready = subprocess.run(['docker', 'exec', cid, 'pg_isready', '-h', '127.0.0.1',
+        ready = subprocess.run([docker, 'exec', cid, 'pg_isready', '-h', '127.0.0.1',
                                 '-U', 'react_probe', '-d', 'react_probe'], capture_output=True, timeout=5)
         if ready.returncode == 0:
             with socket.socket() as probe:
@@ -87,29 +97,36 @@ def wait_ready(cid, port):
 def cleanup(receipt, private, owner):
     errors = []
     cid = receipt.get('containerId')
+    docker = receipt['docker']
+    receipt['cleanup'] = {'exit': None, 'absentVerified': False}
     if cid:
         try:
-            labels = json.loads(output('docker', 'inspect', '--format', '{{json .Config.Labels}}', cid))
-            if labels.get('owner') != owner or labels.get('task') != receipt['owner']:
+            labels = json.loads(output(docker, 'inspect', '--format', '{{json .Config.Labels}}', cid))
+            if (labels.get('owner') != owner or labels.get('task') != receipt['owner']
+                    or labels.get('project') != '52ccc13e-4995-4a3f-be37-6f4cf6bebe3e'
+                    or labels.get('deadline') != receipt['deadline']):
                 raise RuntimeError('refusing foreign container removal')
-            removed = subprocess.run(['docker', 'rm', '--force', cid], capture_output=True, timeout=30)
-            receipt['cleanup'] = {'exit': removed.returncode}
+            removed = subprocess.run([docker, 'rm', '--force', cid], capture_output=True, timeout=30)
+            receipt['cleanup']['exit'] = removed.returncode
             if removed.returncode:
                 errors.append('container-removal-failed')
         except Exception as error:
+            receipt['cleanup']['removeFailed'] = True
             errors.append('container-removal-' + type(error).__name__)
         try:
-            check = subprocess.run(['docker', 'inspect', '--format', '{{.Id}}', cid],
+            check = subprocess.run([docker, 'inspect', '--format', '{{.Id}}', cid],
                                    capture_output=True, text=True, timeout=10)
             absent = check.returncode != 0 and 'no such object' in check.stderr.lower()
-            receipt.setdefault('cleanup', {})['absentVerified'] = absent
+            receipt['cleanup']['absentVerified'] = absent
             if not absent:
                 errors.append('container-absence-unverified')
         except Exception as error:
+            receipt['cleanup']['inspectFailed'] = True
             errors.append('container-inspect-' + type(error).__name__)
     try:
-        private.unlink(missing_ok=True)
-        receipt['privateConfigRemoved'] = not private.exists()
+        if private is not None:
+            private.unlink(missing_ok=True)
+        receipt['privateConfigRemoved'] = private is None or not private.exists()
         if not receipt['privateConfigRemoved']:
             errors.append('private-config-remains')
     except Exception as error:
@@ -125,12 +142,14 @@ def qualify(suite, combined_private):
     directory = root / os.environ.get('PLAYGROUND_EVIDENCE_DIRECTORY', '.toolchain/' + default)
     directory.mkdir(parents=True, exist_ok=True)
     owner = secrets.token_hex(16)
-    private = directory / ('private-' + secrets.token_hex(8) + '.json')
+    private = None
+    docker = docker_client()
+    build = suite in ('website', 'refresh', 'applicability')
     deadline = now() + datetime.timedelta(seconds=timeout + (360 if suite == 'operators' else 120))
     receipt = {'owner': task, 'startedAt': now().isoformat(), 'deadline': deadline.isoformat(),
-               'image': image, 'storage': 'tmpfs', 'status': 'FAIL'}
+               'image': image, 'storage': 'tmpfs', 'docker': docker, 'status': 'FAIL'}
     try:
-        if suite in ('website', 'refresh'):
+        if build:
             prior = set(directory.glob('native-host-*'))
             artifacts = browser_build(directory, suite == 'refresh')
             write(directory / 'artifact-hashes.json', artifacts)
@@ -138,32 +157,41 @@ def qualify(suite, combined_private):
             receipt.update(operator_inputs(directory))
 
         password = secrets.token_hex(32)
-        cid = output('docker', 'create', '--label', 'task=' + task, '--label', 'owner=' + owner,
+        postgres = dict(os.environ, POSTGRES_USER='react_probe', POSTGRES_DB='react_probe',
+                        POSTGRES_PASSWORD=password)
+        if docker == 'docker.exe':
+            postgres['WSLENV'] = ':'.join(filter(None, [postgres.get('WSLENV'), 'POSTGRES_USER',
+                                                        'POSTGRES_DB', 'POSTGRES_PASSWORD']))
+        cid = output(docker, 'create', '--label', 'task=' + task, '--label', 'owner=' + owner,
                      '--label', 'project=52ccc13e-4995-4a3f-be37-6f4cf6bebe3e',
                      '--label', 'deadline=' + receipt['deadline'], '--publish', '127.0.0.1::5432',
                      '--tmpfs', '/var/lib/postgresql/data:rw', '-e', 'POSTGRES_USER', '-e', 'POSTGRES_DB',
-                     '-e', 'POSTGRES_PASSWORD', image, timeout=30,
-                     env=dict(os.environ, POSTGRES_USER='react_probe', POSTGRES_DB='react_probe',
-                              POSTGRES_PASSWORD=password))
+                     '-e', 'POSTGRES_PASSWORD', image, timeout=30, env=postgres)
+        if not re.fullmatch('[a-f0-9]{64}', cid):
+            raise RuntimeError('expected full container ID')
         receipt['containerId'] = cid
-        output('docker', 'start', cid, timeout=30)
-        ports = json.loads(output('docker', 'inspect', '--format', '{{json .NetworkSettings.Ports}}', cid))
+        output(docker, 'start', cid, timeout=30)
+        ports = json.loads(output(docker, 'inspect', '--format', '{{json .NetworkSettings.Ports}}', cid))
         receipt['ports'] = ports
         binding, = ports['5432/tcp']
-        if binding['HostIp'] != '127.0.0.1':
+        if set(ports) != {'5432/tcp'} or binding['HostIp'] != '127.0.0.1':
             raise RuntimeError('expected a loopback-only PG binding')
         port = int(binding['HostPort'])
-        wait_ready(cid, port)
+        wait_ready(docker, cid, port)
         receipt['hostTcpReady'] = True
         cfg = {'user': 'react_probe', 'database': 'react_probe', 'password': password, 'port': port,
                'schema': 'operators_probe' if suite == 'operators' else 'react_probe',
                **{key: secrets.token_hex(32) for key in ['encryptionKey', 'fingerprintKey', 'cursorKey']}}
-        with os.fdopen(os.open(private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as stream:
+        candidate = directory / ('private-' + secrets.token_hex(8) + '.json')
+        with os.fdopen(os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as stream:
+            private = candidate
             json.dump(cfg, stream)
         receipt.update(privateConfigSha256=digest(private), scriptSha256=digest(entry),
                        runnerSha256=digest(Path(__file__)))
 
         env = dict(os.environ, PLAYGROUND_PRIVATE_CONFIG=str(private), PLAYGROUND_EVIDENCE_DIRECTORY=str(directory))
+        if build:
+            env['PLAYGROUND_MIGRATIONS_MODULE'] = str(directory / 'Migrations.mjs')
         if suite == 'operators':
             env['OPERATORS_PG_CONFIG_FILE'] = str(private)
             for runtime in ['node', 'bun']:
@@ -176,10 +204,10 @@ def qualify(suite, combined_private):
         args = ['node', entry]
         if combined_private:
             args.append('--combined-private')
-        with (directory / 'runtime.log').open('w') as log:
+        with (directory / ('run.log' if suite == 'applicability' else 'runtime.log')).open('w') as log:
             receipt['exit'] = OwnedProcesses.run(args, cwd=root, env=env, stdout=log, stderr=log,
                                                  timeout=timeout, receipt=receipt['processCleanup'])
-        if suite in ('website', 'refresh'):
+        if build:
             hosts = sorted(set(directory.glob('native-host-*')) - prior)
             if not hosts:
                 raise RuntimeError('expected actual executed native host provenance')
@@ -190,11 +218,12 @@ def qualify(suite, combined_private):
         if receipt['exit'] == 0 and receipt['processCleanup']['absentVerified']:
             receipt['status'] = 'PASS'
     except Exception as error:
+        receipt['executionFailed'] = True
         receipt['failureClass'] = type(error).__name__
     finally:
         cleanup(receipt, private, owner)
         receipt['finishedAt'] = now().isoformat()
-        write(directory / 'resource-receipt.json', receipt)
+        write(directory / ('owned-resource.json' if suite == 'applicability' else 'resource-receipt.json'), receipt)
         print(json.dumps(receipt, indent=2))
     return receipt['status'] == 'PASS'
 
