@@ -4,10 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { test } from "node:test"
 import manifest from "../../package.json" with { type: "json" }
-
-const { releaseImports } = (await import(
-  new URL("../../scripts/release-imports.ts", import.meta.url).href
-)) as typeof import("../../scripts/release-imports.js")
+import { releaseImports } from "../../scripts/release-imports.ts"
 
 const root = resolve(import.meta.dirname, "../..")
 
@@ -114,7 +111,7 @@ void test("release guard still rejects actual disallowed imports", () => {
         { timeout: 60000 }
       )
 
-      const result = spawnSync("node", ["scripts/check-release.mjs"], {
+      const result = spawnSync("node", ["scripts/check-release.ts"], {
         cwd: root,
         env: { ...process.env, EFFECT_JOBS_ARCHIVE: archive },
         encoding: "utf8",

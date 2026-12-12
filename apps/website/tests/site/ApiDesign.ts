@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { resolve, join } from "node:path"
-import { publicModules } from "../../../../scripts/SourceExports.mjs"
+import { publicModules } from "../../../../scripts/SourceExports.ts"
 
 const root = resolve(import.meta.dirname, "../../../..")
 const sourceRoot = resolve(process.env.API_DESIGN_SOURCE_ROOT ?? root)

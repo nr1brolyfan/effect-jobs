@@ -6,7 +6,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { resolve, join } from "node:path"
 import { API, SymbolFlags } from "typescript/unstable/sync"
-import { publicModules } from "../../../../scripts/SourceExports.mjs"
+import { publicModules } from "../../../../scripts/SourceExports.ts"
 
 const { openDeclarations } = (await import(
   new URL("./Declarations.ts", import.meta.url).href

@@ -14,11 +14,11 @@ import {
 import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { publicModules } from "../../../scripts/SourceExports.mjs"
+import { publicModules } from "../../../scripts/SourceExports.ts"
 // Extract every visible fence; exact bytes are never silently skipped.
-import { checkInstalledGraph, drizzleSource } from "../../qualification/DrizzleSnapshot.mjs"
+import { checkInstalledGraph, drizzleSource } from "../../qualification/DrizzleSnapshot.ts"
 import { names as regressionNames, wrap } from "./Prelude.mjs"
-import { fences, modules as visibleModules, names as visibleNames } from "./Visible.mjs"
+import { fences, modules as visibleModules, names as visibleNames } from "./Visible.ts"
 const root = fileURLToPath(new URL("../../../", import.meta.url))
 assert.equal(process.version, "v24.15.0")
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))

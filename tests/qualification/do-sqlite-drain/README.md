@@ -125,7 +125,7 @@ archive to the consumer probe:
 
 ```sh
 bun run build
-EFFECT_JOBS_ARTIFACT_DIRECTORY="$artifact_dir" node scripts/pack-release.mjs
+EFFECT_JOBS_ARTIFACT_DIRECTORY="$artifact_dir" node scripts/pack-release.ts
 node tests/qualification/do-sqlite-drain/PackedFlow.mjs "$artifact_dir"/effect-jobs-*.tgz
 ```
 

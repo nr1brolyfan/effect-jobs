@@ -30,7 +30,7 @@ caller paths. A matching package version alone does not prove matching bytes or
 one Schema runtime; retained registry copies are not qualification of this candidate.
 
 Use one `EFFECT_JOBS_ARCHIVE` for installed checks and verify source/archive byte
-parity. `node scripts/check-release.mjs --metadata-only` checks inventory and
+parity. `node scripts/check-release.ts --metadata-only` checks inventory and
 metadata without publication. The owner alone may later publish that same
 qualified archive with `--tag alpha`; this task does not authorize it.
 
@@ -110,7 +110,7 @@ bun run qualify:postgresql:installed
 bun run qualify:drizzle:native
 bun run qualify:drizzle:indexes
 ALCHEMY_TEST_DEV=true sh examples/cloudflare-do-sqlite/Run.sh "$EFFECT_JOBS_ARCHIVE"
-node scripts/check-release.mjs --metadata-only
+node scripts/check-release.ts --metadata-only
 ```
 
 Use the actual `.github/workflows/ci.yml` command inventory as well as the list

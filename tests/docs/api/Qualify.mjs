@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import * as ts from "typescript/unstable/ast"
-import { publicModules } from "../../../scripts/SourceExports.mjs"
+import { publicModules } from "../../../scripts/SourceExports.ts"
 /**
  * Run: node tests/docs/api/Qualify.mjs (Node 24.15.0, Bun 1.4.2, frozen root install).
  * Extracts the actual JSDoc snippets; checks strict source/current packed types
@@ -15,7 +15,7 @@ import { publicModules } from "../../../scripts/SourceExports.mjs"
  * qualification needs no historical Git objects; an explicitly requested base
  * must exist and have identical non-comment source tokens.
  */
-import { checkPeer } from "../../qualification/DrizzleSnapshot.mjs"
+import { checkPeer } from "../../qualification/DrizzleSnapshot.ts"
 
 const root = resolve(import.meta.dirname, "../../..")
 const args = process.argv.slice(2)

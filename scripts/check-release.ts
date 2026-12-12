@@ -3,13 +3,18 @@ import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { posix, resolve } from "node:path"
-import { checkDevelopmentPin } from "../tests/qualification/DrizzleSnapshot.mjs"
+import manifest from "../package.json" with { type: "json" }
+import { checkDevelopmentPin } from "../tests/qualification/DrizzleSnapshot.ts"
 import { releaseImports } from "./release-imports.ts"
 
 assert(process.env.EFFECT_JOBS_ARCHIVE, "EFFECT_JOBS_ARCHIVE is required")
 const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE)
-const run = (command, args) => execFileSync(command, args, { timeout: 60000, encoding: "utf8" })
+
+const run = (command: string, args: string[]) =>
+  execFileSync(command, args, { timeout: 60000, encoding: "utf8" })
+
 const entries = run("tar", ["-tzf", archive]).trim().split("\n")
+
 assert(
   entries.every((entry) =>
     /^package\/(dist\/|specs\/|docs\/observability(?:-checklist)?\.md$|package.json$|README.md$|CHANGELOG.md$|LICENSE$)/.test(
@@ -17,21 +22,24 @@ assert(
     )
   )
 )
-const manifest = JSON.parse(run("tar", ["-xOf", archive, "package/package.json"]))
+
 assert.deepEqual(
+  JSON.parse(run("tar", ["-xOf", archive, "package/package.json"])),
   manifest,
-  JSON.parse(readFileSync(resolve(import.meta.dirname, "../package.json"), "utf8")),
   "Archive manifest must match final repository metadata"
 )
+
 checkDevelopmentPin(manifest)
 assert.equal(manifest.name, "effect-jobs")
 assert.equal(manifest.private, false)
 assert.match(manifest.version, /^\d+\.\d+\.\d+-alpha\.\d+(?:-effect\.4\.\d+\.\d+\.local\.\d+)?$/)
+
 assert.deepEqual(manifest.publishConfig, {
   access: "public",
   registry: "https://registry.npmjs.org",
   tag: "alpha"
 })
+
 assert(
   Object.keys(manifest.scripts).every(
     (key) =>
@@ -50,23 +58,41 @@ assert(
   ),
   "Consumer/publish lifecycle scripts must be absent"
 )
-assert(!manifest.dependencies?.["effect-auth-core"])
+
+assert(
+  !(
+    "dependencies" in manifest &&
+    manifest.dependencies &&
+    Object.hasOwn(manifest.dependencies, "effect-auth-core")
+  )
+)
+
 for (const target of Object.values(manifest.exports)) {
-  for (const path of Object.values(target)) assert(entries.includes(`package/${path.slice(2)}`))
+  for (const path of Object.values(target)) {
+    assert(entries.includes(`package/${path.slice(2)}`))
+  }
 }
-const graph = { javascriptFiles: 0, declarationFiles: 0, externalImports: new Set() }
+
+const graph = { javascriptFiles: 0, declarationFiles: 0, externalImports: new Set<string>() }
+
 const sources = entries
   .filter((entry) => /\.(js|d\.ts)$/.test(entry))
   .map((entry) => ({ filename: entry, source: run("tar", ["-xOf", archive, entry]) }))
+
 const importsByFile = new Map(releaseImports(sources).map((entry) => [entry.filename, entry.imports]))
+
 for (const { filename: entry, source } of sources) {
   if (entry.endsWith(".js")) {
     graph.javascriptFiles++
   } else {
     graph.declarationFiles++
   }
+
   assert(!/effect-auth/.test(source), `Private auth dependency in ${entry}`)
-  for (const specifier of importsByFile.get(entry)) {
+  const imports = importsByFile.get(entry)
+  assert(imports, `Missing import graph for ${entry}`)
+
+  for (const specifier of imports) {
     if (specifier.startsWith(".")) {
       const target = posix.normalize(posix.join(posix.dirname(entry), specifier))
       assert(target.startsWith("package/dist/"), `Escaping relative import in ${entry}`)
@@ -77,30 +103,40 @@ for (const { filename: entry, source } of sources) {
         /^(effect(?:\/|$)|node:|drizzle-orm(?:\/|$))/.test(specifier),
         `Unexpected dependency ${specifier}`
       )
+
       graph.externalImports.add(specifier)
     }
   }
+
   if (entry.endsWith(".js")) {
     assert(!/process\.env/.test(source), `Environment access in ${entry}`)
   }
 }
+
 // Payload files match final bytes. npm may normalize package.json whitespace;
 // manifest semantic equality is checked above. Check graph errors first so
 // adversarial import controls exercise that boundary independently.
 for (const entry of entries) {
-  if (entry.endsWith("/") || entry === "package/package.json") continue
+  if (entry.endsWith("/") || entry === "package/package.json") {
+    continue
+  }
+
   const packed = execFileSync("tar", ["-xOf", archive, entry], { timeout: 60000 })
+
   assert.deepEqual(
     packed,
     readFileSync(resolve(import.meta.dirname, "..", entry.slice("package/".length))),
     `Packed byte mismatch: ${entry}`
   )
 }
+
 const metadataOnly = process.argv.includes("--metadata-only")
+
 assert(
   !manifest.version.includes(".local.") || metadataOnly,
   "Local candidates require --metadata-only; publication is outside qualification"
 )
+
 const dryRun = metadataOnly
   ? "NotTested: npm publish (including dry-run) deliberately not invoked"
   : JSON.parse(
@@ -118,6 +154,7 @@ const dryRun = metadataOnly
         "--json"
       ])
     )
+
 console.log(
   JSON.stringify(
     {

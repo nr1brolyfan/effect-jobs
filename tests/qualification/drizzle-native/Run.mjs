@@ -23,7 +23,7 @@ import {
   drizzleVersion,
   checkInstalledGraph,
   effectVersion
-} from "../DrizzleSnapshot.mjs"
+} from "../DrizzleSnapshot.ts"
 
 const root = fileURLToPath(new URL("../../../", import.meta.url))
 assert.equal(process.version, "v24.15.0")

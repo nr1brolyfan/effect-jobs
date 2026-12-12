@@ -53,7 +53,7 @@ try {
   }
 
   process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY = mkdtempSync(join(evidence, "artifact-"))
-  const archive = run("pack", "node", ["scripts/pack-release.mjs"]).trim()
+  const archive = run("pack", "node", ["scripts/pack-release.ts"]).trim()
   delete process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY
   const inventory = run("inventory", "tar", ["-tzf", archive]).trim().split("\n")
 

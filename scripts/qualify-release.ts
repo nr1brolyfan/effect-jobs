@@ -2,25 +2,29 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { fences, jobDefinition } from "../tests/docs/readme/Visible.mjs"
+import manifest from "../package.json" with { type: "json" }
+import * as Visible from "../tests/docs/readme/Visible.ts"
+import { installedConsumer } from "./InstalledConsumer.ts"
 
 const root = resolve(import.meta.dirname, "..")
 assert(process.env.EFFECT_JOBS_ARCHIVE, "immutable archive required")
 const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE)
-mkdirSync(join(root, ".toolchain"), { recursive: true })
-const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-UPVE864-public-"))
-const run = (name, command, args) => {
+using fixture = installedConsumer("public")
+const consumer = fixture.directory
+
+const run = (name: string, command: string, args: string[]) => {
   const output = execFileSync(command, args, {
     cwd: consumer,
     timeout: 60000,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"]
   })
+
   writeFileSync(join(consumer, `${name}.log`), output)
 }
+
 writeFileSync(
   join(consumer, "package.json"),
   JSON.stringify({
@@ -34,14 +38,20 @@ writeFileSync(
     }
   })
 )
+
 run("install", "npm", ["install", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"])
 run("frozen-install", "npm", ["ci", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"])
 run("tree", "npm", ["ls", "--all"])
-const manifest = JSON.parse(readFileSync(join(consumer, "node_modules/effect-jobs/package.json"), "utf8"))
-assert.deepEqual(manifest, JSON.parse(readFileSync(join(root, "package.json"), "utf8")))
+
+assert.deepEqual(
+  JSON.parse(readFileSync(join(consumer, "node_modules/effect-jobs/package.json"), "utf8")),
+  manifest
+)
+
 const imports = Object.keys(manifest.exports)
   .filter((key) => key !== "./PostgreSqlDrizzleSchema")
   .map((key) => (key === "." ? "effect-jobs" : `effect-jobs/${key.slice(2)}`))
+
 writeFileSync(
   join(consumer, "inert.mjs"),
   `
@@ -71,27 +81,34 @@ assert.equal(started, 0)
 console.log("all non-Drizzle public imports without optional peers: zero import timers; private deep imports rejected; PASS")
 `
 )
+
 const smoke = readFileSync(join(root, "tests/core/codec/portable-smoke.mjs"), "utf8").replace(
   /"\.\.\/\.\.\/\.\.\/dist\/([^"/]+)\.js"/g,
   '"effect-jobs/$1"'
 )
+
 writeFileSync(join(consumer, "codec.mjs"), smoke)
+
 writeFileSync(
   join(consumer, "testing.mjs"),
   readFileSync(join(root, "tests/qualification/release/Testing.mjs"))
 )
+
 writeFileSync(
   join(consumer, "worker.mjs"),
   readFileSync(join(root, "tests/qualification/release/Worker.mjs"))
 )
+
 const readme = readFileSync(join(root, "README.md"), "utf8")
-const definition = fences(readme).find(([, language]) => language === "ts")
+const definition = Visible.fences(readme).find((block) => block[1] === "ts")?.[2]
 assert(definition, "README job definition required")
-writeFileSync(join(consumer, "definition.mts"), jobDefinition(definition[2]))
+writeFileSync(join(consumer, "definition.mts"), Visible.jobDefinition(definition))
+
 writeFileSync(
   join(consumer, "core-exports.mts"),
   imports.map((specifier) => `import ${JSON.stringify(specifier)}`).join("\n") + "\n"
 )
+
 writeFileSync(
   join(consumer, "tsconfig.json"),
   JSON.stringify({
@@ -108,13 +125,16 @@ writeFileSync(
     include: ["*.mts"]
   })
 )
+
 run("docs-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"])
+
 for (const runtime of ["node", "bun"]) {
   run(`${runtime}-inert`, runtime, ["inert.mjs"])
   run(`${runtime}-codec`, runtime, ["codec.mjs"])
   run(`${runtime}-testing`, runtime, ["testing.mjs"])
   run(`${runtime}-worker`, runtime, ["worker.mjs"])
 }
+
 writeFileSync(
   join(consumer, "receipt.json"),
   JSON.stringify(
@@ -133,4 +153,5 @@ writeFileSync(
     2
   ) + "\n"
 )
-console.log(`Public release consumer PASS: ${consumer}`)
+
+console.log(`Public release consumer PASS: ${fixture.evidence}`)

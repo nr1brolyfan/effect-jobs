@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { publicModules } from "../../scripts/SourceExports.mjs"
+import { publicModules } from "../../scripts/SourceExports.ts"
 
 const manifest = (target: unknown, subpath = "./PostgreSqlJobs") => ({
   exports: { [subpath]: target }
@@ -50,5 +50,6 @@ describe("public export source mapping", () => {
     expect(() => publicModules(manifest({ ...target, types: "./dist/Job.d.ts" }))).toThrow()
     expect(() => publicModules(manifest({ ...target, default: target.import }))).toThrow()
     expect(() => publicModules({ exports: null })).toThrow()
+    expect(() => publicModules({ exports: [] })).toThrow()
   })
 })

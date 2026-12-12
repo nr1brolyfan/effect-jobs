@@ -14,8 +14,8 @@ import {
 import { join, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import pg from "pg"
-import { publicModules } from "../../../../scripts/SourceExports.mjs"
-import { drizzleSource } from "../../../../tests/qualification/DrizzleSnapshot.mjs"
+import { publicModules } from "../../../../scripts/SourceExports.ts"
+import { drizzleSource } from "../../../../tests/qualification/DrizzleSnapshot.ts"
 // Finite source+current-packed qualification. No private env files or provider keys.
 
 const root = resolve(import.meta.dirname, "../../../..")

@@ -1,41 +1,49 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, symlinkSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { mkdirSync, copyFileSync, readFileSync, writeFileSync, symlinkSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { checkInstalledGraph, drizzleSource } from "../tests/qualification/DrizzleSnapshot.mjs"
-import { publicModules } from "./SourceExports.mjs"
+import * as Schema from "effect/Schema"
+import manifest from "../package.json" with { type: "json" }
+import * as Drizzle from "../tests/qualification/DrizzleSnapshot.ts"
+import { installedConsumer } from "./InstalledConsumer.ts"
+import { publicModules } from "./SourceExports.ts"
 
-// Foreground, finite qualification. Keep the isolated consumer/logs for receipts.
+// Foreground, finite qualification. Retain the receipts independently of the install.
 const root = fileURLToPath(new URL("../", import.meta.url))
 const resources = process.env.D6_RESOURCE_DIRECTORY
 assert(resources, "D6_RESOURCE_DIRECTORY is required; skipped PG is not qualification")
-const ownership = JSON.parse(readFileSync(join(resources, "ownership.json"), "utf8"))
+const decodeOwnership = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ deadline: Schema.String })))
+const ownership = decodeOwnership(readFileSync(join(resources, "ownership.json"), "utf8"))
 assert(Date.now() < Date.parse(ownership.deadline) - 60000, "PG deadline reached")
-mkdirSync(join(root, ".toolchain"), { recursive: true })
-const directory = mkdtempSync(join(tmpdir(), "effect-jobs-UPVE864-installed-pg-"))
-const run = (command, args, cwd = directory, extra = {}) => {
+using fixture = installedConsumer("postgresql")
+const directory = fixture.directory
+
+const run = (command: string, args: string[], extra: NodeJS.ProcessEnv = {}) => {
   const output = execFileSync(command, args, {
-    cwd,
+    cwd: directory,
     env: { ...process.env, ...extra },
     timeout: 60000,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"]
   })
+
   process.stdout.write(output)
+
   return output
 }
-const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+
 const sourceToPublic = new Map(
   publicModules(manifest).map((module) => [
     module.source.replace(/\.ts$/, ".js"),
     module.subpath === "." ? "effect-jobs" : `effect-jobs/${module.name}`
   ])
 )
+
 const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE ?? "")
 assert(process.env.EFFECT_JOBS_ARCHIVE, "EFFECT_JOBS_ARCHIVE must name the immutable qualified tarball")
 const entries = run("tar", ["-tzf", archive]).trim().split("\n")
+
 assert(
   entries.every((entry) =>
     /^package\/(dist\/|specs\/|docs\/observability(?:-checklist)?\.md$|package.json$|README.md$|CHANGELOG.md$|LICENSE$)/.test(
@@ -43,11 +51,13 @@ assert(
     )
   )
 )
+
 for (const target of Object.values(manifest.exports)) {
   for (const path of Object.values(target)) {
     assert(entries.includes(`package/${path.slice(2)}`))
   }
 }
+
 writeFileSync(
   join(directory, "package.json"),
   JSON.stringify({
@@ -56,8 +66,10 @@ writeFileSync(
     dependencies: { "effect-jobs": `file:${archive}`, effect: "4.1.3" }
   })
 )
+
 const installOptions = ["--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"]
 run("npm", ["install", ...installOptions])
+
 // No optional peers installed: core and non-Drizzle jobs imports must stay inert.
 writeFileSync(
   join(directory, "imports.mjs"),
@@ -72,14 +84,16 @@ for (const subpath of ${JSON.stringify(Object.keys(manifest.exports).filter((key
 console.log("all core/non-Drizzle public imports PASS without SQL peers")
 `
 )
+
 run("node", ["imports.mjs"])
 run("bun", ["imports.mjs"])
+
 run("npm", [
   "install",
   ...installOptions,
   "--save-exact",
   "pg@8.23.0",
-  drizzleSource,
+  Drizzle.drizzleSource,
   "vitest@4.1.11",
   "typescript@7.0.2",
   "@types/node@26.4.1",
@@ -87,7 +101,7 @@ run("npm", [
 ])
 
 run("npm", ["ci", ...installOptions])
-checkInstalledGraph(directory)
+Drizzle.checkInstalledGraph(directory)
 
 // Reuse the author's unchanged real-PG oracle against packed production bytes.
 // Only production imports change; runtime tests use public package exports.
@@ -97,6 +111,7 @@ const suites = [
   "tests/postgresql/Repeat.test.ts",
   "tests/core/codec/PayloadCodec.test.ts"
 ]
+
 for (const pathName of [
   "tests/qualification/Resource.mjs",
   "tests/qualification/Resource.d.mts",
@@ -109,31 +124,39 @@ for (const pathName of [
 ]) {
   const destination = join(directory, pathName)
   mkdirSync(resolve(destination, ".."), { recursive: true })
+
   const source = readFileSync(join(root, pathName), "utf8").replace(
     /"((?:\.\.\/){2,3}src\/[^"\n]+\.js)"/g,
-    (_match, specifier) => {
+    (_match, specifier: string) => {
       const path = resolve(root, pathName, "..", specifier)
       const publicImport = sourceToPublic.get(path.slice(root.length))
       assert(publicImport, `Not a public source import: ${specifier}`)
+
       return JSON.stringify(publicImport)
     }
   )
+
   writeFileSync(destination, source)
 }
+
 const upgradeFixture = "tests/postgresql/fixtures/BeforeAttemptHistory.sql"
 mkdirSync(join(directory, "tests/postgresql/fixtures"), { recursive: true })
 copyFileSync(join(root, upgradeFixture), join(directory, upgradeFixture))
 mkdirSync(join(directory, "specs"), { recursive: true })
+
 copyFileSync(
   join(directory, "node_modules/effect-jobs/specs/postgresql-jobs.md"),
   join(directory, "specs/postgresql-jobs.md")
 )
+
 symlinkSync(join(directory, "node_modules"), join(directory, "tests/postgresql/node_modules"), "dir")
+
 writeFileSync(
   join(directory, "vitest.config.ts"),
   `import { defineConfig } from "vitest/config"
 export default defineConfig({ test: { include: ${JSON.stringify(suites)} } })\n`
 )
+
 writeFileSync(
   join(directory, "types.ts"),
   `
@@ -148,6 +171,7 @@ const layer = Jobs.layerNoDeps({ ...mapping, operationResponseBudget: Duration.m
 void program; void layer
 `
 )
+
 writeFileSync(
   join(directory, "tsconfig.json"),
   JSON.stringify({
@@ -164,7 +188,9 @@ writeFileSync(
     include: ["types.ts"]
   })
 )
+
 run("node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"])
+
 writeFileSync(
   join(directory, "drizzle-types.ts"),
   `
@@ -174,6 +200,7 @@ const config = getTableConfig(Drizzle.makeJobTables({ schema: "installed" }).job
 void config
 `
 )
+
 writeFileSync(
   join(directory, "tsconfig.drizzle.json"),
   JSON.stringify({
@@ -181,7 +208,9 @@ writeFileSync(
     include: ["drizzle-types.ts"]
   })
 )
+
 run("node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.drizzle.json"])
+
 writeFileSync(
   join(directory, "drizzle-import.mjs"),
   `
@@ -207,22 +236,26 @@ assert.deepEqual(history.primaryKeys[0].columns.map((column) => column.name), ["
 console.log("installed Drizzle mapping/constraints PASS")
 `
 )
+
 run("node", ["drizzle-import.mjs"])
 run("bun", ["drizzle-import.mjs"])
+
+const decodeReceipt = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({ runtime: Schema.String, ddl: Schema.Literal(0), savepoints: Schema.Literal(0) })
+  )
+)
+
 for (const runtime of ["node", "bun"]) {
   const evidence = join(directory, `${runtime}-pg-evidence.json`)
-  run(
-    runtime,
-    [...(runtime === "bun" ? ["--bun"] : []), "node_modules/vitest/vitest.mjs", "run"],
-    directory,
-    {
-      PG_EXPECT_RUNTIME: runtime,
-      PG_EVIDENCE_FILE: evidence
-    }
-  )
-  const receipt = JSON.parse(readFileSync(evidence, "utf8"))
+
+  run(runtime, [...(runtime === "bun" ? ["--bun"] : []), "node_modules/vitest/vitest.mjs", "run"], {
+    PG_EXPECT_RUNTIME: runtime,
+    PG_EVIDENCE_FILE: evidence
+  })
+
+  const receipt = decodeReceipt(readFileSync(evidence, "utf8"))
   assert.equal(receipt.runtime, runtime)
-  assert.equal(receipt.ddl, 0)
-  assert.equal(receipt.savepoints, 0)
 }
-console.log(`Installed PostgreSQL qualification PASS; consumer/receipts: ${directory}`)
+
+console.log(`Installed PostgreSQL qualification PASS; receipts: ${fixture.evidence}`)

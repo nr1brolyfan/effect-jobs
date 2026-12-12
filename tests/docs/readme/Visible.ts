@@ -16,18 +16,18 @@ export const names = [
   "sqlite-transaction",
   "sqlite-drain",
   "multiple-slots"
-]
+] as const
 
-export const fences = (markdown) => {
+export const fences = (markdown: string) => {
   const blocks = [...markdown.matchAll(/^```(\w+)\n([\s\S]*?)^```$/gm)]
   assert.equal(blocks.length * 2, [...markdown.matchAll(/^```/gm)].length)
-  assert(blocks.every(([, language]) => ["ts", "sh"].includes(language)))
+  assert(blocks.every((block) => block[1] === "ts" || block[1] === "sh"))
 
   return blocks
 }
 
-const gen = (body) => `Effect.gen(function* () {\n${body}\n})`
-export const jobDefinition = (code) => `
+const gen = (body: string) => `Effect.gen(function* () {\n${body}\n})`
+export const jobDefinition = (code: string) => `
 import { Schema } from "effect"
 import * as Job from "effect-jobs/Job"
 ${code}
@@ -36,7 +36,9 @@ export { SendOrderConfirmation }
 
 // Fence bytes are preserved. Parameters stand for the enclosing application's
 // services and values. The linked examples separately exercise the real I/O.
-export const modules = (snippets) => {
+type Snippets<T extends readonly string[]> = { readonly [K in keyof T]: string }
+
+export const modules = (snippets: Snippets<typeof names>) => {
   assert.equal(snippets.length, names.length, "Update the visible TypeScript fence inventory")
 
   const [

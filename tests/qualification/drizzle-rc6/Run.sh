@@ -15,9 +15,9 @@ if [[ -n "${EFFECT_JOBS_ARCHIVE:-}" ]]; then
   archive=$(realpath "$EFFECT_JOBS_ARCHIVE")
 else
   (cd "$root" && bun run build)
-  archive=$(EFFECT_JOBS_ARTIFACT_DIRECTORY="$scratch/artifact" node "$root/scripts/pack-release.mjs")
+  archive=$(EFFECT_JOBS_ARTIFACT_DIRECTORY="$scratch/artifact" node "$root/scripts/pack-release.ts")
 fi
-EFFECT_JOBS_ARCHIVE="$archive" node "$root/scripts/check-release.mjs" --metadata-only
+EFFECT_JOBS_ARCHIVE="$archive" node "$root/scripts/check-release.ts" --metadata-only
 mkdir "$scratch/consumer" "$scratch/core"
 cd "$scratch/consumer"
 cp "$here"/*.mjs "$here"/package*.json .
@@ -42,7 +42,7 @@ node --input-type=module - "$root" <<'JS'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-const { checkInstalledGraph } = await import(pathToFileURL(process.argv[2] + '/tests/qualification/DrizzleSnapshot.mjs'))
+const { checkInstalledGraph } = await import(pathToFileURL(process.argv[2] + '/tests/qualification/DrizzleSnapshot.ts'))
 console.log(JSON.stringify(checkInstalledGraph(process.cwd())))
 for (const [dir, hasDriver] of [['../core', false], ['.', true]]) {
   const installed = Object.keys(JSON.parse(readFileSync(`${dir}/package-lock.json`)).packages)

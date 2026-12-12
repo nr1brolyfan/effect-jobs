@@ -10,7 +10,7 @@ import {
   drizzleVersion,
   checkInstalledGraph,
   effectVersion
-} from "../DrizzleSnapshot.mjs"
+} from "../DrizzleSnapshot.ts"
 
 const root = resolve(import.meta.dirname, "../../..")
 checkDevelopmentPin(JSON.parse(readFileSync(join(root, "package.json"), "utf8")))

@@ -49,7 +49,7 @@ try:
     ]
     if os.environ.get('EFFECT_JOBS_ARCHIVE'):
         gates += [
-            ('installed', ['node', 'scripts/qualify-postgresql.mjs'], {}),
+            ('installed', ['node', 'scripts/qualify-postgresql.ts'], {}),
             ('native', ['node', 'tests/qualification/drizzle-native/Run.mjs'], {})
         ]
     for label, command, extra in gates:

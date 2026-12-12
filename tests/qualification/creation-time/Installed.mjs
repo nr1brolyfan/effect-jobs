@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve, join } from "node:path"
 // Normal npm-installed artifact consumer; strict checking stays enabled.
-import { drizzleSource } from "../DrizzleSnapshot.mjs"
+import { drizzleSource } from "../DrizzleSnapshot.ts"
 
 const root = resolve(import.meta.dirname, "../../..")
 const out = resolve(root, ".toolchain/creation-time")

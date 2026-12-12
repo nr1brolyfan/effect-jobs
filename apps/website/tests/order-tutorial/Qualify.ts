@@ -13,7 +13,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { publicModules } from "../../../../scripts/SourceExports.mjs"
+import { publicModules } from "../../../../scripts/SourceExports.ts"
 // Finite installed/source contract + owned real PG qualification of the order example.
 const root = resolve(import.meta.dirname, "../../../..")
 const sources = join(root, "apps/website/examples/docs/orders")

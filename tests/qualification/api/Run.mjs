@@ -4,9 +4,9 @@ import { createHash } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { publicModules } from "../../../scripts/SourceExports.mjs"
+import { publicModules } from "../../../scripts/SourceExports.ts"
 /** Current packed public types plus real local encrypted-service runtime. */
-import { drizzleSource } from "../DrizzleSnapshot.mjs"
+import { drizzleSource } from "../DrizzleSnapshot.ts"
 const root = resolve(import.meta.dirname, "../../..")
 const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE)
 const work = mkdtempSync(join(tmpdir(), "effect-jobs-public-api-"))

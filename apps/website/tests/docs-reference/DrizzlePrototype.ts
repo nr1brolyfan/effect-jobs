@@ -11,8 +11,8 @@ import {
   writeFileSync
 } from "node:fs"
 import { join, resolve } from "node:path"
-import { publicModules } from "../../../../scripts/SourceExports.mjs"
-import { drizzleSource } from "../../../../tests/qualification/DrizzleSnapshot.mjs"
+import { publicModules } from "../../../../scripts/SourceExports.ts"
+import { drizzleSource } from "../../../../tests/qualification/DrizzleSnapshot.ts"
 // Isolated installed-artifact compile + synthetic canonical example execution.
 // Does not start Docker or reinterpret this as a real-PG qualification.
 

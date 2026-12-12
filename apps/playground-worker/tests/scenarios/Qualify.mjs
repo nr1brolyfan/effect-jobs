@@ -56,7 +56,7 @@ try {
   process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY = join(work, "artifact")
 
   try {
-    run("pack", "node", ["scripts/pack-release.mjs"])
+    run("pack", "node", ["scripts/pack-release.ts"])
   } finally {
     if (previous === undefined) {
       delete process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY

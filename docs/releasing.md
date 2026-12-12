@@ -30,7 +30,7 @@ bun run release:pack
 export EFFECT_JOBS_ARCHIVE=/absolute/path/to/effect-jobs-0.1.0-alpha.6.tgz
 bun run verify
 bun run check:postgresql
-node scripts/check-release.mjs --metadata-only
+node scripts/check-release.ts --metadata-only
 ```
 
 Run the [full release qualification](../specs/release-qualification.md).

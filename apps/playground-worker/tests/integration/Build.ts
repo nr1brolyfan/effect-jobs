@@ -73,7 +73,7 @@ for (const name of ["OperatorProbe", "NativeDrizzleOperators", "QuotaProbe"]) {
 }
 
 process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY = mkdtempSync(`${evidence}/artifact-`)
-const packed = run("pack", ["node", "scripts/pack-release.mjs"]).output.trim()
+const packed = run("pack", ["node", "scripts/pack-release.ts"]).output.trim()
 Reflect.deleteProperty(process.env, "EFFECT_JOBS_ARTIFACT_DIRECTORY")
 const inventory = run("inventory", ["tar", "-tzf", packed]).output.split("\n")
 
