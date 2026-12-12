@@ -1,9 +1,6 @@
 import assert from "node:assert/strict"
 import { resolve } from "node:path"
-
-const { createAssets } = (await import(
-  new URL("../../../playground-worker/src/assets/StaticAssets.ts", import.meta.url).href
-)) as typeof import("../../../playground-worker/src/assets/StaticAssets.js")
+import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.ts"
 
 export const guideAssets = () => {
   const fetch = createAssets({

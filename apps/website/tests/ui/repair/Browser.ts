@@ -7,11 +7,7 @@ import { resolve } from "node:path"
 import type { JobRepairCommand, JobResolutionCommand } from "@effect-jobs/playground-contracts/Repairs"
 import type { Browser } from "@playwright/test"
 import type {} from "../../modernization/Details.e2e.js"
-
-// Standalone tooling FFI; canonical Vite/StyleX build, complete retained browser oracle.
-const { buildFixture } = (await import(
-  new URL("../../modernization/FixtureServer.ts", import.meta.url).href
-)) as typeof import("../../modernization/FixtureServer.js")
+import { buildFixture } from "../../modernization/FixtureServer.ts"
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")

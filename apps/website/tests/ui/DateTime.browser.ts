@@ -5,11 +5,7 @@ import { createServer, type Server } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import type { Browser } from "@playwright/test"
-// Standalone browser FFI; actual canonical Vite/StyleX sources and Base UI.
-
-const { buildFixture } = (await import(
-  new URL("../modernization/FixtureServer.ts", import.meta.url).href
-)) as typeof import("../modernization/FixtureServer.js")
+import { buildFixture } from "../modernization/FixtureServer.ts"
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
