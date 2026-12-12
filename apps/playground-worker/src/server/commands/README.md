@@ -47,5 +47,5 @@ The deterministic server producer includes sandbox/generation/request/source.
 Unknown responses retain the immutable pending request. Only its exact receipt
 lookup resolves acceptance; no implicit replay or new request ID is generated.
 Ordinary detail/list reads never decode private payloads. See
-`docs/playground-operators-integration.md` and `specs/operator-contract.md` for
+`docs/playground.md` and `specs/operator-contract.md` for
 composition, exclusions and local qualification commands.

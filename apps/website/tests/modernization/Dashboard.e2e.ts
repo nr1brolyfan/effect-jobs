@@ -7,7 +7,7 @@ import { runQualification } from "./Runner.js"
 
 let fixtures: string
 beforeAll(async () => {
-  const evidence = resolve(".multica")
+  const evidence = resolve(".toolchain")
   await mkdir(evidence, { recursive: true })
   fixtures = await mkdtemp(resolve(evidence, "dashboard-fixtures-"))
   // Browser and Reconciliation serve the same inputs. Compile them once

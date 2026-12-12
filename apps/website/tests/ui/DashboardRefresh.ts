@@ -19,7 +19,7 @@ const { WebSocketServer } = (await import(
 )) as typeof import("../modernization/WebSocketFixture.js")
 const baseline = process.argv.includes("--before")
 const assets = "apps/playground/dist"
-const output = resolve(`.multica/refresh-dashboard/${baseline ? "before" : "after"}`)
+const output = resolve(`.toolchain/refresh-dashboard/${baseline ? "before" : "after"}`)
 mkdirSync(output, { recursive: true })
 const script = readFileSync(`${assets}/Client.js`)
 const css = readFileSync(`${assets}/Jobs.css`)

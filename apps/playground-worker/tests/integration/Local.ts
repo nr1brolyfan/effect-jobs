@@ -51,7 +51,7 @@ export interface LocalOptions {
 const root = resolve(import.meta.dirname, "../../../..")
 const evidence = resolve(
   root,
-  process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".multica/integration"
+  process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration"
 )
 export const reservePort = () =>
   new Promise<number>((done, reject) => {

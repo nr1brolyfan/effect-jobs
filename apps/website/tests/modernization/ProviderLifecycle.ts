@@ -6,7 +6,7 @@ import { mkdir, writeFile, readdir } from "node:fs/promises"
 import { promisify } from "node:util"
 import { resolve } from "node:path"
 
-const evidence = resolve(".multica/test-continuation")
+const evidence = resolve(".toolchain/test-continuation")
 await mkdir(evidence, { recursive: true })
 if (!process.argv.includes("--child")) {
   const directory = "apps/website/tests/modernization"

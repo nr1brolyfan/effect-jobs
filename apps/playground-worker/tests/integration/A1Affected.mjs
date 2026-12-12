@@ -6,7 +6,7 @@ import { Pool } from "pg"
 import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
 import { createLocal } from "./Local.ts"
 const root = resolve(import.meta.dirname, "../../../..")
-const evidence = resolve(root, ".multica/integration")
+const evidence = resolve(root, ".toolchain/integration")
 const { migrations } = await import(`${evidence}/Migrations.mjs`)
 const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
 const pool = new Pool({
@@ -165,7 +165,7 @@ try {
   await pool.end()
   report.finishedAt = new Date().toISOString()
   writeFileSync(
-    `${root}/.multica/a1/runtime/integrated-receipt.json`,
+    `${root}/.toolchain/a1/runtime/integrated-receipt.json`,
     JSON.stringify(report, null, 2) + "\n"
   )
   console.log(JSON.stringify(report))

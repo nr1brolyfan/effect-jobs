@@ -14,7 +14,7 @@ import * as Fixture from "../../../../../packages/playground-contracts/dist/Fixt
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
-const output = ".multica/task/applicability"
+const output = ".toolchain/task/applicability"
 mkdirSync(output, { recursive: true })
 const labels: readonly [string, string, string, string, string, string] = [
   "Retry now",

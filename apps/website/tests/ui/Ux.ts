@@ -20,8 +20,8 @@ const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
 const baseline = process.argv.includes("--before")
-const assets = baseline ? ".multica/ux-base/apps/website/dist" : "apps/playground/dist"
-const output = resolve(`.multica/ux-evidence/${baseline ? "before" : "after"}`)
+const assets = baseline ? ".toolchain/ux-base/apps/website/dist" : "apps/playground/dist"
+const output = resolve(`.toolchain/ux-evidence/${baseline ? "before" : "after"}`)
 mkdirSync(output, { recursive: true })
 const script = readFileSync(`${assets}/Client.js`)
 const css = readFileSync(`${assets}/Jobs.css`)

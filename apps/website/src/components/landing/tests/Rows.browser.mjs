@@ -9,7 +9,7 @@ const require = createRequire(resolve("apps/website/package.json"))
 const { chromium, expect } = require("@playwright/test")
 const output = resolve("apps/website/dist/site")
 const evidence = resolve(
-  process.env.LANDING_EVIDENCE_DIRECTORY ?? ".multica/walkthrough-final"
+  process.env.LANDING_EVIDENCE_DIRECTORY ?? ".toolchain/walkthrough-final"
 )
 await mkdir(evidence, { recursive: true })
 const server = createServer(async (request, response) => {

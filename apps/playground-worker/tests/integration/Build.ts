@@ -6,7 +6,7 @@ import { resolve } from "node:path"
 const root = resolve(import.meta.dirname, "../../../..")
 const evidence = resolve(
   root,
-  process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".multica/integration"
+  process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration"
 )
 mkdirSync(evidence, { recursive: true })
 const run = (label: string, args: ReadonlyArray<string>) => {

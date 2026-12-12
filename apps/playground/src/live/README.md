@@ -85,9 +85,9 @@ Run the ordinary playground type/lint/build gates and focused Vitest tests.
 Use task-local disposable dependencies for the finite workerd/browser probe:
 
 ```sh
-npm install --prefix .multica/live-probe --ignore-scripts --no-audit --no-fund miniflare@5.20261006.1-alpha playwright@1.64.0
-node .multica/live-probe/node_modules/playwright/cli.js install chromium
-node apps/website/tests/live/Qualify.mjs .multica/live-probe/node_modules
+npm install --prefix .toolchain/live-probe --ignore-scripts --no-audit --no-fund miniflare@5.20261006.1-alpha playwright@1.64.0
+node .toolchain/live-probe/node_modules/playwright/cli.js install chromium
+node apps/website/tests/live/Qualify.mjs .toolchain/live-probe/node_modules
 bun run playground:qualify
 node apps/website/tests/live/Packed.mjs .toolchain/playground/packed-REPLACE/receipt.json
 ```

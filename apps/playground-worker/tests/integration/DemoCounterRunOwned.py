@@ -1,6 +1,6 @@
 import json, os, pathlib, secrets, subprocess, time, socket
 root = pathlib.Path(__file__).resolve().parents[4]
-evidence = root / os.environ.get('PLAYGROUND_EVIDENCE_DIRECTORY', '.multica/c1')
+evidence = root / os.environ.get('PLAYGROUND_EVIDENCE_DIRECTORY', '.toolchain/c1')
 evidence.mkdir(parents=True, exist_ok=True)
 snapshot = root / 'apps/playground-worker/tests/integration'
 docker = '/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe'

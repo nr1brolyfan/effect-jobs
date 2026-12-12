@@ -10,7 +10,7 @@ from unittest.mock import patch
 import OwnedProcesses
 
 root = pathlib.Path(__file__).resolve().parents[4]
-out = root / os.environ.get('PLAYGROUND_EVIDENCE_DIRECTORY', '.multica/owned-process-controls')
+out = root / os.environ.get('PLAYGROUND_EVIDENCE_DIRECTORY', '.toolchain/owned-process-controls')
 out.mkdir(parents=True, exist_ok=True)
 receipts = []
 with tempfile.TemporaryDirectory(dir=out) as temp:

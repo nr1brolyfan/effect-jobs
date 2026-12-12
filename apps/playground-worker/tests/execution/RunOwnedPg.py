@@ -1,7 +1,7 @@
 # Native resource/process FFI. Exact-ID cleanup is foreground and always runs.
 import subprocess, json, secrets, os, time, pathlib, datetime, hashlib, shutil, tempfile
 root = pathlib.Path(__file__).resolve().parents[4]
-evidence = pathlib.Path(os.environ.get('EXECUTOR_EVIDENCE', root / '.multica/executor-evidence'))
+evidence = pathlib.Path(os.environ.get('EXECUTOR_EVIDENCE', root / '.toolchain/executor-evidence'))
 prepared = json.loads((evidence / 'prepared.json').read_text())
 consumer = pathlib.Path(prepared['consumer'])
 image = 'postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea'

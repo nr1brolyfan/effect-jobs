@@ -45,7 +45,7 @@ export const buildFixture = async (entry: string, directory: string) => {
   })
   const script = await readFile(resolve(directory, "Fixture.js"))
   const css = await readFile(resolve(directory, "Jobs.css"))
-  const evidence = resolve(process.cwd(), ".multica/test-modernization/artifacts")
+  const evidence = resolve(process.cwd(), ".toolchain/test-modernization/artifacts")
   await mkdir(evidence, { recursive: true })
   const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
   await writeFile(

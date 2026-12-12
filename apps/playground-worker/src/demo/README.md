@@ -60,7 +60,7 @@ the v1/v2 descriptors are unchanged. The higher cap is demo-only; private sandbo
 remain capped at 100. Do not run migrations in request callbacks. Local `Preview.mjs` waits for
 the seed to qualify before reporting its `/demo` URL.
 
-Build with `node apps/playground-worker/tests/integration/Build.mjs`.
+Build with `node apps/playground-worker/tests/integration/Build.ts`.
 Run the disposable test with a fresh finite deadline:
 
 ```sh

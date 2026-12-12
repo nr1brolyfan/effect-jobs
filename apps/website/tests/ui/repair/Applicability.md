@@ -85,7 +85,7 @@ Qualification commands from repository root:
 
 ```sh
 bun run playground:test
-node apps/playground-worker/tests/integration/Build.mjs
+node apps/playground-worker/tests/integration/Build.ts
 node apps/website/tests/ui/repair/Applicability.browser.ts
 bun apps/website/tests/ui/repair/Browser.ts
 python3 apps/website/tests/ui/repair/ApplicabilityOwned.py
@@ -95,6 +95,6 @@ The owned runner provisions only a fresh pinned PostgreSQL 16.15 tmpfs container
 uses docker.exe if the Linux daemon is unavailable, writes random credentials to
 a mode-0600 file, runs the real test within five minutes, and removes that exact
 container/config. The real test disposes its Chromium, workerd and PG pool.
-Evidence is runtime-local under `.multica/task/real`; deliver it as attachments.
+Evidence is runtime-local under `.toolchain/task/real`; deliver it as attachments.
 No existing preview, private config or owner database is used. No fake lifecycle
 SQL, hosted deployment or full unchanged historical qualification matrix.

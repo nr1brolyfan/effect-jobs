@@ -51,7 +51,7 @@ the browser test disposes its own workerd instances before returning. There is
 no production, hosted, crash or soak qualification, and aggregate CI is not implied.
 
 For an owner-invoked fresh preview after handoff, bundle `SchemaEntry.ts` into
-`.multica/integration/Migrations.mjs` using the same externals, then run
+`.toolchain/integration/Migrations.mjs` using the same externals, then run
 `DOCKER_BIN=docker.exe PLAYGROUND_PORT=8788 bun run playground:preview` in the
 foreground. The owner chooses the final port and switches the existing preview.
 Ctrl-C stops the preview and its wrapper removes the exact temporary PG container.

@@ -37,7 +37,7 @@ class PreviewLifetime(unittest.TestCase):
                  patch.dict(os.environ, {'PLAYGROUND_DEADLINE': deadline, 'DOCKER_BIN': 'docker'}), \
                  patch('shutil.which', return_value='docker.exe'), contextlib.redirect_stdout(io.StringIO()):
                 exec(compile(source, str(fake_file), 'exec'), {'__file__': str(fake_file)})
-            receipt = json.loads((root / '.multica/integration/owned-resource-receipt.json').read_text())
+            receipt = json.loads((root / '.toolchain/integration/owned-resource-receipt.json').read_text())
         return calls, receipt
 
     def test_preview_ignores_expired_deadline_and_has_no_process_timeout(self):

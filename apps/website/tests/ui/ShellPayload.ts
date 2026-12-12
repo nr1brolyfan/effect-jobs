@@ -22,7 +22,7 @@ const { WebSocketServer } = (await import(
   new URL("../modernization/WebSocketFixture.ts", import.meta.url).href
 )) as typeof import("../modernization/WebSocketFixture.js")
 const assets = "apps/playground/dist"
-const output = resolve(".multica/shell-payload-evidence")
+const output = resolve(".toolchain/shell-payload-evidence")
 mkdirSync(output, { recursive: true })
 rmSync(`${output}/receipt.json`, { force: true })
 const script = readFileSync(`${assets}/Client.js`)

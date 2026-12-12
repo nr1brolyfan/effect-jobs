@@ -3,7 +3,7 @@ import datetime, hashlib, json, os, pathlib, secrets, signal, socket, subprocess
 
 root = pathlib.Path(__file__).resolve().parents[4]
 cwd = pathlib.Path(__file__).resolve().parent
-evidence = pathlib.Path(os.environ.get("NATIVE_EVIDENCE_DIRECTORY", root / ".multica/native-phase-b"))
+evidence = pathlib.Path(os.environ.get("NATIVE_EVIDENCE_DIRECTORY", root / ".toolchain/native-phase-b"))
 evidence.mkdir(parents=True, exist_ok=True)
 image = "postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea"
 receipt = {"image": image, "storage": "owned tmpfs", "commands": [], "startedAt": datetime.datetime.now(datetime.timezone.utc).isoformat()}

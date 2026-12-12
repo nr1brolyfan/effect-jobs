@@ -22,7 +22,7 @@ assert(
   ].includes(output)
 )
 const evidence = resolve(
-  process.env.DOCS_ALIGNMENT_EVIDENCE_DIRECTORY ?? ".multica/docs-landing-alignment",
+  process.env.DOCS_ALIGNMENT_EVIDENCE_DIRECTORY ?? ".toolchain/docs-landing-alignment",
   output.endsWith("/client") ? "native-browser" : "browser"
 )
 await mkdir(evidence, { recursive: true })

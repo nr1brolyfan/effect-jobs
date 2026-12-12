@@ -36,7 +36,7 @@ absence and zero referenced timers, and exits naturally. Each child retains the
 existing 120-second bound. The complete suite grows by adding finite partitions,
 not by extending teardown limits. Test failures still fail the aggregate, even
 when their resource cleanup succeeds. Per-partition logs and resource receipts
-are written beneath `.multica/test-continuation`.
+are written beneath `.toolchain/test-continuation`.
 
 The pinned StyleX HTTP-only configureServer hook remains enabled on real HTTP
 servers and omitted only on middleware hosts without httpServer. This preserves

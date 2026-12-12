@@ -16,7 +16,7 @@ const { WebSocketServer } = (await import(
 const baseline = process.argv.includes("--before")
 const output =
   process.env.DECLUTTER_OUTPUT_DIRECTORY ??
-  `.multica/declutter/${baseline ? "before" : "after"}`
+  `.toolchain/declutter/${baseline ? "before" : "after"}`
 const buildDirectory = process.env.DECLUTTER_BUILD_DIRECTORY ?? "apps/playground/dist"
 mkdirSync(output, { recursive: true })
 const script = readFileSync(resolve(buildDirectory, "Client.js"))

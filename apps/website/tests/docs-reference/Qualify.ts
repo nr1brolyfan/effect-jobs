@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   writeFileSync
 } from "node:fs"
@@ -116,6 +117,9 @@ try {
   assert(statSync(archive).isFile(), "Qualification requires a package archive file")
   receipt.archiveSha256 = hash(readFileSync(archive))
   const consumer = join(work, "consumer")
+  process.once("exit", () =>
+    rmSync(join(consumer, "node_modules"), { recursive: true, force: true })
+  )
   mkdirSync(consumer)
   writeFileSync(
     join(consumer, "package.json"),

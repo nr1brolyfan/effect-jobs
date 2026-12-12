@@ -12,7 +12,7 @@ const { buildFixture } = (await import(
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } =
   require("@playwright/test") as typeof import("@playwright/test")
-const output = resolve(process.env.FOCUS_OUTPUT_DIRECTORY ?? ".multica/focus-browser")
+const output = resolve(process.env.FOCUS_OUTPUT_DIRECTORY ?? ".toolchain/focus-browser")
 await mkdir(output, { recursive: true })
 const { script, css } = await buildFixture(
   "apps/website/tests/ui/details/Focus.render.tsx"

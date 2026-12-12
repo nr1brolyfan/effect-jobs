@@ -11,7 +11,7 @@ const { chromium, expect } = require("@playwright/test")
 const before = process.argv.includes("--before")
 const output = resolve("apps/website/dist/site")
 const evidence = resolve(
-  process.env.DOCS_EVIDENCE_DIRECTORY ?? ".multica/walkthrough-final/f1-correction",
+  process.env.DOCS_EVIDENCE_DIRECTORY ?? ".toolchain/walkthrough-final/f1-correction",
   before ? "before" : "after"
 )
 await mkdir(evidence, { recursive: true })

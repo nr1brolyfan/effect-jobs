@@ -11,7 +11,6 @@ export default defineConfig({
           exclude: [
             ...configDefaults.exclude,
             ".toolchain/**",
-            ".multica/**",
             "apps/playground-worker/tests/native/**",
             "tests/poc/**",
             "tests/benchmarks/postgresql/Support.test.mjs"

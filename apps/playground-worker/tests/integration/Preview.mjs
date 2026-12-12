@@ -4,7 +4,7 @@ import { resolve } from "node:path"
 import { Pool } from "pg"
 import { createLocal } from "./Local.ts"
 const root = resolve(import.meta.dirname, "../../../..")
-const { migrations } = await import(`${root}/.multica/integration/Migrations.mjs`)
+const { migrations } = await import(`${root}/.toolchain/integration/Migrations.mjs`)
 const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
 const pool = new Pool({
   host: "127.0.0.1",

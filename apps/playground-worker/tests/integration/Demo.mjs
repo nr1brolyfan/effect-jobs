@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { Pool } from "pg"
 import { chromium } from "@playwright/test"
 import { createLocal } from "./Local.ts"
-import { migrations } from "../../../../.multica/integration/Migrations.mjs"
+import { migrations } from "../../../../.toolchain/integration/Migrations.mjs"
 
 const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
 const pool = new Pool({

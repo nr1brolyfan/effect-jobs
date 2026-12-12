@@ -7,7 +7,7 @@ import { createHash } from "node:crypto"
 import { build } from "vite"
 import { chromium, expect, type Browser } from "@playwright/test"
 
-const output = resolve(".multica/ui-lifecycle")
+const output = resolve(".toolchain/ui-lifecycle")
 await mkdir(output, { recursive: true })
 await build({
   root: resolve("apps/playground"),

@@ -11,7 +11,7 @@ python3 apps/playground-worker/tests/execution/RunOwnedPg.py
 Prepare creates an independent consumer with an immutable root tarball, checks
 its dist bytes/inventory, strict TypeScript declarations, and bundles the actual
 app modules for workerd. It records source, archive, lock and worker hashes under
-`.multica/executor-evidence/`. Each subprocess has a 10-minute limit. Test inputs
+`.toolchain/executor-evidence/`. Each subprocess has a 10-minute limit. Test inputs
 must be frozen before preparing; compare the recorded hashes before handoff.
 The PG runner currently records the authorized task stage deadline explicitly;
 a later authorized continuation must update the runner's deadline and resource

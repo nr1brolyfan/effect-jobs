@@ -5,7 +5,7 @@ import { resolve, extname } from "node:path"
 import { chromium, expect } from "@playwright/test"
 
 const directory = resolve("apps/website/dist/site")
-const evidence = resolve(".multica/website-favicon/browser")
+const evidence = resolve(".toolchain/website-favicon/browser")
 await mkdir(evidence, { recursive: true })
 const types = {
   ".html": "text/html",
