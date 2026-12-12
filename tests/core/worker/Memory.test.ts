@@ -33,6 +33,10 @@ const producer = Effect.runSync(
 )
 const busy = Codes.define({ busy: "busy" }).busy
 
+it("satisfies the public standalone storage checks on a fresh instance", async () => {
+  await Effect.runPromise(Testing.checkStorage.pipe(Effect.provide(Testing.memoryLayer)))
+})
+
 const run = <A, E>(program: Effect.Effect<A, E, JobStorage | JobEnqueue>) =>
   Effect.runPromise(
     TestClock.setTime(start).pipe(

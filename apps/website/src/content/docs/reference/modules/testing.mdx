@@ -9,6 +9,27 @@ description: Public TypeScript declarations for effect-jobs/testing.
 
 **Import path:** `effect-jobs/testing` · [Source](https://github.com/nr1brolyfan/effect-jobs/blob/main/src/Testing.ts) · [Checked examples](/docs/reference/examples)
 
+## checkStorage
+
+Run destructive standalone enqueue and worker contract checks against a fresh, isolated store with no other workers. Provide JobEnqueue and JobStorage together. Uses a live clock and waits one lease (response budget plus 1.25 seconds). A violated expectation dies with a named check; operational errors propagate. Does not certify crash durability, concurrent writers or joined transactions.
+
+```ts title="Type declaration"
+export declare const checkStorage: Effect.Effect<
+  undefined,
+  | import("./Job.js").InvalidJobDefinition
+  | import("./JobQueue.js").InvalidJobQueue
+  | import("./JobProducer.js").InvalidProducerBinding
+  | import("./JobIdentity.js").JobDeclarationError
+  | import("./JobStore.js").JobOwnershipLost
+  | JobPersistenceError
+  | import("./JobPolicy.js").JobPolicyConfigurationError
+  | import("./JobStorage.js").JobStorageUnavailable
+  | import("./JobStore.js").JobStoreProtocolError
+  | import("./JobTransaction.js").JobEnqueueError,
+  JobEnqueue | import("./JobStorage.js").JobStorage
+>
+```
+
 ## DecodedEnqueue
 
 A recorded request with its payload decoded by the supplied job definition.
