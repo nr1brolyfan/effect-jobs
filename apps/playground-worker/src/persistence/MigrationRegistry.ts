@@ -73,3 +73,23 @@ export const migrations = (schema: string): ReadonlyArray<MigrationDescriptor> =
 // Application setup calls this after applying v6 in its own migration transaction.
 // No pool or automatic migration runs on module import.
 export { run as backfillSyntheticTenants } from "./SyntheticTenantBackfill.js"
+
+// The v6 descriptor is immutable. Keep this check usable both before and
+// after its lineage backfill, including after live job references are gone.
+export const auditRedriveTimes = (schema: string) => {
+  const { receipts } = Authority.relations(schema)
+  return `SELECT count(*) AS mismatches FROM "${schema}"."operator_redrives" e
+    LEFT JOIN ${receipts} r USING (sandbox_id,generation,operation,request_id)
+    WHERE r.receipt->'result'->'observedAt' IS DISTINCT FROM to_jsonb(e.observed_at)`
+}
+
+/** Execute in the migration transaction immediately before applying v6. */
+export const preflightRepairs = (schema: string) => {
+  const { receipts } = Authority.relations(schema)
+  return `DO $preflight$ BEGIN
+    LOCK TABLE ${receipts}, "${schema}"."operator_redrives" IN SHARE ROW EXCLUSIVE MODE;
+    IF (${auditRedriveTimes(schema)}) <> 0 THEN
+      RAISE EXCEPTION 'Inconsistent historical redrive time';
+    END IF;
+  END $preflight$;`
+}

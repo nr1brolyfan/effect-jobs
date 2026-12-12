@@ -85,7 +85,13 @@ const fixtureFor = (client: Pg.PgClient & SqlClient, schema: string) => {
   const applyMigrations = (from: number, through: number) =>
     Effect.forEach(
       migrations.slice(from, through),
-      (migration) => client.unsafe(migrationCommand(migration.sql)),
+      (migration) =>
+        Effect.gen(function* () {
+          if (migration.id === "playground-job-repairs-v6") {
+            yield* client.unsafe(Migrations.preflightRepairs(schema))
+          }
+          yield* client.unsafe(migrationCommand(migration.sql))
+        }),
       { discard: true }
     )
   const addSandbox = (ref: SandboxRef, hash: string) =>
@@ -607,6 +613,18 @@ pgTest(
             db.snapshot
           )
           const before = yield* snapshot
+          const changeTime = (time: number) =>
+            db.client.unsafe(
+              `UPDATE "${db.schema}"."operator_redrives" SET observed_at=$1`,
+              [time]
+            )
+          const audit = db.client.unsafe(Migrations.auditRedriveTimes(db.schema))
+          yield* changeTime(timestamp - 1)
+          expect(yield* audit).toEqual([{ mismatches: 1n }])
+          expect((yield* Effect.result(db.migrate(5, 7)))._tag).toBe("Failure")
+          expect(yield* snapshot).toEqual(before)
+          yield* changeTime(timestamp)
+          expect(yield* audit).toEqual([{ mismatches: 0n }])
           yield* db.migrate(5, 7)
           expect(yield* snapshot).toEqual(before)
           const [row] = yield* db.client.unsafe(
@@ -631,6 +649,16 @@ pgTest(
               expect(yield* app.receipt(access, { sandbox, requestId })).toEqual(result)
             })
           )
+          expect(yield* snapshot).toEqual(before)
+          yield* db.client.unsafe(
+            `UPDATE "${db.schema}"."job_problems" SET problem=jsonb_set(problem,'{updatedAt}',to_jsonb($1::bigint))`,
+            [timestamp + 10]
+          )
+          yield* changeTime(timestamp + 1)
+          const problems = db.snapshot(`"${db.schema}"."job_problems"`)
+          const latest = yield* problems
+          expect(yield* audit).toEqual([{ mismatches: 1n }])
+          expect(yield* problems).toEqual(latest)
           expect(yield* snapshot).toEqual(before)
         }),
       5
