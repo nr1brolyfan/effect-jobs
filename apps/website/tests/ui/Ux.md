@@ -34,14 +34,12 @@ font, Temporal, Tailwind, Next pipeline or second theme was introduced.
 ## Reproduction
 
 ```sh
-bun install --frozen-lockfile
-bun run build
-bun install --frozen-lockfile
+bun install --frozen-lockfile --ignore-scripts
+bun run workspace:prepare
+bun run test:browser:install
 bun run playground:check
 bun run playground:build
-bun run vp test run --cache=false --exclude 'tests/poc/**' --exclude 'apps/website/tests/ui/Field.test.mjs' --exclude 'apps/website/tests/ui/Theme.test.mjs' --exclude '.toolchain/**'
-bun apps/website/tests/ui/Field.test.mjs
-node --test apps/website/tests/ui/Theme.test.mjs
+bun run test:website
 bun run playground:test:primitives
 bun apps/website/tests/ui/DateTime.browser.ts
 node apps/website/tests/ui/Ux.ts
@@ -69,8 +67,7 @@ requires worker completion without rewriting job lifecycle timestamps.
 ## Browser and design evidence
 
 Ux.ts serves the actual production bundle under self-only CSP with synthetic
-65-job HTTP responses. A lockfile-pinned ws8.21.0 fixture, resolved through
-the existing Miniflare test dependency, provides admission-ready signals; this
+65-job HTTP responses. A local `ws` fixture provides admission-ready signals; this
 avoids unrelated missing-socket reconnect noise during deliberate HTTP delays.
 Real WS behavior is qualified only by the separately labeled workerd receipt. Delayed server responses demonstrate retained rows,
 mounted shell/table/chart, stable global statistics and filter keyboard focus and
@@ -91,43 +88,16 @@ resolution, and building its website first. The archive is disposable; preserve
 its receipt/artifact hashes and screenshots before removal. Keep generated
 archives excluded from any test or formatting discovery.
 
-Official Impeccable guidance was read from a pinned upstream commit, recorded
-with SHA256 in the attached handoff. The launcher was unavailable: context,
-detect, slash commands and CLI were **not invoked**. No install, hooks, telemetry,
-uploads, global resources or agents were used. Existing implementation/tokens and
-accepted requirements supplied context; no PRODUCT.md/DESIGN.md was invented.
-Scoped manual audit/typeset/layout/polish guidance preserved the current Operate
-surface. One batched desktop/mobile inspection led to profile-label separation,
-44px navigation width and consistent table data sizing; the second batched
-inspection confirmed those corrections. There is no further visual polish loop.
+## Pagination focus
 
-## Final focus regression and remaining prerequisite
-
-An expanded keyboard pagination check reproduced native disabled-button focus
-loss after a successful delayed Page 2 read. Dashboard now remembers the focused
+The dashboard remembers the focused
 pagination control and restores it with preventScroll after loading only when it
 still exists, is enabled and the browser focus remains on body. Moving focus,
-pressing Tab or pointing outside the pagination cancels restoration. The original
-reproduction plus the no-stealing case pass with the final production bundle.
-The shared Pagination component remains the original author's unchanged code.
-
-The real PG sequence was PASS, FAIL, PASS; attempt 2 exposed the incorrect
-generator-deadline oracle described above, fixed before attempt 3. All resources
-were cleaned. The final focus-only source correction occurred after attempt 3,
-so the previous real browser receipt qualifies its explicitly hashed bundle,
-not the final new Client.js. Current build/types/scoped lint/format/synthetic
-Chromium keyboard/touch/axe pass. No fourth PG attempt is permitted by this issue;
-final exact-artifact PG qualification requires an explicit new finite window
-from the coordinator/owner. This handoff is blocked on that prerequisite and must
-not be presented as ready for review or preview activation.
+pressing Tab or pointing outside the pagination cancels restoration.
 
 ## Limits
 
-Dashboard-specific local PG/workerd/Chromium qualification is distinct from full
-CI. Historical root/playground aggregate lint and whole-repository formatting
-failures remain without waiver. Application sources are strict; transitive
-skipLibCheck remains unchanged. The 50 skipped PG suites are not qualified by
-this dashboard test. Unchanged library/backend installed matrices retain only
-their exact-byte historical evidence, not a new blanket PASS. Hosted Cloudflare,
-physical touch devices and other browser engines are NotTested. No push, PR,
-merge, preview activation, deployment or review dispatch is authorized here.
+Local PG/workerd/Chromium results apply to the exact bundle tested. See the
+[CI guide](../../../../docs/ci.md) for the separate PostgreSQL runtime matrix.
+Hosted Cloudflare, physical touch devices and other browser engines are outside
+the scope of these checks.

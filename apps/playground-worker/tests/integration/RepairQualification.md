@@ -62,8 +62,7 @@ the real Web Crypto decrypt completion across navigation and reopening, without
 substituting crypto results, payloads or HTTP. Only boolean completion facts are
 observed; plaintext and key bytes are never copied into evidence.
 
-The worker tsconfig permits only `effect/sql/SqlClient#SqlClient` in the three
-integration SQL modules. The two explicit integration qualification entrypoints
-also permit the pinned Reactivity layer they need. This uses `allowedUnstableApis` from the
-installed `@effect/tsgo@0.48.0` documentation. No lint rule or severity changes;
-another source file importing SqlClient still reports unstable API usage.
+The [worker tsconfig](../../tsconfig.json) scopes `allowedUnstableApis` to
+specific files and exports. `RepairPg.ts` and `RepairHistorical.ts` use the
+SQL client, PostgreSQL client constructor and Reactivity layer. Run
+`bun run playground:lint` from the repository root to check those boundaries.

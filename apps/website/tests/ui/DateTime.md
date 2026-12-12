@@ -91,7 +91,7 @@ semantic `datetime`, normal weight, zero inset, matching date/local left edges,
 UI initial focus before advancing, so they exercise completed focus transitions.
 This is synthetic component evidence, not real backend or physical-device testing.
 
-Run `bun apps/website/tests/ui/Primitives.mjs` to verify default Popover behavior
+Run `bun run playground:test:primitives` to verify default Popover behavior
 and existing shared controls. Build contracts before the full production website:
 `bun run --filter @effect-jobs/playground-contracts build`, then
 `bun run playground:build`. Integrated Dashboard locations and real runtime/axe

@@ -1,9 +1,10 @@
 # Executor qualification
 
-From this isolated branch, build the unchanged root library and private contracts
-using the ordered foundation setup. Then:
+From the repository root with the [pinned tools](../../../../docs/ci.md):
 
 ```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run workspace:prepare
 node apps/playground-worker/tests/execution/Prepare.mjs
 python3 apps/playground-worker/tests/execution/RunOwnedPg.py
 ```
@@ -12,10 +13,9 @@ Prepare creates an independent consumer with an immutable root tarball, checks
 its dist bytes/inventory, strict TypeScript declarations, and bundles the actual
 app modules for workerd. It records source, archive, lock and worker hashes under
 `.toolchain/executor-evidence/`. Each subprocess has a 10-minute limit. Test inputs
-must be frozen before preparing; compare the recorded hashes before handoff.
-The PG runner currently records the authorized task stage deadline explicitly;
-a later authorized continuation must update the runner's deadline and resource
-expiry together rather than silently run past it.
+must remain stable throughout the run. The PG runner defaults to a ten-minute
+window. `EXECUTOR_DEADLINE` can supply an ISO timestamp with a time zone;
+at least five minutes must remain before resource acquisition.
 
 The runner creates at most one uniquely task-owned `postgres:16.15-alpine` container
 pinned to digest `721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea`,

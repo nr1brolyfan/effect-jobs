@@ -1,10 +1,8 @@
 # Job details slice
 
-These sources implement the frozen UPVE-2145 contract. They import the real
-`JobDetail` type; they intentionally await serial registration of its new fields.
-No duplicate production DTO or shared registrar is included.
+The drawer, page and navigation adapter use the shared `JobDetail` contract.
 
-## Serial wiring
+## Integration requirements
 
 1. Register the frozen `JobDetail` fields (`history`, `provider`, `lineage`,
    `problem`, `related`, `payload`, `result`, `createdAt`, `eligibility`) and extended
@@ -62,10 +60,10 @@ callback was added to the frozen component interface.
 Run the library build and refresh its local file dependency before contract build:
 
 ```sh
-bun install --frozen-lockfile
-bun run build
-bun install --frozen-lockfile --ignore-scripts --force
-bun run --filter @effect-jobs/playground-contracts build
+bun install --frozen-lockfile --ignore-scripts
+bun run workspace:prepare
+bun run test:browser:install
+bun run playground:check
 bunx --no-install tsc -p apps/website/tests/ui/details/tsconfig.navigation.json
 bun run vp test run apps/website/tests/ui/details/Navigation.test.ts
 bun run vp test run --project website-e2e apps/website/tests/modernization/Details.e2e.ts
@@ -74,17 +72,11 @@ bun run vp fmt --check apps/playground/src/features/jobs/details apps/website/te
 ```
 
 The browser harness compiles actual components with production StyleX extraction
-and pinned Base UI/React. Its synthetic test-only object follows frozen future
-fields; it is not validated by current shared DTOs or served by the real API.
+and pinned Base UI/React. It uses synthetic data rather than the live API.
 It checks modal focus, Escape/Close, slot unmount/relock, full/related links,
 real browser Back and list filters/page/cursor/scroll/focus restoration,
 direct demo/stale links and desktop/mobile WCAG axe/overflow. Navigation tests
 and its scoped type check use real current shared types and an existing registry.
 
-`playground:check` remains deferred until new DTOs exist. Existing app lint
-failures are retained in the handoff. A successful app build extracts these
-sources but does not register their reachable production entrypoints. The
-integrator must rerun the full shared type gates and real browser/workerd/PG
-flow, including authority, generation races, retained source deletion and real
-payload crypto/repair behavior. The existing playground test script discovers
-only contract suites: register this focused navigation/browser suite explicitly.
+Use the [Worker integration checks](../../../../playground-worker/tests/integration/RepairQualification.md)
+for authority, generation races, retained source deletion and payload repair.
