@@ -2,10 +2,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { build } from "esbuild"
-
-const { collectNativeBuild } = (await import(
-  new URL("./NativeArtifacts.ts", import.meta.url).href
-)) as typeof import("./NativeArtifacts.js")
+import { collectNativeBuild } from "./NativeArtifacts.ts"
 
 const target = process.env.D6_RESOURCE_DIRECTORY
 

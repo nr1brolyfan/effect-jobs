@@ -9,6 +9,19 @@ const hash = (path: string) => createHash("sha256").update(readFileSync(path)).d
 
 const decodePointer = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ directory: Schema.String })))
 
+export const nativeDirectory = (root: string) => {
+  const pointer = resolve(root, "apps/playground-worker/dist/native.json")
+
+  return decodePointer(readFileSync(pointer, "utf8")).directory
+}
+
+const decodeAssets = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ assets: Schema.NonEmptyString }))
+)
+
+export const nativeAssets = (root: string) =>
+  decodeAssets(readFileSync(resolve(nativeDirectory(root), "manifest.json"), "utf8")).assets
+
 const decodeManifest = Schema.decodeSync(
   Schema.fromJsonString(
     Schema.Struct({ modules: Schema.Array(Schema.Struct({ path: Schema.String, sha256: Schema.String })) })
@@ -27,8 +40,7 @@ const decodeCleanup = Schema.decodeSync(
 
 export const collectNativeBuild = (root: string) => {
   const pointer = resolve(root, "apps/playground-worker/dist/native.json")
-  const { directory } = decodePointer(readFileSync(pointer, "utf8"))
-  const manifest = resolve(directory, "manifest.json")
+  const manifest = resolve(nativeDirectory(root), "manifest.json")
   const { modules } = decodeManifest(readFileSync(manifest, "utf8"))
   assert.ok(modules.length > 0, "Native modules required")
   const moduleHashes: Record<string, string> = {}

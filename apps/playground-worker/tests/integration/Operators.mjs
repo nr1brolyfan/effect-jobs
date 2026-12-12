@@ -7,7 +7,8 @@ import { resolve } from "node:path"
 import { chromium, expect } from "@playwright/test"
 import { Effect } from "effect"
 import { Pool } from "pg"
-import { createLocal, readQualificationConfiguration } from "./Local.ts"
+import { readQualificationConfiguration } from "./Configuration.ts"
+import { createLocal } from "./Local.ts"
 const evidence = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
 const { migrations } = await import(`${evidence}/Migrations.mjs`)
 const drizzle = await import(`${evidence}/NativeDrizzleOperators.mjs`)
@@ -67,7 +68,6 @@ try {
     await sql(migration.sql)
   }
 
-  cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
   local = await createLocal(cfg, { localPrivate: true })
 
   const dispatch = (origin, path, headers = {}, body) =>

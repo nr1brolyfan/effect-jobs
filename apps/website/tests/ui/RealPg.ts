@@ -5,11 +5,9 @@ import { resolve } from "node:path"
 import { Effect } from "effect"
 import { Pool } from "pg"
 import * as Crypto from "../../../../packages/playground-contracts/dist/SyntheticCryptoFixture.js"
-
 // Finite real PostgreSQL + production workerd/Client/Chromium qualification FFI.
-const { createLocal, readQualificationConfiguration } = (await import(
-  new URL("../../../playground-worker/tests/integration/Local.ts", import.meta.url).href
-)) as typeof import("../../../playground-worker/tests/integration/Local.js")
+import { readQualificationConfiguration } from "../../../playground-worker/tests/integration/Configuration.ts"
+import { createLocal } from "../../../playground-worker/tests/integration/Local.ts"
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
@@ -48,7 +46,6 @@ try {
     await pool.query(migration.sql)
   }
 
-  cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
   stage = "native host and browser startup"
   const local = await createLocal(cfg, { https: false, localPrivate: true })
   scope.defer(local.mf.dispose)

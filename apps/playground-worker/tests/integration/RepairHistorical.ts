@@ -1,7 +1,7 @@
 // Qualification FFI: exact historical source produces receipts/state; fresh config only.
 import assert from "node:assert/strict"
 import { randomBytes } from "node:crypto"
-import { readFileSync, writeFileSync } from "node:fs"
+import { writeFileSync } from "node:fs"
 import * as Pg from "@effect/sql-pg/PgClient"
 import { Effect, Redacted, Schema } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
@@ -10,6 +10,7 @@ import * as Migrations from "../../src/persistence/MigrationRegistry.js"
 import * as Definitions from "../../src/scenarios/Definitions.js"
 import * as Qualification from "../repairs/PostgreSqlQualification.js"
 import { definitions as eventDefinitions } from "../scenarios/Setup.js"
+import { readQualificationConfiguration } from "./Configuration.ts"
 
 class HistoricalPopulationFailure extends Schema.TaggedError<HistoricalPopulationFailure>()(
   "HistoricalPopulationFailure",
@@ -17,15 +18,13 @@ class HistoricalPopulationFailure extends Schema.TaggedError<HistoricalPopulatio
 ) {}
 
 const directory = process.env.D6_RESOURCE_DIRECTORY!
-const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG!, "utf8"))
 const legacy = await import(`${directory}/LegacyPopulation.mjs`)
 const schema = `repair_qualification_${randomBytes(6).toString("hex")}`
 
 const config = {
-  ...cfg,
+  ...readQualificationConfiguration(),
   schema,
-  localPrivate: true,
-  connectionString: `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
+  localPrivate: true
 }
 
 const report: {

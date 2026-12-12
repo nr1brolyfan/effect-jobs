@@ -1,10 +1,8 @@
 // User-invoked foreground preview; manual shutdown disposes workerd and scoped DB use.
 import { resolve } from "node:path"
 import { Pool } from "pg"
-
-const { createLocal, readQualificationConfiguration } = (await import(
-  new URL("./Local.ts", import.meta.url).href
-)) as typeof import("./Local.js")
+import { readQualificationConfiguration } from "./Configuration.ts"
+import { createLocal } from "./Local.ts"
 
 const root = resolve(import.meta.dirname, "../../../..")
 
@@ -36,7 +34,6 @@ try {
 
   await pool.end()
   poolEnded = true
-  cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
 
   const local = await createLocal(cfg, {
     https: false,

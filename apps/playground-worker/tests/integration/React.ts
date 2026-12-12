@@ -6,17 +6,16 @@ import { resolve } from "node:path"
 import { promisify } from "node:util"
 import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
 import { JobPage } from "@effect-jobs/playground-contracts/Jobs"
+import { Signal } from "@effect-jobs/playground-contracts/LiveProtocol"
 import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import { ScenarioResult } from "@effect-jobs/playground-contracts/Scenarios"
 import { chromium, expect, type Browser, type Page } from "@playwright/test"
 import type axe from "axe-core"
 import { Schema } from "effect"
 import { Pool, type PoolClient } from "pg"
+import { readQualificationConfiguration } from "./Configuration.ts"
+import { createLocal } from "./Local.ts"
 // Real PG/workerd/Chromium boundary; lifecycle observations come only from API/DB.
-
-const { createLocal } = (await import(
-  new URL("./Local.ts", import.meta.url).href
-)) as typeof import("./Local.js")
 
 declare global {
   interface Window {
@@ -24,20 +23,8 @@ declare global {
     axe: typeof axe
   }
 }
-const configurationPath = process.env.PLAYGROUND_PRIVATE_CONFIG
 const evidencePath = process.env.PLAYGROUND_EVIDENCE_DIRECTORY
-assert(configurationPath && evidencePath, "Expected owned qualification paths")
-
-const Configuration = Schema.Struct({
-  user: Schema.String,
-  database: Schema.String,
-  password: Schema.String,
-  port: Schema.Int,
-  schema: Schema.String,
-  encryptionKey: Schema.String,
-  fingerprintKey: Schema.String,
-  cursorKey: Schema.String
-})
+assert(evidencePath, "Expected owned qualification evidence path")
 
 const evidence = resolve(evidencePath)
 
@@ -45,10 +32,7 @@ const { migrations } = (await import(`${evidence}/Migrations.mjs`)) as {
   migrations: (schema: string) => ReadonlyArray<{ readonly sql: string }>
 }
 
-const cfg = {
-  ...Schema.decodeUnknownSync(Configuration)(JSON.parse(readFileSync(configurationPath, "utf8"))),
-  connectionString: ""
-}
+const cfg = readQualificationConfiguration()
 
 const pool = new Pool({ host: "127.0.0.1", ...cfg, connectionTimeoutMillis: 2000 })
 const checks: string[] = []
@@ -61,12 +45,8 @@ const cspErrors: string[] = []
 const network: Array<{ path: string; status: number }> = []
 const websocketEvents: string[] = []
 
-const liveFrames: Array<{
-  kind?: unknown
-  reason?: unknown
-  code?: unknown
-  sequence?: unknown
-}> = []
+const decodeSignal = Schema.decodeSync(Schema.fromJsonString(Signal))
+const liveFrames: Array<Omit<Signal, "sandbox">> = []
 
 const until = async (test: () => Promise<boolean>, label: string, timeout = 30000) => {
   const deadline = Date.now() + timeout
@@ -85,7 +65,6 @@ try {
     await pool.query(migration.sql)
   }
 
-  cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
   local = await createLocal(cfg, { localPrivate: true })
   assert.notEqual(new URL(local.origin).port, "8787")
   const host = local
@@ -147,21 +126,14 @@ try {
     socket.on("close", () => websocketEvents.push("closed"))
 
     socket.on("framereceived", (event) => {
-      frames++
-
       if (typeof event.payload === "string") {
         try {
-          const signal = JSON.parse(event.payload) as {
-            kind?: unknown
-            reason?: unknown
-            code?: unknown
-            sequence?: unknown
-          }
+          const signal = decodeSignal(event.payload)
+          frames++
 
           liveFrames.push({
             kind: signal.kind,
             reason: signal.reason,
-            code: signal.code,
             sequence: signal.sequence
           })
         } catch {

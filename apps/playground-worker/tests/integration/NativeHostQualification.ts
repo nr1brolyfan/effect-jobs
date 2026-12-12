@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { readFile, writeFile } from "node:fs/promises"
+import { writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
 import { Signal } from "@effect-jobs/playground-contracts/LiveProtocol"
@@ -7,14 +7,12 @@ import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import { Schema } from "effect"
 import { Pool } from "pg"
 import WebSocket from "ws"
-
-const { createLocal, readQualificationConfiguration } = (await import(
-  new URL("./Local.ts", import.meta.url).href
-)) as typeof import("./Local.js")
+import { readQualificationConfiguration } from "./Configuration.ts"
+import { createLocal } from "./Local.ts"
+import { nativeDirectory } from "./NativeArtifacts.ts"
 
 const directory = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY!)
 const config = readQualificationConfiguration()
-config.connectionString = `postgres://${config.user}:${config.password}@127.0.0.1:${config.port}/${config.database}`
 
 const pool = new Pool({
   connectionString: config.connectionString,
@@ -177,9 +175,5 @@ try {
   }
 
   // Ensure the staged asset contract used actual build output, never source.
-  const pointer = JSON.parse(await readFile("apps/playground-worker/dist/native.json", "utf8")) as {
-    directory: string
-  }
-
-  assert(pointer.directory.includes("native-build-"))
+  assert(nativeDirectory(process.cwd()).includes("native-build-"))
 }
