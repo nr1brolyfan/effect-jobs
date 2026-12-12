@@ -55,7 +55,7 @@ const groups = {
     title: "Handlers and workers",
     intro:
       "Install every catalog group before constructing a worker. A finite drain and a scoped polling Layer are separate operations. Local permits bound claims for one worker; they do not provide global concurrency or exactly-once external delivery.",
-    modules: ["JobStorage", "JobWorker", "JobPolling", "JobSchedule"]
+    modules: ["JobStorage", "JobWorker", "JobPolling", "JobSchedule", "JobRepeat"]
   },
   lifecycle: {
     title: "Lifecycle and operator ports",

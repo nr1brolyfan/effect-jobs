@@ -46,7 +46,9 @@ try {
     "SqliteTransactionUnavailable",
     "SqliteWriteFailed",
     "ddl",
+    "makeRepeatable",
     "makeStore",
+    "repeatableDdl",
     "withTransaction"
   ])
   assert(loaded.includes("dist/internal/do-sqlite/Transaction.js"))

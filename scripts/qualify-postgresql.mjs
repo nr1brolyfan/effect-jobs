@@ -114,6 +114,8 @@ for (const pathName of [
   "tests/qualification/Resource.d.mts",
   "tests/postgresql/Jobs.test.ts",
   "tests/postgresql/AttemptHistory.test.ts",
+  "tests/postgresql/Repeat.test.ts",
+  "tests/core/codec/EncryptedFixture.ts",
   "tests/core/codec/PayloadCodec.test.ts",
   "tests/postgresql/Adapter.ts",
   "tests/contracts/ClaimReserve.ts",

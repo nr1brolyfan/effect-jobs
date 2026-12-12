@@ -11,6 +11,10 @@ import * as JobRetryPolicy from "../../../src/JobRetryPolicy.js"
 import { withTransaction } from "../../../src/internal/do-sqlite/Transaction.js"
 import { makeStore } from "../../../src/internal/do-sqlite/Store.js"
 import { ddl, storageTime } from "../../../src/internal/do-sqlite/Storage.js"
+import {
+  makeRepeatable,
+  repeatableDdl
+} from "../../../src/cloudflare/DurableObjectSqlite.js"
 interface Bindings {
   readonly STORE: DurableObjectNamespace<Store>
   readonly OBSERVE: Fetcher
@@ -212,6 +216,69 @@ export class Store extends DurableObject<Bindings> {
       return new Response(null, { status: 405 })
     }
     const body: unknown = await request.json()
+    if (url.pathname === "/repeat") {
+      const storage = this.ctx.storage
+      storage.sql.exec(repeatableDdl)
+      let acknowledgements = 0
+      const scheduler = await Effect.runPromise(
+        makeRepeatable(
+          {
+            sql: storage.sql,
+            transactionSync: (action) => storage.transactionSync(action),
+            sync: async () => {
+              await storage.sync()
+              if (++acknowledgements === 2 && body === "lose") {
+                throw new Error("lost after durable publication")
+              }
+            }
+          },
+          { operationResponseBudget: Duration.millis(responseBudgetMillis) }
+        )
+      )
+      const id = { key: "invoice", revision: 1 }
+      if (body === "calendar") {
+        return json(
+          await Effect.runPromise(
+            scheduler.register(
+              producer,
+              { ...id, cron: "0 9 * * *", timeZone: "Europe/Warsaw" },
+              { slot: "current", queue: "invoices", payload: "scheduled" }
+            )
+          )
+        )
+      }
+      if (body === "register") {
+        const now = (await Effect.runPromise(scheduler.observe)).observedAt
+        const firstAt = DateTime.makeUnsafe(DateTime.toEpochMillis(now) - 60_000)
+        const status = await Effect.runPromise(
+          scheduler.register(
+            producer,
+            { ...id, firstAt, every: Duration.days(1) },
+            {
+              slot: "current",
+              queue: "invoices",
+              payload: "scheduled"
+            }
+          )
+        )
+        return json(status)
+      }
+      if (body === "cancel") {
+        return json(await Effect.runPromise(scheduler.cancel(id)))
+      }
+      if (body === "rollback") {
+        storage.sql
+          .exec(`CREATE TRIGGER rejectAdvance BEFORE UPDATE OF next_at ON jobRepeats
+          BEGIN SELECT RAISE(IGNORE); END`)
+      }
+      try {
+        return json(await Effect.runPromise(scheduler.tick({ limit: 1 })))
+      } finally {
+        if (body === "rollback") {
+          storage.sql.exec("DROP TRIGGER rejectAdvance")
+        }
+      }
+    }
     if (url.pathname === "/fixture-increment-terminal-version") {
       const id = jobId(body)
       const updated = this.ctx.storage.sql

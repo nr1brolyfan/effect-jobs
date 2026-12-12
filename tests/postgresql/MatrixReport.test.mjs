@@ -5,6 +5,7 @@ const report = () => ({
   success: true,
   testResults: [
     "tests/postgresql/Jobs.test.ts",
+    "tests/postgresql/Repeat.test.ts",
     "tests/postgresql/CreationTime.test.ts",
     "tests/postgresql/AttemptHistory.test.ts",
     "tests/postgresql/Flow.test.ts",

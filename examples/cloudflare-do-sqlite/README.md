@@ -16,6 +16,16 @@ should write its own receipt using the same transaction and stable operation
 ID, then look up that receipt on a separate read when settlement is unconfirmed.
 An absent receipt alone does not authorize replay.
 
+## Daily invoice snapshot
+
+The same object applies `repeatableDdl` and owns a daily 09:00 UTC schedule.
+The stateless Worker forwards `scheduled` to `invoice-example` via `wake()`.
+Set `crons: ["* * * * *"]` on the Alchemy `Cloudflare.Worker` to wake it
+every minute. The schedule remains in the object's SQLite database. A late
+wake takes one current count, not a series of invented historical snapshots.
+The test stack disables automatic triggers and uses `POST /tick` to exercise
+that RPC twice. Remove the manual test routes before serving traffic.
+
 The jobs store keeps evidence of the most recent exact worker finalization
 until the next state change or deletion. There is no separate receipt TTL.
 A missing finalization receipt does not authorize rerunning a handler.
@@ -72,8 +82,9 @@ explicit owner decision.
 2. In a fresh consumer, install the exact candidate archive and use
    `Worker.mts` as the entrypoint. Configure the `INVOICES` binding for
    `InvoiceJobs` in the same Worker, with the example's compatibility date
-   and a Wrangler class export with `type: "durable-object"` and
-   `storage: "sqlite"` under `exports.InvoiceJobs`. Record the candidate
+   and Alchemy's `Cloudflare.DurableObject<InvoiceJobs>("InvoiceJobs", { storage: "sqlite" })`
+   binding as shown in `Qualification.mts`. Keep triggers disabled for the
+   deterministic HTTP checks. Record the candidate
    SHA-256, Worker deployment and namespace IDs. Keep the local launcher in
    local mode. [Cloudflare class exports and migrations](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/),
    [workers.dev routing](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/).

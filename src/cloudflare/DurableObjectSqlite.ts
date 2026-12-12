@@ -9,6 +9,7 @@ export {
   type TransactionStorage
 } from "../internal/do-sqlite/Storage.js"
 export { makeStore, SqliteStoreUnavailable } from "../internal/do-sqlite/Store.js"
+export { makeRepeatable, repeatableDdl } from "../internal/do-sqlite/Repeatable.js"
 export {
   withTransaction,
   SqliteTransactionClosed,

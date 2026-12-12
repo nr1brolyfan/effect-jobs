@@ -7,6 +7,8 @@ import { CodeExample } from "../../../components/docs/index"
 
 Run the API and job worker as separate processes, or give each role its own Scope in one host. Both use the same database and table mapping. Your supervisor owns process restarts; PostgreSQL owns due times and leases.
 
+To produce work on a calendar or interval, run a [repeatable job scheduler](/docs/execution/repeatable-jobs) alongside the worker. Polling alone only consumes existing jobs.
+
 ## Prepare the example
 
 Copy the [Orders example](https://github.com/nr1brolyfan/effect-jobs/tree/main/apps/website/examples/docs/orders). From that directory, add the library and set `DATABASE_URL` to a fresh PostgreSQL database. Both processes use this database.

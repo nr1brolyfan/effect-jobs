@@ -12,6 +12,7 @@ import {
   type JobRedriveResult
 } from "effect-jobs/JobOperators"
 import { migrationSql } from "../../examples/docs/Migrations.js"
+import * as Repeats from "../../examples/docs/Repeats.js"
 import {
   ReportDefinitions,
   ReportPolicy,
@@ -58,7 +59,7 @@ try {
       for (const statement of migrationSql.split(";").filter((part) => part.trim())) {
         yield* client.unsafe(statement)
       }
-      return yield* Effect.gen(function* () {
+      yield* Effect.gen(function* () {
         const { RequestReport, GenerateReport } = yield* ReportDefinitions
         const jobs = yield* PostgreSqlJobs
         yield* jobs.ready
@@ -320,6 +321,22 @@ try {
           [{ state: "Completed" }]
         )
       }).pipe(Effect.provide(ReportsLayer))
+      for (const statement of Repeats.repeatSql
+        .split(";")
+        .filter((part) => part.trim())) {
+        yield* client.unsafe(statement)
+      }
+      const scheduler = yield* Repeats.makeScheduler
+      yield* Repeats.register(scheduler)
+      const outcomes = yield* Repeats.sweep(scheduler)
+      assert.equal(outcomes.find((item) => item.key === "stock.west")?._tag, "Enqueued")
+      const next = yield* scheduler.inspect("stock.west")
+      yield* Repeats.register(scheduler)
+      assert.deepEqual(yield* scheduler.inspect("stock.west"), next)
+      assert.deepEqual(
+        yield* client`SELECT state FROM jobs WHERE operation = 'stock.check' AND operation_id LIKE 'repeat:stock.west:1:%'`,
+        [{ state: "Pending" }]
+      )
     }).pipe(Effect.provide(ClientLayer))
   )
   assert.equal(

@@ -30,6 +30,8 @@ const stack = Alchemy.Stack(
   Effect.gen(function* () {
     return yield* Cloudflare.Worker("InvoiceWorker", {
       main: join(import.meta.dirname, "Worker.mts"),
+      // Drive the same wake RPC explicitly in tests; deploy with crons: ["* * * * *"].
+      crons: [],
       env: {
         INVOICES: Cloudflare.DurableObject<InvoiceJobs>("InvoiceJobs", {
           storage: "sqlite"
@@ -120,6 +122,13 @@ test(
     })
     assert.deepEqual(yield* drain(), { _tag: "Idle", claimed: 0, recovered: 0 })
     yield* Effect.logInfo("one bounded drain recorded the invoice and finalized the job")
+    const wake = () => request(url, "/tick", { method: "POST" })
+    const snapshots = [{ label: "daily", invoiceCount: 1 }]
+    assert.deepEqual(yield* wake(), { claimed: 1, snapshots })
+    assert.deepEqual(yield* wake(), { claimed: 0, snapshots })
+    yield* Effect.logInfo(
+      "repeatable job coalesced, drained and survived a repeated wake"
+    )
   }),
   { timeout: 30_000 }
 )
