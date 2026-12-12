@@ -1,9 +1,13 @@
 import { expect, test } from "vitest"
-import { assertComplete } from "./MatrixReport.mjs"
+import { assertComplete } from "../postgresql/MatrixReport.js"
 
 const report = () => ({
   success: true,
+  numPassedTests: 13,
   testResults: [
+    "apps/playground-worker/tests/demo/Publication.test.ts",
+    "apps/playground-worker/tests/details-integration/PersistenceDetails.pg.test.ts",
+    "apps/playground-worker/tests/operators/MigrationEnforcement.pg.test.ts",
     "tests/postgresql/Jobs.test.ts",
     "tests/postgresql/Repeat.test.ts",
     "tests/postgresql/CreationTime.test.ts",
@@ -17,7 +21,7 @@ const report = () => ({
   ].map((name) => ({
     name: `/repo/${name}`,
     status: "passed",
-    assertionResults: [{ status: "passed" }]
+    assertionResults: [{ status: "passed", fullName: "example" }]
   }))
 })
 
@@ -26,7 +30,7 @@ test("matrix accepts only complete successful reports", () => {
 
   for (const status of ["pending", "skipped", "todo", "failed"]) {
     const result = report()
-    result.testResults[0].assertionResults[0].status = status
+    result.testResults[0]!.assertionResults[0]!.status = status
     expect(() => assertComplete(result, "/repo/")).toThrow()
   }
 
@@ -34,7 +38,7 @@ test("matrix accepts only complete successful reports", () => {
   missing.testResults.pop()
   expect(() => assertComplete(missing, "/repo/")).toThrow()
   const empty = report()
-  empty.testResults[0].assertionResults = []
+  empty.testResults[0]!.assertionResults = []
   expect(() => assertComplete(empty, "/repo/")).toThrow()
   const failed = report()
   failed.success = false

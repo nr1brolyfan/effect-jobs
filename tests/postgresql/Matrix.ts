@@ -1,23 +1,27 @@
 import assert from "node:assert/strict"
-import { execFileSync, spawn } from "node:child_process"
+import { type ChildProcess, execFileSync, spawn } from "node:child_process"
 import { randomBytes, randomUUID } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
+import { Schema } from "effect"
 import pg from "pg"
 import { readQualificationResource } from "../qualification/Resource.mjs"
-import { assertComplete } from "./MatrixReport.mjs"
+
+const { assertComplete } = (await import(
+  new URL("./MatrixReport.ts", import.meta.url).href
+)) as typeof import("./MatrixReport.js")
 
 const root = fileURLToPath(new URL("../../", import.meta.url))
 const runtime = process.argv[2]
 
 assert(
-  ["node", "bun", "all"].includes(runtime) && process.argv.length === 3,
-  "Usage: node tests/postgresql/Matrix.mjs node|bun|all"
+  (runtime === "node" || runtime === "bun" || runtime === "all") && process.argv.length === 3,
+  "Usage: node tests/postgresql/Matrix.ts node|bun|all"
 )
 
-const docker = (...args) =>
+const docker = (...args: string[]) =>
   execFileSync("docker", args, {
     encoding: "utf8",
     timeout: 15000,
@@ -26,15 +30,18 @@ const docker = (...args) =>
 
 const image = "postgres:16.15-alpine"
 
-const removePrivateFile = (path) => {
-  try {
-    unlinkSync(path)
-  } catch (error) {
-    if (error.code !== "ENOENT") {
-      throw error
-    }
-  }
-}
+const decodeContainer = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      Id: Schema.String,
+      Image: Schema.String,
+      Config: Schema.Struct({ Labels: Schema.Record(Schema.String, Schema.String) }),
+      NetworkSettings: Schema.Struct({ Ports: Schema.JsonObject })
+    })
+  )
+)
+
+const inspect = (name: string) => decodeContainer(docker("inspect", "--format", "{{json .}}", name))
 
 mkdirSync("/tmp/opencode", { recursive: true })
 
@@ -59,7 +66,7 @@ for (const selected of runtime === "all" ? ["node", "bun"] : [runtime]) {
   const environment = join(directory, "postgres.env")
   const operators = join(directory, "operators.json")
   const password = randomBytes(24).toString("hex")
-  let child
+  let child: ChildProcess | undefined
   let interrupted = false
 
   const signal = () => {
@@ -75,9 +82,17 @@ for (const selected of runtime === "all" ? ["node", "bun"] : [runtime]) {
     let actual
 
     try {
-      actual = JSON.parse(docker("inspect", name))[0]
+      actual = inspect(name)
     } catch (error) {
-      if (!(error.status === 1 && /No such (object|container)/.test(String(error.stderr)))) {
+      if (
+        !(
+          error instanceof Error &&
+          "status" in error &&
+          error.status === 1 &&
+          "stderr" in error &&
+          /No such (object|container)/.test(String(error.stderr))
+        )
+      ) {
         throw error
       }
     }
@@ -116,7 +131,7 @@ for (const selected of runtime === "all" ? ["node", "bun"] : [runtime]) {
     )
 
     docker("start", container)
-    const actual = JSON.parse(docker("inspect", container))[0]
+    const actual = inspect(container)
 
     writeFileSync(
       join(directory, "ownership.json"),
@@ -164,13 +179,14 @@ for (const selected of runtime === "all" ? ["node", "bun"] : [runtime]) {
       }
     }
 
+    const url = `postgres://${connection.user}:${password}@${connection.host}:${connection.port}/${connection.database}`
     const report = join(evidence, "results.json")
 
     const args = [
       "node_modules/vitest/vitest.mjs",
       "run",
       "--config",
-      "tests/postgresql/matrix.config.mjs",
+      "tests/postgresql/matrix.config.ts",
       "--reporter=default",
       "--reporter=json",
       "--reporter=junit",
@@ -178,7 +194,7 @@ for (const selected of runtime === "all" ? ["node", "bun"] : [runtime]) {
       `--outputFile.junit=${join(evidence, "results.junit.xml")}`
     ]
 
-    const code = await new Promise((resolve, reject) => {
+    const code = await new Promise<number | null>((resolve, reject) => {
       child = spawn(
         selected === "node" ? process.execPath : "bun",
         selected === "bun" ? ["--bun", ...args] : args,
@@ -190,6 +206,8 @@ for (const selected of runtime === "all" ? ["node", "bun"] : [runtime]) {
           env: {
             ...process.env,
             D6_RESOURCE_DIRECTORY: directory,
+            DEMO_TEST_PG_URL: url,
+            PLAYGROUND_PERSISTENCE_TEST_URL: url,
             OPERATORS_PG_CONFIG_FILE: operators,
             CREATION_TIME_PRIVATE_CONFIG: operators,
             PG_EXPECT_RUNTIME: selected,
@@ -203,16 +221,15 @@ for (const selected of runtime === "all" ? ["node", "bun"] : [runtime]) {
     })
 
     assert(!interrupted && code === 0, `${selected} PostgreSQL tests failed`)
-    const result = JSON.parse(readFileSync(report, "utf8"))
-    assertComplete(result, root)
-    console.log(`PASS: ${selected}, ${result.numPassedTests} tests, no skips; reports: ${evidence}`)
+    const passed = assertComplete(JSON.parse(readFileSync(report, "utf8")), root)
+    console.log(`PASS: ${selected}, ${passed} tests, no skips; reports: ${evidence}`)
   } finally {
     try {
       removeContainer()
       removed = true
     } finally {
       for (const path of [environment, operators]) {
-        removePrivateFile(path)
+        rmSync(path, { force: true })
       }
 
       process.removeListener("SIGINT", signal)

@@ -195,6 +195,7 @@ jobs:
       - name: Install locked dependencies
         run: |
           bun install --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/install.log"
+          bun run workspace:prepare 2>&1 | tee "$CI_EVIDENCE/workspace-prepare.log"
           bun install --cwd tests/postgresql --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/backend-install.log"
           bun install --cwd tests/qualification/d6-pg --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/bridge-install.log"
       - name: Fetch the disposable PostgreSQL image
