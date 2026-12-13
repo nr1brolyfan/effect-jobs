@@ -87,16 +87,28 @@ for (const [guide, names] of [
   ["[Install handlers](/docs/concepts/handlers)", ["JobApi", "JobGroup"]],
   ["[Keep a stable identity](/docs/persistence/deduplication)", ["JobId", "JobIdentity"]],
   ["[Choose a payload](/docs/concepts/payloads)", ["JobContract", "JobPayload", "JobPayloadCodec"]],
-  ["[Commit a job with business data](/docs/persistence/transactions)", ["JobEnqueue", "JobTransaction", "PostgreSqlTransaction"]],
-  ["[Handle provider failures](/docs/execution/retries)", ["JobFailure", "JobPolicy", "JobRetryPolicy", "FailureCode"]],
+  [
+    "[Commit a job with business data](/docs/persistence/transactions)",
+    ["JobEnqueue", "JobTransaction", "PostgreSqlTransaction"]
+  ],
+  [
+    "[Handle provider failures](/docs/execution/retries)",
+    ["JobFailure", "JobPolicy", "JobRetryPolicy", "FailureCode"]
+  ],
   ["[Run a worker](/docs/execution/workers)", ["JobWorker", "JobPolling"]],
   ["[Choose a wake source](/docs/deployment)", ["JobSchedule"]],
   ["[Schedule stock refreshes](/docs/execution/repeatable-jobs)", ["JobRepeat"]],
-  ["[Join child results](/docs/execution/flows)", ["JobFlow", "PostgreSqlFlow", "PostgreSqlMixed", "DurableObjectSqliteFlow"]],
+  [
+    "[Join child results](/docs/execution/flows)",
+    ["JobFlow", "PostgreSqlFlow", "PostgreSqlMixed", "DurableObjectSqliteFlow"]
+  ],
   ["[Follow an execution](/docs/concepts/lifecycle)", ["JobLifecycle"]],
   ["[Build an admin dashboard](/docs/operations/dashboard)", ["JobOperators"]],
   ["[Write a storage driver](/docs/persistence/writing-a-driver)", ["JobStore", "JobStorage"]],
-  ["[Configure PostgreSQL](/docs/persistence/postgresql)", ["PostgreSqlJobs", "PostgreSqlNative", "PostgreSqlSchema"]],
+  [
+    "[Configure PostgreSQL](/docs/persistence/postgresql)",
+    ["PostgreSqlJobs", "PostgreSqlNative", "PostgreSqlSchema"]
+  ],
   ["[Use Drizzle](/docs/persistence/drizzle)", ["PostgreSqlDrizzleSchema"]],
   ["[Run the invoice object](/docs/deployment/cloudflare-sqlite)", ["DurableObjectSqlite"]],
   ["[Explore checked scenarios](/docs/reference/examples)", ["testing"]]

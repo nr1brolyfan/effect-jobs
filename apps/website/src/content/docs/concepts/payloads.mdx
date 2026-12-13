@@ -9,10 +9,10 @@ A customer updates their billing address while an invoice waits in the queue.
 Which address should appear on the receipt? Decide that **before** choosing the
 payload. The worker may start hours after the original request.
 
-| Requirement | What to enqueue and why |
-| --- | --- |
-| Send to the current contact | A customer ID lets the handler look up the latest authorized address. |
-| Reproduce an issued invoice | An immutable invoice ID points to the issued document with its original address. |
+| Requirement                                 | What to enqueue and why                                                                 |
+| ------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Send to the current contact                 | A customer ID lets the handler look up the latest authorized address.                   |
+| Reproduce an issued invoice                 | An immutable invoice ID points to the issued document with its original address.        |
 | Preserve a decision with no external record | A snapshot supplies the exact facts as submitted. Include only fields the worker needs. |
 
 ## Share the input Schema

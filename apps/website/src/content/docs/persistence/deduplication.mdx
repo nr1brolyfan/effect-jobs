@@ -16,7 +16,11 @@ Define the producer once during application setup. The Orders API binds
 `send-confirmation` to `order.place`. At request time, pass the stable
 submission ID to `PlaceOrder.enqueue({ slot, operationId, payload })`.
 
-<CodeExample sourcePath="orders/apps/api/src/orders/Definitions.ts" region="confirmation-producer" role="Producer" />
+<CodeExample
+  sourcePath="orders/apps/api/src/orders/Definitions.ts"
+  region="confirmation-producer"
+  role="Producer"
+/>
 
 The unique key is **`(operation, operationId, slot)` within one configured
 storage**. It is not scoped by job name or version. Multiple slots can enqueue

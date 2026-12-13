@@ -87,9 +87,7 @@ export const make = Effect.gen(function* () {
 
         yield* client`INSERT INTO stock_flow.totals (root_id, units)
           VALUES (${parent.context.jobId}, ${total})
-          ON CONFLICT (root_id) DO NOTHING`.pipe(
-          Effect.mapError(() => JobFailures.OutcomeUnknown())
-        )
+          ON CONFLICT (root_id) DO NOTHING`.pipe(Effect.mapError(() => JobFailures.OutcomeUnknown()))
       })
   })
 
@@ -115,9 +113,11 @@ export const run = Effect.gen(function* () {
 // #endregion run
 
 export const example = run.pipe(
-  Effect.provide(PgClient.layerConfig({
-    url: Config.Redacted("DATABASE_URL"),
-    connectTimeout: Config.succeed("2 seconds"),
-    startupParameters: Config.succeed({ statement_timeout: "2000", lock_timeout: "1000" })
-  }))
+  Effect.provide(
+    PgClient.layerConfig({
+      url: Config.Redacted("DATABASE_URL"),
+      connectTimeout: Config.succeed("2 seconds"),
+      startupParameters: Config.succeed({ statement_timeout: "2000", lock_timeout: "1000" })
+    })
+  )
 )

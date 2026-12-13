@@ -10,11 +10,11 @@ Building the worker connects storage to its handlers. **A drain starts the
 work.** A poller runs drains repeatedly; a short-lived host needs a wake source
 for the next one.
 
-| Where the code runs | Start here |
-| --- | --- |
-| Long-lived Node.js or Bun service | [Keep the polling Layer open](/docs/deployment/postgresql#keep-the-worker-running) |
-| Scheduled event or Durable Object | [Run a bounded batch and preserve the next wake](/docs/deployment) |
-| Stock report with two child jobs | [Install a flow worker and drain both queues](/docs/execution/flows#inspect-progress-across-drains) |
+| Where the code runs               | Start here                                                                                          |
+| --------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Long-lived Node.js or Bun service | [Keep the polling Layer open](/docs/deployment/postgresql#keep-the-worker-running)                  |
+| Scheduled event or Durable Object | [Run a bounded batch and preserve the next wake](/docs/deployment)                                  |
+| Stock report with two child jobs  | [Install a flow worker and drain both queues](/docs/execution/flows#inspect-progress-across-drains) |
 
 ## Give execution a lifetime
 
@@ -141,10 +141,10 @@ positive, bounded whole-millisecond `Duration` and defaults to
 `Duration.seconds(30)`. Once that interval has elapsed during claim backoff, the
 next eligible polling round attempts bounded recovery.
 
-| Setting | What it bounds |
-| --- | --- |
-| `concurrency` | 1–64 permits per worker and queue, acquired before claim. |
-| `maxJobs` | 1–10,000 started claims in one finite drain. |
+| Setting         | What it bounds                                            |
+| --------------- | --------------------------------------------------------- |
+| `concurrency`   | 1–64 permits per worker and queue, acquired before claim. |
+| `maxJobs`       | 1–10,000 started claims in one finite drain.              |
 | `recoveryLimit` | 1–10,000 recoveries per drain, in batches of at most 500. |
 
 Local concurrency is **per worker instance**, not a fleet-wide limit. Two separate
@@ -160,11 +160,11 @@ Configure finite database acquisition, control and release timeouts too.
 
 ## Interpret a drain result
 
-| Result | What to do next |
-| --- | --- |
-| `Idle` | A claim found nothing eligible. Sleep before checking again. Future jobs or concurrent writes can still exist. |
-| `MoreWork` | The drain reached its claim limit. Schedule another bounded drain; it may find no work. |
-| `Backoff` | Recovery, claim or reconciliation failed or remained uncertain. Delay and inspect `phase` and [telemetry](/docs/operations/telemetry). |
+| Result     | What to do next                                                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idle`     | A claim found nothing eligible. Sleep before checking again. Future jobs or concurrent writes can still exist.                         |
+| `MoreWork` | The drain reached its claim limit. Schedule another bounded drain; it may find no work.                                                |
+| `Backoff`  | Recovery, claim or reconciliation failed or remained uncertain. Delay and inspect `phase` and [telemetry](/docs/operations/telemetry). |
 
 `claimed` counts started claims, not successful reports. `recovered` counts
 recovery transitions, not completions. A drain can return `MoreWork` even when a

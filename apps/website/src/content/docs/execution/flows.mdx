@@ -95,11 +95,11 @@ after a restart and when no new requests arrive.
 
 <CodeExample sourcePath="StockFlow.ts" region="run" role="Checked scenario" />
 
-| First run | What the snapshot tells you |
-| --- | --- |
+| First run | What the snapshot tells you                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------- |
 | `waiting` | Both phase and state are `WaitingChildren`. Neither count has settled. Only the children can run. |
-| `ready` | Both counts have settled. The same parent is `Pending` again, now in the `Collect` phase. |
-| `final` | The parent is `Completed`. Its last phase is still `Collect`. Nothing is left to run. |
+| `ready`   | Both counts have settled. The same parent is `Pending` again, now in the `Collect` phase.         |
+| `final`   | The parent is `Completed`. Its last phase is still `Collect`. Nothing is left to run.             |
 
 `inspect` returns an `Option` with live metadata, including child keys, failures
 and retry times. `None` means no matching root was found for this definition and

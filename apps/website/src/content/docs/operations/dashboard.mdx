@@ -17,12 +17,12 @@ Your app owns the private API, authorization, read models, investigation and rec
 
 ## Decide what each view can prove
 
-| View | Read from the server |
-| --- | --- |
-| Executions | Job ID, queue, name and version, state, last update, finalized attempts and a bounded failure code. |
-| Needs attention | One representative per unresolved problem chain. Keep its root ID and current successor. |
-| Job detail | Producer identity, persisted policy, lifecycle version, next availability, stalls and lease observation time. |
-| Evidence | Authorized input, retained events, provider receipts and direct lineage. Label missing data explicitly. |
+| View            | Read from the server                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------------------- |
+| Executions      | Job ID, queue, name and version, state, last update, finalized attempts and a bounded failure code.           |
+| Needs attention | One representative per unresolved problem chain. Keep its root ID and current successor.                      |
+| Job detail      | Producer identity, persisted policy, lifecycle version, next availability, stalls and lease observation time. |
+| Evidence        | Authorized input, retained events, provider receipts and direct lineage. Label missing data explicitly.       |
 
 Scope every request to the authenticated workspace. Apply filters and count
 matches in the same read snapshot as the page. Return summary counts for the
@@ -42,13 +42,13 @@ operator inspected. Show why an action is unavailable. Recheck permissions,
 ownership and state inside the command transaction; a worker may have claimed
 the job while the confirmation dialog was open.
 
-| Observed state | What the operator can do |
-| --- | --- |
-| `Pending` | **Cancel** to prevent a future claim. |
-| `RetryScheduled` | **Cancel**, or **retry now** if still scheduled for the future. This advances availability on the same job. |
-| `Active` | **Inspect** the lease and provider receipt. A dialog cannot stop an in-flight call. |
-| `Dead` or `Isolated` | **Investigate**, then **redrive** if eligible. A linked job gets a new ID and a fresh budget. |
-| `Completed` or `Cancelled` | **Inspect** the result. Neither state authorizes another delivery. |
+| Observed state             | What the operator can do                                                                                    |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `Pending`                  | **Cancel** to prevent a future claim.                                                                       |
+| `RetryScheduled`           | **Cancel**, or **retry now** if still scheduled for the future. This advances availability on the same job. |
+| `Active`                   | **Inspect** the lease and provider receipt. A dialog cannot stop an in-flight call.                         |
+| `Dead` or `Isolated`       | **Investigate**, then **redrive** if eligible. A linked job gets a new ID and a fresh budget.               |
+| `Completed` or `Cancelled` | **Inspect** the result. Neither state authorizes another delivery.                                          |
 
 ### Commit one operator command
 
@@ -103,8 +103,14 @@ result. The playground illustrates this with synthetic data.
     {
       from: { title: "J17 · Dead", detail: "J42 · Completed" },
       transitions: [
-        { when: "Original rejection proven", to: { title: "Resolved", detail: "One confirmed delivery", tone: "green" } },
-        { when: "Original outcome unknown", to: { title: "Investigate", detail: "Check for two deliveries", tone: "amber" } }
+        {
+          when: "Original rejection proven",
+          to: { title: "Resolved", detail: "One confirmed delivery", tone: "green" }
+        },
+        {
+          when: "Original outcome unknown",
+          to: { title: "Investigate", detail: "Check for two deliveries", tone: "amber" }
+        }
       ]
     }
   ]}

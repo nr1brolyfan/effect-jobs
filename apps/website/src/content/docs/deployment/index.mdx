@@ -29,11 +29,11 @@ For Cloudflare, use **PostgreSQL + Hyperdrive** if the domain write is already i
 
 ## What wakes the worker when traffic stops?
 
-| Wake source | How to test it |
-| --- | --- |
-| VPS polling process | Stop the worker, commit an order through the API, then restart the worker. The waiting confirmation should complete. |
-| PostgreSQL coordinator | Lose the post-commit wake. The repair callback scheduled earlier by the named Durable Object should still drain the job. |
-| SQLite object alarm | Register the daily snapshot and send no more writes. Check that the object's alarm calls `wake()` and schedules the next alarm. |
+| Wake source            | How to test it                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| VPS polling process    | Stop the worker, commit an order through the API, then restart the worker. The waiting confirmation should complete.            |
+| PostgreSQL coordinator | Lose the post-commit wake. The repair callback scheduled earlier by the named Durable Object should still drain the job.        |
+| SQLite object alarm    | Register the daily snapshot and send no more writes. Check that the object's alarm calls `wake()` and schedules the next alarm. |
 
 `JobSchedule` observes work already in storage. [Repeatable jobs](/docs/execution/repeatable-jobs)
 also need a scheduler tick to **create** each occurrence. For a [flow](/docs/execution/flows),

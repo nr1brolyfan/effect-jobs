@@ -448,7 +448,8 @@ const repeat: Trace = {
         },
         {
           label: "09:48 · worker claims the job",
-          detail: "The job starts three minutes after its nominal slot. Its lease and retries belong to this job.",
+          detail:
+            "The job starts three minutes after its nominal slot. Its lease and retries belong to this job.",
           nodes: [["Sleeping"], ["10:00", "09:45"], ["09:45", "Active"]],
           packet: { from: 1, to: 2, label: "Claim", tone: "green" }
         }
@@ -471,7 +472,8 @@ const repeat: Trace = {
         },
         {
           label: "B sees the advanced cursor",
-          detail: "B skips its stale selection. One job exists for 09:15, even though neither host has drained it.",
+          detail:
+            "B skips its stale selection. One job exists for 09:15, even though neither host has drained it.",
           nodes: [["B · Skipped"], ["09:30", "09:15"], ["09:15", "Pending"]],
           packet: { from: 1, to: 0, label: "Skip", tone: "amber" }
         }
@@ -513,13 +515,15 @@ const flow: Trace = {
         ...plan,
         {
           label: "East completes · join satisfied",
-          detail: "The last child makes the same parent eligible for collection. No total has been written yet.",
+          detail:
+            "The last child makes the same parent eligible for collection. No total has been written yet.",
           nodes: [["Collect", "Pending"], ["Completed · 5", "Completed · 7"], ["—"]],
           packet: { from: 1, to: 0, label: "Ready" }
         },
         {
           label: "Collector stores the sum",
-          detail: "The claimed parent reads both results. The application inserts one total keyed by root ID.",
+          detail:
+            "The claimed parent reads both results. The application inserts one total keyed by root ID.",
           nodes: [["Collect", "Active"], ["Completed · 5", "Completed · 7"], ["12"]]
         },
         {
@@ -535,7 +539,8 @@ const flow: Trace = {
         ...plan,
         {
           label: "East ends Dead · join fails",
-          detail: "With allSucceeded the parent ends Dead. The collector cannot publish a misleading partial total.",
+          detail:
+            "With allSucceeded the parent ends Dead. The collector cannot publish a misleading partial total.",
           nodes: [["JoinFailed", "Dead"], ["Completed · 5", "Dead"], ["—"]],
           packet: { from: 1, to: 0, label: "Failed", tone: "amber" }
         }
@@ -551,46 +556,74 @@ const recovery: Trace = {
     { title: "Worker", icon: "worker", fields: ["Owner", "Observation"] },
     { title: "Mail provider", icon: "provider", fields: ["Key", "Deliveries"] }
   ],
-  scenarios: [{
-    title: "Lost response",
-    frames: [
-      {
-        label: "t = 0 s · claim committed",
-        detail: "A owns the job for 90 seconds. Its provider supports idempotent delivery by key.",
-        nodes: [["Active", "0", "0"], ["A", "Claimed"], ["—", "0"]],
-        packet: { from: 0, to: 1, label: "Claim" }
-      },
-      {
-        label: "t = 2 s · accepted, reply lost",
-        detail: "The provider records delivery. A crashes before it can record an outcome.",
-        nodes: [["Active", "0", "0"], ["A", "Crashed"], ["J07", "1"]],
-        packet: { from: 1, to: 2, label: "Send", tone: "green" }
-      },
-      {
-        label: "t = 90 s · lease expires",
-        detail: "The old token can no longer finalize. Expiry alone does not write a new state.",
-        nodes: [["Active", "0", "0"], ["None", "Expired"], ["J07", "1"]]
-      },
-      {
-        label: "t = 92 s · B recovers J07",
-        detail: "A bounded recovery pass commits one stall. The stored policy allows another claim.",
-        nodes: [["Pending", "1", "0"], ["None", "Recovered"], ["J07", "1"]],
-        packet: { from: 1, to: 0, label: "Recover", tone: "amber" }
-      },
-      {
-        label: "t = 93 s · B checks the original key",
-        detail: "After claiming J07, B finds the provider receipt for this exact request. It can report success.",
-        nodes: [["Active", "1", "0"], ["B", "Receipt found"], ["J07", "1"]],
-        packet: { from: 2, to: 1, label: "Receipt", tone: "green" }
-      },
-      {
-        label: "t = 94 s · completion committed",
-        detail: "Two claims, one stall, one finalized attempt and one delivery. Each counter answers a different question.",
-        nodes: [["Completed", "1", "1"], ["None", "Finalized"], ["J07", "1"]],
-        packet: { from: 1, to: 0, label: "Complete", tone: "green" }
-      }
-    ]
-  }]
+  scenarios: [
+    {
+      title: "Lost response",
+      frames: [
+        {
+          label: "t = 0 s · claim committed",
+          detail: "A owns the job for 90 seconds. Its provider supports idempotent delivery by key.",
+          nodes: [
+            ["Active", "0", "0"],
+            ["A", "Claimed"],
+            ["—", "0"]
+          ],
+          packet: { from: 0, to: 1, label: "Claim" }
+        },
+        {
+          label: "t = 2 s · accepted, reply lost",
+          detail: "The provider records delivery. A crashes before it can record an outcome.",
+          nodes: [
+            ["Active", "0", "0"],
+            ["A", "Crashed"],
+            ["J07", "1"]
+          ],
+          packet: { from: 1, to: 2, label: "Send", tone: "green" }
+        },
+        {
+          label: "t = 90 s · lease expires",
+          detail: "The old token can no longer finalize. Expiry alone does not write a new state.",
+          nodes: [
+            ["Active", "0", "0"],
+            ["None", "Expired"],
+            ["J07", "1"]
+          ]
+        },
+        {
+          label: "t = 92 s · B recovers J07",
+          detail: "A bounded recovery pass commits one stall. The stored policy allows another claim.",
+          nodes: [
+            ["Pending", "1", "0"],
+            ["None", "Recovered"],
+            ["J07", "1"]
+          ],
+          packet: { from: 1, to: 0, label: "Recover", tone: "amber" }
+        },
+        {
+          label: "t = 93 s · B checks the original key",
+          detail:
+            "After claiming J07, B finds the provider receipt for this exact request. It can report success.",
+          nodes: [
+            ["Active", "1", "0"],
+            ["B", "Receipt found"],
+            ["J07", "1"]
+          ],
+          packet: { from: 2, to: 1, label: "Receipt", tone: "green" }
+        },
+        {
+          label: "t = 94 s · completion committed",
+          detail:
+            "Two claims, one stall, one finalized attempt and one delivery. Each counter answers a different question.",
+          nodes: [
+            ["Completed", "1", "1"],
+            ["None", "Finalized"],
+            ["J07", "1"]
+          ],
+          packet: { from: 1, to: 0, label: "Complete", tone: "green" }
+        }
+      ]
+    }
+  ]
 }
 
 export const traces = { retry, outcomes, migrations, encryption, repeat, flow, recovery }

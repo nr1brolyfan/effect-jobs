@@ -12,23 +12,23 @@ responses out of shared logs and support tickets.
 
 ### No job or no claim
 
-| Observation | Check next |
-| --- | --- |
-| No job for a submitted request | Look up the original transaction receipt. Verify the storage mapping and scope before concluding the job is missing. |
-| Missing recurring refresh | Inspect the [schedule](/docs/execution/repeatable-jobs) revision, next due time and last tick. Polling a queue cannot publish a missed occurrence. |
-| `Pending` or `RetryScheduled` | Compare stored availability with database time. Check the active poller or wake source and the exact queue, name and version. New policy defaults don't move an old retry. |
-| `Idle` despite a backlog | One claim found no eligible work. Check future due times, concurrent writes, active leases, unsupported versions and competing workers. |
-| `WaitingChildren` | [Inspect the flow](/docs/execution/flows#inspect-progress-across-drains). Check the unsettled child queues and their retry times. Once the join succeeds, wake the parent queue too. |
+| Observation                    | Check next                                                                                                                                                                           |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| No job for a submitted request | Look up the original transaction receipt. Verify the storage mapping and scope before concluding the job is missing.                                                                 |
+| Missing recurring refresh      | Inspect the [schedule](/docs/execution/repeatable-jobs) revision, next due time and last tick. Polling a queue cannot publish a missed occurrence.                                   |
+| `Pending` or `RetryScheduled`  | Compare stored availability with database time. Check the active poller or wake source and the exact queue, name and version. New policy defaults don't move an old retry.           |
+| `Idle` despite a backlog       | One claim found no eligible work. Check future due times, concurrent writes, active leases, unsupported versions and competing workers.                                              |
+| `WaitingChildren`              | [Inspect the flow](/docs/execution/flows#inspect-progress-across-drains). Check the unsettled child queues and their retry times. Once the join succeeds, wake the parent queue too. |
 
 ### The worker runs but nothing finishes
 
-| Observation | Check next |
-| --- | --- |
-| `Backoff` | Read `phase`: `recovery`, `claim` or `reconciliation`. Delay further drains. Check database health, connection and query budgets, and the original operation's evidence. |
-| Repeated `Active` expiries | Compare `invoke` time with the [lease reserve](/docs/deep-dives/budgets). Check shutdowns and lost replies. Look for an external receipt before changing timeouts. |
-| `Dead` | Compare the failure code and stored policy with `finalizedAttempts` and `stalledCount`. Was it a permanent rejection, retry cutoff, exhausted retry budget or repeated stall? |
-| `Isolated` | Check the stored version, codec, key availability and artifact integrity. Never force a corrupt row back to `Pending`. |
-| `Completed` but no report | Check what handler success promises. Provider acceptance may precede delivery. Find the application or provider receipt for this exact effect. |
+| Observation                | Check next                                                                                                                                                                    |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Backoff`                  | Read `phase`: `recovery`, `claim` or `reconciliation`. Delay further drains. Check database health, connection and query budgets, and the original operation's evidence.      |
+| Repeated `Active` expiries | Compare `invoke` time with the [lease reserve](/docs/deep-dives/budgets). Check shutdowns and lost replies. Look for an external receipt before changing timeouts.            |
+| `Dead`                     | Compare the failure code and stored policy with `finalizedAttempts` and `stalledCount`. Was it a permanent rejection, retry cutoff, exhausted retry budget or repeated stall? |
+| `Isolated`                 | Check the stored version, codec, key availability and artifact integrity. Never force a corrupt row back to `Pending`.                                                        |
+| `Completed` but no report  | Check what handler success promises. Provider acceptance may precede delivery. Find the application or provider receipt for this exact effect.                                |
 
 For example, `Dead` with zero finalized attempts and multiple stalls can mean
 the worker repeatedly disappeared. The provider may already have the report.
