@@ -78,6 +78,7 @@ jobs:
           bun run site:models 2>&1 | tee "$CI_EVIDENCE/site-models.log"
           bun run site:browser 2>&1 | tee "$CI_EVIDENCE/docs-browser.log"
           bun run site:landing 2>&1 | tee "$CI_EVIDENCE/landing-browser.log"
+          bun run site:alignment 2>&1 | tee "$CI_EVIDENCE/docs-alignment.log"
           bun run site:islands 2>&1 | tee "$CI_EVIDENCE/islands-browser.log"
       - name: Upload failure logs
         if: failure()

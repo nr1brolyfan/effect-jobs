@@ -1,81 +1,41 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { createServer } from "node:http"
-import { createRequire } from "node:module"
-import { resolve, extname } from "node:path"
+import { mkdir, writeFile } from "node:fs/promises"
+import { resolve } from "node:path"
+import { expect, type BrowserContext, type Page, type Locator } from "@playwright/test"
+import * as Browser from "./Browser.ts"
 
-const require = createRequire(resolve("apps/website/package.json"))
-const { chromium, expect } = require("@playwright/test")
-const output = resolve("apps/website/dist/site")
-const evidence = resolve(".toolchain/walkthrough-final/controls-refinement/controls")
-await mkdir(evidence, { recursive: true })
-const policy = (await readFile(resolve(output, "_headers"), "utf8")).match(/Content-Security-Policy: (.*)/)[1]
-
-const server = createServer((request, response) => {
-  try {
-    const path = new URL(request.url, "http://localhost").pathname
-    const file = resolve(output, "." + (path === "/" ? "/index.html" : path))
-    assert(file.startsWith(output + "/"))
-    response.setHeader("Content-Security-Policy", policy)
-
-    response.setHeader(
-      "Content-Type",
-      {
-        ".html": "text/html",
-        ".js": "text/javascript",
-        ".css": "text/css",
-        ".svg": "image/svg+xml"
-      }[extname(file)] ?? "application/octet-stream"
-    )
-
-    response.end(readFileSync(file))
-  } catch {
-    response.writeHead(404)
-    response.end()
+declare global {
+  interface Window {
+    pendingClockFrames: Set<number>
   }
-})
+}
 
-await new Promise((done) => server.listen(0, "127.0.0.1", done))
-const port = server.address().port
+const evidence = resolve(
+  process.env.LANDING_EVIDENCE_DIRECTORY ?? ".toolchain/walkthrough-final",
+  "controls-refinement/controls"
+)
+
+await mkdir(evidence, { recursive: true })
+const server = await Browser.start()
+const { browser, origin, port } = server
+const { geometry: rowGeometry, sameGeometry: same } = Browser
 
 const result = {
   port,
-  checks: [],
-  screenshots: [],
-  videos: [],
-  errors: [],
-  violations: []
-}
-
-let browser
-
-const rowGeometry = (node) => {
-  const row = node.getBoundingClientRect()
-  const flow = node.closest(".worker-flow").getBoundingClientRect()
-
-  return { x: row.x - flow.x, y: row.y - flow.y, width: row.width }
-}
-
-const same = (left, right) => {
-  for (const key of Object.keys(left)) {
-    assert(Math.abs(left[key] - right[key]) < 0.5, JSON.stringify({ left, right }))
-  }
+  chromium: browser.version(),
+  checks: new Array<Record<string, unknown>>(),
+  screenshots: new Array<string>(),
+  videos: new Array<{ width: number; path: string }>(),
+  errors: new Array<string>(),
+  violations: new Array<Browser.Violation>(),
+  status: "FAILED",
+  error: undefined as string | undefined,
+  serverStopped: false
 }
 
 try {
-  browser = await chromium.launch({ headless: true })
-  result.chromium = browser.version()
-  const origin = `http://127.0.0.1:${port}`
-
-  const prepare = async (context) => {
-    await context.addInitScript(() => {
-      window.cspViolations = []
-
-      document.addEventListener("securitypolicyviolation", (event) =>
-        window.cspViolations.push(event.effectiveDirective)
-      )
-    })
+  const prepare = async (context: BrowserContext) => {
+    await Browser.observePolicy(context)
 
     const page = await context.newPage()
     page.on("pageerror", (error) => result.errors.push(error.message))
@@ -85,7 +45,7 @@ try {
     return page
   }
 
-  const shot = async (page, width, label, locator) => {
+  const shot = async (page: Page, width: number, label: string, locator?: Locator) => {
     const file = `${width}-${label}.png`
 
     if (locator) {
@@ -108,11 +68,11 @@ try {
     const main = page.locator("main")
     const tx = page.locator("#transaction")
     const worker = page.locator("#handler")
-    const txStage = (phase) => tx.locator(`.stage-button[data-stage="${phase}"]`)
-    const workStage = (phase) => worker.locator(`.stage-button[data-stage="${phase}"]`)
-    const remaining = (scene) => scene.evaluate((node) => Number(node.dataset.remainingMs))
+    const txStage = (phase: number) => tx.locator(`.stage-button[data-stage="${phase}"]`)
+    const workStage = (phase: number) => worker.locator(`.stage-button[data-stage="${phase}"]`)
+    const remaining = (scene: Locator) => scene.evaluate((node) => Number(node.dataset.remainingMs))
 
-    const ratio = (scene) =>
+    const ratio = (scene: Locator) =>
       scene
         .locator(".stage-button[aria-current] .stage-progress")
         .evaluate((node) => new DOMMatrixReadOnly(getComputedStyle(node).transform).a)
@@ -145,6 +105,15 @@ try {
     await expect(page.locator("#shared .scene-pair > .code-panel pre")).toContainText("ConfirmationJobGroup")
     await expect(page.locator("#shared .scene-pair > .code-panel pre")).toContainText("OrdersJobApi")
     await expect(page.locator("#shared .stage-button, #shared [data-code-seek]")).toHaveCount(0)
+
+    await expect(worker.getByRole("button", { name: "Inspect: Start worker drain" })).toContainText(
+      "JobWorker.drain"
+    )
+
+    await expect(worker.locator('.worker-code [data-code-seek="0"]').last()).toContainText(
+      "Effect.provide(workerContext)"
+    )
+
     await shot(page, width, "full")
     await page.clock.install()
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)))
@@ -200,8 +169,8 @@ try {
       }))
     )
 
-    assert.equal(emphasis[3].opacity, 1)
-    assert(emphasis[2].opacity < 1 && emphasis[2].opacity >= 0.6)
+    assert.equal(emphasis[3]?.opacity, 1)
+    assert(emphasis[2] && emphasis[2].opacity < 1 && emphasis[2].opacity >= 0.6)
     assert(new Set(emphasis.flatMap((line) => line.colors)).size >= 4)
     await assertCleanCode()
     await shot(page, width, "source-focus", tx)
@@ -213,7 +182,7 @@ try {
       .evaluate((node) => {
         const range = document.createRange()
         range.selectNodeContents(node)
-        const selection = getSelection()
+        const selection = getSelection()!
         selection.removeAllRanges()
         selection.addRange(range)
         node.dispatchEvent(new MouseEvent("click", { bubbles: true }))
@@ -223,7 +192,7 @@ try {
 
     assert(selectedText.includes("PlaceOrder.enqueue"))
     await expect(tx).toHaveAttribute("data-phase", "1")
-    await page.evaluate(() => getSelection().removeAllRanges())
+    await page.evaluate(() => getSelection()!.removeAllRanges())
     await tx.locator(".transaction-playback").click()
     await page.clock.runFor(700)
     const partial = await remaining(tx)
@@ -257,8 +226,9 @@ try {
 
     const animationTime = await worker
       .locator(".travel-row")
-      .evaluate((node) => node.getAnimations()[0].currentTime)
+      .evaluate((node) => node.getAnimations()[0]?.currentTime)
 
+    assert(typeof animationTime === "number")
     assert(Math.abs(animationTime - elapsed) < 1)
     await worker.locator(".worker-playback").click()
     const frozen = await worker.locator(".travel-row").evaluate(rowGeometry)
@@ -327,13 +297,13 @@ try {
     await shot(page, width, "adapter-code-seek", worker)
 
     await page.evaluate(() => {
-      const buttons = [...document.querySelectorAll("#handler .stage-button")]
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>("#handler .stage-button")]
 
       for (let index = 0; index < 100; index++) {
-        buttons[index % 5].click()
+        buttons[index % 5]!.click()
       }
 
-      buttons[1].click()
+      buttons[1]!.click()
     })
 
     await expect(worker).toHaveAttribute("data-phase", "1")
@@ -392,7 +362,7 @@ try {
     assert.equal(await page.evaluate(() => window.pendingClockFrames.size), 0)
     assert.equal(await worker.locator(".travel-row").evaluate((node) => node.getAnimations().length), 0)
     await expect(main).toHaveAttribute("data-result", "saved")
-    result.violations.push(...(await page.evaluate(() => window.cspViolations)))
+    result.violations.push(...(await page.evaluate(() => window.landingViolations)))
 
     result.checks.push({
       width,
@@ -448,7 +418,8 @@ try {
     await page.keyboard.press("Enter")
     await shot(page, width, "real-source-focused", worker)
     const video = page.video()
-    result.violations.push(...(await page.evaluate(() => window.cspViolations)))
+    assert(video)
+    result.violations.push(...(await page.evaluate(() => window.landingViolations)))
     await context.close()
     result.videos.push({ width, path: await video.path() })
   }
@@ -478,12 +449,11 @@ try {
   result.status = "PASS"
 } catch (error) {
   result.status = "FAILED"
-  result.error = String(error.stack ?? error)
+  result.error = String(error instanceof Error ? error.stack : error)
   throw error
 } finally {
-  await browser?.close()
-  await new Promise((done) => server.close(done))
-  result.serverStopped = !server.listening
+  await server.close()
+  result.serverStopped = true
   await writeFile(resolve(evidence, "controls.json"), JSON.stringify(result, null, 2) + "\n")
 }
 

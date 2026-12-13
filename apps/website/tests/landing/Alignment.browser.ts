@@ -1,20 +1,26 @@
 // Portable default: normal dependencies + dist/site (or allowed native builddir).
 // No task baseline or historical image is required. Optional owner evidence mode:
-// DOCS_ALIGNMENT_PRESERVATION_MANIFEST=/path/approved.json (see Preservation.mjs).
+// DOCS_ALIGNMENT_PRESERVATION_MANIFEST=/path/approved.json (see Preservation.ts).
 // DOCS_ALIGNMENT_EVIDENCE_DIRECTORY redirects reports only, never served inputs.
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
 import { readFile, mkdir, writeFile } from "node:fs/promises"
-import { createServer } from "node:http"
-import { createRequire } from "node:module"
-import { extname, resolve } from "node:path"
-import { readOwnerPreservation, compareOwnerLanding } from "./Preservation.mjs"
+import { resolve } from "node:path"
+import { expect, type Locator } from "@playwright/test"
+import * as Browser from "./Browser.ts"
+import * as Preservation from "./Preservation.ts"
+import * as SharedStyles from "./SharedStyles.ts"
 
-const require = createRequire(resolve("apps/website/package.json"))
-const { chromium, expect } = require("@playwright/test")
-const output = resolve(process.env.DOCS_ALIGNMENT_BUILD_DIRECTORY ?? "apps/website/dist/site")
-assert([resolve("apps/website/dist/site"), resolve("apps/website/dist/hosting/client")].includes(output))
+const output = resolve(process.env.DOCS_ALIGNMENT_BUILD_DIRECTORY ?? Browser.site)
+assert([Browser.site, resolve("apps/website/dist/hosting/client")].includes(output))
+const before = process.argv.includes("--before")
+
+const docsEvidence = resolve(
+  process.env.DOCS_EVIDENCE_DIRECTORY ??
+    (output === Browser.site
+      ? ".toolchain/walkthrough-final/f1-correction"
+      : ".toolchain/docs-landing-alignment/native-styles"),
+  before ? "before" : "after"
+)
 
 const evidence = resolve(
   process.env.DOCS_ALIGNMENT_EVIDENCE_DIRECTORY ?? ".toolchain/docs-landing-alignment",
@@ -22,48 +28,22 @@ const evidence = resolve(
 )
 
 await mkdir(evidence, { recursive: true })
+await mkdir(docsEvidence, { recursive: true })
+
+assert(
+  !before || process.env.DOCS_ALIGNMENT_PRESERVATION_MANIFEST === undefined,
+  "Historical stylesheet reproduction is separate from preservation"
+)
 
 const preservation =
   process.env.DOCS_ALIGNMENT_PRESERVATION_MANIFEST === undefined
     ? null
-    : await readOwnerPreservation(process.env.DOCS_ALIGNMENT_PRESERVATION_MANIFEST)
+    : await Preservation.readOwnerPreservation(process.env.DOCS_ALIGNMENT_PRESERVATION_MANIFEST)
 
-const sha = (bytes) => createHash("sha256").update(bytes).digest("hex")
-const policy = (await readFile(resolve(output, "_headers"), "utf8")).match(/Content-Security-Policy: (.*)/)[1]
-
-const server = createServer((request, response) => {
-  try {
-    let path = decodeURIComponent(new URL(request.url, "http://localhost").pathname)
-
-    if (!extname(path)) {
-      path = path.replace(/\/$/, "") + "/index.html"
-    }
-
-    const file = resolve(output, "." + path)
-    assert(file.startsWith(output + "/"))
-    response.setHeader("Content-Security-Policy", policy)
-
-    response.setHeader(
-      "Content-Type",
-      {
-        ".html": "text/html",
-        ".js": "text/javascript",
-        ".css": "text/css",
-        ".wasm": "application/wasm",
-        ".svg": "image/svg+xml",
-        ".woff2": "font/woff2"
-      }[extname(file)] ?? "application/octet-stream"
-    )
-
-    response.end(readFileSync(file))
-  } catch {
-    response.writeHead(404)
-    response.end()
-  }
-})
-
-await new Promise((done) => server.listen(0, "127.0.0.1", done))
-const port = server.address().port
+const ownerScreenshots: Array<Awaited<ReturnType<typeof Preservation.compareOwnerLanding>>> = []
+const indexSha256 = SharedStyles.sha(await readFile(resolve(output, "index.html")))
+const server = await Browser.start(output)
+const { browser, port, origin } = server
 
 const results = {
   output,
@@ -73,7 +53,7 @@ const results = {
         status: "PENDING",
         manifest: preservation.manifest,
         sourceChecks: preservation.sourceChecks,
-        screenshots: []
+        screenshots: ownerScreenshots
       }
     : {
         status: "NOT_REQUESTED",
@@ -81,17 +61,28 @@ const results = {
           "No approved-before source/image comparison was run; current landing is captured for computed-style comparison only."
       },
   port,
-  landing: [],
-  routes: [],
-  styleComparison: [],
-  screenshots: [],
-  errors: [],
-  violations: []
+  chromium: browser.version(),
+  landing: new Array<Record<string, unknown>>(),
+  routes: new Array<Record<string, unknown>>(),
+  styleComparison: new Array<Record<string, unknown>>(),
+  screenshots: new Array<string>(),
+  errors: new Array<string>(),
+  violations: new Array<Browser.Violation>(),
+  status: "FAILED",
+  error: undefined as string | undefined,
+  serverStopped: false
 }
 
-let browser
+const checks: Array<
+  Awaited<ReturnType<typeof SharedStyles.inspect>> & {
+    width: number
+    path: string
+    routes: string[]
+    searchUnderEmittedCsp: boolean
+  }
+> = []
 
-const typography = (node) => {
+const typography = (node: Element) => {
   const style = getComputedStyle(node)
 
   return {
@@ -106,27 +97,18 @@ const typography = (node) => {
 }
 
 try {
-  browser = await chromium.launch({ headless: true })
-  results.chromium = browser.version()
-  const origin = `http://127.0.0.1:${port}`
+  for (const width of [1440, 390, 320] as const) {
+    if (before && width === 320) {
+      continue
+    }
 
-  for (const width of [1440, 390, 320]) {
     const context = await browser.newContext({
       viewport: { width, height: 1000 },
       colorScheme: "light",
       reducedMotion: "reduce"
     })
 
-    await context.addInitScript(() => {
-      window.cspViolations = []
-
-      document.addEventListener("securitypolicyviolation", (event) =>
-        window.cspViolations.push({
-          directive: event.effectiveDirective,
-          blocked: event.blockedURI
-        })
-      )
-    })
+    await Browser.observePolicy(context)
 
     const page = await context.newPage()
     page.on("pageerror", (error) => results.errors.push(error.message))
@@ -137,7 +119,7 @@ try {
       }
     })
 
-    const shot = async (label, locator, fullPage = true) => {
+    const shot = async (label: string, locator?: Locator | null, fullPage = true) => {
       const name = `${width}-${label}.png`
 
       if (locator) {
@@ -160,6 +142,16 @@ try {
           await toggle.click()
         }
       }
+    }
+
+    if (before) {
+      await page.goto(origin + "/docs")
+      const check = await SharedStyles.inspect(page, output, resolve(docsEvidence, `${width}-docs.png`), true)
+      checks.push({ ...check, width, path: "/docs", routes: [], searchUnderEmittedCsp: false })
+      await page.screenshot({ path: resolve(docsEvidence, `${width}-docs.png`), fullPage: true })
+      results.violations.push(...(await page.evaluate(() => window.landingViolations)))
+      await context.close()
+      continue
     }
 
     await page.goto(origin)
@@ -188,18 +180,18 @@ try {
 
     await shot("landing-full")
     await shot("landing-hero", null, false)
-    landing.fullSha256 = sha(await readFile(resolve(evidence, `${width}-landing-full.png`)))
+    const fullSha256 = SharedStyles.sha(await readFile(resolve(evidence, `${width}-landing-full.png`)))
 
     if (preservation && width !== 320) {
-      results.ownerPreservation.screenshots.push(
-        await compareOwnerLanding(preservation, width, {
+      ownerScreenshots.push(
+        await Preservation.compareOwnerLanding(preservation, width, {
           full: resolve(evidence, `${width}-landing-full.png`),
           hero: resolve(evidence, `${width}-landing-hero.png`)
         })
       )
     }
 
-    results.landing.push(landing)
+    results.landing.push({ ...landing, fullSha256 })
     await page.goto(origin + "/docs")
     await expect(page.locator("h1")).toBeVisible()
     await shot("docs-full")
@@ -207,18 +199,33 @@ try {
     await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused()
     await page.keyboard.press("Enter")
     await openMenu()
-    const defining = page.getByRole("link", { name: "Defining jobs", exact: true })
+    await page.locator('.ej-nav-group a[href="/docs/reference/modules"]').click()
+    await page.locator('.sl-markdown-content a[href="/docs/reference/modules/job"]').click()
+    await openMenu()
+    const defining = page.locator('.ej-nav-group a[href="/docs/reference/definitions"]')
+    await expect(defining).toHaveText("Definitions and production")
     await expect(defining).toHaveAttribute("href", "/docs/reference/definitions")
     await defining.click()
     await expect(page).toHaveURL(origin + "/docs/reference/definitions")
     await expect(page.locator("h1")).toHaveText("Definitions and production")
     await expect(page.locator('.ej-nav-group a[aria-current="page"]')).toHaveCount(1)
-    await expect(page.locator('.ej-nav-group a[aria-current="page"]')).toHaveText("Defining jobs")
+
+    await expect(page.locator('.ej-nav-group a[aria-current="page"]')).toHaveText(
+      "Definitions and production"
+    )
+
     assert.equal(await page.evaluate(() => location.hash), "")
     await shot("definitions-full")
 
     if (width < 800) {
-      const table = page.locator(".sl-markdown-content table").first()
+      const tables = page.locator(".sl-markdown-content table")
+
+      const index = await tables.evaluateAll((nodes) =>
+        nodes.findIndex((node) => node.scrollWidth > node.clientWidth)
+      )
+
+      assert(index >= 0, "Reference tables must scroll locally on mobile")
+      const table = tables.nth(index)
       await table.focus()
       await expect(table).toBeFocused()
       await page.keyboard.press("ArrowRight")
@@ -232,28 +239,26 @@ try {
     }
 
     await openMenu()
-    await page.getByRole("link", { name: "Getting started", exact: true }).click()
-    await expect(page).toHaveURL(origin + "/docs/start/tutorial")
-    await expect(page.locator("h1")).toHaveText("Getting started")
-    await expect(page.locator('.ej-nav-group a[aria-current="page"]')).toHaveText("Getting started")
+    await page.locator('.ej-nav-group a[href="/docs"]').click()
+    await expect(page).toHaveURL(origin + "/docs")
+    await expect(page.locator("h1")).toHaveText("Getting Started")
+    await expect(page.locator('.ej-nav-group a[aria-current="page"]')).toHaveText("Getting Started")
     const tutorialBody = await page.locator("body").evaluate(typography)
     const heading = await page.locator(".sl-markdown-content h2").first().evaluate(typography)
-    const code = await page.locator(".expressive-code pre > code").first().evaluate(typography)
-    const panel = await page.locator(".expressive-code pre").first().evaluate(typography)
-    const header = await page.locator(".expressive-code .frame .header").first().evaluate(typography)
+    const example = page.locator(".expressive-code").filter({ hasText: "placeOrder" }).first()
+    const code = await example.locator("pre > code").evaluate(typography)
+    const panel = await example.locator("pre").evaluate(typography)
+    const header = await example.locator(".frame .header").evaluate(typography)
 
-    const headerPaint = await page
-      .locator(".expressive-code .frame .header")
-      .first()
-      .evaluate((node) => ({
-        before: getComputedStyle(node, "::before").backgroundColor,
-        title: getComputedStyle(node.querySelector(".title")).backgroundColor,
-        frame: getComputedStyle(node.closest(".frame")).backgroundColor,
-        gradient: getComputedStyle(node).backgroundImage,
-        height: node.getBoundingClientRect().height
-      }))
+    const headerPaint = await example.locator(".frame .header").evaluate((node) => ({
+      before: getComputedStyle(node, "::before").backgroundColor,
+      title: getComputedStyle(node.querySelector(".title")!).backgroundColor,
+      frame: getComputedStyle(node.closest(".frame")!).backgroundColor,
+      gradient: getComputedStyle(node).backgroundImage,
+      height: node.getBoundingClientRect().height
+    }))
 
-    await shot("code-panel", page.locator(".expressive-code").first())
+    await shot("code-panel", example)
 
     const tokens = await page.locator(".expressive-code .ec-line span[style]").evaluateAll((nodes) =>
       nodes
@@ -325,9 +330,7 @@ try {
         }))
     }
 
-    results.styleComparison.push(comparison)
-    await shot("code-panel", page.locator(".expressive-code").first())
-    const copy = page.locator(".expressive-code .copy button").first()
+    const copy = example.locator(".copy button")
     await expect(copy).toBeVisible()
     await context.grantPermissions(["clipboard-read", "clipboard-write"])
     await copy.click()
@@ -341,7 +344,7 @@ try {
       assert(longCode >= 0, "Long source has an intentional local scroller")
     }
 
-    comparison.localCodeScrollTested = longCode >= 0
+    results.styleComparison.push({ ...comparison, localCodeScrollTested: longCode >= 0 })
 
     if (longCode >= 0) {
       const scrollable = page.locator(".expressive-code pre").nth(longCode)
@@ -351,9 +354,12 @@ try {
       await expect.poll(() => scrollable.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0)
     }
 
+    const routes: string[] = []
+
     for (const path of [
       "/docs",
       "/docs/start/tutorial",
+      "/docs/start/why-background-jobs",
       "/docs/reference/definitions",
       "/docs/reference/postgresql",
       "/docs/execution/workers",
@@ -361,6 +367,11 @@ try {
       "/docs/persistence/drizzle"
     ]) {
       await page.goto(origin + path)
+
+      if (path === "/docs/start/tutorial") {
+        await page.waitForURL(origin + "/docs", { waitUntil: "domcontentloaded" })
+      }
+
       await expect(page.locator("h1")).toBeVisible()
       assert.equal((await page.locator("body").evaluate(typography)).background, "rgb(23, 23, 25)")
 
@@ -395,20 +406,14 @@ try {
       )
 
       if (path === "/docs") {
-        const shared = page.locator('link[rel="stylesheet"][href*="/Playback."]')
-        await expect(shared).toHaveCount(1)
+        const check = await SharedStyles.inspect(
+          page,
+          output,
+          resolve(docsEvidence, `${width}-docs-shared-disabled.png`)
+        )
 
-        await shared.evaluate((node) => {
-          node.disabled = true
-        })
-
-        await expect(page.locator(".ej-header")).not.toHaveCSS("display", "flex")
-
-        await shared.evaluate((node) => {
-          node.disabled = false
-        })
-
-        await expect(page.locator(".ej-header")).toHaveCSS("display", "flex")
+        await page.screenshot({ path: resolve(docsEvidence, `${width}-docs.png`), fullPage: true })
+        await expect(page.locator("button[data-open-modal]")).toBeEnabled()
         await page.keyboard.press("Control+k")
         await expect(page.locator("site-search dialog")).toBeVisible()
         await page.locator(".pagefind-ui__search-input").fill("transaction")
@@ -419,7 +424,19 @@ try {
 
         await page.keyboard.press("Escape")
         await expect(page.locator("site-search dialog")).toBeHidden()
-        await shot("docs-full")
+        checks.push({ ...check, width, path, routes, searchUnderEmittedCsp: true })
+      }
+
+      if (path.includes("/start/")) {
+        const illustration = page.locator("job-visual").first()
+        await illustration.scrollIntoViewIfNeeded()
+        await expect(illustration).not.toHaveAttribute("data-step", "final")
+        await expect(illustration.locator("svg").first()).toHaveCSS("display", "block")
+
+        await page.screenshot({
+          path: resolve(docsEvidence, `${width}-${path.split("/").at(-1)}.png`),
+          fullPage: true
+        })
       }
 
       if (path === "/docs/start/tutorial") {
@@ -477,7 +494,8 @@ try {
           .evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth).length)
       })
 
-      results.violations.push(...(await page.evaluate(() => window.cspViolations)))
+      routes.push(path)
+      results.violations.push(...(await page.evaluate(() => window.landingViolations)))
     }
 
     await page.goto(origin + "/docs/reference/definitions")
@@ -509,7 +527,7 @@ try {
     await context.close()
   }
 
-  for (const width of [1440, 390, 320]) {
+  for (const width of before ? [] : [1440, 390, 320]) {
     const context = await browser.newContext({
       javaScriptEnabled: false,
       viewport: { width, height: 1000 },
@@ -524,13 +542,13 @@ try {
       assert.equal((await page.locator("body").evaluate(typography)).background, "rgb(23, 23, 25)")
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 
-      await expect(
-        page.getByRole("link", {
-          name: "Defining jobs",
-          exact: true,
-          includeHidden: true
-        })
-      ).toHaveAttribute("href", "/docs/reference/definitions")
+      await expect(page.locator('.ej-nav-group a[href="/docs/reference/modules"]')).toHaveText(
+        "Public modules"
+      )
+
+      if (path === "/docs/reference/definitions") {
+        await expect(page.locator('.ej-nav-group a[aria-current="page"]')).toHaveAttribute("href", path)
+      }
     }
 
     await context.close()
@@ -540,11 +558,11 @@ try {
   assert.deepEqual(results.violations, [])
 
   if (preservation) {
-    assert.equal(results.ownerPreservation.screenshots.length, 2)
+    assert.equal(ownerScreenshots.length, 2)
     results.ownerPreservation.status = "PASS"
   }
 
-  results.status = "PASS"
+  results.status = before ? "F1_REPRODUCED" : "PASS"
 } catch (error) {
   results.status = "FAILED"
 
@@ -552,15 +570,41 @@ try {
     results.ownerPreservation.status = "FAILED"
   }
 
-  results.error = String(error.stack ?? error)
+  results.error = String(error instanceof Error ? error.stack : error)
   throw error
 } finally {
-  await browser?.close()
-  await new Promise((done) => server.close(done))
-  results.serverStopped = !server.listening
-  await writeFile(resolve(evidence, "results.json"), JSON.stringify(results, null, 2) + "\n")
+  await server.close()
+  results.serverStopped = true
+
+  if (!before) {
+    await writeFile(resolve(evidence, "results.json"), JSON.stringify(results, null, 2) + "\n")
+  }
+
+  await writeFile(
+    resolve(docsEvidence, "docs.json"),
+    JSON.stringify(
+      {
+        mode: before ? "REPRODUCE_F1" : "VERIFY_F1",
+        output,
+        indexSha256,
+        port,
+        checks,
+        sharedAsset: checks[0]?.sharedAsset,
+        errors: results.errors,
+        violations: results.violations,
+        chromium: results.chromium,
+        serverStopped: results.serverStopped,
+        status: results.status === "PASS" ? "F1_CORRECTED" : results.status,
+        error: results.error
+      },
+      null,
+      2
+    ) + "\n"
+  )
 }
 
 console.log(
-  `PASS: portable docs/current-landing styles, dedicated definitions/current nav, 1440/390/320 reading/search/TOC, noJS/reduced/CSP, F1 negative control; owner preservation ${results.ownerPreservation.status}; server stopped.`
+  before
+    ? "F1_REPRODUCED: shared stylesheet positive control"
+    : `PASS: portable docs/current-landing styles, dedicated definitions/current nav, 1440/390/320 reading/search/TOC, noJS/reduced/CSP, F1 negative control; owner preservation ${results.ownerPreservation.status}; server stopped.`
 )

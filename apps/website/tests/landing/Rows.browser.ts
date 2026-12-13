@@ -1,67 +1,31 @@
 // Browser/HTTP/filesystem automation is a test-owned foreign-function boundary.
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { readFile, mkdir, writeFile } from "node:fs/promises"
-import { createServer } from "node:http"
+import { mkdir, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
-import { resolve, extname } from "node:path"
+import { resolve } from "node:path"
+import { expect, type Locator } from "@playwright/test"
+import * as Browser from "./Browser.ts"
 
-const require = createRequire(resolve("apps/website/package.json"))
-const { chromium, expect } = require("@playwright/test")
-const output = resolve("apps/website/dist/site")
+declare global {
+  interface Window {
+    detachedWorker: HTMLElement
+  }
+}
+const require = createRequire(import.meta.url)
 const evidence = resolve(process.env.LANDING_EVIDENCE_DIRECTORY ?? ".toolchain/walkthrough-final")
 await mkdir(evidence, { recursive: true })
 
-const server = createServer((request, response) => {
-  try {
-    const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname)
-    const file = resolve(output, "." + (path === "/" ? "/index.html" : path))
-    assert(file.startsWith(output + "/"))
-
-    response.setHeader(
-      "content-type",
-      {
-        ".html": "text/html",
-        ".js": "text/javascript",
-        ".css": "text/css",
-        ".svg": "image/svg+xml"
-      }[extname(file)] ?? "application/octet-stream"
-    )
-
-    response.end(readFileSync(file))
-  } catch {
-    response.writeHead(404)
-    response.end()
-  }
-})
-
-await new Promise((done) => server.listen(0, "127.0.0.1", done))
-const port = server.address().port
-let browser
-const screenshots = []
+const server = await Browser.start()
+const { browser, port, origin: base } = server
+const screenshots: string[] = []
 const videos = []
 const checks = []
-const errors = []
-
-const geometry = (node) => {
-  const row = node.getBoundingClientRect()
-  const flow = node.closest(".worker-flow").getBoundingClientRect()
-
-  return { x: row.x - flow.x, y: row.y - flow.y, width: row.width, height: row.height }
-}
-
-const sameGeometry = (left, right) => {
-  for (const key of ["x", "y", "width", "height"]) {
-    assert(Math.abs(left[key] - right[key]) < 0.5, JSON.stringify({ left, right }))
-  }
-}
+const errors: string[] = []
+const { geometry, sameGeometry } = Browser
 
 let result
 
 try {
-  browser = await chromium.launch({ headless: true })
-  const base = `http://127.0.0.1:${port}`
-
   for (const width of [1440, 390]) {
     const context = await browser.newContext({
       viewport: { width, height: 1000 },
@@ -71,6 +35,11 @@ try {
     })
 
     const page = await context.newPage()
+
+    await page.route(base + "/axe.js", (route) =>
+      route.fulfill({ path: require.resolve("axe-core/axe.min.js"), contentType: "text/javascript" })
+    )
+
     page.on("pageerror", (error) => errors.push(error.message))
     await page.goto(base)
     await expect(page.getByRole("radio", { name: "Commit", exact: true })).toBeChecked()
@@ -78,7 +47,7 @@ try {
     const worker = page.locator("#handler")
     const main = page.locator("main")
 
-    const shot = async (name, locator) => {
+    const shot = async (name: string, locator?: Locator) => {
       const path = `${width}-${name}.png`
 
       if (locator) {
@@ -129,7 +98,7 @@ try {
     for (const [name, binding] of [
       ["Application / API setup", "{ PlaceOrder }"],
       ["Worker setup", "{ OrdersQueue, ConfirmationJobGroup, OrdersJobApi }"]
-    ]) {
+    ] as const) {
       const excerpt = page.getByRole("heading", { name, exact: true }).locator("..").locator("pre")
       await expect(excerpt).toContainText("import { orderJobDefinitions }")
       await expect(excerpt).toContainText(`const ${binding} = yield* orderJobDefinitions`)
@@ -177,8 +146,8 @@ try {
 
         return {
           columns: cells.length,
-          horizontal: cells.every((cell) => Math.abs(cell.top - cells[0].top) < 1),
-          below: cells[0].top >= headers[0].bottom - 1
+          horizontal: cells.every((cell) => Math.abs(cell.top - cells[0]!.top) < 1),
+          below: cells[0]!.top >= headers[0]!.bottom - 1
         }
       })
     )
@@ -243,7 +212,7 @@ try {
     await page.emulateMedia({ reducedMotion: "no-preference" })
     await expect(worker).toHaveAttribute("data-phase", "0")
 
-    const border = async (selector) =>
+    const border = async (selector: string) =>
       worker.locator(selector).evaluate((node) => getComputedStyle(node).borderTopColor)
 
     assert.equal(await border(".worker-box"), "rgb(181, 164, 209)")
@@ -336,9 +305,7 @@ try {
     await shot("rollback-tables", page.locator("#rows"))
     await shot("rollback-worker", worker)
 
-    await page.addScriptTag({
-      content: await readFile(require.resolve("axe-core/axe.min.js"), "utf8")
-    })
+    await page.addScriptTag({ url: "/axe.js" })
 
     const selectorAxe = await page.evaluate(async () =>
       (
@@ -402,13 +369,13 @@ try {
     sameGeometry(offscreen, await worker.locator(".travel-row").evaluate(geometry))
 
     await page.evaluate(() => {
-      window.detachedWorker = document.querySelector("#handler")
+      window.detachedWorker = document.querySelector<HTMLElement>("#handler")!
       window.detachedWorker.remove()
     })
 
     await page.waitForTimeout(450)
     assert.equal(await page.evaluate(() => window.detachedWorker.dataset.phase), "1")
-    await page.evaluate(() => document.querySelector("#shared").before(window.detachedWorker))
+    await page.evaluate(() => document.querySelector("#shared")!.before(window.detachedWorker))
     // Replaying the transaction cancels even an in-flight copy, not just its timer.
     await tx.locator(".transaction-playback").click()
     await expect(tx).toHaveAttribute("data-phase", "0")
@@ -437,9 +404,7 @@ try {
 
     await overflow()
 
-    await page.addScriptTag({
-      content: await readFile(require.resolve("axe-core/axe.min.js"), "utf8")
-    })
+    await page.addScriptTag({ url: "/axe.js" })
 
     const axe = await page.evaluate(async () =>
       (
@@ -477,6 +442,7 @@ try {
     })
 
     const video = page.video()
+    assert(video)
     await context.close()
     videos.push({ width, path: await video.path() })
   }
@@ -519,16 +485,19 @@ try {
     errors
   }
 } catch (error) {
-  await writeFile(resolve(evidence, "browser-error.txt"), String(error.stack ?? error))
+  await writeFile(
+    resolve(evidence, "browser-error.txt"),
+    String(error instanceof Error ? error.stack : error)
+  )
+
   throw error
 } finally {
-  await browser?.close()
-  await new Promise((done, reject) => server.close((error) => (error ? reject(error) : done())))
+  await server.close()
 }
 
 await writeFile(
   resolve(evidence, "browser.json"),
-  JSON.stringify({ ...result, serverStoppedOnExit: !server.listening }, null, 2)
+  JSON.stringify({ ...result, serverStoppedOnExit: true }, null, 2)
 )
 
 console.log(

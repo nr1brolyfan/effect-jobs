@@ -1,10 +1,8 @@
 import assert from "node:assert/strict"
-import { PlaybackClock, transactionStages, workerStages } from "../PlaybackClock.ts"
+import { PlaybackClock, transactionStages, workerStages } from "../../src/components/landing/PlaybackClock.ts"
+import { test } from "./Test.ts"
 
-// Retain the standalone oracle and register it with the workspace runner too.
-const { test } = await import(process.env.VITEST ? "vitest" : "node:test")
-
-test("countdown starts full, drains, then the next actual phase starts full", () => {
+void test("countdown starts full, drains, then the next actual phase starts full", () => {
   const clock = new PlaybackClock(transactionStages)
   assert.equal(clock.ratio, 1)
   assert.equal(clock.advance(700), false)
@@ -15,7 +13,7 @@ test("countdown starts full, drains, then the next actual phase starts full", ()
   assert.equal(clock.ratio, 1)
 })
 
-test("pause preserves remaining time; resume never restarts a phase", () => {
+void test("pause preserves remaining time; resume never restarts a phase", () => {
   const clock = new PlaybackClock(workerStages)
   clock.seek(1)
   clock.resume()
@@ -32,7 +30,7 @@ test("pause preserves remaining time; resume never restarts a phase", () => {
   assert.equal(clock.ratio, 1)
 })
 
-test("all manual seeks reset their own clock and pause, including rapid repeated seeks", () => {
+void test("all manual seeks reset their own clock and pause, including rapid repeated seeks", () => {
   const clock = new PlaybackClock(workerStages)
 
   for (let index = 0; index < 1000; index++) {
@@ -46,7 +44,7 @@ test("all manual seeks reset their own clock and pause, including rapid repeated
   }
 })
 
-test("terminal states are finite, idle source stays readable, replay is a fresh clock", () => {
+void test("terminal states are finite, idle source stays readable, replay is a fresh clock", () => {
   const clock = new PlaybackClock(transactionStages)
 
   for (let index = 0; index < 3; index++) {
