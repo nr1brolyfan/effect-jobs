@@ -115,7 +115,9 @@ const provider = (storage: DurableObjectStorage) =>
               )
               .toArray()[0]
 
-            if (!row) {return new Provider.PayloadConflict()}
+            if (!row) {
+              return new Provider.PayloadConflict()
+            }
 
             const result = row.accepted
               ? undefined
@@ -141,7 +143,9 @@ const provider = (storage: DurableObjectStorage) =>
 
           yield* Effect.promise(() => storage.sync())
 
-          if (failure) {return yield* failure}
+          if (failure) {
+            return yield* failure
+          }
         })
     })
   )
@@ -222,14 +226,15 @@ const publishBatch = (
           )
         }
 
-        if (!source)
-          {yield* write((sql) =>
+        if (!source) {
+          yield* write((sql) =>
             sql.exec(
               "UPDATE cycles SET sequence=sequence+1,nextAt=? WHERE generation=?",
               now + batch.afterMillis,
               c.generation
             )
-          )}
+          )
+        }
       })
     )
 

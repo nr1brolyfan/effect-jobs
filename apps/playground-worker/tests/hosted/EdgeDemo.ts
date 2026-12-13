@@ -52,8 +52,9 @@ const decodeView = Schema.decodeUnknownSync(SandboxView)
 const decodeSignal = Schema.decodeUnknownSync(Schema.fromJsonString(Signal))
 
 try {
-  for (const path of ["/jobs", "/api/jobs", "/api/demo/control", "/Client.modules.json"])
-    {assert.equal((await get(path)).status, 404)}
+  for (const path of ["/jobs", "/api/jobs", "/api/demo/control", "/Client.modules.json"]) {
+    assert.equal((await get(path)).status, 404)
+  }
 
   assert.equal((await mf.dispatchFetch(origin + "/api/demo/scenarios", { method: "POST" })).status, 404)
 
@@ -66,7 +67,9 @@ try {
     400
   )
 
-  for (let i = 0; i < 30 && !(await get("/api/demo")).ok; i++) {await delay(500)}
+  for (let i = 0; i < 30 && !(await get("/api/demo")).ok; i++) {
+    await delay(500)
+  }
 
   const view = decodeView(await json("/api/demo"))
   assert(Object.values(view.capabilities).every((value) => !value))

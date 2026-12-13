@@ -12,8 +12,9 @@ export default Alchemy.Stack(
     const account = yield* CloudflareEnvironment.current
     const stage = yield* Stage
 
-    if (stage !== "production" || account.accountId !== "86b3069c45014c13f4729d416b292bcb")
-      {return yield* Effect.die("Unexpected demo target")}
+    if (stage !== "production" || account.accountId !== "86b3069c45014c13f4729d416b292bcb") {
+      return yield* Effect.die("Unexpected demo target")
+    }
 
     yield* Cloudflare.Worker("Dashboard", {
       name: "effect-jobs-demo-production",

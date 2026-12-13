@@ -62,7 +62,9 @@ export const make = (storage: Storage) => {
     storage.transactionSync(() => {
       const active = current(sql)
 
-      if (!active || !sameSandbox(ref, active.ref)) {throw new PlaygroundError({ code: "stale-generation" })}
+      if (!active || !sameSandbox(ref, active.ref)) {
+        throw new PlaygroundError({ code: "stale-generation" })
+      }
 
       return [read()]
     })
@@ -89,7 +91,9 @@ export const make = (storage: Storage) => {
       add("o.orderId=?", f.order)
       add("(CASE WHEN r.jobId IS NULL THEN 'Open' ELSE 'Resolved' END)=?", f.resolution)
 
-      if (f.needsAttention) {where += " AND r.jobId IS NULL"}
+      if (f.needsAttention) {
+        where += " AND r.jobId IS NULL"
+      }
 
       if (f.search) {
         where += " AND (instr(lower(j.jobId),?) OR instr(lower(o.orderId),?) OR instr(lower(o.customer),?))"
@@ -160,8 +164,8 @@ export const make = (storage: Storage) => {
       )
       .toArray()[0]
 
-    if (!row)
-      {return {
+    if (!row) {
+      return {
         status: "ok",
         detail: null,
         problem: null,
@@ -172,7 +176,8 @@ export const make = (storage: Storage) => {
         projection: null,
         related: [],
         history: []
-      }}
+      }
+    }
 
     const artifact = sql
       .exec("SELECT formatVersion,payload,projection FROM payloads WHERE jobId=?", request.jobId)
