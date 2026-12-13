@@ -45,13 +45,12 @@ export const styles = stylex.create({
   due: { color: colors.completed },
   times: { display: "grid", margin: 0, gap: spacing.xs },
   timeRow: {
-    display: "flex",
-    justifyContent: "space-between",
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0, 1fr)",
     alignItems: "center",
-    flexWrap: "wrap",
-    gap: "0 6px"
+    columnGap: 6
   },
-  time: { margin: 0, minWidth: 0, marginInlineEnd: -8 },
+  time: { margin: 0, minWidth: 0, marginInlineEnd: -8, justifySelf: "end" },
   missing: { marginInlineEnd: 0 },
   heading: { margin: 0, fontSize: "16px", fontWeight: 600, lineHeight: 1.4 },
   advanced: {

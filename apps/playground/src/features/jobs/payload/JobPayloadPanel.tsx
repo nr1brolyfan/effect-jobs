@@ -244,7 +244,7 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
             {status === "Payload copied." ? (
               <span {...stylex.props(styles.copied)}><Icon name="check" size={16} /> Copied</span>
             ) : (
-              <><Icon name="copy" size={16} /> Copy</>
+              <><Icon name="copy" size={16} /> {compatible && plaintext ? "Copy encrypted" : "Copy"}</>
             )}
           </Button>
         )}

@@ -15,7 +15,7 @@ export function JobScheduling(props: { readonly detail: JobDetail; readonly now:
     { term: "Created", value: props.detail.createdAt, label: "Creation time" },
     { term: "Available", value: job.availableAt, label: "Available" },
     { term: "Updated", value: job.updatedAt, label: "Lifecycle updated" },
-    { term: "Terminal at", value: job.completedAt, label: "Terminal completion" }
+    { term: "Terminal", value: job.completedAt, label: "Terminal completion" }
   ]
 
   return (

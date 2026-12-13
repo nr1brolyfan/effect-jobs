@@ -6,6 +6,8 @@ import { styles } from "./JobOverview.stylex.js"
 import { DetailTime, PropertyGrid, Absent } from "./PropertyGrid.js"
 import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
 
+const resolutionIcons = { Open: "open", InProgress: "activity", Resolved: "resolved" } as const
+
 export function JobOverview(props: { readonly detail: JobDetail }) {
   const { job, problem, lineage, policy, leaseObservation } = props.detail
 
@@ -35,7 +37,7 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
               label: "Resolution",
               value: (
                 <span {...stylex.props(styles.status, styles[problem.state])}>
-                  <Icon name={problem.state === "Resolved" ? "resolved" : problem.state === "Open" ? "open" : "activity"} size={16} />
+                  <Icon name={resolutionIcons[problem.state]} size={16} />
                   {problem.state === "InProgress" ? "In progress" : problem.state}
                 </span>
               )
@@ -48,7 +50,7 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
         <PropertyGrid
           items={[
             { label: "Origin", value: lineage.kind === "CorrectedRedrive" ? "Redrive with corrected payload" : "Redrive with original payload" },
-            { label: "Direct source", value: lineage.originalSourceJobId, mono: true },
+            { label: "Direct source", value: lineage.sourceJobId ?? `${lineage.originalSourceJobId} · Not retained`, mono: true },
             ...(problem && problem.rootJobId !== lineage.originalSourceJobId
               ? [{ label: "Root job", value: problem.rootJobId, mono: true }]
               : [])
@@ -80,7 +82,9 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
       )}
       {problem?.state === "InProgress" && (
         <span {...stylex.props(propertyStyles.term)}>
-          A repair is in progress. Inspect its successor under Related jobs.
+          {problem.activeSuccessorJobId === job.jobId
+            ? "This job is the latest redrive in the repair chain."
+            : "A repair is in progress. See the latest redrive under Related jobs."}
         </span>
       )}
       {props.detail.eligibility.correctedRedrive.reason === "resolution-conflict" && (

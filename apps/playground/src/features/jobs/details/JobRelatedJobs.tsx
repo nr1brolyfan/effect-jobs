@@ -1,5 +1,6 @@
 import type { JobDetail, JobRelatedItem, JobRelatedPage } from "@effect-jobs/playground-contracts/Jobs"
 import * as stylex from "@stylexjs/stylex"
+import { Match } from "effect"
 import type { JobId } from "effect-jobs/JobId"
 import { useId } from "react"
 import { Badge, Icon, Panel } from "../../../ui/Primitives.js"
@@ -12,21 +13,13 @@ import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
 
 // A chain shares the original catalog. Only the inspected job's lineage proves
 // a direct source; the latest repair need not be its immediate successor.
-const relation = (detail: JobDetail, item: JobRelatedItem) => {
-  if (item.jobId === detail.lineage?.originalSourceJobId) {
-    return "Direct source"
-  }
-
-  if (item.jobId === detail.problem?.rootJobId) {
-    return "Original job"
-  }
-
-  if (item.jobId === detail.problem?.activeSuccessorJobId) {
-    return "Latest redrive"
-  }
-
-  return item.kind ? "Redriven job" : "Same repair chain"
-}
+const relation = (detail: JobDetail, item: JobRelatedItem) =>
+  Match.value(item.jobId).pipe(
+    Match.when((id) => id === detail.lineage?.originalSourceJobId, () => "Direct source"),
+    Match.when((id) => id === detail.problem?.rootJobId, () => "Original job"),
+    Match.when((id) => id === detail.problem?.activeSuccessorJobId, () => "Latest redrive"),
+    Match.orElse(() => item.kind ? "Redriven job" : "Same repair chain")
+  )
 
 function RelatedJob(props: {
   readonly detail: JobDetail
@@ -39,7 +32,7 @@ function RelatedJob(props: {
 
   const body = (
     <>
-      <Icon name={jobIcon(name)} size={19} />
+      <span {...stylex.props(styles.icon)}><Icon name={jobIcon(name)} size={19} /></span>
       <span {...stylex.props(styles.info)}>
         <strong id={id} {...stylex.props(styles.name)}>{jobName(name)}</strong>
         <span id={`${id}-relation`} {...stylex.props(styles.relation)}>

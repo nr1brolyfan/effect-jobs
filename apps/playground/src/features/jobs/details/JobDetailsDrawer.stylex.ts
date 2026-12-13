@@ -2,8 +2,8 @@ import * as stylex from "@stylexjs/stylex"
 import { colors, spacing, typography } from "../../../ui/Theme.stylex.js"
 
 const enter = stylex.keyframes({
-  from: { transform: "translateX(32px)", opacity: 0 },
-  to: { transform: "translateX(0)", opacity: 1 }
+  from: { transform: "scale(0.985)", opacity: 0 },
+  to: { transform: "scale(1)", opacity: 1 }
 })
 
 export const styles = stylex.create({
@@ -19,6 +19,7 @@ export const styles = stylex.create({
     bottom: 0,
     right: 0,
     width: "min(100%, 680px)",
+    transformOrigin: "right center",
     animationName: enter,
     animationDuration: { default: "180ms", "@media (prefers-reduced-motion: reduce)": "0s" },
     animationTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
@@ -57,6 +58,7 @@ export const styles = stylex.create({
     gap: spacing.xs
   },
   close: { order: 1 },
+  arrow: { display: { default: "inline-flex", "@media (max-width: 360px)": "none" } },
   title: {
     margin: 0,
     marginRight: "auto",

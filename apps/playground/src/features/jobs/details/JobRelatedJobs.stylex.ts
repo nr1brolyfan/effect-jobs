@@ -15,21 +15,28 @@ export const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: {
       default: "auto minmax(0, 1fr) auto auto",
-      "@container (max-width: 435px)": "auto minmax(0, 1fr) auto"
+      "@container (max-width: 435px)": "minmax(0, 1fr) auto auto"
     },
     alignItems: "center",
-    gap: "8px 12px",
+    gap: "4px 10px",
     fontSize: typography.secondary,
-    lineHeight: 1.5
+    lineHeight: 1.5,
+    overflowWrap: "anywhere"
   },
   unavailable: { color: colors.muted, padding: spacing.md },
-  info: {
-    display: "grid",
-    gap: 2,
-    gridColumn: { default: "auto", "@container (max-width: 435px)": "1 / -1" },
-    gridRow: { default: "auto", "@container (max-width: 435px)": "2" }
-  },
+  icon: { display: { default: "inline-flex", "@container (max-width: 435px)": "none" } },
+  info: { display: { default: "grid", "@container (max-width: 435px)": "contents" }, gap: 2 },
   name: { color: colors.text, fontSize: "15px", fontWeight: 600 },
-  relation: { color: "#c5cfdf" },
-  id: { fontFamily: typography.monoFamily, color: colors.muted, fontSize: typography.small }
+  relation: {
+    color: "#c5cfdf",
+    gridColumn: "1 / -1",
+    gridRow: 2
+  },
+  id: {
+    gridColumn: "1 / -1",
+    gridRow: 3,
+    fontFamily: typography.monoFamily,
+    color: colors.muted,
+    fontSize: typography.small
+  }
 })

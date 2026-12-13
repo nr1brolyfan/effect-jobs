@@ -52,7 +52,8 @@ function SelectedDrawer(props: JobDetailsProps) {
               <Icon name="close" />
             </Button>
             <Button variant="ghost" onClick={() => leave(onOpenFull)}>
-              Open full details <Icon name="arrow" size={16} />
+              Open full details
+              <span {...stylex.props(styles.arrow)}><Icon name="arrow" size={16} /></span>
             </Button>
           </header>
           <Dialog.Description {...stylex.props(styles.identity)}>
