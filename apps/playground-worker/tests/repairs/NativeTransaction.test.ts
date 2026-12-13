@@ -1,12 +1,10 @@
-import * as PgClient from "@effect/sql-pg/PgClient"
-import { Cause, Effect, Exit, Stream } from "effect"
-import * as Reactivity from "effect/reactivity/Reactivity"
-import * as SqlClient from "effect/sql/SqlClient"
+import { Cause, Effect, Exit } from "effect"
 import type { Connection } from "effect/sql/SqlConnection"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
 // @effect-diagnostics unstableApiUsage:off
 import { describe, expect, it } from "vitest"
 import * as NativeTransaction from "../../src/persistence/NativeTransaction.js"
+import * as SqlFixture from "../SqlFixture.js"
 
 const fixture = (failControl: "COMMIT" | "ROLLBACK" | undefined) =>
   Effect.gen(function* () {
@@ -23,21 +21,7 @@ const fixture = (failControl: "COMMIT" | "ROLLBACK" | undefined) =>
         return text === failControl ? Effect.fail(controlError) : Effect.succeed([])
       })
 
-    const connection: Connection = {
-      execute,
-      executeUnprepared: execute,
-      executeRaw: (text, params) => execute(text, params, undefined),
-      executeStream: () => Stream.die("Unexpected stream"),
-      executeValues: () => Effect.die("Unexpected values"),
-      executeValuesUnprepared: () => Effect.die("Unexpected values")
-    }
-
-    const sql = yield* SqlClient.make({
-      driver: "test",
-      acquirer: Effect.succeed(connection),
-      compiler: PgClient.makeCompiler(),
-      spanAttributes: []
-    }).pipe(Effect.provide(Reactivity.layer))
+    const sql = yield* SqlFixture.client(SqlFixture.connection(execute))
 
     return { sql, statements, controlError }
   })

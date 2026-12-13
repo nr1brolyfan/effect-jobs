@@ -1,9 +1,7 @@
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import * as PgClient from "@effect/sql-pg/PgClient"
-import { Cause, Effect, Exit, Layer, Stream } from "effect"
+import { Cause, Effect, Exit, Layer } from "effect"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import * as Reactivity from "effect/reactivity/Reactivity"
 import * as SqlClient from "effect/sql/SqlClient"
 import type { Connection } from "effect/sql/SqlConnection"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
@@ -17,6 +15,7 @@ import type { StoredReceipt } from "../../src/persistence/commands/Transactions.
 import * as Plan from "../../src/scenarios/Plan.js"
 import { keysLayer } from "../../src/scenarios/PrivateDocument.js"
 import { runPromise } from "../scenarios/Setup.js"
+import * as SqlFixture from "../SqlFixture.js"
 import * as Fixture from "./Fixtures.js"
 
 // Real Effect SQL statement/transaction machinery, finite recording driver.
@@ -73,35 +72,8 @@ const fixture = Effect.gen(function* () {
       return Effect.die(new Error(`Unexpected statement: ${text}`))
     })
 
-  const connection: Connection = {
-    execute,
-    executeUnprepared: execute,
-    executeRaw: (text, params) => execute(text, params, undefined),
-    executeStream: () => Stream.die("Unexpected stream"),
-    executeValues: () => Effect.die("Unexpected values"),
-    executeValuesUnprepared: () => Effect.die("Unexpected values")
-  }
-
-  const client = yield* SqlClient.make({
-    driver: "test",
-    acquirer: Effect.succeed(connection),
-    compiler: PgClient.makeCompiler(),
-    spanAttributes: []
-  }).pipe(Effect.provide(Reactivity.layer))
-
-  const pg: PgClient.PgClient = Object.assign(client, {
-    [PgClient.TypeId]: PgClient.TypeId,
-    config: {},
-    json: () => {
-      throw new Error("Unexpected JSON fragment")
-    },
-    listen: () => Effect.die("Unexpected LISTEN"),
-    notify: () => Effect.die("Unexpected NOTIFY"),
-    poolStats: Effect.die("Unexpected pool stats")
-  } satisfies Pick<
-    PgClient.PgClient,
-    PgClient.TypeId | "config" | "json" | "listen" | "notify" | "poolStats"
-  >)
+  const client = yield* SqlFixture.client(SqlFixture.connection(execute))
+  const pg = SqlFixture.postgres(client)
 
   const commands = yield* Authority.make("port_test", pg).pipe(
     Effect.provideService(SqlClient.SqlClient, client),
@@ -298,38 +270,9 @@ describe("command authority compiled query bridge", () => {
           return Effect.die(new Error(`Unexpected statement: ${text}`))
         })
 
-      const connection: Connection = {
-        execute,
-        executeUnprepared: execute,
-        executeRaw: (text, params) => execute(text, params, undefined),
-        executeStream: () => Stream.die("Unexpected stream"),
-        executeValues: () => Effect.die("Unexpected mapped values execution"),
-        executeValuesUnprepared: () => Effect.die("Unexpected mapped values execution")
-      }
-
-      const makeClient = () =>
-        SqlClient.make({
-          driver: "test",
-          acquirer: Effect.succeed(connection),
-          compiler: PgClient.makeCompiler(),
-          spanAttributes: []
-        }).pipe(Effect.provide(Reactivity.layer))
-
-      const client = yield* makeClient()
-
-      const pg: PgClient.PgClient = Object.assign(options.foreignClient ? yield* makeClient() : client, {
-        [PgClient.TypeId]: PgClient.TypeId,
-        config: {},
-        json: () => {
-          throw new Error("Unexpected JSON fragment")
-        },
-        listen: () => Effect.die("Unexpected LISTEN"),
-        notify: () => Effect.die("Unexpected NOTIFY"),
-        poolStats: Effect.die("Unexpected pool stats")
-      } satisfies Pick<
-        PgClient.PgClient,
-        PgClient.TypeId | "config" | "json" | "listen" | "notify" | "poolStats"
-      >)
+      const connection = SqlFixture.connection(execute)
+      const client = yield* SqlFixture.client(connection)
+      const pg = SqlFixture.postgres(options.foreignClient ? yield* SqlFixture.client(connection) : client)
 
       const make = Authority.make("command_authority", pg).pipe(
         Effect.provideService(SqlClient.SqlClient, client),

@@ -1,7 +1,0 @@
-{
-  "extends": ["../../../../tools/lint/oxlint.json"],
-  "rules": {
-    "effecttsgo/any-unknown-in-error-context": "off",
-    "effecttsgo/unstable-api-usage": "off"
-  }
-}
