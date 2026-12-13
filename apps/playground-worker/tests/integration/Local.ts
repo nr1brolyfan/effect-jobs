@@ -25,12 +25,12 @@ export interface LocalOptions {
 }
 const root = resolve(import.meta.dirname, "../../../..")
 const evidence = resolve(root, process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration")
-export const reservePort = () =>
+export const reservePort = (requested = 0) =>
   new Promise<number>((done, reject) => {
     const server = createServer()
     server.once("error", reject)
 
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(requested, "127.0.0.1", () => {
       const address = server.address()
 
       if (address === null || typeof address === "string") {
@@ -130,11 +130,10 @@ export const createLocal = async (cfg: LocalConfiguration, options: LocalOptions
       lines.close()
       await new Promise<void>((done) => log.end(done))
 
-      const probe = await new Promise<boolean>((done) => {
-        const socket = createServer()
-        socket.once("error", () => done(false))
-        socket.listen(port, "127.0.0.1", () => socket.close(() => done(true)))
-      })
+      const probe = await reservePort(port).then(
+        () => true,
+        () => false
+      )
 
       const modules = await readdir(resolve(directory, ".alchemy/bundles"), {
         recursive: true,

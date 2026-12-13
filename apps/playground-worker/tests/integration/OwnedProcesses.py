@@ -121,3 +121,25 @@ def run(args, *, cwd=None, env=None, stdout=None, stderr=None, timeout, receipt)
     if operation:
         raise operation
     return result
+
+
+if __name__ == '__main__':
+    import argparse
+    import json
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument('timeout', type=int)
+    parser.add_argument('receipt', type=pathlib.Path)
+    parser.add_argument('command', nargs=argparse.REMAINDER)
+    options = parser.parse_args()
+    result = {}
+
+    def interrupt(signum, frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, interrupt)
+    with options.receipt.open('x') as stream:
+        try:
+            raise SystemExit(run(options.command, timeout=options.timeout, receipt=result))
+        finally:
+            json.dump(result, stream)
