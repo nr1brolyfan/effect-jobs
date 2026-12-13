@@ -264,43 +264,81 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
     expect(await count()).toHaveLength(1)
   })
 
-  test("two scoped publishers reselect after a lost commit response without duplicating a slot", async () => {
-    await register()
-    let commits = 0
+  test.each(["after-durable", "before-send"] as const)(
+    "the original publisher reselects alongside a second publisher after Unknown: %s",
+    async (fault) => {
+      await register()
+      let transactions = 0
+      const faulty = await make(() => (++transactions === 2 ? fault : undefined))
+      const at = DateTime.toEpochMillis(firstAt)
+      const next = at + Duration.toMillis(period)
+      const committed = fault === "after-durable"
 
-    const faulty = await make(() => (++commits === 2 ? "after-durable" : undefined))
-
-    await run(
-      Effect.scoped(
+      await run(
         Effect.gen(function* () {
           const lost = yield* Deferred.make<ReadonlyArray<Repeat.Outcome>>()
+          const retrying = yield* Deferred.make<void>()
+          const competing = yield* Deferred.make<void>()
+          const retried = yield* Deferred.make<ReadonlyArray<Repeat.Outcome>>()
           const fresh = yield* Deferred.make<ReadonlyArray<Repeat.Outcome>>()
 
-          const start = (service: Repeat.Service, signal: typeof lost) =>
+          const start = (service: Repeat.Service, original: boolean) =>
             Repeat.run({ limit: 1, retryInterval: Duration.millis(100) }).pipe(
               Effect.provideService(Repeat.JobRepeat, {
                 ...service,
                 tick: (input) =>
-                  service.tick(input).pipe(Effect.tap((page) => Deferred.succeed(signal, page)))
+                  Effect.gen(function* () {
+                    if (original && !(yield* Deferred.isDone(lost))) {
+                      const page = yield* service.tick(input)
+                      yield* Deferred.succeed(lost, page)
+
+                      return page
+                    }
+
+                    // Rendezvous before either real selection. Freeze each result
+                    // before observation can start another transaction.
+                    yield* Deferred.succeed(original ? retrying : competing, undefined)
+                    yield* Deferred.await(original ? competing : retrying)
+                    const page = yield* service.tick(input)
+                    yield* Deferred.succeed(original ? retried : fresh, page)
+
+                    return yield* Effect.never
+                  })
               }),
               Effect.forkScoped
             )
 
-          yield* start(faulty, lost)
+          yield* start(faulty, true)
 
           expect(yield* Deferred.await(lost)).toMatchObject([
             { _tag: "Failed", error: { commitKnowledge: "Unknown" } }
           ])
 
-          yield* start(scheduler, fresh)
-          expect(yield* Deferred.await(fresh)).toEqual([])
-        })
-      ).pipe(Effect.timeout("5 seconds"))
-    )
+          expect(transactions).toBe(2)
+          expect(yield* Effect.promise(count)).toHaveLength(committed ? 1 : 0)
+          const prior = yield* scheduler.inspect(id.key)
+          expect(DateTime.toEpochMillis(prior!.nextAt!)).toBe(committed ? next : at)
+          yield* start(scheduler, false)
+          const retry = yield* Deferred.await(retried)
+          const other = yield* Deferred.await(fresh)
+          // One new selection by the original publisher, plus any publication.
+          expect(transactions).toBe(3 + retry.length)
+          const outcomes = [...retry, ...other]
+          expect(outcomes.filter((item) => item._tag === "Enqueued")).toHaveLength(committed ? 0 : 1)
+          expect(outcomes.every((item) => item._tag === "Enqueued" || item._tag === "Skipped")).toBe(true)
 
-    expect(await count()).toHaveLength(1)
-    expect(await tick()).toEqual([])
-  })
+          if (committed) {
+            expect(outcomes).toEqual([])
+          }
+        }).pipe(Effect.scoped, Effect.timeout("5 seconds"))
+      )
+
+      expect(await count()).toMatchObject([{ operation_id: `repeat:monthly:1:${at}` }])
+      const status = await run(scheduler.inspect(id.key))
+      expect(DateTime.toEpochMillis(status!.nextAt!)).toBe(next)
+      expect(await tick()).toEqual([])
+    }
+  )
 
   test("adding the sweep index preserves existing cursors and skips locked candidates", async () => {
     await register("a")
