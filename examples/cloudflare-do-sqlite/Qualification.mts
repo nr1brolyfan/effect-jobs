@@ -18,12 +18,14 @@ const [Test, Alchemy, Cloudflare] = await Promise.all([
   import("alchemy"),
   import("@alchemy.run/cloudflare")
 ])
+
 assert.equal(Test.resolveDev({}), true)
 
 const providers = Cloudflare.providers()
 const state = Alchemy.localState()
 const stage = "packed-example"
 const { test, deploy, destroy, afterAll } = Test.make({ providers, state, stage })
+
 const stack = Alchemy.Stack(
   "InvoiceExample",
   { providers, state },
@@ -52,7 +54,9 @@ const request = (url: URL, path: string, init?: RequestInit, status = 200) =>
       redirect: "error",
       signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)])
     })
+
     assert.equal(response.status, status)
+
     return response.json()
   })
 
@@ -73,6 +77,7 @@ test(
 
     const invoice = { invoiceId: "sample-invoice", amountCents: 4200 }
     const inspect = (id: string) => request(url, `/inspect?operationId=${id}`)
+
     const issue = (operationId: string, failAfterWrites = false) =>
       request(
         url,
@@ -84,11 +89,13 @@ test(
         },
         failAfterWrites ? 409 : 200
       )
+
     const drain = () => request(url, "/drain", { method: "POST" })
 
     const empty = { invoices: [], jobs: [], recordings: [], payloadCount: 0 }
     assert.deepEqual(yield* inspect("commit"), empty)
     const result = yield* issue("commit")
+
     assert.ok(
       typeof result === "object" &&
         result !== null &&
@@ -96,14 +103,17 @@ test(
         typeof result.jobId === "string" &&
         result.jobId.length > 0
     )
+
     const { jobId } = result
     assert.deepEqual(result, { _tag: "Inserted", jobId })
+
     const pending = {
       invoices: [invoice],
       jobs: [{ jobId, state: "Pending" }],
       recordings: [],
       payloadCount: 1
     }
+
     assert.deepEqual(yield* inspect("commit"), pending)
     yield* Effect.logInfo("independent read saw the committed invoice and pending job")
 
@@ -113,11 +123,13 @@ test(
     yield* Effect.logInfo("independent read confirmed rollback of the invoice, job and payload")
 
     assert.deepEqual(yield* drain(), { _tag: "MoreWork", claimed: 1, recovered: 0 })
+
     assert.deepEqual(yield* inspect("commit"), {
       ...pending,
       jobs: [{ jobId, state: "Completed" }],
       recordings: [{ jobId, ...invoice }]
     })
+
     assert.deepEqual(yield* drain(), { _tag: "Idle", claimed: 0, recovered: 0 })
     yield* Effect.logInfo("one bounded drain recorded the invoice and finalized the job")
     const wake = () => request(url, "/tick", { method: "POST" })
@@ -125,6 +137,7 @@ test(
     const setup = request(url, "/setup", { method: "POST" })
     const registrations = yield* Effect.all([setup, setup], { concurrency: 2 })
     assert.deepEqual(registrations, [{ registered: true }, { registered: true }])
+
     const readAlarm = request(url, "/alarm").pipe(
       Effect.flatMap(
         Schema.decodeUnknownEffect(
@@ -135,8 +148,10 @@ test(
         )
       )
     )
+
     const scheduled = yield* readAlarm
     assert.ok(scheduled.next !== null && scheduled.next <= Date.now() + 2000)
+
     const completed = yield* readAlarm.pipe(
       Effect.repeat({
         schedule: Schedule.spaced("100 millis"),
@@ -144,6 +159,7 @@ test(
       }),
       Effect.timeout("8 seconds")
     )
+
     const snapshots = [{ label: "daily", invoiceCount: 1 }]
     assert.deepEqual(completed.snapshots, snapshots)
     assert.ok(completed.next !== null && completed.next > scheduled.next)
@@ -157,14 +173,17 @@ afterAll(
   Effect.gen(function* () {
     yield* destroy(stack)
     assert.equal(existsSync(join(".alchemy/state/InvoiceExample", stage)), false)
+
     if (listener !== undefined) {
       const { hostname, port } = listener
+
       yield* Effect.tryPromise(async () => {
         const socket = createConnection({
           host: hostname,
           port: Number(port),
           signal: AbortSignal.timeout(2_000)
         })
+
         try {
           await assert.rejects(once(socket, "connect"), { code: "ECONNREFUSED" })
         } finally {
@@ -172,6 +191,7 @@ afterAll(
         }
       })
     }
+
     yield* Effect.logInfo("destroy removed the local stack and closed the listener")
   }),
   { timeout: 15_000 }

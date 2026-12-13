@@ -15,10 +15,12 @@ interface Bindings {
 }
 
 const responseBudgetMillis = 250
+
 const Invoice = Schema.Struct({
   invoiceId: Schema.String.pipe(Schema.check(Schema.isNonEmpty())),
   amountCents: Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)))
 })
+
 const decodeCommand = Schema.decodeUnknownEffect(
   Schema.Struct({
     operationId: Schema.String,
@@ -37,15 +39,20 @@ const { api, group, producer, reports, queue } = Effect.runSync(
   Effect.gen(function* () {
     const queue = yield* JobQueue.make("invoices")
     const record = yield* Job.make({ name: "invoice.record", payload: Invoice })
+
     const producer = yield* JobProducer.make("invoice.issue").pipe(
       JobProducer.withSlot("record", record, { queue })
     )
+
     const snapshot = yield* Job.make({ name: "invoice.snapshot", payload: Schema.String })
+
     const reports = yield* JobProducer.make("invoice.audit").pipe(
       JobProducer.withSlot("snapshot", snapshot, { queue })
     )
+
     const group = yield* JobGroup.make("invoices", { record, snapshot })
     const api = yield* JobApi.make("invoice-example").pipe(JobApi.addGroup(group))
+
     return { api, group, producer, reports, queue }
   })
 )
@@ -55,10 +62,12 @@ export class InvoiceJobs extends DurableObject<Bindings> {
 
   constructor(ctx: DurableObjectState, env: Bindings) {
     super(ctx, env)
+
     // The application runs its migrations on the target object's own storage.
     ctx.storage.transactionSync(() => {
       ctx.storage.sql.exec(Sqlite.ddl)
       ctx.storage.sql.exec(Sqlite.repeatableDdl)
+
       ctx.storage.sql.exec(`
         CREATE TABLE IF NOT EXISTS invoice_snapshots (
           jobId TEXT PRIMARY KEY NOT NULL,
@@ -82,10 +91,12 @@ export class InvoiceJobs extends DurableObject<Bindings> {
   private issue(request: Request) {
     const storage = this.ctx.storage
     const timer = this.timer
+
     return Effect.gen(function* () {
       const body: unknown = yield* Effect.tryPromise(() => request.json())
       const { operationId, payload, failAfterWrites } = yield* decodeCommand(body)
       yield* timer.protect
+
       const result = yield* Sqlite.withTransaction(storage, responseBudgetMillis, (transaction, write) =>
         Effect.gen(function* () {
           const enqueued = yield* producer.enqueueInTransaction(transaction, {
@@ -93,6 +104,7 @@ export class InvoiceJobs extends DurableObject<Bindings> {
             operationId,
             payload
           })
+
           if (enqueued._tag === "Inserted") {
             yield* write((sql) => {
               sql.exec(
@@ -102,15 +114,19 @@ export class InvoiceJobs extends DurableObject<Bindings> {
                 payload.amountCents
               )
             })
+
             if (failAfterWrites) {
               return yield* new InjectedRollback()
             }
           }
+
           return enqueued
         })
       )
+
       yield* Effect.tryPromise(() => storage.sync())
       yield* timer.refresh
+
       return Response.json(result)
     }).pipe(
       Effect.catchTags({
@@ -152,6 +168,7 @@ export class InvoiceJobs extends DurableObject<Bindings> {
     const drain = this.drain()
     const scheduler = this.scheduler()
     const timer = this.timer
+
     return Effect.runPromise(
       Effect.gen(function* () {
         yield* timer.protect
@@ -160,13 +177,17 @@ export class InvoiceJobs extends DurableObject<Bindings> {
         // Even a failed selection must not starve previously committed jobs.
         const result = yield* drain
         yield* timer.refresh
+
         if (Result.isFailure(page)) {
           return yield* page.failure
         }
+
         const failed = page.success.find((item) => item._tag === "Failed")
+
         if (failed) {
           return yield* failed.error
         }
+
         return {
           claimed: result.claimed,
           snapshots: snapshots(storage)
@@ -181,6 +202,7 @@ export class InvoiceJobs extends DurableObject<Bindings> {
 
   private drain() {
     const storage = this.ctx.storage
+
     const handlers = JobGroup.handlers(group, (builder) =>
       Effect.succeed(
         builder
@@ -205,13 +227,16 @@ export class InvoiceJobs extends DurableObject<Bindings> {
           )
       )
     )
+
     const jobs = JobStorage.layer({
       store: Sqlite.makeStore(storage, responseBudgetMillis),
       operationResponseBudget: Duration.millis(responseBudgetMillis)
     })
+
     const worker = JobWorker.layer(api, { queues: [{ queue, concurrency: 1 }] }).pipe(
       Layer.provide(Layer.mergeAll(handlers, jobs))
     )
+
     return JobWorker.drain(queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
       Effect.provide(worker),
       Effect.timeout("2 seconds")
@@ -221,6 +246,7 @@ export class InvoiceJobs extends DurableObject<Bindings> {
   private inspect(operationId: string) {
     const storage = this.ctx.storage
     const { sql } = storage
+
     // Example oracle. These queries inspect this object's current state directly.
     return storage.transactionSync(() => ({
       invoices: sql
@@ -246,9 +272,11 @@ export class InvoiceJobs extends DurableObject<Bindings> {
 
   override async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url)
+
     if (request.method === "POST" && url.pathname === "/issue") {
       return Effect.runPromise(this.issue(request))
     }
+
     if (request.method === "POST" && url.pathname === "/drain") {
       return Response.json(
         await Effect.runPromise(
@@ -256,17 +284,22 @@ export class InvoiceJobs extends DurableObject<Bindings> {
         )
       )
     }
+
     if (request.method === "GET" && url.pathname === "/alarm") {
       const storage = this.ctx.storage
+
       return Response.json({
         next: await storage.getAlarm(),
         snapshots: snapshots(storage)
       })
     }
+
     const operationId = url.searchParams.get("operationId")
+
     if (request.method === "GET" && url.pathname === "/inspect" && operationId) {
       return Response.json(this.inspect(operationId))
     }
+
     return new Response(null, { status: 404 })
   }
 }
@@ -277,14 +310,18 @@ export default {
   },
   async fetch(request: Request, env: Bindings) {
     const invoices = env.INVOICES.getByName("invoice-example")
+
     // Local qualification only. Do not expose schedule controls publicly.
     if (request.method === "POST" && new URL(request.url).pathname === "/setup") {
       await invoices.setup()
+
       return Response.json({ registered: true })
     }
+
     if (request.method === "POST" && new URL(request.url).pathname === "/tick") {
       return Response.json(await invoices.wake())
     }
+
     return invoices.fetch(request)
   }
 }
