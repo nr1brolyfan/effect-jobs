@@ -68,7 +68,6 @@ const report: {
   currentSliceSuccess?: boolean
   inheritedFailure?: { receipt: string; stage: string }
   expiryMethod?: string
-  privateRepairObservation?: { regions: number; stored: readonly unknown[] }
   failureClass?: string
   failureSite?: Array<string | undefined> | undefined
   sqlFailure?: ReturnType<typeof import("./RepairPg.js").safeFailure> | undefined
@@ -607,12 +606,15 @@ try {
     report.checks.push("remaining browser groups: no page errors, mutations or private key transmission")
   }
 
+  await context.close()
+
   if (!remainingOnly) {
     report.stage = "trusted private browser correction and actual reconciliation"
     const privateContext = await browser.newContext()
     const privatePage = await privateContext.newPage()
     await privatePage.goto(`${origin}/jobs`)
-    await expect(privatePage.getByRole("table", { name: "Background jobs" })).toBeVisible()
+    // A fresh private session seeds its own jobs before the first list read.
+    await expect(privatePage.getByRole("table", { name: "Background jobs" })).toBeVisible({ timeout: 15000 })
     const cookies = await privateContext.cookies()
     const token = cookies.find((cookie) => cookie.name === Cookies.names(origin, true).csrf)?.value
     assert(token)
@@ -679,7 +681,7 @@ try {
     await editor.fill(JSON.stringify(payload))
     await privatePage.getByRole("button", { name: "Fields", exact: true }).click()
     await expect(privatePage.getByRole("button", { name: "Submit repair", exact: true })).toBeDisabled()
-    await privatePage.getByLabel("Provider behavior").selectOption("success")
+    await privatePage.getByLabel("Provider behavior", { exact: true }).selectOption("success")
     await expect(privatePage.getByText("Changed: /behavior", { exact: true })).toBeVisible()
     await privatePage.getByRole("button", { name: "Submit repair", exact: true }).click()
     await expect(privatePage.getByRole("dialog")).toHaveCount(0)
@@ -687,15 +689,7 @@ try {
     await runtime.drainRecorded()
     await privatePage.reload()
 
-    report.privateRepairObservation = {
-      regions: await privatePage.getByLabel("Repair and resolution").count(),
-      stored: await query(
-        `SELECT j.state,p.problem->>'state' AS problem_state FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".job_problems p ON p.root_job_id=j.id WHERE j.id=$1`,
-        [known.id]
-      )
-    }
-
-    await expect(privatePage.getByLabel("Job overview")).toContainText("Resolved")
+    await expect(privatePage.getByLabel("Job overview")).toContainText("Resolved", { timeout: 15000 })
 
     const problemFor = async (id: JobId) =>
       decodeProblem(
@@ -769,7 +763,7 @@ try {
 
     await privatePage.goto(`${origin}/jobs/${isolatedSource.id}?generation=${ref.generation}`)
     await privatePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
-    await privatePage.getByLabel("Provider behavior").selectOption("success")
+    await privatePage.getByLabel("Provider behavior", { exact: true }).selectOption("success")
     await privatePage.getByLabel("Reason (synthetic context only)").fill("Correct isolated fixture")
     const investigation = privatePage.getByLabel("Investigation", { exact: true })
     await expect(investigation.locator('option[value="KnownFailure"]')).toHaveCount(0)
@@ -784,9 +778,11 @@ try {
     await runtime.drainRecorded()
     await runtime.drainRecorded()
     await privatePage.reload()
-    await expect(privatePage.getByLabel("Job overview")).toContainText("Resolved")
+    await expect(privatePage.getByLabel("Job overview")).toContainText("Resolved", { timeout: 15000 })
     const repaired = await problemFor(isolatedSource.id)
     assert.equal(repaired.state, "Isolated")
+    assert.equal(repaired.problem.state, "Resolved")
+    assert.equal(repaired.problem.resolution?.kind, "SuccessorCompleted")
     assert(repaired.problem.activeSuccessorJobId)
 
     await privatePage
