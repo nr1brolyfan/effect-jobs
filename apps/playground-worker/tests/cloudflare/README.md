@@ -81,15 +81,16 @@ bun install --frozen-lockfile --ignore-scripts --force
 bun run playground:build
 bun run playground:check
 bun run playground:lint
-node node_modules/vitest/vitest.mjs run apps/playground-worker/tests/cloudflare/WakeCycle.test.ts
-node apps/playground-worker/tests/cloudflare/Run.mjs
+bun run vp test run apps/playground-worker/tests/cloudflare/WakeCycle.test.ts
+node apps/playground-worker/tests/cloudflare/Run.ts
 ```
 
-The runner packs the library into a new immutable archive, installs an independent
-consumer outside the repository ancestry, checks exported JS byte equality,
+The runner uses `EFFECT_JOBS_ARCHIVE` or packs a fresh archive. It installs an independent
+consumer outside the repository ancestry, checks exported JS and declaration byte equality,
 strictly typechecks the actual copied app/probe sources with `skipLibCheck:false`,
 bundles them and executes them in local workerd. It retains logs, dependency lock,
-archive and a hash-bound receipt under ignored `.toolchain/cloudflare/run-*`.
+locally packed archive and a hash-bound receipt under ignored `.toolchain/cloudflare/run-*`.
+The temporary installation is removed on exit.
 Probe-only `.mts.txt` files follow the repository's installed-consumer fixture
 pattern: they are copied to `.mts` in that isolated consumer, not compiled against
 workspace aliases or multiple incompatible library instances. The module mapping
@@ -98,10 +99,8 @@ and Node global declarations. It is not a deployment typing configuration.
 Each subprocess has at most ten minutes, the invocation at most 45 minutes.
 The process awaits every result and disposes Miniflare; no service survives it.
 
-Pins: Effect / @effect/sql-pg 4.0.0, pg 8.23.0, Drizzle
-1.0.0-rc.5-169397b, Miniflare 5.20261006.1-alpha (workerd 1.20261006.1),
-esbuild 0.25.12, @cloudflare/workers-types 5.20261011.1,
-TypeScript 7.0.2, @types/node 26.4.1 and @types/pg 8.20.0.
+Runtime and tooling pins come from the Worker and repository manifests.
+`tests/qualification/DrizzleSnapshot.ts` verifies the installed fork and its integrity.
 Compatibility date is 2026-10-01 with `nodejs_compat`. Optional pg's CommonJS
 bundle needs a `node:module` createRequire bridge with a synthetic absolute
 filename; workerd does not supply `import.meta.url` for this inline module.

@@ -4,7 +4,7 @@ import { join, resolve } from "node:path"
 
 // Keep optional peers in the checkout out of the consumer's module search path.
 export const installedConsumer = (
-  suite: "public" | "postgresql" | "creation-time" | "drizzle-indexes" | "api-docs" | "readme",
+  suite: "public" | "postgresql" | "creation-time" | "drizzle-indexes" | "api-docs" | "readme" | "cloudflare",
   destination?: string
 ) => {
   const root = destination ?? resolve(import.meta.dirname, "../.toolchain/release")

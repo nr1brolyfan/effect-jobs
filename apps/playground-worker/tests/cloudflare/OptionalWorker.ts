@@ -1,5 +1,5 @@
-import * as Drizzle from "drizzle-orm/effect-postgres"
 // Inert optional-driver import probe. No connect(), query or transaction.
+import * as Drizzle from "drizzle-orm/effect-postgres"
 import pg from "pg"
 
 export default {
