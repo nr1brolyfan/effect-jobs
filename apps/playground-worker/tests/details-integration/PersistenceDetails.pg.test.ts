@@ -220,10 +220,12 @@ pgTest("scopes identifier and failure searches, counts and signed cursors to the
           expect(first.items.map((row) => row.jobId)).toEqual(["mail-a"])
           expect(first.stats.total).toBe(5)
           expect(first.filteredTotal).toBe(3)
+
           expect(first.failureCounts).toEqual([
             { code: codes.missing, count: 2 },
             { code: codes.domain, count: 1 }
           ])
+
           expect(JSON.stringify(first)).not.toContain(customer.syntheticActor)
           const cursor = first.nextCursor!
           const next = yield* app.list(access, { ...query, cursor })
@@ -248,16 +250,20 @@ pgTest("scopes identifier and failure searches, counts and signed cursors to the
             ...query,
             filters: { ...filters, needsAttention: true }
           })
+
           expect(problems.failureCounts).toEqual(first.failureCounts)
           expect(problems.filteredTotal).toBe(3)
+
           expect(
             yield* Effect.flip(app.list(access, { ...query, cursor: problems.nextCursor! }))
           ).toMatchObject({ code: "invalid-request" })
+
           const exact = yield* app.list(access, {
             sandbox,
             filters: { order: "ORD-10513", queue, failure: codes.missing },
             limit: 20
           })
+
           expect(exact.items.map((row) => row.jobId)).toEqual(["mail-b", "mail-d"])
           const byOrder = yield* app.list(access, { ...query, filters: { search: "ord-109" } })
           expect(byOrder.items.map((row) => row.jobId)).toEqual(["mail-c"])

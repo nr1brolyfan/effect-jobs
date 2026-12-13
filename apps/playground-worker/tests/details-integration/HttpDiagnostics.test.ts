@@ -87,9 +87,11 @@ it("rejects malformed or ambiguous list filters before a read without logging th
     "needsAttention=false"
   ]) {
     const request = new Request(`${readRequest().url}&${query}`)
+
     const response = await Effect.runPromise(
       HttpRead.handle(access, request, "list").pipe(Effect.provide(read), Effect.provide(logs.layer))
     )
+
     expect(response.status, query).toBe(400)
     expect(await response.json()).toEqual({ code: "invalid-request" })
   }

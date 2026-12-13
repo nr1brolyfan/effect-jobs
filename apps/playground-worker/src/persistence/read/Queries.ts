@@ -156,14 +156,17 @@ export const make = (mapping: Mapping) => {
   // boundary; only the requested page (plus one) needs JSON job summaries.
   const listing = (view: "jobs" | "problems") => {
     const isProblemList = view === "problems"
+
     const source = isProblemList
       ? `SELECT r.root_job_id AS anchor,r.problem,j.id,j.last_failure_code
          FROM representatives r LEFT JOIN retained j ON j.id=r.representative_id`
       : `SELECT j.id AS anchor,j.id,j.last_failure_code FROM retained j`
+
     const resolution = isProblemList
       ? `AND ($13::text IS NULL OR r.problem->>'state'=$13)
          AND (NOT $14::boolean OR r.problem->>'state' IN ('Open','InProgress'))`
       : ""
+
     const item = isProblemList
       ? `jsonb_build_object('problem',p.problem,'representative',CASE WHEN j.id IS NULL THEN NULL ELSE ${summary} END)`
       : summary

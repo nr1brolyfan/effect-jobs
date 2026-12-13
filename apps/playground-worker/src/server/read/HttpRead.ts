@@ -8,16 +8,21 @@ const SandboxQuery = Schema.Struct({
   ...SandboxRef.fields,
   generation: Schema.NumberFromString.pipe(Schema.decodeTo(Generation))
 })
+
 const DetailQuery = Schema.Struct({ ...Jobs.JobDetailRequest.fields, sandbox: SandboxQuery })
+
 const paging = {
   limit: Schema.NumberFromString.pipe(Schema.decodeTo(Jobs.ListJobs.fields.limit)),
   cursor: Jobs.ListJobs.fields.cursor
 }
+
 const DetailPageQuery = Schema.Struct({ ...DetailQuery.fields, ...paging })
+
 const timestamp = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^[1-9]\d{0,15}$/u)),
   Schema.decodeTo(Schema.NumberFromString)
 )
+
 const ListQuery = Schema.Struct({
   sandbox: SandboxQuery,
   ...paging,

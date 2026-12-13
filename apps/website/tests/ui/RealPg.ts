@@ -193,6 +193,7 @@ try {
   await expect(search).toHaveValue(encoded.order)
   await expect(page.getByRole("button", { name: job.id, exact: true })).toBeVisible()
   await expect(readable).toHaveCount(0)
+
   checks.push(
     "search by job and customer, exact order from drawer and full page, encrypted payload stays locked"
   )
@@ -230,9 +231,11 @@ try {
   await expect(page.getByRole("alert")).toContainText("valid date range")
   await page.getByLabel("Updated through").fill("2099-12-31")
   await page.getByRole("button", { name: "Apply", exact: true }).click()
+
   await page.waitForURL(
     (url) => url.searchParams.get("failure") === "card_expired" && url.searchParams.has("through")
   )
+
   await page.reload()
   await expect(page.locator(".failure-cell span").first()).toHaveAttribute("title", "card_expired")
   await expect(page.locator(".queue-cell").first()).toHaveText("Commerce")
@@ -240,6 +243,7 @@ try {
   checks.push("public problem ranking, failure and queue selection, reversed dates refused, filtered reload")
 
   stage = "public mutation rejection"
+
   const denied = await context.request.post(local.origin + "/api/demo/scenarios", {
     data: {},
     headers: { Origin: local.origin }

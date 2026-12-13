@@ -54,6 +54,7 @@ const shareableFilterKeys = [
   "order",
   "search"
 ] as const
+
 export const catalogName = (name: string | undefined) =>
   Catalogs.definitions.find((entry) => entry.catalog.name === name)?.catalog.name
 
@@ -74,6 +75,7 @@ export function listStateFilters(url: URL): JobFilters {
   const failure = singleParam(url.searchParams, "failure")
   const order = singleParam(url.searchParams, "order")
   const search = singleParam(url.searchParams, "search")
+
   const dates = FilterDates.range(
     singleParam(url.searchParams, "from") ?? "",
     singleParam(url.searchParams, "through") ?? ""

@@ -112,7 +112,9 @@ describe("detail navigation in the existing Atom registry", () => {
     const port = browser(
       "https://example.test/demo?state=Dead&queue=playground-commerce&failure=card_expired&search=cus_6ZR3F5&from=2026-03-29&through=2026-03-29"
     )
+
     const filters = Navigation.listStateFilters(new URL(port.location.href))
+
     expect(filters).toEqual({
       state: "Dead",
       queue: "playground-commerce",
@@ -144,6 +146,7 @@ describe("detail navigation in the existing Atom registry", () => {
       nav.openOrder("ORD-11038")
       expect(relock).toHaveBeenCalledOnce()
       expect(Navigation.listStateFilters(new URL(port.location.href))).toEqual({ order: "ORD-11038" })
+
       expect(restore).toHaveBeenCalledWith(
         expect.objectContaining({
           filters: { order: "ORD-11038" },
@@ -153,6 +156,7 @@ describe("detail navigation in the existing Atom registry", () => {
         }),
         ""
       )
+
       port.history.back()
       expect(registry.get(nav.route)).toMatchObject({ _tag: "Detail", jobId })
       nav.close()

@@ -24,6 +24,7 @@ interface Props {
 
 const queues = [...new Set(Catalogs.definitions.map((entry) => entry.catalog.queue))]
 const failureTitle = (code: string) => reasons.get(code)?.title ?? code
+
 const readFilters = Schema.decodeUnknownOption(
   Schema.Struct({
     queue: Schema.String,
@@ -50,6 +51,7 @@ function Search(props: Props) {
 
         if (!value) {
           clear()
+
           return
         }
 
@@ -140,6 +142,7 @@ function AdvancedFilters(
 
         if (!range) {
           setInvalid(true)
+
           return
         }
 

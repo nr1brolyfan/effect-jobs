@@ -267,6 +267,7 @@ describe("scoped authenticated read positions", () => {
     expect(page.filteredTotal).toBe(7)
     expect(page.stats.total).toBe(0)
     expect(page.attentionStats.needsAttention).toBe(7)
+
     expect(calls[0]?.values).toEqual([
       Fixture.ref.sandboxId,
       1,
