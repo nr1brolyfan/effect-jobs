@@ -78,6 +78,7 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
     }
 
     const controller = new AbortController()
+
     Effect.runFork(
       Effect.sleep("2 seconds").pipe(
         Effect.map(() => setStatus(plaintext ? "Unlocked · verified locally." : lockedStatus))
