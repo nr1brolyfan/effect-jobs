@@ -1,12 +1,22 @@
 // Finite integration gate; RunOwned.py supplies ONLY its disposable PostgreSQL resource.
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { chromium } from "@playwright/test"
+import { resolve } from "node:path"
+import { JobPage } from "@effect-jobs/playground-contracts/Jobs"
+import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import { chromium, expect, type Browser } from "@playwright/test"
+import * as Schema from "effect/Schema"
 import { Pool } from "pg"
-import { migrations } from "../../../../.toolchain/integration/Migrations.mjs"
+import { browserTransport } from "./BrowserTransport.ts"
+import { readQualificationConfiguration } from "./Configuration.ts"
 import { createLocal } from "./Local.ts"
 
-const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
+const { migrations }: typeof import("./SchemaEntry.js") = await import(
+  resolve(import.meta.dirname, "../../../../.toolchain/integration/Migrations.mjs")
+)
+
+const cfg = readQualificationConfiguration()
+const decodeSandbox = Schema.decodeUnknownSync(SandboxView)
+const decodeJobs = Schema.decodeUnknownSync(JobPage)
 
 const pool = new Pool({
   host: "127.0.0.1",
@@ -16,10 +26,10 @@ const pool = new Pool({
   database: cfg.database
 })
 
-let local
-let browser
+let host: Awaited<ReturnType<typeof createLocal>> | undefined
+let browser: Browser | undefined
 
-const until = async (test, timeout = 60000) => {
+const until = async (test: () => Promise<boolean>, timeout = 60000) => {
   const deadline = Date.now() + timeout
 
   while (!(await test())) {
@@ -35,26 +45,25 @@ try {
     await pool.query(migration.sql)
   }
 
-  cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
-  local = await createLocal(cfg, { https: false, demoRotationMillis: 600000 })
+  const local = await createLocal(cfg, { https: false, demoRotationMillis: 600000 })
+  host = local
   await local.mf.dispatchFetch(local.origin + "/demo")
-  let initial
 
   await until(async () => {
     const response = await local.mf.dispatchFetch(local.origin + "/api/demo")
+    await response.body?.cancel()
 
-    if (!response.ok) {
-      return false
-    }
-
-    initial = await response.json()
-
-    return true
+    return response.ok
   })
 
+  const initial = decodeSandbox(await (await local.mf.dispatchFetch(local.origin + "/api/demo")).json())
   assert.equal(initial.capabilities.runScenario, false)
   assert.equal(initial.capabilities.resetSandbox, false)
-  const states = await pool.query(`SELECT state,count(*)::int AS n FROM "${cfg.schema}".jobs GROUP BY state`)
+
+  // The repair showcase is additional to the 30 original scenario jobs.
+  const states = await pool.query(
+    `SELECT state,count(*)::int AS n FROM "${cfg.schema}".jobs WHERE operation='playground.synthetic' GROUP BY state`
+  )
 
   for (const state of ["Completed", "Dead", "Isolated", "RetryScheduled", "Pending"]) {
     assert(
@@ -75,9 +84,12 @@ try {
   )
 
   assert.equal(list.status, 200)
-  const firstPage = await list.json()
-  assert.equal(firstPage.items.length, 30)
-  assert.equal(firstPage.stats.total, 30)
+  const firstPage = decodeJobs(await list.json())
+  assert.equal(firstPage.items.length, firstPage.stats.total)
+  const seed = await pool.query(`SELECT id FROM "${cfg.schema}".jobs WHERE operation='playground.synthetic'`)
+  assert.equal(seed.rowCount, 30)
+  const initialIds = firstPage.items.map((item) => item.jobId)
+  assert(seed.rows.every((row) => initialIds.includes(row.id)))
 
   const filtered = await local.mf.dispatchFetch(
     local.origin +
@@ -90,27 +102,26 @@ try {
       })
   )
 
-  const filteredPage = await filtered.json()
+  const filteredPage = decodeJobs(await filtered.json())
   assert.equal(filteredPage.items.length, 1)
-  assert.equal(filteredPage.stats.total, 30)
-  assert.equal(filteredPage.stats.Dead, 6)
+  assert.equal(filteredPage.stats.total, firstPage.stats.total)
+  assert.equal(filteredPage.stats.Dead, firstPage.stats.Dead)
 
   const denied = await local.mf.dispatchFetch(local.origin + "/api/demo/scenarios", {
     method: "POST"
   })
 
-  assert.equal(denied.status, 400)
+  assert.equal(denied.status, 404)
+  assert.deepEqual(await denied.json(), { code: "not-found" })
   browser = await chromium.launch({ headless: true })
   const context = await browser.newContext()
   const page = await context.newPage()
-  const errors = []
-  let signals = 0
-  page.on("pageerror", (error) => errors.push(error.message))
-  page.on("websocket", (socket) => socket.on("framereceived", () => signals++))
+  const { observe, errors, liveFrames } = browserTransport()
+  await observe(page)
   await page.goto(local.origin + "/demo")
   await page.locator('.connection-status[data-connection="connected"]').waitFor()
-  assert.equal(await page.locator(".job-list tr").count(), 5)
-  assert(await page.getByRole("button", { name: "Create jobs", exact: true }).isDisabled())
+  await expect(page.locator(".job-list tr")).toHaveCount(20)
+  await expect(page.getByRole("button", { name: "Create jobs", exact: true })).toHaveCount(0)
 
   await until(
     async () =>
@@ -118,17 +129,20 @@ try {
         await pool.query(`SELECT retained_jobs FROM "${cfg.schema}".sandboxes WHERE sandbox_id=$1`, [
           initial.ref.sandboxId
         ])
-      ).rows[0].retained_jobs > 30
+      ).rows[0].retained_jobs > firstPage.stats.total
   )
 
-  assert(signals > 0, "no live websocket signals")
+  assert(
+    liveFrames.some((frame) => frame.kind === "ready"),
+    "no live websocket ready signal"
+  )
 
   // Exclude all seed IDs: Pending and RetryScheduled must also come from ongoing
   // alarm traffic, not just the initial starter snapshot.
   await until(async () => {
     const { rows } = await pool.query(
       `SELECT j.state,count(*)::int AS n FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 AND NOT(j.id=ANY($2::text[])) GROUP BY j.state`,
-      [initial.ref.sandboxId, firstPage.items.map((job) => job.jobId)]
+      [initial.ref.sandboxId, initialIds]
     )
 
     return ["Pending", "RetryScheduled"].every((state) =>
@@ -146,13 +160,14 @@ try {
     [privateId, Date.now() + 600000, "private-marker"]
   )
 
-  let next
-  const snapshots = []
+  let published = initial.ref.sandboxId
+  const snapshots: number[] = []
 
   await until(async () => {
     const response = await local.mf.dispatchFetch(local.origin + "/api/demo")
     assert.equal(response.status, 200, "rotation exposed unavailable/empty demo")
-    next = await response.json()
+    const next = decodeSandbox(await response.json())
+    published = next.ref.sandboxId
 
     const { rows } = await pool.query(
       `SELECT count(*)::int AS n FROM "${cfg.schema}".associations WHERE sandbox_id=$1`,
@@ -165,9 +180,9 @@ try {
     return next.ref.sandboxId !== initial.ref.sandboxId
   })
 
-  await until(async () => (await page.locator(".sandbox-scope").textContent()).includes(next.ref.sandboxId))
+  await expect(page.locator(".sandbox-scope")).toContainText(published, { timeout: 60_000 })
   await page.locator('.connection-status[data-connection="connected"]').waitFor()
-  assert.equal(await page.locator(".job-list tr").count(), 5)
+  await expect(page.locator(".job-list tr")).toHaveCount(20)
   assert.deepEqual(errors, [])
 
   // The retired Pending/retry jobs must finish, not be silently deleted.
@@ -215,6 +230,6 @@ try {
   )
 } finally {
   await browser?.close()
-  await local?.mf.dispose()
+  await host?.mf.dispose()
   await pool.end()
 }
