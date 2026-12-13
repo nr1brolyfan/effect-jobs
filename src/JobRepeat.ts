@@ -1,6 +1,7 @@
 /** Durable production of ordinary jobs. The host owns wakeups and worker execution. */
-import { Cause, Context, Data, DateTime, Effect, References, Schema, type Duration } from "effect"
+import { Context, Data, DateTime, Effect, References, Schema, type Duration } from "effect"
 import { durationMillis } from "./internal/policy/Retry.js"
+import { repeatFailure } from "./internal/repeat/Failure.js"
 import type { InvalidJobInput, JobPayloadCodecError } from "./JobContract.js"
 import type { JobId } from "./JobId.js"
 import type { InvalidOperationId } from "./JobIdentity.js"
@@ -195,13 +196,9 @@ export const run = (options: RunOptions): Effect.Effect<never, JobRepeatError, J
     }).pipe(
       Effect.scoped,
       Effect.catchCause((cause) => {
-        const [first] = cause.reasons
+        const error = repeatFailure(cause)
 
-        if (!first || !Cause.isFailReason(first) || !cause.reasons.every(Cause.isFailReason)) {
-          return Effect.failCause(cause)
-        }
-
-        return warn("sweep", first.error).pipe(Effect.as(retry))
+        return error ? warn("sweep", error).pipe(Effect.as(retry)) : Effect.failCause(cause)
       })
     )
 

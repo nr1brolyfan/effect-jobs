@@ -10,8 +10,12 @@ const hint = (after: number | null) => ({
   nextAt: after === null ? null : DateTime.add(observedAt, { milliseconds: after })
 })
 
-const fixture = (service: Pick<Repeat.Service, "tick" | "observe">) =>
-  Layer.mergeAll(TestClock.layer(), Logger.layer([]), Layer.mock(Repeat.JobRepeat, service))
+const fixture = (service: Pick<Repeat.Service, "tick" | "observe">, logs: unknown[] = []) =>
+  Layer.mergeAll(
+    TestClock.layer(),
+    Logger.layer([Logger.make((event) => logs.push(event.message))]),
+    Layer.mock(Repeat.JobRepeat, service)
+  )
 
 const unknown = new Repeat.JobRepeatError({ reason: "unavailable", commitKnowledge: "Unknown" })
 
@@ -75,6 +79,39 @@ test("backs off on uncertain publication, page or observation failure and locked
       expect(reads).toBe(2)
       yield* TestClock.adjust(1)
       expect(ticks).toBe(5)
+    }).pipe(Effect.scoped, Effect.provide(layer))
+  )
+})
+
+test("a later uncertain rollback overrides earlier NotCommitted evidence in sweep warnings", async () => {
+  const logs: unknown[] = []
+
+  const rejected = new Repeat.JobRepeatError({
+    reason: "invalid-definition",
+    commitKnowledge: "NotCommitted"
+  })
+
+  const cause = Cause.combine(Cause.fail(rejected), Cause.fail(unknown))
+
+  const layer = fixture(
+    {
+      tick: () => Effect.failCause(cause),
+      observe: Effect.die("unexpected observation")
+    },
+    logs
+  )
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      yield* Effect.forkScoped(Repeat.run({ limit: 1 }))
+      yield* TestClock.adjust(1)
+
+      expect(logs).toEqual([
+        [
+          "effect-jobs repeat scheduler failure",
+          { phase: "sweep", reason: "unavailable", commitKnowledge: "Unknown" }
+        ]
+      ])
     }).pipe(Effect.scoped, Effect.provide(layer))
   )
 })

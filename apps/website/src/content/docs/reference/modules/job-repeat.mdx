@@ -37,7 +37,7 @@ A missing acknowledgement is not proof of rollback. Observe durable state before
 ```ts title="Type declaration"
 declare const JobRepeatError_base: new <A extends Record<string, any> = {}>(
   args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
-) => Cause.YieldableError & {
+) => import("effect/Cause").YieldableError & {
   readonly _tag: "JobRepeatError"
 } & Readonly<A>
 
