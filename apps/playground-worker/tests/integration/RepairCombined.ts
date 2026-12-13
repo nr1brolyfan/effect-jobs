@@ -142,7 +142,10 @@ try {
       assert.equal(detail.payload._tag, "Available")
       assert.equal(detail.payload.encryption, "SyntheticDocumentV1")
       assert.equal(detail.job.state, "Completed")
-      assert.doesNotMatch(JSON.stringify(detail.payload.encoded), /demo-|synthetic|playground|duplicate invoice/i)
+      assert.doesNotMatch(
+        JSON.stringify(detail.payload.encoded),
+        /demo-|synthetic|playground|duplicate invoice/i
+      )
 
       assert.deepEqual(detail.payload.encoded, JSON.parse((await storedPayload()).toString("utf8")))
 
@@ -193,8 +196,7 @@ try {
 
     assert.ok(
       requests.every(
-        (request) =>
-          !request.url.includes("duplicate%20invoice") && !request.url.includes(cfg.encryptionKey)
+        (request) => !request.url.includes("duplicate%20invoice") && !request.url.includes(cfg.encryptionKey)
       )
     )
 
@@ -669,9 +671,7 @@ try {
     await privatePage.goto(`${origin}/jobs/${known.id}?generation=${ref.generation}`)
     await privatePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
 
-    await privatePage
-      .getByLabel("Operator note")
-      .fill("Recorded browser qualification correction")
+    await privatePage.getByLabel("Operator note").fill("Recorded browser qualification correction")
 
     await privatePage.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
     await privatePage.getByLabel("I confirm possible duplicate effects").check()
@@ -733,9 +733,7 @@ try {
     await privatePage.goto(`${origin}/jobs/${unknown.id}?generation=${ref.generation}`)
     await privatePage.getByRole("button", { name: "Close problem", exact: true }).click()
 
-    await privatePage
-      .getByLabel("Operator note")
-      .fill("Explicit synthetic investigation closure")
+    await privatePage.getByLabel("Operator note").fill("Explicit synthetic investigation closure")
 
     await expect(privatePage.getByRole("button", { name: "Record resolution", exact: true })).toBeDisabled()
     await privatePage.getByLabel("I acknowledge unresolved external effects").check()

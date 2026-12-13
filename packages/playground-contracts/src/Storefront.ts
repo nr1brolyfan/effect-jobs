@@ -8,7 +8,7 @@ const purchase = <const A extends string, const T extends string, const O extend
   order: O,
   item: string,
   total: string
-) => ({ identity: { actor, tenant, order }, item, total } as const)
+) => ({ identity: { actor, tenant, order }, item, total }) as const
 
 export const purchases = [
   purchase("cus_8DR2K6", "northline-supply", "ORD-10482", "Trail Pack 24L", "€89.00"),
@@ -43,4 +43,8 @@ export const Store = Schema.Literals([
   "demo-tenant-b",
   ...new Set(purchases.map((p) => p.identity.tenant))
 ])
-export const Order = Schema.Literals(["demo-order-a", "demo-order-b", ...purchases.map((p) => p.identity.order)])
+export const Order = Schema.Literals([
+  "demo-order-a",
+  "demo-order-b",
+  ...purchases.map((p) => p.identity.order)
+])

@@ -32,4 +32,5 @@ export const jobName = (name: string) =>
     .split(".")
     .at(-1)
     ?.replaceAll(/[-_]/g, " ")
-    .replaceAll(/\b[a-z]/g, (letter) => letter.toUpperCase()) ?? name
+    .replaceAll(/\b[a-z]/g, (letter) => letter.toUpperCase()) ??
+  name

@@ -24,8 +24,20 @@ const profiles = [
   },
   { label: "cancelled", state: "Cancelled", attempts: 0, stalls: 0, code: null },
   { label: "completed", state: "Completed", attempts: 1, stalls: 0, code: null },
-  { label: "dead", state: "Dead", attempts: 1, stalls: 0, code: failures["synthetic-document-export"].dead[0]!.code },
-  { label: "isolated", state: "Isolated", attempts: 1, stalls: 0, code: failures["welcome-email"].isolated[0]!.code },
+  {
+    label: "dead",
+    state: "Dead",
+    attempts: 1,
+    stalls: 0,
+    code: failures["synthetic-document-export"].dead[0]!.code
+  },
+  {
+    label: "isolated",
+    state: "Isolated",
+    attempts: 1,
+    stalls: 0,
+    code: failures["welcome-email"].isolated[0]!.code
+  },
   { label: "unknown", state: "Active", attempts: 0, stalls: 0, code: null },
   { label: "recovered", state: "Pending", attempts: 0, stalls: 1, code: null }
 ] as const

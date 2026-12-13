@@ -112,7 +112,9 @@ describe("deterministic application planning", () => {
     const workloads = Definitions.Workload.literals
 
     for (const index of workloads.keys()) {
-      const outcomes = Array.from({ length: 6 }, (_, pass) => Traffic.profile(pass * workloads.length + index))
+      const outcomes = Array.from({ length: 6 }, (_, pass) =>
+        Traffic.profile(pass * workloads.length + index)
+      )
       expect(outcomes).toEqual(expect.arrayContaining(["retry-then-success", "terminal-failure", "isolated"]))
     }
   })
@@ -346,10 +348,16 @@ describe("encrypted consumer payload and installed handlers", () => {
                 throw new Error("Missing recorded failure")
               }
 
-              expect(failure._tag).toBe({ dead: "Dead", isolated: "Isolate", "retry-then-success": "Retry" }[behavior])
+              expect(failure._tag).toBe(
+                { dead: "Dead", isolated: "Isolate", "retry-then-success": "Retry" }[behavior]
+              )
               expect(reasons.get(failure.code)?.explanation).toBeTruthy()
               expect(classify(new InvariantViolation())).toMatchObject({ code: "provider_invariant" })
-              const evidence = { state: "Dead", failureCode: failure.code, ...(yield* provider.inspect(request)) }
+              const evidence = {
+                state: "Dead",
+                failureCode: failure.code,
+                ...(yield* provider.inspect(request))
+              }
               expect(hasRecordedRejection(evidence)).toBe(behavior !== "isolated")
               expect(hasRecordedRejection({ ...evidence, state: "Isolated" })).toBe(false)
               expect(hasRecordedRejection({ ...evidence, accepted: true })).toBe(false)
@@ -626,7 +634,9 @@ describe("encrypted consumer payload and installed handlers", () => {
         )
 
         const bytes = prepared.encoded.payloadBytes
-        expect(new TextDecoder().decode(bytes)).not.toContain(Plan.exportPayload(planned.payload).document.note)
+        expect(new TextDecoder().decode(bytes)).not.toContain(
+          Plan.exportPayload(planned.payload).document.note
+        )
       }).pipe(Effect.provide(enqueueLayer))
     )
   })

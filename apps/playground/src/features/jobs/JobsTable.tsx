@@ -70,8 +70,18 @@ export function JobsTable(props: {
         <td {...classes("updated-cell", styles.cell, styles.updated)}>
           <DateTime value={job.updatedAt} label="Updated" compact />
         </td>
-        <td {...classes("failure-cell", styles.cell, styles.failure, !!job.lastFailureCode && styles.hasFailure)}>
-          <span {...stylex.props(styles.reason, !failure && styles.code)} title={job.lastFailureCode ?? undefined}>
+        <td
+          {...classes(
+            "failure-cell",
+            styles.cell,
+            styles.failure,
+            !!job.lastFailureCode && styles.hasFailure
+          )}
+        >
+          <span
+            {...stylex.props(styles.reason, !failure && styles.code)}
+            title={job.lastFailureCode ?? undefined}
+          >
             {failure?.title ?? job.lastFailureCode ?? "—"}
           </span>
         </td>

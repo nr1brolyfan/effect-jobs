@@ -35,12 +35,12 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
       {purchase && (
         <div {...stylex.props(styles.purchase)}>
           <div>
-            <strong {...stylex.props(styles.store)}>
-              {purchase.identity.tenant.replaceAll("-", " ")}
-            </strong>
+            <strong {...stylex.props(styles.store)}>{purchase.identity.tenant.replaceAll("-", " ")}</strong>
             <span {...stylex.props(styles.order)}>{purchase.identity.order}</span>
           </div>
-          <span>{purchase.item} · {purchase.total}</span>
+          <span>
+            {purchase.item} · {purchase.total}
+          </span>
         </div>
       )}
       {job.lastFailureCode && (

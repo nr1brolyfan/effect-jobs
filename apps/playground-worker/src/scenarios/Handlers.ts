@@ -40,15 +40,17 @@ const deliver = (
   input: HandlerInput<Definitions.Payload>,
   semanticProjection: Uint8Array
 ) =>
-  provider.execute({
-    sandbox: input.payload.sandbox,
-    producer: input.context.producer,
-    workload,
-    behavior: input.payload.behavior,
-    semanticProjection
-  }).pipe(
-    Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, toJobFailure(workload, input.payload))))
-  )
+  provider
+    .execute({
+      sandbox: input.payload.sandbox,
+      producer: input.context.producer,
+      workload,
+      behavior: input.payload.behavior,
+      semanticProjection
+    })
+    .pipe(
+      Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, toJobFailure(workload, input.payload))))
+    )
 
 export const execute = (workload: Exclude<Definitions.Workload, "private-data-export">) =>
   Effect.fnUntraced(function* (input: HandlerInput<Definitions.Payload>) {
