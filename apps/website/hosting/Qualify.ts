@@ -55,7 +55,17 @@ const redirectRules = (await readFile(join(directory, "_redirects"), "utf8"))
   .map((line) => line.trim().split(/\s+/).join(" "))
   .sort()
 
-assert.deepEqual(redirectRules, [...redirects].map(([source, target]) => `${source} ${target} 301`).sort())
+const demo = "https://demo.effect-jobs.dev/demo"
+const demoPaths = ["/demo", "/demo/"]
+
+assert.deepEqual(
+  redirectRules,
+  [...redirects]
+    .map(([source, target]) => `${source} ${target} 301`)
+    .concat(demoPaths.map((path) => `${path} ${demo} 302`))
+    .sort()
+)
+
 const manifest: Array<{ file: string; size: number; sha256: string }> = []
 const htmlFiles: string[] = []
 
@@ -85,6 +95,15 @@ for (const file of files) {
   if (file.endsWith(".html")) {
     htmlFiles.push(file)
     const html = bytes.toString()
+
+    if (
+      file === "index.html" ||
+      file === "docs/index.html" ||
+      file === "docs/operations/dashboard/index.html"
+    ) {
+      assert.ok(html.includes(`href="${demo}"`), `${file}: live demo link`)
+    }
+
     assert.doesNotMatch(html, /href="\/demo(?:["/#?])|href="\/jobs(?:["/#?])|alpha\.3/)
 
     for (const script of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
@@ -167,6 +186,13 @@ try {
     }
   }
 
+  for (const path of demoPaths) {
+    const query = "?order=ORD-11038"
+    const redirect = await request(path + query, { redirect: "manual" })
+    assert.equal(redirect.status, 302, path)
+    assert.equal(header(redirect, "location"), demo + query)
+  }
+
   for (const path of [
     "/absent",
     "/docs/absent",
@@ -175,7 +201,7 @@ try {
     "/api/demo/jobs",
     "/jobs",
     "/jobs/private",
-    "/demo",
+    "/demo/private",
     "/.env",
     "/alchemy.run.ts",
     "/_headers",

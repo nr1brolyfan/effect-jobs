@@ -128,8 +128,9 @@
   }
   .actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 26px;
+    gap: 16px;
   }
   .primary {
     background: #c6b8df;
@@ -150,6 +151,13 @@
   .primary:hover {
     background: var(--accent);
     border-color: var(--accent);
+  }
+  .live-demo {
+    background: transparent;
+    color: var(--accent);
+  }
+  .live-demo:hover {
+    color: #201d27;
   }
   .text-link {
     font-size: 15px;
@@ -547,12 +555,12 @@
       margin-bottom: 25px;
     }
     .actions {
-      gap: 22px;
+      gap: 12px;
     }
     .primary {
       font-size: 14px;
-      padding: 12px 15px;
-      gap: 20px;
+      padding: 12px;
+      gap: 14px;
     }
     .text-link {
       font-size: 14px;

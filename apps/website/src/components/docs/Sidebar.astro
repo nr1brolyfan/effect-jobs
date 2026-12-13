@@ -15,6 +15,7 @@ const referenceGroup = referenceGroups.find(({ href, modules }) =>
 ---
 <div class:list={["ej-nav-group", stylex.attrs(styles.ejNavGroup).class]}>
   <a {...stylex.attrs(styles.ejNavGroup5, gettingStarted && styles.ejNavGroupSelected)} href="/docs" aria-current={gettingStarted ? "page" : undefined}>Getting Started</a>
+  <a {...stylex.attrs(styles.ejNavGroup5)} href="https://demo.effect-jobs.dev/demo">Live demo <span aria-hidden="true">↗</span></a>
 </div>
 {guides.map((group) => <section class:list={["ej-nav-group", stylex.attrs(styles.ejNavGroup).class]} aria-label={group.label}>
   <h2 {...stylex.attrs(styles.ejNavGroup2)}>{group.label}</h2>
