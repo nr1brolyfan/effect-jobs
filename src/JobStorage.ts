@@ -1,6 +1,7 @@
 /** Configured portable execution storage. Construction starts no database work. */
 import { Cause, Context, Data, Effect, Layer, Schema, type Duration } from "effect"
 import { commitEvidence } from "./internal/CommitKnowledge.js"
+import * as Invocation from "./internal/Invocation.js"
 import { durationMillis } from "./internal/policy/Retry.js"
 import { JobPolicyIncompatible } from "./JobContract.js"
 import { EpochMillis } from "./JobPolicy.js"
@@ -62,37 +63,31 @@ export const make = <E, R>(options: Options<E, R>) =>
     }
 
     const source = options.store
-    const services = yield* Effect.context<R>()
+    const invoke = yield* Invocation.capture<R>("caller")
 
     const store = Object.freeze<JobStoreService<JobStorageUnavailable>>({
       claim: (request) =>
-        Effect.suspend(() => source.claim(request)).pipe(
-          Effect.provide(services),
+        invoke(() => source.claim(request)).pipe(
           Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, admissionError)))
         ),
       reconcileClaim: (token) =>
-        Effect.suspend(() => source.reconcileClaim(token)).pipe(
-          Effect.provide(services),
+        invoke(() => source.reconcileClaim(token)).pipe(
           Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, protocolError)))
         ),
       release: (owner, phase) =>
-        Effect.suspend(() => source.release(owner, phase)).pipe(
-          Effect.provide(services),
+        invoke(() => source.release(owner, phase)).pipe(
           Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, ownershipError)))
         ),
       finalize: (request) =>
-        Effect.suspend(() => source.finalize(request)).pipe(
-          Effect.provide(services),
+        invoke(() => source.finalize(request)).pipe(
           Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, ownershipError)))
         ),
       reconcileFinalization: (request) =>
-        Effect.suspend(() => source.reconcileFinalization(request)).pipe(
-          Effect.provide(services),
+        invoke(() => source.reconcileFinalization(request)).pipe(
           Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, protocolError)))
         ),
       recoverExpired: (queue, limit) =>
-        Effect.suspend(() => source.recoverExpired(queue, limit)).pipe(
-          Effect.provide(services),
+        invoke(() => source.recoverExpired(queue, limit)).pipe(
           Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, protocolError)))
         )
     })
