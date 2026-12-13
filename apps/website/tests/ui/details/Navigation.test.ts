@@ -166,6 +166,7 @@ describe("detail navigation in the existing Atom registry", () => {
         pageNumber: 1,
         cursors: [undefined]
       }
+
       nav.syncList()
       expect(Navigation.listStateFilters(new URL(port.location.href))).toEqual(current.filters)
       port.history.back()

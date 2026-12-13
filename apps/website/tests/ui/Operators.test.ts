@@ -176,6 +176,7 @@ describe("Atoms operator request ownership", () => {
     const { controller, calls, client } = setup()
     const job = { ...source.job, state: "Pending" as const, completedAt: null }
     const pending = { ...source, job }
+
     const retry = {
       ...source,
       job: { ...job, state: "RetryScheduled" as const, lifecycleVersion: job.lifecycleVersion + 1 }
@@ -190,6 +191,7 @@ describe("Atoms operator request ownership", () => {
       expect(calls).toHaveLength(0)
       expect(controller.snapshot().pending).toBeUndefined()
       await run(controller.operate("cancel", "current", false, retry), client)
+
       expect(calls).toMatchObject([
         { requestId: "current", expectedLifecycleVersion: retry.job.lifecycleVersion }
       ])

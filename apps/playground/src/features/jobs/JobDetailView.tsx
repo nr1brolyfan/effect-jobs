@@ -63,6 +63,7 @@ function DetailFailure(props: {
 
   const retry = () => {
     setRetrying(true)
+
     void props.runtime.run(
       props.runtime.select(props.selected).pipe(Effect.ensuring(Effect.sync(() => setRetrying(false))))
     )

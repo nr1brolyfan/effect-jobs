@@ -25,6 +25,7 @@ export const OperatorControls = (props: {
   const [confirmation, setConfirmation] = useFormAtom<
     (Eligibility.Target & { readonly action: keyof typeof labels }) | undefined
   >(undefined)
+
   const action = confirmation?.action
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
@@ -69,6 +70,7 @@ export const OperatorControls = (props: {
     void props.runtime.run(
       props.runtime.operate(confirmation.action, crypto.randomUUID(), false, confirmation)
     )
+
     dismiss()
   }
 
