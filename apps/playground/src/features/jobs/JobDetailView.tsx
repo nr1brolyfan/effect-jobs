@@ -75,7 +75,9 @@ function DetailFailure(props: {
       ) : (
         <p role="alert">Could not load job details ({props.error}).</p>
       )}
-      <Button aria-disabled={retrying} onClick={retrying ? undefined : retry}>Retry details</Button>
+      <Button aria-disabled={retrying} onClick={retrying ? undefined : retry}>
+        Retry details
+      </Button>
     </div>
   )
 }
@@ -189,7 +191,12 @@ export const JobDetailView = (props: {
 
   const selected = state.selected
 
-  if (selected && state.detailError && state.sandbox.expiresAt > now && (route._tag === "List" || (route._tag === "Detail" && route.jobId === selected))) {
+  if (
+    selected &&
+    state.detailError &&
+    state.sandbox.expiresAt > now &&
+    (route._tag === "List" || (route._tag === "Detail" && route.jobId === selected))
+  ) {
     const failure = (
       <>
         <DetailFailure key={selected} runtime={props.runtime} selected={selected} error={state.detailError} />

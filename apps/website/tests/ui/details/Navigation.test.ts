@@ -160,7 +160,12 @@ describe("detail navigation in the existing Atom registry", () => {
 
       // Changing the order's filters must not overwrite the page that
       // originally opened the detail, even though both entries are lists.
-      current = { ...context, filters: { order: "ORD-11038", state: "Completed" }, pageNumber: 1, cursors: [undefined] }
+      current = {
+        ...context,
+        filters: { order: "ORD-11038", state: "Completed" },
+        pageNumber: 1,
+        cursors: [undefined]
+      }
       nav.syncList()
       expect(Navigation.listStateFilters(new URL(port.location.href))).toEqual(current.filters)
       port.history.back()

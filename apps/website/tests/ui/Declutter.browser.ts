@@ -445,7 +445,12 @@ try {
     const table = page.locator(".jobs-panel")
     const listWidth = (await table.boundingBox())!.width
     const id = await page.locator(".job-id").first().textContent()
-    const failDetails = (times: number) => page.route("**/api/jobs/detail?*", (route) => route.fulfill({ status: 503, json: { code: "unavailable" } }), { times })
+    const failDetails = (times: number) =>
+      page.route(
+        "**/api/jobs/detail?*",
+        (route) => route.fulfill({ status: 503, json: { code: "unavailable" } }),
+        { times }
+      )
     const selected = page.getByRole("button", { name: id!, exact: true })
     await failDetails(2)
     await selected.click()
@@ -501,7 +506,9 @@ try {
     await expect(page.getByRole("button", { name: /^Available: .*Show exact/ })).toHaveCount(0)
     await page.getByRole("button", { name: "Retry details" }).click()
     await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeFocused()
-    checks.push("failed detail reads clear stale content and allow close or retry with focus restoration on both surfaces")
+    checks.push(
+      "failed detail reads clear stale content and allow close or retry with focus restoration on both surfaces"
+    )
     await page.goBack()
     await expect(result).toHaveText("11 results")
     await expect(page.getByRole("tab", { name: /^Dead/ })).toHaveAttribute("aria-selected", "true")

@@ -190,7 +190,9 @@ describe("Atoms operator request ownership", () => {
       expect(calls).toHaveLength(0)
       expect(controller.snapshot().pending).toBeUndefined()
       await run(controller.operate("cancel", "current", false, retry), client)
-      expect(calls).toMatchObject([{ requestId: "current", expectedLifecycleVersion: retry.job.lifecycleVersion }])
+      expect(calls).toMatchObject([
+        { requestId: "current", expectedLifecycleVersion: retry.job.lifecycleVersion }
+      ])
     } finally {
       controller.dispose()
     }

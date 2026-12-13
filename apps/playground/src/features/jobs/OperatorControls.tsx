@@ -66,7 +66,9 @@ export const OperatorControls = (props: {
       return
     }
 
-    void props.runtime.run(props.runtime.operate(confirmation.action, crypto.randomUUID(), false, confirmation))
+    void props.runtime.run(
+      props.runtime.operate(confirmation.action, crypto.randomUUID(), false, confirmation)
+    )
     dismiss()
   }
 
