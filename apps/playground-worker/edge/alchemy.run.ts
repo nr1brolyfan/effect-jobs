@@ -11,8 +11,10 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const account = yield* CloudflareEnvironment.current
     const stage = yield* Stage
+
     if (stage !== "production" || account.accountId !== "86b3069c45014c13f4729d416b292bcb")
-      return yield* Effect.die("Unexpected demo target")
+      {return yield* Effect.die("Unexpected demo target")}
+
     yield* Cloudflare.Worker("Dashboard", {
       name: "effect-jobs-demo-production",
       main: "./Worker.ts",
@@ -22,6 +24,7 @@ export default Alchemy.Stack(
       assets: { directory: "../../playground/dist", runWorkerFirst: true },
       env: { DEMO: Cloudflare.DurableObject("Demo", { storage: "sqlite" }) }
     })
+
     return { url: `https://${hostname}/demo` }
   })
 )

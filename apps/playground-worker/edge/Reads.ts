@@ -11,11 +11,14 @@ import { current } from "./Runtime.js"
 const fields = `j.jobId,j.queue,j.name,j.version,j.state,j.availableAt,j.updatedAt,j.completedAt,
   j.finalizedAttempts,j.stalledCount,j.lifecycleVersion,j.lastFailureCode,o.accepted,o.invocations,
   r.jobId AS successor,r.completedAt AS resolvedAt`
+
 const scope = `FROM orders o JOIN jobs j ON j.jobId=o.jobId
   LEFT JOIN orders child ON child.source=o.jobId AND child.generation=o.generation
   LEFT JOIN jobs r ON r.jobId=child.jobId AND r.state='Completed' WHERE o.generation=?`
+
 const failed = "j.state IN ('Dead','Isolated')"
 type Row = Record<string, string | number | null | ArrayBuffer>
+
 const summary = (row: Row) => ({
   jobId: row.jobId,
   catalog: { queue: row.queue, name: row.name, version: row.version },
@@ -28,6 +31,7 @@ const summary = (row: Row) => ({
   lifecycleVersion: row.lifecycleVersion,
   lastFailureCode: row.lastFailureCode
 })
+
 const problem = (row: Row) => ({
   rootJobId: row.jobId,
   state: row.successor ? "Resolved" : "Open",
@@ -53,10 +57,13 @@ type Query = () => unknown
 
 export const make = (storage: Storage) => {
   const sql = storage.sql
+
   const snapshot = (ref: SandboxRef, read: Query) => () =>
     storage.transactionSync(() => {
       const active = current(sql)
-      if (!active || !sameSandbox(ref, active.ref)) throw new PlaygroundError({ code: "stale-generation" })
+
+      if (!active || !sameSandbox(ref, active.ref)) {throw new PlaygroundError({ code: "stale-generation" })}
+
       return [read()]
     })
 
@@ -65,12 +72,14 @@ export const make = (storage: Storage) => {
       const f = request.filters
       const values: (string | number)[] = [ref.generation]
       let where = problems ? ` AND ${failed}` : ""
+
       const add = (predicate: string, value: string | number | undefined) => {
         if (value !== undefined) {
           where += ` AND ${predicate}`
           values.push(value)
         }
       }
+
       add("j.state=?", f.state)
       add("j.name=?", f.name)
       add("j.queue=?", f.queue)
@@ -79,18 +88,22 @@ export const make = (storage: Storage) => {
       add("j.updatedAt<?", f.updatedBefore)
       add("o.orderId=?", f.order)
       add("(CASE WHEN r.jobId IS NULL THEN 'Open' ELSE 'Resolved' END)=?", f.resolution)
-      if (f.needsAttention) where += " AND r.jobId IS NULL"
+
+      if (f.needsAttention) {where += " AND r.jobId IS NULL"}
+
       if (f.search) {
         where += " AND (instr(lower(j.jobId),?) OR instr(lower(o.orderId),?) OR instr(lower(o.customer),?))"
         const search = f.search.toLowerCase()
         values.push(search, search, search)
       }
+
       const totals = sql
         .exec<{ state: string; count: number; resolved: number }>(
           `SELECT j.state,count(*) AS count,count(r.jobId) AS resolved ${scope} GROUP BY j.state`,
           ref.generation
         )
         .toArray()
+
       const stats: Record<string, number> = {
         total: 0,
         Pending: 0,
@@ -101,23 +114,30 @@ export const make = (storage: Storage) => {
         Cancelled: 0,
         Isolated: 0
       }
+
       let resolved = 0
+
       for (const row of totals) {
         stats[row.state] = row.count
         stats.total! += row.count
         resolved += row.resolved
       }
+
       const open = stats.Dead! + stats.Isolated! - resolved
+
       const counts = sql
         .exec<{ code: string | null; count: number }>(
           `SELECT j.lastFailureCode AS code,count(*) AS count ${scope}${where} GROUP BY j.lastFailureCode ORDER BY count DESC,code`,
           ...values
         )
         .toArray()
+
       add("j.jobId>?", after ?? undefined)
+
       const rows = sql
         .exec(`SELECT ${fields} ${scope}${where} ORDER BY j.jobId LIMIT ?`, ...values, request.limit + 1)
         .toArray()
+
       return {
         status: "ok",
         stats,
@@ -139,8 +159,9 @@ export const make = (storage: Storage) => {
         request.jobId
       )
       .toArray()[0]
+
     if (!row)
-      return {
+      {return {
         status: "ok",
         detail: null,
         problem: null,
@@ -151,20 +172,26 @@ export const make = (storage: Storage) => {
         projection: null,
         related: [],
         history: []
-      }
+      }}
+
     const artifact = sql
       .exec("SELECT formatVersion,payload,projection FROM payloads WHERE jobId=?", request.jobId)
       .one()
+
     const root =
       typeof row.source === "string"
         ? sql.exec(`SELECT ${fields} ${scope} AND j.jobId=?`, ref.generation, row.source).one()
         : row
+
     const issue = root.state === "Dead" || root.state === "Isolated" ? problem(root) : null
     const now = Date.now()
+
     const history: { key: string; item: unknown }[] = [
       { key: "1", item: { _tag: "Snapshot", job: summary(row), observedAt: row.updatedAt } }
     ]
+
     const related = []
+
     if (root.successor) {
       related.push({
         jobId: row.source ?? root.successor,
@@ -172,6 +199,7 @@ export const make = (storage: Storage) => {
         kind: row.source ? null : "CorrectedRedrive",
         sourceAvailable: true
       })
+
       history.push({
         key: "2",
         item: {
@@ -184,6 +212,7 @@ export const make = (storage: Storage) => {
         }
       })
     }
+
     return {
       status: "ok",
       detail: {
@@ -210,10 +239,12 @@ export const make = (storage: Storage) => {
       related
     }
   }
+
   const subread =
     (history: boolean) => (ref: SandboxRef, request: Jobs.JobDetailRequest, after: string | null) =>
       snapshot(ref, () => {
         const row = detail(ref, request)
+
         return {
           status: "ok",
           found: !!row.detail,
@@ -224,6 +255,7 @@ export const make = (storage: Storage) => {
               )
         }
       })
+
   return makeReader<Query>(
     {
       list: list(false),

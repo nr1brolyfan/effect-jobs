@@ -21,6 +21,7 @@ const view = Schema.decodeUnknownSync(SandboxView)
 export const initialize = (storage: DurableObjectStorage) =>
   storage.transactionSync(() => {
     storage.sql.exec(Sqlite.ddl)
+
     storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS cycles (
         generation INTEGER PRIMARY KEY, expires INTEGER NOT NULL, sequence INTEGER NOT NULL,
@@ -64,6 +65,7 @@ export const current = (sql: Sqlite.SqlStorage) => {
       "SELECT generation,expires FROM cycles WHERE published=1 ORDER BY generation DESC LIMIT 1"
     )
     .toArray()[0]
+
   return row && row.expires > Date.now() ? sandbox(row.generation, row.expires) : undefined
 }
 
@@ -75,6 +77,7 @@ const provider = (storage: DurableObjectStorage) =>
       inspect: (identity) =>
         Effect.sync(() => {
           const p = identity.producer
+
           const row = storage.sql
             .exec<{ accepted: number; invocations: number }>(
               `SELECT accepted,invocations FROM orders JOIN jobs USING(jobId)
@@ -85,6 +88,7 @@ const provider = (storage: DurableObjectStorage) =>
               p.slot
             )
             .toArray()[0]
+
           return row && row.invocations
             ? {
                 source: "mock" as const,
@@ -97,6 +101,7 @@ const provider = (storage: DurableObjectStorage) =>
       execute: (command) =>
         Effect.gen(function* () {
           const p = command.producer
+
           const failure = storage.transactionSync(() => {
             const row = storage.sql
               .exec<{ jobId: string; accepted: number; invocations: number }>(
@@ -109,7 +114,9 @@ const provider = (storage: DurableObjectStorage) =>
                 command.semanticProjection
               )
               .toArray()[0]
-            if (!row) return new Provider.PayloadConflict()
+
+            if (!row) {return new Provider.PayloadConflict()}
+
             const result = row.accepted
               ? undefined
               : Match.value(command.behavior).pipe(
@@ -122,15 +129,19 @@ const provider = (storage: DurableObjectStorage) =>
                   Match.when("success", () => undefined),
                   Match.exhaustive
                 )
+
             storage.sql.exec(
               "UPDATE orders SET invocations=invocations+1,accepted=? WHERE jobId=?",
               !result || result instanceof Provider.ResponseLost ? 1 : 0,
               row.jobId
             )
+
             return result
           })
+
           yield* Effect.promise(() => storage.sync())
-          if (failure) return yield* failure
+
+          if (failure) {return yield* failure}
         })
     })
   )
@@ -149,6 +160,7 @@ const publishBatch = (
     const ref = sandbox(c.generation, c.expires).ref
     const index = source ? 1 : c.sequence
     const batch = Traffic.batch(index)
+
     const planned = yield* Plan.plan(
       {
         sandbox: ref,
@@ -159,21 +171,26 @@ const publishBatch = (
       ref,
       index
     )
+
     yield* Sqlite.withTransaction(storage, budget, (tx, write) =>
       Effect.gen(function* () {
         for (const job of planned) {
           const profile = batch.jobs[job.payload.sequence - 1]
           const behavior = source ? "success" : (seed[index] ?? profile!.behavior)
           const payload = { ...job.payload, behavior }
+
           const policy = yield* Policy.make({
             retry: Retry.fixed(Duration.millis(index < seed.length ? 60000 : profile!.retryMillis))
           })
+
           const producer = yield* definitions.makeProducer(policy)
           const delay = index < seed.length ? (index === 4 ? 120000 : 0) : profile!.waitMillis
+
           const input = {
             operationId: source ? `correction-${source}` : job.producer.operationId,
             availableAt: DateTime.makeUnsafe(now + delay)
           }
+
           const result =
             job.workload === "private-data-export"
               ? yield* producer.enqueueInTransaction(tx, {
@@ -182,6 +199,7 @@ const publishBatch = (
                   payload: Plan.exportPayload(payload)
                 })
               : yield* producer.enqueueInTransaction(tx, { ...input, slot: job.workload, payload })
+
           const marker = source
             ? "replacement"
             : index === 1 && payload.sequence === 1
@@ -189,6 +207,7 @@ const publishBatch = (
               : index === 0 && job.workload === "private-data-export"
                 ? "encrypted"
                 : null
+
           yield* write((sql) =>
             sql.exec(
               `INSERT INTO orders(jobId,generation,customer,store,orderId,marker,source) VALUES(?,?,?,?,?,?,?)`,
@@ -202,16 +221,18 @@ const publishBatch = (
             )
           )
         }
+
         if (!source)
-          yield* write((sql) =>
+          {yield* write((sql) =>
             sql.exec(
               "UPDATE cycles SET sequence=sequence+1,nextAt=? WHERE generation=?",
               now + batch.afterMillis,
               c.generation
             )
-          )
+          )}
       })
     )
+
     yield* Effect.promise(() => storage.sync())
   }).pipe(Effect.provideService(Definitions.Definitions, definitions))
 
@@ -219,39 +240,49 @@ export const tick = (storage: DurableObjectStorage, definitions: Definitions.Set
   Effect.gen(function* () {
     const sql = storage.sql
     const now = Date.now()
+
     // Keep serving the previous generation while its replacement is preparing.
     storage.transactionSync(() => {
       const latest = sql.exec<Cycle>("SELECT * FROM cycles ORDER BY generation DESC LIMIT 1").toArray()[0]
+
       if (!latest || (latest.published && latest.expires <= now + 600000)) {
         sql.exec("INSERT INTO cycles VALUES(?,?,0,0,0)", (latest?.generation ?? 0) + 1, now + day)
       }
+
       sql.exec(
         "UPDATE cycles SET expires=? WHERE generation=(SELECT max(generation) FROM cycles WHERE published=1) AND expires<=?",
         now + 600000,
         now
       )
+
       const retired = sql
         .exec<{ jobId: string }>(`SELECT jobId FROM orders JOIN jobs USING(jobId)
         WHERE generation<(SELECT max(generation) FROM cycles WHERE published=1)
         AND state IN ('Completed','Isolated','Dead','Cancelled') LIMIT 50`)
         .toArray()
+
       for (const row of retired) {
         sql.exec("DELETE FROM payloads WHERE jobId=?", row.jobId)
         sql.exec("DELETE FROM jobs WHERE jobId=?", row.jobId)
       }
+
       sql.exec(
         "DELETE FROM cycles WHERE generation<(SELECT max(generation) FROM cycles WHERE published=1) AND NOT EXISTS(SELECT 1 FROM orders WHERE generation=cycles.generation)"
       )
     })
+
     const cycle = sql.exec<Cycle>("SELECT * FROM cycles ORDER BY generation DESC LIMIT 1").one()
     // Pace the daily write budget across the day, leaving a burst for live viewers.
     const allowance = seed.length + 20 + Math.floor(Math.max(0, now + day - cycle.expires) / 120000)
+
     const enqueue =
       cycle.sequence < seed.length || (cycle.published && cycle.nextAt <= now && cycle.sequence < allowance)
+
     if (enqueue) {
       invalidate()
       yield* publishBatch(storage, definitions, cycle, now)
     }
+
     if (
       cycle.published &&
       !enqueue &&
@@ -267,11 +298,14 @@ export const tick = (storage: DurableObjectStorage, definitions: Definitions.Set
     ) {
       return { published: true, changed: false }
     }
+
     invalidate()
     const api = yield* JobApi.make(definitions.group.name).pipe(JobApi.addGroup(definitions.group))
+
     const queues = Array.from(
       new Map(definitions.routes.map((route) => [route.queue.name, route.queue])).values()
     )
+
     const worker = Worker.layer(api, { queues: queues.map((queue) => ({ queue, concurrency: 1 })) }).pipe(
       Layer.provide(Handlers.layerNoDeps),
       Layer.provide(
@@ -284,9 +318,11 @@ export const tick = (storage: DurableObjectStorage, definitions: Definitions.Set
       Layer.provide(keysLayer),
       Layer.provide(Layer.succeed(Definitions.Definitions, definitions))
     )
+
     yield* Effect.forEach(queues, (queue) => Worker.drain(queue, { maxJobs: 4, recoveryLimit: 2 }), {
       discard: true
     }).pipe(Effect.provide(worker))
+
     if (!cycle.published) {
       const markers = sql
         .exec<{ marker: string; jobId: string; state: string; accepted: number; invocations: number }>(
@@ -295,11 +331,14 @@ export const tick = (storage: DurableObjectStorage, definitions: Definitions.Set
           cycle.generation
         )
         .toArray()
+
       const original = markers.find((row) => row.marker === "original")
       const replacement = markers.find((row) => row.marker === "replacement")
+
       if (original?.state === "Dead" && original.invocations > 0 && !original.accepted && !replacement) {
         yield* publishBatch(storage, definitions, cycle, now, original.jobId)
       }
+
       if (
         cycle.sequence >= seed.length - 1 &&
         replacement?.state === "Completed" &&
@@ -308,6 +347,8 @@ export const tick = (storage: DurableObjectStorage, definitions: Definitions.Set
         sql.exec("UPDATE cycles SET published=1,expires=? WHERE generation=?", now + day, cycle.generation)
       }
     }
+
     yield* Effect.promise(() => storage.sync())
+
     return { published: cycle.published === 1, changed: true }
   })

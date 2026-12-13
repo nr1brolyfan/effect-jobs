@@ -19,9 +19,11 @@ const origin = `https://${hostname}`
 const missing = () => response({ code: "not-found" }, 404)
 const unavailable = () => response({ code: "unavailable" }, 503)
 const limited = () => response({ code: "limit-reached" }, 429)
+
 const attachment = Schema.decodeUnknownSync(
   Schema.Struct({ sandbox: SandboxRef, sequence: Live.Ack.fields.sequence, until: Schema.Finite })
 )
+
 const ack = Schema.decodeUnknownOption(Schema.fromJsonString(Live.Ack), { onExcessProperty: "error" })
 
 const send = (socket: Workers.WebSocket, sandbox: SandboxRef, sequence: number) => {
@@ -31,6 +33,7 @@ const send = (socket: Workers.WebSocket, sandbox: SandboxRef, sequence: number) 
     reason: "reconcile",
     sequence
   }
+
   socket.serializeAttachment({ sandbox, sequence, until: Date.now() + Live.liveLimits.ackMillis })
   socket.send(JSON.stringify(signal))
 }
@@ -49,6 +52,7 @@ export class Demo {
   constructor(private readonly ctx: Workers.DurableObjectState) {
     const secret = Runtime.initialize(ctx.storage)
     const definitions = this.definitions
+
     this.reader = ctx.blockConcurrencyWhile(() =>
       Effect.runPromise(
         Effect.gen(function* () {
@@ -58,6 +62,7 @@ export class Demo {
               "verify"
             ])
           )
+
           return yield* Reads.make(ctx.storage).pipe(
             Effect.provideService(Cursor.CursorCodec, Cursor.make(key)),
             Effect.provideService(Definitions.Definitions, definitions)
@@ -70,6 +75,7 @@ export class Demo {
   async alarm() {
     const storage = this.ctx.storage
     await storage.setAlarm(Date.now() + 60000)
+
     const result = await Effect.runPromise(
       Runtime.tick(storage, this.definitions, () => {
         this.pages.clear()
@@ -77,80 +83,111 @@ export class Demo {
         this.writing = true
       })
     ).finally(() => {
-      if (this.writing) this.revision++
+      if (this.writing) {this.revision++}
+
       this.writing = false
     })
+
     const sandbox = Runtime.current(storage.sql)
     const sockets = this.ctx.getWebSockets()
     await storage.setAlarm(Date.now() + (result.published ? (sockets.length ? 8000 : 150000) : 1000))
+
     for (const socket of sockets) {
-      if (socket.readyState !== 1) continue
+      if (socket.readyState !== 1) {continue}
+
       const data = attachment(socket.deserializeAttachment())
-      if (!sandbox || !Live.sameSandbox(sandbox.ref, data.sandbox)) socket.close(1001)
+
+      if (!sandbox || !Live.sameSandbox(sandbox.ref, data.sandbox)) {socket.close(1001)}
       else if (data.until === 0) {
-        if (result.changed || data.sequence === 1) send(socket, sandbox.ref, data.sequence + 1)
-      } else if (data.until <= Date.now()) socket.close(1008)
+        if (result.changed || data.sequence === 1) {send(socket, sandbox.ref, data.sequence + 1)}
+      } else if (data.until <= Date.now()) {socket.close(1008)}
     }
   }
 
   webSocketMessage(socket: Workers.WebSocket, message: string | ArrayBuffer) {
     const data = attachment(socket.deserializeAttachment())
+
     const parsed =
       typeof message === "string" && message.length <= Live.liveLimits.messageBytes
         ? ack(message)
         : Option.none()
+
     if (Option.isNone(parsed) || parsed.value.sequence !== data.sequence || Date.now() >= data.until) {
       socket.close(1008)
+
       return
     }
+
     socket.serializeAttachment({ ...data, until: 0 })
   }
 
   async fetch(request: Request) {
     const minute = Math.floor(Date.now() / 60000)
+
     if (minute !== this.minute) {
       this.count = 0
       this.minute = minute
     }
-    if (++this.count > 600) return limited()
+
+    if (++this.count > 600) {return limited()}
+
     const storage = this.ctx.storage
     const path = new URL(request.url).pathname
     const alarm = await storage.getAlarm()
-    if (alarm === null) await storage.setAlarm(Date.now() + 100)
+
+    if (alarm === null) {await storage.setAlarm(Date.now() + 100)}
+
     const sandbox = Runtime.current(storage.sql)
-    if (!sandbox) return unavailable()
-    if (path === "/api/demo") return response(sandbox)
+
+    if (!sandbox) {return unavailable()}
+
+    if (path === "/api/demo") {return response(sandbox)}
+
     if (path === "/api/demo/changes") {
-      if (this.ctx.getWebSockets().length >= Live.liveLimits.viewers) return limited()
+      if (this.ctx.getWebSockets().length >= Live.liveLimits.viewers) {return limited()}
+
       const pair = new WebSocketPair()
       this.ctx.acceptWebSocket(pair[1])
       send(pair[1], sandbox.ref, 1)
-      if (alarm !== null && alarm > Date.now() + 5000) await storage.setAlarm(Date.now() + 5000)
+
+      if (alarm !== null && alarm > Date.now() + 5000) {await storage.setAlarm(Date.now() + 5000)}
+
       const init: ResponseInit & { webSocket: Workers.WebSocket } = { status: 101, webSocket: pair[0] }
+
       return new Response(null, init)
     }
+
     const operation = reads.get(path)
-    if (!operation) return missing()
+
+    if (!operation) {return missing()}
+
     const cacheable = operation === "list" || operation === "problems"
     const key = `${sandbox.ref.generation}:${request.url}`
     const cached = this.pages.get(key)
+
     if (cached)
-      return new Response(cached, {
+      {return new Response(cached, {
         headers: {
           "Content-Type": "application/json",
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff"
         }
-      })
+      })}
+
     const revision = this.revision
+
     const res = await Effect.runPromise(
       Read.handle({ sandbox }, request, operation).pipe(Effect.provideService(JobsRead, await this.reader))
     )
+
     if (cacheable && res.ok && !this.writing && this.pages.size < 32) {
       const body = await res.text()
-      if (this.revision === revision && this.pages.size < 32) this.pages.set(key, body)
+
+      if (this.revision === revision && this.pages.size < 32) {this.pages.set(key, body)}
+
       return new Response(body, { headers: res.headers })
     }
+
     return res
   }
 }
@@ -164,27 +201,36 @@ export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url)
     const path = url.pathname
+
     if (url.origin !== origin || request.url.length > 4096 || !["GET", "HEAD"].includes(request.method))
-      return missing()
+      {return missing()}
+
     if (path === "/")
-      return new Response(null, { status: 302, headers: { ...headers, Location: `/demo${url.search}` } })
+      {return new Response(null, { status: 302, headers: { ...headers, Location: `/demo${url.search}` } })}
+
     if (path === "/demo" || /^\/demo\/jobs\/[^/]+$/u.test(path))
-      return new Response(page, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } })
+      {return new Response(page, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } })}
+
     if (path === "/Client.js" || path === "/Jobs.css") {
       const asset = await env.ASSETS.fetch(request)
+
       return new Response(asset.body, {
         status: asset.status,
         headers: { ...headers, "Content-Type": path === "/Client.js" ? "text/javascript" : "text/css" }
       })
     }
+
     const upgrade = path === "/api/demo/changes"
-    if (request.method !== "GET" || (!upgrade && path !== "/api/demo" && !reads.has(path))) return missing()
+
+    if (request.method !== "GET" || (!upgrade && path !== "/api/demo" && !reads.has(path))) {return missing()}
+
     if (
       upgrade &&
       (request.headers.get("origin") !== origin ||
         request.headers.get("upgrade")?.toLowerCase() !== "websocket")
     )
-      return response({ code: "invalid-request" }, 400)
+      {return response({ code: "invalid-request" }, 400)}
+
     return env.DEMO.getByName("public").fetch(request).catch(unavailable)
   }
 }
