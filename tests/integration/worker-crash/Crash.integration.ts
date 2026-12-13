@@ -5,7 +5,7 @@ import type { JobId } from "../../../dist/JobId.js"
 import { createFixture, type Child } from "./Fixture.ts"
 import * as Scenario from "./Scenario.ts"
 
-describe.sequential("real PostgreSQL worker process crash", () => {
+describe("real PostgreSQL worker process crash", { concurrent: false }, () => {
   let fixture: Awaited<ReturnType<typeof createFixture>>
   let composition: Awaited<ReturnType<typeof Scenario.makeJobs>>
 
