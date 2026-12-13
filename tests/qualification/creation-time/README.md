@@ -27,8 +27,8 @@ apps/playground-worker/node_modules/.bin/esbuild \
 python3 tests/qualification/creation-time/RunOwned.py
 # Choose a fresh artifact directory for each immutable pack.
 EFFECT_JOBS_ARTIFACT_DIRECTORY="$PWD/.toolchain/creation-time/artifact" bun run release:pack
-EFFECT_JOBS_ARCHIVE="$PWD/.toolchain/creation-time/artifact/effect-jobs-0.1.0-alpha.1-effect.4.1.0.local.5.tgz" \
-  node tests/qualification/creation-time/Installed.mjs
+EFFECT_JOBS_ARCHIVE="$(realpath .toolchain/creation-time/artifact/effect-jobs-*.tgz)" \
+  node tests/qualification/creation-time/Installed.ts
 ```
 
 `RunOwned.py` owns one bounded tmpfs PostgreSQL 16.15 container, a loopback port

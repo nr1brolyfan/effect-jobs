@@ -1,19 +1,22 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import * as fs from "node:fs"
 import { resolve, join } from "node:path"
-// Normal npm-installed artifact consumer; strict checking stays enabled.
-import { drizzleSource } from "../DrizzleSnapshot.ts"
+import { installedConsumer } from "../../../scripts/InstalledConsumer.ts"
+import * as Drizzle from "../DrizzleSnapshot.ts"
 
 const root = resolve(import.meta.dirname, "../../..")
 const out = resolve(root, ".toolchain/creation-time")
+assert(process.env.EFFECT_JOBS_ARCHIVE, "immutable archive required")
 const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE)
-mkdirSync(out, { recursive: true })
-const work = mkdtempSync(join(out, "installed-"))
-const gates = []
+fs.mkdirSync(out, { recursive: true })
+const evidence = fs.mkdtempSync(join(out, "installed-"))
+using fixture = installedConsumer("creation-time", evidence)
+const work = fixture.directory
+const gates: Array<{ label: string; command: string[]; exit: number }> = []
 
-const run = (label, command, args) => {
+const run = (label: string, command: string, args: string[]) => {
   const result = spawnSync(command, args, {
     cwd: work,
     encoding: "utf8",
@@ -21,13 +24,19 @@ const run = (label, command, args) => {
     maxBuffer: 8 * 1024 * 1024
   })
 
-  writeFileSync(join(work, label + ".log"), (result.stdout ?? "") + (result.stderr ?? ""))
+  fs.writeFileSync(join(evidence, label + ".log"), (result.stdout ?? "") + (result.stderr ?? ""))
+
+  if (result.error) {
+    throw result.error
+  }
+
+  assert(result.status !== null, `${label} terminated by ${result.signal}`)
   gates.push({ label, command: [command, ...args], exit: result.status })
 
   return result.status
 }
 
-writeFileSync(
+fs.writeFileSync(
   join(work, "package.json"),
   JSON.stringify(
     {
@@ -35,8 +44,8 @@ writeFileSync(
       type: "module",
       dependencies: {
         "effect-jobs": `file:${archive}`,
-        effect: "4.1.3",
-        "drizzle-orm": drizzleSource,
+        effect: Drizzle.effectVersion,
+        "drizzle-orm": Drizzle.drizzleSource,
         typescript: "7.0.2",
         "@types/node": "26.4.1"
       }
@@ -47,8 +56,9 @@ writeFileSync(
 )
 
 assert.equal(run("install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"]), 0)
+const resolvedGraph = Drizzle.checkInstalledGraph(work)
 
-writeFileSync(
+fs.writeFileSync(
   join(work, "Consumer.mts"),
   `
 import assert from "node:assert/strict"
@@ -56,7 +66,6 @@ import { Schema } from "effect"
 import { JobSnapshot, type JobSnapshot as Snapshot } from "effect-jobs/JobLifecycle"
 import * as Storage from "effect-jobs/PostgreSqlSchema"
 import { defaultPolicy } from "effect-jobs/JobPolicy"
-declare const snapshot: Snapshot
 export const creation = (s: Snapshot): number | null | undefined => s.createdAt
 const base = { jobId: "installed", policy: defaultPolicy, state: "Pending", availableAt: 9000, updatedAt: 500,
   finalizedAttempts: 0, stalledCount: 0, lifecycleVersion: 0, leaseToken: null, leaseExpiresAt: null, completedAt: null, lastFailureCode: null }
@@ -72,14 +81,15 @@ console.log("installed creation schema/types/mapped migration PASS")
 `
 )
 
-writeFileSync(
+fs.writeFileSync(
   join(work, "Drizzle.mts"),
   `
 import assert from "node:assert/strict"
 import { getTableConfig, index } from "drizzle-orm/pg-core"
 import { makeJobTables } from "effect-jobs/PostgreSqlDrizzleSchema"
 const tables = makeJobTables({ extraIndexes: (j) => [index("by_creation").on(j.createdAt)] })
-const column = getTableConfig(tables.jobs).columns.find((c) => c.name === "created_at")!
+const column = getTableConfig(tables.jobs).columns.find((c) => c.name === "created_at")
+assert(column)
 assert.equal(column.notNull, false)
 assert.equal(column.hasDefault, false)
 assert.equal(column.getSQLType(), "bigint")
@@ -99,7 +109,7 @@ const compilerOptions = {
   outDir: "compiled"
 }
 
-writeFileSync(
+fs.writeFileSync(
   join(work, "tsconfig.json"),
   JSON.stringify({ compilerOptions, include: ["Consumer.mts"] }, null, 2)
 )
@@ -111,7 +121,7 @@ for (const runtime of ["node", "bun"]) {
   assert.equal(run(runtime + "-drizzle-runtime", runtime, ["Drizzle.mts"]), 0)
 }
 
-writeFileSync(
+fs.writeFileSync(
   join(work, "tsconfig.drizzle.json"),
   JSON.stringify(
     {
@@ -141,12 +151,13 @@ const foreignExit = run("foreign-drizzle", "node", [
   "false"
 ])
 
-writeFileSync(
+fs.writeFileSync(
   join(out, "installed-receipt.json"),
   JSON.stringify(
     {
-      archiveSha256: createHash("sha256").update(readFileSync(archive)).digest("hex"),
-      work,
+      archiveSha256: createHash("sha256").update(fs.readFileSync(archive)).digest("hex"),
+      work: evidence,
+      resolvedGraph,
       gates,
       strictCore: "PASS",
       drizzleConsumer: "PASS (skipLibCheck:true)",
@@ -163,6 +174,6 @@ console.log(
     strictCore: "PASS",
     drizzleConsumer: "PASS",
     foreignDeclarationExit: foreignExit,
-    work
+    work: evidence
   })
 )

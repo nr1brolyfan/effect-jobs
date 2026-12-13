@@ -118,7 +118,7 @@ above: native types/serializer checks, all four native application modes,
 compiled browser/UI and public-site/provider gates are separate required steps.
 Additional release gates include `check:docs:reference`, `qualify:docs:orders`,
 `qualify:docs:examples`, `node apps/website/tests/ui/Packed.ts`,
-`node tests/qualification/creation-time/Installed.mjs`, `qualify:observability`
+`node tests/qualification/creation-time/Installed.ts`, `qualify:observability`
 and the frozen standalone Alchemy example qualification. Packed UI honors the
 same `EFFECT_JOBS_ARCHIVE`; do not let a consumer silently pack another candidate.
 Run the README Bun command in a fresh consumer, replacing only the release tag
