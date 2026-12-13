@@ -6,6 +6,7 @@ import {
 } from "@effect-jobs/playground-contracts/Repairs"
 import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import { PlaygroundError, JobsRead } from "@effect-jobs/playground-contracts/Services"
+import { purchases } from "@effect-jobs/playground-contracts/Storefront"
 import { Effect, Match, Schema } from "effect"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import { JobId } from "effect-jobs/JobId"
@@ -15,6 +16,7 @@ import { SqlClient } from "effect/sql/SqlClient"
 import * as Tables from "../persistence/authority/Schema.js"
 import { SyntheticRepairs } from "../persistence/commands/RepairPersistence.js"
 import * as NativeTransaction from "../persistence/NativeTransaction.js"
+import { recordedRejection } from "../persistence/read/RecordedRejection.js"
 import * as Definitions from "../scenarios/Definitions.js"
 import { maxRetainedJobs } from "./Traffic.js"
 
@@ -113,19 +115,19 @@ export const run = (schema: string, sandbox: SandboxView) =>
           return yield* new PlaygroundError({ code: "limit-reached" })
         }
 
+        const { identity } = purchases[0]
+
         const payload: Definitions.SyntheticExportPayload = {
           sandbox: ref,
           version: 1,
           seed: 123,
           sequence: 1,
           behavior: "success",
-          actor: "demo-customer",
-          tenant: "demo-tenant-a",
-          order: "demo-order-a",
+          ...identity,
           document: {
-            subject: "demo-customer",
-            tenant: "demo-tenant-a",
-            note: "Synthetic encrypted recorded fixture"
+            subject: identity.actor,
+            tenant: identity.tenant,
+            note: `Issue a duplicate invoice for ${identity.order}. Keep the original billing address.`
           }
         }
 
@@ -177,7 +179,7 @@ export const run = (schema: string, sandbox: SandboxView) =>
     }
 
     const rows = yield* sql.unsafe<{ id: string }>(
-      `SELECT j.id FROM ${t.jobs} j JOIN ${t.associations} a ON a.job_id=j.id JOIN ${t.ledger} l ON l.job_id=j.id AND l.sandbox_id=a.sandbox_id AND l.generation=a.generation WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.state='Dead' AND j.kind='playground.welcome-email' AND NOT l.accepted AND j.last_failure_code IN ('fake_provider_terminal_rejected','fake_provider_retry_rejected') AND NOT EXISTS(SELECT 1 FROM "${schema}"."job_repair_members" m WHERE m.sandbox_id=a.sandbox_id AND m.generation=a.generation AND m.job_id=j.id) ORDER BY j.id COLLATE "C" LIMIT 1`,
+      `SELECT j.id FROM ${t.jobs} j JOIN ${t.associations} a ON a.job_id=j.id JOIN ${t.ledger} l ON l.job_id=j.id AND l.sandbox_id=a.sandbox_id AND l.generation=a.generation WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.kind='playground.welcome-email' AND ${recordedRejection} AND NOT EXISTS(SELECT 1 FROM "${schema}"."job_repair_members" m WHERE m.sandbox_id=a.sandbox_id AND m.generation=a.generation AND m.job_id=j.id) ORDER BY j.id COLLATE "C" LIMIT 1`,
       [ref.sandboxId, ref.generation]
     )
 
@@ -210,7 +212,7 @@ export const run = (schema: string, sandbox: SandboxView) =>
           ...old,
           behavior: "success"
         }),
-        reason: "Synthetic known-failure behavior corrected to success",
+        reason: "Verified the recipient address and resubmitted the welcome email.",
         confirmDuplicateEffects: true,
         investigation: { _tag: "KnownFailure" }
       },

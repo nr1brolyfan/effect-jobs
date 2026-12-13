@@ -157,6 +157,13 @@ try {
     return row
   }
 
+  const drainAndObserve = async (jobId: string, expected: "Dead" | "Isolated" | "Completed") => {
+    await runtime.drainRecorded()
+    // The alarm worker may already own the claim. Observe its finalization
+    // independently: the explicit drain only waits for its own executions.
+    await expect.poll(async () => (await snapshot(jobId)).job.state, { timeout: 10000 }).toBe(expected)
+  }
+
   const unlock = async () => {
     await page.getByLabel("Demo unlock code").fill("123")
     await page.getByRole("button", { name: "Unlock locally", exact: true }).click()
@@ -178,22 +185,26 @@ try {
     await expect(page.getByLabel("Encoded payload")).toBeVisible()
   }
 
-  const fillRepair = async (note: string) => {
+  const fillRepair = async (note: string, investigation: "KnownFailure" | "AcceptDuplicateRisk") => {
     await page.getByRole("button", { name: "Correct and redrive", exact: true }).click()
-    const editor = page.getByLabel("Validated synthetic replacement JSON")
+    await page.getByRole("button", { name: "JSON", exact: true }).click()
+    const editor = page.getByLabel("Replacement JSON")
     const value = readable(await editor.inputValue())
     assert.ok(value.document.note)
-    await page.getByLabel("Reason (synthetic context only)").fill("Synthetic document qualification")
-    await page.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
+    await page.getByLabel("Operator note").fill("Synthetic document qualification")
+    const choice = page.getByLabel("Investigation", { exact: true })
+
+    if (investigation === "AcceptDuplicateRisk") {
+      await expect(choice.locator('option[value="KnownFailure"]')).toHaveCount(0)
+    }
+
+    await choice.selectOption(investigation)
     await page.getByLabel("I confirm possible duplicate effects").check()
 
-    await editor.fill(
-      JSON.stringify({
-        ...value,
-        behavior: "success",
-        document: { ...value.document, note }
-      })
-    )
+    await page.getByRole("button", { name: "Fields", exact: true }).click()
+    await page.getByLabel("Provider behavior", { exact: true }).selectOption("success")
+    await page.getByLabel("Document note").fill(note)
+    await page.getByRole("button", { name: "JSON", exact: true }).click()
 
     await expect(page.getByText("Changed: /document/note", { exact: true })).toBeVisible()
     await expect(page.getByText("Changed: /behavior", { exact: true })).toBeVisible()
@@ -222,7 +233,7 @@ try {
     const note = `synthetic corrected document ${mode}`
     const jobId = await runtime.seed(cfg, ref, "dead", `synthetic original ${mode}`)
     ids.push(jobId)
-    await runtime.drainRecorded()
+    await drainAndObserve(jobId, "Dead")
     const before = await snapshot(jobId)
     assert.equal(before.job.state, "Dead")
     const source = await detail(jobId)
@@ -253,7 +264,7 @@ try {
       await page.getByLabel("Readable payload").textContent()
     )
 
-    const { editor, value } = await fillRepair(note)
+    const { editor, value } = await fillRepair(note, "KnownFailure")
     await editor.fill(JSON.stringify({ ...value, document: { ...value.document, note: "x".repeat(257) } }))
     await expect(page.getByRole("button", { name: "Submit repair", exact: true })).toBeDisabled()
     await expect(page.getByRole("status").filter({ hasText: "schema-invalid:" })).toBeVisible()
@@ -279,7 +290,7 @@ try {
     )
 
     await unlock()
-    await fillRepair(note)
+    await fillRepair(note, "KnownFailure")
 
     // Cancellation after genuine AES encryption started must not issue a command.
     await page.evaluate(() => {
@@ -299,7 +310,7 @@ try {
     await expect(page.getByLabel("Encoded payload")).toBeVisible()
     assert.equal(commandCount, count)
     await unlock()
-    await fillRepair(note)
+    await fillRepair(note, "KnownFailure")
     await page.screenshot({ path: `${directory}/${mode}-correction.png`, fullPage: true })
     // Lost browser response occurs only AFTER the actual server has committed.
     let committed: unknown, sent: unknown
@@ -359,7 +370,7 @@ try {
 
     assert.equal(conflict._tag, "Rejected")
     assert.equal(conflict.reason, "request-conflict")
-    await runtime.drainRecorded()
+    await drainAndObserve(committed.resultJobId, "Completed")
     await runtime.drainRecorded()
     const after = await snapshot(jobId)
     assert.deepEqual(after, before)
@@ -416,7 +427,7 @@ try {
 
   report.stage = "server guards and isolated outcome"
   const guardId = await runtime.seed(cfg, ref, "dead", "synthetic guard source")
-  await runtime.drainRecorded()
+  await drainAndObserve(guardId, "Dead")
   const guardDetail = await detail(guardId)
   const guardBefore = await snapshot(guardId)
 
@@ -451,7 +462,7 @@ try {
   assert.equal(wrongVersion._tag, "Rejected")
   assert.equal(wrongVersion.reason, "state-version-conflict")
   const isolatedId = await runtime.seed(cfg, ref, "isolated", "synthetic isolated source")
-  await runtime.drainRecorded()
+  await drainAndObserve(isolatedId, "Isolated")
   const isolatedDetail = await detail(isolatedId)
   assert.equal(isolatedDetail.job.state, "Isolated")
 
@@ -464,8 +475,7 @@ try {
   assert.equal(unconfirmed.reason, "investigation-required")
   await open(isolatedId, "fullpage")
   await unlock()
-  await fillRepair("synthetic isolated corrected")
-  await page.getByLabel("Investigation", { exact: true }).selectOption("AcceptDuplicateRisk")
+  await fillRepair("synthetic isolated corrected", "AcceptDuplicateRisk")
   await page.getByLabel("Investigation reason").fill("Investigated synthetic unknown effect")
 
   const responsePromise = page.waitForResponse(
@@ -481,7 +491,7 @@ try {
   assert(isResult(isolatedReceipt))
   assert.equal(isolatedReceipt._tag, "Committed")
   assert.equal(isolatedReceipt.problem.outcomeKnowledge, "Unknown")
-  await runtime.drainRecorded()
+  await drainAndObserve(isolatedReceipt.resultJobId, "Completed")
   await runtime.drainRecorded()
   const stillUnknown = await detail(isolatedId)
   assert(stillUnknown.problem)
@@ -495,7 +505,7 @@ try {
 
   // Same-data redrive remains eligible and preserves document semantics.
   const sameId = await runtime.seed(cfg, ref, "dead", "synthetic unchanged document")
-  await runtime.drainRecorded()
+  await drainAndObserve(sameId, "Dead")
   const sameDetail = await detail(sameId)
   const sameBefore = await snapshot(sameId)
   const { payload: _replacement, ...command } = baseCommand(sameDetail)
@@ -510,7 +520,7 @@ try {
   report.stage = "navigation and generation"
   await open(guardId, "fullpage")
   await unlock()
-  await fillRepair("synthetic stale navigation edit")
+  await fillRepair("synthetic stale navigation edit", "KnownFailure")
 
   await page.evaluate(() => {
     window.__holdSeal = true

@@ -238,7 +238,8 @@ operation identity. The unique invoice/order reference and delivery tuple surviv
 retries. Invoice persistence and delivery enqueue share one transaction; a failed
 invoice write rolls back the new job. No external provider call belongs inside
 this transaction. A real invoice service needs its own idempotency/reconciliation
-contract. This is application orchestration, not a built-in DAG or slot ordering.
+contract. The transaction orders these writes. Slots alone do not. If a parent
+must wait for child results, see [parent–child flows](/docs/execution/flows).
 
 Keep every transactional Effect awaited inside the owner callback. Do not call
 `Effect.runPromise` inside it, fork unawaited work, retain transaction Context past

@@ -1,3 +1,4 @@
+import { profiles } from "@effect-jobs/playground-contracts/ScenarioFailures"
 import { Cause, Effect, Layer, Match } from "effect"
 import * as FailureCode from "effect-jobs/FailureCode"
 import type { HandlerInput } from "effect-jobs/JobContract"
@@ -5,26 +6,51 @@ import { JobFailures } from "effect-jobs/JobFailure"
 import * as Group from "effect-jobs/JobGroup"
 import * as Codec from "effect-jobs/JobPayloadCodec"
 import { operationSpan } from "../OperationSpan.js"
-import { FakeProvider, type ProviderFailure } from "../providers/FakeProvider.js"
+import { FakeProvider, type FakeProviderService, type ProviderFailure } from "../providers/FakeProvider.js"
 import * as Definitions from "./Definitions.js"
 
-export const codes = FailureCode.define({
-  rejected: "fake_provider_retry_rejected",
-  terminal: "fake_provider_terminal_rejected",
-  invariant: "fake_provider_invariant",
-  conflict: "fake_provider_payload_conflict",
-  capacity: "fake_provider_ledger_full",
+const codes = FailureCode.define({
+  invariant: "provider_invariant",
+  conflict: "provider_payload_conflict",
+  capacity: "provider_ledger_full",
   codec: "scenario_codec_invalid"
 })
-export const toJobFailure = Match.type<ProviderFailure>().pipe(
-  Match.when({ _tag: "RetryRejected" }, () => JobFailures.Retry({ code: codes.rejected })),
-  Match.when({ _tag: "TerminalRejected" }, () => JobFailures.Dead({ code: codes.terminal })),
-  Match.when({ _tag: "InvariantViolation" }, () => JobFailures.Isolate({ code: codes.invariant })),
-  Match.when({ _tag: "ResponseLost" }, () => JobFailures.OutcomeUnknown()),
-  Match.when({ _tag: "PayloadConflict" }, () => JobFailures.Isolate({ code: codes.conflict })),
-  Match.when({ _tag: "LedgerFull" }, () => JobFailures.Dead({ code: codes.capacity })),
-  Match.exhaustive
-)
+
+export const toJobFailure = (workload: Definitions.ProviderWorkload, payload: Definitions.Payload) => {
+  const profile = profiles[workload]
+  // Replaying the same order must report the same cause across attempts.
+  const variant = payload.order.charCodeAt(payload.order.length - 1)
+  const code = (kind: keyof typeof profile) => profile[kind][variant % profile[kind].length]!.code
+
+  return Match.type<ProviderFailure>().pipe(
+    Match.tag("RetryRejected", () => JobFailures.Retry({ code: code("retry") })),
+    Match.tag("TerminalRejected", () => JobFailures.Dead({ code: code("dead") })),
+    Match.tag("ReviewRequired", () => JobFailures.Isolate({ code: code("isolated") })),
+    Match.tag("InvariantViolation", () => JobFailures.Isolate({ code: codes.invariant })),
+    Match.tag("ResponseLost", () => JobFailures.OutcomeUnknown()),
+    Match.tag("PayloadConflict", () => JobFailures.Isolate({ code: codes.conflict })),
+    Match.tag("LedgerFull", () => JobFailures.Dead({ code: codes.capacity })),
+    Match.exhaustive
+  )
+}
+
+const deliver = (
+  provider: FakeProviderService,
+  workload: Definitions.ProviderWorkload,
+  input: HandlerInput<Definitions.Payload>,
+  semanticProjection: Uint8Array
+) =>
+  provider
+    .execute({
+      sandbox: input.payload.sandbox,
+      producer: input.context.producer,
+      workload,
+      behavior: input.payload.behavior,
+      semanticProjection
+    })
+    .pipe(
+      Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, toJobFailure(workload, input.payload))))
+    )
 
 export const execute = (workload: Exclude<Definitions.Workload, "private-data-export">) =>
   Effect.fnUntraced(function* (input: HandlerInput<Definitions.Payload>) {
@@ -36,15 +62,7 @@ export const execute = (workload: Exclude<Definitions.Workload, "private-data-ex
       )
     )
 
-    yield* provider
-      .execute({
-        sandbox: input.payload.sandbox,
-        producer: input.context.producer,
-        workload,
-        behavior: input.payload.behavior,
-        semanticProjection: encoded.semanticProjectionBytes
-      })
-      .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, toJobFailure))))
+    yield* deliver(provider, workload, input, encoded.semanticProjectionBytes)
   }, operationSpan("Playground.execute"))
 
 export const executeExport = Effect.fnUntraced(function* (input: HandlerInput<Definitions.ExportPayload>) {
@@ -65,15 +83,7 @@ export const executeExport = Effect.fnUntraced(function* (input: HandlerInput<De
     )
   )
 
-  yield* provider
-    .execute({
-      sandbox: input.payload.sandbox,
-      producer: input.context.producer,
-      workload: "private-data-export",
-      behavior: input.payload.behavior,
-      semanticProjection: encoded.semanticProjectionBytes
-    })
-    .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, toJobFailure))))
+  yield* deliver(provider, "private-data-export", input, encoded.semanticProjectionBytes)
 }, operationSpan("Playground.executeExport"))
 
 export const executeSyntheticExport = Effect.fnUntraced(function* (
@@ -96,15 +106,7 @@ export const executeSyntheticExport = Effect.fnUntraced(function* (
     )
   )
 
-  yield* provider
-    .execute({
-      sandbox: input.payload.sandbox,
-      producer: input.context.producer,
-      workload: "synthetic-document-export",
-      behavior: input.payload.behavior,
-      semanticProjection: encoded.semanticProjectionBytes
-    })
-    .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, toJobFailure))))
+  yield* deliver(provider, "synthetic-document-export", input, encoded.semanticProjectionBytes)
 }, operationSpan("Playground.executeSyntheticExport"))
 
 // Complete group implementation; importing this module installs nothing.

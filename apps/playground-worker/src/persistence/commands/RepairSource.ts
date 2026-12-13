@@ -1,144 +1,23 @@
+import { ApplicationRelations } from "@effect-jobs/playground-contracts/Jobs"
 import {
+  canonicalJson,
+  hasRecordedRejection,
   JobRepairReason,
   type JobRepairCommand,
   type JobResolutionCommand
 } from "@effect-jobs/playground-contracts/Repairs"
 import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
-import { Effect, Match, Result, Schema } from "effect"
+import { Effect, Match, Schema } from "effect"
 import * as Codec from "effect-jobs/JobPayloadCodec"
 import * as Definitions from "../../scenarios/Definitions.js"
+import * as OperatorSource from "./OperatorSource.js"
 
 export class RepairSourceRejected extends Schema.TaggedError<RepairSourceRejected>()("RepairSourceRejected", {
   reason: JobRepairReason
 }) {}
 const rejected = (reason: JobRepairReason) => new RepairSourceRejected({ reason })
 
-// Bounded canonical JSON for admission identity. This is NOT a payload codec:
-// selected definition encoding and canonical artifact validation still use core.
-const scalars = (value: string) =>
-  Array.from(value).every((scalar) => scalar.codePointAt(0)! < 0xd800 || scalar.codePointAt(0)! > 0xdfff)
-
-export const canonicalJson = (input: unknown, maximum = 65536): Result.Result<string, void> => {
-  // Scratch belongs to one synchronous validation. Only foreign object operations
-  // can throw; expected bounds/shape failures return through Result.
-  try {
-    const seen = new Set<object>()
-    let length = 0
-
-    const emit = (text: string): Result.Result<string, void> => {
-      length += new TextEncoder().encode(text).length
-
-      return length > maximum ? Result.failVoid : Result.succeed(text)
-    }
-
-    const quote = (text: string): Result.Result<string, void> =>
-      text.length > maximum || !scalars(text) ? Result.failVoid : emit(JSON.stringify(text))
-
-    const visit = (value: unknown, depth: number): Result.Result<string, void> =>
-      Result.gen(function* () {
-        if (depth > 32) {
-          return yield* Result.failVoid
-        }
-
-        if (value === null) {
-          return yield* emit("null")
-        }
-
-        if (typeof value === "boolean") {
-          return yield* emit(String(value))
-        }
-
-        if (typeof value === "number" && Number.isFinite(value)) {
-          return yield* emit(JSON.stringify(value))
-        }
-
-        if (typeof value === "string") {
-          return yield* quote(value)
-        }
-
-        if (typeof value !== "object" || seen.has(value)) {
-          return yield* Result.failVoid
-        }
-
-        const array = Array.isArray(value)
-
-        if (
-          !array &&
-          Object.getPrototypeOf(value) !== Object.prototype &&
-          Object.getPrototypeOf(value) !== null
-        ) {
-          return yield* Result.failVoid
-        }
-
-        seen.add(value)
-        const descriptors = Object.getOwnPropertyDescriptors(value)
-        const keys = Reflect.ownKeys(descriptors)
-
-        for (const key of keys) {
-          if (array && key === "length") {
-            continue
-          }
-
-          const descriptor = descriptors[key as string]!
-
-          if (
-            typeof key !== "string" ||
-            !scalars(key) ||
-            !descriptor.enumerable ||
-            !("value" in descriptor)
-          ) {
-            return yield* Result.failVoid
-          }
-        }
-
-        const entries: string[] = []
-
-        if (array) {
-          if (keys.length !== value.length + 1) {
-            return yield* Result.failVoid
-          }
-
-          yield* emit("[]")
-
-          for (let index = 0; index < value.length; index++) {
-            if (index > 0) {
-              yield* emit(",")
-            }
-
-            const descriptor = descriptors[String(index)]
-
-            if (!descriptor) {
-              return yield* Result.failVoid
-            }
-
-            entries.push(yield* visit(descriptor.value, depth + 1))
-          }
-        } else {
-          yield* emit("{}")
-
-          for (const [index, key] of (keys as string[]).sort().entries()) {
-            if (index > 0) {
-              yield* emit(",")
-            }
-
-            const name = yield* quote(key)
-            yield* emit(":")
-            const member = yield* visit(descriptors[key]!.value, depth + 1)
-            entries.push(`${name}:${member}`)
-          }
-        }
-
-        seen.delete(value)
-
-        return array ? `[${entries.join(",")}]` : `{${entries.join(",")}}`
-      })
-
-    return visit(input, 0)
-  } catch {
-    // Proxies and native reflection/encoding are unsafe JavaScript boundaries.
-    return Result.failVoid
-  }
-}
+export { canonicalJson }
 
 const sha256 = (value: string) =>
   Effect.tryPromise({
@@ -186,61 +65,16 @@ export const producerIdentity = (command: JobRepairCommand) =>
     )
   )
 
-export const definition = (row: Readonly<Record<string, unknown>>) =>
-  Effect.gen(function* () {
-    const definitions = yield* Definitions.Definitions
-
-    const found = definitions.definitions.find(
-      (candidate) =>
-        definitions.catalogFor(candidate).queue === row.queue &&
-        candidate.name === row.kind &&
-        candidate.version === Number(row.version)
-    )
-
-    if (!found) {
-      return yield* rejected("unsupported-catalog")
-    }
-
-    return found
-  })
 export const artifact = (row: Readonly<Record<string, unknown>>) =>
-  Effect.gen(function* () {
-    // Snapshot foreign row access before validation and buffer copying.
-    const input = yield* Effect.try({
-      try: () => ({
-        version: Number(row.format_version),
-        payload: row.payload,
-        projection: row.projection
-      }),
-      catch: () => rejected("invalid-artifact")
-    })
-
-    if (
-      input.version !== 1 ||
-      !(input.payload instanceof Uint8Array) ||
-      !(input.projection instanceof Uint8Array)
-    ) {
-      return yield* rejected("invalid-artifact")
-    }
-
-    const { payload, projection } = input
-
-    return yield* Effect.try({
-      try: () => ({
-        formatVersion: 1 as const,
-        payloadBytes: new Uint8Array(payload),
-        semanticProjectionBytes: new Uint8Array(projection)
-      }),
-      catch: () => rejected("invalid-artifact")
-    })
-  })
+  OperatorSource.artifact(row).pipe(Effect.mapError((error) => rejected(error.reason)))
 
 export const knownFailure = (row: Readonly<Record<string, unknown>>): boolean =>
-  row.state === "Dead" &&
-  row.accepted === false &&
-  Number.isSafeInteger(Number(row.invocations)) &&
-  Number(row.invocations) > 0 &&
-  ["fake_provider_terminal_rejected", "fake_provider_retry_rejected"].includes(String(row.last_failure_code))
+  hasRecordedRejection({
+    state: row.state,
+    accepted: row.accepted,
+    invocations: row.invocations,
+    failureCode: row.last_failure_code
+  })
 
 export const investigate = (row: Readonly<Record<string, unknown>>, command: JobRepairCommand) => {
   return Match.value(command.investigation).pipe(
@@ -284,7 +118,10 @@ export const replacement = (row: Readonly<Record<string, unknown>>, current: San
   Effect.gen(function* () {
     const definitions = yield* Definitions.Definitions
 
-    const selected = yield* definition(row)
+    const selected = yield* OperatorSource.definition(row).pipe(
+      Effect.mapError((error) => rejected(error.reason))
+    )
+
     const synthetic = selected === definitions.SyntheticDocumentExport
 
     if ("document" in selected.payload.fields && !synthetic) {
@@ -315,9 +152,11 @@ export const replacement = (row: Readonly<Record<string, unknown>>, current: San
       return yield* rejected("invalid-payload")
     }
 
-    const relations = row.relations as Record<string, unknown> | null
+    const relations = yield* Schema.decodeUnknownEffect(ApplicationRelations)(row.relations).pipe(
+      Effect.mapError(() => rejected("invalid-payload"))
+    )
 
-    if (!relations || relations.syntheticActor !== next.actor || relations.syntheticOrderId !== next.order) {
+    if (relations.syntheticActor !== next.actor || relations.syntheticOrderId !== next.order) {
       return yield* rejected("invalid-payload")
     }
 
@@ -354,24 +193,27 @@ export const replacement = (row: Readonly<Record<string, unknown>>, current: San
       return yield* rejected("invalid-payload")
     }
 
+    // Compare authenticated values: sealing an unchanged document produces new bytes.
+    const changes = old
+      ? [
+          ...(yield* changedPaths(old, next)),
+          ...(oldSynthetic && nextSynthetic
+            ? yield* fieldChanges(
+                oldSynthetic.document,
+                nextSynthetic.document,
+                Object.keys(nextSynthetic.document),
+                "/document"
+              )
+            : [])
+        ]
+      : null
+
+    if (changes?.length === 0) {
+      return yield* rejected("invalid-payload")
+    }
+
     if (nextSynthetic) {
-      return {
-        _tag: "Synthetic" as const,
-        payload: nextSynthetic,
-        changes: old
-          ? [
-              ...(yield* changedPaths(old, next)),
-              ...(oldSynthetic
-                ? yield* fieldChanges(
-                    oldSynthetic.document,
-                    nextSynthetic.document,
-                    Object.keys(nextSynthetic.document),
-                    "/document"
-                  )
-                : [])
-            ]
-          : null
-      }
+      return { _tag: "Synthetic" as const, payload: nextSynthetic, changes }
     }
 
     const encoded = yield* Codec.encodeJobPayload(Definitions.Payload, next).pipe(
@@ -386,6 +228,6 @@ export const replacement = (row: Readonly<Record<string, unknown>>, current: San
       _tag: "Plain" as const,
       definition: selected,
       payload: next,
-      changes: old ? yield* changedPaths(old, next) : null
+      changes
     }
   })

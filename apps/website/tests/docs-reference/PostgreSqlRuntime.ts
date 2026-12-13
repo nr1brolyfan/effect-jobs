@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import * as PgClient from "@effect/sql-pg/PgClient"
-import { Effect, Exit, Cause, Redacted, Schema } from "effect"
+import { Effect, Exit, Cause, Option, Redacted, Schema } from "effect"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import { JobOperators, type JobRedriveRequest, type JobRedriveResult } from "effect-jobs/JobOperators"
 import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
@@ -25,6 +25,7 @@ import {
   enqueueStandaloneReport,
   renderReport
 } from "../../examples/docs/ReportWorkflow.js"
+import * as StockFlow from "../../examples/docs/StockFlow.js"
 // Native SQL APIs are intentionally pinned to Effect 4.1.3 by this qualification.
 // @effect-diagnostics unstableApiUsage:off
 
@@ -352,9 +353,7 @@ try {
       const next = yield* scheduler.inspect("stock.west")
       yield* Repeats.register(scheduler)
       assert.deepEqual(yield* scheduler.inspect("stock.west"), next)
-      const east = yield* scheduler.inspect("stock.east")
-      assert.ok(east)
-      yield* scheduler.cancel(east)
+      assert.equal((yield* Repeats.stopEast(scheduler))?.state, "Cancelled")
       const restarted = yield* Repeats.makeScheduler
       const outcomes = yield* Repeats.sweep(restarted)
       assert.equal(outcomes.find((item) => item.key === "stock.west")?._tag, "Enqueued")
@@ -365,6 +364,36 @@ try {
         yield* client`SELECT state FROM jobs WHERE operation = 'stock.check' AND operation_id LIKE 'repeat:stock.west:1:%'`,
         [{ state: "Pending" }]
       )
+
+      // Submit one statement through the extended query protocol; never split
+      // the flow migration's nested DO block at its internal semicolons.
+      yield* client.unsafe(`DO $stock$ BEGIN ${StockFlow.migrationSql} END $stock$`)
+      const sample = yield* StockFlow.run
+      assert.equal(sample.root._tag, "Inserted")
+      const waiting = Option.getOrThrow(sample.waiting)
+      assert.equal(waiting.phase, "WaitingChildren")
+      assert.equal(waiting.settled, 0)
+
+      assert.deepEqual(
+        waiting.children.map((child) => child.key),
+        ["west", "east"]
+      )
+
+      const ready = Option.getOrThrow(sample.ready)
+      assert.equal(ready.phase, "Collect")
+      assert.equal(ready.settled, 2)
+      assert.equal(ready.state, "Pending")
+      assert.equal(Option.getOrThrow(sample.final).state, "Completed")
+      const newWorker = yield* StockFlow.make
+
+      assert.deepEqual(yield* newWorker.request("stock-041"), {
+        _tag: "AlreadyPresent",
+        jobId: sample.root.jobId
+      })
+
+      assert.deepEqual(yield* client`SELECT root_id, units FROM stock_flow.totals`, [
+        { root_id: sample.root.jobId, units: 12 }
+      ])
     }).pipe(Effect.provide(ClientLayer))
   )
 

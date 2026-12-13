@@ -31,4 +31,7 @@ Separate seal keys from stable keyed fingerprint semantics. A randomized ciphert
 
 Deploy workers that can open K1 and K2 before producers start sealing with K2. Keep K1 available for due jobs, delayed jobs, and jobs that can return after recovery. A retry reuses the stored envelope; it doesn't get re-encrypted by your newer producer. Treat replay and recovery of backups as separate decisions before retiring K1.
 
-[Explore the payload codec contracts](/docs/reference/payloads).
+Try [editing a synthetic encrypted document](/docs/playground#try-isolation-and-encrypted-input).
+Change the note, relock, then reopen it. The draft disappears; the original
+ciphertext still decodes to the original note. For your own application, start
+with [payload design](/docs/concepts/payloads) and the [codec contracts](/docs/reference/payloads).

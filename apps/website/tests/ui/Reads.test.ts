@@ -1,6 +1,6 @@
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { Deferred, Effect, Fiber } from "effect"
+import { Deferred, Effect, Fiber, Match } from "effect"
 import { describe, expect, it } from "vitest"
 import { JobsClient, type Client } from "../../../playground/src/features/jobs/Adapter.js"
 import * as Atoms from "../../../playground/src/features/jobs/Atoms.js"
@@ -61,7 +61,7 @@ describe("stable authoritative reads and cursor history", () => {
     }
   })
 
-  it.each(["filter", "page", "size"] as const)(
+  it.each(["filter", "search", "page", "size"] as const)(
     "retains rows/stats during delayed %s and labels failed replacement as previous results",
     async (action) => {
       const server = makeServer()
@@ -85,12 +85,13 @@ describe("stable authoritative reads and cursor history", () => {
                 )
             }
 
-            const operation =
-              action === "filter"
-                ? state.filter({ state: "Dead" })
-                : action === "page"
-                  ? state.next
-                  : state.setPageSize(50)
+            const operation = Match.value(action).pipe(
+              Match.when("filter", () => state.filter({ state: "Dead" })),
+              Match.when("search", () => state.filter({ search: "read-job-025" })),
+              Match.when("page", () => state.next),
+              Match.when("size", () => state.setPageSize(50)),
+              Match.exhaustive
+            )
 
             const read = yield* Effect.forkChild(operation.pipe(Effect.provideService(JobsClient, client)))
             yield* Deferred.await(entered)

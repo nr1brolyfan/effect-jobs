@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import * as Storefront from "./Storefront.js"
 
 // Explicitly public fixture material. Never use these keys for private documents.
 export const syntheticDocumentCatalog = {
@@ -9,8 +10,8 @@ export const syntheticDocumentCatalog = {
 
 export type Document = typeof Document.Type
 export const Document = Schema.Struct({
-  subject: Schema.Literal("demo-customer"),
-  tenant: Schema.Literals(["demo-tenant-a", "demo-tenant-b"]),
+  subject: Storefront.Customer,
+  tenant: Storefront.Store,
   note: Schema.String.pipe(Schema.check(Schema.isMaxLength(256)))
 })
 const Byte = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 255 })))

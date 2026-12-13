@@ -32,7 +32,7 @@ const contrast = (foreground: string, background: string) => {
 }
 
 test("small semantic and state text has at least 4.5:1 contrast on supported surfaces", () => {
-  for (const surface of ["canvas", "sidebar", "surface", "raised"]) {
+  for (const surface of ["canvas", "surface", "raised"]) {
     for (const text of ["text", "muted", ...JobState.literals]) {
       const ratio = contrast(palette[text]!, palette[surface]!)
       assert.ok(ratio >= 4.5, `${text} on ${surface}: ${ratio.toFixed(2)}:1`)
@@ -48,7 +48,7 @@ test("small semantic and state text has at least 4.5:1 contrast on supported sur
 })
 
 test("focus indication has at least 3:1 contrast against each supported dark surface", () => {
-  for (const surface of ["canvas", "sidebar", "surface", "raised"]) {
+  for (const surface of ["canvas", "surface", "raised"]) {
     assert.ok(contrast(palette.focus!, palette[surface]!) >= 3)
   }
 })

@@ -1,12 +1,11 @@
 /* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
 import { useAtomValue } from "@effect/atom-react"
 import { useEffect, useLayoutEffect, useRef } from "react"
-import { classes } from "./DashboardClasses.js"
+import { ListCommandStatus } from "./CommandStatus.js"
 import { DashboardLayout } from "./DashboardLayout.js"
 import { JobDetailView } from "./JobDetailView.js"
 import { JobsList } from "./JobsList.js"
 import { JobsOverview } from "./JobsOverview.js"
-import { ProblemResolution } from "./ProblemResolution.js"
 import type { Runtime } from "./Runtime.js"
 import { ScenarioLauncher } from "./ScenarioLauncher.js"
 import { SessionStatus } from "./SessionStatus.js"
@@ -14,8 +13,6 @@ import { SessionStatus } from "./SessionStatus.js"
 export const Dashboard = (props: { readonly runtime: Runtime; readonly demo: boolean }) => {
   const route = useAtomValue(props.runtime.navigation.route)
   const selected = useAtomValue(props.runtime.atoms.selected)
-  const scenariosPanel = useRef<HTMLDetailsElement>(null)
-  const scenarioControl = useRef<HTMLSelectElement>(null)
   const focusedSelection = useRef<string | undefined>(undefined)
 
   const close = () => {
@@ -28,7 +25,11 @@ export const Dashboard = (props: { readonly runtime: Runtime; readonly demo: boo
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && props.runtime.snapshot().selected !== undefined) {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        props.runtime.snapshot().selected !== undefined
+      ) {
         close()
       }
     }
@@ -59,17 +60,15 @@ export const Dashboard = (props: { readonly runtime: Runtime; readonly demo: boo
   }
 
   return (
-    <DashboardLayout demo={props.demo} scenariosPanel={scenariosPanel} scenarioControl={scenarioControl}>
+    <DashboardLayout
+      demo={props.demo}
+      session={<SessionStatus {...props} />}
+      actions={!props.demo && <ScenarioLauncher runtime={props.runtime} />}
+    >
+      <ListCommandStatus runtime={props.runtime} />
       <JobsOverview runtime={props.runtime} />
-      <div {...classes(`jobs-layout${selected === undefined ? "" : " has-detail"}`)}>
-        <JobsList runtime={props.runtime} />
-        <JobDetailView {...props} close={close} />
-      </div>
-      <ProblemResolution runtime={props.runtime} />
-      <SessionStatus {...props} />
-      {!props.demo && (
-        <ScenarioLauncher runtime={props.runtime} panel={scenariosPanel} control={scenarioControl} />
-      )}
+      <JobsList runtime={props.runtime} />
+      <JobDetailView {...props} close={close} />
     </DashboardLayout>
   )
 }

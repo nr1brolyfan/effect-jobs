@@ -73,11 +73,8 @@ export const styles = stylex.create({
     maxWidth: "100%",
     paddingBlock: 3,
     paddingInline: 7,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: colors.border,
-    borderRadius: radii.sm,
+    backgroundColor: "color-mix(in srgb, currentColor 10%, transparent)",
+    borderRadius: radii.pill,
     fontFamily: typography.fontFamily,
     fontSize: typography.small,
     fontWeight: 500,
@@ -91,8 +88,8 @@ export const styles = stylex.create({
   Cancelled: { color: colors.cancelled },
   Isolated: { color: colors.isolated },
   dot: {
-    width: 5,
-    height: 5,
+    width: 6,
+    height: 6,
     flexShrink: 0,
     borderRadius: radii.pill,
     backgroundColor: "currentColor"
@@ -130,6 +127,12 @@ export const styles = stylex.create({
     outlineOffset: 3,
     "::placeholder": { color: colors.muted }
   },
+  checkField: {
+    flexDirection: "row-reverse",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    gap: spacing.sm
+  },
   checkbox: {
     width: 20,
     height: 20,
@@ -144,7 +147,7 @@ export const styles = stylex.create({
     gap: spacing.xs,
     padding: spacing.xs,
     borderRadius: radii.md,
-    backgroundColor: colors.canvas,
+    backgroundColor: colors.surface,
     maxWidth: "100%"
   },
   tabsNoWrap: { flexWrap: "nowrap" },
@@ -155,9 +158,9 @@ export const styles = stylex.create({
     color: { default: colors.muted, ":disabled": colors.muted }
   },
   tabActive: {
-    backgroundColor: colors.raised,
-    borderColor: colors.border,
-    color: colors.text
+    backgroundColor: "color-mix(in srgb, currentColor 8%, transparent)",
+    borderColor: "transparent",
+    color: colors.accent
   },
   tabDisabled: {
     cursor: "not-allowed",

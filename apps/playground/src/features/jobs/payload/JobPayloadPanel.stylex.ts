@@ -2,46 +2,51 @@ import * as stylex from "@stylexjs/stylex"
 import { colors, spacing, radii, typography } from "../../../ui/Theme.stylex.js"
 
 export const styles = stylex.create({
-  panel: {
-    minWidth: 0,
-    display: "grid",
-    gap: spacing.md,
-    backgroundColor: colors.surface,
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    padding: spacing.lg
-  },
-  heading: { fontSize: "16px", margin: 0 },
+  copied: { display: "inline-flex", alignItems: "center", gap: spacing.sm, color: colors.completed },
   note: { color: colors.muted, lineHeight: 1.5, margin: 0 },
   actions: { display: "flex", gap: spacing.sm, flexWrap: "wrap" },
   code: {
-    backgroundColor: colors.canvas,
-    color: colors.text,
+    backgroundColor: "#0e1118",
+    color: "#b2bfd2",
     borderWidth: "1px",
     borderStyle: "solid",
     borderColor: colors.border,
     borderRadius: radii.md,
-    fontFamily: typography.monoFamily,
-    fontSize: typography.small,
-    lineHeight: 1.6,
-    padding: spacing.md,
+    fontFamily:
+      '"Berkeley Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace',
+    fontSize: { default: typography.body, "@media (max-width: 500px)": typography.secondary },
+    lineHeight: 1.75,
+    paddingBlock: 14,
     margin: 0,
-    maxHeight: "360px",
+    maxHeight: "min(400px, 60dvh)",
     overflow: "auto",
     whiteSpace: "pre-wrap",
-    overflowWrap: "anywhere"
+    overflowWrap: "anywhere",
+    outlineColor: colors.focus,
+    outlineOffset: 2,
+    scrollbarColor: "#47546b transparent",
+    scrollbarWidth: "thin"
   },
-  key: { color: colors.active },
-  string: { color: colors.accent },
-  literal: { color: colors.retryScheduled },
-  viewerHeader: {
-    display: "flex",
-    justifyContent: "flex-end",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: spacing.sm
+  key: { color: "#adbeff" },
+  string: { color: "#91e4c4" },
+  literal: { color: "#ffc18f" },
+  line: {
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0, 1fr)",
+    columnGap: { default: 16, "@media (max-width: 500px)": spacing.sm },
+    paddingInlineEnd: spacing.md,
+    backgroundColor: { default: "transparent", ":hover": "#161c27" }
+  },
+  gutter: {
+    width: { default: 42, "@media (max-width: 500px)": 32 },
+    textAlign: "right",
+    paddingInlineEnd: { default: 10, "@media (max-width: 500px)": 6 },
+    color: "#8491a8",
+    userSelect: "none",
+    borderInlineEndColor: "#222a37",
+    borderInlineEndStyle: "solid",
+    borderInlineEndWidth: 1,
+    "::before": { content: "attr(data-line)" }
   },
   form: { display: "grid", gap: spacing.sm },
   unlockRow: {

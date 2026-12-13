@@ -1,5 +1,6 @@
 import type { ListJobs, JobDetailRequest } from "@effect-jobs/playground-contracts/Jobs"
 import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import { recordedRejection } from "./RecordedRejection.js"
 
 // App-owned read model, not a public library read/admin API. Identifiers are
 // configuration only; all request values use PostgreSQL parameters.
@@ -75,7 +76,7 @@ export const make = (mapping: Mapping) => {
       ELSE problem END AS problem FROM recorded
     UNION ALL
     SELECT j.id,jsonb_build_object('rootJobId',j.id,'state','Open','version',0,'updatedAt',j.updated_at,
-       'activeSuccessorJobId',NULL,'outcomeKnowledge',CASE WHEN j.state='Dead' AND j.last_failure_code IN ('fake_provider_terminal_rejected','fake_provider_retry_rejected') AND EXISTS(SELECT 1 FROM ${ledger} l WHERE l.sandbox_id=$1 AND l.generation=$2 AND l.job_id=j.id AND l.accepted=false AND l.invocations>0) THEN 'KnownFailure' ELSE 'Unknown' END,'resolution',NULL)
+       'activeSuccessorJobId',NULL,'outcomeKnowledge',CASE WHEN EXISTS(SELECT 1 FROM ${ledger} l WHERE l.sandbox_id=$1 AND l.generation=$2 AND l.job_id=j.id AND ${recordedRejection}) THEN 'KnownFailure' ELSE 'Unknown' END,'resolution',NULL)
     FROM retained j WHERE j.state IN ('Dead','Isolated')
       AND NOT EXISTS(SELECT 1 FROM ${members} m WHERE m.sandbox_id=$1 AND m.generation=$2 AND m.job_id=j.id)
       AND NOT EXISTS(SELECT 1 FROM recorded p WHERE p.root_job_id=j.id)
@@ -151,46 +152,76 @@ export const make = (mapping: Mapping) => {
       FROM regexp_matches(substr($4::text,2),'%[0-9a-f]{2}|[^%]','g') WITH ORDINALITY AS parts(token,n))
     ELSE $4::text END`
 
+  // Keep the entire match set narrow. Counts and ranking precede the keyset
+  // boundary; only the requested page (plus one) needs JSON job summaries.
+  const listing = (view: "jobs" | "problems") => {
+    const isProblemList = view === "problems"
+
+    const source = isProblemList
+      ? `SELECT r.root_job_id AS anchor,r.problem,j.id,j.last_failure_code
+         FROM representatives r LEFT JOIN retained j ON j.id=r.representative_id`
+      : `SELECT j.id AS anchor,j.id,j.last_failure_code FROM retained j`
+
+    const resolution = isProblemList
+      ? `AND ($13::text IS NULL OR r.problem->>'state'=$13)
+         AND (NOT $14::boolean OR r.problem->>'state' IN ('Open','InProgress'))`
+      : ""
+
+    const item = isProblemList
+      ? `jsonb_build_object('problem',p.problem,'representative',CASE WHEN j.id IS NULL THEN NULL ELSE ${summary} END)`
+      : summary
+
+    const text = `${authority}${roots}${totals}, filtered AS MATERIALIZED (
+      ${source}
+      WHERE ($3::text IS NULL OR j.state=$3) AND ($4::text IS NULL OR j.kind=$4)
+        AND ($7::text IS NULL OR j.queue=$7) AND ($8::text IS NULL OR j.last_failure_code=$8)
+        AND ($9::bigint IS NULL OR j.updated_at >= $9) AND ($10::bigint IS NULL OR j.updated_at < $10)
+        AND ($11::text IS NULL OR j.relations->>'syntheticOrderId'=$11)
+        AND ($12::text IS NULL OR strpos(lower(j.id COLLATE "C"),$12)>0
+          OR strpos(lower((j.relations->>'syntheticOrderId') COLLATE "C"),$12)>0
+          OR strpos(lower((j.relations->>'syntheticActor') COLLATE "C"),$12)>0
+          ${isProblemList ? `OR strpos(lower(r.root_job_id COLLATE "C"),$12)>0` : ""})
+        ${resolution}
+    ), failures AS (
+      SELECT last_failure_code AS code,count(*) AS n FROM filtered
+      WHERE last_failure_code IS NOT NULL GROUP BY last_failure_code
+      ORDER BY n DESC,last_failure_code COLLATE "C" LIMIT 50
+    ), page AS (
+      SELECT * FROM filtered WHERE ($5::text IS NULL OR anchor COLLATE "C">$5 COLLATE "C")
+      ORDER BY anchor COLLATE "C" LIMIT $6
+    ) SELECT (SELECT code FROM status) AS status,(SELECT stats FROM totals) AS stats,
+      (SELECT stats FROM attention) AS "attentionStats",(SELECT count(*) FROM filtered)::double precision AS "filteredTotal",
+      (SELECT coalesce(jsonb_agg(jsonb_build_object('code',code,'count',n) ORDER BY n DESC,code COLLATE "C"),'[]'::jsonb)
+        FROM failures) AS "failureCounts",
+      coalesce(jsonb_agg(${item} ORDER BY p.anchor COLLATE "C"),'[]'::jsonb) AS items
+      FROM page p LEFT JOIN retained j ON j.id=p.id`
+
+    return (ref: SandboxRef, request: ListJobs, after: string | null): Query => {
+      const { filters } = request
+
+      return {
+        text,
+        values: [
+          ...refValues(ref),
+          filters.state ?? null,
+          filters.name ?? null,
+          after,
+          request.limit + 1,
+          filters.queue ?? null,
+          filters.failure ?? null,
+          filters.updatedFrom ?? null,
+          filters.updatedBefore ?? null,
+          filters.order ?? null,
+          filters.search?.toLowerCase() ?? null,
+          ...(isProblemList ? [filters.resolution ?? null, filters.needsAttention === true] : [])
+        ]
+      }
+    }
+  }
+
   return {
-    list: (ref: SandboxRef, request: ListJobs, after: string | null): Query => ({
-      text: `${authority}${roots}${totals}, page AS (
-        SELECT j.id,${summary} AS item FROM retained j
-        WHERE ($3::text IS NULL OR j.state=$3) AND ($4::text IS NULL OR j.kind=$4)
-          AND ($5::text IS NULL OR j.id COLLATE "C">$5 COLLATE "C") ORDER BY j.id COLLATE "C" LIMIT $6
-      ), filtered AS (
-        SELECT count(*) AS n FROM retained j WHERE ($3::text IS NULL OR j.state=$3) AND ($4::text IS NULL OR j.kind=$4)
-      ) SELECT (SELECT code FROM status) AS status,(SELECT stats FROM totals) AS stats,
-        (SELECT stats FROM attention) AS "attentionStats",(SELECT n FROM filtered)::double precision AS "filteredTotal",
-        coalesce(jsonb_agg(item ORDER BY id COLLATE "C"),'[]'::jsonb) AS items FROM page`,
-      values: [
-        ...refValues(ref),
-        request.filters.state ?? null,
-        request.filters.name ?? null,
-        after,
-        request.limit + 1
-      ]
-    }),
-    problems: (ref: SandboxRef, request: ListJobs, after: string | null): Query => ({
-      text: `${authority}${roots}${totals}, filtered AS MATERIALIZED (
-        SELECT r.root_job_id,jsonb_build_object('problem',r.problem,'representative',CASE WHEN j.id IS NULL THEN NULL ELSE ${summary} END) AS item
-        FROM representatives r LEFT JOIN retained j ON j.id=r.representative_id
-        WHERE ($3::text IS NULL OR j.state=$3) AND ($4::text IS NULL OR j.kind=$4)
-          AND ($5::text IS NULL OR r.problem->>'state'=$5)
-          AND (NOT $6::boolean OR r.problem->>'state' IN ('Open','InProgress'))
-      ), page AS (
-        SELECT * FROM filtered WHERE ($7::text IS NULL OR root_job_id COLLATE "C">$7 COLLATE "C") ORDER BY root_job_id COLLATE "C" LIMIT $8
-      ) SELECT (SELECT code FROM status) AS status,(SELECT stats FROM totals) AS stats,(SELECT stats FROM attention) AS "attentionStats",
-        (SELECT count(*) FROM filtered)::double precision AS "filteredTotal",coalesce(jsonb_agg(item ORDER BY root_job_id COLLATE "C"),'[]'::jsonb) AS items FROM page`,
-      values: [
-        ...refValues(ref),
-        request.filters.state ?? null,
-        request.filters.name ?? null,
-        request.filters.resolution ?? null,
-        request.filters.needsAttention === true,
-        after,
-        request.limit + 1
-      ]
-    }),
+    list: listing("jobs"),
+    problems: listing("problems"),
     detail: (ref: SandboxRef, request: JobDetailRequest): Query => ({
       text: `${authority}${roots}${facts}, related_page AS (${related} ORDER BY m.job_id COLLATE "C" LIMIT 51), history_page AS (SELECT * FROM facts ORDER BY id COLLATE "C" LIMIT 51)
       SELECT (SELECT code FROM status) AS status,(

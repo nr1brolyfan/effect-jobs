@@ -53,8 +53,8 @@ try {
   await expect(page.getByRole("heading", { name: "Background Jobs", exact: true })).toBeVisible()
 
   assert.equal(
-    await page.locator(".jobs-app").evaluate((node) => getComputedStyle(node).backgroundColor),
-    "rgb(16, 21, 16)"
+    await page.locator("html").evaluate((node) => getComputedStyle(node).backgroundColor),
+    "rgb(12, 14, 18)"
   )
 
   assert.equal(await page.locator("style").count(), 0)

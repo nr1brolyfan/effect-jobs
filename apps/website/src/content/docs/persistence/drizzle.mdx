@@ -9,13 +9,16 @@ Keep Drizzle for typed order queries and migrations while the queue joins the
 same native PostgreSQL transaction. Schema declarations alone do not bind a
 transaction: wire the runtime client explicitly.
 
-Use the Drizzle dependency from the [Orders example’s `package.json`](https://github.com/nr1brolyfan/effect-jobs/blob/main/apps/website/examples/docs/orders/package.json). If you start from the example, its dependencies are already configured.
+Use the exact `drizzle-orm` tarball in the [Orders example’s `package.json`](https://github.com/nr1brolyfan/effect-jobs/blob/main/apps/website/examples/docs/orders/package.json).
+It pins the `1.0.0-rc.6-effect-jobs.1` fork. The code below uses its Effect
+integrations. If you already have a different driver, first check the
+[compatibility contract](https://github.com/nr1brolyfan/effect-jobs/blob/main/specs/drizzle-compatibility.md).
 
 ## Choose one client before opening a transaction
 
 For the bundled driver, use `DrizzlePostgresClient` and `makeWithDefaults` from
 `drizzle-orm/postgres/effect`. Provide its scoped client to both Drizzle and
-`PostgreSqlNative`. This is the route used by the Cloudflare Alchemy example;
+`PostgreSqlNative`. This is the route used by the [Cloudflare Alchemy example](/docs/deployment/cloudflare-postgresql);
 it does not require `pg` or `@effect/sql-pg`.
 
 The Orders tutorial uses `@effect/sql-pg` instead. Choose one client for each
@@ -26,12 +29,10 @@ transaction; switching drivers does not tell you whether a write committed.
 1. The application provides its scoped `PgClient` from `@effect/sql-pg/PgClient`.
 2. `drizzle-orm/effect-postgres.makeWithDefaults()` obtains that service for order
    and receipt queries.
-3. Pass that exact client to `PostgreSqlNative.layer({ client,
-operationTimeout })`, then provide the resulting `PostgreSqlApplication`
-   to `PostgreSqlJobs.layerNoDeps({ ...mapping,
-operationResponseBudget })`.
-4. Supply the jobs Layer's `JobEnqueue` to the mutation. Run Drizzle queries and
-   `PlaceOrder.enqueue({ slot: "send-confirmation", operationId, payload: { orderId } })` inside public `client.withTransaction(body)`.
+3. Pass that exact client to `PostgreSqlNative.layer`. Provide the resulting
+   `PostgreSqlApplication` to `PostgreSqlJobs.make` and run `jobs.ready`.
+4. Expose `jobs.producer` as `JobEnqueue`. The [order mutation](/docs/persistence/transactions#write-the-request-and-enqueue)
+   calls `db.insert` and `PlaceOrder.enqueue` inside `pg.withTransaction`.
 
 The shared order example builds the Drizzle `Database` service and jobs producer
 once from that same client. Application writes use Drizzle query builders.
@@ -43,9 +44,17 @@ with equal options does not establish transaction identity. Joining jobs adds
 no BEGIN, savepoint, independent COMMIT or replay. The application retains pool,
 migration, timeout and outer error/reconciliation ownership.
 
-Use `client.withTransaction` with Drizzle queries in the same Effect context.
-If the connection drops, an error is not proof of rollback. Check the original
-operation’s receipt; if the outcome stays unknown, do not replay it blindly.
+## Prove that the writes commit together
+
+In a disposable database, run the [replay-capable order submission](/docs/persistence/transactions#order-submission-and-replay)
+with a new operation ID. Force the transaction body to fail after enqueue but
+before the receipt insert. From a separate connection, check that **none** of
+the order, job or receipt is visible. Run it again without the forced failure:
+the receipt should point to the committed job.
+
+A dropped connection during commit is different. An error is not proof of
+rollback. Check the original operation’s receipt; if the outcome stays unknown,
+do not replay it blindly.
 
 ## Optional declarations for migrations
 
@@ -59,7 +68,8 @@ A Drizzle select exposes the stored policy JSON with `maxAttempts`. Decode
 `row.policy` with `Schema.decodeUnknownEffect(PersistedJobPolicy)` from
 `effect-jobs/JobPolicy` to read the domain field `maxFinalizedAttempts`.
 
-Generate and apply migrations with your application tooling. The SQL helper
+Choose [one migration path](/docs/persistence/postgresql#prepare-storage-before-starting-workers)
+for the mapping. Generate and apply migrations with your application tooling. The SQL helper
 `PostgreSqlSchema.migration(mapping)` generates only the library baseline; it does
 not include `extraIndexes`. Neither declarations nor the runtime execute DDL.
 

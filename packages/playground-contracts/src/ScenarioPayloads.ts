@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { SandboxRef } from "./Sandbox.js"
+import * as Storefront from "./Storefront.js"
 import * as Fixture from "./SyntheticDocument.js"
 
 export type Workload = typeof Workload.Type
@@ -29,9 +30,9 @@ export const Payload = Schema.Struct({
   seed: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 0xffff_ffff }))),
   sequence: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 10 }))),
   behavior: Behavior,
-  actor: Schema.Literal("demo-customer"),
-  tenant: Schema.Literals(["demo-tenant-a", "demo-tenant-b"]),
-  order: Schema.Literals(["demo-order-a", "demo-order-b"])
+  actor: Storefront.Customer,
+  tenant: Storefront.Store,
+  order: Storefront.Order
 })
 // Readable synthetic editor shape; never accepted as a repair command payload.
 export type SyntheticReadablePayload = typeof SyntheticReadablePayload.Type

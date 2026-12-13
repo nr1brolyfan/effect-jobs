@@ -8,13 +8,15 @@ export const styles = stylex.create({
     gap: spacing.sm,
     margin: 0,
     minWidth: 0,
-    maxWidth: "620px",
     width: "100%"
   },
   row: {
     display: "grid",
-    gridTemplateColumns: "minmax(100px, 36%) minmax(0, 1fr)",
-    columnGap: spacing.md,
+    gridTemplateColumns: {
+      default: "minmax(104px, 32%) minmax(0, 1fr)",
+      "@media (max-width: 460px)": "minmax(0, 1fr)"
+    },
+    gap: "2px 12px",
     alignItems: "baseline",
     minWidth: 0
   },
@@ -28,23 +30,45 @@ export const styles = stylex.create({
   mono: { fontFamily: typography.monoFamily, fontSize: typography.secondary },
   absent: { color: colors.muted },
   panel: {
-    padding: spacing.lg,
-    minWidth: 0,
-    overflowWrap: "anywhere",
     display: "grid",
-    gap: spacing.md
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: 16
   },
+  countdown: {
+    display: "inline-flex",
+    gap: 6,
+    alignItems: "center",
+    color: colors.retryScheduled,
+    fontSize: typography.secondary,
+    fontVariantNumeric: "tabular-nums"
+  },
+  due: { color: colors.completed },
+  times: { display: "grid", margin: 0, gap: spacing.xs },
+  timeRow: {
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0, 1fr)",
+    alignItems: "center",
+    columnGap: 6
+  },
+  time: { margin: 0, minWidth: 0, marginInlineEnd: -8, justifySelf: "end" },
+  missing: { marginInlineEnd: 0 },
   heading: { margin: 0, fontSize: "16px", fontWeight: 600, lineHeight: 1.4 },
   advanced: {
     display: "grid",
-    gridTemplateColumns: {
-      default: "repeat(2, minmax(0, 1fr))",
-      "@media (max-width: 800px)": "minmax(0, 1fr)"
-    },
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(360px, 100%), 1fr))",
     gap: spacing.lg,
     marginTop: spacing.lg
   },
-  section: { display: "grid", gap: spacing.md, alignContent: "start", minWidth: 0 },
+  section: {
+    display: "grid",
+    gap: spacing.md,
+    alignContent: "start",
+    minWidth: 0,
+    borderTopStyle: "solid",
+    borderTopColor: colors.border,
+    borderTopWidth: 1,
+    paddingTop: 16
+  },
   sectionSummary: {
     cursor: "pointer",
     fontWeight: 600,

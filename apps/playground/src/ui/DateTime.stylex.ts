@@ -1,22 +1,29 @@
 import * as stylex from "@stylexjs/stylex"
-import { colors, radii, spacing, typography } from "./Theme.stylex.js"
+import { colors, motion, radii, spacing, typography } from "./Theme.stylex.js"
 
 export const styles = stylex.create({
   trigger: {
-    display: "inline-flex",
+    display: "inline-grid",
+    gridTemplateColumns: "minmax(0, auto) auto",
+    alignContent: "center",
     alignItems: "baseline",
-    justifyContent: "flex-start",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.xs,
+    justifyContent: "start",
+    columnGap: 6,
     minWidth: 0,
     maxWidth: "100%",
     minHeight: { default: 32, "@media (pointer: coarse)": 44 },
     paddingBlock: spacing.xs,
-    paddingInline: 0,
+    paddingInline: spacing.sm,
     borderWidth: 0,
-    borderRadius: radii.sm,
-    backgroundColor: { default: "transparent", ":hover": colors.raised },
+    borderRadius: radii.md,
+    backgroundColor: {
+      default: "transparent",
+      ":hover": colors.raised,
+      ":focus-visible": colors.raised,
+      ":is([aria-expanded='true'])": colors.raised
+    },
+    transitionProperty: "background-color",
+    transitionDuration: { default: motion.fast, "@media (prefers-reduced-motion: reduce)": "0s" },
     color: colors.text,
     fontFamily: typography.fontFamily,
     fontSize: "14px",
@@ -31,6 +38,8 @@ export const styles = stylex.create({
     outlineWidth: 2,
     outlineOffset: 2
   },
+  compact: { paddingInline: spacing.xs, fontSize: typography.secondary },
+  time: { minWidth: 0 },
   hint: { color: colors.muted, fontSize: "12px" },
   absent: { color: colors.muted, fontSize: "13px", lineHeight: 1.5 },
   details: {
@@ -38,7 +47,8 @@ export const styles = stylex.create({
     flexDirection: "column",
     gap: spacing.md,
     minWidth: 0,
-    maxWidth: 360,
+    padding: spacing.xs,
+    maxWidth: "100%",
     fontFamily: typography.fontFamily,
     fontSize: "14px",
     lineHeight: 1.5,

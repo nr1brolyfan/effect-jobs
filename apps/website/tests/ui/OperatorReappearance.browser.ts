@@ -272,6 +272,13 @@ try {
       assert.deepEqual(await response.json(), detail())
     }
 
+    // The client can miss Active between reads. A later version may still
+    // support cancellation, but it is not the version the operator reviewed.
+    await refresh("RetryScheduled")
+    await expect(page.locator("dialog[open]")).toHaveCount(0)
+    await sameInstance()
+    await cancel.click()
+    await expect(page.locator("dialog[open]")).toHaveCount(1)
     await refresh("Active")
     await expect(cancel).toHaveCount(0)
     await expect(page.getByRole("button", { name: "Confirm action", exact: true })).toHaveCount(0)
@@ -290,6 +297,9 @@ try {
     await page.getByRole("button", { name: "Retry now", exact: true }).click()
     await expect(page.getByRole("button", { name: "Confirm action", exact: true })).toBeVisible()
     await expect(page.locator("dialog[open]")).toHaveCount(1)
+    await refresh("RetryScheduled")
+    await expect(page.locator("dialog[open]")).toHaveCount(0)
+    await sameInstance()
     assert.equal(mutations, 0, "Retry now confirmation must not mutate before Confirm")
     assert.deepEqual(errors, [])
 
@@ -297,7 +307,7 @@ try {
       JSON.stringify({
         surface,
         result: "PASS",
-        transition: "Pending -> Active -> RetryScheduled",
+        transition: "Pending -> RetryScheduled -> Active -> RetryScheduled -> RetryScheduled",
         sameComponentInstance: true,
         noStaleOrAutomaticDialog: true,
         cancelConfirmationReopened: 1,

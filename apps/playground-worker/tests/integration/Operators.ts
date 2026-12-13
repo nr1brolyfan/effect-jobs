@@ -586,8 +586,8 @@ try {
     assert.equal(await page.locator("style").count(), 0)
 
     assert.equal(
-      await page.locator(".jobs-app").evaluate((n) => getComputedStyle(n).backgroundColor),
-      "rgb(16, 21, 16)"
+      await page.locator("html").evaluate((n) => getComputedStyle(n).backgroundColor),
+      "rgb(12, 14, 18)"
     )
 
     await page.evaluate(axe)
@@ -700,7 +700,7 @@ try {
 
     const dialog = page.getByRole("dialog", { name: "Confirm a new repair job" })
     await expect(dialog).toContainText("External effects may repeat")
-    await dialog.getByLabel("Reason (synthetic context only)").fill("Operator qualification")
+    await dialog.getByLabel("Operator note").fill("Operator qualification")
     await dialog.getByLabel("Investigation", { exact: true }).selectOption("AcceptDuplicateRisk")
     await dialog.getByLabel("Investigation reason").fill("Synthetic fixture has no external effects")
     const submit = dialog.getByRole("button", { name: "Submit repair" })

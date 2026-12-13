@@ -23,7 +23,10 @@ export const starterScenarios: ReadonlyArray<ScenarioId> = [
   "deduplication"
 ]
 export const starterCount = starterScenarios.length
-export const profile = (sequence: number) => starterScenarios[sequence % starterCount]!
+// Offset every pass through the six workloads. Otherwise only document
+// exports ever fail and only catalog syncs are sent for investigation.
+export const profile = (sequence: number) =>
+  starterScenarios[(sequence + Math.floor(sequence / starterCount)) % starterCount]!
 
 // Caller owns the native transaction and locked, authenticated sandbox row.
 // Only enqueue creates lifecycle state. Receipts, quota and associations commit together.

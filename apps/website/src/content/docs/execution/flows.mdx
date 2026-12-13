@@ -1,0 +1,114 @@
+---
+title: Parent–child flows
+description: Split a stock report into two jobs, join typed child results, and inspect progress in PostgreSQL.
+---
+
+import CodeExample from "../../../components/docs/CodeExample.astro"
+import DeepDiveTrace from "../../../components/docs/DeepDiveTrace.astro"
+
+The west warehouse reports two shelf counts, `2` and `3`. East reports `4`, `1`
+and `2`. You need **one total, and only after both counts succeed**. A flow lets
+each warehouse retry independently while the parent waits in storage.
+
+Step through the successful run, then choose **East fails**. Watch when the
+parent becomes runnable again and when the application actually writes `12`.
+
+<DeepDiveTrace name="flow" />
+
+Use independent [producer slots](/docs/persistence/deduplication) for unrelated
+work. For a single dependency, like creating an invoice before delivering it,
+an [explicit handoff](/docs/persistence/transactions#commit-a-dependent-handoff)
+is simpler. Use a flow when the parent must **join** a bounded set of children.
+
+## Run the stock example
+
+The flow APIs are **experimental**. This example uses a dedicated PostgreSQL
+schema. Use a fresh database and the [StockFlow.ts source](https://github.com/nr1brolyfan/effect-jobs/blob/main/apps/website/examples/docs/StockFlow.ts).
+Set `DATABASE_URL` privately. From the directory containing the file:
+
+```sh
+bun add --exact effect-jobs effect@4.1.3 @effect/sql-pg@4.1.3
+bun -e 'import { migrationSql } from "./StockFlow.ts"; console.log(migrationSql)' > stock.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f stock.sql
+bun -e 'import { Effect } from "effect"; import { example } from "./StockFlow.ts"; console.log(await Effect.runPromise(example))'
+psql "$DATABASE_URL" -c 'SELECT root_id, units FROM stock_flow.totals'
+```
+
+Expect one row with the returned root ID and `12` units. Repeat just the
+`example` command: the same request returns `AlreadyPresent` while its identity
+is retained. The drains find no new work on this otherwise empty mapping.
+
+## Declare the plan's contracts
+
+`count` is the child **alias**. It selects a job definition, queue and result
+Schema. The **keys** `west` and `east` distinguish two instances of that alias
+within this parent. The root stores the shelf counts as a snapshot so a later
+attempt doesn't silently count different stock.
+
+<CodeExample sourcePath="StockFlow.ts" region="contract" role="Shared contract" />
+
+`allSucceeded` waits for every child to settle. If any child ends `Dead`,
+`Isolated` or `Cancelled`, the parent ends `Dead` in `JoinFailed` and skips
+collection. The default, `allSettled`, runs the collector even after failures.
+Use it for a report that explicitly lists missing warehouses. Never interpret a
+failed count as zero. An empty plan can proceed straight to collection.
+
+## Enqueue the root
+
+Apply the base DDL and the flow extension **once**, in order. The extension
+changes which states these tables can store. Keep ordinary workers, writers
+and schedulers on their own mapping. For a fresh PostgreSQL layout that must
+accept both kinds of job, evaluate [PostgreSqlMixed](/docs/reference/modules/postgre-sql-mixed).
+
+<CodeExample sourcePath="StockFlow.ts" region="storage" role="Composition" />
+
+`make` obtains the scoped `PgClient` and the contracts above. The callback
+passed to `withTransaction` can enqueue this flow only within that transaction.
+Its result is provisional until commit. Keep the operation ID stable across
+retries of the same snapshot request.
+
+<CodeExample sourcePath="StockFlow.ts" region="runtime" role="Producer" />
+
+## Install both parent phases
+
+1. **Fan out.** The handler returns the plan. Committing it creates both jobs
+   and leaves the parent in `WaitingChildren` without a lease.
+2. **Count.** Each child returns a number. The last terminal child settles the
+   join in storage. A waiting parent doesn't poll or occupy a worker permit.
+3. **Collect.** A new claim on the parent reads the typed results. The report
+   write and parent finalization are separate commits. If the worker disappears
+   between them, the primary key makes the same deterministic insert safe again.
+
+<CodeExample sourcePath="StockFlow.ts" region="handlers" role="Consumer" />
+
+One page is enough here because the plan always has two children. Larger plans
+must follow the returned cursor for the same alias within this collection.
+Pages contain at most 16 entries in plan order. Keep the plan within 128
+children and 512 KiB, and each encoded result plus semantic projection within
+8 KiB. Store large artifacts separately and return references.
+
+## Inspect progress across drains
+
+The example installs one worker on `reports` and `counts` and deliberately
+drains them in sequence. In a service, keep waking **both queues**, including
+after a restart and when no new requests arrive.
+
+<CodeExample sourcePath="StockFlow.ts" region="run" role="Checked scenario" />
+
+| First run | What the snapshot tells you                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------- |
+| `waiting` | Both phase and state are `WaitingChildren`. Neither count has settled. Only the children can run. |
+| `ready`   | Both counts have settled. The same parent is `Pending` again, now in the `Collect` phase.         |
+| `final`   | The parent is `Completed`. Its last phase is still `Collect`. Nothing is left to run.             |
+
+`inspect` returns an `Option` with live metadata, including child keys, failures
+and retry times. `None` means no matching root was found for this definition and
+ID. It doesn't establish that a previous submission rolled back. Only the
+collector has the result reader. Keep old parent and child contracts installed
+while old flows can still run or recover; a retry of `Collect` reads the existing
+plan instead of creating children again.
+
+See [JobFlow](/docs/reference/modules/job-flow) for portable declarations,
+[PostgreSqlFlow](/docs/reference/modules/postgre-sql-flow) for transactions and
+cleanup, and [DurableObjectSqliteFlow](/docs/reference/modules/durable-object-sqlite-flow)
+for a flow contained in one SQLite-backed object.

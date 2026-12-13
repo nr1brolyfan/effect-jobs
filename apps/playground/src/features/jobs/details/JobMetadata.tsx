@@ -1,44 +1,43 @@
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import * as stylex from "@stylexjs/stylex"
 import { Match } from "effect"
-import { Panel } from "../../../ui/Primitives.js"
+import { Icon, Panel } from "../../../ui/Primitives.js"
 import * as RetryTime from "../RetryTime.js"
+import { Heading } from "./DetailSection.js"
 import { PropertyGrid, Absent, DetailTime, formatDuration } from "./PropertyGrid.js"
 import { styles } from "./PropertyGrid.stylex.js"
 
 export function JobScheduling(props: { readonly detail: JobDetail; readonly now: number }) {
   const { job } = props.detail
+  const waiting = job.state === "Pending" || job.state === "RetryScheduled"
+
+  const times = [
+    { term: "Created", value: props.detail.createdAt, label: "Creation time" },
+    { term: "Available", value: job.availableAt, label: "Available" },
+    { term: "Updated", value: job.updatedAt, label: "Lifecycle updated" },
+    { term: "Terminal", value: job.completedAt, label: "Terminal completion" }
+  ]
 
   return (
-    <Panel {...stylex.props(styles.panel)}>
-      <h2 {...stylex.props(styles.heading)}>Scheduling</h2>
-      <PropertyGrid
-        items={[
-          {
-            label: "Available",
-            value: (
-              <>
-                <DetailTime value={job.availableAt} label="Available" />
-                {job.state === "RetryScheduled" && (
-                  <div>{RetryTime.countdown(job.availableAt, props.now)}</div>
-                )}
-              </>
-            )
-          },
-          {
-            label: "Updated",
-            value: <DetailTime value={job.updatedAt} label="Lifecycle updated" />
-          },
-          {
-            label: "Terminal at",
-            value: <DetailTime value={job.completedAt} label="Terminal completion" />
-          },
-          {
-            label: "Created",
-            value: <DetailTime value={props.detail.createdAt} label="Creation time" />
-          }
-        ]}
-      />
+    <Panel aria-label="Scheduling" {...stylex.props(styles.panel)}>
+      <Heading icon="clock" title="Scheduling">
+        {waiting && (
+          <span role="timer" {...stylex.props(styles.countdown, job.availableAt <= props.now && styles.due)}>
+            <Icon name="activity" size={15} />
+            {RetryTime.countdown(job.availableAt, props.now)}
+          </span>
+        )}
+      </Heading>
+      <dl {...stylex.props(styles.times)}>
+        {times.map((time) => (
+          <div key={time.term} {...stylex.props(styles.timeRow)}>
+            <dt {...stylex.props(styles.term)}>{time.term}</dt>
+            <dd {...stylex.props(styles.time, time.value === null && styles.missing)}>
+              <DetailTime value={time.value} label={time.label} />
+            </dd>
+          </div>
+        ))}
+      </dl>
     </Panel>
   )
 }
@@ -124,13 +123,18 @@ export function JobMetadata(inputProps: { readonly detail: JobDetail }) {
             <PropertyGrid
               items={[
                 {
-                  label: "Synthetic order",
+                  label: "Order",
                   value: inputProps.detail.relations.syntheticOrderId ?? <Absent />,
                   mono: true
                 },
                 {
-                  label: "Synthetic actor",
+                  label: "Customer",
                   value: inputProps.detail.relations.syntheticActor ?? <Absent />,
+                  mono: true
+                },
+                {
+                  label: "Store",
+                  value: inputProps.detail.relations.syntheticTenant ?? <Absent />,
                   mono: true
                 }
               ]}

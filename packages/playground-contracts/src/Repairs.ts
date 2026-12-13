@@ -4,6 +4,7 @@ import { Counter } from "effect-jobs/JobLifecycle"
 import { EpochMillis } from "effect-jobs/JobPolicy"
 import { JobOperatorReason } from "./Operators.js"
 import { SandboxRef, type SandboxAccess } from "./Sandbox.js"
+import { RejectionCode } from "./ScenarioFailures.js"
 import { RequestId } from "./Scenarios.js"
 import { PlaygroundError } from "./Services.js"
 
@@ -18,7 +19,8 @@ export type JsonValue =
 const scalars = (value: string) =>
   Array.from(value).every((scalar) => scalar.codePointAt(0)! < 0xd800 || scalar.codePointAt(0)! > 0xdfff)
 
-const canonicalJson = (input: unknown, maximum = 65536): Result.Result<string, void> => {
+// Shared by the wire validator and the worker's immutable repair identity.
+export const canonicalJson = (input: unknown, maximum = 65536): Result.Result<string, void> => {
   // Scratch belongs to one synchronous validation. Only foreign object operations
   // can throw; expected bounds/shape failures return through Result.
   try {
@@ -186,6 +188,17 @@ export const JobRepairReason = Schema.Literals([
   "encrypted-correction-unavailable",
   "lineage-conflict"
 ])
+// The UI uses retained evidence to offer this choice. Admission checks the
+// current source row again inside the repair transaction.
+export const hasRecordedRejection = Schema.is(
+  Schema.Struct({
+    state: Schema.Literal("Dead"),
+    accepted: Schema.Literal(false),
+    invocations: Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0))),
+    failureCode: RejectionCode
+  })
+)
+
 export type Investigation = typeof Investigation.Type
 export const Investigation = Schema.Union([
   Schema.TaggedStruct("KnownFailure", {}),

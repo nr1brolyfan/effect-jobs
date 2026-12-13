@@ -36,6 +36,11 @@ try {
       const doc = new DOMParser().parseFromString(html, "text/html")
 
       return {
+        selected: doc.querySelector(".sl-markdown-content")
+          ? [...doc.querySelectorAll('.ej-nav-group a[aria-current="page"]')].map((link) =>
+              link.getAttribute("href")
+            )
+          : null,
         sourceParagraphs: (html.match(/<p(?:\s|>)/g) ?? []).length,
         parsedParagraphs: doc.querySelectorAll("p").length,
         emptyParagraphs: [...doc.querySelectorAll(".sl-markdown-content p")].filter(
@@ -44,6 +49,14 @@ try {
         blockInParagraph: doc.querySelectorAll("p :is(p,div,ul,ol,pre,section)").length
       }
     }, html)
+
+    if (file.startsWith("docs/") && audit.selected) {
+      assert.deepEqual(
+        audit.selected,
+        ["/" + file.replace(/\/index\.html$/, "")],
+        `${file}: sidebar selection`
+      )
+    }
 
     if (process.env.SITE_TYPOGRAPHY_BASELINE !== "1") {
       assert.equal(
@@ -606,8 +619,8 @@ try {
 
     page.on("pageerror", (error) => failures.push(error.message))
 
-    const openLab = async (slug: string) => {
-      const response = await page.goto(`${origin}/docs/deep-dives/${slug}`)
+    const openLab = async (slug: string, section = "deep-dives") => {
+      const response = await page.goto(`${origin}/docs/${section}/${slug}`)
       assert.equal(response?.status(), 200)
       const lab = page.locator("figure.wd")
       await lab.scrollIntoViewIfNeeded()
@@ -671,6 +684,62 @@ try {
     }
 
     await expect(encryption.getByRole("region", { name: "Worker" })).toContainText("Open failed")
+
+    const flow = await openLab("flows", "execution")
+    const next = flow.getByRole("button", { name: "Step" })
+
+    await next.click()
+    await expect(flow.getByRole("region", { name: "Parent" })).toContainText("WaitingChildren")
+    await next.click()
+    await next.click()
+    await expect(flow.getByRole("region", { name: "Parent" })).toContainText("Collect")
+    await expect(flow.getByRole("region", { name: "Report table" })).not.toContainText("12")
+    await next.click()
+    await next.click()
+    await expect(flow.getByRole("region", { name: "Report table" })).toContainText("12")
+    await flow.screenshot({ path: `${evidence}/stock-flow-${width}.png` })
+    await flow.getByRole("button", { name: "East fails" }).click()
+
+    for (let i = 0; i < 3; i++) {
+      await next.click()
+    }
+
+    await expect(flow.getByRole("region", { name: "Parent" })).toContainText("JoinFailed")
+    await expect(flow.getByRole("region", { name: "Report table" })).not.toContainText("12")
+
+    const repeat = await openLab("repeatable-jobs", "execution")
+    await repeat.getByRole("button", { name: "Step" }).click()
+    await repeat.getByRole("button", { name: "Step" }).click()
+    await expect(repeat.getByRole("region", { name: "Latest job" })).toContainText("09:45")
+    await expect(repeat.getByRole("region", { name: "stock.west" })).toContainText("10:00")
+    await repeat.getByRole("button", { name: "Two schedulers" }).click()
+
+    for (let i = 0; i < 3; i++) {
+      await repeat.getByRole("button", { name: "Step" }).click()
+    }
+
+    await expect(repeat.getByRole("region", { name: "Scheduler" })).toContainText("Skipped")
+    const recovery = await openLab("recovery", "execution")
+
+    for (let i = 0; i < 5; i++) {
+      await recovery.getByRole("button", { name: "Step" }).click()
+    }
+
+    await expect(recovery.getByRole("region", { name: "Job J07" })).toContainText("Completed")
+    await expect(recovery.getByRole("region", { name: "Mail provider" }).locator("dd").last()).toHaveText("1")
+
+    await page.goto(`${origin}/docs/operations/dashboard`)
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Build a jobs admin dashboard")
+    await expect(page.getByRole("table")).toHaveCount(2)
+
+    assert(
+      await page
+        .getByRole("table")
+        .evaluateAll((tables) => tables.every((t) => t.scrollWidth <= t.clientWidth))
+    )
+
+    await page.locator(".sl-markdown-content").getByRole("link", { name: "local playground" }).click()
+    await expect(page).toHaveURL(`${origin}/docs/playground#walk-through-a-repair`)
     await page.close()
   }
 

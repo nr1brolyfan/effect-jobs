@@ -12,6 +12,7 @@ import {
   PayloadConflict,
   ResponseLost,
   RetryRejected,
+  ReviewRequired,
   TerminalRejected,
   LedgerFull
 } from "../providers/FakeProvider.js"
@@ -135,7 +136,7 @@ export const make = (schema: string) =>
                 Match.when("success", () => undefined),
                 Match.when("retry-then-success", () => (invocations === 1 ? new RetryRejected() : undefined)),
                 Match.when("dead", () => new TerminalRejected()),
-                Match.when("isolated", () => new InvariantViolation()),
+                Match.when("isolated", () => new ReviewRequired()),
                 Match.when("accepted-response-lost", () => new ResponseLost()),
                 Match.exhaustive
               )

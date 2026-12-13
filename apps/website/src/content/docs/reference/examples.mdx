@@ -1,13 +1,24 @@
 ---
-title: Checked order examples
-description: Complete order source and instructions for running the example.
+title: Checked examples
+description: Run the Orders application or find a focused example for storage, scheduling, recovery and operations.
 ---
 
 import CodeExample from "../../../components/docs/CodeExample.astro"
 
-The [Getting Started guide](/docs) builds an order application.
-The API produces work, the worker processes it, and both share job contracts.
-Find the complete example in `apps/website/examples/docs/orders`.
+Start with the [Orders application](/docs) for a complete producer and worker.
+Use these smaller examples to answer a specific integration question. Paths
+are relative to [examples/docs](https://github.com/nr1brolyfan/effect-jobs/tree/main/apps/website/examples/docs).
+
+| Task                                                                                          | Open this source                                |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| [Save an order with a confirmation](/docs/deployment/postgresql)                              | `orders/` — separate API and worker entrypoints |
+| [Enqueue with a Drizzle write](/docs/persistence/drizzle)                                     | `DrizzleReportRequest.ts`                       |
+| [Send one job per recipient](/docs/persistence/deduplication#fan-out-to-persisted-deliveries) | `CampaignDelivery.ts`                           |
+| [Handle an uncertain delivery](/docs/execution/retries)                                       | `ReportWorkflow.ts`                             |
+| [Register or stop a recurring refresh](/docs/execution/repeatable-jobs)                       | `Repeats.ts`                                    |
+| [Join warehouse results](/docs/execution/flows)                                               | `StockFlow.ts`                                  |
+| [Guard a corrected redrive](/docs/operations/dashboard)                                       | `ReportOperators.ts`                            |
+| [Test a custom driver after reopening SQLite](/docs/persistence/writing-a-driver)             | `bun-sqlite/`                                   |
 
 ## Share a payload schema with another module
 

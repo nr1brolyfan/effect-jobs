@@ -1,12 +1,21 @@
-import type { Cursor, JobFilters } from "@effect-jobs/playground-contracts/Jobs"
+import {
+  filterKeys,
+  IdentifierSearch,
+  type Cursor,
+  type JobFilters
+} from "@effect-jobs/playground-contracts/Jobs"
 import { JobResolutionState } from "@effect-jobs/playground-contracts/Repairs"
 import { Generation, type SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
+import { Order } from "@effect-jobs/playground-contracts/Storefront"
 /* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Atom API is pinned to Effect 4.0.0. */
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Struct } from "effect"
+import { FailureCode } from "effect-jobs/JobFailure"
 import { JobId } from "effect-jobs/JobId"
 import { JobState } from "effect-jobs/JobLifecycle"
 import * as Atom from "effect/reactivity/Atom"
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
+import * as FilterDates from "../FilterDates.js"
 
 export type JobMode = "private" | "demo"
 export interface JobReturnContext {
@@ -36,7 +45,21 @@ const detailPrefix = (mode: JobMode) => (mode === "demo" ? "/demo/jobs/" : "/job
 const sameScope = (a: SandboxRef, b: SandboxRef) =>
   a.sandboxId === b.sandboxId && a.generation === b.generation
 
-const shareableFilterKeys = ["state", "resolution", "needsAttention"] as const
+const shareableFilterKeys = [
+  "state",
+  "resolution",
+  "needsAttention",
+  "queue",
+  "failure",
+  "order",
+  "search"
+] as const
+
+export const catalogName = (name: string | undefined) =>
+  Catalogs.definitions.find((entry) => entry.catalog.name === name)?.catalog.name
+
+export const catalogQueue = (queue: string | undefined) =>
+  Catalogs.definitions.find((entry) => entry.catalog.queue === queue)?.catalog.queue
 
 const singleParam = (params: URLSearchParams, key: string) => {
   const values = params.getAll(key)
@@ -47,11 +70,31 @@ const singleParam = (params: URLSearchParams, key: string) => {
 export function listStateFilters(url: URL): JobFilters {
   const state = singleParam(url.searchParams, "state")
   const resolution = singleParam(url.searchParams, "resolution")
+  const name = catalogName(singleParam(url.searchParams, "catalog"))
+  const queue = catalogQueue(singleParam(url.searchParams, "queue"))
+  const failure = singleParam(url.searchParams, "failure")
+  const order = singleParam(url.searchParams, "order")
+  const search = singleParam(url.searchParams, "search")
+
+  const dates = FilterDates.range(
+    singleParam(url.searchParams, "from") ?? "",
+    singleParam(url.searchParams, "through") ?? ""
+  )
 
   return {
+    ...(name ? { name } : {}),
+    ...(queue ? { queue } : {}),
+    ...(Schema.is(FailureCode)(failure) ? { failure } : {}),
+    ...(Schema.is(Order)(order) && !search ? { order } : {}),
+    ...(Schema.is(IdentifierSearch)(search) && !order ? { search } : {}),
+    ...dates,
     ...(Schema.is(JobState)(state) ? { state } : {}),
-    ...(Schema.is(JobResolutionState)(resolution) ? { resolution } : {}),
-    ...(singleParam(url.searchParams, "needsAttention") === "true" ? { needsAttention: true } : {})
+    // Both URL forms map to one selector. Never apply a hidden second constraint.
+    ...(Schema.is(JobResolutionState)(resolution)
+      ? { resolution }
+      : singleParam(url.searchParams, "needsAttention") === "true"
+        ? { needsAttention: true }
+        : {})
   }
 }
 
@@ -106,16 +149,11 @@ export function readRoute(url: URL, mode: JobMode, sandbox: SandboxRef): JobRout
 // Explicit projection prevents extra runtime fields (including payloads) from
 // being retained even when a caller passes a wider object. One bounded anchor.
 export function captureReturnContext(context: JobReturnContext): JobReturnContext {
-  const { state, resolution, needsAttention } = context.filters
-
-  const filters: JobFilters = {
-    ...(state === undefined ? {} : { state }),
-    ...(resolution === undefined ? {} : { resolution }),
-    ...(needsAttention === undefined ? {} : { needsAttention })
-  }
+  const name = catalogName(context.filters.name)
+  const filters: JobFilters = { ...Struct.pick(context.filters, filterKeys), name }
 
   const bounded =
-    context.filters.name === undefined &&
+    context.filters.name === name &&
     context.cursors.length <= 100 &&
     Number.isInteger(context.pageNumber) &&
     context.pageNumber >= 1 &&
@@ -142,6 +180,20 @@ const returnParams = (context: JobReturnContext) => {
     view: context.view
   })
 
+  if (context.filters.name) {
+    params.set("catalog", context.filters.name)
+  }
+
+  const dates = FilterDates.days(context.filters)
+
+  if (dates.from) {
+    params.set("from", dates.from)
+  }
+
+  if (dates.through) {
+    params.set("through", dates.through)
+  }
+
   for (const key of shareableFilterKeys) {
     const value = context.filters[key]
 
@@ -156,7 +208,7 @@ const returnParams = (context: JobReturnContext) => {
 const matchesReturnParams = (url: URL, context: JobReturnContext) => {
   const params = returnParams(context)
 
-  return ["generation", "view", ...shareableFilterKeys].every((key) => {
+  return ["generation", "view", "catalog", "from", "through", ...shareableFilterKeys].every((key) => {
     const expected = params.get(key)
 
     return expected === null ? !url.searchParams.has(key) : singleParam(url.searchParams, key) === expected
@@ -205,6 +257,7 @@ export const make = (
     // Keep only the current list/detail pair. A list-to-list traversal cannot
     // borrow its cursor, even when both list entries have the same URL.
     let returnDetailPath: string | undefined
+    let exploringOrder = false
     let disposed = false
     let detailScope = bindings.sandbox()
     let scopeRevoked = false
@@ -216,6 +269,7 @@ export const make = (
       }
 
       const previous = registry.get(route)
+      exploringOrder = false
       bindings.relock()
       const url = new URL(browser.location.href)
       const parsed = currentRoute(url)
@@ -347,6 +401,49 @@ export const make = (
       openFull(jobId)
     }
 
+    const openOrder = (order: Order) => {
+      const current = registry.get(route)
+
+      if (
+        disposed ||
+        scopeRevoked ||
+        !sameScope(detailScope, bindings.sandbox()) ||
+        (current._tag !== "List" && current._tag !== "Detail")
+      ) {
+        return
+      }
+
+      const context: JobReturnContext = {
+        sandbox: detailScope,
+        filters: { order },
+        view: "jobs",
+        pageSize: bindings.capture().pageSize,
+        pageNumber: 1,
+        cursors: [undefined],
+        scrollY: 0,
+        selectedJobId: null
+      }
+
+      bindings.relock()
+      const url = `${listPath(bindings.mode)}?${returnParams(context)}`
+
+      if (current._tag === "Detail") {
+        // Back returns to this detail and its previous bounded list anchor.
+        exploringOrder = true
+        browser.history.pushState(null, "", url)
+        registry.set(route, { _tag: "List", mode: bindings.mode })
+      } else {
+        browser.history.replaceState(null, "", url)
+
+        if (!exploringOrder) {
+          registry.set(returnContext, context)
+          returnDetailPath = undefined
+        }
+      }
+
+      bindings.restore(context, "")
+    }
+
     const close = () => {
       if (disposed) {
         return
@@ -382,8 +479,13 @@ export const make = (
         return
       }
 
-      returnNotice = ""
-      registry.set(returnContext, context)
+      // This list can be after the detail in history. Its filters belong in
+      // its own URL, not in the anchor for the list before that detail.
+      if (!exploringOrder) {
+        returnNotice = ""
+        registry.set(returnContext, context)
+      }
+
       browser.history.replaceState(null, "", `${listPath(bindings.mode)}?${returnParams(context)}`)
     }
 
@@ -394,7 +496,7 @@ export const make = (
       publish()
     }
 
-    return { route, returnContext, openFull, related, close, syncList, scopeChanged }
+    return { route, returnContext, openFull, openOrder, related, close, syncList, scopeChanged }
   })
 
 // Host calls this after restored rows commit (useLayoutEffect), once. If cursor

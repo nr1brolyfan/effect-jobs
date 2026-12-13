@@ -1,35 +1,35 @@
 import * as stylex from "@stylexjs/stylex"
-import { colors, spacing, radii, typography, shadows } from "../../ui/Theme.stylex.js"
+import { colors, radii, spacing, typography } from "../../ui/Theme.stylex.js"
+
+const edge = { borderColor: colors.border, borderWidth: 1, borderStyle: "solid" } as const
+const rule = { borderBottomColor: colors.border, borderBottomWidth: 1, borderBottomStyle: "solid" } as const
+
+const focus = {
+  outlineStyle: { default: "none", ":focus-visible": "solid" },
+  outlineOffset: 2,
+  outlineWidth: 2,
+  outlineColor: colors.focus
+} as const
 
 export const styles = stylex.create({
-  detailActions: { display: "grid", gap: spacing.lg, minWidth: 0, alignContent: "start" },
-  app: {
-    backgroundColor: colors.canvas,
-    color: colors.text,
-    fontFamily: typography.fontFamily,
-    minHeight: "100vh"
-  },
-  detail: {
+  detailActions: { display: "grid", gap: spacing.md, minWidth: 0, alignContent: "start" },
+  notice: {
+    ...edge,
     backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderStyle: "solid",
-    padding: spacing.lg,
-    minWidth: 0
+    borderRadius: radii.md,
+    padding: spacing.md,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    minWidth: 0,
+    overflowWrap: "anywhere",
+    color: colors.muted,
+    fontSize: typography.secondary
   },
-  selected: { backgroundColor: colors.raised },
-  muted: { color: colors.muted },
-  clock: {
-    display: "block",
-    color: colors.retryScheduled,
-    marginTop: spacing.xs,
-    fontSize: typography.small
-  },
-  controls: { display: "flex", gap: spacing.sm, flexWrap: "wrap" },
-  details: { overflowWrap: "anywhere" },
-  retry: { fontSize: typography.secondary },
-  notice: { color: colors.muted, fontSize: typography.small }
+  listNotice: { marginBottom: spacing.md },
+  request: { color: colors.retryScheduled, fontFamily: typography.monoFamily, fontSize: typography.small }
 })
 
 export const layout = stylex.create({
@@ -37,471 +37,344 @@ export const layout = stylex.create({
     fontSize: typography.body,
     lineHeight: 1.5,
     minHeight: "100vh",
-    backgroundColor: colors.canvas,
+    maxWidth: 1392,
+    marginInline: "auto",
+    paddingInline: { default: "4vw", "@media (max-width: 640px)": "12px" },
+    paddingBottom: spacing.xxl,
     color: colors.text,
     fontFamily: typography.fontFamily
   },
-  paragraph: { margin: 0, maxWidth: "72ch" },
-  resultsLabel: {
-    color: colors.muted,
-    fontSize: typography.secondary,
-    fontVariantNumeric: "tabular-nums",
-    whiteSpace: "nowrap"
-  },
-  heading: { margin: 0, fontSize: typography.body, fontWeight: 550 },
-  title: {
-    margin: 0,
-    fontSize: typography.title,
-    lineHeight: 1.25,
-    fontWeight: 550,
-    letterSpacing: "-0.025em"
-  },
-  sidebar: {
-    position: "fixed",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    width: {
-      default: "232px",
-      "@media (max-width: 900px)": "72px",
-      "@media (max-width: 600px)": "54px"
-    },
-    zIndex: 10,
+  topbar: {
+    ...rule,
     display: "flex",
-    flexDirection: "column",
-    backgroundColor: colors.sidebar,
-    borderRight: `1px solid ${colors.border}`,
-    padding: {
-      default: "26px 16px 16px",
-      "@media (max-width: 900px)": "22px 9px 14px",
-      "@media (max-width: 600px)": "18px 5px 12px"
-    }
+    flexWrap: "wrap",
+    gap: "4px 16px",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 66,
+    paddingBlock: 10
   },
   brand: {
     display: "flex",
     alignItems: "center",
-    gap: "11px",
-    padding: { default: "0 10px 26px", "@media (max-width: 900px)": "0 0 24px" }
+    gap: 10,
+    fontSize: 16,
+    fontWeight: 650,
+    letterSpacing: "-0.03em"
   },
-  brandMark: {
-    width: "32px",
-    height: "32px",
+  mark: {
     display: "grid",
     placeItems: "center",
-    borderRadius: radii.lg,
-    color: colors.accent,
-    backgroundColor: colors.raised
-  },
-  desktop: { display: { default: "block", "@media (max-width: 900px)": "none" } },
-  sublabel: { display: "block", color: colors.muted, fontSize: typography.small },
-  workspace: {
-    display: { default: "flex", "@media (max-width: 900px)": "none" },
-    gap: "8px",
-    alignItems: "center",
-    padding: "8px",
-    border: `1px solid ${colors.border}`,
-    borderRadius: radii.md,
-    backgroundColor: {
-      default: colors.surface,
-      ":hover:enabled": colors.raised,
-      ":active:enabled": colors.canvas
-    },
-    textAlign: "left",
-    justifyContent: "flex-start"
-  },
-  controlText: { flexGrow: 1, minWidth: 0 },
-  avatar: {
-    width: "28px",
-    height: "28px",
-    borderRadius: radii.md,
-    backgroundColor: colors.raised,
-    color: colors.text,
-    display: "grid",
-    placeItems: "center",
-    fontSize: typography.secondary,
-    fontWeight: 600,
-    flexShrink: 0
-  },
-  nav: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "5px",
-    paddingTop: { default: "30px", "@media (max-width: 900px)": "4px" }
-  },
-  navLabel: {
-    margin: 0,
-    display: { default: "block", "@media (max-width: 900px)": "none" },
-    color: colors.muted,
-    letterSpacing: "1.3px",
-    fontSize: typography.small,
-    padding: "0 12px 10px"
-  },
-  navButton: {
-    justifyContent: { default: "flex-start", "@media (max-width: 900px)": "center" },
-    minHeight: "44px",
-    padding: "9px 12px",
-    borderColor: "transparent",
-    backgroundColor: "transparent",
-    borderRadius: radii.md,
-    gap: { default: typography.body, "@media (max-width: 900px)": 0 },
-    color: colors.muted,
-    fontSize: { default: typography.body, "@media (max-width: 900px)": 0 },
-    width: { default: "auto", "@media (max-width: 900px)": "44px" },
-    overflow: "hidden"
-  },
-  navActive: {
-    color: colors.accent,
-    backgroundColor: colors.raised,
-    borderColor: colors.border,
-    boxShadow: `inset 3px 0 ${colors.accent}`
-  },
-  profile: {
-    marginTop: "auto",
-    padding: { default: "14px 6px", "@media (max-width: 900px)": "14px 0" },
-    justifyContent: { default: "flex-start", "@media (max-width: 900px)": "center" },
-    minWidth: 0,
-    textAlign: "left",
-    borderRadius: radii.md,
-    borderWidth: 0,
-    backgroundColor: {
-      default: "transparent",
-      ":hover:enabled": colors.raised,
-      ":active:enabled": colors.canvas
-    },
-    display: "flex",
-    alignItems: "center",
-    gap: "10px",
-    borderTop: `1px solid ${colors.border}`
-  },
-  main: {
-    minWidth: 0,
-    marginLeft: {
-      default: "232px",
-      "@media (max-width: 900px)": "72px",
-      "@media (max-width: 600px)": "54px"
-    }
-  },
-  topbar: {
-    height: { default: "64px", "@media (max-width: 600px)": "48px" },
-    borderBottom: `1px solid ${colors.border}`,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: { default: "0 36px", "@media (max-width: 600px)": "0 14px" }
-  },
-  breadcrumbButton: {
-    padding: "4px 6px",
-    fontSize: typography.secondary,
-    fontWeight: 500,
-    color: colors.muted,
-    backgroundColor: {
-      default: "transparent",
-      ":hover:enabled": colors.raised,
-      ":active:enabled": colors.canvas
-    }
-  },
-  breadcrumb: {
-    display: "flex",
-    alignItems: "center",
-    gap: { default: "6px", "@media (max-width: 600px)": "2px" },
-    color: colors.muted,
-    fontSize: typography.secondary
+    width: 30,
+    height: 30,
+    flexShrink: 0,
+    color: colors.accentText,
+    backgroundColor: colors.accent,
+    borderRadius: 9
   },
   environment: {
-    fontSize: typography.small,
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.raised,
-    color: colors.accent,
-    borderRadius: radii.sm,
-    padding: "4px 8px",
-    display: { default: "inline-flex", "@media (max-width: 600px)": "none" }
-  },
-  canvas: {
-    maxWidth: "1680px",
-    margin: "0 auto",
-    padding: {
-      default: "34px 36px 24px",
-      "@media (max-width: 900px)": "28px 24px",
-      "@media (max-width: 600px)": "24px 14px 18px"
-    }
-  },
-  header: {
-    alignSelf: "stretch",
-    display: "flex",
-    justifyContent: "space-between",
-    gap: "24px",
-    alignItems: "flex-start",
-    marginBottom: "30px",
-    flexDirection: { default: "row", "@media (max-width: 600px)": "column" }
-  },
-  eyebrow: {
-    margin: "0 0 9px",
     color: colors.muted,
-    fontSize: typography.small,
-    letterSpacing: "1.5px",
+    fontSize: typography.secondary,
+    fontWeight: 450,
+    letterSpacing: "normal",
+    borderLeftColor: colors.border,
+    borderLeftStyle: "solid",
+    borderLeftWidth: 1,
+    marginLeft: 4,
+    paddingLeft: 14
+  },
+  session: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "2px 12px",
+    fontSize: typography.secondary,
+    color: colors.muted,
+    minWidth: 0
+  },
+  connection: { display: "inline-flex", alignItems: "center", gap: 8, margin: 0, overflowWrap: "anywhere" },
+  indicator: {
+    width: 7,
+    height: 7,
+    flexShrink: 0,
+    borderRadius: "50%",
+    backgroundColor: colors.retryScheduled
+  },
+  live: { backgroundColor: colors.completed, boxShadow: "0 0 0 4px #65dfad12" },
+  scope: { maxWidth: "100%" },
+  scopeText: {
+    ...edge,
+    position: "absolute",
+    marginTop: 8,
+    right: "4vw",
+    width: "min(288px, 85vw)",
+    zIndex: 3,
+    borderRadius: radii.md,
+    padding: spacing.md,
+    backgroundColor: colors.raised,
+    overflowWrap: "anywhere"
+  },
+  summary: { ...focus, paddingBlock: 8, cursor: "pointer", color: colors.text, borderRadius: radii.sm },
+  header: {
+    display: "flex",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    alignItems: "center",
+    marginBlock: { default: "28px 20px", "@media (max-width: 640px)": "16px 12px" }
+  },
+  title: {
+    margin: 0,
+    fontSize: { default: "30px", "@media (max-width: 640px)": "21px" },
+    letterSpacing: "-0.04em",
+    lineHeight: 1.3,
     fontWeight: 600
   },
-  subtitle: { margin: "9px 0 0", color: colors.muted, fontSize: typography.small },
-  actions: { display: "flex", gap: spacing.sm, flexShrink: 0, flexWrap: "wrap" },
-  overview: {
+  stats: {
+    ...edge,
     display: "grid",
     gridTemplateColumns: {
-      default: "1fr 1.15fr",
-      "@media (max-width: 1200px)": "minmax(0, 1fr)"
+      default: "repeat(4, minmax(0, 1fr))",
+      "@media (max-width: 760px)": "repeat(2, minmax(0, 1fr))"
     },
-    gap: "16px",
-    marginBottom: "24px"
-  },
-  stats: {
-    display: "grid",
-    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-    gap: { default: "14px", "@media (max-width: 600px)": "8px" }
+    gap: 1,
+    borderRadius: radii.lg,
+    backgroundColor: colors.border,
+    marginBottom: { default: 24, "@media (max-width: 640px)": 14 },
+    overflow: "hidden"
   },
   stat: {
+    position: "relative",
+    display: "grid",
+    alignContent: "start",
+    gap: 4,
     backgroundColor: colors.surface,
-    border: `1px solid ${colors.border}`,
-    borderRadius: radii.lg,
-    padding: { default: "15px 18px", "@media (max-width: 600px)": "13px 11px" },
+    borderWidth: 0,
+    color: colors.text,
+    padding: {
+      default: "18px 22px",
+      "@media (max-width: 1000px)": "14px",
+      "@media (max-width: 640px)": "10px 12px"
+    },
+    textAlign: "left",
     minWidth: 0
+  },
+  attention: {
+    ...focus,
+    outlineOffset: -3,
+    cursor: "pointer",
+    backgroundColor: { default: colors.surface, ":hover": colors.raised },
+    color: colors.retryScheduled
   },
   statLabel: {
     display: "flex",
-    justifyContent: "space-between",
-    gap: "10px",
+    alignItems: "center",
+    gap: 7,
     color: colors.muted,
-    fontSize: typography.secondary
+    fontSize: typography.secondary,
+    fontWeight: 500
   },
   statValue: {
-    display: "block",
-    fontSize: "30px",
-    lineHeight: 1.2,
-    marginTop: "8px",
-    fontWeight: 500,
+    fontSize: { default: 30, "@media (max-width: 640px)": 23 },
+    fontWeight: 550,
+    letterSpacing: "-0.035em",
+    lineHeight: 1.25,
     fontVariantNumeric: "tabular-nums"
   },
-  statNote: { margin: "8px 0 0", color: colors.muted, fontSize: typography.small },
-  jobsLayout: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    gap: "20px",
-    alignItems: "start"
+  statNote: {
+    color: colors.muted,
+    fontSize: typography.small,
+    display: { default: "block", "@media (max-width: 640px)": "none" }
   },
-  withDetail: {
-    // Details render in a portal, so selection leaves the list full width.
-    gridTemplateColumns: "minmax(0, 1fr)"
+  arrow: {
+    marginLeft: "auto",
+    color: colors.retryScheduled,
+    display: { default: "flex", "@media (max-width: 360px)": "none" }
   },
-  panel: {
-    minWidth: 0,
-    border: `1px solid ${colors.border}`,
-    borderRadius: radii.lg,
-    backgroundColor: colors.surface,
-    overflow: "hidden"
-  },
+  panel: { ...edge, minWidth: 0, borderRadius: radii.lg, backgroundColor: colors.surface },
   panelHeading: {
+    ...rule,
+    padding: { default: "12px 16px", "@media (max-width: 640px)": 10 },
     display: "flex",
     alignItems: "center",
-    justifyContent: "space-between",
-    padding: "19px 20px 14px"
+    flexWrap: "wrap",
+    gap: "8px 12px"
   },
-  tabs: {
-    display: "flex",
-    overflowX: "auto",
-    gap: "3px",
-    borderBottom: `1px solid ${colors.border}`,
-    padding: "0 17px"
-  },
-  tab: {
-    flexShrink: 0,
-    borderWidth: 0,
-    borderRadius: 0,
-    backgroundColor: "transparent",
+  resultsLabel: {
     color: colors.muted,
     fontSize: typography.secondary,
-    padding: "10px 10px 11px",
-    minHeight: "44px",
-    borderBottom: "2px solid transparent"
-  },
-  tabActive: { color: colors.accent, borderBottomColor: colors.accent },
-  scroll: { width: "100%", overflowX: "auto" },
-  table: {
     fontVariantNumeric: "tabular-nums",
+    marginRight: "auto"
+  },
+  heading: { margin: 0, fontSize: "16px", fontWeight: 600, letterSpacing: "-0.02em" },
+  filters: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(245px, 1fr) 165px 156px auto",
+      "@media (max-width: 820px)": "repeat(2, minmax(0, 1fr)) auto",
+      "@media (max-width: 510px)": "minmax(0, 1fr) minmax(0, 0.65fr) auto"
+    },
+    alignItems: "center",
+    gap: spacing.sm,
+    minWidth: 0,
+    width: { default: "min(100%, 735px)", "@media (max-width: 1100px)": "100%" }
+  },
+  select: {
+    ...edge,
+    ...focus,
+    minHeight: { default: 36, "@media (pointer: coarse)": 44 },
+    flex: "1 1 124px",
     width: "100%",
-    borderCollapse: "collapse",
-    textAlign: "left",
-    fontSize: typography.body,
+    minWidth: 0,
+    maxWidth: "100%",
+    paddingInline: 9,
+    borderRadius: radii.md,
+    color: colors.text,
+    fontSize: typography.secondary,
+    backgroundColor: colors.canvas,
+    cursor: "pointer"
+  },
+  lookup: {
+    display: "flex",
+    gridColumn: {
+      default: "auto",
+      "@media (max-width: 820px)": "1 / -1",
+      "@media (max-width: 510px)": "1 / 3"
+    },
+    alignItems: "center",
+    minWidth: 0,
+    gap: 4,
+    paddingInline: 8,
+    borderRadius: radii.md,
+    ...edge,
+    backgroundColor: colors.canvas,
+    color: colors.muted
+  },
+  lookupInput: {
+    ...focus,
+    borderWidth: 0,
+    minWidth: 0,
+    width: 140,
+    flex: 1,
+    backgroundColor: "transparent",
+    color: colors.text,
+    fontSize: typography.secondary,
+    minHeight: { default: 34, "@media (pointer: coarse)": 42 },
+    "::placeholder": { color: colors.muted }
+  },
+  lookupGo: {
+    ...focus,
+    display: "inline-flex",
+    alignItems: "center",
+    minHeight: 30,
+    gap: 4,
+    fontSize: typography.small,
+    whiteSpace: "nowrap",
+    borderWidth: 0,
+    padding: 4,
+    cursor: "pointer",
+    backgroundColor: "transparent",
+    color: colors.accent
+  },
+  toggleFilters: {
+    gridColumn: { default: "auto", "@media (max-width: 510px)": "3" },
+    gridRow: { default: "auto", "@media (max-width: 510px)": "1" },
     whiteSpace: "nowrap"
   },
-  th: {
-    color: colors.muted,
-    fontSize: typography.small,
-    fontWeight: 500,
-    backgroundColor: colors.raised,
-    borderBlock: `1px solid ${colors.border}`,
-    height: "37px",
-    padding: "8px 14px"
-  },
-  td: { padding: "13px 14px", borderBottom: `1px solid ${colors.border}` },
-  row: { backgroundColor: { default: "transparent", ":hover:enabled": colors.raised } },
-  identity: { display: "flex", alignItems: "center", gap: "11px" },
-  jobIcon: {
-    width: "31px",
-    height: "31px",
-    border: `1px solid ${colors.border}`,
-    borderRadius: radii.md,
-    backgroundColor: colors.raised,
-    color: colors.accent,
+  toggleLabel: { display: { default: "inline", "@media (max-width: 510px)": "none" } },
+  resolution: { gridColumn: { default: "auto", "@media (max-width: 510px)": "2 / -1" } },
+  advanced: {
+    flexBasis: "100%",
     display: "grid",
-    placeItems: "center",
-    flexShrink: 0
+    gridTemplateColumns: {
+      default: "minmax(145px, 1fr) minmax(200px, 1.4fr) repeat(2, minmax(155px, 1fr)) auto",
+      "@media (max-width: 950px)": "repeat(2, minmax(0, 1fr))",
+      "@media (max-width: 395px)": "minmax(0, 1fr)"
+    },
+    alignItems: "end",
+    gap: "8px 12px",
+    minWidth: 0,
+    colorScheme: "dark",
+    paddingBlock: 6
   },
-  jobName: {
-    display: "block",
-    fontSize: typography.secondary,
-    fontWeight: 550,
-    color: colors.text,
-    textTransform: "capitalize"
-  },
-  jobId: {
-    display: "block",
-    cursor: "pointer",
-    padding: "5px 0",
-    minHeight: "32px",
-    "@media (pointer: coarse)": { minHeight: "44px" },
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    borderRadius: radii.sm,
-    maxWidth: "155px",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    textAlign: "left",
-    color: colors.muted,
+  filterLine: {
+    display: "flex",
+    flexBasis: "100%",
+    gap: 8,
+    flexWrap: "wrap",
+    alignItems: "center",
+    minWidth: 0,
     fontSize: typography.small,
-    fontWeight: 400,
-    fontFamily: typography.monoFamily,
-    outline: { default: "none", ":focus-visible": `2px solid ${colors.focus}` },
-    outlineOffset: "4px"
+    color: colors.muted
   },
-  cell: { color: colors.muted, fontSize: typography.body },
+  filterChip: {
+    ...focus,
+    ...edge,
+    display: "inline-flex",
+    alignItems: "center",
+    textAlign: "left",
+    gap: 7,
+    minHeight: { default: 29, "@media (pointer: coarse)": 36 },
+    maxWidth: "100%",
+    paddingInline: 9,
+    borderRadius: radii.md,
+    color: colors.text,
+    backgroundColor: { default: colors.surface, ":hover": colors.raised },
+    overflowWrap: "anywhere",
+    cursor: "pointer"
+  },
+  activeChip: {
+    borderColor: "color-mix(in srgb, currentColor 32%, transparent)",
+    color: colors.accent
+  },
+  failureCount: {
+    color: colors.retryScheduled,
+    fontWeight: 600,
+    fontVariantNumeric: "tabular-nums"
+  },
+  filterError: { margin: 0, gridColumn: "1 / -1", color: colors.dead, fontSize: typography.secondary },
+  hint: {
+    margin: 0,
+    padding: "8px 16px",
+    color: colors.muted,
+    fontSize: typography.secondary,
+    overflowWrap: "anywhere"
+  },
+  tabs: { ...rule, display: "flex", overflowX: "auto", scrollbarWidth: "thin", padding: "6px 10px", gap: 3 },
+  tab: { flexShrink: 0, fontSize: typography.secondary, whiteSpace: "nowrap" },
+  dot: { width: 6, height: 6, borderRadius: "50%" },
   pagination: {
-    padding: { default: "20px", "@media (max-width: 600px)": "16px 12px" },
-    borderTop: `1px solid ${colors.border}`,
+    padding: { default: 16, "@media (max-width: 640px)": 10 },
     display: "flex",
     alignItems: "center",
-    gap: "16px 24px",
+    gap: "12px 20px",
     flexWrap: "wrap"
   },
   pageSize: {
     display: "flex",
     alignItems: "center",
-    gap: "10px",
-    marginLeft: { default: "auto", "@media (max-width: 600px)": 0 },
-    flexShrink: 0
+    gap: 10,
+    marginLeft: { default: "auto", "@media (max-width: 640px)": 0 }
   },
-  pageSizeLabel: {
-    color: colors.muted,
-    fontSize: typography.small,
-    whiteSpace: "nowrap"
-  },
-  pageSizeSelect: {
-    minHeight: "44px",
-    padding: "8px 12px",
-    border: `1px solid ${colors.border}`,
-    borderRadius: radii.md,
-    backgroundColor: colors.surface,
-    color: colors.text,
-    fontSize: typography.body,
-    outline: { default: "none", ":focus-visible": `2px solid ${colors.focus}` },
-    outlineOffset: "3px"
-  },
+  pageSizeLabel: { color: colors.muted, fontSize: typography.small, whiteSpace: "nowrap" },
+  pageSizeSelect: { width: 65, flex: "0 0 65px" },
   empty: {
-    minHeight: "200px",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: "9px",
-    padding: "30px",
+    minHeight: 160,
+    display: "grid",
+    justifyItems: "center",
+    alignContent: "center",
+    gap: 10,
+    padding: 20,
     textAlign: "center"
   },
-  detail: {
-    minWidth: 0,
-    backgroundColor: colors.surface,
-    border: `1px solid ${colors.border}`,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    position: { default: "sticky", "@media (max-width: 1200px)": "fixed" },
-    top: { default: "20px", "@media (max-width: 1200px)": "80px" },
-    right: { default: "auto", "@media (max-width: 1200px)": "20px" },
-    width: { default: "auto", "@media (max-width: 1200px)": "360px" },
-    maxWidth: "calc(100vw - 40px)",
-    zIndex: 20,
-    maxHeight: "calc(100vh - 100px)",
-    overflowY: "auto",
-    boxShadow: shadows.panel
-  },
-  detailHeading: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: "12px"
-  },
-  dt: { marginTop: "15px", color: colors.muted, fontSize: typography.small },
-  dd: {
-    margin: "4px 0 0",
-    color: colors.text,
-    fontSize: typography.secondary,
-    overflowWrap: "anywhere"
-  },
-  link: {
-    color: colors.accent,
-    fontSize: typography.secondary,
-    textUnderlineOffset: "4px",
-    outline: { default: "none", ":focus-visible": `2px solid ${colors.focus}` },
-    outlineOffset: "4px"
-  },
   scenario: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radii.md,
-    marginTop: "20px",
-    backgroundColor: colors.surface
+    ...edge,
+    flexBasis: "100%",
+    marginTop: 8,
+    backgroundColor: colors.surface,
+    padding: 16,
+    borderRadius: radii.lg,
+    minWidth: 0
   },
-  summary: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    listStyle: "none",
-    padding: "17px 20px",
-    cursor: "pointer",
-    gap: "14px",
-    outline: { default: "none", ":focus-visible": `2px solid ${colors.focus}` },
-    outlineOffset: "4px"
-  },
-  summaryTitle: { display: "flex", alignItems: "center", gap: "11px", flexWrap: "wrap" },
-  scenarioBody: {
-    display: "flex",
-    gap: "12px",
-    flexWrap: "wrap",
-    alignItems: "end",
-    padding: spacing.lg
-  },
-  session: {
-    display: "flex",
-    gap: "10px 24px",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    fontSize: typography.small,
-    color: colors.muted,
-    padding: "17px 1px 22px"
-  },
-  scope: { overflowWrap: "anywhere", margin: 0 },
-  footer: {
-    borderTop: `1px solid ${colors.border}`,
-    paddingTop: "15px",
-    display: "flex",
-    gap: "15px",
-    justifyContent: "space-between",
-    color: colors.muted,
-    fontSize: typography.small
-  }
+  scenarioBody: { display: "flex", gap: 12, flexWrap: "wrap", alignItems: "end", minWidth: 0 }
 })

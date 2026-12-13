@@ -70,7 +70,7 @@ try {
 
   const previousIds = new Set(before.items.map((job) => job.jobId))
   await page.getByRole("button", { name: "Create jobs", exact: true }).click()
-  await page.getByLabel("Fake provider behavior").selectOption("success")
+  await page.getByLabel("Execution scenario").selectOption("success")
   await page.getByLabel("Jobs (1–10)").fill("3")
 
   const [response] = await Promise.all([

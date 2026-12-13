@@ -4,11 +4,17 @@ description: Schedule ordinary jobs on a fixed grid or local calendar. Wake the 
 ---
 
 import CodeExample from "../../../components/docs/CodeExample.astro"
+import DeepDiveTrace from "../../../components/docs/DeepDiveTrace.astro"
 
 The west warehouse updates stock every 15 minutes. Its last refresh was at
 09:00. Your server restarts at 09:47. The next `tick` produces **one job for
 09:45** and leaves 10:00 due next. It skips 09:15 and 09:30. Neither the
 restart nor a slow handler moves the grid.
+
+<DeepDiveTrace name="repeat" />
+
+Choose **Two schedulers** to see why two hosts can select the same slot
+but only one publishes it. The example uses a 15-minute grid in UTC.
 
 There are three independent actions:
 
@@ -163,14 +169,15 @@ Keys are unique per store, start with a lowercase ASCII letter and contain
 up to 128 lowercase letters, digits, dots or hyphens. Revisions are integers
 from 1 through 2,147,483,647.
 
-```ts
-const stopWest = Effect.gen(function* () {
-  const current = yield* scheduler.inspect("stock.west")
-  if (current?.revision === 1 && current.state === "Active") {
-    yield* scheduler.cancel(current)
-  }
-})
-```
+Suppose the east warehouse closes. Check the revision the operator saw
+before cancelling. A concurrent deployment may have installed revision 2;
+the revision-1 command cannot cancel it.
+
+<CodeExample sourcePath="Repeats.ts" region="cancel" role="Checked scenario" />
+
+Read both keys again after restarting the process. Expect `stock.east` to be
+`Cancelled` and `stock.west` to remain `Active`. A west job already visible
+in the `inventory` queue keeps its own lifecycle.
 
 Repeating an identical registration preserves the cursor and original bytes.
 Changing payload, policy, route or cadence at the same revision fails.

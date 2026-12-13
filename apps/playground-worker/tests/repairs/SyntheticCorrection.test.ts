@@ -40,6 +40,8 @@ describe("authenticated synthetic document correction", () => {
         }
 
         const wire = yield* Schema.encodeEffect(definitions.SyntheticExportPayload)(changed)
+        const resealed = yield* Schema.encodeEffect(definitions.SyntheticExportPayload)(original)
+        expect(Exit.isFailure(yield* Effect.exit(Source.replacement(row, Fixture.ref, resealed)))).toBe(true)
         const prepared = yield* Source.replacement(row, Fixture.ref, wire)
         expect(prepared._tag).toBe("Synthetic")
         expect(prepared.payload).toEqual(changed)

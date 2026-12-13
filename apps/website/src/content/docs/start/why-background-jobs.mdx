@@ -19,6 +19,18 @@ a separately started worker can send the confirmation later.
 The response acknowledges durable acceptance, before confirmation delivery. Your
 application decides how customers check progress or receive the result.
 
+## What should stay in the request?
+
+Ask what must be true when the customer sees “Order accepted”.
+
+- **Reserve the item now** if accepting the order promises stock. A background
+  job that discovers an empty shelf later would break that promise.
+- **Send confirmation later** if the order can stand without an immediate email.
+  Commit the obligation to send it alongside the reservation.
+- **Return a reference** for long work such as generating an invoice. Store
+  the finished document in the application and let the customer fetch it there.
+  A job ID alone doesn't contain the result.
+
 ## What the queue takes care of
 
 | Problem                                            | Mechanism                                                                      |
@@ -41,5 +53,5 @@ Jobs do not implicitly depend on one another. If invoice delivery must follow cr
 the application must record that next consequence after the invoice exists. The
 [order tutorial](/docs#your-first-job) builds that explicit handoff.
 
-Next: [install effect-jobs](/docs#install), then
-[run your first job](/docs#your-first-job).
+Try [your first job](/docs#your-first-job) or [inspect a local job](/docs/playground)
+before choosing how to [run a worker](/docs/deployment).

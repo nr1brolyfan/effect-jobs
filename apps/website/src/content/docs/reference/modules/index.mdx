@@ -9,53 +9,53 @@ Each module lists its public exports and their TypeScript declarations. The bare
 
 ## Definitions and production
 
-- [`effect-jobs/Job`](/docs/reference/modules/job)
-- [`effect-jobs/JobFlow`](/docs/reference/modules/job-flow)
-- [`effect-jobs/JobQueue`](/docs/reference/modules/job-queue)
-- [`effect-jobs/JobProducer`](/docs/reference/modules/job-producer)
-- [`effect-jobs/JobGroup`](/docs/reference/modules/job-group)
-- [`effect-jobs/JobApi`](/docs/reference/modules/job-api)
-- [`effect-jobs/JobIdentity`](/docs/reference/modules/job-identity)
-- [`effect-jobs/JobId`](/docs/reference/modules/job-id)
-- [`effect-jobs/JobContract`](/docs/reference/modules/job-contract)
-- [`effect-jobs/JobEnqueue`](/docs/reference/modules/job-enqueue)
-- [`effect-jobs/JobTransaction`](/docs/reference/modules/job-transaction)
-- [`effect-jobs/testing`](/docs/reference/modules/testing)
+- [`effect-jobs/Job`](/docs/reference/modules/job) — [Define jobs and routes](/docs/concepts/model)
+- [`effect-jobs/JobFlow`](/docs/reference/modules/job-flow) — [Join child results](/docs/execution/flows)
+- [`effect-jobs/JobQueue`](/docs/reference/modules/job-queue) — [Define jobs and routes](/docs/concepts/model)
+- [`effect-jobs/JobProducer`](/docs/reference/modules/job-producer) — [Define jobs and routes](/docs/concepts/model)
+- [`effect-jobs/JobGroup`](/docs/reference/modules/job-group) — [Install handlers](/docs/concepts/handlers)
+- [`effect-jobs/JobApi`](/docs/reference/modules/job-api) — [Install handlers](/docs/concepts/handlers)
+- [`effect-jobs/JobIdentity`](/docs/reference/modules/job-identity) — [Keep a stable identity](/docs/persistence/deduplication)
+- [`effect-jobs/JobId`](/docs/reference/modules/job-id) — [Keep a stable identity](/docs/persistence/deduplication)
+- [`effect-jobs/JobContract`](/docs/reference/modules/job-contract) — [Choose a payload](/docs/concepts/payloads)
+- [`effect-jobs/JobEnqueue`](/docs/reference/modules/job-enqueue) — [Commit a job with business data](/docs/persistence/transactions)
+- [`effect-jobs/JobTransaction`](/docs/reference/modules/job-transaction) — [Commit a job with business data](/docs/persistence/transactions)
+- [`effect-jobs/testing`](/docs/reference/modules/testing) — [Explore checked scenarios](/docs/reference/examples)
 
 ## Payloads and policy
 
-- [`effect-jobs/JobPayload`](/docs/reference/modules/job-payload)
-- [`effect-jobs/JobPayloadCodec`](/docs/reference/modules/job-payload-codec)
-- [`effect-jobs/JobPolicy`](/docs/reference/modules/job-policy)
-- [`effect-jobs/JobRetryPolicy`](/docs/reference/modules/job-retry-policy)
-- [`effect-jobs/JobFailure`](/docs/reference/modules/job-failure)
-- [`effect-jobs/FailureCode`](/docs/reference/modules/failure-code)
+- [`effect-jobs/JobPayload`](/docs/reference/modules/job-payload) — [Choose a payload](/docs/concepts/payloads)
+- [`effect-jobs/JobPayloadCodec`](/docs/reference/modules/job-payload-codec) — [Choose a payload](/docs/concepts/payloads)
+- [`effect-jobs/JobPolicy`](/docs/reference/modules/job-policy) — [Handle provider failures](/docs/execution/retries)
+- [`effect-jobs/JobRetryPolicy`](/docs/reference/modules/job-retry-policy) — [Handle provider failures](/docs/execution/retries)
+- [`effect-jobs/JobFailure`](/docs/reference/modules/job-failure) — [Handle provider failures](/docs/execution/retries)
+- [`effect-jobs/FailureCode`](/docs/reference/modules/failure-code) — [Handle provider failures](/docs/execution/retries)
 
 ## Handlers and workers
 
-- [`effect-jobs/JobStorage`](/docs/reference/modules/job-storage)
-- [`effect-jobs/JobWorker`](/docs/reference/modules/job-worker)
-- [`effect-jobs/JobPolling`](/docs/reference/modules/job-polling)
-- [`effect-jobs/JobSchedule`](/docs/reference/modules/job-schedule)
-- [`effect-jobs/JobRepeat`](/docs/reference/modules/job-repeat)
+- [`effect-jobs/JobStorage`](/docs/reference/modules/job-storage) — [Write a storage driver](/docs/persistence/writing-a-driver)
+- [`effect-jobs/JobWorker`](/docs/reference/modules/job-worker) — [Run a worker](/docs/execution/workers)
+- [`effect-jobs/JobPolling`](/docs/reference/modules/job-polling) — [Run a worker](/docs/execution/workers)
+- [`effect-jobs/JobSchedule`](/docs/reference/modules/job-schedule) — [Choose a wake source](/docs/deployment)
+- [`effect-jobs/JobRepeat`](/docs/reference/modules/job-repeat) — [Schedule stock refreshes](/docs/execution/repeatable-jobs)
 
 ## Lifecycle and operator ports
 
-- [`effect-jobs/JobLifecycle`](/docs/reference/modules/job-lifecycle)
-- [`effect-jobs/JobStore`](/docs/reference/modules/job-store)
-- [`effect-jobs/JobOperators`](/docs/reference/modules/job-operators)
+- [`effect-jobs/JobLifecycle`](/docs/reference/modules/job-lifecycle) — [Follow an execution](/docs/concepts/lifecycle)
+- [`effect-jobs/JobStore`](/docs/reference/modules/job-store) — [Write a storage driver](/docs/persistence/writing-a-driver)
+- [`effect-jobs/JobOperators`](/docs/reference/modules/job-operators) — [Build an admin dashboard](/docs/operations/dashboard)
 
 ## PostgreSQL integration
 
-- [`effect-jobs/PostgreSqlJobs`](/docs/reference/modules/postgre-sql-jobs)
-- [`effect-jobs/PostgreSqlFlow`](/docs/reference/modules/postgre-sql-flow)
-- [`effect-jobs/PostgreSqlMixed`](/docs/reference/modules/postgre-sql-mixed)
-- [`effect-jobs/PostgreSqlTransaction`](/docs/reference/modules/postgre-sql-transaction)
-- [`effect-jobs/PostgreSqlNative`](/docs/reference/modules/postgre-sql-native)
-- [`effect-jobs/PostgreSqlSchema`](/docs/reference/modules/postgre-sql-schema)
-- [`effect-jobs/PostgreSqlDrizzleSchema`](/docs/reference/modules/postgre-sql-drizzle-schema)
+- [`effect-jobs/PostgreSqlJobs`](/docs/reference/modules/postgre-sql-jobs) — [Configure PostgreSQL](/docs/persistence/postgresql)
+- [`effect-jobs/PostgreSqlFlow`](/docs/reference/modules/postgre-sql-flow) — [Join child results](/docs/execution/flows)
+- [`effect-jobs/PostgreSqlMixed`](/docs/reference/modules/postgre-sql-mixed) — [Join child results](/docs/execution/flows)
+- [`effect-jobs/PostgreSqlTransaction`](/docs/reference/modules/postgre-sql-transaction) — [Commit a job with business data](/docs/persistence/transactions)
+- [`effect-jobs/PostgreSqlNative`](/docs/reference/modules/postgre-sql-native) — [Configure PostgreSQL](/docs/persistence/postgresql)
+- [`effect-jobs/PostgreSqlSchema`](/docs/reference/modules/postgre-sql-schema) — [Configure PostgreSQL](/docs/persistence/postgresql)
+- [`effect-jobs/PostgreSqlDrizzleSchema`](/docs/reference/modules/postgre-sql-drizzle-schema) — [Use Drizzle](/docs/persistence/drizzle)
 
 ## Durable Object SQLite integration
 
-- [`effect-jobs/DurableObjectSqlite`](/docs/reference/modules/durable-object-sqlite)
-- [`effect-jobs/DurableObjectSqliteFlow`](/docs/reference/modules/durable-object-sqlite-flow)
+- [`effect-jobs/DurableObjectSqlite`](/docs/reference/modules/durable-object-sqlite) — [Run the invoice object](/docs/deployment/cloudflare-sqlite)
+- [`effect-jobs/DurableObjectSqliteFlow`](/docs/reference/modules/durable-object-sqlite-flow) — [Join child results](/docs/execution/flows)

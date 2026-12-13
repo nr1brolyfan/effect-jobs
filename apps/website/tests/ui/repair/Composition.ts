@@ -307,9 +307,10 @@ try {
   }
 
   for (const surface of ["drawer", "full"]) {
-    for (const [triggerName, action] of [
+    for (const [triggerName, action, returnToList = false] of [
       ["Redrive as new job", "redrive"],
       ["Correct and redrive", "corrected-redrive"],
+      ["Correct and redrive", "corrected-redrive", true],
       ["Close problem", "manual-close"],
       ["Reconcile applied effect", "reconcile-applied"]
     ] as const) {
@@ -319,7 +320,7 @@ try {
 
       for (const cancel of ["button", "Escape"]) {
         await trigger.click()
-        const reason = page.getByLabel("Reason (synthetic context only)")
+        const reason = page.getByLabel("Operator note")
         await reason.click()
         await reason.fill("Cancel only this confirmation")
 
@@ -350,7 +351,7 @@ try {
 
       assert.equal(requests.length, before, "cancelling confirmation must not submit")
       await trigger.click()
-      const reason = page.getByLabel("Reason (synthetic context only)")
+      const reason = page.getByLabel("Operator note")
       await reason.click()
       await reason.fill("Repair synthetic behavior")
       const repairing = action === "redrive" || action === "corrected-redrive"
@@ -367,7 +368,8 @@ try {
       }
 
       if (action === "corrected-redrive") {
-        const editor = page.getByLabel("Validated synthetic replacement JSON")
+        await page.getByRole("button", { name: "JSON", exact: true }).click()
+        const editor = page.getByLabel("Replacement JSON")
         const payload = JSON.parse(await editor.inputValue())
         await editor.click()
         await editor.fill(JSON.stringify({ ...payload, behavior: "success" }))
@@ -427,19 +429,38 @@ try {
         })
       }
 
-      await receiptButton.click()
+      const status = page.getByRole("region", { name: "Command status", exact: true })
+      await expect(status).toContainText(sent.command.requestId)
+      await expect(status).toContainText(repairing ? job.jobId : problem.rootJobId)
 
-      const acknowledgement =
-        surface === "drawer" ? page.getByRole("dialog", { name: "Quick job details", exact: true }) : page
+      if (returnToList) {
+        await page
+          .getByRole("button", {
+            name: surface === "drawer" ? "Close job details" : "Back to jobs",
+            exact: true
+          })
+          .click()
 
-      await expect(
-        acknowledgement.getByText(
-          "Acknowledged. Refreshing retained facts; execution state remains truthful.",
-          { exact: true }
+        await expect(page.getByRole("button", { name: "Create jobs" })).toHaveAttribute(
+          "aria-expanded",
+          "false"
         )
-      ).toBeVisible()
 
-      await expect(receiptButton).toHaveCount(0)
+        await expect(status).toContainText("Outcome unknown")
+        await expect(status).toContainText(sent.command.requestId)
+        await expect(status).toContainText(job.jobId)
+        await status.getByRole("button", { name: "Check exact request receipt", exact: true }).click()
+      } else {
+        await receiptButton.click()
+      }
+
+      await expect(status).toContainText(
+        repairing
+          ? `Redrive acknowledged for ${job.jobId}. New job: review-successor. Handler success is not confirmed.`
+          : `Resolution recorded for ${problem.rootJobId}. The original execution state is unchanged.`
+      )
+
+      await expect(status.getByRole("button")).toHaveCount(0)
       const receipt = receipts.at(-1)
       assert(receipt)
       assert.equal(receipt.path, `${sent.path}/receipt`)
@@ -450,18 +471,26 @@ try {
       })
 
       assert.equal(receipt.result._tag, "Committed")
+      assert.equal(requests.length, before + 1)
       assert.equal(requests.length, receipts.length)
 
-      await expect(
-        page.getByRole("heading", {
-          name: surface === "drawer" ? "Quick job details" : "Job details",
-          exact: true
-        })
-      ).toBeVisible()
+      if (returnToList) {
+        await page.getByRole("button", { name: job.jobId, exact: true }).click()
+        await expect(page.getByRole("dialog", { name: "Quick job details" })).toBeVisible()
+        await expect(status).toHaveCount(0)
+      } else {
+        await expect(
+          page.getByRole("heading", {
+            name: surface === "drawer" ? "Quick job details" : "Job details",
+            exact: true
+          })
+        ).toBeVisible()
+      }
 
       checks.push({
         surface,
         action,
+        returnToList,
         ordinaryClicks: true,
         exactReceipt: true,
         acknowledged: true

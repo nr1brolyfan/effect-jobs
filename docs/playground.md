@@ -36,7 +36,7 @@ node apps/playground-worker/tests/integration/Build.ts
 python3 apps/playground-worker/tests/integration/BrowserRunOwned.py operators
 ```
 
-Use `react`, `native-host`, `refresh`, `website` or `applicability` instead of
+Use `react`, `native-host`, `refresh`, `creation-time`, `website` or `applicability` instead of
 `operators` to select another suite. `native-host --combined-private` enables the
 private surface as well. `live` runs PostgreSQL repair checks, live WebSocket
 qualification and the combined repair browser suite. `QUALIFICATION_BROWSER_ONLY=1`
@@ -104,12 +104,22 @@ strict HTTPS mode. Browser HTTP stays relative and WebSocket URLs use location.
 
 ## Job details and repair
 
-The local integration adds a quick drawer and `/jobs/:jobId` and
-`/demo/jobs/:jobId?generation=...` detail views. Encoded payloads, retained facts,
-related jobs and repair controls use the shared strict contracts. Handler results,
-creation times and complete attempts remain explicitly unavailable. Browser
-plaintext and local keys stay inside the payload component. Navigation, expiry
-and unmount revoke that component.
+Open a row for a quick inspection, or use `/jobs/:jobId?generation=...` and
+`/demo/jobs/:jobId?generation=...` for full details. Search by job, customer or
+order ID. **View jobs** on an order opens all its retained executions. Filter by
+state, catalog, resolution, queue, last failure and local update dates. **Top
+failures** counts the last code per matching row across all pages.
+The summary counts all executions; **Needs
+attention** shows unresolved chains. History and related jobs have separate
+server cursors. Creation time can be unknown for legacy rows. A snapshot and a
+finalized-attempt count cannot reconstruct individual calls or handler results.
+
+The correction editor presents fields and JSON for the same draft. It compares
+changed paths, checks the original contract and preserves subject, tenant, order
+and sandbox identity. A plain redrive reuses the original artifact. The synthetic
+document editor requires local unlock and seals the replacement before submission.
+Plaintext belongs to the mounted detail session. Relock, navigation, expiry and
+unmount discard it. See [UI ownership](../apps/playground/src/features/jobs/UI.md).
 
 Private pages and every private API require trusted `LOCAL_PRIVATE="true"`.
 Request Host, headers, cookies and query hints cannot enable private mode. Demo

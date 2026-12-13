@@ -1,5 +1,6 @@
 import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import { ScenarioCommand, type ScenarioId } from "@effect-jobs/playground-contracts/Scenarios"
+import { purchases } from "@effect-jobs/playground-contracts/Storefront"
 import { DateTime, Data, Duration, Effect, Match, Schema } from "effect"
 import type { ProducerIdentity } from "effect-jobs/JobIdentity"
 import * as JobPolicy from "effect-jobs/JobPolicy"
@@ -68,6 +69,13 @@ export const plan = Effect.fnUntraced(function* (
 
   const operationId = `sandbox-request-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`
 
+  // Manual batches use the same seed. Mix in the request, independently of
+  // producer namespace, so a replay gets the same orders and a new batch rotates.
+  const offset = Array.from(command.requestId).reduce(
+    (value, character) => (Math.imul(value, 31) + character.charCodeAt(0)) >>> 0,
+    seed
+  )
+
   return yield* Effect.forEach(
     Array.from({ length: command.count }, (_, index) => index),
     (index) =>
@@ -84,9 +92,7 @@ export const plan = Effect.fnUntraced(function* (
             seed,
             sequence: index + 1,
             behavior: behavior(command.scenario),
-            actor: "demo-customer",
-            tenant: (seed + index) % 2 === 0 ? "demo-tenant-a" : "demo-tenant-b",
-            order: (seed + index) % 2 === 0 ? "demo-order-a" : "demo-order-b"
+            ...purchases[(offset + index) % purchases.length]!.identity
           },
           // Sequence distinguishes repeated slots while preserving the request namespace.
           producer: {
@@ -108,7 +114,7 @@ export const exportPayload = (payload: Definitions.Payload): Definitions.ExportP
   document: {
     subject: payload.actor,
     tenant: payload.tenant,
-    note: "synthetic private export v1"
+    note: `Receipt and itemized invoice for ${payload.order}. Include tax and shipping charges.`
   }
 })
 

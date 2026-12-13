@@ -184,7 +184,7 @@ try {
         document.querySelector(".jobs-app")!,
         document.querySelector(".stats-grid")!,
         document.querySelector(".jobs-table")!,
-        document.querySelector("svg.recharts-surface")
+        document.querySelector("svg[data-distribution]")
       ]
 
       window.uxStats = document.querySelector(".stats-grid")!.textContent
@@ -421,7 +421,7 @@ try {
     sandbox.ref = { ...sandbox.ref, generation: 2 }
     await page.getByRole("button", { name: "Refresh reads", exact: true }).click()
     await expect(page.locator(".sandbox-scope")).toContainText("generation 2")
-    await expect(page.locator(".stat-value").first()).toHaveText("00")
+    await expect(page.locator(".stat-value").first()).toHaveText("0")
 
     checks.push(
       "WS 4003 clears rows/stats/details before release of exact generation-1 Dead response; its 20 rows never republish, then HTTP discovers generation 2"

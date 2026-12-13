@@ -68,7 +68,6 @@ const report: {
   currentSliceSuccess?: boolean
   inheritedFailure?: { receipt: string; stage: string }
   expiryMethod?: string
-  privateRepairObservation?: { regions: number; stored: readonly unknown[] }
   failureClass?: string
   failureSite?: Array<string | undefined> | undefined
   sqlFailure?: ReturnType<typeof import("./RepairPg.js").safeFailure> | undefined
@@ -144,6 +143,11 @@ try {
       assert.equal(detail.payload.encryption, "SyntheticDocumentV1")
       assert.equal(detail.job.state, "Completed")
 
+      assert.doesNotMatch(
+        JSON.stringify(detail.payload.encoded),
+        /demo-|synthetic|playground|duplicate invoice/i
+      )
+
       assert.deepEqual(detail.payload.encoded, JSON.parse((await storedPayload()).toString("utf8")))
 
       assert.equal(
@@ -182,6 +186,7 @@ try {
       await page.getByLabel("Demo unlock code").fill("123")
       await page.getByRole("button", { name: "Unlock locally" }).click()
       await page.getByLabel("Readable payload").waitFor()
+      await expect(page.getByLabel("Readable payload")).toContainText("Issue a duplicate invoice")
       await page.getByRole("button", { name: "Relock" }).click()
       assert.equal(await page.getByLabel("Readable payload").count(), 0)
       assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
@@ -192,8 +197,7 @@ try {
 
     assert.ok(
       requests.every(
-        (request) =>
-          !request.url.includes("Synthetic%20encrypted") && !request.url.includes(cfg.encryptionKey)
+        (request) => !request.url.includes("duplicate%20invoice") && !request.url.includes(cfg.encryptionKey)
       )
     )
 
@@ -607,12 +611,15 @@ try {
     report.checks.push("remaining browser groups: no page errors, mutations or private key transmission")
   }
 
+  await context.close()
+
   if (!remainingOnly) {
     report.stage = "trusted private browser correction and actual reconciliation"
     const privateContext = await browser.newContext()
     const privatePage = await privateContext.newPage()
     await privatePage.goto(`${origin}/jobs`)
-    await expect(privatePage.getByRole("table", { name: "Background jobs" })).toBeVisible()
+    // A fresh private session seeds its own jobs before the first list read.
+    await expect(privatePage.getByRole("table", { name: "Background jobs" })).toBeVisible({ timeout: 15000 })
     const cookies = await privateContext.cookies()
     const token = cookies.find((cookie) => cookie.name === Cookies.names(origin, true).csrf)?.value
     assert(token)
@@ -665,17 +672,19 @@ try {
     await privatePage.goto(`${origin}/jobs/${known.id}?generation=${ref.generation}`)
     await privatePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
 
-    await privatePage
-      .getByLabel("Reason (synthetic context only)")
-      .fill("Recorded browser qualification correction")
+    await privatePage.getByLabel("Operator note").fill("Recorded browser qualification correction")
 
     await privatePage.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
     await privatePage.getByLabel("I confirm possible duplicate effects").check()
-    const editor = privatePage.getByLabel("Validated synthetic replacement JSON")
+    await privatePage.getByRole("button", { name: "JSON", exact: true }).click()
+    const editor = privatePage.getByLabel("Replacement JSON")
     const payload = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(await editor.inputValue())
     await editor.fill("{}")
     await expect(privatePage.getByRole("button", { name: "Submit repair", exact: true })).toBeDisabled()
-    await editor.fill(JSON.stringify({ ...payload, behavior: "success" }))
+    await editor.fill(JSON.stringify(payload))
+    await privatePage.getByRole("button", { name: "Fields", exact: true }).click()
+    await expect(privatePage.getByRole("button", { name: "Submit repair", exact: true })).toBeDisabled()
+    await privatePage.getByLabel("Provider behavior", { exact: true }).selectOption("success")
     await expect(privatePage.getByText("Changed: /behavior", { exact: true })).toBeVisible()
     await privatePage.getByRole("button", { name: "Submit repair", exact: true }).click()
     await expect(privatePage.getByRole("dialog")).toHaveCount(0)
@@ -683,15 +692,7 @@ try {
     await runtime.drainRecorded()
     await privatePage.reload()
 
-    report.privateRepairObservation = {
-      regions: await privatePage.getByLabel("Repair and resolution").count(),
-      stored: await query(
-        `SELECT j.state,p.problem->>'state' AS problem_state FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".job_problems p ON p.root_job_id=j.id WHERE j.id=$1`,
-        [known.id]
-      )
-    }
-
-    await expect(privatePage.getByLabel("Job overview")).toContainText("Resolved")
+    await expect(privatePage.getByLabel("Job overview")).toContainText("Resolved", { timeout: 15000 })
 
     const problemFor = async (id: JobId) =>
       decodeProblem(
@@ -733,9 +734,7 @@ try {
     await privatePage.goto(`${origin}/jobs/${unknown.id}?generation=${ref.generation}`)
     await privatePage.getByRole("button", { name: "Close problem", exact: true }).click()
 
-    await privatePage
-      .getByLabel("Reason (synthetic context only)")
-      .fill("Explicit synthetic investigation closure")
+    await privatePage.getByLabel("Operator note").fill("Explicit synthetic investigation closure")
 
     await expect(privatePage.getByRole("button", { name: "Record resolution", exact: true })).toBeDisabled()
     await privatePage.getByLabel("I acknowledge unresolved external effects").check()
@@ -753,6 +752,47 @@ try {
     report.checks.push(
       "actual browser unknown manual close requires acknowledgement and preserves execution/knowledge"
     )
+
+    report.stage = "isolated correction after investigation"
+
+    const isolatedSource = decodeId(
+      await firstRow(
+        `SELECT id FROM "${cfg.schema}".jobs WHERE id=ANY($1) AND id<>$2 AND state='Isolated' AND kind IN ('playground.welcome-email','playground.image-processing','playground.webhook-delivery') ORDER BY id LIMIT 1`,
+        [isolated, unknown.id]
+      )
+    )
+
+    await privatePage.goto(`${origin}/jobs/${isolatedSource.id}?generation=${ref.generation}`)
+    await privatePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
+    await privatePage.getByLabel("Provider behavior", { exact: true }).selectOption("success")
+    await privatePage.getByLabel("Operator note").fill("Correct isolated fixture")
+    const investigation = privatePage.getByLabel("Investigation", { exact: true })
+    await expect(investigation.locator('option[value="KnownFailure"]')).toHaveCount(0)
+    await investigation.selectOption("ConfirmedNotApplied")
+    await privatePage.getByLabel("I confirm possible duplicate effects").check()
+    const submit = privatePage.getByRole("button", { name: "Submit repair", exact: true })
+    await expect(submit).toBeDisabled()
+    await privatePage.getByLabel("Investigation reason").fill("Confirmed no synthetic delivery")
+    const committed = privatePage.waitForResponse("**/api/jobs/repair")
+    await submit.click()
+    assert.equal((await committed).status(), 200)
+    await runtime.drainRecorded()
+    await runtime.drainRecorded()
+    await privatePage.reload()
+    await expect(privatePage.getByLabel("Job overview")).toContainText("Resolved", { timeout: 15000 })
+    const repaired = await problemFor(isolatedSource.id)
+    assert.equal(repaired.state, "Isolated")
+    assert.equal(repaired.problem.state, "Resolved")
+    assert.equal(repaired.problem.resolution?.kind, "SuccessorCompleted")
+    assert(repaired.problem.activeSuccessorJobId)
+
+    await privatePage
+      .getByRole("button", { name: `Open related job ${repaired.problem.activeSuccessorJobId}` })
+      .click()
+
+    await expect(privatePage.getByLabel("Job overview")).toContainText("Completed")
+    await expect(privatePage.getByLabel("Job overview")).toContainText(isolatedSource.id)
+    report.checks.push("investigated Isolated correction retains source and links the completed successor")
 
     report.stage = "actual scoped execution and problem counts/pagination"
 

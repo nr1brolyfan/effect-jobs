@@ -98,15 +98,29 @@ test("the built client sends the exact opaque server cursor on next page and ref
 
   const expectCursorRead = async (button: string) => {
     const [response] = await Promise.all([
-      page.waitForResponse((response) => new URL(response.url()).pathname === "/api/demo/jobs"),
+      // Initial reconciliation may still return page one during click actionability.
+      page.waitForResponse(
+        (response) => {
+          const url = new URL(response.url())
+
+          return url.pathname === "/api/demo/jobs" && url.searchParams.has("cursor")
+        },
+        { timeout: 4_000 }
+      ),
       page.getByRole("button", { name: button, exact: true }).click()
     ])
 
-    assert.equal(new URL(response.url()).searchParams.get("cursor"), cursor, button)
+    assert.deepEqual(new URL(response.url()).searchParams.getAll("cursor"), [cursor], button)
     assert.equal(response.status(), 200, button)
   }
 
   try {
+    // Keep this HTTP fixture connected so a failed real socket cannot trigger
+    // reconnect reads. The response deadline is shorter than the periodic poll.
+    await page.routeWebSocket("ws://cursor.fixture/api/demo/changes", (socket) => {
+      socket.send(JSON.stringify({ kind: "ready", sandbox: sandbox.ref, reason: "reconcile", sequence: 1 }))
+    })
+
     await page.route("http://cursor.fixture/**", async (route) => {
       const url = new URL(route.request().url())
 
@@ -156,6 +170,7 @@ test("the built client sends the exact opaque server cursor on next page and ref
     })
 
     await page.goto("http://cursor.fixture/demo")
+    await connected(page)
     await expect(rows(page)).toHaveCount(20)
     await expect(rows(page).last()).toContainText(items[19]!.jobId)
     await expectCursorRead("Next page")
@@ -176,15 +191,20 @@ test("unknown command outcome and absent receipt never replay the write", async 
     await page.goto(server.origin + "/jobs?commands=1")
     await connected(page)
     await page.getByRole("button", { name: "Create jobs", exact: true }).click()
-    await page.getByLabel("Fake provider behavior").selectOption("unknown-outcome")
+    await page.getByLabel("Execution scenario").selectOption("unknown-outcome")
     await page.getByLabel("Jobs (1–10)").fill("2")
     await page.getByRole("button", { name: "Run scenario", exact: true }).click()
-    const launcher = page.getByRole("region", { name: "Scenario launcher" })
-    await expect(launcher).toContainText("Outcome unknown. Do not replay")
+    const status = page.getByRole("region", { name: "Command status" })
+    await expect(status).toContainText("Outcome unknown. Do not replay")
     await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeDisabled()
     await expect(page.getByRole("button", { name: "Reset my sandbox", exact: true })).toBeDisabled()
-    await page.getByRole("button", { name: "Check exact request receipt", exact: true }).click()
-    await expect(launcher).toContainText("Absence does not authorize replay")
+    await page.getByRole("button", { name: "Create jobs", exact: true }).click()
+    await expect(page.getByRole("region", { name: "Scenario launcher" })).toBeHidden()
+    const requestId = await page.evaluate(() => window.jobsBrowserTest.snapshot().pending?.request.requestId)
+    assert(requestId)
+    await expect(status).toContainText(requestId)
+    await status.getByRole("button", { name: "Check exact request receipt", exact: true }).click()
+    await expect(status).toContainText("Absence does not authorize replay")
 
     await page.evaluate(() => {
       window.dispatchEvent(new Event("online"))
@@ -193,6 +213,8 @@ test("unknown command outcome and absent receipt never replay the write", async 
 
     await page.evaluate(() => window.jobsBrowserTest.reconcile())
     assert.equal(await page.evaluate(() => window.jobsBrowserTest.runs()), 1)
+    await expect(status).toContainText(requestId)
+    await page.getByRole("button", { name: "Create jobs", exact: true }).click()
     await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeDisabled()
   } finally {
     await page.close()

@@ -49,11 +49,10 @@ The drawer, page and navigation adapter use the shared `JobDetail` contract.
 History is rendered in the authoritative server order without inferred attempt
 rows, sorting or deduplication. Operator keys use actual request/action identity.
 The frozen Resolution item has no stable audit key; resolution rows therefore
-use positional React keys and do not claim timestamp identity. If later history
-pagination must append/deduplicate these items, serial contracts/read projection
-must expose the real audit identity first. Current bounded pages explicitly label
-additional unavailable-in-this-view history/related evidence. No load-more API or
-callback was added to the frozen component interface.
+use positional React keys and do not claim timestamp identity. `historyPage` and
+`relatedPage` request the next bounded page using the matching job, sandbox and
+generation. Replace the displayed page rather than appending or guessing audit
+identity. Return to the first page from the current detail snapshot.
 
 ## Bounded checks
 

@@ -5,16 +5,22 @@ description: Stable producer identities, semantic conflicts and the retention wi
 
 import { CodeExample } from "../../../components/docs/index"
 
-A client retries a report request after losing the response. Reuse the original
-operation ID so the queue can return the existing job instead of creating another
-one. The application must also make its report and receipt writes idempotent.
+A customer submits an order. PostgreSQL commits it, but the HTTP response never
+arrives. The customer clicks again. Should the API reject the duplicate, return
+the original receipt or create another order? The queue can deduplicate one
+consequence. Your application chooses the response for the **whole request**.
 
 ## Name the business consequence
 
-Yield `JobProducer.make(operation).pipe(JobProducer.withSlot(slot, job, routing))` once during application setup in an application domain
-module and share it between callers. For reports, an operation such as
-`report.request` declares the slot `generate`. Construct each
-identity through `producer.enqueue({ slot, operationId, payload })`.
+Define the producer once during application setup. The Orders API binds
+`send-confirmation` to `order.place`. At request time, pass the stable
+submission ID to `PlaceOrder.enqueue({ slot, operationId, payload })`.
+
+<CodeExample
+  sourcePath="orders/apps/api/src/orders/Definitions.ts"
+  region="confirmation-producer"
+  role="Producer"
+/>
 
 The unique key is **`(operation, operationId, slot)` within one configured
 storage**. It is not scoped by job name or version. Multiple slots can enqueue
@@ -27,23 +33,20 @@ Declaration names and slots are 1–128 ASCII characters matching
 values, without NUL; comparison performs no trimming, case folding or normalization.
 Validate external request values before entering the mutation.
 
-The shared order example declares the operation beside its producer use case:
-
-<CodeExample sourcePath="orders/apps/api/src/orders/PlaceOrder.ts" region="operation" role="Producer" />
-
-The [complete source](/docs/reference/examples/) binds that declaration to the
-confirmation enqueue inside the order transaction. Its receipt and unique order
-state protect whole-operation replay. The expanded tutorial uses two independent
-slots; a slot itself never establishes a dependency between jobs.
+Compare two [order submission handlers](/docs/persistence/transactions#order-submission-and-replay)
+using the same producer. `placeOrder` rejects the duplicate at the unique order
+insert, before reaching enqueue. `placeOrderIdempotent` checks the existing
+business fields before it enqueues. A matching replay finds the original job
+and keeps its receipt. A changed quantity fails even if the job payload matches.
 
 ## Replay after adding a slot
 
 Deduplication applies per slot. Suppose operation ID `order-041` originally
-enqueued only the `email` slot. Replaying the same operation after adding an
-`invoice` slot can yield both results:
+enqueued only the `send-confirmation` slot. Replaying the same enqueue sequence
+after adding a `create-invoice` slot can yield both results:
 
-- **`email`: `AlreadyPresent`.** The original job is returned while its evidence is retained.
-- **`invoice`: `Inserted`.** This slot has never been enqueued for `order-041`.
+- **`send-confirmation`: `AlreadyPresent`.** The original job is returned while its evidence is retained.
+- **`create-invoice`: `Inserted`.** This slot has never been enqueued for `order-041`.
 
 The application decides whether a replay may add a new effect. If a replay
 must preserve the original request, consult its persisted intent before

@@ -239,8 +239,9 @@ encrypt or authenticate anything.
   or references may require an application-owned, coordinated cleanup adapter.
 - **New-job redrive:** preserve the original record and lineage instead of resetting
   its budget or overwriting its payload. Active cancellation is not supported.
-- **No result RPC:** handlers complete with `void`; business results belong in domain
-  storage rather than an `execute()` / `awaitResult()` protocol.
+- **No result RPC:** ordinary handlers complete with `void`. A [flow collector](/docs/execution/flows)
+  can read typed child results, but clients still read the final business result
+  from application storage.
 - **No implicit infrastructure:** imports start no workers, migrations or cleanup.
   Applications own pools and migrations; platform-specific adapters stay outside
   portable contracts, so core imports require neither Node APIs nor PostgreSQL or Drizzle.

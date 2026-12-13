@@ -284,7 +284,7 @@ try {
   assert(isDetail(detail))
   assert.equal(detail.job.jobId, privateJob.id)
   assert(!/ciphertext|fingerprint|payload|leaseToken/.test(JSON.stringify(detail.job)))
-  assert(!/synthetic private export v1|leaseToken/.test(JSON.stringify(detail)))
+  assert(!/Receipt and itemized invoice|synthetic private export v1|leaseToken/.test(JSON.stringify(detail)))
   assert.equal(detail.payload._tag, "Available")
   assert.equal(detail.payload.encryption, "SyntheticDocumentV1")
 

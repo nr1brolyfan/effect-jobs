@@ -5,6 +5,7 @@ import type { Behavior, ProviderWorkload } from "../scenarios/Definitions.js"
 
 export class RetryRejected extends Data.TaggedError("RetryRejected")<{}> {}
 export class TerminalRejected extends Data.TaggedError("TerminalRejected")<{}> {}
+export class ReviewRequired extends Data.TaggedError("ReviewRequired")<{}> {}
 export class InvariantViolation extends Data.TaggedError("InvariantViolation")<{}> {}
 export class ResponseLost extends Data.TaggedError("ResponseLost")<{}> {}
 export class PayloadConflict extends Data.TaggedError("PayloadConflict")<{}> {}
@@ -12,6 +13,7 @@ export class LedgerFull extends Data.TaggedError("LedgerFull")<{}> {}
 export type ProviderFailure =
   | RetryRejected
   | TerminalRejected
+  | ReviewRequired
   | InvariantViolation
   | ResponseLost
   | PayloadConflict

@@ -11,7 +11,8 @@ import {
   Cursor,
   JobSummary,
   JobStats,
-  ListJobs
+  ListJobs,
+  sameFilters
 } from "@effect-jobs/playground-contracts/Jobs"
 import type { SandboxAccess, SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import { JobsRead, PlaygroundError } from "@effect-jobs/playground-contracts/Services"
@@ -20,7 +21,7 @@ import { PersistedJobPolicy } from "effect-jobs/JobPolicy"
 import * as Queries from "../../persistence/read/Queries.js"
 import * as Definitions from "../../scenarios/Definitions.js"
 import { diagnostic, reportFailure } from "../HttpDiagnostics.js"
-import { CursorCodec } from "./CursorCodec.js"
+import { CursorCodec, filterHash } from "./CursorCodec.js"
 import * as Projection from "./JobDetailsProjection.js"
 
 // Application owns pool, cancellation, finite acquisition/control/release budgets
@@ -39,6 +40,7 @@ const listRows = <S extends Schema.Top & { readonly DecodingServices: never }>(i
       status: Status,
       items: Schema.Array(item).pipe(Schema.check(Schema.isMaxLength(51))),
       filteredTotal: JobPage.fields.filteredTotal,
+      failureCounts: JobPage.fields.failureCounts,
       stats: JobStats,
       attentionStats: JobPage.fields.attentionStats
     })
@@ -139,7 +141,7 @@ export const make = (mapping: Queries.Mapping) =>
         })
       )
 
-    const position = (request: typeof ListJobs.Type, view: "jobs" | "problems") =>
+    const position = (request: ListJobs, view: "jobs" | "problems") =>
       Effect.gen(function* () {
         if (request.cursor === undefined) {
           return null
@@ -150,17 +152,28 @@ export const make = (mapping: Queries.Mapping) =>
         if (
           !sameRef(decoded.sandbox, request.sandbox) ||
           (decoded.version === 1 ? view !== "jobs" : decoded.view !== view) ||
-          !("filters" in decoded) ||
-          decoded.filters.state !== request.filters.state ||
-          decoded.filters.name !== request.filters.name ||
-          decoded.filters.resolution !== request.filters.resolution ||
-          decoded.filters.needsAttention !== request.filters.needsAttention
+          (decoded.version === 3
+            ? decoded.filterHash !== (yield* filterHash(request.filters))
+            : !("filters" in decoded) || !sameFilters(decoded.filters, request.filters))
         ) {
           return yield* invalid()
         }
 
         return decoded.after
       })
+
+    const listCursor = (request: ListJobs, view: "jobs" | "problems", after: string) =>
+      filterHash(request.filters).pipe(
+        Effect.flatMap((hash) =>
+          cursor.encode({
+            version: 3,
+            view,
+            sandbox: request.sandbox,
+            filterHash: hash,
+            after
+          })
+        )
+      )
 
     const list: (typeof JobsRead.Service)["list"] = Effect.fnUntraced(function* (access, input) {
       const request = yield* Schema.decodeUnknownEffect(ListJobs)(input, strict).pipe(
@@ -183,21 +196,14 @@ export const make = (mapping: Queries.Mapping) =>
       const items = row.items.slice(0, request.limit)
 
       const nextCursor =
-        row.items.length > request.limit
-          ? yield* cursor.encode({
-              version: 2,
-              view: "jobs",
-              sandbox: request.sandbox,
-              filters: request.filters,
-              after: items.at(-1)!.jobId
-            })
-          : null
+        row.items.length > request.limit ? yield* listCursor(request, "jobs", items.at(-1)!.jobId) : null
 
       return yield* decodeResult(JobPage, {
         sandbox: request.sandbox,
         items,
         nextCursor,
         filteredTotal: row.filteredTotal,
+        failureCounts: row.failureCounts,
         stats: row.stats,
         attentionStats: row.attentionStats
       })
@@ -221,13 +227,7 @@ export const make = (mapping: Queries.Mapping) =>
 
       const nextCursor =
         row.items.length > request.limit
-          ? yield* cursor.encode({
-              version: 2,
-              view: "problems",
-              sandbox: request.sandbox,
-              filters: request.filters,
-              after: items.at(-1)!.problem.rootJobId
-            })
+          ? yield* listCursor(request, "problems", items.at(-1)!.problem.rootJobId)
           : null
 
       return yield* decodeResult(JobProblemPage, {
@@ -235,6 +235,7 @@ export const make = (mapping: Queries.Mapping) =>
         items,
         nextCursor,
         filteredTotal: row.filteredTotal,
+        failureCounts: row.failureCounts,
         stats: row.stats,
         attentionStats: row.attentionStats
       })

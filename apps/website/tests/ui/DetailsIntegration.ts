@@ -5,7 +5,7 @@ import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { Effect } from "effect"
 import * as Fixtures from "../../../../packages/playground-contracts/dist/Fixtures.js"
-import type { JobDetail } from "../../../../packages/playground-contracts/dist/Jobs.js"
+import type { JobDetail, JobSummary } from "../../../../packages/playground-contracts/dist/Jobs.js"
 import * as Crypto from "../../../../packages/playground-contracts/dist/SyntheticCryptoFixture.js"
 // Production Client.js + real crypto, synthetic HTTP fixtures. No stored-PG claim.
 const require = createRequire(resolve("apps/playground-worker/package.json"))
@@ -29,15 +29,17 @@ const summary = {
   state: "RetryScheduled",
   availableAt: Date.now() + 60_000,
   completedAt: null
-} satisfies JobDetail["job"]
+} satisfies JobSummary
 
 const detail = {
   ...Fixtures.detail,
   job: summary,
   history: {
     ...Fixtures.detail.history,
+    nextCursor: "history-next",
     items: [{ _tag: "Snapshot", job: summary, observedAt: summary.updatedAt }]
   },
+  related: { items: [], nextCursor: "related-next" },
   payload: {
     _tag: "Available",
     formatVersion: 1,
@@ -102,6 +104,24 @@ const server = await serve((req, res) => {
     res.end(JSON.stringify({ ...Fixtures.sandbox, expiresAt: Date.now() + 120000 }))
   } else if (url.pathname === "/api/demo/jobs") {
     res.end(JSON.stringify({ ...Fixtures.page, items: [summary] }))
+  } else if (url.pathname === "/api/demo/jobs/history" || url.pathname === "/api/demo/jobs/related") {
+    const view = url.pathname.split("/").at(-1)
+    assert.equal(url.searchParams.get("jobId"), summary.jobId)
+    assert.equal(url.searchParams.get("generation"), String(detail.sandbox.generation))
+    assert.equal(url.searchParams.get("sandboxId"), detail.sandbox.sandboxId)
+    assert.equal(url.searchParams.get("cursor"), `${view}-next`)
+    assert.equal(url.searchParams.get("limit"), "50")
+
+    res.end(
+      JSON.stringify(
+        view === "history"
+          ? { ...detail.history, items: [], nextCursor: null }
+          : {
+              items: [{ jobId: "other-job", state: "Completed", kind: "Redrive", sourceAvailable: true }],
+              nextCursor: null
+            }
+      )
+    )
   } else if (url.pathname === "/api/demo/jobs/detail") {
     if (
       url.searchParams.size !== 3 ||
@@ -177,6 +197,13 @@ scope.defer(() => browser.close())
 
     await page.clock.setFixedTime(new Date(summary.availableAt))
     await expect(page.getByText("Eligible now · waiting for a worker", { exact: true })).toBeVisible()
+    await page.getByRole("button", { name: "Next retained facts" }).click()
+    await expect(page.getByText("No retained facts", { exact: true })).toBeVisible()
+    await page.getByRole("button", { name: "First retained facts" }).click()
+    await expect(page.getByText("Snapshot", { exact: true })).toBeVisible()
+    await page.getByRole("button", { name: "Next related jobs" }).click()
+    await expect(page.getByRole("button", { name: "Open related job other-job" })).toBeVisible()
+    assert(!page.url().includes("-next"))
 
     assert(
       requests
@@ -262,9 +289,14 @@ scope.defer(() => browser.close())
     (request) =>
       request.url.pathname.startsWith("/api/") &&
       (request.method !== "GET" ||
-        !["/api/demo", "/api/demo/jobs", "/api/demo/jobs/detail", "/api/demo/changes"].includes(
-          request.url.pathname
-        ))
+        ![
+          "/api/demo",
+          "/api/demo/jobs",
+          "/api/demo/jobs/detail",
+          "/api/demo/jobs/history",
+          "/api/demo/jobs/related",
+          "/api/demo/changes"
+        ].includes(request.url.pathname))
   )
 
   assert.deepEqual(

@@ -81,4 +81,6 @@ For example, when email and PDF rendering need different provider credentials, k
 
 Building the worker Layer isn't the same as starting processing: call `drain` explicitly, or keep the polling Layer built in the application's worker Scope.
 
-Continue to [Deployment](/docs/deployment) or [look up worker APIs](/docs/reference/workers).
+Follow [one drain from claim to finalization](/docs/execution/workers), then
+[map provider errors](/docs/execution/retries). See [JobGroup](/docs/reference/modules/job-group)
+and [JobApi](/docs/reference/modules/job-api) for the declarations.

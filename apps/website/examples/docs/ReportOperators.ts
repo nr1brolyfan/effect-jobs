@@ -11,6 +11,7 @@ import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
 import { verifyReportOwnership } from "./DrizzleReportRequest.js"
 import { ReportDefinitions, type ReportPayload } from "./ReportWorkflow.js"
 
+// #region transaction
 // The application implements these steps on the same PgClient. The example
 // starts with a new command. Resolve an existing command by its exact receipt.
 interface CommandAuthority<A> {
@@ -18,7 +19,6 @@ interface CommandAuthority<A> {
   readonly saveReceipt: (result: A) => Effect.Effect<void, Error>
 }
 
-// #region transaction
 const runCommand = <A, E, R>(authority: CommandAuthority<A>, operate: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const jobs = yield* PostgreSqlJobs
@@ -89,6 +89,9 @@ export const redriveReport = (authority: RedriveAuthority, request: JobRedriveRe
     })
   )
 
+// #endregion actions
+
+// #region correction
 export const correctedRedriveReport = (
   authority: RedriveAuthority,
   request: JobRedriveRequest,
@@ -114,4 +117,4 @@ export const correctedRedriveReport = (
       return yield* operators.correctedRedrive(GenerateReport, corrected)
     })
   )
-// #endregion actions
+// #endregion correction

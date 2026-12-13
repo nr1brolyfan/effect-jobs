@@ -1,22 +1,46 @@
-import { Schema } from "effect"
+import { Schema, Struct } from "effect"
 import { FailureCode } from "effect-jobs/JobFailure"
 import { JobId } from "effect-jobs/JobId"
-import { JobAddress, ProducerIdentity } from "effect-jobs/JobIdentity"
+import { JobAddress, ProducerIdentity, QueueName } from "effect-jobs/JobIdentity"
 import { Counter, JobState } from "effect-jobs/JobLifecycle"
 import { EpochMillis, JobPolicy } from "effect-jobs/JobPolicy"
 import { JsonValue, JobProblem, JobRepairReason, JobResolutionState, Reason } from "./Repairs.js"
 import { SandboxRef } from "./Sandbox.js"
 import { RequestId } from "./Scenarios.js"
+import * as Storefront from "./Storefront.js"
 
 export type Cursor = typeof Cursor.Type
 export const Cursor = Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(1024)))
+// Identifier fragments only. Search never inspects payloads or provider messages.
+export const IdentifierSearch = Schema.String.pipe(Schema.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,128}$/u)))
 export type JobFilters = typeof JobFilters.Type
 export const JobFilters = Schema.Struct({
   state: JobState.pipe(Schema.optional),
   name: JobAddress.fields.name.pipe(Schema.optional),
+  search: IdentifierSearch.pipe(Schema.optional),
+  order: Storefront.Order.pipe(Schema.optional),
+  queue: QueueName.pipe(Schema.optional),
+  failure: FailureCode.pipe(Schema.optional),
+  updatedFrom: EpochMillis.pipe(Schema.optional),
+  updatedBefore: EpochMillis.pipe(Schema.optional),
   resolution: JobResolutionState.pipe(Schema.optional),
   needsAttention: Schema.Literal(true).pipe(Schema.optional)
-})
+}).pipe(
+  Schema.check(
+    Schema.makeFilter(
+      (filters) =>
+        (filters.search === undefined || filters.order === undefined) &&
+        (filters.updatedFrom === undefined ||
+          filters.updatedBefore === undefined ||
+          filters.updatedFrom < filters.updatedBefore)
+    )
+  )
+)
+
+export const filterKeys = Struct.keys(JobFilters.fields)
+export const sameFilters = (left: JobFilters, right: JobFilters) =>
+  filterKeys.every((key) => left[key] === right[key])
+
 export type ListJobs = typeof ListJobs.Type
 export const ListJobs = Schema.Struct({
   sandbox: SandboxRef,
@@ -78,6 +102,11 @@ export const JobAttentionStats = Schema.Struct({
   Resolved: Counter,
   needsAttention: Counter
 }).pipe(Schema.check(Schema.makeFilter((s) => s.needsAttention === s.Open + s.InProgress)))
+// One last code per matching execution (or representative in the problems view).
+export type FailureCounts = typeof FailureCounts.Type
+export const FailureCounts = Schema.Array(
+  Schema.Struct({ code: FailureCode, count: Counter.pipe(Schema.check(Schema.isGreaterThan(0))) })
+).pipe(Schema.check(Schema.isMaxLength(50)))
 export type JobPage = typeof JobPage.Type
 export const JobPage = Schema.Struct({
   sandbox: SandboxRef,
@@ -85,6 +114,7 @@ export const JobPage = Schema.Struct({
   nextCursor: Cursor.pipe(Schema.NullOr),
   // Matching rows before the cursor predicate, from the same scoped SQL snapshot.
   filteredTotal: Counter,
+  failureCounts: FailureCounts.pipe(Schema.optional),
   stats: JobStats,
   attentionStats: JobAttentionStats
 })
@@ -92,9 +122,9 @@ export type JobDetailRequest = typeof JobDetailRequest.Type
 export const JobDetailRequest = Schema.Struct({ sandbox: SandboxRef, jobId: JobId })
 // Relations belong to the application, never generic jobs storage.
 export const ApplicationRelations = Schema.Struct({
-  syntheticOrderId: Schema.Literals(["demo-order-a", "demo-order-b"]).pipe(Schema.optional),
-  syntheticActor: Schema.Literal("demo-customer").pipe(Schema.optional),
-  syntheticTenant: Schema.Literals(["demo-tenant-a", "demo-tenant-b"]).pipe(Schema.optional)
+  syntheticOrderId: Storefront.Order.pipe(Schema.optional),
+  syntheticActor: Storefront.Customer.pipe(Schema.optional),
+  syntheticTenant: Storefront.Store.pipe(Schema.optional)
 })
 export const Observation = Schema.Struct({
   source: Schema.Literals(["mock", "local", "workerd", "hosted"]),
@@ -177,6 +207,7 @@ export const JobProblemPage = Schema.Struct({
   items: Schema.Array(JobProblemRow).pipe(Schema.check(Schema.isMaxLength(50))),
   nextCursor: Cursor.pipe(Schema.NullOr),
   filteredTotal: Counter,
+  failureCounts: FailureCounts.pipe(Schema.optional),
   stats: JobStats,
   attentionStats: JobAttentionStats
 })

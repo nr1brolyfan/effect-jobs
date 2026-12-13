@@ -213,59 +213,28 @@ scope.defer(() => browser.close())
   const originalUrl = page.url()
   const scopeLabel = await page.locator(".sandbox-scope").textContent()
 
-  const controls = [
-    page.getByRole("button", { name: "Playground workspace", exact: true }),
-    page.locator(".sidebar-profile"),
-    page
-      .getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("button", { name: "Workspace", exact: true }),
-    page
-      .getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("button", { name: "Background Jobs", exact: true })
-  ]
+  const control = page.locator(".sandbox-scope summary")
+  await control.focus()
+  await page.keyboard.press("Enter")
+  await expect(page.locator(".scope-info")).toBeVisible()
+  await expect(control).toHaveCSS("outline-style", "solid")
+  await page.keyboard.press("Space")
+  await expect(page.locator(".scope-info")).toBeHidden()
+  await control.click()
+  await expect(page.locator(".scope-info")).toBeVisible()
+  await control.click()
+  assert.equal(page.url(), originalUrl)
 
-  for (const control of controls) {
-    await expect(control).toBeEnabled()
-    assert.equal(await control.evaluate((node) => node.tagName), "BUTTON")
-    assert.equal(await control.evaluate((node) => getComputedStyle(node).cursor), "pointer")
-    const normal = await control.evaluate((node) => getComputedStyle(node).backgroundColor)
-    await control.hover()
+  await expect(page.getByRole("tab", { name: "Dead 40", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
 
-    await expect
-      .poll(() => control.evaluate((node) => getComputedStyle(node).backgroundColor))
-      .not.toBe(normal)
-
-    const hovered = await control.evaluate((node) => getComputedStyle(node).backgroundColor)
-    await page.mouse.down()
-
-    await expect
-      .poll(() => control.evaluate((node) => getComputedStyle(node).backgroundColor))
-      .not.toBe(hovered)
-
-    await page.mouse.up()
-    await control.click()
-    await control.focus()
-    await page.keyboard.press("Enter")
-    await page.keyboard.press("Space")
-    assert.equal(await control.evaluate((node) => node.matches(":focus-visible")), true)
-    assert.equal(await control.evaluate((node) => getComputedStyle(node).outlineStyle), "solid")
-    await page.keyboard.press("Tab")
-    assert.equal(await control.evaluate((node) => node === document.activeElement), false)
-    assert.equal(page.url(), originalUrl)
-
-    await expect(page.getByRole("tab", { name: "Dead 40", exact: true })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
-
-    assert.equal(await page.locator(".sandbox-scope").textContent(), scopeLabel)
-  }
+  assert.equal(await page.locator(".sandbox-scope").textContent(), scopeLabel)
 
   assert.equal(await page.getByText("All data is synthetic.", { exact: true }).count(), 0)
 
-  checks.push(
-    "workspace/profile/breadcrumb native buttons: pointer, hover, focus-visible, Tab, Enter/Space/click preserve URL, filter and scope"
-  )
+  checks.push("session disclosure: focus-visible, Enter/Space/click preserve URL, filter and scope")
 
   const panel = page.getByRole("region", { name: "Job payload", exact: true })
   const code = page.getByLabel("Demo unlock code", { exact: true })

@@ -1,10 +1,19 @@
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { sameSandbox } from "@effect-jobs/playground-contracts/LiveProtocol"
 import type { JobOperatorEligibility, JobOperatorReason } from "@effect-jobs/playground-contracts/Operators"
 import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import { Match } from "effect"
 
 const denied = (reason: JobOperatorReason) => ({ enabled: false, reason })
 const allowed = { enabled: true, reason: null }
+
+// Keep the reviewed version, not the payload or the mutable current selection.
+export type Target = Pick<JobDetail, "sandbox" | "job">
+export const matches = (reviewed: Target, current: JobDetail) =>
+  sameSandbox(reviewed.sandbox, current.sandbox) &&
+  reviewed.job.jobId === current.job.jobId &&
+  reviewed.job.state === current.job.state &&
+  reviewed.job.lifecycleVersion === current.job.lifecycleVersion
 
 // Browser metadata only. DB-time/source/artifact checks remain server authority.
 export const eligibility = (detail: JobDetail, view: SandboxView, now: number): JobOperatorEligibility => {

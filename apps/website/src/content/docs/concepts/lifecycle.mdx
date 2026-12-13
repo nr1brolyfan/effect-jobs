@@ -72,6 +72,16 @@ Isolate finalization increments `finalizedAttempts` once. Handler `nextFinalizat
 `finalizedAttempts + 1`, so it can repeat after uncertainty; use `context.jobId`, not
 the attempt number, as a stable per-job external idempotency key.
 
+Take `J07`, a confirmation whose first provider response was lost. The
+[recovery simulation](/docs/execution/recovery) ends with **two claims, one
+stall and one finalized attempt**. The second handler finds the first provider
+receipt, so there is one delivery. You cannot reconstruct the number of
+provider calls from `finalizedAttempts`.
+
+By contrast, if `J07` ends `Dead` and an operator [redrives it](/docs/operations/dashboard),
+the successor starts its own counters. Read both jobs and the provider evidence
+before reporting whether the customer received two messages.
+
 Storage uses database time. Due means `availableAt <= dbNow`; ownership is
 valid only while `leaseExpiresAt > dbNow`. Leases do not renew. Fencing rejects
 stale finalization; it cannot undo an external effect already performed.
@@ -82,6 +92,10 @@ Cleanup is an explicit, bounded operation. Completed and Dead rows need their
 stored retention policy and any application receipt protections to permit removal.
 Isolated and Cancelled are excluded from automatic cleanup. Deleting identity
 evidence ends its deduplication protection.
+
+These are ordinary job states. A [flow parent](/docs/execution/flows#inspect-progress-across-drains)
+can also be `WaitingChildren`: it has no lease to recover. Inspect its children
+to find the next runnable work.
 
 Continue with [retries](/docs/execution/retries) and
 [recovery](/docs/execution/recovery) for handling uncertainty, or compare the [same job under four outcomes](/docs/deep-dives/job-states).

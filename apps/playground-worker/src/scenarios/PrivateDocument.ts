@@ -1,3 +1,4 @@
+import * as Storefront from "@effect-jobs/playground-contracts/Storefront"
 import { Context, Effect, Layer, Schema } from "effect"
 import * as JobPayload from "effect-jobs/JobPayload"
 
@@ -8,8 +9,8 @@ export class DocumentKeys extends Context.Service<
 >()("playground/DocumentKeys") {}
 
 export const Document = Schema.Struct({
-  subject: Schema.Literal("demo-customer"),
-  tenant: Schema.Literals(["demo-tenant-a", "demo-tenant-b"]),
+  subject: Storefront.Customer,
+  tenant: Storefront.Store,
   note: Schema.String.pipe(Schema.check(Schema.isMaxLength(256)))
 })
 

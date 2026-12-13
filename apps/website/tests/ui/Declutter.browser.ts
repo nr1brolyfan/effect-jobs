@@ -40,7 +40,10 @@ const jobs = Array.from({ length: 77 }, (_, n) => ({
   completedAt: ["Completed", "Dead", "Cancelled"].includes(states[n % 7]!)
     ? F.page.items[0]!.completedAt
     : null,
-  catalog: { ...F.page.items[0]!.catalog, name: n % 2 ? "test.odd" : "test.even" },
+  catalog: {
+    ...F.page.items[0]!.catalog,
+    name: n % 2 ? "playground.welcome-email" : "playground.catalog-sync"
+  },
   availableAt: Date.now() - 60000
 }))
 
@@ -175,8 +178,19 @@ try {
   await expect(page.locator(".job-list tr")).toHaveCount(20)
   await expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "connected")
 
-  for (const width of [1440, 1024, 390]) {
-    await page.setViewportSize({ width, height: 1000 })
+  for (const width of [1440, 1280, 1024, 320, 390]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 })
+    await page.evaluate(() => window.scrollTo(0, 0))
+
+    if (!baseline) {
+      const visible = await page
+        .locator(".job-list tr")
+        .evaluateAll((rows) => rows.filter((row) => row.getBoundingClientRect().bottom <= innerHeight).length)
+
+      assert(visible >= (width === 1280 ? 4 : 1), `Only ${visible} full rows at ${width}px`)
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    }
+
     await page.locator(".state-tabs").scrollIntoViewIfNeeded()
     await page.screenshot({ path: `${output}/${width}.png`, fullPage: true })
     await page.locator(".state-tabs").screenshot({ path: `${output}/${width}-tabs.png` })
@@ -325,16 +339,48 @@ try {
     await select("all")
     assert(requests.every((q) => !Object.hasOwn(q, "name") && !Object.hasOwn(q, "due")))
 
+    const catalog = page.getByLabel("Job type", { exact: true })
+    await catalog.selectOption("playground.welcome-email")
+    await expect(result).toHaveText("38 results")
+    await expect.poll(() => new URL(page.url()).searchParams.get("catalog")).toBe("playground.welcome-email")
+    await page.reload()
+    await expect(catalog).toHaveValue("playground.welcome-email")
+    await expect(result).toHaveText("38 results")
+    assert.equal(requests.at(-1)?.name, "playground.welcome-email")
+    const lookup = page.getByLabel("Search by job, order or customer ID")
+    await lookup.fill("synthetic-job-075")
+    await page.getByRole("button", { name: "Open by job ID" }).click()
+
+    await expect(page.getByRole("region", { name: "Job details", exact: true })).toContainText(
+      "synthetic-job-075"
+    )
+
+    await page.getByRole("button", { name: "Back to jobs" }).click()
+    await expect(result).toHaveText("38 results")
+    await page.getByRole("button", { name: /Needs attention/ }).click()
+    await expect(result).toHaveText("11 results")
+    assert.equal(requests.at(-1)?.needsAttention, "true")
+    await expect(catalog).toHaveValue("")
+    await page.getByRole("button", { name: "Clear filters" }).click()
+    await expect(result).toHaveText("77 results")
+
     checks.push(
-      "toolbar and wrapper absent; all status tabs and mobile keyboard navigation; legacy name/due URL normalization preserves state parameter"
+      "catalog reload, direct lookup beyond the page, global attention shortcut, legacy URL normalization and keyboard tabs"
     )
 
     await page.setViewportSize({ width: 1440, height: 1000 })
+    fail = true
+    await page.getByRole("button", { name: "Next page", exact: true }).click()
+    await expect(result).toHaveText("Results unavailable")
+    await expect(page.locator(".job-id").first()).toHaveText("synthetic-job-000")
+    assert.equal(requests.at(-1)?.cursor, "20")
+    fail = false
     delay = 650
     await page.getByRole("button", { name: "Next page", exact: true }).click()
     await expect(result).toHaveText("Loading…")
     await expect(page.locator(".job-list tr")).toHaveCount(20)
     await expect(result).toHaveText("77 results")
+    assert.equal(requests.at(-1)?.cursor, "20")
     assert.equal(await page.locator(".job-id").first().textContent(), "synthetic-job-020")
     await page.getByRole("button", { name: "Previous page", exact: true }).click()
     await expect(result).toHaveText("77 results")
@@ -391,6 +437,7 @@ try {
     await page.getByRole("tab", { name: /^Dead/ }).click()
     await expect(result).toHaveText("Loading…")
     await expect(result).toHaveText("Results unavailable")
+    await expect(page.getByRole("button", { name: "Next page", exact: true })).toBeDisabled()
     fail = false
     delay = 0
     await page.getByRole("button", { name: "Refresh reads", exact: true }).click()
@@ -398,7 +445,25 @@ try {
     const table = page.locator(".jobs-panel")
     const listWidth = (await table.boundingBox())!.width
     const id = await page.locator(".job-id").first().textContent()
-    await page.getByRole("button", { name: id!, exact: true }).click()
+
+    const failDetails = (times: number) =>
+      page.route(
+        "**/api/jobs/detail?*",
+        (route) => route.fulfill({ status: 503, json: { code: "unavailable" } }),
+        { times }
+      )
+
+    const selected = page.getByRole("button", { name: id!, exact: true })
+    await failDetails(2)
+    await selected.click()
+    await expect(page.getByRole("alert")).toContainText("Could not load job details")
+    await page.keyboard.press("Escape")
+    await expect(selected).toBeFocused()
+    await expect(selected).toHaveAttribute("aria-pressed", "false")
+    await selected.click()
+    await expect(page.getByRole("alert")).toContainText("Could not load job details")
+    await expect(result).toHaveText("11 results")
+    await page.getByRole("button", { name: "Retry details" }).click()
     const drawer = page.getByRole("dialog", { name: "Quick job details" })
     await expect(drawer).toBeVisible()
     const timestamp = drawer.getByRole("button", { name: /^Available: .*Show exact/ })
@@ -436,8 +501,18 @@ try {
       "timestamp popup wins hit testing over the open drawer; drawer selection keeps the desktop list width"
     )
 
+    await failDetails(1)
     await page.getByRole("button", { name: "Open full details", exact: true }).click()
-    await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
+    await expect(page.getByRole("alert")).toContainText("Could not load job details")
+    await expect(drawer).toHaveCount(0)
+    await expect(page.getByRole("button", { name: /^Available: .*Show exact/ })).toHaveCount(0)
+    await page.getByRole("button", { name: "Retry details" }).click()
+    await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeFocused()
+
+    checks.push(
+      "failed detail reads clear stale content and allow close or retry with focus restoration on both surfaces"
+    )
+
     await page.goBack()
     await expect(result).toHaveText("11 results")
     await expect(page.getByRole("tab", { name: /^Dead/ })).toHaveAttribute("aria-selected", "true")
@@ -486,7 +561,7 @@ try {
     await expect(page.locator(".job-id").first()).toHaveText("synthetic-job-000")
     await expect.poll(() => requests.at(-1)?.cursor).toBe(undefined)
     await page.getByRole("button", { name: "Create jobs", exact: true }).click()
-    await expect(page.getByLabel("Fake provider behavior", { exact: true })).toBeFocused()
+    await expect(page.getByLabel("Execution scenario", { exact: true })).toBeFocused()
     await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeEnabled()
     let confirmation = ""
 
@@ -531,6 +606,12 @@ try {
     await expect(resolution).toHaveValue("all")
     await expect(result).toHaveText("76 results")
     assert.equal(requests.at(-1)?.path, "/api/jobs")
+
+    await page.goto(`${origin}/jobs?resolution=Open&needsAttention=true`)
+    await expect(resolution).toHaveValue("Open")
+    await expect(result).toHaveText("11 results")
+    assert.equal(requests.at(-1)?.resolution, "Open")
+    assert.equal(requests.at(-1)?.needsAttention, undefined)
 
     checks.push(
       "generated resolution and needs-attention URLs hydrate the problems API on reload; repeated or invalid values use executions"

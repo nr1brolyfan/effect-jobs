@@ -85,13 +85,10 @@ the workspace, without ancestor dependencies, manual links, source aliases or
 library development dependencies. Only local tarball integrity entries are
 rebound per artifact; registry pins and integrity bytes remain frozen.
 
-Toolkit remains exactly 2.13.0 with declaration SHA256
-`4ebd4061b84c620b21e519842bab9f1a42b3c48e17ba7742ee172492e81a518d`.
-Full strict/exactOptional/noUnchecked/verbatim/noEmit/skipLibCheck:false stays a
-raw FAIL with the accepted six diagnostics: 994 (three TS2344), 997 and 1690
-(TS2344), 2064 (TS2420). `Installed.e2e.ts` checks that precise failure contract
-separately from own-code types, the negative caller, Vite bundle and Node/Bun
-smoke. It must never describe the full strict gate as PASS.
+`Installed.e2e.ts` requires the full strict declaration check with
+`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`,
+`noEmit` and `skipLibCheck:false` to pass. It also checks application types,
+the negative caller, the Vite bundle and Node/Bun smoke tests separately.
 
 ## Documentation and integration checks
 

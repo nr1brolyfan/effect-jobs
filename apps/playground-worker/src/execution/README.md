@@ -79,7 +79,8 @@ The serial foundation owner must:
 
 - Reconcile `persistence/authority/Schema.proposal(schema)` with the read schema
   proposal instead of registering both (same `sandboxes`/`associations` names).
-  `associations.relations` contains only `syntheticActor` and `syntheticOrderId`.
+  `associations.relations` links `syntheticActor`, `syntheticOrderId` and
+  `syntheticTenant` to a fictional purchase.
 - Register six real scenario handlers via the Application composition, four
   fixed queue DOs, the scoped native PG backend and finite alarm adapters.
 - Bind `CommandPersistence` through the existing guarded website commands,
@@ -107,7 +108,8 @@ Starter enqueue, quota, admission, receipt and audit are atomic. An internal
 producer namespace separates generated consequences from manual request IDs.
 
 Private arrivals rotate through success, delayed success, retry, terminal failure,
-valid isolation and deduplication. Initial Pending availability and fixed retry
+valid isolation and deduplication. Each pass shifts the outcomes by one workload,
+so every job type can encounter each failure class. Initial Pending availability and fixed retry
 waits are 120 seconds, leaving time for cancel/retry-now. The existing synthetic
 provider and worker produce every lifecycle transition; no lifecycle SQL seed is
 used. Dead/Isolated successors retain their source behavior, so redrive can fail

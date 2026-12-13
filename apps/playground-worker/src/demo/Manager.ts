@@ -119,6 +119,7 @@ const seedBatch = (
         result.jobId,
         JSON.stringify({
           syntheticActor: job.payload.actor,
+          syntheticTenant: job.payload.tenant,
           syntheticOrderId: job.payload.order
         })
       ])
@@ -227,7 +228,7 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
             return { phase: "cleanup-blocked" as const }
           }
 
-          const id = `public-demo-${crypto.randomUUID()}`
+          const id = `sf_${crypto.randomUUID().replaceAll("-", "")}`
           const expires = now + rotationMillis + 600_000
 
           yield* sql.unsafe(

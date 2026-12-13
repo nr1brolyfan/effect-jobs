@@ -2,6 +2,7 @@ import "../../../../playground/src/styles/Jobs.css"
 import type { JobRepairCommand, JobResolutionCommand } from "@effect-jobs/playground-contracts/Repairs"
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
+import { CommandStatus } from "../../../../playground/src/features/jobs/CommandStatus.js"
 import { JobRepairPanel } from "../../../../playground/src/features/jobs/repair/JobRepairPanel.js"
 import * as Fixture from "./Fixture.js"
 
@@ -63,22 +64,38 @@ function App() {
   })
 
   return (
-    <JobRepairPanel
-      detail={detail}
-      readOnly={readOnly}
-      pending={pending}
-      onSubmit={(command) => {
-        commands.push(command)
-        setPending(command)
-      }}
-      onReceipt={() => {
-        receipts++
-      }}
-      onResolve={(command) => {
-        commands.push(command)
-        setReadOnly(true)
-      }}
-    />
+    <>
+      <CommandStatus
+        detail
+        busy={false}
+        notice=""
+        pending={
+          pending
+            ? {
+                kind: "repair",
+                command: pending,
+                request: { sandbox: pending.sandbox, requestId: pending.requestId }
+              }
+            : undefined
+        }
+        onReceipt={() => {
+          receipts++
+        }}
+      />
+      <JobRepairPanel
+        detail={detail}
+        readOnly={readOnly}
+        blocked={pending !== null}
+        onSubmit={(command) => {
+          commands.push(command)
+          setPending(command)
+        }}
+        onResolve={(command) => {
+          commands.push(command)
+          setReadOnly(true)
+        }}
+      />
+    </>
   )
 }
 

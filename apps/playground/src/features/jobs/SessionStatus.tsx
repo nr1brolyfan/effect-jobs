@@ -2,6 +2,7 @@
 import { useAtomValue } from "@effect/atom-react"
 import { DateTime } from "../../ui/DateTime.js"
 import { Button, Icon } from "../../ui/Primitives.js"
+import { layout } from "./Dashboard.stylex.js"
 import { classes } from "./DashboardClasses.js"
 import type { Runtime } from "./Runtime.js"
 
@@ -15,19 +16,32 @@ export const SessionStatus = (props: { readonly runtime: Runtime; readonly demo:
   const state = { ...status, sandbox, loading, pending }
 
   return (
-    <div {...classes("session-bar")}>
-      <p role="status" {...classes("connection-status")} data-connection={state.connection}>
+    <div {...classes("session-bar", layout.session)}>
+      <p
+        role="status"
+        {...classes("connection-status", layout.connection)}
+        data-connection={state.connection}
+      >
+        <span
+          aria-hidden="true"
+          {...classes("live-indicator", layout.indicator, state.connection === "connected" && layout.live)}
+        />
         {state.connection}
         {state.error ? ` · ${state.error}` : ""}
         {state.connection === "stale" ? " · Last successful data retained; it may be outdated." : ""}
       </p>
-      <p {...classes("sandbox-scope")}>
-        {props.demo ? "Public demo" : "Own sandbox"}: {state.sandbox.ref.sandboxId} · generation{" "}
-        {state.sandbox.ref.generation} · expires{" "}
-        <DateTime value={state.sandbox.expiresAt} label="Session expires" />
-      </p>
+      <details {...classes("sandbox-scope", layout.scope)}>
+        <summary {...classes("scope-summary", layout.summary)}>Session</summary>
+        <div {...classes("scope-info", layout.scopeText)}>
+          {props.demo ? "Public demo" : "Own sandbox"}: {state.sandbox.ref.sandboxId} · generation{" "}
+          {state.sandbox.ref.generation} · expires{" "}
+          <DateTime value={state.sandbox.expiresAt} label="Session expires" />
+        </div>
+      </details>
       <Button
         variant="ghost"
+        aria-label="Refresh reads"
+        title="Refresh reads"
         aria-disabled={state.loading || undefined}
         onClick={() => {
           if (!props.runtime.snapshot().loading) {
@@ -36,7 +50,6 @@ export const SessionStatus = (props: { readonly runtime: Runtime; readonly demo:
         }}
       >
         <Icon name="refresh" />
-        Refresh reads
       </Button>
       {historical && (
         <Button disabled={busy} onClick={() => void props.runtime.run(props.runtime.historicalReceipt)}>

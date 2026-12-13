@@ -1,4 +1,5 @@
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { Reason } from "@effect-jobs/playground-contracts/Repairs"
 import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
 import * as Definitions from "@effect-jobs/playground-contracts/ScenarioPayloads"
 import type { Document } from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
@@ -16,7 +17,7 @@ export const diff = (before: unknown, after: unknown): ReadonlyArray<Change> => 
   const changes: Change[] = []
 
   const visit = (left: unknown, right: unknown, path: string) => {
-    if (Object.is(left, right)) {
+    if (left === right) {
       return
     }
 
@@ -51,12 +52,7 @@ export const diff = (before: unknown, after: unknown): ReadonlyArray<Change> => 
   return changes
 }
 
-export const validReason = (value: string) =>
-  value.trim().length > 0 &&
-  value.length <= 512 &&
-  Array.from(value).every((scalar) => scalar.codePointAt(0)! < 0xd800 || scalar.codePointAt(0)! > 0xdfff) &&
-  !value.includes("\0") &&
-  new TextEncoder().encode(value).length <= 1024
+export const validReason = Schema.is(Reason)
 
 export const parseReplacement = (detail: JobDetail, text: string, document: Document | null = null) => {
   const synthetic =
@@ -107,7 +103,7 @@ export const parseReplacement = (detail: JobDetail, text: string, document: Docu
     if (!check(parsed, 0)) {
       return {
         valid: false as const,
-        rule: "schema-invalid: check required payload fields; document subject demo-customer, tenant demo-tenant-a/b, note up to 256 characters"
+        rule: "schema-invalid: nesting exceeds 32 levels"
       }
     }
 
@@ -167,10 +163,15 @@ export const parseReplacement = (detail: JobDetail, text: string, document: Docu
             )
           : null
     }
-  } catch {
+  } catch (error) {
     return {
       valid: false as const,
-      rule: "schema-invalid: check required payload fields; document subject demo-customer, tenant demo-tenant-a/b, note up to 256 characters"
+      rule:
+        error instanceof SyntaxError
+          ? "Enter a complete JSON object."
+          : synthetic
+            ? "schema-invalid: check the required fields and use a document note of up to 256 characters."
+            : "schema-invalid: check provider behavior, seed, sequence and all required fields. Extra keys are not allowed."
     }
   }
 }

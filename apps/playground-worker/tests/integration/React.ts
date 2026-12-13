@@ -155,7 +155,7 @@ try {
   // Hold only the delivery of the actual next page until the loading state has been observed.
   const pending = Promise.withResolvers<void>()
   const nextCursor = (url: URL) => url.pathname === "/api/demo/jobs" && url.searchParams.has("cursor")
-  await expect(activePage.locator("svg.recharts-surface").first()).toBeVisible()
+  await expect(activePage.locator("svg[data-distribution]").first()).toBeVisible()
 
   const retained = await activePage.evaluateHandle(() => {
     const stats = document.querySelector(".stats-grid")!
@@ -164,7 +164,7 @@ try {
       stats,
       document.querySelector(".jobs-app"),
       document.querySelector(".jobs-table"),
-      document.querySelector("svg.recharts-surface")
+      document.querySelector("svg[data-distribution]")
     ]
 
     const samples = [stats.textContent]
@@ -286,13 +286,11 @@ try {
   await activePage.keyboard.press("Escape")
   assert.equal(await details.isVisible(), false)
   // Live reads can reorder the selected row or evict it from this server activePage.
-  // Focus returns to that exact job if present, otherwise to the jobs region.
+  // Focus returns to that exact job if present, otherwise to the selected tab.
   const selectedRow = activePage.locator(".job-list .job-id").filter({ hasText: jobId })
 
   await expect(
-    (await selectedRow.count()) > 0
-      ? selectedRow
-      : activePage.getByRole("region", { name: "Jobs list", exact: true })
+    (await selectedRow.count()) > 0 ? selectedRow : activePage.getByRole("tab", { selected: true })
   ).toBeFocused()
 
   await selectedRow.click()
@@ -325,14 +323,14 @@ try {
   await connected()
   const chart = activePage.getByRole("region", { name: "Job distribution" })
   await chart.scrollIntoViewIfNeeded()
-  const svg = chart.locator("svg.recharts-surface")
+  const svg = chart.locator("svg[data-distribution]")
   await expect(svg).toBeVisible()
   const desktop = await svg.boundingBox()
   assert(desktop)
   assert(desktop.width > 0)
   // Aim inside the ring; a sector's bounding-box center can lie in its hole.
   await activePage.mouse.move(desktop.x + desktop.width * 0.8, desktop.y + desktop.height * 0.2)
-  await expect(chart.locator(".recharts-tooltip-wrapper")).toContainText("jobs ·")
+  await expect(chart.locator("circle[stroke] title").first()).toContainText("jobs ·")
   await activePage.setViewportSize({ width: 390, height: 844 })
 
   await until(async () => {
@@ -343,8 +341,7 @@ try {
   }, "mobile chart did not fit its resized panel")
 
   assert(await activePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  // The chart deliberately caps its ring at 220px; 390px does not necessarily
-  // shrink it. A narrower viewport must shrink the actual ResponsiveContainer.
+  // The ring must shrink even on a very narrow display.
   await activePage.setViewportSize({ width: 240, height: 844 })
 
   await until(async () => {
@@ -368,7 +365,7 @@ try {
 
   writeFileSync(`${evidence}/accessibility.json`, JSON.stringify(violations, null, 2) + "\n")
   await activePage.screenshot({ path: `${evidence}/real-mobile.png`, fullPage: true })
-  checks.push("responsive real Recharts SVG and 390px layout; mobile WCAG2/2.1 A/AA audit")
+  checks.push("responsive distribution SVG and 390px layout; mobile WCAG2/2.1 A/AA audit")
   const previousReads = counts.reads
   const previousSockets = counts.sockets
 

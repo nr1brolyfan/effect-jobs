@@ -1,10 +1,11 @@
 import { sandbox } from "@effect-jobs/playground-contracts/Fixtures"
 import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
+import { profiles as failures } from "@effect-jobs/playground-contracts/ScenarioFailures"
+import { purchases } from "@effect-jobs/playground-contracts/Storefront"
 import { Schema } from "effect"
 import * as Policy from "effect-jobs/JobPolicy"
 import * as Definitions from "./Definitions.js"
-import { codes } from "./Handlers.js"
 
 const now = 1_800_000_000_000
 
@@ -19,12 +20,24 @@ const profiles = [
     state: "RetryScheduled",
     attempts: 1,
     stalls: 0,
-    code: codes.rejected
+    code: failures["private-data-export"].retry[0]!.code
   },
   { label: "cancelled", state: "Cancelled", attempts: 0, stalls: 0, code: null },
   { label: "completed", state: "Completed", attempts: 1, stalls: 0, code: null },
-  { label: "dead", state: "Dead", attempts: 1, stalls: 0, code: codes.terminal },
-  { label: "isolated", state: "Isolated", attempts: 1, stalls: 0, code: codes.invariant },
+  {
+    label: "dead",
+    state: "Dead",
+    attempts: 1,
+    stalls: 0,
+    code: failures["synthetic-document-export"].dead[0]!.code
+  },
+  {
+    label: "isolated",
+    state: "Isolated",
+    attempts: 1,
+    stalls: 0,
+    code: failures["welcome-email"].isolated[0]!.code
+  },
   { label: "unknown", state: "Active", attempts: 0, stalls: 0, code: null },
   { label: "recovered", state: "Pending", attempts: 0, stalls: 1, code: null }
 ] as const
@@ -77,7 +90,11 @@ export const dashboard = profiles.map((profile, index) => ({
         slot: "welcome-email"
       },
       policy: Policy.defaultPolicy,
-      relations: { syntheticActor: "demo-customer", syntheticOrderId: "demo-order-a" },
+      relations: {
+        syntheticActor: purchases[index]!.identity.actor,
+        syntheticTenant: purchases[index]!.identity.tenant,
+        syntheticOrderId: purchases[index]!.identity.order
+      },
       ...(profile.label === "unknown"
         ? { observation: { source: "mock", observedAt: now, outcome: "unknown" } }
         : {})

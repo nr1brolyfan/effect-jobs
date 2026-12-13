@@ -1,8 +1,46 @@
-import { JobDetailRequest, ListJobs, Cursor } from "@effect-jobs/playground-contracts/Jobs"
-import type { SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
+import * as Jobs from "@effect-jobs/playground-contracts/Jobs"
+import { Generation, SandboxRef, type SandboxAccess } from "@effect-jobs/playground-contracts/Sandbox"
 import { JobsRead, PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { Effect, Match, Schema } from "effect"
+import { Effect, Match, Schema, Struct } from "effect"
 import { recover, response } from "../HttpDiagnostics.js"
+
+const SandboxQuery = Schema.Struct({
+  ...SandboxRef.fields,
+  generation: Schema.NumberFromString.pipe(Schema.decodeTo(Generation))
+})
+
+const DetailQuery = Schema.Struct({ ...Jobs.JobDetailRequest.fields, sandbox: SandboxQuery })
+
+const paging = {
+  limit: Schema.NumberFromString.pipe(Schema.decodeTo(Jobs.ListJobs.fields.limit)),
+  cursor: Jobs.ListJobs.fields.cursor
+}
+
+const DetailPageQuery = Schema.Struct({ ...DetailQuery.fields, ...paging })
+
+const timestamp = Schema.String.pipe(
+  Schema.check(Schema.isPattern(/^[1-9]\d{0,15}$/u)),
+  Schema.decodeTo(Schema.NumberFromString)
+)
+
+const ListQuery = Schema.Struct({
+  sandbox: SandboxQuery,
+  ...paging,
+  filters: Schema.Struct({
+    ...Jobs.JobFilters.fields,
+    updatedFrom: timestamp.pipe(Schema.optional),
+    updatedBefore: timestamp.pipe(Schema.optional),
+    needsAttention: Schema.Literal("true").transform(true).pipe(Schema.optional)
+  }).pipe(Schema.decodeTo(Jobs.JobFilters))
+})
+
+const decodeQuery = <S extends Schema.Top & { readonly DecodingServices: never }>(
+  schema: S,
+  input: unknown
+) =>
+  Schema.decodeUnknownEffect(schema)(input, { onExcessProperty: "error" }).pipe(
+    Effect.mapError(() => new PlaygroundError({ code: "invalid-request" }))
+  )
 
 // The route owner authenticates the HttpOnly capability BEFORE calling this.
 // `access` is trusted Context output, never decoded from request parameters.
@@ -23,10 +61,7 @@ export const handle = (
       Match.whenOr("list", "problems", () => [
         "sandboxId",
         "generation",
-        "state",
-        "name",
-        "resolution",
-        "needsAttention",
+        ...Jobs.filterKeys,
         "limit",
         "cursor"
       ]),
@@ -41,41 +76,20 @@ export const handle = (
       }
     }
 
-    const sandbox = {
-      sandboxId: url.searchParams.get("sandboxId"),
-      generation: Number(url.searchParams.get("generation"))
-    }
-
+    const params = Object.fromEntries(url.searchParams)
+    const sandbox = Struct.pick(params, ["sandboxId", "generation"])
     const service = yield* JobsRead
 
     if (operation === "detail") {
-      // Schema decoding remains in JobsRead at the service boundary.
-      const input = yield* Schema.decodeUnknownEffect(JobDetailRequest)(
-        { sandbox, jobId: url.searchParams.get("jobId") },
-        { onExcessProperty: "error" }
-      ).pipe(Effect.mapError(() => new PlaygroundError({ code: "invalid-request" })))
+      const input = yield* decodeQuery(DetailQuery, { sandbox, jobId: params.jobId })
 
       return response(yield* service.detail(access, input))
     }
 
-    if (operation === "history" || operation === "related") {
-      const position = url.searchParams.get("cursor")
+    const page = { sandbox, limit: params.limit ?? "25", ...Struct.pick(params, ["cursor"]) }
 
-      const input = yield* Schema.decodeUnknownEffect(
-        Schema.Struct({
-          ...JobDetailRequest.fields,
-          limit: ListJobs.fields.limit,
-          cursor: Cursor.pipe(Schema.optional)
-        })
-      )(
-        {
-          sandbox,
-          jobId: url.searchParams.get("jobId"),
-          limit: url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : 25,
-          ...(position === null ? {} : { cursor: position })
-        },
-        { onExcessProperty: "error" }
-      ).pipe(Effect.mapError(() => new PlaygroundError({ code: "invalid-request" })))
+    if (operation === "history" || operation === "related") {
+      const input = yield* decodeQuery(DetailPageQuery, { ...page, jobId: params.jobId })
 
       return response(
         operation === "history"
@@ -84,31 +98,7 @@ export const handle = (
       )
     }
 
-    const resolution = url.searchParams.get("resolution")
-    const needsAttention = url.searchParams.get("needsAttention")
-
-    if (needsAttention !== null && needsAttention !== "true") {
-      return yield* new PlaygroundError({ code: "invalid-request" })
-    }
-
-    const state = url.searchParams.get("state")
-    const name = url.searchParams.get("name")
-    const cursor = url.searchParams.get("cursor")
-
-    const input = yield* Schema.decodeUnknownEffect(ListJobs)(
-      {
-        sandbox,
-        filters: {
-          ...(state === null ? {} : { state }),
-          ...(name === null ? {} : { name }),
-          ...(resolution === null ? {} : { resolution }),
-          ...(needsAttention === null ? {} : { needsAttention: true })
-        },
-        limit: url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : 25,
-        ...(cursor === null ? {} : { cursor })
-      },
-      { onExcessProperty: "error" }
-    ).pipe(Effect.mapError(() => new PlaygroundError({ code: "invalid-request" })))
+    const input = yield* decodeQuery(ListQuery, { ...page, filters: Struct.pick(params, Jobs.filterKeys) })
 
     return response(
       operation === "problems" ? yield* service.problems(access, input) : yield* service.list(access, input)

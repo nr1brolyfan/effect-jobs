@@ -417,4 +417,213 @@ const encryption: Trace = {
   ]
 }
 
-export const traces = { retry, outcomes, migrations, encryption }
+const published: TraceFrame = {
+  label: "09:00 · regular publication",
+  detail: "The job for 09:00 committed with the next cursor. Its worker has already finished.",
+  nodes: [["Running"], ["09:15", "09:00"], ["09:00", "Completed"]]
+}
+
+const repeat: Trace = {
+  title: "Stock refresh schedule",
+  nodes: [
+    { title: "Scheduler", icon: "producer", fields: ["Process"] },
+    { title: "stock.west", icon: "database", fields: ["Next due", "Last slot published"] },
+    { title: "Latest job", icon: "worker", fields: ["Nominal time", "State"] }
+  ],
+  scenarios: [
+    {
+      title: "Late wake",
+      frames: [
+        published,
+        {
+          label: "09:30 · scheduler offline",
+          detail: "Two slots have passed. No tick has advanced the cursor or inserted a job.",
+          nodes: [["Offline"], ["09:15", "09:00"], ["09:00", "Completed"]]
+        },
+        {
+          label: "09:47 · tick commits",
+          detail: "Of 09:15, 09:30 and 09:45, only the latest due slot is published. The grid stays aligned.",
+          nodes: [["Restarted"], ["10:00", "09:45"], ["09:45", "Pending"]],
+          packet: { from: 0, to: 1, label: "Tick" }
+        },
+        {
+          label: "09:48 · worker claims the job",
+          detail:
+            "The job starts three minutes after its nominal slot. Its lease and retries belong to this job.",
+          nodes: [["Sleeping"], ["10:00", "09:45"], ["09:45", "Active"]],
+          packet: { from: 1, to: 2, label: "Claim", tone: "green" }
+        }
+      ]
+    },
+    {
+      title: "Two schedulers",
+      frames: [
+        published,
+        {
+          label: "09:15 · two hosts select the same slot",
+          detail: "Selection alone reserves nothing. Each host must check the cursor under lock.",
+          nodes: [["A and B awake"], ["09:15", "09:00"], ["09:00", "Completed"]]
+        },
+        {
+          label: "A publishes first",
+          detail: "A commits the new job and advances the cursor in one transaction.",
+          nodes: [["A · Enqueued"], ["09:30", "09:15"], ["09:15", "Pending"]],
+          packet: { from: 0, to: 1, label: "Tick", tone: "green" }
+        },
+        {
+          label: "B sees the advanced cursor",
+          detail:
+            "B skips its stale selection. One job exists for 09:15, even though neither host has drained it.",
+          nodes: [["B · Skipped"], ["09:30", "09:15"], ["09:15", "Pending"]],
+          packet: { from: 1, to: 0, label: "Skip", tone: "amber" }
+        }
+      ]
+    }
+  ]
+}
+
+const plan: TraceFrame[] = [
+  {
+    label: "Root committed",
+    detail: "The reports queue has one job. Its children do not exist yet.",
+    nodes: [["FanOut", "Pending"], ["—", "—"], ["—"]]
+  },
+  {
+    label: "Fan-out commits both children",
+    detail: "The root gives up its lease. It consumes no worker slot while the counts queue runs.",
+    nodes: [["WaitingChildren", "WaitingChildren"], ["Pending", "Pending"], ["—"]],
+    packet: { from: 0, to: 1, label: "Plan" }
+  },
+  {
+    label: "West completes first",
+    detail: "The worker adds 2 + 3. The result is retained with the child's terminal outcome.",
+    nodes: [["WaitingChildren", "WaitingChildren"], ["Completed · 5", "Pending"], ["—"]]
+  }
+]
+
+const flow: Trace = {
+  title: "Stock report flow",
+  nodes: [
+    { title: "Parent", icon: "worker", fields: ["Phase", "State"] },
+    { title: "Count jobs", icon: "worker", fields: ["West", "East"] },
+    { title: "Report table", icon: "database", fields: ["Units"] }
+  ],
+  scenarios: [
+    {
+      title: "Both succeed",
+      frames: [
+        ...plan,
+        {
+          label: "East completes · join satisfied",
+          detail:
+            "The last child makes the same parent eligible for collection. No total has been written yet.",
+          nodes: [["Collect", "Pending"], ["Completed · 5", "Completed · 7"], ["—"]],
+          packet: { from: 1, to: 0, label: "Ready" }
+        },
+        {
+          label: "Collector stores the sum",
+          detail:
+            "The claimed parent reads both results. The application inserts one total keyed by root ID.",
+          nodes: [["Collect", "Active"], ["Completed · 5", "Completed · 7"], ["12"]]
+        },
+        {
+          label: "Parent finalization commits",
+          detail: "The parent is now Completed. Its phase still tells you which handler ran last.",
+          nodes: [["Collect", "Completed"], ["Completed · 5", "Completed · 7"], ["12"]]
+        }
+      ]
+    },
+    {
+      title: "East fails",
+      frames: [
+        ...plan,
+        {
+          label: "East ends Dead · join fails",
+          detail:
+            "With allSucceeded the parent ends Dead. The collector cannot publish a misleading partial total.",
+          nodes: [["JoinFailed", "Dead"], ["Completed · 5", "Dead"], ["—"]],
+          packet: { from: 1, to: 0, label: "Failed", tone: "amber" }
+        }
+      ]
+    }
+  ]
+}
+
+const recovery: Trace = {
+  title: "Recovery after provider acceptance",
+  nodes: [
+    { title: "Job J07", icon: "database", fields: ["State", "Stalls", "Finalized"] },
+    { title: "Worker", icon: "worker", fields: ["Owner", "Observation"] },
+    { title: "Mail provider", icon: "provider", fields: ["Key", "Deliveries"] }
+  ],
+  scenarios: [
+    {
+      title: "Lost response",
+      frames: [
+        {
+          label: "t = 0 s · claim committed",
+          detail: "A owns the job for 90 seconds. Its provider supports idempotent delivery by key.",
+          nodes: [
+            ["Active", "0", "0"],
+            ["A", "Claimed"],
+            ["—", "0"]
+          ],
+          packet: { from: 0, to: 1, label: "Claim" }
+        },
+        {
+          label: "t = 2 s · accepted, reply lost",
+          detail: "The provider records delivery. A crashes before it can record an outcome.",
+          nodes: [
+            ["Active", "0", "0"],
+            ["A", "Crashed"],
+            ["J07", "1"]
+          ],
+          packet: { from: 1, to: 2, label: "Send", tone: "green" }
+        },
+        {
+          label: "t = 90 s · lease expires",
+          detail: "The old token can no longer finalize. Expiry alone does not write a new state.",
+          nodes: [
+            ["Active", "0", "0"],
+            ["None", "Expired"],
+            ["J07", "1"]
+          ]
+        },
+        {
+          label: "t = 92 s · B recovers J07",
+          detail: "A bounded recovery pass commits one stall. The stored policy allows another claim.",
+          nodes: [
+            ["Pending", "1", "0"],
+            ["None", "Recovered"],
+            ["J07", "1"]
+          ],
+          packet: { from: 1, to: 0, label: "Recover", tone: "amber" }
+        },
+        {
+          label: "t = 93 s · B checks the original key",
+          detail:
+            "After claiming J07, B finds the provider receipt for this exact request. It can report success.",
+          nodes: [
+            ["Active", "1", "0"],
+            ["B", "Receipt found"],
+            ["J07", "1"]
+          ],
+          packet: { from: 2, to: 1, label: "Receipt", tone: "green" }
+        },
+        {
+          label: "t = 94 s · completion committed",
+          detail:
+            "Two claims, one stall, one finalized attempt and one delivery. Each counter answers a different question.",
+          nodes: [
+            ["Completed", "1", "1"],
+            ["None", "Finalized"],
+            ["J07", "1"]
+          ],
+          packet: { from: 1, to: 0, label: "Complete", tone: "green" }
+        }
+      ]
+    }
+  ]
+}
+
+export const traces = { retry, outcomes, migrations, encryption, repeat, flow, recovery }

@@ -1,9 +1,10 @@
-import { JobFilters, Cursor } from "@effect-jobs/playground-contracts/Jobs"
+import { JobFilters, Cursor, filterKeys } from "@effect-jobs/playground-contracts/Jobs"
 import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import { Context, Effect, Layer, Schema } from "effect"
 
 const After = Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(128)))
+
 export type Position = typeof Position.Type
 
 const Position = Schema.Union([
@@ -22,6 +23,13 @@ const Position = Schema.Union([
     view: Schema.Literals(["jobs", "problems"]),
     sandbox: SandboxRef,
     filters: JobFilters.pipe(Schema.encodeKeys({ name: "kind" })),
+    after: After
+  }),
+  Schema.Struct({
+    version: Schema.Literal(3),
+    view: Schema.Literals(["jobs", "problems"]),
+    sandbox: SandboxRef,
+    filterHash: Schema.String.pipe(Schema.check(Schema.isPattern(/^[a-zA-Z0-9_-]{43}$/u))),
     after: After
   }),
   Schema.Struct({
@@ -48,6 +56,23 @@ const encodeBytes = (bytes: Uint8Array) =>
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replaceAll("=", "")
+
+// Sign a fixed-size binding so even maximum-length filters fit the 1024-byte
+// cursor. Absent and explicitly undefined filters are the same request.
+const orderedKeys = [...filterKeys].sort()
+export const filterHash = (filters: JobFilters) =>
+  Effect.tryPromise({
+    try: () =>
+      crypto.subtle.digest(
+        "SHA-256",
+        utf8.encode(
+          JSON.stringify(
+            orderedKeys.filter((key) => filters[key] !== undefined).map((key) => [key, filters[key]])
+          )
+        )
+      ),
+    catch: () => new PlaygroundError({ code: "unavailable" })
+  }).pipe(Effect.map((digest) => encodeBytes(new Uint8Array(digest))))
 
 const decodeBytes = Effect.fnUntraced(function* (value: string) {
   if (!/^[A-Za-z0-9_-]+$/u.test(value)) {

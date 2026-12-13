@@ -84,7 +84,7 @@ const focusableChartNodes: unknown[] = []
       includeHidden: true
     })
 
-    await expect(chart.locator("svg.recharts-surface")).toHaveCount(1)
+    await expect(chart.locator("svg[data-distribution]")).toHaveCount(1)
 
     focusableChartNodes.push(
       ...(await chart
@@ -102,7 +102,7 @@ const focusableChartNodes: unknown[] = []
   assert.equal(await page.locator(".stat-value").first().textContent(), "43")
 
   assert.equal(
-    await page.getByRole("region", { name: "Job distribution" }).locator("svg.recharts-surface").count(),
+    await page.getByRole("region", { name: "Job distribution" }).locator("svg[data-distribution]").count(),
     1
   )
 
@@ -115,8 +115,8 @@ const focusableChartNodes: unknown[] = []
     0
   )
 
-  assert.equal(await page.locator('.sidebar-item[aria-current="page"]').innerText(), "Background Jobs")
-  assert.equal(await page.locator(".sidebar-item:disabled").count(), 4)
+  await expect(page.getByRole("group", { name: "Job filters" })).toBeVisible()
+  await expect(rows().first()).toBeInViewport()
 
   await page.screenshot({
     path: resolve(output, "dashboard-desktop.png"),
@@ -125,7 +125,7 @@ const focusableChartNodes: unknown[] = []
 
   checks.push("dark workspace shell, jobs-only navigation, global statistics/chart and semantic jobs table")
   assert(await page.getByRole("button", { name: "Create jobs", exact: true }).isEnabled())
-  await page.locator(".scenario-panel summary").click()
+  await page.getByRole("button", { name: "Create jobs", exact: true }).click()
   assert.equal(await page.getByRole("button", { name: "Run scenario", exact: true }).isDisabled(), true)
   assert.equal(await page.getByRole("button", { name: "Reset my sandbox", exact: true }).isDisabled(), true)
   await page.getByRole("button", { name: "demo-job-02", exact: true }).click()
@@ -232,14 +232,17 @@ const focusableChartNodes: unknown[] = []
   await page.goto(`${url}/jobs?commands=1`)
   await text(status(), "connected")
   await page.getByRole("button", { name: "Create jobs", exact: true }).click()
-  await page.getByLabel("Fake provider behavior").selectOption("unknown-outcome")
+  await page.getByLabel("Execution scenario").selectOption("unknown-outcome")
   await page.getByLabel("Jobs (1–10)").fill("2")
   await page.getByRole("button", { name: "Run scenario", exact: true }).click()
-  await text(page.getByRole("region", { name: "Scenario launcher" }), "Outcome unknown. Do not replay")
+  const commandStatus = page.getByRole("region", { name: "Command status" })
+  await text(commandStatus, "Outcome unknown. Do not replay")
   assert.equal(await page.getByRole("button", { name: "Run scenario", exact: true }).isDisabled(), true)
   assert.equal(await page.getByRole("button", { name: "Reset my sandbox", exact: true }).isDisabled(), true)
-  await page.getByRole("button", { name: "Check exact request receipt", exact: true }).click()
-  await text(page.getByRole("region", { name: "Scenario launcher" }), "Absence does not authorize replay")
+  await page.getByRole("button", { name: "Create jobs", exact: true }).click()
+  await commandStatus.getByRole("button", { name: "Check exact request receipt", exact: true }).click()
+  await text(commandStatus, "Absence does not authorize replay")
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
   assert.equal(await page.evaluate(() => window.jobsBrowserTest.runs()), 1)
   await page.screenshot({ path: resolve(output, "unknown-outcome.png"), fullPage: true })
   checks.push("scripted command outcome unknown locks writes; exact receipt absence never replays")
@@ -295,7 +298,7 @@ const focusableChartNodes: unknown[] = []
   await text(status(), "connected")
   await expect(rows()).toHaveCount(13)
   assert(await page.getByRole("button", { name: "Create jobs", exact: true }).isEnabled())
-  await page.locator(".scenario-panel summary").click()
+  await page.getByRole("button", { name: "Create jobs", exact: true }).click()
   assert.equal(await page.getByRole("button", { name: "Run scenario", exact: true }).isDisabled(), true)
   checks.push("standalone development fixture entry loads without browser errors")
   await page.goto(`${url}/docs/jobs`)
