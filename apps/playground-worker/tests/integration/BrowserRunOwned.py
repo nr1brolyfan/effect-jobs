@@ -21,6 +21,7 @@ programs = {
     'react': (integration / 'React.ts', 'react-qualification', 'UPVE-2010', 240),
     'refresh': (integration / 'RefreshRuntime.ts', 'refresh-qualification', 'UPVE-2077', 240),
     'creation-time': (integration / 'CreationTime.ts', 'creation-time', 'UPVE-2486', 240),
+    'demo-counter': (integration / 'DemoCounter.ts', 'demo-counter', 'UPVE-2111', 360),
     'native-host': (integration / 'NativeHostQualification.ts', 'react-qualification', 'UPVE-2010', 240),
     'operators': (integration / 'Operators.mjs', 'operators-qualification', 'UPVE-2093', 900),
     'website': (root / 'apps/website/tests/ui/RealPg.ts', 'website-qualification', 'UPVE-2534', 360),
@@ -68,14 +69,14 @@ def browser_build(directory, refresh):
     return {'files': {path: digest(root / path) for path in paths}, 'nativeBuild': native}
 
 
-def creation_gate(receipt, directory, label, args, env, config):
+def recorded_gate(receipt, directory, label, args, env, config, timeout):
     log = directory / (label + '.log')
     cleanup = {}
     started = now()
     try:
         with log.open('w') as stream:
             code = OwnedProcesses.run(args, cwd=root, env=env, stdout=stream, stderr=stream,
-                                      timeout=240, receipt=cleanup)
+                                      timeout=timeout, receipt=cleanup)
     finally:
         text = log.read_text(errors='replace')
         for key in ['password', 'encryptionKey', 'fingerprintKey', 'cursorKey']:
@@ -172,6 +173,7 @@ def qualify(suite, combined_private):
     directory.mkdir(parents=True, exist_ok=True)
     owner = secrets.token_hex(16)
     private = None
+    port = None
     docker = docker_client()
     build = suite in ('website', 'refresh', 'applicability', 'creation-time')
     deadline = now() + datetime.timedelta(seconds=timeout + (360 if suite in ('operators', 'creation-time') else 120))
@@ -235,10 +237,12 @@ def qualify(suite, combined_private):
             args.append('--combined-private')
         if suite == 'creation-time':
             env['CREATION_TIME_PRIVATE_CONFIG'] = str(private)
-            creation_gate(receipt, directory, 'postgresql',
+            recorded_gate(receipt, directory, 'postgresql',
                           ['node', 'node_modules/vitest/vitest.mjs', 'run', '--config',
-                           'tests/postgresql/vitest.config.ts', 'tests/postgresql/CreationTime.test.ts'], env, cfg)
-            receipt['exit'] = creation_gate(receipt, directory, 'browser', args, env, cfg)
+                           'tests/postgresql/vitest.config.ts', 'tests/postgresql/CreationTime.test.ts'], env, cfg, timeout)
+        if suite in ('creation-time', 'demo-counter'):
+            label = 'browser' if suite == 'creation-time' else suite
+            receipt['exit'] = recorded_gate(receipt, directory, label, args, env, cfg, timeout)
             receipt['processCleanup'] = receipt['gates'][-1]['processCleanup']
         else:
             with (directory / ('run.log' if suite == 'applicability' else 'runtime.log')).open('w') as log:
@@ -259,6 +263,12 @@ def qualify(suite, combined_private):
         receipt['failureClass'] = type(error).__name__
     finally:
         cleanup(receipt, private, owner)
+        if suite == 'demo-counter' and port and receipt['cleanup']['absentVerified']:
+            with socket.socket() as probe:
+                probe.settimeout(1)
+                receipt['portClosed'] = probe.connect_ex(('127.0.0.1', port)) != 0
+                if not receipt['portClosed']:
+                    receipt['status'] = 'FAIL'
         receipt['finishedAt'] = now().isoformat()
         write(directory / ('owned-resource.json' if suite == 'applicability' else 'resource-receipt.json'), receipt)
         print(json.dumps(receipt, indent=2))
