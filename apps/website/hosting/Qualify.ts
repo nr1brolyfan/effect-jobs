@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url"
 import { type Browser, chromium, expect } from "@playwright/test"
 import type axe from "axe-core"
 import * as Schema from "effect/Schema"
-import { Miniflare } from "miniflare"
+import type { Miniflare } from "miniflare"
+import * as SharedStyles from "../tests/landing/SharedStyles.ts"
+import * as LocalAssets from "./LocalAssets.ts"
 
 declare global {
   interface Window {
@@ -96,35 +98,7 @@ for (const file of files) {
 
 await writeFile(join(evidence, "assets-sha256.json"), JSON.stringify(manifest, null, 2) + "\n")
 
-// Miniflare v5 requires a module manifest even for assets-only configurations.
-// This local trap is never uploaded and must never execute: asset misses use
-// the native 404 layer, not a JavaScript handler or a test-owned file server.
-const mf = new Miniflare({
-  workers: [
-    {
-      config: {
-        name: "docs",
-        compatibilityDate: "2026-10-13",
-        manifest: {
-          mainModule: "trap.js",
-          modules: {
-            "trap.js": {
-              type: "esm",
-              contents: 'export default {fetch(){throw Error("Unexpected user Worker execution")}}'
-            }
-          }
-        },
-        assets: {
-          directory,
-          hasUserWorker: false,
-          htmlHandling: "drop-trailing-slash",
-          notFoundHandling: "404-page"
-        }
-      }
-    }
-  ]
-})
-
+const mf = LocalAssets.start(directory)
 let browser: Browser | undefined
 const observations: Array<{ path: string; status: number; headers?: Record<string, string> }> = []
 const failures: string[] = []
@@ -344,33 +318,7 @@ try {
 
     // Reproduce the missing-styles failure in the browser: this oracle must
     // reject the previously unstyled header before restoring the same asset.
-    const sharedStyles = page.locator('link[rel="stylesheet"][href*="/Playback."]')
-    await expect(sharedStyles).toHaveCount(1)
-
-    await sharedStyles.evaluate((element) => {
-      if (!(element instanceof HTMLLinkElement)) {
-        throw new Error("Missing shared stylesheet link")
-      }
-      element.disabled = true
-    })
-
-    assert.notEqual(
-      await page.locator(".ej-header").evaluate((element) => getComputedStyle(element).display),
-      "flex",
-      "missing shared stylesheet negative control"
-    )
-
-    await sharedStyles.evaluate((element) => {
-      if (!(element instanceof HTMLLinkElement)) {
-        throw new Error("Missing shared stylesheet link")
-      }
-      element.disabled = false
-    })
-
-    assert.equal(
-      await page.locator(".ej-header").evaluate((element) => getComputedStyle(element).display),
-      "flex"
-    )
+    await SharedStyles.inspect(page, directory, join(evidence, `${width}-docs-shared-disabled.png`))
 
     await page.keyboard.press("Tab")
     await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused()
