@@ -759,10 +759,12 @@ try {
     )
 
     report.stage = "isolated correction after investigation"
+
     const isolatedSource = decodeId(await firstRow(
       `SELECT id FROM "${cfg.schema}".jobs WHERE id=ANY($1) AND id<>$2 AND state='Isolated' AND kind IN ('playground.welcome-email','playground.image-processing','playground.webhook-delivery') ORDER BY id LIMIT 1`,
       [isolated, unknown.id]
     ))
+
     await privatePage.goto(`${origin}/jobs/${isolatedSource.id}?generation=${ref.generation}`)
     await privatePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
     await privatePage.getByLabel("Provider behavior").selectOption("success")

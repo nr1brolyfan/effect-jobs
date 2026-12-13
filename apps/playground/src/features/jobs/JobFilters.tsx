@@ -38,6 +38,7 @@ export function JobFilters(props: { readonly runtime: Runtime; readonly filters:
         value={filters.needsAttention ? "attention" : (filters.resolution ?? "all")}
         onChange={(event) => {
           const value = event.target.value
+
           void runtime.run(runtime.filter({
             ...filters,
             resolution: Schema.is(JobResolutionState)(value) ? value : undefined,

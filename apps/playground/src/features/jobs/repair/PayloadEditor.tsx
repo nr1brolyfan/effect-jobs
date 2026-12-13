@@ -66,6 +66,7 @@ export function PayloadEditor(props: {
             <Field label="Provider behavior">
               <select disabled={disabled} value={draft.behavior} onChange={(event) => {
                 const behavior = event.target.value
+
                 if (Schema.is(Definitions.Behavior)(behavior)) {
                   onChange({ ...draft, behavior })
                 }
@@ -76,6 +77,7 @@ export function PayloadEditor(props: {
             {(["seed", "sequence"] as const).map((field) => {
               const invalid = !Schema.is(Definitions.Payload.fields[field])(numeric(draft[field]))
               const errorId = `${id}-${field}`
+
               return (
                 <div key={field}>
                   <Field label={field === "seed" ? "Seed" : "Sequence"}>

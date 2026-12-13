@@ -111,6 +111,7 @@ const server = await serve((req, res) => {
     assert.equal(url.searchParams.get("sandboxId"), detail.sandbox.sandboxId)
     assert.equal(url.searchParams.get("cursor"), `${view}-next`)
     assert.equal(url.searchParams.get("limit"), "50")
+
     res.end(JSON.stringify(view === "history"
       ? { ...detail.history, items: [], nextCursor: null }
       : { items: [{ jobId: "other-job", state: "Completed", kind: "Redrive", sourceAvailable: true }], nextCursor: null }))

@@ -3,6 +3,7 @@ import { colors, radii, spacing, typography } from "../../ui/Theme.stylex.js"
 
 const edge = { borderColor: colors.border, borderWidth: 1, borderStyle: "solid" } as const
 const rule = { borderBottomColor: colors.border, borderBottomWidth: 1, borderBottomStyle: "solid" } as const
+
 const focus = {
   outlineStyle: { default: "none", ":focus-visible": "solid" },
   outlineOffset: 2,

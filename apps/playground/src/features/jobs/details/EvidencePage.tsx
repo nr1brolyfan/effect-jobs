@@ -31,6 +31,7 @@ export function useEvidencePage<Page extends { readonly nextCursor: Cursor | nul
         {cursor && read && (
           <Button disabled={loading} onClick={() => {
             setStatus("loading")
+
             read(cursor, (result) => {
               if (result) {
                 setCurrent(result)

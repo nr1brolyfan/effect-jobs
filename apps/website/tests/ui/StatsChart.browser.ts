@@ -49,8 +49,10 @@ try {
     await expect(arcs.first()).toBeVisible()
 
     const fills = await arcs.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("stroke")))
+
     const coverage = await arcs.evaluateAll((nodes) => nodes.reduce((sum, node) =>
       sum + Number.parseFloat(node.getAttribute("stroke-dasharray")!), 0))
+
     assert(Math.abs(coverage - 100) < 0.0001)
 
     assert(fills.length > 0)
@@ -123,6 +125,7 @@ try {
 
     await chart.scrollIntoViewIfNeeded()
     const arcs = chart.locator("circle[stroke]")
+
     for (const arc of await arcs.all()) {
       await expect(arc.locator("title")).toContainText(/jobs · \d+%/)
       await expect(arc).toHaveCSS("transition-duration", "0s")

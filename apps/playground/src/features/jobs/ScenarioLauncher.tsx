@@ -28,6 +28,7 @@ export const ScenarioLauncher = (props: { readonly runtime: Runtime }) => {
     <>
       <Button variant="primary" aria-expanded={open} aria-controls={id} onClick={() => {
         setOpen(!open)
+
         if (!open) {
           requestAnimationFrame(() => control.current?.focus())
         }
