@@ -99,11 +99,14 @@ test("the built client sends the exact opaque server cursor on next page and ref
   const expectCursorRead = async (button: string) => {
     const [response] = await Promise.all([
       // Initial reconciliation may still return page one during click actionability.
-      page.waitForResponse((response) => {
-        const url = new URL(response.url())
+      page.waitForResponse(
+        (response) => {
+          const url = new URL(response.url())
 
-        return url.pathname === "/api/demo/jobs" && url.searchParams.has("cursor")
-      }, { timeout: 4_000 }),
+          return url.pathname === "/api/demo/jobs" && url.searchParams.has("cursor")
+        },
+        { timeout: 4_000 }
+      ),
       page.getByRole("button", { name: button, exact: true }).click()
     ])
 
