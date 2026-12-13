@@ -142,6 +142,7 @@ try {
       assert.equal(detail.payload._tag, "Available")
       assert.equal(detail.payload.encryption, "SyntheticDocumentV1")
       assert.equal(detail.job.state, "Completed")
+
       assert.doesNotMatch(
         JSON.stringify(detail.payload.encoded),
         /demo-|synthetic|playground|duplicate invoice/i

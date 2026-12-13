@@ -115,6 +115,7 @@ describe("deterministic application planning", () => {
       const outcomes = Array.from({ length: 6 }, (_, pass) =>
         Traffic.profile(pass * workloads.length + index)
       )
+
       expect(outcomes).toEqual(expect.arrayContaining(["retry-then-success", "terminal-failure", "isolated"]))
     }
   })
@@ -340,6 +341,7 @@ describe("encrypted consumer payload and installed handlers", () => {
                 behavior,
                 semanticProjection: new Uint8Array([1])
               }
+
               const outcome = yield* Effect.flip(provider.execute(request))
               const classify = Handlers.toJobFailure(job.workload, job.payload)
               const failure = classify(outcome)
@@ -351,13 +353,16 @@ describe("encrypted consumer payload and installed handlers", () => {
               expect(failure._tag).toBe(
                 { dead: "Dead", isolated: "Isolate", "retry-then-success": "Retry" }[behavior]
               )
+
               expect(reasons.get(failure.code)?.explanation).toBeTruthy()
               expect(classify(new InvariantViolation())).toMatchObject({ code: "provider_invariant" })
+
               const evidence = {
                 state: "Dead",
                 failureCode: failure.code,
                 ...(yield* provider.inspect(request))
               }
+
               expect(hasRecordedRejection(evidence)).toBe(behavior !== "isolated")
               expect(hasRecordedRejection({ ...evidence, state: "Isolated" })).toBe(false)
               expect(hasRecordedRejection({ ...evidence, accepted: true })).toBe(false)
@@ -634,6 +639,7 @@ describe("encrypted consumer payload and installed handlers", () => {
         )
 
         const bytes = prepared.encoded.payloadBytes
+
         expect(new TextDecoder().decode(bytes)).not.toContain(
           Plan.exportPayload(planned.payload).document.note
         )

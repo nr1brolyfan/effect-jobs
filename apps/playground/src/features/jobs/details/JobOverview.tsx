@@ -13,6 +13,7 @@ const resolutionIcons = { Open: "open", InProgress: "activity", Resolved: "resol
 export function JobOverview(props: { readonly detail: JobDetail }) {
   const { job, problem, lineage, policy, leaseObservation, relations } = props.detail
   const failure = job.lastFailureCode && reasons.get(job.lastFailureCode)
+
   const purchase = purchases.find(
     (entry) =>
       entry.identity.order === relations.syntheticOrderId &&

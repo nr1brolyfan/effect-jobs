@@ -116,6 +116,7 @@ export const run = (schema: string, sandbox: SandboxView) =>
         }
 
         const { identity } = purchases[0]
+
         const payload: Definitions.SyntheticExportPayload = {
           sandbox: ref,
           version: 1,
