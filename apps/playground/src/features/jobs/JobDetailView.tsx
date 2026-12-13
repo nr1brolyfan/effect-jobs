@@ -73,6 +73,8 @@ function DetailFailure(props: {
     <div {...stylex.props(styles.notice, styles.listNotice)}>
       {retrying ? (
         <p role="status">Loading job details…</p>
+      ) : props.error === "not-found" ? (
+        <p role="status">Check the job ID and workspace (not-found).</p>
       ) : (
         <p role="alert">Could not load job details ({props.error}).</p>
       )}
