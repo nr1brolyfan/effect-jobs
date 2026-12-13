@@ -328,7 +328,8 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
         selected: jobId,
         detail: previous.selected === jobId ? previous.detail : undefined,
         notice: previous.pending || previous.selected === jobId ? previous.notice : "",
-        detailError: undefined
+        // Keep the recovery surface mounted until a retry finishes.
+        detailError: previous.selected === jobId ? previous.detailError : undefined
       })
 
       yield* bounded(client.detail({ sandbox, jobId })).pipe(
@@ -351,7 +352,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
           },
           onSuccess: (detail) => {
             if (request.current()) {
-              update({ detail })
+              update({ detail, detailError: undefined })
             }
           }
         }),
@@ -583,7 +584,12 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
 
       const selected = disposed ? undefined : snapshot().selected
 
-      if (isCurrent() && snapshot().connection === "connected" && selected !== undefined) {
+      if (
+        isCurrent() &&
+        snapshot().connection === "connected" &&
+        selected !== undefined &&
+        snapshot().detailError === undefined
+      ) {
         yield* readDetail(selected, isCurrent)
       }
     })
@@ -867,7 +873,12 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
       yield* read(true, true)
     })
 
-  const operate = (action: JobOperatorAction, requestId: string, confirmDuplicateEffects = false) =>
+  const operate = (
+    action: JobOperatorAction,
+    requestId: string,
+    confirmDuplicateEffects = false,
+    reviewed?: OperatorEligibility.Target
+  ) =>
     exclusive(
       Effect.gen(function* () {
         const state = snapshot()
@@ -876,7 +887,8 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
           disposed ||
           state.pending !== undefined ||
           state.detail === undefined ||
-          state.selected !== state.detail.job.jobId
+          state.selected !== state.detail.job.jobId ||
+          (reviewed !== undefined && !OperatorEligibility.matches(reviewed, state.detail))
         ) {
           return
         }

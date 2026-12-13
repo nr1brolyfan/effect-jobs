@@ -51,9 +51,10 @@ export const CommandStatus = (
 export const ListCommandStatus = (props: { readonly runtime: Runtime }) => {
   const commands = useAtomValue(props.runtime.views.commands)
   const detail = useAtomValue(props.runtime.atoms.detail)
+  const detailError = useAtomValue(props.runtime.atoms.detailError)
 
   // The modal owns the single live region while it is open.
-  return detail ? null : (
+  return detail || detailError ? null : (
     <CommandStatus {...commands} onReceipt={() => void props.runtime.run(props.runtime.receipt)} />
   )
 }

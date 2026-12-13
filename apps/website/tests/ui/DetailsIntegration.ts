@@ -5,7 +5,7 @@ import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { Effect } from "effect"
 import * as Fixtures from "../../../../packages/playground-contracts/dist/Fixtures.js"
-import type { JobDetail } from "../../../../packages/playground-contracts/dist/Jobs.js"
+import type { JobDetail, JobSummary } from "../../../../packages/playground-contracts/dist/Jobs.js"
 import * as Crypto from "../../../../packages/playground-contracts/dist/SyntheticCryptoFixture.js"
 // Production Client.js + real crypto, synthetic HTTP fixtures. No stored-PG claim.
 const require = createRequire(resolve("apps/playground-worker/package.json"))
@@ -29,7 +29,7 @@ const summary = {
   state: "RetryScheduled",
   availableAt: Date.now() + 60_000,
   completedAt: null
-} satisfies JobDetail["job"]
+} satisfies JobSummary
 
 const detail = {
   ...Fixtures.detail,

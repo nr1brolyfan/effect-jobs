@@ -1,5 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog"
 import * as stylex from "@stylexjs/stylex"
+import type { JobId } from "effect-jobs/JobId"
+import type { ReactNode } from "react"
 import { Button, Icon } from "../../../ui/Primitives.js"
 import { useFormAtom } from "../FormAtoms.js"
 import { styles } from "./JobDetailsDrawer.stylex.js"
@@ -14,22 +16,19 @@ export function JobDetailsDrawer(props: JobDetailsProps) {
   return <SelectedDrawer key={detailIdentityKey(props.detail)} {...props} />
 }
 
-function SelectedDrawer(props: JobDetailsProps) {
-  const { detail, onClose, onOpenFull, onRelated, payloadSlot, repairSlot } = props
-
-  const [open, setOpen] = useFormAtom(true)
-
-  const leave = (action: () => void) => {
-    setOpen(false)
-    action()
-  }
-
+export function Drawer(props: {
+  readonly jobId: JobId
+  readonly open: boolean
+  readonly onClose: () => void
+  readonly onOpenFull?: () => void
+  readonly children: ReactNode
+}) {
   return (
     <Dialog.Root
-      open={open}
+      open={props.open}
       onOpenChange={(next) => {
         if (!next) {
-          leave(onClose)
+          props.onClose()
         }
       }}
     >
@@ -42,7 +41,7 @@ function SelectedDrawer(props: JobDetailsProps) {
           // a captured activeElement may be BODY or an unrelated control.
           finalFocus={() =>
             Array.from(document.querySelectorAll<HTMLElement>("button[data-job-id]")).find(
-              (button) => button.dataset.jobId === detail.job.jobId
+              (button) => button.dataset.jobId === props.jobId
             ) ?? document.querySelector<HTMLElement>("[data-jobs-focus-fallback]")
           }
         >
@@ -52,41 +51,64 @@ function SelectedDrawer(props: JobDetailsProps) {
               variant="ghost"
               {...stylex.props(styles.close)}
               aria-label="Close job details"
-              onClick={() => leave(onClose)}
+              onClick={props.onClose}
             >
               <Icon name="close" />
             </Button>
-            <Button variant="ghost" onClick={() => leave(onOpenFull)}>
-              Open full details
-              <span {...stylex.props(styles.arrow)}>
-                <Icon name="arrow" size={16} />
-              </span>
-            </Button>
+            {props.onOpenFull && (
+              <Button variant="ghost" onClick={props.onOpenFull}>
+                Open full details
+                <span {...stylex.props(styles.arrow)}>
+                  <Icon name="arrow" size={16} />
+                </span>
+              </Button>
+            )}
           </header>
-          <Dialog.Description {...stylex.props(styles.identity)}>
-            <JobIdentity detail={detail} compact />
-          </Dialog.Description>
-          {open && (
-            <div {...stylex.props(styles.content)}>
-              <JobOverview
-                detail={detail}
-                onOrder={props.onOrder && ((order) => leave(() => props.onOrder?.(order)))}
-              />
-              {repairSlot}
-              {payloadSlot}
-              <JobScheduling detail={detail} now={props.now} />
-              <JobTimeline key={`timeline:${evidenceKey(detail)}`} detail={detail} read={props.historyPage} />
-              <JobRelatedJobs
-                key={`related:${evidenceKey(detail)}`}
-                detail={detail}
-                read={props.relatedPage}
-                onRelated={(jobId) => leave(() => onRelated(jobId))}
-              />
-              <JobMetadata detail={detail} />
-            </div>
-          )}
+          {props.children}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
+  )
+}
+
+function SelectedDrawer(props: JobDetailsProps) {
+  const { detail, onClose, onOpenFull, onRelated, payloadSlot, repairSlot } = props
+  const [open, setOpen] = useFormAtom(true)
+
+  const leave = (action: () => void) => {
+    setOpen(false)
+    action()
+  }
+
+  return (
+    <Drawer
+      jobId={detail.job.jobId}
+      open={open}
+      onClose={() => leave(onClose)}
+      onOpenFull={() => leave(onOpenFull)}
+    >
+      <Dialog.Description {...stylex.props(styles.identity)}>
+        <JobIdentity detail={detail} compact />
+      </Dialog.Description>
+      {open && (
+        <div {...stylex.props(styles.content)}>
+          <JobOverview
+            detail={detail}
+            onOrder={props.onOrder && ((order) => leave(() => props.onOrder?.(order)))}
+          />
+          {repairSlot}
+          {payloadSlot}
+          <JobScheduling detail={detail} now={props.now} />
+          <JobTimeline key={`timeline:${evidenceKey(detail)}`} detail={detail} read={props.historyPage} />
+          <JobRelatedJobs
+            key={`related:${evidenceKey(detail)}`}
+            detail={detail}
+            read={props.relatedPage}
+            onRelated={(jobId) => leave(() => onRelated(jobId))}
+          />
+          <JobMetadata detail={detail} />
+        </div>
+      )}
+    </Drawer>
   )
 }

@@ -369,11 +369,18 @@ try {
     )
 
     await page.setViewportSize({ width: 1440, height: 1000 })
+    fail = true
+    await page.getByRole("button", { name: "Next page", exact: true }).click()
+    await expect(result).toHaveText("Results unavailable")
+    await expect(page.locator(".job-id").first()).toHaveText("synthetic-job-000")
+    assert.equal(requests.at(-1)?.cursor, "20")
+    fail = false
     delay = 650
     await page.getByRole("button", { name: "Next page", exact: true }).click()
     await expect(result).toHaveText("Loading…")
     await expect(page.locator(".job-list tr")).toHaveCount(20)
     await expect(result).toHaveText("77 results")
+    assert.equal(requests.at(-1)?.cursor, "20")
     assert.equal(await page.locator(".job-id").first().textContent(), "synthetic-job-020")
     await page.getByRole("button", { name: "Previous page", exact: true }).click()
     await expect(result).toHaveText("77 results")
@@ -430,6 +437,7 @@ try {
     await page.getByRole("tab", { name: /^Dead/ }).click()
     await expect(result).toHaveText("Loading…")
     await expect(result).toHaveText("Results unavailable")
+    await expect(page.getByRole("button", { name: "Next page", exact: true })).toBeDisabled()
     fail = false
     delay = 0
     await page.getByRole("button", { name: "Refresh reads", exact: true }).click()
@@ -437,7 +445,18 @@ try {
     const table = page.locator(".jobs-panel")
     const listWidth = (await table.boundingBox())!.width
     const id = await page.locator(".job-id").first().textContent()
-    await page.getByRole("button", { name: id!, exact: true }).click()
+    const failDetails = (times: number) => page.route("**/api/jobs/detail?*", (route) => route.fulfill({ status: 503, json: { code: "unavailable" } }), { times })
+    const selected = page.getByRole("button", { name: id!, exact: true })
+    await failDetails(2)
+    await selected.click()
+    await expect(page.getByRole("alert")).toContainText("Could not load job details")
+    await page.keyboard.press("Escape")
+    await expect(selected).toBeFocused()
+    await expect(selected).toHaveAttribute("aria-pressed", "false")
+    await selected.click()
+    await expect(page.getByRole("alert")).toContainText("Could not load job details")
+    await expect(result).toHaveText("11 results")
+    await page.getByRole("button", { name: "Retry details" }).click()
     const drawer = page.getByRole("dialog", { name: "Quick job details" })
     await expect(drawer).toBeVisible()
     const timestamp = drawer.getByRole("button", { name: /^Available: .*Show exact/ })
@@ -475,8 +494,14 @@ try {
       "timestamp popup wins hit testing over the open drawer; drawer selection keeps the desktop list width"
     )
 
+    await failDetails(1)
     await page.getByRole("button", { name: "Open full details", exact: true }).click()
-    await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
+    await expect(page.getByRole("alert")).toContainText("Could not load job details")
+    await expect(drawer).toHaveCount(0)
+    await expect(page.getByRole("button", { name: /^Available: .*Show exact/ })).toHaveCount(0)
+    await page.getByRole("button", { name: "Retry details" }).click()
+    await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeFocused()
+    checks.push("failed detail reads clear stale content and allow close or retry with focus restoration on both surfaces")
     await page.goBack()
     await expect(result).toHaveText("11 results")
     await expect(page.getByRole("tab", { name: /^Dead/ })).toHaveAttribute("aria-selected", "true")
@@ -570,6 +595,12 @@ try {
     await expect(resolution).toHaveValue("all")
     await expect(result).toHaveText("76 results")
     assert.equal(requests.at(-1)?.path, "/api/jobs")
+
+    await page.goto(`${origin}/jobs?resolution=Open&needsAttention=true`)
+    await expect(resolution).toHaveValue("Open")
+    await expect(result).toHaveText("11 results")
+    assert.equal(requests.at(-1)?.resolution, "Open")
+    assert.equal(requests.at(-1)?.needsAttention, undefined)
 
     checks.push(
       "generated resolution and needs-attention URLs hydrate the problems API on reload; repeated or invalid values use executions"

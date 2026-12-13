@@ -125,6 +125,7 @@ describe("detail navigation in the existing Atom registry", () => {
     })
 
     const saved = { ...context, filters }
+    let current: Navigation.JobReturnContext = saved
     const registry = AtomRegistry.make()
     const scope = Scope.makeUnsafe()
     const restore = vi.fn()
@@ -134,7 +135,7 @@ describe("detail navigation in the existing Atom registry", () => {
       Navigation.make(registry, port, {
         mode: "demo",
         sandbox: () => sandbox,
-        capture: () => saved,
+        capture: () => current,
         relock,
         restore
       }).pipe(Scope.provide(scope))
@@ -157,6 +158,11 @@ describe("detail navigation in the existing Atom registry", () => {
         ""
       )
 
+      // Changing the order's filters must not overwrite the page that
+      // originally opened the detail, even though both entries are lists.
+      current = { ...context, filters: { order: "ORD-11038", state: "Completed" }, pageNumber: 1, cursors: [undefined] }
+      nav.syncList()
+      expect(Navigation.listStateFilters(new URL(port.location.href))).toEqual(current.filters)
       port.history.back()
       expect(registry.get(nav.route)).toMatchObject({ _tag: "Detail", jobId })
       nav.close()

@@ -22,17 +22,22 @@ export const OperatorControls = (props: {
   readonly now: number
   readonly blocked: boolean
 }) => {
-  const [action, setAction] = useFormAtom<keyof typeof labels | undefined>(undefined)
+  const [confirmation, setConfirmation] = useFormAtom<
+    (Eligibility.Target & { readonly action: keyof typeof labels }) | undefined
+  >(undefined)
+  const action = confirmation?.action
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
   const available = Eligibility.eligibility(props.detail, props.sandbox, props.now)
 
   const actionApplicable =
-    action === "cancel" ? available.cancel.enabled : action === "retry-now" && available.retryNow.enabled
+    confirmation !== undefined &&
+    Eligibility.matches(confirmation, props.detail) &&
+    (action === "cancel" ? available.cancel.enabled : available.retryNow.enabled)
 
   useEffect(() => {
     if (action !== undefined && !actionApplicable) {
-      setAction(undefined)
+      setConfirmation(undefined)
 
       return
     }
@@ -52,29 +57,16 @@ export const OperatorControls = (props: {
 
   const dismiss = () => {
     dialog.current?.close()
-    setAction(undefined)
+    setConfirmation(undefined)
     trigger.current?.focus({ preventScroll: true })
   }
 
   const confirm = () => {
-    if (action === undefined || props.blocked) {
+    if (!actionApplicable || props.blocked) {
       return
     }
 
-    const state = props.runtime.snapshot()
-
-    if (
-      state.detail?.job.jobId !== props.detail.job.jobId ||
-      state.detail.job.lifecycleVersion !== props.detail.job.lifecycleVersion ||
-      state.sandbox.ref.sandboxId !== props.sandbox.ref.sandboxId ||
-      state.sandbox.ref.generation !== props.sandbox.ref.generation
-    ) {
-      dismiss()
-
-      return
-    }
-
-    void props.runtime.run(props.runtime.operate(action, crypto.randomUUID()))
+    void props.runtime.run(props.runtime.operate(confirmation.action, crypto.randomUUID(), false, confirmation))
     dismiss()
   }
 
@@ -98,7 +90,7 @@ export const OperatorControls = (props: {
               disabled={props.blocked}
               onClick={(event) => {
                 trigger.current = event.currentTarget
-                setAction(value)
+                setConfirmation({ action: value, job: props.detail.job, sandbox: props.detail.sandbox })
               }}
             />
           ) : null
@@ -131,7 +123,7 @@ export const OperatorControls = (props: {
           <Button autoFocus onClick={dismiss}>
             Keep current job
           </Button>
-          <Button disabled={props.blocked} onClick={confirm}>
+          <Button disabled={props.blocked || !actionApplicable} onClick={confirm}>
             Confirm action
           </Button>
         </div>

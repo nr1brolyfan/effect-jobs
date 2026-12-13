@@ -21,6 +21,15 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
   const stats = useAtomValue(props.runtime.atoms.stats)
   const state = { ...query, ...list, ...status }
   const filtered = Object.values(state.filters).some(Boolean)
+  const current = state.displayedQuery?.pageNumber ?? state.pagination.current
+
+  // Rows can outlive a failed query change. Navigate from the displayed page,
+  // but use only cursors known to the requested filters and page size.
+  const goTo = (page: number) => {
+    const retry = !state.resultsCurrent && !state.loading && page === state.pageNumber
+    void props.runtime.run(retry ? props.runtime.refresh : props.runtime.goTo(page))
+  }
+
   useLayoutEffect(() => props.runtime.restoreViewport(), [props.runtime, state.resultsCurrent, state.page])
 
   return (
@@ -100,18 +109,16 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
           </div>
           <div {...classes("pagination", layout.pagination)}>
             <Pagination
-              {...state.pagination}
-              current={state.displayedQuery?.pageNumber ?? state.pagination.current}
-              hasPrevious={
-                state.displayedQuery ? state.displayedQuery.pageNumber > 1 : state.pagination.hasPrevious
-              }
-              hasNext={state.page ? state.page.nextCursor !== null : state.pagination.hasNext}
+              pages={state.pagination.pages}
+              current={current}
+              hasPrevious={state.pagination.pages.includes(current - 1)}
+              hasNext={state.pagination.pages.includes(current + 1)}
               disabled={state.error === "sandbox-expired"}
               busy={state.loading}
-              onPage={(n) => void props.runtime.run(props.runtime.goTo(n))}
-              onFirst={() => void props.runtime.run(props.runtime.first)}
-              onPrevious={() => void props.runtime.run(props.runtime.previous)}
-              onNext={() => void props.runtime.run(props.runtime.next)}
+              onPage={goTo}
+              onFirst={() => goTo(1)}
+              onPrevious={() => goTo(current - 1)}
+              onNext={() => goTo(current + 1)}
             />
             <label {...stylex.props(layout.pageSize)}>
               <span {...stylex.props(layout.pageSizeLabel)}>Rows per page</span>

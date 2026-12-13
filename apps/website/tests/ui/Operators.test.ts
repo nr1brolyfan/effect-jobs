@@ -172,6 +172,30 @@ describe("Atoms operator request ownership", () => {
     controller.dispose()
   })
 
+  it("does not retarget an already confirmed cancellation during dispatch", async () => {
+    const { controller, calls, client } = setup()
+    const job = { ...source.job, state: "Pending" as const, completedAt: null }
+    const pending = { ...source, job }
+    const retry = {
+      ...source,
+      job: { ...job, state: "RetryScheduled" as const, lifecycleVersion: job.lifecycleVersion + 1 }
+    }
+
+    try {
+      await run(controller.select(job.jobId), { ...client, detail: () => Effect.succeed(pending) })
+      const cancel = controller.operate("cancel", "reviewed", false, pending)
+      await run(controller.backgroundRefresh, { ...client, detail: () => Effect.succeed(retry) })
+      expect(controller.snapshot().detail?.job).toEqual(retry.job)
+      await run(cancel, client)
+      expect(calls).toHaveLength(0)
+      expect(controller.snapshot().pending).toBeUndefined()
+      await run(controller.operate("cancel", "current", false, retry), client)
+      expect(calls).toMatchObject([{ requestId: "current", expectedLifecycleVersion: retry.job.lifecycleVersion }])
+    } finally {
+      controller.dispose()
+    }
+  })
+
   it("accepts a historical receipt after same-selection background refresh", async () => {
     const { controller, client } = setup()
     await run(controller.select(source.job.jobId), client)

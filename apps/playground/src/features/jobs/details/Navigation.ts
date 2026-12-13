@@ -89,8 +89,12 @@ export function listStateFilters(url: URL): JobFilters {
     ...(Schema.is(IdentifierSearch)(search) && !order ? { search } : {}),
     ...dates,
     ...(Schema.is(JobState)(state) ? { state } : {}),
-    ...(Schema.is(JobResolutionState)(resolution) ? { resolution } : {}),
-    ...(singleParam(url.searchParams, "needsAttention") === "true" ? { needsAttention: true } : {})
+    // Both URL forms map to one selector. Never apply a hidden second constraint.
+    ...(Schema.is(JobResolutionState)(resolution)
+      ? { resolution }
+      : singleParam(url.searchParams, "needsAttention") === "true"
+        ? { needsAttention: true }
+        : {})
   }
 }
 
@@ -253,6 +257,7 @@ export const make = (
     // Keep only the current list/detail pair. A list-to-list traversal cannot
     // borrow its cursor, even when both list entries have the same URL.
     let returnDetailPath: string | undefined
+    let exploringOrder = false
     let disposed = false
     let detailScope = bindings.sandbox()
     let scopeRevoked = false
@@ -264,6 +269,7 @@ export const make = (
       }
 
       const previous = registry.get(route)
+      exploringOrder = false
       bindings.relock()
       const url = new URL(browser.location.href)
       const parsed = currentRoute(url)
@@ -423,12 +429,16 @@ export const make = (
 
       if (current._tag === "Detail") {
         // Back returns to this detail and its previous bounded list anchor.
+        exploringOrder = true
         browser.history.pushState(null, "", url)
         registry.set(route, { _tag: "List", mode: bindings.mode })
       } else {
         browser.history.replaceState(null, "", url)
-        registry.set(returnContext, context)
-        returnDetailPath = undefined
+
+        if (!exploringOrder) {
+          registry.set(returnContext, context)
+          returnDetailPath = undefined
+        }
       }
 
       bindings.restore(context, "")
@@ -469,8 +479,13 @@ export const make = (
         return
       }
 
-      returnNotice = ""
-      registry.set(returnContext, context)
+      // This list can be after the detail in history. Its filters belong in
+      // its own URL, not in the anchor for the list before that detail.
+      if (!exploringOrder) {
+        returnNotice = ""
+        registry.set(returnContext, context)
+      }
+
       browser.history.replaceState(null, "", `${listPath(bindings.mode)}?${returnParams(context)}`)
     }
 

@@ -1,17 +1,20 @@
 /* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
 import type { JobDetail, JobDetailPageRequest } from "@effect-jobs/playground-contracts/Jobs"
-import type { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
+import type { PlaygroundError, PublicErrorCode } from "@effect-jobs/playground-contracts/Services"
 import { useAtomValue } from "@effect/atom-react"
 import * as stylex from "@stylexjs/stylex"
 import { Effect } from "effect"
+import type { JobId } from "effect-jobs/JobId"
 import { useLayoutEffect, useRef } from "react"
 import { Button } from "../../ui/Primitives.js"
 import { JobsClient, type Client } from "./Adapter.js"
 import { CommandStatus } from "./CommandStatus.js"
 import { styles } from "./Dashboard.stylex.js"
 import type { ReadPage } from "./details/EvidencePage.js"
-import { JobDetailsDrawer } from "./details/JobDetailsDrawer.js"
+import { Drawer, JobDetailsDrawer } from "./details/JobDetailsDrawer.js"
 import { JobDetailsPage } from "./details/JobDetailsPage.js"
+import { styles as pageStyles } from "./details/JobDetailsPage.stylex.js"
+import { useFormAtom } from "./FormAtoms.js"
 import { OperatorControls } from "./OperatorControls.js"
 import * as OperatorEligibility from "./OperatorEligibility.js"
 import { JobPayloadPanel } from "./payload/JobPayloadPanel.js"
@@ -51,6 +54,32 @@ const readPage =
     )
   }
 
+function DetailFailure(props: {
+  readonly runtime: Runtime
+  readonly selected: JobId
+  readonly error: PublicErrorCode
+}) {
+  const [retrying, setRetrying] = useFormAtom(false)
+
+  const retry = () => {
+    setRetrying(true)
+    void props.runtime.run(
+      props.runtime.select(props.selected).pipe(Effect.ensuring(Effect.sync(() => setRetrying(false))))
+    )
+  }
+
+  return (
+    <div {...stylex.props(styles.notice, styles.listNotice)}>
+      {retrying ? (
+        <p role="status">Loading job details…</p>
+      ) : (
+        <p role="alert">Could not load job details ({props.error}).</p>
+      )}
+      <Button aria-disabled={retrying} onClick={retrying ? undefined : retry}>Retry details</Button>
+    </div>
+  )
+}
+
 export const JobDetailView = (props: {
   readonly runtime: Runtime
   readonly demo: boolean
@@ -69,7 +98,7 @@ export const JobDetailView = (props: {
   const fullDetailFocus = useRef<{ identity: string; focused: boolean } | undefined>(undefined)
 
   useLayoutEffect(() => {
-    if (route._tag !== "Detail") {
+    if (route._tag !== "Detail" || state.detailError !== undefined) {
       fullDetailFocus.current = undefined
 
       return
@@ -88,7 +117,6 @@ export const JobDetailView = (props: {
       state.sandbox.expiresAt <= now ||
       route.generation !== state.sandbox.ref.generation ||
       state.selected !== route.jobId ||
-      state.detailError !== undefined ||
       detail?.job.jobId !== route.jobId ||
       detail.sandbox.sandboxId !== state.sandbox.ref.sandboxId ||
       detail.sandbox.generation !== route.generation
@@ -159,6 +187,28 @@ export const JobDetailView = (props: {
       }
     : undefined
 
+  const selected = state.selected
+
+  if (selected && state.detailError && state.sandbox.expiresAt > now && (route._tag === "List" || (route._tag === "Detail" && route.jobId === selected))) {
+    const failure = (
+      <>
+        <DetailFailure key={selected} runtime={props.runtime} selected={selected} error={state.detailError} />
+        <CommandStatus {...commands} onReceipt={checkReceipt} />
+      </>
+    )
+
+    return props.full ? (
+      <section aria-label="Job details" {...stylex.props(pageStyles.page)}>
+        {failure}
+        <Button onClick={close}>Back to jobs</Button>
+      </section>
+    ) : (
+      <Drawer jobId={selected} open onClose={close}>
+        {failure}
+      </Drawer>
+    )
+  }
+
   if (props.full) {
     if (route._tag === "Detail" && detailProps && state.sandbox.expiresAt > now) {
       return (
@@ -169,19 +219,17 @@ export const JobDetailView = (props: {
     }
 
     return (
-      <>
+      <section aria-label="Job details" {...stylex.props(pageStyles.page)}>
         <p role="status">
           {route._tag === "Stale"
             ? "Stale generation. Return to this mode's list."
             : route._tag === "Invalid"
               ? "Invalid job link."
-              : state.detailError
-                ? `Detail unavailable: ${state.detailError}.`
-                : "Loading job details…"}
+              : "Loading job details…"}
         </p>
         <Button onClick={close}>Back to jobs</Button>
         <CommandStatus {...commands} onReceipt={checkReceipt} />
-      </>
+      </section>
     )
   }
 
