@@ -1,101 +1,107 @@
 import assert from "node:assert/strict"
-import childProcess, { execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
+import childProcess from "node:child_process"
 import { once } from "node:events"
-import { readFileSync } from "node:fs"
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
-import { createRequire } from "node:module"
+import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { mock, test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
+import * as Schema from "effect/Schema"
+import * as Native from "../do-sqlite-atomicity/Native.ts"
+import { Row } from "../do-sqlite-jobstore/Row.ts"
 
-// Use the atomicity harness's existing npm installation and lockfile.
-const harness = new URL("../do-sqlite-atomicity/", import.meta.url)
-const require = createRequire(new URL("Atomicity.mjs", harness))
 const packed = process.env.JOBS_DO_SQLITE_FLOW_PACKED_CONSUMER
-const { build } = require("esbuild")
-const { Miniflare, convertV4MiniflareOptions } = require("miniflare")
-const { default: workerdBinary, version: workerd } = createRequire(require.resolve("miniflare"))("workerd")
-
-const compatibilityDate = "2026-10-01"
 const deadlineMs = 5000
+const bounded = Native.deadline(deadlineMs)
+const { script, inputs } = await Native.bundleWorker(import.meta.dirname, deadlineMs, packed)
 
-const version = (name) =>
-  JSON.parse(readFileSync(new URL(`node_modules/${name}/package.json`, harness), "utf8")).version
+const JobId = Schema.Struct({ jobId: Schema.String })
+const Jobs = Schema.Array(Schema.Struct({ jobId: Schema.String, state: Schema.String }))
+const Drain = Schema.Struct({ _tag: Schema.String, claimed: Schema.Int, recovered: Schema.Int })
+const Drained = Schema.Struct({ value: Drain })
 
-const pins = {
-  esbuild: version("esbuild"),
-  effect: version("effect"),
-  alchemy: version("alchemy"),
-  alchemyCloudflare: version("@alchemy.run/cloudflare"),
-  miniflare: version("miniflare"),
-  workerd
+const PackedRows = {
+  jobs: Jobs,
+  roots: Schema.Array(Schema.Struct({ parentJobId: Schema.String, phase: Schema.String })),
+  edges: Schema.Array(
+    Schema.Struct({ childJobId: Schema.String, outcome: Schema.String.pipe(Schema.NullOr) })
+  ),
+  calls: Schema.Array(Schema.Unknown)
 }
 
-assert.deepEqual(pins, {
-  esbuild: "0.28.2",
-  effect: "4.1.3",
-  alchemy: "2.0.0-beta.85",
-  alchemyCloudflare: "2.0.0-beta.85",
-  miniflare: "5.20261006.1-alpha",
-  workerd: "1.20261006.1"
+const PackedState = Schema.Struct({
+  ...PackedRows,
+  epoch: Schema.String,
+  requests: Schema.Array(Schema.Unknown)
 })
 
-assert.equal(process.env.MINIFLARE_WORKERD_PATH, undefined)
+type Snapshot = typeof Snapshot.Type
 
-const workerdVersion = execFileSync(workerdBinary, ["--version"], {
-  encoding: "utf8",
-  timeout: deadlineMs
-}).trim()
-
-assert.match(workerdVersion, /\b2026-10-06\b/)
-
-const bundle = await build({
-  absWorkingDir: packed ?? import.meta.dirname,
-  entryPoints: ["Worker.mts"],
-  bundle: true,
-  write: false,
-  metafile: true,
-  format: "esm",
-  target: "es2022",
-  external: ["cloudflare:workers"],
-  plugins: packed
-    ? []
-    : [
-        {
-          name: "fixture-effect",
-          setup(builder) {
-            builder.onResolve({ filter: /^effect(?:\/|$)/ }, (args) => ({
-              path: require.resolve(args.path)
-            }))
-          }
-        }
-      ]
+const Snapshot = Schema.Struct({
+  ...PackedRows,
+  alarms: Schema.Array(
+    Schema.Struct({
+      epoch: Schema.String,
+      firedAt: Schema.Int,
+      repairAt: Schema.Int,
+      children: Schema.Int,
+      parents: Schema.Int
+    })
+  ),
+  cuts: Schema.Array(Schema.Struct({ epoch: Schema.String, repairAt: Schema.Int, jobId: Schema.String }))
 })
 
-const effectModules = Object.keys(bundle.metafile.inputs).filter((path) =>
-  /(?:^|\/)node_modules\/effect\//.test(path)
-)
+type Observation = typeof Observation.Type
 
-assert.ok(effectModules.length > 0)
+const Observation = Schema.Struct({
+  drain: Drain,
+  counters: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      count: Schema.Int,
+      attributes: Schema.Record(Schema.String, Schema.String)
+    })
+  ),
+  barriers: Schema.Array(Schema.Struct({ calls: Schema.Int }))
+})
 
-assert.ok(
-  effectModules.every((path) =>
-    path.startsWith(packed ? "node_modules/effect/" : "../do-sqlite-atomicity/node_modules/effect/")
-  )
-)
+const Observed = Schema.Struct({ value: Observation })
 
-const script = bundle.outputFiles[0].text
+const Progress = Schema.Struct({
+  phase: Schema.String,
+  state: Schema.String,
+  settled: Schema.Int,
+  children: Schema.Array(Schema.Struct({ state: Schema.String }))
+})
+
+type Method = "GET" | "POST"
+interface Request {
+  (method: Method, path: string): Promise<unknown>
+  <S extends Schema.Constraint>(method: Method, path: string, schema: S, body?: unknown): Promise<S["Type"]>
+}
+interface Fixture {
+  request: Request
+  restart: () => Promise<void>
+  stop: () => Promise<void>
+  crash: () => Promise<void>
+  resourcePersistencePath: string
+}
+
+// Keep every field for exact comparisons, including unmodeled SQLite columns.
+const checked = <S extends Schema.Constraint>(schema: S, value: unknown, label: string): S["Type"] => {
+  assert(Schema.is(schema)(value), `Unexpected ${label}: ${JSON.stringify(value)}`)
+
+  return value
+}
 
 const registerPackedBoundaryTests = () => {
-  const transitions = (observed) =>
+  const transitions = (observed: Observation) =>
     observed.counters
       .filter((counter) => counter.id === "effect_jobs_transition_total")
       .map((counter) => [counter.attributes, counter.count])
 
-  const operation = (observed, name, phase) =>
+  const operation = (observed: Observation, name: string, phase: string) =>
     observed.counters
       .filter((counter) => counter.id === "effect_jobs_operation_total")
       .filter(
@@ -104,11 +110,11 @@ const registerPackedBoundaryTests = () => {
       )
       .map((counter) => [counter.attributes["jobs.result"], counter.count])
 
-  const waitUntilDue = async (request, jobId) => {
+  const waitUntilDue = async (request: Request, jobId: string) => {
     const deadline = performance.now() + deadlineMs
 
     do {
-      const due = await request("GET", "/flow/due")
+      const due = await request("GET", "/flow/due", Schema.Array(JobId))
 
       if (due.some((job) => job.jobId === jobId)) {
         return
@@ -120,15 +126,16 @@ const registerPackedBoundaryTests = () => {
     assert.fail(`SQLite did not observe job ${jobId} as due`)
   }
 
-  const parkedFlow = async (request) => {
+  const parkedFlow = async (request: Request) => {
     await request("POST", "/flow/migrate")
-    const root = (await request("POST", "/flow/replay")).value.jobId
+    const root = (await request("POST", "/flow/replay", Schema.Struct({ value: JobId }))).value.jobId
     await waitUntilDue(request, root)
-    const published = (await request("POST", "/flow/observe-parent")).value
+    const published = (await request("POST", "/flow/observe-parent", Observed)).value
     assert.equal(published.drain.claimed, 1)
     assert.deepEqual(transitions(published), [], "publication has no eligible state label")
-    const waiting = await request("GET", "/flow/state")
-    assert.equal(waiting.roots[0].phase, "WaitingChildren")
+    const waiting = await request("GET", "/flow/state", PackedState)
+    assert.equal(waiting.roots[0]?.phase, "WaitingChildren")
+    assert(waiting.edges[0])
     const child = waiting.edges[0].childJobId
     await waitUntilDue(request, child)
 
@@ -139,7 +146,7 @@ const registerPackedBoundaryTests = () => {
     await withJobs(async (fixture) => {
       const { request } = fixture
       const { child, waiting } = await parkedFlow(request)
-      const observed = (await request("POST", "/flow/observe-child?drop=2&drop=3")).value
+      const observed = (await request("POST", "/flow/observe-child?drop=2&drop=3", Observed)).value
 
       assert.deepEqual(observed.barriers, [
         { ordinal: 1, calls: 1, dropped: false },
@@ -155,11 +162,11 @@ const registerPackedBoundaryTests = () => {
       })
 
       assert.deepEqual(operation(observed, "claim", "reconciliation"), [["Unknown", 1]])
-      const active = await request("GET", "/flow/state")
+      const active = await request("GET", "/flow/state", PackedState)
       assert.deepEqual(active.calls, waiting.calls)
       assert.deepEqual(active.edges, waiting.edges)
-      assert.equal(active.jobs.find((job) => job.jobId === child).state, "Active")
-      assert.equal((await request("POST", "/flow/drain-children")).value.claimed, 0)
+      assert.equal(active.jobs.find((job) => job.jobId === child)?.state, "Active")
+      assert.equal((await request("POST", "/flow/drain-children", Drained)).value.claimed, 0)
       assert.deepEqual(await request("GET", "/flow/state"), active)
     })
   })
@@ -173,7 +180,7 @@ const registerPackedBoundaryTests = () => {
         const query =
           finalAck === "acknowledged" ? "?drop=2" : finalAck === "reconciled" ? "?drop=3" : "?drop=3&drop=4"
 
-        const observed = (await request("POST", `/flow/observe-child${query}`)).value
+        const observed = (await request("POST", `/flow/observe-child${query}`, Observed)).value
         assert.equal(observed.drain.claimed, 1)
 
         assert.deepEqual(
@@ -198,7 +205,7 @@ const registerPackedBoundaryTests = () => {
           finalAck === "acknowledged" ? [] : [[finalAck === "reconciled" ? "Applied" : "Unknown", 1]]
         )
 
-        const terminal = await request("GET", "/flow/state")
+        const terminal = await request("GET", "/flow/state", PackedState)
         assert.deepEqual(terminal.edges, [{ childJobId: child, outcome: "Completed", result: '"42"' }])
         assert.deepEqual(terminal.roots, [{ parentJobId: root, phase: "Collect" }])
 
@@ -207,7 +214,7 @@ const registerPackedBoundaryTests = () => {
           { stage: "child", value: 21 }
         ])
 
-        const jobs = await request("GET", "/flow/lifecycle")
+        const jobs = await request("GET", "/flow/lifecycle", Jobs)
 
         assert.deepEqual(
           jobs.find((job) => job.jobId === child),
@@ -223,11 +230,11 @@ const registerPackedBoundaryTests = () => {
         )
 
         await restart()
-        assert.equal((await request("POST", "/flow/drain-children")).value.claimed, 0)
+        assert.equal((await request("POST", "/flow/drain-children", Drained)).value.claimed, 0)
         await waitUntilDue(request, root)
-        assert.equal((await request("POST", "/flow/drain-parent")).value.claimed, 1)
+        assert.equal((await request("POST", "/flow/drain-parent", Drained)).value.claimed, 1)
 
-        assert.deepEqual((await request("GET", "/flow/state")).calls, [
+        assert.deepEqual((await request("GET", "/flow/state", PackedState)).calls, [
           ...terminal.calls,
           { stage: "collect", value: 63 }
         ])
@@ -242,14 +249,14 @@ const registerPackedBoundaryTests = () => {
         const { root, child, waiting } = await parkedFlow(request)
 
         if (mode === "expired") {
-          const lost = (await request("POST", "/flow/observe-child?drop=2&drop=3")).value
+          const lost = (await request("POST", "/flow/observe-child?drop=2&drop=3", Observed)).value
           assert.equal(lost.drain.claimed, 0)
         }
 
         await request("POST", `/flow/corrupt-child?mode=${mode}`)
-        const drained = (await request("POST", "/flow/observe-child")).value
+        const drained = (await request("POST", "/flow/observe-child", Observed)).value
         assert.equal(drained.drain.claimed, 0)
-        const after = await request("GET", "/flow/state")
+        const after = await request("GET", "/flow/state", PackedState)
         assert.deepEqual(after.calls, waiting.calls)
 
         if (mode === "link" || mode === "corrupt-link") {
@@ -269,7 +276,7 @@ const registerPackedBoundaryTests = () => {
 
         assert.deepEqual(after.roots, [{ parentJobId: root, phase: "JoinFailed" }])
         assert.deepEqual(after.edges, [{ childJobId: child, outcome: "Isolated", result: null }])
-        const jobs = await request("GET", "/flow/lifecycle")
+        const jobs = await request("GET", "/flow/lifecycle", Jobs)
 
         assert.deepEqual(
           jobs.find((job) => job.jobId === child),
@@ -284,15 +291,13 @@ const registerPackedBoundaryTests = () => {
           }
         )
 
-        assert.equal(jobs.find((job) => job.jobId === root).state, "Dead")
+        assert.equal(jobs.find((job) => job.jobId === root)?.state, "Dead")
       })
     })
   }
 }
 
 if (packed) {
-  const inputs = Object.keys(bundle.metafile.inputs)
-
   assert(
     inputs.some((path) => path === "node_modules/effect-jobs/dist/cloudflare/DurableObjectSqliteFlow.js")
   )
@@ -300,43 +305,12 @@ if (packed) {
   assert(inputs.every((path) => path === "Worker.mts" || path.startsWith("node_modules/")))
 }
 
-const sha256 = (data) => createHash("sha256").update(data).digest("hex")
-
-console.log(
-  JSON.stringify({
-    ...pins,
-    node: process.version,
-    compatibilityDate,
-    deadlineMs,
-    workerdVersion,
-    workerdBinarySha256: sha256(await readFile(workerdBinary)),
-    harnessLockSha256: sha256(await readFile(new URL("package-lock.json", harness))),
-    bundleSha256: sha256(script),
-    effectModules: effectModules.length
-  })
-)
-
-const bounded = async (label, operation) => {
-  let timer
-
-  try {
-    return await Promise.race([
-      operation,
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`${label} timed out`)), deadlineMs)
-      })
-    ])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-const withJobs = async (run, options = {}) => {
+const withJobs = async (run: (fixture: Fixture) => Promise<void>, options: { crashGate?: boolean } = {}) => {
   const { crashGate = false } = options
   const resourcePersistencePath = await mkdtemp(join(tmpdir(), "jobs-do-sqlite-drain-"))
-  const recovered = Promise.withResolvers()
-  let ownedProcess
-  let runtime
+  const recovered = Promise.withResolvers<void>()
+  let ownedProcess: childProcess.ChildProcess | undefined
+  let runtime: Native.Miniflare | undefined
 
   const stop = async () => {
     if (runtime !== undefined) {
@@ -348,12 +322,12 @@ const withJobs = async (run, options = {}) => {
   const restart = async () => {
     await stop()
 
-    runtime = new Miniflare({
-      ...convertV4MiniflareOptions({
+    runtime = new Native.Miniflare({
+      ...Native.convertV4MiniflareOptions({
         name: "qualification-do-sqlite-drain",
         modules: true,
         script,
-        compatibilityDate,
+        compatibilityDate: Native.compatibilityDate,
         durableObjects: {
           ...(packed ? {} : { JOBS: { className: "Jobs", useSQLite: true } }),
           FLOWS: { className: "FlowProbe", useSQLite: true }
@@ -372,10 +346,12 @@ const withJobs = async (run, options = {}) => {
     await bounded("workerd startup", runtime.ready)
   }
 
-  const request = (method, path, body) =>
+  const request: Request = (method: Method, path: string, schema?: Schema.Constraint, body?: unknown) =>
     bounded(
       path,
       (async () => {
+        assert(runtime)
+
         const response = await runtime.dispatchFetch("http://qualification.local" + path, {
           method,
           signal: AbortSignal.timeout(deadlineMs),
@@ -385,7 +361,9 @@ const withJobs = async (run, options = {}) => {
         const text = await response.text()
         assert.equal(response.status, 200, text)
 
-        return JSON.parse(text)
+        const value: unknown = JSON.parse(text)
+
+        return schema ? checked(schema, value, path) : value
       })()
     )
 
@@ -394,16 +372,20 @@ const withJobs = async (run, options = {}) => {
       // Capture the child started by this Miniflare boot, never search the host's PIDs.
       const spawn = childProcess.spawn
 
-      const hook = mock.method(childProcess, "spawn", (command, args, options) => {
-        const child = spawn(command, args, options)
+      const hook = mock.method(
+        childProcess,
+        "spawn",
+        (command: string, args: readonly string[], options: childProcess.SpawnOptions) => {
+          const child = spawn(command, args, options)
 
-        if (command === workerdBinary && args[0] === "serve") {
-          assert.equal(ownedProcess, undefined)
-          ownedProcess = child
+          if (command === Native.workerdBinary && args[0] === "serve") {
+            assert.equal(ownedProcess, undefined)
+            ownedProcess = child
+          }
+
+          return child
         }
-
-        return child
-      })
+      )
 
       try {
         await restart()
@@ -436,7 +418,7 @@ const withJobs = async (run, options = {}) => {
   }
 }
 
-const readPackedFlow = async (resourcePersistencePath) => {
+const readPackedFlow = async (resourcePersistencePath: string) => {
   const directory = join(resourcePersistencePath, "do")
 
   const files = (await readdir(directory, { recursive: true })).filter((path) =>
@@ -444,6 +426,7 @@ const readPackedFlow = async (resourcePersistencePath) => {
   )
 
   assert.equal(files.length, 1, "expected one SQLite object on the pinned local host")
+  assert(files[0])
   const filename = join(directory, files[0])
 
   // Independent coherent snapshot; doesn't wake the DO.
@@ -453,27 +436,35 @@ const readPackedFlow = async (resourcePersistencePath) => {
     try {
       db.exec("BEGIN")
 
-      const all = (sql) =>
+      const all = (sql: string) =>
         db
           .prepare(sql)
           .all()
           .map((row) => ({ ...row }))
 
-      return {
-        jobs: all("SELECT jobId, state FROM jobs ORDER BY jobId"),
-        roots: all("SELECT parentJobId,phase FROM flowRoots"),
-        edges: all("SELECT childJobId,outcome,CAST(resultPayload AS TEXT) AS result FROM flowMembers"),
-        calls: all("SELECT stage,value FROM calls ORDER BY seq"),
-        alarms: all("SELECT epoch,firedAt,repairAt,children,parents FROM alarms ORDER BY seq"),
-        cuts: all("SELECT epoch,repairAt,jobId FROM crashCut")
-      }
+      return checked(
+        Snapshot,
+        {
+          jobs: all("SELECT jobId, state FROM jobs ORDER BY jobId"),
+          roots: all("SELECT parentJobId,phase FROM flowRoots"),
+          edges: all("SELECT childJobId,outcome,CAST(resultPayload AS TEXT) AS result FROM flowMembers"),
+          calls: all("SELECT stage,value FROM calls ORDER BY seq"),
+          alarms: all("SELECT epoch,firedAt,repairAt,children,parents FROM alarms ORDER BY seq"),
+          cuts: all("SELECT epoch,repairAt,jobId FROM crashCut")
+        },
+        "persisted flow"
+      )
     } finally {
       db.close()
     }
   }
 }
 
-const awaitSnapshot = async (read, accept, deadline) => {
+const awaitSnapshot = async (
+  read: () => Snapshot,
+  accept: (snapshot: Snapshot) => boolean,
+  deadline: number
+) => {
   let snapshot = read()
 
   while (!accept(snapshot) && Date.now() < deadline) {
@@ -494,15 +485,15 @@ if (packed) {
       const { request } = fixture
       await request("POST", "/flow/migrate")
       await request("POST", "/flow/start-v2")
-      assert.equal((await request("POST", "/flow/drain-parent-v2")).value.claimed, 1)
-      assert.equal((await request("POST", "/flow/drain-children")).value.claimed, 0)
-      const waiting = await request("GET", "/flow/state")
-      assert.equal(waiting.roots[0].phase, "WaitingChildren")
-      assert.equal(waiting.edges[0].outcome, null)
+      assert.equal((await request("POST", "/flow/drain-parent-v2", Drained)).value.claimed, 1)
+      assert.equal((await request("POST", "/flow/drain-children", Drained)).value.claimed, 0)
+      const waiting = await request("GET", "/flow/state", PackedState)
+      assert.equal(waiting.roots[0]?.phase, "WaitingChildren")
+      assert.equal(waiting.edges[0]?.outcome, null)
       assert.deepEqual(waiting.calls, [{ stage: "fanOut", value: 21 }])
-      assert.equal((await request("POST", "/flow/drain-children-v2")).value.claimed, 1)
-      assert.equal((await request("POST", "/flow/drain-parent-v2")).value.claimed, 1)
-      const completed = await request("GET", "/flow/state")
+      assert.equal((await request("POST", "/flow/drain-children-v2", Drained)).value.claimed, 1)
+      assert.equal((await request("POST", "/flow/drain-parent-v2", Drained)).value.claimed, 1)
+      const completed = await request("GET", "/flow/state", PackedState)
 
       assert.deepEqual(completed.calls, [
         ...waiting.calls,
@@ -518,7 +509,7 @@ if (packed) {
     await withJobs(async (fixture) => {
       const { request, restart, stop, resourcePersistencePath } = fixture
       await request("POST", "/flow/migrate")
-      const { jobId } = await request("POST", "/flow/start-alarmed")
+      const { jobId } = await request("POST", "/flow/start-alarmed", JobId)
       assert.equal(typeof jobId, "string")
 
       // Observe committed rows directly. No fetch, RPC, alarm delivery override,
@@ -533,10 +524,12 @@ if (packed) {
 
       assert.equal(waiting.alarms.length, 1)
       const [first] = waiting.alarms
+      assert(first)
       assert.deepEqual([first.children, first.parents], [0, 1])
       assert.deepEqual(waiting.roots, [{ parentJobId: jobId, phase: "WaitingChildren" }])
       assert.deepEqual(waiting.calls, [{ stage: "fanOut", value: 21 }])
       const [edge] = waiting.edges
+      assert(edge)
       assert.deepEqual(waiting.edges, [{ childJobId: edge.childJobId, outcome: null, result: null }])
 
       assert.deepEqual(
@@ -555,6 +548,7 @@ if (packed) {
       )
 
       const second = completed.alarms[1]
+      assert(second)
       assert.notEqual(second.epoch, first.epoch)
       assert(second.repairAt > first.repairAt)
       assert.deepEqual([second.children, second.parents], [1, 1])
@@ -582,7 +576,7 @@ if (packed) {
       async (fixture) => {
         const { request, crash, resourcePersistencePath } = fixture
         await request("POST", "/flow/migrate")
-        const { jobId } = await request("POST", "/flow/start-alarmed")
+        const { jobId } = await request("POST", "/flow/start-alarmed", JobId)
         const read = await readPackedFlow(resourcePersistencePath)
 
         const before = await awaitSnapshot(
@@ -593,6 +587,7 @@ if (packed) {
 
         const [cut] = before.cuts
         const [fanOut] = before.alarms
+        assert(cut && fanOut)
         assert.deepEqual(before.roots, [{ parentJobId: jobId, phase: "Collect" }])
         assert.deepEqual(before.edges, [{ childJobId: cut.jobId, outcome: "Completed", result: '"42"' }])
 
@@ -621,6 +616,7 @@ if (packed) {
         )
 
         const resumed = completed.alarms[1]
+        assert(resumed)
         assert.notEqual(resumed.epoch, cut.epoch)
         assert(resumed.firedAt >= cut.repairAt, "the prearmed repair deadline drove recovery")
         assert.deepEqual([resumed.children, resumed.parents], [0, 1])
@@ -642,9 +638,9 @@ if (packed) {
   void test("packed SQLite flow commits with its domain receipt and resumes Collect after restart", async () => {
     await withJobs(async (fixture) => {
       const { request, restart } = fixture
-      const state = () => request("GET", "/flow/state")
+      const state = () => request("GET", "/flow/state", PackedState)
 
-      const observed = (result) => [
+      const observed = (result: string) => [
         {
           id: "effect_jobs_operation_total",
           count: 1,
@@ -657,7 +653,7 @@ if (packed) {
         }
       ]
 
-      const empty = await request("GET", "/flow/ready")
+      const empty = await request("GET", "/flow/ready", Schema.Struct({ error: Schema.Unknown }))
       assert.deepEqual(empty.error, { _tag: "SqliteFlowNotReady", reason: "layout" })
       assert.deepEqual(await request("GET", "/flow/ready"), empty)
       await request("POST", "/flow/migrate")
@@ -673,7 +669,11 @@ if (packed) {
       assert.deepEqual(rolledBack.requests, [])
       assert.deepEqual(rolledBack.roots, [])
 
-      const lost = await request("POST", "/flow/start")
+      const lost = await request(
+        "POST",
+        "/flow/start",
+        Schema.Struct({ error: Schema.Unknown, operations: Schema.Array(Schema.Unknown) })
+      )
 
       assert.deepEqual(lost.error, {
         _tag: "SqliteTransactionUnavailable",
@@ -683,9 +683,15 @@ if (packed) {
       assert.deepEqual(lost.operations, observed("Inserted"))
       const inserted = await state()
       const [root] = inserted.jobs
+      assert(root)
 
       const progress = async () => {
-        const reply = await request("GET", `/flow/progress?id=${root.jobId}`)
+        const reply = await request(
+          "GET",
+          `/flow/progress?id=${root.jobId}`,
+          Schema.Struct({ value: Progress })
+        )
+
         assert.ok(reply.value)
 
         return reply.value
@@ -700,14 +706,26 @@ if (packed) {
 
       assert.deepEqual(await state(), inserted)
 
-      assert.equal((await request("POST", "/flow/drain-parent")).value.claimed, 1)
+      assert.equal((await request("POST", "/flow/drain-parent", Drained)).value.claimed, 1)
       const waiting = await state()
-      assert.equal(waiting.roots[0].phase, "WaitingChildren")
-      assert.equal((await request("POST", "/flow/ordinary")).error.reason, "invalid-artifact")
+      assert.equal(waiting.roots[0]?.phase, "WaitingChildren")
+
+      assert.equal(
+        (
+          await request(
+            "POST",
+            "/flow/ordinary",
+            Schema.Struct({ error: Schema.Struct({ reason: Schema.String }) })
+          )
+        ).error.reason,
+        "invalid-artifact"
+      )
+
       assert.deepEqual(await state(), waiting)
-      assert.equal((await request("POST", "/flow/drain-children")).value.claimed, 1)
+      assert.equal((await request("POST", "/flow/drain-children", Drained)).value.claimed, 1)
       const ready = await state()
-      assert.equal(ready.roots[0].phase, "Collect")
+      assert.equal(ready.roots[0]?.phase, "Collect")
+      assert(waiting.edges[0])
 
       assert.deepEqual(ready.edges, [
         { childJobId: waiting.edges[0].childJobId, outcome: "Completed", result: '"42"' }
@@ -734,7 +752,7 @@ if (packed) {
       ])
 
       assert.deepEqual(await state(), reopened)
-      assert.equal((await request("POST", "/flow/drain-parent")).value.claimed, 1)
+      assert.equal((await request("POST", "/flow/drain-parent", Drained)).value.claimed, 1)
       const completed = await state()
 
       assert.deepEqual(
@@ -757,12 +775,98 @@ if (packed) {
   })
 }
 
+const InvoiceState = Schema.Struct({
+  epoch: Schema.String,
+  objectId: Schema.String,
+  entries: Schema.Array(Schema.Unknown),
+  deliveries: Schema.Array(Schema.Unknown),
+  scopes: Schema.Unknown,
+  drains: Schema.Int,
+  jobs: Schema.Array(Row)
+})
+
+const Finalization = Schema.Struct({
+  finalization: Schema.Unknown,
+  before: Schema.Struct({
+    state: Schema.String,
+    jobId: Schema.String,
+    finalizedAttempts: Schema.Int,
+    lifecycleVersion: Schema.Int,
+    leaseToken: Schema.String
+  }),
+  ownership: Schema.Struct({ jobId: Schema.String, leaseToken: Schema.String })
+})
+
+const FlowState = Schema.Struct({
+  epoch: Schema.String,
+  domain: Schema.Array(Schema.Unknown),
+  jobs: Schema.Array(Row),
+  payloads: Schema.Array(Schema.Struct({ jobId: Schema.String, payload: Schema.String })),
+  roots: Schema.Array(
+    Schema.Struct({
+      parentJobId: Schema.String,
+      phase: Schema.String,
+      publicationId: Schema.String.pipe(Schema.NullOr),
+      reconcileUntil: Schema.Int.pipe(Schema.NullOr)
+    })
+  ),
+  members: Schema.Array(
+    Schema.Struct({
+      parentJobId: Schema.String,
+      childJobId: Schema.String,
+      alias: Schema.String,
+      childKey: Schema.String,
+      ordinal: Schema.Int,
+      resultRequired: Schema.Int,
+      outcome: Schema.String.pipe(Schema.NullOr),
+      resultFormat: Schema.Int.pipe(Schema.NullOr),
+      resultPayload: Schema.String.pipe(Schema.NullOr),
+      resultProjection: Schema.String.pipe(Schema.NullOr)
+    })
+  ),
+  calls: Schema.Array(Schema.Struct({ phase: Schema.String, jobId: Schema.String, detail: Schema.String }))
+})
+
+const Tagged = Schema.Struct({ _tag: Schema.String })
+
+const Enqueued = Schema.Struct({
+  _tag: Schema.String,
+  success: Schema.Struct({ _tag: Schema.String, jobId: Schema.String })
+})
+
+const Applied = Schema.Struct({ applied: Tagged })
+
+const Failed = Schema.Struct({
+  failure: Schema.Struct({
+    _tag: Schema.String,
+    reason: Schema.String.pipe(Schema.optionalKey),
+    commitKnowledge: Schema.String.pipe(Schema.optionalKey)
+  })
+})
+
+const Child = Schema.Struct({ childId: Schema.String })
+
+const Retry = {
+  childId: Schema.String,
+  retryNotBefore: Schema.Int,
+  applied: Tagged,
+  exact: Tagged,
+  different: Tagged
+}
+
+const jobById = (rows: readonly Row[], id: string) => {
+  const row = rows.find((job) => job.jobId === id)
+  assert(row, `Missing job ${id}`)
+
+  return row
+}
+
 void test("one explicit source drain delivers and finalizes a DO SQLite job", async (t) => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
     const payload = { invoiceId: "fixture-invoice", amountCents: 4200 }
     const operationId = "deliver-fixture-invoice"
-    const state = () => request("GET", "/state")
+    const state = () => request("GET", "/state", InvoiceState)
 
     const empty = await state()
     assert.deepEqual(empty.jobs, [])
@@ -771,12 +875,19 @@ void test("one explicit source drain delivers and finalizes a DO SQLite job", as
     assert.deepEqual(empty.scopes, { acquired: 0, released: 0 })
     assert.equal(empty.drains, 0)
 
-    const { _tag, jobId } = await request("POST", "/enqueue", { operationId, payload })
+    const { _tag, jobId } = await request(
+      "POST",
+      "/enqueue",
+      Schema.Struct({ _tag: Schema.String, jobId: Schema.String }),
+      { operationId, payload }
+    )
+
     assert.equal(_tag, "Inserted")
     assert.equal(typeof jobId, "string")
     const pending = await state()
-    const [{ state: pendingState, finalizedAttempts, finalizationReceipt, jobId: storedId }] = pending.jobs
     assert.equal(pending.jobs.length, 1)
+    assert(pending.jobs[0])
+    const { state: pendingState, finalizedAttempts, finalizationReceipt, jobId: storedId } = pending.jobs[0]
 
     assert.deepEqual(
       [pendingState, finalizedAttempts, finalizationReceipt, storedId],
@@ -826,6 +937,7 @@ void test("one explicit source drain delivers and finalizes a DO SQLite job", as
     await t.test("reads independent durable finalization evidence", () => {
       assert.equal(after.jobs.length, 1)
       const [job] = after.jobs
+      assert(job)
       assert.equal(job.jobId, jobId)
       assert.equal(job.state, "Completed", "expected persisted Completed state")
       assert.equal(job.finalizedAttempts, 1)
@@ -833,8 +945,13 @@ void test("one explicit source drain delivers and finalizes a DO SQLite job", as
       assert.equal(job.lifecycleVersion, 2)
       assert.equal(job.leaseToken, null)
       assert.equal(job.leaseExpiresAt, null)
-      assert.ok(Number.isInteger(job.completedAt) && job.completedAt >= job.createdAt)
-      const receipt = JSON.parse(job.finalizationReceipt)
+
+      assert.ok(
+        job.completedAt !== null && Number.isInteger(job.completedAt) && job.completedAt >= job.createdAt
+      )
+
+      assert(job.finalizationReceipt)
+      const receipt = checked(Finalization, JSON.parse(job.finalizationReceipt), "finalization receipt")
       assert.deepEqual(receipt.finalization, { _tag: "Complete" })
       assert.equal(receipt.before.state, "Active")
       assert.equal(receipt.before.jobId, jobId)
@@ -876,9 +993,9 @@ void test("one explicit source drain delivers and finalizes a DO SQLite job", as
         ],
         finalizedAttempts: [
           pending.jobs[0].finalizedAttempts,
-          assembled.jobs[0].finalizedAttempts,
-          after.jobs[0].finalizedAttempts,
-          reopened.jobs[0].finalizedAttempts
+          jobById(assembled.jobs, jobId).finalizedAttempts,
+          jobById(after.jobs, jobId).finalizedAttempts,
+          jobById(reopened.jobs, jobId).finalizedAttempts
         ],
         drains: [pending.drains, assembled.drains, after.drains, reopened.drains]
       })
@@ -889,14 +1006,20 @@ void test("one explicit source drain delivers and finalizes a DO SQLite job", as
 void test("same-object flow publication rolls back a partial plan and reconciles the exact committed command", async () => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
-    const state = () => request("GET", "/flow/state")
+    const state = () => request("GET", "/flow/state", FlowState)
     const empty = await state()
-    const abort = await request("POST", "/flow/abort")
+
+    const abort = await request(
+      "POST",
+      "/flow/abort",
+      Schema.Struct({ _tag: Schema.String, failure: Schema.String })
+    )
+
     assert.equal(abort._tag, "Failure")
     assert.equal(abort.failure, "abort-domain")
     assert.deepEqual(await state(), empty)
 
-    const enqueued = await request("POST", "/flow/enqueue")
+    const enqueued = await request("POST", "/flow/enqueue", Enqueued)
     assert.equal(enqueued._tag, "Success")
     assert.equal(enqueued.success._tag, "Inserted")
     const { jobId } = enqueued.success
@@ -913,22 +1036,41 @@ void test("same-object flow publication rolls back a partial plan and reconciles
       }
     ])
 
-    assert.equal(pending.jobs[0].state, "Pending")
+    assert.equal(pending.jobs[0]?.state, "Pending")
     assert.equal(pending.payloads.length, 1)
-    const replay = await request("POST", "/flow/enqueue")
+    const replay = await request("POST", "/flow/enqueue", Enqueued)
     assert.equal(replay._tag, "Success")
     assert.deepEqual(replay.success, { _tag: "AlreadyPresent", jobId })
     assert.deepEqual(await state(), pending)
-    const conflict = await request("POST", "/flow/conflict")
+
+    const conflict = await request(
+      "POST",
+      "/flow/conflict",
+      Schema.Struct({ _tag: Schema.String, failure: Tagged })
+    )
+
     assert.equal(conflict._tag, "Failure")
     assert.equal(conflict.failure._tag, "JobIntegrityConflict")
     assert.deepEqual(await state(), pending)
 
-    const result = await request("POST", "/flow/publish")
+    const result = await request(
+      "POST",
+      "/flow/publish",
+      Schema.Struct({
+        rolledBack: Tagged,
+        stillOwned: Tagged,
+        afterRollback: FlowState,
+        lostAck: Tagged,
+        applied: Tagged,
+        unrelated: Tagged,
+        staleWrite: Failed
+      })
+    )
+
     assert.equal(result.rolledBack._tag, "Unknown")
     assert.equal(result.stillOwned._tag, "StillOwned")
     assert.equal(result.afterRollback.jobs.length, 1)
-    assert.equal(result.afterRollback.jobs[0].state, "Active")
+    assert.equal(result.afterRollback.jobs[0]?.state, "Active")
     assert.deepEqual(result.afterRollback.payloads, pending.payloads)
     assert.deepEqual(result.afterRollback.roots, pending.roots)
     assert.deepEqual(result.afterRollback.members, [])
@@ -940,9 +1082,9 @@ void test("same-object flow publication rolls back a partial plan and reconciles
     const published = await state()
     assert.equal(published.jobs.length, 3)
     assert.deepEqual(published.domain, pending.domain)
-    assert.equal(published.roots[0].phase, "WaitingChildren")
+    assert.equal(published.roots[0]?.phase, "WaitingChildren")
     assert.ok(published.roots[0].publicationId)
-    const parent = published.jobs.find((job) => job.jobId === jobId)
+    const parent = jobById(published.jobs, jobId)
     assert.equal(published.roots[0].reconcileUntil, parent.updatedAt + 750)
 
     assert.deepEqual(
@@ -971,8 +1113,9 @@ void test("same-object flow publication rolls back a partial plan and reconciles
     )
 
     for (const [index, member] of published.members.entries()) {
-      const child = published.jobs.find((job) => job.jobId === member.childJobId)
+      const child = jobById(published.jobs, member.childJobId)
       const artifact = published.payloads.find((payload) => payload.jobId === member.childJobId)
+      assert(artifact)
 
       assert.deepEqual(
         [child.state, child.queue, child.operationId, child.createdAt],
@@ -995,12 +1138,13 @@ void test("an empty SQLite flow plan makes Collect runnable without spending an 
   await withJobs(async (fixture) => {
     const { request } = fixture
     await request("POST", "/flow/enqueue")
-    assert.equal((await request("POST", "/flow/empty")).applied._tag, "Applied")
-    const stored = await request("GET", "/flow/state")
-    assert.equal(stored.roots[0].phase, "Collect")
+    assert.equal((await request("POST", "/flow/empty", Applied)).applied._tag, "Applied")
+    const stored = await request("GET", "/flow/state", FlowState)
+    assert.equal(stored.roots[0]?.phase, "Collect")
     assert.deepEqual(stored.members, [])
     assert.equal(stored.jobs.length, 1)
     const [parent] = stored.jobs
+    assert(parent)
 
     assert.deepEqual(
       [parent.state, parent.leaseToken, parent.finalizedAttempts, parent.lifecycleVersion],
@@ -1012,20 +1156,36 @@ void test("an empty SQLite flow plan makes Collect runnable without spending an 
 void test("the last SQLite child commits its exact result, outcome and Collect eligibility together", async () => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
-    const state = () => request("GET", "/flow/state")
-    const root = (await request("POST", "/flow/enqueue")).success.jobId
+    const state = () => request("GET", "/flow/state", FlowState)
+    const root = (await request("POST", "/flow/enqueue", Enqueued)).success.jobId
     await request("POST", "/flow/publish")
-    const first = await request("POST", "/flow/complete")
+    const first = await request("POST", "/flow/complete", Schema.Struct({ missing: Failed, applied: Tagged }))
     assert.equal(first.missing.failure.reason, "invalid-input")
     assert.equal(first.applied._tag, "Applied")
     const waiting = await state()
-    const parent = waiting.jobs.find((job) => job.jobId === root)
+    const parent = jobById(waiting.jobs, root)
     assert.equal(parent.state, "WaitingChildren")
     assert.equal(parent.leaseExpiresAt, null)
-    assert.equal(waiting.roots[0].phase, "WaitingChildren")
+    assert.equal(waiting.roots[0]?.phase, "WaitingChildren")
+    assert(waiting.roots[0].reconcileUntil !== null)
     assert.equal(waiting.members.filter((member) => member.outcome === "Completed").length, 1)
 
-    const last = await request("POST", "/flow/last-with-loss")
+    const last = await request(
+      "POST",
+      "/flow/last-with-loss",
+      Schema.Struct({
+        childId: Schema.String,
+        rolledBack: Tagged,
+        retryable: Tagged,
+        afterRollback: FlowState,
+        differentValue: Tagged,
+        differentProjection: Tagged,
+        noResult: Tagged,
+        lostAck: Tagged,
+        exact: Tagged
+      })
+    )
+
     assert.equal(last.rolledBack._tag, "Unknown")
     assert.equal(last.retryable._tag, "StillOwned")
     assert.deepEqual(last.afterRollback.roots, waiting.roots)
@@ -1036,7 +1196,7 @@ void test("the last SQLite child commits its exact result, outcome and Collect e
       parent
     )
 
-    const active = last.afterRollback.jobs.find((job) => job.jobId === last.childId)
+    const active = jobById(last.afterRollback.jobs, last.childId)
 
     assert.deepEqual(
       [active.state, active.finalizedAttempts, active.finalizationReceipt],
@@ -1051,8 +1211,8 @@ void test("the last SQLite child commits its exact result, outcome and Collect e
     assert.equal(last.exact._tag, "Applied")
 
     const committed = await state()
-    const runnable = committed.jobs.find((job) => job.jobId === root)
-    const finishedChild = committed.jobs.find((job) => job.jobId === last.childId)
+    const runnable = jobById(committed.jobs, root)
+    const finishedChild = jobById(committed.jobs, last.childId)
 
     assert.deepEqual(
       [
@@ -1074,12 +1234,16 @@ void test("the last SQLite child commits its exact result, outcome and Collect e
     ])
 
     assert.deepEqual(
-      committed.members.map((member) => [
-        member.outcome,
-        member.resultFormat,
-        JSON.parse(member.resultPayload),
-        JSON.parse(member.resultProjection)
-      ]),
+      committed.members.map((member) => {
+        assert(member.resultPayload && member.resultProjection)
+
+        return [
+          member.outcome,
+          member.resultFormat,
+          JSON.parse(member.resultPayload),
+          JSON.parse(member.resultProjection)
+        ]
+      }),
       [
         ["Completed", 1, "11", { data: "11", protected: {} }],
         ["Completed", 1, "22", { data: "22", protected: {} }]
@@ -1115,33 +1279,44 @@ for (const scenario of [
   void test(`SQLite ${scenario.join} resolves only after the remaining child settles`, async () => {
     await withJobs(async (fixture) => {
       const { request } = fixture
-      const root = (await request("POST", `/flow/${scenario.enqueue}`)).success.jobId
+      const root = (await request("POST", `/flow/${scenario.enqueue}`, Enqueued)).success.jobId
       await request("POST", "/flow/publish")
-      const failed = await request("POST", `/flow/${scenario.failure}`)
-      const waiting = await request("GET", "/flow/state")
-      assert.equal(waiting.roots[0].phase, "WaitingChildren")
-      const terminal = waiting.jobs.find((job) => job.jobId === failed.childId)
+      const failed = await request("POST", `/flow/${scenario.failure}`, Child)
+      const waiting = await request("GET", "/flow/state", FlowState)
+      assert.equal(waiting.roots[0]?.phase, "WaitingChildren")
+      const terminal = jobById(waiting.jobs, failed.childId)
       assert.deepEqual([terminal.state, terminal.finalizedAttempts], ["Dead", scenario.attempt])
       const edge = waiting.members.find((member) => member.childJobId === failed.childId)
+      assert(edge)
 
       assert.deepEqual(
         [edge.outcome, edge.resultFormat, edge.resultPayload, edge.resultProjection],
         ["Dead", null, null, null]
       )
 
-      assert.equal((await request("POST", "/flow/complete")).applied._tag, "Applied")
-      const joined = await request("GET", "/flow/state")
-      const parent = joined.jobs.find((job) => job.jobId === root)
-      assert.equal(joined.roots[0].phase, scenario.phase)
+      assert.equal((await request("POST", "/flow/complete", Applied)).applied._tag, "Applied")
+      const joined = await request("GET", "/flow/state", FlowState)
+      const parent = jobById(joined.jobs, root)
+      assert.equal(joined.roots[0]?.phase, scenario.phase)
 
       assert.deepEqual(
         [parent.state, parent.finalizedAttempts, parent.lastFailureCode],
         [scenario.state, 0, scenario.state === "Dead" ? "flow_child_failed" : null]
       )
 
-      assert.deepEqual(joined.members.map((member) => member.outcome).sort(), ["Completed", "Dead"])
+      assert.deepEqual(
+        joined.members.map((member) => member.outcome).sort((a, b) => String(a).localeCompare(String(b))),
+        ["Completed", "Dead"]
+      )
+
       const read = () => request("GET", `/flow/progress?id=${root}&join=${scenario.join}`)
-      const valid = await read()
+
+      const valid = checked(
+        Schema.Struct({ _tag: Schema.String, success: Progress }),
+        await read(),
+        "flow progress"
+      )
+
       assert.equal(valid._tag, "Success")
       assert.equal(valid.success.phase, scenario.phase)
       assert.equal(valid.success.settled, 2)
@@ -1158,10 +1333,15 @@ for (const scenario of [
 void test("SQLite retains a child's retry lower bound and unsealed edge across restart", async () => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
-    const root = (await request("POST", "/flow/enqueue")).success.jobId
+    const root = (await request("POST", "/flow/enqueue", Enqueued)).success.jobId
 
     const progress = async (id = root) => {
-      const result = await request("GET", `/flow/progress?id=${encodeURIComponent(id)}`)
+      const result = await request(
+        "GET",
+        `/flow/progress?id=${encodeURIComponent(id)}`,
+        Schema.Struct({ _tag: Schema.String, success: Progress.pipe(Schema.NullOr) })
+      )
+
       assert.equal(result._tag, "Success")
 
       return result.success
@@ -1170,15 +1350,15 @@ void test("SQLite retains a child's retry lower bound and unsealed edge across r
     assert.equal(await progress("absent-root"), null)
     assert.equal(await progress("\0"), null)
     assert.equal(await progress(`${root}\0extra`), null)
-    assert.deepEqual((await progress()).children, [])
+    assert.deepEqual((await progress())?.children, [])
     await request("POST", "/flow/publish")
-    const retried = await request("POST", "/flow/retry")
+    const retried = await request("POST", "/flow/retry", Schema.Struct(Retry))
     assert.equal(retried.applied._tag, "Unknown")
     assert.equal(retried.exact._tag, "Applied")
     assert.equal(retried.different._tag, "OwnershipLost")
-    const waiting = await request("GET", "/flow/state")
-    assert.equal(waiting.roots[0].phase, "WaitingChildren")
-    const child = waiting.jobs.find((job) => job.jobId === retried.childId)
+    const waiting = await request("GET", "/flow/state", FlowState)
+    assert.equal(waiting.roots[0]?.phase, "WaitingChildren")
+    const child = jobById(waiting.jobs, retried.childId)
     assert.equal(child.state, "RetryScheduled")
     assert.equal(child.availableAt, retried.retryNotBefore)
     assert.equal(child.leaseToken, null)
@@ -1189,6 +1369,9 @@ void test("SQLite retains a child's retry lower bound and unsealed edge across r
     )
 
     const waitingProgress = await progress()
+    assert(waitingProgress)
+    const edge = waiting.members.find((member) => member.childJobId === child.jobId)
+    assert(edge)
     assert.equal(waitingProgress.phase, "WaitingChildren")
     assert.equal(waitingProgress.settled, 0)
 
@@ -1196,7 +1379,7 @@ void test("SQLite retains a child's retry lower bound and unsealed edge across r
       waitingProgress.children.find((entry) => entry.state === "RetryScheduled"),
       {
         alias: "render",
-        key: waiting.members.find((member) => member.childJobId === child.jobId).childKey,
+        key: edge.childKey,
         state: "RetryScheduled",
         finalizedAttempts: 1,
         retryAt: retried.retryNotBefore,
@@ -1207,8 +1390,8 @@ void test("SQLite retains a child's retry lower bound and unsealed edge across r
     assert.equal(await progress(child.jobId), null)
     assert.deepEqual(await request("GET", "/flow/state"), waiting)
     await restart()
-    assert.equal((await request("POST", "/flow/drain-children")).claimed, 1)
-    const resumed = await request("GET", "/flow/state")
+    assert.equal((await request("POST", "/flow/drain-children", Drain)).claimed, 1)
+    const resumed = await request("GET", "/flow/state", FlowState)
     assert.notEqual(resumed.epoch, waiting.epoch)
 
     assert.deepEqual(
@@ -1216,9 +1399,9 @@ void test("SQLite retains a child's retry lower bound and unsealed edge across r
       child
     )
 
-    assert.equal(resumed.members.find((member) => member.childJobId === child.jobId).outcome, null)
-    assert.equal(resumed.roots[0].phase, "WaitingChildren")
-    assert.equal((await progress()).settled, 1)
+    assert.equal(resumed.members.find((member) => member.childJobId === child.jobId)?.outcome, null)
+    assert.equal(resumed.roots[0]?.phase, "WaitingChildren")
+    assert.equal((await progress())?.settled, 1)
   })
 })
 
@@ -1226,7 +1409,18 @@ void test("SQLite rejects a different retry lower bound even when it produces th
   await withJobs(async (entry) => {
     await entry.request("POST", "/flow/enqueue")
     await entry.request("POST", "/flow/publish")
-    const retried = await entry.request("POST", "/flow/retry-policy-wins")
+
+    const retried = await entry.request(
+      "POST",
+      "/flow/retry-policy-wins",
+      Schema.Struct({
+        ...Retry,
+        observed: Schema.Struct({ state: Schema.String, availableAt: Schema.Int }),
+        originalPlan: Schema.Unknown,
+        alternativePlan: Schema.Unknown
+      })
+    )
+
     assert.equal(retried.applied._tag, "Unknown")
     assert.equal(retried.observed.state, "RetryScheduled")
     assert.ok(retried.observed.availableAt > retried.retryNotBefore + 1)
@@ -1242,32 +1436,39 @@ void test("terminal lease recovery can seal the last SQLite edge", async () => {
     const { request } = fixture
     await request("POST", "/flow/enqueue")
     await request("POST", "/flow/publish")
-    assert.equal((await request("POST", "/flow/complete")).applied._tag, "Applied")
-    const last = await request("POST", "/flow/expire")
+    assert.equal((await request("POST", "/flow/complete", Applied)).applied._tag, "Applied")
+
+    const last = await request(
+      "POST",
+      "/flow/expire",
+      Schema.Struct({ childId: Schema.String, recovered: Schema.Int })
+    )
+
     assert.equal(last.recovered, 1)
-    const joined = await request("GET", "/flow/state")
-    assert.equal(joined.roots[0].phase, "Collect")
-    assert.equal(joined.jobs.find((job) => job.jobId === joined.roots[0].parentJobId).state, "Pending")
-    assert.equal(joined.members.find((member) => member.childJobId === last.childId).outcome, "Dead")
+    const joined = await request("GET", "/flow/state", FlowState)
+    assert.equal(joined.roots[0]?.phase, "Collect")
+    assert.equal(jobById(joined.jobs, joined.roots[0].parentJobId).state, "Pending")
+    assert.equal(joined.members.find((member) => member.childJobId === last.childId)?.outcome, "Dead")
   })
 })
 
 void test("the SQLite flow worker reopens directly into Collect and reads both typed pages", async () => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
-    const state = () => request("GET", "/flow/state")
-    const root = (await request("POST", "/flow/enqueue")).success.jobId
-    assert.equal((await request("POST", "/flow/drain-parent")).claimed, 1)
+    const state = () => request("GET", "/flow/state", FlowState)
+    const root = (await request("POST", "/flow/enqueue", Enqueued)).success.jobId
+    assert.equal((await request("POST", "/flow/drain-parent", Drain)).claimed, 1)
     const waiting = await state()
-    assert.equal(waiting.roots[0].phase, "WaitingChildren")
+    assert.equal(waiting.roots[0]?.phase, "WaitingChildren")
     assert.deepEqual(waiting.calls, [{ phase: "fanOut", jobId: root, detail: '"parent"' }])
-    assert.equal((await request("POST", "/flow/drain-parent")).claimed, 0)
+    assert.equal((await request("POST", "/flow/drain-parent", Drain)).claimed, 0)
     assert.deepEqual(await state(), waiting)
-    assert.equal((await request("POST", "/flow/drain-children")).claimed, 2)
+    assert.equal((await request("POST", "/flow/drain-children", Drain)).claimed, 2)
     const ready = await state()
-    assert.equal(ready.roots[0].phase, "Collect")
-    assert.equal(ready.jobs.find((job) => job.jobId === root).state, "Pending")
+    assert.equal(ready.roots[0]?.phase, "Collect")
+    assert.equal(jobById(ready.jobs, root).state, "Pending")
     assert.equal(ready.calls.length, 3)
+    assert(waiting.members[0] && waiting.members[1])
 
     assert.deepEqual(
       new Map(ready.calls.slice(1).map((call) => [call.jobId, [call.phase, JSON.parse(call.detail)]])),
@@ -1281,15 +1482,16 @@ void test("the SQLite flow worker reopens directly into Collect and reads both t
     const reopened = await state()
     assert.notEqual(reopened.epoch, ready.epoch)
     assert.deepEqual(reopened, { ...ready, epoch: reopened.epoch })
-    assert.equal((await request("POST", "/flow/drain-parent")).claimed, 1)
+    assert.equal((await request("POST", "/flow/drain-parent", Drain)).claimed, 1)
     const completed = await state()
-    const parent = completed.jobs.find((job) => job.jobId === root)
+    const parent = jobById(completed.jobs, root)
     assert.deepEqual([parent.state, parent.finalizedAttempts, parent.leaseToken], ["Completed", 1, null])
     assert.deepEqual(completed.roots, ready.roots)
     assert.deepEqual(completed.members, ready.members)
     assert.deepEqual(completed.calls.slice(0, 3), ready.calls)
     assert.equal(completed.calls.length, 4)
     const call = completed.calls[3]
+    assert(call)
     assert.deepEqual([call.phase, call.jobId], ["collect", root])
 
     assert.deepEqual(JSON.parse(call.detail), {
@@ -1304,8 +1506,8 @@ void test("the SQLite flow worker reopens directly into Collect and reads both t
       ])
     })
 
-    assert.equal((await request("POST", "/flow/drain-parent")).claimed, 0)
-    assert.equal((await request("POST", "/flow/drain-children")).claimed, 0)
+    assert.equal((await request("POST", "/flow/drain-parent", Drain)).claimed, 0)
+    assert.equal((await request("POST", "/flow/drain-children", Drain)).claimed, 0)
     assert.deepEqual(await state(), completed)
   })
 })
@@ -1313,14 +1515,15 @@ void test("the SQLite flow worker reopens directly into Collect and reads both t
 void test("SQLite Collect reads a failure and a typed success under allSettled", async () => {
   await withJobs(async (fixture) => {
     const { request } = fixture
-    const root = (await request("POST", "/flow/enqueue")).success.jobId
+    const root = (await request("POST", "/flow/enqueue", Enqueued)).success.jobId
     await request("POST", "/flow/drain-parent")
-    const failed = await request("POST", "/flow/dead")
-    assert.equal((await request("POST", "/flow/drain-children")).claimed, 1)
-    assert.equal((await request("POST", "/flow/drain-parent")).claimed, 1)
-    const completed = await request("GET", "/flow/state")
-    assert.equal(completed.jobs.find((job) => job.jobId === root).state, "Completed")
+    const failed = await request("POST", "/flow/dead", Child)
+    assert.equal((await request("POST", "/flow/drain-children", Drain)).claimed, 1)
+    assert.equal((await request("POST", "/flow/drain-parent", Drain)).claimed, 1)
+    const completed = await request("GET", "/flow/state", FlowState)
+    assert.equal(jobById(completed.jobs, root).state, "Completed")
     const call = completed.calls.at(-1)
+    assert(call)
     assert.deepEqual([call.phase, call.jobId], ["collect", root])
 
     assert.deepEqual(JSON.parse(call.detail), {
@@ -1347,11 +1550,11 @@ void test("SQLite flow readiness rejects missing and incompatible DDL without wr
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
     const ready = () => request("GET", "/flow/ready")
-    const state = () => request("GET", "/flow/state")
+    const state = () => request("GET", "/flow/state", FlowState)
     assert.deepEqual(await ready(), { _tag: "Success", success: null })
 
     for (const guard of ["foreign-keys", "checks"]) {
-      const result = await request("POST", `/flow/disabled-constraint?guard=${guard}`)
+      const result = await request("POST", `/flow/disabled-constraint?guard=${guard}`, Failed)
       assert.equal(result.failure._tag, "SqliteFlowNotReady")
       assert.equal(result.failure.reason, "constraints")
       await restart()
@@ -1361,7 +1564,7 @@ void test("SQLite flow readiness rejects missing and incompatible DDL without wr
     await request("POST", "/flow/enqueue")
     const before = await state()
     await request("POST", "/flow/drop-cleanup-index")
-    const missing = await ready()
+    const missing = checked(Failed, await ready(), "missing index")
     assert.equal(missing.failure._tag, "SqliteFlowNotReady")
     assert.equal(missing.failure.reason, "layout")
     assert.deepEqual(await ready(), missing)
@@ -1402,16 +1605,24 @@ for (const kind of ["publication", "settlement"]) {
   })
 }
 
+const cleanupResult = (value: unknown) =>
+  checked(Schema.Struct({ success: Schema.Unknown }), value, "cleanup").success
+
+const cleanupFailure = (value: unknown) => checked(Failed, value, "cleanup").failure
+
 void test("SQLite cleanup respects a domain hold, releases children, and keeps their own retention", async () => {
   await withJobs(async (fixture) => {
     const { request, restart } = fixture
-    const state = () => request("GET", "/flow/state")
-    const cleanup = (memberships) => request("POST", `/flow/cleanup?roots=1&memberships=${memberships}`)
+    const state = () => request("GET", "/flow/state", FlowState)
+
+    const cleanup = (memberships: number) =>
+      request("POST", `/flow/cleanup?roots=1&memberships=${memberships}`)
+
     const detached = () => request("POST", "/flow/cleanup-children?limit=1")
-    const root = (await request("POST", "/flow/enqueue")).success.jobId
+    const root = (await request("POST", "/flow/enqueue", Enqueued)).success.jobId
     await request("POST", "/flow/drain-parent")
 
-    assert.deepEqual((await cleanup(2)).success, {
+    assert.deepEqual(cleanupResult(await cleanup(2)), {
       rootsDeleted: 0,
       membershipsDeleted: 0
     })
@@ -1420,8 +1631,9 @@ void test("SQLite cleanup respects a domain hold, releases children, and keeps t
     await request("POST", "/flow/drain-parent")
     const complete = await state()
     const [old, recent] = complete.members.map((edge) => edge.childJobId)
+    assert(old && recent)
 
-    assert.deepEqual((await cleanup(2)).success, {
+    assert.deepEqual(cleanupResult(await cleanup(2)), {
       rootsDeleted: 0,
       membershipsDeleted: 0
     })
@@ -1432,23 +1644,23 @@ void test("SQLite cleanup respects a domain hold, releases children, and keeps t
 
     const pinned = await state()
 
-    assert.deepEqual((await cleanup(1)).success, {
+    assert.deepEqual(cleanupResult(await cleanup(1)), {
       rootsDeleted: 0,
       membershipsDeleted: 0
     })
 
-    assert.equal((await detached()).success, 0)
+    assert.equal(cleanupResult(await detached()), 0)
     assert.deepEqual(await state(), pinned)
 
     await request("POST", `/flow/hold?jobId=${root}`)
     const held = await state()
-    const blocked = await cleanup(2)
-    assert.equal(blocked.failure._tag, "SqliteStoreUnavailable")
-    assert.equal(blocked.failure.commitKnowledge, "Unknown")
+    const blocked = cleanupFailure(await cleanup(2))
+    assert.equal(blocked._tag, "SqliteStoreUnavailable")
+    assert.equal(blocked.commitKnowledge, "Unknown")
     assert.deepEqual(await state(), held)
     await request("POST", `/flow/unhold?jobId=${root}`)
 
-    assert.deepEqual((await cleanup(2)).success, {
+    assert.deepEqual(cleanupResult(await cleanup(2)), {
       rootsDeleted: 1,
       membershipsDeleted: 2
     })
@@ -1461,11 +1673,11 @@ void test("SQLite cleanup respects a domain hold, releases children, and keeps t
 
     await request("POST", `/flow/hold?jobId=${old}`)
     const heldChild = await state()
-    assert.equal((await detached()).failure._tag, "SqliteStoreUnavailable")
+    assert.equal(cleanupFailure(await detached())._tag, "SqliteStoreUnavailable")
     assert.deepEqual(await state(), heldChild)
     await request("POST", `/flow/unhold?jobId=${old}`)
-    assert.equal((await detached()).success, 1)
-    assert.equal((await detached()).success, 0)
+    assert.equal(cleanupResult(await detached()), 1)
+    assert.equal(cleanupResult(await detached()), 0)
     const kept = await state()
 
     assert.deepEqual(
@@ -1488,13 +1700,13 @@ void test("SQLite cleanup respects a domain hold, releases children, and keeps t
 void test("SQLite flow cleanup enforces both batch limits and rolls back earlier deletes in a held batch", async () => {
   await withJobs(async (fixture) => {
     const { request } = fixture
-    const state = () => request("GET", "/flow/state")
+    const state = () => request("GET", "/flow/state", FlowState)
 
-    const cleanup = (roots, memberships) =>
+    const cleanup = (roots: number, memberships: number) =>
       request("POST", `/flow/cleanup?roots=${roots}&memberships=${memberships}`)
 
     for (const path of ["enqueue", "enqueue-second"]) {
-      const { jobId } = (await request("POST", `/flow/${path}`)).success
+      const { jobId } = (await request("POST", `/flow/${path}`, Enqueued)).success
       await request("POST", "/flow/drain-parent")
       await request("POST", "/flow/drain-children")
       await request("POST", "/flow/drain-parent")
@@ -1503,15 +1715,16 @@ void test("SQLite flow cleanup enforces both batch limits and rolls back earlier
 
     const before = await state()
     const last = before.roots.map((root) => root.parentJobId).sort((a, b) => a.localeCompare(b))[1]
-    assert.equal((await cleanup(0, 4)).failure.reason, "invalid-input")
-    assert.equal((await cleanup(2, 2049)).failure.reason, "invalid-input")
+    assert(last)
+    assert.equal(cleanupFailure(await cleanup(0, 4)).reason, "invalid-input")
+    assert.equal(cleanupFailure(await cleanup(2, 2049)).reason, "invalid-input")
     await request("POST", `/flow/hold?jobId=${last}`)
     const held = await state()
-    assert.equal((await cleanup(2, 4)).failure._tag, "SqliteStoreUnavailable")
+    assert.equal(cleanupFailure(await cleanup(2, 4))._tag, "SqliteStoreUnavailable")
     assert.deepEqual(await state(), held)
     await request("POST", `/flow/unhold?jobId=${last}`)
 
-    assert.deepEqual((await cleanup(1, 4)).success, {
+    assert.deepEqual(cleanupResult(await cleanup(1, 4)), {
       rootsDeleted: 1,
       membershipsDeleted: 2
     })
@@ -1523,16 +1736,17 @@ void test("SQLite flow cleanup enforces both batch limits and rolls back earlier
 
     // Refill the earlier root's identity; the global membership budget still
     // allows only one two-child plan in a two-root batch.
-    const old = before.roots.find((root) => root.parentJobId !== last).parentJobId
-    const operationId = before.jobs.find((job) => job.jobId === old).operationId
+    const old = before.roots.find((root) => root.parentJobId !== last)?.parentJobId
+    assert(old)
+    const operationId = jobById(before.jobs, old).operationId
     const path = operationId === "same-operation" ? "enqueue" : "enqueue-second"
-    const replacement = (await request("POST", `/flow/${path}`)).success.jobId
+    const replacement = (await request("POST", `/flow/${path}`, Enqueued)).success.jobId
     await request("POST", "/flow/drain-parent")
     await request("POST", "/flow/drain-children")
     await request("POST", "/flow/drain-parent")
     assert.equal(await request("POST", `/flow/age?jobId=${replacement}&expireProof=true`), 1)
 
-    assert.deepEqual((await cleanup(2, 3)).success, {
+    assert.deepEqual(cleanupResult(await cleanup(2, 3)), {
       rootsDeleted: 1,
       membershipsDeleted: 2
     })

@@ -1,171 +1,102 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
-import { createHash, randomUUID } from "node:crypto"
-import { readFileSync } from "node:fs"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
-import { createRequire } from "node:module"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
+import * as Schema from "effect/Schema"
+import * as Native from "../do-sqlite-atomicity/Native.ts"
+import { Row } from "./Row.ts"
 
-// Use the atomicity harness's existing npm installation and lockfile.
-const harness = new URL("../do-sqlite-atomicity/", import.meta.url)
-const require = createRequire(new URL("Atomicity.mjs", harness))
-const { build } = require("esbuild")
-const { Miniflare, convertV4MiniflareOptions } = require("miniflare")
-const { default: workerdBinary, version: workerd } = createRequire(require.resolve("miniflare"))("workerd")
-
-const compatibilityDate = "2026-10-01"
 const deadlineMs = 5000
+const bounded = Native.deadline(deadlineMs)
+const { script } = await Native.bundleWorker(import.meta.dirname, deadlineMs)
 
-const version = (name) =>
-  JSON.parse(readFileSync(new URL(`node_modules/${name}/package.json`, harness), "utf8")).version
+type State = typeof State.Type
 
-const pins = {
-  effect: version("effect"),
-  alchemy: version("alchemy"),
-  alchemyCloudflare: version("@alchemy.run/cloudflare"),
-  miniflare: version("miniflare"),
-  workerd
-}
-
-assert.deepEqual(pins, {
-  effect: "4.1.3",
-  alchemy: "2.0.0-beta.85",
-  alchemyCloudflare: "2.0.0-beta.85",
-  miniflare: "5.20261006.1-alpha",
-  workerd: "1.20261006.1"
+const State = Schema.Struct({
+  epoch: Schema.String,
+  objectId: Schema.String,
+  now: Schema.Int,
+  calls: Schema.Unknown,
+  acknowledgments: Schema.Unknown,
+  dropped: Schema.Unknown,
+  rows: Schema.Array(Row),
+  artifacts: Schema.Array(
+    Schema.Struct({ jobId: Schema.String, payload: Schema.String, projection: Schema.String })
+  )
 })
 
-assert.equal(process.env.MINIFLARE_WORKERD_PATH, undefined)
+type Claim = typeof Claim.Type
 
-const workerdVersion = execFileSync(workerdBinary, ["--version"], {
-  encoding: "utf8",
-  timeout: deadlineMs
-}).trim()
+const Claim = Schema.Struct({
+  ownership: Schema.Struct({
+    jobId: Schema.String,
+    leaseToken: Schema.String,
+    leaseExpiresAt: Schema.Int,
+    lifecycleVersion: Schema.Int
+  }),
+  snapshot: Schema.Struct({
+    updatedAt: Schema.Int,
+    policy: Schema.Struct({ leaseDurationMillis: Schema.Int })
+  }),
+  prepared: Schema.Struct({ producer: Schema.Struct({ operationId: Schema.String }) })
+})
 
-assert.match(workerdVersion, /\b2026-10-06\b/)
+const Claimed = Schema.Struct({ _tag: Schema.Literal("Claimed"), claim: Claim })
+const Page = Schema.Struct({ key: Schema.String, outcome: Schema.String, reads: Schema.Int })
+const Registration = Schema.Struct({ nextAt: Schema.String })
 
-const bundle = await build({
-  absWorkingDir: import.meta.dirname,
-  entryPoints: ["Worker.mts"],
-  bundle: true,
-  write: false,
-  metafile: true,
-  format: "esm",
-  target: "es2022",
-  external: ["cloudflare:workers"],
-  plugins: [
-    {
-      name: "fixture-effect",
-      setup(builder) {
-        builder.onResolve({ filter: /^effect(?:\/|$)/ }, (args) => ({
-          path: require.resolve(args.path)
-        }))
+const Ticks = Schema.Array(
+  Schema.Struct({
+    _tag: Schema.String,
+    scheduledFor: Schema.String.pipe(Schema.optionalKey),
+    jobId: Schema.String.pipe(Schema.optionalKey)
+  })
+)
+
+const Failed = Schema.Array(
+  Schema.Struct({
+    _tag: Schema.Literal("Failed"),
+    error: Schema.Struct({ commitKnowledge: Schema.String.pipe(Schema.optionalKey) })
+  })
+)
+
+const Boundary = Schema.Struct({ count: Schema.Int, sampledNow: Schema.Int })
+interface Host {
+  call(path: string, body?: unknown): Promise<unknown>
+  read<S extends Schema.Constraint>(schema: S, path: string, body?: unknown): Promise<S["Type"]>
+  state(): Promise<State>
+  restart(): Promise<void>
+}
+
+const withStore = (
+  run: (host: Host) => Promise<void>,
+  observer: Native.Observer = () => new Response(null, { status: 404 })
+) =>
+  Native.withStore(
+    { name: "qualification-do-sqlite-jobstore", script, deadlineMs, observer },
+    async (store) => {
+      const call: Host["call"] = async (path, body) => {
+        const response = await store.call(
+          path,
+          body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }
+        )
+
+        return JSON.parse(response.body)
       }
+
+      // Narrow, never project away fields that the independent equality oracle checks.
+      const read: Host["read"] = async (schema, path, body) => {
+        const result = await call(path, body)
+        assert(Schema.is(schema)(result), `Unexpected ${path} response: ${JSON.stringify(result)}`)
+
+        return result
+      }
+
+      await run({ call, read, state: () => read(State, "/state"), restart: store.restart })
     }
-  ]
-})
+  )
 
-const effectModules = Object.keys(bundle.metafile.inputs).filter((path) =>
-  /(?:^|\/)node_modules\/effect\//.test(path)
-)
-
-assert.ok(effectModules.length > 0)
-assert.ok(effectModules.every((path) => path.startsWith("../do-sqlite-atomicity/node_modules/effect/")))
-const script = bundle.outputFiles[0].text
-const sha256 = (data) => createHash("sha256").update(data).digest("hex")
-
-console.log(
-  JSON.stringify({
-    ...pins,
-    node: process.version,
-    compatibilityDate,
-    deadlineMs,
-    workerdVersion,
-    workerdBinarySha256: sha256(await readFile(workerdBinary)),
-    harnessLockSha256: sha256(await readFile(new URL("package-lock.json", harness))),
-    bundleSha256: sha256(script),
-    effectModules: effectModules.length
-  })
-)
-
-const workerOptions = {
-  name: "qualification-do-sqlite-jobstore",
-  modules: true,
-  script,
-  compatibilityDate,
-  durableObjects: { STORE: { className: "Store", useSQLite: true } },
-  cf: false
-}
-
-const bounded = (label, operation) =>
-  new Promise((resolve, reject) => {
-    const deadline = setTimeout(() => reject(new Error(`${label} timed out`)), deadlineMs)
-    operation.then(resolve, reject).finally(() => clearTimeout(deadline))
-  })
-
-const withStore = async (run, observer = () => new Response(null, { status: 404 })) => {
-  const resourcePersistencePath = await mkdtemp(join(tmpdir(), "jobs-do-sqlite-lifecycle-"))
-  let runtime
-
-  const stop = async () => {
-    if (runtime === undefined) {
-      return
-    }
-
-    const current = runtime
-    runtime = undefined
-    await bounded("workerd disposal", current.dispose())
-  }
-
-  const restart = async () => {
-    await stop()
-
-    runtime = new Miniflare({
-      ...convertV4MiniflareOptions({
-        ...workerOptions,
-        serviceBindings: { OBSERVE: observer }
-      }),
-      resourcePersistencePath
-    })
-
-    await bounded("workerd startup", runtime.ready)
-  }
-
-  const call = (path, body) =>
-    bounded(
-      path,
-      (async () => {
-        const response = await runtime.dispatchFetch("http://qualification.local" + path, {
-          signal: AbortSignal.timeout(deadlineMs),
-          ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) })
-        })
-
-        const text = await response.text()
-        assert.equal(response.status, 200, text)
-
-        return JSON.parse(text)
-      })()
-    )
-
-  try {
-    await restart()
-    await run({ call, state: () => call("/state"), restart })
-  } finally {
-    try {
-      await stop()
-    } finally {
-      await bounded(
-        "temporary storage cleanup",
-        rm(resourcePersistencePath, { recursive: true, force: true })
-      )
-    }
-  }
-}
-
-const seedInput = (operationId, options = {}) => ({
+const seedInput = (operationId: string, options: object = {}) => ({
   operationId,
   queue: "invoices",
   artifact: "current",
@@ -175,8 +106,13 @@ const seedInput = (operationId, options = {}) => ({
   ...options
 })
 
-const seed = async (host, operationId, options = {}, path = "/seed") => {
-  const value = await host.call(path, seedInput(operationId, options))
+const seed = async (host: Host, operationId: string, options: object = {}, path = "/seed") => {
+  const value = await host.read(
+    Schema.Struct({ _tag: Schema.String, jobId: Schema.String }),
+    path,
+    seedInput(operationId, options)
+  )
+
   assert.equal(value._tag, "Inserted")
 
   return value.jobId
@@ -188,26 +124,27 @@ const requestFor = (queue = "invoices", leaseToken = randomUUID()) => ({
   leaseToken
 })
 
-const claim = async (host, request) => {
-  const result = await host.call("/claim", request)
-  assert.equal(result._tag, "Claimed")
+type Request = ReturnType<typeof requestFor>
+
+const claim = async (host: Host, request: Request) => {
+  const result = await host.read(Claimed, "/claim", request)
 
   return result.claim
 }
 
-const recover = (host, queue, limit) => host.call("/recover", { queue, limit })
+const recover = (host: Host, queue: string, limit: number) => host.call("/recover", { queue, limit })
 
 void test("repeatable: bounded SQLite reads and durable rotation across 5000 due keys", () =>
   withStore(async (host) => {
-    const first = await host.call("/repeat", "backlog")
+    const first = await host.read(Page, "/repeat", "backlog")
     assert.equal(first.key, "bad0001")
     assert.equal(first.outcome, "Failed")
     await host.restart()
-    const next = await host.call("/repeat", "resume")
+    const next = await host.read(Page, "/repeat", "resume")
     assert.equal(next.key, "bad0002")
-    const tail = await host.call("/repeat", "tail")
+    const tail = await host.read(Page, "/repeat", "tail")
     assert.equal(tail.key, "bad5000")
-    const wrapped = await host.call("/repeat", "resume")
+    const wrapped = await host.read(Page, "/repeat", "resume")
     assert.equal(wrapped.key, first.key)
 
     for (const page of [first, next, tail, wrapped]) {
@@ -219,7 +156,7 @@ void test("repeatable: bounded SQLite reads and durable rotation across 5000 due
 void test("repeatable: calendar registration survives workerd restart in the named zone", () =>
   withStore(async (host) => {
     const before = (await host.state()).now
-    const first = await host.call("/repeat", "calendar")
+    const first = await host.read(Registration, "/repeat", "calendar")
     assert.ok(Date.parse(first.nextAt) > before)
 
     const local = new Intl.DateTimeFormat("en-GB", {
@@ -235,16 +172,26 @@ void test("repeatable: calendar registration survives workerd restart in the nam
 
 void test("repeatable: concurrent wakeups across a restart publish one claimable job", () =>
   withStore(async (host) => {
-    const registered = await host.call("/repeat", "register")
+    const registered = await host.read(Registration, "/repeat", "register")
     await host.restart()
-    const results = (await Promise.all([host.call("/repeat", "tick"), host.call("/repeat", "tick")])).flat()
+
+    const results = (
+      await Promise.all([host.read(Ticks, "/repeat", "tick"), host.read(Ticks, "/repeat", "tick")])
+    ).flat()
+
     const published = results.filter((item) => item._tag === "Enqueued")
     assert.equal(published.length, 1)
+    assert(published[0])
     assert.equal(published[0].scheduledFor, registered.nextAt)
     const claimed = await claim(host, requestFor())
     assert.equal(claimed.ownership.jobId, published[0].jobId)
     assert.equal(claimed.prepared.producer.operationId, `repeat:invoice:1:${Date.parse(registered.nextAt)}`)
-    assert.equal((await host.call("/repeat", "cancel")).state, "Cancelled")
+
+    assert.equal(
+      (await host.read(Schema.Struct({ state: Schema.String }), "/repeat", "cancel")).state,
+      "Cancelled"
+    )
+
     await host.restart()
     assert.deepEqual(await host.call("/repeat", "tick"), [])
   }))
@@ -252,41 +199,41 @@ void test("repeatable: concurrent wakeups across a restart publish one claimable
 void test("repeatable: fenced rollback, lost publication sync and restart", () =>
   withStore(async (host) => {
     await host.call("/repeat", "register")
-    const [rejected] = await host.call("/repeat", "rollback")
-    assert.equal(rejected._tag, "Failed")
+    const [rejected] = await host.read(Failed, "/repeat", "rollback")
+    assert.equal(rejected?._tag, "Failed")
     assert.equal((await host.state()).rows.length, 0)
-    const [lost] = await host.call("/repeat", "lose")
-    assert.equal(lost._tag, "Failed")
+    const [lost] = await host.read(Failed, "/repeat", "lose")
+    assert.equal(lost?._tag, "Failed")
     assert.equal(lost.error.commitKnowledge, "Unknown")
     await host.restart()
     assert.deepEqual(await host.call("/repeat", "tick"), [])
     assert.equal((await host.state()).rows.length, 1)
   }))
 
-const finalization = (claimed, command = { _tag: "Complete" }) => ({
+const finalization = (claimed: Claim, command: { _tag: string; code?: string } = { _tag: "Complete" }) => ({
   ownership: claimed.ownership,
   before: claimed.snapshot,
   finalization: command
 })
 
-const job = (state, id) => {
+const job = (state: State, id: string) => {
   const row = state.rows.find((row) => row.jobId === id)
   assert.ok(row, "persisted job missing")
 
   return row
 }
 
-const artifact = (state, id) => {
+const artifact = (state: State, id: string) => {
   const row = state.artifacts.find((row) => row.jobId === id)
   assert.ok(row, "persisted artifact missing")
 
   return row
 }
 
-const compareAscii = (left, right) => (left < right ? -1 : Number(left > right))
-const persisted = (entry) => ({ rows: entry.rows, artifacts: entry.artifacts })
+const compareAscii = (left: string, right: string) => (left < right ? -1 : Number(left > right))
+const persisted = (entry: State) => ({ rows: entry.rows, artifacts: entry.artifacts })
 
-const expectTransition = (row, state, version, attempts, stalls) => {
+const expectTransition = (row: Row, state: string, version: number, attempts: number, stalls: number) => {
   assert.deepEqual(
     [row.state, row.lifecycleVersion, row.finalizedAttempts, row.stalledCount],
     [state, version, attempts, stalls]
@@ -298,8 +245,10 @@ const expectTransition = (row, state, version, attempts, stalls) => {
   }
 }
 
-const expectedSnapshot = (row) => {
-  const { maxAttempts, ...config } = JSON.parse(row.policy)
+const expectedSnapshot = (row: Row) => {
+  const policy: unknown = JSON.parse(row.policy)
+  assert(Schema.is(Schema.Struct({ maxAttempts: Schema.Int }))(policy))
+  const { maxAttempts, ...config } = policy
 
   return {
     jobId: row.jobId,
@@ -318,7 +267,7 @@ const expectedSnapshot = (row) => {
   }
 }
 
-const expectClaim = (claimed, request, initial, current, id) => {
+const expectClaim = (claimed: Claim, request: Request, initial: State, current: State, id: string) => {
   const row = job(current, id)
   const bytes = artifact(initial, id)
   assert.deepEqual(artifact(current, id), bytes)
@@ -362,7 +311,7 @@ const expectClaim = (claimed, request, initial, current, id) => {
   )
 }
 
-const waitForExpiry = async (host, leaseExpiresAt) => {
+const waitForExpiry = async (host: Host, leaseExpiresAt: number) => {
   const until = performance.now() + deadlineMs
 
   while (performance.now() < until) {
@@ -385,18 +334,30 @@ void test("separate concurrent requests claim only one supported row and its exa
     const other = await seed(host, "other-queue", { queue: "other" })
     const target = await seed(host, "contended")
     const initial = await host.state()
-    const requests = [requestFor(), requestFor()]
-    const results = await Promise.all(requests.map((request) => host.call("/claim", request)))
+    const requests = [requestFor(), requestFor()] as const
+
+    const results = await Promise.all(
+      requests.map((request) =>
+        host.read(
+          Schema.Union([Claimed, Schema.Struct({ _tag: Schema.Literal("Empty") })]),
+          "/claim",
+          request
+        )
+      )
+    )
+
     assert.deepEqual(results.map((result) => result._tag).sort(compareAscii), ["Claimed", "Empty"])
-    const winner = results.findIndex((result) => result._tag === "Claimed")
-    const losingToken = requests[1 - winner].leaseToken
+    const winner = results[0]?._tag === "Claimed" ? 0 : 1
+    const losingToken = requests[winner === 0 ? 1 : 0].leaseToken
     const current = await host.state()
     assert.equal(current.objectId, initial.objectId)
     assert.equal(current.epoch, initial.epoch)
     assert.deepEqual(current.calls, { claim: 2, finalize: 0 })
     assert.deepEqual(current.acknowledgments, { claim: 1, finalize: 0 })
     expectTransition(job(current, target), "Active", 1, 0, 0)
-    expectClaim(results[winner].claim, requests[winner], initial, current, target)
+    const won = results[winner]
+    assert(won?._tag === "Claimed")
+    expectClaim(won.claim, requests[winner], initial, current, target)
     assert.deepEqual(job(current, unsupported), job(initial, unsupported))
     assert.deepEqual(job(current, other), job(initial, other))
     assert.deepEqual(current.artifacts, initial.artifacts)
@@ -424,6 +385,7 @@ void test("SQLite time gates queue-scoped bounded recovery, fresh claims and sta
         compareAscii(a.ownership.jobId, b.ownership.jobId)
     )
 
+    assert(firstClaim && secondClaim)
     const target = firstClaim.ownership.jobId
     const second = secondClaim.ownership.jobId
     const otherClaim = await claim(host, requestFor("other"))
@@ -656,7 +618,12 @@ void test("lost claim and finalization reconcile exactly before and after worker
       _tag: "NotOwned"
     })
 
-    const owned = await host.call("/reconcile-claim", original.leaseToken)
+    const owned = await host.read(
+      Schema.Struct({ _tag: Schema.String, claim: Claim }),
+      "/reconcile-claim",
+      original.leaseToken
+    )
+
     assert.equal(owned._tag, "Owned")
     expectClaim(owned.claim, original, initial, afterClaim, target)
     assert.deepEqual(persisted(await host.state()), persisted(afterClaim))
@@ -683,6 +650,7 @@ void test("lost claim and finalization reconcile exactly before and after worker
     const row = job(terminal, target)
     expectTransition(row, "Dead", 2, 1, 0)
     assert.equal(row.policy, job(initial, target).policy)
+    assert(row.finalizationReceipt)
     assert.deepEqual(JSON.parse(row.finalizationReceipt), exact)
     assert.deepEqual(terminal.artifacts, initial.artifacts)
 
@@ -801,13 +769,15 @@ void test("pre-execution release clears exact ownership without finalizing or st
 
 for (const operation of ["claim", "finalize", "reconcile-claim", "reconcile-finalization"]) {
   void test(`held native sync orders dropped ${operation}`, () => {
-    const observations = []
-    const firstObservation = Promise.withResolvers()
-    const release = Promise.withResolvers()
+    const observations: unknown[] = []
+    const firstObservation = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
 
-    const observer = async (request) => {
+    const observer: Native.Observer = async (request) => {
       const phase = new URL(request.url).pathname.slice(1)
-      observations.push({ phase, ...(await request.json()) })
+      const details = await request.json()
+      assert(Schema.is(Schema.Record(Schema.String, Schema.Unknown))(details))
+      observations.push({ ...details, phase })
       firstObservation.resolve()
 
       if (phase === "sync-held") {
@@ -820,7 +790,7 @@ for (const operation of ["claim", "finalize", "reconcile-claim", "reconcile-fina
     return withStore(async (host) => {
       await seed(host, "held-sync")
       const { objectId } = await host.state()
-      let request = requestFor()
+      let request: Request | string | ReturnType<typeof finalization> = requestFor()
 
       if (operation === "reconcile-claim") {
         assert.deepEqual(await host.call("/claim?ack=drop", request), { _tag: "Unknown" })
@@ -866,7 +836,7 @@ for (const operation of ["claim", "finalize", "reconcile-claim", "reconcile-fina
 
       if (operation.startsWith("reconcile-")) {
         const before = persisted(await host.state())
-        const confirmed = await host.call(`/${operation}`, request)
+        const confirmed = await host.read(Schema.Struct({ _tag: Schema.String }), `/${operation}`, request)
         assert.equal(confirmed._tag, operation === "reconcile-claim" ? "Owned" : "Applied")
         assert.deepEqual(persisted(await host.state()), before)
       }
@@ -893,7 +863,7 @@ void test("claim quarantines one corrupt due row and the next claim reaches heal
 
 void test("claim reconciliation accounts for lease time spent at the acknowledgement barrier", () => {
   const entered = Promise.withResolvers()
-  const released = Promise.withResolvers()
+  const released = Promise.withResolvers<void>()
 
   return withStore(
     async (host) => {
@@ -947,7 +917,7 @@ void test("a bounded recovery batch isolates corrupt expired metadata and recove
     }
 
     assert.equal(await host.call("/fixture-corrupt-policy", ids[0]), ids[0])
-    const { count } = await host.call("/fixture-recover-at-boundary", ids)
+    const { count } = await host.read(Boundary, "/fixture-recover-at-boundary", ids)
     assert.equal(count, 2)
     const state = await host.state()
     expectTransition(job(state, ids[0]), "Isolated", 2, 0, 0)
@@ -955,10 +925,10 @@ void test("a bounded recovery batch isolates corrupt expired metadata and recove
     expectTransition(job(state, ids[2]), "Active", 1, 0, 0)
   }))
 
-const recoveryFailures = /** @type {const} */ ([
+const recoveryFailures = [
   ["sql", { _tag: "SqliteStoreUnavailable", commitKnowledge: "Unknown" }],
   ["fence", { _tag: "JobStoreProtocolError", reason: "invalid-artifact" }]
-])
+] as const
 
 for (const [fault, expected] of recoveryFailures) {
   void test(`recovery rolls back its first update after a second-row ${fault} failure`, () =>
@@ -975,13 +945,18 @@ for (const [fault, expected] of recoveryFailures) {
         .map((value) => value.ownership)
         .sort((a, b) => a.leaseExpiresAt - b.leaseExpiresAt || compareAscii(a.jobId, b.jobId))
 
+      assert(first && second)
       assert.equal(await host.call("/fixture-fail-second-recovery", fault), "installed")
       const before = await waitForExpiry(host, second.leaseExpiresAt)
 
       assert.deepEqual(
         before.rows
           .filter(
-            (row) => row.queue === "invoices" && row.state === "Active" && row.leaseExpiresAt <= before.now
+            (row) =>
+              row.queue === "invoices" &&
+              row.state === "Active" &&
+              row.leaseExpiresAt !== null &&
+              row.leaseExpiresAt <= before.now
           )
           .map((row) => row.jobId)
           .sort(compareAscii),
@@ -1016,10 +991,11 @@ void test("recovery includes expiry equal to the same SQLite sample", () =>
       expectTransition(job(before, id), "Active", 1, 0, 0)
     }
 
-    const { count, sampledNow } = await host.call("/fixture-recover-at-boundary", ids)
+    const { count, sampledNow } = await host.read(Boundary, "/fixture-recover-at-boundary", ids)
     const after = await host.state()
     assert.ok(Number.isSafeInteger(sampledNow) && sampledNow >= before.now && sampledNow <= after.now)
     const [expired, equal, future] = ids
+    assert(expired && equal && future)
 
     assert.deepEqual(job(after, future), {
       ...job(before, future),
@@ -1028,7 +1004,7 @@ void test("recovery includes expiry equal to the same SQLite sample", () =>
 
     assert.deepEqual(after.artifacts, before.artifacts)
 
-    const recoveredRow = (id) => ({
+    const recoveredRow = (id: string) => ({
       ...job(before, id),
       state: "Pending",
       lifecycleVersion: 2,
@@ -1081,9 +1057,9 @@ void test("new incompatible job leaves no queue head or payload, including after
 void test("incompatible replay retains the first route, policy, availability and artifact", () =>
   withStore(async (host) => {
     for (const [operationId, first, replay] of [
-      ["triage-retained", {}, {}],
+      ["triage-retained", { availableAt: undefined }, {}],
       ["triage-retained-available", { availableAt: 123 }, { availableAt: 456 }]
-    ]) {
+    ] as const) {
       const id = await seed(host, operationId, first)
       const before = await host.state()
 
@@ -1135,12 +1111,22 @@ void test("new admission requires an inclusive response reserve and representabl
       const id = await seed(host, lease, { lease })
       ids.push(id)
       const state = await host.state()
-      const policy = JSON.parse(job(state, id).policy)
+
+      const policy = Schema.decodeSync(
+        Schema.fromJsonString(
+          Schema.Struct({
+            leaseDurationMillis: Schema.Int,
+            attemptTimeoutMillis: Schema.Int
+          })
+        )
+      )(job(state, id).policy)
+
       assert.equal(policy.leaseDurationMillis - policy.attemptTimeoutMillis, reserve)
       assert.ok(artifact(state, id).payload.length > 0)
     }
 
     const state = await host.state()
-    assert.deepEqual(state.rows.map((row) => row.jobId).sort(compareAscii), ids.toSorted(compareAscii))
-    assert.deepEqual(state.artifacts.map((row) => row.jobId).sort(compareAscii), ids.toSorted(compareAscii))
+    const sorted = [...ids].sort(compareAscii)
+    assert.deepEqual(state.rows.map((row) => row.jobId).sort(compareAscii), sorted)
+    assert.deepEqual(state.artifacts.map((row) => row.jobId).sort(compareAscii), sorted)
   }))

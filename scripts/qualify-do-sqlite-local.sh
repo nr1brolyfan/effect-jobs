@@ -75,6 +75,6 @@ printf '%s\n' 'Qualifying repeatable jobs in native workerd'
 "${clean_env[@]}" "$atomicity/node_modules/.bin/tsc" -p tests/qualification/do-sqlite-jobstore/tsconfig.json
 "${clean_env[@]}" timeout --verbose --kill-after=5s 60s unshare -Urnp --fork --kill-child \
   sh -ec 'ip link set lo up; exec "$@"' sh node --test --test-force-exit --test-timeout=25000 \
-  --test-name-pattern='^repeatable:' tests/qualification/do-sqlite-jobstore/Qualification.mjs
+  --test-name-pattern='^repeatable:' tests/qualification/do-sqlite-jobstore/Qualification.ts
 printf '%s\n' 'Qualifying local Alchemy Test.make'
 "${clean_env[@]}" ALCHEMY_TEST_DEV=true npm test --prefix "$alchemy"

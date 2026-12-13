@@ -1,84 +1,14 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
-import { createRequire } from "node:module"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { performance } from "node:perf_hooks"
 import { test } from "node:test"
-import { build } from "esbuild"
-import { convertV4MiniflareOptions, Miniflare } from "miniflare"
+import * as Schema from "effect/Schema"
+import * as Native from "./Native.ts"
 
-const fixture = import.meta.dirname
 const packedConsumer = process.env.JOBS_DO_SQLITE_PACKED_CONSUMER
-const workerRoot = packedConsumer ?? fixture
-const require = createRequire(import.meta.url)
-const requireFromMiniflare = createRequire(require.resolve("miniflare"))
-const workerd = requireFromMiniflare("workerd")
-const compatibilityDate = "2026-10-01"
 const deadlineMs = 3000
-
-assert.equal(process.env.MINIFLARE_WORKERD_PATH, undefined, "use Miniflare's locked workerd")
-assert.equal(workerd.version, "1.20261006.1")
-
-const workerdVersion = execFileSync(workerd.default, ["--version"], {
-  encoding: "utf8",
-  timeout: deadlineMs
-}).trim()
-
-assert.match(workerdVersion, /\b2026-10-06\b/)
-
-const version = (name) =>
-  JSON.parse(readFileSync(join(fixture, "node_modules", name, "package.json"), "utf8")).version
-
-const pins = {
-  node: process.version,
-  effect: JSON.parse(readFileSync(join(workerRoot, "node_modules/effect/package.json"), "utf8")).version,
-  miniflare: version("miniflare"),
-  alchemy: version("alchemy"),
-  alchemyCloudflare: version("@alchemy.run/cloudflare"),
-  workerd: workerd.version,
-  workerdVersion,
-  compatibilityDate
-}
-
-assert.equal(pins.effect, "4.1.3")
-assert.equal(pins.miniflare, "5.20261006.1-alpha")
-assert.equal(pins.alchemy, "2.0.0-beta.85")
-assert.equal(pins.alchemyCloudflare, "2.0.0-beta.85")
-
-const bundle = await build({
-  absWorkingDir: workerRoot,
-  entryPoints: ["Worker.mts"],
-  bundle: true,
-  write: false,
-  metafile: true,
-  format: "esm",
-  target: "es2022",
-  external: ["cloudflare:workers"],
-  plugins: [
-    {
-      name: "fixture-effect",
-      setup(builder) {
-        // Product source lives above the fixture. Give it the same Effect instance
-        // as the fixture.
-        builder.onResolve({ filter: /^effect(?:\/|$)/ }, (args) =>
-          args.pluginData === "fixture-effect"
-            ? undefined
-            : builder.resolve(args.path, {
-                resolveDir: workerRoot,
-                kind: args.kind,
-                pluginData: "fixture-effect"
-              })
-        )
-      }
-    }
-  ]
-})
-
-const inputs = Object.keys(bundle.metafile.inputs)
+const withDeadline = Native.deadline(deadlineMs)
+const { script, inputs } = await Native.bundleWorker(import.meta.dirname, deadlineMs, packedConsumer)
 
 assert.ok(
   inputs.every(
@@ -100,56 +30,47 @@ if (packedConsumer !== undefined) {
   )
 }
 
-const effectInputs = inputs.filter((path) => /(?:^|\/)node_modules\/effect\//.test(path))
-assert.ok(effectInputs.length > 0)
-assert.ok(effectInputs.every((path) => path.startsWith("node_modules/effect/")))
-const script = bundle.outputFiles[0].text
-const sha256 = (data) => createHash("sha256").update(data).digest("hex")
+type State = typeof State.Type
 
-console.log(
-  JSON.stringify({
-    ...pins,
-    worker: packedConsumer === undefined ? "source" : "installed archive",
-    bundleSha256: sha256(script),
-    workerdBinarySha256: sha256(await readFile(workerd.default)),
-    effectModules: effectInputs.length,
-    deadlineMs
-  })
-)
+const State = Schema.Struct({
+  epoch: Schema.NonEmptyString,
+  events: Schema.Array(Schema.String),
+  domain: Schema.Array(Schema.Unknown),
+  jobs: Schema.Array(Schema.Unknown),
+  payloads: Schema.Array(Schema.Unknown),
+  receipts: Schema.Array(Schema.Unknown)
+})
 
-const workerOptions = {
-  name: "qualification-do-sqlite",
-  modules: true,
-  script,
-  compatibilityDate,
-  durableObjects: { STORE: { className: "Store", useSQLite: true } },
-  cf: false
+type Receipt = typeof Receipt.Type
+
+const Receipt = Schema.Struct({
+  operationId: Schema.String,
+  result: Schema.Struct({ _tag: Schema.String, jobId: Schema.String })
+})
+
+const Success = Schema.Struct({ outcome: Schema.Literal("Success"), receipt: Receipt })
+const parse = (text: string): unknown => JSON.parse(text)
+interface Store {
+  state(query?: string): Promise<State>
+  mutate(mode: string, status?: number, operation?: string): Promise<unknown>
+  loseResponse(query?: string): Promise<{ body: string; headers: { get(name: string): string | null } }>
+  observations: readonly unknown[]
+  barrierEntered: Promise<void>
+  releaseBarrier(): void
+  receipt(query: string, status?: number): Promise<string>
+  restart(): Promise<void>
 }
 
-const withDeadline = async (description, operation) => {
-  let timer
+const withStore = async (run: (fixture: Store) => Promise<void>) => {
+  const observations: unknown[] = []
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
 
-  try {
-    const deadline = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${description} exceeded ${deadlineMs} ms`)), deadlineMs)
-    })
-
-    return await Promise.race([operation, deadline])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-const withStore = async (run) => {
-  const resourcePersistencePath = await mkdtemp(join(tmpdir(), "jobs-do-sqlite-"))
-  let runtime
-  const observations = []
-  const entered = Promise.withResolvers()
-  const release = Promise.withResolvers()
-
-  const observer = async (request) => {
+  const observer: Native.Observer = async (request) => {
     const phase = new URL(request.url).pathname.slice(1)
-    observations.push({ phase, ...(await request.json()) })
+    const details = await request.json()
+    assert(Schema.is(Schema.Record(Schema.String, Schema.Unknown))(details))
+    observations.push({ ...details, phase })
 
     if (phase === "sync-entered") {
       entered.resolve()
@@ -159,55 +80,18 @@ const withStore = async (run) => {
     return new Response(null, { status: 204 })
   }
 
-  const stop = async () => {
-    const current = runtime
-    runtime = undefined
-
-    if (current) {
-      await withDeadline("workerd disposal", current.dispose())
-    }
-  }
-
-  const restart = async () => {
-    await stop()
-
-    runtime = new Miniflare({
-      ...convertV4MiniflareOptions({
-        ...workerOptions,
-        serviceBindings: { OBSERVE: observer }
-      }),
-      resourcePersistencePath
-    })
-
-    await withDeadline("workerd startup", runtime.ready)
-  }
-
-  const call = (path, options = {}) => {
-    const { status = 200, method = "GET" } = options
-
-    return withDeadline(
-      path,
-      (async () => {
-        const response = await runtime.dispatchFetch("http://qualification.local" + path, {
-          method,
-          signal: AbortSignal.timeout(deadlineMs)
-        })
-
-        const body = await response.text()
-        assert.equal(response.status, status, body)
-
-        return { body, headers: response.headers }
-      })()
-    )
-  }
-
-  try {
-    await restart()
+  await Native.withStore({ name: "qualification-do-sqlite", script, deadlineMs, observer }, async (store) => {
+    const { call, restart } = store
 
     await run({
-      state: async (query = "") => JSON.parse((await call("/state" + query)).body),
-      mutate: async (mode, status, operation = "issue-42") =>
-        JSON.parse((await call(`/${mode}?operation=${operation}`, { status, method: "POST" })).body),
+      state: async (query = "") => {
+        const state = parse((await call("/state" + query)).body)
+        assert(Schema.is(State)(state))
+
+        return state
+      },
+      mutate: async (mode, status = 200, operation = "issue-42") =>
+        parse((await call(`/${mode}?operation=${operation}`, { status, method: "POST" })).body),
       loseResponse: (query = "") => call("/lose-response" + query, { status: 503, method: "POST" }),
       observations,
       barrierEntered: entered.promise,
@@ -215,19 +99,16 @@ const withStore = async (run) => {
         observations.push({ phase: "sync-released" })
         release.resolve()
       },
-      receipt: async (query, status) => (await call("/receipt?" + query, { status })).body,
+      receipt: async (query, status = 200) => (await call("/receipt?" + query, { status })).body,
       restart
     })
-  } finally {
-    try {
-      await stop()
-    } finally {
-      await rm(resourcePersistencePath, { recursive: true, force: true })
-    }
-  }
+  })
 }
 
-const failure = (channel, details = {}) => ({
+const failure = (
+  channel: "Fail" | "Die" | "Interrupt",
+  details: { tag?: string; expected?: boolean; reason?: string } = {}
+) => ({
   outcome: "Failure",
   reasons: [{ channel, ...details }]
 })
@@ -244,16 +125,16 @@ const closed = ["owner-closed", "native-rejected"]
 const committed = ["owner-closed", "native-fulfilled", "sync-start", "sync-complete"]
 const bodyWritten = [...begin, ...codec, ...allWrites.slice(1)]
 
-const assertEmpty = (state) => {
+const assertEmpty = (state: State) => {
   assert.deepEqual(state.domain, [])
   assert.deepEqual(state.jobs, [])
   assert.deepEqual(state.payloads, [])
   assert.deepEqual(state.receipts, [])
 }
 
-const encodeHex = (value) => Buffer.from(JSON.stringify(value)).toString("hex").toUpperCase()
+const encodeHex = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("hex").toUpperCase()
 
-const assertCommitted = (state, receipt) => {
+const assertCommitted = (state: State, receipt: Receipt) => {
   assert.equal(receipt.operationId, "issue-42")
   assert.equal(receipt.result._tag, "Inserted")
   const id = receipt.result.jobId
@@ -293,6 +174,7 @@ const assertCommitted = (state, receipt) => {
 void test("commit uses a real suspended Context codec and closes both write capabilities", () =>
   withStore(async (fixture) => {
     const result = await fixture.mutate("commit")
+    assert(Schema.is(Success)(result))
     assert.deepEqual(result, { outcome: "Success", escaped, receipt: result.receipt })
     const rows = await fixture.state()
     assert.deepEqual(rows.events, [...bodyWritten, ...committed])
@@ -304,6 +186,7 @@ void test("commit uses a real suspended Context codec and closes both write capa
 void test("an equal enqueue compares the stored bytes and preserves all four rows", () =>
   withStore(async (fixture) => {
     const result = await fixture.mutate("commit")
+    assert(Schema.is(Success)(result))
     const duplicate = await fixture.mutate("duplicate")
 
     assert.deepEqual(duplicate, {
@@ -339,6 +222,7 @@ void test("propagated admission failure rolls back preceding domain, job, payloa
 void test("a caught admission failure allows a subsequent domain write and commit", () =>
   withStore(async (fixture) => {
     const result = await fixture.mutate("incompatible-caught")
+    assert(Schema.is(Success)(result))
     assert.deepEqual(result, { outcome: "Success", escaped, receipt: result.receipt })
     const rows = await fixture.state()
 
@@ -355,8 +239,7 @@ void test("a caught admission failure allows a subsequent domain write and commi
     assert.equal(await fixture.receipt("operation=issue-42"), JSON.stringify(result.receipt))
   }))
 
-/** @type {Array<[string, ReturnType<typeof failure>, string[]]>} */
-const rollbackCases = [
+const rollbackCases: Array<[string, ReturnType<typeof failure>, string[]]> = [
   [
     "payload-write-failure",
     failure("Fail", { tag: "SqliteWriteFailed" }),
@@ -426,6 +309,7 @@ for (const [mode, result, events] of rollbackCases) {
 void test("the commit oracle rejects a fulfilled transaction that always rolls back", () =>
   withStore(async (fixture) => {
     const result = await fixture.mutate("negative-control")
+    assert(Schema.is(Success)(result))
     assert.deepEqual(result, { outcome: "Success", escaped, receipt: result.receipt })
     const rows = await fixture.state()
 
@@ -458,7 +342,9 @@ void test("loss after the native barrier reconciles by operation ID through rest
 
     const rows = await fixture.state()
     assert.deepEqual(rows.events, [...bodyWritten, ...committed])
-    assertCommitted(rows, JSON.parse(original))
+    const receipt = parse(original)
+    assert(Schema.is(Receipt)(receipt))
+    assertCommitted(rows, receipt)
     assert.equal(await fixture.receipt("operation=unrelated", 404), "")
     assert.deepEqual(await fixture.state(), rows)
 
@@ -466,7 +352,7 @@ void test("loss after the native barrier reconciles by operation ID through rest
     const restarted = await fixture.state()
     assert.notEqual(restarted.epoch, rows.epoch)
     assert.deepEqual(restarted.events, [])
-    assertCommitted(restarted, JSON.parse(original))
+    assertCommitted(restarted, receipt)
     assert.equal(await fixture.receipt("operation=issue-42"), original)
     assert.deepEqual(await fixture.state(), restarted)
   }))
@@ -506,6 +392,7 @@ void test("the DO creates its lost response only after the held sync settles", (
 void test("forced DO abort resets the object and discards the open transaction", () =>
   withStore(async (fixture) => {
     const baseline = await fixture.mutate("commit")
+    assert(Schema.is(Success)(baseline))
     const before = await fixture.state()
     assertCommitted(before, baseline.receipt)
 
