@@ -255,9 +255,12 @@ describe("Atoms operator request ownership", () => {
 
     expect(controller.snapshot().pending?.kind).toBe("operator")
     expect(controller.snapshot().detail?.job.jobId).toBe(other)
+    expect(controller.snapshot().notice).toContain("Check the original receipt")
     await run(controller.receipt, selectedClient)
     expect(controller.snapshot().pending).toBeUndefined()
     expect(controller.snapshot().detail?.job.jobId).toBe(other)
+    expect(controller.snapshot().notice).toContain(`Redrive acknowledged for ${source.job.jobId}.`)
+    expect(controller.snapshot().notice).not.toContain(other)
     controller.dispose()
   })
 

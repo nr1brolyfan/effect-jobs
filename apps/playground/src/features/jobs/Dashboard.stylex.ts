@@ -13,7 +13,23 @@ const focus = {
 
 export const styles = stylex.create({
   detailActions: { display: "grid", gap: spacing.md, minWidth: 0, alignContent: "start" },
-  notice: { color: colors.muted, fontSize: typography.secondary, margin: 0, overflowWrap: "anywhere" }
+  notice: {
+    ...edge,
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    padding: spacing.md,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    minWidth: 0,
+    overflowWrap: "anywhere",
+    color: colors.muted,
+    fontSize: typography.secondary
+  },
+  listNotice: { marginBottom: spacing.md },
+  request: { color: colors.retryScheduled, fontFamily: typography.monoFamily, fontSize: typography.small }
 })
 
 export const layout = stylex.create({

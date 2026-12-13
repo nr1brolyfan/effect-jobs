@@ -1,5 +1,4 @@
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
-import type { JobOperatorAction } from "@effect-jobs/playground-contracts/Operators"
 import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import * as stylex from "@stylexjs/stylex"
 import { useEffect, useRef } from "react"
@@ -11,8 +10,7 @@ import type { Runtime } from "./Runtime.js"
 
 const labels = {
   "retry-now": "Retry now",
-  cancel: "Cancel job",
-  redrive: "Redrive as new job"
+  cancel: "Cancel job"
 } as const
 
 export const OperatorControls = (props: {
@@ -22,17 +20,13 @@ export const OperatorControls = (props: {
   readonly now: number
   readonly blocked: boolean
 }) => {
-  const [action, setAction] = useFormAtom<JobOperatorAction | undefined>(undefined)
+  const [action, setAction] = useFormAtom<keyof typeof labels | undefined>(undefined)
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
   const available = Eligibility.eligibility(props.detail, props.sandbox, props.now)
 
   const actionApplicable =
-    action === "cancel"
-      ? available.cancel.enabled
-      : action === "retry-now"
-        ? available.retryNow.enabled
-        : action === "redrive" && available.redrive.enabled
+    action === "cancel" ? available.cancel.enabled : action === "retry-now" && available.retryNow.enabled
 
   useEffect(() => {
     if (action !== undefined && !actionApplicable) {
@@ -78,7 +72,7 @@ export const OperatorControls = (props: {
       return
     }
 
-    void props.runtime.run(props.runtime.operate(action, crypto.randomUUID(), action === "redrive"))
+    void props.runtime.run(props.runtime.operate(action, crypto.randomUUID()))
     dismiss()
   }
 
@@ -90,17 +84,12 @@ export const OperatorControls = (props: {
     <section {...stylex.props(styles.panel)} aria-label="Job operators">
       <div {...stylex.props(styles.actions)}>
         {(["retry-now", "cancel"] as const).map((value) => {
-          const entry =
-            value === "retry-now"
-              ? available.retryNow
-              : value === "cancel"
-                ? available.cancel
-                : available.redrive
+          const entry = value === "retry-now" ? available.retryNow : available.cancel
 
           return entry.enabled ? (
             <Button
               key={value}
-              disabled={props.blocked || !entry.enabled}
+              disabled={props.blocked}
               onClick={(event) => {
                 trigger.current = event.currentTarget
                 setAction(value)
@@ -130,18 +119,16 @@ export const OperatorControls = (props: {
           {action === undefined ? "Confirm operator" : labels[action]}
         </h3>
         <p id="operator-confirm-warning" {...stylex.props(styles.warning)}>
-          {action === "redrive"
-            ? "The original may already have produced external effects, especially after a stalled or isolated attempt. This creates a new job ID with a fresh retry budget and can repeat those effects. The original remains unchanged. Confirm only after investigating its outcome."
-            : action === "cancel"
-              ? "Prevent future execution of this pending or scheduled job? Cancellation cannot undo effects that already happened. Active execution cannot be safely interrupted."
-              : "Make this future scheduled retry eligible now? The same job ID, retry budget and payload are preserved. This does not guarantee immediate execution."}
+          {action === "cancel"
+            ? "Prevent future execution of this pending or scheduled job? Cancellation cannot undo effects that already happened. Active execution cannot be safely interrupted."
+            : "Make this future scheduled retry eligible now? The same job ID, retry budget and payload are preserved. This does not guarantee immediate execution."}
         </p>
         <div {...stylex.props(styles.actions)}>
           <Button autoFocus onClick={dismiss}>
             Keep current job
           </Button>
           <Button disabled={props.blocked} onClick={confirm}>
-            {action === "redrive" ? "Confirm possible duplicate effects" : "Confirm action"}
+            Confirm action
           </Button>
         </div>
       </dialog>

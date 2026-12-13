@@ -6,7 +6,8 @@ description: Read synthetic jobs, inspect their lifecycle and reconcile uncertai
 Follow one failed delivery through investigation, correction and a successful
 replacement. The local playground runs a Worker against disposable PostgreSQL.
 Its fake providers record synthetic calls without sending email, payments or
-webhooks. This documentation site doesn't host the private application.
+webhooks. No public demo, jobs API or operator dashboard runs on this
+documentation site.
 
 ## Start a session
 
@@ -61,10 +62,12 @@ for durable-state semantics.
 
 An acknowledged enqueue does not establish handler success. A lost command
 response may follow a committed write. The interface retains that exact request
-identity and blocks conflicting commands while checking its receipt. Receipt
-lookup is a read: absence of a receipt never grants permission to replay the
-command. Reloading loses mount-local uncertain request state; it does not undo
-an operation or prove rollback.
+identity and blocks conflicting commands. If you've closed the details or
+collapsed **Create jobs**, use **Check exact request receipt** above the job
+list. Check the original request ID and, for job operations, the job ID.
+Receipt lookup is a read: absence of a receipt never grants permission to
+replay the command. Reloading loses mount-local uncertain request state; it
+does not undo an operation or prove rollback.
 
 ### Walk through a repair
 

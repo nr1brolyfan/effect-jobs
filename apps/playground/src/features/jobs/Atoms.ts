@@ -100,6 +100,9 @@ export interface State {
 
 const sameRef = (a: SandboxRef, b: SandboxRef) => a.sandboxId === b.sandboxId && a.generation === b.generation
 
+const redriveNotice = (source: JobId, successor: JobId) =>
+  `Redrive acknowledged for ${source}. New job: ${successor}. Handler success is not confirmed.`
+
 const decode =
   <S extends Schema.Top>(schema: S) =>
   (value: unknown) =>
@@ -311,7 +314,9 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
         return
       }
 
-      if (snapshot().selected !== jobId) {
+      const previous = snapshot()
+
+      if (previous.selected !== jobId) {
         ++selectionRevision
       }
 
@@ -322,7 +327,8 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
 
       update({
         selected: jobId,
-        detail: snapshot().selected === jobId ? snapshot().detail : undefined,
+        detail: previous.selected === jobId ? previous.detail : undefined,
+        notice: previous.pending || previous.selected === jobId ? previous.notice : "",
         detailError: undefined
       })
 
@@ -853,10 +859,10 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
 
       acknowledge(
         result._tag === "Rejected"
-          ? `Operator rejected: ${result.reason}. No job was changed.`
+          ? `Operator rejected for ${command.jobId}: ${result.reason}. No job was changed.`
           : result.action === "redrive"
-            ? `Redrive acknowledged. New job: ${result.resultJobId}. Handler success is not confirmed.`
-            : "Operator acknowledged. Reconciling current job state."
+            ? redriveNotice(command.jobId, result.resultJobId)
+            : `${command.action === "cancel" ? "Cancellation" : "Retry"} acknowledged for ${command.jobId}.`
       )
 
       yield* read(true, true)
@@ -926,9 +932,17 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
 
         yield* bounded(client.operate(pending.command)).pipe(
           Effect.flatMap(decode(JobOperatorResult)),
-          Effect.flatMap((result) =>
-            revision === selectionRevision ? acceptOperator(result, pending) : Effect.void
-          ),
+          Effect.flatMap((result) => {
+            if (revision === selectionRevision) {
+              return acceptOperator(result, pending)
+            }
+
+            return Effect.sync(() => {
+              if (ownsPending(pending)) {
+                update({ notice: "Selection changed. Check the original receipt before taking another action." })
+              }
+            })
+          }),
           pendingFailure(
             pending,
             (code) => `Operator not confirmed (${code}). Do not replay; look up the exact receipt.`
@@ -989,10 +1003,14 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
         return yield* new PlaygroundError({ code: "unavailable" })
       }
 
+      const target = pending.kind === "repair" ? pending.command.jobId : pending.command.rootJobId
+
       acknowledge(
         result._tag === "Rejected"
-          ? `Request rejected: ${result.reason}.`
-          : "Acknowledged. Refreshing retained facts; execution state remains truthful."
+          ? `Request rejected for ${target}: ${result.reason}.`
+          : "resultJobId" in result
+            ? redriveNotice(target, result.resultJobId)
+            : `Resolution recorded for ${target}. The original execution state is unchanged.`
       )
 
       yield* read(true, true)
@@ -1220,6 +1238,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
     restore: (context: JobReturnContext | null, notice: string) => {
       ++listRevision
       ++detailRevision
+      const current = snapshot()
 
       update({
         filters: context?.filters ?? {},
@@ -1227,7 +1246,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
         pageNumber: context?.pageNumber ?? 1,
         cursors: context?.cursors ?? [undefined],
         cursor: context?.cursors[(context?.pageNumber ?? 1) - 1],
-        notice,
+        notice: current.pending ? current.notice : notice,
         loading: false,
         page: undefined,
         displayedQuery: undefined,

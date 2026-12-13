@@ -818,7 +818,7 @@ try {
   await resetPage.getByRole("combobox", { name: "Fake provider behavior" }).selectOption("delayed-success")
   await resetPage.getByRole("button", { name: "Run scenario", exact: true }).click()
 
-  await expect(resetPage.getByRole("region", { name: "Scenario launcher" })).toContainText(
+  await expect(resetPage.getByRole("region", { name: "Command status" })).toContainText(
     "Enqueue acknowledged",
     { timeout: 15000 }
   )

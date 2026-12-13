@@ -179,12 +179,17 @@ test("unknown command outcome and absent receipt never replay the write", async 
     await page.getByLabel("Fake provider behavior").selectOption("unknown-outcome")
     await page.getByLabel("Jobs (1–10)").fill("2")
     await page.getByRole("button", { name: "Run scenario", exact: true }).click()
-    const launcher = page.getByRole("region", { name: "Scenario launcher" })
-    await expect(launcher).toContainText("Outcome unknown. Do not replay")
+    const status = page.getByRole("region", { name: "Command status" })
+    await expect(status).toContainText("Outcome unknown. Do not replay")
     await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeDisabled()
     await expect(page.getByRole("button", { name: "Reset my sandbox", exact: true })).toBeDisabled()
-    await page.getByRole("button", { name: "Check exact request receipt", exact: true }).click()
-    await expect(launcher).toContainText("Absence does not authorize replay")
+    await page.getByRole("button", { name: "Create jobs", exact: true }).click()
+    await expect(page.getByRole("region", { name: "Scenario launcher" })).toBeHidden()
+    const requestId = await page.evaluate(() => window.jobsBrowserTest.snapshot().pending?.request.requestId)
+    assert(requestId)
+    await expect(status).toContainText(requestId)
+    await status.getByRole("button", { name: "Check exact request receipt", exact: true }).click()
+    await expect(status).toContainText("Absence does not authorize replay")
 
     await page.evaluate(() => {
       window.dispatchEvent(new Event("online"))
@@ -193,6 +198,8 @@ test("unknown command outcome and absent receipt never replay the write", async 
 
     await page.evaluate(() => window.jobsBrowserTest.reconcile())
     assert.equal(await page.evaluate(() => window.jobsBrowserTest.runs()), 1)
+    await expect(status).toContainText(requestId)
+    await page.getByRole("button", { name: "Create jobs", exact: true }).click()
     await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeDisabled()
   } finally {
     await page.close()

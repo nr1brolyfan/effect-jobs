@@ -1,6 +1,7 @@
 /* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
 import { useAtomValue } from "@effect/atom-react"
 import { useEffect, useLayoutEffect, useRef } from "react"
+import { ListCommandStatus } from "./CommandStatus.js"
 import { DashboardLayout } from "./DashboardLayout.js"
 import { JobDetailView } from "./JobDetailView.js"
 import { JobsList } from "./JobsList.js"
@@ -64,6 +65,7 @@ export const Dashboard = (props: { readonly runtime: Runtime; readonly demo: boo
       session={<SessionStatus {...props} />}
       actions={!props.demo && <ScenarioLauncher runtime={props.runtime} />}
     >
+      <ListCommandStatus runtime={props.runtime} />
       <JobsOverview runtime={props.runtime} />
       <JobsList runtime={props.runtime} />
       <JobDetailView {...props} close={close} />

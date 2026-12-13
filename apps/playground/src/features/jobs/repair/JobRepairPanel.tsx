@@ -27,9 +27,7 @@ export interface Props {
   readonly detail: JobDetail
   readonly readOnly: boolean
   readonly blocked?: boolean
-  readonly pending: JobRepairCommand | null
   readonly onSubmit: (command: JobRepairCommand) => void
-  readonly onReceipt: () => void
   readonly onResolve: (command: JobResolutionCommand) => void
 }
 
@@ -42,7 +40,7 @@ export const JobRepairPanel = (props: Props) => {
 }
 
 const RepairForm = (props: Props) => {
-  const { detail, readOnly, blocked = false, pending, onSubmit, onReceipt, onResolve } = props
+  const { detail, readOnly, blocked = false, onSubmit, onResolve } = props
 
   const session = useSyntheticDocumentSession()
 
@@ -147,7 +145,6 @@ const RepairForm = (props: Props) => {
     sealing ||
     readOnly ||
     blocked ||
-    pending !== null ||
     snapshot !== versionKey ||
     !PayloadDiff.validReason(reason) ||
     (resolving
@@ -291,7 +288,7 @@ const RepairForm = (props: Props) => {
 
   const { redrive, correct, resolve } = repairApplicability(detail, readOnly)
 
-  if (!redrive && !correct && !resolve && (readOnly || !pending)) {
+  if (!redrive && !correct && !resolve) {
     return null
   }
 
@@ -308,22 +305,10 @@ const RepairForm = (props: Props) => {
           If the effect already happened, reconcile it instead.
         </p>
       )}
-      {pending && (
-        <div role="status">
-          <p>
-            The outcome of request {pending.requestId} is unconfirmed. Check its exact receipt before taking
-            another action.
-          </p>
-          <Button disabled={blocked} onClick={onReceipt}>
-            Check repair receipt
-          </Button>
-        </div>
-      )}
-      <>
         <div {...stylex.props(styles.actions)}>
           {redrive && (
             <Button
-              disabled={blocked || pending !== null}
+              disabled={blocked}
               onClick={(event) => begin("redrive", event.currentTarget)}
             >
               Redrive as new job
@@ -331,7 +316,7 @@ const RepairForm = (props: Props) => {
           )}
           {correct && (
             <Button
-              disabled={blocked || pending !== null || (synthetic && !session?.document)}
+              disabled={blocked || (synthetic && !session?.document)}
               onClick={(event) => begin("corrected-redrive", event.currentTarget)}
             >
               Correct and redrive
@@ -339,7 +324,7 @@ const RepairForm = (props: Props) => {
           )}
           {resolve && (
             <Button
-              disabled={blocked || pending !== null}
+              disabled={blocked}
               onClick={(event) => begin("reconcile-applied", event.currentTarget)}
             >
               Reconcile applied effect
@@ -347,7 +332,7 @@ const RepairForm = (props: Props) => {
           )}
           {resolve && (
             <Button
-              disabled={blocked || pending !== null}
+              disabled={blocked}
               onClick={(event) => begin("manual-close", event.currentTarget)}
             >
               Close problem
@@ -357,9 +342,8 @@ const RepairForm = (props: Props) => {
         {correct && synthetic && !session?.document && (
           <p {...stylex.props(styles.explanation)}>Unlock the payload to correct and redrive.</p>
         )}
-      </>
       <Dialog.Root
-        open={action !== null && !readOnly && pending === null}
+        open={action !== null && !readOnly}
         onOpenChange={(open) => {
           if (!open) {
             close()

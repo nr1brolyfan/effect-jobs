@@ -7,6 +7,7 @@ import { Effect } from "effect"
 import { useLayoutEffect, useRef } from "react"
 import { Button } from "../../ui/Primitives.js"
 import { JobsClient, type Client } from "./Adapter.js"
+import { CommandStatus } from "./CommandStatus.js"
 import { styles } from "./Dashboard.stylex.js"
 import type { ReadPage } from "./details/EvidencePage.js"
 import { JobDetailsDrawer } from "./details/JobDetailsDrawer.js"
@@ -64,6 +65,7 @@ export const JobDetailView = (props: {
   const state = { ...detailState, ...commands, sandbox }
   const close = props.close
   const unavailable = state.busy || state.pending !== undefined || sandbox.expiresAt <= now
+  const checkReceipt = () => void props.runtime.run(props.runtime.receipt)
   const fullDetailFocus = useRef<{ identity: string; focused: boolean } | undefined>(undefined)
 
   useLayoutEffect(() => {
@@ -135,6 +137,7 @@ export const JobDetailView = (props: {
         repairSlot:
           hasActions || state.pending || state.notice ? (
             <div {...stylex.props(styles.detailActions)}>
+              <CommandStatus {...commands} detail onReceipt={checkReceipt} />
               <OperatorControls
                 runtime={props.runtime}
                 detail={detail}
@@ -146,22 +149,10 @@ export const JobDetailView = (props: {
                 key={identity}
                 detail={detail}
                 readOnly={props.demo}
-                blocked={
-                  state.busy ||
-                  (state.pending !== undefined && state.pending.kind !== "repair") ||
-                  state.sandbox.expiresAt <= now
-                }
-                pending={state.pending?.kind === "repair" ? state.pending.command : null}
+                blocked={unavailable}
                 onSubmit={(command) => void props.runtime.run(props.runtime.repair(command))}
-                onReceipt={() => void props.runtime.run(props.runtime.receipt)}
                 onResolve={(command) => void props.runtime.run(props.runtime.repair(command))}
               />
-              {state.notice && <p role="status">{state.notice}</p>}
-              {state.pending && state.pending.kind !== "repair" && (
-                <Button disabled={state.busy} onClick={() => void props.runtime.run(props.runtime.receipt)}>
-                  Check exact {state.pending.kind} receipt
-                </Button>
-              )}
             </div>
           ) : null
       }
@@ -188,11 +179,7 @@ export const JobDetailView = (props: {
                 : "Loading job details…"}
         </p>
         <Button onClick={close}>Back to jobs</Button>
-        {state.pending && (
-          <Button disabled={state.busy} onClick={() => void props.runtime.run(props.runtime.receipt)}>
-            Check exact request receipt
-          </Button>
-        )}
+        <CommandStatus {...commands} onReceipt={checkReceipt} />
       </>
     )
   }

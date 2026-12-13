@@ -11,7 +11,9 @@ the server query. The attention shortcut starts a global problem query, while
 the ID lookup opens a scoped detail route independently of the current page.
 
 `DashboardLayout` accepts session and action slots. An application can supply its
-own workspace identity and omit `ScenarioLauncher`. Bind `JobsClient` to its
+own workspace identity and omit `ScenarioLauncher`. `CommandStatus` keeps the
+original request and its receipt lookup accessible in the active detail or
+above the list, independently of the launcher. Bind `JobsClient` to its
 authenticated server: the playground catalog, synthetic providers, demo crypto,
 and sandbox capacities belong to the example. Expose authorized operations from
 the server and recheck all guards in the transaction that records the command.
