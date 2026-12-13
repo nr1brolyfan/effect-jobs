@@ -21,9 +21,14 @@ export const names = [
 export const fences = (markdown: string) => {
   const blocks = [...markdown.matchAll(/^```(\w+)\n([\s\S]*?)^```$/gm)]
   assert.equal(blocks.length * 2, [...markdown.matchAll(/^```/gm)].length)
-  assert(blocks.every((block) => block[1] === "ts" || block[1] === "sh"))
 
-  return blocks
+  return blocks.map((block) => {
+    const language = block[1]
+    const code = block[2]
+    assert((language === "ts" || language === "sh") && code !== undefined)
+
+    return { language, code }
+  })
 }
 
 const gen = (body: string) => `Effect.gen(function* () {\n${body}\n})`
@@ -38,8 +43,12 @@ export { SendOrderConfirmation }
 // services and values. The linked examples separately exercise the real I/O.
 type Snippets<T extends readonly string[]> = { readonly [K in keyof T]: string }
 
-export const modules = (snippets: Snippets<typeof names>) => {
+function checkInventory(snippets: readonly string[]): asserts snippets is Snippets<typeof names> {
   assert.equal(snippets.length, names.length, "Update the visible TypeScript fence inventory")
+}
+
+export const modules = (snippets: readonly string[]) => {
+  checkInventory(snippets)
 
   const [
     job,

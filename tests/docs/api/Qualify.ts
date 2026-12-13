@@ -1,44 +1,47 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import * as fs from "node:fs"
+import { createRequire } from "node:module"
 import { join, relative, resolve } from "node:path"
+import * as Schema from "effect/Schema"
 import * as ts from "typescript/unstable/ast"
+import manifest from "../../../package.json" with { type: "json" }
+import { installedConsumer } from "../../../scripts/InstalledConsumer.ts"
 import { publicModules } from "../../../scripts/SourceExports.ts"
+import { checkPeer } from "../../qualification/DrizzleSnapshot.ts"
+
 /**
- * Run: node tests/docs/api/Qualify.mjs (Node 24.15.0, Bun 1.4.2, frozen root install).
+ * Run: node tests/docs/api/Qualify.ts (Node 24.15.0, Bun 1.4.2, frozen root install).
  * Extracts the actual JSDoc snippets; checks strict source/current packed types
  * and executable constructor/codec/empty-store portions. The parameterized join
  * example is typechecked only; PostgreSQL qualification uses separate gates.
- * Scratch consumers and receipt.json stay under ignored .toolchain/api-docs.
+ * Generated examples and receipt.json stay under ignored .toolchain/api-docs.
  * Optional one-time proof: append --comment-only-base <commit>. The default
  * qualification needs no historical Git objects; an explicitly requested base
  * must exist and have identical non-comment source tokens.
  */
-import { checkPeer } from "../../qualification/DrizzleSnapshot.ts"
-
 const root = resolve(import.meta.dirname, "../../..")
 const args = process.argv.slice(2)
 
 assert(
   args.length === 0 || (args.length === 2 && args[0] === "--comment-only-base" && args[1]),
-  "Usage: node tests/docs/api/Qualify.mjs [--comment-only-base <commit>]"
+  "Usage: node tests/docs/api/Qualify.ts [--comment-only-base <commit>]"
 )
 
 const base = args[1] ?? null
 const evidence = join(root, ".toolchain/api-docs")
-mkdirSync(evidence, { recursive: true })
+fs.mkdirSync(evidence, { recursive: true })
 // A same-version local tarball can change during redesign. Never let npm reuse
 // an earlier consumer's package-lock/node_modules for a different artifact.
-const work = mkdtempSync(join(evidence, "run-"))
-const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+const work = fs.mkdtempSync(join(evidence, "run-"))
 const modules = publicModules(manifest)
 const modulesByName = new Map(modules.map((entry) => [entry.name, entry]))
-const examples = []
-const inventory = []
-const sourceHashes = {}
+const examples: Array<{ name: string; code: string }> = []
+const inventory: Array<{ subpath: string; filename: string; symbols: string[] }> = []
+const sourceHashes: Record<string, string> = {}
 
-const run = (command, args, cwd = root) =>
+const run = (command: string, args: string[], cwd = root) =>
   execFileSync(command, args, {
     cwd,
     timeout: 60000,
@@ -46,25 +49,27 @@ const run = (command, args, cwd = root) =>
     stdio: ["ignore", "pipe", "pipe"]
   })
 
-const tokens = (source) => {
+const tokens = (source: string) => {
   const scanner = ts.createScanner(true, ts.LanguageVariant.Standard, source)
-  const result = []
-  const templates = []
+  const result: string[] = []
+  const templates: Array<{ braces: number }> = []
 
   for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFile; token = scanner.scan()) {
+    const template = templates.at(-1)
+
     if (token === ts.SyntaxKind.TemplateHead) {
-      templates.push(0)
-    } else if (templates.length > 0 && token === ts.SyntaxKind.OpenBraceToken) {
-      templates[templates.length - 1]++
-    } else if (templates.length > 0 && token === ts.SyntaxKind.CloseBraceToken) {
-      if (templates.at(-1) === 0) {
+      templates.push({ braces: 0 })
+    } else if (template && token === ts.SyntaxKind.OpenBraceToken) {
+      template.braces++
+    } else if (template && token === ts.SyntaxKind.CloseBraceToken) {
+      if (template.braces === 0) {
         token = scanner.reScanTemplateToken(false)
 
         if (token === ts.SyntaxKind.TemplateTail) {
           templates.pop()
         }
       } else {
-        templates[templates.length - 1]--
+        template.braces--
       }
     }
 
@@ -77,7 +82,7 @@ const tokens = (source) => {
 for (const module of modules) {
   const { subpath, name } = module
   const filename = module.source
-  const source = readFileSync(join(root, filename), "utf8")
+  const source = fs.readFileSync(join(root, filename), "utf8")
 
   if (base !== null) {
     const original = run("git", ["show", `${base}:${filename}`])
@@ -85,10 +90,10 @@ for (const module of modules) {
   }
 
   sourceHashes[filename] = createHash("sha256").update(source).digest("hex")
-  const symbols = []
+  const symbols: string[] = []
 
   for (const declaration of source.matchAll(/^export (?:const|class|interface|type|function) (\w+)/gm)) {
-    const symbol = declaration[1]
+    const symbol = declaration[1]!
 
     if (symbols.includes(symbol) && declaration[0].startsWith("export function")) {
       continue
@@ -109,11 +114,7 @@ for (const module of modules) {
   }
 
   if (name === "JobWorker") {
-    symbols.push("DrainResult")
-  }
-
-  if (name === "JobWorker") {
-    symbols.push("JobWorkerConfigurationError", "JobWorkerNotReady", "JobWorkerUnavailable")
+    symbols.push("DrainResult", "JobWorkerConfigurationError", "JobWorkerNotReady", "JobWorkerUnavailable")
   }
 
   inventory.push({ subpath, filename, symbols })
@@ -126,7 +127,7 @@ for (const module of modules) {
     const body = comment[0].replace(/^\s*\* ?/gm, "")
 
     for (const match of body.matchAll(/```ts\n([\s\S]*?)```/g)) {
-      examples.push({ name: `${name}.ts`, code: match[1] })
+      examples.push({ name: `${name}.ts`, code: match[1]! })
     }
   }
 }
@@ -201,7 +202,7 @@ assert.deepEqual(examples.map((example) => example.name).sort(), [
   "PostgreSqlSchema.ts"
 ])
 
-const exportedNames = {
+const exportedNames: Record<string, string> = {
   Job: "definition",
   JobProducer: "setup",
   JobPolicy: "policy",
@@ -212,63 +213,67 @@ const exportedNames = {
   PostgreSqlJobs: "enqueueInside"
 }
 
-const prepare = (directory, source, built = false) => {
-  mkdirSync(directory, { recursive: true })
+const prepare = (directory: string, target: "source" | "built" | "packed") => {
+  fs.mkdirSync(directory, { recursive: true })
 
-  const rewriteSourceImports = (code) =>
-    code.replace(/"effect-jobs\/([^"/]+)"/g, (_match, name) => {
+  const rewriteSourceImports = (code: string) => {
+    if (target === "packed") {
+      return code
+    }
+
+    return code.replace(/"effect-jobs\/([^"/]+)"/g, (_match, name: string) => {
       const module = modulesByName.get(name)
       assert(module, `Unknown public module: ${name}`)
 
-      return JSON.stringify(relative(directory, join(root, built ? module.import : module.source)))
+      return JSON.stringify(
+        relative(directory, join(root, target === "built" ? module.import : module.source))
+      )
     })
+  }
 
   for (const example of examples) {
     const binding = exportedNames[example.name.slice(0, -3)]
-    let code = example.code.replace(new RegExp(`const ${binding}\\b`), `export const ${binding}`)
-
-    if (source) {
-      code = rewriteSourceImports(code)
-    }
-
-    writeFileSync(join(directory, example.name), code)
+    assert(binding, `Missing binding for ${example.name}`)
+    const code = example.code.replace(new RegExp(`const ${binding}\\b`), `export const ${binding}`)
+    fs.writeFileSync(join(directory, example.name), rewriteSourceImports(code))
   }
 
-  writeFileSync(join(directory, "check.ts"), source ? rewriteSourceImports(checks) : checks)
+  fs.writeFileSync(join(directory, "check.ts"), rewriteSourceImports(checks))
 
-  writeFileSync(
+  fs.writeFileSync(
     join(directory, "tsconfig.json"),
     JSON.stringify({ compilerOptions, include: ["*.ts"] }, null, 2)
   )
 }
 
 const source = join(work, "source")
-prepare(source, true)
-writeFileSync(join(source, "package.json"), '{"type":"module","private":true}')
+prepare(source, "source")
+fs.writeFileSync(join(source, "package.json"), '{"type":"module","private":true}')
 run("node", [join(root, "node_modules/typescript/bin/tsc"), "-p", join(source, "tsconfig.json")])
 run("bun", ["check.ts"], source)
 run("bun", ["run", "build"])
 const built = join(work, "built")
-prepare(built, true, true)
-writeFileSync(join(built, "package.json"), '{"type":"module","private":true}')
+prepare(built, "built")
+fs.writeFileSync(join(built, "package.json"), '{"type":"module","private":true}')
 run("node", ["check.ts"], built)
 
 if (!process.env.EFFECT_JOBS_ARCHIVE) {
   run("npm", ["pack", "--ignore-scripts", "--pack-destination", work])
 }
 
-const installed = join(work, "packed")
-process.once("exit", () => rmSync(join(installed, "node_modules"), { recursive: true, force: true }))
-prepare(installed, false)
+using fixture = installedConsumer("api-docs", join(work, "packed"))
+const installed = fixture.directory
+prepare(installed, "packed")
+const archive = resolve(process.env.EFFECT_JOBS_ARCHIVE ?? join(work, `effect-jobs-${manifest.version}.tgz`))
 
-writeFileSync(
+fs.writeFileSync(
   join(installed, "package.json"),
   JSON.stringify(
     {
       type: "module",
       private: true,
       dependencies: {
-        "effect-jobs": `file:${process.env.EFFECT_JOBS_ARCHIVE ?? join(work, `effect-jobs-${manifest.version}.tgz`)}`,
+        "effect-jobs": `file:${archive}`,
         effect: "4.1.3",
         typescript: "7.0.2",
         "@types/node": "26.4.1"
@@ -281,18 +286,26 @@ writeFileSync(
 
 run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], installed)
 
-const packedManifest = JSON.parse(
-  readFileSync(join(installed, "node_modules/effect-jobs/package.json"), "utf8")
+const decodeManifest = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      version: Schema.String,
+      peerDependencies: Schema.Struct({ effect: Schema.String, "drizzle-orm": Schema.String }),
+      peerDependenciesMeta: Schema.Struct({ "drizzle-orm": Schema.Struct({ optional: Schema.Boolean }) })
+    })
+  )
+)
+
+const packedManifest = decodeManifest(
+  fs.readFileSync(join(installed, "node_modules/effect-jobs/package.json"), "utf8")
 )
 
 assert.equal(packedManifest.version, manifest.version)
-assert.equal(packedManifest.peerDependencies.effect, "4.1.3")
 checkPeer(packedManifest)
 
-assert(
-  !readdirSync(join(installed, "node_modules")).includes("drizzle-orm"),
-  "Core examples must retain absent optional peer"
-)
+const requireInstalled = createRequire(join(installed, "package.json"))
+assert.throws(() => requireInstalled.resolve("drizzle-orm"), { code: "MODULE_NOT_FOUND" })
+assert(!fs.existsSync(join(installed, "node_modules/drizzle-orm")))
 
 run("node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], installed)
 
@@ -302,6 +315,7 @@ for (const runtime of ["node", "bun"]) {
 
 const receipt = {
   directory: work,
+  archiveSha256: createHash("sha256").update(fs.readFileSync(archive)).digest("hex"),
   base,
   inventory,
   sourceHashes,
@@ -318,8 +332,8 @@ const receipt = {
     "Empty test store proves finite drain/composition only; no PostgreSQL atomicity or handler delivery qualification. Drizzle upstream declarations remain separately limited."
 }
 
-writeFileSync(join(work, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
-writeFileSync(join(evidence, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
+fs.writeFileSync(join(work, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
+fs.writeFileSync(join(evidence, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
 
 console.log(
   `${examples.length} extracted JSDoc examples: source and current packed strict types, Node/Bun runtime PASS; ${inventory.length} subpaths inventoried`

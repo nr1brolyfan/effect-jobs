@@ -1,44 +1,69 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync
-} from "node:fs"
+import * as fs from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import * as Schema from "effect/Schema"
+import manifest from "../../../package.json" with { type: "json" }
+import { installedConsumer } from "../../../scripts/InstalledConsumer.ts"
 import { publicModules } from "../../../scripts/SourceExports.ts"
-// Extract every visible fence; exact bytes are never silently skipped.
-import { checkInstalledGraph, drizzleSource } from "../../qualification/DrizzleSnapshot.ts"
-import { names as regressionNames, wrap } from "./Prelude.mjs"
-import { fences, modules as visibleModules, names as visibleNames } from "./Visible.ts"
-const root = fileURLToPath(new URL("../../../", import.meta.url))
-assert.equal(process.version, "v24.15.0")
-const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-const modules = new Map(publicModules(manifest).map((module) => [module.name, module]))
-const readme = readFileSync(join(root, "README.md"), "utf8")
-const blocks = fences(readme)
-const visible = visibleModules(blocks.filter((m) => m[1] === "ts").map((m) => m[2]))
-const regression = fences(readFileSync(join(import.meta.dirname, "Regression.md"), "utf8"))
-assert(regression.every((m) => m[1] === "ts"))
-assert.equal(regression.length, regressionNames.length, "Update the regression fence inventory")
-const effectPin = manifest.peerDependencies.effect
-const [bunCommand] = blocks.filter((m) => m[1] === "sh").map((m) => m[2].trim())
-assert.equal(blocks.filter((m) => m[1] === "sh").length, 1)
-assert.equal(bunCommand, `bun add --exact effect-jobs@alpha effect@${effectPin}`)
-const hash = (value) => createHash("sha256").update(value).digest("hex")
-mkdirSync(join(root, ".toolchain/readme"), { recursive: true })
-const evidence = mkdtempSync(join(root, ".toolchain/readme/run-"))
-const results = []
+import * as Drizzle from "../../qualification/DrizzleSnapshot.ts"
+import * as Regression from "./Prelude.ts"
+import * as Visible from "./Visible.ts"
 
-const run = (name, cmd, args, cwd) => {
+const root = resolve(import.meta.dirname, "../../..")
+assert.equal(process.version, "v24.15.0")
+const modules = new Map(publicModules(manifest).map((module) => [module.name, module]))
+const readme = fs.readFileSync(join(root, "README.md"), "utf8")
+const blocks = Visible.fences(readme)
+const visible = Visible.modules(blocks.filter((m) => m.language === "ts").map((m) => m.code))
+const regression = Visible.fences(fs.readFileSync(join(import.meta.dirname, "Regression.md"), "utf8"))
+assert(regression.every((m) => m.language === "ts"))
+assert.equal(regression.length, Regression.names.length, "Update the regression fence inventory")
+const effectPin = manifest.peerDependencies.effect
+const commands = blocks.filter((m) => m.language === "sh")
+assert.equal(commands.length, 1)
+const bunCommand = commands[0]!.code.trim()
+assert.equal(bunCommand, `bun add --exact effect-jobs@alpha effect@${effectPin}`)
+
+const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex")
+fs.mkdirSync(join(root, ".toolchain/readme"), { recursive: true })
+const evidence = fs.mkdtempSync(join(root, ".toolchain/readme/run-"))
+const results: Array<{ name: string; cmd: string; args: string[]; status: number | null }> = []
+
+const Dependencies = Schema.Record(Schema.String, Schema.String)
+
+const decodeDependencies = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ dependencies: Dependencies }))
+)
+
+const decodeLock = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      packages: Schema.StructWithRest(
+        Schema.Struct({
+          "": Schema.Struct({ dependencies: Dependencies }),
+          "node_modules/effect": Schema.Struct({ version: Schema.String })
+        }),
+        [Schema.Record(Schema.String, Schema.Unknown)]
+      )
+    })
+  )
+)
+
+const decodeVersion = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ version: Schema.String })))
+
+const decodeCloudflare = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      version: Schema.String,
+      exports: Schema.Struct({ ".": Schema.Struct({ types: Schema.String }) })
+    })
+  )
+)
+
+const run = (name: string, cmd: string, args: string[], cwd: string) => {
   const r = spawnSync(cmd, args, {
     cwd,
     timeout: 120000,
@@ -46,12 +71,13 @@ const run = (name, cmd, args, cwd) => {
     maxBuffer: 8 * 1024 * 1024
   })
 
-  writeFileSync(join(evidence, `${name}.log`), (r.stdout ?? "") + (r.stderr ?? ""))
+  fs.writeFileSync(join(evidence, `${name}.log`), (r.stdout ?? "") + (r.stderr ?? ""))
   results.push({ name, cmd, args, status: r.status })
   assert.equal(r.status, 0, `${name} failed: ${join(evidence, `${name}.log`)}`)
 }
 
-let bunConsumer
+using bunInstall = fs.mkdtempDisposableSync(join(tmpdir(), "effect-jobs-readme-bun-"))
+const bunConsumer = bunInstall.path
 
 try {
   let archive = process.argv[2] ?? process.env.EFFECT_JOBS_ARCHIVE
@@ -62,8 +88,7 @@ try {
   }
 
   archive = resolve(archive)
-  bunConsumer = mkdtempSync(join(tmpdir(), "effect-jobs-readme-bun-"))
-  writeFileSync(join(bunConsumer, "package.json"), '{"private":true,"type":"module"}\n')
+  fs.writeFileSync(join(bunConsumer, "package.json"), '{"private":true,"type":"module"}\n')
   const [, ...bunArgs] = bunCommand.split(" ")
 
   run(
@@ -74,10 +99,10 @@ try {
   )
 
   const bunLock = join(bunConsumer, "bun.lock")
-  const initialLock = readFileSync(bunLock)
-  rmSync(join(bunConsumer, "node_modules"), { recursive: true })
+  const initialLock = fs.readFileSync(bunLock)
+  fs.rmSync(join(bunConsumer, "node_modules"), { recursive: true })
   run("bun-frozen", "bun", ["install", "--frozen-lockfile"], bunConsumer)
-  assert.deepEqual(readFileSync(bunLock), initialLock)
+  assert.deepEqual(fs.readFileSync(bunLock), initialLock)
   run("bun-tree", "bun", ["pm", "ls", "--all"], bunConsumer)
 
   run(
@@ -126,26 +151,25 @@ assert.equal(Bun.version, "1.4.2")
     bunConsumer
   )
 
-  assert(!existsSync(join(bunConsumer, "node_modules/drizzle-orm")))
-  assert.equal(readFileSync(join(bunConsumer, "node_modules/effect-jobs/README.md"), "utf8"), readme)
+  assert(!fs.existsSync(join(bunConsumer, "node_modules/drizzle-orm")))
+  assert.equal(fs.readFileSync(join(bunConsumer, "node_modules/effect-jobs/README.md"), "utf8"), readme)
 
-  const consumer = join(evidence, "packed")
-  process.once("exit", () => rmSync(join(consumer, "node_modules"), { recursive: true, force: true }))
-  mkdirSync(consumer)
+  using fixture = installedConsumer("readme", join(evidence, "packed"))
+  const consumer = fixture.directory
   const consumerManifest = join(consumer, "package.json")
   const consumerLock = join(consumer, "package-lock.json")
-  writeFileSync(consumerManifest, '{"private":true,"type":"module"}\n')
+  fs.writeFileSync(consumerManifest, '{"private":true,"type":"module"}\n')
   const npmFlags = ["--ignore-scripts", "--no-audit", "--no-fund"]
 
   const npmStages = [
     { stage: "core", inputs: [archive, `effect@${effectPin}`] },
-    { stage: "drizzle", inputs: [drizzleSource] }
+    { stage: "drizzle", inputs: [Drizzle.drizzleSource] }
   ]
 
   for (const { stage, inputs } of npmStages) {
     run(`npm-${stage}-install`, "npm", ["install", "--save-exact", ...inputs, ...npmFlags], consumer)
-    const dependencies = JSON.parse(readFileSync(consumerManifest, "utf8")).dependencies
-    const { packages } = JSON.parse(readFileSync(consumerLock, "utf8"))
+    const { dependencies } = decodeDependencies(fs.readFileSync(consumerManifest, "utf8"))
+    const { packages } = decodeLock(fs.readFileSync(consumerLock, "utf8"))
     assert.equal(dependencies.effect, effectPin)
     assert.deepEqual(packages[""].dependencies, dependencies)
     assert.equal(packages["node_modules/effect"].version, effectPin)
@@ -153,17 +177,17 @@ assert.equal(Bun.version, "1.4.2")
     if (stage === "core") {
       assert.equal(dependencies["drizzle-orm"], undefined)
       assert(!Object.keys(packages).some((path) => path.endsWith("node_modules/drizzle-orm")))
-      assert(!existsSync(join(consumer, "node_modules/drizzle-orm")))
+      assert(!fs.existsSync(join(consumer, "node_modules/drizzle-orm")))
       run("npm-core-frozen-install", "npm", ["ci", "--strict-peer-deps", ...npmFlags], consumer)
-      assert(!existsSync(join(consumer, "node_modules/drizzle-orm")))
+      assert(!fs.existsSync(join(consumer, "node_modules/drizzle-orm")))
     } else {
-      assert.equal(dependencies["drizzle-orm"], drizzleSource)
+      assert.equal(dependencies["drizzle-orm"], Drizzle.drizzleSource)
       run("npm-drizzle-frozen-install", "npm", ["ci", "--strict-peer-deps", ...npmFlags], consumer)
-      checkInstalledGraph(consumer)
+      Drizzle.checkInstalledGraph(consumer)
     }
 
-    copyFileSync(consumerManifest, join(evidence, `${stage}-package.json`))
-    copyFileSync(consumerLock, join(evidence, `${stage}-package-lock.json`))
+    fs.copyFileSync(consumerManifest, join(evidence, `${stage}-package.json`))
+    fs.copyFileSync(consumerLock, join(evidence, `${stage}-package-lock.json`))
   }
 
   // Add snippet tooling after the consumer installs have been qualified.
@@ -184,11 +208,15 @@ assert.equal(Bun.version, "1.4.2")
   )
 
   run("packed-peers", "npm", ["ls", "--all"], consumer)
-  const installed = JSON.parse(readFileSync(join(consumer, "node_modules/effect-jobs/package.json")))
+
+  const installed = decodeVersion(
+    fs.readFileSync(join(consumer, "node_modules/effect-jobs/package.json"), "utf8")
+  )
+
   assert.equal(installed.version, manifest.version)
 
   assert.equal(
-    readFileSync(join(consumer, "node_modules/effect-jobs/README.md"), "utf8"),
+    fs.readFileSync(join(consumer, "node_modules/effect-jobs/README.md"), "utf8"),
     readme,
     "Packed README must equal qualified source"
   )
@@ -196,7 +224,7 @@ assert.equal(Bun.version, "1.4.2")
   // The binding uses the workspace's frozen Alchemy graph. Keep it out of the
   // independent npm core and Drizzle consumers.
   const cloudflarePath = join(root, "node_modules/@alchemy.run/cloudflare")
-  const cloudflare = JSON.parse(readFileSync(join(cloudflarePath, "package.json"), "utf8"))
+  const cloudflare = decodeCloudflare(fs.readFileSync(join(cloudflarePath, "package.json"), "utf8"))
   assert.equal(cloudflare.version, manifest.overrides["@alchemy.run/cloudflare"])
 
   const options = {
@@ -214,16 +242,16 @@ assert.equal(Bun.version, "1.4.2")
     }
   }
 
-  const source = join(consumer, "source")
-  mkdirSync(source)
+  const source = join(evidence, "source")
+  fs.mkdirSync(source)
 
   for (const [label, directory] of [
     ["source", source],
     ["packed", consumer]
-  ]) {
-    const replace = (code) =>
+  ] as const) {
+    const replace = (code: string) =>
       label === "source"
-        ? code.replace(/"effect-jobs\/([^"/]+)"/g, (_, module) => {
+        ? code.replace(/"effect-jobs\/([^"/]+)"/g, (_, module: string) => {
             const entry = modules.get(module)
             assert(entry, `Unknown public module: ${module}`)
 
@@ -231,18 +259,18 @@ assert.equal(Bun.version, "1.4.2")
           })
         : code
 
-    for (const [i, name] of regressionNames.entries()) {
-      writeFileSync(join(directory, `${name}.ts`), replace(wrap(name, regression[i][2])))
+    for (const [i, name] of Regression.names.entries()) {
+      fs.writeFileSync(join(directory, `${name}.ts`), replace(Regression.wrap(name, regression[i]!.code)))
     }
 
     for (const [name, code] of Object.entries(visible)) {
-      writeFileSync(join(directory, `${name}.ts`), replace(code))
+      fs.writeFileSync(join(directory, `${name}.ts`), replace(code))
     }
 
     for (const file of ["Fixture", "Smoke"]) {
-      writeFileSync(
+      fs.writeFileSync(
         join(directory, `${file}.ts`),
-        replace(readFileSync(join(root, `tests/docs/readme/${file}.ts.txt`), "utf8"))
+        replace(fs.readFileSync(join(root, `tests/docs/readme/${file}.ts.txt`), "utf8"))
       )
     }
 
@@ -266,9 +294,9 @@ assert.equal(Bun.version, "1.4.2")
       include: ["*.ts"]
     }
 
-    writeFileSync(join(directory, "tsconfig.json"), JSON.stringify(config, null, 2))
+    fs.writeFileSync(join(directory, "tsconfig.json"), JSON.stringify(config, null, 2))
 
-    writeFileSync(
+    fs.writeFileSync(
       join(directory, "tsconfig.strict.json"),
       JSON.stringify(
         {
@@ -313,62 +341,54 @@ assert.equal(Bun.version, "1.4.2")
     }
   }
 
-  writeFileSync(
+  fs.writeFileSync(
     join(evidence, "artifact-input.json"),
     JSON.stringify(
       {
         bunLockSha256: hash(initialLock),
-        archiveSha256: hash(readFileSync(archive)),
+        archiveSha256: hash(fs.readFileSync(archive)),
         version: installed.version,
-        packedLockSha256: hash(readFileSync(join(consumer, "package-lock.json")))
+        packedLockSha256: hash(fs.readFileSync(join(consumer, "package-lock.json")))
       },
       null,
       2
     )
   )
 } finally {
-  if (bunConsumer) {
-    for (const file of ["package.json", "bun.lock"]) {
-      const input = join(bunConsumer, file)
+  for (const file of ["package.json", "bun.lock"]) {
+    const input = join(bunConsumer, file)
 
-      if (existsSync(input)) {
-        copyFileSync(input, join(evidence, `bun-${file}`))
-      }
+    if (fs.existsSync(input)) {
+      fs.copyFileSync(input, join(evidence, `bun-${file}`))
     }
-
-    rmSync(bunConsumer, { recursive: true })
   }
 
-  const inputs = (dir) =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-      e.isDirectory()
-        ? inputs(join(dir, e.name))
-        : [
-            {
-              path: relative(root, join(dir, e.name)),
-              sha256: hash(readFileSync(join(dir, e.name)))
-            }
-          ]
-    )
+  const inputs = (dir: string) =>
+    fs
+      .readdirSync(dir, { withFileTypes: true, recursive: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+      .sort()
+      .map((path) => ({ path: relative(root, path), sha256: hash(fs.readFileSync(path)) }))
 
-  writeFileSync(
+  fs.writeFileSync(
     join(evidence, "receipt.json"),
     JSON.stringify(
       {
         node: process.version,
         readmeSha256: hash(readme),
         fences: blocks.map((m) => ({
-          language: m[1],
-          sha256: hash(m[2]),
+          language: m.language,
+          sha256: hash(m.code),
           scope:
-            m[1] === "ts"
+            m.language === "ts"
               ? "source/packed type checking against the enclosing contexts"
               : "fresh Bun add, frozen lock and installed resolution"
         })),
-        snippets: visibleNames,
-        regressionSnippets: regressionNames,
+        snippets: Visible.names,
+        regressionSnippets: Regression.names,
         runtimeScopes: {
-          "Node+Bun regression fixture execution": regressionNames.filter(
+          "Node+Bun regression fixture execution": Regression.names.filter(
             (name) =>
               ![
                 "node-worker",

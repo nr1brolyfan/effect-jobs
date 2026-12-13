@@ -93,7 +93,7 @@ copyFileSync(join(root, "tests/qualification/release/Testing.ts"), join(consumer
 copyFileSync(join(root, "tests/qualification/release/Worker.ts"), join(consumer, "worker.ts"))
 
 const readme = readFileSync(join(root, "README.md"), "utf8")
-const definition = Visible.fences(readme).find((block) => block[1] === "ts")?.[2]
+const definition = Visible.fences(readme).find((block) => block.language === "ts")?.code
 assert(definition, "README job definition required")
 writeFileSync(join(consumer, "definition.mts"), Visible.jobDefinition(definition))
 

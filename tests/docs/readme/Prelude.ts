@@ -18,7 +18,9 @@ export const names = [
   "migration",
   "drizzle",
   "indexes"
-]
+] as const
+
+type Name = (typeof names)[number]
 export const imports = `import "effect/Schema"
 import { Context, DateTime, Duration, Effect, Layer, Match, Schema } from "effect"
 import * as Job from "effect-jobs/Job"
@@ -77,7 +79,7 @@ const fixtures = [
 ]
 
 // Only complete fences are wrapped; code inside each fence remains byte-for-byte.
-export const wrap = (name, code) => {
+export const wrap = (name: Name, code: string) => {
   if (!names.includes(name)) {
     throw new Error(`Unknown fence ${name}`)
   }
@@ -122,7 +124,7 @@ export const wrap = (name, code) => {
   ]
 
   if (generators.includes(name)) {
-    const exports = {
+    const exports: Partial<Record<Name, string>> = {
       overview: "{ SendReceipt, IssueInvoice, ReceiptHandler, jobs }",
       slots: "IssueInvoiceWithPdf",
       "node-worker": "WorkerLayer",
@@ -146,7 +148,7 @@ export const wrap = (name, code) => {
     prefix += 'import { PrivateDefinitions } from "./encrypted.js"\n'
   }
 
-  const host = {
+  const host: Partial<Record<Name, string>> = {
     contracts: `export const capturedDefinitions = Effect.runSync(DefinitionsProgram)
 export const CapturedDefinitionsLayer = Layer.succeed(Definitions, capturedDefinitions)
 export const { BillingQueue, SendReceipt, BillingJobs, ApplicationJobs } = capturedDefinitions
@@ -158,9 +160,7 @@ export const CapturedPrivateDefinitionsLayer = Layer.succeed(PrivateDefinitions,
 export { PrivateDefinitions, PrivateDefinitionsLayer, requestPrivateReceipt, ReceiptSealer, ReceiptOpener }`
   }
 
-  const exportBindings = {
-    contracts: null,
-
+  const exportBindings: Partial<Record<Name, string>> = {
     handler: "ReceiptHandler",
     codes: "Codes",
     failures: "ReceiptHandler",
