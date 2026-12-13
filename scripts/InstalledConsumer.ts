@@ -13,6 +13,8 @@ export const installedConsumer = (
     | "drizzle-native"
     | "drizzle-rc6"
     | "api-docs"
+    | "docs-reference"
+    | "order-tutorial"
     | "readme"
     | "cloudflare"
     | "sqlite-atomicity"

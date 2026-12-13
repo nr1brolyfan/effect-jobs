@@ -13,6 +13,7 @@ export const database = (options: {
   directory: string
   image: string
   user: string
+  database?: string
   name: string
   storage: "volume" | "tmpfs"
   labels: { project: string; owner: string; issue: string; deadline: string }
@@ -22,7 +23,7 @@ export const database = (options: {
   const environment = join(directory, "postgres.env")
   const config = join(directory, "private-config.json")
   const password = randomBytes(32).toString("hex")
-  const database = "effect_jobs_d6"
+  const database = options.database ?? "effect_jobs_d6"
   const privateFiles: string[] = []
 
   const writePrivate = (path: string, data: string) => {
@@ -86,6 +87,7 @@ export const database = (options: {
           await client.query("SELECT 1")
 
           return {
+            imageId: actual.image.Id,
             env: {
               D6_RESOURCE_DIRECTORY: directory,
               OPERATORS_PG_CONFIG_FILE: config,

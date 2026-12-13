@@ -1,25 +1,17 @@
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync
-} from "node:fs"
-import { tmpdir } from "node:os"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { installedConsumer } from "../../../../scripts/InstalledConsumer.ts"
 import { publicModules } from "../../../../scripts/SourceExports.ts"
+import { commands } from "../ExampleQualification.ts"
 // Finite installed/source contract + owned real PG qualification of the order example.
 const root = resolve(import.meta.dirname, "../../../..")
 const sources = join(root, "apps/website/examples/docs/orders")
 const scratch = join(root, ".toolchain/order-tutorial")
 mkdirSync(scratch, { recursive: true })
 const work = mkdtempSync(join(scratch, "run-"))
+const { run, results, postgres } = commands(work, 180_000, 16 * 1024 * 1024)
 const hash = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex")
 
 const hashes = () =>
@@ -32,7 +24,7 @@ const hashes = () =>
 
 const receipt: {
   sourceHashes: Record<string, string>
-  results: Array<{ name: string; status: number | null; error?: string | undefined }>
+  results: typeof results
   limitations: string
   node?: string
   qualificationHashes?: Record<string, string>
@@ -49,41 +41,11 @@ const receipt: {
       hash(readFileSync(join(import.meta.dirname, file)))
     ])
   ),
-  results: [],
+  results,
   limitations:
     "Synthetic local mail and PDF stand-in only; post-durable-COMMIT injected acknowledgement loss, not network/server crash. Supported native dependencies use approved skipLibCheck:true; no foreign declaration-C PASS."
 }
 
-const run = (
-  name: string,
-  command: string,
-  args: string[],
-  cwd = root,
-  env: NodeJS.ProcessEnv = {},
-  required = true
-) => {
-  const result = spawnSync(command, args, {
-    cwd,
-    env: { ...process.env, ...env },
-    encoding: "utf8",
-    timeout: 180_000,
-    maxBuffer: 16 * 1024 * 1024
-  })
-
-  writeFileSync(join(work, `${name}.log`), (result.stdout ?? "") + (result.stderr ?? ""))
-  receipt.results.push({ name, status: result.status, error: result.error?.message })
-
-  if (required) {
-    assert.equal(result.status, 0, `${name} failed; see ${join(work, `${name}.log`)}`)
-  }
-
-  console.log(`${name} ${result.status === 0 ? "PASS" : "FAIL (unwaived; continuing independent gates)"}`)
-
-  return result.stdout.trim()
-}
-
-let container: string | undefined
-let consumer: string | undefined
 const failures: unknown[] = []
 
 try {
@@ -144,7 +106,8 @@ try {
   )
 
   run("source-types", "node", ["node_modules/typescript/bin/tsc", "-p", join(work, "tsconfig.source.json")])
-  consumer = mkdtempSync(join(tmpdir(), "effect-jobs-order-consumer-"))
+  using installed = installedConsumer("order-tutorial", work)
+  const consumer = installed.directory
 
   for (const entry of ["apps", "packages", "package.json", "tsconfig.json"]) {
     cpSync(join(sources, entry), join(consumer, entry), { recursive: true })
@@ -258,88 +221,12 @@ try {
     /\/jobs\/(?:SendConfirmation|EmailCodes)\.js/
   )
 
-  const startDatabase = (runtime: string) => {
-    container = run(`pg-${runtime}-start`, "docker", [
-      "run",
-      "--rm",
-      "-d",
-      "--label",
-      "project=52ccc13e-4995-4a3f-be37-6f4cf6bebe3e",
-      "--label",
-      "issue=UPVE-2612",
-      "--label",
-      "owner=order-tutorial-qualification",
-      "-e",
-      "POSTGRES_HOST_AUTH_METHOD=trust",
-      "-p",
-      "127.0.0.1::5432",
-      "postgres:17"
-    ])
-
-    assert.match(container, /^[a-f0-9]{64}$/)
-
-    receipt.postgresImage = run(`pg-${runtime}-image`, "docker", [
-      "inspect",
-      "--format",
-      "{{.Image}}",
-      container
-    ])
-
-    const port = run(`pg-${runtime}-port`, "docker", ["port", container, "5432/tcp"]).split(":").at(-1)!
-    let ready = false
-
-    for (let i = 0; i < 100; i++) {
-      if (
-        spawnSync("docker", ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], {
-          timeout: 2000,
-          stdio: "ignore"
-        }).status === 0
-      ) {
-        ready = true
-        break
-      }
-
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
-    }
-
-    assert(ready)
-
-    return port
-  }
-
   for (const runtime of ["node", "bun"]) {
-    if (container) {
-      run("pg-node-stop", "docker", ["stop", container])
-      container = undefined
-    }
-
-    const port = startDatabase(runtime)
-
-    run(`postgresql-${runtime}`, runtime, ["PostgreSql.ts"], consumer, {
-      DOCS_TEST_PG_PORT: port
-    })
+    receipt.postgresImage = await postgres(`postgresql-${runtime}`, runtime, "PostgreSql.ts", consumer)
   }
 } catch (error) {
   failures.push(error)
 } finally {
-  if (container) {
-    try {
-      run("pg-stop", "docker", ["stop", container])
-    } catch (error) {
-      failures.push(error)
-    }
-  }
-
-  if (consumer) {
-    try {
-      rmSync(consumer, { recursive: true, force: true })
-      receipt.results.push({ name: "consumer-cleanup", status: 0 })
-    } catch (error) {
-      receipt.results.push({ name: "consumer-cleanup", status: 1 })
-      failures.push(error)
-    }
-  }
-
   try {
     receipt.sourceUnchanged = JSON.stringify(receipt.sourceHashes) === JSON.stringify(hashes())
     assert(receipt.sourceUnchanged)

@@ -64,7 +64,7 @@ JUnit report, captured command logs, and available non-secret fixture
 seven days. GitHub's normal step logs remain available for setup failures before
 file capture begins; a report cannot be guaranteed if the runner is lost.
 The runtime matrix also uploads JSON/JUnit results and its cleanup receipt using
-explicit report filenames. Its private `postgres.env` and `operators.json` files
+explicit report filenames. Its private `postgres.env` and `private-config.json` files
 are removed on teardown and never included in artifacts, even if teardown fails.
 The parent bounds each test child to seven minutes, and checks ownership before
 container removal on success, failure, timeout or handled SIGINT/SIGTERM. SIGKILL

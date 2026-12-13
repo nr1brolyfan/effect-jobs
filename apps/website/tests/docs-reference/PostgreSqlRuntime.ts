@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import * as PgClient from "@effect/sql-pg/PgClient"
-import { Effect, Exit, Cause, Schema } from "effect"
+import { Effect, Exit, Cause, Redacted, Schema } from "effect"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import { JobOperators, type JobRedriveRequest, type JobRedriveResult } from "effect-jobs/JobOperators"
 import { PostgreSqlJobs } from "effect-jobs/PostgreSqlJobs"
@@ -30,12 +30,15 @@ import {
 
 // Only the disposable loopback container created by Qualify.ts is connected here.
 const port = Number(process.env.DOCS_TEST_PG_PORT)
+const password = process.env.PGPASSWORD
+assert(password)
 assert(Number.isInteger(port) && port > 0)
 
 const ClientLayer = PgClient.layer({
   host: "127.0.0.1",
   port,
   username: "postgres",
+  password: Redacted.make(password),
   database: "postgres",
   connectTimeout: "2 seconds",
   idleTimeout: "2 seconds"
@@ -376,7 +379,7 @@ try {
       encoding: "utf8",
       env: {
         ...process.env,
-        DATABASE_URL: `postgres://postgres@127.0.0.1:${port}/postgres`,
+        DATABASE_URL: `postgres://postgres:${encodeURIComponent(password)}@127.0.0.1:${port}/postgres`,
         REPORT_MODE: mode,
         REPORT_DIRECTORY: directory,
         OPERATION_ID: operationId,

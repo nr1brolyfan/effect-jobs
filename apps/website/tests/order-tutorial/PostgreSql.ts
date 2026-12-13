@@ -4,7 +4,7 @@ import { symlinkSync, unlinkSync } from "node:fs"
 import * as PgClient from "@effect/sql-pg/PgClient"
 import { and, eq, like } from "drizzle-orm"
 import { pgTable, text, integer } from "drizzle-orm/pg-core"
-import { Effect, Exit, Cause, Schema } from "effect"
+import { Effect, Exit, Cause, Redacted, Schema } from "effect"
 import { JobPersistenceError } from "effect-jobs/JobEnqueue"
 import * as Producer from "effect-jobs/JobProducer"
 import { ProducerLayer } from "../../examples/docs/orders/apps/api/src/main.js"
@@ -68,12 +68,15 @@ for (const changed of [{ operationId: "other" }, { orderId: "other" }, { sku: "o
 }
 
 const port = Number(process.env.DOCS_TEST_PG_PORT)
+const password = process.env.PGPASSWORD
+assert(password)
 assert(Number.isInteger(port) && port > 0)
 
 const ClientLayer = PgClient.layer({
   host: "127.0.0.1",
   port,
   username: "postgres",
+  password: Redacted.make(password),
   database: "postgres",
   connectTimeout: "2 seconds",
   idleTimeout: "2 seconds",
@@ -370,7 +373,7 @@ console.log(
 // Execute the installed CLI boundaries too, with only this disposable database.
 const cliEnvironment = {
   ...process.env,
-  DATABASE_URL: `postgres://postgres@127.0.0.1:${port}/postgres`,
+  DATABASE_URL: `postgres://postgres:${encodeURIComponent(password)}@127.0.0.1:${port}/postgres`,
   OPERATION_ID: "cli-submission",
   ORDER_ID: "cli-order",
   WITH_INVOICE: "false",
