@@ -313,7 +313,7 @@ try {
   await expect(page.getByRole("button", { name: "Create jobs", exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Create jobs", exact: true }).click()
   await expect(page.getByRole("region", { name: "Scenario launcher" })).toBeVisible()
-  await expect(page.getByRole("combobox", { name: "Fake provider behavior" })).toBeFocused()
+  await expect(page.getByRole("combobox", { name: "Execution scenario" })).toBeFocused()
 
   const open = async (id: string) => {
     await page.getByRole("button", { name: id, exact: true }).click()
@@ -349,7 +349,7 @@ try {
     await page.getByRole("button", { name: "Redrive as new job", exact: true }).click()
     const dialog = page.getByRole("dialog", { name: "Confirm a new repair job" })
     await expect(dialog).toContainText("External effects may repeat")
-    await dialog.getByLabel("Reason (synthetic context only)").fill("Starter redrive")
+    await dialog.getByLabel("Operator note").fill("Starter redrive")
     await dialog.getByLabel("Investigation", { exact: true }).selectOption("AcceptDuplicateRisk")
     await dialog.getByLabel("Investigation reason").fill("Synthetic fixture has no external effects")
     const submit = dialog.getByRole("button", { name: "Submit repair" })
@@ -815,7 +815,7 @@ try {
   ])
 
   await resetPage.getByRole("button", { name: "Create jobs", exact: true }).click()
-  await resetPage.getByRole("combobox", { name: "Fake provider behavior" }).selectOption("delayed-success")
+  await resetPage.getByRole("combobox", { name: "Execution scenario" }).selectOption("delayed-success")
   await resetPage.getByRole("button", { name: "Run scenario", exact: true }).click()
 
   await expect(resetPage.getByRole("region", { name: "Command status" })).toContainText(

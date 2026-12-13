@@ -1,5 +1,6 @@
 import type { ListJobs, JobDetailRequest } from "@effect-jobs/playground-contracts/Jobs"
 import type { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import { recordedRejection } from "./RecordedRejection.js"
 
 // App-owned read model, not a public library read/admin API. Identifiers are
 // configuration only; all request values use PostgreSQL parameters.
@@ -75,7 +76,7 @@ export const make = (mapping: Mapping) => {
       ELSE problem END AS problem FROM recorded
     UNION ALL
     SELECT j.id,jsonb_build_object('rootJobId',j.id,'state','Open','version',0,'updatedAt',j.updated_at,
-       'activeSuccessorJobId',NULL,'outcomeKnowledge',CASE WHEN j.state='Dead' AND j.last_failure_code IN ('fake_provider_terminal_rejected','fake_provider_retry_rejected') AND EXISTS(SELECT 1 FROM ${ledger} l WHERE l.sandbox_id=$1 AND l.generation=$2 AND l.job_id=j.id AND l.accepted=false AND l.invocations>0) THEN 'KnownFailure' ELSE 'Unknown' END,'resolution',NULL)
+       'activeSuccessorJobId',NULL,'outcomeKnowledge',CASE WHEN EXISTS(SELECT 1 FROM ${ledger} l WHERE l.sandbox_id=$1 AND l.generation=$2 AND l.job_id=j.id AND ${recordedRejection}) THEN 'KnownFailure' ELSE 'Unknown' END,'resolution',NULL)
     FROM retained j WHERE j.state IN ('Dead','Isolated')
       AND NOT EXISTS(SELECT 1 FROM ${members} m WHERE m.sandbox_id=$1 AND m.generation=$2 AND m.job_id=j.id)
       AND NOT EXISTS(SELECT 1 FROM recorded p WHERE p.root_job_id=j.id)

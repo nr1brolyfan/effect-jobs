@@ -188,10 +188,10 @@ try {
   const fillRepair = async (note: string, investigation: "KnownFailure" | "AcceptDuplicateRisk") => {
     await page.getByRole("button", { name: "Correct and redrive", exact: true }).click()
     await page.getByRole("button", { name: "JSON", exact: true }).click()
-    const editor = page.getByLabel("Validated synthetic replacement JSON")
+    const editor = page.getByLabel("Replacement JSON")
     const value = readable(await editor.inputValue())
     assert.ok(value.document.note)
-    await page.getByLabel("Reason (synthetic context only)").fill("Synthetic document qualification")
+    await page.getByLabel("Operator note").fill("Synthetic document qualification")
     const choice = page.getByLabel("Investigation", { exact: true })
 
     if (investigation === "AcceptDuplicateRisk") {

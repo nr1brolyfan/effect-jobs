@@ -420,7 +420,7 @@ try {
 
   await activePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
   await activePage.getByRole("button", { name: "JSON", exact: true }).click()
-  const editor = activePage.getByLabel("Validated synthetic replacement JSON")
+  const editor = activePage.getByLabel("Replacement JSON")
   const replacement = JSON.parse(await editor.inputValue())
 
   await editor.fill(
@@ -431,7 +431,7 @@ try {
     })
   )
 
-  await activePage.getByLabel("Reason (synthetic context only)").fill("Correct synthetic failure")
+  await activePage.getByLabel("Operator note").fill("Correct synthetic failure")
   await activePage.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
   await activePage.getByLabel("I confirm possible duplicate effects").check()
   await activePage.screenshot({ path: `${output}/corrected-editor.png`, fullPage: false })

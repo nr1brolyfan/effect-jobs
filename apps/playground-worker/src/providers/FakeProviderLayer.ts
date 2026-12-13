@@ -6,6 +6,7 @@ import {
   PayloadConflict,
   ResponseLost,
   RetryRejected,
+  ReviewRequired,
   TerminalRejected,
   type ProviderIdentity,
   type ProviderFailure
@@ -78,7 +79,7 @@ export const layer = Layer.sync(FakeProvider, () => {
               return undefined
             }),
             Match.when("dead", () => new TerminalRejected()),
-            Match.when("isolated", () => new InvariantViolation()),
+            Match.when("isolated", () => new ReviewRequired()),
             Match.when("success", () => {
               entry.accepted = true
 

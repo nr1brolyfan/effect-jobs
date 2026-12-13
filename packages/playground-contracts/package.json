@@ -68,6 +68,14 @@
       "types": "./src/LiveProtocol.ts",
       "import": "./dist/LiveProtocol.js"
     },
+    "./Storefront": {
+      "types": "./src/Storefront.ts",
+      "import": "./dist/Storefront.js"
+    },
+    "./ScenarioFailures": {
+      "types": "./src/ScenarioFailures.ts",
+      "import": "./dist/ScenarioFailures.js"
+    },
     "./ScenarioPayloads": {
       "types": "./src/ScenarioPayloads.ts",
       "import": "./dist/ScenarioPayloads.js"

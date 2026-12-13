@@ -1,4 +1,6 @@
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { reasons } from "@effect-jobs/playground-contracts/ScenarioFailures"
+import { purchases } from "@effect-jobs/playground-contracts/Storefront"
 import * as stylex from "@stylexjs/stylex"
 import { Badge, Icon, Panel } from "../../../ui/Primitives.js"
 import * as Section from "./DetailSection.js"
@@ -9,7 +11,14 @@ import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
 const resolutionIcons = { Open: "open", InProgress: "activity", Resolved: "resolved" } as const
 
 export function JobOverview(props: { readonly detail: JobDetail }) {
-  const { job, problem, lineage, policy, leaseObservation } = props.detail
+  const { job, problem, lineage, policy, leaseObservation, relations } = props.detail
+  const failure = job.lastFailureCode && reasons.get(job.lastFailureCode)
+  const purchase = purchases.find(
+    (entry) =>
+      entry.identity.order === relations.syntheticOrderId &&
+      entry.identity.actor === relations.syntheticActor &&
+      entry.identity.tenant === relations.syntheticTenant
+  )
 
   return (
     <Panel aria-label="Job overview" {...stylex.props(propertyStyles.panel)}>
@@ -23,11 +32,23 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
           { label: "Lifecycle version", value: job.lifecycleVersion }
         ]}
       />
+      {purchase && (
+        <div {...stylex.props(styles.purchase)}>
+          <div>
+            <strong {...stylex.props(styles.store)}>
+              {purchase.identity.tenant.replaceAll("-", " ")}
+            </strong>
+            <span {...stylex.props(styles.order)}>{purchase.identity.order}</span>
+          </div>
+          <span>{purchase.item} · {purchase.total}</span>
+        </div>
+      )}
       {job.lastFailureCode && (
         <div {...stylex.props(styles.failure, job.state === "Dead" && styles.dead)}>
           <Icon name="alert" size={16} />
           <span>Last failure</span>
           <code {...stylex.props(styles.code)}>{job.lastFailureCode}</code>
+          {failure && <span {...stylex.props(styles.explanation)}>{failure.explanation}</span>}
         </div>
       )}
       {problem && (

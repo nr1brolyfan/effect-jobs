@@ -7,7 +7,8 @@ calls an email, payment or webhook service. All associations are synthetic.
 
 `Plan.plan(command, authenticatedSandboxRef, serverSeed, availableAt?)` strictly
 decodes the seven bounded scenario commands. Version 1 plus a fixed unsigned
-32-bit seed selects workloads and associations deterministically. The count is
+32-bit seed selects workloads. The seed and request ID select a reproducible
+set of storefront orders, each with a fixed store and customer. The count is
 bounded to ten. Changing generation or request ID changes the hashed producer
 namespace; replaying the same request retains each consequence's slot/sequence.
 The caller must authenticate and enforce expiry, quotas and exact-request
@@ -65,7 +66,10 @@ same-transaction generation guard and bounded retention adapter. The ledger is
 not exposed through anonymous HTTP or a global listing method.
 
 `Handlers.toJobFailure` exhaustively maps bounded provider failures to Retry,
-Dead, Isolate or OutcomeUnknown. Defects/interruption are not inferred to be a
+Dead, Isolate or OutcomeUnknown. `ScenarioFailures` assigns stable, workload-specific
+codes and explanations. Only a terminal job with a rejection code, a recorded
+invocation and no acceptance can be classified as a recorded rejection.
+Review holds and provider guard failures are distinct. Defects/interruption are not inferred to be a
 confirmed rejection. OutcomeUnknown never becomes a made-up durable state.
 `Fixtures.dashboard` contains strictly decoded synthetic DTOs for every actual
 state, plus delayed, unknown and recovered profiles. Fixture lifecycle versions

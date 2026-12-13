@@ -320,7 +320,7 @@ try {
 
       for (const cancel of ["button", "Escape"]) {
         await trigger.click()
-        const reason = page.getByLabel("Reason (synthetic context only)")
+        const reason = page.getByLabel("Operator note")
         await reason.click()
         await reason.fill("Cancel only this confirmation")
 
@@ -351,7 +351,7 @@ try {
 
       assert.equal(requests.length, before, "cancelling confirmation must not submit")
       await trigger.click()
-      const reason = page.getByLabel("Reason (synthetic context only)")
+      const reason = page.getByLabel("Operator note")
       await reason.click()
       await reason.fill("Repair synthetic behavior")
       const repairing = action === "redrive" || action === "corrected-redrive"
@@ -369,7 +369,7 @@ try {
 
       if (action === "corrected-redrive") {
         await page.getByRole("button", { name: "JSON", exact: true }).click()
-        const editor = page.getByLabel("Validated synthetic replacement JSON")
+        const editor = page.getByLabel("Replacement JSON")
         const payload = JSON.parse(await editor.inputValue())
         await editor.click()
         await editor.fill(JSON.stringify({ ...payload, behavior: "success" }))

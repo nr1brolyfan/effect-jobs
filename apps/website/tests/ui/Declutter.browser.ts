@@ -525,7 +525,7 @@ try {
     await expect(page.locator(".job-id").first()).toHaveText("synthetic-job-000")
     await expect.poll(() => requests.at(-1)?.cursor).toBe(undefined)
     await page.getByRole("button", { name: "Create jobs", exact: true }).click()
-    await expect(page.getByLabel("Fake provider behavior", { exact: true })).toBeFocused()
+    await expect(page.getByLabel("Execution scenario", { exact: true })).toBeFocused()
     await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeEnabled()
     let confirmation = ""
 

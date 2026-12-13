@@ -142,6 +142,7 @@ try {
       assert.equal(detail.payload._tag, "Available")
       assert.equal(detail.payload.encryption, "SyntheticDocumentV1")
       assert.equal(detail.job.state, "Completed")
+      assert.doesNotMatch(JSON.stringify(detail.payload.encoded), /demo-|synthetic|playground|duplicate invoice/i)
 
       assert.deepEqual(detail.payload.encoded, JSON.parse((await storedPayload()).toString("utf8")))
 
@@ -181,6 +182,7 @@ try {
       await page.getByLabel("Demo unlock code").fill("123")
       await page.getByRole("button", { name: "Unlock locally" }).click()
       await page.getByLabel("Readable payload").waitFor()
+      await expect(page.getByLabel("Readable payload")).toContainText("Issue a duplicate invoice")
       await page.getByRole("button", { name: "Relock" }).click()
       assert.equal(await page.getByLabel("Readable payload").count(), 0)
       assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0])
@@ -192,7 +194,7 @@ try {
     assert.ok(
       requests.every(
         (request) =>
-          !request.url.includes("Synthetic%20encrypted") && !request.url.includes(cfg.encryptionKey)
+          !request.url.includes("duplicate%20invoice") && !request.url.includes(cfg.encryptionKey)
       )
     )
 
@@ -668,13 +670,13 @@ try {
     await privatePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
 
     await privatePage
-      .getByLabel("Reason (synthetic context only)")
+      .getByLabel("Operator note")
       .fill("Recorded browser qualification correction")
 
     await privatePage.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
     await privatePage.getByLabel("I confirm possible duplicate effects").check()
     await privatePage.getByRole("button", { name: "JSON", exact: true }).click()
-    const editor = privatePage.getByLabel("Validated synthetic replacement JSON")
+    const editor = privatePage.getByLabel("Replacement JSON")
     const payload = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(await editor.inputValue())
     await editor.fill("{}")
     await expect(privatePage.getByRole("button", { name: "Submit repair", exact: true })).toBeDisabled()
@@ -732,7 +734,7 @@ try {
     await privatePage.getByRole("button", { name: "Close problem", exact: true }).click()
 
     await privatePage
-      .getByLabel("Reason (synthetic context only)")
+      .getByLabel("Operator note")
       .fill("Explicit synthetic investigation closure")
 
     await expect(privatePage.getByRole("button", { name: "Record resolution", exact: true })).toBeDisabled()
@@ -764,7 +766,7 @@ try {
     await privatePage.goto(`${origin}/jobs/${isolatedSource.id}?generation=${ref.generation}`)
     await privatePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
     await privatePage.getByLabel("Provider behavior", { exact: true }).selectOption("success")
-    await privatePage.getByLabel("Reason (synthetic context only)").fill("Correct isolated fixture")
+    await privatePage.getByLabel("Operator note").fill("Correct isolated fixture")
     const investigation = privatePage.getByLabel("Investigation", { exact: true })
     await expect(investigation.locator('option[value="KnownFailure"]')).toHaveCount(0)
     await investigation.selectOption("ConfirmedNotApplied")

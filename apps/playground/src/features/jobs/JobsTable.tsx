@@ -1,12 +1,13 @@
 /* oxlint-disable effecttsgo/unstable-api-usage -- Pinned React bindings subscribe to the session registry. */
 import type { JobProblemRow, JobSummary } from "@effect-jobs/playground-contracts/Jobs"
+import { reasons } from "@effect-jobs/playground-contracts/ScenarioFailures"
 import { useAtomValue } from "@effect/atom-react"
 import * as stylex from "@stylexjs/stylex"
 import { DateTime } from "../../ui/DateTime.js"
 import { Badge, Icon } from "../../ui/Primitives.js"
 import { layout } from "./Dashboard.stylex.js"
 import { classes } from "./DashboardClasses.js"
-import { jobIcon, jobName } from "./Design.js"
+import { jobIcon, jobName, queueName } from "./Design.js"
 import { styles } from "./JobsTable.stylex.js"
 import type { Runtime } from "./Runtime.js"
 
@@ -19,6 +20,7 @@ export function JobsTable(props: {
 
   const renderJob = (job: JobSummary, problem?: JobProblemRow) => {
     const active = selected === job.jobId
+    const failure = job.lastFailureCode && reasons.get(job.lastFailureCode)
 
     return (
       <tr key={job.jobId} {...classes(active ? "selected" : "", styles.row, active && styles.selected)}>
@@ -47,7 +49,9 @@ export function JobsTable(props: {
             </div>
           </div>
         </td>
-        <td {...classes("queue-cell", styles.cell, styles.queue)}>{job.catalog.queue}</td>
+        <td {...classes("queue-cell", styles.cell, styles.queue)} title={job.catalog.queue}>
+          {queueName(job.catalog.queue)}
+        </td>
         <td {...classes("status-cell", styles.cell, styles.status)}>
           <Badge state={job.state} />
           {problem && (
@@ -66,9 +70,9 @@ export function JobsTable(props: {
         <td {...classes("updated-cell", styles.cell, styles.updated)}>
           <DateTime value={job.updatedAt} label="Updated" compact />
         </td>
-        <td {...classes("failure-cell", styles.cell, styles.failure)}>
-          <span {...stylex.props(styles.code)} title={job.lastFailureCode ?? undefined}>
-            {job.lastFailureCode ?? "—"}
+        <td {...classes("failure-cell", styles.cell, styles.failure, !!job.lastFailureCode && styles.hasFailure)}>
+          <span {...stylex.props(styles.reason, !failure && styles.code)} title={job.lastFailureCode ?? undefined}>
+            {failure?.title ?? job.lastFailureCode ?? "—"}
           </span>
         </td>
       </tr>
@@ -96,7 +100,7 @@ export function JobsTable(props: {
               Updated
             </th>
             <th {...stylex.props(styles.th, styles.failure)} scope="col">
-              Failure code
+              Last failure
             </th>
           </tr>
         </thead>

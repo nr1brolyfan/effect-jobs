@@ -13,7 +13,21 @@ const icons = new Map<string, IconName>([
 
 export const jobIcon = (name: string) => icons.get(name) ?? "terminal"
 
+const names = new Map<string, string>([
+  [Catalogs.SyntheticDocumentExport.catalog.name, "Invoice Export"],
+  [Catalogs.SimulatedPayment.catalog.name, "Payment Processing"]
+])
+
+const queues = new Map<string, string>([
+  [Catalogs.WelcomeEmail.catalog.queue, "Communications"],
+  [Catalogs.ImageProcessing.catalog.queue, "Media"],
+  [Catalogs.CatalogSync.catalog.queue, "Commerce"],
+  [Catalogs.PrivateDataExport.catalog.queue, "Documents"]
+])
+
+export const queueName = (queue: string) => queues.get(queue) ?? queue
 export const jobName = (name: string) =>
+  names.get(name) ??
   name
     .split(".")
     .at(-1)

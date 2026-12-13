@@ -176,7 +176,7 @@ test("unknown command outcome and absent receipt never replay the write", async 
     await page.goto(server.origin + "/jobs?commands=1")
     await connected(page)
     await page.getByRole("button", { name: "Create jobs", exact: true }).click()
-    await page.getByLabel("Fake provider behavior").selectOption("unknown-outcome")
+    await page.getByLabel("Execution scenario").selectOption("unknown-outcome")
     await page.getByLabel("Jobs (1–10)").fill("2")
     await page.getByRole("button", { name: "Run scenario", exact: true }).click()
     const status = page.getByRole("region", { name: "Command status" })

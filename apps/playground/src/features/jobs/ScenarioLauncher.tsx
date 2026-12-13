@@ -48,7 +48,7 @@ export const ScenarioLauncher = (props: { readonly runtime: Runtime }) => {
         aria-label="Scenario launcher"
       >
         <div {...stylex.props(layout.scenarioBody)}>
-          <Field label="Fake provider behavior">
+          <Field label="Execution scenario">
             <select
               ref={control}
               value={scenario}

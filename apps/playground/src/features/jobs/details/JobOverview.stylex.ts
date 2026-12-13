@@ -6,6 +6,17 @@ export const styles = stylex.create({
   Open: { color: colors.retryScheduled },
   InProgress: { color: colors.active },
   Resolved: { color: colors.completed },
+  purchase: {
+    display: "flex",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+    gap: "4px 12px",
+    color: colors.muted,
+    fontSize: typography.secondary
+  },
+  store: { color: colors.text, fontWeight: 550, textTransform: "capitalize" },
+  order: { marginInlineStart: 8, fontFamily: typography.monoFamily, fontSize: typography.small },
   failure: {
     display: "flex",
     alignItems: "center",
@@ -18,9 +29,11 @@ export const styles = stylex.create({
     fontSize: typography.secondary
   },
   dead: { color: colors.dead },
+  explanation: { flexBasis: "100%", color: colors.text, lineHeight: 1.5 },
   code: {
     color: colors.text,
     fontFamily: typography.monoFamily,
+    overflowWrap: "anywhere",
     marginInlineStart: { default: "auto", "@media (max-width: 460px)": 0 },
     flexBasis: { default: "auto", "@media (max-width: 460px)": "100%" },
     minWidth: 0

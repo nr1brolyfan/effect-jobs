@@ -28,7 +28,8 @@ Stop the preview with Ctrl+C. A new preview starts with a fresh database.
 
 1. Select the **Dead** tab. Narrow the results by **Job type**. The result
    count describes this query; the overview still describes the whole session.
-2. Open a row. Check the failure code and provider calls in the drawer.
+2. Read **Last failure** for a short diagnosis, then open a row to see the
+   exact code, an explanation and the provider calls in the drawer.
    Choose **Open full details** to compare the payload, policy, timeline and
    related jobs. Use **Back to jobs** to return to the filtered page.
 3. Paste an ID into **Open by job ID** to inspect a job outside that page.
@@ -41,8 +42,8 @@ while telling you that the server hasn't confirmed a new snapshot.
 
 Open a job to inspect its persisted policy, attempts, failure classification and
 available actions. Missing observations mean unknown. A configured lease duration
-does not prove current ownership. Synthetic entity links explain the example;
-they are not links to real customer records.
+does not prove current ownership. The store, item and amount in **Overview**
+come from a fictional order directory. The same order follows a repair chain.
 
 `Active` means a claim was recorded and has not been finalized. The holder might
 be working, have lost contact, or have stopped. At the database observation
@@ -81,7 +82,7 @@ does not undo an operation or prove rollback.
    views edit one draft. Reset it and verify you can't submit unchanged content.
    Set `success` again. Use **Redrive as new job** instead if the original input
    is valid and only the handler needed fixing.
-3. Select **Recorded known failure** when offered, enter a synthetic reason,
+3. Select **Recorded known failure** when offered, add an **Operator note**,
    review the diff and confirm the duplicate-effects risk. Choose **Submit repair**.
    If the reply is lost, use **Check repair receipt** for that request.
 4. Open the linked successor. It has a new ID and a fresh attempt budget.
@@ -96,7 +97,7 @@ Repeat with six jobs in the `isolated` scenario. A recorded rejection isn't an o
 duplicate risk instead leaves the original effect unknown: a successful
 successor alone can't resolve that uncertainty.
 
-Open **Synthetic Document Export** from either batch. Unlock its
+Open **Invoice Export** from either batch. Unlock its
 `SyntheticDocumentV1` payload locally with the demo code `123`. Choose
 **Correct and redrive** and edit the document note (up to 256 characters).
 Change **Provider behavior** to `success` too. You can inspect each changed

@@ -700,7 +700,7 @@ try {
 
     const dialog = page.getByRole("dialog", { name: "Confirm a new repair job" })
     await expect(dialog).toContainText("External effects may repeat")
-    await dialog.getByLabel("Reason (synthetic context only)").fill("Operator qualification")
+    await dialog.getByLabel("Operator note").fill("Operator qualification")
     await dialog.getByLabel("Investigation", { exact: true }).selectOption("AcceptDuplicateRisk")
     await dialog.getByLabel("Investigation reason").fill("Synthetic fixture has no external effects")
     const submit = dialog.getByRole("button", { name: "Submit repair" })

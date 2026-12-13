@@ -79,7 +79,7 @@ export function PayloadEditor(props: {
         </div>
       </div>
       {json ? (
-        <Field label="Validated synthetic replacement JSON">
+        <Field label="Replacement JSON">
           <textarea
             {...stylex.props(styles.editor)}
             rows={10}

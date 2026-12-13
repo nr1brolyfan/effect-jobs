@@ -3,6 +3,7 @@ import { colors, radii, typography } from "../../ui/Theme.stylex.js"
 
 const rule = { borderBottomColor: colors.border, borderBottomStyle: "solid", borderBottomWidth: 1 } as const
 const ellipsis = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const
+const tablet = "@media (min-width: 721px) and (max-width: 1000px)"
 
 export const styles = stylex.create({
   container: { width: "100%", overflowX: "auto" },
@@ -17,7 +18,7 @@ export const styles = stylex.create({
   head: { display: { default: "table-header-group", "@media (max-width: 720px)": "none" } },
   th: {
     ...rule,
-    padding: "9px 14px",
+    padding: { default: "9px 14px", [tablet]: "9px 8px" },
     color: colors.muted,
     backgroundColor: colors.raised,
     fontSize: typography.small,
@@ -36,14 +37,14 @@ export const styles = stylex.create({
   selected: { backgroundColor: colors.raised },
   cell: {
     minWidth: 0,
-    padding: { default: "10px 14px", "@media (max-width: 720px)": 0 },
+    padding: { default: "10px 14px", [tablet]: "10px 8px", "@media (max-width: 720px)": 0 },
     overflowWrap: "anywhere",
     color: colors.muted
   },
   identity: {
-    width: { default: "24%", "@media (max-width: 1000px)": "31%", "@media (max-width: 720px)": "100%" }
+    width: { default: "24%", [tablet]: "31%", "@media (max-width: 720px)": "100%" }
   },
-  title: { display: "flex", alignItems: "center", gap: 12, minWidth: 0 },
+  title: { display: "flex", alignItems: "center", gap: { default: 12, [tablet]: 8 }, minWidth: 0 },
   icon: {
     display: { default: "grid", "@media (max-width: 380px)": "none" },
     placeItems: "center",
@@ -75,25 +76,31 @@ export const styles = stylex.create({
     borderRadius: radii.sm,
     "::after": { content: '""', position: "absolute", inset: 0 }
   },
-  queue: { display: { default: "table-cell", "@media (max-width: 720px)": "none" }, width: "21%" },
+  queue: { display: { default: "table-cell", "@media (max-width: 1000px)": "none" }, width: "17%" },
   status: {
-    width: { default: 153, "@media (max-width: 720px)": "auto" },
+    width: { default: 153, [tablet]: 130, "@media (max-width: 720px)": "auto" },
     textAlign: { default: "left", "@media (max-width: 720px)": "right" }
   },
   resolution: { fontSize: typography.small, marginTop: 3 },
   attempts: {
-    width: { default: 90, "@media (max-width: 720px)": "auto" },
+    width: { default: 90, [tablet]: 72, "@media (max-width: 720px)": "auto" },
     gridColumn: "2",
     gridRow: "2",
     textAlign: { default: "center", "@media (max-width: 720px)": "right" }
   },
   mobile: { display: { default: "none", "@media (max-width: 720px)": "inline" } },
   updated: {
-    width: { default: 166, "@media (max-width: 720px)": "auto" },
+    width: { default: 166, [tablet]: 146, "@media (max-width: 720px)": "auto" },
     position: "relative",
     gridRow: "2",
     gridColumn: "1"
   },
-  failure: { display: { default: "table-cell", "@media (max-width: 1000px)": "none" } },
-  code: { ...ellipsis, display: "block", fontSize: typography.small, fontFamily: typography.monoFamily }
+  failure: { display: { default: "table-cell", "@media (max-width: 720px)": "none" } },
+  hasFailure: {
+    display: { default: "table-cell", "@media (max-width: 720px)": "block" },
+    gridColumn: "1 / -1",
+    paddingBottom: { default: 10, "@media (max-width: 720px)": 6 }
+  },
+  reason: { display: "block", lineHeight: 1.4, color: colors.text },
+  code: { ...ellipsis, fontSize: typography.small, color: colors.muted, fontFamily: typography.monoFamily }
 })

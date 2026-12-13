@@ -4,6 +4,7 @@ import { Counter } from "effect-jobs/JobLifecycle"
 import { EpochMillis } from "effect-jobs/JobPolicy"
 import { JobOperatorReason } from "./Operators.js"
 import { SandboxRef, type SandboxAccess } from "./Sandbox.js"
+import { RejectionCode } from "./ScenarioFailures.js"
 import { RequestId } from "./Scenarios.js"
 import { PlaygroundError } from "./Services.js"
 
@@ -194,7 +195,7 @@ export const hasRecordedRejection = Schema.is(
     state: Schema.Literal("Dead"),
     accepted: Schema.Literal(false),
     invocations: Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0))),
-    failureCode: Schema.Literals(["fake_provider_terminal_rejected", "fake_provider_retry_rejected"])
+    failureCode: RejectionCode
   })
 )
 

@@ -398,7 +398,7 @@ const RepairForm = (props: Props) => {
               {(cryptoError || sealing) && (
                 <div role="status">{cryptoError || "Encrypting and verifying…"}</div>
               )}
-              <Field label="Reason (synthetic context only)">
+              <Field label="Operator note">
                 <textarea
                   value={reason}
                   disabled={sealing}

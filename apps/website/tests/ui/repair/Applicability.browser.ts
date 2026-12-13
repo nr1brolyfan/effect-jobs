@@ -335,7 +335,7 @@ try {
   await page.getByRole("button", { name: "Copy payload", exact: true }).click()
   await expect(page.getByText("Clipboard unavailable.", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Redrive as new job", exact: true }).click()
-  await page.getByLabel("Reason (synthetic context only)").fill("Busy applicability fixture")
+  await page.getByLabel("Operator note").fill("Busy applicability fixture")
   await page.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
   await page.getByLabel("I confirm possible duplicate effects").check()
   await page.getByRole("button", { name: "Submit repair", exact: true }).click()

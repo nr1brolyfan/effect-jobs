@@ -7,6 +7,7 @@ import { EpochMillis, JobPolicy } from "effect-jobs/JobPolicy"
 import { JsonValue, JobProblem, JobRepairReason, JobResolutionState, Reason } from "./Repairs.js"
 import { SandboxRef } from "./Sandbox.js"
 import { RequestId } from "./Scenarios.js"
+import * as Storefront from "./Storefront.js"
 
 export type Cursor = typeof Cursor.Type
 export const Cursor = Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(1024)))
@@ -92,9 +93,9 @@ export type JobDetailRequest = typeof JobDetailRequest.Type
 export const JobDetailRequest = Schema.Struct({ sandbox: SandboxRef, jobId: JobId })
 // Relations belong to the application, never generic jobs storage.
 export const ApplicationRelations = Schema.Struct({
-  syntheticOrderId: Schema.Literals(["demo-order-a", "demo-order-b"]).pipe(Schema.optional),
-  syntheticActor: Schema.Literal("demo-customer").pipe(Schema.optional),
-  syntheticTenant: Schema.Literals(["demo-tenant-a", "demo-tenant-b"]).pipe(Schema.optional)
+  syntheticOrderId: Storefront.Order.pipe(Schema.optional),
+  syntheticActor: Storefront.Customer.pipe(Schema.optional),
+  syntheticTenant: Storefront.Store.pipe(Schema.optional)
 })
 export const Observation = Schema.Struct({
   source: Schema.Literals(["mock", "local", "workerd", "hosted"]),

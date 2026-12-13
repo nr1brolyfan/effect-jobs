@@ -123,13 +123,18 @@ export function JobMetadata(inputProps: { readonly detail: JobDetail }) {
             <PropertyGrid
               items={[
                 {
-                  label: "Synthetic order",
+                  label: "Order",
                   value: inputProps.detail.relations.syntheticOrderId ?? <Absent />,
                   mono: true
                 },
                 {
-                  label: "Synthetic actor",
+                  label: "Customer",
                   value: inputProps.detail.relations.syntheticActor ?? <Absent />,
+                  mono: true
+                },
+                {
+                  label: "Store",
+                  value: inputProps.detail.relations.syntheticTenant ?? <Absent />,
                   mono: true
                 }
               ]}

@@ -1,4 +1,6 @@
 import { sandbox } from "@effect-jobs/playground-contracts/Fixtures"
+import { hasRecordedRejection } from "@effect-jobs/playground-contracts/Repairs"
+import { reasons } from "@effect-jobs/playground-contracts/ScenarioFailures"
 import { Cause, Effect, Exit, Layer, Result, Schema } from "effect"
 import { EnqueueResult, JobIntegrityConflict, type PreparedJob } from "effect-jobs/JobContract"
 import { JobEnqueue, JobPersistenceError } from "effect-jobs/JobEnqueue"
@@ -8,13 +10,14 @@ import * as Codec from "effect-jobs/JobPayloadCodec"
 import * as Policy from "effect-jobs/JobPolicy"
 import { describe, expect, it } from "vitest"
 import { captureTrace } from "../../../../tests/core/worker/CaptureTrace.js"
-import { FakeProvider, RetryRejected } from "../../src/providers/FakeProvider.js"
+import { FakeProvider, InvariantViolation, RetryRejected } from "../../src/providers/FakeProvider.js"
 import * as Provider from "../../src/providers/FakeProviderLayer.js"
 import * as Definitions from "../../src/scenarios/Definitions.js"
 import { dashboard } from "../../src/scenarios/Fixtures.js"
 import * as Handlers from "../../src/scenarios/Handlers.js"
 import * as Plan from "../../src/scenarios/Plan.js"
 import * as PrivateDocument from "../../src/scenarios/PrivateDocument.js"
+import * as Traffic from "../../src/scenarios/PrivateTraffic.js"
 import { definitions, runPromise } from "./Setup.js"
 
 const command = {
@@ -94,6 +97,24 @@ describe("deterministic application planning", () => {
     expect((await runPromise(Plan.plan(command, sandbox.ref, 1)))[0]?.workload).toBe("image-processing")
     const batch = await runPromise(Plan.plan({ ...command, count: 10 }, sandbox.ref, 0))
     expect(new Set(batch.map((job) => JSON.stringify(job.producer))).size).toBe(10)
+    expect(new Set(batch.map((job) => job.payload.order)).size).toBe(10)
+    expect(new Set(batch.map((job) => job.payload.tenant)).size).toBeGreaterThan(2)
+    expect(new Set(batch.map((job) => job.payload.actor)).size).toBeGreaterThan(2)
+
+    for (const job of batch) {
+      expect([job.payload.actor, job.payload.tenant, job.payload.order].join(" ")).not.toMatch(
+        /demo|playground|synthetic/
+      )
+    }
+  })
+
+  it("rotates retries, rejections and review holds through every automatic workload", () => {
+    const workloads = Definitions.Workload.literals
+
+    for (const index of workloads.keys()) {
+      const outcomes = Array.from({ length: 6 }, (_, pass) => Traffic.profile(pass * workloads.length + index))
+      expect(outcomes).toEqual(expect.arrayContaining(["retry-then-success", "terminal-failure", "isolated"]))
+    }
   })
 
   it("namespaces sandbox/generation/request without arbitrary caller producer IDs", async () => {
@@ -240,8 +261,9 @@ describe("fake provider ledger", () => {
         }
 
         const failure = yield* Effect.flip(provider.execute(lost))
-        expect(Handlers.toJobFailure(failure)._tag).toBe("OutcomeUnknown")
-        expect(unwrap(Lifecycle.finalizationFromFailure(Handlers.toJobFailure(failure)))).toBeNull()
+        const unknown = Handlers.toJobFailure(job.workload, job.payload)(failure)
+        expect(unknown._tag).toBe("OutcomeUnknown")
+        expect(unwrap(Lifecycle.finalizationFromFailure(unknown))).toBeNull()
         expect((yield* provider.inspect(lost))?.accepted).toBe(true)
         yield* provider.execute(lost)
 
@@ -300,6 +322,49 @@ describe("fake provider ledger", () => {
 })
 
 describe("encrypted consumer payload and installed handlers", () => {
+  it("distinguishes workload failures and requires retained rejection evidence for automatic resolution", async () => {
+    const observed = await runPromise(
+      Effect.gen(function* () {
+        const provider = yield* FakeProvider
+        const batch = yield* jobs()
+
+        return yield* Effect.forEach(batch, (job) =>
+          Effect.forEach(["retry-then-success", "dead", "isolated"] as const, (behavior) =>
+            Effect.gen(function* () {
+              const request = {
+                sandbox: job.payload.sandbox,
+                producer: { ...job.producer, operationId: `${job.producer.operationId}-${behavior}` },
+                workload: job.workload,
+                behavior,
+                semanticProjection: new Uint8Array([1])
+              }
+              const outcome = yield* Effect.flip(provider.execute(request))
+              const classify = Handlers.toJobFailure(job.workload, job.payload)
+              const failure = classify(outcome)
+
+              if (failure._tag === "OutcomeUnknown") {
+                throw new Error("Missing recorded failure")
+              }
+
+              expect(failure._tag).toBe({ dead: "Dead", isolated: "Isolate", "retry-then-success": "Retry" }[behavior])
+              expect(reasons.get(failure.code)?.explanation).toBeTruthy()
+              expect(classify(new InvariantViolation())).toMatchObject({ code: "provider_invariant" })
+              const evidence = { state: "Dead", failureCode: failure.code, ...(yield* provider.inspect(request)) }
+              expect(hasRecordedRejection(evidence)).toBe(behavior !== "isolated")
+              expect(hasRecordedRejection({ ...evidence, state: "Isolated" })).toBe(false)
+              expect(hasRecordedRejection({ ...evidence, accepted: true })).toBe(false)
+              expect(hasRecordedRejection({ ...evidence, invocations: 0 })).toBe(false)
+
+              return failure.code
+            })
+          )
+        )
+      }).pipe(Effect.provide(Provider.layer))
+    )
+
+    expect(new Set(observed.flat()).size).toBe(18)
+  })
+
   it.each(["defect", "interrupt"] as const)(
     "preserves mixed provider rejection plus %s instead of inferring a safe retry",
     async (kind) => {
@@ -347,7 +412,7 @@ describe("encrypted consumer payload and installed handlers", () => {
         attributes: [{ key: "playground.outcome", value: { stringValue: "failure" } }]
       })
 
-      expect(trace.bytes).not.toMatch(/synthetic-defect|fake_provider_retry_rejected|exception\.stacktrace/)
+      expect(trace.bytes).not.toMatch(/synthetic-defect|smtp_rate_limited|mailbox_busy|exception\.stacktrace/)
       expect(Exit.isFailure(result)).toBe(true)
 
       if (Exit.isFailure(result)) {
@@ -561,7 +626,7 @@ describe("encrypted consumer payload and installed handlers", () => {
         )
 
         const bytes = prepared.encoded.payloadBytes
-        expect(new TextDecoder().decode(bytes)).not.toContain("synthetic private export")
+        expect(new TextDecoder().decode(bytes)).not.toContain(Plan.exportPayload(planned.payload).document.note)
       }).pipe(Effect.provide(enqueueLayer))
     )
   })
