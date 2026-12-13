@@ -6,6 +6,7 @@ import { join, resolve } from "node:path"
 export const installedConsumer = (
   suite:
     | "public"
+    | "public-api"
     | "postgresql"
     | "creation-time"
     | "drizzle-indexes"

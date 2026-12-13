@@ -197,7 +197,7 @@
     "release:check": "node scripts/check-release.ts",
     "qualify:release": "node scripts/qualify-release.ts",
     "qualify:drizzle:indexes": "node tests/qualification/drizzle-indexes/Run.ts",
-    "qualify:api:installed": "node tests/qualification/api/Run.mjs",
+    "qualify:api:installed": "node tests/qualification/api/Run.ts",
     "playground:check": "bun run toolchain:setup && tsc -p tsconfig.playground.json",
     "playground:lint": "effect-tsgo vp lint --deny-warnings apps packages/playground-contracts vite.config.ts",
     "playground:test": "vp test run packages/playground-contracts/tests apps/playground-worker/tests/repairs apps/website/tests/ui/repair apps/website/tests/ui/details/Navigation.test.ts apps/playground-worker/tests/details-integration apps/website/tests/ui/RepairAtoms.test.ts",
