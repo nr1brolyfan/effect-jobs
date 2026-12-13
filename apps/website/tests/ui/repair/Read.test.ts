@@ -233,7 +233,22 @@ describe("scoped authenticated read positions", () => {
     expect(page.sandbox).toEqual(current)
 
     expect(calls.map((call) => call.values)).toEqual([
-      [current.sandboxId, current.generation, null, null, "root-a", 26, null, null, null, null, null, null, "Open", false]
+      [
+        current.sandboxId,
+        current.generation,
+        null,
+        null,
+        "root-a",
+        26,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "Open",
+        false
+      ]
     ])
   })
 
@@ -252,6 +267,21 @@ describe("scoped authenticated read positions", () => {
     expect(page.filteredTotal).toBe(7)
     expect(page.stats.total).toBe(0)
     expect(page.attentionStats.needsAttention).toBe(7)
-    expect(calls[0]?.values).toEqual([Fixture.ref.sandboxId, 1, null, null, null, 26, null, null, null, null, null, null, "Open", true])
+    expect(calls[0]?.values).toEqual([
+      Fixture.ref.sandboxId,
+      1,
+      null,
+      null,
+      null,
+      26,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "Open",
+      true
+    ])
   })
 })

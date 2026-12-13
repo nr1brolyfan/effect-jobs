@@ -24,12 +24,14 @@ interface Props {
 
 const queues = [...new Set(Catalogs.definitions.map((entry) => entry.catalog.queue))]
 const failureTitle = (code: string) => reasons.get(code)?.title ?? code
-const readFilters = Schema.decodeUnknownOption(Schema.Struct({
-  queue: Schema.String,
-  failure: Schema.String,
-  from: Schema.String,
-  through: Schema.String
-}))
+const readFilters = Schema.decodeUnknownOption(
+  Schema.Struct({
+    queue: Schema.String,
+    failure: Schema.String,
+    from: Schema.String,
+    through: Schema.String
+  })
+)
 
 function Search(props: Props) {
   const { filters, runtime } = props
@@ -104,7 +106,9 @@ function Search(props: Props) {
   )
 }
 
-function AdvancedFilters(props: Props & { readonly apply: (next: Jobs.JobFilters) => void; readonly id: string }) {
+function AdvancedFilters(
+  props: Props & { readonly apply: (next: Jobs.JobFilters) => void; readonly id: string }
+) {
   const { filters } = props
   const dates = FilterDates.days(filters)
   const [invalid, setInvalid] = useFormAtom(false)
@@ -151,25 +155,51 @@ function AdvancedFilters(props: Props & { readonly apply: (next: Jobs.JobFilters
       <Field label="Queue">
         <select name="queue" defaultValue={filters.queue ?? ""}>
           <option value="">All queues</option>
-          {queues.map((queue) => <option key={queue} value={queue}>{queueName(queue)}</option>)}
+          {queues.map((queue) => (
+            <option key={queue} value={queue}>
+              {queueName(queue)}
+            </option>
+          ))}
         </select>
       </Field>
       <Field label="Last failure">
         <select name="failure" defaultValue={filters.failure ?? ""}>
           <option value="">All reasons</option>
-          {[...codes].sort((a,b) => failureTitle(a).localeCompare(failureTitle(b))).map((code) =>
-            <option key={code} value={code}>{failureTitle(code)}</option>
-          )}
+          {[...codes]
+            .sort((a, b) => failureTitle(a).localeCompare(failureTitle(b)))
+            .map((code) => (
+              <option key={code} value={code}>
+                {failureTitle(code)}
+              </option>
+            ))}
         </select>
       </Field>
       <Field label="Updated from · local">
-        <input type="date" name="from" min={FilterDates.earliest} max={FilterDates.latest} defaultValue={dates.from} />
+        <input
+          type="date"
+          name="from"
+          min={FilterDates.earliest}
+          max={FilterDates.latest}
+          defaultValue={dates.from}
+        />
       </Field>
       <Field label="Updated through · local">
-        <input type="date" name="through" min={FilterDates.earliest} max={FilterDates.latest} defaultValue={dates.through} />
+        <input
+          type="date"
+          name="through"
+          min={FilterDates.earliest}
+          max={FilterDates.latest}
+          defaultValue={dates.through}
+        />
       </Field>
-      <Button type="submit" variant="primary">Apply</Button>
-      {invalid && <p role="alert" {...stylex.props(layout.filterError)}>Choose a valid date range. The end date must be on or after the start date.</p>}
+      <Button type="submit" variant="primary">
+        Apply
+      </Button>
+      {invalid && (
+        <p role="alert" {...stylex.props(layout.filterError)}>
+          Choose a valid date range. The end date must be on or after the start date.
+        </p>
+      )}
     </form>
   )
 }
@@ -186,91 +216,125 @@ export function JobFilters(props: Props) {
 
   return (
     <>
-    <div {...stylex.props(layout.filters)} role="group" aria-label="Job filters">
-      <Search {...props} />
-      <select
-        {...stylex.props(layout.select)}
-        aria-label="Job type"
-        value={filters.name ?? ""}
-        onChange={(event) =>
-          filter({ ...filters, name: catalogName(event.target.value) })
-        }
-      >
-        <option value="">All job types</option>
-        {Catalogs.definitions.map((entry) => (
-          <option key={entry.catalog.name} value={entry.catalog.name}>
-            {jobName(entry.catalog.name)}
-          </option>
-        ))}
-      </select>
-      <select
-        {...stylex.props(layout.select, layout.resolution)}
-        aria-label="Resolution"
-        value={filters.needsAttention ? "attention" : (filters.resolution ?? "all")}
-        onChange={(event) => {
-          const value = event.target.value
+      <div {...stylex.props(layout.filters)} role="group" aria-label="Job filters">
+        <Search {...props} />
+        <select
+          {...stylex.props(layout.select)}
+          aria-label="Job type"
+          value={filters.name ?? ""}
+          onChange={(event) => filter({ ...filters, name: catalogName(event.target.value) })}
+        >
+          <option value="">All job types</option>
+          {Catalogs.definitions.map((entry) => (
+            <option key={entry.catalog.name} value={entry.catalog.name}>
+              {jobName(entry.catalog.name)}
+            </option>
+          ))}
+        </select>
+        <select
+          {...stylex.props(layout.select, layout.resolution)}
+          aria-label="Resolution"
+          value={filters.needsAttention ? "attention" : (filters.resolution ?? "all")}
+          onChange={(event) => {
+            const value = event.target.value
 
-          filter({
+            filter({
               ...filters,
               resolution: Schema.is(JobResolutionState)(value) ? value : undefined,
               needsAttention: value === "attention" ? true : undefined
             })
-        }}
-      >
-        <option value="all">All executions</option>
-        <option value="attention">Needs attention</option>
-        <option value="Open">Open</option>
-        <option value="InProgress">In progress</option>
-        <option value="Resolved">Resolved</option>
-      </select>
-      <Button ref={trigger} {...stylex.props(layout.toggleFilters)} aria-label="Filters" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
-        <Icon name={open ? "close" : "filter"} size={16} /> <span {...stylex.props(layout.toggleLabel)}>Filters</span>{count > 0 && count}
-      </Button>
-    </div>
-    {open && <AdvancedFilters
-      {...props}
-      key={`${filters.queue}:${filters.failure}:${dates.from}:${dates.through}`}
-      id={id}
-      apply={(next) => {
-        setOpen(false)
-        trigger.current?.focus()
-        filter(next)
-      }}
-    />}
-    {!open && count > 0 && (
-      <div {...stylex.props(layout.filterLine)} role="group" aria-label="Applied filters">
-        {filters.queue && <button type="button" {...stylex.props(layout.filterChip, layout.activeChip)}
-          aria-label={`Remove queue ${queueName(filters.queue)}`}
-          onClick={() => filter({ ...filters, queue: undefined })}>
-          {queueName(filters.queue)} <Icon name="close" size={13} />
-        </button>}
-        {filters.failure && <button type="button" {...stylex.props(layout.filterChip, layout.activeChip)}
-          aria-label={`Remove failure ${failureTitle(filters.failure)}`}
-          onClick={() => filter({ ...filters, failure: undefined })}>
-          {failureTitle(filters.failure)} <Icon name="close" size={13} />
-        </button>}
-        {hasDates && <button type="button" {...stylex.props(layout.filterChip, layout.activeChip)}
-          aria-label="Remove date range"
-          onClick={() => filter({ ...filters, updatedFrom: undefined, updatedBefore: undefined })}>
-          Updated {dates.from && `from ${dates.from}`} {dates.through && `through ${dates.through}`} <Icon name="close" size={13} />
-        </button>}
+          }}
+        >
+          <option value="all">All executions</option>
+          <option value="attention">Needs attention</option>
+          <option value="Open">Open</option>
+          <option value="InProgress">In progress</option>
+          <option value="Resolved">Resolved</option>
+        </select>
+        <Button
+          ref={trigger}
+          {...stylex.props(layout.toggleFilters)}
+          aria-label="Filters"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          onClick={() => setOpen(!open)}
+        >
+          <Icon name={open ? "close" : "filter"} size={16} />{" "}
+          <span {...stylex.props(layout.toggleLabel)}>Filters</span>
+          {count > 0 && count}
+        </Button>
       </div>
-    )}
-    {!filters.failure && !!failures?.length && (
-      <div {...stylex.props(layout.filterLine)} role="group" aria-label="Top failures" title="Last failure per matching row across all pages">
-        Top failures
-        {failures.slice(0, 3).map((reason) => (
-          <button type="button" key={reason.code} {...stylex.props(layout.filterChip)}
-            title={reason.code}
-            onClick={() => {
-              setOpen(false)
-              filter({ ...filters, failure: reason.code })
-            }}>
-            {failureTitle(reason.code)} <span {...stylex.props(layout.failureCount)}>{reason.count}</span>
-          </button>
-        ))}
-      </div>
-    )}
+      {open && (
+        <AdvancedFilters
+          {...props}
+          key={`${filters.queue}:${filters.failure}:${dates.from}:${dates.through}`}
+          id={id}
+          apply={(next) => {
+            setOpen(false)
+            trigger.current?.focus()
+            filter(next)
+          }}
+        />
+      )}
+      {!open && count > 0 && (
+        <div {...stylex.props(layout.filterLine)} role="group" aria-label="Applied filters">
+          {filters.queue && (
+            <button
+              type="button"
+              {...stylex.props(layout.filterChip, layout.activeChip)}
+              aria-label={`Remove queue ${queueName(filters.queue)}`}
+              onClick={() => filter({ ...filters, queue: undefined })}
+            >
+              {queueName(filters.queue)} <Icon name="close" size={13} />
+            </button>
+          )}
+          {filters.failure && (
+            <button
+              type="button"
+              {...stylex.props(layout.filterChip, layout.activeChip)}
+              aria-label={`Remove failure ${failureTitle(filters.failure)}`}
+              onClick={() => filter({ ...filters, failure: undefined })}
+            >
+              {failureTitle(filters.failure)} <Icon name="close" size={13} />
+            </button>
+          )}
+          {hasDates && (
+            <button
+              type="button"
+              {...stylex.props(layout.filterChip, layout.activeChip)}
+              aria-label="Remove date range"
+              onClick={() => filter({ ...filters, updatedFrom: undefined, updatedBefore: undefined })}
+            >
+              Updated {dates.from && `from ${dates.from}`} {dates.through && `through ${dates.through}`}{" "}
+              <Icon name="close" size={13} />
+            </button>
+          )}
+        </div>
+      )}
+      {!filters.failure && !!failures?.length && (
+        <div
+          {...stylex.props(layout.filterLine)}
+          role="group"
+          aria-label="Top failures"
+          title="Last failure per matching row across all pages"
+        >
+          Top failures
+          {failures.slice(0, 3).map((reason) => (
+            <button
+              type="button"
+              key={reason.code}
+              {...stylex.props(layout.filterChip)}
+              title={reason.code}
+              onClick={() => {
+                setOpen(false)
+                filter({ ...filters, failure: reason.code })
+              }}
+            >
+              {failureTitle(reason.code)} <span {...stylex.props(layout.failureCount)}>{reason.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </>
   )
 }

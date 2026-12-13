@@ -109,7 +109,9 @@ describe("detail navigation in the existing Atom registry", () => {
   })
 
   it("uses calendar day boundaries and restores the original query after exploring an order", () => {
-    const port = browser("https://example.test/demo?state=Dead&queue=playground-commerce&failure=card_expired&search=cus_6ZR3F5&from=2026-03-29&through=2026-03-29")
+    const port = browser(
+      "https://example.test/demo?state=Dead&queue=playground-commerce&failure=card_expired&search=cus_6ZR3F5&from=2026-03-29&through=2026-03-29"
+    )
     const filters = Navigation.listStateFilters(new URL(port.location.href))
     expect(filters).toEqual({
       state: "Dead",
@@ -126,13 +128,15 @@ describe("detail navigation in the existing Atom registry", () => {
     const restore = vi.fn()
     const relock = vi.fn()
 
-    const nav = Effect.runSync(Navigation.make(registry, port, {
-      mode: "demo",
-      sandbox: () => sandbox,
-      capture: () => saved,
-      relock,
-      restore
-    }).pipe(Scope.provide(scope)))
+    const nav = Effect.runSync(
+      Navigation.make(registry, port, {
+        mode: "demo",
+        sandbox: () => sandbox,
+        capture: () => saved,
+        relock,
+        restore
+      }).pipe(Scope.provide(scope))
+    )
 
     try {
       nav.openFull(jobId)
@@ -141,7 +145,12 @@ describe("detail navigation in the existing Atom registry", () => {
       expect(relock).toHaveBeenCalledOnce()
       expect(Navigation.listStateFilters(new URL(port.location.href))).toEqual({ order: "ORD-11038" })
       expect(restore).toHaveBeenCalledWith(
-        expect.objectContaining({ filters: { order: "ORD-11038" }, pageNumber: 1, cursors: [undefined], selectedJobId: null }),
+        expect.objectContaining({
+          filters: { order: "ORD-11038" },
+          pageNumber: 1,
+          cursors: [undefined],
+          selectedJobId: null
+        }),
         ""
       )
       port.history.back()

@@ -61,9 +61,15 @@ const encodeBytes = (bytes: Uint8Array) =>
 const orderedKeys = [...filterKeys].sort()
 export const filterHash = (filters: JobFilters) =>
   Effect.tryPromise({
-    try: () => crypto.subtle.digest("SHA-256", utf8.encode(JSON.stringify(
-      orderedKeys.filter((key) => filters[key] !== undefined).map((key) => [key, filters[key]])
-    ))),
+    try: () =>
+      crypto.subtle.digest(
+        "SHA-256",
+        utf8.encode(
+          JSON.stringify(
+            orderedKeys.filter((key) => filters[key] !== undefined).map((key) => [key, filters[key]])
+          )
+        )
+      ),
     catch: () => new PlaygroundError({ code: "unavailable" })
   }).pipe(Effect.map((digest) => encodeBytes(new Uint8Array(digest))))
 

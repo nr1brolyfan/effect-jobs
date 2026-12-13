@@ -236,7 +236,11 @@ export const layout = stylex.create({
   },
   lookup: {
     display: "flex",
-    gridColumn: { default: "auto", "@media (max-width: 820px)": "1 / -1", "@media (max-width: 510px)": "1 / 3" },
+    gridColumn: {
+      default: "auto",
+      "@media (max-width: 820px)": "1 / -1",
+      "@media (max-width: 510px)": "1 / 3"
+    },
     alignItems: "center",
     minWidth: 0,
     gap: 4,

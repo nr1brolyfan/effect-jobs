@@ -60,10 +60,7 @@ const request = <S extends Schema.Top & { readonly DecodingServices: never }>(
     })
   )
 
-const params = (
-  input: { readonly sandbox: SandboxRef },
-  extra: Record<string, string | undefined> = {}
-) =>
+const params = (input: { readonly sandbox: SandboxRef }, extra: Record<string, string | undefined> = {}) =>
   new URLSearchParams({
     sandboxId: input.sandbox.sandboxId,
     generation: String(input.sandbox.generation),
@@ -74,11 +71,13 @@ const params = (
 
 const listParams = (input: Jobs.ListJobs) =>
   params(input, {
-    ...Object.fromEntries(Jobs.filterKeys.flatMap((key) => {
-      const value = input.filters[key]
+    ...Object.fromEntries(
+      Jobs.filterKeys.flatMap((key) => {
+        const value = input.filters[key]
 
-      return value === undefined ? [] : [[key, String(value)]]
-    })),
+        return value === undefined ? [] : [[key, String(value)]]
+      })
+    ),
     limit: String(input.limit),
     cursor: input.cursor
   })
@@ -132,7 +131,8 @@ export const demoClient: Client = {
   operatorReceipt: () => Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
   describe: () => request("/api/demo", SandboxView),
   list: (input) => request(`/api/demo/jobs?${listParams(input)}`, Jobs.JobPage),
-  detail: (input) => request(`/api/demo/jobs/detail?${params(input, { jobId: input.jobId })}`, Jobs.JobDetail),
+  detail: (input) =>
+    request(`/api/demo/jobs/detail?${params(input, { jobId: input.jobId })}`, Jobs.JobDetail),
   run: () => Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
   reset: () => Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),
   scenarioReceipt: () => Effect.fail(new PlaygroundError({ code: "capability-unavailable" })),

@@ -193,7 +193,9 @@ try {
   await expect(search).toHaveValue(encoded.order)
   await expect(page.getByRole("button", { name: job.id, exact: true })).toBeVisible()
   await expect(readable).toHaveCount(0)
-  checks.push("search by job and customer, exact order from drawer and full page, encrypted payload stays locked")
+  checks.push(
+    "search by job and customer, exact order from drawer and full page, encrypted payload stays locked"
+  )
 
   stage = "public demo private boundary and read-only mutation rejection"
   const publicStart = requests.length
@@ -228,7 +230,9 @@ try {
   await expect(page.getByRole("alert")).toContainText("valid date range")
   await page.getByLabel("Updated through").fill("2099-12-31")
   await page.getByRole("button", { name: "Apply", exact: true }).click()
-  await page.waitForURL((url) => url.searchParams.get("failure") === "card_expired" && url.searchParams.has("through"))
+  await page.waitForURL(
+    (url) => url.searchParams.get("failure") === "card_expired" && url.searchParams.has("through")
+  )
   await page.reload()
   await expect(page.locator(".failure-cell span").first()).toHaveAttribute("title", "card_expired")
   await expect(page.locator(".queue-cell").first()).toHaveText("Commerce")

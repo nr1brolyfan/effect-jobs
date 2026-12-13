@@ -12,9 +12,7 @@ import * as Storefront from "./Storefront.js"
 export type Cursor = typeof Cursor.Type
 export const Cursor = Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(1024)))
 // Identifier fragments only. Search never inspects payloads or provider messages.
-export const IdentifierSearch = Schema.String.pipe(
-  Schema.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,128}$/u))
-)
+export const IdentifierSearch = Schema.String.pipe(Schema.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,128}$/u)))
 export type JobFilters = typeof JobFilters.Type
 export const JobFilters = Schema.Struct({
   state: JobState.pipe(Schema.optional),
@@ -29,10 +27,12 @@ export const JobFilters = Schema.Struct({
   needsAttention: Schema.Literal(true).pipe(Schema.optional)
 }).pipe(
   Schema.check(
-    Schema.makeFilter((filters) =>
-      (filters.search === undefined || filters.order === undefined) &&
-      (filters.updatedFrom === undefined || filters.updatedBefore === undefined ||
-        filters.updatedFrom < filters.updatedBefore)
+    Schema.makeFilter(
+      (filters) =>
+        (filters.search === undefined || filters.order === undefined) &&
+        (filters.updatedFrom === undefined ||
+          filters.updatedBefore === undefined ||
+          filters.updatedFrom < filters.updatedBefore)
     )
   )
 )

@@ -75,7 +75,12 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
       filters.name ?? null,
       "anchor",
       21,
-      null, null, null, null, null, null
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
     ])
 
     const filteredStart = query.text.indexOf("filtered AS MATERIALIZED")

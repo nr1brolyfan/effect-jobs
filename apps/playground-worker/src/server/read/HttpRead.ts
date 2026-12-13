@@ -29,7 +29,10 @@ const ListQuery = Schema.Struct({
   }).pipe(Schema.decodeTo(Jobs.JobFilters))
 })
 
-const decodeQuery = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S, input: unknown) =>
+const decodeQuery = <S extends Schema.Top & { readonly DecodingServices: never }>(
+  schema: S,
+  input: unknown
+) =>
   Schema.decodeUnknownEffect(schema)(input, { onExcessProperty: "error" }).pipe(
     Effect.mapError(() => new PlaygroundError({ code: "invalid-request" }))
   )

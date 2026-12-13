@@ -39,10 +39,14 @@ export function JobOverview(props: {
       />
       {order && (
         <div {...stylex.props(styles.purchase)}>
-          {purchase && <>
-            <strong {...stylex.props(styles.store)}>{purchase.identity.tenant.replaceAll("-", " ")}</strong>
-            <span>{purchase.item} · {purchase.total}</span>
-          </>}
+          {purchase && (
+            <>
+              <strong {...stylex.props(styles.store)}>{purchase.identity.tenant.replaceAll("-", " ")}</strong>
+              <span>
+                {purchase.item} · {purchase.total}
+              </span>
+            </>
+          )}
           <div {...stylex.props(styles.references)}>
             {props.onOrder ? (
               <button
@@ -54,9 +58,13 @@ export function JobOverview(props: {
                 <span {...stylex.props(styles.reference)}>{order}</span>
                 View jobs <Icon name="arrow" size={14} />
               </button>
-            ) : <span {...stylex.props(styles.reference)}>{order}</span>}
+            ) : (
+              <span {...stylex.props(styles.reference)}>{order}</span>
+            )}
             {relations.syntheticActor && (
-              <span>Customer <span {...stylex.props(styles.reference)}>{relations.syntheticActor}</span></span>
+              <span>
+                Customer <span {...stylex.props(styles.reference)}>{relations.syntheticActor}</span>
+              </span>
             )}
           </div>
         </div>

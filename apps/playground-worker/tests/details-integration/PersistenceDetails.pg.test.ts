@@ -195,9 +195,12 @@ pgTest("scopes identifier and failure searches, counts and signed cursors to the
       const customer = { syntheticActor: "cus_F7N4V9", syntheticOrderId: "ORD-10513" }
 
       for (const id of ["mail-a", "mail-b", "mail-c", "mail-d", "mail-e", "mail-f"]) {
-        yield* db.addJob(makeJobId(id), id === "mail-e" ? other : sandbox,
+        yield* db.addJob(
+          makeJobId(id),
+          id === "mail-e" ? other : sandbox,
           id === "mail-c" ? { ...customer, syntheticOrderId: "ORD-10924" } : customer,
-          id === "mail-f" ? definitions.catalogFor(definitions.CatalogSync) : undefined)
+          id === "mail-f" ? definitions.catalogFor(definitions.CatalogSync) : undefined
+        )
       }
 
       yield* db.client.unsafe(
@@ -207,41 +210,63 @@ pgTest("scopes identifier and failure searches, counts and signed cursors to the
         [codes.domain, codes.missing]
       )
 
-      yield* db.runApp(Effect.gen(function* () {
-        const app = yield* Application
-        const access = yield* app.authenticate(Redacted.make(credential))
-        const filters = { queue, search: "CUS_f7n", updatedFrom: 20, updatedBefore: 30 }
-        const query = { sandbox, filters, limit: 1 }
-        const first = yield* app.list(access, query)
-        expect(first.items.map((row) => row.jobId)).toEqual(["mail-a"])
-        expect(first.stats.total).toBe(5)
-        expect(first.filteredTotal).toBe(3)
-        expect(first.failureCounts).toEqual([{ code: codes.missing, count: 2 }, { code: codes.domain, count: 1 }])
-        expect(JSON.stringify(first)).not.toContain(customer.syntheticActor)
-        const cursor = first.nextCursor!
-        const next = yield* app.list(access, { ...query, cursor })
-        expect(next.items.map((row) => row.jobId)).toEqual(["mail-b"])
-        expect(next.failureCounts).toEqual(first.failureCounts)
-        expect(next.filteredTotal).toBe(3)
+      yield* db.runApp(
+        Effect.gen(function* () {
+          const app = yield* Application
+          const access = yield* app.authenticate(Redacted.make(credential))
+          const filters = { queue, search: "CUS_f7n", updatedFrom: 20, updatedBefore: 30 }
+          const query = { sandbox, filters, limit: 1 }
+          const first = yield* app.list(access, query)
+          expect(first.items.map((row) => row.jobId)).toEqual(["mail-a"])
+          expect(first.stats.total).toBe(5)
+          expect(first.filteredTotal).toBe(3)
+          expect(first.failureCounts).toEqual([
+            { code: codes.missing, count: 2 },
+            { code: codes.domain, count: 1 }
+          ])
+          expect(JSON.stringify(first)).not.toContain(customer.syntheticActor)
+          const cursor = first.nextCursor!
+          const next = yield* app.list(access, { ...query, cursor })
+          expect(next.items.map((row) => row.jobId)).toEqual(["mail-b"])
+          expect(next.failureCounts).toEqual(first.failureCounts)
+          expect(next.filteredTotal).toBe(3)
 
-        for (const change of [{ search: "cus_" }, { queue: undefined }, { failure: codes.domain },
-          { updatedFrom: 19 }, { updatedBefore: 31 }, { search: undefined, order: "ORD-10513" }] as const) {
-          expect(yield* Effect.flip(app.list(access, { ...query, cursor, filters: { ...filters, ...change } }))).toMatchObject({ code: "invalid-request" })
-        }
+          for (const change of [
+            { search: "cus_" },
+            { queue: undefined },
+            { failure: codes.domain },
+            { updatedFrom: 19 },
+            { updatedBefore: 31 },
+            { search: undefined, order: "ORD-10513" }
+          ] as const) {
+            expect(
+              yield* Effect.flip(app.list(access, { ...query, cursor, filters: { ...filters, ...change } }))
+            ).toMatchObject({ code: "invalid-request" })
+          }
 
-        const problems = yield* app.problems(access, { ...query, filters: { ...filters, needsAttention: true } })
-        expect(problems.failureCounts).toEqual(first.failureCounts)
-        expect(problems.filteredTotal).toBe(3)
-        expect(yield* Effect.flip(app.list(access, { ...query, cursor: problems.nextCursor! }))).toMatchObject({ code: "invalid-request" })
-        const exact = yield* app.list(access, { sandbox, filters: { order: "ORD-10513", queue, failure: codes.missing }, limit: 20 })
-        expect(exact.items.map((row) => row.jobId)).toEqual(["mail-b", "mail-d"])
-        const byOrder = yield* app.list(access, { ...query, filters: { search: "ord-109" } })
-        expect(byOrder.items.map((row) => row.jobId)).toEqual(["mail-c"])
-        const byId = yield* app.list(access, { ...query, filters: { search: "MAIL-D" } })
-        expect(byId.items.map((row) => row.jobId)).toEqual(["mail-d"])
-        const literal = yield* app.list(access, { ...query, filters: { search: "mail_" } })
-        expect(literal).toMatchObject({ filteredTotal: 0, failureCounts: [], items: [] })
-      }))
+          const problems = yield* app.problems(access, {
+            ...query,
+            filters: { ...filters, needsAttention: true }
+          })
+          expect(problems.failureCounts).toEqual(first.failureCounts)
+          expect(problems.filteredTotal).toBe(3)
+          expect(
+            yield* Effect.flip(app.list(access, { ...query, cursor: problems.nextCursor! }))
+          ).toMatchObject({ code: "invalid-request" })
+          const exact = yield* app.list(access, {
+            sandbox,
+            filters: { order: "ORD-10513", queue, failure: codes.missing },
+            limit: 20
+          })
+          expect(exact.items.map((row) => row.jobId)).toEqual(["mail-b", "mail-d"])
+          const byOrder = yield* app.list(access, { ...query, filters: { search: "ord-109" } })
+          expect(byOrder.items.map((row) => row.jobId)).toEqual(["mail-c"])
+          const byId = yield* app.list(access, { ...query, filters: { search: "MAIL-D" } })
+          expect(byId.items.map((row) => row.jobId)).toEqual(["mail-d"])
+          const literal = yield* app.list(access, { ...query, filters: { search: "mail_" } })
+          expect(literal).toMatchObject({ filteredTotal: 0, failureCounts: [], items: [] })
+        })
+      )
     })
   )
 )

@@ -1,4 +1,9 @@
-import { filterKeys, IdentifierSearch, type Cursor, type JobFilters } from "@effect-jobs/playground-contracts/Jobs"
+import {
+  filterKeys,
+  IdentifierSearch,
+  type Cursor,
+  type JobFilters
+} from "@effect-jobs/playground-contracts/Jobs"
 import { JobResolutionState } from "@effect-jobs/playground-contracts/Repairs"
 import { Generation, type SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
@@ -40,7 +45,15 @@ const detailPrefix = (mode: JobMode) => (mode === "demo" ? "/demo/jobs/" : "/job
 const sameScope = (a: SandboxRef, b: SandboxRef) =>
   a.sandboxId === b.sandboxId && a.generation === b.generation
 
-const shareableFilterKeys = ["state", "resolution", "needsAttention", "queue", "failure", "order", "search"] as const
+const shareableFilterKeys = [
+  "state",
+  "resolution",
+  "needsAttention",
+  "queue",
+  "failure",
+  "order",
+  "search"
+] as const
 export const catalogName = (name: string | undefined) =>
   Catalogs.definitions.find((entry) => entry.catalog.name === name)?.catalog.name
 
@@ -61,7 +74,10 @@ export function listStateFilters(url: URL): JobFilters {
   const failure = singleParam(url.searchParams, "failure")
   const order = singleParam(url.searchParams, "order")
   const search = singleParam(url.searchParams, "search")
-  const dates = FilterDates.range(singleParam(url.searchParams, "from") ?? "", singleParam(url.searchParams, "through") ?? "")
+  const dates = FilterDates.range(
+    singleParam(url.searchParams, "from") ?? "",
+    singleParam(url.searchParams, "through") ?? ""
+  )
 
   return {
     ...(name ? { name } : {}),
@@ -380,8 +396,12 @@ export const make = (
     const openOrder = (order: Order) => {
       const current = registry.get(route)
 
-      if (disposed || scopeRevoked || !sameScope(detailScope, bindings.sandbox()) ||
-        (current._tag !== "List" && current._tag !== "Detail")) {
+      if (
+        disposed ||
+        scopeRevoked ||
+        !sameScope(detailScope, bindings.sandbox()) ||
+        (current._tag !== "List" && current._tag !== "Detail")
+      ) {
         return
       }
 

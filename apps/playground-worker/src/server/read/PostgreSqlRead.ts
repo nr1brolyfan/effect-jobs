@@ -164,13 +164,15 @@ export const make = (mapping: Queries.Mapping) =>
 
     const listCursor = (request: ListJobs, view: "jobs" | "problems", after: string) =>
       filterHash(request.filters).pipe(
-        Effect.flatMap((hash) => cursor.encode({
-          version: 3,
-          view,
-          sandbox: request.sandbox,
-          filterHash: hash,
-          after
-        }))
+        Effect.flatMap((hash) =>
+          cursor.encode({
+            version: 3,
+            view,
+            sandbox: request.sandbox,
+            filterHash: hash,
+            after
+          })
+        )
       )
 
     const list: (typeof JobsRead.Service)["list"] = Effect.fnUntraced(function* (access, input) {
@@ -194,9 +196,7 @@ export const make = (mapping: Queries.Mapping) =>
       const items = row.items.slice(0, request.limit)
 
       const nextCursor =
-        row.items.length > request.limit
-          ? yield* listCursor(request, "jobs", items.at(-1)!.jobId)
-          : null
+        row.items.length > request.limit ? yield* listCursor(request, "jobs", items.at(-1)!.jobId) : null
 
       return yield* decodeResult(JobPage, {
         sandbox: request.sandbox,
