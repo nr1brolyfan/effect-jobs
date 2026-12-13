@@ -9,6 +9,7 @@ import { EpochMillis } from "../../JobPolicy.js"
 import type { ClaimedJob, JobStoreService } from "../../JobStore.js"
 import { confirmedMaintenanceRows, observe } from "../../JobTelemetry.js"
 import { commitEvidence } from "../CommitKnowledge.js"
+import * as Invocation from "../Invocation.js"
 import {
   ClaimContended,
   DispatchResult,
@@ -46,7 +47,7 @@ export const makeWithHandlers = <E, R, F = never>(
   flow?: FlowRuntime<F>
 ) =>
   Effect.gen(function* () {
-    const services = yield* Effect.context<R>()
+    const invoke = yield* Invocation.capture<R>("operation")
     const budget = options.operationResponseBudgetMillis
 
     if (!Schema.is(EpochMillis)(budget)) {
@@ -118,16 +119,12 @@ export const makeWithHandlers = <E, R, F = never>(
       })
 
     const bound: JobStoreService<E> = {
-      claim: (input) => Effect.suspend(() => store.claim(input)).pipe(Effect.provide(services)),
-      reconcileClaim: (token) =>
-        Effect.suspend(() => store.reconcileClaim(token)).pipe(Effect.provide(services)),
-      release: (owner, phase) =>
-        Effect.suspend(() => store.release(owner, phase)).pipe(Effect.provide(services)),
-      finalize: (request) => Effect.suspend(() => store.finalize(request)).pipe(Effect.provide(services)),
-      reconcileFinalization: (request) =>
-        Effect.suspend(() => store.reconcileFinalization(request)).pipe(Effect.provide(services)),
-      recoverExpired: (queue, limit) =>
-        Effect.suspend(() => store.recoverExpired(queue, limit)).pipe(Effect.provide(services))
+      claim: (input) => invoke(() => store.claim(input)),
+      reconcileClaim: (token) => invoke(() => store.reconcileClaim(token)),
+      release: (owner, phase) => invoke(() => store.release(owner, phase)),
+      finalize: (request) => invoke(() => store.finalize(request)),
+      reconcileFinalization: (request) => invoke(() => store.reconcileFinalization(request)),
+      recoverExpired: (queue, limit) => invoke(() => store.recoverExpired(queue, limit))
     }
 
     const permits = new Map<

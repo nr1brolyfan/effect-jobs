@@ -119,6 +119,14 @@ export const repeatableMigration = (mapping: Tables = tables()): string => {
   CREATE INDEX "${name}_turn" ON ${relation}(turn);`
 }
 
+/** Optional index for large due backlogs. Apply separately after repeatableMigration.
+ * Measure sparse sweeps and write costs before enabling it. */
+export const repeatableSweepIndex = (mapping: Tables = tables()): string => {
+  const name = repeatableTableName(mapping)
+
+  return `CREATE INDEX "${name}_sweep" ON "${mapping.schema}"."${name}"(turn,next_at,key) WHERE next_at IS NOT NULL;`
+}
+
 const lineagePresence = `(original_source_job_id IS NULL AND source_job_id IS NULL AND redrive_kind IS NULL)
     OR (original_source_job_id IS NOT NULL AND redrive_kind IS NOT NULL)`
 

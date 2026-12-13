@@ -78,6 +78,13 @@ ordinary mapping for schedules, not a flow or mixed mapping.
 
 <CodeExample sourcePath="Repeats.ts" region="postgres" />
 
+For large simultaneous backlogs, apply `PostgreSqlSchema.repeatableSweepIndex(mapping)`
+in a separate migration after `repeatableMigration`. It orders active cursors by
+`turn, next_at, key` so PostgreSQL can stop after locking a page. Keep the
+original indexes. If most cursors are in the future, a sweep may scan many
+index entries before finding a due key. Compare representative query plans
+and write costs before adding the index.
+
 Run `register(scheduler)` in a separate deployment step. A stale deployment
 then reports a revision conflict without stopping other schedules. Call scheduler
 operations outside application transactions: the PostgreSQL adapter needs
@@ -85,6 +92,14 @@ its own transaction and rejects an active one before writing.
 
 Run this Effect as the process's supervised main task, or fork it in the
 application Scope and supervise the fiber. Its first sweep runs immediately.
+Each sweep finishes before the next starts. `idlePoll` caps the time asleep
+between healthy sweeps, including when a new schedule appears during sleep.
+The next deadline is relative to the storage clock. If work is still overdue
+after a healthy sweep, the scheduler waits `min(idlePoll, retryInterval)` when
+no job was enqueued, or `min(idlePoll, 100 ms)` after making progress.
+If selection, publication or observation fails, the scheduler waits the full
+`retryInterval` (one second by default) before selecting again.
+An uncertain commit is never replayed from memory.
 Shutdown interrupts the loop before closing the pool.
 
 <CodeExample sourcePath="Repeats.ts" region="vps" />
@@ -130,17 +145,17 @@ operationResponseBudget: Duration.millis(250) })`. The scheduler publishes
 inside `transactionSync` and awaits `storage.sync()` before reporting success.
 
 The [Alchemy invoice example](https://github.com/nr1brolyfan/effect-jobs/tree/main/examples/cloudflare-do-sqlite)
-uses an async Worker. Configure `crons: ["* * * * *"]` on `Cloudflare.Worker`
-and call `setup()` from a trusted deployment step. Forward `scheduled` to
-the object's `wake()` RPC. Its local test calls
-the same RPC twice without waiting for the platform clock.
+uses one native alarm per object. Call `setup()` from a trusted deployment
+step. Before doing work, the object arms a repair wake within one minute.
+After registration, enqueue or drain it checks the next publication, job
+availability and lease expiry against SQLite time. A transaction advances
+the alarm only if the new deadline is earlier. The alarm calls `wake()` to
+publish a bounded page and drain even when that page is empty.
 
-For finer timing, a single application-owned alarm can use `scheduler.observe`
-to compute `nextAt - observedAt` in storage time. Combine that delay with the
-worker's [availability and recovery hints](/docs/reference/modules/job-schedule).
-Arm a finite repair wake before doing work and recheck after registration or
-an earlier deadline. An empty queue does not mean an empty schedule. For many
-objects, the application must know which objects to wake.
+The example handles every job in its queue. For a shared queue, account for
+the supported catalog when reading [availability and recovery hints](/docs/reference/modules/job-schedule).
+Keep a finite repair wake even when no deadline is visible. An optional
+Alchemy Cron Trigger can also call `wake()` for known objects.
 
 ## Change or stop a schedule
 

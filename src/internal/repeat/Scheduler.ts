@@ -7,6 +7,7 @@ import { commitEvidence } from "../CommitKnowledge.js"
 import { durationMillis } from "../policy/Retry.js"
 import { prepareFor } from "../PrepareJob.js"
 import { JobInstant } from "../Time.js"
+import { repeatFailure } from "./Failure.js"
 import * as Plan from "./Plan.js"
 
 export interface Store {
@@ -129,19 +130,7 @@ export const make = (store: Store, budget: number): Service => ({
         (candidate) =>
           store.transact(candidate.key, false, Plan.publish(candidate)).pipe(
             Effect.catchCause((cause) => {
-              // A query failure can be followed by an unacknowledged rollback.
-              // Never recover a mixed cause containing a defect or interruption.
-              let error: JobRepeatError | undefined
-
-              for (const reason of cause.reasons) {
-                if (!Cause.isFailReason(reason)) {
-                  return Effect.failCause(cause)
-                }
-
-                if (!error || reason.error.commitKnowledge === "Unknown") {
-                  error = reason.error
-                }
-              }
+              const error = repeatFailure(cause)
 
               return error
                 ? Effect.succeed(

@@ -134,6 +134,61 @@ const claim = async (host: Host, request: Request) => {
 
 const recover = (host: Host, queue: string, limit: number) => host.call("/recover", { queue, limit })
 
+void test("repeatable: repair alarm survives lost nudge and workerd restart without a new request", async () => {
+  const fired = Promise.withResolvers<unknown>()
+
+  await withStore(
+    async (host) => {
+      const before = await host.state()
+      const repair = await host.read(Schema.Int, "/repeat", "repair")
+      const registered = await host.read(Registration, "/repeat", "register")
+      // Stop after durable registration, before shortening the repair deadline.
+      assert.ok(repair > Date.now())
+      await host.restart()
+
+      const alarm = Schema.decodeUnknownSync(
+        Schema.Struct({ epoch: Schema.String, page: Ticks, next: Schema.Int })
+      )(await bounded("native repair alarm", fired.promise))
+
+      assert.notEqual(alarm.epoch, before.epoch)
+      assert.equal(alarm.page.length, 1)
+      assert.equal(alarm.page[0]?._tag, "Enqueued")
+      assert.equal(alarm.page[0]?.scheduledFor, registered.nextAt)
+      assert.ok(alarm.next > repair && alarm.next < Date.now() + 2000)
+      await host.restart()
+      assert.deepEqual(await host.call("/repeat", "tick"), [])
+      assert.equal((await host.state()).rows.length, 1)
+    },
+    async (request) => {
+      assert.equal(new URL(request.url).pathname, "/alarm")
+      fired.resolve(await request.json())
+
+      return new Response(null, { status: 204 })
+    }
+  )
+})
+
+void test("repeatable: a later repair cannot overwrite availability, lease recovery or publication", () =>
+  withStore(async (host) => {
+    const now = (await host.state()).now
+    await seed(host, "leased")
+    const active = await claim(host, requestFor())
+    const lease = await host.read(Schema.Int, "/repeat", "refresh")
+    assert.ok(Math.abs(lease - active.ownership.leaseExpiresAt) < 100)
+    await seed(host, "earlier", { availableAt: now + 30_000 })
+    const available = await host.read(Schema.Int, "/repeat", "refresh")
+    assert.ok(available < lease && Math.abs(available - now - 30_000) < 100)
+    await host.call("/repeat", "register")
+
+    const [publication] = await Promise.all([
+      host.read(Schema.Int, "/repeat", "refresh"),
+      host.read(Schema.Int, "/repeat", "protect")
+    ])
+
+    assert.ok(publication < available)
+    assert.equal(await host.call("/repeat", "protect"), publication)
+  }))
+
 void test("repeatable: bounded SQLite reads and durable rotation across 5000 due keys", () =>
   withStore(async (host) => {
     const first = await host.read(Page, "/repeat", "backlog")

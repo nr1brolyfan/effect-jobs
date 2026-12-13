@@ -126,6 +126,26 @@ export declare const Outcome: Data.TaggedEnum.Constructor<
 >
 ```
 
+## run
+
+Run as a supervised application task or forkScoped. Sweep immediately, then sleep relative to storage time, rechecking at least every idlePoll while healthy. Failures back off before a fresh selection, never replay a captured publication. Interruption and defects terminate the loop. This only publishes jobs; install a worker separately.
+
+```ts title="Type declaration"
+export declare const run: (options: RunOptions) => Effect.Effect<never, JobRepeatError, JobRepeat>
+```
+
+## RunOptions
+
+One serial publisher. Limit is 1–500. Both intervals are positive whole milliseconds up to 24 hours. Defaults: five seconds idle, one second on failure.
+
+```ts title="Type declaration"
+export interface RunOptions {
+  readonly limit: number
+  readonly idlePoll?: Duration.Duration
+  readonly retryInterval?: Duration.Duration
+}
+```
+
 ## Service
 
 Configure once per store or invocation. No operation starts a background task.

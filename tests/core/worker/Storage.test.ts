@@ -1,5 +1,20 @@
-import { Duration, Cause, Context, Effect, Exit, Layer, Schema } from "effect"
+import {
+  Duration,
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Schema,
+  Tracer,
+  type Scope
+} from "effect"
+import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
+import { WorkerCapability } from "../../../src/internal/worker/Capability.js"
+import { makeWithHandlers } from "../../../src/internal/worker/Runtime.js"
 import { JobPolicyIncompatible } from "../../../src/JobContract.js"
 import { JobId } from "../../../src/JobId.js"
 import { JobFinalizations } from "../../../src/JobLifecycle.js"
@@ -54,6 +69,187 @@ const failing = <E>(error: E): Store.JobStoreService<E> => ({
 })
 
 describe("configured JobStorage", () => {
+  it.each(["storage", "worker", "both"] as const)(
+    "keeps provider resources and tracing local to each invocation through %s",
+    async (boundary) => {
+      const traces: string[] = []
+      const released: number[] = []
+
+      const source: Store.JobStoreService<Store.JobOwnershipLost, Scope.Scope> = {
+        ...harness().store,
+        recoverExpired: () =>
+          Effect.gen(function* () {
+            const span = yield* Effect.currentSpan.pipe(Effect.orDie)
+            const call = traces.push(span.traceId)
+
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                released.push(call)
+              })
+            )
+
+            return 0
+          })
+      }
+
+      const install = Effect.gen(function* () {
+        const configured = yield* Storage.make({
+          store: source,
+          operationResponseBudget: Duration.millis(100)
+        })
+
+        if (boundary === "storage") {
+          return configured.store.recoverExpired(catalog.queue, 1)
+        }
+
+        const store: Store.JobStoreService<
+          Store.JobOwnershipLost | Storage.JobStorageUnavailable,
+          Scope.Scope
+        > = boundary === "worker" ? source : configured.store
+
+        const worker = yield* makeWithHandlers(
+          store,
+          { catalog: [{ catalog }], operationResponseBudgetMillis: 100 },
+          { find: () => undefined }
+        )
+
+        return worker[WorkerCapability].recover(catalog.queue, 1)
+      }).pipe(Effect.withSpan("install"))
+
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const invoke = yield* install
+
+            for (const call of [1, 2]) {
+              const trace = yield* Effect.gen(function* () {
+                const span = yield* Effect.currentSpan.pipe(Effect.orDie)
+                yield* invoke
+                expect(released).toHaveLength(boundary === "storage" ? call - 1 : call)
+
+                return span.traceId
+              }).pipe(Effect.withSpan(`invoke-${call}`), Effect.scoped)
+
+              expect(traces[call - 1]).toBe(trace)
+              expect(released).toEqual(call === 1 ? [1] : [1, 2])
+            }
+          })
+        )
+      )
+    }
+  )
+
+  it("supplies a required trace parent without reusing the installation span", async () => {
+    const parents: Tracer.AnySpan[] = []
+
+    const store: Store.JobStoreService<Store.JobOwnershipLost, Tracer.ParentSpan> = {
+      ...harness().store,
+      recoverExpired: () =>
+        Effect.gen(function* () {
+          parents.push(yield* Effect.service(Tracer.ParentSpan))
+
+          return 0
+        })
+    }
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const configured = yield* Storage.make({ store, operationResponseBudget: Duration.millis(100) }).pipe(
+          Effect.withSpan("install")
+        )
+
+        const invoke = configured.store.recoverExpired(catalog.queue, 1)
+        yield* invoke
+        yield* invoke
+        expect(parents[0]?.sampled).toBe(false)
+        expect(parents[0]).not.toBe(parents[1])
+
+        yield* Effect.gen(function* () {
+          const caller = yield* Effect.service(Tracer.ParentSpan)
+          yield* invoke
+          expect(parents[2]).toBe(caller)
+        }).pipe(Effect.withSpan("caller"))
+      })
+    )
+  })
+
+  it("sanitizes provider failures before a standalone operation's finalizer dies", async () => {
+    const provider = { private: "private-provider-marker" }
+    const release = new Error("release defect")
+
+    const store: Store.JobStoreService<typeof provider, Scope.Scope> = {
+      ...failing(provider),
+      recoverExpired: () =>
+        Effect.addFinalizer(() => Effect.die(release)).pipe(Effect.andThen(Effect.fail(provider)))
+    }
+
+    const configured = await Effect.runPromise(
+      Storage.make({ store, operationResponseBudget: Duration.millis(100) }).pipe(Effect.scoped)
+    )
+
+    const exit = await Effect.runPromiseExit(configured.store.recoverExpired(catalog.queue, 1))
+    expect.assert(Exit.isFailure(exit))
+    expect(JSON.stringify(exit)).not.toContain(provider.private)
+
+    expect(exit.cause.reasons).toMatchObject([
+      { _tag: "Die", defect: expect.any(Storage.JobStorageUnavailable) },
+      { _tag: "Die", defect: release }
+    ])
+  })
+
+  it("finalizes standalone storage calls on success, interruption and worker timeout", async () => {
+    let released = 0
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<void>()
+
+        const source: Store.JobStoreService<Store.JobOwnershipLost, Scope.Scope> = {
+          ...harness().store,
+          recoverExpired: (_, limit) =>
+            Effect.gen(function* () {
+              yield* Effect.addFinalizer(() =>
+                Effect.sync(() => {
+                  released++
+                })
+              )
+
+              if (limit === 1) {
+                return 0
+              }
+
+              yield* Deferred.succeed(entered, undefined)
+
+              return yield* Effect.never
+            })
+        }
+
+        const storage = yield* Effect.scoped(
+          Storage.make({ store: source, operationResponseBudget: Duration.millis(100) })
+        )
+
+        yield* storage.store.recoverExpired(catalog.queue, 1)
+        expect(released).toBe(1)
+        const waiting = yield* Effect.forkChild(storage.store.recoverExpired(catalog.queue, 2))
+        yield* Deferred.await(entered)
+        expect(released).toBe(1)
+        yield* Fiber.interrupt(waiting)
+        expect(released).toBe(2)
+
+        const worker = yield* makeWithHandlers(
+          storage.store,
+          { catalog: [{ catalog }], operationResponseBudgetMillis: 100 },
+          { find: () => undefined }
+        )
+
+        const timed = yield* Effect.forkChild(Effect.flip(worker[WorkerCapability].recover(catalog.queue, 2)))
+        yield* TestClock.adjust(100)
+        expect(yield* Fiber.join(timed)).toMatchObject({ commitKnowledge: "Unknown" })
+        expect(released).toBe(3)
+      }).pipe(Effect.provide(TestClock.layer()))
+    )
+  })
+
   it.each(["PostgreSqlFailure", "SqliteStoreUnavailable", "CustomWriteError"])(
     "retains only bounded recovery evidence from %s",
     async (tag) => {

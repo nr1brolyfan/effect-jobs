@@ -262,6 +262,25 @@ describe("JobSchedule observations", () => {
     )
   })
 
+  it("sanitizes reader failures before a standalone operation's finalizer dies", async () => {
+    const provider = { private: "private-reader-marker" }
+    const release = new Error("release defect")
+
+    const reader: Schedule.Reader<typeof provider, Scope.Scope> = {
+      read: () => Effect.addFinalizer(() => Effect.die(release)).pipe(Effect.andThen(Effect.fail(provider)))
+    }
+
+    const configured = await Effect.runPromise(Schedule.make(reader).pipe(Effect.scoped))
+    const exit = await Effect.runPromiseExit(configured.read(request))
+    expect.assert(Exit.isFailure(exit))
+    expect(JSON.stringify(exit)).not.toContain(provider.private)
+
+    expect(exit.cause.reasons).toMatchObject([
+      { _tag: "Die", defect: expect.any(Schedule.JobScheduleUnavailable) },
+      { _tag: "Die", defect: release }
+    ])
+  })
+
   it("uses the caller's scope and finalizes unscoped calls before returning", async () => {
     let released = 0
 

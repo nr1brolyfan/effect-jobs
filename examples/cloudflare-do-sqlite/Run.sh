@@ -30,7 +30,7 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 mkdir "$scratch/home" "$scratch/tmp"
-for file in package.json package-lock.json tsconfig.json Exports.mts Qualification.mts Worker.mts; do
+for file in package.json package-lock.json tsconfig.json Exports.mts Qualification.mts Worker.mts Alarm.mts; do
   cp "$fixture/$file" "$scratch"
 done
 cp "$archive" "$scratch/candidate.tgz"

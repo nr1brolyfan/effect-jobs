@@ -1,9 +1,9 @@
 import * as PgClient from "@effect/sql-pg/PgClient"
-import { DateTime, Duration, Effect, Schedule, Schema } from "effect"
+import { DateTime, Duration, Effect, Schema } from "effect"
 import * as Job from "effect-jobs/Job"
 import * as Producer from "effect-jobs/JobProducer"
 import * as Queue from "effect-jobs/JobQueue"
-import type * as Repeat from "effect-jobs/JobRepeat"
+import * as Repeat from "effect-jobs/JobRepeat"
 import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
 import * as PostgreSqlNative from "effect-jobs/PostgreSqlNative"
 import * as PostgreSqlSchema from "effect-jobs/PostgreSqlSchema"
@@ -84,11 +84,8 @@ export const sweep = (scheduler: Repeat.Service) =>
 export const schedulerProcess = Effect.gen(function* () {
   const scheduler = yield* makeScheduler
 
-  yield* sweep(scheduler).pipe(
-    Effect.catchTags({
-      JobRepeatError: (error) => Effect.logWarning("Schedule sweep failed", error.reason)
-    }),
-    Effect.repeat(Schedule.spaced("5 seconds"))
+  return yield* Repeat.run({ limit: 10, idlePoll: Duration.seconds(5) }).pipe(
+    Effect.provideService(Repeat.JobRepeat, scheduler)
   )
 })
 // #endregion vps

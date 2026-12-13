@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { DateTime, Duration, Effect, Schema } from "effect"
+import { DateTime, Deferred, Duration, Effect, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
-import { occurrence, type Service } from "../../src/JobRepeat.js"
+import * as Repeat from "../../src/JobRepeat.js"
 import * as Jobs from "../../src/postgresql/PostgreSqlJobs.js"
 import * as Tables from "../../src/postgresql/PostgreSqlSchema.js"
 import { PostgreSqlApplication } from "../../src/postgresql/PostgreSqlTransaction.js"
@@ -40,7 +41,7 @@ const run = Effect.runPromise
 
 describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
   let pool: Pool
-  let scheduler: Service
+  let scheduler: Repeat.Service
   let firstAt: DateTime.Utc
 
   const make = (fault?: () => App.CommitFault) =>
@@ -138,7 +139,7 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
         )
       )
 
-      expect(occurrence(request.producer.operationId)).toEqual({
+      expect(Repeat.occurrence(request.producer.operationId)).toEqual({
         ...id,
         scheduledFor: firstAt
       })
@@ -219,6 +220,146 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
     await expect(register()).rejects.toMatchObject({ reason: "revision-conflict" })
     expect((await run(scheduler.observe)).nextAt).toBeNull()
     expect((await register(id.key, 3)).state).toBe("Active")
+  })
+
+  test("the idle recheck sees earlier registrations, replacement and cancellation during sleep", async () => {
+    await run(
+      Effect.gen(function* () {
+        const idle = yield* Deferred.make<void>()
+        const published = yield* Deferred.make<ReadonlyArray<Repeat.Outcome>>()
+
+        yield* Repeat.run({ limit: 3, idlePoll: Duration.seconds(5) }).pipe(
+          Effect.provideService(Repeat.JobRepeat, {
+            ...scheduler,
+            observe: scheduler.observe.pipe(Effect.tap(() => Deferred.succeed(idle, undefined))),
+            tick: (input) =>
+              scheduler
+                .tick(input)
+                .pipe(
+                  Effect.tap((page) => (page.length > 0 ? Deferred.succeed(published, page) : Effect.void))
+                )
+          }),
+          Effect.forkScoped
+        )
+
+        yield* Deferred.await(idle)
+        yield* TestClock.adjust(1)
+        yield* scheduler.register(producer, { ...id, firstAt, every: period }, template)
+        yield* scheduler.cancel(id)
+
+        for (const revision of [1, 2]) {
+          yield* scheduler.register(producer, { key: "early", revision, firstAt, every: period }, template)
+        }
+
+        yield* TestClock.adjust(4998)
+        expect(yield* Deferred.isDone(published)).toBe(false)
+        yield* TestClock.adjust(1)
+
+        expect(yield* Deferred.await(published)).toMatchObject([
+          { _tag: "Enqueued", key: "early", revision: 2 }
+        ])
+      }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.timeout("5 seconds"))
+    )
+
+    expect(await count()).toHaveLength(1)
+  })
+
+  test.each(["after-durable", "before-send"] as const)(
+    "the original publisher reselects alongside a second publisher after Unknown: %s",
+    async (fault) => {
+      await register()
+      let transactions = 0
+      const faulty = await make(() => (++transactions === 2 ? fault : undefined))
+      const at = DateTime.toEpochMillis(firstAt)
+      const next = at + Duration.toMillis(period)
+      const committed = fault === "after-durable"
+
+      await run(
+        Effect.gen(function* () {
+          const lost = yield* Deferred.make<ReadonlyArray<Repeat.Outcome>>()
+          const retrying = yield* Deferred.make<void>()
+          const competing = yield* Deferred.make<void>()
+          const retried = yield* Deferred.make<ReadonlyArray<Repeat.Outcome>>()
+          const fresh = yield* Deferred.make<ReadonlyArray<Repeat.Outcome>>()
+
+          const start = (service: Repeat.Service, original: boolean) =>
+            Repeat.run({ limit: 1, retryInterval: Duration.millis(100) }).pipe(
+              Effect.provideService(Repeat.JobRepeat, {
+                ...service,
+                tick: (input) =>
+                  Effect.gen(function* () {
+                    if (original && !(yield* Deferred.isDone(lost))) {
+                      const page = yield* service.tick(input)
+                      yield* Deferred.succeed(lost, page)
+
+                      return page
+                    }
+
+                    // Rendezvous before either real selection. Freeze each result
+                    // before observation can start another transaction.
+                    yield* Deferred.succeed(original ? retrying : competing, undefined)
+                    yield* Deferred.await(original ? competing : retrying)
+                    const page = yield* service.tick(input)
+                    yield* Deferred.succeed(original ? retried : fresh, page)
+
+                    return yield* Effect.never
+                  })
+              }),
+              Effect.forkScoped
+            )
+
+          yield* start(faulty, true)
+
+          expect(yield* Deferred.await(lost)).toMatchObject([
+            { _tag: "Failed", error: { commitKnowledge: "Unknown" } }
+          ])
+
+          expect(transactions).toBe(2)
+          expect(yield* Effect.promise(count)).toHaveLength(committed ? 1 : 0)
+          const prior = yield* scheduler.inspect(id.key)
+          expect(DateTime.toEpochMillis(prior!.nextAt!)).toBe(committed ? next : at)
+          yield* start(scheduler, false)
+          const retry = yield* Deferred.await(retried)
+          const other = yield* Deferred.await(fresh)
+          // One new selection by the original publisher, plus any publication.
+          expect(transactions).toBe(3 + retry.length)
+          const outcomes = [...retry, ...other]
+          expect(outcomes.filter((item) => item._tag === "Enqueued")).toHaveLength(committed ? 0 : 1)
+          expect(outcomes.every((item) => item._tag === "Enqueued" || item._tag === "Skipped")).toBe(true)
+
+          if (committed) {
+            expect(outcomes).toEqual([])
+          }
+        }).pipe(Effect.scoped, Effect.timeout("5 seconds"))
+      )
+
+      expect(await count()).toMatchObject([{ operation_id: `repeat:monthly:1:${at}` }])
+      const status = await run(scheduler.inspect(id.key))
+      expect(DateTime.toEpochMillis(status!.nextAt!)).toBe(next)
+      expect(await tick()).toEqual([])
+    }
+  )
+
+  test("adding the sweep index preserves existing cursors and skips locked candidates", async () => {
+    await register("a")
+    await register("b")
+    const before = (await pool.query(`SELECT * FROM ${repeats} ORDER BY key`)).rows
+    await pool.query(Tables.repeatableSweepIndex(mapping))
+    const lock = await pool.connect()
+
+    try {
+      expect((await pool.query(`SELECT * FROM ${repeats} ORDER BY key`)).rows).toEqual(before)
+      await lock.query("BEGIN")
+      await lock.query(`SELECT key FROM ${repeats} WHERE key='a' FOR UPDATE`)
+      expect(await tick()).toMatchObject([{ _tag: "Enqueued", key: "b" }])
+    } finally {
+      await lock.query("ROLLBACK")
+      lock.release()
+      await pool.query(`DROP INDEX "${mapping.schema}"."${Tables.repeatableTableName(mapping)}_sweep"`)
+    }
+
+    expect(await tick()).toMatchObject([{ _tag: "Enqueued", key: "a" }])
+    expect(await count()).toHaveLength(2)
   })
 
   test("a failed cursor update rolls back the job and a fresh scheduler rotates past that key", async () => {
