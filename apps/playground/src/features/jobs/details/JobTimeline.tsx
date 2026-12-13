@@ -1,15 +1,19 @@
-import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import type { JobDetail, JobHistory } from "@effect-jobs/playground-contracts/Jobs"
 import * as stylex from "@stylexjs/stylex"
 import { Match } from "effect"
 import { Panel, Badge } from "../../../ui/Primitives.js"
+import { useEvidencePage, type ReadPage } from "./EvidencePage.js"
 import { styles } from "./JobTimeline.stylex.js"
 import { PropertyGrid, Absent, DetailTime } from "./PropertyGrid.js"
 import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
 
-export function JobTimeline(props: { readonly detail: JobDetail }) {
+export function JobTimeline(props: { readonly detail: JobDetail; readonly read: ReadPage<JobHistory> | undefined }) {
+  const { page, controls } = useEvidencePage(props.detail.history, props.read, "retained facts")
+
   return (
     <Panel aria-label="Retained evidence" {...stylex.props(styles.panel)}>
-      <h2 {...stylex.props(propertyStyles.heading)}>Evidence</h2>
+      <h2 {...stylex.props(propertyStyles.heading)}>Execution timeline</h2>
+      <span {...stylex.props(styles.empty)}>Retained events only. A snapshot describes the latest state, not every attempt.</span>
       <PropertyGrid
         items={[
           {
@@ -34,12 +38,12 @@ export function JobTimeline(props: { readonly detail: JobDetail }) {
           }
         ]}
       />
-      {props.detail.history.items.length === 0 && (
+      {page.items.length === 0 && (
         <span {...stylex.props(styles.empty)}>No retained facts</span>
       )}
       {/* Preserve each server-ordered resolution fact: the DTO has no audit key. */}
-      <ol {...stylex.props(styles.list)}>
-        {props.detail.history.items.map((item, index) =>
+      <ol {...stylex.props(styles.list)} aria-label="Recorded events">
+        {page.items.map((item, index) =>
           Match.value(item).pipe(
             Match.tag("Snapshot", (item) => (
               <li
@@ -103,9 +107,7 @@ export function JobTimeline(props: { readonly detail: JobDetail }) {
           )
         )}
       </ol>
-      {props.detail.history.nextCursor !== null && (
-        <span {...stylex.props(styles.empty)}>More retained facts available</span>
-      )}
+      {controls}
     </Panel>
   )
 }

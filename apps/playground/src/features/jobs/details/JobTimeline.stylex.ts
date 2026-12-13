@@ -9,12 +9,25 @@ export const styles = stylex.create({
     display: "grid",
     gap: spacing.md
   },
-  list: { padding: 0, margin: 0, listStyle: "none", display: "grid", gap: spacing.md },
+  list: { padding: 0, margin: "8px 0 0 6px", listStyle: "none", display: "grid" },
   fact: {
-    paddingTop: spacing.md,
-    borderTopWidth: "1px",
-    borderTopStyle: "solid",
-    borderTopColor: colors.border,
+    position: "relative",
+    paddingLeft: spacing.lg,
+    paddingBottom: spacing.lg,
+    borderLeftWidth: "1px",
+    borderLeftStyle: "solid",
+    borderLeftColor: colors.border,
+    "::before": {
+      content: '""',
+      position: "absolute",
+      left: -5,
+      top: 6,
+      width: 9,
+      height: 9,
+      borderRadius: "50%",
+      backgroundColor: colors.accent,
+      boxShadow: `0 0 0 4px ${colors.raised}`
+    },
     display: "grid",
     gap: spacing.md,
     minWidth: 0

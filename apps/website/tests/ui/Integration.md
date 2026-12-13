@@ -1,4 +1,8 @@
-# React integration qualification
+# React integration qualification — historical baseline
+
+For the current native SVG, semantic table, installed declarations and runtime
+commands, see [Foundation](Foundation.md) and [the playground guide](../../../../docs/playground.md).
+The following measurements and dependency versions describe the original build.
 
 The integration branch combines foundation `203e5dce974d168eac820c3cf4364b7341adf241`,
 theme `f94e7143e6f729ab09db5fed99cc314e3ac5666e`, theme fix

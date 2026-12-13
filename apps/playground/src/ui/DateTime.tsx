@@ -7,6 +7,7 @@ import * as Popover from "./Popover.js"
 export interface DateTimeProps {
   readonly value: number | null | undefined
   readonly seconds?: boolean
+  readonly compact?: boolean
   readonly label?: string
 }
 
@@ -32,7 +33,7 @@ export function DateTime(props: DateTimeProps) {
         type="button"
         aria-label={`${label}: ${formatted.compact} (${formatted.timeZone}). Show exact local and UTC time`}
       >
-        <time dateTime={formatted.iso}>{formatted.compact}</time>
+        <time dateTime={formatted.iso}>{props.compact && value != null ? shortTime.format(value) : formatted.compact}</time>
         <span {...stylex.props(styles.hint)} aria-hidden="true">
           local
         </span>
@@ -63,3 +64,5 @@ export function DateTime(props: DateTimeProps) {
     </Popover.Root>
   )
 }
+
+const shortTime = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })

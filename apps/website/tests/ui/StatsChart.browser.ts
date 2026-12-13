@@ -28,12 +28,9 @@ try {
 
   for (const width of [1280, 601, 600, 390, 240]) {
     await page.setViewportSize({ width, height: 900 })
-    await expect(chart.locator("svg.recharts-surface")).toBeVisible()
-    await expect(chart.locator("g.recharts-pie")).toHaveAttribute("tabindex", "-1")
+    await expect(chart.locator("svg[data-distribution]")).toBeVisible()
 
     const legend = chart.getByRole("list", { name: "Jobs by state" })
-    const columns = await legend.evaluate((node) => getComputedStyle(node.parentElement!).gridTemplateColumns)
-    assert.equal(columns.split(" ").length, width <= 600 ? 1 : 2, `chart layout at ${width}px`)
 
     assert.equal(
       await chart
@@ -46,19 +43,21 @@ try {
     const rows = await chart.getByRole("listitem").allTextContents()
     labels.forEach((label, index) => assert(rows[index]!.startsWith(label)))
     assert.match(await chart.innerText(), /13\s*Total jobs/)
-    const box = await chart.locator("svg.recharts-surface").boundingBox()
-    assert(box && box.width > 0 && box.width <= 220 && box.height > 0)
-    await expect(chart.locator("path.recharts-sector").first()).toBeVisible()
+    const box = await chart.locator("svg[data-distribution]").boundingBox()
+    assert(box && box.width > 0 && box.width <= 68 && box.height > 0)
+    const arcs = chart.locator("circle[stroke]")
+    await expect(arcs.first()).toBeVisible()
 
-    const fills = await chart
-      .locator("path.recharts-sector")
-      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("fill")))
+    const fills = await arcs.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("stroke")))
+    const coverage = await arcs.evaluateAll((nodes) => nodes.reduce((sum, node) =>
+      sum + Number.parseFloat(node.getAttribute("stroke-dasharray")!), 0))
+    assert(Math.abs(coverage - 100) < 0.0001)
 
     assert(fills.length > 0)
 
     assert(
       fills.every((fill) =>
-        ["#c7e89f", "#8ebed6", "#8e9b83", "#dfbd77", "#da9999", "#b7a0d5", "#a9b6c2"].includes(fill!)
+        ["#65dfad", "#79baff", "#b4bfce", "#ffcb75", "#ff898c", "#c5a1ff", "#9da8ba"].includes(fill!)
       )
     )
   }
@@ -83,20 +82,18 @@ try {
   await expect(page.locator("#before-chart")).toBeFocused()
   await page.setViewportSize({ width: 1280, height: 900 })
   await chart.scrollIntoViewIfNeeded()
-  await expect(chart.locator("svg.recharts-surface")).toHaveAttribute("width", "220")
   await page.clock.install()
 
   await page.addInitScript(() => {
-    // Start before React mounts; a final screenshot alone cannot detect
-    // Recharts' JavaScript entrance animation.
+    // Sample geometry from the first render, not just the final screenshot.
     const frames = new Set<string>()
     window.chartGeometry = frames
 
     const sample = () => {
-      const sectors = [...document.querySelectorAll("path.recharts-sector")]
+      const sectors = [...document.querySelectorAll("svg[data-distribution] circle[stroke]")]
 
       if (sectors.length > 0) {
-        frames.add(JSON.stringify(sectors.map((sector) => sector.getAttribute("d"))))
+        frames.add(JSON.stringify(sectors.map((sector) => sector.getAttribute("stroke-dasharray"))))
       }
 
       requestAnimationFrame(sample)
@@ -114,8 +111,7 @@ try {
       reducedMotion === "reduce"
     )
 
-    await expect(chart.locator("svg.recharts-surface")).toHaveAttribute("width", "220")
-    await expect(chart.locator("g.recharts-pie")).toHaveAttribute("tabindex", "-1")
+    await expect(chart.locator("svg[data-distribution]")).toHaveAttribute("aria-hidden", "true")
     await page.waitForFunction(() => window.chartGeometry.size > 0)
     await page.clock.runFor(2000)
 
@@ -126,13 +122,11 @@ try {
     )
 
     await chart.scrollIntoViewIfNeeded()
-    const box = await chart.locator("svg.recharts-surface").boundingBox()
-    assert(box)
-    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.2)
-    const tooltip = chart.locator(".recharts-tooltip-wrapper")
-    await expect(tooltip).toBeVisible()
-    await expect(tooltip).toContainText(/jobs · \d+%/)
-    await expect(tooltip).toHaveCSS("transition-duration", "0s")
+    const arcs = chart.locator("circle[stroke]")
+    for (const arc of await arcs.all()) {
+      await expect(arc.locator("title")).toContainText(/jobs · \d+%/)
+      await expect(arc).toHaveCSS("transition-duration", "0s")
+    }
   }
 
   assert.deepEqual(errors, [])

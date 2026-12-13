@@ -1,57 +1,44 @@
-/* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
+/* oxlint-disable effecttsgo/unstable-api-usage -- Pinned React bindings subscribe to the session registry. */
 import { useAtomValue } from "@effect/atom-react"
+import * as stylex from "@stylexjs/stylex"
 import { Icon } from "../../ui/Primitives.js"
+import { layout } from "./Dashboard.stylex.js"
 import { classes } from "./DashboardClasses.js"
 import type { Runtime } from "./Runtime.js"
 import { StatsChart } from "./StatsChart.js"
 
 export const JobsOverview = (props: { readonly runtime: Runtime }) => {
   const stats = useAtomValue(props.runtime.atoms.stats)
-  const page = useAtomValue(props.runtime.atoms.page)
-
-  const totals = [
-    stats?.total,
-    stats ? stats.Pending + stats.RetryScheduled + stats.Active : undefined,
-    stats?.Completed,
-    page?.attentionStats.needsAttention
-  ]
+  const attention = useAtomValue(props.runtime.atoms.page)?.attentionStats
 
   return (
-    <div {...classes("jobs-overview")}>
-      <div {...classes("stats-grid")} aria-label="All jobs statistics">
-        {(
-          [
-            ["Total jobs", "jobs", "neutral"],
-            ["In progress", "clock", "blue"],
-            ["Completed", "check", "green"],
-            ["Needs attention", "alert", "amber"]
-          ] as const
-        ).map(([title, icon, tone], index) => (
-          <section key={title} {...classes(`stat-card ${tone}`)}>
-            <div {...classes("stat-label")}>
-              <span>{title}</span>
-              <Icon name={icon} />
-            </div>
-            <strong {...classes("stat-value")}>
-              {totals[index] === undefined ? "—" : String(totals[index]).padStart(2, "0")}
-            </strong>
-            <p {...classes("stat-note")}>
-              {stats === undefined
-                ? "Waiting for statistics"
-                : index === 0
-                  ? "Across all states"
-                  : index === 1
-                    ? "Pending, retry scheduled & active"
-                    : index === 2
-                      ? stats?.total
-                        ? `${Math.round((stats.Completed / stats.total) * 100)}% completed`
-                        : "No completed jobs yet"
-                      : `${stats?.Dead ?? 0} dead · ${stats?.Isolated ?? 0} isolated`}
-            </p>
-          </section>
-        ))}
+    <div {...classes("stats-grid", layout.stats)} role="group" aria-label="All jobs statistics">
+      <div {...classes("stat-card", layout.stat)}>
+        <span {...stylex.props(layout.statLabel)}>Total jobs</span>
+        <strong {...classes("stat-value", layout.statValue)}>{stats?.total ?? "—"}</strong>
+        <span {...stylex.props(layout.statNote)}>All executions</span>
+        <StatsChart stats={stats} />
       </div>
-      <StatsChart stats={stats} />
+      <div {...classes("stat-card", layout.stat)}>
+        <span {...stylex.props(layout.statLabel)}><Icon name="activity" size={16} />In progress</span>
+        <strong {...classes("stat-value", layout.statValue)}>{stats ? stats.Pending + stats.RetryScheduled + stats.Active : "—"}</strong>
+        <span {...stylex.props(layout.statNote)}>{stats && `${stats.Active} active · ${stats.Pending + stats.RetryScheduled} waiting`}</span>
+      </div>
+      <div {...classes("stat-card", layout.stat)}>
+        <span {...stylex.props(layout.statLabel)}><Icon name="check" size={16} />Completed</span>
+        <strong {...classes("stat-value", layout.statValue)}>{stats?.Completed ?? "—"}</strong>
+        <span {...stylex.props(layout.statNote)}>{stats && `${stats.total ? Math.round(stats.Completed * 100 / stats.total) : 0}% of executions`}</span>
+      </div>
+      <button type="button" {...classes("stat-card", layout.stat, layout.attention)}
+        onClick={() => void props.runtime.run(props.runtime.filter({ needsAttention: true }))}
+        title="Show all unresolved problem chains">
+        <span {...stylex.props(layout.statLabel)}>
+          <Icon name="alert" size={16} />Needs attention
+          <span {...stylex.props(layout.arrow)}><Icon name="arrow" size={16} /></span>
+        </span>
+        <strong {...classes("stat-value", layout.statValue)}>{attention?.needsAttention ?? "—"}</strong>
+        <span {...stylex.props(layout.statNote)}>{attention && `${attention.Open} open · ${attention.InProgress} in repair`}</span>
+      </button>
     </div>
   )
 }

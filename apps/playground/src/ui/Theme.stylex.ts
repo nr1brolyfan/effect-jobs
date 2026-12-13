@@ -1,5 +1,5 @@
-import type { JobSummary } from "@effect-jobs/playground-contracts/Jobs"
 import * as stylex from "@stylexjs/stylex"
+import type { JobState } from "effect-jobs/JobLifecycle"
 
 export const stateOrder = [
   "Completed",
@@ -13,14 +13,14 @@ export const stateOrder = [
 
 // The literals also feed SVG fills. Keep this as the single state palette.
 export const stateColors = {
-  Completed: "#c7e89f",
-  Active: "#8ebed6",
-  Pending: "#8e9b83",
-  RetryScheduled: "#dfbd77",
-  Dead: "#da9999",
-  Isolated: "#b7a0d5",
-  Cancelled: "#a9b6c2"
-} as const satisfies Record<JobSummary["state"], string>
+  Completed: "#65dfad",
+  Active: "#79baff",
+  Pending: "#b4bfce",
+  RetryScheduled: "#ffcb75",
+  Dead: "#ff898c",
+  Isolated: "#c5a1ff",
+  Cancelled: "#9da8ba"
+} as const satisfies Record<typeof JobState.Type, string>
 
 export const stateLabels = {
   Completed: "Completed",
@@ -30,19 +30,18 @@ export const stateLabels = {
   Dead: "Dead",
   Isolated: "Isolated",
   Cancelled: "Cancelled"
-} as const satisfies Record<JobSummary["state"], string>
+} as const satisfies Record<typeof JobState.Type, string>
 
 export const colors = stylex.defineVars({
-  canvas: "#101510",
-  sidebar: "#0c100d",
-  surface: "#171c16",
-  raised: "#222a1f",
-  text: "#e5eddf",
-  muted: "#a5b29c",
-  border: "#374431",
-  accent: "#d1efab",
-  accentText: "#202b15",
-  focus: "#d1efab",
+  canvas: "#0c0e12",
+  surface: "#14171d",
+  raised: "#1e232c",
+  text: "#f0f3f8",
+  muted: "#a0abbd",
+  border: "#2b303b",
+  accent: "#c4f68a",
+  accentText: "#14200b",
+  focus: "#c4f68a",
   completed: stateColors.Completed,
   active: stateColors.Active,
   pending: stateColors.Pending,

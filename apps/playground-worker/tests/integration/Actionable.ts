@@ -671,7 +671,7 @@ try {
   await page.getByRole("button", { name: "Create jobs", exact: true }).click()
   await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeEnabled()
   await expect(page.getByRole("button", { name: "Reset my sandbox", exact: true })).toBeEnabled()
-  await expect(page.getByLabel("Demo admin · Isolated sandbox")).toBeVisible()
+  await expect(page.getByText("Private sandbox", { exact: true })).toBeVisible()
   page.once("dialog", (dialog) => dialog.accept())
   await page.getByRole("button", { name: "Reset my sandbox", exact: true }).click()
 

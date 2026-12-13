@@ -41,17 +41,11 @@ export const styles = stylex.create({
     gap: spacing.lg,
     minWidth: 0
   },
-  slots: {
+  column: {
     display: "grid",
-    gridTemplateColumns: {
-      default: "repeat(2, minmax(0, 1fr))",
-      "@media (max-width: 1000px)": "minmax(0, 1fr)"
-    },
+    gridTemplateColumns: "minmax(0, 1fr)",
     gap: spacing.lg,
-    minWidth: 0,
-    alignItems: "start",
-    gridColumn: "1 / -1"
+    minWidth: 0
   },
-  payloadOnly: { gridTemplateColumns: "minmax(0, 1fr)" },
   metadata: { minWidth: 0 }
 })

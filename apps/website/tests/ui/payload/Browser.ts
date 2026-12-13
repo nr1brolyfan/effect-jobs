@@ -398,7 +398,7 @@ await using scope = new AsyncDisposableStack()
 
   assert.ok(
     borders.every(
-      (border) => border.width === "1px" && border.style === "solid" && border.color === "rgb(55, 68, 49)"
+      (border) => border.width === "1px" && border.style === "solid" && border.color === "rgb(43, 48, 59)"
     )
   )
 

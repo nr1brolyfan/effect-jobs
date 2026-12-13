@@ -40,7 +40,7 @@ const jobs = Array.from({ length: 77 }, (_, n) => ({
   completedAt: ["Completed", "Dead", "Cancelled"].includes(states[n % 7]!)
     ? F.page.items[0]!.completedAt
     : null,
-  catalog: { ...F.page.items[0]!.catalog, name: n % 2 ? "test.odd" : "test.even" },
+  catalog: { ...F.page.items[0]!.catalog, name: n % 2 ? "playground.welcome-email" : "playground.catalog-sync" },
   availableAt: Date.now() - 60000
 }))
 
@@ -175,8 +175,19 @@ try {
   await expect(page.locator(".job-list tr")).toHaveCount(20)
   await expect(page.locator(".connection-status")).toHaveAttribute("data-connection", "connected")
 
-  for (const width of [1440, 1024, 390]) {
-    await page.setViewportSize({ width, height: 1000 })
+  for (const width of [1440, 1280, 1024, 320, 390]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 })
+    await page.evaluate(() => window.scrollTo(0, 0))
+
+    if (!baseline) {
+      const visible = await page.locator(".job-list tr").evaluateAll((rows) =>
+        rows.filter((row) => row.getBoundingClientRect().bottom <= innerHeight).length
+      )
+
+      assert(visible >= (width === 1280 ? 4 : 1), `Only ${visible} full rows at ${width}px`)
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    }
+
     await page.locator(".state-tabs").scrollIntoViewIfNeeded()
     await page.screenshot({ path: `${output}/${width}.png`, fullPage: true })
     await page.locator(".state-tabs").screenshot({ path: `${output}/${width}-tabs.png` })
@@ -325,9 +336,27 @@ try {
     await select("all")
     assert(requests.every((q) => !Object.hasOwn(q, "name") && !Object.hasOwn(q, "due")))
 
-    checks.push(
-      "toolbar and wrapper absent; all status tabs and mobile keyboard navigation; legacy name/due URL normalization preserves state parameter"
-    )
+    const catalog = page.getByLabel("Job type", { exact: true })
+    await catalog.selectOption("playground.welcome-email")
+    await expect(result).toHaveText("38 results")
+    await expect.poll(() => new URL(page.url()).searchParams.get("catalog")).toBe("playground.welcome-email")
+    await page.reload()
+    await expect(catalog).toHaveValue("playground.welcome-email")
+    await expect(result).toHaveText("38 results")
+    assert.equal(requests.at(-1)?.name, "playground.welcome-email")
+    const lookup = page.getByLabel("Open by job ID")
+    await lookup.fill("synthetic-job-075")
+    await lookup.press("Enter")
+    await expect(page.getByRole("region", { name: "Job details", exact: true })).toContainText("synthetic-job-075")
+    await page.getByRole("button", { name: "Back to jobs" }).click()
+    await expect(result).toHaveText("38 results")
+    await page.getByRole("button", { name: /Needs attention/ }).click()
+    await expect(result).toHaveText("11 results")
+    assert.equal(requests.at(-1)?.needsAttention, "true")
+    await expect(catalog).toHaveValue("")
+    await page.getByRole("button", { name: "Clear filters" }).click()
+    await expect(result).toHaveText("77 results")
+    checks.push("catalog reload, direct lookup beyond the page, global attention shortcut, legacy URL normalization and keyboard tabs")
 
     await page.setViewportSize({ width: 1440, height: 1000 })
     delay = 650

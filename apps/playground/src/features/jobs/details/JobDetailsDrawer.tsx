@@ -1,9 +1,9 @@
 import { Dialog } from "@base-ui/react/dialog"
 import * as stylex from "@stylexjs/stylex"
-import { Button } from "../../../ui/Primitives.js"
+import { Button, Icon } from "../../../ui/Primitives.js"
 import { useFormAtom } from "../FormAtoms.js"
 import { styles } from "./JobDetailsDrawer.stylex.js"
-import { detailIdentityKey, type JobDetailsProps } from "./JobDetailsPage.js"
+import { detailIdentityKey, evidenceKey, type JobDetailsProps } from "./JobDetailsPage.js"
 import { JobMetadata, JobScheduling } from "./JobMetadata.js"
 import { JobOverview } from "./JobOverview.js"
 import { JobRelatedJobs } from "./JobRelatedJobs.js"
@@ -48,23 +48,25 @@ function SelectedDrawer(props: JobDetailsProps) {
         >
           <header {...stylex.props(styles.header)}>
             <Dialog.Title {...stylex.props(styles.title)}>Quick job details</Dialog.Title>
-            <Button aria-label="Close job details" onClick={() => leave(onClose)}>
-              Close
+            <Button variant="ghost" aria-label="Close job details" onClick={() => leave(onClose)}>
+              <Icon name="close" />
+            </Button>
+            <Button onClick={() => leave(onOpenFull)}>
+              Open full details <Icon name="arrow" size={16} />
             </Button>
           </header>
-          <Dialog.Description {...stylex.props(styles.identity)}>{detail.job.jobId}</Dialog.Description>
+          <Dialog.Description {...stylex.props(styles.identity)}>
+            {detail.job.catalog.name} · v{detail.job.catalog.version}<br />{detail.job.jobId}
+          </Dialog.Description>
           {open && (
             <div {...stylex.props(styles.content)}>
               <JobOverview detail={detail} />
-              <JobScheduling detail={detail} now={props.now} />
-              {payloadSlot}
               {repairSlot}
-              <JobTimeline detail={detail} />
-              <JobRelatedJobs detail={detail} onRelated={(jobId) => leave(() => onRelated(jobId))} />
+              {payloadSlot}
+              <JobScheduling detail={detail} now={props.now} />
+              <JobTimeline key={`timeline:${evidenceKey(detail)}`} detail={detail} read={props.historyPage} />
+              <JobRelatedJobs key={`related:${evidenceKey(detail)}`} detail={detail} read={props.relatedPage} onRelated={(jobId) => leave(() => onRelated(jobId))} />
               <JobMetadata detail={detail} />
-              <Button variant="primary" onClick={() => leave(onOpenFull)}>
-                Open full details
-              </Button>
             </div>
           )}
         </Dialog.Popup>

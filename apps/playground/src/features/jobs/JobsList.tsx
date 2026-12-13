@@ -1,15 +1,18 @@
-import type { JobSummary } from "@effect-jobs/playground-contracts/Jobs"
 /* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
 import { useAtomValue } from "@effect/atom-react"
 import * as stylex from "@stylexjs/stylex"
+import { Schema } from "effect"
+import { JobState } from "effect-jobs/JobLifecycle"
 import { useLayoutEffect } from "react"
 import { Pagination } from "../../ui/Pagination.js"
-import { Icon, TabsRoot, TabsList, TabsTab, TabsPanel } from "../../ui/Primitives.js"
+import { Button, Icon, TabsRoot, TabsList, TabsTab, TabsPanel } from "../../ui/Primitives.js"
 import { stateOrder, stateLabels } from "../../ui/Theme.stylex.js"
 import { layout } from "./Dashboard.stylex.js"
 import { classes } from "./DashboardClasses.js"
+import { JobFilters } from "./JobFilters.js"
 import { JobsTable } from "./JobsTable.js"
 import type { Runtime } from "./Runtime.js"
+import { stateDots } from "./StatsChart.stylex.js"
 
 export const JobsList = (props: { readonly runtime: Runtime }) => {
   const query = useAtomValue(props.runtime.views.query)
@@ -17,61 +20,66 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
   const status = useAtomValue(props.runtime.views.status)
   const stats = useAtomValue(props.runtime.atoms.stats)
   const state = { ...query, ...list, ...status }
+  const filtered = Object.values(state.filters).some(Boolean)
   useLayoutEffect(() => props.runtime.restoreViewport(), [props.runtime, state.resultsCurrent, state.page])
 
   return (
-    <section data-jobs-focus-fallback tabIndex={-1} {...classes("jobs-panel")} aria-label="Jobs list">
-      <div {...classes("panel-heading")}>
-        <h2 {...stylex.props(layout.heading)}>Jobs</h2>
-        <span
-          role="status"
-          className={["results-count", stylex.props(layout.resultsLabel).className].join(" ")}
-        >
+    <section {...classes("jobs-panel", layout.panel)} aria-label="Jobs list">
+      <div {...classes("panel-heading", layout.panelHeading)}>
+        <h2 {...stylex.props(layout.heading)}>{state.filters.needsAttention || state.filters.resolution ? "Problems" : "Executions"}</h2>
+        <span role="status" {...stylex.props(layout.resultsLabel)}>
+          <span className="results-count">
           {state.page && state.resultsCurrent
             ? `${state.page.filteredTotal} ${state.page.filteredTotal === 1 ? "result" : "results"}${state.error ? " · stale" : ""}`
             : state.loading
               ? "Loading…"
               : "Results unavailable"}
+          </span>
+          {state.page && !state.resultsCurrent && " · Previous results shown"}
         </span>
+        {filtered && <Button variant="ghost" onClick={() => void props.runtime.run(props.runtime.filter({}))}>Clear filters</Button>}
+        <JobFilters runtime={props.runtime} filters={state.filters} />
       </div>
+      {state.problemRows && <p {...stylex.props(layout.hint)}>One row per problem chain. State counts include all executions.</p>}
       <TabsRoot
         value={state.filters.state ?? "all"}
         onValueChange={(value) => {
           void props.runtime.run(
             props.runtime.filter({
               ...state.filters,
-              state: value === "all" ? undefined : (value as JobSummary["state"])
+              state: Schema.is(JobState)(value) ? value : undefined
             })
           )
         }}
       >
-        <TabsList wrap={false} aria-label="Job states" {...classes("state-tabs")}>
-          <TabsTab value="all" {...classes("state-tab")} {...(stats ? { count: stats.total } : {})}>
+        <TabsList wrap={false} aria-label="Job states" {...classes("state-tabs", layout.tabs)}>
+          <TabsTab value="all" data-jobs-focus-fallback={!state.filters.state || undefined} {...classes("state-tab", layout.tab)} {...(stats ? { count: stats.total } : {})}>
             All jobs
           </TabsTab>
           {stateOrder.map((tab) => (
             <TabsTab
               key={tab}
               value={tab}
-              {...classes("state-tab")}
+              data-jobs-focus-fallback={state.filters.state === tab || undefined}
+              {...classes("state-tab", layout.tab)}
               {...(stats ? { count: stats[tab] } : {})}
             >
-              {stateLabels[tab]}
+              <span aria-hidden="true" {...stylex.props(layout.dot, stateDots[tab])} />{stateLabels[tab]}
             </TabsTab>
           ))}
         </TabsList>
         <TabsPanel value={state.filters.state ?? "all"} keepMounted>
           <div aria-busy={state.loading}>
             {state.page === undefined ? (
-              <div {...classes("empty-state")}>
+              <div {...classes("empty-state", layout.empty)}>
                 <Icon name="jobs" />
-                <strong>Connecting to your workspace</strong>
+                <strong>{state.error ? "Job data is unavailable" : "Connecting to your workspace"}</strong>
               </div>
             ) : (
-              <JobsTable runtime={props.runtime} data={state.page.items} />
+              <JobsTable runtime={props.runtime} data={state.page.items} problems={state.problemRows} />
             )}
           </div>
-          <div {...classes("pagination")}>
+          <div {...classes("pagination", layout.pagination)}>
             <Pagination
               {...state.pagination}
               current={state.displayedQuery?.pageNumber ?? state.pagination.current}
@@ -89,13 +97,17 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
             <label {...stylex.props(layout.pageSize)}>
               <span {...stylex.props(layout.pageSizeLabel)}>Rows per page</span>
               <select
-                {...stylex.props(layout.pageSizeSelect)}
+                {...stylex.props(layout.select, layout.pageSizeSelect)}
                 aria-label="Rows per page"
                 value={state.pageSize}
                 disabled={state.error === "sandbox-expired"}
-                onChange={(event) =>
-                  void props.runtime.run(props.runtime.setPageSize(Number(event.target.value) as 20 | 50))
-                }
+                onChange={(event) => {
+                  const size = Number(event.target.value)
+
+                  if (size === 20 || size === 50) {
+                    void props.runtime.run(props.runtime.setPageSize(size))
+                  }
+                }}
               >
                 <option value="20">20</option>
                 <option value="50">50</option>

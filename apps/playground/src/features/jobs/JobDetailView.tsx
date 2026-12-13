@@ -1,9 +1,14 @@
 /* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
+import type { JobDetail, JobDetailPageRequest } from "@effect-jobs/playground-contracts/Jobs"
+import type { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 import { useAtomValue } from "@effect/atom-react"
 import * as stylex from "@stylexjs/stylex"
+import { Effect } from "effect"
 import { useLayoutEffect, useRef } from "react"
 import { Button } from "../../ui/Primitives.js"
+import { JobsClient, type Client } from "./Adapter.js"
 import { styles } from "./Dashboard.stylex.js"
+import type { ReadPage } from "./details/EvidencePage.js"
 import { JobDetailsDrawer } from "./details/JobDetailsDrawer.js"
 import { JobDetailsPage } from "./details/JobDetailsPage.js"
 import { OperatorControls } from "./OperatorControls.js"
@@ -12,6 +17,31 @@ import { JobPayloadPanel } from "./payload/JobPayloadPanel.js"
 import { SyntheticDocumentSession } from "./payload/SyntheticDocumentSession.js"
 import { JobRepairPanel } from "./repair/JobRepairPanel.js"
 import type { Runtime } from "./Runtime.js"
+
+const readPage = <Page,>(
+  runtime: Runtime,
+  detail: JobDetail,
+  read: (client: Client, request: JobDetailPageRequest) => Effect.Effect<Page, PlaygroundError>
+): ReadPage<Page> => (cursor, done) => {
+  const { sandbox, job } = detail
+
+  void runtime.run(JobsClient.pipe(
+    Effect.flatMap((client) => read(client, { sandbox, jobId: job.jobId, cursor, limit: 50 })),
+    Effect.match({
+      onSuccess: done,
+      onFailure: (error) => {
+        const current = runtime.snapshot().sandbox.ref
+
+        if (current.sandboxId === sandbox.sandboxId && current.generation === sandbox.generation &&
+          (error.code === "sandbox-expired" || error.code === "stale-generation")) {
+          runtime.revokeAuthority(error.code)
+        }
+
+        done(null)
+      }
+    })
+  ))
+}
 
 export const JobDetailView = (props: {
   readonly runtime: Runtime
@@ -84,7 +114,9 @@ export const JobDetailView = (props: {
         now,
         onClose: close,
         onOpenFull: () => props.runtime.navigation.openFull(detail.job.jobId),
-        onRelated: (jobId: typeof detail.job.jobId) => props.runtime.navigation.openFull(jobId),
+        onRelated: props.runtime.navigation.openFull,
+        historyPage: readPage(props.runtime, detail, (client, request) => client.history(request)),
+        relatedPage: readPage(props.runtime, detail, (client, request) => client.related(request)),
         payloadSlot: (
           <JobPayloadPanel
             key={identity}
@@ -129,14 +161,16 @@ export const JobDetailView = (props: {
     : undefined
 
   if (props.full) {
+    if (route._tag === "Detail" && detailProps && state.sandbox.expiresAt > now) {
+      return (
+        <SyntheticDocumentSession key={JSON.stringify([identity, "page", detail?.payload])}>
+          <JobDetailsPage {...detailProps} />
+        </SyntheticDocumentSession>
+      )
+    }
+
     return (
-      <main>
-        {route._tag === "Detail" && detailProps && state.sandbox.expiresAt > now ? (
-          <SyntheticDocumentSession key={JSON.stringify([identity, "page", detail?.payload])}>
-            <JobDetailsPage {...detailProps} />
-          </SyntheticDocumentSession>
-        ) : (
-          <>
+      <>
             <p role="status">
               {route._tag === "Stale"
                 ? "Stale generation. Return to this mode's list."
@@ -147,14 +181,12 @@ export const JobDetailView = (props: {
                     : "Loading job details…"}
             </p>
             <Button onClick={close}>Back to jobs</Button>
-          </>
-        )}
         {state.pending && (
           <Button disabled={state.busy} onClick={() => void props.runtime.run(props.runtime.receipt)}>
             Check exact request receipt
           </Button>
         )}
-      </main>
+      </>
     )
   }
 

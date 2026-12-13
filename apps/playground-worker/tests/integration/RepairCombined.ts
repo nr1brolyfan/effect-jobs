@@ -671,11 +671,15 @@ try {
 
     await privatePage.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
     await privatePage.getByLabel("I confirm possible duplicate effects").check()
+    await privatePage.getByRole("button", { name: "JSON", exact: true }).click()
     const editor = privatePage.getByLabel("Validated synthetic replacement JSON")
     const payload = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(await editor.inputValue())
     await editor.fill("{}")
     await expect(privatePage.getByRole("button", { name: "Submit repair", exact: true })).toBeDisabled()
-    await editor.fill(JSON.stringify({ ...payload, behavior: "success" }))
+    await editor.fill(JSON.stringify(payload))
+    await privatePage.getByRole("button", { name: "Fields", exact: true }).click()
+    await expect(privatePage.getByRole("button", { name: "Submit repair", exact: true })).toBeDisabled()
+    await privatePage.getByLabel("Provider behavior").selectOption("success")
     await expect(privatePage.getByText("Changed: /behavior", { exact: true })).toBeVisible()
     await privatePage.getByRole("button", { name: "Submit repair", exact: true }).click()
     await expect(privatePage.getByRole("dialog")).toHaveCount(0)
@@ -753,6 +757,37 @@ try {
     report.checks.push(
       "actual browser unknown manual close requires acknowledgement and preserves execution/knowledge"
     )
+
+    report.stage = "isolated correction after investigation"
+    const isolatedSource = decodeId(await firstRow(
+      `SELECT id FROM "${cfg.schema}".jobs WHERE id=ANY($1) AND id<>$2 AND state='Isolated' AND kind IN ('playground.welcome-email','playground.image-processing','playground.webhook-delivery') ORDER BY id LIMIT 1`,
+      [isolated, unknown.id]
+    ))
+    await privatePage.goto(`${origin}/jobs/${isolatedSource.id}?generation=${ref.generation}`)
+    await privatePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
+    await privatePage.getByLabel("Provider behavior").selectOption("success")
+    await privatePage.getByLabel("Reason (synthetic context only)").fill("Correct isolated fixture")
+    const investigation = privatePage.getByLabel("Investigation", { exact: true })
+    await expect(investigation.locator('option[value="KnownFailure"]')).toHaveCount(0)
+    await investigation.selectOption("ConfirmedNotApplied")
+    await privatePage.getByLabel("I confirm possible duplicate effects").check()
+    const submit = privatePage.getByRole("button", { name: "Submit repair", exact: true })
+    await expect(submit).toBeDisabled()
+    await privatePage.getByLabel("Investigation reason").fill("Confirmed no synthetic delivery")
+    const committed = privatePage.waitForResponse("**/api/jobs/repair")
+    await submit.click()
+    assert.equal((await committed).status(), 200)
+    await runtime.drainRecorded()
+    await runtime.drainRecorded()
+    await privatePage.reload()
+    await expect(privatePage.getByLabel("Job overview")).toContainText("Resolved")
+    const repaired = await problemFor(isolatedSource.id)
+    assert.equal(repaired.state, "Isolated")
+    assert(repaired.problem.activeSuccessorJobId)
+    await privatePage.getByRole("button", { name: `Open related job ${repaired.problem.activeSuccessorJobId}` }).click()
+    await expect(privatePage.getByLabel("Job overview")).toContainText("Completed")
+    await expect(privatePage.getByLabel("Job overview")).toContainText(isolatedSource.id)
+    report.checks.push("investigated Isolated correction retains source and links the completed successor")
 
     report.stage = "actual scoped execution and problem counts/pagination"
 

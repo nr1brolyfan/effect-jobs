@@ -1,155 +1,98 @@
-import type { JobSummary } from "@effect-jobs/playground-contracts/Jobs"
+/* oxlint-disable effecttsgo/unstable-api-usage -- Pinned React bindings subscribe to the session registry. */
+import type { JobProblemRow, JobSummary } from "@effect-jobs/playground-contracts/Jobs"
 import { useAtomValue } from "@effect/atom-react"
 import * as stylex from "@stylexjs/stylex"
-/* oxlint-disable effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 is the supported Effect Atom subscription API. */
-import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table"
-import { useMemo } from "react"
 import { DateTime } from "../../ui/DateTime.js"
 import { Badge, Icon } from "../../ui/Primitives.js"
-import { styles, layout } from "./Dashboard.stylex.js"
+import { layout } from "./Dashboard.stylex.js"
 import { classes } from "./DashboardClasses.js"
 import { jobIcon, jobName } from "./Design.js"
+import { styles } from "./JobsTable.stylex.js"
 import type { Runtime } from "./Runtime.js"
 
-export const JobsTable = (props: { readonly runtime: Runtime; readonly data: ReadonlyArray<JobSummary> }) => {
-  // oxlint-disable-next-line effecttsgo/unstable-api-usage -- Pinned atom-react 4.0.5 has no stable subscription hook; preserve the shared Atom registry and cleanup.
+export function JobsTable(props: {
+  readonly runtime: Runtime
+  readonly data: ReadonlyArray<JobSummary>
+  readonly problems: ReadonlyArray<JobProblemRow> | undefined
+}) {
   const selected = useAtomValue(props.runtime.atoms.selected)
 
-  const columns = useMemo<ColumnDef<JobSummary>[]>(
-    () => [
-      {
-        id: "job",
-        header: "Job",
-        cell: (cell) => {
-          return (
-            <div {...classes("job-identity")}>
-              <span {...classes("job-icon")}>
-                <JobCatalogIcon name={cell.row.original.catalog.name} />
-              </span>
-              <div>
-                <strong
-                  {...classes("job-name")}
-                  title={`${cell.row.original.catalog.name} v${cell.row.original.catalog.version}`}
-                >
-                  {jobName(cell.row.original.catalog.name)}
-                </strong>
-                <button
-                  type="button"
-                  {...classes("job-id")}
-                  title={cell.row.original.jobId}
-                  data-job-id={cell.row.original.jobId}
-                  aria-pressed={selected === cell.row.original.jobId}
-                  onClick={() => {
-                    void props.runtime.run(props.runtime.select(cell.row.original.jobId))
-                  }}
-                >
-                  {cell.row.original.jobId}
-                </button>
-              </div>
+  const renderJob = (job: JobSummary, problem?: JobProblemRow) => {
+    const active = selected === job.jobId
+
+    return (
+      <tr key={job.jobId} {...classes(active ? "selected" : "", styles.row, active && styles.selected)}>
+        <td {...stylex.props(styles.cell, styles.identity)}>
+          <div {...stylex.props(styles.title)}>
+            <span {...stylex.props(styles.icon)}><Icon name={jobIcon(job.catalog.name)} size={17} /></span>
+            <div {...stylex.props(styles.contract)}>
+              <strong {...classes("job-name", styles.name)} title={`${job.catalog.name} v${job.catalog.version}`}>
+                {jobName(job.catalog.name)}
+              </strong>
+              <button
+                type="button"
+                {...classes("job-id", styles.id)}
+                title={job.jobId}
+                data-job-id={job.jobId}
+                aria-pressed={active}
+                onClick={() => void props.runtime.run(props.runtime.select(job.jobId))}
+              >
+                {job.jobId}
+              </button>
             </div>
-          )
-        }
-      },
-      { id: "queue", header: "Queue", accessorFn: (job) => job.catalog.queue },
-      {
-        id: "status",
-        header: "Status",
-        cell: (cell) => {
-          return <Badge state={cell.row.original.state} />
-        }
-      },
-      {
-        id: "attempts",
-        header: "Attempts",
-        cell: (cell) => {
-          return (
-            <span title="Finalized attempts, not all handler invocations">
-              {String(cell.row.original.finalizedAttempts).padStart(2, "0")}
-            </span>
-          )
-        }
-      },
-      {
-        id: "updated",
-        header: "Updated",
-        cell: (cell) => {
-          return <DateTime value={cell.row.original.updatedAt} label="Updated" />
-        }
-      },
-      {
-        id: "terminal",
-        header: "Terminal",
-        cell: (cell) => {
-          return <DateTime value={cell.row.original.completedAt} label="Terminal timestamp" />
-        }
-      },
-      {
-        id: "failure",
-        header: "Failure code",
-        accessorFn: (job) => job.lastFailureCode ?? "—"
-      }
-    ],
-    [props.runtime, selected]
-  )
-
-  const rows = useMemo(() => [...props.data], [props.data])
-
-  const table = useReactTable({
-    data: rows,
-    columns,
-    getCoreRowModel: getCoreRowModel(),
-    getRowId: (job) => job.jobId,
-    manualPagination: true,
-    manualFiltering: true
-  })
+          </div>
+        </td>
+        <td {...classes("queue-cell", styles.cell, styles.queue)}>{job.catalog.queue}</td>
+        <td {...classes("status-cell", styles.cell, styles.status)}>
+          <Badge state={job.state} />
+          {problem && <div {...stylex.props(styles.resolution)}>
+            {problem.problem.state === "InProgress" ? "In repair" : problem.problem.state}
+          </div>}
+        </td>
+        <td {...stylex.props(styles.cell, styles.attempts)} title="Finalized attempts, not all handler invocations">
+          {job.finalizedAttempts}<span {...stylex.props(styles.mobile)}> finalized</span>
+        </td>
+        <td {...classes("updated-cell", styles.cell, styles.updated)}>
+          <DateTime value={job.updatedAt} label="Updated" compact />
+        </td>
+        <td {...classes("failure-cell", styles.cell, styles.failure)}>
+          <span {...stylex.props(styles.code)} title={job.lastFailureCode ?? undefined}>
+            {job.lastFailureCode ?? "—"}
+          </span>
+        </td>
+      </tr>
+    )
+  }
 
   return (
-    <>
-      <div {...classes("table-scroll")}>
-        <table {...classes("jobs-table")} aria-label="Background jobs">
-          <thead>
-            {table.getHeaderGroups().map((group) => (
-              <tr key={group.id}>
-                {group.headers.map((header) => (
-                  <th key={header.id} {...stylex.props(layout.th)} scope="col">
-                    {flexRender(header.column.columnDef.header, header.getContext())}
-                  </th>
-                ))}
-              </tr>
-            ))}
-          </thead>
-          <tbody {...classes("job-list")}>
-            {table.getRowModel().rows.map((row) => (
-              <tr
-                key={row.id}
-                {...stylex.props(layout.row, selected === row.id && styles.selected)}
-                className={[
-                  selected === row.id ? "selected" : "",
-                  stylex.props(layout.row, selected === row.id && styles.selected).className
-                ].join(" ")}
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <td key={cell.id} {...classes(`${cell.column.id}-cell`)}>
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {props.data.length === 0 && (
-        <div {...classes("empty-state")}>
+    <div {...classes("table-scroll", styles.container)}>
+      <table {...classes("jobs-table", styles.table)} aria-label="Background jobs">
+        <thead {...stylex.props(styles.head)}>
+          <tr>
+            <th {...stylex.props(styles.th, styles.identity)} scope="col">Job</th>
+            <th {...stylex.props(styles.th, styles.queue)} scope="col">Queue</th>
+            <th {...stylex.props(styles.th, styles.status)} scope="col">Status</th>
+            <th {...stylex.props(styles.th, styles.attempts)} scope="col">Attempts</th>
+            <th {...stylex.props(styles.th, styles.updated)} scope="col">Updated</th>
+            <th {...stylex.props(styles.th, styles.failure)} scope="col">Failure code</th>
+          </tr>
+        </thead>
+        <tbody className="job-list">
+          {props.problems ? props.problems.map((row) => row.representative ? renderJob(row.representative, row) : (
+            <tr key={row.problem.rootJobId}>
+              <td colSpan={6} {...stylex.props(styles.cell)}>
+                Job no longer retained: {row.problem.rootJobId} · {row.problem.state}
+              </td>
+            </tr>
+          )) : props.data.map((job) => renderJob(job))}
+        </tbody>
+      </table>
+      {(props.problems ?? props.data).length === 0 && (
+        <div {...classes("empty-state", layout.empty)}>
           <Icon name="jobs" />
-          <strong>{"No jobs match on this page"}</strong>
+          <strong>No jobs match on this page</strong>
         </div>
       )}
-    </>
+    </div>
   )
-}
-
-const JobCatalogIcon = (props: { readonly name: string }) => {
-  const Component = jobIcon(props.name)
-
-  return <Component size={18} strokeWidth={1.5} aria-hidden="true" focusable="false" />
 }

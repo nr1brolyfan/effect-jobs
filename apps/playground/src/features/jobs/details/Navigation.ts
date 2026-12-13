@@ -1,5 +1,6 @@
 import type { Cursor, JobFilters } from "@effect-jobs/playground-contracts/Jobs"
 import { JobResolutionState } from "@effect-jobs/playground-contracts/Repairs"
+import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
 import { Generation, type SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 /* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Atom API is pinned to Effect 4.0.0. */
 import { Effect, Schema } from "effect"
@@ -37,6 +38,8 @@ const sameScope = (a: SandboxRef, b: SandboxRef) =>
   a.sandboxId === b.sandboxId && a.generation === b.generation
 
 const shareableFilterKeys = ["state", "resolution", "needsAttention"] as const
+export const catalogName = (name: string | undefined) =>
+  Catalogs.definitions.find((entry) => entry.catalog.name === name)?.catalog.name
 
 const singleParam = (params: URLSearchParams, key: string) => {
   const values = params.getAll(key)
@@ -47,8 +50,10 @@ const singleParam = (params: URLSearchParams, key: string) => {
 export function listStateFilters(url: URL): JobFilters {
   const state = singleParam(url.searchParams, "state")
   const resolution = singleParam(url.searchParams, "resolution")
+  const name = catalogName(singleParam(url.searchParams, "catalog"))
 
   return {
+    ...(name ? { name } : {}),
     ...(Schema.is(JobState)(state) ? { state } : {}),
     ...(Schema.is(JobResolutionState)(resolution) ? { resolution } : {}),
     ...(singleParam(url.searchParams, "needsAttention") === "true" ? { needsAttention: true } : {})
@@ -107,15 +112,17 @@ export function readRoute(url: URL, mode: JobMode, sandbox: SandboxRef): JobRout
 // being retained even when a caller passes a wider object. One bounded anchor.
 export function captureReturnContext(context: JobReturnContext): JobReturnContext {
   const { state, resolution, needsAttention } = context.filters
+  const name = catalogName(context.filters.name)
 
   const filters: JobFilters = {
+    ...(name ? { name } : {}),
     ...(state === undefined ? {} : { state }),
     ...(resolution === undefined ? {} : { resolution }),
     ...(needsAttention === undefined ? {} : { needsAttention })
   }
 
   const bounded =
-    context.filters.name === undefined &&
+    context.filters.name === name &&
     context.cursors.length <= 100 &&
     Number.isInteger(context.pageNumber) &&
     context.pageNumber >= 1 &&
@@ -142,6 +149,10 @@ const returnParams = (context: JobReturnContext) => {
     view: context.view
   })
 
+  if (context.filters.name) {
+    params.set("catalog", context.filters.name)
+  }
+
   for (const key of shareableFilterKeys) {
     const value = context.filters[key]
 
@@ -156,7 +167,7 @@ const returnParams = (context: JobReturnContext) => {
 const matchesReturnParams = (url: URL, context: JobReturnContext) => {
   const params = returnParams(context)
 
-  return ["generation", "view", ...shareableFilterKeys].every((key) => {
+  return ["generation", "view", "catalog", ...shareableFilterKeys].every((key) => {
     const expected = params.get(key)
 
     return expected === null ? !url.searchParams.has(key) : singleParam(url.searchParams, key) === expected

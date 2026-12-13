@@ -419,6 +419,7 @@ try {
   )
 
   await activePage.getByRole("button", { name: "Correct and redrive", exact: true }).click()
+  await activePage.getByRole("button", { name: "JSON", exact: true }).click()
   const editor = activePage.getByLabel("Validated synthetic replacement JSON")
   const replacement = JSON.parse(await editor.inputValue())
 

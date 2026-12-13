@@ -367,6 +367,7 @@ try {
       }
 
       if (action === "corrected-redrive") {
+        await page.getByRole("button", { name: "JSON", exact: true }).click()
         const editor = page.getByLabel("Validated synthetic replacement JSON")
         const payload = JSON.parse(await editor.inputValue())
         await editor.click()

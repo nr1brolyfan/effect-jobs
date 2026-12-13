@@ -39,7 +39,14 @@ with them. Preserve explicit mixed-Cause structure tests separately from native
 finalizer normalization tests. Neither permits retry/finalization after defects
 or interruption. Native SQL fixture clients supply the required `driver` field.
 
-## Local playground: exact Redux declaration exception
+## Local playground: packed consumer
+
+The playground graph without Recharts must pass the full installed declaration
+check with `skipLibCheck:false`, the independent application check, negative
+caller, browser build and Node/Bun smoke tests. The exception below applies only
+to the specified older graph.
+
+### Historical exception for the frozen Redux graph
 
 Owner approval in UPVE-2531 thread `01a16073-b6e7-7ea9-9f1e-2f0b9498e2e9`
 accepts only the six diagnosed foreign declaration errors on the frozen
@@ -58,8 +65,8 @@ The audited declaration SHA256 is
 The original Packed UI log and a normal installed one-line `import "recharts"`
 reproduction have identical diagnostics. The retained compiler configuration uses
 NodeNext, `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`,
-`verbatimModuleSyntax`, `noEmit` and `skipLibCheck:false`. Full foreign strict
-remains **FAIL with the accepted exact-six exception**, never full strict PASS.
+`verbatimModuleSyntax`, `noEmit` and `skipLibCheck:false`. The result for that
+graph remains **FAIL with the accepted exact-six exception**.
 
 Acceptance requires the exact diagnostic multiset and frozen dependency/compiler
 provenance. Extra, substituted, duplicated or own-code diagnostics are not covered;

@@ -281,9 +281,11 @@ try {
     job: {
       ...detail.job,
       state: "Dead",
+      lastFailureCode: "fake_provider_terminal_rejected",
       catalog: Crypto.syntheticDocumentCatalog,
       completedAt: Date.now()
     },
+    provider: { source: "synthetic-postgresql", accepted: false, invocations: 1, observedAt: null },
     problem: { ...detail.problem, state: "Open", resolution: null },
     eligibility: {
       redrive: { enabled: true, reason: null },

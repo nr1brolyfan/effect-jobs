@@ -180,6 +180,7 @@ try {
 
   const fillRepair = async (note: string) => {
     await page.getByRole("button", { name: "Correct and redrive", exact: true }).click()
+    await page.getByRole("button", { name: "JSON", exact: true }).click()
     const editor = page.getByLabel("Validated synthetic replacement JSON")
     const value = readable(await editor.inputValue())
     assert.ok(value.document.note)
@@ -187,13 +188,10 @@ try {
     await page.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
     await page.getByLabel("I confirm possible duplicate effects").check()
 
-    await editor.fill(
-      JSON.stringify({
-        ...value,
-        behavior: "success",
-        document: { ...value.document, note }
-      })
-    )
+    await page.getByRole("button", { name: "Fields", exact: true }).click()
+    await page.getByLabel("Provider behavior").selectOption("success")
+    await page.getByLabel("Document note").fill(note)
+    await page.getByRole("button", { name: "JSON", exact: true }).click()
 
     await expect(page.getByText("Changed: /document/note", { exact: true })).toBeVisible()
     await expect(page.getByText("Changed: /behavior", { exact: true })).toBeVisible()

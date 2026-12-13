@@ -17,7 +17,7 @@ export const styles = stylex.create({
     boxSizing: "border-box",
     overflowY: "auto",
     overscrollBehavior: "contain",
-    backgroundColor: colors.surface,
+    backgroundColor: colors.canvas,
     color: colors.text,
     fontFamily: typography.fontFamily,
     fontSize: typography.body,
@@ -33,11 +33,11 @@ export const styles = stylex.create({
   },
   header: {
     display: "flex",
-    justifyContent: "space-between",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: spacing.md
   },
-  title: { margin: 0, fontSize: "20px", lineHeight: 1.3 },
+  title: { margin: 0, marginRight: "auto", fontSize: "20px", lineHeight: 1.3 },
   identity: {
     fontFamily: typography.monoFamily,
     fontSize: typography.secondary,
@@ -46,5 +46,5 @@ export const styles = stylex.create({
     marginTop: spacing.sm,
     marginBottom: spacing.lg
   },
-  content: { display: "grid", gap: spacing.lg, minWidth: 0 }
+  content: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: spacing.md, minWidth: 0 }
 })

@@ -124,7 +124,7 @@ try {
 
     await page.keyboard.press("Escape")
     await drawer.getByRole("button", { name: "Open full details", exact: true }).click()
-    const full = page.getByRole("main", { name: "Job details" })
+    const full = page.getByRole("region", { name: "Job details", exact: true })
 
     await expect(full.getByRole("button", { name: /^Creation time:/ }).locator("time")).toHaveAttribute(
       "datetime",
@@ -178,7 +178,7 @@ try {
   assert.equal(legacyDetail.createdAt, null)
   report.checks.push("legacy physical v6 policy and authenticated detail API preserve null creation time")
   await page.goto(`${local.origin}/jobs/legacy-created-unknown?generation=${sandbox.generation}`)
-  const full = page.getByRole("main", { name: "Job details" })
+  const full = page.getByRole("region", { name: "Job details", exact: true })
   await expect(full.getByLabel("Creation time not recorded", { exact: true })).toHaveText("—")
   await expect(full.getByRole("button", { name: /^Creation time:/ })).toHaveCount(0)
 

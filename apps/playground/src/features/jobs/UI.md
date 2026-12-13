@@ -5,7 +5,16 @@ JobsTable subscribe to query/list/status and selection; JobsOverview reads summa
 atoms. SessionStatus reads transport/session data. ScenarioLauncher and
 JobDetailView own their independent clock subscriptions. No Dashboard stateAtom or
 per-second clock subscription remains, and receipt notices cannot render the list.
-The qualified Recharts visualization and compiled StyleX theme are retained.
+The distribution ring uses native SVG with a seven-state text equivalent.
+The table renders the current server page. State, catalog and resolution change
+the server query. The attention shortcut starts a global problem query, while
+the ID lookup opens a scoped detail route independently of the current page.
+
+`DashboardLayout` accepts session and action slots. An application can supply its
+own workspace identity and omit `ScenarioLauncher`. Bind `JobsClient` to its
+authenticated server: the playground catalog, synthetic providers, demo crypto,
+and sandbox capacities belong to the example. Expose authorized operations from
+the server and recheck all guards in the transaction that records the command.
 
 FormAtoms adapts Effect 4 Atom registries to React's external-store boundary.
 Every field acquires a private registry when subscribed. Layout cleanup immediately
@@ -23,6 +32,13 @@ are dereferenced; this does not promise zeroization of browser/provider copies.
 Commands receive only authenticated encoded replacements, retaining exact pending
 request/receipt identity and unknown-outcome behavior.
 
+`PayloadEditor` keeps one draft: editable fields or JSON. Both pass through
+`PayloadDiff.parseReplacement` before submission. The UI shows changed paths,
+rejects an unchanged document and protects the original identity. If the source
+is missing, supply the whole document and require retained identity evidence.
+`EvidencePage` follows a server cursor for history or related jobs, one page at
+a time. Its lifetime follows job identity, lifecycle and problem version.
+
 On generation change within the same sandbox the session can check the latest
 unresolved non-reset receipt by operation and original request reference. It
 discards the command and payload. The historical answer only updates the notice;
@@ -39,6 +55,3 @@ It builds with the canonical Vite/StyleX configuration and synthetic local data.
 It checks field isolation, StrictMode, actual authenticated unlock/relock,
 generation/pagehide/popstate revocation, stale completion fencing and zero list
 commits for clock/receipt-only updates. It does not qualify native Alchemy or PG.
-Shared dependency/config pins and test registration remain the foundation owner's
-responsibility; a disposable local Lucide install is evidence, not a canonical
-locked-install qualification.

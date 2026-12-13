@@ -24,10 +24,10 @@ export const styles = stylex.create({
     top: "50%",
     left: "50%",
     transform: "translate(-50%,-50%)",
-    width: "min(640px,calc(100vw - 32px))",
+    width: "min(720px,calc(100vw - 24px))",
     maxHeight: "calc(100dvh - 32px)",
     overflowY: "auto",
-    padding: spacing.lg,
+    padding: { default: spacing.lg, "@media (max-width: 600px)": spacing.md },
     backgroundColor: colors.surface,
     color: colors.text,
     borderWidth: 1,
@@ -39,7 +39,24 @@ export const styles = stylex.create({
     fontSize: typography.body,
     zIndex: 61
   },
-  form: { display: "grid", gap: spacing.md },
+  form: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: spacing.md },
+  replacement: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: spacing.md,
+    paddingBottom: spacing.md,
+    borderBottomColor: colors.border,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    fontSize: typography.secondary,
+    overflowWrap: "anywhere"
+  },
+  toolbar: { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
+  fields: {
+    display: "grid",
+    gridTemplateColumns: { default: "1.5fr 1fr 1fr", "@media (max-width: 580px)": "minmax(0, 1fr)" },
+    gap: spacing.sm
+  },
   editor: {
     fontFamily: "monospace",
     minHeight: "180px",
@@ -48,6 +65,13 @@ export const styles = stylex.create({
   },
   explanation: { color: colors.muted, fontSize: "13px", lineHeight: 1.5 },
   changes: {
+    padding: 0,
+    margin: 0,
+    listStyle: "none",
+    color: colors.completed,
+    display: "flex",
+    gap: spacing.md,
+    flexWrap: "wrap",
     maxHeight: "140px",
     overflowY: "auto",
     fontFamily: "monospace",

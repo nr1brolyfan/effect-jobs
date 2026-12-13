@@ -17,7 +17,7 @@ const byteBuffer = Schema.instanceOf(Uint8Array).pipe(
   Schema.check(Schema.makeFilter((bytes) => bytes.byteLength > 0 && bytes.byteLength <= 65536))
 )
 
-const artifact = Schema.Struct({
+const Artifact = Schema.Struct({
   formatVersion: Schema.Literal(1),
   payloadBytes: byteBuffer,
   semanticProjectionBytes: byteBuffer
@@ -45,9 +45,9 @@ const ArtifactRow = Schema.Struct({
   payload: Schema.Unknown.pipe(Schema.optionalKey),
   projection: Schema.Unknown.pipe(Schema.optionalKey)
 }).pipe(
-  Schema.decodeTo(Schema.toType(artifact), {
+  Schema.decodeTo(Schema.toType(Artifact), {
     decode: SchemaGetter.transformEffect((row) =>
-      SchemaParser.decodeUnknownEffect(artifact)({
+      SchemaParser.decodeUnknownEffect(Artifact)({
         formatVersion: Number(row.format_version),
         payloadBytes: row.payload,
         semanticProjectionBytes: row.projection
@@ -85,10 +85,7 @@ export const producerIdentity = (command: JobOperatorCommand) =>
     })
   })
 
-// Command-only private decoding. Ordinary detail/list reads never call this.
-// Generic snapshot, canonical bytes and first-policy validation also belong to
-// library redrive. This adds the application's scoped payload/invariant checks.
-export const validate = (row: Readonly<Record<string, unknown>>, current: SandboxRef) =>
+export const definition = (row: Readonly<Record<string, unknown>>) =>
   Effect.gen(function* () {
     const definitions = yield* Definitions.Definitions
 
@@ -107,20 +104,40 @@ export const validate = (row: Readonly<Record<string, unknown>>, current: Sandbo
       return yield* new OperatorSourceRejected({ reason: "unsupported-catalog" })
     }
 
-    const checked = yield* Schema.decodeUnknownEffect(ArtifactRow)(row).pipe(Effect.mapError(invalid))
+    return definition
+  })
 
-    const encoded = {
-      ...checked,
-      payloadBytes: new Uint8Array(checked.payloadBytes),
-      semanticProjectionBytes: new Uint8Array(checked.semanticProjectionBytes)
-    }
+// Read the encoded bytes only. Keep foreign getters and detached buffers
+// inside the typed failure boundary; never give callers the driver's buffers.
+const decodeArtifact = Schema.decodeUnknownSync(ArtifactRow)
+
+export const artifact = (row: Readonly<Record<string, unknown>>) =>
+  Effect.try({
+    try: () => {
+      const checked = decodeArtifact(row)
+
+      return {
+        ...checked,
+        payloadBytes: new Uint8Array(checked.payloadBytes),
+        semanticProjectionBytes: new Uint8Array(checked.semanticProjectionBytes)
+      }
+    },
+    catch: invalid
+  })
+
+// Only command validation opens protected payloads. Detail reads use artifact.
+export const validate = (row: Readonly<Record<string, unknown>>, current: SandboxRef) =>
+  Effect.gen(function* () {
+    const definitions = yield* Definitions.Definitions
+    const selected = yield* definition(row)
+    const encoded = yield* artifact(row)
 
     const scoped = (payload: Definitions.Payload) =>
       payload.sandbox.sandboxId === current.sandboxId && payload.sandbox.generation === current.generation
 
-    if (definition === definitions.PrivateDataExport || definition === definitions.SyntheticDocumentExport) {
+    if (selected === definitions.PrivateDataExport || selected === definitions.SyntheticDocumentExport) {
       const payload = yield* Codec.decodeJobPayload(
-        definition === definitions.SyntheticDocumentExport
+        selected === definitions.SyntheticDocumentExport
           ? definitions.SyntheticExportPayload
           : definitions.ExportPayload,
         encoded
@@ -143,5 +160,5 @@ export const validate = (row: Readonly<Record<string, unknown>>, current: Sandbo
       }
     }
 
-    return definition
+    return selected
   })

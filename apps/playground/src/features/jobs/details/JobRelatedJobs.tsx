@@ -1,25 +1,28 @@
-import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import type { JobDetail, JobRelatedPage } from "@effect-jobs/playground-contracts/Jobs"
 import * as stylex from "@stylexjs/stylex"
 import type { JobId } from "effect-jobs/JobId"
 import { Badge, Button, Panel } from "../../../ui/Primitives.js"
+import { useEvidencePage, type ReadPage } from "./EvidencePage.js"
 import { styles } from "./JobRelatedJobs.stylex.js"
 import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
 
 export function JobRelatedJobs(props: {
   readonly detail: JobDetail
+  readonly read: ReadPage<JobRelatedPage> | undefined
   readonly onRelated: (jobId: JobId) => void
 }) {
   const { detail, onRelated } = props
+  const { page, controls } = useEvidencePage(detail.related, props.read, "related jobs")
 
   return (
     <Panel aria-label="Related jobs" {...stylex.props(styles.panel)}>
       <h2 {...stylex.props(propertyStyles.heading)}>Related jobs</h2>
-      {detail.related.items.length === 0 && (
+      {page.items.length === 0 && (
         <span {...stylex.props(styles.empty)}>No related jobs retained</span>
       )}
-      {detail.related.items.length > 0 && (
+      {page.items.length > 0 && (
         <ul {...stylex.props(styles.list)}>
-          {detail.related.items.map((item) => (
+          {page.items.map((item) => (
             <li key={item.jobId} {...stylex.props(styles.item)}>
               {item.state === null ? (
                 <span>
@@ -47,9 +50,7 @@ export function JobRelatedJobs(props: {
           ))}
         </ul>
       )}
-      {detail.related.nextCursor !== null && (
-        <span {...stylex.props(styles.empty)}>More related jobs available</span>
-      )}
+      {controls}
     </Panel>
   )
 }

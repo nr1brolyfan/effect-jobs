@@ -96,8 +96,7 @@ for (const entry of inventory.filter((path) => path.startsWith("package/dist/") 
 
 const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-ui-consumer-"))
 
-// The accepted foreign declaration failure exits nonzero. Keep the receipt
-// and logs, but never retain the throwaway installation or its private cache.
+// Retain the receipt and logs but discard the installation and its private cache.
 process.once("exit", () => {
   rmSync(consumer, { recursive: true, force: true })
   rmSync(installCacheDirectory, { recursive: true, force: true })
@@ -219,19 +218,6 @@ assert.equal(
   realpathSync(join(consumer, "node_modules/effect/package.json"))
 )
 
-const reduxDeclaration = readFileSync(join(consumer, "node_modules/@reduxjs/toolkit/dist/index.d.ts"))
-
-assert.equal(
-  createHash("sha256").update(reduxDeclaration).digest("hex"),
-  "4ebd4061b84c620b21e519842bab9f1a42b3c48e17ba7742ee172492e81a518d"
-)
-
-const reduxManifest = JSON.parse(
-  readFileSync(join(consumer, "node_modules/@reduxjs/toolkit/package.json"), "utf8")
-)
-
-assert.equal(reduxManifest.version, "2.13.0")
-
 for (const entry of inventory.filter((path) => path.startsWith("package/dist/") && !path.endsWith("/"))) {
   for (const installed of [join(consumer, "node_modules/effect-jobs"), dirname(contractsJobsManifest)]) {
     assert.deepEqual(readFileSync(join(installed, entry.slice(8))), readFileSync(join(root, entry.slice(8))))
@@ -286,50 +272,8 @@ writeFileSync(
   )
 )
 
-let typeFailure: unknown
-
-try {
-  run("types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
-} catch (error) {
-  typeFailure = error
-}
-
-const strictOutput = readFileSync(join(evidence, "types.log"), "utf8")
-
-const diagnostics = Array.from(
-  strictOutput.matchAll(/^(.+)\((\d+),(\d+)\): error (TS\d+): (.*)$/gm),
-  (match) => ({
-    path: match[1],
-    line: Number(match[2]),
-    column: Number(match[3]),
-    code: match[4],
-    message: match[5]
-  })
-)
-
-assert(typeFailure, "Full foreign strict must retain the accepted six diagnostics")
-
-assert.deepEqual(
-  diagnostics.map((diagnostic) => ({
-    path: diagnostic.path,
-    line: diagnostic.line,
-    column: diagnostic.column,
-    code: diagnostic.code
-  })),
-  [
-    [994, 146, "TS2344"],
-    [994, 249, "TS2344"],
-    [994, 346, "TS2344"],
-    [997, 74, "TS2344"],
-    [1690, 99, "TS2344"],
-    [2064, 15, "TS2420"]
-  ].map(([line, column, code]) => ({
-    path: "node_modules/@reduxjs/toolkit/dist/index.d.ts",
-    line,
-    column,
-    code
-  }))
-)
+// This graph must pass full strict, including installed dependency declarations.
+run("types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
 
 // A supplemental own-code check does not relabel the strict declaration gate.
 run(
@@ -457,12 +401,8 @@ for (const file of ["Definitions.ts", "PrivateDocument.ts"]) {
 }
 
 const receipt = {
-  result: "FAIL",
-  acceptedForeignDiagnosticContract: "exact-six FAIL",
-  reduxVersion: reduxManifest.version,
-  reduxDeclarationSha256: createHash("sha256").update(reduxDeclaration).digest("hex"),
-  strictDeclarationGate: typeFailure ? "FAIL (see types.log)" : "PASS",
-  foreignStrictDiagnostics: diagnostics,
+  result: "PASS",
+  strictDeclarationGate: "PASS",
   resolution: { canonicalJobsManifest, contractsJobsManifest },
   installCacheDirectory,
   evidence,
@@ -509,7 +449,3 @@ if (process.env.UI_PACKED_RECEIPT !== undefined) {
 }
 
 console.log(JSON.stringify(receipt, null, 2))
-
-if (typeFailure) {
-  throw new Error("Installed UI strict declaration gate failed; later independent gates completed")
-}

@@ -7,7 +7,7 @@ export const observeRefresh = async (page: Page) => {
     const focus = document.activeElement
     const scroll = scrollY
     const app = document.querySelector(".jobs-app")!
-    const nodes = [app, document.querySelector(".jobs-table"), document.querySelector("svg.recharts-surface")]
+    const nodes = [app, document.querySelector(".jobs-table"), document.querySelector("svg[data-distribution]")]
 
     const snapshot = () => {
       const controls = Array.from(

@@ -1,40 +1,17 @@
-import { Mail, Image, Webhook, Upload, Layers, ShieldCheck, Terminal, type LucideIcon } from "lucide-react"
+import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
+import type { IconName } from "../../ui/Primitives.js"
 
-export const jobIcon = (name: string): LucideIcon => {
-  if (name.includes("email") || name.includes("welcome")) {
-    return Mail
-  }
+const icons = new Map<string, IconName>([
+  [Catalogs.WelcomeEmail.catalog.name, "mail"],
+  [Catalogs.ImageProcessing.catalog.name, "image"],
+  [Catalogs.WebhookDelivery.catalog.name, "webhook"],
+  [Catalogs.PrivateDataExport.catalog.name, "upload"],
+  [Catalogs.SyntheticDocumentExport.catalog.name, "upload"],
+  [Catalogs.CatalogSync.catalog.name, "layers"],
+  [Catalogs.SimulatedPayment.catalog.name, "shield"]
+])
 
-  if (name.includes("image")) {
-    return Image
-  }
+export const jobIcon = (name: string) => icons.get(name) ?? "terminal"
 
-  if (name.includes("webhook")) {
-    return Webhook
-  }
-
-  if (name.includes("export")) {
-    return Upload
-  }
-
-  if (name.includes("catalog")) {
-    return Layers
-  }
-
-  if (name.includes("payment")) {
-    return ShieldCheck
-  }
-
-  return Terminal
-}
-
-export const jobName = (name: string) => name.split(".").at(-1)?.replaceAll(/[-_]/g, " ") ?? name
-
-export const compactTime = (millis: number) =>
-  new Intl.DateTimeFormat("en", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false
-  }).format(millis)
+export const jobName = (name: string) =>
+  name.split(".").at(-1)?.replaceAll(/[-_]/g, " ").replaceAll(/\b[a-z]/g, (letter) => letter.toUpperCase()) ?? name

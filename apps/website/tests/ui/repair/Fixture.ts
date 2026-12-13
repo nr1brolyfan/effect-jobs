@@ -63,7 +63,7 @@ export const detail = Schema.decodeUnknownSync(JobDetail)({
   },
   result: { _tag: "Unavailable", reason: "not-stored" },
   history: { coverage: "RetainedFacts", attempts: null, items: [], nextCursor: null },
-  provider: null,
+  provider: { source: "synthetic-postgresql", accepted: false, invocations: 1, observedAt: null },
   lineage: null,
   problem: {
     ...problem,

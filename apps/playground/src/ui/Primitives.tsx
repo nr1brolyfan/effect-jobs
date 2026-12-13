@@ -1,6 +1,6 @@
 // Adapted from shadcn-cssinjs (MIT); see Primitives.LICENSE and Primitives.md.
 import { Tabs as BaseTabs } from "@base-ui/react/tabs"
-import type { JobSummary } from "@effect-jobs/playground-contracts/Jobs"
+import type { JobState } from "effect-jobs/JobLifecycle"
 import * as stylex from "@stylexjs/stylex"
 import {
   LayoutGrid,
@@ -77,7 +77,7 @@ export const Panel = forwardRef<HTMLElement, ComponentPropsWithoutRef<"section">
   }
 )
 
-export function Badge(props: { readonly state: JobSummary["state"]; readonly children?: ReactNode }) {
+export function Badge(props: { readonly state: typeof JobState.Type; readonly children?: ReactNode }) {
   return (
     <span {...stylex.props(styles.badge, styles[props.state])}>
       <span {...stylex.props(styles.dot)} aria-hidden="true" />
@@ -96,6 +96,7 @@ export function Field(inputProps: {
   // Custom controls receive only the association; they must forward id to their
   // labelable input. Native controls get the same compiled focus/control styles.
   let control: ReactNode = cloneElement(inputProps.children, { id })
+  let check = false
 
   if (
     inputProps.children.type === "input" ||
@@ -104,10 +105,8 @@ export function Field(inputProps: {
   ) {
     const native = inputProps.children as ReactElement<ComponentPropsWithoutRef<"input">>
 
-    const styled = stylex.props(
-      styles.control,
-      (native.props.type === "checkbox" || native.props.type === "radio") && styles.checkbox
-    )
+    check = native.props.type === "checkbox" || native.props.type === "radio"
+    const styled = stylex.props(styles.control, check && styles.checkbox)
 
     control = cloneElement(native, {
       id,
@@ -117,7 +116,7 @@ export function Field(inputProps: {
   }
 
   return (
-    <div {...stylex.props(styles.field)}>
+    <div {...stylex.props(styles.field, check && styles.checkField)}>
       <label {...stylex.props(styles.label)} htmlFor={id}>
         {inputProps.label}
       </label>

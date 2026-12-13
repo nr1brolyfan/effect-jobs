@@ -4,7 +4,7 @@ import { resolve } from "node:path"
 import { test } from "vitest"
 import { runQualification } from "./Runner.js"
 
-test("fresh packed Bun graph preserves exact-six foreign strict FAIL and independently qualifies own callers", async () => {
+test("fresh packed Bun graph passes full strict declarations and independently qualifies own callers", async () => {
   const evidence = resolve(".toolchain")
   await mkdir(evidence, { recursive: true })
   const directory = await mkdtemp(resolve(evidence, "packed-contract-"))
@@ -17,40 +17,29 @@ test("fresh packed Bun graph preserves exact-six foreign strict FAIL and indepen
       UI_PACKED_RECEIPT: receiptPath
     })
 
-    assert.equal(result.exitCode, 1)
+    assert.equal(result.exitCode, 0, result.stderr)
 
     const receipt = JSON.parse(await readFile(receiptPath, "utf8")) as {
       readonly result: string
-      readonly acceptedForeignDiagnosticContract: string
+      readonly strictDeclarationGate: string
       readonly tools: { readonly effect: string; readonly atomReact: string }
       readonly resolution: {
         readonly canonicalJobsManifest: string
         readonly contractsJobsManifest: string
       }
-      readonly foreignStrictDiagnostics: ReadonlyArray<{
-        readonly path: string
-        readonly code: string
-      }>
       readonly commandResults: ReadonlyArray<{
         readonly name: string
         readonly exitCode: number
       }>
     }
 
-    assert.equal(receipt.result, "FAIL")
-    assert.equal(receipt.acceptedForeignDiagnosticContract, "exact-six FAIL")
+    assert.equal(receipt.result, "PASS")
+    assert.equal(receipt.strictDeclarationGate, "PASS")
     assert.equal(receipt.tools.effect, "4.1.3")
     assert.equal(receipt.tools.atomReact, "4.1.0")
     assert.equal(receipt.resolution.contractsJobsManifest, receipt.resolution.canonicalJobsManifest)
-    assert.equal(receipt.foreignStrictDiagnostics.length, 6)
 
-    assert(
-      receipt.foreignStrictDiagnostics.every(
-        (diagnostic) => diagnostic.path === "node_modules/@reduxjs/toolkit/dist/index.d.ts"
-      )
-    )
-
-    for (const name of ["install", "own-types", "browser", "smoke-types", "node-smoke", "bun-smoke"]) {
+    for (const name of ["install", "types", "own-types", "browser", "smoke-types", "node-smoke", "bun-smoke"]) {
       assert.equal(receipt.commandResults.find((command) => command.name === name)?.exitCode, 0, name)
     }
 

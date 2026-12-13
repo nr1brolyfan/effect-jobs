@@ -2,8 +2,9 @@
 
 `DateTime({ value, seconds = true, label = "Timestamp" })` accepts authoritative
 epoch milliseconds, including zero, or null/undefined. Import it from
-`../../ui/DateTime.js` in the jobs feature. The essential local date, year and
-time are always visible in a semantic `<time dateTime={iso}>`. A native button
+`../../ui/DateTime.js` in the jobs feature. The default display shows the local
+date, year and time. `compact` table cells show month, day, hour and minute.
+Both preserve the exact instant in `<time dateTime={iso}>`. A native button
 trigger opens the shared Base UI Popover. The accessible name identifies
 the field, visible time and resolved IANA timezone. No hover-only title is used.
 Use a field-specific label (for example `Updated` or `Retry available at`).
