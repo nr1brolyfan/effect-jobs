@@ -1,23 +1,79 @@
 // Real production UI + workerd + PG qualification; all resources closed foreground.
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
-import { chromium, expect } from "@playwright/test"
+import { writeFileSync } from "node:fs"
+import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { JobRepairResult, JobRepairCommand } from "@effect-jobs/playground-contracts/Repairs"
+import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import {
+  SyntheticReadablePayload,
+  type SyntheticExportPayload
+} from "@effect-jobs/playground-contracts/ScenarioPayloads"
+import { chromium, expect, type Browser } from "@playwright/test"
+import { JobState } from "effect-jobs/JobLifecycle"
+import * as Schema from "effect/Schema"
 import { Pool } from "pg"
+import { readQualificationConfiguration } from "./Configuration.ts"
 import { createLocal } from "./Local.ts"
+import { isSynthetic, payload, postFor } from "./SyntheticBrowser.ts"
+
+declare global {
+  interface Window {
+    __holdSeal?: boolean
+    __releaseSeal?: () => void
+  }
+}
+
+const isSnapshot = Schema.is(
+  Schema.Struct({
+    job: Schema.Struct({
+      state: JobState,
+      attempts_made: Schema.Int,
+      stalled_count: Schema.Int,
+      policy: Schema.JsonObject,
+      source_job_id: Schema.String.pipe(Schema.NullOr),
+      redrive_kind: Schema.String.pipe(Schema.NullOr)
+    }),
+    payload: Schema.instanceOf(Buffer),
+    projection: Schema.instanceOf(Buffer),
+    association: Schema.JsonObject,
+    ledger: Schema.JsonObject.pipe(Schema.NullOr)
+  })
+)
+
+const isCommand = Schema.is(JobRepairCommand)
+const isResult = Schema.is(JobRepairResult)
+const isDetail = Schema.is(JobDetail)
+const readable = Schema.decodeUnknownSync(Schema.fromJsonString(SyntheticReadablePayload))
 
 const directory = process.env.D6_RESOURCE_DIRECTORY
-const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
-cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
-cfg.localPrivate = true
+assert(directory)
+const cfg = { ...readQualificationConfiguration(), localPrivate: true }
 const pool = new Pool({ ...cfg, connectionTimeoutMillis: 2000, statement_timeout: 5000 })
-const report = { success: false, stage: "setup", checks: [], cases: [] }
-let local, browser
+
+const report: {
+  success: boolean
+  stage: string
+  checks: string[]
+  cases: Record<string, string | boolean>[]
+  postgresql?: string
+  chromium?: string
+  visible?: string
+  failure?: { name: string; message: string }
+  cleanup?: Record<string, boolean>
+} = { success: false, stage: "setup", checks: [], cases: [] }
+
+let local: Awaited<ReturnType<typeof createLocal>> | undefined
+let browser: Browser | undefined
 
 try {
   process.env.REPAIR_PREPARE_ONLY = "true"
-  const runtime = await import(`${directory}/SyntheticCorrection.mjs`)
+
+  const runtime: typeof import("./SyntheticCorrection.js") = await import(
+    `${directory}/SyntheticCorrection.mjs`
+  )
+
   const recorded = await runtime.prepareRecorded()
-  const query = async (sql, values = []) => (await pool.query(sql, values)).rows
+  const query = async (sql: string, values: unknown[] = []) => (await pool.query(sql, values)).rows
   const [version] = await query("SHOW server_version")
   assert.match(version.server_version, /^16\.15/)
   report.postgresql = version.server_version
@@ -40,7 +96,7 @@ try {
       const result = await encrypt.apply(this, args)
 
       if (window.__holdSeal) {
-        await new Promise((resolve) => {
+        await new Promise<void>((resolve) => {
           window.__releaseSeal = resolve
         })
       }
@@ -50,56 +106,56 @@ try {
   })
 
   const page = await context.newPage()
-  const errors = []
-  const commandBodies = []
+  const errors: string[] = []
+  let commandCount = 0
   page.on("pageerror", () => errors.push("pageerror"))
 
   page.on("request", (request) => {
     if (request.method() === "POST" && request.url().endsWith("/api/jobs/repair")) {
-      commandBodies.push(request.postData())
+      commandCount++
     }
   })
 
   await page.goto(origin + "/jobs")
   await expect(page.getByRole("table", { name: "Background jobs" })).toBeVisible()
-  const cookies = await context.cookies()
-  const token = cookies.find((cookie) => cookie.name.includes("csrf")).value
+  const post = await postFor(context, origin)
 
-  const post = async (path, body, status = 200) => {
-    const response = await context.request.post(origin + path, {
-      headers: {
-        Origin: origin,
-        "X-Playground-CSRF": token,
-        "Content-Type": "application/json"
-      },
-      data: body
-    })
+  const repair = async (body: Record<string, unknown>) => {
+    const result = await post("/api/jobs/repair", body)
+    assert(isResult(result))
 
-    assert.equal(response.status(), status)
-
-    return response.json()
+    return result
   }
 
-  const sandbox = await post("/api/sandbox")
+  const sandbox = Schema.decodeUnknownSync(SandboxView)(await post("/api/sandbox"))
   const ref = sandbox.ref
 
-  const detail = async (jobId, scope = ref) => {
+  const detail = async (jobId: string, scope = ref) => {
     const response = await context.request.get(
       `${origin}/api/jobs/detail?sandboxId=${scope.sandboxId}&generation=${scope.generation}&jobId=${jobId}`
     )
 
     assert.equal(response.status(), 200)
 
-    return response.json()
+    const value: unknown = await response.json()
+    assert(isDetail(value) && value.payload._tag === "Available" && isSynthetic(value.payload.encoded))
+    const encoded: SyntheticExportPayload = value.payload.encoded
+
+    return { ...value, payload: { ...value.payload, encoded } }
   }
 
-  const snapshot = async (jobId) =>
-    (
+  const snapshot = async (jobId: string) => {
+    const row: unknown = (
       await query(
         `SELECT to_jsonb(j) AS job,p.payload,p.projection,to_jsonb(a) AS association,to_jsonb(l) AS ledger FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".job_payloads p ON p.job_id=j.id JOIN "${cfg.schema}".associations a ON a.job_id=j.id LEFT JOIN "${cfg.schema}".provider_ledger l ON l.job_id=j.id WHERE j.id=$1`,
         [jobId]
       )
     )[0]
+
+    assert(isSnapshot(row))
+
+    return row
+  }
 
   const unlock = async () => {
     await page.getByLabel("Demo unlock code").fill("123")
@@ -107,7 +163,7 @@ try {
     await expect(page.getByLabel("Readable payload")).toBeVisible()
   }
 
-  const open = async (jobId, mode) => {
+  const open = async (jobId: string, mode: "drawer" | "fullpage") => {
     if (mode === "drawer") {
       await page.goto(origin + "/jobs")
       const dead = page.getByRole("tab", { name: /^Dead/ })
@@ -122,10 +178,10 @@ try {
     await expect(page.getByLabel("Encoded payload")).toBeVisible()
   }
 
-  const fillRepair = async (note) => {
+  const fillRepair = async (note: string) => {
     await page.getByRole("button", { name: "Correct and redrive", exact: true }).click()
     const editor = page.getByLabel("Validated synthetic replacement JSON")
-    const value = JSON.parse(await editor.inputValue())
+    const value = readable(await editor.inputValue())
     assert.ok(value.document.note)
     await page.getByLabel("Reason (synthetic context only)").fill("Synthetic document qualification")
     await page.getByLabel("Investigation", { exact: true }).selectOption("KnownFailure")
@@ -145,7 +201,7 @@ try {
     return { editor, value }
   }
 
-  const baseCommand = (value, requestId = crypto.randomUUID()) => ({
+  const baseCommand = (value: Awaited<ReturnType<typeof detail>>, requestId = crypto.randomUUID()) => ({
     sandbox: ref,
     requestId,
     jobId: value.job.jobId,
@@ -159,9 +215,9 @@ try {
     investigation: { _tag: "KnownFailure" }
   })
 
-  const ids = []
+  const ids: string[] = []
 
-  for (const mode of ["fullpage", "drawer"]) {
+  for (const mode of ["fullpage", "drawer"] as const) {
     report.stage = mode
     const note = `synthetic corrected document ${mode}`
     const jobId = await runtime.seed(cfg, ref, "dead", `synthetic original ${mode}`)
@@ -230,7 +286,7 @@ try {
       window.__holdSeal = true
     })
 
-    const count = commandBodies.length
+    const count = commandCount
     await page.getByRole("button", { name: "Submit repair", exact: true }).click()
     await expect(page.getByRole("status").filter({ hasText: "Encrypting and verifying" })).toBeVisible()
     await page.getByRole("button", { name: "Relock", exact: true }).last().click()
@@ -241,12 +297,12 @@ try {
     })
 
     await expect(page.getByLabel("Encoded payload")).toBeVisible()
-    assert.equal(commandBodies.length, count)
+    assert.equal(commandCount, count)
     await unlock()
     await fillRepair(note)
     await page.screenshot({ path: `${directory}/${mode}-correction.png`, fullPage: true })
     // Lost browser response occurs only AFTER the actual server has committed.
-    let committed, sent
+    let committed: unknown, sent: unknown
 
     await page.route(
       "**/api/jobs/repair",
@@ -267,11 +323,19 @@ try {
 
     const receiptButton = page.getByRole("button", { name: "Check repair receipt", exact: true })
     await expect(receiptButton).toBeEnabled()
+
+    assert(
+      isResult(committed) &&
+        isCommand(sent) &&
+        sent.action === "corrected-redrive" &&
+        isSynthetic(sent.payload)
+    )
+
     assert.equal(committed._tag, "Committed")
     assert.equal(committed.requestId, sent.requestId)
     assert.equal(committed.problem.state, "InProgress")
     assert.equal(committed.sourceJobId, jobId)
-    assert.equal(sent.payload.document.note, undefined)
+    assert.equal(Reflect.has(sent.payload.document, "note"), false)
     assert.equal(JSON.stringify(sent).includes(note), false)
     assert.equal(JSON.stringify(sent).includes(cfg.encryptionKey), false)
     assert.notDeepEqual(sent.payload.document.nonce, source.payload.encoded.document.nonce)
@@ -284,15 +348,16 @@ try {
 
     assert.deepEqual(await receipt.json(), committed)
     await expect(receiptButton).toHaveCount(0)
-    assert.equal(commandBodies.length, count + 1)
+    assert.equal(commandCount, count + 1)
     // Replay is exact; conflicting request reuse fails, including fresh encryption randomness.
     assert.deepEqual(await post("/api/jobs/repair", sent), committed)
 
-    const conflict = await post("/api/jobs/repair", {
+    const conflict = await repair({
       ...sent,
       reason: "conflicting reason"
     })
 
+    assert.equal(conflict._tag, "Rejected")
     assert.equal(conflict.reason, "request-conflict")
     await runtime.drainRecorded()
     await runtime.drainRecorded()
@@ -308,10 +373,11 @@ try {
     const decoded = await runtime.decodeArtifact(successor.payload, successor.projection)
     assert.equal(decoded.document.note, note)
     assert.equal(decoded.behavior, "success")
-    const successorWire = JSON.parse(successor.payload.toString("utf8"))
+    const successorWire = payload(successor.payload)
     assert.equal(successorWire.document.fingerprint, sent.payload.document.fingerprint)
     assert.equal(successor.payload.toString("utf8").includes(note), false)
     const current = await detail(jobId)
+    assert(current.problem?.resolution)
     assert.equal(current.problem.state, "Resolved")
     assert.equal(current.problem.resolution.kind, "SuccessorCompleted")
 
@@ -368,7 +434,7 @@ try {
     { sandbox: { ...ref, generation: ref.generation + 1 } },
     { actor: "other" }
   ]) {
-    const result = await post("/api/jobs/repair", {
+    const result = await repair({
       ...baseCommand(guardDetail),
       payload: { ...guardDetail.payload.encoded, ...delta }
     })
@@ -377,22 +443,24 @@ try {
     assert.equal(result.reason, "invalid-payload")
   }
 
-  const wrongVersion = await post("/api/jobs/repair", {
+  const wrongVersion = await repair({
     ...baseCommand(guardDetail),
     expectedLifecycleVersion: guardDetail.job.lifecycleVersion + 1
   })
 
+  assert.equal(wrongVersion._tag, "Rejected")
   assert.equal(wrongVersion.reason, "state-version-conflict")
   const isolatedId = await runtime.seed(cfg, ref, "isolated", "synthetic isolated source")
   await runtime.drainRecorded()
   const isolatedDetail = await detail(isolatedId)
   assert.equal(isolatedDetail.job.state, "Isolated")
 
-  const unconfirmed = await post("/api/jobs/repair", {
+  const unconfirmed = await repair({
     ...baseCommand(isolatedDetail),
     investigation: { _tag: "Unconfirmed" }
   })
 
+  assert.equal(unconfirmed._tag, "Rejected")
   assert.equal(unconfirmed.reason, "investigation-required")
   await open(isolatedId, "fullpage")
   await unlock()
@@ -409,12 +477,14 @@ try {
     page.getByRole("button", { name: "Submit repair", exact: true }).click()
   ])
 
-  const isolatedReceipt = await isolatedResponse.json()
+  const isolatedReceipt: unknown = await isolatedResponse.json()
+  assert(isResult(isolatedReceipt))
   assert.equal(isolatedReceipt._tag, "Committed")
   assert.equal(isolatedReceipt.problem.outcomeKnowledge, "Unknown")
   await runtime.drainRecorded()
   await runtime.drainRecorded()
   const stillUnknown = await detail(isolatedId)
+  assert(stillUnknown.problem)
   assert.equal(stillUnknown.problem.state, "Open")
   assert.equal(stillUnknown.problem.outcomeKnowledge, "Unknown")
   assert.equal((await snapshot(isolatedReceipt.resultJobId)).job.state, "Completed")
@@ -428,10 +498,8 @@ try {
   await runtime.drainRecorded()
   const sameDetail = await detail(sameId)
   const sameBefore = await snapshot(sameId)
-  const command = baseCommand(sameDetail)
-  delete command.payload
-  command.action = "redrive"
-  const sameResult = await post("/api/jobs/repair", command)
+  const { payload: _replacement, ...command } = baseCommand(sameDetail)
+  const sameResult = await repair({ ...command, action: "redrive" })
   assert.equal(sameResult._tag, "Committed")
   const sameAfter = await snapshot(sameResult.resultJobId)
   assert.deepEqual(sameAfter.payload, sameBefore.payload)
@@ -448,11 +516,11 @@ try {
     window.__holdSeal = true
   })
 
-  const count = commandBodies.length
+  const count = commandCount
   await page.getByRole("button", { name: "Submit repair", exact: true }).click()
   await page.goto(`${origin}/jobs/${ids[0]}?generation=${ref.generation}`)
   await expect(page.getByLabel("Encoded payload")).toBeVisible()
-  assert.equal(commandBodies.length, count)
+  assert.equal(commandCount, count)
   await open(guardId, "fullpage")
   await unlock()
   await page.goto(`${origin}/jobs/${guardId}?generation=${ref.generation + 1}`)
@@ -527,8 +595,8 @@ try {
   }
 
   report.failure = {
-    name: error?.name ?? "unknown",
-    message: String(error?.message ?? "").slice(0, 1500)
+    name: error instanceof Error ? error.name : "unknown",
+    message: error instanceof Error ? error.message.slice(0, 1500) : ""
   }
 
   process.exitCode = 1

@@ -6,14 +6,14 @@ import { isDeepStrictEqual } from "node:util"
 import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import { JobRepairResult } from "@effect-jobs/playground-contracts/Repairs"
 import { SandboxView, SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
-import { SyntheticExportPayload } from "@effect-jobs/playground-contracts/ScenarioPayloads"
 import * as Fixture from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
-import { chromium, expect, type Browser, type BrowserContext } from "@playwright/test"
+import { chromium, expect, type Browser } from "@playwright/test"
 import { Effect, Schema } from "effect"
 import { JobState } from "effect-jobs/JobLifecycle"
 import { Pool } from "pg"
 import { readQualificationConfiguration } from "./Configuration.ts"
 import { createLocal } from "./Local.ts"
+import { payload, postFor } from "./SyntheticBrowser.ts"
 import * as Baseline from "./UnlockBaseline.ts"
 
 const directory = process.env.D6_RESOURCE_DIRECTORY
@@ -51,37 +51,7 @@ const decodeJobs = Schema.decodeUnknownSync(
   )
 )
 
-const decodePayload = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
-const isSynthetic = Schema.is(SyntheticExportPayload)
-
-const payload = (bytes: Buffer) => {
-  const value = decodePayload(bytes.toString("utf8"))
-  assert(isSynthetic(value))
-
-  return value
-}
-
 const isDetail = Schema.is(JobDetail)
-
-const postFor = async (context: BrowserContext, origin: string) => {
-  const token = (await context.cookies()).find((cookie) => cookie.name.includes("csrf"))?.value
-  assert(token)
-
-  return async (path: string, body?: Record<string, unknown>): Promise<unknown> => {
-    const response = await context.request.post(origin + path, {
-      headers: {
-        Origin: origin,
-        "X-Playground-CSRF": token,
-        "Content-Type": "application/json"
-      },
-      data: body
-    })
-
-    assert.equal(response.status(), 200)
-
-    return response.json()
-  }
-}
 
 try {
   browser = await chromium.launch({ headless: true })

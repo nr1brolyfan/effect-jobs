@@ -26,7 +26,14 @@ remains unavailable for correction; public `/demo` remains read-only server-side
 The unchanged same-data redrive and displayed-payload copy behavior remain distinct.
 
 `SyntheticCorrection.test.ts` exercises real crypto and the server/client
-validation boundaries. `SyntheticCorrection.ts` and `SyntheticCorrection.mjs`
+validation boundaries. `SyntheticCorrection.ts` and `SyntheticCorrectionRuntime.ts`
 qualify actual PostgreSQL 16.15, workerd, production drawer/fullpage and executor
-flows. `python3 apps/playground-worker/tests/integration/RepairRunOwned.py correction` provisions only a fresh owned resource with
+flows. After building the playground, run:
+
+```sh
+node_modules/.bin/esbuild apps/playground-worker/tests/integration/RepairPg.ts apps/playground-worker/tests/integration/SyntheticCorrection.ts --bundle --platform=node --format=esm --external:effect '--external:effect/*' '--external:effect-jobs/*' --external:pg '--external:node:*' --outdir=.toolchain/synthetic-correction --out-extension:.js=.mjs
+python3 apps/playground-worker/tests/integration/RepairRunOwned.py correction
+```
+
+The runner provisions only a fresh owned resource with
 bounded logs and exact-ID cleanup; no owner preview configuration is read.

@@ -17,7 +17,7 @@ import OwnedProcesses
 
 profiles = {
     'repair': ('repair-continuation', 'UPVE-2151', 'combined-pg-workerd-browser', 'RepairCombined.ts'),
-    'correction': ('synthetic-correction', 'UPVE-2200', 'synthetic-pg-workerd-browser', 'SyntheticCorrection.mjs'),
+    'correction': ('synthetic-correction', 'UPVE-2200', 'synthetic-pg-workerd-browser', 'SyntheticCorrectionRuntime.ts'),
     'unlock': ('demo-unlock', 'UPVE-2187', 'demo-unlock', 'DemoUnlock.ts'),
 }
 parser = argparse.ArgumentParser()
