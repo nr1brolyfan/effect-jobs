@@ -86,8 +86,13 @@ const exercise = (cycle: Cycle) =>
                 : cycle.failure === "recovery"
                   ? unavailable
                   : storage.store.recoverExpired,
-            claim:
-              cycle.active === 0 ? unexpected : cycle.failure === "claim" ? unavailable : storage.store.claim
+            claim: (input) => {
+              if (cycle.active === 0 || cycle.failure === "recovery") {
+                return Effect.die("Claim requires an active queue and successful recovery")
+              }
+
+              return cycle.failure === "claim" ? unavailable() : storage.store.claim(input)
+            }
           }
         })
       )
