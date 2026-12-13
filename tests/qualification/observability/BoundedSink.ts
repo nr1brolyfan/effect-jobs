@@ -1,11 +1,30 @@
 // Application-owned synthetic OTLP sink, not a shipped library provider.
-import { createRequire } from "node:module"
-import { resolve } from "node:path"
-import { pathToFileURL } from "node:url"
-const require = createRequire(resolve(process.env.OBS_CONSUMER_ROOT ?? ".", "package.json"))
-const load = (name) => import(pathToFileURL(require.resolve(name)).href)
-const { Context, Effect, Fiber, Logger, Metric, Queue, Tracer } = await load("effect")
-const { HttpClient, HttpClientResponse } = await load("effect/http")
+import type { Logger as Log, Tracer as Trace } from "effect"
+import { effect, http } from "./Probe.ts"
+const { Context, Effect, Fiber, Logger, Metric, Queue, Tracer, Schema } = effect
+const { HttpClient, HttpClientResponse } = http
+
+const traceFrame = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      resourceSpans: Schema.Array(
+        Schema.Struct({ scopeSpans: Schema.Array(Schema.Struct({ spans: Schema.Array(Schema.Unknown) })) })
+      )
+    })
+  )
+)
+
+const logFrame = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      resourceLogs: Schema.Array(
+        Schema.Struct({
+          scopeLogs: Schema.Array(Schema.Struct({ logRecords: Schema.Array(Schema.Unknown) }))
+        })
+      )
+    })
+  )
+)
 
 // One worker, no retries. Drop telemetry under pressure, never queue job mutations.
 export const limits = Object.freeze({
@@ -27,10 +46,10 @@ const delivery = Metric.counter("synthetic_telemetry_delivery_total", {
   incremental: true
 })
 
-export const make = (urls) =>
+export const make = (urls: { traces: string; logs: string; metrics: string }) =>
   Effect.gen(function* () {
     const context = Context.add(yield* Effect.context(), Metric.CurrentMetricAttributes, {})
-    const queue = yield* Queue.dropping(limits.queueItems)
+    const queue = yield* Queue.dropping<{ url: string; body: Uint8Array<ArrayBuffer> }>(limits.queueItems)
 
     const stats = {
       admitted: 0,
@@ -55,9 +74,9 @@ export const make = (urls) =>
       closed: false
     }
 
-    const captures = []
-    const accepted = []
-    const count = (outcome) => Metric.withAttributes(admission, { outcome }).updateUnsafe(1, context)
+    const captures: { url: string; body: string }[] = []
+    const accepted: { url: string; status: number }[] = []
+    const count = (outcome: string) => Metric.withAttributes(admission, { outcome }).updateUnsafe(1, context)
 
     const source = () => {
       if (stats.closed || stats.sourcePending >= limits.sourceRecords) {
@@ -88,16 +107,16 @@ export const make = (urls) =>
         // in a coalesced frame, even when the threshold is one. Bodies here come
         // only from the pinned JSON serializer and our bounded synthetic sources.
         if (body !== undefined && (request.url === urls.traces || request.url === urls.logs)) {
-          const data = JSON.parse(Buffer.from(body).toString("utf8"))
+          const data = Buffer.from(body).toString("utf8")
 
           const records =
             request.url === urls.traces
-              ? data.resourceSpans.reduce(
+              ? traceFrame(data).resourceSpans.reduce(
                   (sum, resource) =>
                     sum + resource.scopeSpans.reduce((n, scope) => n + scope.spans.length, 0),
                   0
                 )
-              : data.resourceLogs.reduce(
+              : logFrame(data).resourceLogs.reduce(
                   (sum, resource) =>
                     sum + resource.scopeLogs.reduce((n, scope) => n + scope.logRecords.length, 0),
                   0
@@ -238,7 +257,7 @@ export const make = (urls) =>
       captures,
       accepted,
       flush,
-      tracer: (host) =>
+      tracer: (host: Trace.Tracer) =>
         Tracer.make({
           context: host.context,
           span(options) {
@@ -249,7 +268,7 @@ export const make = (urls) =>
               : new Tracer.NativeSpan({ ...options, sampled: false })
           }
         }),
-      logger: (host) =>
+      logger: (host: Log.Logger<unknown, void>) =>
         Logger.make((entry) => {
           if (source()) {
             host.log(entry)

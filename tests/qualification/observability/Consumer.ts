@@ -1,66 +1,27 @@
 // Synthetic application-owned consumer. No credentials, external endpoint or production storage.
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
-import { createRequire } from "node:module"
-import { resolve } from "node:path"
-import { pathToFileURL } from "node:url"
-import { Duration } from "effect"
-import * as BoundedSink from "./BoundedSink.mjs"
+import { writeFileSync } from "node:fs"
+import type { Connection } from "effect/sql/SqlConnection"
+import type { PreparedJob } from "../../../src/JobContract.js"
+import type { JobEnqueueService } from "../../../src/JobEnqueue.js"
+import * as BoundedSink from "./BoundedSink.ts"
+import * as Probe from "./Probe.ts"
 
-const root = resolve(process.env.OBS_CONSUMER_ROOT ?? ".")
-const require = createRequire(resolve(root, "package.json"))
-const pkg = (name) => import(pathToFileURL(require.resolve(name)).href)
-const libraryRoot = process.env.OBS_PACKED ? resolve(root, "node_modules/effect-jobs") : root
-const libraryManifest = JSON.parse(readFileSync(resolve(libraryRoot, "package.json"), "utf8"))
+const { Cause, Duration, Effect, Exit, Layer, Logger, Metric, References, Schema } = Probe.effect
+const { HttpClient } = Probe.http
+const { OtlpExporter, OtlpLogger, OtlpMetrics, OtlpSerialization, OtlpTracer } = Probe.otlp
+const { ConnectionError, SqlError } = Probe.errors
+const { Job, Queue, Policy, Group, Worker, Storage, JobApi, libraryProvenance } = Probe
 
-const libraryProvenance = {
-  root: libraryRoot,
-  mode: process.env.OBS_PACKED ? "packed" : process.env.OBS_SOURCE ? "source" : "built",
-  modules: {}
-}
-
-const library = (name) => {
-  const target = libraryManifest.exports[`./${name}`]?.import
-  assert.equal(typeof target, "string", `Missing public import target for ${name}`)
-  assert.match(target, /^\.\/dist\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.js$/)
-
-  const selected =
-    process.env.OBS_SOURCE && !process.env.OBS_PACKED
-      ? target.replace(/^\.\/dist\//, "./src/").replace(/\.js$/, ".ts")
-      : target
-
-  const path = resolve(libraryRoot, selected)
-  libraryProvenance.modules[name] = path
-
-  return import(pathToFileURL(path).href)
-}
-
-const { Cause, Context, Effect, Exit, Layer, Logger, Metric, References, Schema } = await pkg("effect")
-const { HttpClient } = await pkg("effect/http")
-
-const { OtlpExporter, OtlpLogger, OtlpMetrics, OtlpSerialization, OtlpTracer } =
-  await pkg("effect/observability")
-
-const { makeWithTransaction } = await pkg("effect/sql/SqlClient")
-const { ConnectionError, SqlError } = await pkg("effect/sql/SqlError")
-
-const [Job, Queue, Producer, Enqueue, Policy, Group, Worker, Native, Storage, JobApi] = await Promise.all(
-  [
-    "Job",
-    "JobQueue",
-    "JobProducer",
-    "JobEnqueue",
-    "JobPolicy",
-    "JobGroup",
-    "JobWorker",
-    "PostgreSqlNative",
-    "JobStorage",
-    "JobApi"
-  ].map(library)
-)
+const [Producer, Enqueue, Native] = await Promise.all([
+  Probe.library("JobProducer"),
+  Probe.library("JobEnqueue"),
+  Probe.library("PostgreSqlNative")
+])
 
 const base = process.env.OBS_COLLECTOR_URL
 const metricBase = process.env.OBS_METRIC_URL
+assert(base && metricBase && process.env.OBS_RECEIPT)
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/)
 assert.match(metricBase, /^http:\/\/127\.0\.0\.1:\d+$/)
 const queue = Effect.runSync(Queue.make("synthetic"))
@@ -80,12 +41,22 @@ const production = Effect.runSync(
 
 const group = Effect.runSync(Group.make("synthetic", { synthetic: job }))
 const controlCanary = "SYNTHETIC_NATIVE_CONTROL_CANARY"
-const transactionService = Context.Service("synthetic/transaction")
+const transactionService = Probe.sql.TransactionConnection(1)
+const unexpected = () => Effect.die("Unexpected SQL query in transaction control probe")
 
-const withTransaction = makeWithTransaction({
+const connection: Connection = {
+  execute: unexpected,
+  executeRaw: unexpected,
+  executeUnprepared: unexpected,
+  executeStream: () => Probe.effect.Stream.die("Unexpected SQL stream"),
+  executeValues: unexpected,
+  executeValuesUnprepared: unexpected
+}
+
+const withTransaction = Probe.sql.makeWithTransaction({
   transactionService,
   spanAttributes: [],
-  acquireConnection: () => Effect.succeed({}),
+  acquireConnection: () => Effect.succeed(connection),
   begin: () => Effect.void,
   savepoint: () => Effect.void,
   rollback: () => Effect.void,
@@ -106,9 +77,6 @@ const native = Native.make({
   operationTimeout: Duration.millis(100)
 })
 
-const captures = []
-const accepted = []
-let sinkStats
 let invoked = 0
 
 const program = Effect.gen(function* () {
@@ -118,8 +86,6 @@ const program = Effect.gen(function* () {
     metrics: `${metricBase}/v1/metrics`
   })
 
-  sinkStats = sink.stats
-
   return yield* Effect.gen(function* () {
     const options = {
       resource: {
@@ -127,8 +93,8 @@ const program = Effect.gen(function* () {
         serviceVersion: "test",
         attributes: { "deployment.environment.name": "test" }
       },
-      exportInterval: "1 hour",
-      shutdownTimeout: "500 millis"
+      exportInterval: Duration.hours(1),
+      shutdownTimeout: Duration.millis(500)
     }
 
     const tracer = sink.tracer(
@@ -148,65 +114,16 @@ const program = Effect.gen(function* () {
     )
 
     yield* OtlpMetrics.make({ ...options, url: `${metricBase}/v1/metrics` })
-    let prepared
-    let claimed = false
+    let prepared: PreparedJob | undefined
 
-    const store = {
-      recoverExpired: () => Effect.succeed(0),
-      claim: (request) =>
-        Effect.sync(() => {
-          if (claimed) {
-            return { _tag: "Empty" }
-          }
+    const enqueue: JobEnqueueService["enqueue"] = (input) =>
+      Effect.map(input, (value) => {
+        prepared = value
 
-          claimed = true
+        return Probe.Contract.EnqueueResult.Inserted({ jobId: Probe.Identity.JobId.make("synthetic-job") })
+      })
 
-          const ownership = {
-            jobId: "synthetic-job",
-            leaseToken: request.leaseToken,
-            leaseExpiresAt: 1725000060000,
-            lifecycleVersion: 1
-          }
-
-          return {
-            _tag: "Claimed",
-            claim: {
-              ownership,
-              prepared,
-              snapshot: {
-                ...ownership,
-                state: "Active",
-                policy,
-                availableAt: 1725000000000,
-                updatedAt: 1725000000010,
-                finalizedAttempts: 0,
-                stalledCount: 0,
-                completedAt: null,
-                lastFailureCode: null
-              }
-            }
-          }
-        }),
-      finalize: () => Effect.succeed({ _tag: "Applied" }),
-      release: () => Effect.succeed({ _tag: "Applied" }),
-      reconcileClaim: () => Effect.succeed({ _tag: "Unknown" }),
-      reconcileFinalization: () => Effect.succeed({ _tag: "Unknown" })
-    }
-
-    const producer = {
-      enqueue: (input) =>
-        Effect.tap(input, (value) =>
-          Effect.sync(() => {
-            prepared = value
-          })
-        ).pipe(Effect.as({ _tag: "Inserted", jobId: "synthetic-job" })),
-      enqueueStandalone: (input) =>
-        Effect.tap(input, (value) =>
-          Effect.sync(() => {
-            prepared = value
-          })
-        ).pipe(Effect.as({ _tag: "Inserted", jobId: "synthetic-job" }))
-    }
+    const producer = Enqueue.JobEnqueue.of({ enqueue, enqueueStandalone: enqueue })
 
     const work = Effect.gen(function* () {
       yield* production
@@ -217,6 +134,9 @@ const program = Effect.gen(function* () {
         })
         .pipe(Effect.provideService(Enqueue.JobEnqueue, producer))
 
+      assert(prepared)
+      const fixture = Probe.singleJob("synthetic-job", prepared)
+
       const handlers = Group.handlers(group, (_handlers) =>
         _handlers.handle("synthetic", () =>
           Effect.sync(() => {
@@ -225,18 +145,22 @@ const program = Effect.gen(function* () {
         )
       )
 
-      const worker = yield* Worker.make(
-        Effect.runSync(JobApi.make(group.name).pipe(JobApi.addGroup(group))),
-        { queues: [{ queue }] }
-      ).pipe(
+      const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
+        queues: [{ queue }]
+      }).pipe(
         Effect.provide(
-          Layer.mergeAll(Storage.layer({ store, operationResponseBudget: Duration.millis(100) }), handlers)
+          Layer.mergeAll(
+            Storage.layer({ store: fixture.store, operationResponseBudget: Duration.millis(100) }),
+            handlers
+          )
         )
       )
 
       yield* Worker.drain(queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
         Effect.provideService(Worker.JobWorker, worker)
       )
+
+      assert(fixture.finalized)
 
       const exit = yield* native.ownedTransaction(() => Effect.void).pipe(Effect.exit)
       assert.ok(Exit.isFailure(exit) && !Cause.pretty(exit.cause).includes(controlCanary))
@@ -269,8 +193,8 @@ const program = Effect.gen(function* () {
     assert.equal(invoked, 1)
     yield* (yield* OtlpExporter.Flusher).flush
     yield* sink.flush.pipe(Effect.timeout(10_000))
-    captures.push(...sink.captures)
-    accepted.push(...sink.accepted)
+
+    return { captures: [...sink.captures], accepted: [...sink.accepted], sinkStats: sink.stats }
   }).pipe(Effect.provideService(HttpClient.HttpClient, sink.client))
 }).pipe(
   Effect.provide(Layer.mergeAll(OtlpExporter.layerFlusher, OtlpSerialization.layerJson)),
@@ -283,7 +207,7 @@ const program = Effect.gen(function* () {
 )
 
 // Upstream 202 is local admission only; accepted below records real collector replies.
-await Effect.runPromise(program)
+const { captures, accepted, sinkStats } = await Effect.runPromise(program)
 assert.ok(captures.length >= 3)
 assert.ok(accepted.length >= 3 && accepted.every((entry) => entry.status === 200))
 const exported = captures.map((entry) => entry.body).join("\n")
@@ -299,10 +223,28 @@ for (const canary of [
   assert.ok(!exported.includes(canary), `export leaked synthetic private value`)
 }
 
+const decodeMetrics = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      resourceMetrics: Schema.Array(
+        Schema.Struct({
+          scopeMetrics: Schema.Array(
+            Schema.Struct({
+              metrics: Schema.Array(
+                Schema.Struct({ name: Schema.String, unit: Schema.String.pipe(Schema.optionalKey) })
+              )
+            })
+          )
+        })
+      )
+    })
+  )
+)
+
 const metrics = captures
   .filter((entry) => entry.url.endsWith("/v1/metrics"))
   .flatMap((entry) =>
-    JSON.parse(entry.body).resourceMetrics.flatMap((resource) =>
+    decodeMetrics(entry.body).resourceMetrics.flatMap((resource) =>
       resource.scopeMetrics.flatMap((scope) => scope.metrics)
     )
   )

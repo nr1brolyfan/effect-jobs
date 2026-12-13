@@ -227,7 +227,7 @@
     "check:capnp-runtime": "bun run --cwd apps/playground-worker check:capnp-runtime",
     "test:playground:native": "bun run --cwd apps/playground-worker test:native",
     "check:docs:observability": "tsc --project docs/ai/tsconfig.json --noEmit",
-    "qualify:observability": "node tests/qualification/observability/Run.mjs",
+    "qualify:observability": "node tests/qualification/observability/Run.ts",
     "qualify:cloudflare:alchemy": "bun run --cwd examples/cloudflare-alchemy qualify",
     "qualify:cloudflare:hosted": "env -i HOME=\"$HOME\" PATH=\"$PATH\" node apps/playground-worker/tests/hosted/Run.ts"
   },
