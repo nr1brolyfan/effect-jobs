@@ -42,15 +42,28 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
                 </span>
               )
             },
-            { label: "Original effect", value: problem.outcomeKnowledge === "KnownFailure" ? "Known failure" : "Unknown" }
+            {
+              label: "Original effect",
+              value: problem.outcomeKnowledge === "KnownFailure" ? "Known failure" : "Unknown"
+            }
           ]}
         />
       )}
       {lineage && (
         <PropertyGrid
           items={[
-            { label: "Origin", value: lineage.kind === "CorrectedRedrive" ? "Redrive with corrected payload" : "Redrive with original payload" },
-            { label: "Direct source", value: lineage.sourceJobId ?? `${lineage.originalSourceJobId} · Not retained`, mono: true },
+            {
+              label: "Origin",
+              value:
+                lineage.kind === "CorrectedRedrive"
+                  ? "Redrive with corrected payload"
+                  : "Redrive with original payload"
+            },
+            {
+              label: "Direct source",
+              value: lineage.sourceJobId ?? `${lineage.originalSourceJobId} · Not retained`,
+              mono: true
+            },
             ...(problem && problem.rootJobId !== lineage.originalSourceJobId
               ? [{ label: "Root job", value: problem.rootJobId, mono: true }]
               : [])
@@ -59,17 +72,25 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
       )}
       {job.state === "Active" && (
         <>
-          <PropertyGrid items={[{
-            label: "Lease at last read",
-            value: leaseObservation ? (
-              <>
-                {leaseObservation.status === "Expired"
-                  ? "Expired — awaiting recovery"
-                  : "Valid lease — handler progress unknown"}
-                <div><DetailTime value={leaseObservation.observedAt} label="Lease observed" /></div>
-              </>
-            ) : <Absent reason="Lease not observed" />
-          }]} />
+          <PropertyGrid
+            items={[
+              {
+                label: "Lease at last read",
+                value: leaseObservation ? (
+                  <>
+                    {leaseObservation.status === "Expired"
+                      ? "Expired — awaiting recovery"
+                      : "Valid lease — handler progress unknown"}
+                    <div>
+                      <DetailTime value={leaseObservation.observedAt} label="Lease observed" />
+                    </div>
+                  </>
+                ) : (
+                  <Absent reason="Lease not observed" />
+                )
+              }
+            ]}
+          />
           <span {...stylex.props(propertyStyles.term)}>
             The handler may be running. Cancellation is unavailable during an active lease.
           </span>

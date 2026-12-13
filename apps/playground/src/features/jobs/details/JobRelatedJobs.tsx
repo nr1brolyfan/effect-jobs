@@ -15,10 +15,19 @@ import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
 // a direct source; the latest repair need not be its immediate successor.
 const relation = (detail: JobDetail, item: JobRelatedItem) =>
   Match.value(item.jobId).pipe(
-    Match.when((id) => id === detail.lineage?.originalSourceJobId, () => "Direct source"),
-    Match.when((id) => id === detail.problem?.rootJobId, () => "Original job"),
-    Match.when((id) => id === detail.problem?.activeSuccessorJobId, () => "Latest redrive"),
-    Match.orElse(() => item.kind ? "Redriven job" : "Same repair chain")
+    Match.when(
+      (id) => id === detail.lineage?.originalSourceJobId,
+      () => "Direct source"
+    ),
+    Match.when(
+      (id) => id === detail.problem?.rootJobId,
+      () => "Original job"
+    ),
+    Match.when(
+      (id) => id === detail.problem?.activeSuccessorJobId,
+      () => "Latest redrive"
+    ),
+    Match.orElse(() => (item.kind ? "Redriven job" : "Same repair chain"))
   )
 
 function RelatedJob(props: {
@@ -32,9 +41,13 @@ function RelatedJob(props: {
 
   const body = (
     <>
-      <span {...stylex.props(styles.icon)}><Icon name={jobIcon(name)} size={19} /></span>
+      <span {...stylex.props(styles.icon)}>
+        <Icon name={jobIcon(name)} size={19} />
+      </span>
       <span {...stylex.props(styles.info)}>
-        <strong id={id} {...stylex.props(styles.name)}>{jobName(name)}</strong>
+        <strong id={id} {...stylex.props(styles.name)}>
+          {jobName(name)}
+        </strong>
         <span id={`${id}-relation`} {...stylex.props(styles.relation)}>
           {relation(detail, item)}
           {item.kind && (item.kind === "CorrectedRedrive" ? " · Corrected payload" : " · Original payload")}

@@ -295,7 +295,12 @@ const RepairForm = (props: Props) => {
   }
 
   return (
-    <Panel ref={panel} tabIndex={-1} {...stylex.props(propertyStyles.panel)} aria-label="Repair and resolution">
+    <Panel
+      ref={panel}
+      tabIndex={-1}
+      {...stylex.props(propertyStyles.panel)}
+      aria-label="Repair and resolution"
+    >
       <Section.Heading icon="repair" title="Repair and resolution" />
       {(redrive || correct) && (
         <p {...stylex.props(styles.context)}>
@@ -320,7 +325,11 @@ const RepairForm = (props: Props) => {
         {correct && (
           <Section.Action
             title="Correct and redrive"
-            description={synthetic && !session?.document ? "Unlock the payload to correct and redrive." : "Edit the payload first."}
+            description={
+              synthetic && !session?.document
+                ? "Unlock the payload to correct and redrive."
+                : "Edit the payload first."
+            }
             icon={synthetic && !session?.document ? "locked" : "edit"}
             disabled={blocked || (synthetic && !session?.document)}
             onClick={(event) => begin("corrected-redrive", event.currentTarget)}

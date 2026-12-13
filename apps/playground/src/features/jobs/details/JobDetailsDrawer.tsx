@@ -48,12 +48,19 @@ function SelectedDrawer(props: JobDetailsProps) {
         >
           <header {...stylex.props(styles.header)}>
             <Dialog.Title {...stylex.props(styles.title)}>Quick job details</Dialog.Title>
-            <Button variant="ghost" {...stylex.props(styles.close)} aria-label="Close job details" onClick={() => leave(onClose)}>
+            <Button
+              variant="ghost"
+              {...stylex.props(styles.close)}
+              aria-label="Close job details"
+              onClick={() => leave(onClose)}
+            >
               <Icon name="close" />
             </Button>
             <Button variant="ghost" onClick={() => leave(onOpenFull)}>
               Open full details
-              <span {...stylex.props(styles.arrow)}><Icon name="arrow" size={16} /></span>
+              <span {...stylex.props(styles.arrow)}>
+                <Icon name="arrow" size={16} />
+              </span>
             </Button>
           </header>
           <Dialog.Description {...stylex.props(styles.identity)}>

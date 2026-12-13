@@ -2,7 +2,13 @@ import * as stylex from "@stylexjs/stylex"
 import { colors, radii, spacing, typography } from "../../../ui/Theme.stylex.js"
 
 export const styles = stylex.create({
-  order: { display: "inline-flex", alignItems: "center", gap: 5, color: colors.muted, fontSize: typography.secondary },
+  order: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 5,
+    color: colors.muted,
+    fontSize: typography.secondary
+  },
   list: { padding: 0, margin: 0, listStyle: "none" },
   fact: {
     display: "grid",
@@ -43,7 +49,14 @@ export const styles = stylex.create({
     columnGap: spacing.sm,
     marginInline: -8
   },
-  title: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: spacing.sm, paddingInline: 8, minHeight: 32 },
+  title: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingInline: 8,
+    minHeight: 32
+  },
   reason: { color: "#c5cfdf", fontSize: typography.secondary },
   toggle: {
     display: "inline-flex",

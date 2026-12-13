@@ -21,7 +21,14 @@ export const styles = stylex.create({
     gap: spacing.md,
     marginBottom: spacing.lg
   },
-  title: { margin: 0, minWidth: 0, maxWidth: "100%", outlineOffset: 4, outlineColor: colors.focus, borderRadius: radii.md },
+  title: {
+    margin: 0,
+    minWidth: 0,
+    maxWidth: "100%",
+    outlineOffset: 4,
+    outlineColor: colors.focus,
+    borderRadius: radii.md
+  },
   identity: {
     display: "flex",
     gap: spacing.md,

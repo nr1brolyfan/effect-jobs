@@ -52,10 +52,20 @@ export function JobDetailsPage(props: JobDetailsProps) {
   return (
     <section aria-label="Job details" {...stylex.props(styles.page)}>
       <header {...stylex.props(styles.header)}>
-        <h1 {...stylex.props(styles.title)} tabIndex={-1} data-job-details-heading="" aria-label="Job details" aria-describedby="job-identity">
-          <span id="job-identity"><JobIdentity detail={props.detail} /></span>
+        <h1
+          {...stylex.props(styles.title)}
+          tabIndex={-1}
+          data-job-details-heading=""
+          aria-label="Job details"
+          aria-describedby="job-identity"
+        >
+          <span id="job-identity">
+            <JobIdentity detail={props.detail} />
+          </span>
         </h1>
-        <Button onClick={props.onClose}><Icon name="back" size={16} /> Back to jobs</Button>
+        <Button onClick={props.onClose}>
+          <Icon name="back" size={16} /> Back to jobs
+        </Button>
       </header>
       <div {...stylex.props(styles.layout)}>
         <div key={detailIdentityKey(props.detail)} {...stylex.props(styles.sections)}>

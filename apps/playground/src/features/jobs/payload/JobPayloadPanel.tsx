@@ -19,7 +19,9 @@ const highlight = (line: string) => {
   )
 
   return tokens.map((token, index) =>
-    index % 2 === 0 ? token : (
+    index % 2 === 0 ? (
+      token
+    ) : (
       <span
         key={index}
         {...stylex.props(
@@ -44,7 +46,10 @@ const HighlightedJson = memo(function HighlightedJson(props: { readonly value: u
   return lines.map((line, index) => (
     <span key={index} {...stylex.props(styles.line)}>
       <span aria-hidden="true" data-line={index + 1} {...stylex.props(styles.gutter)} />
-      <span>{highlight(line)}{index < lines.length - 1 && "\n"}</span>
+      <span>
+        {highlight(line)}
+        {index < lines.length - 1 && "\n"}
+      </span>
     </span>
   ))
 })
@@ -242,9 +247,13 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
         {payload._tag === "Available" && canCopy && (
           <Button variant="ghost" aria-label="Copy payload" onClick={copyPayload} disabled={copyBusy || busy}>
             {status === "Payload copied." ? (
-              <span {...stylex.props(styles.copied)}><Icon name="check" size={16} /> Copied</span>
+              <span {...stylex.props(styles.copied)}>
+                <Icon name="check" size={16} /> Copied
+              </span>
             ) : (
-              <><Icon name="copy" size={16} /> {compatible && plaintext ? "Copy encrypted" : "Copy"}</>
+              <>
+                <Icon name="copy" size={16} /> {compatible && plaintext ? "Copy encrypted" : "Copy"}
+              </>
             )}
           </Button>
         )}

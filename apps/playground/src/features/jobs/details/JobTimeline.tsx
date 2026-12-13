@@ -55,7 +55,12 @@ function Event(props: { readonly item: JobHistoryItem; readonly last: boolean })
     Match.tag("Snapshot", (fact) => ({
       icon: "activity" as const,
       label: "Snapshot observed",
-      title: <><strong>Snapshot</strong><Badge state={fact.job.state} /></>,
+      title: (
+        <>
+          <strong>Snapshot</strong>
+          <Badge state={fact.job.state} />
+        </>
+      ),
       body: null
     })),
     Match.tag("Operator", (fact) => ({
@@ -75,13 +80,14 @@ function Event(props: { readonly item: JobHistoryItem; readonly last: boolean })
       )
     })),
     Match.tag("Resolution", (fact) => ({
-      icon: fact.state === "Resolved" ? "resolved" as const : "open" as const,
+      icon: fact.state === "Resolved" ? ("resolved" as const) : ("open" as const),
       label: "Resolution recorded",
       title: <strong>{problemStates[fact.state]}</strong>,
       body: (
         <>
           <span {...stylex.props(styles.reason)}>
-            {resolutions[fact.kind]}{fact.reason && ` · ${fact.reason}`}
+            {resolutions[fact.kind]}
+            {fact.reason && ` · ${fact.reason}`}
           </span>
           <Identifiers items={[{ label: "Root job", value: fact.rootJobId, mono: true }]} />
         </>
@@ -123,10 +129,21 @@ export function JobTimeline(props: {
       </Section.Heading>
       <Section.Metrics
         items={[
-          { label: "Provider calls", value: provider?.invocations ?? <Absent reason="Provider evidence unavailable" /> },
+          {
+            label: "Provider calls",
+            value: provider?.invocations ?? <Absent reason="Provider evidence unavailable" />
+          },
           {
             label: "Acceptance recorded",
-            value: provider ? (provider.accepted ? "Yes" : "No") : <Absent reason="Provider evidence unavailable" />
+            value: provider ? (
+              provider.accepted ? (
+                "Yes"
+              ) : (
+                "No"
+              )
+            ) : (
+              <Absent reason="Provider evidence unavailable" />
+            )
           },
           { label: "Handler result", value: <Absent reason="Handler result is not stored" /> }
         ]}
@@ -137,7 +154,11 @@ export function JobTimeline(props: {
         <ol {...stylex.props(styles.list)} aria-label="Recorded events">
           {/* Preserve the server's tie order: distinct resolution facts can share a timestamp. */}
           {page.items.map((item, index) => (
-            <Event key={`${item._tag}:${item.observedAt}:${index}`} item={item} last={index === page.items.length - 1} />
+            <Event
+              key={`${item._tag}:${item.observedAt}:${index}`}
+              item={item}
+              last={index === page.items.length - 1}
+            />
           ))}
         </ol>
       )}

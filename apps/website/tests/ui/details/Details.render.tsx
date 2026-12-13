@@ -57,7 +57,7 @@ function detail(jobId: JobId): JobDetail {
   const job = {
     ...Fixtures.detail.job,
     jobId,
-    state: pending ? "Pending" as const : "Dead" as const,
+    state: pending ? ("Pending" as const) : ("Dead" as const),
     finalizedAttempts: pending ? 0 : 2,
     stalledCount: pending ? 0 : 1,
     availableAt: Fixtures.detail.job.updatedAt + (pending ? 65_000 : 0),
@@ -70,12 +70,14 @@ function detail(jobId: JobId): JobDetail {
     createdAt: null,
     result: { _tag: "Unavailable" as const, reason: "not-stored" as const },
     payload: { _tag: "Unavailable" as const, reason: "not-stored" as const },
-    provider: pending ? null : {
-      source: "synthetic-postgresql" as const,
-      accepted: false,
-      invocations: 4,
-      observedAt: null
-    },
+    provider: pending
+      ? null
+      : {
+          source: "synthetic-postgresql" as const,
+          accepted: false,
+          invocations: 4,
+          observedAt: null
+        },
     lineage: {
       originalSourceJobId: pending ? source : rootJobId,
       sourceJobId: pending ? source : null,

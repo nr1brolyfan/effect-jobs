@@ -12,7 +12,8 @@ export const styles = stylex.create({
     borderStyle: "solid",
     borderColor: colors.border,
     borderRadius: radii.md,
-    fontFamily: '"Berkeley Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace',
+    fontFamily:
+      '"Berkeley Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace',
     fontSize: { default: typography.body, "@media (max-width: 500px)": typography.secondary },
     lineHeight: 1.75,
     paddingBlock: 14,

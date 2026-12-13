@@ -3,7 +3,11 @@ import { useId, type MouseEventHandler, type ReactNode } from "react"
 import { Icon, type IconName } from "../../../ui/Primitives.js"
 import { styles } from "./DetailSection.stylex.js"
 
-export function Heading(props: { readonly icon: IconName; readonly title: string; readonly children?: ReactNode }) {
+export function Heading(props: {
+  readonly icon: IconName
+  readonly title: string
+  readonly children?: ReactNode
+}) {
   return (
     <div {...stylex.props(styles.header)}>
       <h2 {...stylex.props(styles.heading)}>
@@ -18,7 +22,11 @@ export function Heading(props: { readonly icon: IconName; readonly title: string
 }
 
 export function Metrics(props: {
-  readonly items: ReadonlyArray<{ readonly label: string; readonly value: ReactNode; readonly limit?: number }>
+  readonly items: ReadonlyArray<{
+    readonly label: string
+    readonly value: ReactNode
+    readonly limit?: number
+  }>
 }) {
   return (
     <dl {...stylex.props(styles.metrics)}>
@@ -60,7 +68,9 @@ export function Action(props: {
       <Icon name={props.icon} />
       <span {...stylex.props(styles.description)}>
         <strong {...stylex.props(styles.title)}>{props.title}</strong>
-        <span id={id} {...stylex.props(styles.caption)}>{props.description}</span>
+        <span id={id} {...stylex.props(styles.caption)}>
+          {props.description}
+        </span>
       </span>
       <Icon name="chevron" size={15} />
     </button>
