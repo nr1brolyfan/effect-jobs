@@ -1,6 +1,6 @@
-import type { ServerWebSocket } from "bun"
 import { Ack, liveLimits, sameSandbox, type Signal } from "@effect-jobs/playground-contracts/LiveProtocol"
 import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import type { ServerWebSocket } from "bun"
 import { Option, Schema } from "effect"
 
 export interface Viewer {
@@ -9,7 +9,7 @@ export interface Viewer {
   pendingUntil: number
 }
 
-const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Ack),{onExcessProperty:"error"})
+const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Ack), { onExcessProperty: "error" })
 
 export const make = () => {
   const viewers = new Set<ServerWebSocket<Viewer>>()
@@ -36,10 +36,10 @@ export const make = () => {
       for (const socket of viewers) {
         const data = socket.data
 
-        if (!current || !sameSandbox(current.ref,data.sandbox.ref) || now >= data.sandbox.expiresAt) {
+        if (!current || !sameSandbox(current.ref, data.sandbox.ref) || now >= data.sandbox.expiresAt) {
           socket.close(1001)
         } else if (data.pendingUntil === 0) {
-          send(socket,"invalidate")
+          send(socket, "invalidate")
         } else if (now >= data.pendingUntil) {
           socket.close(1008)
         }
@@ -55,7 +55,7 @@ export const make = () => {
         }
 
         viewers.add(socket)
-        send(socket,"ready")
+        send(socket, "ready")
       },
       message(socket: ServerWebSocket<Viewer>, message: string | Buffer) {
         const ack = decode(message)

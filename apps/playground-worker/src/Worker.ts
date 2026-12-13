@@ -453,7 +453,10 @@ export const [properties, implementation] = [
           return HttpResponse.fromWeb(Http.response({ code: "invalid-request" }, 400))
         }
 
-        const demoRead = url.pathname === "/api/demo" || url.pathname === "/api/demo/changes" || DemoHttp.reads.has(url.pathname)
+        const demoRead =
+          url.pathname === "/api/demo" ||
+          url.pathname === "/api/demo/changes" ||
+          DemoHttp.reads.has(url.pathname)
 
         if (isDemoApi(url.pathname) && (request.method !== "GET" || !demoRead)) {
           return HttpResponse.fromWeb(Http.response({ code: "not-found" }, 404))
