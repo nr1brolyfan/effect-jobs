@@ -4,6 +4,8 @@
     "src/**/*.ts",
     "tests/integration/RepairPg.ts",
     "tests/integration/RepairHistorical.ts",
+    "tests/cloudflare/RealPgProbe.ts",
+    "tests/execution/Probe.ts",
     "tests/**/*.mjs",
     "tests/repairs/PostgreSqlSetup.test.ts"
   ],
@@ -29,26 +31,17 @@
             }
           },
           {
-            "include": ["tests/cloudflare/RealPgProbe.mjs"],
+            "include": ["tests/cloudflare/RealPgProbe.ts"],
             "options": {
               "allowedUnstableApis": ["@effect/sql-pg/PgClient#make", "effect/reactivity/Reactivity#layer"]
             }
           },
           {
-            "include": ["tests/execution/AffectedProbe.mjs"],
+            "include": ["tests/execution/Probe.ts"],
             "options": {
               "allowedUnstableApis": [
                 "@effect/sql-pg/PgClient#make",
-                "effect/reactivity/Reactivity#layer",
-                "effect/sql/SqlClient#SqlClient"
-              ]
-            }
-          },
-          {
-            "include": ["tests/execution/Probe.mjs"],
-            "options": {
-              "allowedUnstableApis": [
-                "@effect/sql-pg/PgClient#make",
+                "@effect/sql-pg/PgClient#PgClient",
                 "effect/reactivity/Reactivity#layer",
                 "effect/sql/SqlClient#SqlClient"
               ]

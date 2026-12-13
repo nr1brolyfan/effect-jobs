@@ -62,7 +62,11 @@ export const verifyOwner = (
 // Keep the name as a fallback for a lost `create` response. Once known, only
 // the full ID is usable. Inspect ownership separately so cleanup still works
 // before start, when no network port is bound yet.
-export const container = (name: string, labels: Readonly<Record<string, string>>) => {
+export const container = (
+  name: string,
+  labels: Readonly<Record<string, string>>,
+  storage: "volume" | "tmpfs" = "volume"
+) => {
   let id: string | undefined
 
   const inspect = () => {
@@ -100,6 +104,7 @@ export const container = (name: string, labels: Readonly<Record<string, string>>
         "1g",
         "--shm-size",
         "256m",
+        ...(storage === "tmpfs" ? ["--tmpfs", "/var/lib/postgresql/data:rw"] : []),
         "--env-file",
         environment,
         image
@@ -134,6 +139,7 @@ export const container = (name: string, labels: Readonly<Record<string, string>>
       }
 
       docker("rm", "--force", "--volumes", owned)
+      assert.equal(docker("ps", "--all", "--no-trunc", "--filter", `id=${owned}`, "--format", "{{.ID}}"), "")
     }
   }
 }

@@ -91,7 +91,7 @@ for (const exported of Object.values(manifest.exports)) {
   }
 }
 
-for (const file of ["WorkerdProbe.mts", "Workerd.ts", "CloudflareModule.d.mts", "OptionalWorker.ts"]) {
+for (const file of ["WorkerdProbe.mts", "Workerd.ts", "CloudflareModule.d.ts", "OptionalWorker.ts"]) {
   fs.writeFileSync(
     join(consumer, file),
     fs
@@ -120,7 +120,7 @@ fs.writeFileSync(
       types: ["node"],
       noEmit: true
     },
-    include: ["WakeCycle.ts", "WorkerdProbe.mts", "CloudflareModule.d.mts", "OptionalWorker.ts"]
+    include: ["WakeCycle.ts", "WorkerdProbe.mts", "CloudflareModule.d.ts", "OptionalWorker.ts"]
   })
 )
 

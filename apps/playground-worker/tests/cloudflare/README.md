@@ -41,15 +41,14 @@ workerd phase did not start. The owned container and generated private config
 were removed in foreground `finally`, including exact-ID absence readback.
 This is a fixture failure, not a PostgreSQL or Workers incompatibility finding.
 
-`RealPgProbe.mjs` now uses the valid `cf-real` name. It contains the common
+`RealPgProbe.ts` uses the valid `cf-real` name. It contains the common
 packed-library program for same-client connection/xid evidence (including an
 application-owned insertion audit trigger), domain/job/receipt commit and
 rollback, concurrent deduplication, genuine delayed/retry/lease expiry,
 stale-owner rejection, interruption during SQL and actual finite wake/drain.
-`RealPgHarness.mjs` owns disposable fixture migrations and Node/Bun pool cleanup;
-`RealPgWorker.mjs` runs the same program in a native Durable Object through a
-local Hyperdrive binding and native alarms. Before the corrected continuation,
-these probes had syntax, format, focused lint and bundle evidence only.
+The [executor qualification](../execution/README.md) runs this probe with
+disposable fixture migrations, Node/Bun pool cleanup and a native Durable
+Object using a local Hyperdrive binding and native alarms.
 
 The owner clarified that one container is a concurrency/ownership limit, and
 authorized bounded replacement after verified cleanup. The first attempt's
@@ -91,8 +90,8 @@ strictly typechecks the actual copied app/probe sources with `skipLibCheck:false
 bundles them and executes them in local workerd. It retains logs, dependency lock,
 locally packed archive and a hash-bound receipt under ignored `.toolchain/cloudflare/run-*`.
 The temporary installation is removed on exit.
-Probe-only `.mts.txt` files follow the repository's installed-consumer fixture
-pattern: they are copied to `.mts` in that isolated consumer, not compiled against
+The probe-only `.mts.txt` file follows the repository's installed-consumer fixture
+pattern: it is copied to `.mts` in that isolated consumer, not compiled against
 workspace aliases or multiple incompatible library instances. The module mapping
 uses Cloudflare's official importable declarations, without combining Workers
 and Node global declarations. It is not a deployment typing configuration.

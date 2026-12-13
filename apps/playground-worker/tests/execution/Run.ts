@@ -1,16 +1,23 @@
 // Independent consumer FFI. All processes have finite deadlines; no app manifest changes.
 import { createHash } from "node:crypto"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import * as fs from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import * as Drizzle from "../../../../tests/qualification/DrizzleSnapshot.ts"
 import worker from "../../package.json" with { type: "json" }
 import * as Inputs from "../qualification/FrozenInputs.ts"
 import { prepare } from "../qualification/PackedApplication.ts"
+import { qualify } from "./RunOwnedPg.ts"
 
 const root = resolve(import.meta.dirname, "../../../..")
-const evidence = resolve(process.env.EXECUTOR_EVIDENCE ?? join(root, ".toolchain/executor-evidence"))
-mkdirSync(evidence, { recursive: true })
+const directory = join(root, ".toolchain/executor-evidence")
+fs.mkdirSync(directory, { recursive: true })
+
+const evidence = process.env.EXECUTOR_EVIDENCE
+  ? resolve(process.env.EXECUTOR_EVIDENCE)
+  : fs.mkdtempSync(join(directory, "run-"))
+
+fs.mkdirSync(evidence, { recursive: true })
 
 const inputPaths = [
   "apps/playground-worker/src",
@@ -19,6 +26,7 @@ const inputPaths = [
   "apps/playground-worker/tests/cloudflare",
   "apps/playground-worker/tests/qualification",
   "tests/qualification/DrizzleSnapshot.ts",
+  "tests/qualification/DisposablePostgres.ts",
   "packages/playground-contracts",
   "src",
   "scripts",
@@ -30,15 +38,16 @@ const inputPaths = [
 
 const frozen = Inputs.freezeInputs(root, inputPaths)
 const negativeControls = Inputs.mutationControls(root)
-const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-executor-"))
+const consumer = fs.mkdtempSync(join(tmpdir(), "effect-jobs-executor-"))
 
 try {
-  writeFileSync(join(evidence, "consumer-location.json"), JSON.stringify({ consumer }))
+  fs.writeFileSync(join(evidence, "consumer-location.json"), JSON.stringify({ consumer }), { flag: "wx" })
 
   const { archive, run } = prepare(consumer, evidence, {
     "@effect/sql-pg": worker.dependencies["@effect/sql-pg"],
     "drizzle-orm": Drizzle.drizzleSource,
     "@types/pg": worker.devDependencies["@types/pg"],
+    "@cloudflare/workers-types": worker.devDependencies["@cloudflare/workers-types"],
     esbuild: worker.devDependencies.esbuild,
     pg: worker.devDependencies.pg,
     miniflare: worker.devDependencies.miniflare
@@ -50,29 +59,20 @@ try {
   })
 
   // Copy actual transitive application modules with their original relative topology.
-  for (const path of ["apps/playground-worker/src", "packages/playground-contracts/src/LiveProtocol.ts"]) {
-    cpSync(join(root, path), join(consumer, path), { recursive: true })
+  const tests = "apps/playground-worker/tests"
+
+  for (const path of [
+    "apps/playground-worker/src",
+    "packages/playground-contracts/src/LiveProtocol.ts",
+    `${tests}/execution/Probe.ts`,
+    `${tests}/execution/Worker.ts`,
+    `${tests}/cloudflare/CloudflareModule.d.ts`,
+    `${tests}/cloudflare/RealPgProbe.ts`
+  ]) {
+    fs.cpSync(join(root, path), join(consumer, path), { recursive: true })
   }
 
-  for (const name of ["Probe.mjs", "Worker.mjs", "Harness.mjs"]) {
-    cpSync(
-      join(
-        root,
-        "apps/playground-worker/tests/execution",
-        name === "Probe.mjs" && process.env.EXECUTOR_FOCUSED === "1" ? "AffectedProbe.mjs" : name
-      ),
-      join(consumer, name)
-    )
-
-    const target = join(consumer, name)
-
-    writeFileSync(
-      target,
-      readFileSync(target, "utf8").replaceAll("../../src/", "./dist/playground-worker/src/")
-    )
-  }
-
-  writeFileSync(
+  fs.writeFileSync(
     join(consumer, "tsconfig.json"),
     JSON.stringify({
       compilerOptions: {
@@ -91,6 +91,7 @@ try {
         declaration: true
       },
       include: [
+        `${tests}/**/*.ts`,
         "apps/playground-worker/src/persistence/MigrationRegistry.ts",
         // The probe owns its Durable Object; the Alchemy registrar is checked with the app.
         "apps/playground-worker/src/cloudflare/Configuration.ts",
@@ -104,11 +105,24 @@ try {
 
   run("strict-types", "node", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], consumer)
 
+  // Miniflare's published declarations reference private build modules. The host
+  // is checked in the workspace; only its JS joins the strict consumer graph.
+  run(
+    "host",
+    "node_modules/.bin/esbuild",
+    [
+      join(import.meta.dirname, "Harness.ts"),
+      "--format=esm",
+      "--outfile=dist/playground-worker/tests/execution/Harness.js"
+    ],
+    consumer
+  )
+
   run(
     "worker-bundle",
     "node_modules/.bin/esbuild",
     [
-      "Worker.mjs",
+      "dist/playground-worker/tests/execution/Worker.js",
       "--bundle",
       "--platform=node",
       "--format=esm",
@@ -119,36 +133,11 @@ try {
     consumer
   )
 
-  for (const name of ["RealPgProbe.mjs", "RealPgWorker.mjs", "RealPgHarness.mjs"]) {
-    writeFileSync(
-      join(consumer, name),
-      readFileSync(join(root, "apps/playground-worker/tests/cloudflare", name), "utf8").replaceAll(
-        "../../src/",
-        "./dist/playground-worker/src/"
-      )
-    )
-  }
-
-  run(
-    "real-pg-worker-bundle",
-    "node_modules/.bin/esbuild",
-    [
-      "RealPgWorker.mjs",
-      "--bundle",
-      "--platform=node",
-      "--format=esm",
-      "--external:cloudflare:*",
-      "--external:node:*",
-      "--outfile=RealPgWorker.js"
-    ],
-    consumer
-  )
-
   Inputs.assertFrozen(frozen, Inputs.freezeInputs(root, inputPaths))
 
-  const hash = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex")
+  const hash = (path: string) => createHash("sha256").update(fs.readFileSync(path)).digest("hex")
 
-  writeFileSync(
+  fs.writeFileSync(
     join(evidence, "prepared.json"),
     JSON.stringify(
       {
@@ -160,7 +149,7 @@ try {
         negativeControls,
         consumerLockSha256: hash(join(consumer, "package-lock.json")),
         workerSha256: hash(join(consumer, "Worker.js")),
-        realPgWorkerSha256: hash(join(consumer, "RealPgWorker.js")),
+        harnessSha256: hash(join(consumer, "dist/playground-worker/tests/execution/Harness.js")),
         node: process.version,
         bun: run("bun-version", "bun", ["--version"]).trim(),
         workerd: run("workerd-version", "node_modules/.bin/workerd", ["--version"], consumer).trim()
@@ -170,9 +159,10 @@ try {
     ) + "\n"
   )
 
-  console.log(JSON.stringify({ consumer, prepared: true }))
-} catch (error) {
-  rmSync(consumer, { recursive: true, force: true })
-  writeFileSync(join(evidence, "prepare-cleanup.json"), JSON.stringify({ consumer, removed: true }))
-  throw error
+  await qualify(consumer, evidence, hash(join(evidence, "prepared.json")))
+  Inputs.assertFrozen(frozen, Inputs.freezeInputs(root, inputPaths))
+} finally {
+  fs.rmSync(consumer, { recursive: true, force: true })
+  fs.writeFileSync(join(evidence, "consumer-cleanup.json"), JSON.stringify({ consumer, removed: true }))
+  console.log(JSON.stringify({ evidence }))
 }
