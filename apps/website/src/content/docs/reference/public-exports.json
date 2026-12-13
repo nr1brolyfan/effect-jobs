@@ -902,7 +902,7 @@
   {
     "subpath": "effect-jobs/JobStorage",
     "filename": "src/JobStorage.ts",
-    "sha256": "af9e4800cab0662c320f9de00e0817635f9b65bd58d1a49a89f979da44778377",
+    "sha256": "6b48ffaf7d8dab72068beed0c7802e31a192afbafe354ac12ae52acbe6217b39",
     "symbols": [
       {
         "name": "JobStorage",
@@ -1049,7 +1049,7 @@
   {
     "subpath": "effect-jobs/JobSchedule",
     "filename": "src/JobSchedule.ts",
-    "sha256": "55beae65033b4ff403965a92e9527836b8422a1366e2cb2d20d8359c93842f17",
+    "sha256": "fc0c76c575e2d84e39e3ca13eff4eab18aa59ffc07774215b14caebc84122a8a",
     "symbols": [
       {
         "name": "JobSchedule",
@@ -1695,7 +1695,7 @@
   {
     "subpath": "effect-jobs/PostgreSqlSchema",
     "filename": "src/postgresql/PostgreSqlSchema.ts",
-    "sha256": "fc0f4d59457edb013b917035e3b1796b7ee2e08cdbc93efdc1c372092c9aca62",
+    "sha256": "d29eb4657e4aee6822deeb997bcd39c0a163ffd67f5f9529efac2ac6e7006bbb",
     "symbols": [
       {
         "name": "attemptHistoryMigration",
@@ -1756,6 +1756,12 @@
         "kind": "value",
         "category": "contract",
         "description": "Add repeatable jobs to an ordinary mapping. Run once in an application migration."
+      },
+      {
+        "name": "repeatableSweepIndex",
+        "kind": "value",
+        "category": "contract",
+        "description": "Optional index for large due backlogs. Apply separately after repeatableMigration.\nMeasure sparse sweeps and write costs before enabling it."
       },
       {
         "name": "repeatableTableName",

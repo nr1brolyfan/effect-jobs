@@ -221,6 +221,28 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
     expect((await register(id.key, 3)).state).toBe("Active")
   })
 
+  test("adding the sweep index preserves existing cursors and skips locked candidates", async () => {
+    await register("a")
+    await register("b")
+    const before = (await pool.query(`SELECT * FROM ${repeats} ORDER BY key`)).rows
+    await pool.query(Tables.repeatableSweepIndex(mapping))
+    const lock = await pool.connect()
+
+    try {
+      expect((await pool.query(`SELECT * FROM ${repeats} ORDER BY key`)).rows).toEqual(before)
+      await lock.query("BEGIN")
+      await lock.query(`SELECT key FROM ${repeats} WHERE key='a' FOR UPDATE`)
+      expect(await tick()).toMatchObject([{ _tag: "Enqueued", key: "b" }])
+    } finally {
+      await lock.query("ROLLBACK")
+      lock.release()
+      await pool.query(`DROP INDEX "${mapping.schema}"."${Tables.repeatableTableName(mapping)}_sweep"`)
+    }
+
+    expect(await tick()).toMatchObject([{ _tag: "Enqueued", key: "a" }])
+    expect(await count()).toHaveLength(2)
+  })
+
   test("a failed cursor update rolls back the job and a fresh scheduler rotates past that key", async () => {
     await register("a")
     await register("b")

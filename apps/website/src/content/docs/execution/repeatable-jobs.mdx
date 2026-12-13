@@ -78,6 +78,13 @@ ordinary mapping for schedules, not a flow or mixed mapping.
 
 <CodeExample sourcePath="Repeats.ts" region="postgres" />
 
+For large simultaneous backlogs, apply `PostgreSqlSchema.repeatableSweepIndex(mapping)`
+in a separate migration after `repeatableMigration`. It orders active cursors by
+`turn, next_at, key` so PostgreSQL can stop after locking a page. Keep the
+original indexes. If most cursors are in the future, a sweep may scan many
+index entries before finding a due key. Compare representative query plans
+and write costs before adding the index.
+
 Run `register(scheduler)` in a separate deployment step. A stale deployment
 then reports a revision conflict without stopping other schedules. Call scheduler
 operations outside application transactions: the PostgreSQL adapter needs
