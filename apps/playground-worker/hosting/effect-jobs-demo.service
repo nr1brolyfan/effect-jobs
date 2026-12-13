@@ -1,0 +1,21 @@
+[Unit]
+Description=Effect Jobs read-only demo
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=effect-jobs-demo
+WorkingDirectory=/opt/effect-jobs/current
+EnvironmentFile=/etc/effect-jobs/demo.env
+ExecStart=/usr/local/bin/bun --no-env-file apps/playground-worker/hosting/Main.ts serve
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

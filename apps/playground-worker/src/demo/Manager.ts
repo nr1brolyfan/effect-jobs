@@ -2,7 +2,7 @@ import { SandboxRef, SandboxView } from "@effect-jobs/playground-contracts/Sandb
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
 // App-owned demo metadata/retention only. Lifecycle changes go through effect-jobs.
 // @effect-diagnostics unstableApiUsage:off
-import { Duration, Effect, Schema, SchemaGetter, SchemaParser } from "effect"
+import { Duration, Effect, References, Schema, SchemaGetter, SchemaParser } from "effect"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import * as JobPolicy from "effect-jobs/JobPolicy"
 import * as Retry from "effect-jobs/JobRetryPolicy"
@@ -358,4 +358,25 @@ export const tick = (schema: string, rotationMillis: number = limits.rotationMil
     const showcase = yield* RepairShowcase.run(schema, result.sandbox)
 
     return { phase: "preparing" as const, id: result.sandbox.ref.sandboxId, showcase }
+  })
+
+export const cycle = (schema: string, rotationMillis?: number) =>
+  Effect.gen(function* () {
+    const result = yield* tick(schema, rotationMillis)
+    let showcase = "showcase" in result ? result.showcase : undefined
+
+    if (result.phase === "published" || result.phase === "running" || result.phase === "waiting") {
+      const sandbox = yield* current(schema)
+      showcase = yield* RepairShowcase.run(schema, sandbox)
+    }
+
+    // Neither outcome authorizes a replay. A later tick follows the receipt path.
+    if (showcase === "rejected" || showcase === "outcome-unknown") {
+      yield* Effect.logWarning({ event: "playground.demo.showcase", outcome: showcase }).pipe(
+        Effect.provideService(References.CurrentLogAnnotations, {}),
+        Effect.provideService(References.CurrentLogSpans, [])
+      )
+    }
+
+    return result
   })

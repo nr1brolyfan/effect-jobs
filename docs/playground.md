@@ -5,6 +5,8 @@ and DTOs from `packages/playground-contracts`. All three workspaces are private;
 `bun run playground:qualify` checks the packed library boundary. For the UI see
 the [playground guide](../apps/website/src/content/docs/playground.mdx).
 
+For a separate read-only deployment, see [Public demo on a VPS](../apps/playground-worker/hosting/README.md).
+
 ## Build and preview
 
 Use the [CI toolchain](ci.md) with Docker running. From the repository root:

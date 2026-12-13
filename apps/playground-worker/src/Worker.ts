@@ -26,7 +26,6 @@ import * as DurableWake from "./cloudflare/DurableWake.js"
 import { WakeAlarm } from "./cloudflare/WakeCycle.js"
 import * as DemoHttp from "./demo/Http.js"
 import * as Demo from "./demo/Manager.js"
-import * as RepairShowcase from "./demo/RepairShowcase.js"
 import * as Event from "./execution/Event.js"
 import * as Executor from "./execution/Executor.js"
 import { SandboxLive } from "./live/SandboxLive.js"
@@ -382,29 +381,7 @@ export class DemoGenerator extends Cloudflare.DurableObject<DemoGenerator>()(
           const result = yield* Event.run(
             Configuration.database(env),
             Effect.void,
-            Effect.gen(function* () {
-              const result = yield* Demo.tick(env.SCHEMA, env.DEMO_ROTATION_MS)
-              let showcase = "showcase" in result ? result.showcase : undefined
-
-              if (result.phase === "published" || result.phase === "running" || result.phase === "waiting") {
-                const sandbox = yield* Demo.current(env.SCHEMA)
-                showcase = yield* RepairShowcase.run(env.SCHEMA, sandbox)
-              }
-
-              // Only persisted readiness qualifies publication. Neither outcome
-              // authorizes a replay; a later tick follows the existing receipt path.
-              if (showcase === "rejected" || showcase === "outcome-unknown") {
-                yield* Effect.logWarning({
-                  event: "playground.demo.showcase",
-                  outcome: showcase
-                }).pipe(
-                  Effect.provideService(References.CurrentLogAnnotations, {}),
-                  Effect.provideService(References.CurrentLogSpans, [])
-                )
-              }
-
-              return result
-            }),
+            Demo.cycle(env.SCHEMA, env.DEMO_ROTATION_MS),
             definitions
           )
 
@@ -476,17 +453,9 @@ export const [properties, implementation] = [
           return HttpResponse.fromWeb(Http.response({ code: "invalid-request" }, 400))
         }
 
-        const demoReads = new Set([
-          "/api/demo",
-          "/api/demo/jobs",
-          "/api/demo/jobs/detail",
-          "/api/demo/jobs/problems",
-          "/api/demo/jobs/history",
-          "/api/demo/jobs/related",
-          "/api/demo/changes"
-        ])
+        const demoRead = url.pathname === "/api/demo" || url.pathname === "/api/demo/changes" || DemoHttp.reads.has(url.pathname)
 
-        if (isDemoApi(url.pathname) && (request.method !== "GET" || !demoReads.has(url.pathname))) {
+        if (isDemoApi(url.pathname) && (request.method !== "GET" || !demoRead)) {
           return HttpResponse.fromWeb(Http.response({ code: "not-found" }, 404))
         }
 

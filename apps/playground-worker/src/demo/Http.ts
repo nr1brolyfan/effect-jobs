@@ -10,6 +10,14 @@ import * as Manager from "./Manager.js"
 
 // One statement snapshots both the pointer and the generation's showcase proof.
 export const readyCurrent = (schema: string) => Manager.current(schema, true)
+export const reads: ReadonlyMap<string, Parameters<typeof Read.handle>[2]> = new Map([
+  ["/api/demo/jobs", "list"],
+  ["/api/demo/jobs/detail", "detail"],
+  ["/api/demo/jobs/problems", "problems"],
+  ["/api/demo/jobs/history", "history"],
+  ["/api/demo/jobs/related", "related"]
+])
+
 export const handle = (request: Request, env: Env & { readonly LOCAL_PREVIEW?: string }) =>
   Effect.gen(function* () {
     const url = new URL(request.url)
@@ -37,15 +45,7 @@ export const handle = (request: Request, env: Env & { readonly LOCAL_PREVIEW?: s
       return yield* Upgrade.upgrade(request, policy, env.LIVE, () => Effect.succeed(sandbox))
     }
 
-    const operations: Record<string, Parameters<typeof Read.handle>[2]> = {
-      "/api/demo/jobs": "list",
-      "/api/demo/jobs/detail": "detail",
-      "/api/demo/jobs/problems": "problems",
-      "/api/demo/jobs/history": "history",
-      "/api/demo/jobs/related": "related"
-    }
-
-    const operation = operations[url.pathname]
+    const operation = reads.get(url.pathname)
 
     if (!operation) {
       return Http.response({ code: "not-found" }, 404)
