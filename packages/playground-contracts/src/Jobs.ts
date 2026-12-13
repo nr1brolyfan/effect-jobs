@@ -235,7 +235,7 @@ export const JobDetail = Schema.Struct({
   result: Schema.TaggedStruct("Unavailable", { reason: Schema.Literal("not-stored") }),
   history: JobHistory,
   provider: Schema.Struct({
-    source: Schema.Literal("synthetic-postgresql"),
+    source: Schema.Literals(["synthetic-postgresql", "synthetic-sqlite"]),
     accepted: Schema.Boolean,
     invocations: Counter,
     observedAt: Schema.Null

@@ -5,7 +5,9 @@ and DTOs from `packages/playground-contracts`. All three workspaces are private;
 `bun run playground:qualify` checks the packed library boundary. For the UI see
 the [playground guide](../apps/website/src/content/docs/playground.mdx).
 
-For a separate read-only deployment, see [Public demo on a VPS](../apps/playground-worker/hosting/README.md).
+Try the [read-only dashboard](https://demo.effect-jobs.dev/demo) or see the hosting guides for
+[Cloudflare SQLite](../apps/playground-worker/edge/README.md) and
+[a VPS with PostgreSQL](../apps/playground-worker/hosting/README.md).
 
 ## Build and preview
 
