@@ -19,19 +19,14 @@ bun run playground:qualify
 bun run lint
 bun run playground:lint
 bun run format:check
-mkdir -p .toolchain/creation-time
-apps/playground-worker/node_modules/.bin/esbuild \
-  apps/playground-worker/tests/integration/SchemaEntry.ts --bundle \
-  --platform=node --format=esm --external:effect '--external:effect/*' \
-  '--external:effect-jobs/*' --outfile=.toolchain/creation-time/Migrations.mjs
-python3 tests/qualification/creation-time/RunOwned.py
+python3 apps/playground-worker/tests/integration/BrowserRunOwned.py creation-time
 # Choose a fresh artifact directory for each immutable pack.
 EFFECT_JOBS_ARTIFACT_DIRECTORY="$PWD/.toolchain/creation-time/artifact" bun run release:pack
 EFFECT_JOBS_ARCHIVE="$(realpath .toolchain/creation-time/artifact/effect-jobs-*.tgz)" \
   node tests/qualification/creation-time/Installed.ts
 ```
 
-`RunOwned.py` owns one bounded tmpfs PostgreSQL 16.15 container, a loopback port
+`BrowserRunOwned.py` bundles the migrations and owns one bounded tmpfs PostgreSQL 16.15 container, a loopback port
 chosen by Docker, and a fresh mode-0600 private configuration. It falls back to
 `docker.exe` when needed. It runs real PG tests followed by production workerd
 and Chromium checks. Browser checks cover drawer/full page on `/jobs` and

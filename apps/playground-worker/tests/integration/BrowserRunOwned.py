@@ -20,6 +20,7 @@ image = 'postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f1
 programs = {
     'react': (integration / 'React.ts', 'react-qualification', 'UPVE-2010', 240),
     'refresh': (integration / 'RefreshRuntime.ts', 'refresh-qualification', 'UPVE-2077', 240),
+    'creation-time': (integration / 'CreationTime.ts', 'creation-time', 'UPVE-2486', 240),
     'native-host': (integration / 'NativeHostQualification.ts', 'react-qualification', 'UPVE-2010', 240),
     'operators': (integration / 'Operators.mjs', 'operators-qualification', 'UPVE-2093', 900),
     'website': (root / 'apps/website/tests/ui/RealPg.ts', 'website-qualification', 'UPVE-2534', 360),
@@ -51,15 +52,43 @@ def browser_build(directory, refresh):
     entries = {'SchemaEntry': 'Migrations'}
     if refresh:
         entries['RefreshSeed'] = 'RefreshSeed'
-    paths = ['apps/playground/dist/Client.js', 'apps/playground/dist/Jobs.css']
+    paths = ['apps/playground/dist/Client.js', 'apps/playground/dist/Jobs.css',
+             str(integration / 'SchemaEntry.ts')]
     for source, name in entries.items():
         bundle = directory / (name + '.mjs')
         subprocess.run([esbuild, integration / (source + '.ts'), '--bundle', '--platform=node', '--format=esm',
                         '--external:effect', '--external:effect/*', '--external:effect-jobs/*',
                         '--outfile=' + str(bundle)], cwd=root, check=True, capture_output=True, timeout=60)
         paths.append(str(bundle))
-    return {'files': {path: digest(root / path) for path in paths},
-            'nativeBuild': json.loads(output('node', integration / 'NativeArtifacts.ts'))}
+    native = json.loads(output('node', integration / 'NativeArtifacts.ts'))
+    assets = Path(json.loads(Path(native['manifest']).read_text())['assets'])
+    for path in ['Client.js', 'Jobs.css']:
+        if digest(assets / path) != digest(root / 'apps/playground/dist' / path):
+            raise RuntimeError('native assets differ from playground build')
+    return {'files': {path: digest(root / path) for path in paths}, 'nativeBuild': native}
+
+
+def creation_gate(receipt, directory, label, args, env, config):
+    log = directory / (label + '.log')
+    cleanup = {}
+    started = now()
+    try:
+        with log.open('w') as stream:
+            code = OwnedProcesses.run(args, cwd=root, env=env, stdout=stream, stderr=stream,
+                                      timeout=240, receipt=cleanup)
+    finally:
+        text = log.read_text(errors='replace')
+        for key in ['password', 'encryptionKey', 'fingerprintKey', 'cursorKey']:
+            text = text.replace(config[key], '[REDACTED]')
+        log.write_text(text)
+    receipt.setdefault('gates', []).append({
+        'label': label, 'command': list(map(str, args)), 'exit': code,
+        'startedAt': started.isoformat(), 'finishedAt': now().isoformat(),
+        'processCleanup': cleanup, 'childProcessGroupAbsent': cleanup['absentVerified'],
+        'logSha256': digest(log)})
+    if code or not cleanup['absentVerified']:
+        raise RuntimeError(label + ' failed')
+    return code
 
 
 def operator_inputs(directory):
@@ -144,8 +173,8 @@ def qualify(suite, combined_private):
     owner = secrets.token_hex(16)
     private = None
     docker = docker_client()
-    build = suite in ('website', 'refresh', 'applicability')
-    deadline = now() + datetime.timedelta(seconds=timeout + (360 if suite == 'operators' else 120))
+    build = suite in ('website', 'refresh', 'applicability', 'creation-time')
+    deadline = now() + datetime.timedelta(seconds=timeout + (360 if suite in ('operators', 'creation-time') else 120))
     receipt = {'owner': task, 'startedAt': now().isoformat(), 'deadline': deadline.isoformat(),
                'image': image, 'storage': 'tmpfs', 'docker': docker, 'status': 'FAIL'}
     try:
@@ -204,9 +233,17 @@ def qualify(suite, combined_private):
         args = ['node', entry]
         if combined_private:
             args.append('--combined-private')
-        with (directory / ('run.log' if suite == 'applicability' else 'runtime.log')).open('w') as log:
-            receipt['exit'] = OwnedProcesses.run(args, cwd=root, env=env, stdout=log, stderr=log,
-                                                 timeout=timeout, receipt=receipt['processCleanup'])
+        if suite == 'creation-time':
+            env['CREATION_TIME_PRIVATE_CONFIG'] = str(private)
+            creation_gate(receipt, directory, 'postgresql',
+                          ['node', 'node_modules/vitest/vitest.mjs', 'run', '--config',
+                           'tests/postgresql/vitest.config.ts', 'tests/postgresql/CreationTime.test.ts'], env, cfg)
+            receipt['exit'] = creation_gate(receipt, directory, 'browser', args, env, cfg)
+            receipt['processCleanup'] = receipt['gates'][-1]['processCleanup']
+        else:
+            with (directory / ('run.log' if suite == 'applicability' else 'runtime.log')).open('w') as log:
+                receipt['exit'] = OwnedProcesses.run(args, cwd=root, env=env, stdout=log, stderr=log,
+                                                     timeout=timeout, receipt=receipt['processCleanup'])
         if build:
             hosts = sorted(set(directory.glob('native-host-*')) - prior)
             if not hosts:

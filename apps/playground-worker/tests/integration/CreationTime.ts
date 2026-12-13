@@ -1,15 +1,26 @@
-// Real PG + production workerd + browser. Only fresh config from RunOwned.py.
+// Real PG + production workerd + browser. Only fresh config from BrowserRunOwned.py.
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
+import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { chromium, expect } from "@playwright/test"
+import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import { chromium, expect, type Browser } from "@playwright/test"
+import * as Schema from "effect/Schema"
 import { Pool } from "pg"
-const { createLocal } = await import(new URL("./Local.ts", import.meta.url).href)
+import { readQualificationConfiguration } from "./Configuration.ts"
+import { createLocal } from "./Local.ts"
 
+assert(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
 const out = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
-const { migrations } = await import(pathToFileURL(resolve(out, "Migrations.mjs")).href)
-const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
+
+const { migrations }: typeof import("./SchemaEntry.js") = await import(
+  pathToFileURL(resolve(out, "Migrations.mjs")).href
+)
+
+const cfg = readQualificationConfiguration()
+const decodeSandbox = Schema.decodeUnknownSync(SandboxView)
+const isDetail = Schema.is(JobDetail)
 
 const pool = new Pool({
   host: "127.0.0.1",
@@ -18,9 +29,16 @@ const pool = new Pool({
   statement_timeout: 5000
 })
 
-const report = { checks: [], success: false, snapshots: [] }
-let browser, local
-const table = (name) => `"${cfg.schema}"."${name}"`
+const report: {
+  checks: string[]
+  success: boolean
+  snapshots: { mode: string; jobId: string; createdAt: number; iso: string }[]
+  cleanup: Record<string, boolean>
+} = { checks: [], success: false, snapshots: [], cleanup: {} }
+
+let browser: Browser | undefined
+let host: Awaited<ReturnType<typeof createLocal>> | undefined
+const table = (name: string) => `"${cfg.schema}"."${name}"`
 
 // Independent v6 physical policy fixture: durable maxAttempts predates the
 // public maxFinalizedAttempts spelling. Do not seed a public DTO into storage.
@@ -42,7 +60,9 @@ try {
     await pool.query(migration.sql)
   }
 
-  assert.equal(descriptors.at(-1).id, "playground-job-creation-time-v7")
+  const creation = descriptors.at(-1)
+  assert(creation)
+  assert.equal(creation.id, "playground-job-creation-time-v7")
 
   await pool.query(
     `INSERT INTO ${table("jobs")}(id,operation,operation_id,slot,queue,kind,version,policy,state,available_at,updated_at)
@@ -50,7 +70,7 @@ try {
     [legacyPolicy]
   )
 
-  await pool.query(descriptors.at(-1).sql)
+  await pool.query(creation.sql)
 
   const legacyRow = (
     await pool.query(`SELECT created_at,policy FROM ${table("jobs")} WHERE id='legacy-created-unknown'`)
@@ -60,8 +80,8 @@ try {
   assert.deepEqual(legacyRow.policy, legacyPolicy)
   assert.equal(legacyRow.policy.maxAttempts, 3)
   assert.equal(Object.hasOwn(legacyRow.policy, "maxFinalizedAttempts"), false)
-  cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
-  local = await createLocal(cfg, { https: false, localPrivate: true })
+  const local = await createLocal(cfg, { https: false, localPrivate: true })
+  host = local
   assert.notEqual(new URL(local.origin).port, "8787")
   browser = await chromium.launch({ headless: true })
 
@@ -71,10 +91,10 @@ try {
   })
 
   const page = await context.newPage()
-  const errors = []
+  const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
 
-  const inspect = async (prefix) => {
+  const inspect = async (prefix: "/jobs" | "/demo") => {
     await page.goto(local.origin + prefix)
 
     await expect(page.getByRole("table", { name: "Background jobs" })).toBeVisible({
@@ -84,6 +104,7 @@ try {
     const opener = page.locator("button[data-job-id]").first()
     await expect(opener).toBeVisible()
     const id = await opener.getAttribute("data-job-id")
+    assert(id)
     const row = (await pool.query(`SELECT created_at FROM ${table("jobs")} WHERE id=$1`, [id])).rows[0]
     assert.ok(Number(row.created_at) > 0)
     const iso = new Date(Number(row.created_at)).toISOString()
@@ -126,7 +147,8 @@ try {
   }
 
   await inspect("/jobs")
-  const csrf = (await context.cookies()).find((cookie) => cookie.name.includes("csrf")).value
+  const csrf = (await context.cookies()).find((cookie) => cookie.name.includes("csrf"))?.value
+  assert(csrf)
 
   const response = await context.request.post(local.origin + "/api/sandbox", {
     headers: {
@@ -137,7 +159,7 @@ try {
   })
 
   assert.equal(response.status(), 200)
-  const sandbox = (await response.json()).ref
+  const sandbox = decodeSandbox(await response.json()).ref
 
   await pool.query(
     `INSERT INTO ${table("associations")}(sandbox_id,generation,job_id,relations) VALUES ($1,$2,'legacy-created-unknown','{}')`,
@@ -150,7 +172,8 @@ try {
   legacyDetailUrl.searchParams.set("jobId", "legacy-created-unknown")
   const legacyDetailResponse = await context.request.get(legacyDetailUrl.href)
   assert.equal(legacyDetailResponse.status(), 200)
-  const legacyDetail = await legacyDetailResponse.json()
+  const legacyDetail: unknown = await legacyDetailResponse.json()
+  assert(isDetail(legacyDetail))
   assert.equal(legacyDetail.job.jobId, "legacy-created-unknown")
   assert.equal(legacyDetail.createdAt, null)
   report.checks.push("legacy physical v6 policy and authenticated detail API preserve null creation time")
@@ -172,7 +195,7 @@ try {
   const dbMillis = async () =>
     Number((await pool.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000) AS ms")).rows[0].ms)
 
-  const checkTime = async (timestamp, before) => {
+  const checkTime = async (timestamp: number, before: number) => {
     const after = await dbMillis()
     assert.ok(timestamp >= before && timestamp <= after, "lease observation outside database clock bounds")
   }
@@ -180,7 +203,7 @@ try {
   for (const [deadline, expected, label] of [
     [253402300799999, "Held", "Valid lease — handler progress unknown"],
     [1, "Expired", "Expired — awaiting recovery"]
-  ]) {
+  ] as const) {
     await pool.query(
       `UPDATE ${table("jobs")} SET state='Active',lease_token='private-lease-test-token',lease_expires_at=$1 WHERE id='legacy-created-unknown'`,
       [deadline]
@@ -189,7 +212,8 @@ try {
     const before = await dbMillis()
     const observed = await context.request.get(legacyDetailUrl.href)
     assert.equal(observed.status(), 200)
-    const detail = await observed.json()
+    const detail: unknown = await observed.json()
+    assert(isDetail(detail) && detail.leaseObservation)
     assert.equal(detail.job.state, "Active")
     assert.equal(detail.leaseObservation.status, expected)
     await checkTime(detail.leaseObservation.observedAt, before)
@@ -212,7 +236,9 @@ try {
       page.reload()
     ])
 
-    const { leaseObservation } = await pageDetail.json()
+    const visible: unknown = await pageDetail.json()
+    assert(isDetail(visible) && visible.leaseObservation)
+    const { leaseObservation } = visible
     await checkTime(leaseObservation.observedAt, beforeReload)
     await expect(full.getByText(label, { exact: false })).toBeVisible()
 
@@ -224,7 +250,7 @@ try {
 
   report.checks.push("Active lease classified at DB observation time; no token or redrive capability exposed")
   await inspect("/demo")
-  const demo = await (await context.request.get(local.origin + "/api/demo")).json()
+  const demo = decodeSandbox(await (await context.request.get(local.origin + "/api/demo")).json())
   assert.equal(demo.capabilities.runScenario, false)
   assert.equal(demo.capabilities.resetSandbox, false)
 
@@ -237,13 +263,11 @@ try {
   assert.deepEqual(errors, [])
   report.success = true
 } finally {
-  report.cleanup = {}
-
   for (const entry of [
     ["browser", () => browser?.close()],
-    ["nativeHost", () => local?.mf.dispose()],
+    ["nativeHost", () => host?.mf.dispose()],
     ["pool", () => pool.end()]
-  ]) {
+  ] as const) {
     try {
       await entry[1]()
       report.cleanup[entry[0]] = true
