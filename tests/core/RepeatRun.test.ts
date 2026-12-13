@@ -83,6 +83,30 @@ test("backs off on uncertain publication, page or observation failure and locked
   )
 })
 
+test("idlePoll caps overdue contention but not the delay after a failure", async () => {
+  let ticks = 0
+  const config = { limit: 1, idlePoll: Duration.millis(75), retryInterval: Duration.seconds(30) }
+
+  const layer = fixture({
+    tick: () => Effect.suspend(() => (++ticks === 2 ? Effect.fail(unknown) : Effect.succeed([]))),
+    observe: Effect.succeed(hint(-500))
+  })
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      yield* Effect.forkScoped(Repeat.run(config))
+      yield* TestClock.adjust(74)
+      expect(ticks).toBe(1)
+      yield* TestClock.adjust(1)
+      expect(ticks).toBe(2)
+      yield* TestClock.adjust(29_999)
+      expect(ticks).toBe(2)
+      yield* TestClock.adjust(1)
+      expect(ticks).toBe(3)
+    }).pipe(Effect.scoped, Effect.provide(layer))
+  )
+})
+
 test("a later uncertain rollback overrides earlier NotCommitted evidence in sweep warnings", async () => {
   const logs: unknown[] = []
 

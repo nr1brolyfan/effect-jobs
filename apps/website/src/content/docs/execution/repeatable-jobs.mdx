@@ -94,9 +94,12 @@ Run this Effect as the process's supervised main task, or fork it in the
 application Scope and supervise the fiber. Its first sweep runs immediately.
 Each sweep finishes before the next starts. `idlePoll` caps the time asleep
 between healthy sweeps, including when a new schedule appears during sleep.
-The next deadline is relative to the storage clock. When a publication fails
-or a due page makes no progress, `retryInterval` (one second by default)
-delays a fresh selection. An uncertain commit is never replayed from memory.
+The next deadline is relative to the storage clock. If work is still overdue
+after a healthy sweep, the scheduler waits `min(idlePoll, retryInterval)` when
+no job was enqueued, or `min(idlePoll, 100 ms)` after making progress.
+If selection, publication or observation fails, the scheduler waits the full
+`retryInterval` (one second by default) before selecting again.
+An uncertain commit is never replayed from memory.
 Shutdown interrupts the loop before closing the pool.
 
 <CodeExample sourcePath="Repeats.ts" region="vps" />
