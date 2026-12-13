@@ -350,9 +350,11 @@ try {
     const lookup = page.getByLabel("Open by job ID")
     await lookup.fill("synthetic-job-075")
     await lookup.press("Enter")
+
     await expect(page.getByRole("region", { name: "Job details", exact: true })).toContainText(
       "synthetic-job-075"
     )
+
     await page.getByRole("button", { name: "Back to jobs" }).click()
     await expect(result).toHaveText("38 results")
     await page.getByRole("button", { name: /Needs attention/ }).click()
@@ -361,6 +363,7 @@ try {
     await expect(catalog).toHaveValue("")
     await page.getByRole("button", { name: "Clear filters" }).click()
     await expect(result).toHaveText("77 results")
+
     checks.push(
       "catalog reload, direct lookup beyond the page, global attention shortcut, legacy URL normalization and keyboard tabs"
     )

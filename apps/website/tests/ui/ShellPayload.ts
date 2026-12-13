@@ -224,10 +224,12 @@ scope.defer(() => browser.close())
   await expect(page.locator(".scope-info")).toBeVisible()
   await control.click()
   assert.equal(page.url(), originalUrl)
+
   await expect(page.getByRole("tab", { name: "Dead 40", exact: true })).toHaveAttribute(
     "aria-selected",
     "true"
   )
+
   assert.equal(await page.locator(".sandbox-scope").textContent(), scopeLabel)
 
   assert.equal(await page.getByText("All data is synthetic.", { exact: true }).count(), 0)

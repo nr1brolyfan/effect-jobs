@@ -121,6 +121,7 @@ export const replacement = (row: Readonly<Record<string, unknown>>, current: San
     const selected = yield* OperatorSource.definition(row).pipe(
       Effect.mapError((error) => rejected(error.reason))
     )
+
     const synthetic = selected === definitions.SyntheticDocumentExport
 
     if ("document" in selected.payload.fields && !synthetic) {

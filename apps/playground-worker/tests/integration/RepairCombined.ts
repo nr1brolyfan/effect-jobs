@@ -788,9 +788,11 @@ try {
     const repaired = await problemFor(isolatedSource.id)
     assert.equal(repaired.state, "Isolated")
     assert(repaired.problem.activeSuccessorJobId)
+
     await privatePage
       .getByRole("button", { name: `Open related job ${repaired.problem.activeSuccessorJobId}` })
       .click()
+
     await expect(privatePage.getByLabel("Job overview")).toContainText("Completed")
     await expect(privatePage.getByLabel("Job overview")).toContainText(isolatedSource.id)
     report.checks.push("investigated Isolated correction retains source and links the completed successor")

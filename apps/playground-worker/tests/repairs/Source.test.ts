@@ -204,6 +204,7 @@ describe("server source authority and validation", () => {
 
         expect(prepared.changes).toEqual([{ kind: "Changed", path: "/behavior" }])
         expect(encoded.payloadBytes).toEqual(before)
+
         expect(
           Exit.isFailure(yield* Effect.exit(Source.replacement(row, Fixture.ref, Fixture.payload)))
         ).toBe(true)
