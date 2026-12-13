@@ -21,7 +21,7 @@
     "site:routes": "node tests/site/Routes.ts",
     "hosting:build": "node hosting/Build.ts",
     "hosting:check": "tsc -p tsconfig.hosting.json --noEmit",
-    "hosting:test": "node hosting/Qualify.mjs"
+    "hosting:test": "node hosting/Qualify.ts"
   },
   "devDependencies": {
     "@astrojs/react": "7.1.5",

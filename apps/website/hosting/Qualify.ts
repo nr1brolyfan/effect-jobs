@@ -4,20 +4,32 @@ import { createHash } from "node:crypto"
 import { readFile, readdir, mkdir, writeFile, lstat } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { chromium, expect } from "@playwright/test"
+import { type Browser, chromium, expect } from "@playwright/test"
+import type axe from "axe-core"
+import * as Schema from "effect/Schema"
 import { Miniflare } from "miniflare"
+
+declare global {
+  interface Window {
+    axe: typeof axe
+    cspViolations: Array<{ directive: string; blockedURI: string }>
+  }
+}
 
 const website = fileURLToPath(new URL("../", import.meta.url))
 const directory = join(website, "dist/hosting/client")
 const evidence = resolve(website, "../../.toolchain/docs-hosting/implementation/workers")
 await mkdir(evidence, { recursive: true })
-const build = JSON.parse(await readFile(join(website, "dist/hosting-build.json"), "utf8"))
-assert.equal(build.assetsOnly, true)
+
+const build = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ assetsOnly: Schema.Literal(true), directory: Schema.NonEmptyString }))
+)(await readFile(join(website, "dist/hosting-build.json"), "utf8"))
+
 assert.equal(build.directory, directory)
 const files = (await readdir(directory, { recursive: true })).sort()
 const headers = await readFile(join(directory, "_headers"), "utf8")
 
-const canonicalRedirects = [
+const canonicalRedirects: Array<readonly [string, string]> = [
   ["/docs/start/tutorial", "/docs"],
   ["/docs/start/installation", "/docs#install"],
   ["/docs/start/first-job", "/docs"],
@@ -25,11 +37,14 @@ const canonicalRedirects = [
 ]
 
 const redirects = new Map(
-  canonicalRedirects.flatMap(([source, target]) => [
-    [source, target],
-    [`${source}/`, target],
-    [`${source}/index.html`, target]
-  ])
+  canonicalRedirects.flatMap(
+    ([source, target]) =>
+      [
+        [source, target],
+        [`${source}/`, target],
+        [`${source}/index.html`, target]
+      ] as const
+  )
 )
 
 const redirectRules = (await readFile(join(directory, "_redirects"), "utf8"))
@@ -39,8 +54,8 @@ const redirectRules = (await readFile(join(directory, "_redirects"), "utf8"))
   .sort()
 
 assert.deepEqual(redirectRules, [...redirects].map(([source, target]) => `${source} ${target} 301`).sort())
-const manifest = []
-const htmlFiles = []
+const manifest: Array<{ file: string; size: number; sha256: string }> = []
+const htmlFiles: string[] = []
 
 for (const file of files) {
   const path = join(directory, file)
@@ -71,7 +86,7 @@ for (const file of files) {
     assert.doesNotMatch(html, /href="\/demo(?:["/#?])|href="\/jobs(?:["/#?])|alpha\.3/)
 
     for (const script of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
-      if (!/\bsrc\s*=/.test(script[1]) && script[2]) {
+      if (!/\bsrc\s*=/.test(script[1]!) && script[2]) {
         const hash = createHash("sha256").update(script[2]).digest("base64")
         assert.ok(headers.includes(`'sha256-${hash}'`), `${file}: final inline script hash`)
       }
@@ -110,13 +125,22 @@ const mf = new Miniflare({
   ]
 })
 
-let browser
-const observations = []
-const failures = []
+let browser: Browser | undefined
+const observations: Array<{ path: string; status: number; headers?: Record<string, string> }> = []
+const failures: string[] = []
+
+const header = (response: Awaited<ReturnType<Miniflare["dispatchFetch"]>>, name: string) => {
+  const value = response.headers.get(name)
+  assert(value, `Missing ${name}`)
+
+  return value
+}
 
 try {
   const origin = String(await mf.ready).replace(/\/$/, "")
-  const request = (path, init) => mf.dispatchFetch(origin + path, init)
+
+  const request = (path: string, init?: Parameters<Miniflare["dispatchFetch"]>[1]) =>
+    mf.dispatchFetch(origin + path, init)
 
   for (const file of htmlFiles) {
     if (file === "404.html") {
@@ -132,17 +156,15 @@ try {
     const response = await request(path)
     assert.equal(response.status, 200, path)
     assert.equal(await response.text(), await readFile(join(directory, file), "utf8"))
-    assert.match(response.headers.get("content-type"), /^text\/html/)
-    assert.match(response.headers.get("content-security-policy"), /script-src 'self' 'wasm-unsafe-eval'/)
+    assert.match(header(response, "content-type"), /^text\/html/)
+    const policy = header(response, "content-security-policy")
+    assert.match(policy, /script-src 'self' 'wasm-unsafe-eval'/)
 
-    assert.doesNotMatch(
-      response.headers.get("content-security-policy"),
-      /(?:^|\s)'unsafe-eval'|script-src[^;]*'unsafe-inline'/
-    )
+    assert.doesNotMatch(policy, /(?:^|\s)'unsafe-eval'|script-src[^;]*'unsafe-inline'/)
 
     assert.equal(response.headers.get("x-content-type-options"), "nosniff")
     assert.equal(response.headers.get("x-frame-options"), "DENY")
-    assert.match(response.headers.get("cache-control"), /max-age=0/)
+    assert.match(header(response, "cache-control"), /max-age=0/)
 
     if (path !== "/docs/jobs") {
       assert.ok(
@@ -161,7 +183,7 @@ try {
   for (const [source, target] of redirects) {
     const response = await request(source, { redirect: "manual" })
     assert.equal(response.status, 301, source)
-    assert.equal(new URL(response.headers.get("location"), origin).href, new URL(target, origin).href)
+    assert.equal(new URL(header(response, "location"), origin).href, new URL(target, origin).href)
     const destination = new URL(target, origin)
     const html = await request(destination.pathname, { redirect: "manual" })
     assert.equal(html.status, 200, target)
@@ -200,7 +222,7 @@ try {
   for (const alias of ["/docs/", "/docs/index.html"]) {
     const response = await request(alias, { redirect: "manual" })
     assert.equal(response.status, 307, alias)
-    assert.equal(new URL(response.headers.get("location"), origin).pathname, "/docs")
+    assert.equal(new URL(header(response, "location"), origin).pathname, "/docs")
   }
 
   const sitemap = await request("/sitemap-0.xml")
@@ -229,7 +251,7 @@ try {
     }
 
     if (file.file === "favicon.ico") {
-      assert.match(response.headers.get("content-type"), /^image\/(?:x-icon|vnd\.microsoft\.icon)$/)
+      assert.match(header(response, "content-type"), /^image\/(?:x-icon|vnd\.microsoft\.icon)$/)
     }
 
     if (file.file === "apple-touch-icon.png") {
@@ -237,8 +259,9 @@ try {
     }
 
     if (file.file.startsWith("_astro/")) {
-      assert.match(response.headers.get("cache-control"), /max-age=31536000/)
-      assert.doesNotMatch(response.headers.get("cache-control"), /max-age=0/)
+      const cache = header(response, "cache-control")
+      assert.match(cache, /max-age=31536000/)
+      assert.doesNotMatch(cache, /max-age=0/)
     }
   }
 
@@ -260,10 +283,10 @@ try {
     })
 
     await page.addInitScript(() => {
-      globalThis.cspViolations = []
+      window.cspViolations = []
 
       document.addEventListener("securitypolicyviolation", (event) =>
-        globalThis.cspViolations.push({
+        window.cspViolations.push({
           directive: event.effectiveDirective,
           blockedURI: event.blockedURI
         })
@@ -294,7 +317,7 @@ try {
       fullPage: true
     })
 
-    assert.deepEqual(await page.evaluate(() => globalThis.cspViolations), [])
+    assert.deepEqual(await page.evaluate(() => window.cspViolations), [])
     await page.goto(origin + "/docs")
 
     assert.equal(
@@ -325,6 +348,9 @@ try {
     await expect(sharedStyles).toHaveCount(1)
 
     await sharedStyles.evaluate((element) => {
+      if (!(element instanceof HTMLLinkElement)) {
+        throw new Error("Missing shared stylesheet link")
+      }
       element.disabled = true
     })
 
@@ -335,6 +361,9 @@ try {
     )
 
     await sharedStyles.evaluate((element) => {
+      if (!(element instanceof HTMLLinkElement)) {
+        throw new Error("Missing shared stylesheet link")
+      }
       element.disabled = false
     })
 
@@ -352,14 +381,14 @@ try {
     await expect(page.getByRole("dialog")).not.toBeVisible()
     await expect(page.getByRole("button", { name: "Search", exact: true })).toBeFocused()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-    assert.deepEqual(await page.evaluate(() => globalThis.cspViolations), [])
+    assert.deepEqual(await page.evaluate(() => window.cspViolations), [])
     await page.screenshot({ path: join(evidence, `docs-${width}.png`), fullPage: true })
     // Axe is test-only injection, independent of production assets and CSP.
     const axe = await readFile(resolve(website, "../../node_modules/axe-core/axe.min.js"), "utf8")
     await page.evaluate(axe)
 
     const accessibility = await page.evaluate(async () => {
-      const result = await globalThis.axe.run(document, {
+      const result = await window.axe.run(document, {
         runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] }
       })
 
@@ -373,7 +402,7 @@ try {
     assert.deepEqual(accessibility, [], `docs accessibility at ${width}`)
     await page.goto(origin + "/docs/start/tutorial")
     await expect(page.locator("job-visual").first()).toBeVisible()
-    assert.deepEqual(await page.evaluate(() => globalThis.cspViolations), [])
+    assert.deepEqual(await page.evaluate(() => window.cspViolations), [])
     await context.close()
   }
 
@@ -425,12 +454,19 @@ try {
 } catch (error) {
   await writeFile(
     join(evidence, "failure.json"),
-    JSON.stringify({ message: error.message, failures, observations }, null, 2)
+    JSON.stringify(
+      { message: error instanceof Error ? error.message : String(error), failures, observations },
+      null,
+      2
+    )
   )
 
   console.error(failures)
   throw error
 } finally {
-  await browser?.close()
-  await mf.dispose()
+  try {
+    await browser?.close()
+  } finally {
+    await mf.dispose()
+  }
 }
