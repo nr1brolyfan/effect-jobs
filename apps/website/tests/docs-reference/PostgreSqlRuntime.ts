@@ -373,20 +373,24 @@ try {
       const waiting = Option.getOrThrow(sample.waiting)
       assert.equal(waiting.phase, "WaitingChildren")
       assert.equal(waiting.settled, 0)
+
       assert.deepEqual(
         waiting.children.map((child) => child.key),
         ["west", "east"]
       )
+
       const ready = Option.getOrThrow(sample.ready)
       assert.equal(ready.phase, "Collect")
       assert.equal(ready.settled, 2)
       assert.equal(ready.state, "Pending")
       assert.equal(Option.getOrThrow(sample.final).state, "Completed")
       const newWorker = yield* StockFlow.make
+
       assert.deepEqual(yield* newWorker.request("stock-041"), {
         _tag: "AlreadyPresent",
         jobId: sample.root.jobId
       })
+
       assert.deepEqual(yield* client`SELECT root_id, units FROM stock_flow.totals`, [
         { root_id: sample.root.jobId, units: 12 }
       ])

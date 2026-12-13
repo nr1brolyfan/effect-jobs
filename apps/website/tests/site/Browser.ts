@@ -731,11 +731,13 @@ try {
     await page.goto(`${origin}/docs/operations/dashboard`)
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Build a jobs admin dashboard")
     await expect(page.getByRole("table")).toHaveCount(2)
+
     assert(
       await page
         .getByRole("table")
         .evaluateAll((tables) => tables.every((t) => t.scrollWidth <= t.clientWidth))
     )
+
     await page.locator(".sl-markdown-content").getByRole("link", { name: "local playground" }).click()
     await expect(page).toHaveURL(`${origin}/docs/playground#walk-through-a-repair`)
     await page.close()

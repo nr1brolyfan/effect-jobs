@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { resolve, join } from "node:path"
+import * as Order from "effect/Order"
 import { API, SymbolFlags } from "typescript/unstable/sync"
 import { publicModules } from "../../../../scripts/SourceExports.ts"
 
@@ -118,6 +119,7 @@ for (const [guide, names] of [
     guideByModule.set(name, guide)
   }
 }
+
 const exportedModules = modules.map((module) => module.name)
 const assigned = Object.values(groups).flatMap((group) => group.modules)
 
@@ -221,8 +223,8 @@ for (const [slug, group] of Object.entries(groups)) {
     const signatures = declarations.forModule(entry.types)
 
     assert.deepEqual(
-      [...signatures.keys()].sort(),
-      symbols.map((symbol) => symbol.name).sort(),
+      [...signatures.keys()].sort(Order.String),
+      symbols.map((symbol) => symbol.name).sort(Order.String),
       `Declarations don't match the public exports of ${subpath}`
     )
 
