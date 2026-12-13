@@ -1,5 +1,5 @@
 /** Explicit read-only wake hints. No alarms, polling or execution start on import. */
-import { Cause, Context, Data, Effect, Layer, Schema } from "effect"
+import { Context, Data, Effect, Layer, Schema } from "effect"
 import * as Invocation from "./internal/Invocation.js"
 import type { Groups, JobApi } from "./JobApi.js"
 import type { JobGroup, Definitions } from "./JobGroup.js"
@@ -62,12 +62,10 @@ export const make = <E, R>(source: Reader<E, R>) =>
     return Object.freeze(
       JobSchedule.of({
         read: (request) =>
-          invoke(() => source.read(request)).pipe(
-            Effect.catchCause((cause) =>
-              Effect.failCause(
-                Cause.map(cause, (error) =>
-                  error instanceof JobScheduleProtocolError ? error : new JobScheduleUnavailable()
-                )
+          invoke(() =>
+            source.read(request).pipe(
+              Effect.mapError((error) =>
+                error instanceof JobScheduleProtocolError ? error : new JobScheduleUnavailable()
               )
             )
           )

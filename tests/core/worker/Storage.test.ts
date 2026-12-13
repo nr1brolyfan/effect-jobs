@@ -1,4 +1,4 @@
-import { Duration, Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, type Scope } from "effect"
+import { Duration, Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Tracer, type Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { WorkerCapability } from "../../../src/internal/worker/Capability.js"
@@ -126,6 +126,61 @@ describe("configured JobStorage", () => {
       )
     }
   )
+
+  it("supplies a required trace parent without reusing the installation span", async () => {
+    const parents: Tracer.AnySpan[] = []
+    const store: Store.JobStoreService<Store.JobOwnershipLost, Tracer.ParentSpan> = {
+      ...harness().store,
+      recoverExpired: () =>
+        Effect.gen(function* () {
+          parents.push(yield* Effect.service(Tracer.ParentSpan))
+
+          return 0
+        })
+    }
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const configured = yield* Storage.make({ store, operationResponseBudget: Duration.millis(100) }).pipe(
+          Effect.withSpan("install")
+        )
+
+        const invoke = configured.store.recoverExpired(catalog.queue, 1)
+        yield* invoke
+        yield* invoke
+        expect(parents[0]?.sampled).toBe(false)
+        expect(parents[0]).not.toBe(parents[1])
+
+        yield* Effect.gen(function* () {
+          const caller = yield* Effect.service(Tracer.ParentSpan)
+          yield* invoke
+          expect(parents[2]).toBe(caller)
+        }).pipe(Effect.withSpan("caller"))
+      })
+    )
+  })
+
+  it("sanitizes provider failures before a standalone operation's finalizer dies", async () => {
+    const provider = { private: "private-provider-marker" }
+    const release = new Error("release defect")
+    const store: Store.JobStoreService<typeof provider, Scope.Scope> = {
+      ...failing(provider),
+      recoverExpired: () =>
+        Effect.addFinalizer(() => Effect.die(release)).pipe(Effect.andThen(Effect.fail(provider)))
+    }
+
+    const configured = await Effect.runPromise(
+      Storage.make({ store, operationResponseBudget: Duration.millis(100) }).pipe(Effect.scoped)
+    )
+
+    const exit = await Effect.runPromiseExit(configured.store.recoverExpired(catalog.queue, 1))
+    expect.assert(Exit.isFailure(exit))
+    expect(JSON.stringify(exit)).not.toContain(provider.private)
+    expect(exit.cause.reasons).toMatchObject([
+      { _tag: "Die", defect: expect.any(Storage.JobStorageUnavailable) },
+      { _tag: "Die", defect: release }
+    ])
+  })
 
   it("finalizes standalone storage calls on success, interruption and worker timeout", async () => {
     let released = 0

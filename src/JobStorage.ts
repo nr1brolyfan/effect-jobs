@@ -1,5 +1,5 @@
 /** Configured portable execution storage. Construction starts no database work. */
-import { Cause, Context, Data, Effect, Layer, Schema, type Duration } from "effect"
+import { Context, Data, Effect, Layer, Schema, type Duration } from "effect"
 import { commitEvidence } from "./internal/CommitKnowledge.js"
 import * as Invocation from "./internal/Invocation.js"
 import { durationMillis } from "./internal/policy/Retry.js"
@@ -65,31 +65,17 @@ export const make = <E, R>(options: Options<E, R>) =>
     const source = options.store
     const invoke = yield* Invocation.capture<R>("caller")
 
+    // A dying scope finalizer can promote a typed failure to a defect. Sanitize first.
     const store = Object.freeze<JobStoreService<JobStorageUnavailable>>({
-      claim: (request) =>
-        invoke(() => source.claim(request)).pipe(
-          Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, admissionError)))
-        ),
-      reconcileClaim: (token) =>
-        invoke(() => source.reconcileClaim(token)).pipe(
-          Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, protocolError)))
-        ),
+      claim: (request) => invoke(() => source.claim(request).pipe(Effect.mapError(admissionError))),
+      reconcileClaim: (token) => invoke(() => source.reconcileClaim(token).pipe(Effect.mapError(protocolError))),
       release: (owner, phase) =>
-        invoke(() => source.release(owner, phase)).pipe(
-          Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, ownershipError)))
-        ),
-      finalize: (request) =>
-        invoke(() => source.finalize(request)).pipe(
-          Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, ownershipError)))
-        ),
+        invoke(() => source.release(owner, phase).pipe(Effect.mapError(ownershipError))),
+      finalize: (request) => invoke(() => source.finalize(request).pipe(Effect.mapError(ownershipError))),
       reconcileFinalization: (request) =>
-        invoke(() => source.reconcileFinalization(request)).pipe(
-          Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, protocolError)))
-        ),
+        invoke(() => source.reconcileFinalization(request).pipe(Effect.mapError(protocolError))),
       recoverExpired: (queue, limit) =>
-        invoke(() => source.recoverExpired(queue, limit)).pipe(
-          Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, protocolError)))
-        )
+        invoke(() => source.recoverExpired(queue, limit).pipe(Effect.mapError(protocolError)))
     })
 
     return Object.freeze(JobStorage.of({ store, operationResponseBudgetMillis: budget }))
