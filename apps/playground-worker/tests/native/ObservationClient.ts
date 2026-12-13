@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { Observation } from "./QueueObservation.js"
+import { Observation } from "./ObservationContract.ts"
 
 const decode = Schema.decodeUnknownSync(Schema.Array(Observation), {
   onExcessProperty: "error"

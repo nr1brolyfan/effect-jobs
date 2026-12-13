@@ -1,16 +1,26 @@
 // Real PG + local workerd + Chromium integration. Assertions inspect persisted facts.
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
+import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
-import { chromium } from "@playwright/test"
-import { Effect } from "effect"
+import { JobDetail, JobPage } from "@effect-jobs/playground-contracts/Jobs"
+import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import { ScenarioResult, ResetResult, type ScenarioId } from "@effect-jobs/playground-contracts/Scenarios"
+import { chromium, type Browser } from "@playwright/test"
+import { Effect, Schema } from "effect"
 import { Pool } from "pg"
+import * as Observations from "../native/ObservationClient.ts"
+import { names } from "../native/ObservationContract.ts"
+import { browserTransport } from "./BrowserTransport.ts"
+import { readQualificationConfiguration } from "./Configuration.ts"
 import { createLocal } from "./Local.ts"
 const root = resolve(import.meta.dirname, "../../../..")
 const evidence = resolve(root, process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration")
-const { migrations } = await import(`${evidence}/Migrations.mjs`)
-const cfg = JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8"))
+const { migrations }: typeof import("./SchemaEntry.js") = await import(`${evidence}/Migrations.mjs`)
+const cfg = readQualificationConfiguration()
+const scenarioResult = Schema.decodeUnknownSync(ScenarioResult)
+const isPage = Schema.is(JobPage)
+const isDetail = Schema.is(JobDetail)
 
 const pool = new Pool({
   host: "127.0.0.1",
@@ -24,7 +34,19 @@ const pool = new Pool({
 
 const schema = cfg.schema
 
-const report = {
+const report: {
+  at: string
+  checks: { name: string; at: string }[]
+  observations: Record<string, unknown>
+  hosted: "NotTested"
+  runtime: string
+  status?: "PASS" | "FAIL"
+  failureClass?: string
+  assertion?: { actual: unknown; expected: unknown; operator: string }
+  frames?: string[]
+  remainingSessions?: number
+  finishedAt?: string
+} = {
   at: new Date().toISOString(),
   checks: [],
   observations: {},
@@ -32,10 +54,10 @@ const report = {
   runtime: process.version
 }
 
-const sql = async (text, values = []) => (await pool.query(text, values)).rows
-const check = (name) => report.checks.push({ name, at: new Date().toISOString() })
+const sql = async (text: string, values: unknown[] = []) => (await pool.query(text, values)).rows
+const check = (name: string) => report.checks.push({ name, at: new Date().toISOString() })
 
-const until = async (test, label, budget = 15000) => {
+const until = async (test: () => boolean | Promise<boolean>, label: string, budget = 15000) => {
   const deadline = Date.now() + budget
 
   for (;;) {
@@ -51,7 +73,8 @@ const until = async (test, label, budget = 15000) => {
   }
 }
 
-let mf, browser, local
+let host: Awaited<ReturnType<typeof createLocal>> | undefined
+let browser: Browser | undefined
 
 try {
   assert.match((await sql("SHOW server_version"))[0].server_version, /^16\.15/)
@@ -62,7 +85,6 @@ try {
     await sql(migration.sql)
   }
 
-  cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
   const quotaSchema = `${schema}_quota`
   await sql(`CREATE SCHEMA "${quotaSchema}"`)
 
@@ -70,15 +92,29 @@ try {
     await sql(migration.sql)
   }
 
-  const { qualify } = await import(`${evidence}/QuotaProbe.mjs`)
+  const { qualify }: typeof import("./QuotaProbe.js") = await import(`${evidence}/QuotaProbe.mjs`)
   report.observations.nonlocalQuota = await Effect.runPromise(qualify({ ...cfg, schema: quotaSchema }))
   check("production nonlocal cap100 refusal / exact persistence / unknown receipt no replay")
-  local = await createLocal(cfg, { instrument: true, localPrivate: true })
-  mf = local.mf
-  const cookieNames = Cookies.names(local.origin, true)
-  const dispatch = (path, options = {}) => mf.dispatchFetch(local.origin + path, options)
+  const local = await createLocal(cfg, { instrument: true, localPrivate: true })
+  host = local
 
-  const post = (path, cookie, token, body) =>
+  const queues = async () => {
+    const observed = await Observations.read(local.origin)
+
+    assert.deepEqual(
+      observed.map((row) => row.name),
+      names
+    )
+
+    return observed
+  }
+
+  const cookieNames = Cookies.names(local.origin, true)
+
+  const dispatch = (path: string, options: RequestInit = {}) =>
+    local.mf.dispatchFetch(local.origin + path, options)
+
+  const post = (path: string, cookie?: string, token = "", body?: unknown) =>
     dispatch(path, {
       method: "POST",
       headers: {
@@ -108,10 +144,12 @@ try {
 
     const token = cookies
       .find((value) => value.startsWith(cookieNames.csrf + "="))
-      .split(";")[0]
-      .split("=")[1]
+      ?.split(";")[0]
+      ?.split("=")[1]
 
-    return { sandbox: await response.json(), cookie, token }
+    assert(token)
+
+    return { sandbox: Schema.decodeUnknownSync(SandboxView)(await response.json()), cookie, token }
   }
 
   assert.equal(
@@ -127,7 +165,7 @@ try {
   const a = await issue(),
     b = await issue()
 
-  const run = async (who, id, scenario = "success", count = 6) => {
+  const run = async (who: typeof a, id: string, scenario: ScenarioId = "success", count = 6) => {
     const response = await post("/api/scenarios", who.cookie, who.token, {
       sandbox: who.sandbox.ref,
       requestId: id,
@@ -135,16 +173,16 @@ try {
       count
     })
 
-    const result = await response.json()
+    const result = scenarioResult(await response.json())
     assert.equal(response.status, 200)
     assert.equal(result._tag, "Committed")
 
     return result
   }
 
-  const describe = (who) => post("/api/sandbox", who.cookie, who.token)
+  const describe = (who: typeof a) => post("/api/sandbox", who.cookie, who.token)
 
-  const query = (who, extra = "") =>
+  const query = (who: typeof a, extra = "") =>
     `/api/jobs?sandboxId=${who.sandbox.ref.sandboxId}&generation=${who.sandbox.ref.generation}&limit=5${extra}`
 
   assert.equal((await post("/api/scenarios", a.cookie, "wrong", {})).status, 400)
@@ -171,7 +209,9 @@ try {
     requestId: "http-atomic"
   })
 
-  assert.deepEqual((await receipt.json()).jobIds, initial.jobIds)
+  const received = scenarioResult(await receipt.json())
+  assert.equal(received._tag, "Committed")
+  assert.deepEqual(received.jobIds, initial.jobIds)
 
   const counts = (
     await sql(
@@ -200,25 +240,25 @@ try {
   )
 
   check("four registered native DOs / automatic local alarms / six real handlers")
-  const first = await (await dispatch(query(a), { headers: { Cookie: a.cookie } })).json()
+
+  const list = async (extra = "") => {
+    const body: unknown = await (await dispatch(query(a, extra), { headers: { Cookie: a.cookie } })).json()
+    assert(isPage(body))
+
+    return body
+  }
+
+  const first = await list()
   assert.equal(first.items.length, 5)
   assert(first.nextCursor)
   assert(!/ciphertext|fingerprint|payload|leaseToken|synthetic private export/.test(JSON.stringify(first)))
 
-  const second = await (
-    await dispatch(query(a, `&cursor=${first.nextCursor}`), {
-      headers: { Cookie: a.cookie }
-    })
-  ).json()
+  const second = await list(`&cursor=${first.nextCursor}`)
 
   assert.equal(second.items.length, 5)
   assert(second.nextCursor)
 
-  const third = await (
-    await dispatch(query(a, `&cursor=${second.nextCursor}`), {
-      headers: { Cookie: a.cookie }
-    })
-  ).json()
+  const third = await list(`&cursor=${second.nextCursor}`)
 
   assert.equal(third.items.length, 2)
   assert.equal(third.nextCursor, null)
@@ -234,13 +274,14 @@ try {
     )
   )[0]
 
-  const detail = await (
+  const detail: unknown = await (
     await dispatch(
       `/api/jobs/detail?sandboxId=${a.sandbox.ref.sandboxId}&generation=1&jobId=${privateJob.id}`,
       { headers: { Cookie: a.cookie } }
     )
   ).json()
 
+  assert(isDetail(detail))
   assert.equal(detail.job.jobId, privateJob.id)
   assert(!/ciphertext|fingerprint|payload|leaseToken/.test(JSON.stringify(detail.job)))
   assert(!/synthetic private export v1|leaseToken/.test(JSON.stringify(detail)))
@@ -262,45 +303,21 @@ try {
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
   const page = await context.newPage()
 
-  let reads = 0,
-    describes = 0,
-    ws = 0,
-    readyFrames = 0,
-    changedFrames = 0
+  const transport = browserTransport()
+  await transport.observe(page)
+  const readyFrames = () => transport.liveFrames.filter((frame) => frame.kind === "ready").length
+  const changedFrames = () => transport.liveFrames.filter((frame) => frame.reason === "jobs-changed").length
+  let describes = 0
 
   page.on("request", (req) => {
-    if (req.url().includes("/api/jobs?")) {
-      reads++
-    }
-
     if (req.url().endsWith("/api/sandbox")) {
       describes++
     }
   })
 
-  page.on("websocket", (socket) => {
-    ws++
-
-    socket.on("framereceived", (entry) => {
-      try {
-        const signal = JSON.parse(String(entry.payload))
-
-        if (signal.kind === "ready") {
-          readyFrames++
-        }
-
-        if (signal.reason === "jobs-changed") {
-          changedFrames++
-        }
-      } catch {
-        /* Protocol rejects invalid data in the application. */
-      }
-    })
-  })
-
   await page.goto(local.origin + "/jobs")
   await page.getByRole("heading", { name: "Background Jobs", exact: true }).waitFor()
-  await until(() => Promise.resolve(readyFrames > 0), "browser received no live ready frame", 10000)
+  await until(() => readyFrames() > 0, "browser received no live ready frame", 10000)
   await page.getByRole("button", { name: "Create jobs", exact: true }).click()
   await page.getByLabel("Jobs (1–10)").fill("6")
   await page.getByRole("button", { name: "Run scenario", exact: true }).click()
@@ -335,46 +352,48 @@ try {
   page.once("dialog", (dialog) => dialog.accept())
   await page.getByRole("button", { name: "Reset my sandbox" }).click()
   await page.locator(".sandbox-scope").filter({ hasText: "generation 2" }).waitFor({ timeout: 10000 })
-  const readsBeforeDisconnect = reads
+  const readsBeforeDisconnect = transport.counts.reads
   await context.setOffline(true)
   await page.waitForTimeout(500)
   await context.setOffline(false)
 
   await until(
-    () => Promise.resolve(reads > readsBeforeDisconnect),
+    () => transport.counts.reads > readsBeforeDisconnect,
     "browser did not reconcile after reconnect",
     10000
   )
 
-  await until(() => Promise.resolve(ws >= 2), "reset did not reconnect live scope", 10000)
+  await until(() => transport.counts.sockets >= 2, "reset did not reconnect live scope", 10000)
   const secondPage = await context.newPage()
   await secondPage.goto(local.origin + "/jobs")
   await secondPage.getByRole("heading", { name: "Background Jobs", exact: true }).waitFor()
   await secondPage.close()
 
+  await until(() => readyFrames() >= 2, "new scope did not deliver live ready", 10000)
+  await until(() => changedFrames() > 0, "no post-commit live invalidation received", 10000)
+  const { reads, sockets } = transport.counts
+
   report.observations.browser = {
     reads,
     describes,
-    webSockets: ws,
-    readyFrames,
-    changedFrames,
+    webSockets: sockets,
+    readyFrames: readyFrames(),
+    changedFrames: changedFrames(),
     viewers: 2,
     chromium: browser.version(),
     reconnectRead: reads > readsBeforeDisconnect
   }
 
-  assert(ws > 0)
-  await until(() => Promise.resolve(readyFrames >= 2), "new scope did not deliver live ready", 10000)
-  await until(() => Promise.resolve(changedFrames > 0), "no post-commit live invalidation received", 10000)
+  assert(sockets > 0)
   await page.screenshot({ path: `${evidence}/browser.png`, fullPage: true })
   check("actual Chromium UI/read/command/detail/reset/live")
   await context.close()
   // Keep authorized viewers alive during retry and unknown recovery; heartbeat kicks every queue.
-  let heartbeatError
+  let heartbeatError: unknown
 
   const heartbeat = setInterval(() => {
     void Promise.all([describe(a), describe(b)]).catch((error) => {
-      heartbeatError = error.constructor.name
+      heartbeatError = error
     })
   }, 5000)
 
@@ -459,7 +478,9 @@ try {
   })
 
   assert.equal(reset.status, 200)
-  a.sandbox.ref = (await reset.json()).current
+  const resetResult = Schema.decodeUnknownSync(ResetResult)(await reset.json())
+  assert.equal(resetResult._tag, "Committed")
+  a.sandbox = { ...a.sandbox, ref: resetResult.current }
 
   assert.equal(
     (
@@ -490,13 +511,14 @@ try {
   )
 
   check("reset fences old generation / retains jobs and quota / old exact receipt")
-  const { delayed } = await import(`${evidence}/Admit.mjs`)
+  const { delayed }: typeof import("./Admit.js") = await import(`${evidence}/Admit.mjs`)
 
   const credential = a.cookie
     .split("; ")
     .find((part) => part.startsWith(cookieNames.credential + "="))
-    .split("=")[1]
+    ?.split("=")[1]
 
+  assert(credential)
   const delayedId = await Effect.runPromise(delayed(cfg, credential, "delayed-native"))
   assert.equal((await sql(`SELECT state FROM "${schema}".jobs WHERE id=$1`, [delayedId]))[0].state, "Pending")
   await sql(`UPDATE "${schema}".sandboxes SET viewer_until=1 WHERE sandbox_id=$1`, [a.sandbox.ref.sandboxId])
@@ -522,9 +544,9 @@ try {
     )
   )[0]
 
-  const beforeQueues = await (await dispatch("/_integration/queues")).json()
-  const larger = []
-  let mutationPage
+  const beforeQueues = await queues()
+  const larger: string[] = []
+  let mutationPage: JobPage | undefined
 
   for (let batch = 0; batch < 12; batch++) {
     const retained = Number(
@@ -543,16 +565,15 @@ try {
     larger.push(...result.jobIds)
 
     if (batch === 0) {
-      mutationPage = await (await dispatch(query(a), { headers: { Cookie: a.cookie } })).json()
-    } else if (batch === 1 && mutationPage.nextCursor) {
-      const afterMutation = await (
-        await dispatch(query(a, `&cursor=${mutationPage.nextCursor}`), {
-          headers: { Cookie: a.cookie }
-        })
-      ).json()
+      mutationPage = await list()
+    } else if (batch === 1) {
+      assert(mutationPage?.nextCursor)
+      const afterMutation = await list(`&cursor=${mutationPage.nextCursor}`)
 
       assert(!mutationPage.items.some((job) => afterMutation.items.some((next) => job.jobId === next.jobId)))
-      assert(afterMutation.items.every((job) => job.jobId > mutationPage.items.at(-1).jobId))
+      const last = mutationPage.items.at(-1)
+      assert(last && afterMutation.items.length > 0)
+      assert(afterMutation.items.every((job) => job.jobId > last.jobId))
       check("real keyset pagination retained across concurrent admission and lifecycle mutation")
     }
   }
@@ -595,12 +616,12 @@ try {
 
   const admitted = await post("/api/scenarios", a.cookie, a.token, aboveBoundaryCommand)
   assert.equal(admitted.status, 200)
-  const aboveBoundary = await admitted.json()
+  const aboveBoundary = scenarioResult(await admitted.json())
   assert.equal(aboveBoundary._tag, "Committed")
   assert.equal(aboveBoundary.requestId, aboveBoundaryCommand.requestId)
   assert.deepEqual(aboveBoundary.sandbox, a.sandbox.ref)
   assert.equal(aboveBoundary.jobIds.length, 1)
-  assert(!larger.includes(aboveBoundary.jobIds[0]))
+  assert(aboveBoundary.jobIds[0] && !larger.includes(aboveBoundary.jobIds[0]))
   const afterBoundary = await boundarySnapshot()
 
   assert.deepEqual(afterBoundary, {
@@ -638,7 +659,7 @@ try {
 
   await until(
     async () =>
-      (await sql(`SELECT state FROM "${schema}".jobs WHERE id=$1`, aboveBoundary.jobIds))[0].state ===
+      (await sql(`SELECT state FROM "${schema}".jobs WHERE id=$1`, [...aboveBoundary.jobIds]))[0].state ===
       "Completed",
     "local-private job above100 not completed"
   )
@@ -649,7 +670,7 @@ try {
     )
   )[0]
 
-  const afterQueues = await (await dispatch("/_integration/queues")).json()
+  const afterQueues = await queues()
 
   report.observations.backlog = {
     inserted: larger.length,
@@ -661,15 +682,12 @@ try {
     },
     queryCalls: Number(afterCost.calls) - Number(beforeCost.calls),
     queryMillis: afterCost.millis - beforeCost.millis,
-    queueAlarmCallbacks: afterQueues.map((q, i) => q.calls - beforeQueues[i].calls),
-    queueActivations: afterQueues.map((q, i) => q.activations - beforeQueues[i].activations)
+    queueAlarmCallbacks: afterQueues.map((q, i) => q.calls - beforeQueues[i]!.calls),
+    queueActivations: afterQueues.map((q, i) => q.activations - beforeQueues[i]!.activations)
   }
 
-  const filtered = await (
-    await dispatch(query(a, "&state=Completed&name=playground.welcome-email"), {
-      headers: { Cookie: a.cookie }
-    })
-  ).json()
+  const filtered = await list("&state=Completed&name=playground.welcome-email")
+  assert(filtered.items.length > 0)
 
   assert(
     filtered.items.every(
@@ -695,14 +713,13 @@ try {
   // One authorized viewer keeps all four shared queues alive; zero viewers retires all.
   await sql(`UPDATE "${schema}".sandboxes SET viewer_until=1`)
   await describe(b)
-  const alive = await (await dispatch("/_integration/queues")).json()
+  const alive = await queues()
   assert.equal(alive.length, 4)
   assert(alive.every((queue) => queue.alarm !== null))
   await sql(`UPDATE "${schema}".sandboxes SET viewer_until=1`)
 
   await until(
-    async () =>
-      (await (await dispatch("/_integration/queues")).json()).every((queue) => queue.alarm === null),
+    async () => (await queues()).every((queue) => queue.alarm === null),
     "all shared queues did not retire",
     8000
   )
@@ -723,16 +740,16 @@ try {
   assert.deepEqual(await lifecycle(), rowsBefore)
   assert.deepEqual(await authority(), authorityBefore)
 
-  const retired = await (await dispatch("/_integration/queues")).json()
+  const retired = await queues()
   assert.equal(retired.length, alive.length)
-  assert(retired.every((queue, i) => queue.alarm === null && queue.calls > alive[i].calls))
+  assert(retired.every((queue, i) => queue.alarm === null && queue.calls > alive[i]!.calls))
   report.observations.retired = retired
   report.observations.noGenerationOrDrain = true
   await describe(b)
-  const resumed = await (await dispatch("/_integration/queues")).json()
+  const resumed = await queues()
   assert.equal(resumed.length, retired.length)
   assert(resumed.every((queue) => queue.alarm !== null))
-  assert(resumed.every((queue, i) => queue.activations > retired[i].activations))
+  assert(resumed.every((queue, i) => queue.activations > retired[i]!.activations))
   report.observations.resumed = resumed
   await sql(`UPDATE "${schema}".sandboxes SET expires_at=1 WHERE sandbox_id=$1`, [b.sandbox.ref.sandboxId])
   assert.equal((await describe(b)).status, 401)
@@ -741,9 +758,9 @@ try {
   report.status = "PASS"
 } catch (error) {
   report.status = "FAIL"
-  report.failureClass = error.constructor.name
+  report.failureClass = error instanceof Error ? error.name : typeof error
 
-  if (error.code === "ERR_ASSERTION") {
+  if (error instanceof assert.AssertionError) {
     report.assertion = {
       actual: error.actual,
       expected: error.expected,
@@ -751,7 +768,7 @@ try {
     }
   }
 
-  report.frames = String(error.stack ?? "")
+  report.frames = String(error instanceof Error ? (error.stack ?? "") : "")
     .split("\n")
     .filter((line) => line.trim().startsWith("at "))
     .map((line) => line.replace(/postgres[^ ]*/g, "[redacted]"))
@@ -762,9 +779,7 @@ try {
     await browser.close()
   }
 
-  if (mf) {
-    await mf.dispose()
-  }
+  await host?.mf.dispose()
 
   report.remainingSessions = (
     await sql(
