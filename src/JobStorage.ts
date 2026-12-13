@@ -68,7 +68,8 @@ export const make = <E, R>(options: Options<E, R>) =>
     // A dying scope finalizer can promote a typed failure to a defect. Sanitize first.
     const store = Object.freeze<JobStoreService<JobStorageUnavailable>>({
       claim: (request) => invoke(() => source.claim(request).pipe(Effect.mapError(admissionError))),
-      reconcileClaim: (token) => invoke(() => source.reconcileClaim(token).pipe(Effect.mapError(protocolError))),
+      reconcileClaim: (token) =>
+        invoke(() => source.reconcileClaim(token).pipe(Effect.mapError(protocolError))),
       release: (owner, phase) =>
         invoke(() => source.release(owner, phase).pipe(Effect.mapError(ownershipError))),
       finalize: (request) => invoke(() => source.finalize(request).pipe(Effect.mapError(ownershipError))),

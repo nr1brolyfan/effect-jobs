@@ -22,7 +22,9 @@ export const capture = <R>(lifetime: "caller" | "operation") =>
             ? scoped.pipe(
                 Effect.provideServiceEffect(
                   Tracer.ParentSpan,
-                  Effect.makeSpan("effect-jobs.invocation", { root: true }).pipe(Effect.withTracerEnabled(false))
+                  Effect.makeSpan("effect-jobs.invocation", { root: true }).pipe(
+                    Effect.withTracerEnabled(false)
+                  )
                 )
               )
             : scoped

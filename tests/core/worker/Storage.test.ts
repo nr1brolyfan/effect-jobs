@@ -1,4 +1,16 @@
-import { Duration, Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Tracer, type Scope } from "effect"
+import {
+  Duration,
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Schema,
+  Tracer,
+  type Scope
+} from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { WorkerCapability } from "../../../src/internal/worker/Capability.js"
@@ -129,6 +141,7 @@ describe("configured JobStorage", () => {
 
   it("supplies a required trace parent without reusing the installation span", async () => {
     const parents: Tracer.AnySpan[] = []
+
     const store: Store.JobStoreService<Store.JobOwnershipLost, Tracer.ParentSpan> = {
       ...harness().store,
       recoverExpired: () =>
@@ -163,6 +176,7 @@ describe("configured JobStorage", () => {
   it("sanitizes provider failures before a standalone operation's finalizer dies", async () => {
     const provider = { private: "private-provider-marker" }
     const release = new Error("release defect")
+
     const store: Store.JobStoreService<typeof provider, Scope.Scope> = {
       ...failing(provider),
       recoverExpired: () =>
@@ -176,6 +190,7 @@ describe("configured JobStorage", () => {
     const exit = await Effect.runPromiseExit(configured.store.recoverExpired(catalog.queue, 1))
     expect.assert(Exit.isFailure(exit))
     expect(JSON.stringify(exit)).not.toContain(provider.private)
+
     expect(exit.cause.reasons).toMatchObject([
       { _tag: "Die", defect: expect.any(Storage.JobStorageUnavailable) },
       { _tag: "Die", defect: release }

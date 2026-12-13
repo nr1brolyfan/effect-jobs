@@ -63,11 +63,13 @@ export const make = <E, R>(source: Reader<E, R>) =>
       JobSchedule.of({
         read: (request) =>
           invoke(() =>
-            source.read(request).pipe(
-              Effect.mapError((error) =>
-                error instanceof JobScheduleProtocolError ? error : new JobScheduleUnavailable()
+            source
+              .read(request)
+              .pipe(
+                Effect.mapError((error) =>
+                  error instanceof JobScheduleProtocolError ? error : new JobScheduleUnavailable()
+                )
               )
-            )
           )
       })
     )
