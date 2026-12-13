@@ -10,8 +10,9 @@ immutable archive to that directory using the authenticated attachment CLI.
 
 Run `python3 apps/playground-worker/tests/integration/RepairRunOwned.py` in the
 foreground. On WSL, `REPAIR_WSL_INTEROP` may select a verified existing interop
-socket for this process only. The collector uses `docker.exe`, a private
-Windows-readable env file and a task-local Python CLI adapter. It owns one
+socket for this process only. The collector prefers a working `docker` daemon.
+Set `DOCKER_BIN=docker.exe` for Windows transport with process-local `WSLENV`
+on WSL. It owns one
 digest-pinned, tmpfs container at a time, one ephemeral loopback port and generated
 credentials. Cleanup removes the exact ID and private files on every normal
 exception path. An externally killed process is not a cleanup receipt.

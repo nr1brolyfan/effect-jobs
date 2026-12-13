@@ -1,8 +1,7 @@
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
-import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
+import * as Fixture from "../modernization/FixtureServer.ts"
 // Finite browser regression over the real compiled UI fixture; HTTP/Playwright are test FFI.
 
 declare global {
@@ -12,66 +11,29 @@ declare global {
 }
 const fixture = resolve(process.env.STATS_CHART_BROWSER_FIXTURE ?? ".")
 const require = createRequire(resolve(fixture, "apps/playground-worker/package.json"))
-const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
-
-const { buildFixture } = (await import(
-  new URL("../modernization/FixtureServer.ts", import.meta.url).href
-)) as typeof import("../modernization/FixtureServer.js")
-
-const builtFixture = await buildFixture("apps/website/tests/ui/StatsFixture.ts")
-
-const assets: Record<string, Buffer | string> = {
-  "/BrowserEntry.js": builtFixture.script,
-  "/Jobs.css": builtFixture.css,
-  "/jobs": (await readFile(resolve(fixture, "apps/playground/tests/fixtures/Fixture.html"), "utf8")).replace(
-    "/FixtureEntry.js",
-    "/BrowserEntry.js"
-  )
-}
-
-const server = createServer((request, response) => {
-  const asset = assets[request.url ?? "/"]
-
-  if (asset === undefined) {
-    response.writeHead(404)
-    response.end()
-
-    return
-  }
-
-  response.setHeader(
-    "content-type",
-    (request.url ?? "/").endsWith(".js")
-      ? "text/javascript"
-      : (request.url ?? "/").endsWith(".css")
-        ? "text/css"
-        : "text/html"
-  )
-
-  response.end(asset)
-})
-
-await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
+const { expect } = require("@playwright/test") as typeof import("@playwright/test")
+const server = await Fixture.serveFixture(resolve(fixture, "apps/website/tests/ui/StatsFixture.ts"), "jobs")
 let browser: import("@playwright/test").Browser | undefined
 
 try {
-  browser = await chromium.launch({
-    headless: true,
-    ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
-  })
+  browser = await Fixture.launch()
 
   const page = await browser.newPage()
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
-  await page.goto(`http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/jobs`)
+  await page.goto(server.origin + "/jobs")
   await expect(page.locator(".connection-status")).toContainText("connected")
   const chart = page.getByRole("region", { name: "Job distribution" })
   const labels = ["Completed", "Active", "Pending", "Retry scheduled", "Dead", "Isolated", "Cancelled"]
 
-  for (const width of [1280, 390, 240]) {
+  for (const width of [1280, 601, 600, 390, 240]) {
     await page.setViewportSize({ width, height: 900 })
     await expect(chart.locator("svg.recharts-surface")).toBeVisible()
     await expect(chart.locator("g.recharts-pie")).toHaveAttribute("tabindex", "-1")
+
+    const legend = chart.getByRole("list", { name: "Jobs by state" })
+    const columns = await legend.evaluate((node) => getComputedStyle(node.parentElement!).gridTemplateColumns)
+    assert.equal(columns.split(" ").length, width <= 600 ? 1 : 2, `chart layout at ${width}px`)
 
     assert.equal(
       await chart
@@ -80,7 +42,7 @@ try {
       0
     )
 
-    await expect(chart.getByRole("list", { name: "Jobs by state" }).getByRole("listitem")).toHaveCount(7)
+    await expect(legend.getByRole("listitem")).toHaveCount(7)
     const rows = await chart.getByRole("listitem").allTextContents()
     labels.forEach((label, index) => assert(rows[index]!.startsWith(label)))
     assert.match(await chart.innerText(), /13\s*Total jobs/)
@@ -182,7 +144,6 @@ try {
   try {
     await browser?.close()
   } finally {
-    server.closeAllConnections()
-    await new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
+    await server.close()
   }
 }

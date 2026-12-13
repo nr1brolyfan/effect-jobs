@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { copyFile, readFile, mkdir, writeFile } from "node:fs/promises"
-import { createServer } from "node:http"
+import { mkdir, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import type { Browser } from "@playwright/test"
+import { serveDashboard } from "../modernization/DashboardFixture.ts"
 import type {} from "./BrowserEntry.js"
 
 // Use the pinned local worker Playwright toolchain.
@@ -16,86 +16,8 @@ const require = createRequire(
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(".toolchain/ui-fixes/dx-browser")
 await mkdir(output, { recursive: true })
-const fixtures = process.env.DASHBOARD_FIXTURES_DIRECTORY
-
-if (fixtures === undefined) {
-  const { buildFixture } = (await import(
-    new URL("../../../playground/tests/fixtures/BuildFixture.ts", import.meta.url).href
-  )) as typeof import("../../../playground/tests/fixtures/BuildFixture.js")
-
-  const fixture = await buildFixture(
-    resolve("apps/playground/tests/fixtures/FixtureEntry.ts"),
-    resolve(output, "fixture")
-  )
-
-  const live = await buildFixture(
-    resolve("apps/website/tests/ui/BrowserEntry.ts"),
-    resolve(output, "browser")
-  )
-
-  await writeFile(resolve(output, "FixtureEntry.js"), fixture.script)
-  await writeFile(resolve(output, "BrowserEntry.js"), live.script)
-  await writeFile(resolve(output, "Jobs.css"), Buffer.concat([fixture.css, live.css]))
-} else {
-  for (const file of ["FixtureEntry.js", "BrowserEntry.js", "Jobs.css"]) {
-    await copyFile(resolve(fixtures, file), resolve(output, file))
-  }
-}
-
-const css = await readFile(resolve(output, "Jobs.css"))
-const html = await readFile("apps/playground/tests/fixtures/Fixture.html", "utf8")
-
-const { guideAssets } = (await import(
-  new URL("../modernization/Guide.ts", import.meta.url).href
-)) as typeof import("../modernization/Guide.js")
-
-const canonicalAssets = guideAssets()
-
-const scripts: Record<string, Buffer> = {
-  "/FixtureEntry.js": await readFile(resolve(output, "FixtureEntry.js")),
-  "/BrowserEntry.js": await readFile(resolve(output, "BrowserEntry.js"))
-}
-
-const server = createServer((req, res) => {
-  const path = new URL(req.url ?? "/", "http://localhost").pathname
-
-  if (path === "/Jobs.css") {
-    res.setHeader("content-type", "text/css")
-    res.end(css)
-  } else if (Object.hasOwn(scripts, path)) {
-    res.setHeader("content-type", "text/javascript")
-    res.end(scripts[path])
-  } else if (
-    path === "/docs" ||
-    path.startsWith("/docs/") ||
-    path.startsWith("/_astro/") ||
-    path.startsWith("/_assets/")
-  ) {
-    const asset = canonicalAssets(new Request(new URL(req.url ?? "/", "http://localhost")))
-    res.writeHead(asset.status, Object.fromEntries(asset.headers))
-
-    asset
-      .arrayBuffer()
-      .then((bytes) => res.end(Buffer.from(bytes)))
-      .catch((error) => res.destroy(error))
-  } else if (["/jobs", "/commands", "/fixture", "/poll"].includes(path)) {
-    res.setHeader("content-type", "text/html")
-
-    res.end(
-      new URL(req.url ?? "/", "http://localhost").searchParams.has("fixture")
-        ? html
-        : html.replace("/FixtureEntry.js", "/BrowserEntry.js")
-    )
-  } else {
-    res.writeHead(404)
-    res.end()
-  }
-})
-
-await new Promise<void>((resolveListening) => server.listen(0, "127.0.0.1", resolveListening))
-const address = server.address()
-assert(address && typeof address === "object")
-const url = `http://127.0.0.1:${address.port}`
+const server = await serveDashboard(output)
+const { origin: url, scripts, css } = server
 let browser: Browser | undefined
 const checks: unknown[] = []
 const errors: string[] = []
@@ -282,8 +204,8 @@ try {
   const receipt = {
     baseHead: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     assets: {
-      fixture: createHash("sha256").update(scripts["/FixtureEntry.js"]!).digest("hex"),
-      browser: createHash("sha256").update(scripts["/BrowserEntry.js"]!).digest("hex"),
+      fixture: createHash("sha256").update(scripts["/FixtureEntry.js"]).digest("hex"),
+      browser: createHash("sha256").update(scripts["/BrowserEntry.js"]).digest("hex"),
       css: createHash("sha256").update(css).digest("hex")
     },
     browser: browser.version(),
@@ -297,8 +219,6 @@ try {
   try {
     await browser?.close()
   } finally {
-    await new Promise<void>((resolveClosed, reject) =>
-      server.close((error) => (error ? reject(error) : resolveClosed()))
-    )
+    await server.close()
   }
 }

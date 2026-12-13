@@ -10,7 +10,7 @@ bun run build
 bun install --frozen-lockfile
 bun run playground:build
 mkdir -p .toolchain/demo-unlock
-apps/playground-worker/node_modules/.bin/esbuild apps/playground-worker/tests/integration/RepairPg.ts --bundle --platform=node --format=esm --external:effect '--external:effect/*' '--external:effect-jobs/*' --external:pg '--external:node:*' --outfile=.toolchain/demo-unlock/RepairPg.mjs
+node_modules/.bin/esbuild apps/playground-worker/tests/integration/RepairPg.ts --bundle --platform=node --format=esm --external:effect '--external:effect/*' '--external:effect-jobs/*' --external:pg '--external:node:*' --outfile=.toolchain/demo-unlock/RepairPg.mjs
 ```
 
 Quote wildcard arguments when entering these commands in shells that expand them.
@@ -23,7 +23,7 @@ its own schema and private starter, observes both hex fields, and proves `123`
 fails. It does not use the baseline preview's database.
 
 ```sh
-DEMO_UNLOCK_BASELINE_ROOT=/path/to/accepted-checkout python3 apps/playground-worker/tests/integration/DemoUnlockRunOwned.py
+DEMO_UNLOCK_BASELINE_ROOT=/path/to/accepted-checkout python3 apps/playground-worker/tests/integration/RepairRunOwned.py unlock
 ```
 
 An already completed baseline reproduction can be consumed by setting
@@ -31,17 +31,17 @@ An already completed baseline reproduction can be consumed by setting
 baseline asset hashes must still match. This avoids rerunning that completed
 reproduction during a focused continuation. Preserve prior receipts before
 reusing an output directory. `DEMO_UNLOCK_OUTPUT_DIRECTORY` selects a new one;
-place the two bundles there too. WSL uses `docker.exe`; `REPAIR_WSL_INTEROP`
+place the two bundles there too. WSL can use `DOCKER_BIN=docker.exe`; `REPAIR_WSL_INTEROP`
 can select an existing working interop socket for this process only.
 
 The final phase covers the initial private encrypted starter, a new private
 scenario export, a regular public seeded export and the trusted public showcase.
 Stored bytes must equal HTTP encoded payloads; real browser decryption must
 match an independent opening of that stored envelope. It checks one **Demo
-unlock code** field, `123`, wrong code, collapsed encoded disclosure, drawer close
+unlock code** field, `123`, wrong code, encoded/readable switching, drawer close
 and navigation relock, empty local/session storage, no plaintext or runtime key
 transmission/logging, encrypted plain redrive and immutable source bytes,
-encrypted-correction refusal, public mutation refusal and cross-sandbox reads.
+private correction only after unlock, public mutation refusal and cross-sandbox reads.
 The component browser suite additionally covers held decrypt completions,
 expiry signals, tampering, generic keys, mobile layout and accessibility.
 

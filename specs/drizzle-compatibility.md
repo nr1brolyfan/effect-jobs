@@ -113,7 +113,7 @@ timeout 60s bun install --frozen-lockfile
 # Run each fixture install in its directory, also with --frozen-lockfile.
 timeout 300s bun run build
 export EFFECT_JOBS_ARCHIVE=/path/to/immutable-versioned-effect-jobs.tgz
-timeout 300s node tests/qualification/drizzle-native/Run.mjs
+timeout 300s node tests/qualification/drizzle-native/Run.ts
 timeout 600s bun run verify
 timeout 300s bun run check:postgresql
 timeout 300s bun run test:postgresql:node

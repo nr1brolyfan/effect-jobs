@@ -27,9 +27,7 @@ declare global {
 }
 
 try {
-  const { buildFixture } = (await import(
-    new URL("../../../playground/tests/fixtures/BuildFixture.ts", import.meta.url).href
-  )) as typeof import("../../../playground/tests/fixtures/BuildFixture.js")
+  const { buildFixture } = await import("../../../playground/tests/fixtures/BuildFixture.ts")
 
   const { script, css } = await buildFixture(
     resolve("apps/website/tests/ui/Primitives.render.tsx"),

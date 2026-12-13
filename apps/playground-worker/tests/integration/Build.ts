@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { nativeDirectory } from "./NativeArtifacts.ts"
 const root = resolve(import.meta.dirname, "../../../..")
 const evidence = resolve(root, process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration")
 mkdirSync(evidence, { recursive: true })
@@ -73,7 +74,7 @@ for (const name of ["OperatorProbe", "NativeDrizzleOperators", "QuotaProbe"]) {
 }
 
 process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY = mkdtempSync(`${evidence}/artifact-`)
-const packed = run("pack", ["node", "scripts/pack-release.mjs"]).output.trim()
+const packed = run("pack", ["node", "scripts/pack-release.ts"]).output.trim()
 Reflect.deleteProperty(process.env, "EFFECT_JOBS_ARTIFACT_DIRECTORY")
 const inventory = run("inventory", ["tar", "-tzf", packed]).output.split("\n")
 
@@ -91,11 +92,7 @@ for (const path of inventory.filter((p) => p.startsWith("package/dist/") && !p.e
 
 const hash = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex")
 
-const pointer = JSON.parse(readFileSync(`${root}/apps/playground-worker/dist/native.json`, "utf8")) as {
-  directory: string
-}
-
-const nativeManifest = resolve(pointer.directory, "manifest.json")
+const nativeManifest = resolve(nativeDirectory(root), "manifest.json")
 
 const receipt = {
   at: new Date().toISOString(),

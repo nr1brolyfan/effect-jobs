@@ -106,13 +106,13 @@ use the durable receipt to reconcile. An unconfirmed nudge after acknowledged
 commit is degraded latency and still returns the receipt. Response preparation
 does not prove delivery to the caller.
 Applications own migrations, tenant configuration, IDs, receipt retention and
-pool policy. The example performs no automatic runtime DDL. `tests/Migrate.mjs`
+pool policy. The example performs no automatic runtime DDL. `tests/Migrate.ts`
 is explicit disposable-fixture setup, not a production migration runner.
 
 The handler rechecks tenant/invoice authority and calls the configured HTTP
 provider with the durable job ID as idempotency key. Ambiguous HTTP errors become
 OutcomeUnknown; a redirect is never followed or credited as delivery. Confirmed
-tenant/invoice denial becomes Dead. `tests/DevelopmentProvider.mjs`
+tenant/invoice denial becomes Dead. `tests/DevelopmentProvider.ts`
 is a synthetic idempotent HTTP sink: equal key/content has one effect, changed
 content conflicts. Its Map is not durable across restarts. A real external
 provider must durably retain and reconcile equal-content keys for the entire
@@ -232,10 +232,10 @@ Run `bun run qualify:cloudflare:alchemy`. This checks the actual installed Alche
 public types, uses the root-pinned lint tool, builds the stack without evaluating it, bundles the installed
 callback/storage/bridge code and runs local workerd. The full entrypoint is built by Alchemy.Bundle (including its runtime-phase
 pruning), not an esbuild approximation of Alchemy resource initialization.
-`tests/FullApp.mjs` boots the maintained Worker/DO Layers through the actual
+`tests/FullApp.ts` boots the maintained Worker/DO Layers through the actual
 Alchemy bridges. It also checks the relative
 wake policy, admission and the synthetic provider's idempotency/conflict behavior.
-`tests/Build.mjs` imports Alchemy internals ONLY for qualification and leaves their
+`tests/Build.ts` imports Alchemy internals ONLY for qualification and leaves their
 bytes unchanged. `react-devtools-core` is external to the test build because it is
 an optional devtools dependency on an unused infrastructure path; the resulting
 workerd bundle loads successfully without importing it.

@@ -8,7 +8,7 @@ npm ci --prefix tests/qualification/do-sqlite-atomicity --ignore-scripts --no-au
 npm run --prefix tests/qualification/do-sqlite-atomicity check
 npm test --prefix tests/qualification/do-sqlite-atomicity
 tests/qualification/do-sqlite-atomicity/node_modules/.bin/tsc -p tests/qualification/do-sqlite-jobstore/tsconfig.json
-node --test --test-force-exit --test-timeout=25000 tests/qualification/do-sqlite-jobstore/Qualification.mjs
+node --test --test-force-exit --test-timeout=25000 tests/qualification/do-sqlite-jobstore/Qualification.ts
 ```
 
 The lifecycle runner uses the atomicity harness's installed dependencies and lockfile.

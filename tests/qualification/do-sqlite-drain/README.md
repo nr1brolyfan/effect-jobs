@@ -6,7 +6,7 @@ Run from the repository root with Node 24.15.0, npm 11.12.1 and Bun 1.4.2.
 bun install --frozen-lockfile --ignore-scripts
 npm ci --prefix tests/qualification/do-sqlite-atomicity --ignore-scripts --no-audit --no-fund
 tests/qualification/do-sqlite-atomicity/node_modules/.bin/tsc -p tests/qualification/do-sqlite-drain/tsconfig.json
-node --test --test-force-exit --test-timeout=30000 tests/qualification/do-sqlite-drain/Qualification.mjs
+node --test --test-force-exit --test-timeout=30000 tests/qualification/do-sqlite-drain/Qualification.ts
 ```
 
 The runner uses the atomicity fixture's lockfile and checks Effect 4.1.3,
@@ -125,8 +125,8 @@ archive to the consumer probe:
 
 ```sh
 bun run build
-EFFECT_JOBS_ARTIFACT_DIRECTORY="$artifact_dir" node scripts/pack-release.mjs
-node tests/qualification/do-sqlite-drain/PackedFlow.mjs "$artifact_dir"/effect-jobs-*.tgz
+EFFECT_JOBS_ARTIFACT_DIRECTORY="$artifact_dir" node scripts/pack-release.ts
+node tests/qualification/do-sqlite-atomicity/Packed.ts flow "$artifact_dir"/effect-jobs-*.tgz
 ```
 
 The probe installs the archive in a fresh consumer and checks strict

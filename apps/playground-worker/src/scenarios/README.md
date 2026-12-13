@@ -100,7 +100,7 @@ Run `bun run vp test run apps/playground-worker/tests/scenarios`,
 `bun run vp fmt --check apps/playground-worker/src/scenarios
 apps/playground-worker/src/providers apps/playground-worker/tests/scenarios`.
 After the foundation build/install steps, run
-`node apps/playground-worker/tests/scenarios/Qualify.mjs` for the independent
+`node apps/playground-worker/tests/scenarios/Qualify.ts` for the independent
 packed consumer with strict declarations, Node tests, Node/Bun runtime smoke
 and browser bundles. Each subprocess has a ten-minute timeout. This qualifies
 local public library APIs and application bytes, not PostgreSQL, workerd,

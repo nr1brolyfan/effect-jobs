@@ -1,4 +1,4 @@
-/** Syntax regions from the landing example; checked by tests/Content.mjs. */
+/** Syntax regions from the landing example; checked by tests/landing/Content.test.ts. */
 export const transaction = `const placeOrder = (input: OrderInput) =>
   pg.withTransaction(
     Effect.gen(function* () {

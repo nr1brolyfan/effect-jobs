@@ -7,7 +7,7 @@ can kill it without gracefully releasing its lease. No library runtime changes.
 ## Local / CI command
 
 Use Node 24.15.0, Bun 1.4.2, repository dependencies, and a Linux Docker runner.
-Install the isolated pinned test dependencies (native PgClient 4.1.0 and Vitest
+Install the isolated pinned test dependencies (native PgClient 4.1.3 and Vitest
 4.1.11). Root package pins and published package files do not change:
 
 ```sh

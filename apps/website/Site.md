@@ -47,5 +47,6 @@ or executing it. The example owner's qualification remains responsible for types
 public API compatibility and runtime behavior.
 
 Example/reference qualification hooks are registered at the repository root:
-`qualify:docs:orders`, `qualify:docs:examples`, `check:docs:reference`, and `check:docs:snippets`. They run
-the reference owner's dedicated scripts after that scope has been integrated.
+`qualify:docs:orders`, `qualify:docs:examples`, `check:docs:reference`, and `check:docs:snippets`.
+Run `docker pull postgres:17` before the two `qualify:docs` commands. Each installed example
+runs against fresh loopback databases on Node and Bun.

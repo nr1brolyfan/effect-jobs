@@ -89,7 +89,7 @@ import {
 } from "../../src/postgresql/PostgreSqlTransaction.js"
 import * as App from "../qualification/d6-pg/ApplicationTransactions.js"
 import { Pool } from "../qualification/d6-pg/PgDriver.js"
-import { readQualificationResource } from "../qualification/Resource.mjs"
+import { readQualificationResource } from "../qualification/Resource.js"
 import * as Adapter from "./Adapter.js"
 
 const resource = process.env.D6_RESOURCE_DIRECTORY

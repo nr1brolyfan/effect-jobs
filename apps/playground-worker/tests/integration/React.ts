@@ -12,32 +12,18 @@ import { chromium, expect, type Browser, type Page } from "@playwright/test"
 import type axe from "axe-core"
 import { Schema } from "effect"
 import { Pool, type PoolClient } from "pg"
+import { browserTransport } from "./BrowserTransport.ts"
+import { readQualificationConfiguration } from "./Configuration.ts"
+import { createLocal } from "./Local.ts"
 // Real PG/workerd/Chromium boundary; lifecycle observations come only from API/DB.
-
-const { createLocal } = (await import(
-  new URL("./Local.ts", import.meta.url).href
-)) as typeof import("./Local.js")
 
 declare global {
   interface Window {
-    qualificationSockets: WebSocket[]
     axe: typeof axe
   }
 }
-const configurationPath = process.env.PLAYGROUND_PRIVATE_CONFIG
 const evidencePath = process.env.PLAYGROUND_EVIDENCE_DIRECTORY
-assert(configurationPath && evidencePath, "Expected owned qualification paths")
-
-const Configuration = Schema.Struct({
-  user: Schema.String,
-  database: Schema.String,
-  password: Schema.String,
-  port: Schema.Int,
-  schema: Schema.String,
-  encryptionKey: Schema.String,
-  fingerprintKey: Schema.String,
-  cursorKey: Schema.String
-})
+assert(evidencePath, "Expected owned qualification evidence path")
 
 const evidence = resolve(evidencePath)
 
@@ -45,10 +31,7 @@ const { migrations } = (await import(`${evidence}/Migrations.mjs`)) as {
   migrations: (schema: string) => ReadonlyArray<{ readonly sql: string }>
 }
 
-const cfg = {
-  ...Schema.decodeUnknownSync(Configuration)(JSON.parse(readFileSync(configurationPath, "utf8"))),
-  connectionString: ""
-}
+const cfg = readQualificationConfiguration()
 
 const pool = new Pool({ host: "127.0.0.1", ...cfg, connectionTimeoutMillis: 2000 })
 const checks: string[] = []
@@ -56,17 +39,7 @@ let local: Awaited<ReturnType<typeof createLocal>> | undefined
 let browser: Browser | undefined
 let page: Page | undefined
 let retryLock: PoolClient | undefined
-const errors: string[] = []
-const cspErrors: string[] = []
-const network: Array<{ path: string; status: number }> = []
-const websocketEvents: string[] = []
-
-const liveFrames: Array<{
-  kind?: unknown
-  reason?: unknown
-  code?: unknown
-  sequence?: unknown
-}> = []
+const { observe, counts, errors, cspErrors, network, websocketEvents, liveFrames } = browserTransport()
 
 const until = async (test: () => Promise<boolean>, label: string, timeout = 30000) => {
   const deadline = Date.now() + timeout
@@ -85,7 +58,6 @@ try {
     await pool.query(migration.sql)
   }
 
-  cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
   local = await createLocal(cfg, { localPrivate: true })
   assert.notEqual(new URL(local.origin).port, "8787")
   const host = local
@@ -115,75 +87,7 @@ try {
   const activePage = await context.newPage()
   page = activePage
 
-  // Capture real transports only to inject a socket disconnect later. Messages,
-  // authority and lifecycle continue to come from the production server.
-  await activePage.addInitScript(() => {
-    const NativeWebSocket = window.WebSocket
-    window.qualificationSockets = []
-
-    window.WebSocket = class extends NativeWebSocket {
-      constructor(...args: ConstructorParameters<typeof WebSocket>) {
-        super(...args)
-        window.qualificationSockets.push(this)
-      }
-    }
-  })
-
-  activePage.on("pageerror", (error) => errors.push(error.message))
-
-  activePage.on("console", (msg) => {
-    if (/content security policy/i.test(msg.text())) {
-      cspErrors.push(msg.text())
-    }
-  })
-
-  let sockets = 0,
-    frames = 0,
-    reads = 0
-
-  activePage.on("websocket", (socket) => {
-    sockets++
-    websocketEvents.push("opened")
-    socket.on("close", () => websocketEvents.push("closed"))
-
-    socket.on("framereceived", (event) => {
-      frames++
-
-      if (typeof event.payload === "string") {
-        try {
-          const signal = JSON.parse(event.payload) as {
-            kind?: unknown
-            reason?: unknown
-            code?: unknown
-            sequence?: unknown
-          }
-
-          liveFrames.push({
-            kind: signal.kind,
-            reason: signal.reason,
-            code: signal.code,
-            sequence: signal.sequence
-          })
-        } catch {
-          /* Only protocol metadata enters qualification diagnostics. */
-        }
-      }
-    })
-  })
-
-  activePage.on("response", (response) => {
-    const path = new URL(response.url()).pathname
-
-    if (path.startsWith("/api/")) {
-      network.push({ path, status: response.status() })
-    }
-  })
-
-  activePage.on("request", (req) => {
-    if (/\/api\/(demo\/)?jobs\?/.test(req.url())) {
-      reads++
-    }
-  })
+  await observe(activePage)
 
   const connected = () => activePage.locator('.connection-status[data-connection="connected"]').waitFor()
   // The native generator publishes through durable callbacks after HTTP startup.
@@ -198,6 +102,7 @@ try {
   const renderedFirst = Schema.decodeUnknownSync(JobPage)(await (await firstPageResponse).json())
   await connected()
   await expect(activePage.locator(".job-list tr")).toHaveCount(20)
+  await expect(activePage.locator(".scenario-panel")).toHaveCount(0)
 
   // Read-only demo omits mutation launchers; server authority is still tested below.
   for (const name of ["Create jobs", "Run scenario", "Reset my sandbox"]) {
@@ -246,6 +151,72 @@ try {
   await activePage.getByRole("button", { name: "Previous page", exact: true }).click()
   await expect(activePage.locator(".job-list tr")).toHaveCount(20)
   checks.push("default 20-row page identities and exact server next-cursor page; previous page returns")
+
+  // Hold only the delivery of the actual next page until the loading state has been observed.
+  const pending = Promise.withResolvers<void>()
+  const nextCursor = (url: URL) => url.pathname === "/api/demo/jobs" && url.searchParams.has("cursor")
+  await expect(activePage.locator("svg.recharts-surface").first()).toBeVisible()
+
+  const retained = await activePage.evaluateHandle(() => {
+    const stats = document.querySelector(".stats-grid")!
+
+    const nodes = [
+      stats,
+      document.querySelector(".jobs-app"),
+      document.querySelector(".jobs-table"),
+      document.querySelector("svg.recharts-surface")
+    ]
+
+    const samples = [stats.textContent]
+    const observer = new MutationObserver(() => samples.push(stats.textContent))
+    observer.observe(stats, { childList: true, subtree: true, characterData: true })
+
+    return { nodes, samples, observer }
+  })
+
+  await activePage.route(
+    nextCursor,
+    async (route) => {
+      const response = await route.fetch()
+      await pending.promise
+      await route.fulfill({ response })
+    },
+    { times: 1 }
+  )
+
+  const secondPage = activePage.getByRole("button", { name: "Page 2", exact: true })
+
+  try {
+    await secondPage.click()
+    await expect(activePage.locator(".results-count")).toHaveText("Loading…")
+    assert(await retained.evaluate((probe) => probe.nodes[0]?.textContent === probe.samples[0]))
+  } finally {
+    pending.resolve()
+  }
+
+  await expect(secondPage).toHaveAttribute("aria-current", "page")
+  await expect(activePage.locator(".results-count")).not.toHaveText("Loading…")
+
+  assert(
+    await retained.evaluate((probe) => {
+      probe.observer.disconnect()
+
+      return (
+        probe.nodes.every((node) => node?.isConnected) &&
+        probe.samples.every((text) => text && !text.includes("—"))
+      )
+    })
+  )
+
+  await retained.dispose()
+  await activePage.getByRole("button", { name: "Previous page", exact: true }).click()
+
+  await expect(activePage.getByRole("button", { name: "Page 1", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page"
+  )
+
+  checks.push("delayed workerd page retains shell, table, chart and populated statistics during navigation")
   assert(!first.items.some((a) => next.items.some((b) => a.jobId === b.jobId)))
   const dead = await list({ state: "Dead", limit: "1" })
   assert.equal(dead.items.length, 1)
@@ -291,11 +262,15 @@ try {
   // DateTime owns local presentation; persisted availability remains DB authority.
   await details.getByRole("button", { name: /^Available:/ }).click()
   const timestamp = activePage.getByRole("dialog", { name: "Available", exact: true })
+  await expect(timestamp).toContainText("Europe/Warsaw")
   await expect(timestamp).toContainText(new Date(persisted).toISOString())
   await activePage.keyboard.press("Escape")
+  const countdown = details.getByText(/^In \d|^Eligible now · waiting for a worker$/)
+  const before = await countdown.innerText()
+  await expect(countdown).not.toHaveText(before, { timeout: 2200 })
   const remaining = persisted - Date.now()
   assert(remaining > 0 && remaining <= 90000, "unexpected real retry deadline")
-  await until(async () => Date.now() >= persisted, "real retry deadline did not elapse", remaining + 2200)
+  await expect(countdown).toHaveText("Eligible now · waiting for a worker", { timeout: remaining + 2200 })
 
   const eligible = (
     await retryLock.query(
@@ -394,8 +369,8 @@ try {
   writeFileSync(`${evidence}/accessibility.json`, JSON.stringify(violations, null, 2) + "\n")
   await activePage.screenshot({ path: `${evidence}/real-mobile.png`, fullPage: true })
   checks.push("responsive real Recharts SVG and 390px layout; mobile WCAG2/2.1 A/AA audit")
-  const previousReads = reads
-  const previousSockets = sockets
+  const previousReads = counts.reads
+  const previousSockets = counts.sockets
 
   await activePage.evaluate(() => {
     for (const socket of window.qualificationSockets) {
@@ -407,9 +382,9 @@ try {
   await context.setOffline(true)
   await activePage.waitForTimeout(300)
   await context.setOffline(false)
-  await until(async () => reads > previousReads, "reconnect did not reconcile")
+  await until(async () => counts.reads > previousReads, "reconnect did not reconcile")
   await connected()
-  assert(frames > 0 && sockets > previousSockets)
+  assert(counts.frames > 0 && counts.sockets > previousSockets)
   checks.push("real WebSocket signals and offline/online authoritative HTTP reconciliation")
   // Advance only the app-owned rotation deadline, as in the original Demo gate.
   await pool.query(`UPDATE "${cfg.schema}".demo_control SET rotate_at=0`)
@@ -625,9 +600,7 @@ try {
         accessibilityViolations: violations,
         checks,
         port: new URL(activePage.url()).port,
-        sockets,
-        frames,
-        reads,
+        ...counts,
         browser: browser.version(),
         remainingSessions: 0,
         hosted: "NotTested",

@@ -15,6 +15,15 @@ export const buildFixture = async (entry: string, directory: string) => {
     resolve: { dedupe: ["react", "react-dom"] },
     plugins: [
       {
+        name: "fixture-check-stylex-extraction",
+        enforce: "post",
+        transform(code, id) {
+          if (id.startsWith(playground + "/src/") && /\bstylex\.(?:create|defineVars)\s*\(/.test(code)) {
+            this.error(`Uncompiled StyleX declaration in ${id}`)
+          }
+        }
+      },
+      {
         name: "fixture-workspace-dependencies",
         resolveId(id) {
           if (

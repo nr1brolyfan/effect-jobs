@@ -22,7 +22,7 @@ import type { PostgreSqlError } from "effect-jobs/PostgreSqlTransaction"
 import { PostgreSqlApplication, PostgreSqlInvalidHandle } from "effect-jobs/PostgreSqlTransaction"
 import { Pool } from "pg"
 import type { PoolConfig } from "pg"
-import { readQualificationResource } from "../Resource.mjs"
+import { readQualificationResource } from "../Resource.js"
 import type { Handle } from "./NativeApplication.mjs"
 import * as Application from "./NativeApplication.mjs"
 

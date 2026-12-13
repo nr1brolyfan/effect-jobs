@@ -1,15 +1,23 @@
 # Synthetic observability qualification
 
-Build with pinned Node 24.15.0, Bun 1.4.2 and Effect 4.1.0, then run:
+Build with pinned Node 24.15.0, Bun 1.4.2 and Effect 4.1.3. Motel 0.2.0
+imports the older `effect/unstable/httpapi` entrypoint. Install the collector
+separately so its beta peers do not affect the application:
 
 ```sh
-bun run qualify:observability
-python3 tests/qualification/observability/RunPostgres.py
+collector=$(mktemp -d)
+npm install --prefix "$collector" --ignore-scripts --save-exact \
+  @kitlangton/motel@0.2.0 effect@4.0.0-beta.49 @effect/atom-react@4.0.0-beta.49 \
+  @effect/platform-bun@4.0.0-beta.49 @effect/opentelemetry@4.0.0-beta.49
+MOTEL_PACKAGE="$collector/node_modules/@kitlangton/motel" bun run qualify:observability
+rm -rf -- "$collector"
+node tests/qualification/observability/RunPostgres.ts
 ```
 
 The first runner starts its own Motel 0.2.0 child on an unused loopback port and
 uses its own SQLite file. `MOTEL_PACKAGE` can point to the installed package;
-the default is the local skill installation. It never queries another collector.
+the default is Bun's global `@kitlangton/motel` installation in the current user's home.
+Each run uses a fresh directory, or set `OBS_OUTPUT` to an empty directory.
 All children, listeners and private PostgreSQL configuration are cleaned before
 return. Logs, query results and cleanup receipts stay under `.toolchain/observability`.
 Only synthetic payloads/errors are generated; no application env/config is copied.
@@ -32,19 +40,19 @@ also enforced by existing release/installed gates.
 The PostgreSQL runner creates a fresh label-verified, loopback-only PostgreSQL
 16.15 container with ephemeral credentials/data. It runs the existing source
 Node+Bun suites, including operator/creation fixtures, plus the bounded-health
-regression. With `EFFECT_JOBS_ARCHIVE` set, it additionally runs installed backend
+regression. With `EFFECT_JOBS_ARCHIVE` set, it additionally runs installed PostgreSQL
 and native Drizzle/ambient qualification. The separate foreign declaration audit
-retains skipLibCheck:false and its raw FAIL. Only the exact known seven foreign
-diagnostics are nonblocking for normal skipLibCheck:true/runtime checks; new
-authored/unexpected diagnostics remain blocking. No existing database or owner preview is touched.
+uses `skipLibCheck:false` and retains its log. A nonzero exit blocks release even
+when the runtime checks pass. Each run writes a fresh receipt and logs under
+`.toolchain/observability/postgres/run-*`.
 
 The native SQL oracle uses the real pinned wrapper across begin/commit/rollback,
 release, mixed reasons, interruption and body failure. It compares caller channels,
 control counts and nonempty serialized bytes. Exporter fault tests independently
 exercise rejected, stalled and offline local HTTP, finite flush/shutdown and a
-synchronous sink defect. The maintained app-owned `BoundedSink.mjs` additionally bounds source records,
+synchronous sink defect. The maintained app-owned `BoundedSink.ts` additionally bounds source records,
 serialized queue bytes/items, in-flight requests, capture data and request/shutdown
-lifetimes. `Sustained.mjs` provides positive slow/offline overload controls and
+lifetimes. `Sustained.ts` provides positive slow/offline overload controls and
 unchanged business outcomes. Its limits and loss semantics are documented in the
 guide; no new library exporter API/default or provider registry is introduced.
 

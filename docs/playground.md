@@ -28,15 +28,35 @@ Set `PLAYGROUND_DEADLINE` to an ISO UTC timestamp to shorten the default
 for logs and receipts. `bun run playground:check`, `bun run playground:lint`
 and `bun run playground:test` run the workspace checks separately.
 
+On Linux, use the same build directory for the browser and native host checks:
+
+```sh
+export PLAYGROUND_EVIDENCE_DIRECTORY=.toolchain/operators-qualification
+node apps/playground-worker/tests/integration/Build.ts
+python3 apps/playground-worker/tests/integration/BrowserRunOwned.py operators
+```
+
+Use `react`, `native-host`, `refresh`, `website` or `applicability` instead of
+`operators` to select another suite. `native-host --combined-private` enables the
+private surface as well. `live` runs PostgreSQL repair checks, live WebSocket
+qualification and the combined repair browser suite. `QUALIFICATION_BROWSER_ONLY=1`
+selects just the last step. `actionable` and `demo-counter` also require the
+[historical worker sources](../apps/playground-worker/src/execution/README.md#actionable-private-traffic).
+Give each run its own evidence directory to retain earlier reports.
+Each invocation creates a loopback-only database and verifies teardown of the
+container, private configuration and child processes.
+
 ## Private operators
 
 The private boundary defines POST `/api/jobs/operator` and POST
 `/api/jobs/operator/receipt`. Strict commands bind sandbox, generation, request ID,
-source ID, expected state/version and action. Redrive additionally requires
-`confirmDuplicateEffects: true`; client-selected producer, policy and payload are
-rejected. Accepted responses describe historical operator acceptance, not handler
+source ID, expected state/version and action. Use this endpoint for cancel and
+retry-now. Redrive requires POST `/api/jobs/repair` with an investigation,
+reason, expected resolution version and `confirmDuplicateEffects: true`.
+Use POST `/api/jobs/repair/receipt` to reconcile that request. A stale resolution
+version cannot create another successor. Accepted responses describe historical operator acceptance, not handler
 completion. Unknown responses retain the exact command identity and permit only
-read-only receipt reconciliation. Distinct confirmations are distinct consequences.
+read-only receipt reconciliation.
 
 Private credential-owned sandboxes enable supported operators through the root
 `JobOperators` API. Persisted demo ownership always denies mutations. The native

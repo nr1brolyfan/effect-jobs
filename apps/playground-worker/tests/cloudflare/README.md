@@ -41,15 +41,14 @@ workerd phase did not start. The owned container and generated private config
 were removed in foreground `finally`, including exact-ID absence readback.
 This is a fixture failure, not a PostgreSQL or Workers incompatibility finding.
 
-`RealPgProbe.mjs` now uses the valid `cf-real` name. It contains the common
+`RealPgProbe.ts` uses the valid `cf-real` name. It contains the common
 packed-library program for same-client connection/xid evidence (including an
 application-owned insertion audit trigger), domain/job/receipt commit and
 rollback, concurrent deduplication, genuine delayed/retry/lease expiry,
 stale-owner rejection, interruption during SQL and actual finite wake/drain.
-`RealPgHarness.mjs` owns disposable fixture migrations and Node/Bun pool cleanup;
-`RealPgWorker.mjs` runs the same program in a native Durable Object through a
-local Hyperdrive binding and native alarms. Before the corrected continuation,
-these probes had syntax, format, focused lint and bundle evidence only.
+The [executor qualification](../execution/README.md) runs this probe with
+disposable fixture migrations, Node/Bun pool cleanup and a native Durable
+Object using a local Hyperdrive binding and native alarms.
 
 The owner clarified that one container is a concurrency/ownership limit, and
 authorized bounded replacement after verified cleanup. The first attempt's
@@ -81,27 +80,26 @@ bun install --frozen-lockfile --ignore-scripts --force
 bun run playground:build
 bun run playground:check
 bun run playground:lint
-node node_modules/vitest/vitest.mjs run apps/playground-worker/tests/cloudflare/WakeCycle.test.ts
-node apps/playground-worker/tests/cloudflare/Run.mjs
+bun run vp test run apps/playground-worker/tests/cloudflare/WakeCycle.test.ts
+node apps/playground-worker/tests/cloudflare/Run.ts
 ```
 
-The runner packs the library into a new immutable archive, installs an independent
-consumer outside the repository ancestry, checks exported JS byte equality,
+The runner uses `EFFECT_JOBS_ARCHIVE` or packs a fresh archive. It installs an independent
+consumer outside the repository ancestry, checks exported JS and declaration byte equality,
 strictly typechecks the actual copied app/probe sources with `skipLibCheck:false`,
 bundles them and executes them in local workerd. It retains logs, dependency lock,
-archive and a hash-bound receipt under ignored `.toolchain/cloudflare/run-*`.
-Probe-only `.mts.txt` files follow the repository's installed-consumer fixture
-pattern: they are copied to `.mts` in that isolated consumer, not compiled against
+locally packed archive and a hash-bound receipt under ignored `.toolchain/cloudflare/run-*`.
+The temporary installation is removed on exit.
+The probe-only `.mts.txt` file follows the repository's installed-consumer fixture
+pattern: it is copied to `.mts` in that isolated consumer, not compiled against
 workspace aliases or multiple incompatible library instances. The module mapping
 uses Cloudflare's official importable declarations, without combining Workers
 and Node global declarations. It is not a deployment typing configuration.
 Each subprocess has at most ten minutes, the invocation at most 45 minutes.
 The process awaits every result and disposes Miniflare; no service survives it.
 
-Pins: Effect / @effect/sql-pg 4.0.0, pg 8.23.0, Drizzle
-1.0.0-rc.5-169397b, Miniflare 5.20261006.1-alpha (workerd 1.20261006.1),
-esbuild 0.25.12, @cloudflare/workers-types 5.20261011.1,
-TypeScript 7.0.2, @types/node 26.4.1 and @types/pg 8.20.0.
+Runtime and tooling pins come from the Worker and repository manifests.
+`tests/qualification/DrizzleSnapshot.ts` verifies the installed fork and its integrity.
 Compatibility date is 2026-10-01 with `nodejs_compat`. Optional pg's CommonJS
 bundle needs a `node:module` createRequire bridge with a synthetic absolute
 filename; workerd does not supply `import.meta.url` for this inline module.

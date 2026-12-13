@@ -47,7 +47,7 @@ node apps/website/tests/ui/Browser.ts
 node apps/website/tests/ui/StatsChart.browser.ts
 bun run vp test run --project website-e2e apps/website/tests/modernization/Browser.e2e.ts
 node apps/website/tests/ui/Reconciliation.ts
-python3 apps/playground-worker/tests/integration/ReactRunOwned.py
+python3 apps/playground-worker/tests/integration/BrowserRunOwned.py react
 ```
 
 Runtime attempts require an explicitly authorized finite disposable-resource
@@ -125,7 +125,7 @@ stale private generation rejection, reconnect/reconciliation, real completion,
 reset and DB-time expiry recovery. Those downstream assertions were not reached
 in the first window; the completed final window above qualifies them against PG.
 
-ReactRunOwned.py uses fresh synthetic credentials, one pinned PG 16.15 container,
+BrowserRunOwned.py uses fresh synthetic credentials, one pinned PG 16.15 container,
 tmpfs storage and a dynamic loopback-only port. Every attempt removed its exact
 container and private configuration. The final wrapper additionally verified that
 the node/workerd/Chromium process group was absent. No services were retained.

@@ -1,5 +1,5 @@
 import * as PgClient from "@effect/sql-pg/PgClient"
-import { Effect, Exit, Semaphore, Stream } from "effect"
+import { Effect, Exit, Semaphore } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
 import * as SqlClient from "effect/sql/SqlClient"
 import type { Connection } from "effect/sql/SqlConnection"
@@ -11,6 +11,7 @@ import * as Mode from "../../src/persistence/authority/PrivateMode.js"
 import * as Persistence from "../../src/persistence/commands/RepairPersistence.js"
 import * as Source from "../../src/persistence/commands/RepairSource.js"
 import { runPromise } from "../scenarios/Setup.js"
+import * as SqlFixture from "../SqlFixture.js"
 import * as Fixture from "./Fixtures.js"
 
 // Actual Effect SQL statement/transaction runtime with a finite synthetic driver.
@@ -126,15 +127,7 @@ const fixture = Effect.gen(function* () {
       return Effect.die(new Error(`Unexpected fixture statement: ${text}`))
     })
 
-  const connection: Connection = {
-    execute,
-    executeUnprepared: execute,
-    executeRaw: (text, params) => execute(text, params, undefined),
-    executeStream: () => Stream.die("Unexpected stream"),
-    executeValues: () => Effect.die("Unexpected values"),
-    executeValuesUnprepared: () => Effect.die("Unexpected values")
-  }
-
+  const connection = SqlFixture.connection(execute)
   const acquirer = Effect.acquireRelease(gate.take(1).pipe(Effect.as(connection)), () => gate.release(1))
 
   const client = yield* SqlClient.make({

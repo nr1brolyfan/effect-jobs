@@ -1,48 +1,26 @@
 import assert from "node:assert/strict"
 import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs"
-import type { IncomingMessage, ServerResponse } from "node:http"
-import { createServer } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { extractRegion } from "../../src/components/docs/ExtractExample.ts"
+import { launch } from "../modernization/FixtureServer.ts"
+import { serveGuide } from "../modernization/Guide.ts"
 
 // Built static docs only. No backend, private data, or hosted qualification.
-const { createAssets } = (await import(
-  new URL("../../../playground-worker/src/assets/StaticAssets.ts", import.meta.url).href
-)) as typeof import("../../../playground-worker/src/assets/StaticAssets.js")
-
-const { extractRegion } = (await import(
-  new URL("../../src/components/docs/ExtractExample.ts", import.meta.url).href
-)) as typeof import("../../src/components/docs/ExtractExample.js")
-
 const repository = fileURLToPath(new URL("../../../../", import.meta.url))
 const require = createRequire(resolve(repository, "apps/playground-worker/package.json"))
-const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
+const { expect } = require("@playwright/test") as typeof import("@playwright/test")
 const evidence = resolve(repository, process.env.SITE_EVIDENCE_DIRECTORY ?? ".toolchain/evidence")
 mkdirSync(evidence, { recursive: true })
 
-const assets = createAssets({
-  siteDirectory: resolve(repository, "apps/website/dist/site"),
-  dashboard: {}
-})
-
-const serve = async (request: IncomingMessage, response: ServerResponse) => {
-  const result = assets(new Request(`http://127.0.0.1${request.url}`))
-  response.writeHead(result.status, Object.fromEntries(result.headers))
-  response.end(Buffer.from(await result.arrayBuffer()))
-}
-
-const server = createServer((request, response) => {
-  serve(request, response).catch((error) => response.destroy(error))
-})
-
-await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
+const server = await serveGuide()
 let browser: import("@playwright/test").Browser | undefined
 const failures: string[] = []
 
 try {
-  const origin = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`
-  browser = await chromium.launch({ headless: true })
+  const origin = server.origin
+  browser = await launch()
   // Parse the built artifact in Chromium: invalid paragraphs are repaired before
   // selectors run, so child structure (not `p p`) is the regression oracle.
   const artifactAudit = []
@@ -730,6 +708,6 @@ try {
   try {
     await browser?.close()
   } finally {
-    await new Promise<void>((done, reject) => server.close((error) => (error ? reject(error) : done())))
+    await server.close()
   }
 }

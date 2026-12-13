@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import * as PgClient from "@effect/sql-pg/PgClient"
 import { eq } from "drizzle-orm"
 import { pgTable, text, integer } from "drizzle-orm/pg-core"
-import { Effect, Exit, Cause, Schema } from "effect"
+import { Effect, Exit, Cause, Redacted, Schema } from "effect"
 import { JobPersistenceError } from "effect-jobs/JobEnqueue"
 import * as JobSchema from "effect-jobs/PostgreSqlDrizzleSchema"
 import {
@@ -16,15 +16,18 @@ import {
 } from "../../examples/docs/DrizzleReportRequest.js"
 // Native SQL APIs are intentionally pinned to Effect 4.1.3 by this qualification.
 // @effect-diagnostics unstableApiUsage:off
-// Only the exact disposable container/port owned by Qualify.mjs is used.
+// Only the exact disposable container/port owned by Qualify.ts is used.
 
 const port = Number(process.env.DOCS_TEST_PG_PORT)
+const password = process.env.PGPASSWORD
+assert(password)
 assert(Number.isInteger(port) && port > 0)
 
 const ClientLayer = PgClient.layer({
   host: "127.0.0.1",
   port,
   username: "postgres",
+  password: Redacted.make(password),
   database: "postgres",
   connectTimeout: "2 seconds",
   idleTimeout: "2 seconds",

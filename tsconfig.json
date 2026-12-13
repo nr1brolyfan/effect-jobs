@@ -16,14 +16,52 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "plugins": [
       {
         "name": "@effect/language-service",
         "diagnosticSeverity": {
           "floatingEffect": "error"
-        }
+        },
+        "overrides": [
+          {
+            "include": [
+              "tests/integration/worker-crash/Scenario.ts",
+              "tests/benchmarks/postgresql/Workload.ts"
+            ],
+            "options": {
+              "allowedUnstableApis": ["@effect/sql-pg/PgClient#layer", "@effect/sql-pg/PgClient#PgClient"]
+            }
+          },
+          {
+            "include": [
+              "tests/qualification/observability/BoundedSink.ts",
+              "tests/qualification/observability/Consumer.ts",
+              "tests/qualification/observability/Sustained.ts"
+            ],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/http/HttpBody#uint8Array",
+                "effect/http/HttpClient#HttpClient",
+                "effect/http/HttpClient#make",
+                "effect/http/HttpClientRequest#post",
+                "effect/http/HttpClientRequest#setBody",
+                "effect/http/HttpClientResponse#fromWeb",
+                "effect/observability/OtlpExporter#Flusher",
+                "effect/observability/OtlpExporter#layerFlusher",
+                "effect/observability/OtlpLogger#make",
+                "effect/observability/OtlpMetrics#make",
+                "effect/observability/OtlpSerialization#layerJson",
+                "effect/observability/OtlpTracer#make",
+                "effect/sql/SqlClient#TransactionConnection",
+                "effect/sql/SqlClient#makeWithTransaction",
+                "effect/sql/SqlConnection#Connection"
+              ]
+            }
+          }
+        ]
       }
     ]
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts"]
 }

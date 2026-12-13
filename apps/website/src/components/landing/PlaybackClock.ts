@@ -97,7 +97,7 @@ export interface CodeOperation {
   readonly active: ReadonlyArray<number>
   readonly label: string
 }
-// Inclusive Shiki line ranges, token/source-checked by tests/Content.mjs.
+// Inclusive Shiki line ranges, token/source-checked by tests/landing/Content.test.ts.
 // Claim and receipt are internal drain events, so they have stage controls but
 // no invented, separately clickable source operation.
 export const codeOperations: ReadonlyArray<CodeOperation> = [
@@ -176,8 +176,8 @@ export const codeOperations: ReadonlyArray<CodeOperation> = [
   {
     kind: "worker",
     selector: ".worker-code",
-    first: 7,
-    last: 9,
+    first: 8,
+    last: 10,
     phase: 0,
     active: [0, 1, 2],
     label: "Start worker drain"

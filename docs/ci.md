@@ -31,13 +31,14 @@ Vitest directly so the chosen Node or Bun process runs the tests.
   `postgres:16.15-alpine` explicitly, then runs the real-PG Vitest suite with JUnit.
   The suite owns its random loopback-only container and removes it on teardown.
   Missing infrastructure and failed assertions fail the job, not skip it.
-- **PostgreSQL (node/bun)** runs the existing backend, operator, D6 transaction-bridge
-  and schema suites against a fresh `postgres:16.15-alpine` container per runtime.
+- **PostgreSQL (node/bun)** runs the storage, operator, D6 transaction-bridge,
+  schema and playground persistence suites against a fresh `postgres:16.15-alpine`
+  container per runtime. Demo publication, detail reads and migration enforcement
+  use this same disposable database with independent schemas.
   Root and both fixture dependency trees use frozen Bun locks. Files run serially
   because backend/D6 fixtures revoke and restore database-wide PUBLIC TEMP privileges.
-  The runner checks the JSON report against [the suite inventory](../tests/postgresql/MatrixReport.mjs):
+  The runner checks the JSON report against [the suite inventory](../tests/postgresql/MatrixReport.ts):
   missing, empty, skipped, pending or failed suites/tests cannot produce a green job.
-  The matrix does not add database versions or new failure scenarios.
   Setup waits up to 30 seconds for an authenticated query through the same host
   port used by the suites; test failures themselves are never retried.
 
@@ -63,7 +64,7 @@ JUnit report, captured command logs, and available non-secret fixture
 seven days. GitHub's normal step logs remain available for setup failures before
 file capture begins; a report cannot be guaranteed if the runner is lost.
 The runtime matrix also uploads JSON/JUnit results and its cleanup receipt using
-explicit report filenames. Its private `postgres.env` and `operators.json` files
+explicit report filenames. Its private `postgres.env` and `private-config.json` files
 are removed on teardown and never included in artifacts, even if teardown fails.
 The parent bounds each test child to seven minutes, and checks ownership before
 container removal on success, failure, timeout or handled SIGINT/SIGTERM. SIGKILL
@@ -93,6 +94,7 @@ For the runtime matrix, a Linux Docker host is also required:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
+bun run workspace:prepare
 bun install --cwd tests/postgresql --frozen-lockfile --ignore-scripts
 bun install --cwd tests/qualification/d6-pg --frozen-lockfile --ignore-scripts
 docker pull postgres:16.15-alpine

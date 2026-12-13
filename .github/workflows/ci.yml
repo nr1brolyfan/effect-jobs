@@ -78,6 +78,7 @@ jobs:
           bun run site:models 2>&1 | tee "$CI_EVIDENCE/site-models.log"
           bun run site:browser 2>&1 | tee "$CI_EVIDENCE/docs-browser.log"
           bun run site:landing 2>&1 | tee "$CI_EVIDENCE/landing-browser.log"
+          bun run site:alignment 2>&1 | tee "$CI_EVIDENCE/docs-alignment.log"
           bun run site:islands 2>&1 | tee "$CI_EVIDENCE/islands-browser.log"
       - name: Upload failure logs
         if: failure()
@@ -195,6 +196,7 @@ jobs:
       - name: Install locked dependencies
         run: |
           bun install --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/install.log"
+          bun run workspace:prepare 2>&1 | tee "$CI_EVIDENCE/workspace-prepare.log"
           bun install --cwd tests/postgresql --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/backend-install.log"
           bun install --cwd tests/qualification/d6-pg --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/bridge-install.log"
       - name: Fetch the disposable PostgreSQL image

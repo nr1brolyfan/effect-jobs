@@ -5,36 +5,9 @@ import { mkdtemp, mkdir, writeFile, readdir, readFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { resolve } from "node:path"
 import { createInterface } from "node:readline"
-import { Schema } from "effect"
+import { createAssets } from "../../src/assets/StaticAssets.ts"
+import { nativeAssets } from "./NativeArtifacts.ts"
 // Local workerd FFI. All inputs are fresh synthetic configuration; no .env access.
-
-const { createAssets } = (await import(
-  new URL("../../src/assets/StaticAssets.ts", import.meta.url).href
-)) as typeof import("../../src/assets/StaticAssets.js")
-
-export const QualificationConfiguration = Schema.Struct({
-  user: Schema.String,
-  database: Schema.String,
-  password: Schema.String,
-  port: Schema.Int,
-  schema: Schema.String,
-  encryptionKey: Schema.String,
-  fingerprintKey: Schema.String,
-  cursorKey: Schema.String
-})
-
-export const readQualificationConfiguration = () => {
-  const path = process.env.PLAYGROUND_PRIVATE_CONFIG
-
-  if (!path) {
-    throw new Error("Expected an owned qualification config path")
-  }
-
-  return {
-    ...Schema.decodeUnknownSync(QualificationConfiguration)(JSON.parse(readFileSync(path, "utf8"))),
-    connectionString: ""
-  }
-}
 
 export interface LocalConfiguration {
   readonly connectionString: string
@@ -52,12 +25,12 @@ export interface LocalOptions {
 }
 const root = resolve(import.meta.dirname, "../../../..")
 const evidence = resolve(root, process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/integration")
-export const reservePort = () =>
+export const reservePort = (requested = 0) =>
   new Promise<number>((done, reject) => {
     const server = createServer()
     server.once("error", reject)
 
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(requested, "127.0.0.1", () => {
       const address = server.address()
 
       if (address === null || typeof address === "string") {
@@ -103,13 +76,7 @@ export const createLocal = async (cfg: LocalConfiguration, options: LocalOptions
   const port = requestedPort || (await reservePort())
   const origin = `http://127.0.0.1:${port}`
 
-  const pointer = JSON.parse(
-    readFileSync(resolve(root, "apps/playground-worker/dist/native.json"), "utf8")
-  ) as { directory: string }
-
-  const manifest = JSON.parse(readFileSync(resolve(pointer.directory, "manifest.json"), "utf8")) as {
-    assets: string
-  }
+  const assets = nativeAssets(root)
 
   await mkdir(evidence, { recursive: true })
   const directory = await mkdtemp(resolve(evidence, "native-host-"))
@@ -127,7 +94,7 @@ export const createLocal = async (cfg: LocalConfiguration, options: LocalOptions
     FINGERPRINT_KEY: cfg.fingerprintKey,
     CURSOR_KEY: cfg.cursorKey,
     DEMO_ROTATION_MS: String(options.demoRotationMillis ?? 86400000),
-    ASSET_DIRECTORY: manifest.assets,
+    ASSET_DIRECTORY: assets,
     NATIVE_HOST_OBSERVE: String(options.instrument === true),
     NATIVE_HOST_STAGE: "host_" + randomBytes(8).toString("hex")
   }
@@ -163,11 +130,10 @@ export const createLocal = async (cfg: LocalConfiguration, options: LocalOptions
       lines.close()
       await new Promise<void>((done) => log.end(done))
 
-      const probe = await new Promise<boolean>((done) => {
-        const socket = createServer()
-        socket.once("error", () => done(false))
-        socket.listen(port, "127.0.0.1", () => socket.close(() => done(true)))
-      })
+      const probe = await reservePort(port).then(
+        () => true,
+        () => false
+      )
 
       const modules = await readdir(resolve(directory, ".alchemy/bundles"), {
         recursive: true,

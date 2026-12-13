@@ -1,7 +1,7 @@
 # Encrypted payload first-stage experiment
 
 This experiment changes no production code. `EncryptedPayload.ts` is a concrete
-typed candidate API against installed Effect 4.0.0, not a package export.
+typed candidate API against the workspace version of Effect, not a package export.
 `EncryptedPayload.test.ts` distinguishes native Schema behavior, encoded-side
 projection, the current library boundary, and a test-only proposed retry adapter.
 
@@ -14,8 +14,11 @@ bun install --frozen-lockfile --cwd tests/qualification/d6-pg
 bun run check
 bun run effect-tsgo vp lint --deny-warnings tests/poc
 bun run vp fmt --check tests/poc
-node node_modules/vitest/vitest.mjs run tests/poc/EncryptedPayload.test.ts
+bun run vp test run --root tests/poc EncryptedPayload.test.ts
 ```
+
+The workspace project excludes `tests/poc/**`. Setting the test root to this
+directory runs the experiment separately from the supported API suites.
 
 ## Verified candidate contract
 

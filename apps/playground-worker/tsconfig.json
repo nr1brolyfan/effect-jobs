@@ -4,7 +4,9 @@
     "src/**/*.ts",
     "tests/integration/RepairPg.ts",
     "tests/integration/RepairHistorical.ts",
-    "tests/**/*.mjs",
+    "tests/cloudflare/RealPgProbe.ts",
+    "tests/execution/Probe.ts",
+    "tests/execution/*.test.ts",
     "tests/repairs/PostgreSqlSetup.test.ts"
   ],
   "compilerOptions": {
@@ -23,50 +25,30 @@
             }
           },
           {
-            "include": ["tests/integration/RepairPg.ts", "tests/integration/RepairHistorical.ts"],
-            "options": {
-              "allowedUnstableApis": ["effect/sql/SqlClient#SqlClient", "effect/reactivity/Reactivity#layer"]
-            }
-          },
-          {
-            "include": ["tests/cloudflare/RealPgProbe.mjs"],
+            "include": ["tests/cloudflare/RealPgProbe.ts"],
             "options": {
               "allowedUnstableApis": ["@effect/sql-pg/PgClient#make", "effect/reactivity/Reactivity#layer"]
             }
           },
           {
-            "include": ["tests/execution/AffectedProbe.mjs"],
+            "include": ["tests/execution/Probe.ts"],
             "options": {
               "allowedUnstableApis": [
                 "@effect/sql-pg/PgClient#make",
+                "@effect/sql-pg/PgClient#PgClient",
                 "effect/reactivity/Reactivity#layer",
                 "effect/sql/SqlClient#SqlClient"
               ]
             }
           },
           {
-            "include": ["tests/execution/Probe.mjs"],
+            "include": ["tests/execution/Executor.test.ts"],
             "options": {
-              "allowedUnstableApis": [
-                "@effect/sql-pg/PgClient#make",
-                "effect/reactivity/Reactivity#layer",
-                "effect/sql/SqlClient#SqlClient"
-              ]
+              "allowedUnstableApis": ["effect/sql/SqlClient#SqlClient"]
             }
           },
           {
-            "include": ["tests/execution/regressions/Controls.mjs"],
-            "options": {
-              "allowedUnstableApis": [
-                "effect/sql/SqlClient#SqlClient",
-                "effect/sql/SqlClient#makeWithTransaction",
-                "effect/sql/SqlError#ConnectionError",
-                "effect/sql/SqlError#SqlError"
-              ]
-            }
-          },
-          {
-            "include": ["tests/execution/regressions/Extended.mjs"],
+            "include": ["tests/execution/ProviderCause.test.ts"],
             "options": {
               "allowedUnstableApis": [
                 "effect/sql/SqlClient#SqlClient",
@@ -76,38 +58,7 @@
             }
           },
           {
-            "include": ["tests/execution/regressions/Focused.mjs"],
-            "options": {
-              "allowedUnstableApis": [
-                "effect/sql/SqlClient#SqlClient",
-                "effect/sql/SqlError#ConnectionError",
-                "effect/sql/SqlError#SqlError"
-              ]
-            }
-          },
-          {
-            "include": ["tests/execution/regressions/ProviderCause.mjs"],
-            "options": {
-              "allowedUnstableApis": [
-                "effect/sql/SqlClient#SqlClient",
-                "effect/sql/SqlClient#makeWithTransaction",
-                "effect/sql/SqlError#ConnectionError",
-                "effect/sql/SqlError#SqlError"
-              ]
-            }
-          },
-          {
-            "include": ["tests/integration/RepairHistorical.ts"],
-            "options": {
-              "allowedUnstableApis": [
-                "@effect/sql-pg/PgClient#make",
-                "effect/reactivity/Reactivity#layer",
-                "effect/sql/SqlClient#SqlClient"
-              ]
-            }
-          },
-          {
-            "include": ["tests/integration/RepairPg.ts"],
+            "include": ["tests/integration/RepairPg.ts", "tests/integration/RepairHistorical.ts"],
             "options": {
               "allowedUnstableApis": [
                 "@effect/sql-pg/PgClient#make",
@@ -124,7 +75,6 @@
           }
         ]
       }
-    ],
-    "allowJs": true
+    ]
   }
 }

@@ -302,7 +302,8 @@ try {
 
   for (const path of ["/docs/start/first-job", "/docs/start/first-job/", "/docs/start/tutorial/"]) {
     await navigation.goto(origin + path)
-    await expect(navigation).toHaveURL(/\/docs\/?$/)
+    // The static redirect changes the URL before the final article finishes parsing.
+    await navigation.waitForURL(/\/docs\/?$/, { waitUntil: "domcontentloaded" })
     await expect(navigation.locator('[id="2-handle-the-job-in-the-worker"]')).toHaveCount(1)
     assert.deepEqual(await panelText(), canonicalPanels)
     receipt.aliases.push(path)

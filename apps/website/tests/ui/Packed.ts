@@ -74,7 +74,7 @@ delete dependencies["effect-jobs"]
 const suppliedArchive = process.env.EFFECT_JOBS_ARCHIVE
 
 if (!suppliedArchive) {
-  run("pack", "node", ["scripts/pack-release.mjs"], root, {
+  run("pack", "node", ["scripts/pack-release.ts"], root, {
     ...process.env,
     EFFECT_JOBS_ARTIFACT_DIRECTORY: join(evidence, "artifact")
   })

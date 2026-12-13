@@ -2,33 +2,19 @@
 // Qualifies the owner-selected native SQL API pinned to Effect 4.1.0.
 // Real-PG qualification FFI. The launcher supplies a fresh disposable database.
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
-import { Cause, Effect, Exit, Schema, Scope } from "effect"
+import { writeFileSync } from "node:fs"
+import { Cause, Effect, Exit, Scope } from "effect"
 import { SqlClient } from "effect/sql/SqlClient"
 import { Pool } from "pg"
 import * as Event from "../../src/execution/Event.js"
 import * as Migrations from "../../src/persistence/MigrationRegistry.js"
 import { definitions } from "../scenarios/Setup.js"
+import { readQualificationConfiguration } from "./Configuration.ts"
 
-const Configuration = Schema.Struct({
-  user: Schema.String,
-  password: Schema.String,
-  database: Schema.String,
-  port: Schema.Int,
-  schema: Schema.String,
-  encryptionKey: Schema.String,
-  fingerprintKey: Schema.String,
-  cursorKey: Schema.String
-})
-
-const cfg = Schema.decodeUnknownSync(Configuration)(
-  JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG!, "utf8"))
-)
-
-const connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
+const cfg = readQualificationConfiguration()
 
 const admin = new Pool({
-  connectionString,
+  connectionString: cfg.connectionString,
   max: 2,
   connectionTimeoutMillis: 2000,
   statement_timeout: 10000
@@ -40,7 +26,7 @@ const checks: Array<{ name: string; millis: number }> = []
 const run = <A, E>(body: Effect.Effect<A, E, SqlClient>) =>
   Effect.runPromise(
     Event.run(
-      { ...cfg, connectionString },
+      cfg,
       Effect.void,
       Effect.gen(function* () {
         const sql = yield* SqlClient

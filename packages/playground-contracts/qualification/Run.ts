@@ -109,7 +109,7 @@ if (suppliedArchive === undefined) {
   process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY = join(work, "artifact")
 
   try {
-    run("pack", "node", ["scripts/pack-release.mjs"])
+    run("pack", "node", ["scripts/pack-release.ts"])
   } finally {
     if (previousDirectory === undefined) {
       Reflect.deleteProperty(process.env, "EFFECT_JOBS_ARTIFACT_DIRECTORY")
@@ -278,7 +278,7 @@ const inputPaths = run("input-paths", "git", [
   "tsconfig.playground.json",
   "tsconfig.build.json",
   "tsconfig.json",
-  "scripts/pack-release.mjs",
+  "scripts/pack-release.ts",
   "docs/playground.md"
 ])
   .split("\0")

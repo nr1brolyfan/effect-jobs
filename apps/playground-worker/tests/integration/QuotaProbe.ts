@@ -17,6 +17,7 @@ export const qualify = (config: Event.Config) =>
       const issued = yield* app.issue()
       const access = yield* app.authenticate(issued.credential)
       const ref = issued.sandbox.ref
+      assert.equal(issued.sandbox.capacity?.mode, "bounded")
 
       const snapshot = () =>
         sql.unsafe<{
@@ -145,12 +146,19 @@ export const qualify = (config: Event.Config) =>
         operation: "Scenario"
       })
 
+      const reset = yield* Effect.flip(app.reset(access, { sandbox: ref, requestId: "quota-reset-refused" }))
+      assert.equal(reset.code, "limit-reached")
+      const renewed = yield* app.authenticate(issued.credential)
+      assert.deepEqual((yield* app.describe(renewed)).ref, ref)
+      assert.deepEqual((yield* snapshot())[0], { ...after, admissions: after.admissions + 1 })
+
       return {
         localPrivate: false,
         limit: 100,
         before,
         after,
         rejection: failure.code,
+        resetRejection: reset.code,
         receipt: unknown._tag,
         replay: "no writes",
         persistedJobIds: persisted.map((row) => row.id)

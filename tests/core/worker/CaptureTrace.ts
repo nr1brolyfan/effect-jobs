@@ -1,7 +1,15 @@
 // @effect-diagnostics unstableApiUsage:off
-import { Effect, Layer } from "effect"
+import { Effect, type Exit, Layer } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observability"
+
+// Name the span via the public OTLP model so consumer declarations can reference it.
+interface CapturedTrace<A, E> {
+  exit: Exit.Exit<A, E>
+  parent: OtlpTracer.ScopeSpan["spans"][number]
+  spans: OtlpTracer.ScopeSpan["spans"]
+  bytes: string
+}
 
 /** Exercise the real encoder and flush all frames into a synthetic transport. */
 export const captureTrace = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
@@ -47,7 +55,9 @@ export const captureTrace = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
       return yield* Effect.die("Missing OTLP parent or child")
     }
 
-    return { exit, parent, spans, bytes: frames.join("\n") }
+    const trace: CapturedTrace<A, E> = { exit, parent, spans, bytes: frames.join("\n") }
+
+    return trace
   }).pipe(
     Effect.scoped,
     Effect.provide(Layer.mergeAll(OtlpExporter.layerFlusher, OtlpSerialization.layerJson))

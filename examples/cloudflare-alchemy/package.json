@@ -5,9 +5,9 @@
   "packageManager": "npm@11.12.1",
   "scripts": {
     "check": "tsc -p tsconfig.json",
-    "build": "node tests/Build.mjs",
-    "test": "node .toolchain/Policy.mjs && node tests/Run.mjs && node tests/FullApp.mjs",
-    "test:postgresql": "node tests/PostgreSql.mjs",
+    "build": "node tests/Build.ts",
+    "test": "node .toolchain/Policy.mjs && node tests/Run.ts && node tests/FullApp.ts",
+    "test:postgresql": "node tests/PostgreSql.ts",
     "dev": "alchemy dev",
     "qualify": "npm run check && npm run lint && npm run build && npm run test",
     "lint": "cd ../.. && node_modules/.bin/effect-tsgo vp lint --deny-warnings examples/cloudflare-alchemy/src examples/cloudflare-alchemy/tests examples/cloudflare-alchemy/alchemy.run.ts"

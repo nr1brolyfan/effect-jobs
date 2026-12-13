@@ -1,10 +1,11 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { copyFile, readFile, mkdir, rm, writeFile } from "node:fs/promises"
+import { readFile, mkdir, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import type { Locator } from "@playwright/test"
+import { serveDashboard } from "../modernization/DashboardFixture.ts"
 import type {} from "./BrowserEntry.js"
 
 // Use the pinned local worker Playwright toolchain.
@@ -16,90 +17,11 @@ const { chromium, expect } = require("@playwright/test") as typeof import("@play
 const output = resolve(".toolchain/ui-browser")
 await mkdir(output, { recursive: true })
 await rm(resolve(output, "receipt.json"), { force: true })
-const fixtures = process.env.DASHBOARD_FIXTURES_DIRECTORY
-
-if (fixtures === undefined) {
-  const { buildFixture } = (await import(
-    new URL("../../../playground/tests/fixtures/BuildFixture.ts", import.meta.url).href
-  )) as typeof import("../../../playground/tests/fixtures/BuildFixture.js")
-
-  const fixture = await buildFixture(
-    resolve("apps/playground/tests/fixtures/FixtureEntry.ts"),
-    resolve(output, "fixture")
-  )
-
-  const live = await buildFixture(
-    resolve("apps/website/tests/ui/BrowserEntry.ts"),
-    resolve(output, "browser")
-  )
-
-  await writeFile(resolve(output, "FixtureEntry.js"), fixture.script)
-  await writeFile(resolve(output, "BrowserEntry.js"), live.script)
-  await writeFile(resolve(output, "Jobs.css"), Buffer.concat([fixture.css, live.css]))
-} else {
-  for (const file of ["FixtureEntry.js", "BrowserEntry.js", "Jobs.css"]) {
-    await copyFile(resolve(fixtures, file), resolve(output, file))
-  }
-}
-
-const css = await readFile(resolve(output, "Jobs.css"))
-const html = await readFile("apps/playground/tests/fixtures/Fixture.html", "utf8")
-
-const { guideAssets } = (await import(
-  new URL("../modernization/Guide.ts", import.meta.url).href
-)) as typeof import("../modernization/Guide.js")
-
-const { serve } = (await import(
-  new URL("../modernization/FixtureServer.ts", import.meta.url).href
-)) as typeof import("../modernization/FixtureServer.js")
-
-const canonicalAssets = guideAssets()
-
-const scripts: Record<string, Buffer> = {
-  "/FixtureEntry.js": await readFile(resolve(output, "FixtureEntry.js")),
-  "/BrowserEntry.js": await readFile(resolve(output, "BrowserEntry.js"))
-}
-
 const axeScript = await readFile(require.resolve("axe-core/axe.min.js"))
 await using scope = new AsyncDisposableStack()
-
-const server = await serve(async (req, res) => {
-  const path = new URL(req.url ?? "/", "http://localhost").pathname
-
-  if (path === "/axe.js") {
-    res.setHeader("content-type", "text/javascript")
-    res.end(axeScript)
-  } else if (path === "/Jobs.css") {
-    res.setHeader("content-type", "text/css")
-    res.end(css)
-  } else if (Object.hasOwn(scripts, path)) {
-    res.setHeader("content-type", "text/javascript")
-    res.end(scripts[path])
-  } else if (
-    path === "/docs" ||
-    path.startsWith("/docs/") ||
-    path.startsWith("/_astro/") ||
-    path.startsWith("/_assets/")
-  ) {
-    const asset = canonicalAssets(new Request(new URL(req.url ?? "/", "http://localhost")))
-    res.writeHead(asset.status, Object.fromEntries(asset.headers))
-    res.end(Buffer.from(await asset.arrayBuffer()))
-  } else if (["/jobs", "/demo", "/commands", "/fixture", "/poll"].includes(path)) {
-    res.setHeader("content-type", "text/html")
-
-    res.end(
-      new URL(req.url ?? "/", "http://localhost").searchParams.has("fixture")
-        ? html
-        : html.replace("/FixtureEntry.js", "/BrowserEntry.js")
-    )
-  } else {
-    res.writeHead(404)
-    res.end()
-  }
-})
-
+const server = await serveDashboard(output, axeScript)
 scope.defer(server.close)
-const url = server.origin
+const { origin: url, css, html, scripts, assets: canonicalAssets } = server
 const checks: string[] = []
 const errors: string[] = []
 const accessibilityFailures: unknown[] = []
@@ -292,11 +214,17 @@ const focusableChartNodes: unknown[] = []
 
   await page.evaluate(() => {
     window.jobsBrowserTest.generation()
+    void window.jobsBrowserTest.reconcile()
+  })
 
-    return window.jobsBrowserTest.reconcile()
+  await page.waitForFunction(() => {
+    const test = window.jobsBrowserTest
+
+    return test.snapshot().sandbox.ref.generation === 2 && !test.reading()
   })
 
   await text(page.locator("main"), "generation 2")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
   await expect(rows()).toHaveCount(0)
   assert.equal(await page.evaluate(() => window.jobsBrowserTest.snapshot().selected), undefined)
   checks.push("external reset revokes old data and selection with generation explanation")

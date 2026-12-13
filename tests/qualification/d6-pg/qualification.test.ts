@@ -9,7 +9,7 @@ import * as Producer from "../../../src/JobProducer.js"
 import * as Queue from "../../../src/JobQueue.js"
 import * as Retry from "../../../src/JobRetryPolicy.js"
 import type { JobsTransaction } from "../../../src/JobTransaction.js"
-import { readQualificationResource } from "../Resource.mjs"
+import { readQualificationResource } from "../Resource.js"
 import * as App from "./ApplicationTransactions.js"
 import * as Bridge from "./PgBridge.js"
 

@@ -1,6 +1,6 @@
 # Native queue observation fixture
 
-Run `python3 apps/playground-worker/tests/native/Run.py --observation` from the
+Run `node apps/playground-worker/tests/native/Run.ts --observation` from the
 repository root after the locked installation and `bun run workspace:prepare`.
 Set `NATIVE_EVIDENCE_DIRECTORY` to an owned output directory. The supervisor
 creates a fresh loopback PostgreSQL container, migrates only its synthetic
@@ -50,11 +50,7 @@ and durable delivery remain enabled. Destroy is awaited before the final
 zero-PG-client assertion; the supervisor separately checks closed HTTP and
 confirmed container removal.
 
-The original adapter author can select this Stack only for `instrument:true` in
-their Core host, leaving ordinary hosts on `alchemy.run.ts`. Preserve the current
-synthetic environment whitelist, isolated cwd/stage and HTTP readiness check
-against the exact configured ORIGIN. Preserve awaited teardown in this order:
-Core.destroy, Scope.close, sidecar.close, then PG disposal. The accompanying
-handoff contains a finite unapplied Local.ts/TestWorker.ts patch. Existing
-Harness/A1 oracles still need their original author to run them; this test does
-not replace those gates or broad Chromium qualification.
+The integration host selects this Stack with `instrument: true`. Ordinary hosts
+use `alchemy.run.ts`. Both use an isolated stage and synthetic environment and
+check the configured loopback origin. Teardown awaits Core.destroy, Scope.close
+and sidecar.close before disposing of PostgreSQL.

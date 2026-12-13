@@ -8,7 +8,7 @@ See the [README](../README.md) for complete compositions, the
 
 This shared-contract subset has the following public subpaths (ESM and declarations).
 The complete current export inventory is in `package.json` and qualified by
-`tests/docs/api/Qualify.mjs`; this is not a six-subpath package inventory:
+`tests/docs/api/Qualify.ts`; this is not a six-subpath package inventory:
 
 ```text
 effect-jobs/JobId

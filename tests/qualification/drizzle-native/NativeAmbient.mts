@@ -32,7 +32,7 @@ import { PostgreSqlFailure, PostgreSqlApplication } from "effect-jobs/PostgreSql
 import * as Reactivity from "effect/reactivity/Reactivity"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
 import { Pool } from "pg"
-import { readQualificationResource } from "../Resource.mjs"
+import { readQualificationResource } from "../Resource.js"
 import { sanitizeControls } from "./NativeApplication.mjs"
 
 const resource = process.env.D6_RESOURCE_DIRECTORY!

@@ -15,15 +15,13 @@ import { ScenarioResult, type ScenarioId } from "@effect-jobs/playground-contrac
 import { Schema } from "effect"
 import type { JobState } from "effect-jobs/JobLifecycle"
 import { Pool } from "pg"
-
 // Bounded real PostgreSQL/native host/browser qualification. No lifecycle SQL writes.
-const { createLocal, readQualificationConfiguration } = (await import(
-  new URL("../../../../playground-worker/tests/integration/Local.ts", import.meta.url).href
-)) as typeof import("../../../../playground-worker/tests/integration/Local.js")
+import { readQualificationConfiguration } from "../../../../playground-worker/tests/integration/Configuration.ts"
+import { createLocal } from "../../../../playground-worker/tests/integration/Local.ts"
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
-const output = ".toolchain/task/real"
+const output = process.env.PLAYGROUND_EVIDENCE_DIRECTORY ?? ".toolchain/task/real"
 mkdirSync(output, { recursive: true })
 const cfg = readQualificationConfiguration()
 
@@ -94,7 +92,6 @@ try {
     await sql(migration.sql)
   }
 
-  cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
   local = await createLocal(cfg, { https: false, localPrivate: true })
 
   browser = await chromium.launch({

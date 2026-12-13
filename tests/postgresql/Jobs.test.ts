@@ -49,7 +49,7 @@ import type { ApplicationAdapter, PostgreSqlError } from "../../src/postgresql/P
 import { verifyClaimReserve } from "../contracts/ClaimReserve.js"
 import * as App from "../qualification/d6-pg/ApplicationTransactions.js"
 import { Pool } from "../qualification/d6-pg/PgDriver.js"
-import { readQualificationResource } from "../qualification/Resource.mjs"
+import { readQualificationResource } from "../qualification/Resource.js"
 import * as Adapter from "./Adapter.js"
 
 const directory = process.env.D6_RESOURCE_DIRECTORY

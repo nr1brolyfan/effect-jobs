@@ -1,10 +1,8 @@
 import * as Fixtures from "@effect-jobs/playground-contracts/Fixtures"
 import { Repairs } from "@effect-jobs/playground-contracts/Repairs"
 import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import * as PgClient from "@effect/sql-pg/PgClient"
-import { Cause, Effect, Exit, Layer, Redacted, Stream } from "effect"
+import { Cause, Effect, Exit, Layer, Redacted } from "effect"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import * as Reactivity from "effect/reactivity/Reactivity"
 import * as SqlClient from "effect/sql/SqlClient"
 import type { Connection } from "effect/sql/SqlConnection"
 import { ConnectionError, SqlError } from "effect/sql/SqlError"
@@ -20,6 +18,7 @@ import * as Documents from "../../src/scenarios/PrivateDocument.js"
 import * as Http from "../../src/server/HttpApplication.js"
 import { Application } from "../../src/server/Services.js"
 import { runPromise } from "../scenarios/Setup.js"
+import * as SqlFixture from "../SqlFixture.js"
 
 const sqlFailure = () =>
   new SqlError({ reason: new ConnectionError({ cause: "private-provider-diagnostic" }) })
@@ -56,35 +55,8 @@ const fixture = (failure?: Cause.Cause<SqlError>, rollbackFails = false, failInT
         return Effect.succeed([row])
       })
 
-    const connection: Connection = {
-      execute,
-      executeUnprepared: execute,
-      executeRaw: (text, params) => execute(text, params, undefined),
-      executeStream: () => Stream.die("Unexpected stream"),
-      executeValues: () => Effect.die("Unexpected values"),
-      executeValuesUnprepared: () => Effect.die("Unexpected values")
-    }
-
-    const sql = yield* SqlClient.make({
-      driver: "test",
-      acquirer: Effect.succeed(connection),
-      compiler: PgClient.makeCompiler(),
-      spanAttributes: []
-    }).pipe(Effect.provide(Reactivity.layer))
-
-    const pg: PgClient.PgClient = Object.assign(sql, {
-      [PgClient.TypeId]: PgClient.TypeId,
-      config: {},
-      json: () => {
-        throw new Error("Unexpected JSON fragment")
-      },
-      listen: () => Effect.die("Unexpected LISTEN"),
-      notify: () => Effect.die("Unexpected NOTIFY"),
-      poolStats: Effect.die("Unexpected pool stats")
-    } satisfies Pick<
-      PgClient.PgClient,
-      PgClient.TypeId | "config" | "json" | "listen" | "notify" | "poolStats"
-    >)
+    const sql = yield* SqlFixture.client(SqlFixture.connection(execute))
+    const pg = SqlFixture.postgres(sql)
 
     const services = yield* Authority.make("authority_cause", pg).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
@@ -92,11 +64,35 @@ const fixture = (failure?: Cause.Cause<SqlError>, rollbackFails = false, failInT
       Effect.provide(Documents.keysLayer)
     )
 
-    return { authority: services.authority, sql, statements }
+    return { authority: services.authority, transactions: services.transactions, sql, statements }
   })
 
 const operations = ["issue", "describe", "authenticate"] as const
 const access = { sandbox: Fixtures.sandbox }
+
+it("preserves the original defect beside a failed scenario admission", async () => {
+  const defect = new Error("synthetic transaction defect")
+
+  await runPromise(
+    Effect.gen(function* () {
+      const db = yield* fixture(Cause.combine(Cause.fail(sqlFailure()), Cause.die(defect)))
+      const request = { sandbox: Fixtures.sandbox.ref, requestId: "mixed-admission" }
+
+      const result = yield* Effect.exit(
+        db.transactions.owned(access, request, "Scenario", () => Effect.die("unexpected transaction body"))
+      )
+
+      expect(Exit.isFailure(result)).toBe(true)
+
+      if (Exit.isFailure(result)) {
+        expect(result.cause.reasons.map((reason) => reason._tag)).toEqual(["Fail", "Die"])
+        expect(result.cause.reasons.find(Cause.isDieReason)?.defect).toBe(defect)
+      }
+
+      expect(db.statements.at(-1)).toBe("ROLLBACK")
+    })
+  )
+})
 
 describe.each(["operator", "repair"] as const)("%s receipt transaction", (kind) => {
   const defect = Cause.die({ reason: "sql fixture defect" })

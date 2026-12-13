@@ -167,7 +167,7 @@ Motel 0.2.0 does not ingest metrics; its traces/logs are not metric-backend proo
 The runner owns and closes both listeners and the exact collector child PID.
 The stored synthetic consumer is not real-PG or production collector qualification.
 
-The maintained application example adds `BoundedSink.mjs` around the actual Effect
+The maintained application example adds `BoundedSink.ts` around the actual Effect
 OTLP serializers/exporters. It is a private synthetic application transport, not a
 new library provider or default Layer. Its source admission caps native pending
 log/span records at 32 (including unfinished spans), before native buffering/forking.
@@ -198,7 +198,7 @@ oracle. `synthetic_telemetry_admission_total` has a closed outcome label
 shutdown-drop. They are application metrics, independent of exported logs/spans;
 no recursive failure log or job mutation is used to report pressure.
 
-`Sustained.mjs` exercises 3,000 actual callback entries per slow/offline case after
+`Sustained.ts` exercises 3,000 actual callback entries per slow/offline case after
 positive item-cap, oversize and source-admission controls. It asserts both byte and
 item ceilings, one in-flight request, repeated real failed requests, overflow
 measurements, unchanged business success and closed queues/worker/listeners.
