@@ -445,6 +445,7 @@ try {
           "aria-expanded",
           "false"
         )
+
         await expect(status).toContainText("Outcome unknown")
         await expect(status).toContainText(sent.command.requestId)
         await expect(status).toContainText(job.jobId)
