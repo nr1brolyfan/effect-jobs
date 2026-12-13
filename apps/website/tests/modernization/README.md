@@ -1,6 +1,6 @@
 # Typed website test projects
 
-The foundation-owned root configuration registers three disjoint projects:
+The root configuration registers three disjoint projects:
 
 | Project         | Authored files  | Execution                                                      |
 | --------------- | --------------- | -------------------------------------------------------------- |
@@ -45,13 +45,10 @@ part of the proof.
 
 ## Legacy migration and oracle map
 
-`LegacyMigration.json` enumerates all 47 original entrypoints, their baseline
-hashes and authored replacements. All 47 old files are removed after moving their useful assertions and
-replacing shared registrar invocations with typed entrypoints. The two Local/React
-worker delegates and unused website helper are also removed. DemoUnlock retains
-its independent historical baselineRoot reference. A filename
-change alone does not qualify a migration: strict authored types, canonical
-builds and runtime/negative controls remain separate gates.
+`LegacyMigration.json` maps 47 original entrypoints and their baseline hashes to
+the current typed tests. Compare the original blobs at `6eabbeae^` against
+`baselineSha256`. Use the table below to find assertions shared across adapters.
+Strict types, canonical builds and runtime/negative controls are separate gates.
 
 | Original responsibility       | Typed oracle                                                                                                                                                                                             |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -82,8 +79,8 @@ the next poll, rather than counting native setInterval handles.
 
 ## Installed consumers
 
-`packed/consumer.json` and `packed/consumer.lock` retain the independent frozen
-Bun graph. `Packed.ts` installs actual library/private-contract tarballs outside
+`../packed/consumer.json` and `../packed/consumer.lock` retain the independent frozen
+Bun graph. `../ui/Packed.ts` installs actual library/private-contract tarballs outside
 the workspace, without ancestor dependencies, manual links, source aliases or
 library development dependencies. Only local tarball integrity entries are
 rebound per artifact; registry pins and integrity bytes remain frozen.
@@ -96,22 +93,13 @@ raw FAIL with the accepted six diagnostics: 994 (three TS2344), 997 and 1690
 separately from own-code types, the negative caller, Vite bundle and Node/Bun
 smoke. It must never describe the full strict gate as PASS.
 
-## Source-owner dependencies
+## Documentation and integration checks
 
-Guide consumers now use canonical built assets and the /docs/jobs alias.
-The site source owner removed obsolete Jobs.html after verifying the
-zero-code-consumer inventory. Shared manifests,
-locks, scripts, CI and registrars remain with foundation. Foundation delivered typed registrar replacements before delegate removal.
-Its temporary website **/*.mjs exclusion remains foundation-owned.
+The API-design page compiles its snippets against current source, with
+negative callers for queue overrides, missing policy and undeclared slots.
+Obsolete APIs and unused expect-error directives fail the check.
 
-The API-design page compiles all seven snippets against current source, with
-negative callers for queue overrides, missing policy and undeclared slots. Obsolete APIs or unused expect-error directives are
-real failures requiring the page/scaffold owner to reconcile the contract;
-qualification must not accept those errors as a new exception.
-
-Native application qualification waits for the native owner's actual phase-B
-Alchemy entry/module/bindings, approved dependency graph, local HTTP/WebSocket
-client and awaited disposal contract. Manual Miniflare/workerd tests qualify
-only that legacy local host. They do not establish native Alchemy assembly,
-cloud provisioning or hosted behavior. Real-PG adapters remain separate from
-synthetic component tests and do not replace the library's PG/crash matrices.
+Run `bun run test:playground:native` for the local Alchemy application,
+public routes, queue observation and concurrency. The [playground guide](../../../../docs/playground.md)
+lists the separate Chromium suites backed by PostgreSQL and workerd. Hosted
+Cloudflare behavior and the library's PG/crash matrices require separate runs.
