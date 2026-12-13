@@ -26,7 +26,9 @@ one SQLite query reads storage time and the next publication, pending/retry
 availability and active lease expiry. A transaction can bring the alarm
 forward but cannot postpone another request's earlier wake. Overdue hints
 use a one-second minimum delay. The object continues checking every minute
-even when idle. This example handles every job in its one queue.
+even when idle. This example handles every job in its one queue. Failure to
+persist the repair alarm blocks the write. Once the invoice is durable, a
+failed fast wake logs a warning and the request returns the confirmed result.
 
 The alarm calls `wake()` to publish up to four schedules and drain one job.
 A late wake takes one current count, not a series of historical snapshots.
@@ -101,8 +103,8 @@ explicit owner decision.
 3. Through the agreed private route, repeat the HTTP assertions from
    `Qualification.mts`. Use a fresh stage and check that its initial
    `GET /inspect?operationId=commit` returns empty state. Post the synthetic
-   invoice to `/issue` with `dropNudge: true` to suppress the fast wake for
-   the manual drain test. Check the independent read shows the invoice,
+   invoice to `/issue` with `dropNudge: true` to simulate a failed fast wake.
+   Expect `Inserted` and a warning. Check the independent read shows the invoice,
    pending job and one payload. Post a different operation ID with
    `failAfterWrites: true` and expect HTTP 409, empty invoice and job rows for
    that ID, and the same payload count. Post to `/drain` and check one claim,

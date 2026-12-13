@@ -3,7 +3,7 @@ import { once } from "node:events"
 import { existsSync } from "node:fs"
 import { createConnection } from "node:net"
 import { join } from "node:path"
-import { Effect, Schedule, Schema } from "effect"
+import { Effect, Match, Schedule, Schema } from "effect"
 import type { InvoiceJobs } from "./Worker.mjs"
 
 assert.equal(process.env.ALCHEMY_TEST_DEV, "true", "run the local launcher")
@@ -47,7 +47,7 @@ const stack = Alchemy.Stack(
 
 let listener: URL | undefined
 
-const request = (url: URL, path: string, init?: RequestInit, status = 200) =>
+const request = (url: URL, path: string, init?: RequestInit, status = 200, wake?: string) =>
   Effect.tryPromise(async (signal): Promise<unknown> => {
     const response = await fetch(new URL(path, url), {
       ...init,
@@ -56,6 +56,10 @@ const request = (url: URL, path: string, init?: RequestInit, status = 200) =>
     })
 
     assert.equal(response.status, status)
+
+    if (wake !== undefined) {
+      assert.equal(response.headers.get("x-invoice-wake"), wake)
+    }
 
     return response.json()
   })
@@ -87,7 +91,13 @@ test(
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ operationId, payload: invoice, ...(fault ? { [fault]: true } : {}) })
         },
-        fault === "failAfterWrites" ? 409 : 200
+        fault === "failAfterWrites" ? 409 : 200,
+        Match.value(fault).pipe(
+          Match.when("failAfterWrites", () => undefined),
+          Match.when("dropNudge", () => "unconfirmed"),
+          Match.when(undefined, () => "acknowledged"),
+          Match.exhaustive
+        )
       )
 
     const drain = () => request(url, "/drain", { method: "POST" })
@@ -142,7 +152,20 @@ test(
         Schema.decodeUnknownEffect(
           Schema.Struct({
             next: Schema.Int.pipe(Schema.NullOr),
-            snapshots: Schema.Array(Schema.Struct({ label: Schema.String, invoiceCount: Schema.Int }))
+            snapshots: Schema.Array(
+              Schema.Struct({
+                jobId: Schema.NonEmptyString,
+                label: Schema.String,
+                invoiceCount: Schema.Int,
+                state: Schema.String,
+                finalizedAttempts: Schema.Int,
+                stalledCount: Schema.Int,
+                lifecycleVersion: Schema.Int,
+                leaseExpiresAt: Schema.Int.pipe(Schema.NullOr),
+                leased: Schema.Int,
+                settled: Schema.Int
+              })
+            )
           })
         )
       )
@@ -157,12 +180,29 @@ test(
     const completed = yield* readAlarm.pipe(
       Effect.repeat({
         schedule: Schedule.spaced("100 millis"),
-        until: (state) => state.snapshots.length > 0 && state.next !== null
+        until: (state) => state.snapshots[0]?.state === "Completed" && state.next !== null
       }),
       Effect.timeout("8 seconds")
     )
 
-    const snapshots = [{ label: "daily", invoiceCount: 1 }]
+    const snapshot = completed.snapshots[0]
+    assert.ok(snapshot && snapshot.jobId !== jobId)
+
+    const snapshots = [
+      {
+        jobId: snapshot.jobId,
+        label: "daily",
+        invoiceCount: 1,
+        state: "Completed",
+        finalizedAttempts: 1,
+        stalledCount: 0,
+        lifecycleVersion: 2,
+        leaseExpiresAt: null,
+        leased: 0,
+        settled: 1
+      }
+    ]
+
     assert.deepEqual(completed.snapshots, snapshots)
     assert.ok(completed.next !== null && completed.next > Date.now())
     assert.deepEqual(yield* wake(), { claimed: 0, snapshots })

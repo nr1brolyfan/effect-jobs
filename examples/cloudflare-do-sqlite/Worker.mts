@@ -32,9 +32,18 @@ const decodeCommand = Schema.decodeUnknownEffect(
 )
 
 class InjectedRollback extends Data.TaggedError("InjectedRollback")<{}> {}
+class InjectedNudgeFailure extends Data.TaggedError("InjectedNudgeFailure")<{}> {}
 
 const snapshots = (storage: DurableObjectStorage) =>
-  storage.sql.exec("SELECT label,invoiceCount FROM invoice_snapshots ORDER BY rowid DESC LIMIT 2").toArray()
+  storage.sql
+    .exec(
+      `SELECT s.jobId, s.label, s.invoiceCount, j.state, j.finalizedAttempts,
+        j.stalledCount, j.lifecycleVersion, j.leaseExpiresAt,
+        j.leaseToken IS NOT NULL AS leased, j.finalizationReceipt IS NOT NULL AS settled
+       FROM invoice_snapshots s JOIN jobs j ON j.jobId = s.jobId
+       ORDER BY s.rowid DESC LIMIT 2`
+    )
+    .toArray()
 
 const { api, group, producer, reports, queue } = Effect.runSync(
   Effect.gen(function* () {
@@ -127,12 +136,28 @@ export class InvoiceJobs extends DurableObject<Bindings> {
 
       yield* Effect.tryPromise(() => storage.sync())
 
-      // Local fault injection: lose the fast wake, never the durable repair.
-      if (!dropNudge) {
-        yield* timer.refresh
-      }
+      // Only the latency optimization is best effort. The repair and the
+      // invoice are already durable. Exercise the same failure path locally.
+      const nudge = Effect.gen(function* () {
+        if (dropNudge) {
+          return yield* new InjectedNudgeFailure()
+        }
 
-      return Response.json(result)
+        yield* timer.refresh
+      })
+
+      const wake = yield* nudge.pipe(
+        Effect.as("acknowledged"),
+        Effect.catchCause((cause) =>
+          cause.reasons.every(Cause.isFailReason)
+            ? Effect.logWarning("Invoice committed; fast wake unconfirmed, relying on the repair alarm").pipe(
+                Effect.as("unconfirmed")
+              )
+            : Effect.failCause(cause)
+        )
+      )
+
+      return Response.json(result, { headers: { "x-invoice-wake": wake } })
     }).pipe(
       Effect.catchTags({
         InjectedRollback: () => Effect.succeed(Response.json({ _tag: "InjectedRollback" }, { status: 409 }))
