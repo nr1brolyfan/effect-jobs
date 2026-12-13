@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { Data, DateTime, Duration, Effect, Layer, Schema } from "effect"
+import { Data, DateTime, Duration, Effect, Layer, Result, Schema } from "effect"
 import * as Sqlite from "effect-jobs/DurableObjectSqlite"
 import * as Job from "effect-jobs/Job"
 import * as JobApi from "effect-jobs/JobApi"
@@ -8,6 +8,7 @@ import * as JobProducer from "effect-jobs/JobProducer"
 import * as JobQueue from "effect-jobs/JobQueue"
 import * as JobStorage from "effect-jobs/JobStorage"
 import * as JobWorker from "effect-jobs/JobWorker"
+import * as Alarm from "./Alarm.mjs"
 
 interface Bindings {
   readonly INVOICES: DurableObjectNamespace<InvoiceJobs>
@@ -29,6 +30,9 @@ const decodeCommand = Schema.decodeUnknownEffect(
 
 class InjectedRollback extends Data.TaggedError("InjectedRollback")<{}> {}
 
+const snapshots = (storage: DurableObjectStorage) =>
+  storage.sql.exec("SELECT label,invoiceCount FROM invoice_snapshots ORDER BY rowid DESC LIMIT 2").toArray()
+
 const { api, group, producer, reports, queue } = Effect.runSync(
   Effect.gen(function* () {
     const queue = yield* JobQueue.make("invoices")
@@ -47,6 +51,8 @@ const { api, group, producer, reports, queue } = Effect.runSync(
 )
 
 export class InvoiceJobs extends DurableObject<Bindings> {
+  private readonly timer = Alarm.make(this.ctx.storage, queue.name)
+
   constructor(ctx: DurableObjectState, env: Bindings) {
     super(ctx, env)
     // The application runs its migrations on the target object's own storage.
@@ -75,9 +81,11 @@ export class InvoiceJobs extends DurableObject<Bindings> {
 
   private issue(request: Request) {
     const storage = this.ctx.storage
+    const timer = this.timer
     return Effect.gen(function* () {
       const body: unknown = yield* Effect.tryPromise(() => request.json())
       const { operationId, payload, failAfterWrites } = yield* decodeCommand(body)
+      yield* timer.protect
       const result = yield* Sqlite.withTransaction(storage, responseBudgetMillis, (transaction, write) =>
         Effect.gen(function* () {
           const enqueued = yield* producer.enqueueInTransaction(transaction, {
@@ -102,6 +110,7 @@ export class InvoiceJobs extends DurableObject<Bindings> {
         })
       )
       yield* Effect.tryPromise(() => storage.sync())
+      yield* timer.refresh
       return Response.json(result)
     }).pipe(
       Effect.catchTags({
@@ -119,7 +128,8 @@ export class InvoiceJobs extends DurableObject<Bindings> {
   // Deployment/setup only. Obsolete definitions must not block a wake.
   setup() {
     return Effect.runPromise(
-      this.scheduler().pipe(
+      this.timer.protect.pipe(
+        Effect.andThen(this.scheduler()),
         Effect.flatMap((schedule) =>
           schedule.register(
             reports,
@@ -132,7 +142,7 @@ export class InvoiceJobs extends DurableObject<Bindings> {
             { slot: "snapshot", payload: "daily" }
           )
         ),
-        Effect.asVoid
+        Effect.andThen(this.timer.refresh)
       )
     )
   }
@@ -141,24 +151,32 @@ export class InvoiceJobs extends DurableObject<Bindings> {
     const storage = this.ctx.storage
     const drain = this.drain()
     const scheduler = this.scheduler()
+    const timer = this.timer
     return Effect.runPromise(
       Effect.gen(function* () {
+        yield* timer.protect
         const schedule = yield* scheduler
-        const outcomes = yield* schedule.tick({ limit: 4 })
-        // Drain even on an empty tick: the last invocation could have stopped after commit.
+        const page = yield* Effect.result(schedule.tick({ limit: 4 }))
+        // Even a failed selection must not starve previously committed jobs.
         const result = yield* drain
-        const failed = outcomes.find((item) => item._tag === "Failed")
+        yield* timer.refresh
+        if (Result.isFailure(page)) {
+          return yield* page.failure
+        }
+        const failed = page.success.find((item) => item._tag === "Failed")
         if (failed) {
           return yield* failed.error
         }
         return {
           claimed: result.claimed,
-          snapshots: storage.sql
-            .exec("SELECT label,invoiceCount FROM invoice_snapshots ORDER BY rowid DESC LIMIT 2")
-            .toArray()
+          snapshots: snapshots(storage)
         }
       })
     )
+  }
+
+  override async alarm() {
+    await this.wake()
   }
 
   private drain() {
@@ -232,7 +250,18 @@ export class InvoiceJobs extends DurableObject<Bindings> {
       return Effect.runPromise(this.issue(request))
     }
     if (request.method === "POST" && url.pathname === "/drain") {
-      return Response.json(await Effect.runPromise(this.drain()))
+      return Response.json(
+        await Effect.runPromise(
+          this.timer.protect.pipe(Effect.andThen(this.drain()), Effect.tap(this.timer.refresh))
+        )
+      )
+    }
+    if (request.method === "GET" && url.pathname === "/alarm") {
+      const storage = this.ctx.storage
+      return Response.json({
+        next: await storage.getAlarm(),
+        snapshots: snapshots(storage)
+      })
     }
     const operationId = url.searchParams.get("operationId")
     if (request.method === "GET" && url.pathname === "/inspect" && operationId) {

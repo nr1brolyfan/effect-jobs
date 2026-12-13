@@ -3,7 +3,7 @@ import { once } from "node:events"
 import { existsSync } from "node:fs"
 import { createConnection } from "node:net"
 import { join } from "node:path"
-import { Effect } from "effect"
+import { Effect, Schedule, Schema } from "effect"
 import type { InvoiceJobs } from "./Worker.mjs"
 
 assert.equal(process.env.ALCHEMY_TEST_DEV, "true", "run the local launcher")
@@ -30,7 +30,7 @@ const stack = Alchemy.Stack(
   Effect.gen(function* () {
     return yield* Cloudflare.Worker("InvoiceWorker", {
       main: join(import.meta.dirname, "Worker.mts"),
-      // Drive the same wake RPC explicitly in tests; deploy with crons: ["* * * * *"].
+      // Only the object's native alarm can wake the scheduler in this test.
       crons: [],
       env: {
         INVOICES: Cloudflare.DurableObject<InvoiceJobs>("InvoiceJobs", {
@@ -122,13 +122,33 @@ test(
     yield* Effect.logInfo("one bounded drain recorded the invoice and finalized the job")
     const wake = () => request(url, "/tick", { method: "POST" })
     assert.deepEqual(yield* wake(), { claimed: 0, snapshots: [] })
-    assert.deepEqual(yield* request(url, "/setup", { method: "POST" }), {
-      registered: true
-    })
+    const setup = request(url, "/setup", { method: "POST" })
+    const registrations = yield* Effect.all([setup, setup], { concurrency: 2 })
+    assert.deepEqual(registrations, [{ registered: true }, { registered: true }])
+    const readAlarm = request(url, "/alarm").pipe(
+      Effect.flatMap(
+        Schema.decodeUnknownEffect(
+          Schema.Struct({
+            next: Schema.Int.pipe(Schema.NullOr),
+            snapshots: Schema.Array(Schema.Struct({ label: Schema.String, invoiceCount: Schema.Int }))
+          })
+        )
+      )
+    )
+    const scheduled = yield* readAlarm
+    assert.ok(scheduled.next !== null && scheduled.next <= Date.now() + 2000)
+    const completed = yield* readAlarm.pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced("100 millis"),
+        until: (state) => state.snapshots.length > 0 && state.next !== null
+      }),
+      Effect.timeout("8 seconds")
+    )
     const snapshots = [{ label: "daily", invoiceCount: 1 }]
-    assert.deepEqual(yield* wake(), { claimed: 1, snapshots })
+    assert.deepEqual(completed.snapshots, snapshots)
+    assert.ok(completed.next !== null && completed.next > scheduled.next)
     assert.deepEqual(yield* wake(), { claimed: 0, snapshots })
-    yield* Effect.logInfo("repeatable job coalesced, drained and survived a repeated wake")
+    yield* Effect.logInfo("native alarm coalesced, drained, rearmed and survived a repeated wake")
   }),
   { timeout: 30_000 }
 )

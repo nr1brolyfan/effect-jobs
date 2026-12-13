@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers"
 import { DateTime, Duration, Effect, Match, Result, Schema } from "effect"
+import * as Alarm from "../../../examples/cloudflare-do-sqlite/Alarm.mjs"
 import { makeRepeatable, repeatableDdl } from "../../../src/cloudflare/DurableObjectSqlite.js"
 import { ddl, storageTime } from "../../../src/internal/do-sqlite/Storage.js"
 import { makeStore } from "../../../src/internal/do-sqlite/Store.js"
@@ -135,6 +136,20 @@ export class Store extends DurableObject<Bindings> {
     ctx.storage.sql.exec(ddl)
   }
 
+  override async alarm() {
+    const storage = this.ctx.storage
+    const timer = Alarm.make(storage, "invoices")
+    await Effect.runPromise(timer.protect)
+
+    const scheduler = await Effect.runPromise(
+      makeRepeatable(storage, { operationResponseBudget: Duration.millis(responseBudgetMillis) })
+    )
+
+    const page = await Effect.runPromise(scheduler.tick({ limit: 1 }))
+    await Effect.runPromise(timer.refresh)
+    await observe(this.env.OBSERVE, "alarm", { epoch: this.epoch, page, next: await storage.getAlarm() })
+  }
+
   async seed(input: unknown, budget: number) {
     const { operationId, queue, artifact, lease, availableAt, maxStalledCount, maxFinalizedAttempts } =
       decodeSeed(input)
@@ -265,6 +280,13 @@ export class Store extends DurableObject<Bindings> {
       )
 
       const id = { key: "invoice", revision: 1 }
+
+      if (body === "protect" || body === "refresh" || body === "repair") {
+        const timer = Alarm.make(storage, "invoices", body === "repair" ? 3000 : 120_000)
+        await Effect.runPromise(body === "refresh" ? timer.refresh : timer.protect)
+
+        return json(await storage.getAlarm())
+      }
 
       if (body === "backlog" || body === "resume" || body === "tail") {
         if (body === "backlog") {

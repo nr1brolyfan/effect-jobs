@@ -142,17 +142,17 @@ operationResponseBudget: Duration.millis(250) })`. The scheduler publishes
 inside `transactionSync` and awaits `storage.sync()` before reporting success.
 
 The [Alchemy invoice example](https://github.com/nr1brolyfan/effect-jobs/tree/main/examples/cloudflare-do-sqlite)
-uses an async Worker. Configure `crons: ["* * * * *"]` on `Cloudflare.Worker`
-and call `setup()` from a trusted deployment step. Forward `scheduled` to
-the object's `wake()` RPC. Its local test calls
-the same RPC twice without waiting for the platform clock.
+uses one native alarm per object. Call `setup()` from a trusted deployment
+step. Before doing work, the object arms a repair wake within one minute.
+After registration, enqueue or drain it checks the next publication, job
+availability and lease expiry against SQLite time. A transaction advances
+the alarm only if the new deadline is earlier. The alarm calls `wake()` to
+publish a bounded page and drain even when that page is empty.
 
-For finer timing, a single application-owned alarm can use `scheduler.observe`
-to compute `nextAt - observedAt` in storage time. Combine that delay with the
-worker's [availability and recovery hints](/docs/reference/modules/job-schedule).
-Arm a finite repair wake before doing work and recheck after registration or
-an earlier deadline. An empty queue does not mean an empty schedule. For many
-objects, the application must know which objects to wake.
+The example handles every job in its queue. For a shared queue, account for
+the supported catalog when reading [availability and recovery hints](/docs/reference/modules/job-schedule).
+Keep a finite repair wake even when no deadline is visible. An optional
+Alchemy Cron Trigger can also call `wake()` for known objects.
 
 ## Change or stop a schedule
 
