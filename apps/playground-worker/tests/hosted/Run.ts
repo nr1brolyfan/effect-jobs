@@ -5,11 +5,40 @@ import { lstat, mkdir, rm } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { promisify } from "node:util"
-import { connect } from "./Cloudflare.mjs"
-import * as Evidence from "./Evidence.mjs"
+import { connect } from "./Cloudflare.ts"
+import * as Evidence from "./Evidence.ts"
+
+type Cloudflare = Awaited<ReturnType<typeof connect>>
+type Inventory = Awaited<ReturnType<Cloudflare["inventory"]>>
+interface Report {
+  stage: string
+  started: string
+  status: "FAIL" | "CLEANED" | "PASS"
+  phase?: string
+  failure?: string
+  cleanup?: "verified" | "unverified"
+  cleanupFailure?: string
+  versions?: { probe: string; docs: string }
+  probe?: ReturnType<typeof Evidence.observability>
+  docs?: ReturnType<typeof Evidence.observability>
+  readiness?: Array<number | undefined>
+  B3?: { types: ReturnType<typeof Evidence.bindings>; runtimeDigestMatched: true }
+  B11?: NonNullable<ReturnType<typeof Evidence.alarmEvidence>> & { privateMarkersAbsent: true }
+  B13?: {
+    requests: Awaited<ReturnType<typeof Evidence.inspectDocs>>
+    assetsOnly: true
+    storedEvents: number
+    applicationTelemetry: string
+  }
+}
 
 const [action, recovery] = process.argv.slice(2)
-const cleanupOnly = action === "--cleanup" && /^ej-qa-[a-f0-9]{24}$/.test(recovery)
+
+const cleanupOnly =
+  action === "--cleanup" &&
+  process.argv.length === 4 &&
+  recovery !== undefined &&
+  /^ej-qa-[a-f0-9]{24}$/.test(recovery)
 
 if (!cleanupOnly && (action !== "--run" || recovery !== undefined)) {
   console.error("Hosted qualification requires --run or --cleanup <owned stage>")
@@ -23,7 +52,7 @@ const website = join(root, "apps/website")
 const assets = join(website, "dist/hosting/client")
 const stage = recovery ?? `ej-qa-${randomBytes(12).toString("hex")}`
 const directory = join(import.meta.dirname, ".alchemy", stage)
-const report = { stage, started: new Date().toISOString(), status: "FAIL" }
+const report: Report = { stage, started: new Date().toISOString(), status: "FAIL" }
 const stop = new AbortController()
 const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(600_000)])
 
@@ -46,7 +75,7 @@ const secrets = [...Object.values(credentials), password, token]
 const env = { PATH: process.env.PATH, HOME: process.env.HOME, DO_NOT_TRACK: "1" }
 const run = promisify(execFile)
 
-const alchemy = (command) =>
+const alchemy = (command: "plan" | "deploy" | "destroy") =>
   run(
     process.execPath,
     [
@@ -82,10 +111,12 @@ const alchemy = (command) =>
 
 // Keep raw CLI output, URLs, credentials, assertion arguments and telemetry
 // out of the report even when an upstream response changes shape.
-const location = (error) => error.stack?.match(/(Run|Cloudflare|Evidence)\.mjs:\d+/)?.[0]
-const empty = (state) => !state.docs && !state.probe && state.namespaces.length === 0
+const location = (error: unknown) =>
+  error instanceof Error ? error.stack?.match(/(Run|Cloudflare|Evidence)\.ts:\d+/)?.[0] : undefined
 
-async function cleanup(cf) {
+const empty = (state: Inventory) => !state.docs && !state.probe && state.namespaces.length === 0
+
+async function cleanup(cf: Cloudflare) {
   // Refuse to destroy if a live name no longer carries our ownership tags.
   await cf.inventory()
   await alchemy("destroy")
@@ -104,18 +135,18 @@ async function cleanup(cf) {
   assert.fail("Residual resources")
 }
 
-async function qualify(cf, origins, from) {
+async function qualify(cf: Cloudflare, origins: Awaited<ReturnType<Cloudflare["origins"]>>, from: number) {
   report.phase = "inventory"
   const state = await cf.inventory()
   assert.equal(state.namespaces.length, 1)
-  assert.equal(state.namespaces[0].script, cf.probe)
+  assert.equal(state.namespaces[0]?.script, cf.probe)
   assert.equal(state.namespaces[0].class, "HostedFailure")
   const scripts = await cf.scripts()
   assert.equal(scripts.length, 2)
   const docs = scripts.find((script) => script.id === cf.docs)
-  assert.equal(docs.has_assets, true)
+  assert.equal(docs?.has_assets, true)
   assert.equal(docs.has_modules, false)
-  assert.equal(scripts.find((script) => script.id === cf.probe).has_modules, true)
+  assert.equal(scripts.find((script) => script.id === cf.probe)?.has_modules, true)
   const version = await cf.version(cf.probe)
   report.versions = { probe: version, docs: await cf.version(cf.docs) }
   report.phase = "observability"
@@ -207,8 +238,7 @@ async function qualify(cf, origins, from) {
   assert.fail("No stored sanitized alarm")
 }
 
-let cf
-let mustClean = false
+let mustClean: Cloudflare | undefined
 let prepared = false
 
 try {
@@ -223,7 +253,7 @@ try {
     prepared = true
 
     for (const script of ["Build", "Qualify"]) {
-      await run(process.execPath, [`hosting/${script}.mjs`], {
+      await run(process.execPath, [`hosting/${script}.ts`], {
         cwd: website,
         env,
         signal,
@@ -234,10 +264,10 @@ try {
   }
 
   report.phase = "profile"
-  cf = await connect(stage)
+  const cf = await connect(stage)
 
   if (cleanupOnly) {
-    mustClean = true
+    mustClean = cf
   } else {
     report.phase = "preflight"
     const origins = await cf.origins()
@@ -256,7 +286,7 @@ try {
     assert.ok(output.includes(cf.docs) && output.includes(cf.probe))
     signal.throwIfAborted()
     report.phase = "deploy"
-    mustClean = true
+    mustClean = cf
     await alchemy("deploy")
     signal.throwIfAborted()
     await qualify(cf, origins, from)
@@ -268,7 +298,7 @@ try {
 } finally {
   if (mustClean) {
     try {
-      await cleanup(cf)
+      await cleanup(mustClean)
     } catch (error) {
       report.cleanup = "unverified"
       report.cleanupFailure = location(error) ?? "command"

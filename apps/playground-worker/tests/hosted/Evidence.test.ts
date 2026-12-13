@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import * as Evidence from "./Evidence.mjs"
+import * as Evidence from "./Evidence.ts"
 
 test("top-level observability alone cannot establish persisted invocation logging", () => {
   const logs = { enabled: true, invocation_logs: true, persist: true }
@@ -94,4 +94,21 @@ test("a private value anywhere in stored events invalidates the run", () => {
   const leaked = { $metadata: { error: { cause: "hosted-private-wake-marker" } } }
   expect(() => Evidence.noLeaks([leaked], [])).toThrow()
   expect(() => Evidence.noLeaks([{ other: ["private-key"] }], ["private-key"])).toThrow()
+})
+
+test("the telemetry boundary retains unmodeled nested fields and rejects incomplete or foreign pages", () => {
+  const name = "synthetic-probe"
+  const event = { $workers: { scriptName: name }, extra: { nested: ["private-key"] } }
+  const page = (events: unknown[], count = events.length) => ({ events: { count, events } })
+  const stored = Evidence.storedEvents(page([event]), name)
+  expect(() => Evidence.noLeaks(stored, ["private-key"])).toThrow("Private marker exposed")
+  expect(() => Evidence.storedEvents(page([event], 2), name)).toThrow()
+  expect(() => Evidence.storedEvents(page([event]), "other")).toThrow()
+
+  expect(() =>
+    Evidence.storedEvents(page([{ $workers: { scriptName: name, truncated: true } }]), name)
+  ).toThrow()
+
+  expect(() => Evidence.storedEvents(page(Array.from({ length: 100 }, () => event)), name)).toThrow()
+  expect(Evidence.storedEvents(page([]), name)).toEqual([])
 })

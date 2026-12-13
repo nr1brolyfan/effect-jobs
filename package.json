@@ -229,7 +229,7 @@
     "check:docs:observability": "tsc --project docs/ai/tsconfig.json --noEmit",
     "qualify:observability": "node tests/qualification/observability/Run.mjs",
     "qualify:cloudflare:alchemy": "bun run --cwd examples/cloudflare-alchemy qualify",
-    "qualify:cloudflare:hosted": "env -i HOME=\"$HOME\" PATH=\"$PATH\" node apps/playground-worker/tests/hosted/Run.mjs"
+    "qualify:cloudflare:hosted": "env -i HOME=\"$HOME\" PATH=\"$PATH\" node apps/playground-worker/tests/hosted/Run.ts"
   },
   "peerDependencies": {
     "drizzle-orm": "1.0.0-rc.6-effect-jobs.1",
