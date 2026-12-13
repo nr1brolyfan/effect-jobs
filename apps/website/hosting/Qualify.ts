@@ -59,7 +59,10 @@ const demo = "https://demo.effect-jobs.dev/demo"
 const demoPaths = ["/demo", "/demo/"]
 assert.deepEqual(
   redirectRules,
-  [...redirects].map(([source, target]) => `${source} ${target} 301`).concat(demoPaths.map((path) => `${path} ${demo} 302`)).sort()
+  [...redirects]
+    .map(([source, target]) => `${source} ${target} 301`)
+    .concat(demoPaths.map((path) => `${path} ${demo} 302`))
+    .sort()
 )
 const manifest: Array<{ file: string; size: number; sha256: string }> = []
 const htmlFiles: string[] = []
@@ -91,7 +94,11 @@ for (const file of files) {
     htmlFiles.push(file)
     const html = bytes.toString()
 
-    if (file === "index.html" || file === "docs/index.html" || file === "docs/operations/dashboard/index.html") {
+    if (
+      file === "index.html" ||
+      file === "docs/index.html" ||
+      file === "docs/operations/dashboard/index.html"
+    ) {
       assert.ok(html.includes(`href="${demo}"`), `${file}: live demo link`)
     }
 
