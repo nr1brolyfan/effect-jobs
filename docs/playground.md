@@ -36,8 +36,12 @@ node apps/playground-worker/tests/integration/Build.ts
 python3 apps/playground-worker/tests/integration/BrowserRunOwned.py operators
 ```
 
-Use `react`, `native-host` or `website` instead of `operators` for the other
-suites. `native-host --combined-private` enables the private surface as well.
+Use `react`, `native-host`, `refresh`, `website` or `applicability` instead of
+`operators` to select another suite. `native-host --combined-private` enables the
+private surface as well. `live` runs PostgreSQL repair checks, live WebSocket
+qualification and the combined repair browser suite. `QUALIFICATION_BROWSER_ONLY=1`
+selects just the last step. `actionable` and `demo-counter` also require the
+[historical worker sources](../apps/playground-worker/src/execution/README.md#actionable-private-traffic).
 Give each run its own evidence directory to retain earlier reports.
 Each invocation creates a loopback-only database and verifies teardown of the
 container, private configuration and child processes.

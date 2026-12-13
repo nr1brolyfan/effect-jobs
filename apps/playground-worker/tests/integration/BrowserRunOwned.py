@@ -27,6 +27,7 @@ programs = {
     'native-host': (integration / 'NativeHostQualification.ts', 'react-qualification', 'UPVE-2010', 240),
     'operators': (integration / 'Operators.ts', 'operators-qualification', 'UPVE-2093', 900),
     'actionable': (integration / 'Actionable.ts', 'actionable', 'UPVE-2111', 900),
+    'live': (integration / 'RepairCombined.ts', 'qualification/backend/runtime', 'UPVE-2533', 360),
     'website': (root / 'apps/website/tests/ui/RealPg.ts', 'website-qualification', 'UPVE-2534', 360),
     'applicability': (root / 'apps/website/tests/ui/repair/Applicability.real.ts', 'task/real', 'UPVE-2382', 300),
 }
@@ -60,12 +61,14 @@ def browser_build(directory, suite):
         entries.update(OperatorProbe='OperatorProbe', NativeDrizzleOperators='NativeDrizzleOperators')
     if suite == 'actionable':
         entries['ActionableProbe'] = 'ActionableProbe'
+    if suite == 'live':
+        entries['RepairPg'] = 'RepairPg'
     paths = ['apps/playground/dist/Client.js', 'apps/playground/dist/Jobs.css',
              str(integration / 'SchemaEntry.ts')]
     for source, name in entries.items():
         bundle = directory / (name + '.mjs')
         subprocess.run([esbuild, integration / (source + '.ts'), '--bundle', '--platform=node', '--format=esm',
-                        '--external:effect', '--external:effect/*', '--external:effect-jobs/*',
+                        '--external:effect', '--external:effect/*', '--external:effect-jobs/*', '--external:pg',
                         '--outfile=' + str(bundle)], cwd=root, check=True, capture_output=True, timeout=60)
         paths.append(str(bundle))
     native = json.loads(output('node', integration / 'NativeArtifacts.ts'))
@@ -88,6 +91,7 @@ def recorded_gate(receipt, directory, label, args, env, config, timeout):
         finally:
             stream.seek(0)
             text = stream.read()
+            exposed = config['password'] in text
             for key in ['password', 'encryptionKey', 'fingerprintKey', 'cursorKey']:
                 text = text.replace(config[key], '[REDACTED]')
             log.write_text(text)
@@ -95,8 +99,8 @@ def recorded_gate(receipt, directory, label, args, env, config, timeout):
                 'label': label, 'command': list(map(str, args)), 'exit': code,
                 'startedAt': started.isoformat(), 'finishedAt': now().isoformat(),
                 'processCleanup': cleanup, 'childProcessGroupAbsent': cleanup.get('absentVerified', False),
-                'logSha256': digest(log)})
-    if code or not cleanup['absentVerified']:
+                'logSha256': digest(log), 'passwordExposed': exposed})
+    if code or exposed or not cleanup['absentVerified']:
         raise RuntimeError(label + ' failed')
     return code
 
@@ -203,8 +207,9 @@ def qualify(suite, combined_private):
     private = None
     port = None
     docker = docker_client()
-    build = suite in ('website', 'refresh', 'applicability', 'creation-time', 'operators', 'actionable')
-    deadline = now() + datetime.timedelta(seconds=timeout + (360 if suite in ('operators', 'creation-time') else 120))
+    build = suite in ('website', 'refresh', 'applicability', 'creation-time', 'operators', 'actionable', 'live')
+    budget = {'operators': 360, 'creation-time': 360, 'live': 2 * timeout + 120}
+    deadline = now() + datetime.timedelta(seconds=timeout + budget.get(suite, 120))
     receipt = {'owner': task, 'startedAt': now().isoformat(), 'deadline': deadline.isoformat(),
                'image': image, 'storage': 'tmpfs', 'docker': docker, 'status': 'FAIL'}
     try:
@@ -221,11 +226,12 @@ def qualify(suite, combined_private):
         if docker.endswith('.exe'):
             postgres['WSLENV'] = ':'.join(filter(None, [postgres.get('WSLENV'), 'POSTGRES_USER',
                                                         'POSTGRES_DB', 'POSTGRES_PASSWORD']))
+        settings = ['postgres', '-c', 'shared_preload_libraries=pg_stat_statements'] if suite == 'live' else []
         cid = output(docker, 'create', '--label', 'task=' + task, '--label', 'owner=' + owner,
                      '--label', 'project=52ccc13e-4995-4a3f-be37-6f4cf6bebe3e',
                      '--label', 'deadline=' + receipt['deadline'], '--publish', '127.0.0.1::5432',
                      '--tmpfs', '/var/lib/postgresql/data:rw', '-e', 'POSTGRES_USER', '-e', 'POSTGRES_DB',
-                     '-e', 'POSTGRES_PASSWORD', image, timeout=30, env=postgres)
+                     '-e', 'POSTGRES_PASSWORD', image, *settings, timeout=30, env=postgres)
         if not re.fullmatch('[a-f0-9]{64}', cid):
             raise RuntimeError('expected full container ID')
         receipt['containerId'] = cid
@@ -267,7 +273,18 @@ def qualify(suite, combined_private):
             recorded_gate(receipt, directory, 'postgresql',
                           ['node', 'node_modules/vitest/vitest.mjs', 'run', '--config',
                            'tests/postgresql/vitest.config.ts', 'tests/postgresql/CreationTime.test.ts'], env, cfg, timeout)
-        label = {'creation-time': 'browser', 'demo-counter': suite, 'applicability': 'run'}.get(suite, 'runtime')
+        if suite == 'live':
+            env['D6_RESOURCE_DIRECTORY'] = str(directory)
+            receipt['hosted'] = 'NotTested'
+            if not env.get('QUALIFICATION_BROWSER_ONLY'):
+                recorded_gate(receipt, directory, 'real-pg', ['node', directory / 'RepairPg.mjs'], env, cfg, timeout)
+                recorded_gate(receipt, directory, 'live-qualification',
+                              ['node', integration / 'LiveQualification.ts'], env, cfg, timeout)
+            cfg['schema'] = 'worker_demo_task'
+            private.write_text(json.dumps(cfg))
+            receipt['browserConfigSha256'] = digest(private)
+        label = {'creation-time': 'browser', 'demo-counter': suite, 'applicability': 'run',
+                 'live': 'real-browser'}.get(suite, 'runtime')
         receipt['exit'] = recorded_gate(receipt, directory, label, args, env, cfg, timeout)
         receipt['processCleanup'] = receipt['gates'][-1]['processCleanup']
         receipt['childProcessGroupAbsent'] = receipt['processCleanup']['absentVerified']
@@ -293,7 +310,8 @@ def qualify(suite, combined_private):
                 if not receipt['portClosed']:
                     receipt['status'] = 'FAIL'
         receipt['finishedAt'] = now().isoformat()
-        write(directory / ('owned-resource.json' if suite == 'applicability' else 'resource-receipt.json'), receipt)
+        reports = {'applicability': 'owned-resource.json', 'live': 'runtime-resource.json'}
+        write(directory / reports.get(suite, 'resource-receipt.json'), receipt)
         print(json.dumps(receipt, indent=2))
     return receipt['status'] == 'PASS'
 

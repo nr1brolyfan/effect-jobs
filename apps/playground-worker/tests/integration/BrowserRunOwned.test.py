@@ -16,8 +16,9 @@ CID = '1' * 64
 
 
 class CleanupContract(unittest.TestCase):
-    def exercise(self, case):
+    def exercise(self, case, suite='applicability'):
         commands = []
+        gates = []
         original_unlink = Path.unlink
         labels = {}
         docker = 'docker.exe' if case == 'wsl' else 'docker'
@@ -30,13 +31,13 @@ class CleanupContract(unittest.TestCase):
                     raise subprocess.TimeoutExpired(args, 30)
                 if case == 'remove-exception':
                     raise OSError('synthetic')
-                return subprocess.CompletedProcess(args, 1 if case == 'remove-failed' else 0, '', '')
+                return subprocess.CompletedProcess(args, 1 if case in ('remove-failed', 'remove-present') else 0, '', '')
             if args[1:] == ['inspect', '--format', '{{.Id}}', CID]:
                 if case == 'inspect-exception':
                     raise OSError('synthetic')
                 if case == 'inspect-failed':
                     return subprocess.CompletedProcess(args, 1, '', 'daemon unavailable')
-                if case == 'still-present':
+                if case in ('still-present', 'remove-present'):
                     return subprocess.CompletedProcess(args, 0, '{}', '')
                 return subprocess.CompletedProcess(args, 1, '', 'Error: No such object')
             raise AssertionError(args)
@@ -66,10 +67,16 @@ class CleanupContract(unittest.TestCase):
             raise AssertionError(args)
 
         def child(args, **kwargs):
-            self.assertEqual(kwargs['timeout'], 300)
+            self.assertEqual(kwargs['timeout'], 360 if suite == 'live' else 300)
+            gates.append(args[1].name)
+            cfg = json.loads(Path(kwargs['env']['PLAYGROUND_PRIVATE_CONFIG']).read_text())
+            if case == 'cleanup-error':
+                raise runner.OwnedProcesses.ResourceCleanupError('synthetic')
+            if case == 'leak':
+                kwargs['stdout'].write(cfg['password'])
             if case == 'child-exception':
                 raise subprocess.TimeoutExpired(args, 300)
-            (Path(scratch) / 'native-host-test').mkdir()
+            (Path(scratch) / 'native-host-test').mkdir(exist_ok=True)
             kwargs['receipt']['absentVerified'] = case != 'child-remains'
             return 1 if case == 'child-failed' else 0
 
@@ -90,8 +97,16 @@ class CleanupContract(unittest.TestCase):
                   patch.object(subprocess, 'run', run),
                   patch.object(Path, 'unlink', unlink),
                   contextlib.redirect_stdout(io.StringIO())):
-                passed = runner.qualify('applicability', False)
-            receipt = json.loads((Path(scratch) / 'owned-resource.json').read_text())
+                passed = runner.qualify(suite, False)
+            report = 'runtime-resource.json' if suite == 'live' else 'owned-resource.json'
+            receipt = json.loads((Path(scratch) / report).read_text())
+            if suite == 'live' and case not in ('cleanup-error', 'child-exception', 'leak'):
+                self.assertEqual(gates, ['RepairPg.mjs', 'LiveQualification.ts', 'RepairCombined.ts'])
+            if case == 'leak':
+                self.assertEqual((Path(scratch) / 'real-pg.log').read_text(), '[REDACTED]')
+            if case in ('child-exception', 'cleanup-error'):
+                self.assertEqual(receipt['failureClass'], 'TimeoutExpired' if case == 'child-exception'
+                                 else 'ResourceCleanupError')
             self.assertEqual(receipt['status'], 'PASS' if success else 'FAIL')
             self.assertEqual(passed, success)
             self.assertEqual(receipt['docker'], docker)
@@ -107,6 +122,12 @@ class CleanupContract(unittest.TestCase):
                      'config-remaining', 'config-exception', 'remove-exception', 'remove-timeout'):
             with self.subTest(case=case):
                 self.exercise(case)
+
+    def test_live_cleanup(self):
+        for case in ('success', 'remove-present', 'remove-failed', 'inspect-failed', 'remove-exception',
+                     'inspect-exception', 'config-exception', 'child-exception', 'cleanup-error', 'leak'):
+            with self.subTest(case=case):
+                self.exercise(case, 'live')
 
 
 if __name__ == '__main__':
