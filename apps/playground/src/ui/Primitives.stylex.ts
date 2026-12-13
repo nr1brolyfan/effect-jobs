@@ -127,7 +127,12 @@ export const styles = stylex.create({
     outlineOffset: 3,
     "::placeholder": { color: colors.muted }
   },
-  checkField: { flexDirection: "row-reverse", justifyContent: "flex-end", alignItems: "center", gap: spacing.sm },
+  checkField: {
+    flexDirection: "row-reverse",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    gap: spacing.sm
+  },
   checkbox: {
     width: 20,
     height: 20,

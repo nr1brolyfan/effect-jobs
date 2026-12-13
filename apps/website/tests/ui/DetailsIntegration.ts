@@ -112,9 +112,16 @@ const server = await serve((req, res) => {
     assert.equal(url.searchParams.get("cursor"), `${view}-next`)
     assert.equal(url.searchParams.get("limit"), "50")
 
-    res.end(JSON.stringify(view === "history"
-      ? { ...detail.history, items: [], nextCursor: null }
-      : { items: [{ jobId: "other-job", state: "Completed", kind: "Redrive", sourceAvailable: true }], nextCursor: null }))
+    res.end(
+      JSON.stringify(
+        view === "history"
+          ? { ...detail.history, items: [], nextCursor: null }
+          : {
+              items: [{ jobId: "other-job", state: "Completed", kind: "Redrive", sourceAvailable: true }],
+              nextCursor: null
+            }
+      )
+    )
   } else if (url.pathname === "/api/demo/jobs/detail") {
     if (
       url.searchParams.size !== 3 ||
@@ -282,9 +289,14 @@ scope.defer(() => browser.close())
     (request) =>
       request.url.pathname.startsWith("/api/") &&
       (request.method !== "GET" ||
-        !["/api/demo", "/api/demo/jobs", "/api/demo/jobs/detail", "/api/demo/jobs/history", "/api/demo/jobs/related", "/api/demo/changes"].includes(
-          request.url.pathname
-        ))
+        ![
+          "/api/demo",
+          "/api/demo/jobs",
+          "/api/demo/jobs/detail",
+          "/api/demo/jobs/history",
+          "/api/demo/jobs/related",
+          "/api/demo/changes"
+        ].includes(request.url.pathname))
   )
 
   assert.deepEqual(

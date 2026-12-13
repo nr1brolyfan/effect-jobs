@@ -39,7 +39,15 @@ test("fresh packed Bun graph passes full strict declarations and independently q
     assert.equal(receipt.tools.atomReact, "4.1.0")
     assert.equal(receipt.resolution.contractsJobsManifest, receipt.resolution.canonicalJobsManifest)
 
-    for (const name of ["install", "types", "own-types", "browser", "smoke-types", "node-smoke", "bun-smoke"]) {
+    for (const name of [
+      "install",
+      "types",
+      "own-types",
+      "browser",
+      "smoke-types",
+      "node-smoke",
+      "bun-smoke"
+    ]) {
       assert.equal(receipt.commandResults.find((command) => command.name === name)?.exitCode, 0, name)
     }
 

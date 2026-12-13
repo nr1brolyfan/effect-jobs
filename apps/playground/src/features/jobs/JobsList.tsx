@@ -26,21 +26,29 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
   return (
     <section {...classes("jobs-panel", layout.panel)} aria-label="Jobs list">
       <div {...classes("panel-heading", layout.panelHeading)}>
-        <h2 {...stylex.props(layout.heading)}>{state.filters.needsAttention || state.filters.resolution ? "Problems" : "Executions"}</h2>
+        <h2 {...stylex.props(layout.heading)}>
+          {state.filters.needsAttention || state.filters.resolution ? "Problems" : "Executions"}
+        </h2>
         <span role="status" {...stylex.props(layout.resultsLabel)}>
           <span className="results-count">
-          {state.page && state.resultsCurrent
-            ? `${state.page.filteredTotal} ${state.page.filteredTotal === 1 ? "result" : "results"}${state.error ? " · stale" : ""}`
-            : state.loading
-              ? "Loading…"
-              : "Results unavailable"}
+            {state.page && state.resultsCurrent
+              ? `${state.page.filteredTotal} ${state.page.filteredTotal === 1 ? "result" : "results"}${state.error ? " · stale" : ""}`
+              : state.loading
+                ? "Loading…"
+                : "Results unavailable"}
           </span>
           {state.page && !state.resultsCurrent && " · Previous results shown"}
         </span>
-        {filtered && <Button variant="ghost" onClick={() => void props.runtime.run(props.runtime.filter({}))}>Clear filters</Button>}
+        {filtered && (
+          <Button variant="ghost" onClick={() => void props.runtime.run(props.runtime.filter({}))}>
+            Clear filters
+          </Button>
+        )}
         <JobFilters runtime={props.runtime} filters={state.filters} />
       </div>
-      {state.problemRows && <p {...stylex.props(layout.hint)}>One row per problem chain. State counts include all executions.</p>}
+      {state.problemRows && (
+        <p {...stylex.props(layout.hint)}>One row per problem chain. State counts include all executions.</p>
+      )}
       <TabsRoot
         value={state.filters.state ?? "all"}
         onValueChange={(value) => {
@@ -53,7 +61,12 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
         }}
       >
         <TabsList wrap={false} aria-label="Job states" {...classes("state-tabs", layout.tabs)}>
-          <TabsTab value="all" data-jobs-focus-fallback={!state.filters.state || undefined} {...classes("state-tab", layout.tab)} {...(stats ? { count: stats.total } : {})}>
+          <TabsTab
+            value="all"
+            data-jobs-focus-fallback={!state.filters.state || undefined}
+            {...classes("state-tab", layout.tab)}
+            {...(stats ? { count: stats.total } : {})}
+          >
             All jobs
           </TabsTab>
           {stateOrder.map((tab) => (
@@ -64,7 +77,8 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
               {...classes("state-tab", layout.tab)}
               {...(stats ? { count: stats[tab] } : {})}
             >
-              <span aria-hidden="true" {...stylex.props(layout.dot, stateDots[tab])} />{stateLabels[tab]}
+              <span aria-hidden="true" {...stylex.props(layout.dot, stateDots[tab])} />
+              {stateLabels[tab]}
             </TabsTab>
           ))}
         </TabsList>

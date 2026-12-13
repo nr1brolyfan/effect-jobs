@@ -7,13 +7,18 @@ import { styles } from "./JobTimeline.stylex.js"
 import { PropertyGrid, Absent, DetailTime } from "./PropertyGrid.js"
 import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
 
-export function JobTimeline(props: { readonly detail: JobDetail; readonly read: ReadPage<JobHistory> | undefined }) {
+export function JobTimeline(props: {
+  readonly detail: JobDetail
+  readonly read: ReadPage<JobHistory> | undefined
+}) {
   const { page, controls } = useEvidencePage(props.detail.history, props.read, "retained facts")
 
   return (
     <Panel aria-label="Retained evidence" {...stylex.props(styles.panel)}>
       <h2 {...stylex.props(propertyStyles.heading)}>Execution timeline</h2>
-      <span {...stylex.props(styles.empty)}>Retained events only. A snapshot describes the latest state, not every attempt.</span>
+      <span {...stylex.props(styles.empty)}>
+        Retained events only. A snapshot describes the latest state, not every attempt.
+      </span>
       <PropertyGrid
         items={[
           {
@@ -38,9 +43,7 @@ export function JobTimeline(props: { readonly detail: JobDetail; readonly read: 
           }
         ]}
       />
-      {page.items.length === 0 && (
-        <span {...stylex.props(styles.empty)}>No retained facts</span>
-      )}
+      {page.items.length === 0 && <span {...stylex.props(styles.empty)}>No retained facts</span>}
       {/* Preserve each server-ordered resolution fact: the DTO has no audit key. */}
       <ol {...stylex.props(styles.list)} aria-label="Recorded events">
         {page.items.map((item, index) =>

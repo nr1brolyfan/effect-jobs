@@ -56,7 +56,9 @@ function SelectedDrawer(props: JobDetailsProps) {
             </Button>
           </header>
           <Dialog.Description {...stylex.props(styles.identity)}>
-            {detail.job.catalog.name} · v{detail.job.catalog.version}<br />{detail.job.jobId}
+            {detail.job.catalog.name} · v{detail.job.catalog.version}
+            <br />
+            {detail.job.jobId}
           </Dialog.Description>
           {open && (
             <div {...stylex.props(styles.content)}>
@@ -65,7 +67,12 @@ function SelectedDrawer(props: JobDetailsProps) {
               {payloadSlot}
               <JobScheduling detail={detail} now={props.now} />
               <JobTimeline key={`timeline:${evidenceKey(detail)}`} detail={detail} read={props.historyPage} />
-              <JobRelatedJobs key={`related:${evidenceKey(detail)}`} detail={detail} read={props.relatedPage} onRelated={(jobId) => leave(() => onRelated(jobId))} />
+              <JobRelatedJobs
+                key={`related:${evidenceKey(detail)}`}
+                detail={detail}
+                read={props.relatedPage}
+                onRelated={(jobId) => leave(() => onRelated(jobId))}
+              />
               <JobMetadata detail={detail} />
             </div>
           )}

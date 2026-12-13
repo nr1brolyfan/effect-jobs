@@ -13,7 +13,9 @@ export const DashboardLayout = (props: {
   <div {...classes("jobs-app", layout.app)}>
     <header {...stylex.props(layout.topbar)}>
       <div {...stylex.props(layout.brand)}>
-        <span {...stylex.props(layout.mark)}><Icon name="layers" size={20} /></span>
+        <span {...stylex.props(layout.mark)}>
+          <Icon name="layers" size={20} />
+        </span>
         effect-jobs
         <span {...stylex.props(layout.environment)}>
           {props.demo ? "Demo · Read only" : "Private sandbox"}

@@ -290,9 +290,7 @@ try {
   const selectedRow = activePage.locator(".job-list .job-id").filter({ hasText: jobId })
 
   await expect(
-    (await selectedRow.count()) > 0
-      ? selectedRow
-      : activePage.getByRole("tab", { selected: true })
+    (await selectedRow.count()) > 0 ? selectedRow : activePage.getByRole("tab", { selected: true })
   ).toBeFocused()
 
   await selectedRow.click()

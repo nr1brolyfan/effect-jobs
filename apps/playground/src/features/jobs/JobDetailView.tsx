@@ -18,30 +18,37 @@ import { SyntheticDocumentSession } from "./payload/SyntheticDocumentSession.js"
 import { JobRepairPanel } from "./repair/JobRepairPanel.js"
 import type { Runtime } from "./Runtime.js"
 
-const readPage = <Page,>(
-  runtime: Runtime,
-  detail: JobDetail,
-  read: (client: Client, request: JobDetailPageRequest) => Effect.Effect<Page, PlaygroundError>
-): ReadPage<Page> => (cursor, done) => {
-  const { sandbox, job } = detail
+const readPage =
+  <Page,>(
+    runtime: Runtime,
+    detail: JobDetail,
+    read: (client: Client, request: JobDetailPageRequest) => Effect.Effect<Page, PlaygroundError>
+  ): ReadPage<Page> =>
+  (cursor, done) => {
+    const { sandbox, job } = detail
 
-  void runtime.run(JobsClient.pipe(
-    Effect.flatMap((client) => read(client, { sandbox, jobId: job.jobId, cursor, limit: 50 })),
-    Effect.match({
-      onSuccess: done,
-      onFailure: (error) => {
-        const current = runtime.snapshot().sandbox.ref
+    void runtime.run(
+      JobsClient.pipe(
+        Effect.flatMap((client) => read(client, { sandbox, jobId: job.jobId, cursor, limit: 50 })),
+        Effect.match({
+          onSuccess: done,
+          onFailure: (error) => {
+            const current = runtime.snapshot().sandbox.ref
 
-        if (current.sandboxId === sandbox.sandboxId && current.generation === sandbox.generation &&
-          (error.code === "sandbox-expired" || error.code === "stale-generation")) {
-          runtime.revokeAuthority(error.code)
-        }
+            if (
+              current.sandboxId === sandbox.sandboxId &&
+              current.generation === sandbox.generation &&
+              (error.code === "sandbox-expired" || error.code === "stale-generation")
+            ) {
+              runtime.revokeAuthority(error.code)
+            }
 
-        done(null)
-      }
-    })
-  ))
-}
+            done(null)
+          }
+        })
+      )
+    )
+  }
 
 export const JobDetailView = (props: {
   readonly runtime: Runtime
@@ -171,16 +178,16 @@ export const JobDetailView = (props: {
 
     return (
       <>
-            <p role="status">
-              {route._tag === "Stale"
-                ? "Stale generation. Return to this mode's list."
-                : route._tag === "Invalid"
-                  ? "Invalid job link."
-                  : state.detailError
-                    ? `Detail unavailable: ${state.detailError}.`
-                    : "Loading job details…"}
-            </p>
-            <Button onClick={close}>Back to jobs</Button>
+        <p role="status">
+          {route._tag === "Stale"
+            ? "Stale generation. Return to this mode's list."
+            : route._tag === "Invalid"
+              ? "Invalid job link."
+              : state.detailError
+                ? `Detail unavailable: ${state.detailError}.`
+                : "Loading job details…"}
+        </p>
+        <Button onClick={close}>Back to jobs</Button>
         {state.pending && (
           <Button disabled={state.busy} onClick={() => void props.runtime.run(props.runtime.receipt)}>
             Check exact request receipt

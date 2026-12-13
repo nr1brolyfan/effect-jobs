@@ -77,7 +77,8 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
                   value: props.detail.lineage.originalSourceJobId,
                   mono: true
                 },
-                ...(props.detail.lineage.sourceJobId && props.detail.lineage.sourceJobId !== props.detail.lineage.originalSourceJobId
+                ...(props.detail.lineage.sourceJobId &&
+                props.detail.lineage.sourceJobId !== props.detail.lineage.originalSourceJobId
                   ? [{ label: "Direct source", value: props.detail.lineage.sourceJobId, mono: true }]
                   : [])
               ]
@@ -85,25 +86,39 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
         ]}
       />
       {props.detail.job.state === "Active" && (
-        <span {...stylex.props(propertyStyles.term)}>The handler may be running. Cancellation is unavailable during an active lease.</span>
+        <span {...stylex.props(propertyStyles.term)}>
+          The handler may be running. Cancellation is unavailable during an active lease.
+        </span>
       )}
       {props.detail.problem?.state === "Resolved" && (
-        <span {...stylex.props(propertyStyles.term)}>This chain is closed. Resolution preserves each job’s execution state.</span>
+        <span {...stylex.props(propertyStyles.term)}>
+          This chain is closed. Resolution preserves each job’s execution state.
+        </span>
       )}
       {props.detail.problem?.state === "InProgress" && (
-        <span {...stylex.props(propertyStyles.term)}>A repair is in progress. Inspect its successor under Related jobs.</span>
+        <span {...stylex.props(propertyStyles.term)}>
+          A repair is in progress. Inspect its successor under Related jobs.
+        </span>
       )}
       {props.detail.eligibility.correctedRedrive.reason === "resolution-conflict" && (
-        <span {...stylex.props(propertyStyles.term)}>Only the latest job in this chain can be redriven. Check Related jobs.</span>
+        <span {...stylex.props(propertyStyles.term)}>
+          Only the latest job in this chain can be redriven. Check Related jobs.
+        </span>
       )}
       {props.detail.eligibility.correctedRedrive.reason === "encrypted-correction-unavailable" && (
-        <span {...stylex.props(propertyStyles.term)}>This encrypted contract has no authorized correction editor.</span>
+        <span {...stylex.props(propertyStyles.term)}>
+          This encrypted contract has no authorized correction editor.
+        </span>
       )}
       {props.detail.eligibility.correctedRedrive.reason === "unsupported-catalog" && (
-        <span {...stylex.props(propertyStyles.term)}>The original contract version is unavailable for redrive.</span>
+        <span {...stylex.props(propertyStyles.term)}>
+          The original contract version is unavailable for redrive.
+        </span>
       )}
       {props.detail.eligibility.redrive.reason === "invalid-artifact" && (
-        <span {...stylex.props(propertyStyles.term)}>Plain redrive requires an intact, retained payload.</span>
+        <span {...stylex.props(propertyStyles.term)}>
+          Plain redrive requires an intact, retained payload.
+        </span>
       )}
     </Panel>
   )

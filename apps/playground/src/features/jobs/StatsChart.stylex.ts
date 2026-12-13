@@ -11,7 +11,14 @@ export const styles = stylex.create({
   },
   plot: { width: "100%", display: "block", fill: "none", strokeWidth: 6 },
   empty: { stroke: colors.raised },
-  hidden: { position: "absolute", clipPath: "inset(50%)", overflow: "hidden", width: 1, height: 1, whiteSpace: "nowrap" }
+  hidden: {
+    position: "absolute",
+    clipPath: "inset(50%)",
+    overflow: "hidden",
+    width: 1,
+    height: 1,
+    whiteSpace: "nowrap"
+  }
 })
 
 export const stateDots = stylex.create({

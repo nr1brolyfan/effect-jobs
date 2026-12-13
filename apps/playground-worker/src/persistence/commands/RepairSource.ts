@@ -118,7 +118,9 @@ export const replacement = (row: Readonly<Record<string, unknown>>, current: San
   Effect.gen(function* () {
     const definitions = yield* Definitions.Definitions
 
-    const selected = yield* OperatorSource.definition(row).pipe(Effect.mapError((error) => rejected(error.reason)))
+    const selected = yield* OperatorSource.definition(row).pipe(
+      Effect.mapError((error) => rejected(error.reason))
+    )
     const synthetic = selected === definitions.SyntheticDocumentExport
 
     if ("document" in selected.payload.fields && !synthetic) {
@@ -191,12 +193,19 @@ export const replacement = (row: Readonly<Record<string, unknown>>, current: San
     }
 
     // Compare authenticated values: sealing an unchanged document produces new bytes.
-    const changes = old ? [
-      ...(yield* changedPaths(old, next)),
-      ...(oldSynthetic && nextSynthetic
-        ? yield* fieldChanges(oldSynthetic.document, nextSynthetic.document, Object.keys(nextSynthetic.document), "/document")
-        : [])
-    ] : null
+    const changes = old
+      ? [
+          ...(yield* changedPaths(old, next)),
+          ...(oldSynthetic && nextSynthetic
+            ? yield* fieldChanges(
+                oldSynthetic.document,
+                nextSynthetic.document,
+                Object.keys(nextSynthetic.document),
+                "/document"
+              )
+            : [])
+        ]
+      : null
 
     if (changes?.length === 0) {
       return yield* rejected("invalid-payload")

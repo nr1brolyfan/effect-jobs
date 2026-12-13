@@ -38,7 +38,9 @@ export function JobDetailsPage(props: JobDetailsProps) {
           <h1 {...stylex.props(styles.title)} tabIndex={-1} data-job-details-heading="">
             Job details
           </h1>
-          <p {...stylex.props(styles.identity)}>{job.catalog.name} · v{job.catalog.version} · {job.jobId}</p>
+          <p {...stylex.props(styles.identity)}>
+            {job.catalog.name} · v{job.catalog.version} · {job.jobId}
+          </p>
         </div>
         <Button onClick={props.onClose}>Back to jobs</Button>
       </header>
@@ -47,7 +49,12 @@ export function JobDetailsPage(props: JobDetailsProps) {
           <div {...stylex.props(styles.column)}>
             <JobOverview detail={props.detail} />
             {props.repairSlot}
-            <JobRelatedJobs key={evidenceKey(props.detail)} detail={props.detail} onRelated={props.onRelated} read={props.relatedPage} />
+            <JobRelatedJobs
+              key={evidenceKey(props.detail)}
+              detail={props.detail}
+              onRelated={props.onRelated}
+              read={props.relatedPage}
+            />
             <JobScheduling detail={props.detail} now={props.now} />
           </div>
           <div {...stylex.props(styles.column)}>

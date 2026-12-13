@@ -1,7 +1,7 @@
 import type { Cursor, JobFilters } from "@effect-jobs/playground-contracts/Jobs"
 import { JobResolutionState } from "@effect-jobs/playground-contracts/Repairs"
-import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
 import { Generation, type SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import * as Catalogs from "@effect-jobs/playground-contracts/ScenarioCatalogs"
 /* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Atom API is pinned to Effect 4.0.0. */
 import { Effect, Schema } from "effect"
 import { JobId } from "effect-jobs/JobId"

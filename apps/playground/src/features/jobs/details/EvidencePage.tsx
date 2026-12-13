@@ -23,23 +23,33 @@ export function useEvidencePage<Page extends { readonly nextCursor: Cursor | nul
       <>
         {status === "failed" && <span role="status">Could not load {label}. Retry or refresh the job.</span>}
         {current && (
-          <Button disabled={loading} onClick={() => {
-            setCurrent(undefined)
-            setStatus("idle")
-          }}>First {label}</Button>
+          <Button
+            disabled={loading}
+            onClick={() => {
+              setCurrent(undefined)
+              setStatus("idle")
+            }}
+          >
+            First {label}
+          </Button>
         )}
         {cursor && read && (
-          <Button disabled={loading} onClick={() => {
-            setStatus("loading")
+          <Button
+            disabled={loading}
+            onClick={() => {
+              setStatus("loading")
 
-            read(cursor, (result) => {
-              if (result) {
-                setCurrent(result)
-              }
+              read(cursor, (result) => {
+                if (result) {
+                  setCurrent(result)
+                }
 
-              setStatus(result ? "idle" : "failed")
-            })
-          }}>{loading ? "Loading…" : `Next ${label}`}</Button>
+                setStatus(result ? "idle" : "failed")
+              })
+            }}
+          >
+            {loading ? "Loading…" : `Next ${label}`}
+          </Button>
         )}
         {cursor && !read && <span>More {label} available</span>}
       </>

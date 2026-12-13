@@ -24,9 +24,14 @@ export function JobsTable(props: {
       <tr key={job.jobId} {...classes(active ? "selected" : "", styles.row, active && styles.selected)}>
         <td {...stylex.props(styles.cell, styles.identity)}>
           <div {...stylex.props(styles.title)}>
-            <span {...stylex.props(styles.icon)}><Icon name={jobIcon(job.catalog.name)} size={17} /></span>
+            <span {...stylex.props(styles.icon)}>
+              <Icon name={jobIcon(job.catalog.name)} size={17} />
+            </span>
             <div {...stylex.props(styles.contract)}>
-              <strong {...classes("job-name", styles.name)} title={`${job.catalog.name} v${job.catalog.version}`}>
+              <strong
+                {...classes("job-name", styles.name)}
+                title={`${job.catalog.name} v${job.catalog.version}`}
+              >
                 {jobName(job.catalog.name)}
               </strong>
               <button
@@ -45,12 +50,18 @@ export function JobsTable(props: {
         <td {...classes("queue-cell", styles.cell, styles.queue)}>{job.catalog.queue}</td>
         <td {...classes("status-cell", styles.cell, styles.status)}>
           <Badge state={job.state} />
-          {problem && <div {...stylex.props(styles.resolution)}>
-            {problem.problem.state === "InProgress" ? "In repair" : problem.problem.state}
-          </div>}
+          {problem && (
+            <div {...stylex.props(styles.resolution)}>
+              {problem.problem.state === "InProgress" ? "In repair" : problem.problem.state}
+            </div>
+          )}
         </td>
-        <td {...stylex.props(styles.cell, styles.attempts)} title="Finalized attempts, not all handler invocations">
-          {job.finalizedAttempts}<span {...stylex.props(styles.mobile)}> finalized</span>
+        <td
+          {...stylex.props(styles.cell, styles.attempts)}
+          title="Finalized attempts, not all handler invocations"
+        >
+          {job.finalizedAttempts}
+          <span {...stylex.props(styles.mobile)}> finalized</span>
         </td>
         <td {...classes("updated-cell", styles.cell, styles.updated)}>
           <DateTime value={job.updatedAt} label="Updated" compact />
@@ -69,22 +80,40 @@ export function JobsTable(props: {
       <table {...classes("jobs-table", styles.table)} aria-label="Background jobs">
         <thead {...stylex.props(styles.head)}>
           <tr>
-            <th {...stylex.props(styles.th, styles.identity)} scope="col">Job</th>
-            <th {...stylex.props(styles.th, styles.queue)} scope="col">Queue</th>
-            <th {...stylex.props(styles.th, styles.status)} scope="col">Status</th>
-            <th {...stylex.props(styles.th, styles.attempts)} scope="col">Attempts</th>
-            <th {...stylex.props(styles.th, styles.updated)} scope="col">Updated</th>
-            <th {...stylex.props(styles.th, styles.failure)} scope="col">Failure code</th>
+            <th {...stylex.props(styles.th, styles.identity)} scope="col">
+              Job
+            </th>
+            <th {...stylex.props(styles.th, styles.queue)} scope="col">
+              Queue
+            </th>
+            <th {...stylex.props(styles.th, styles.status)} scope="col">
+              Status
+            </th>
+            <th {...stylex.props(styles.th, styles.attempts)} scope="col">
+              Attempts
+            </th>
+            <th {...stylex.props(styles.th, styles.updated)} scope="col">
+              Updated
+            </th>
+            <th {...stylex.props(styles.th, styles.failure)} scope="col">
+              Failure code
+            </th>
           </tr>
         </thead>
         <tbody className="job-list">
-          {props.problems ? props.problems.map((row) => row.representative ? renderJob(row.representative, row) : (
-            <tr key={row.problem.rootJobId}>
-              <td colSpan={6} {...stylex.props(styles.cell)}>
-                Job no longer retained: {row.problem.rootJobId} · {row.problem.state}
-              </td>
-            </tr>
-          )) : props.data.map((job) => renderJob(job))}
+          {props.problems
+            ? props.problems.map((row) =>
+                row.representative ? (
+                  renderJob(row.representative, row)
+                ) : (
+                  <tr key={row.problem.rootJobId}>
+                    <td colSpan={6} {...stylex.props(styles.cell)}>
+                      Job no longer retained: {row.problem.rootJobId} · {row.problem.state}
+                    </td>
+                  </tr>
+                )
+              )
+            : props.data.map((job) => renderJob(job))}
         </tbody>
       </table>
       {(props.problems ?? props.data).length === 0 && (

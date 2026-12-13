@@ -166,11 +166,12 @@ export const parseReplacement = (detail: JobDetail, text: string, document: Docu
   } catch (error) {
     return {
       valid: false as const,
-      rule: error instanceof SyntaxError
-        ? "Enter a complete JSON object."
-        : synthetic
-          ? "schema-invalid: check the required fields and use a document note of up to 256 characters."
-          : "schema-invalid: check provider behavior, seed, sequence and all required fields. Extra keys are not allowed."
+      rule:
+        error instanceof SyntaxError
+          ? "Enter a complete JSON object."
+          : synthetic
+            ? "schema-invalid: check the required fields and use a document note of up to 256 characters."
+            : "schema-invalid: check provider behavior, seed, sequence and all required fields. Extra keys are not allowed."
     }
   }
 }

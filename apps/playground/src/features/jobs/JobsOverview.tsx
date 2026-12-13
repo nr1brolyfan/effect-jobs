@@ -20,24 +20,44 @@ export const JobsOverview = (props: { readonly runtime: Runtime }) => {
         <StatsChart stats={stats} />
       </div>
       <div {...classes("stat-card", layout.stat)}>
-        <span {...stylex.props(layout.statLabel)}><Icon name="activity" size={16} />In progress</span>
-        <strong {...classes("stat-value", layout.statValue)}>{stats ? stats.Pending + stats.RetryScheduled + stats.Active : "—"}</strong>
-        <span {...stylex.props(layout.statNote)}>{stats && `${stats.Active} active · ${stats.Pending + stats.RetryScheduled} waiting`}</span>
+        <span {...stylex.props(layout.statLabel)}>
+          <Icon name="activity" size={16} />
+          In progress
+        </span>
+        <strong {...classes("stat-value", layout.statValue)}>
+          {stats ? stats.Pending + stats.RetryScheduled + stats.Active : "—"}
+        </strong>
+        <span {...stylex.props(layout.statNote)}>
+          {stats && `${stats.Active} active · ${stats.Pending + stats.RetryScheduled} waiting`}
+        </span>
       </div>
       <div {...classes("stat-card", layout.stat)}>
-        <span {...stylex.props(layout.statLabel)}><Icon name="check" size={16} />Completed</span>
-        <strong {...classes("stat-value", layout.statValue)}>{stats?.Completed ?? "—"}</strong>
-        <span {...stylex.props(layout.statNote)}>{stats && `${stats.total ? Math.round(stats.Completed * 100 / stats.total) : 0}% of executions`}</span>
-      </div>
-      <button type="button" {...classes("stat-card", layout.stat, layout.attention)}
-        onClick={() => void props.runtime.run(props.runtime.filter({ needsAttention: true }))}
-        title="Show all unresolved problem chains">
         <span {...stylex.props(layout.statLabel)}>
-          <Icon name="alert" size={16} />Needs attention
-          <span {...stylex.props(layout.arrow)}><Icon name="arrow" size={16} /></span>
+          <Icon name="check" size={16} />
+          Completed
+        </span>
+        <strong {...classes("stat-value", layout.statValue)}>{stats?.Completed ?? "—"}</strong>
+        <span {...stylex.props(layout.statNote)}>
+          {stats && `${stats.total ? Math.round((stats.Completed * 100) / stats.total) : 0}% of executions`}
+        </span>
+      </div>
+      <button
+        type="button"
+        {...classes("stat-card", layout.stat, layout.attention)}
+        onClick={() => void props.runtime.run(props.runtime.filter({ needsAttention: true }))}
+        title="Show all unresolved problem chains"
+      >
+        <span {...stylex.props(layout.statLabel)}>
+          <Icon name="alert" size={16} />
+          Needs attention
+          <span {...stylex.props(layout.arrow)}>
+            <Icon name="arrow" size={16} />
+          </span>
         </span>
         <strong {...classes("stat-value", layout.statValue)}>{attention?.needsAttention ?? "—"}</strong>
-        <span {...stylex.props(layout.statNote)}>{attention && `${attention.Open} open · ${attention.InProgress} in repair`}</span>
+        <span {...stylex.props(layout.statNote)}>
+          {attention && `${attention.Open} open · ${attention.InProgress} in repair`}
+        </span>
       </button>
     </div>
   )

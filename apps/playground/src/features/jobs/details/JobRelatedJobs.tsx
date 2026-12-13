@@ -17,9 +17,7 @@ export function JobRelatedJobs(props: {
   return (
     <Panel aria-label="Related jobs" {...stylex.props(styles.panel)}>
       <h2 {...stylex.props(propertyStyles.heading)}>Related jobs</h2>
-      {page.items.length === 0 && (
-        <span {...stylex.props(styles.empty)}>No related jobs retained</span>
-      )}
+      {page.items.length === 0 && <span {...stylex.props(styles.empty)}>No related jobs retained</span>}
       {page.items.length > 0 && (
         <ul {...stylex.props(styles.list)}>
           {page.items.map((item) => (

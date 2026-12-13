@@ -24,7 +24,11 @@ export const Dashboard = (props: { readonly runtime: Runtime; readonly demo: boo
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented && props.runtime.snapshot().selected !== undefined) {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        props.runtime.snapshot().selected !== undefined
+      ) {
         close()
       }
     }

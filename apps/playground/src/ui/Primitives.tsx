@@ -1,7 +1,7 @@
 // Adapted from shadcn-cssinjs (MIT); see Primitives.LICENSE and Primitives.md.
 import { Tabs as BaseTabs } from "@base-ui/react/tabs"
-import type { JobState } from "effect-jobs/JobLifecycle"
 import * as stylex from "@stylexjs/stylex"
+import type { JobState } from "effect-jobs/JobLifecycle"
 import {
   LayoutGrid,
   BriefcaseBusiness,

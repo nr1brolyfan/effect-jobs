@@ -17,8 +17,15 @@ export const SessionStatus = (props: { readonly runtime: Runtime; readonly demo:
 
   return (
     <div {...classes("session-bar", layout.session)}>
-      <p role="status" {...classes("connection-status", layout.connection)} data-connection={state.connection}>
-        <span aria-hidden="true" {...classes("live-indicator", layout.indicator, state.connection === "connected" && layout.live)} />
+      <p
+        role="status"
+        {...classes("connection-status", layout.connection)}
+        data-connection={state.connection}
+      >
+        <span
+          aria-hidden="true"
+          {...classes("live-indicator", layout.indicator, state.connection === "connected" && layout.live)}
+        />
         {state.connection}
         {state.error ? ` · ${state.error}` : ""}
         {state.connection === "stale" ? " · Last successful data retained; it may be outdated." : ""}

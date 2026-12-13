@@ -224,14 +224,15 @@ scope.defer(() => browser.close())
   await expect(page.locator(".scope-info")).toBeVisible()
   await control.click()
   assert.equal(page.url(), originalUrl)
-  await expect(page.getByRole("tab", { name: "Dead 40", exact: true })).toHaveAttribute("aria-selected", "true")
+  await expect(page.getByRole("tab", { name: "Dead 40", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
   assert.equal(await page.locator(".sandbox-scope").textContent(), scopeLabel)
 
   assert.equal(await page.getByText("All data is synthetic.", { exact: true }).count(), 0)
 
-  checks.push(
-    "session disclosure: focus-visible, Enter/Space/click preserve URL, filter and scope"
-  )
+  checks.push("session disclosure: focus-visible, Enter/Space/click preserve URL, filter and scope")
 
   const panel = page.getByRole("region", { name: "Job payload", exact: true })
   const code = page.getByLabel("Demo unlock code", { exact: true })

@@ -40,7 +40,10 @@ const jobs = Array.from({ length: 77 }, (_, n) => ({
   completedAt: ["Completed", "Dead", "Cancelled"].includes(states[n % 7]!)
     ? F.page.items[0]!.completedAt
     : null,
-  catalog: { ...F.page.items[0]!.catalog, name: n % 2 ? "playground.welcome-email" : "playground.catalog-sync" },
+  catalog: {
+    ...F.page.items[0]!.catalog,
+    name: n % 2 ? "playground.welcome-email" : "playground.catalog-sync"
+  },
   availableAt: Date.now() - 60000
 }))
 
@@ -180,9 +183,9 @@ try {
     await page.evaluate(() => window.scrollTo(0, 0))
 
     if (!baseline) {
-      const visible = await page.locator(".job-list tr").evaluateAll((rows) =>
-        rows.filter((row) => row.getBoundingClientRect().bottom <= innerHeight).length
-      )
+      const visible = await page
+        .locator(".job-list tr")
+        .evaluateAll((rows) => rows.filter((row) => row.getBoundingClientRect().bottom <= innerHeight).length)
 
       assert(visible >= (width === 1280 ? 4 : 1), `Only ${visible} full rows at ${width}px`)
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -347,7 +350,9 @@ try {
     const lookup = page.getByLabel("Open by job ID")
     await lookup.fill("synthetic-job-075")
     await lookup.press("Enter")
-    await expect(page.getByRole("region", { name: "Job details", exact: true })).toContainText("synthetic-job-075")
+    await expect(page.getByRole("region", { name: "Job details", exact: true })).toContainText(
+      "synthetic-job-075"
+    )
     await page.getByRole("button", { name: "Back to jobs" }).click()
     await expect(result).toHaveText("38 results")
     await page.getByRole("button", { name: /Needs attention/ }).click()
@@ -356,7 +361,9 @@ try {
     await expect(catalog).toHaveValue("")
     await page.getByRole("button", { name: "Clear filters" }).click()
     await expect(result).toHaveText("77 results")
-    checks.push("catalog reload, direct lookup beyond the page, global attention shortcut, legacy URL normalization and keyboard tabs")
+    checks.push(
+      "catalog reload, direct lookup beyond the page, global attention shortcut, legacy URL normalization and keyboard tabs"
+    )
 
     await page.setViewportSize({ width: 1440, height: 1000 })
     delay = 650

@@ -51,7 +51,13 @@ export const styles = stylex.create({
     fontSize: typography.secondary,
     overflowWrap: "anywhere"
   },
-  toolbar: { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
+  toolbar: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm
+  },
   fields: {
     display: "grid",
     gridTemplateColumns: { default: "1.5fr 1fr 1fr", "@media (max-width: 580px)": "minmax(0, 1fr)" },

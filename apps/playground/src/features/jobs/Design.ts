@@ -14,4 +14,8 @@ const icons = new Map<string, IconName>([
 export const jobIcon = (name: string) => icons.get(name) ?? "terminal"
 
 export const jobName = (name: string) =>
-  name.split(".").at(-1)?.replaceAll(/[-_]/g, " ").replaceAll(/\b[a-z]/g, (letter) => letter.toUpperCase()) ?? name
+  name
+    .split(".")
+    .at(-1)
+    ?.replaceAll(/[-_]/g, " ")
+    .replaceAll(/\b[a-z]/g, (letter) => letter.toUpperCase()) ?? name

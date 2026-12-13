@@ -50,8 +50,9 @@ try {
 
     const fills = await arcs.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("stroke")))
 
-    const coverage = await arcs.evaluateAll((nodes) => nodes.reduce((sum, node) =>
-      sum + Number.parseFloat(node.getAttribute("stroke-dasharray")!), 0))
+    const coverage = await arcs.evaluateAll((nodes) =>
+      nodes.reduce((sum, node) => sum + Number.parseFloat(node.getAttribute("stroke-dasharray")!), 0)
+    )
 
     assert(Math.abs(coverage - 100) < 0.0001)
 

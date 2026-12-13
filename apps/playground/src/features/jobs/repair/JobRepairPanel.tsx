@@ -130,7 +130,7 @@ const RepairForm = (props: Props) => {
   })
 
   const checkedInvestigation = Match.value(investigation).pipe(
-    Match.when("KnownFailure", (_tag) => recordedFailure ? { _tag } : null),
+    Match.when("KnownFailure", (_tag) => (recordedFailure ? { _tag } : null)),
     Match.when("ConfirmedNotApplied", (_tag) =>
       detail.job.state === "Isolated" && PayloadDiff.validReason(investigationReason)
         ? { _tag, reason: investigationReason }
@@ -152,14 +152,17 @@ const RepairForm = (props: Props) => {
     !PayloadDiff.validReason(reason) ||
     (resolving
       ? action === "manual-close" && detail.problem?.outcomeKnowledge === "Unknown" && !unknownConfirmed
-      : !confirmed || !checkedInvestigation || (action === "corrected-redrive" && (!correction?.valid || correction.changes?.length === 0)))
+      : !confirmed ||
+        !checkedInvestigation ||
+        (action === "corrected-redrive" && (!correction?.valid || correction.changes?.length === 0)))
 
   const resetPayload = () => {
-    const text = synthetic && session?.document && detail.payload._tag === "Available"
-      ? JSON.stringify({ ...(detail.payload.encoded as object), document: session.document }, null, 2)
-      : detail.payload._tag === "Available" && detail.payload.encryption === "None"
-        ? JSON.stringify(detail.payload.encoded, null, 2)
-        : ""
+    const text =
+      synthetic && session?.document && detail.payload._tag === "Available"
+        ? JSON.stringify({ ...(detail.payload.encoded as object), document: session.document }, null, 2)
+        : detail.payload._tag === "Available" && detail.payload.encryption === "None"
+          ? JSON.stringify(detail.payload.encoded, null, 2)
+          : ""
 
     const preview = PayloadDiff.parseReplacement(detail, text, session?.document ?? null)
     setEditor(preview.valid ? Editor.fields(preview) : text)
@@ -244,29 +247,35 @@ const RepairForm = (props: Props) => {
             )
           })
 
-          Effect.runFork(work.pipe(Effect.exit, Effect.map((exit) => {
-            if (
-              !lifetime.current.mounted ||
-              lifetime.current.revision !== ticket ||
-              currentVersion.current !== versionKey ||
-              !session.current(sessionRevision) ||
-              controller.signal.aborted
-            ) {
-              return
-            }
+          Effect.runFork(
+            work.pipe(
+              Effect.exit,
+              Effect.map((exit) => {
+                if (
+                  !lifetime.current.mounted ||
+                  lifetime.current.revision !== ticket ||
+                  currentVersion.current !== versionKey ||
+                  !session.current(sessionRevision) ||
+                  controller.signal.aborted
+                ) {
+                  return
+                }
 
-            lifetime.current.controller = null
-            setSealing(false)
+                lifetime.current.controller = null
+                setSealing(false)
 
-            if (Exit.isSuccess(exit)) {
-              onSubmit({ ...base, action, payload: exit.value })
-              session.revoke()
-              close()
-            } else {
-              submitted.current = false
-              setCryptoError("Encryption verification failed. Try again or relock.")
-            }
-          })), { signal: controller.signal })
+                if (Exit.isSuccess(exit)) {
+                  onSubmit({ ...base, action, payload: exit.value })
+                  session.revoke()
+                  close()
+                } else {
+                  submitted.current = false
+                  setCryptoError("Encryption verification failed. Try again or relock.")
+                }
+              })
+            ),
+            { signal: controller.signal }
+          )
 
           return
         }
@@ -294,7 +303,8 @@ const RepairForm = (props: Props) => {
           {detail.provider
             ? `Provider calls: ${detail.provider.invocations} · ${detail.provider.accepted ? "accepted" : recordedFailure ? "rejected" : "no acceptance recorded"}. `
             : "No provider evidence retained. "}
-          {detail.problem?.outcomeKnowledge === "Unknown" && "Investigate the external outcome before repeating work. "}
+          {detail.problem?.outcomeKnowledge === "Unknown" &&
+            "Investigate the external outcome before repeating work. "}
           If the effect already happened, reconcile it instead.
         </p>
       )}
@@ -381,10 +391,17 @@ const RepairForm = (props: Props) => {
               }}
             >
               {correction && (
-                <Editor.PayloadEditor draft={editor} preview={correction} disabled={sealing}
-                  onChange={setEditor} onReset={resetPayload} />
+                <Editor.PayloadEditor
+                  draft={editor}
+                  preview={correction}
+                  disabled={sealing}
+                  onChange={setEditor}
+                  onReset={resetPayload}
+                />
               )}
-              {(cryptoError || sealing) && <div role="status">{cryptoError || "Encrypting and verifying…"}</div>}
+              {(cryptoError || sealing) && (
+                <div role="status">{cryptoError || "Encrypting and verifying…"}</div>
+              )}
               <Field label="Reason (synthetic context only)">
                 <textarea
                   value={reason}
@@ -402,13 +419,20 @@ const RepairForm = (props: Props) => {
                       onChange={(event) => {
                         const next = event.target.value
 
-                        if (next === "Unconfirmed" || next === "KnownFailure" || next === "ConfirmedNotApplied" || next === "AcceptDuplicateRisk") {
+                        if (
+                          next === "Unconfirmed" ||
+                          next === "KnownFailure" ||
+                          next === "ConfirmedNotApplied" ||
+                          next === "AcceptDuplicateRisk"
+                        ) {
                           setInvestigation(next)
                         }
                       }}
                     >
                       <option value="Unconfirmed">Investigation incomplete</option>
-                      {recordedFailure && <option value="KnownFailure">Recorded known failure (server verifies)</option>}
+                      {recordedFailure && (
+                        <option value="KnownFailure">Recorded known failure (server verifies)</option>
+                      )}
                       {detail.job.state === "Isolated" && (
                         <option value="ConfirmedNotApplied">Investigated: effects not applied</option>
                       )}
@@ -416,7 +440,10 @@ const RepairForm = (props: Props) => {
                     </select>
                   </Field>
                   {investigation === "AcceptDuplicateRisk" && (
-                    <span {...stylex.props(styles.explanation)}>The original outcome will stay unknown. A successful successor will not close this problem automatically.</span>
+                    <span {...stylex.props(styles.explanation)}>
+                      The original outcome will stay unknown. A successful successor will not close this
+                      problem automatically.
+                    </span>
                   )}
                   {(investigation === "ConfirmedNotApplied" || investigation === "AcceptDuplicateRisk") && (
                     <Field label="Investigation reason">
