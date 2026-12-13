@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { Data, DateTime, Duration, Effect, Layer, Result, Schema } from "effect"
+import { Cause, Data, DateTime, Duration, Effect, Exit, Layer, Schema } from "effect"
 import * as Sqlite from "effect-jobs/DurableObjectSqlite"
 import * as Job from "effect-jobs/Job"
 import * as JobApi from "effect-jobs/JobApi"
@@ -25,7 +25,8 @@ const decodeCommand = Schema.decodeUnknownEffect(
   Schema.Struct({
     operationId: Schema.String,
     payload: Invoice,
-    failAfterWrites: Schema.Boolean.pipe(Schema.optional)
+    failAfterWrites: Schema.Boolean.pipe(Schema.optional),
+    dropNudge: Schema.Boolean.pipe(Schema.optional)
   }),
   { onExcessProperty: "error" }
 )
@@ -94,7 +95,7 @@ export class InvoiceJobs extends DurableObject<Bindings> {
 
     return Effect.gen(function* () {
       const body: unknown = yield* Effect.tryPromise(() => request.json())
-      const { operationId, payload, failAfterWrites } = yield* decodeCommand(body)
+      const { operationId, payload, failAfterWrites, dropNudge } = yield* decodeCommand(body)
       yield* timer.protect
 
       const result = yield* Sqlite.withTransaction(storage, responseBudgetMillis, (transaction, write) =>
@@ -125,7 +126,11 @@ export class InvoiceJobs extends DurableObject<Bindings> {
       )
 
       yield* Effect.tryPromise(() => storage.sync())
-      yield* timer.refresh
+
+      // Local fault injection: lose the fast wake, never the durable repair.
+      if (!dropNudge) {
+        yield* timer.refresh
+      }
 
       return Response.json(result)
     }).pipe(
@@ -165,28 +170,39 @@ export class InvoiceJobs extends DurableObject<Bindings> {
 
   wake() {
     const storage = this.ctx.storage
-    const drain = this.drain()
     const scheduler = this.scheduler()
     const timer = this.timer
+    const drain = this.drain().pipe(Effect.tap(timer.refresh))
 
     return Effect.runPromise(
       Effect.gen(function* () {
         yield* timer.protect
         const schedule = yield* scheduler
-        const page = yield* Effect.result(schedule.tick({ limit: 4 }))
-        // Even a failed selection must not starve previously committed jobs.
-        const result = yield* drain
-        yield* timer.refresh
 
-        if (Result.isFailure(page)) {
-          return yield* page.failure
+        const publication = yield* schedule.tick({ limit: 4 }).pipe(
+          Effect.flatMap((page) => {
+            const failures = page.filter((item) => item._tag === "Failed")
+            const failed = failures.find((item) => item.error.commitKnowledge === "Unknown") ?? failures[0]
+
+            return failed ? Effect.fail(failed.error) : Effect.void
+          }),
+          Effect.exit
+        )
+
+        if (Exit.isFailure(publication) && !publication.cause.reasons.every(Cause.isFailReason)) {
+          return yield* Effect.failCause(publication.cause)
         }
 
-        const failed = page.success.find((item) => item._tag === "Failed")
+        // Drain earlier commits after typed failures. Preserve both causes if both operations fail.
+        const drained = yield* Effect.exit(drain)
 
-        if (failed) {
-          return yield* failed.error
+        if (Exit.isFailure(publication)) {
+          return yield* Effect.failCause(
+            Exit.isFailure(drained) ? Cause.combine(publication.cause, drained.cause) : publication.cause
+          )
         }
+
+        const result = yield* drained
 
         return {
           claimed: result.claimed,

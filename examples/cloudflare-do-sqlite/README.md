@@ -33,7 +33,8 @@ A late wake takes one current count, not a series of historical snapshots.
 An optional Alchemy Cron Trigger can call the same RPC as an independent
 repair path. The local stack disables cron, registers through `POST /setup`,
 observes the native alarm through `GET /alarm` and repeats the wake via
-`POST /tick`. Remove the test routes before serving traffic.
+`POST /tick`. It also issues a second invoice and waits for automatic delivery.
+Remove the test routes and fault switches before serving traffic.
 
 The jobs store keeps evidence of the most recent exact worker finalization
 until the next state change or deletion. There is no separate receipt TTL.
@@ -89,7 +90,7 @@ explicit owner decision.
    state and deliberately fail a command, so require authenticated access
    before issuing requests. Disable public `workers.dev` and preview routes.
 2. In a fresh consumer, install the exact candidate archive and use
-    `Worker.mts` as the entrypoint with `Alarm.mts` beside it. Configure the `INVOICES` binding for
+   `Worker.mts` as the entrypoint with `Alarm.mts` beside it. Configure the `INVOICES` binding for
    `InvoiceJobs` in the same Worker, with the example's compatibility date
    and Alchemy's `Cloudflare.DurableObject<InvoiceJobs>("InvoiceJobs", { storage: "sqlite" })`
    binding as shown in `Qualification.mts`. Keep triggers disabled for the
@@ -100,7 +101,8 @@ explicit owner decision.
 3. Through the agreed private route, repeat the HTTP assertions from
    `Qualification.mts`. Use a fresh stage and check that its initial
    `GET /inspect?operationId=commit` returns empty state. Post the synthetic
-   invoice to `/issue` and check the independent read shows the invoice,
+   invoice to `/issue` with `dropNudge: true` to suppress the fast wake for
+   the manual drain test. Check the independent read shows the invoice,
    pending job and one payload. Post a different operation ID with
    `failAfterWrites: true` and expect HTTP 409, empty invoice and job rows for
    that ID, and the same payload count. Post to `/drain` and check one claim,

@@ -78,23 +78,25 @@ test(
     const invoice = { invoiceId: "sample-invoice", amountCents: 4200 }
     const inspect = (id: string) => request(url, `/inspect?operationId=${id}`)
 
-    const issue = (operationId: string, failAfterWrites = false) =>
+    const issue = (operationId: string, fault?: "failAfterWrites" | "dropNudge") =>
       request(
         url,
         "/issue",
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ operationId, payload: invoice, failAfterWrites })
+          body: JSON.stringify({ operationId, payload: invoice, ...(fault ? { [fault]: true } : {}) })
         },
-        failAfterWrites ? 409 : 200
+        fault === "failAfterWrites" ? 409 : 200
       )
 
     const drain = () => request(url, "/drain", { method: "POST" })
 
     const empty = { invoices: [], jobs: [], recordings: [], payloadCount: 0 }
     assert.deepEqual(yield* inspect("commit"), empty)
-    const result = yield* issue("commit")
+    // Keep the manual drain deterministic and prevent a previous fast alarm
+    // from making the schedule registration look as if it woke the object.
+    const result = yield* issue("commit", "dropNudge")
 
     assert.ok(
       typeof result === "object" &&
@@ -117,7 +119,7 @@ test(
     assert.deepEqual(yield* inspect("commit"), pending)
     yield* Effect.logInfo("independent read saw the committed invoice and pending job")
 
-    assert.deepEqual(yield* issue("rollback", true), { _tag: "InjectedRollback" })
+    assert.deepEqual(yield* issue("rollback", "failAfterWrites"), { _tag: "InjectedRollback" })
     assert.deepEqual(yield* inspect("rollback"), { ...empty, payloadCount: 1 })
     assert.deepEqual(yield* inspect("commit"), pending)
     yield* Effect.logInfo("independent read confirmed rollback of the invoice, job and payload")
@@ -134,9 +136,6 @@ test(
     yield* Effect.logInfo("one bounded drain recorded the invoice and finalized the job")
     const wake = () => request(url, "/tick", { method: "POST" })
     assert.deepEqual(yield* wake(), { claimed: 0, snapshots: [] })
-    const setup = request(url, "/setup", { method: "POST" })
-    const registrations = yield* Effect.all([setup, setup], { concurrency: 2 })
-    assert.deepEqual(registrations, [{ registered: true }, { registered: true }])
 
     const readAlarm = request(url, "/alarm").pipe(
       Effect.flatMap(
@@ -149,8 +148,11 @@ test(
       )
     )
 
-    const scheduled = yield* readAlarm
-    assert.ok(scheduled.next !== null && scheduled.next <= Date.now() + 2000)
+    const repair = yield* readAlarm
+    assert.ok(repair.next !== null && repair.next > Date.now() + 10_000)
+    const setup = request(url, "/setup", { method: "POST" })
+    const registrations = yield* Effect.all([setup, setup], { concurrency: 2 })
+    assert.deepEqual(registrations, [{ registered: true }, { registered: true }])
 
     const completed = yield* readAlarm.pipe(
       Effect.repeat({
@@ -162,9 +164,32 @@ test(
 
     const snapshots = [{ label: "daily", invoiceCount: 1 }]
     assert.deepEqual(completed.snapshots, snapshots)
-    assert.ok(completed.next !== null && completed.next > scheduled.next)
+    assert.ok(completed.next !== null && completed.next > Date.now())
     assert.deepEqual(yield* wake(), { claimed: 0, snapshots })
     yield* Effect.logInfo("native alarm coalesced, drained, rearmed and survived a repeated wake")
+
+    const automatic = yield* issue("automatic").pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ jobId: Schema.NonEmptyString })))
+    )
+
+    const recorded = yield* inspect("automatic").pipe(
+      Effect.flatMap(
+        Schema.decodeUnknownEffect(
+          Schema.Struct({
+            jobs: Schema.Array(Schema.Struct({ jobId: Schema.String, state: Schema.String })),
+            recordings: Schema.Array(Schema.Unknown)
+          })
+        )
+      ),
+      Effect.repeat({
+        schedule: Schedule.spaced("100 millis"),
+        until: (state) => state.jobs[0]?.state === "Completed"
+      }),
+      Effect.timeout("8 seconds")
+    )
+
+    assert.deepEqual(recorded.jobs, [{ jobId: automatic.jobId, state: "Completed" }])
+    assert.deepEqual(recorded.recordings, [{ jobId: automatic.jobId, ...invoice }])
   }),
   { timeout: 30_000 }
 )
