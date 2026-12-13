@@ -124,7 +124,9 @@ const decodeResult = <S extends Schema.Top & { readonly DecodingServices: never 
   )
 
 export const make = (mapping: Queries.Mapping) =>
-  Effect.flatMap(ReadDatabase, (database) => makeReader(Queries.make(mapping), database.execute, "synthetic-postgresql"))
+  Effect.flatMap(ReadDatabase, (database) =>
+    makeReader(Queries.make(mapping), database.execute, "synthetic-postgresql")
+  )
 
 type Statements = ReturnType<typeof Queries.make>
 type ReadPlan<Q> = { readonly [K in keyof Statements]: (...args: Parameters<Statements[K]>) => Q }
