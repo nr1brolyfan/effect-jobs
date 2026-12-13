@@ -1,23 +1,24 @@
 // Independent consumer FFI. All processes have finite deadlines; no app manifest changes.
-import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { freezeInputs, assertFrozen, mutationControls } from "../qualification/FrozenInputs.mjs"
+import * as Drizzle from "../../../../tests/qualification/DrizzleSnapshot.ts"
+import worker from "../../package.json" with { type: "json" }
+import * as Inputs from "../qualification/FrozenInputs.ts"
+import { prepare } from "../qualification/PackedApplication.ts"
+
 const root = resolve(import.meta.dirname, "../../../..")
-const evidence = process.env.EXECUTOR_EVIDENCE ?? join(root, ".toolchain/executor-evidence")
+const evidence = resolve(process.env.EXECUTOR_EVIDENCE ?? join(root, ".toolchain/executor-evidence"))
 mkdirSync(evidence, { recursive: true })
 
 const inputPaths = [
   "apps/playground-worker/src",
-  "apps/playground-worker/src/server",
-  "apps/playground-worker/src/OriginPolicy.ts",
-  "packages/playground-contracts/src/LiveProtocol.ts",
+  "apps/playground-worker/package.json",
   "apps/playground-worker/tests/execution",
   "apps/playground-worker/tests/cloudflare",
   "apps/playground-worker/tests/qualification",
+  "tests/qualification/DrizzleSnapshot.ts",
   "packages/playground-contracts",
   "src",
   "scripts",
@@ -27,86 +28,29 @@ const inputPaths = [
   "tsconfig.playground.json"
 ]
 
-const frozen = freezeInputs(root, inputPaths)
-const negativeControls = mutationControls(root)
+const frozen = Inputs.freezeInputs(root, inputPaths)
+const negativeControls = Inputs.mutationControls(root)
 const consumer = mkdtempSync(join(tmpdir(), "effect-jobs-executor-"))
 
 try {
   writeFileSync(join(evidence, "consumer-location.json"), JSON.stringify({ consumer }))
 
-  const run = (label, cmd, args, cwd = root) => {
-    try {
-      const output = execFileSync(cmd, args, {
-        cwd,
-        timeout: 600000,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"]
-      })
-
-      writeFileSync(join(evidence, `${label}.log`), output)
-
-      return output
-    } catch (error) {
-      writeFileSync(join(evidence, `${label}.log`), String(error.stdout ?? "") + String(error.stderr ?? ""))
-      throw new Error(label + " failed; see sanitized build log")
-    }
-  }
-
-  process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY = mkdtempSync(join(evidence, "artifact-"))
-  const archive = run("pack", "node", ["scripts/pack-release.ts"]).trim()
-  delete process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY
-  const inventory = run("inventory", "tar", ["-tzf", archive]).trim().split("\n")
-
-  assert(
-    !inventory.some(
-      (path) => path.includes("/apps/") || path.includes("/packages/") || path.includes("/node_modules/")
-    )
-  )
-
-  for (const path of inventory.filter((path) => path.startsWith("package/dist/") && !path.endsWith("/"))) {
-    assert.deepEqual(
-      execFileSync("tar", ["-xOf", archive, path], { timeout: 60000 }),
-      readFileSync(join(root, path.slice(8)))
-    )
-  }
-
-  cpSync(join(root, "packages/playground-contracts"), join(consumer, "contracts"), {
-    recursive: true,
-    filter: (path) => !path.includes("node_modules") && !path.includes("qualification")
+  const { archive, run } = prepare(consumer, evidence, {
+    "@effect/sql-pg": worker.dependencies["@effect/sql-pg"],
+    "drizzle-orm": Drizzle.drizzleSource,
+    "@types/pg": worker.devDependencies["@types/pg"],
+    esbuild: worker.devDependencies.esbuild,
+    pg: worker.devDependencies.pg,
+    miniflare: worker.devDependencies.miniflare
   })
 
-  const contract = JSON.parse(readFileSync(join(consumer, "contracts/package.json"), "utf8"))
-  contract.dependencies["effect-jobs"] = `file:${archive}`
-  writeFileSync(join(consumer, "contracts/package.json"), JSON.stringify(contract))
-
-  writeFileSync(
-    join(consumer, "package.json"),
-    JSON.stringify({
-      private: true,
-      type: "module",
-      dependencies: {
-        "effect-jobs": `file:${archive}`,
-        effect: "4.1.0",
-        "@effect/sql-pg": "4.1.0",
-        "@effect-jobs/playground-contracts": "file:./contracts",
-        "@types/node": "26.4.1",
-        typescript: "7.0.2",
-        esbuild: "0.25.12",
-        pg: "8.23.0",
-        miniflare: "5.20261006.1-alpha"
-      }
-    })
-  )
-
-  run("consumer-install", "npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], consumer)
+  const resolvedGraph = Drizzle.checkInstalledGraph(consumer, {
+    "@effect/sql-pg": worker.dependencies["@effect/sql-pg"],
+    pg: worker.devDependencies.pg
+  })
 
   // Copy actual transitive application modules with their original relative topology.
-  for (const path of [
-    "apps/playground-worker/src",
-    "apps/playground-worker/src/server",
-    "apps/playground-worker/src/OriginPolicy.ts",
-    "packages/playground-contracts/src/LiveProtocol.ts"
-  ]) {
+  for (const path of ["apps/playground-worker/src", "packages/playground-contracts/src/LiveProtocol.ts"]) {
     cpSync(join(root, path), join(consumer, path), { recursive: true })
   }
 
@@ -148,14 +92,12 @@ try {
       },
       include: [
         "apps/playground-worker/src/persistence/MigrationRegistry.ts",
-        ...[
-          "execution",
-          "scenarios",
-          "providers",
-          "persistence/authority",
-          "persistence/commands",
-          "cloudflare"
-        ].map((directory) => `apps/playground-worker/src/${directory}/**/*.ts`)
+        // The probe owns its Durable Object; the Alchemy registrar is checked with the app.
+        "apps/playground-worker/src/cloudflare/Configuration.ts",
+        "apps/playground-worker/src/cloudflare/WakeCycle.ts",
+        ...["execution", "scenarios", "providers", "persistence/authority", "persistence/commands"].map(
+          (directory) => `apps/playground-worker/src/${directory}/**/*.ts`
+        )
       ]
     })
   )
@@ -202,14 +144,16 @@ try {
     consumer
   )
 
-  assertFrozen(frozen, freezeInputs(root, inputPaths))
-  const hash = (path) => createHash("sha256").update(readFileSync(path)).digest("hex")
+  Inputs.assertFrozen(frozen, Inputs.freezeInputs(root, inputPaths))
+
+  const hash = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex")
 
   writeFileSync(
     join(evidence, "prepared.json"),
     JSON.stringify(
       {
         consumer,
+        resolvedGraph,
         archiveSha256: hash(archive),
         startHead: run("head", "git", ["rev-parse", "HEAD"]).trim(),
         provenance: frozen,

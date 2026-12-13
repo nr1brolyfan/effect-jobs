@@ -5,7 +5,7 @@ From the repository root with the [pinned tools](../../../../docs/ci.md):
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bun run workspace:prepare
-node apps/playground-worker/tests/execution/Prepare.mjs
+node apps/playground-worker/tests/execution/Prepare.ts
 python3 apps/playground-worker/tests/execution/RunOwnedPg.py
 ```
 
