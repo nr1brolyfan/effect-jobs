@@ -335,10 +335,12 @@ const focusableChartNodes: unknown[] = []
   await page.locator('main a[href="#commands-and-receipts"]').first().click()
   assert.equal(new URL(page.url()).hash, "#commands-and-receipts")
   assert.equal(await page.locator('main a[href="/demo"]').count(), 0)
+
   await expect(page.locator("main").getByRole("link", { name: "Live demo" })).toHaveAttribute(
     "href",
     "https://demo.effect-jobs.dev/demo"
   )
+
   await page.goto(`${url}/demo`)
   await page.waitForURL("**/demo")
   await text(status(), "connected")

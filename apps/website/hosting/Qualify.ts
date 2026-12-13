@@ -57,6 +57,7 @@ const redirectRules = (await readFile(join(directory, "_redirects"), "utf8"))
 
 const demo = "https://demo.effect-jobs.dev/demo"
 const demoPaths = ["/demo", "/demo/"]
+
 assert.deepEqual(
   redirectRules,
   [...redirects]
@@ -64,6 +65,7 @@ assert.deepEqual(
     .concat(demoPaths.map((path) => `${path} ${demo} 302`))
     .sort()
 )
+
 const manifest: Array<{ file: string; size: number; sha256: string }> = []
 const htmlFiles: string[] = []
 
