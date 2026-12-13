@@ -1122,7 +1122,7 @@
   {
     "subpath": "effect-jobs/JobRepeat",
     "filename": "src/JobRepeat.ts",
-    "sha256": "388594787d72cd7fdb1adbb29d608606af959dd2a3ad889aaceca4bc078346d5",
+    "sha256": "77a8ba844f3ffcb2e205f67ecd0abcff17127f4314117e846d387398b3c2c8fc",
     "symbols": [
       {
         "name": "Identity",
@@ -1159,6 +1159,18 @@
         "kind": "value + type",
         "category": "contract",
         "description": "Each selected key settles independently. Superseded candidates enqueue nothing.\nConstructors and matchers for one bounded sweep."
+      },
+      {
+        "name": "run",
+        "kind": "value",
+        "category": "contract",
+        "description": "Run as a supervised application task or forkScoped. Sweep immediately,\nthen sleep relative to storage time, rechecking at least every idlePoll\nwhile healthy. Failures back off before a fresh selection, never replay a\ncaptured publication. Interruption and defects terminate the loop.\nThis only publishes jobs; install a worker separately."
+      },
+      {
+        "name": "RunOptions",
+        "kind": "type",
+        "category": "contract",
+        "description": "One serial publisher. Limit is 1–500. Both intervals are positive whole\nmilliseconds up to 24 hours. Defaults: five seconds idle, one second on failure."
       },
       {
         "name": "Service",

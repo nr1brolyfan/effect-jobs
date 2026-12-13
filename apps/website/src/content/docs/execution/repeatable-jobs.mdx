@@ -92,6 +92,11 @@ its own transaction and rejects an active one before writing.
 
 Run this Effect as the process's supervised main task, or fork it in the
 application Scope and supervise the fiber. Its first sweep runs immediately.
+Each sweep finishes before the next starts. `idlePoll` caps the time asleep
+between healthy sweeps, including when a new schedule appears during sleep.
+The next deadline is relative to the storage clock. When a publication fails
+or a due page makes no progress, `retryInterval` (one second by default)
+delays a fresh selection. An uncertain commit is never replayed from memory.
 Shutdown interrupts the loop before closing the pool.
 
 <CodeExample sourcePath="Repeats.ts" region="vps" />
