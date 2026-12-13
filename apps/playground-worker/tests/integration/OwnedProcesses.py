@@ -1,9 +1,11 @@
 """Serial Linux qualification calls own detached descendants through subreaping."""
 import ctypes
+import hashlib
 import os
 import pathlib
 import signal
 import subprocess
+import tempfile
 import time
 
 
@@ -121,6 +123,33 @@ def run(args, *, cwd=None, env=None, stdout=None, stderr=None, timeout, receipt)
     if operation:
         raise operation
     return result
+
+
+def recorded(row, directory, args, env, config, timeout, *, max_chars=None):
+    """Keep process evidence and a redacted log even if the child times out."""
+    cleanup = {}
+    row.update(command=list(map(str, args)), exit=None, processCleanup=cleanup)
+    with tempfile.TemporaryFile(mode='w+', dir=directory, errors='replace') as stream:
+        try:
+            row['exit'] = run(args, cwd=pathlib.Path(__file__).resolve().parents[4], env=env,
+                              stdout=stream, stderr=stream, timeout=timeout, receipt=cleanup)
+        except subprocess.TimeoutExpired:
+            row['exit'] = 'timeout'
+            raise
+        finally:
+            stream.seek(0)
+            text = stream.read()
+            row['passwordExposed'] = config['password'] in text
+            for key in ['password', 'encryptionKey', 'fingerprintKey', 'cursorKey']:
+                if key in config:
+                    text = text.replace(config[key], '[REDACTED]')
+            log = directory / (row['label'] + '.log')
+            log.write_text(text[:max_chars])
+            row.update(logSha256=hashlib.sha256(log.read_bytes()).hexdigest(),
+                       childProcessGroupAbsent=cleanup.get('absentVerified', False))
+    if row['passwordExposed'] or not row['childProcessGroupAbsent']:
+        raise ResourceCleanupError('child evidence failed')
+    return row['exit']
 
 
 if __name__ == '__main__':

@@ -6,37 +6,56 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
+import OwnedProcesses
+import OwnedPostgres
+import RunOwned
+
 
 class PreviewLifetime(unittest.TestCase):
     def execute_owner(self, preview, deadline, node_exit=0, native_unavailable=False):
-        source = Path(__file__).with_name('RunOwned.py').read_text()
         calls = []
+        labels = {}
+        cid = 'a' * 64
+
+        def output(args, **kwargs):
+            calls.append((args, kwargs))
+            if args[1] == 'create':
+                labels.update(args[i + 1].split('=', 1) for i, v in enumerate(args) if v == '--label')
+                self.assertIn('shared_preload_libraries=pg_stat_statements', args)
+                return cid
+            if args[1] == 'inspect':
+                return json.dumps({'id': cid, 'image': OwnedPostgres.image, 'imageId': 'owned',
+                                   'labels': labels, 'ports': {'5432/tcp': [{'HostIp': '127.0.0.1',
+                                                                             'HostPort': '54321'}]}})
+            return ''
+
+        def finite(args, **kwargs):
+            calls.append((args, kwargs))
+            kwargs['receipt']['absentVerified'] = True
+            return node_exit
+
         def run(args, **kwargs):
             calls.append((args, kwargs))
             if args[:2] == ['docker', 'version'] and native_unavailable:
-                return subprocess.CompletedProcess(args, 1, '', 'daemon unavailable')
+                raise subprocess.CalledProcessError(1, args)
             if args[0] == 'node':
                 return subprocess.CompletedProcess(args, node_exit, '', '')
             if args[0] in ['docker', 'docker.exe'] and args[1] == 'inspect':
-                if '.Ports' in args[3]:
-                    return subprocess.CompletedProcess(args, 0, json.dumps({'5432/tcp': [{'HostPort': '54321'}]}), '')
                 return subprocess.CompletedProcess(args, 1, '', 'no such object')
-            output = 'owned-test-id' if args[0] in ['docker', 'docker.exe'] and args[1] in ['create', 'rm'] else ''
-            return subprocess.CompletedProcess(args, 0, output, '')
+            return subprocess.CompletedProcess(args, 0, cid, '')
         temporary_root = '/tmp/opencode' if Path('/tmp/opencode').is_dir() else None
         with tempfile.TemporaryDirectory(dir=temporary_root) as directory:
             root = Path(directory)
-            fake_file = root / 'apps/playground-worker/tests/integration/RunOwned.py'
-            with patch.object(subprocess, 'run', run), patch.object(subprocess, 'check_output', return_value=''), \
-                 patch.object(sys, 'argv', ['RunOwned.py'] + (['--preview'] if preview else [])), \
+            with patch.object(subprocess, 'run', run), patch.object(subprocess, 'check_output', output), \
+                 patch.object(RunOwned, 'root', root), patch.object(OwnedProcesses, 'run', finite), \
                  patch.dict(os.environ, {'PLAYGROUND_DEADLINE': deadline, 'DOCKER_BIN': 'docker'}), \
-                 patch('shutil.which', return_value='docker.exe'), contextlib.redirect_stdout(io.StringIO()):
-                exec(compile(source, str(fake_file), 'exec'), {'__file__': str(fake_file)})
+                 patch('socket.socket') as socket, contextlib.redirect_stdout(io.StringIO()):
+                socket.return_value.__enter__.return_value.connect_ex.return_value = 0
+                RunOwned.qualify(preview)
             receipt = json.loads((root / '.toolchain/integration/owned-resource-receipt.json').read_text())
         return calls, receipt
 
@@ -57,6 +76,12 @@ class PreviewLifetime(unittest.TestCase):
         self.assertEqual(node[1]['timeout'], 450)
         self.assertEqual(node[1]['env']['PLAYGROUND_DEADLINE'], deadline)
         self.assertEqual(receipt['expiry'], deadline)
+        self.assertEqual(receipt['status'], 'PASS')
+
+    def test_expired_integration_fails_before_creation(self):
+        calls, receipt = self.execute_owner(False, '2000-01-01T00:00:00Z')
+        self.assertFalse(any(args[1] == 'create' for args, _ in calls))
+        self.assertEqual(receipt['status'], 'FAIL')
 
     def test_manual_shutdown_is_not_a_failure_and_still_cleans_up(self):
         _, receipt = self.execute_owner(True, '2000-01-01T00:00:00Z', node_exit=143)

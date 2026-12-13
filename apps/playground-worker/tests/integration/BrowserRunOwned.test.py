@@ -26,6 +26,12 @@ class CleanupContract(unittest.TestCase):
 
         def run(args, **kwargs):
             commands.append(args)
+            if args[1] == 'version':
+                if case == 'wsl':
+                    raise OSError('synthetic')
+                return subprocess.CompletedProcess(args, 0)
+            if args[1] == 'exec':
+                return subprocess.CompletedProcess(args, 0)
             if args[1:3] == ['rm', '--force']:
                 if case == 'remove-timeout':
                     raise subprocess.TimeoutExpired(args, 30)
@@ -44,10 +50,6 @@ class CleanupContract(unittest.TestCase):
 
         def output(*args, **kwargs):
             commands.append(args)
-            if args[1] == 'version':
-                if case == 'wsl':
-                    raise OSError('synthetic')
-                return '28'
             if args[1] == 'create':
                 self.assertEqual(args[0], docker)
                 labels.update(args[i + 1].split('=', 1) for i, value in enumerate(args) if value == '--label')
@@ -57,11 +59,13 @@ class CleanupContract(unittest.TestCase):
             if args[1] == 'start':
                 return CID
             if args[1] == 'inspect':
-                if args[3] == '{{json .Config.Labels}}':
-                    if case == 'foreign':
-                        labels['owner'] = 'another-owner'
-                    return json.dumps(labels)
-                return json.dumps({'5432/tcp': [{'HostPort': '12345', 'HostIp': '127.0.0.1'}]})
+                if case == 'foreign':
+                    labels['owner'] = 'another-owner'
+                return json.dumps({'id': '2' * 64 if case == 'other-id' else CID,
+                                   'image': 'other' if case == 'other-image' else runner.OwnedPostgres.image,
+                                   'labels': labels, 'imageId': 'owned',
+                                   'ports': {'5432/tcp': [{'HostPort': '12345',
+                                             'HostIp': '0.0.0.0' if case == 'external' else '127.0.0.1'}]}})
             if args[0] == 'node':
                 return '{}'
             raise AssertionError(args)
@@ -75,6 +79,7 @@ class CleanupContract(unittest.TestCase):
             if case == 'leak':
                 kwargs['stdout'].write(cfg['password'])
             if case == 'child-exception':
+                kwargs['stdout'].write(cfg['encryptionKey'])
                 raise subprocess.TimeoutExpired(args, 300)
             (Path(scratch) / 'native-host-test').mkdir(exist_ok=True)
             kwargs['receipt']['absentVerified'] = case != 'child-remains'
@@ -92,11 +97,13 @@ class CleanupContract(unittest.TestCase):
             with (patch.object(os, 'environ', {'PLAYGROUND_EVIDENCE_DIRECTORY': scratch}),
                   patch.object(runner, 'output', output),
                   patch.object(runner, 'browser_build', return_value={}),
-                  patch.object(runner, 'wait_ready'),
+                  patch.object(subprocess, 'check_output', lambda args, **kw: output(*args, **kw)),
+                  patch('socket.socket') as socket,
                   patch.object(runner.OwnedProcesses, 'run', child),
                   patch.object(subprocess, 'run', run),
                   patch.object(Path, 'unlink', unlink),
                   contextlib.redirect_stdout(io.StringIO())):
+                socket.return_value.__enter__.return_value.connect_ex.return_value = 0
                 passed = runner.qualify(suite, False)
             report = 'runtime-resource.json' if suite == 'live' else 'owned-resource.json'
             receipt = json.loads((Path(scratch) / report).read_text())
@@ -107,17 +114,25 @@ class CleanupContract(unittest.TestCase):
             if case in ('child-exception', 'cleanup-error'):
                 self.assertEqual(receipt['failureClass'], 'TimeoutExpired' if case == 'child-exception'
                                  else 'ResourceCleanupError')
+            if case == 'child-exception':
+                gate, = receipt['gates']
+                self.assertEqual(gate['exit'], 'timeout')
+                self.assertEqual((Path(scratch) / (gate['label'] + '.log')).read_text(), '[REDACTED]')
             self.assertEqual(receipt['status'], 'PASS' if success else 'FAIL')
             self.assertEqual(passed, success)
             self.assertEqual(receipt['docker'], docker)
-            self.assertEqual([docker, 'rm', '--force', CID] in commands, case != 'foreign')
+            self.assertEqual([docker, 'rm', '--force', CID] in commands,
+                             case not in ('foreign', 'other-id', 'other-image'))
+            if case in ('external', 'foreign', 'other-id', 'other-image'):
+                self.assertEqual(gates, [])
             self.assertIn([docker, 'inspect', '--format', '{{.Id}}', CID], commands)
             self.assertFalse(any('synthetic' in str(value) for value in receipt.values()))
             if case not in ('config-exception', 'config-remaining'):
                 self.assertTrue(receipt['privateConfigRemoved'])
 
     def test_all_postconditions(self):
-        for case in ('success', 'wsl', 'foreign', 'child-failed', 'child-exception', 'child-remains',
+        for case in ('success', 'wsl', 'foreign', 'other-id', 'other-image', 'external',
+                     'child-failed', 'child-exception', 'child-remains',
                      'remove-failed', 'still-present', 'inspect-failed', 'inspect-exception',
                      'config-remaining', 'config-exception', 'remove-exception', 'remove-timeout'):
             with self.subTest(case=case):

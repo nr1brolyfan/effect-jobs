@@ -5,20 +5,16 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
-import secrets
 import shutil
 import socket
 import subprocess
-import tempfile
-import time
 
 import OwnedProcesses
+import OwnedPostgres
 
 
 root = Path(__file__).resolve().parents[4]
 integration = Path(__file__).resolve().parent
-image = 'postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea'
 programs = {
     'react': (integration / 'React.ts', 'react-qualification', 'UPVE-2010', 240),
     'refresh': (integration / 'RefreshRuntime.ts', 'refresh-qualification', 'UPVE-2077', 240),
@@ -80,29 +76,15 @@ def browser_build(directory, suite):
 
 
 def recorded_gate(receipt, directory, label, args, env, config, timeout):
-    log = directory / (label + '.log')
-    cleanup = {}
-    started = now()
-    code = None
-    with tempfile.TemporaryFile(mode='w+', dir=directory, errors='replace') as stream:
-        try:
-            code = OwnedProcesses.run(args, cwd=root, env=env, stdout=stream, stderr=stream,
-                                      timeout=timeout, receipt=cleanup)
-        finally:
-            stream.seek(0)
-            text = stream.read()
-            exposed = config['password'] in text
-            for key in ['password', 'encryptionKey', 'fingerprintKey', 'cursorKey']:
-                text = text.replace(config[key], '[REDACTED]')
-            log.write_text(text)
-            receipt.setdefault('gates', []).append({
-                'label': label, 'command': list(map(str, args)), 'exit': code,
-                'startedAt': started.isoformat(), 'finishedAt': now().isoformat(),
-                'processCleanup': cleanup, 'childProcessGroupAbsent': cleanup.get('absentVerified', False),
-                'logSha256': digest(log), 'passwordExposed': exposed})
-    if code or exposed or not cleanup['absentVerified']:
-        raise RuntimeError(label + ' failed')
-    return code
+    row = {'label': label, 'startedAt': now().isoformat()}
+    receipt.setdefault('gates', []).append(row)
+    try:
+        code = OwnedProcesses.recorded(row, directory, args, env, config, timeout)
+        if code != 0:
+            raise RuntimeError(label + ' failed')
+        return code
+    finally:
+        row['finishedAt'] = now().isoformat()
 
 
 def probe_inputs(directory, suite):
@@ -124,72 +106,6 @@ def probe_inputs(directory, suite):
     return inputs
 
 
-def docker_client():
-    if os.environ.get('DOCKER_BIN'):
-        return os.environ['DOCKER_BIN']
-    try:
-        output('docker', 'version', '--format', '{{.Server.Version}}')
-        return 'docker'
-    except (OSError, subprocess.SubprocessError):
-        return 'docker.exe'
-
-
-def wait_ready(docker, cid, port):
-    for _ in range(40):
-        ready = subprocess.run([docker, 'exec', cid, 'pg_isready', '-h', '127.0.0.1',
-                                '-U', 'react_probe', '-d', 'react_probe'], capture_output=True, timeout=5)
-        if ready.returncode == 0:
-            with socket.socket() as probe:
-                probe.settimeout(1)
-                if probe.connect_ex(('127.0.0.1', port)) == 0:
-                    return
-        time.sleep(.25)
-    raise RuntimeError('bounded PG readiness failed')
-
-
-def cleanup(receipt, private, owner):
-    errors = []
-    cid = receipt.get('containerId')
-    docker = receipt['docker']
-    receipt['cleanup'] = {'exit': None, 'absentVerified': False}
-    if cid:
-        try:
-            labels = json.loads(output(docker, 'inspect', '--format', '{{json .Config.Labels}}', cid))
-            if (labels.get('owner') != owner or labels.get('task') != receipt['owner']
-                    or labels.get('project') != '52ccc13e-4995-4a3f-be37-6f4cf6bebe3e'
-                    or labels.get('deadline') != receipt['deadline']):
-                raise RuntimeError('refusing foreign container removal')
-            removed = subprocess.run([docker, 'rm', '--force', cid], capture_output=True, timeout=30)
-            receipt['cleanup']['exit'] = removed.returncode
-            if removed.returncode:
-                errors.append('container-removal-failed')
-        except Exception as error:
-            receipt['cleanup']['removeFailed'] = True
-            errors.append('container-removal-' + type(error).__name__)
-        try:
-            check = subprocess.run([docker, 'inspect', '--format', '{{.Id}}', cid],
-                                   capture_output=True, text=True, timeout=10)
-            absent = check.returncode != 0 and 'no such object' in check.stderr.lower()
-            receipt['cleanup']['absentVerified'] = absent
-            if not absent:
-                errors.append('container-absence-unverified')
-        except Exception as error:
-            receipt['cleanup']['inspectFailed'] = True
-            errors.append('container-inspect-' + type(error).__name__)
-    try:
-        if private is not None:
-            private.unlink(missing_ok=True)
-        receipt['privateConfigRemoved'] = private is None or not private.exists()
-        if not receipt['privateConfigRemoved']:
-            errors.append('private-config-remains')
-    except Exception as error:
-        receipt['privateConfigRemoved'] = False
-        errors.append('private-config-' + type(error).__name__)
-    receipt['cleanupErrors'] = errors
-    if errors:
-        receipt['status'] = 'FAIL'
-
-
 def qualify(suite, combined_private):
     entry, default, task, timeout = programs[suite]
     directory = root / os.environ.get('PLAYGROUND_EVIDENCE_DIRECTORY', '.toolchain/' + default)
@@ -203,15 +119,13 @@ def qualify(suite, combined_private):
             path = directory / name
             if path.is_file() and not path.is_symlink():
                 shutil.copy2(path, archive)
-    owner = secrets.token_hex(16)
-    private = None
-    port = None
-    docker = docker_client()
+    docker = OwnedPostgres.client()
     build = suite in ('website', 'refresh', 'applicability', 'creation-time', 'operators', 'actionable', 'live')
     budget = {'operators': 360, 'creation-time': 360, 'live': 2 * timeout + 120}
     deadline = now() + datetime.timedelta(seconds=timeout + budget.get(suite, 120))
     receipt = {'owner': task, 'startedAt': now().isoformat(), 'deadline': deadline.isoformat(),
-               'image': image, 'storage': 'tmpfs', 'docker': docker, 'status': 'FAIL'}
+               'image': OwnedPostgres.image, 'storage': 'tmpfs', 'docker': docker, 'status': 'FAIL'}
+    pg = OwnedPostgres.Database(docker, task, receipt['deadline'])
     try:
         if build:
             prior = set(directory.glob('native-host-*'))
@@ -220,37 +134,9 @@ def qualify(suite, combined_private):
         if suite in ('operators', 'actionable'):
             receipt.update(probe_inputs(directory, suite))
 
-        password = secrets.token_hex(32)
-        postgres = dict(os.environ, POSTGRES_USER='react_probe', POSTGRES_DB='react_probe',
-                        POSTGRES_PASSWORD=password)
-        if docker.endswith('.exe'):
-            postgres['WSLENV'] = ':'.join(filter(None, [postgres.get('WSLENV'), 'POSTGRES_USER',
-                                                        'POSTGRES_DB', 'POSTGRES_PASSWORD']))
-        settings = ['postgres', '-c', 'shared_preload_libraries=pg_stat_statements'] if suite == 'live' else []
-        cid = output(docker, 'create', '--label', 'task=' + task, '--label', 'owner=' + owner,
-                     '--label', 'project=52ccc13e-4995-4a3f-be37-6f4cf6bebe3e',
-                     '--label', 'deadline=' + receipt['deadline'], '--publish', '127.0.0.1::5432',
-                     '--tmpfs', '/var/lib/postgresql/data:rw', '-e', 'POSTGRES_USER', '-e', 'POSTGRES_DB',
-                     '-e', 'POSTGRES_PASSWORD', image, *settings, timeout=30, env=postgres)
-        if not re.fullmatch('[a-f0-9]{64}', cid):
-            raise RuntimeError('expected full container ID')
-        receipt['containerId'] = cid
-        output(docker, 'start', cid, timeout=30)
-        ports = json.loads(output(docker, 'inspect', '--format', '{{json .NetworkSettings.Ports}}', cid))
-        receipt['ports'] = ports
-        binding, = ports['5432/tcp']
-        if set(ports) != {'5432/tcp'} or binding['HostIp'] != '127.0.0.1':
-            raise RuntimeError('expected a loopback-only PG binding')
-        port = int(binding['HostPort'])
-        wait_ready(docker, cid, port)
-        receipt['hostTcpReady'] = True
-        cfg = {'user': 'react_probe', 'database': 'react_probe', 'password': password, 'port': port,
-                'schema': 'operators_probe' if suite in ('operators', 'actionable') else 'react_probe',
-               **{key: secrets.token_hex(32) for key in ['encryptionKey', 'fingerprintKey', 'cursorKey']}}
-        candidate = directory / ('private-' + secrets.token_hex(8) + '.json')
-        with os.fdopen(os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as stream:
-            private = candidate
-            json.dump(cfg, stream)
+        pg.start(receipt, statistics=suite == 'live')
+        schema = 'operators_probe' if suite in ('operators', 'actionable') else 'react_probe'
+        private, cfg = pg.configuration(directory, schema)
         receipt.update(privateConfigSha256=digest(private), scriptSha256=digest(entry),
                        runnerSha256=digest(Path(__file__)))
 
@@ -302,11 +188,11 @@ def qualify(suite, combined_private):
         receipt['executionFailed'] = True
         receipt['failureClass'] = type(error).__name__
     finally:
-        cleanup(receipt, private, owner)
-        if suite == 'demo-counter' and port and receipt['cleanup']['absentVerified']:
+        pg.cleanup(receipt)
+        if suite == 'demo-counter' and pg.port and receipt['cleanup']['absentVerified']:
             with socket.socket() as probe:
                 probe.settimeout(1)
-                receipt['portClosed'] = probe.connect_ex(('127.0.0.1', port)) != 0
+                receipt['portClosed'] = probe.connect_ex(('127.0.0.1', pg.port)) != 0
                 if not receipt['portClosed']:
                     receipt['status'] = 'FAIL'
         receipt['finishedAt'] = now().isoformat()
