@@ -2,7 +2,8 @@ import type { JobDetail, JobHistory, JobRelatedPage } from "@effect-jobs/playgro
 import * as stylex from "@stylexjs/stylex"
 import type { JobId } from "effect-jobs/JobId"
 import type { ReactNode } from "react"
-import { Button } from "../../../ui/Primitives.js"
+import { Button, Icon } from "../../../ui/Primitives.js"
+import { jobIcon, jobName } from "../Design.js"
 import type { ReadPage } from "./EvidencePage.js"
 import { styles } from "./JobDetailsPage.stylex.js"
 import { JobMetadata, JobScheduling } from "./JobMetadata.js"
@@ -28,34 +29,46 @@ export const detailIdentityKey = (detail: JobDetail) =>
 export const evidenceKey = (detail: JobDetail) =>
   `${detail.job.lifecycleVersion}:${detail.problem?.version ?? 0}`
 
-export function JobDetailsPage(props: JobDetailsProps) {
+export function JobIdentity(props: { readonly detail: JobDetail; readonly compact?: boolean }) {
   const { job } = props.detail
 
   return (
+    <span {...stylex.props(styles.identity)}>
+      <span {...stylex.props(styles.icon)}>
+        <Icon name={jobIcon(job.catalog.name)} size={23} />
+      </span>
+      <span {...stylex.props(styles.identityText)}>
+        <span {...stylex.props(styles.name, props.compact && styles.compact)} title={job.catalog.name}>
+          {jobName(job.catalog.name)}
+          <span {...stylex.props(styles.version)}>v{job.catalog.version}</span>
+        </span>
+        <code {...stylex.props(styles.id)}>{job.jobId}</code>
+      </span>
+    </span>
+  )
+}
+
+export function JobDetailsPage(props: JobDetailsProps) {
+  return (
     <section aria-label="Job details" {...stylex.props(styles.page)}>
       <header {...stylex.props(styles.header)}>
-        <div>
-          <h1 {...stylex.props(styles.title)} tabIndex={-1} data-job-details-heading="">
-            Job details
-          </h1>
-          <p {...stylex.props(styles.identity)}>
-            {job.catalog.name} · v{job.catalog.version} · {job.jobId}
-          </p>
-        </div>
-        <Button onClick={props.onClose}>Back to jobs</Button>
+        <h1 {...stylex.props(styles.title)} tabIndex={-1} data-job-details-heading="" aria-label="Job details" aria-describedby="job-identity">
+          <span id="job-identity"><JobIdentity detail={props.detail} /></span>
+        </h1>
+        <Button onClick={props.onClose}><Icon name="back" size={16} /> Back to jobs</Button>
       </header>
       <div {...stylex.props(styles.layout)}>
         <div key={detailIdentityKey(props.detail)} {...stylex.props(styles.sections)}>
           <div {...stylex.props(styles.column)}>
             <JobOverview detail={props.detail} />
             {props.repairSlot}
+            <JobScheduling detail={props.detail} now={props.now} />
             <JobRelatedJobs
               key={evidenceKey(props.detail)}
               detail={props.detail}
               onRelated={props.onRelated}
               read={props.relatedPage}
             />
-            <JobScheduling detail={props.detail} now={props.now} />
           </div>
           <div {...stylex.props(styles.column)}>
             {props.payloadSlot}

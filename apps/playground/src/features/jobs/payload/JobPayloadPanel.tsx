@@ -2,41 +2,52 @@ import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import type { Document } from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Exit } from "effect"
-import { useLayoutEffect, useRef } from "react"
-import { Button, Field } from "../../../ui/Primitives.js"
+import { memo, useLayoutEffect, useRef } from "react"
+import { Button, Field, Icon, Panel } from "../../../ui/Primitives.js"
 import { styles as primitiveStyles } from "../../../ui/Primitives.stylex.js"
+import { Heading } from "../details/DetailSection.js"
+import { styles as propertyStyles } from "../details/PropertyGrid.stylex.js"
 import { useFormAtom } from "../FormAtoms.js"
 import * as BrowserDocumentCrypto from "./BrowserDocumentCrypto.js"
 import { styles } from "./JobPayloadPanel.stylex.js"
 import { useSyntheticDocumentSession } from "./SyntheticDocumentSession.js"
 
-const HighlightedJson = (props: { readonly value: unknown }) => {
-  const text = JSON.stringify(props.value, null, 2)
-
+const highlight = (line: string) => {
   // Static JSON token grammar; React escapes every token, including markup strings.
-  const tokens = text.split(
+  const tokens = line.split(
     /("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\btrue\b|\bfalse\b|\bnull\b)/g
   )
 
-  return (
-    <>
-      {tokens.map((token, index) => (
-        <span
-          key={index}
-          {...stylex.props(
-            token.startsWith('"')
-              ? tokens[index + 1]?.trimStart().startsWith(":")
-                ? styles.key
-                : styles.string
-              : /^(?:-?\d|true$|false$|null$)/.test(token) && styles.literal
-          )}
-        >
-          {token}
-        </span>
-      ))}
-    </>
+  return tokens.map((token, index) =>
+    index % 2 === 0 ? token : (
+      <span
+        key={index}
+        {...stylex.props(
+          token.startsWith('"')
+            ? tokens[index + 1]?.trimStart().startsWith(":")
+              ? styles.key
+              : styles.string
+            : styles.literal
+        )}
+      >
+        {token}
+      </span>
+    )
   )
 }
+
+// Line numbers are decorative. Text selection and the clipboard retain the
+// original indentation and newlines, even when a long JSON string wraps.
+const HighlightedJson = memo(function HighlightedJson(props: { readonly value: unknown }) {
+  const lines = JSON.stringify(props.value, null, 2).split("\n")
+
+  return lines.map((line, index) => (
+    <span key={index} {...stylex.props(styles.line)}>
+      <span aria-hidden="true" data-line={index + 1} {...stylex.props(styles.gutter)} />
+      <span>{highlight(line)}{index < lines.length - 1 && "\n"}</span>
+    </span>
+  ))
+})
 
 const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCopyEncoded: boolean }) => {
   const session = useSyntheticDocumentSession()
@@ -55,6 +66,22 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
   const code = useRef<HTMLInputElement>(null)
   const encryption = useRef<HTMLInputElement>(null)
   const fingerprint = useRef<HTMLInputElement>(null)
+
+  useLayoutEffect(() => {
+    if (status !== "Payload copied.") {
+      return
+    }
+
+    const controller = new AbortController()
+    Effect.runFork(
+      Effect.sleep("2 seconds").pipe(
+        Effect.map(() => setStatus(plaintext ? "Unlocked · verified locally." : lockedStatus))
+      ),
+      { signal: controller.signal }
+    )
+
+    return () => controller.abort()
+  }, [status, plaintext, lockedStatus, setStatus])
 
   const lifetime = useRef({
     revision: 0,
@@ -210,8 +237,18 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
   }
 
   return (
-    <section {...stylex.props(styles.panel)} aria-label="Job payload">
-      <h3 {...stylex.props(styles.heading)}>Payload</h3>
+    <Panel {...stylex.props(propertyStyles.panel)} aria-label="Job payload">
+      <Heading title="Payload" icon="json">
+        {payload._tag === "Available" && canCopy && (
+          <Button variant="ghost" aria-label="Copy payload" onClick={copyPayload} disabled={copyBusy || busy}>
+            {status === "Payload copied." ? (
+              <span {...stylex.props(styles.copied)}><Icon name="check" size={16} /> Copied</span>
+            ) : (
+              <><Icon name="copy" size={16} /> Copy</>
+            )}
+          </Button>
+        )}
+      </Heading>
       {payload._tag === "Unavailable" ? (
         <span
           {...stylex.props(styles.note)}
@@ -222,13 +259,6 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
         </span>
       ) : (
         <>
-          <div {...stylex.props(styles.viewerHeader)}>
-            {canCopy ? (
-              <Button onClick={copyPayload} disabled={copyBusy || busy}>
-                Copy payload
-              </Button>
-            ) : null}
-          </div>
           <pre
             {...stylex.props(styles.code, plaintext !== null && styles.plaintext)}
             tabIndex={0}
@@ -288,9 +318,12 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
                 )}
                 <div {...stylex.props(styles.actions)}>
                   <Button type="submit" disabled={busy}>
+                    <Icon name="unlocked" size={16} />
                     Unlock locally
                   </Button>
-                  <Button onClick={relock}>Relock</Button>
+                  <Button onClick={relock} variant="ghost">
+                    <Icon name="locked" size={16} /> Relock
+                  </Button>
                 </div>
               </form>
             </>
@@ -313,7 +346,7 @@ const PayloadContent = (inputProps: { readonly detail: JobDetail; readonly canCo
           {status}
         </p>
       ) : null}
-    </section>
+    </Panel>
   )
 }
 

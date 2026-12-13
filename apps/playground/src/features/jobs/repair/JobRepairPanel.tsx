@@ -14,7 +14,9 @@ import {
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Exit, Match, Schema } from "effect"
 import { useLayoutEffect, useId, useRef } from "react"
-import { Button, Field } from "../../../ui/Primitives.js"
+import { Button, Field, Panel } from "../../../ui/Primitives.js"
+import * as Section from "../details/DetailSection.js"
+import { styles as propertyStyles } from "../details/PropertyGrid.stylex.js"
 import { useFormAtom } from "../FormAtoms.js"
 import { repairApplicability } from "../OperatorEligibility.js"
 import * as BrowserDocumentCrypto from "../payload/BrowserDocumentCrypto.js"
@@ -293,46 +295,56 @@ const RepairForm = (props: Props) => {
   }
 
   return (
-    <section ref={panel} tabIndex={-1} {...stylex.props(styles.panel)} aria-label="Repair and resolution">
-      <h3 {...stylex.props(styles.heading)}>Repair and resolution</h3>
+    <Panel ref={panel} tabIndex={-1} {...stylex.props(propertyStyles.panel)} aria-label="Repair and resolution">
+      <Section.Heading icon="repair" title="Repair and resolution" />
       {(redrive || correct) && (
-        <p {...stylex.props(styles.explanation)}>
+        <p {...stylex.props(styles.context)}>
           {detail.provider
             ? `Provider calls: ${detail.provider.invocations} · ${detail.provider.accepted ? "accepted" : recordedFailure ? "rejected" : "no acceptance recorded"}. `
             : "No provider evidence retained. "}
           {detail.problem?.outcomeKnowledge === "Unknown" &&
             "Investigate the external outcome before repeating work. "}
-          If the effect already happened, reconcile it instead.
+          {resolve && "If the effect already happened, reconcile it instead."}
         </p>
       )}
-      <div {...stylex.props(styles.actions)}>
+      <Section.Actions>
         {redrive && (
-          <Button disabled={blocked} onClick={(event) => begin("redrive", event.currentTarget)}>
-            Redrive as new job
-          </Button>
+          <Section.Action
+            title="Redrive as new job"
+            description="Reuse the original payload."
+            icon="redrive"
+            disabled={blocked}
+            onClick={(event) => begin("redrive", event.currentTarget)}
+          />
         )}
         {correct && (
-          <Button
+          <Section.Action
+            title="Correct and redrive"
+            description={synthetic && !session?.document ? "Unlock the payload to correct and redrive." : "Edit the payload first."}
+            icon={synthetic && !session?.document ? "locked" : "edit"}
             disabled={blocked || (synthetic && !session?.document)}
             onClick={(event) => begin("corrected-redrive", event.currentTarget)}
-          >
-            Correct and redrive
-          </Button>
+          />
         )}
         {resolve && (
-          <Button disabled={blocked} onClick={(event) => begin("reconcile-applied", event.currentTarget)}>
-            Reconcile applied effect
-          </Button>
+          <Section.Action
+            title="Reconcile applied effect"
+            description="Confirm it already happened."
+            icon="resolved"
+            disabled={blocked}
+            onClick={(event) => begin("reconcile-applied", event.currentTarget)}
+          />
         )}
         {resolve && (
-          <Button disabled={blocked} onClick={(event) => begin("manual-close", event.currentTarget)}>
-            Close problem
-          </Button>
+          <Section.Action
+            title="Close problem"
+            description="Close without rerunning."
+            icon="stop"
+            disabled={blocked}
+            onClick={(event) => begin("manual-close", event.currentTarget)}
+          />
         )}
-      </div>
-      {correct && synthetic && !session?.document && (
-        <p {...stylex.props(styles.explanation)}>Unlock the payload to correct and redrive.</p>
-      )}
+      </Section.Actions>
       <Dialog.Root
         open={action !== null && !readOnly}
         onOpenChange={(open) => {
@@ -449,7 +461,7 @@ const RepairForm = (props: Props) => {
                   />
                 </Field>
               )}
-              <div {...stylex.props(styles.actions)}>
+              <div {...stylex.props(styles.actions, styles.footer)}>
                 {synthetic && action === "corrected-redrive" && (
                   <Button
                     onClick={() => {
@@ -469,6 +481,6 @@ const RepairForm = (props: Props) => {
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>
-    </section>
+    </Panel>
   )
 }

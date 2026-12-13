@@ -25,6 +25,7 @@ const notice = Atom.make("").pipe(Atom.keepAlive)
 const mode = location.pathname.startsWith("/demo") ? "demo" : "private"
 const source = Schema.decodeSync(JobId)("synthetic-source")
 const successor = Schema.decodeSync(JobId)("synthetic-successor")
+const rootJobId = Schema.decodeSync(JobId)("original-job")
 let pendingRestore = false
 
 const nav = Effect.runSync(
@@ -51,13 +52,16 @@ const nav = Effect.runSync(
 )
 
 function detail(jobId: JobId): JobDetail {
+  const pending = jobId === successor
+
   const job = {
     ...Fixtures.detail.job,
     jobId,
-    state: "Dead" as const,
-    finalizedAttempts: 2,
-    stalledCount: 1,
-    completedAt: Fixtures.detail.job.updatedAt
+    state: pending ? "Pending" as const : "Dead" as const,
+    finalizedAttempts: pending ? 0 : 2,
+    stalledCount: pending ? 0 : 1,
+    availableAt: Fixtures.detail.job.updatedAt + (pending ? 65_000 : 0),
+    completedAt: pending ? null : Fixtures.detail.job.updatedAt
   }
 
   return {
@@ -66,19 +70,19 @@ function detail(jobId: JobId): JobDetail {
     createdAt: null,
     result: { _tag: "Unavailable" as const, reason: "not-stored" as const },
     payload: { _tag: "Unavailable" as const, reason: "not-stored" as const },
-    provider: {
+    provider: pending ? null : {
       source: "synthetic-postgresql" as const,
       accepted: false,
       invocations: 4,
       observedAt: null
     },
     lineage: {
-      originalSourceJobId: source,
-      sourceJobId: null,
-      kind: "CorrectedRedrive" as const
+      originalSourceJobId: pending ? source : rootJobId,
+      sourceJobId: pending ? source : null,
+      kind: pending ? "CorrectedRedrive" : "Redrive"
     },
     problem: {
-      rootJobId: source,
+      rootJobId,
       state: "InProgress" as const,
       version: 1,
       updatedAt: job.updatedAt,
@@ -101,7 +105,7 @@ function detail(jobId: JobId): JobDetail {
         },
         {
           _tag: "Resolution" as const,
-          rootJobId: source,
+          rootJobId,
           state: "InProgress",
           kind: "OperatorReconciled",
           reason: "Synthetic operator reason",
@@ -113,12 +117,12 @@ function detail(jobId: JobId): JobDetail {
     related: {
       items: [
         {
-          jobId: successor,
-          state: "Completed" as const,
-          kind: "CorrectedRedrive" as const,
-          sourceAvailable: false
+          jobId: pending ? source : successor,
+          state: pending ? "Dead" : "Pending",
+          kind: pending ? "Redrive" : "CorrectedRedrive",
+          sourceAvailable: true
         },
-        { jobId: source, state: null, kind: null, sourceAvailable: false }
+        { jobId: rootJobId, state: null, kind: null, sourceAvailable: false }
       ],
       nextCursor: null
     },

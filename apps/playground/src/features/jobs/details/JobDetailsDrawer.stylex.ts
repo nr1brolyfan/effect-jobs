@@ -1,6 +1,11 @@
 import * as stylex from "@stylexjs/stylex"
 import { colors, spacing, typography } from "../../../ui/Theme.stylex.js"
 
+const enter = stylex.keyframes({
+  from: { transform: "translateX(32px)", opacity: 0 },
+  to: { transform: "translateX(0)", opacity: 1 }
+})
+
 export const styles = stylex.create({
   backdrop: {
     position: "fixed",
@@ -14,6 +19,11 @@ export const styles = stylex.create({
     bottom: 0,
     right: 0,
     width: "min(100%, 680px)",
+    animationName: enter,
+    animationDuration: { default: "180ms", "@media (prefers-reduced-motion: reduce)": "0s" },
+    animationTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+    boxShadow: "-20px 0 56px rgb(0 0 0 / 28%)",
+    scrollPaddingTop: 72,
     boxSizing: "border-box",
     overflowY: "auto",
     overscrollBehavior: "contain",
@@ -21,7 +31,9 @@ export const styles = stylex.create({
     color: colors.text,
     fontFamily: typography.fontFamily,
     fontSize: typography.body,
-    padding: { default: spacing.lg, "@media (max-width: 480px)": spacing.md },
+    paddingInline: { default: spacing.lg, "@media (max-width: 480px)": spacing.md },
+    paddingBottom: spacing.lg,
+    lineHeight: 1.5,
     borderLeftWidth: "1px",
     borderLeftStyle: "solid",
     borderLeftColor: colors.border,
@@ -32,19 +44,27 @@ export const styles = stylex.create({
     overflowWrap: "anywhere"
   },
   header: {
+    position: "sticky",
+    top: 0,
+    zIndex: 1,
+    backgroundColor: colors.canvas,
+    borderBottomColor: colors.border,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    paddingBlock: spacing.sm,
     display: "flex",
-    flexWrap: "wrap",
     alignItems: "center",
-    gap: spacing.md
+    gap: spacing.xs
   },
-  title: { margin: 0, marginRight: "auto", fontSize: "20px", lineHeight: 1.3 },
-  identity: {
-    fontFamily: typography.monoFamily,
-    fontSize: typography.secondary,
+  close: { order: 1 },
+  title: {
+    margin: 0,
+    marginRight: "auto",
+    fontSize: typography.body,
+    fontWeight: 500,
     color: colors.muted,
-    overflowWrap: "anywhere",
-    marginTop: spacing.sm,
-    marginBottom: spacing.lg
+    lineHeight: 1.3
   },
+  identity: { marginBlock: spacing.lg },
   content: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: spacing.md, minWidth: 0 }
 })

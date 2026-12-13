@@ -1,17 +1,16 @@
 import * as stylex from "@stylexjs/stylex"
 import { colors, spacing, radii, typography } from "../../../ui/Theme.stylex.js"
 export const styles = stylex.create({
-  panel: {
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    padding: { default: spacing.lg, "@media (max-width: 600px)": spacing.md },
-    minWidth: 0,
-    overflowWrap: "anywhere"
-  },
+  context: { margin: 0, color: colors.muted, fontSize: typography.secondary, lineHeight: 1.55 },
   actions: { display: "flex", flexWrap: "wrap", gap: spacing.sm },
+  footer: {
+    borderTopStyle: "solid",
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: 16,
+    marginTop: spacing.xs,
+    justifyContent: "flex-end"
+  },
   backdrop: {
     position: "fixed",
     inset: 0,
@@ -33,13 +32,13 @@ export const styles = stylex.create({
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: colors.border,
-    borderRadius: radii.md,
+    borderRadius: radii.lg,
     boxSizing: "border-box",
     fontFamily: typography.fontFamily,
     fontSize: typography.body,
     zIndex: 61
   },
-  form: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: spacing.md },
+  form: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 },
   replacement: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
@@ -64,7 +63,8 @@ export const styles = stylex.create({
     gap: spacing.sm
   },
   editor: {
-    fontFamily: "monospace",
+    fontFamily: typography.monoFamily,
+    lineHeight: 1.65,
     minHeight: "180px",
     maxWidth: "100%",
     resize: "vertical"
@@ -80,9 +80,9 @@ export const styles = stylex.create({
     flexWrap: "wrap",
     maxHeight: "140px",
     overflowY: "auto",
-    fontFamily: "monospace",
-    fontSize: "12px"
+    fontFamily: typography.monoFamily,
+    fontSize: typography.secondary
   },
-  heading: { fontSize: "16px", marginTop: 0, marginBottom: spacing.md },
+  heading: { fontSize: "19px", letterSpacing: "-0.025em", marginTop: 0, marginBottom: spacing.md },
   error: { color: colors.dead, fontSize: "13px" }
 })

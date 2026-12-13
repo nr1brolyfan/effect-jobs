@@ -29,11 +29,11 @@ export function DateTime(props: DateTimeProps) {
     <Popover.Root>
       <Popover.Trigger
         variant="timestamp"
-        {...stylex.props(styles.trigger)}
+        {...stylex.props(styles.trigger, props.compact && styles.compact)}
         type="button"
         aria-label={`${label}: ${formatted.compact} (${formatted.timeZone}). Show exact local and UTC time`}
       >
-        <time dateTime={formatted.iso}>
+        <time dateTime={formatted.iso} {...stylex.props(styles.time)}>
           {props.compact && value != null ? shortTime.format(value) : formatted.compact}
         </time>
         <span {...stylex.props(styles.hint)} aria-hidden="true">

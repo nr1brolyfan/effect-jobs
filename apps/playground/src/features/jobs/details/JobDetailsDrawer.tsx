@@ -3,7 +3,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Button, Icon } from "../../../ui/Primitives.js"
 import { useFormAtom } from "../FormAtoms.js"
 import { styles } from "./JobDetailsDrawer.stylex.js"
-import { detailIdentityKey, evidenceKey, type JobDetailsProps } from "./JobDetailsPage.js"
+import { detailIdentityKey, evidenceKey, JobIdentity, type JobDetailsProps } from "./JobDetailsPage.js"
 import { JobMetadata, JobScheduling } from "./JobMetadata.js"
 import { JobOverview } from "./JobOverview.js"
 import { JobRelatedJobs } from "./JobRelatedJobs.js"
@@ -48,17 +48,15 @@ function SelectedDrawer(props: JobDetailsProps) {
         >
           <header {...stylex.props(styles.header)}>
             <Dialog.Title {...stylex.props(styles.title)}>Quick job details</Dialog.Title>
-            <Button variant="ghost" aria-label="Close job details" onClick={() => leave(onClose)}>
+            <Button variant="ghost" {...stylex.props(styles.close)} aria-label="Close job details" onClick={() => leave(onClose)}>
               <Icon name="close" />
             </Button>
-            <Button onClick={() => leave(onOpenFull)}>
+            <Button variant="ghost" onClick={() => leave(onOpenFull)}>
               Open full details <Icon name="arrow" size={16} />
             </Button>
           </header>
           <Dialog.Description {...stylex.props(styles.identity)}>
-            {detail.job.catalog.name} · v{detail.job.catalog.version}
-            <br />
-            {detail.job.jobId}
+            <JobIdentity detail={detail} compact />
           </Dialog.Description>
           {open && (
             <div {...stylex.props(styles.content)}>

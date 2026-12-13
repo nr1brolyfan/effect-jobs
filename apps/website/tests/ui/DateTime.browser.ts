@@ -100,8 +100,10 @@ try {
       return {
         fontWeight: css.fontWeight,
         paddingInlineStart: css.paddingInlineStart,
+        paddingInlineEnd: css.paddingInlineEnd,
+        endInset: node.getBoundingClientRect().right - hint.getBoundingClientRect().right,
         alignItems: css.alignItems,
-        flexDirection: css.flexDirection,
+        alignContent: css.alignContent,
         textAlign: css.textAlign,
         minHeight: css.minHeight,
         width: node.getBoundingClientRect().width,
@@ -194,13 +196,15 @@ try {
 
   if (!baseline) {
     assert.equal(desktop.fontWeight, "400")
-    assert.equal(desktop.paddingInlineStart, "0px")
+    assert.equal(desktop.paddingInlineStart, "8px")
+    assert.equal(desktop.paddingInlineEnd, "8px")
     assert.equal(desktop.alignItems, "baseline")
-    assert.equal(desktop.flexDirection, "row")
+    assert.equal(desktop.alignContent, "center")
     assert(desktop.hintX > desktop.dateX)
-    assert(Math.abs(desktop.dateX - desktop.buttonX) < 1)
+    assert(Math.abs(desktop.dateX - desktop.buttonX - 8) < 1)
+    assert(Math.abs(desktop.endInset - 8) < 1)
     assert(desktop.width <= desktop.containerWidth)
-    assert(Math.abs(details.dateX - details.containerX) < 1)
+    assert(Math.abs(details.dateX - details.containerX - 8) < 1)
     assert(details.hintX > details.dateX)
     assert.deepEqual(focusRing, { style: "solid", width: "2px" })
   }
@@ -228,6 +232,8 @@ try {
 
   assert(mobile && bounds)
   assert(mobile.height >= 44)
+  const date = await mobileTrigger.locator("time").boundingBox()
+  assert(date && Math.abs(date.y + date.height / 2 - (mobile.y + mobile.height / 2)) <= 1)
   assert(bounds.x >= 0 && bounds.x + bounds.width <= 390)
   assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 

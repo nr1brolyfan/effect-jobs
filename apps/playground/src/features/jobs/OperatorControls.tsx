@@ -2,7 +2,9 @@ import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
 import * as stylex from "@stylexjs/stylex"
 import { useEffect, useRef } from "react"
-import { Button } from "../../ui/Primitives.js"
+import { Button, Panel } from "../../ui/Primitives.js"
+import * as Section from "./details/DetailSection.js"
+import { styles as propertyStyles } from "./details/PropertyGrid.stylex.js"
 import { useFormAtom } from "./FormAtoms.js"
 import { styles } from "./OperatorControls.stylex.js"
 import * as Eligibility from "./OperatorEligibility.js"
@@ -81,25 +83,27 @@ export const OperatorControls = (props: {
   }
 
   return (
-    <section {...stylex.props(styles.panel)} aria-label="Job operators">
-      <div {...stylex.props(styles.actions)}>
+    <Panel {...stylex.props(propertyStyles.panel)} aria-label="Job operators">
+      <Section.Heading icon="settings" title="Job actions" />
+      <Section.Actions>
         {(["retry-now", "cancel"] as const).map((value) => {
           const entry = value === "retry-now" ? available.retryNow : available.cancel
 
           return entry.enabled ? (
-            <Button
+            <Section.Action
               key={value}
+              title={labels[value]}
+              icon={value === "retry-now" ? "redrive" : "stop"}
+              description={value === "retry-now" ? "Skip the remaining delay." : "Stop future execution."}
               disabled={props.blocked}
               onClick={(event) => {
                 trigger.current = event.currentTarget
                 setAction(value)
               }}
-            >
-              {labels[value]}
-            </Button>
+            />
           ) : null
         })}
-      </div>
+      </Section.Actions>
       <dialog
         ref={dialog}
         aria-labelledby="operator-confirm-title"
@@ -132,6 +136,6 @@ export const OperatorControls = (props: {
           </Button>
         </div>
       </dialog>
-    </section>
+    </Panel>
   )
 }

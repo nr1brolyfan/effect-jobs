@@ -1,101 +1,84 @@
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import * as stylex from "@stylexjs/stylex"
-import { Badge, Panel } from "../../../ui/Primitives.js"
+import { Badge, Icon, Panel } from "../../../ui/Primitives.js"
+import * as Section from "./DetailSection.js"
 import { styles } from "./JobOverview.stylex.js"
 import { DetailTime, PropertyGrid, Absent } from "./PropertyGrid.js"
 import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
 
 export function JobOverview(props: { readonly detail: JobDetail }) {
+  const { job, problem, lineage, policy, leaseObservation } = props.detail
+
   return (
-    <Panel aria-label="Job overview" {...stylex.props(styles.panel)}>
-      <h2 {...stylex.props(propertyStyles.heading)}>Overview</h2>
-      <div {...stylex.props(styles.badges)}>
-        <span>
-          Execution: <Badge state={props.detail.job.state} />
-        </span>
-        <span {...stylex.props(styles.label)}>
-          Resolution:{" "}
-          {props.detail.problem
-            ? props.detail.problem.state === "InProgress"
-              ? "In progress"
-              : props.detail.problem.state
-            : "None"}
-        </span>
-        {props.detail.lineage && (
-          <span {...stylex.props(styles.label)}>
-            {props.detail.lineage.kind === "CorrectedRedrive" ? "Corrected redrive" : "Plain redrive"}
-          </span>
-        )}
-      </div>
-      <PropertyGrid
+    <Panel aria-label="Job overview" {...stylex.props(propertyStyles.panel)}>
+      <Section.Heading icon="grid" title="Overview">
+        <Badge state={job.state} />
+      </Section.Heading>
+      <Section.Metrics
         items={[
-          ...(props.detail.job.state === "Active"
-            ? [
-                {
-                  label: "Lease at last read",
-                  value: props.detail.leaseObservation ? (
-                    <>
-                      {props.detail.leaseObservation.status === "Expired"
-                        ? "Expired — awaiting recovery"
-                        : "Valid lease — handler progress unknown"}
-                      {" · "}
-                      <DetailTime value={props.detail.leaseObservation.observedAt} label="Lease observed" />
-                    </>
-                  ) : (
-                    <Absent reason="Lease not observed" />
-                  )
-                }
-              ]
-            : []),
-          ...(props.detail.problem
-            ? [
-                {
-                  label: "Original effect",
-                  value:
-                    props.detail.problem.outcomeKnowledge === "KnownFailure" ? "Known failure" : "Unknown"
-                }
-              ]
-            : []),
-          {
-            label: "Attempts finalized",
-            value: `${props.detail.job.finalizedAttempts} / ${props.detail.policy.maxFinalizedAttempts}`
-          },
-          {
-            label: "Stalled recoveries",
-            value: `${props.detail.job.stalledCount} / ${props.detail.policy.maxStalledCount}`
-          },
-          { label: "Lifecycle version", value: props.detail.job.lifecycleVersion },
-          {
-            label: "Failure code",
-            value: props.detail.job.lastFailureCode ?? <Absent />,
-            mono: true
-          },
-          ...(props.detail.lineage
-            ? [
-                {
-                  label: "Root job",
-                  value: props.detail.lineage.originalSourceJobId,
-                  mono: true
-                },
-                ...(props.detail.lineage.sourceJobId &&
-                props.detail.lineage.sourceJobId !== props.detail.lineage.originalSourceJobId
-                  ? [{ label: "Direct source", value: props.detail.lineage.sourceJobId, mono: true }]
-                  : [])
-              ]
-            : [])
+          { label: "Attempts finalized", value: job.finalizedAttempts, limit: policy.maxFinalizedAttempts },
+          { label: "Stalled recoveries", value: job.stalledCount, limit: policy.maxStalledCount },
+          { label: "Lifecycle version", value: job.lifecycleVersion }
         ]}
       />
-      {props.detail.job.state === "Active" && (
-        <span {...stylex.props(propertyStyles.term)}>
-          The handler may be running. Cancellation is unavailable during an active lease.
-        </span>
+      {job.lastFailureCode && (
+        <div {...stylex.props(styles.failure, job.state === "Dead" && styles.dead)}>
+          <Icon name="alert" size={16} />
+          <span>Last failure</span>
+          <code {...stylex.props(styles.code)}>{job.lastFailureCode}</code>
+        </div>
       )}
-      {props.detail.problem?.state === "Resolved" && (
+      {problem && (
+        <PropertyGrid
+          items={[
+            {
+              label: "Resolution",
+              value: (
+                <span {...stylex.props(styles.status, styles[problem.state])}>
+                  <Icon name={problem.state === "Resolved" ? "resolved" : problem.state === "Open" ? "open" : "activity"} size={16} />
+                  {problem.state === "InProgress" ? "In progress" : problem.state}
+                </span>
+              )
+            },
+            { label: "Original effect", value: problem.outcomeKnowledge === "KnownFailure" ? "Known failure" : "Unknown" }
+          ]}
+        />
+      )}
+      {lineage && (
+        <PropertyGrid
+          items={[
+            { label: "Origin", value: lineage.kind === "CorrectedRedrive" ? "Redrive with corrected payload" : "Redrive with original payload" },
+            { label: "Direct source", value: lineage.originalSourceJobId, mono: true },
+            ...(problem && problem.rootJobId !== lineage.originalSourceJobId
+              ? [{ label: "Root job", value: problem.rootJobId, mono: true }]
+              : [])
+          ]}
+        />
+      )}
+      {job.state === "Active" && (
+        <>
+          <PropertyGrid items={[{
+            label: "Lease at last read",
+            value: leaseObservation ? (
+              <>
+                {leaseObservation.status === "Expired"
+                  ? "Expired — awaiting recovery"
+                  : "Valid lease — handler progress unknown"}
+                <div><DetailTime value={leaseObservation.observedAt} label="Lease observed" /></div>
+              </>
+            ) : <Absent reason="Lease not observed" />
+          }]} />
+          <span {...stylex.props(propertyStyles.term)}>
+            The handler may be running. Cancellation is unavailable during an active lease.
+          </span>
+        </>
+      )}
+      {problem?.state === "Resolved" && (
         <span {...stylex.props(propertyStyles.term)}>
           This chain is closed. Resolution preserves each job’s execution state.
         </span>
       )}
-      {props.detail.problem?.state === "InProgress" && (
+      {problem?.state === "InProgress" && (
         <span {...stylex.props(propertyStyles.term)}>
           A repair is in progress. Inspect its successor under Related jobs.
         </span>
