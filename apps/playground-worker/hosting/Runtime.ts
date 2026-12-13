@@ -1,5 +1,6 @@
 import { Clock, Effect } from "effect"
 import { WakeAlarm } from "../src/cloudflare/WakeCycle.js"
+import * as DemoCycle from "../src/demo/Cycle.js"
 import * as Demo from "../src/demo/Manager.js"
 import * as Event from "../src/execution/Event.js"
 import * as Executor from "../src/execution/Executor.js"
@@ -19,7 +20,7 @@ export const start = (config: Event.Config, definitions: Definitions.Setup) =>
 
     yield* supervise(
       "generator",
-      Event.run(config, Effect.void, Demo.cycle(config.schema), definitions).pipe(
+      Event.run(config, Effect.void, DemoCycle.run(config.schema), definitions).pipe(
         Effect.timeout("15 seconds"),
         Effect.map((result) => (result.phase === "preparing" ? 1000 : Demo.limits.tickMillis))
       )

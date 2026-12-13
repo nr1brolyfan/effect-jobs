@@ -24,8 +24,8 @@ import { SqlClient } from "effect/sql/SqlClient"
 import * as Configuration from "./cloudflare/Configuration.js"
 import * as DurableWake from "./cloudflare/DurableWake.js"
 import { WakeAlarm } from "./cloudflare/WakeCycle.js"
+import * as DemoCycle from "./demo/Cycle.js"
 import * as DemoHttp from "./demo/Http.js"
-import * as Demo from "./demo/Manager.js"
 import * as Event from "./execution/Event.js"
 import * as Executor from "./execution/Executor.js"
 import { SandboxLive } from "./live/SandboxLive.js"
@@ -381,7 +381,7 @@ export class DemoGenerator extends Cloudflare.DurableObject<DemoGenerator>()(
           const result = yield* Event.run(
             Configuration.database(env),
             Effect.void,
-            Demo.cycle(env.SCHEMA, env.DEMO_ROTATION_MS),
+            DemoCycle.run(env.SCHEMA, env.DEMO_ROTATION_MS),
             definitions
           )
 
