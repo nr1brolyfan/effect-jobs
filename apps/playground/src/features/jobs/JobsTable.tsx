@@ -133,7 +133,8 @@ export function JobsTable(props: {
       {(props.problems ?? props.data).length === 0 && (
         <div {...classes("empty-state", layout.empty)}>
           <Icon name="jobs" />
-          <strong>No jobs match on this page</strong>
+          <strong>No matching jobs</strong>
+          <span>Check the ID or clear filters to see all executions.</span>
         </div>
       )}
     </div>

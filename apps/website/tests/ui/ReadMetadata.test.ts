@@ -74,31 +74,30 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
       filters.state ?? null,
       filters.name ?? null,
       "anchor",
-      21
+      21,
+      null, null, null, null, null, null
     ])
 
-    const totals = query.text.slice(query.text.indexOf("totals AS ("), query.text.indexOf("page AS ("))
-    const page = query.text.slice(query.text.indexOf("page AS ("), query.text.indexOf("filtered AS ("))
-    const filteredStart = query.text.indexOf("filtered AS (")
-    const filtered = query.text.slice(filteredStart, query.text.indexOf(") SELECT", filteredStart))
+    const filteredStart = query.text.indexOf("filtered AS MATERIALIZED")
+    const totals = query.text.slice(query.text.indexOf("totals AS ("), filteredStart)
+    const page = query.text.slice(query.text.indexOf("page AS ("))
+    const filtered = query.text.slice(filteredStart, query.text.indexOf("page AS ("))
     expect(query.text).toContain("a.sandbox_id=$1 AND a.generation=$2")
     expect(query.text).toContain("(SELECT code FROM status)='ok'")
 
-    for (const section of [page, filtered]) {
-      expect(section).toContain("FROM retained j")
-      expect(section).toContain("($3::text IS NULL OR j.state=$3)")
-      expect(section).toContain("($4::text IS NULL OR j.kind=$4)")
-    }
-
-    expect(page).toContain('j.id COLLATE "C">$5 COLLATE "C"')
-    expect(page).toContain('ORDER BY j.id COLLATE "C" LIMIT $6')
-    expect(filtered).toContain("count(*)")
+    expect(filtered).toContain("FROM retained j")
+    expect(filtered).toContain("($3::text IS NULL OR j.state=$3)")
+    expect(filtered).toContain("($4::text IS NULL OR j.kind=$4)")
+    expect(page).toContain("FROM filtered")
+    expect(page).toContain('anchor COLLATE "C">$5 COLLATE "C"')
+    expect(page).toContain('ORDER BY anchor COLLATE "C" LIMIT $6')
+    expect(filtered).toContain("GROUP BY last_failure_code")
     expect(filtered).not.toContain("$5")
     expect(totals).toContain("'total',count(*)")
     expect(totals).toContain("FROM retained j")
     expect(totals).not.toMatch(/\$[3456]/)
     expect(query.text).toContain("(SELECT stats FROM totals) AS stats")
-    expect(query.text).toContain('(SELECT n FROM filtered)::double precision AS "filteredTotal"')
+    expect(query.text).toContain('(SELECT count(*) FROM filtered)::double precision AS "filteredTotal"')
     expect(query.text).not.toContain("OFFSET")
   })
 
@@ -159,6 +158,22 @@ describe("same-snapshot scoped filtered pagination metadata", () => {
       ).toBe("unavailable")
     }
   )
+
+  it("refuses malformed failure rankings without publishing a partial page", async () => {
+    const reason = { code: "card_expired", count: 1 }
+    const { items, filteredTotal, attentionStats, stats } = Fixtures.page
+
+    for (const failureCounts of [
+      [{ ...reason, count: 0 }],
+      [{ ...reason, count: "1" }],
+      [{ ...reason, code: "Card expired!" }],
+      Array.from({ length: 51 }, () => reason)
+    ]) {
+      expect(await read([{ status: "ok", items, filteredTotal, attentionStats, stats, failureCounts }])).toBe(
+        "unavailable"
+      )
+    }
+  })
 
   it("rejects foreign filter cursor before querying and refuses expired authority", async () => {
     const execute = vi.fn(() => Effect.succeed([]))

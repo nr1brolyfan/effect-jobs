@@ -68,7 +68,10 @@ function SelectedDrawer(props: JobDetailsProps) {
           </Dialog.Description>
           {open && (
             <div {...stylex.props(styles.content)}>
-              <JobOverview detail={detail} />
+              <JobOverview
+                detail={detail}
+                onOrder={props.onOrder && ((order) => leave(() => props.onOrder?.(order)))}
+              />
               {repairSlot}
               {payloadSlot}
               <JobScheduling detail={detail} now={props.now} />

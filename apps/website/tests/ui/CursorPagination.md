@@ -30,7 +30,8 @@ query replacement, the heading says `Loading…` or `Results unavailable` instea
 attributing the retained count to the requested query. Current results show only
 `filteredTotal` and `result` / `results` in the existing heading; failed refreshes
 mark retained current totals stale. Global stats remain global and independent of filters.
-Status tabs, catalog and resolution select a server query. Only catalog names in
+Status tabs, catalog, resolution, identifier search, queue, last failure and
+update dates select a server query. Only catalog names in
 the scenario registry can round-trip through `catalog`; legacy `name` and `due`
 parameters are removed on entry and history navigation. A return context drops
 cursors scoped to an unknown catalog. Completed tab
@@ -44,7 +45,7 @@ HTTP reconciliation cannot claim a disconnected WebSocket has reconnected.
 ## Live totals and numbered navigation
 
 `JobPage.filteredTotal` is a required nonnegative integer: all matching associations
-for this sandbox/generation and state/kind filters, **before the cursor predicate**.
+for this sandbox/generation and active filters, **before the cursor predicate**.
 It shares one authoritative SQL statement snapshot with authority, items and global
 stats. `pagination.total` comes from this snapshot and `pageCount` is
 `ceil(filteredTotal / displayedQuery.pageSize)` (zero for an empty result). Both are

@@ -1,8 +1,10 @@
-import { JobProblemPage, type JobProblemRow } from "@effect-jobs/playground-contracts/Jobs"
 import {
   JobDetail,
   JobPage,
+  JobProblemPage,
+  sameFilters,
   type JobFilters,
+  type JobProblemRow,
   type JobStats,
   type ListJobs
 } from "@effect-jobs/playground-contracts/Jobs"
@@ -169,10 +171,7 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
           sameRef(displayedQuery.sandbox, sandbox.ref) &&
           displayedQuery.pageNumber === pageNumber &&
           displayedQuery.pageSize === pageSize &&
-          displayedQuery.filters.state === filters.state &&
-          displayedQuery.filters.name === filters.name &&
-          displayedQuery.filters.resolution === filters.resolution &&
-          displayedQuery.filters.needsAttention === filters.needsAttention
+          sameFilters(displayedQuery.filters, filters)
       }
     }),
     list: Atom.make((get) => {

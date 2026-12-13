@@ -172,6 +172,29 @@ try {
 
   await expect(page.getByRole("button", { name: job.id, exact: true })).toBeVisible()
   checks.push("actual workerd WebSocket disconnect/reconnect restores connected authoritative reads")
+
+  stage = "private ID search and scoped order navigation"
+  const search = page.getByLabel("Search by job, order or customer ID")
+  const results = page.locator(".results-count")
+  const orderJobs = page.getByRole("button", { name: `View all jobs for order ${encoded.order}` })
+  await search.fill(job.id)
+  await search.press("Enter")
+  await expect(results).toHaveText("1 result")
+  await page.getByRole("button", { name: job.id, exact: true }).click()
+  await orderJobs.click()
+  await expect(search).toHaveValue(encoded.order)
+  await expect(page.getByRole("button", { name: job.id, exact: true })).toBeVisible()
+  await search.fill(document.subject.toLowerCase())
+  await search.press("Enter")
+  await page.waitForURL((url) => url.searchParams.get("search") === document.subject.toLowerCase())
+  await page.getByRole("button", { name: job.id, exact: true }).click()
+  await page.getByRole("button", { name: "Open full details", exact: true }).click()
+  await orderJobs.click()
+  await expect(search).toHaveValue(encoded.order)
+  await expect(page.getByRole("button", { name: job.id, exact: true })).toBeVisible()
+  await expect(readable).toHaveCount(0)
+  checks.push("search by job and customer, exact order from drawer and full page, encrypted payload stays locked")
+
   stage = "public demo private boundary and read-only mutation rejection"
   const publicStart = requests.length
   const publicSocketStart = sockets.length
@@ -187,6 +210,32 @@ try {
   await expect(page.getByRole("dialog")).toBeVisible()
   await page.keyboard.press("Escape")
 
+  stage = "public failure ranking and advanced filters"
+  await page.getByRole("button", { name: /Needs attention/ }).click()
+  await page.waitForURL((url) => url.searchParams.get("needsAttention") === "true")
+  const top = page.getByRole("group", { name: "Top failures" }).getByRole("button").first()
+  const failure = await top.getAttribute("title")
+  assert(failure)
+  await top.click()
+  await page.waitForURL((url) => url.searchParams.get("failure") === failure)
+  await expect(page.locator(".failure-cell span").first()).toHaveAttribute("title", failure)
+  await page.getByRole("button", { name: "Filters", exact: true }).click()
+  await page.getByLabel("Queue", { exact: true }).selectOption("playground-commerce")
+  await page.getByLabel("Last failure", { exact: true }).selectOption("card_expired")
+  await page.getByLabel("Updated from").fill("2001-01-02")
+  await page.getByLabel("Updated through").fill("2001-01-01")
+  await page.getByRole("button", { name: "Apply", exact: true }).click()
+  await expect(page.getByRole("alert")).toContainText("valid date range")
+  await page.getByLabel("Updated through").fill("2099-12-31")
+  await page.getByRole("button", { name: "Apply", exact: true }).click()
+  await page.waitForURL((url) => url.searchParams.get("failure") === "card_expired" && url.searchParams.has("through"))
+  await page.reload()
+  await expect(page.locator(".failure-cell span").first()).toHaveAttribute("title", "card_expired")
+  await expect(page.locator(".queue-cell").first()).toHaveText("Commerce")
+  await expect(page.getByRole("group", { name: "Applied filters" })).toContainText("2099-12-31")
+  checks.push("public problem ranking, failure and queue selection, reversed dates refused, filtered reload")
+
+  stage = "public mutation rejection"
   const denied = await context.request.post(local.origin + "/api/demo/scenarios", {
     data: {},
     headers: { Origin: local.origin }

@@ -30,6 +30,12 @@ whole workspace separately. Use opaque cursors with a stable tie-breaker, and
 reset them when filters change. Look up a job ID directly: it might be on a
 different page or outside the active filters.
 
+For [order and customer searches](/docs/playground#find-related-work), store
+authorized identifiers alongside the job association. An order can span
+several queues and independent repair chains. Use the exact order ID to list
+its executions. Rank last failure codes across all matching rows before
+pagination. For a problems view, count each chain's representative once.
+
 Keep the last successful page visible during background reads. Mark it stale
 on failure. A socket notification tells you to **read again**. It can't prove
 a handler completed. If the workspace changes, discard old selections, pending

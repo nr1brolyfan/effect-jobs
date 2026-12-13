@@ -16,7 +16,30 @@ export const styles = stylex.create({
     fontSize: typography.secondary
   },
   store: { color: colors.text, fontWeight: 550, textTransform: "capitalize" },
-  order: { marginInlineStart: 8, fontFamily: typography.monoFamily, fontSize: typography.small },
+  references: {
+    display: "flex",
+    flexBasis: "100%",
+    flexWrap: "wrap",
+    gap: "4px 12px",
+    alignItems: "center",
+    justifyContent: "space-between",
+    fontSize: typography.small
+  },
+  reference: { fontFamily: typography.monoFamily, fontSize: typography.small },
+  orderLink: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 7,
+    minHeight: 28,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    padding: 0,
+    cursor: "pointer",
+    color: colors.accent,
+    textDecoration: { default: "none", ":hover": "underline" },
+    outlineColor: colors.focus,
+    outlineOffset: 3
+  },
   failure: {
     display: "flex",
     alignItems: "center",

@@ -105,8 +105,11 @@ strict HTTPS mode. Browser HTTP stays relative and WebSocket URLs use location.
 ## Job details and repair
 
 Open a row for a quick inspection, or use `/jobs/:jobId?generation=...` and
-`/demo/jobs/:jobId?generation=...` for full details. The table filters by state,
-catalog and problem resolution. The summary counts all executions; **Needs
+`/demo/jobs/:jobId?generation=...` for full details. Search by job, customer or
+order ID. **View jobs** on an order opens all its retained executions. Filter by
+state, catalog, resolution, queue, last failure and local update dates. **Top
+failures** counts the last code per matching row across all pages.
+The summary counts all executions; **Needs
 attention** shows unresolved chains. History and related jobs have separate
 server cursors. Creation time can be unknown for legacy rows. A snapshot and a
 finalized-attempt count cannot reconstruct individual calls or handler results.

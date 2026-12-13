@@ -1,6 +1,6 @@
 import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
 import { reasons } from "@effect-jobs/playground-contracts/ScenarioFailures"
-import { purchases } from "@effect-jobs/playground-contracts/Storefront"
+import * as Storefront from "@effect-jobs/playground-contracts/Storefront"
 import * as stylex from "@stylexjs/stylex"
 import { Badge, Icon, Panel } from "../../../ui/Primitives.js"
 import * as Section from "./DetailSection.js"
@@ -10,13 +10,17 @@ import { styles as propertyStyles } from "./PropertyGrid.stylex.js"
 
 const resolutionIcons = { Open: "open", InProgress: "activity", Resolved: "resolved" } as const
 
-export function JobOverview(props: { readonly detail: JobDetail }) {
+export function JobOverview(props: {
+  readonly detail: JobDetail
+  readonly onOrder?: ((order: Storefront.Order) => void) | undefined
+}) {
   const { job, problem, lineage, policy, leaseObservation, relations } = props.detail
   const failure = job.lastFailureCode && reasons.get(job.lastFailureCode)
+  const order = relations.syntheticOrderId
 
-  const purchase = purchases.find(
+  const purchase = Storefront.purchases.find(
     (entry) =>
-      entry.identity.order === relations.syntheticOrderId &&
+      entry.identity.order === order &&
       entry.identity.actor === relations.syntheticActor &&
       entry.identity.tenant === relations.syntheticTenant
   )
@@ -33,15 +37,28 @@ export function JobOverview(props: { readonly detail: JobDetail }) {
           { label: "Lifecycle version", value: job.lifecycleVersion }
         ]}
       />
-      {purchase && (
+      {order && (
         <div {...stylex.props(styles.purchase)}>
-          <div>
+          {purchase && <>
             <strong {...stylex.props(styles.store)}>{purchase.identity.tenant.replaceAll("-", " ")}</strong>
-            <span {...stylex.props(styles.order)}>{purchase.identity.order}</span>
+            <span>{purchase.item} · {purchase.total}</span>
+          </>}
+          <div {...stylex.props(styles.references)}>
+            {props.onOrder ? (
+              <button
+                type="button"
+                {...stylex.props(styles.orderLink)}
+                aria-label={`View all jobs for order ${order}`}
+                onClick={() => props.onOrder?.(order)}
+              >
+                <span {...stylex.props(styles.reference)}>{order}</span>
+                View jobs <Icon name="arrow" size={14} />
+              </button>
+            ) : <span {...stylex.props(styles.reference)}>{order}</span>}
+            {relations.syntheticActor && (
+              <span>Customer <span {...stylex.props(styles.reference)}>{relations.syntheticActor}</span></span>
+            )}
           </div>
-          <span>
-            {purchase.item} · {purchase.total}
-          </span>
         </div>
       )}
       {job.lastFailureCode && (

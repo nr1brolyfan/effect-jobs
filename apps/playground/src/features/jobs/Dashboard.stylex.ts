@@ -208,20 +208,23 @@ export const layout = stylex.create({
   },
   heading: { margin: 0, fontSize: "16px", fontWeight: 600, letterSpacing: "-0.02em" },
   filters: {
-    display: "flex",
-    flexWrap: "wrap",
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(245px, 1fr) 165px 156px auto",
+      "@media (max-width: 820px)": "repeat(2, minmax(0, 1fr)) auto",
+      "@media (max-width: 510px)": "minmax(0, 1fr) minmax(0, 0.65fr) auto"
+    },
     alignItems: "center",
     gap: spacing.sm,
     minWidth: 0,
-    maxWidth: "100%",
-    flexGrow: { default: 0, "@media (max-width: 680px)": 1 }
+    width: { default: "min(100%, 735px)", "@media (max-width: 1100px)": "100%" }
   },
   select: {
     ...edge,
     ...focus,
     minHeight: { default: 36, "@media (pointer: coarse)": 44 },
     flex: "1 1 124px",
-    width: 165,
+    width: "100%",
     minWidth: 0,
     maxWidth: "100%",
     paddingInline: 9,
@@ -233,7 +236,7 @@ export const layout = stylex.create({
   },
   lookup: {
     display: "flex",
-    flex: { default: "1 1 140px", "@media (max-width: 510px)": "1 1 100%" },
+    gridColumn: { default: "auto", "@media (max-width: 820px)": "1 / -1", "@media (max-width: 510px)": "1 / 3" },
     alignItems: "center",
     minWidth: 0,
     gap: 4,
@@ -257,12 +260,75 @@ export const layout = stylex.create({
   },
   lookupGo: {
     ...focus,
+    display: "inline-flex",
+    alignItems: "center",
+    minHeight: 30,
+    gap: 4,
+    fontSize: typography.small,
+    whiteSpace: "nowrap",
     borderWidth: 0,
     padding: 4,
     cursor: "pointer",
     backgroundColor: "transparent",
     color: colors.accent
   },
+  toggleFilters: {
+    gridColumn: { default: "auto", "@media (max-width: 510px)": "3" },
+    gridRow: { default: "auto", "@media (max-width: 510px)": "1" },
+    whiteSpace: "nowrap"
+  },
+  toggleLabel: { display: { default: "inline", "@media (max-width: 510px)": "none" } },
+  resolution: { gridColumn: { default: "auto", "@media (max-width: 510px)": "2 / -1" } },
+  advanced: {
+    flexBasis: "100%",
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(145px, 1fr) minmax(200px, 1.4fr) repeat(2, minmax(155px, 1fr)) auto",
+      "@media (max-width: 950px)": "repeat(2, minmax(0, 1fr))",
+      "@media (max-width: 395px)": "minmax(0, 1fr)"
+    },
+    alignItems: "end",
+    gap: "8px 12px",
+    minWidth: 0,
+    colorScheme: "dark",
+    paddingBlock: 6
+  },
+  filterLine: {
+    display: "flex",
+    flexBasis: "100%",
+    gap: 8,
+    flexWrap: "wrap",
+    alignItems: "center",
+    minWidth: 0,
+    fontSize: typography.small,
+    color: colors.muted
+  },
+  filterChip: {
+    ...focus,
+    ...edge,
+    display: "inline-flex",
+    alignItems: "center",
+    textAlign: "left",
+    gap: 7,
+    minHeight: { default: 29, "@media (pointer: coarse)": 36 },
+    maxWidth: "100%",
+    paddingInline: 9,
+    borderRadius: radii.md,
+    color: colors.text,
+    backgroundColor: { default: colors.surface, ":hover": colors.raised },
+    overflowWrap: "anywhere",
+    cursor: "pointer"
+  },
+  activeChip: {
+    borderColor: "color-mix(in srgb, currentColor 32%, transparent)",
+    color: colors.accent
+  },
+  failureCount: {
+    color: colors.retryScheduled,
+    fontWeight: 600,
+    fontVariantNumeric: "tabular-nums"
+  },
+  filterError: { margin: 0, gridColumn: "1 / -1", color: colors.dead, fontSize: typography.secondary },
   hint: {
     margin: 0,
     padding: "8px 16px",

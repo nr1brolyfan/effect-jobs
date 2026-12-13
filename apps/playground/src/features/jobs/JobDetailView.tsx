@@ -123,6 +123,7 @@ export const JobDetailView = (props: {
         now,
         onClose: close,
         onOpenFull: () => props.runtime.navigation.openFull(detail.job.jobId),
+        onOrder: props.runtime.navigation.openOrder,
         onRelated: props.runtime.navigation.openFull,
         historyPage: readPage(props.runtime, detail, (client, request) => client.history(request)),
         relatedPage: readPage(props.runtime, detail, (client, request) => client.related(request)),

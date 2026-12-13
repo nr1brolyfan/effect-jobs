@@ -347,9 +347,9 @@ try {
     await expect(catalog).toHaveValue("playground.welcome-email")
     await expect(result).toHaveText("38 results")
     assert.equal(requests.at(-1)?.name, "playground.welcome-email")
-    const lookup = page.getByLabel("Open by job ID")
+    const lookup = page.getByLabel("Search by job, order or customer ID")
     await lookup.fill("synthetic-job-075")
-    await lookup.press("Enter")
+    await page.getByRole("button", { name: "Open by job ID" }).click()
 
     await expect(page.getByRole("region", { name: "Job details", exact: true })).toContainText(
       "synthetic-job-075"

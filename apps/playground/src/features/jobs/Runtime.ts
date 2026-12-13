@@ -88,7 +88,7 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
       ).then(() => undefined)
     }
 
-    let viewportPending = false
+    let viewportPending: Navigation.JobReturnContext | null | undefined
     let returnSelection: import("effect-jobs/JobId").JobId | null = null
 
     const navigation = runSync(
@@ -110,10 +110,12 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
           }
         },
         relock: () => {
+          viewportPending = undefined
           returnSelection = state.snapshot().selected ?? returnSelection
           state.closeDetail()
         },
         restore: (context, notice) => {
+          returnSelection = null
           state.restore(context, notice)
 
           if (context === null) {
@@ -123,7 +125,7 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
             )
           }
 
-          viewportPending = true
+          viewportPending = context
 
           if (!revokedDemo) {
             void run(state.refresh)
@@ -193,7 +195,7 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
           snapshot: (current) =>
             state.backgroundRefreshWhen(current).pipe(Effect.provideService(JobsClient, liveClient)),
           render: () => undefined,
-          connection: (connection) => state.connection(connection),
+          connection: state.connection,
           unavailable: () => {
             if (!closed && state.registry.get(state.atoms.error) !== "sandbox-expired") {
               state.connection("stale")
@@ -358,12 +360,13 @@ export const scoped = (client: Client, sandbox: SandboxView, options: Options = 
       source: client.source,
       navigation,
       restoreViewport: () => {
-        if (!viewportPending || !state.snapshot().resultsCurrent) {
+        if (viewportPending === undefined || !state.snapshot().resultsCurrent) {
           return
         }
 
-        viewportPending = false
-        Navigation.restoreViewport(state.registry.get(navigation.returnContext), document, window)
+        const anchor = viewportPending
+        viewportPending = undefined
+        Navigation.restoreViewport(anchor, document, window)
       }
     }
   })

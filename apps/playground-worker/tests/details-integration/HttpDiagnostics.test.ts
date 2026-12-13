@@ -67,6 +67,36 @@ const readRequest = () =>
     headers: { Cookie: `${Http.credentialCookie}=${canary}` }
   })
 
+it("rejects malformed or ambiguous list filters before a read without logging the query", async () => {
+  const logs = capture()
+  const read = Layer.mock(JobsRead, { list: () => Effect.die(defect) })
+
+  for (const query of [
+    `search=${canary}&search=b`,
+    `search=${"a".repeat(129)}`,
+    "search=%25",
+    "search=ORD&order=ORD-11038",
+    "order=ORD-unknown",
+    "queue=bad%20name",
+    "failure=not%3Aa%3Acode",
+    "updatedFrom=0",
+    "updatedFrom=1e2",
+    "updatedBefore=253402300800000",
+    "updatedFrom=30&updatedBefore=30",
+    "updatedFrom=31&updatedBefore=30",
+    "needsAttention=false"
+  ]) {
+    const request = new Request(`${readRequest().url}&${query}`)
+    const response = await Effect.runPromise(
+      HttpRead.handle(access, request, "list").pipe(Effect.provide(read), Effect.provide(logs.layer))
+    )
+    expect(response.status, query).toBe(400)
+    expect(await response.json()).toEqual({ code: "invalid-request" })
+  }
+
+  expect(JSON.stringify(logs.events)).not.toContain(canary)
+})
+
 it("keeps typed admission unavailability and read defects distinct behind the same HTTP response", async () => {
   const logs = capture()
 

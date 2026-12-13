@@ -6,9 +6,13 @@ atoms. SessionStatus reads transport/session data. ScenarioLauncher and
 JobDetailView own their independent clock subscriptions. No Dashboard stateAtom or
 per-second clock subscription remains, and receipt notices cannot render the list.
 The distribution ring uses native SVG with a seven-state text equivalent.
-The table renders the current server page. State, catalog and resolution change
-the server query. The attention shortcut starts a global problem query, while
-the ID lookup opens a scoped detail route independently of the current page.
+The table renders the current server page. State, catalog, resolution, queue,
+last failure, update dates and ID search change the server query. The three
+top failure counts come from the same filtered response before pagination.
+The attention shortcut starts a global problem query. Open ID bypasses list
+filters for a scoped detail lookup. View jobs starts a fresh exact-order query
+from either detail view. Only applied filters enter list URLs; the date range
+uses local calendar days with an exclusive next-midnight API boundary.
 
 `DashboardLayout` accepts session and action slots. An application can supply its
 own workspace identity and omit `ScenarioLauncher`. `CommandStatus` keeps the

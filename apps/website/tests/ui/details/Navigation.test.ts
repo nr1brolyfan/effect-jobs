@@ -83,6 +83,9 @@ describe("detail navigation in the existing Atom registry", () => {
       "state=unknown",
       "state=Dead&state=Pending",
       "name=hidden&due=true",
+      "search=bad%25term&queue=unknown&failure=NotAllowed&order=other",
+      "search=first&search=second&from=2026-02-29",
+      "from=2026-02-12&through=2026-02-11",
       "view=problems&generation=2&cursor=hidden",
       "resolution=unknown&needsAttention=false",
       "resolution=Open&resolution=Open&needsAttention=true&needsAttention=true"
@@ -103,6 +106,53 @@ describe("detail navigation in the existing Atom registry", () => {
     expect(
       Navigation.listStateFilters(new URL("https://example.test/demo?view=problems&needsAttention=true"))
     ).toEqual({ needsAttention: true })
+  })
+
+  it("uses calendar day boundaries and restores the original query after exploring an order", () => {
+    const port = browser("https://example.test/demo?state=Dead&queue=playground-commerce&failure=card_expired&search=cus_6ZR3F5&from=2026-03-29&through=2026-03-29")
+    const filters = Navigation.listStateFilters(new URL(port.location.href))
+    expect(filters).toEqual({
+      state: "Dead",
+      queue: "playground-commerce",
+      failure: "card_expired",
+      search: "cus_6ZR3F5",
+      updatedFrom: new Date(2026, 2, 29).getTime(),
+      updatedBefore: new Date(2026, 2, 30).getTime()
+    })
+
+    const saved = { ...context, filters }
+    const registry = AtomRegistry.make()
+    const scope = Scope.makeUnsafe()
+    const restore = vi.fn()
+    const relock = vi.fn()
+
+    const nav = Effect.runSync(Navigation.make(registry, port, {
+      mode: "demo",
+      sandbox: () => sandbox,
+      capture: () => saved,
+      relock,
+      restore
+    }).pipe(Scope.provide(scope)))
+
+    try {
+      nav.openFull(jobId)
+      relock.mockClear()
+      nav.openOrder("ORD-11038")
+      expect(relock).toHaveBeenCalledOnce()
+      expect(Navigation.listStateFilters(new URL(port.location.href))).toEqual({ order: "ORD-11038" })
+      expect(restore).toHaveBeenCalledWith(
+        expect.objectContaining({ filters: { order: "ORD-11038" }, pageNumber: 1, cursors: [undefined], selectedJobId: null }),
+        ""
+      )
+      port.history.back()
+      expect(registry.get(nav.route)).toMatchObject({ _tag: "Detail", jobId })
+      nav.close()
+      expect(restore).toHaveBeenLastCalledWith(saved, "")
+      expect(Navigation.listStateFilters(new URL(port.location.href))).toEqual(filters)
+    } finally {
+      Effect.runSync(Scope.close(scope, Exit.void))
+      registry.dispose()
+    }
   })
 
   it("parses encoded identities and refuses missing, repeated, foreign-mode or stale generations", () => {

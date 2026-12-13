@@ -32,9 +32,24 @@ Stop the preview with Ctrl+C. A new preview starts with a fresh database.
    exact code, an explanation and the provider calls in the drawer.
    Choose **Open full details** to compare the payload, policy, timeline and
    related jobs. Use **Back to jobs** to return to the filtered page.
-3. Paste an ID into **Open by job ID** to inspect a job outside that page.
-   **Needs attention** takes you to open problems. Use **Resolution** to find
+3. **Needs attention** takes you to open problems. Use **Resolution** to find
    repaired chains, including ones whose original execution is still `Dead`.
+
+## Find related work
+
+Enter a job, order or customer ID and press **Enter** to search across all
+pages. Part of an ID works too, regardless of case. For a direct lookup outside
+the current filters, paste a full job ID and choose **Open ID**.
+
+Try `ORD-11038` in `/demo`. Open a result and choose **View jobs** beside
+the order number to see every retained execution for that order. This clears
+the other filters. **Related jobs** follows the repair chain instead.
+
+Choose **Filters** to narrow results by queue, last failure or update dates.
+Both dates are inclusive in your local time zone. **Top failures** ranks
+the three most frequent last failure codes across matching rows, including
+other pages. Select a reason to filter by it. Each execution contributes at
+most one code, or one per representative in the problems view.
 
 Each page reflects a fresh read. Jobs can change state between pages. Refresh
 and reconnect fetch another observation. A stale page preserves your place

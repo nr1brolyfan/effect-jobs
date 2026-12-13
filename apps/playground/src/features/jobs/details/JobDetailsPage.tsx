@@ -1,4 +1,5 @@
 import type { JobDetail, JobHistory, JobRelatedPage } from "@effect-jobs/playground-contracts/Jobs"
+import type { Order } from "@effect-jobs/playground-contracts/Storefront"
 import * as stylex from "@stylexjs/stylex"
 import type { JobId } from "effect-jobs/JobId"
 import type { ReactNode } from "react"
@@ -16,6 +17,7 @@ export interface JobDetailsProps {
   readonly now: number
   readonly onClose: () => void
   readonly onOpenFull: () => void
+  readonly onOrder?: (order: Order) => void
   readonly onRelated: (jobId: JobId) => void
   readonly historyPage?: ReadPage<JobHistory>
   readonly relatedPage?: ReadPage<JobRelatedPage>
@@ -70,7 +72,7 @@ export function JobDetailsPage(props: JobDetailsProps) {
       <div {...stylex.props(styles.layout)}>
         <div key={detailIdentityKey(props.detail)} {...stylex.props(styles.sections)}>
           <div {...stylex.props(styles.column)}>
-            <JobOverview detail={props.detail} />
+            <JobOverview detail={props.detail} onOrder={props.onOrder} />
             {props.repairSlot}
             <JobScheduling detail={props.detail} now={props.now} />
             <JobRelatedJobs

@@ -44,7 +44,12 @@ export const JobsList = (props: { readonly runtime: Runtime }) => {
             Clear filters
           </Button>
         )}
-        <JobFilters runtime={props.runtime} filters={state.filters} />
+        <JobFilters
+          key={`${query.sandbox.ref.sandboxId}:${query.sandbox.ref.generation}`}
+          runtime={props.runtime}
+          filters={state.filters}
+          failures={state.resultsCurrent ? state.page?.failureCounts : undefined}
+        />
       </div>
       {state.problemRows && (
         <p {...stylex.props(layout.hint)}>One row per problem chain. State counts include all executions.</p>

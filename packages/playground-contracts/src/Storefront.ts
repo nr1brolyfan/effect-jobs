@@ -43,6 +43,7 @@ export const Store = Schema.Literals([
   "demo-tenant-b",
   ...new Set(purchases.map((p) => p.identity.tenant))
 ])
+export type Order = typeof Order.Type
 export const Order = Schema.Literals([
   "demo-order-a",
   "demo-order-b",
