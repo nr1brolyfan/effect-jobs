@@ -7,7 +7,28 @@ import { setTimeout as delay } from "node:timers/promises"
 import { createPool } from "drizzle-orm/postgres/client"
 import * as Flow from "effect-jobs/PostgreSqlFlow"
 import * as Schema from "effect-jobs/PostgreSqlSchema"
-import { Miniflare, convertV4MiniflareOptions } from "miniflare"
+import * as S from "effect/Schema"
+import * as Runtime from "miniflare"
+
+const Child = S.Tuple([S.NonEmptyString, S.String, S.String.pipe(S.NullOr)])
+const Calls = S.Array(S.Tuple([S.String, S.NonEmptyString, S.Int]))
+
+const snapshotRow = S.decodeUnknownSync(
+  S.Tuple([
+    S.Struct({
+      state: S.String,
+      phase: S.String,
+      unleased: S.Boolean,
+      due: S.Boolean,
+      // Both aggregates are NULL before the first alarm publishes the plan.
+      children: S.Tuple([Child, Child]).pipe(S.NullOr),
+      calls: Calls.pipe(S.NullOr)
+    })
+  ])
+)
+
+const started = S.decodeUnknownSync(S.Struct({ _tag: S.String, jobId: S.NonEmptyString }))
+const drained = S.decodeUnknownSync(S.Struct({ result: S.Struct({ claimed: S.Int }), alarm: S.Int }))
 
 const database = process.env.EXAMPLE_TEST_DATABASE_URL
 assert(database, "Use the task-owned disposable PostgreSQL database")
@@ -49,25 +70,27 @@ try {
 
     const script = readFileSync(".toolchain/worker.mjs", "utf8")
 
-    const run = async (storagePath) => {
+    const run = async (storagePath?: string) => {
       const start = () =>
-        new Miniflare(
-          convertV4MiniflareOptions({
+        new Runtime.Miniflare(
+          Runtime.convertV4MiniflareOptions({
             modules: true,
             script,
             compatibilityDate: "2026-10-01",
             compatibilityFlags: ["nodejs_compat"],
             durableObjects: { FLOW: { className: "FlowProbe", useSQLite: true } },
-            resourcePersistencePath: storagePath,
+            ...(storagePath === undefined ? {} : { resourcePersistencePath: storagePath }),
             bindings: { FLOW_RESTART: storagePath !== undefined },
             hyperdrives: { PG: database }
           })
         )
 
-      let mf = start()
+      let mf: Runtime.Miniflare | undefined = start()
 
       try {
-        const call = async (path) => {
+        const call = async (path: "flow-start" | "flow-child") => {
+          assert(mf)
+
           const response = await mf.dispatchFetch(`https://example.invalid/${path}`, {
             method: "POST"
           })
@@ -77,13 +100,14 @@ try {
           return response.json()
         }
 
-        const root = await call("flow-start")
+        const root = started(await call("flow-start"))
         assert.equal(root._tag, "Inserted")
 
         const read = async () =>
-          (
-            await admin.query(
-              `SELECT j.state, r.phase, j.lease_expires_at IS NULL AS unleased,
+          snapshotRow(
+            (
+              await admin.query(
+                `SELECT j.state, r.phase, j.lease_expires_at IS NULL AS unleased,
           j.available_at <= floor(extract(epoch FROM clock_timestamp()) * 1000) AS due,
           (SELECT jsonb_agg(jsonb_build_array(m.child_job_id, c.state, m.outcome) ORDER BY m.child_key)
              FROM ${members} m JOIN ${jobs} c ON c.id=m.child_job_id WHERE m.parent_job_id=j.id) AS children,
@@ -92,12 +116,13 @@ try {
              WHERE calls.job_id=j.id OR EXISTS (SELECT 1 FROM ${members} m
                     WHERE m.parent_job_id=j.id AND m.child_job_id=calls.job_id)) AS calls
          FROM ${jobs} j JOIN ${roots} r ON r.parent_job_id=j.id WHERE j.id=$1`,
-              [root.jobId],
-              { mode: "object" }
-            )
-          ).rows[0]
+                [root.jobId],
+                { mode: "object" }
+              )
+            ).rows
+          )[0]
 
-        const awaitState = async (state, deadline) => {
+        const awaitState = async (state: string, deadline: number) => {
           let snapshot = await read()
 
           while (snapshot.state !== state && Date.now() < deadline) {
@@ -113,6 +138,7 @@ try {
         const fanOut = await awaitState("WaitingChildren", Date.now() + 15_000)
         assert.equal(fanOut.phase, "WaitingChildren")
         assert.equal(fanOut.unleased, true)
+        assert(fanOut.children)
         const [[a], [b]] = fanOut.children
 
         assert.deepEqual(fanOut.children, [
@@ -128,9 +154,9 @@ try {
           [b, "Completed", "Completed"]
         ]
 
-        const assertChildCalls = (calls) => {
+        const assertChildCalls = (calls: typeof Calls.Type) => {
           assert.deepEqual(
-            new Map(calls.map(([stage, id, value]) => [id, [stage, value]])),
+            new Map(calls.map((call) => [call[1], [call[0], call[2]]])),
             new Map([
               [a, ["child", 3]],
               [b, ["child", 4]]
@@ -149,6 +175,7 @@ try {
           const completed = await awaitState("Completed", Date.now() + 75_000)
           assert.equal(completed.unleased, true)
           assert.deepEqual(completed.children, settled)
+          assert(completed.calls)
           assert.equal(completed.calls.length, 4)
           assert.deepEqual(completed.calls.slice(0, 1), published)
           assertChildCalls(completed.calls.slice(1, 3))
@@ -161,25 +188,26 @@ try {
           return
         }
 
-        const first = await call("flow-child")
+        const first = drained(await call("flow-child"))
         assert.equal(first.result.claimed, 1)
         assert(first.alarm > Date.now() + 30_000, "Idle must keep the finite repair alarm")
         const waiting = await read()
         assert.equal(waiting.state, "WaitingChildren")
         assert.equal(waiting.phase, "WaitingChildren")
         assert.equal(waiting.unleased, true)
+        assert(waiting.children)
 
         assert.deepEqual(
           waiting.children
-            .map((entry) => entry.slice(1))
-            .sort(([left], [right]) => left.localeCompare(right)),
+            .map((entry) => [entry[1], entry[2]] as const)
+            .sort((left, right) => left[0].localeCompare(right[0])),
           [
             ["Completed", "Completed"],
             ["Pending", null]
           ]
         )
 
-        const last = await call("flow-child")
+        const last = drained(await call("flow-child"))
         assert.equal(last.result.claimed, 1)
         assert.equal(last.alarm, first.alarm, "child settlement did not nudge the parent")
         const ready = await read()
@@ -188,6 +216,7 @@ try {
         assert.equal(ready.unleased, true)
         assert.equal(ready.due, true)
         assert.deepEqual(ready.children, settled)
+        assert(ready.calls)
         assert.equal(ready.calls.length, 3)
         assert.deepEqual(ready.calls.slice(0, 1), published)
         assertChildCalls(ready.calls.slice(1))

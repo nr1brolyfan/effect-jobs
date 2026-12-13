@@ -1,5 +1,6 @@
 // Explicit application migration tooling; importing application source runs no DDL.
 import * as Schema from "effect-jobs/PostgreSqlSchema"
+
 export const migration =
   Schema.migration(Schema.tables({ schema: "alchemy_example" })) +
   `

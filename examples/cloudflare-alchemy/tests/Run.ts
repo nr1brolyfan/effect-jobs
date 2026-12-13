@@ -1,16 +1,18 @@
+/// <reference lib="es2024.collection" />
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import { createPool } from "drizzle-orm/postgres/client"
-import { Miniflare, convertV4MiniflareOptions } from "miniflare"
-import { makeDevelopmentProvider } from "./DevelopmentProvider.mjs"
+import * as Schema from "effect/Schema"
+import * as Runtime from "miniflare"
+import { makeDevelopmentProvider } from "./DevelopmentProvider.ts"
 const provider = makeDevelopmentProvider()
 const deliveries = provider.effects
 const database = process.env.EXAMPLE_TEST_DATABASE_URL
-const redirects = new Map()
-const redirectDestinations = []
+const redirects = new Map<string, { status: number; requests: { method: string; payload: unknown }[] }>()
+const redirectDestinations: string[] = []
 
-const mf = new Miniflare(
-  convertV4MiniflareOptions({
+const mf = new Runtime.Miniflare(
+  Runtime.convertV4MiniflareOptions({
     modules: true,
     script: readFileSync(".toolchain/worker.mjs", "utf8"),
     compatibilityDate: "2026-10-01",
@@ -31,7 +33,7 @@ const mf = new Miniflare(
         return new Response(null, { status: 204 })
       }
 
-      const redirect = redirects.get(request.headers.get("idempotency-key"))
+      const redirect = redirects.get(request.headers.get("idempotency-key") ?? "")
 
       if (redirect) {
         redirect.requests.push({ method: request.method, payload: await request.json() })
@@ -47,16 +49,59 @@ const mf = new Miniflare(
   })
 )
 
-const receipts = []
+const receipts: string[] = []
+const Bridge = Schema.Struct({ acquired: Schema.Int, released: Schema.Int })
 
-const call = async (path, init) => {
+const Callback = Schema.Struct({
+  calls: Schema.Int,
+  closed: Schema.Int,
+  alarm: Schema.Int,
+  now: Schema.Int,
+  rows: Schema.NonEmptyArray(
+    Schema.Struct({ version: Schema.NonEmptyString, parked: Schema.Int, attempts: Schema.Int })
+  ),
+  transactions: Schema.Array(
+    Schema.Struct({
+      transaction: Schema.Int.pipe(Schema.NullOr),
+      operation: Schema.Literals(["read", "write"])
+    })
+  ),
+  callbackDiagnostics: Schema.Array(Schema.Unknown),
+  observed: Schema.Struct({
+    result: Schema.Struct({ _tag: Schema.String, claimed: Schema.Int }),
+    hint: Schema.Struct({
+      nextAvailableAt: Schema.Int.pipe(Schema.NullOr),
+      nextRecoveryAt: Schema.Int.pipe(Schema.NullOr),
+      saturated: Schema.Boolean
+    })
+  }).pipe(Schema.optionalKey)
+})
+
+const isReceipt = Schema.is(Schema.Struct({ jobId: Schema.NonEmptyString }))
+
+const request = async (path: string, init?: Parameters<typeof mf.dispatchFetch>[1]) => {
   const response = await mf.dispatchFetch("https://example.invalid/" + path, init)
   const body = await response.json()
 
   return { response, body }
 }
 
-const diagnostic = (outcome) => ({
+const call = async (path: string) => {
+  const result = await request(path)
+  assert.equal(result.response.status, 200, path)
+  assert(Schema.is(Callback)(result.body), path)
+
+  return { body: result.body }
+}
+
+const bridgeState = async (path: string) => {
+  const { body } = await request(path)
+  assert(Schema.is(Bridge)(body))
+
+  return body
+}
+
+const diagnostic = (outcome: string) => ({
   annotations: { phase: "invocation", outcome },
   messages: ["billing callback ended without completion"],
   causes: 0
@@ -65,7 +110,7 @@ const diagnostic = (outcome) => ({
 try {
   const development = makeDevelopmentProvider()
 
-  const providerRequest = (body) =>
+  const providerRequest = (body: string) =>
     new Request("https://provider.invalid", {
       method: "POST",
       headers: { "idempotency-key": "stable-effect" },
@@ -78,15 +123,15 @@ try {
   assert.equal(development.effects.size, 1)
   assert.equal(development.repeated, 1)
   receipts.push("development provider equal-key dedup and content conflict PASS")
-  await call("bridge-scope")
-  const bridgeSecond = (await call("bridge-scope")).body
+  await bridgeState("bridge-scope")
+  const bridgeSecond = await bridgeState("bridge-scope")
   assert.equal(bridgeSecond.acquired, 2)
   assert.equal(bridgeSecond.released, 1)
-  await call("bridge-start")
+  await request("bridge-start")
   let bridge
 
   for (let index = 0; index < 100; index++) {
-    bridge = (await call("bridge-inspect")).body
+    bridge = await bridgeState("bridge-inspect")
 
     if (bridge.acquired === 3 && bridge.released === 3) {
       break
@@ -132,6 +177,7 @@ try {
     parked = (await call("fire?advance=3600000")).body
   }
 
+  assert(parked)
   assert.equal(parked.rows.length, 1)
   assert.equal(parked.rows[0].parked, 1)
   assert.equal(parked.rows[0].attempts, 8)
@@ -157,6 +203,7 @@ try {
     assert.equal(traffic.calls, Math.floor(index / 2), "callback executes DURING uninterrupted traffic")
   }
 
+  assert(traffic)
   receipts.push(`sustained 240 nudges / 120 seconds: ${traffic.calls} callbacks during traffic PASS`)
 
   for (const kind of ["prearm-nudge", "nudge-prearm", "nudges", "nudges-reverse"]) {
@@ -169,7 +216,7 @@ try {
     assert.equal(groups.size, 2, "two whole check/update operations, not separate read/write transactions")
 
     for (const events of groups.values()) {
-      assert.equal(events[0].operation, "read")
+      assert.equal(events[0]?.operation, "read")
 
       if (events.some((event) => event.operation === "write")) {
         assert(
@@ -204,6 +251,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
 
+  assert(native)
   assert.equal(native.calls, 1, "actual native workerd alarm must deliver")
   assert.equal(native.closed, 1)
   assert.equal(native.rows.length, 1)
@@ -212,10 +260,10 @@ try {
   for (const [credential, data] of [
     ["invalid", { invoiceId: "invoice-a", requestId: "request-a" }],
     ["Bearer development-alice", { tenantId: "tenant-b", invoiceId: "invoice-b", requestId: "request-a" }]
-  ]) {
+  ] as const) {
     assert.equal(
       (
-        await call("issue", {
+        await request("issue", {
           method: "POST",
           headers: { authorization: credential },
           body: JSON.stringify(data)
@@ -228,8 +276,8 @@ try {
   receipts.push("untrusted credential and body tenant injection rejected PASS")
 
   if (database) {
-    const issue = (invoiceId, requestId, credential = "Bearer development-alice") =>
-      call("issue?owner=pg", {
+    const issue = (invoiceId: string, requestId: string, credential = "Bearer development-alice") =>
+      request("issue?owner=pg", {
         method: "POST",
         headers: { authorization: credential },
         body: JSON.stringify({ invoiceId, requestId })
@@ -238,6 +286,7 @@ try {
     assert.equal((await issue("invoice-b", "cross-tenant")).response.status, 403)
     const first = await issue("invoice-a", "request-a")
     assert.equal(first.response.status, 200, JSON.stringify(first.body))
+    assert(isReceipt(first.body))
     const duplicate = await issue("invoice-a", "request-a")
     assert.deepEqual(duplicate.body, first.body)
 
@@ -250,15 +299,17 @@ try {
 
     try {
       // The supported job sorts after twenty older, unsupported jobs on the same queue.
-      const {
-        rows: [scheduled]
-      } = await client.query(
+      const scheduled = await client.query(
         `UPDATE alchemy_example.jobs
          SET available_at = floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint + 10000
-         WHERE id = $1 RETURNING available_at`,
+         WHERE id = $1 RETURNING available_at::text`,
         [first.body.jobId],
         { mode: "object" }
       )
+
+      const [deadline] = Schema.decodeUnknownSync(
+        Schema.Tuple([Schema.Struct({ available_at: Schema.String.check(Schema.isPattern(/^[0-9]+$/)) })])
+      )(scheduled.rows)
 
       await client.query(
         `INSERT INTO alchemy_example.jobs
@@ -270,6 +321,7 @@ try {
       )
 
       const idle = (await call("fire?owner=pg&mode=pg")).body
+      assert(idle.observed)
       assert.equal(idle.observed.result._tag, "Idle")
       assert.equal(idle.observed.result.claimed, 0)
       assert.equal(idle.observed.hint.nextAvailableAt, null)
@@ -285,10 +337,11 @@ try {
       // The DO test clock drives alarm delivery. PostgreSQL still owns eligibility.
       await client.query(
         "SELECT pg_sleep(GREATEST(0, $1::bigint / 1000.0 - extract(epoch FROM clock_timestamp())))",
-        [scheduled.available_at]
+        [deadline.available_at]
       )
 
       const due = (await call("fire?owner=pg&mode=pg&advance=4000")).body
+      assert(due.observed)
       assert.equal(due.calls, idle.calls + 1)
       assert.equal(due.observed.result.claimed, 1)
       assert.equal(deliveries.size, 1)
@@ -299,12 +352,13 @@ try {
         { mode: "object" }
       )
 
-      assert.equal(rows[0].state, "Completed")
+      assert.deepEqual(rows, [{ state: "Completed" }])
       receipts.push("real PostgreSQL saturated head: five-second recheck, then claim at due time PASS")
 
       for (const status of [303, 307]) {
         const request = await issue("invoice-a", `redirect-${status}`)
         assert.equal(request.response.status, 200)
+        assert(isReceipt(request.body))
         const { jobId } = request.body
         const redirect = { status, requests: [] }
         redirects.set(jobId, redirect)

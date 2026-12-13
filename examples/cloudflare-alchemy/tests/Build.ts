@@ -1,12 +1,13 @@
+// @effect-diagnostics unstableApiUsage:off
+// Test-only bundling provides the pinned Node platform services.
+import assert from "node:assert/strict"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, resolve } from "node:path"
 import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown"
 import { NodeServices } from "@effect/platform-node"
 import { Effect } from "effect"
-// @effect-diagnostics unstableApiUsage:off
-// Test-only bundling provides the pinned Effect 4.1.0 Node platform services.
-import { build } from "esbuild"
+import * as esbuild from "esbuild"
 const require = createRequire(import.meta.url)
 const cf = resolve(dirname(require.resolve("@alchemy.run/cloudflare")), "..")
 mkdirSync(".toolchain", { recursive: true })
@@ -31,9 +32,9 @@ const runtimeOptions = {
     "alchemy-test/WorkerRuntimeContext": resolve(cf, "src/Workers/WorkerRuntimeContext.ts"),
     "alchemy-test/DurableObjectState": resolve(cf, "src/Workers/DurableObjectState.ts")
   }
-}
+} satisfies esbuild.BuildOptions
 
-await build(runtimeOptions)
+await esbuild.build(runtimeOptions)
 // Exercise the same Cloudflare bundler pipeline as Alchemy's Worker provider,
 // including nodejs_compat plugins; the generic Node bundler leaves createRequire
 // in the Worker runtime. Both fixture directories are siblings of src/, so the
@@ -65,16 +66,19 @@ const applicationBundle = await Effect.runPromise(
   }).pipe(Effect.provide(NodeServices.layer))
 )
 
+const [entry] = applicationBundle.files
+assert(entry)
+
 writeFileSync(
   ".toolchain/full-app-entry.json",
   JSON.stringify({
-    entry: resolve(".toolchain/full-app", applicationBundle.files[0].path),
+    entry: resolve(".toolchain/full-app", entry.path),
     files: applicationBundle.files.map((file) => file.path)
   })
 )
 
 // Build the maintained application/stack without evaluating an infrastructure program.
-await build({
+await esbuild.build({
   entryPoints: ["alchemy.run.ts"],
   outfile: ".toolchain/stack.mjs",
   bundle: true,
@@ -84,8 +88,8 @@ await build({
   target: "es2022"
 })
 
-await build({
-  entryPoints: ["tests/Policy.ts", "tests/Cleanup.ts", "tests/Commit.mjs"],
+await esbuild.build({
+  entryPoints: ["tests/Policy.ts", "tests/Cleanup.ts", "tests/Commit.ts"],
   outdir: ".toolchain",
   entryNames: "[name]",
   outExtension: { ".js": ".mjs" },

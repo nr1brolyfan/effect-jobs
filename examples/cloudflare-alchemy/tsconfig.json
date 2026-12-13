@@ -8,6 +8,7 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "types": ["node", "@cloudflare/workers-types"]
   },
   "include": ["src/**/*.ts", "alchemy.run.ts", "tests/**/*.ts"]

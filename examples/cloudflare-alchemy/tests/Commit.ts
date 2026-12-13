@@ -1,7 +1,7 @@
 // @effect-diagnostics unstableApiUsage:off
 import assert from "node:assert/strict"
 import { Connection, createPool, PgError } from "drizzle-orm/postgres/client"
-import { Effect, Logger, Redacted, References } from "effect"
+import { Effect, Logger, Redacted, References, Schema } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { openInvocation } from "../src/Invocation.js"
 import { handleIssue } from "../src/Issue.js"
@@ -19,7 +19,7 @@ const details = "synthetic-private-commit-detail"
 let commits = 0
 let prearms = 0
 let nudges = 0
-const logs = []
+const logs: unknown[] = []
 
 const issue = handleIssue(
   () => ({
@@ -42,24 +42,30 @@ const issue = handleIssue(
 
 // oxlint-disable-next-line typescript/unbound-method -- The fault injection forwards the original receiver.
 const query = Connection.prototype.query
-const issuing = new WeakSet()
+const issuing = new WeakSet<Connection>()
 
-Connection.prototype.query = async function (sql, ...args) {
-  const result = await query.call(this, sql, ...args)
+// A proxy preserves every driver overload and the original connection receiver.
+Connection.prototype.query = new Proxy(query, {
+  async apply(target, connection: Connection, args: unknown[]) {
+    const [sql] = args
+    assert(typeof sql === "string")
+    const result: unknown = await Reflect.apply(target, connection, args)
 
-  if (sql.includes("INSERT INTO alchemy_example.receipts")) {
-    issuing.add(this)
+    if (sql.includes("INSERT INTO alchemy_example.receipts")) {
+      issuing.add(connection)
+    }
+
+    // Readiness also uses transactions. Lose only the invoice transaction's reply.
+    if (sql === "commit" && issuing.delete(connection)) {
+      assert(result && typeof result === "object" && "command" in result)
+      assert.equal(result.command, "COMMIT", "fault must follow a real PostgreSQL COMMIT")
+      commits++
+      throw new PgError({ code: "08006", message: details })
+    }
+
+    return result
   }
-
-  // Readiness also uses transactions. Lose only the invoice transaction's reply.
-  if (sql === "commit" && issuing.delete(this)) {
-    assert.equal(result.command, "COMMIT", "fault must follow a real PostgreSQL COMMIT")
-    commits++
-    throw new PgError({ code: "08006", message: details })
-  }
-
-  return result
-}
+})
 
 try {
   const response = HttpServerResponse.toWeb(
@@ -78,7 +84,7 @@ try {
         Effect.provide(
           Logger.layer([
             Logger.make((options) => {
-              if (options.message[0] === "billing issue completed") {
+              if (Array.isArray(options.message) && options.message[0] === "billing issue completed") {
                 logs.push({
                   annotations: options.fiber.getRef(References.CurrentLogAnnotations),
                   causes: options.cause.reasons
@@ -131,8 +137,17 @@ try {
     { mode: "object" }
   )
 
-  assert.equal(rows.length, 1)
-  const [receipt] = rows
+  const [receipt] = Schema.decodeUnknownSync(
+    Schema.Tuple([
+      Schema.Struct({
+        issued: Schema.Boolean,
+        state: Schema.String,
+        job_id: Schema.NonEmptyString,
+        id: Schema.NonEmptyString
+      })
+    ])
+  )(rows)
+
   assert.equal(receipt.issued, true)
   assert.equal(receipt.state, "Pending")
   assert.equal(receipt.job_id, receipt.id)

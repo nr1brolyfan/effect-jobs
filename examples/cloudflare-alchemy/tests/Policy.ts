@@ -35,7 +35,7 @@ assert.equal(nextDelay({ _tag: "MoreWork", claimed: 4, recovered: 4 }, empty), 1
 
 assert.equal(
   nextDelay(
-    { _tag: "Backoff", phase: "claim", claimed: 0 },
+    { _tag: "Backoff", phase: "claim", claimed: 0, recovered: 0 },
     { ...empty, saturated: true, nextAvailableAt: 499999 }
   ),
   repairMillis

@@ -12,11 +12,11 @@ Copy the [billing example](https://github.com/nr1brolyfan/effect-jobs/tree/main/
 ```sh
 bun add --exact effect-jobs
 { echo 'CREATE SCHEMA alchemy_example;';
-  bun -e 'import { migration } from "./tests/Migrate.mjs"; console.log(migration)';
+  bun -e 'import { migration } from "./tests/Migrate.ts"; console.log(migration)';
 } > billing.sql
 psql "$EXAMPLE_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f billing.sql
 bun run build
-node tests/FullApp.mjs
+node tests/FullApp.ts
 ```
 
 The local check starts the built Worker and Durable Object in workerd with a synthetic provider. It submits an invoice, exercises rollback and receipt replay, and checks delivery. It then stops the local services. It doesn't provision hosted Hyperdrive or Cloudflare resources.

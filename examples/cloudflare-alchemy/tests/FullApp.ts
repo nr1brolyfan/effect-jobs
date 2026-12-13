@@ -2,14 +2,25 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createPool } from "drizzle-orm/postgres/client"
-import { Miniflare, convertV4MiniflareOptions } from "miniflare"
-import { makeDevelopmentProvider } from "./DevelopmentProvider.mjs"
+import * as Schema from "effect/Schema"
+import * as Runtime from "miniflare"
+import { makeDevelopmentProvider } from "./DevelopmentProvider.ts"
 const database = process.env.EXAMPLE_TEST_DATABASE_URL
-const manifest = JSON.parse(readFileSync(".toolchain/full-app-entry.json", "utf8"))
+
+const manifest = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      entry: Schema.NonEmptyString,
+      files: Schema.NonEmptyArray(Schema.NonEmptyString)
+    })
+  )
+)(readFileSync(".toolchain/full-app-entry.json", "utf8"))
+
+assert.equal(manifest.entry, resolve(".toolchain/full-app", manifest.files[0]))
 const provider = makeDevelopmentProvider()
 
-const mf = new Miniflare(
-  convertV4MiniflareOptions({
+const mf = new Runtime.Miniflare(
+  Runtime.convertV4MiniflareOptions({
     modules: manifest.files.map((path) => ({
       type: "ESModule",
       path: resolve(".toolchain/full-app", path)
@@ -35,7 +46,7 @@ const mf = new Miniflare(
   })
 )
 
-const issue = (body, credential = "Bearer development-alice") =>
+const issue = (body: unknown, credential = "Bearer development-alice") =>
   mf.dispatchFetch("https://example.invalid/issue", {
     method: "POST",
     headers: { authorization: credential, "content-type": "application/json" },
@@ -57,6 +68,7 @@ try {
     const first = await issue(request)
     assert.equal(first.status, 200)
     const value = await first.json()
+    assert(Schema.is(Schema.Struct({ jobId: Schema.NonEmptyString }))(value))
     const duplicate = await issue(request)
     assert.equal(duplicate.status, 200)
     assert.deepEqual(await duplicate.json(), value)
@@ -80,7 +92,8 @@ try {
           { mode: "object" }
         )
 
-        state = rows[0]?.state
+        state = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ state: Schema.String })))(rows)[0]
+          ?.state
 
         if (state === "Completed") {
           break

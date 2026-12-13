@@ -1,6 +1,6 @@
 // Synthetic HTTP provider for local qualification. Map storage is not durable.
 export const makeDevelopmentProvider = () => {
-  const effects = new Map()
+  const effects = new Map<string, string>()
   let repeated = 0
 
   return {
@@ -8,7 +8,7 @@ export const makeDevelopmentProvider = () => {
     get repeated() {
       return repeated
     },
-    accept: async (request) => {
+    accept: async (request: { headers: { get(name: string): string | null }; text(): Promise<string> }) => {
       const key = request.headers.get("idempotency-key")
 
       if (!key) {
