@@ -37,6 +37,22 @@ const decodeLock = Schema.decodeSync(
 const decodePackage = Schema.decodeUnknownSync(Package)
 const decodeInstalled = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ version: Schema.String })))
 
+export const verifyDriverIsolation = (directory: string, driver: boolean) => {
+  const lock = decodeLock(readFileSync(join(directory, "package-lock.json"), "utf8"))
+  const packages = Object.keys(lock.packages)
+  assert(!packages.some((path) => /node_modules\/(?:pg|@types\/pg|@effect\/sql-pg)$/.test(path)))
+
+  assert.deepEqual(
+    packages.filter((path) => path.endsWith("node_modules/drizzle-orm")),
+    driver ? ["node_modules/drizzle-orm"] : []
+  )
+
+  assert.deepEqual(
+    packages.filter((path) => path.endsWith("node_modules/effect")),
+    ["node_modules/effect"]
+  )
+}
+
 export const checkInstalledGraph = (directory: string, peers: Readonly<Record<string, string>> = {}) => {
   const lock = decodeLock(readFileSync(join(directory, "package-lock.json"), "utf8"))
   const expected = { effect: effectVersion, "drizzle-orm": drizzleVersion, ...peers }

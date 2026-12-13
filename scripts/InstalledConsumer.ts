@@ -11,6 +11,7 @@ export const installedConsumer = (
     | "creation-time"
     | "drizzle-indexes"
     | "drizzle-native"
+    | "drizzle-rc6"
     | "api-docs"
     | "readme"
     | "cloudflare"

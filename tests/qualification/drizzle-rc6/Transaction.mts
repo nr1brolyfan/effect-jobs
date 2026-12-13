@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import { pgTable, text } from "drizzle-orm/pg-core"
 import { DrizzlePostgresClient, makeWithDefaults } from "drizzle-orm/postgres/effect"
-import { Cause, Duration, Effect, Exit, Layer, Redacted } from "effect"
+import { Cause, Duration, Effect, Exit, Layer, Redacted, Schema } from "effect"
 import { JobEnqueue, JobPersistenceError } from "effect-jobs/JobEnqueue"
 import * as Group from "effect-jobs/JobGroup"
 import { JobFinalizations } from "effect-jobs/JobLifecycle"
@@ -27,9 +27,8 @@ const receipts = pgTable("report_request_receipts", {
   jobId: text("job_id").notNull()
 })
 
-// Run only against the fresh database allocated by Run.sh for this runtime.
-/** @param {Native.Options['client']} client */
-const openJobs = (client) =>
+// Run only against the fresh database allocated by Run.ts for this runtime.
+const openJobs = (client: Native.Options["client"]) =>
   Jobs.make({ operationResponseBudget: Duration.millis(500) }).pipe(
     Effect.provideService(
       PostgreSqlApplication,
@@ -37,11 +36,28 @@ const openJobs = (client) =>
     )
   )
 
-/** @param {string} url */
-export const qualify = (url) => {
+const isViolation = Schema.is(
+  Schema.Struct({
+    code: Schema.Literal("23514"),
+    constraint: Schema.String.pipe(Schema.optionalKey),
+    constraint_name: Schema.String.pipe(Schema.optionalKey)
+  })
+)
+
+const writes = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      rel: Schema.NonEmptyString,
+      pid: Schema.Int,
+      xid: Schema.NonEmptyString
+    })
+  )
+)
+
+export const qualify = (url: string) => {
   const options = {
     url: Redacted.make(url),
-    connectTimeout: "2 seconds",
+    connectTimeout: Duration.seconds(2),
     maxConnections: 3
   }
 
@@ -72,14 +88,14 @@ export const qualify = (url) => {
 
       const { RequestReport } = yield* reportDefinitions
 
-      const enqueue = (id) =>
+      const enqueue = (id: string) =>
         RequestReport.enqueue({
           slot: "generate",
           operationId: id,
           payload: { reportId: id, rows: [] }
         }).pipe(Effect.provideService(JobEnqueue, jobs.producer))
 
-      const request = (id) =>
+      const request = (id: string) =>
         db.transaction((tx) =>
           Effect.gen(function* () {
             yield* tx.insert(requests).values({ operationId: id, reportId: id }).onConflictDoNothing()
@@ -90,12 +106,14 @@ export const qualify = (url) => {
           })
         )
 
-      const rejected = (exit, reason) => {
+      const rejected = (exit: Exit.Exit<unknown, unknown>) => {
         assert(Exit.isFailure(exit))
-        assert.equal(Cause.squash(exit.cause).reason, reason)
+        const error = Cause.squash(exit.cause)
+        assert(error instanceof JobPersistenceError)
+        assert.equal(error.reason, "transaction-required")
       }
 
-      rejected(yield* Effect.exit(enqueue("absent")), "transaction-required")
+      rejected(yield* Effect.exit(enqueue("absent")))
 
       const foreign = yield* Effect.gen(function* () {
         const other = yield* DrizzlePostgresClient.DrizzlePostgresClient
@@ -105,7 +123,7 @@ export const qualify = (url) => {
         return yield* Effect.exit(otherDb.transaction(() => enqueue("foreign")))
       }).pipe(Effect.provide(DrizzlePostgresClient.layer(options)))
 
-      rejected(foreign, "transaction-required")
+      rejected(foreign)
 
       const results = yield* Effect.all([request("same"), request("same")], {
         concurrency: 2
@@ -113,7 +131,7 @@ export const qualify = (url) => {
 
       assert.deepEqual(new Set(results.map((r) => r._tag)), new Set(["AlreadyPresent", "Inserted"]))
       assert.equal(results[0].jobId, results[1].jobId)
-      const audit = yield* client.unsafe("select * from write_audit order by rel")
+      const audit = writes(yield* client.unsafe("select * from write_audit order by rel"))
 
       assert.deepEqual(
         audit.map((r) => r.rel),
@@ -137,11 +155,25 @@ export const qualify = (url) => {
       assert(Exit.isFailure(rollback))
       let violation = Cause.squash(rollback.cause)
 
-      while (violation && violation.code !== "23514") {
-        violation = Cause.isCause(violation) ? Cause.squash(violation) : (violation.cause ?? violation.reason)
+      const visited = new Set<unknown>()
+
+      while (!isViolation(violation)) {
+        assert(
+          violation && typeof violation === "object" && !visited.has(violation),
+          "receipt insert must fail its CHECK"
+        )
+
+        visited.add(violation)
+
+        if (Cause.isCause(violation)) {
+          violation = Cause.squash(violation)
+          continue
+        }
+
+        const cause = "cause" in violation ? violation.cause : undefined
+        violation = cause ?? ("reason" in violation ? violation.reason : undefined)
       }
 
-      assert.equal(violation?.code, "23514", "receipt insert must fail its CHECK")
       assert.equal(violation.constraint ?? violation.constraint_name, "receipt_rollback_check")
       assert.deepEqual(yield* client.unsafe("select * from write_audit order by rel"), audit)
 
@@ -214,15 +246,13 @@ export const qualify = (url) => {
 }
 
 // Invoked in a fresh scope in all runtimes, and from a real DO alarm in workerd.
-/** @param {string} url */
-export const drain = (url) =>
+export const drain = (url: string) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const client = yield* DrizzlePostgresClient.DrizzlePostgresClient
       const jobs = yield* openJobs(client)
       const defs = yield* reportDefinitions
-      /** @type {string[]} */
-      const seen = []
+      const seen: string[] = []
 
       const layer = Worker.layer(defs.ApplicationJobs, {
         queues: [{ queue: ReportsQueue, concurrency: 1 }]
@@ -236,6 +266,9 @@ export const drain = (url) =>
                   seen.push(input.payload.reportId)
                 })
               )
+            ),
+            Group.handlers(defs.StandaloneJobs, (h) =>
+              h.handle("report", () => Effect.die("unexpected standalone report"))
             ),
             Group.handlers(defs.DeliverJobs, (h) =>
               h.handle("report", () => Effect.die("unexpected delivery"))

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url"
 import * as Schema from "effect/Schema"
 import manifest from "../../../package.json" with { type: "json" }
 import { installedConsumer } from "../../../scripts/InstalledConsumer.ts"
+import { negativeDiagnostics } from "../DrizzleContracts.ts"
 import * as Snapshot from "../DrizzleSnapshot.ts"
 import { readQualificationResource } from "../Resource.ts"
 
@@ -155,64 +156,7 @@ const upstreamAudit = {
   logSha256: sha256(join(consumer, "foreign-declarations-current.log"))
 }
 
-// Unsuppress ONLY the deliberate negative source probes and verify each actual diagnostic.
-const probes = readFileSync(join(consumer, "ContractProbes.mts"), "utf8")
-
-const negative = probes
-  .split("\n")
-  .filter((line) => !line.includes("@ts-expect-error"))
-  .join("\n")
-
-writeFileSync(join(consumer, "Negative.mts"), negative)
-
-writeFileSync(
-  join(consumer, "tsconfig.negative.json"),
-  JSON.stringify({
-    extends: "./tsconfig.json",
-    include: ["Negative.mts"],
-    compilerOptions: { noEmit: true }
-  })
-)
-
-assert.equal(
-  run(
-    "negative-contracts",
-    "node",
-    ["node_modules/typescript/bin/tsc", "-p", "tsconfig.negative.json", "--pretty", "false"],
-    {},
-    true
-  ),
-  1
-)
-
-const diagnostics = readFileSync(join(consumer, "negative-contracts.log"), "utf8")
-  .split("\n")
-  .filter((line) => line.includes("error TS"))
-  .map((line) => {
-    const match = /^Negative\.mts\((\d+),\d+\): error (TS\d+):/.exec(line)
-    assert(match?.[1] && match[2], `Unexpected diagnostic: ${line}`)
-
-    return { line: Number(match[1]), code: match[2] }
-  })
-
-const oracleNames = [
-  "decodedAttempts",
-  "badQueryError",
-  "badTransactionError",
-  "badJoinedError",
-  "badOutput",
-  "missingCaller",
-  "values({ id:",
-  "badQueueObject",
-  "missingQueueChoice"
-]
-
-assert.equal(diagnostics.length, oracleNames.length)
-
-for (const [i, diagnostic] of diagnostics.entries()) {
-  const expected = oracleNames[i]
-  assert(expected && negative.split("\n")[diagnostic.line - 1]?.includes(expected))
-}
+const diagnostics = negativeDiagnostics(consumer)
 
 const Native = Schema.Struct({
   runtime: Schema.String,

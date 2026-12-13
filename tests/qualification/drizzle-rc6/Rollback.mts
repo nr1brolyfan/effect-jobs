@@ -1,26 +1,25 @@
 import assert from "node:assert/strict"
-import { Cause, Duration, Effect, Exit, Redacted } from "effect"
+import { DrizzlePostgresClient as Pg } from "drizzle-orm/postgres/effect"
+import { Cause, Duration, Effect, Exit, Redacted, Schema } from "effect"
 import * as Native from "effect-jobs/PostgreSqlNative"
 import { PostgreSqlFailure } from "effect-jobs/PostgreSqlTransaction"
 
 // The disposable server closes an idle transaction before its body returns a
 // typed failure. Compare with the acknowledged-rollback control on a live PID.
 // Unlike a mocked SqlClient, this exercises the driver's actual rollback path.
-/** @param {string} url
- * @param {typeof import('drizzle-orm/postgres/effect').DrizzlePostgresClient} Pg
- * @param {typeof import('drizzle-orm/postgres/effect').DrizzlePostgresClient.DrizzlePostgresClient} tag
- * @param {string} installedVersion
- */
-export const qualifyRollback = (url, Pg, tag, installedVersion) => {
+const session = Schema.decodeUnknownSync(Schema.Tuple([Schema.Struct({ pid: Schema.Int })]))
+const sessions = Schema.decodeUnknownSync(Schema.Tuple([Schema.Struct({ n: Schema.Int })]))
+
+export const qualifyRollback = (url: string, installedVersion: string) => {
   const options = { url: Redacted.make(url), maxConnections: 1 }
 
   return Effect.runPromise(
     Effect.gen(function* () {
-      const observer = yield* tag
+      const observer = yield* Pg.DrizzlePostgresClient
       yield* observer.unsafe("CREATE TABLE rollback_marker (marker int primary key)")
 
       yield* Effect.gen(function* () {
-        const writer = yield* tag
+        const writer = yield* Pg.DrizzlePostgresClient
         assert.notEqual(observer, writer)
 
         const adapter = Native.make({
@@ -37,7 +36,7 @@ export const qualifyRollback = (url, Pg, tag, installedVersion) => {
             adapter.ownedTransaction((query) =>
               Effect.gen(function* () {
                 calls++
-                const [{ pid }] = yield* query.query("select pg_backend_pid() as pid")
+                const [{ pid }] = session(yield* query.query("select pg_backend_pid() as pid"))
                 yield* query.query("INSERT INTO rollback_marker VALUES (1)")
 
                 const count = observer.unsafe(
@@ -45,7 +44,7 @@ export const qualifyRollback = (url, Pg, tag, installedVersion) => {
                   [pid]
                 )
 
-                assert.equal((yield* count)[0].n, 1)
+                assert.deepEqual(yield* count, [{ n: 1 }])
 
                 if (expire) {
                   yield* query.query("set local idle_in_transaction_session_timeout='150ms'")
@@ -53,7 +52,7 @@ export const qualifyRollback = (url, Pg, tag, installedVersion) => {
                   // releasing the body. A fixed delay alone is not this oracle.
                   const deadline = performance.now() + 5000
 
-                  while ((yield* count)[0].n !== 0) {
+                  while (sessions(yield* count)[0].n !== 0) {
                     assert(performance.now() < deadline, "idle session did not close")
                     yield* Effect.sleep("25 millis")
                   }
@@ -65,10 +64,14 @@ export const qualifyRollback = (url, Pg, tag, installedVersion) => {
           )
 
           assert.equal(calls, 1)
-          assert.equal((yield* observer.unsafe("SELECT count(*)::int AS n FROM rollback_marker"))[0].n, 0)
+
+          assert.deepEqual(yield* observer.unsafe("SELECT count(*)::int AS n FROM rollback_marker"), [
+            { n: 0 }
+          ])
+
           assert(Exit.isFailure(exit))
           const reasons = exit.cause.reasons
-          assert(Cause.isFailReason(reasons[0]) && reasons[0].error === domainError)
+          assert(reasons[0] && Cause.isFailReason(reasons[0]) && reasons[0].error === domainError)
 
           if (!expire) {
             assert.equal(reasons.length, 1, "acknowledged rollback adds no uncertainty")
