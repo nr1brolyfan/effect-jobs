@@ -186,7 +186,7 @@
     "test:postgresql:node": "PG_EXPECT_RUNTIME=node node node_modules/vitest/vitest.mjs run --config tests/postgresql/vitest.config.ts",
     "test:postgresql:bun": "PG_EXPECT_RUNTIME=bun bun --bun node_modules/vitest/vitest.mjs run --config tests/postgresql/vitest.config.ts",
     "qualify:postgresql:installed": "node scripts/qualify-postgresql.ts",
-    "qualify:drizzle:native": "node tests/qualification/drizzle-native/Run.mjs",
+    "qualify:drizzle:native": "node tests/qualification/drizzle-native/Run.ts",
     "qualify:drizzle:rc6": "bash tests/qualification/drizzle-rc6/Run.sh",
     "qualify:docs:readme": "node tests/docs/readme/Run.ts",
     "check:docs:api": "node tests/docs/api/Qualify.ts",

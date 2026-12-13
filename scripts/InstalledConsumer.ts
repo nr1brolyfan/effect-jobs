@@ -10,6 +10,7 @@ export const installedConsumer = (
     | "postgresql"
     | "creation-time"
     | "drizzle-indexes"
+    | "drizzle-native"
     | "api-docs"
     | "readme"
     | "cloudflare"

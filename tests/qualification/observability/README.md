@@ -1,10 +1,10 @@
 # Synthetic observability qualification
 
-Build with pinned Node 24.15.0, Bun 1.4.2 and Effect 4.1.0, then run:
+Build with pinned Node 24.15.0, Bun 1.4.2 and Effect 4.1.3, then run:
 
 ```sh
 bun run qualify:observability
-python3 tests/qualification/observability/RunPostgres.py
+node tests/qualification/observability/RunPostgres.ts
 ```
 
 The first runner starts its own Motel 0.2.0 child on an unused loopback port and
@@ -32,11 +32,11 @@ also enforced by existing release/installed gates.
 The PostgreSQL runner creates a fresh label-verified, loopback-only PostgreSQL
 16.15 container with ephemeral credentials/data. It runs the existing source
 Node+Bun suites, including operator/creation fixtures, plus the bounded-health
-regression. With `EFFECT_JOBS_ARCHIVE` set, it additionally runs installed backend
+regression. With `EFFECT_JOBS_ARCHIVE` set, it additionally runs installed PostgreSQL
 and native Drizzle/ambient qualification. The separate foreign declaration audit
-retains skipLibCheck:false and its raw FAIL. Only the exact known seven foreign
-diagnostics are nonblocking for normal skipLibCheck:true/runtime checks; new
-authored/unexpected diagnostics remain blocking. No existing database or owner preview is touched.
+uses `skipLibCheck:false` and retains its log. A nonzero exit blocks release even
+when the runtime checks pass. Each run writes a fresh receipt and logs under
+`.toolchain/observability/postgres/run-*`.
 
 The native SQL oracle uses the real pinned wrapper across begin/commit/rollback,
 release, mixed reasons, interruption and body failure. It compares caller channels,
