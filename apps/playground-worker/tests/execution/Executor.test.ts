@@ -126,11 +126,18 @@ const exercise = (cycle: Cycle) =>
 
       return { result, alarms, queries, calls, hints }
     }).pipe(
-      Effect.provide(memoryLayer),
-      Effect.provide(Jobs.layerNoDeps({ operationResponseBudget: Duration.millis(100) })),
-      Effect.provide(Layer.mock(PostgreSqlApplication, {})),
-      Effect.provide(Documents.keysLayer),
-      Effect.provide(TestClock.layer())
+      Effect.provide(
+        Layer.mergeAll(
+          memoryLayer,
+          Documents.keysLayer,
+          // Traffic generation needs the configured jobs service. Enqueue and
+          // worker storage must both come from the same memory layer.
+          Layer.effect(
+            Jobs.PostgreSqlJobs,
+            Jobs.make({ operationResponseBudget: Duration.millis(100) })
+          ).pipe(Layer.provide(Layer.mock(PostgreSqlApplication, {})))
+        ).pipe(Layer.provideMerge(TestClock.layer()))
+      )
     )
   )
 

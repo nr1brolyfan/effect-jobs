@@ -500,5 +500,5 @@ export const probe = (url: string, schema: string, alarm: WakeAlarm["Service"], 
       checks.push("real SQL interruption and reusable scoped client; DB-time expiry")
 
       return { status: "PASS", checks, hosted: "NotTested", scheduledAlarm: "NotTested" }
-    }).pipe(Effect.provide(Documents.keysLayer), Effect.provide(Definitions.layer))
+    }).pipe(Effect.provide(Layer.merge(Documents.keysLayer, Definitions.layer)))
   ).pipe(Effect.provide(Reactivity.layer), Effect.timeout("50 seconds"))
