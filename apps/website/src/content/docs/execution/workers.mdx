@@ -5,9 +5,16 @@ description: Bound report execution with local concurrency, finite drains and an
 
 import { CodeExample } from "../../../components/docs/index"
 
-A request has committed a report job. It will stay queued until your application
-explicitly starts a worker. Importing a definition or constructing a worker Layer
-starts no polling, database pool or migration.
+The API returned a job ID but the report is still `Pending`. Who will run it?
+Building the worker connects storage to its handlers. **A drain starts the
+work.** A poller runs drains repeatedly; a short-lived host needs a wake source
+for the next one.
+
+| Where the code runs | Start here |
+| --- | --- |
+| Long-lived Node.js or Bun service | [Keep the polling Layer open](/docs/deployment/postgresql#keep-the-worker-running) |
+| Scheduled event or Durable Object | [Run a bounded batch and preserve the next wake](/docs/deployment) |
+| Stock report with two child jobs | [Install a flow worker and drain both queues](/docs/execution/flows#inspect-progress-across-drains) |
 
 ## Give execution a lifetime
 
@@ -23,15 +30,15 @@ Separate installations can create their own groups.
 The catalog contains queue-independent name/version contracts. Unsupported
 versions are excluded from claims rather than dispatched to another decoder.
 
-| Need                       | Public operation                                     | Lifetime                                                     |
-| -------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
-| Process a bounded slice    | `JobWorker.drain(queue, { maxJobs, recoveryLimit })` | Waits for its scoped executions before returning normally    |
-| Keep consuming on Node/Bun | `JobPolling.layer([queue], options)`                 | Starts loops when built; the Layer scope owns their lifetime |
+- `JobWorker.drain(queue, { maxJobs, recoveryLimit })` starts a bounded batch
+  and waits for its own executions before returning normally. It doesn't wait
+  for work claimed by other workers.
+- `JobPolling.layer([queue], options)` starts the polling loops when built.
+  The Layer's Scope owns those loops.
 
-Keep the polling Layer built for the application's intended lifetime. Building it
-inside a short request scope stops those loops when that scope closes. Scope
-closure first allows the finite shared `shutdownGrace` grace; expiry interrupts
-remaining work. This does not establish whether an external report
+Building the polling Layer inside a short request scope stops those loops when
+the request ends. Closing the scope gives in-flight work a shared `shutdownGrace`
+period, then interrupts what remains. This doesn't establish whether an external
 provider completed a request. See [recovery](/docs/execution/recovery).
 
 Start from the [complete order tutorial](/docs#your-first-job) for the full
@@ -64,11 +71,16 @@ Choose the **group** by which handlers belong together, and the **queue** by
 which jobs should compete for the same capacity. Application size is a useful
 starting point; observed wait times and deployment boundaries decide when to split.
 
-| Application               | Example                                                                                                                                                                      | Why this boundary?                                                                                                                                                                                                        |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Small service             | `billing` and `notifications` groups, one `default` queue and one polling worker.                                                                                            | A single deployment and similar latency needs. Split when long jobs start delaying short ones.                                                                                                                            |
-| Growing SaaS              | Transactional mail on `mail.transactional`; report generation on `reports.standard` and `reports.express`.                                                                   | Mail must not wait behind rendering. A report producer with a selectable slot chooses a lane from the customer's entitlement on the server. Reserve capacity for each lane, including standard.                           |
-| Multiple bounded contexts | Billing owns invoice contracts; Identity owns sign-in mail. They can share a delivery queue. Give bulk billing exports a separately deployed worker with its own CPU budget. | DDD determines who owns the contract. Latency, required services, failure isolation and independent rollout determine which jobs share workers. A queue name alone does not isolate tenants or reserve provider capacity. |
+- **One service.** Run the `billing` and `notifications` groups on a `default`
+  queue with one poller. Split when long jobs start delaying short ones.
+- **Different latency targets.** Put mail on `mail.transactional` so it never
+  waits behind a render. Give reports two queues, `reports.standard` and
+  `reports.express`. Choose the queue on the server from the customer's
+  entitlement and reserve capacity for both.
+- **Independent teams.** Billing can own invoice contracts while Identity owns
+  sign-in mail. They can share a delivery worker. Give bulk exports a separate
+  deployment when they need their own CPU budget or rollout schedule. A queue
+  name alone doesn't isolate tenants or reserve provider capacity.
 
 Measure due-to-start latency per lane and the oldest waiting standard job. An
 express lane can shorten waiting time; it cannot interrupt a running report or
@@ -129,29 +141,30 @@ positive, bounded whole-millisecond `Duration` and defaults to
 `Duration.seconds(30)`. Once that interval has elapsed during claim backoff, the
 next eligible polling round attempts bounded recovery.
 
-| Setting                   | Bound                                         | Meaning                                                                                 |
-| ------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `concurrency`             | Integer 1–64                                  | Per-queue permits shared by concurrent drains of the same worker; acquired before claim |
-| `maxJobs`                 | Integer 1–10,000                              | Maximum started claims in one finite drain                                              |
-| `recoveryLimit`           | Integer 1–10,000                              | Recovery budget per drain; storage requests are split into batches of at most 500       |
-| `operationResponseBudget` | Positive bounded whole-millisecond `Duration` | Configured once on storage; workers consume that same budget                            |
+| Setting | What it bounds |
+| --- | --- |
+| `concurrency` | 1–64 permits per worker and queue, acquired before claim. |
+| `maxJobs` | 1–10,000 started claims in one finite drain. |
+| `recoveryLimit` | 1–10,000 recoveries per drain, in batches of at most 500. |
 
 Local concurrency is **per worker instance**, not a fleet-wide limit. Two separate
 worker instances each have their own permits. Reusing a queue on one worker with
 a different concurrency value fails configuration. Worker configuration rejects duplicate logical queues. Recovery is restricted to
 the queue being drained; concurrent drains share that queue's fixed permits.
 
-A stored lease must leave enough time for the attempt timeout **plus** the
-operation response budget. Configure finite database acquisition, control and
-release timeouts at the application adapter too.
+Try the [worker limits lab](/docs/deep-dives/worker-limits) to see how adding a
+replica differs from increasing `maxJobs`. Configure `operationResponseBudget`
+once on storage as a positive, bounded whole-millisecond `Duration`. A stored
+lease must cover the attempt timeout **plus** that [response budget](/docs/deep-dives/budgets).
+Configure finite database acquisition, control and release timeouts too.
 
 ## Interpret a drain result
 
-| Result     | What was observed                                              | What to do next                                                                   |
-| ---------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `Idle`     | An empty claim was observed                                    | Sleep before checking again; future jobs or concurrent production can still exist |
-| `MoreWork` | The started-claim limit was reached                            | Schedule another bounded drain; it may find no work                               |
-| `Backoff`  | Recovery, claim or reconciliation failed or remained uncertain | Delay; inspect its `phase` and supported telemetry                                |
+| Result | What to do next |
+| --- | --- |
+| `Idle` | A claim found nothing eligible. Sleep before checking again. Future jobs or concurrent writes can still exist. |
+| `MoreWork` | The drain reached its claim limit. Schedule another bounded drain; it may find no work. |
+| `Backoff` | Recovery, claim or reconciliation failed or remained uncertain. Delay and inspect `phase` and [telemetry](/docs/operations/telemetry). |
 
 `claimed` counts started claims, not successful reports. `recovered` counts
 recovery transitions, not completions. A drain can return `MoreWork` even when a

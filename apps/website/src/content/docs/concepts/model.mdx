@@ -6,69 +6,66 @@ sidebar:
 ---
 
 import TransitionDiagram from "../../../components/docs/TransitionDiagram.astro"
+import CodeExample from "../../../components/docs/CodeExample.astro"
 
-A report API and a report worker need to agree on what work means. They do not
-need to share an HTTP server, a renderer or provider credentials.
+The Orders API knows that an order needs a confirmation. It can commit that
+decision without importing the mail provider. Follow one request, `submission-1`,
+from the shared contract to the worker that handles it.
 
-| Part          | Report example                                  | Responsibility                                                  |
-| ------------- | ----------------------------------------------- | --------------------------------------------------------------- |
-| Queue         | `reports`                                       | A logical lane from which a worker claims jobs.                 |
-| Definition    | `reports.send`, version 1                       | Queue-independent name, version and payload Schema.             |
-| Payload       | A synthetic report ID                           | Validated handler input. Prefer references to private data.     |
-| Producer slot | `send` on `reports.request`                     | Binds a business consequence to a definition, route and policy. |
-| Handler       | Load inputs, render and store the report        | Application work installed with `JobGroup.handlers`.            |
-| Worker        | Storage, job API, installed handlers and queues | Executes claims under durable ownership with per-queue limits.  |
+## What does the worker need?
 
-In application setup, bind the definition to a queue on the producer slot:
+The API and worker share a definition for `orders.send-confirmation`. It has
+a name, a version (default `1`) and a payload Schema. The worker receives
+`{ orderId: "order-1" }` and loads the order. The definition itself has no route
+or handler.
 
-```ts
-const reportSetup = Effect.gen(function* () {
-  const ReportsQueue = yield* JobQueue.make("reports")
-  const SendReport = yield* Job.make({
-    name: "reports.send",
-    payload: Schema.Struct({ reportId: Schema.String })
-  })
-  return yield* JobProducer.make("reports.request").pipe(
-    JobProducer.withSlot("send", SendReport, { queue: ReportsQueue })
-  )
-})
-```
+<CodeExample sourcePath="orders/packages/orders/src/contracts/jobs.ts" region="shared-contract" role="Shared contract" />
 
-Even a producer with just one slot needs `JobProducer`: the job definition says what work means; the producer says which business operation can enqueue it and supplies its route and policy. The worker doesn't need that producer definition to run the job.
+## Which business action creates it?
+
+At startup the API resolves `OrderPolicy` and the job definitions. It builds
+`PlaceOrder` once. The `send-confirmation` slot names one consequence of placing
+the order and assigns the `orders` queue and retry policy.
+
+<CodeExample sourcePath="orders/apps/api/src/orders/Definitions.ts" region="confirmation-producer" role="Producer" />
+
+No job exists yet. The [request handler](/docs/persistence/transactions#write-the-request-and-enqueue)
+calls `PlaceOrder.enqueue` with the slot, operation ID and payload inside the
+order transaction. Only after commit can another process claim the job.
 
 ## Which contract runs and which write deduplicates?
 
-A stored **`JobAddress`** is `(queue, name, version)`. The worker claims from the
-queue and dispatches by name and version. `Job.make` defaults the version to
-`1`. An incompatible payload change needs a new version and a matching decoder.
+| Question | Identity in this example |
+| --- | --- |
+| Which consequence did the API request? | `(order.place, submission-1, send-confirmation)` — the deduplication key within one storage. |
+| Which implementation can run it? | `(orders, orders.send-confirmation, 1)` — the stored `JobAddress`. |
+| Which execution do we inspect? | The generated job ID, shown as `J1` below. It survives retries and recovery. |
 
-The **deduplication key** is `(operation, operationId, slot)` in the configured
-storage. Reuse the operation ID and slot on request retries. When evidence
-is retained, matching name, version, payload format and semantic payload return
-the original job ID. A difference in those fields conflicts. The first queue,
-policy and initial availability remain in effect.
+Suppose a new deployment routes confirmations to `orders-priority`. If an
+idempotent producer repeats the original enqueue with matching content,
+storage finds the first job. Only a **new** consequence uses the new queue.
 
 <TransitionDiagram
   title="A matching replay keeps the original queue"
   summary="Both requests use the same producer identity and matching content."
   groups={[
     {
-      from: { title: "First enqueue", detail: "Target queue: reports" },
+      from: { title: "First enqueue", detail: "Target queue: orders" },
       transitions: [
         {
           when: "No existing job",
-          to: { title: "Inserted(J1)", detail: "J1 is stored on reports", tone: "green" }
+          to: { title: "Inserted(J1)", detail: "J1 is stored on orders", tone: "green" }
         }
       ]
     },
     {
-      from: { title: "Matching replay", detail: "Target queue: reports-priority" },
+      from: { title: "Matching replay", detail: "Target queue: orders-priority" },
       transitions: [
         {
           when: "Original evidence is retained",
           to: {
             title: "AlreadyPresent(J1)",
-            detail: "J1 stays on reports",
+            detail: "J1 stays on orders",
             tone: "violet"
           }
         }
@@ -77,9 +74,13 @@ policy and initial availability remain in effect.
   ]}
 />
 
-Two slots may enqueue the same name. Two slots do not create ordering or a flow.
-Use separate consequences for generation and delivery, with an explicit
-application-owned handoff. See [deduplication](/docs/persistence/deduplication).
+Keep workers on the [old queue](/docs/execution/workers#retire-an-old-queue)
+until outstanding work is accounted for. A changed payload under the same key
+is a [conflict](/docs/persistence/deduplication#interpret-the-result), not an edit.
+
+One operation can also create an invoice in a second slot. Neither slot waits
+for the other. For ordering, [enqueue delivery when the invoice exists](/docs/persistence/transactions#commit-a-dependent-handoff).
+For a result that depends on several jobs, [join their results](/docs/execution/flows).
 
 ## Layers make execution explicit
 

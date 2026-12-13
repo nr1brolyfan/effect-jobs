@@ -9,6 +9,18 @@ An order request must survive an API restart. PostgreSQL stores the job beside
 application data; a worker can claim it after the request process has gone away.
 Start with a database and migration runner your application already owns.
 
+## Choose the layout
+
+| Work to store | Migration path for a fresh mapping |
+| --- | --- |
+| Ordinary orders and confirmations | `PostgreSqlSchema.migration(mapping)` |
+| Ordinary jobs plus schedules | Apply the base migration, then [repeatable storage](/docs/execution/repeatable-jobs#vps-or-container-with-postgresql). |
+| Experimental parent–child jobs | Apply the base migration and [flow extension](/docs/execution/flows#enqueue-the-root) in a dedicated mapping. |
+| Ordinary and flow jobs together | Review [PostgreSqlMixed](/docs/reference/modules/postgre-sql-mixed) and its worker requirements before choosing this layout. |
+
+Keep the migration and runtime mapping together in one module. A different
+schema name points at a different set of jobs, even on the same connection.
+
 ## Prepare storage before starting workers
 
 1. Choose one storage mapping. Defaults are `public.jobs` and

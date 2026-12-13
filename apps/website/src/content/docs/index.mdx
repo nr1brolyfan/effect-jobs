@@ -453,8 +453,9 @@ reconciliation contract before this boundary.
 
 The delivery handler reads the committed document and calls the same application
 mail service with its stable job ID. Bounded lease recovery may invoke it again;
-the external service still owns idempotency and reconciliation. There is no built-in
-DAG, join, parent-child status or exactly-once email guarantee.
+the external service still owns idempotency and reconciliation. This handoff
+doesn't wait for delivery or guarantee exactly-once email. If a parent needs to
+wait for several results, use a [parent–child flow](/docs/execution/flows).
 
 ## Same handler, different business reasons
 
@@ -560,6 +561,9 @@ example](/docs/reference/examples) for setup and the remaining source files.
 
 ## Where next
 
+- [Inspect a failed job](/docs/playground#walk-through-a-repair) in the local playground, then [build your own admin dashboard](/docs/operations/dashboard).
+- [Replay a submission](/docs/persistence/transactions#order-submission-and-replay) when the customer never received the response.
+- [Schedule a stock refresh](/docs/execution/repeatable-jobs) every 15 minutes or [join two warehouse counts](/docs/execution/flows) into one report.
 - [Choose a deployment](/docs/deployment) for your API and worker.
 - Run the [production checklist](/docs/operations/production-checklist) before sending real traffic.
 - [Explore durable retries](/docs/deep-dives/durable-retries) and see what survives a worker restart.

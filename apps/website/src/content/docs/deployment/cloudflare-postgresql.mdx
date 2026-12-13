@@ -45,25 +45,36 @@ curl --fail-with-body "$APP_URL/issue" \
 
 ## Request path
 
-The HTTP Worker validates the request and arms a repair wake before opening the invoice transaction. It returns after the database acknowledges the commit, not after job delivery.
+The HTTP Worker validates the request and arms a repair wake before opening the
+invoice transaction. It returns after the database acknowledges the commit.
+`src/Application.ts` connects the request handler to the named coordinator and
+opens a database invocation for this request:
 
 ```ts
-// src/Application.ts — request handler, abbreviated
-const coordinator = coordinators.getByName("billing")
-yield * coordinator.prearm()
+// Worker setup passed to InvoiceApplication.make in src/Application.ts
+Effect.gen(function* () {
+  const coordinators = yield* BillingCoordinator
+  const config = yield* SharedConfig
 
-const result =
-  yield *
-  Effect.scoped(
-    Effect.gen(function* () {
-      const invocation = yield* openInvocation({ databaseUrl, providerUrl })
-      return yield* invocation.issue(tenantId, input)
-    })
-  )
+  return {
+    fetch: handleIssue(
+      () => coordinators.getByName("billing"),
+      (tenantId, input, reportCommit) =>
+        Effect.gen(function* () {
+          const invocation = yield* openInvocation(config)
 
-yield * coordinator.wake().pipe(Effect.catch(() => Effect.void))
-return HttpServerResponse.jsonUnsafe(result)
+          return yield* invocation.issue(tenantId, input, reportCommit)
+        })
+    )
+  }
+}).pipe(Effect.provide(CoordinatorLayer))
 ```
+
+Follow [`handleIssue`](https://github.com/nr1brolyfan/effect-jobs/blob/main/examples/cloudflare-alchemy/src/Issue.ts)
+when diagnosing a request. A failed `prearm()` stops it before the invoice
+write. A failed `wake()` after commit only delays processing. Both database
+and network errors can leave the caller uncertain; a `503` by itself doesn't
+tell you whether the transaction ran. Check the original receipt.
 
 ## Wake path
 

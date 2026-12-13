@@ -9,6 +9,8 @@ description: Public TypeScript declarations for effect-jobs/JobPolling.
 
 **Import path:** `effect-jobs/JobPolling` · [Source](https://github.com/nr1brolyfan/effect-jobs/blob/main/src/JobPolling.ts) · [Checked examples](/docs/reference/examples)
 
+**Usage:** [Run a worker](/docs/execution/workers)
+
 ## layer
 
 Starts one scoped loop per queue when the Layer is built, requiring JobWorker. Validates all queues before forking. Scope closure first interrupts admission loops, including permit waits, recovery and in-flight claims. Already-started executions retain their scopes and can finalize during one shared grace period. After grace expiry remaining executions are interrupted, never released as safe unexecuted work. Unknown effects remain subject to lease recovery. Source acquisition/control/release and handler finalizers must be finitely bounded and interruption-cooperative; a grace timer cannot hard-kill arbitrary native or uninterruptible user code. One-shot drain interruption remains immediate. Build only in the application-owned lifetime; importing or constructing starts no work.

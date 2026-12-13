@@ -20,7 +20,7 @@ env: {
 
 ## Commit, then run a bounded drain
 
-Inside the object, `DurableObjectSqlite.withTransaction` gives the invoice write and enqueue one transaction. The invoice example awaits `storage.sync()` before acknowledging success. A separate request explicitly runs the worker:
+Inside the object, `DurableObjectSqlite.withTransaction` gives the invoice write and enqueue one transaction. The invoice example awaits `storage.sync()` before acknowledging success. A native alarm, scheduled event or explicit request can start the bounded worker:
 
 ```ts
 // Worker.mts — the sample checks one invoice at a time
@@ -30,7 +30,25 @@ return JobWorker.drain(queue, {
 }).pipe(Effect.provide(worker))
 ```
 
-The example uses an explicit request for clarity. Your app owns scheduling, the invocation deadline and reconciliation after a lost response. Read [worker limits](/docs/deep-dives/worker-limits) before raising the batch size.
+## Share one native alarm
+
+An object has one alarm. If an invoice needs another attempt in five seconds,
+registering tomorrow's snapshot must not postpone that retry until tomorrow.
+The [alarm implementation](https://github.com/nr1brolyfan/effect-jobs/blob/main/examples/cloudflare-do-sqlite/Alarm.mts)
+coordinates work for the one queue owned by this object:
+
+1. Before writing, `protect` records a repair alarm at most 60 seconds away.
+   It keeps an earlier alarm and waits for `storage.sync()`.
+2. After commit, `refresh` reads the next schedule publication, job availability
+   and lease expiry. It compares each with SQLite time and advances the alarm
+   if necessary. Overdue work gets a minimum one-second delay to avoid a hot loop.
+3. `alarm()` calls `wake()`. It protects the next wake, ticks the scheduler,
+   runs a bounded drain and refreshes the deadline. The Alchemy Cron Trigger
+   can call the same RPC as an independent wake source.
+
+The alarm isn't a delivery receipt. Reconcile a lost response against your
+application records. Read [worker limits](/docs/deep-dives/worker-limits)
+before increasing the batch size.
 
 ## Verify in the local example
 
@@ -47,9 +65,9 @@ HOME="$PWD/home" ALCHEMY_TEST_DEV=true ALCHEMY_TELEMETRY_DISABLED=1 \
 The scenario starts a local Worker and exercises these requests, then shuts it down. Keep the example’s inspection and drain endpoints private.
 
 1. `POST /issue` with `{ "operationId": "commit", "payload": { "invoiceId": "sample-invoice", "amountCents": 4200 } }`. An independent `GET /inspect?operationId=commit` shows the invoice and its `Pending` job.
-2. `POST /drain`. A separate inspection shows `Completed` and one local delivery recording. The next drain returns `Idle`.
-3. Repeat `/issue` with a different operation ID and `failAfterWrites: true`. Inspection confirms neither the invoice nor its job was written. The prior operation stays intact.
-4. `POST /setup` registers the daily snapshot. `POST /tick` invokes the same `wake()` RPC as a scheduled Worker event. It publishes the latest daily invoice snapshot and drains it. A second wake before the next deadline leaves one snapshot. See [repeatable jobs](/docs/execution/repeatable-jobs) for the optional `repeatableDdl` and Alchemy Cron Trigger setup.
+2. Repeat `/issue` with a different operation ID and `failAfterWrites: true`. Inspection confirms neither the invoice nor its job was written. The prior operation stays intact.
+3. `POST /drain`. A separate inspection shows `Completed` and one local delivery recording. The next drain returns `Idle`.
+4. `POST /setup` registers the daily snapshot twice concurrently. Without a manual drain, `GET /alarm` eventually shows one completed snapshot for one invoice and another scheduled alarm. An extra `POST /tick` before the next deadline doesn't publish it again. See [repeatable jobs](/docs/execution/repeatable-jobs) for `repeatableDdl` and the Cron Trigger.
 
 On a hosted stack, keep the SQLite class export and binding on the intended Worker and verify the same behavior with an isolated object. Use an application-owned operation receipt if an invoice response can be lost. It is separate from the worker store's last exact finalization evidence; that evidence isn't a retry history and has no separate TTL.
 

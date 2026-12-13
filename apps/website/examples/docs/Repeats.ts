@@ -79,6 +79,19 @@ export const sweep = (scheduler: Repeat.Service) =>
   })
 // #endregion sweep
 
+// #region cancel
+export const stopEast = (scheduler: Repeat.Service) =>
+  Effect.gen(function* () {
+    const current = yield* scheduler.inspect("stock.east")
+
+    if (current?.revision === 1 && current.state === "Active") {
+      yield* scheduler.cancel(current)
+    }
+
+    return yield* scheduler.inspect("stock.east")
+  })
+// #endregion cancel
+
 // #region vps
 // Run as a supervised service with the application's scoped PgClient Layer.
 export const schedulerProcess = Effect.gen(function* () {

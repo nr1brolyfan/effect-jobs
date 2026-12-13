@@ -3,9 +3,18 @@ title: Recover work after interruption
 description: Understand database-time leases, fenced finalization and bounded recovery of unknown outcomes.
 ---
 
-A worker uploads a report and disappears before recording completion. The job may
-still be `Active` even though the provider has the report. Recovery restores queue
-progress; the application's effect protocol must make a repeated invocation safe.
+import DeepDiveTrace from "../../../components/docs/DeepDiveTrace.astro"
+
+A mail provider accepts a confirmation from job `J07`, then the worker
+disappears. The customer has the email. PostgreSQL still says `Active`. Should
+the replacement worker send it again?
+
+<DeepDiveTrace name="recovery" />
+
+Here the provider can look up the original key and confirm that exact delivery.
+The new handler checks it before sending. If your provider can't confirm the
+outcome, use its idempotency contract or an application reconciliation process.
+Lease expiry alone tells you nothing about delivery.
 
 ## A lease is durable ownership
 
@@ -70,7 +79,7 @@ receipt does not authorize blindly replaying the mutation. See
 ## Investigate before manual recovery
 
 Inspect durable state/version, stored policy and authoritative application/provider
-evidence through an authorized private tool. Do not reset counters or edit lease
+evidence through an [authorized private tool](/docs/operations/dashboard). Do not reset counters or edit lease
 columns to force execution. Where the application exposes supported operator
 commands, a redrive creates a new job with lineage and requires explicit duplicate
 effects confirmation; it does not prove the original had no effect. Active jobs

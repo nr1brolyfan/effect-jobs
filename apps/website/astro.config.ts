@@ -5,6 +5,7 @@ import { unplugin as stylex } from "@stylexjs/unplugin"
 import { defineConfig } from "astro/config"
 import type { Plugin } from "vite"
 import { productionAssets } from "./hosting/Assets.js"
+import { guides } from "./src/components/docs/Navigation.js"
 
 // Astro emits shared illustration CSS during prerender. Running extraction again
 // in the client environment renames Expressive Code's CSS after its href is frozen.
@@ -118,22 +119,7 @@ export default defineConfig({
       },
       sidebar: [
         { label: "Getting Started", link: "/docs" },
-        {
-          label: "Core concepts",
-          items: [{ autogenerate: { directory: "docs/concepts" } }]
-        },
-        {
-          label: "Persistence",
-          items: [{ autogenerate: { directory: "docs/persistence" } }]
-        },
-        {
-          label: "Execution",
-          items: [{ autogenerate: { directory: "docs/execution" } }]
-        },
-        {
-          label: "Operations",
-          items: [{ autogenerate: { directory: "docs/operations" } }]
-        },
+        ...guides,
         {
           label: "API reference",
           items: [{ autogenerate: { directory: "docs/reference" } }]

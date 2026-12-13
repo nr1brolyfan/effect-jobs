@@ -1,14 +1,8 @@
 ---
 import * as stylex from "@stylexjs/stylex"
+import { guides } from "./Navigation.js"
 import { styles } from "./ShellStyles.js"
 import referenceGroups from "../../content/docs/reference/module-navigation.json"
-
-const groups = [
-  { title: "Deployment", links: [["Choose a deployment", "/docs/deployment"], ["Node.js / Bun + PostgreSQL", "/docs/deployment/postgresql"], ["Cloudflare + PostgreSQL", "/docs/deployment/cloudflare-postgresql"], ["Cloudflare + DO SQLite", "/docs/deployment/cloudflare-sqlite"]] },
-  { title: "Concepts", links: [["Jobs, producers & queues", "/docs/concepts/model"], ["Job APIs & handlers", "/docs/concepts/handlers"], ["Transactions & deduplication", "/docs/persistence/transactions"], ["Repeatable jobs", "/docs/execution/repeatable-jobs"], ["Lifecycle & recovery", "/docs/concepts/lifecycle"], ["Retries & failure outcomes", "/docs/execution/retries"], ["Payloads & versioning", "/docs/concepts/payloads"], ["API design decisions", "/docs/concepts/api-design-decisions"]] },
-  { title: "Deep Dives", links: [["Worker limits & throughput", "/docs/deep-dives/worker-limits"], ["Job states & failure outcomes", "/docs/deep-dives/job-states"], ["Durable retries, step by step", "/docs/deep-dives/durable-retries"], ["Timeouts, leases & response budget", "/docs/deep-dives/budgets"], ["Migrations & rolling upgrades", "/docs/deep-dives/migrations"], ["Payload encryption", "/docs/deep-dives/encryption"]] },
-  { title: "Production", links: [["Production checklist", "/docs/operations/production-checklist"], ["Migrations & upgrades", "/docs/persistence/postgresql"], ["Using Drizzle", "/docs/persistence/drizzle"], ["Writing a storage driver", "/docs/persistence/writing-a-driver"], ["Observability", "/docs/operations/telemetry"], ["Troubleshooting & recovery", "/docs/operations/troubleshooting"]] }
-]
 
 const current = Astro.url.pathname.replace(/\/$/, "")
 const gettingStarted = current === "/docs"
@@ -22,9 +16,14 @@ const referenceGroup = referenceGroups.find(({ href, modules }) =>
 <div class:list={["ej-nav-group", stylex.attrs(styles.ejNavGroup).class]}>
   <a {...stylex.attrs(styles.ejNavGroup5, gettingStarted && styles.ejNavGroupSelected)} href="/docs" aria-current={gettingStarted ? "page" : undefined}>Getting Started</a>
 </div>
-{groups.map((group) => <section class:list={["ej-nav-group", stylex.attrs(styles.ejNavGroup).class]} aria-label={group.title}>
-  <h2 {...stylex.attrs(styles.ejNavGroup2)}>{group.title}</h2>
-  <ul {...stylex.attrs(styles.ejNavGroup3)}>{group.links.map((link) => <li {...stylex.attrs(styles.ejNavGroup4)}><a {...stylex.attrs(styles.ejNavGroup5, current === link[1] && styles.ejNavGroupSelected)} href={link[1]} aria-current={current === link[1] ? "page" : undefined}>{link[0]}</a></li>)}</ul>
+{guides.map((group) => <section class:list={["ej-nav-group", stylex.attrs(styles.ejNavGroup).class]} aria-label={group.label}>
+  <h2 {...stylex.attrs(styles.ejNavGroup2)}>{group.label}</h2>
+  <ul {...stylex.attrs(styles.ejNavGroup3)}>
+    {group.items.map((item) => <li {...stylex.attrs(styles.ejNavGroup4)}>
+      <a {...stylex.attrs(styles.ejNavGroup5, current === item.link && styles.ejNavGroupSelected)}
+        href={item.link} aria-current={current === item.link ? "page" : undefined}>{item.label}</a>
+    </li>)}
+  </ul>
 </section>)}
 <section class:list={["ej-nav-group", stylex.attrs(styles.ejNavGroup).class]} aria-label="API Reference">
   <h2 {...stylex.attrs(styles.ejNavGroup2)}>API Reference</h2>

@@ -9,6 +9,8 @@ description: Public TypeScript declarations for effect-jobs/testing.
 
 **Import path:** `effect-jobs/testing` · [Source](https://github.com/nr1brolyfan/effect-jobs/blob/main/src/Testing.ts) · [Checked examples](/docs/reference/examples)
 
+**Usage:** [Explore checked scenarios](/docs/reference/examples)
+
 ## checkStorage
 
 Run destructive standalone enqueue and worker contract checks against a fresh, isolated store with no other workers. Provide JobEnqueue and JobStorage together. Uses a live clock and waits one lease (response budget plus 1.25 seconds). A violated expectation dies with a named check; operational errors propagate. Does not certify crash durability, concurrent writers or joined transactions.

@@ -1,0 +1,132 @@
+---
+title: Build a jobs admin dashboard
+description: Design a private read model, expose guarded operator actions, and follow a corrected redrive from request to receipt.
+---
+
+import CodeExample from "../../../components/docs/CodeExample.astro"
+import TransitionDiagram from "../../../components/docs/TransitionDiagram.astro"
+
+Support asks, “The report failed yesterday. Did anyone fix it?” A count of
+`Dead` jobs won't answer that. The original execution can still be `Dead` after
+a replacement delivers the report. Build the dashboard around **executions**,
+**open problems** and **evidence of delivery**.
+
+Try the [local playground](/docs/playground#walk-through-a-repair) to see these
+views together. The library provides [operator commands](/docs/reference/modules/job-operators).
+Your app owns the private API, authorization, read models, investigation and receipts.
+
+## Decide what each view can prove
+
+| View | Read from the server |
+| --- | --- |
+| Executions | Job ID, queue, name and version, state, last update, finalized attempts and a bounded failure code. |
+| Needs attention | One representative per unresolved problem chain. Keep its root ID and current successor. |
+| Job detail | Producer identity, persisted policy, lifecycle version, next availability, stalls and lease observation time. |
+| Evidence | Authorized input, retained events, provider receipts and direct lineage. Label missing data explicitly. |
+
+Scope every request to the authenticated workspace. Apply filters and count
+matches in the same read snapshot as the page. Return summary counts for the
+whole workspace separately. Use opaque cursors with a stable tie-breaker, and
+reset them when filters change. Look up a job ID directly: it might be on a
+different page or outside the active filters.
+
+Keep the last successful page visible during background reads. Mark it stale
+on failure. A socket notification tells you to **read again**. It can't prove
+a handler completed. If the workspace changes, discard old selections, pending
+reads and any decrypted input before rendering data for the next workspace.
+
+## Offer actions from the selected snapshot
+
+Send the job ID, expected state and `lifecycleVersion` from the exact row the
+operator inspected. Show why an action is unavailable. Recheck permissions,
+ownership and state inside the command transaction; a worker may have claimed
+the job while the confirmation dialog was open.
+
+| Observed state | What the operator can do |
+| --- | --- |
+| `Pending` | **Cancel** to prevent a future claim. |
+| `RetryScheduled` | **Cancel**, or **retry now** if still scheduled for the future. This advances availability on the same job. |
+| `Active` | **Inspect** the lease and provider receipt. A dialog cannot stop an in-flight call. |
+| `Dead` or `Isolated` | **Investigate**, then **redrive** if eligible. A linked job gets a new ID and a fresh budget. |
+| `Completed` or `Cancelled` | **Inspect** the result. Neither state authorizes another delivery. |
+
+### Commit one operator command
+
+Create a request ID on deliberate submission. Bind it to the caller, scope,
+source version, operation, reason and exact replacement. For a redrive, allocate
+a fresh producer identity for the successor. Retain the same request identity
+for reconciliation. A duplicate request ID with different content is a conflict.
+
+In the Reports example the application implements `CommandAuthority`. Its
+admission step must check the caller and reserve a **fresh** command. Save the
+receipt and audit data on the same client, before the transaction returns.
+
+<CodeExample sourcePath="ReportOperators.ts" region="transaction" role="Composition" />
+
+If the outer commit reply is lost, block conflicting actions. Read the receipt
+for that exact command outside the uncertain transaction. Show the recorded
+result if it matches. **No receipt means unresolved**, not permission to submit
+again. Plan for a browser reload: an application command history lets another
+operator find that request even after local state disappears.
+
+## Correct the input without changing the owner
+
+Plain `redrive` reuses a valid artifact. `correctedRedrive` takes a **complete
+replacement** for the source definition and version. Neither changes the
+original job, queue or policy. Require explicit duplicate-effects confirmation
+for both paths. A fresh job ID may also be a fresh provider idempotency key.
+
+The Reports example can restore damaged bytes from a trusted copy. It follows
+the source lineage back to the original request receipt, decodes the retained
+artifact and checks the **entire report**. Changing even one row or selecting
+another customer's report fails. The application must define a separate policy
+if it wants to authorize different business data.
+
+<CodeExample sourcePath="ReportOperators.ts" region="correction" role="Checked scenario" />
+
+See the [complete command authority interface](https://github.com/nr1brolyfan/effect-jobs/blob/main/apps/website/examples/docs/ReportOperators.ts)
+and [ownership query](https://github.com/nr1brolyfan/effect-jobs/blob/main/apps/website/examples/docs/DrizzleReportRequest.ts).
+
+For an editable contract, expose only approved fields in one local draft.
+Decode the complete replacement with its Schema and compare it with the source.
+Show changed paths and inline errors. Preserve the subject, tenant and business
+identity on the server. Keep sensitive input out of URLs, logs and receipts.
+Revoke the draft on close, relock or version change, including any late crypto
+result. The playground illustrates this with synthetic data.
+
+## Follow the successor
+
+<TransitionDiagram
+  title="One source, two possible investigations"
+  summary="In this example J42 succeeds after a repair of J17. The source stays Dead."
+  groups={[
+    {
+      from: { title: "J17 · Dead", detail: "J42 · Completed" },
+      transitions: [
+        { when: "Original rejection proven", to: { title: "Resolved", detail: "One confirmed delivery", tone: "green" } },
+        { when: "Original outcome unknown", to: { title: "Investigate", detail: "Check for two deliveries", tone: "amber" } }
+      ]
+    }
+  ]}
+/>
+
+Record a reconciliation separately if the provider confirms the original effect.
+Closing a problem doesn't rewrite a lease, undo delivery or erase the failure.
+For recurring work, show the schedule revision and next due time alongside
+[individual occurrences](/docs/execution/repeatable-jobs). For a [flow](/docs/execution/flows),
+use `inspect` for the root phase and settled count. A waiting parent is healthy
+while its children are making progress.
+
+## Reuse the playground components
+
+Start with the [jobs feature](https://github.com/nr1brolyfan/effect-jobs/tree/main/apps/playground/src/features/jobs)
+in the repository. These files are application source, not npm exports.
+
+- Use `DashboardLayout` with your own session and action slots. Replace `ScenarioLauncher` with your application's entry point.
+- Adapt `JobsList`, `JobFilters` and `JobsTable` to your catalog and authorized query. Keep job selection separate from the page cursor.
+- Compose `JobDetailsDrawer` and `JobDetailsPage` with your payload and action components. Bind the `JobsClient` service to your private transport.
+- Replace the sandbox contracts, fake provider and demonstration cryptography. Implement server-side authorization and receipt admission before enabling an action.
+
+Test a stale command, a lost commit reply and a successful successor with an
+unknown original outcome. Use the [troubleshooting guide](/docs/operations/troubleshooting)
+to decide which evidence to request in each case.

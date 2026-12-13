@@ -44,7 +44,8 @@ assert.deepEqual(Object.keys(sourceHashes), [
   "Repeats.ts",
   "ReportOperators.ts",
   "ReportWorkflow.ts",
-  "RunReports.ts"
+  "RunReports.ts",
+  "StockFlow.ts"
 ])
 
 const receipt: {

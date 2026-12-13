@@ -59,4 +59,36 @@ WORKER_MODE=poll bun --conditions=development apps/worker/src/main.ts
 
 Run this process under your service supervisor. Use a fresh operation ID and order ID to submit another order while it polls. Start with low concurrency and raise it based on database and provider headroom, not just queue length. On shutdown, close the worker Scope before closing the database pool. Try the [worker limits lab](/docs/deep-dives/worker-limits) before adding replicas.
 
-[Read the Orders walkthrough](/docs#your-first-job) or [check the production checklist](/docs/operations/production-checklist).
+## Rehearse a restart on a VPS
+
+Stop just the poller. Leave the database running and submit a fresh order:
+
+```sh
+OPERATION_ID=submission-2 ORDER_ID=order-2 bun --conditions=development apps/api/src/main.ts
+```
+
+In `psql`, check both the job and the delivery. Use a left join so a missing
+message doesn't hide a waiting job.
+
+```sql
+SELECT j.id, j.state, m.subject
+FROM jobs AS j
+LEFT JOIN synthetic_mail AS m ON m.delivery_key = j.id
+WHERE j.operation_id = 'submission-2' AND j.slot = 'send-confirmation';
+```
+
+With no other workers, expect `Pending` and a null subject. Restart the poller
+and rerun the query. The **same ID** should now be `Completed` with subject
+`Order confirmation`. If it stays pending, check [queue and catalog coverage](/docs/operations/troubleshooting).
+
+The commands above use Bun to run the example's TypeScript. For **Node.js**,
+build once, then start the emitted entrypoint with the same database configuration:
+
+```sh
+bun run build
+WORKER_MODE=poll node dist/apps/worker/src/main.js
+```
+
+Give the process enough time for [scoped shutdown](/docs/execution/workers)
+before force-stopping it. Exercise [lease recovery](/docs/execution/recovery)
+separately for a process killed during a provider call.

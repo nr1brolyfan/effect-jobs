@@ -9,6 +9,8 @@ description: Public TypeScript declarations for effect-jobs/JobPayload.
 
 **Import path:** `effect-jobs/JobPayload` · [Source](https://github.com/nr1brolyfan/effect-jobs/blob/main/src/JobPayload.ts) · [Checked examples](/docs/reference/examples)
 
+**Usage:** [Choose a payload](/docs/concepts/payloads)
+
 ## encrypted
 
 Bind a decoded domain Schema to an app-owned encrypted JSON envelope. Domain encoding/validation precedes seal; open precedes domain decoding/validation. Supports independent fields, structs, arrays, optionals and unions. Job setup requires equal encryption coverage across branches of any enclosing union. Setup is lazy and fails with InvalidEncryptedSchema in the Effect error channel. Each execution snapshots schema, envelope and codec methods into a fresh Schema. Encrypted-within-encrypted and recursive domain schemas fail during setup. All encrypted fields are opened before the handler; this is not selective access. Malformed envelopes/domain data follow the existing bounded artifact decode path. Defects and interruption are not converted to codec failures. No remote key retry contract is added; configured keys must be validated before worker startup.
