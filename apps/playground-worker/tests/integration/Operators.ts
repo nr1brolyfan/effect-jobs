@@ -4,15 +4,57 @@ import { randomUUID } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import { chromium, expect } from "@playwright/test"
-import { Effect } from "effect"
+import { JobPage } from "@effect-jobs/playground-contracts/Jobs"
+import {
+  JobOperatorCommand,
+  type JobOperatorAction,
+  JobOperatorResult
+} from "@effect-jobs/playground-contracts/Operators"
+import { JobRepairCommand } from "@effect-jobs/playground-contracts/Repairs"
+import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
+import { chromium, expect, type Browser } from "@playwright/test"
+import { Effect, Schema } from "effect"
+import { JobState } from "effect-jobs/JobLifecycle"
 import { Pool } from "pg"
 import { readQualificationConfiguration } from "./Configuration.ts"
 import { createLocal } from "./Local.ts"
+declare global {
+  interface Window {
+    __csp?: string[]
+  }
+}
+assert(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
 const evidence = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
-const { migrations } = await import(`${evidence}/Migrations.mjs`)
-const drizzle = await import(`${evidence}/NativeDrizzleOperators.mjs`)
-const probe = await import(`${evidence}/OperatorProbe.mjs`)
+const { migrations }: typeof import("./SchemaEntry.js") = await import(`${evidence}/Migrations.mjs`)
+
+const drizzle: typeof import("./NativeDrizzleOperators.js") = await import(
+  `${evidence}/NativeDrizzleOperators.mjs`
+)
+
+const probe: typeof import("./OperatorProbe.js") = await import(`${evidence}/OperatorProbe.mjs`)
+const sandbox = Schema.decodeUnknownSync(SandboxView)
+const jobs = Schema.decodeUnknownSync(JobPage)
+const operator = Schema.decodeUnknownSync(JobOperatorCommand)
+const repairCommand = Schema.decodeUnknownSync(JobRepairCommand)
+
+const guard = Schema.decodeUnknownSync(
+  Schema.Tuple([Schema.Struct({ state: JobState, lifecycle_version: Schema.NumberFromString })])
+)
+
+const isSnapshot = Schema.is(
+  Schema.Struct({
+    state: JobState,
+    lifecycle_version: Schema.String,
+    available_at: Schema.String,
+    attempts_made: Schema.String,
+    stalled_count: Schema.String,
+    policy: Schema.JsonObject,
+    payload: Schema.String,
+    projection: Schema.String.pipe(Schema.NullOr),
+    last_failure_code: Schema.String.pipe(Schema.NullOr)
+  })
+)
+
 const cfg = { ...readQualificationConfiguration(), localPrivate: true }
 
 const pool = new Pool({
@@ -23,17 +65,18 @@ const pool = new Pool({
 })
 
 const legacySchema = `${cfg.schema}_legacy`
-const legacy = (name) => `"${legacySchema}"."${name}"`
-const table = (name) => `"${cfg.schema}"."${name}"`
-const sql = async (text, values = []) => (await pool.query(text, values)).rows
+const legacy = (name: string) => `"${legacySchema}"."${name}"`
+const table = (name: string) => `"${cfg.schema}"."${name}"`
+const sql = async (text: string, values: unknown[] = []) => (await pool.query(text, values)).rows
 
-const checks = [],
-  errors = [],
-  csp = []
+const checks: string[] = [],
+  errors: string[] = [],
+  csp: string[] = []
 
-let local, browser
+let nativeHost: Awaited<ReturnType<typeof createLocal>> | undefined
+let browser: Browser | undefined
 
-const check = (name) => {
+const check = (name: string) => {
   checks.push(name)
   console.log(`PASS ${name}`)
 }
@@ -59,6 +102,7 @@ try {
   await sql(`INSERT INTO ${legacy("associations")} VALUES ('legacy',1,'legacy-job','{}')`)
   const old = await sql(`SELECT * FROM ${legacy("jobs")} WHERE id='legacy-job'`)
   assert.equal(old.length, 1)
+  assert.equal(all[3]?.id, "playground-operators-v4")
   await sql(all[3].sql)
   assert.deepEqual(await sql(`SELECT * FROM ${legacy("jobs")} WHERE id='legacy-job'`), old)
   check("populated legacy v1-v3 additive v4 preserves exact row")
@@ -68,9 +112,10 @@ try {
     await sql(migration.sql)
   }
 
-  local = await createLocal(cfg, { localPrivate: true })
+  const local = await createLocal(cfg, { localPrivate: true })
+  nativeHost = local
 
-  const dispatch = (origin, path, headers = {}, body) =>
+  const dispatch = (origin: string, path: string, headers: Record<string, string> = {}, body?: unknown) =>
     local.mf.dispatchFetch(origin + path, {
       method: "POST",
       headers: { Origin: origin, "Content-Type": "application/json", ...headers },
@@ -85,15 +130,17 @@ try {
 
     const credential = cookies
       .find((v) => v.includes("HttpOnly"))
-      .split(";")[0]
-      .split("=")[1]
+      ?.split(";")[0]
+      ?.split("=")[1]
 
     const token = cookies
       .find((v) => v.includes("csrf"))
-      .split(";")[0]
-      .split("=")[1]
+      ?.split(";")[0]
+      ?.split("=")[1]
 
-    return { sandbox: await r.json(), cookie, credential, token, origin }
+    assert(credential && token)
+
+    return { sandbox: sandbox(await r.json()), cookie, credential, token, origin }
   }
 
   const a = await issue(),
@@ -101,48 +148,58 @@ try {
 
   assert.equal(a.sandbox.capabilities.cancelJob, true)
   const ref = a.sandbox.ref
-  const native = (effect) => Effect.runPromise(effect)
+  const native = Effect.runPromise
 
-  const seed = (state = "Pending", workload = 0, subject = ref) =>
+  const seed = (state: Parameters<typeof probe.seed>[2] = "Pending", workload = 0, subject = ref) =>
     native(probe.seed(cfg, subject, state, workload))
 
-  const command = async (id, action, extra = {}) => {
-    const [row] = await sql(`SELECT state,lifecycle_version FROM ${table("jobs")} WHERE id=$1`, [id])
+  const command = async (id: string, action: JobOperatorAction) => {
+    const [row] = guard(
+      await sql(`SELECT state,lifecycle_version::text FROM ${table("jobs")} WHERE id=$1`, [id])
+    )
 
-    return {
+    return operator({
       sandbox: ref,
       requestId: randomUUID(),
       jobId: id,
       expectedState: row.state,
-      expectedLifecycleVersion: Number(row.lifecycle_version),
+      expectedLifecycleVersion: row.lifecycle_version,
       action,
-      ...(action === "redrive" ? { confirmDuplicateEffects: true } : {}),
-      ...extra
-    }
+      ...(action === "redrive" ? { confirmDuplicateEffects: true } : {})
+    })
   }
 
-  const execute = (c, who = a) => native(probe.execute(cfg, who.credential, c))
+  const execute = (c: JobOperatorCommand, who = a) => native(probe.execute(cfg, who.credential, c))
 
-  const repair = (c, who = a) =>
+  const repair = (c: JobOperatorCommand, who = a) =>
     native(
-      probe.repair(cfg, who.credential, {
-        ...c,
-        expectedResolutionVersion: 0,
-        reason: "Synthetic operator qualification",
-        investigation: { _tag: "AcceptDuplicateRisk", reason: "Synthetic fixture has no external effects" }
-      })
+      probe.repair(
+        cfg,
+        who.credential,
+        repairCommand({
+          ...c,
+          expectedResolutionVersion: 0,
+          reason: "Synthetic operator qualification",
+          investigation: { _tag: "AcceptDuplicateRisk", reason: "Synthetic fixture has no external effects" }
+        })
+      )
     )
 
-  const lookup = (c, who = a) =>
+  const lookup = (c: JobOperatorCommand, who = a) =>
     native(probe.lookup(cfg, who.credential, { sandbox: c.sandbox, requestId: c.requestId }))
 
-  const snapshot = async (id) =>
-    (
+  const snapshot = async (id: string) => {
+    const row: unknown = (
       await sql(
         `SELECT j.*,encode(p.payload,'hex') AS payload,encode(p.projection,'hex') AS projection FROM ${table("jobs")} j JOIN ${table("job_payloads")} p ON p.job_id=j.id WHERE j.id=$1`,
         [id]
       )
     )[0]
+
+    assert(isSnapshot(row))
+
+    return row
+  }
 
   const pending = await seed()
   const cancel = await command(pending, "cancel")
@@ -182,7 +239,7 @@ try {
     "payload",
     "projection",
     "last_failure_code"
-  ]) {
+  ] as const) {
     assert.deepEqual(afterRetry[field], beforeRetry[field])
   }
 
@@ -198,10 +255,10 @@ try {
   assert.notEqual(successor.resultJobId, dead)
   assert.deepEqual(await snapshot(dead), beforeDead)
   const fresh = await snapshot(successor.resultJobId)
-  assert.equal(Number(fresh.attempts_made), 0)
+  assert.equal(fresh.attempts_made, "0")
   assert.equal(fresh.lifecycle_version, "0")
 
-  for (const field of ["policy", "payload", "projection"]) {
+  for (const field of ["policy", "payload", "projection"] as const) {
     assert.deepEqual(fresh[field], beforeDead[field])
   }
 
@@ -366,7 +423,7 @@ try {
   )
 
   const drizzleId = await seed()
-  const drizzleExpected = { jobId: drizzleId, state: "Pending", lifecycleVersion: 0 }
+  const drizzleExpected = { jobId: drizzleId, state: "Pending", lifecycleVersion: 0 } as const
   const dr = await native(drizzle.cancel(cfg.connectionString, cfg.schema, drizzleExpected))
   assert.equal(dr.after.state, "Cancelled")
 
@@ -416,19 +473,22 @@ try {
     const cookies = await context.cookies()
     assert(cookies.some((c) => c.httpOnly && !c.secure && c.sameSite === "Strict" && c.domain === host))
 
-    const view = await page.evaluate(async () =>
-      (
-        await fetch("/api/sandbox", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Playground-CSRF": document.cookie
-              .split("; ")
-              .find((v) => v.includes("csrf"))
-              .split("=")[1]
-          }
-        })
-      ).json()
+    const view = sandbox(
+      await page.evaluate(async () =>
+        (
+          await fetch("/api/sandbox", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Playground-CSRF":
+                document.cookie
+                  .split("; ")
+                  .find((v) => v.includes("csrf"))
+                  ?.split("=")[1] ?? ""
+            }
+          })
+        ).json()
+      )
     )
 
     // Freeze only test-owned automatic generation while probing stable background reads.
@@ -460,17 +520,23 @@ try {
 
     assert.equal((await snapshot(uiId)).state, "Cancelled")
 
-    const total = await page.evaluate(
-      async (ref) => (await (await fetch("/api/jobs?" + new URLSearchParams(ref))).json()).stats,
-      { sandboxId: view.ref.sandboxId, generation: String(view.ref.generation) }
-    )
+    const total = jobs(
+      await page.evaluate(async (ref) => (await fetch("/api/jobs?" + new URLSearchParams(ref))).json(), {
+        sandboxId: view.ref.sandboxId,
+        generation: String(view.ref.generation)
+      })
+    ).stats
 
     assert.equal(total.Cancelled, 1)
+    assert(view.capacity)
     assert.equal(total.total, view.capacity.retainedJobs + 1)
 
-    const filtered = await page.evaluate(
-      async (ref) => (await fetch("/api/jobs?" + new URLSearchParams({ ...ref, state: "Cancelled" }))).json(),
-      { sandboxId: view.ref.sandboxId, generation: String(view.ref.generation) }
+    const filtered = jobs(
+      await page.evaluate(
+        async (ref) =>
+          (await fetch("/api/jobs?" + new URLSearchParams({ ...ref, state: "Cancelled" }))).json(),
+        { sandboxId: view.ref.sandboxId, generation: String(view.ref.generation) }
+      )
     )
 
     assert.equal(filtered.filteredTotal, 1)
@@ -479,6 +545,8 @@ try {
     assert.equal(aliasCookies.filter((c) => c.httpOnly).length, 1)
     const other = host === "localhost" ? "127.0.0.1" : "localhost"
     const cookieHeader = aliasCookies.map((c) => `${c.name}=${c.value}`).join("; ")
+    const csrf = aliasCookies.find((c) => c.name.includes("csrf"))?.value
+    assert(csrf)
 
     assert.equal(
       (
@@ -488,7 +556,7 @@ try {
           {
             Cookie: cookieHeader,
             Origin: origin.replace(host, other),
-            "X-Playground-CSRF": aliasCookies.find((c) => c.name.includes("csrf")).value
+            "X-Playground-CSRF": csrf
           },
           {}
         )
@@ -510,6 +578,7 @@ try {
 
     await page.getByRole("button", { name: "Close job details" }).click()
     const text = await page.locator(".results-count").textContent()
+    assert(text)
     const label = page.locator(".results-count")
     await expect(label).toHaveText(text)
     await page.waitForTimeout(10500)
@@ -525,7 +594,7 @@ try {
 
     const audit = await page.evaluate(
       async () =>
-        await axe.run(document, {
+        await window.axe.run(document, {
           runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] }
         })
     )
@@ -565,8 +634,9 @@ try {
       [retryUi]
     )
 
-    assert.equal(retryReceipt.receipt.result._tag, "Committed")
-    assert.equal(retryReceipt.receipt.result.resultJobId, retryUi)
+    const retryResult = Schema.decodeUnknownSync(JobOperatorResult)(retryReceipt.receipt.result)
+    assert.equal(retryResult._tag, "Committed")
+    assert.equal(retryResult.resultJobId, retryUi)
     check(`${host} retry-now keyboard/touch preserves ID/policy and accelerates authoritative availability`)
     await page.getByRole("button", { name: "Close job details" }).click()
 
@@ -574,7 +644,7 @@ try {
     const lostId = await seed("Pending", 0, view.ref)
     await page.reload()
     await page.getByRole("button", { name: lostId, exact: true }).click()
-    let lostCommand
+    let lostCommand: JobOperatorCommand | undefined
     let operatorRequests = 0
 
     page.on("request", (request) => {
@@ -584,7 +654,7 @@ try {
     })
 
     await page.route("**/api/jobs/operator", async (route) => {
-      lostCommand = route.request().postDataJSON()
+      lostCommand = operator(route.request().postDataJSON())
       const response = await route.fetch()
       assert.equal(response.status(), 200)
       await route.abort("failed")
@@ -599,6 +669,7 @@ try {
     await receiptButton.click()
     await expect(receiptButton).toHaveCount(0)
     assert.equal(operatorRequests, 1)
+    assert(lostCommand)
 
     assert.equal(
       (
@@ -698,6 +769,6 @@ try {
   )
 } finally {
   await browser?.close()
-  await local?.mf.dispose()
+  await nativeHost?.mf.dispose()
   await pool.end()
 }

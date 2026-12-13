@@ -23,7 +23,7 @@ programs = {
     'creation-time': (integration / 'CreationTime.ts', 'creation-time', 'UPVE-2486', 240),
     'demo-counter': (integration / 'DemoCounter.ts', 'demo-counter', 'UPVE-2111', 360),
     'native-host': (integration / 'NativeHostQualification.ts', 'react-qualification', 'UPVE-2010', 240),
-    'operators': (integration / 'Operators.mjs', 'operators-qualification', 'UPVE-2093', 900),
+    'operators': (integration / 'Operators.ts', 'operators-qualification', 'UPVE-2093', 900),
     'website': (root / 'apps/website/tests/ui/RealPg.ts', 'website-qualification', 'UPVE-2534', 360),
     'applicability': (root / 'apps/website/tests/ui/repair/Applicability.real.ts', 'task/real', 'UPVE-2382', 300),
 }
@@ -45,14 +45,16 @@ def write(path, value):
     path.write_text(json.dumps(value, indent=2) + '\n')
 
 
-def browser_build(directory, refresh):
+def browser_build(directory, suite):
     esbuild = output('node', '--input-type=module', '-e',
                      "import { createRequire } from 'node:module';"
                      "console.log(createRequire(process.argv[1]).resolve('esbuild/bin/esbuild'))",
                      str(root / 'apps/playground-worker/package.json'))
     entries = {'SchemaEntry': 'Migrations'}
-    if refresh:
+    if suite == 'refresh':
         entries['RefreshSeed'] = 'RefreshSeed'
+    if suite == 'operators':
+        entries.update(OperatorProbe='OperatorProbe', NativeDrizzleOperators='NativeDrizzleOperators')
     paths = ['apps/playground/dist/Client.js', 'apps/playground/dist/Jobs.css',
              str(integration / 'SchemaEntry.ts')]
     for source, name in entries.items():
@@ -175,16 +177,16 @@ def qualify(suite, combined_private):
     private = None
     port = None
     docker = docker_client()
-    build = suite in ('website', 'refresh', 'applicability', 'creation-time')
+    build = suite in ('website', 'refresh', 'applicability', 'creation-time', 'operators')
     deadline = now() + datetime.timedelta(seconds=timeout + (360 if suite in ('operators', 'creation-time') else 120))
     receipt = {'owner': task, 'startedAt': now().isoformat(), 'deadline': deadline.isoformat(),
                'image': image, 'storage': 'tmpfs', 'docker': docker, 'status': 'FAIL'}
     try:
         if build:
             prior = set(directory.glob('native-host-*'))
-            artifacts = browser_build(directory, suite == 'refresh')
+            artifacts = browser_build(directory, suite)
             write(directory / 'artifact-hashes.json', artifacts)
-        elif suite == 'operators':
+        if suite == 'operators':
             receipt.update(operator_inputs(directory))
 
         password = secrets.token_hex(32)
@@ -226,11 +228,10 @@ def qualify(suite, combined_private):
         if suite == 'operators':
             env['OPERATORS_PG_CONFIG_FILE'] = str(private)
             for runtime in ['node', 'bun']:
-                with (directory / (runtime + '-library-pg.log')).open('w') as log:
-                    # The config pins the same pg.Pool constructor as the transaction fixture.
-                    subprocess.run([runtime, 'node_modules/vitest/vitest.mjs', 'run', '--config',
-                                    'tests/postgresql/vitest.config.ts', 'tests/postgresql/operators'],
-                                   cwd=root, env=env, stdout=log, stderr=log, timeout=120, check=True)
+                # The config pins the same pg.Pool constructor as the transaction fixture.
+                recorded_gate(receipt, directory, runtime + '-library-pg',
+                              [runtime, 'node_modules/vitest/vitest.mjs', 'run', '--config',
+                               'tests/postgresql/vitest.config.ts', 'tests/postgresql/operators'], env, cfg, 120)
         receipt['processCleanup'] = {}
         args = ['node', entry]
         if combined_private:
