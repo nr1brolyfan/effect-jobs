@@ -13,14 +13,17 @@ const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Ack), { onExcess
 
 export const make = () => {
   const viewers = new Set<ServerWebSocket<Viewer>>()
+
   const send = (socket: ServerWebSocket<Viewer>, kind: Signal["kind"]) => {
     const data = socket.data
+
     const signal: Signal = {
       kind,
       sandbox: data.sandbox.ref,
       reason: "reconcile",
       sequence: ++data.sequence
     }
+
     data.pendingUntil = Date.now() + liveLimits.ackMillis
 
     if (socket.send(JSON.stringify(signal)) <= 0) {
@@ -51,6 +54,7 @@ export const make = () => {
       open(socket: ServerWebSocket<Viewer>) {
         if (viewers.size >= liveLimits.viewers) {
           socket.close(1013)
+
           return
         }
 
@@ -63,6 +67,7 @@ export const make = () => {
 
         if (Option.isNone(ack) || ack.value.sequence !== data.sequence || Date.now() >= data.pendingUntil) {
           socket.close(1008)
+
           return
         }
 

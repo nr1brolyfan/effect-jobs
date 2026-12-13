@@ -12,6 +12,7 @@ import * as Target from "./Target.js"
 
 const page =
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Effect Jobs · Live demo</title><link rel="stylesheet" href="/Jobs.css"></head><body><main id="jobs"></main><script type="module" src="/Client.js"></script></body></html>'
+
 const headers = {
   "Cache-Control": "no-store",
   "Content-Security-Policy":
@@ -20,8 +21,10 @@ const headers = {
   "Referrer-Policy": "no-referrer",
   "Strict-Transport-Security": "max-age=31536000"
 }
+
 const missing = () => response({ code: "not-found" }, 404)
 const unavailable = () => response({ code: "unavailable" }, 503)
+
 const asset = (file: string) =>
   Effect.tryPromise(() => readFile(resolve(import.meta.dirname, "../../playground/dist", file)))
 
@@ -147,6 +150,7 @@ export const serve = (config: Event.Config, local = false) =>
     )
 
     yield* Runtime.start(config, definitions)
+
     yield* Effect.gen(function* () {
       yield* Effect.sleep("5 seconds")
 
@@ -154,6 +158,7 @@ export const serve = (config: Event.Config, local = false) =>
         const result = yield* Effect.exit(
           Event.run(config, Effect.void, current, definitions).pipe(Effect.timeout("2 seconds"))
         )
+
         live.reconcile(Exit.isSuccess(result) ? result.value : undefined)
       }
     }).pipe(Effect.forever, Effect.forkScoped)

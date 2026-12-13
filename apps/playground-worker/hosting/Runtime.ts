@@ -30,6 +30,7 @@ export const start = (config: Event.Config, definitions: Definitions.Setup) =>
         queue,
         Effect.gen(function* () {
           let next = 0
+
           const alarm = WakeAlarm.of({
             set: (at) =>
               Effect.sync(() => {

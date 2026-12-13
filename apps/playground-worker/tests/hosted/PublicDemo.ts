@@ -8,6 +8,7 @@ import { database } from "../../../../tests/postgresql/QualificationDatabase.ts"
 import { serve } from "../../hosting/Server.ts"
 
 const owner = randomUUID()
+
 const resource = database({
   directory: mkdtempSync("/tmp/opencode/public-demo-"),
   name: `effect-jobs-public-${owner}`,
@@ -26,6 +27,7 @@ const key = () => randomBytes(32).toString("hex")
 
 const run = Effect.gen(function* () {
   const db = yield* Effect.promise(() => resource.start(() => false))
+
   const initialize = () =>
     Bun.spawnSync({
       cmd: [process.execPath, "--no-env-file", "apps/playground-worker/hosting/Main.ts", "init"],
@@ -68,6 +70,7 @@ const run = Effect.gen(function* () {
       Effect.gen(function* () {
         const server = yield* serve(config, true)
         const origin = `http://127.0.0.1:${server.port}`
+
         const browser = yield* Effect.acquireRelease(
           Effect.promise(() => chromium.launch()),
           (instance) => Effect.promise(() => instance.close())
@@ -79,9 +82,11 @@ const run = Effect.gen(function* () {
           const frames: string[] = []
 
           page.on("pageerror", (error) => errors.push(error.message))
+
           page.on("websocket", (socket) =>
             socket.on("framereceived", (frame) => frames.push(String(frame.payload)))
           )
+
           await page.goto(origin)
           await expect(page).toHaveURL(origin + "/demo")
           await expect(page.locator('[data-connection="connected"]')).toBeVisible({ timeout: 45_000 })
@@ -97,9 +102,11 @@ const run = Effect.gen(function* () {
           await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
           await page.reload()
           await expect(page.getByRole("heading", { name: "Job details", exact: true })).toBeVisible()
+
           await expect
             .poll(() => frames.some((frame) => frame.includes('"invalidate"')), { timeout: 12_000 })
             .toBe(true)
+
           assert.deepEqual(errors, [])
 
           for (const path of [
@@ -130,6 +137,7 @@ const run = Effect.gen(function* () {
             ).status(),
             400
           )
+
           return id
         })
       })

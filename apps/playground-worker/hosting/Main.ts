@@ -6,6 +6,7 @@ import { serve } from "./Server.js"
 const schema = "effect_jobs_demo"
 const url = Schema.String.pipe(Schema.check(Schema.isPattern(/^postgres(?:ql)?:\/\/\S+$/u)))
 const key = Schema.String.pipe(Schema.check(Schema.isPattern(/^[a-f0-9]{64}$/u)))
+
 const environment = Schema.Struct({
   DEMO_DATABASE_URL: url,
   DEMO_ENCRYPTION_KEY: key,
@@ -51,6 +52,7 @@ const main = Effect.gen(function* () {
   if (action === "init") {
     const connection = yield* Schema.decodeUnknownEffect(url)(process.env.DEMO_DATABASE_URL)
     yield* initialize(connection)
+
     return
   }
 
