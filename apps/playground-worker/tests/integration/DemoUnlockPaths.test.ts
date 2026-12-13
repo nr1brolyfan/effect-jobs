@@ -1,54 +1,29 @@
-import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
+import { mkdtempDisposableSync, mkdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
-import { runInNewContext } from "node:vm"
 import { expect, test } from "vitest"
+import * as Baseline from "./UnlockBaseline.ts"
 
 test("both historical receipt branches use the pinned baseline build contract", () => {
-  // a5e7522e54a323c4342cd790c744ad89d7917c19 emits website/dist/Client.js.
-  // The handoff verifies that Git build contract separately; CI may be shallow.
-  const source = readFileSync(new URL("./DemoUnlock.mjs", import.meta.url), "utf8")
-  const reads = [...source.matchAll(/hash\(readFileSync\(`\$\{baselineRoot\}\/[^`]+\/Client\.js`\)\)/g)]
-  expect(reads).toHaveLength(2)
+  using root = mkdtempDisposableSync(resolve(tmpdir(), "historical-client-path-"))
+  const files = ["apps/website/dist/Client.js", "apps/playground-worker/dist/Worker.js"]
 
-  const cachedAssertion = source.match(
-    /assert\.equal\(\s*prior\.baseline\.clientSha256,\s*hash\(readFileSync\(`\$\{baselineRoot\}\/[^`]+\/Client\.js`\)\)\s*\)/
-  )?.[0]
+  for (const file of files) {
+    mkdirSync(resolve(root.path, file, ".."), { recursive: true })
+    writeFileSync(resolve(root.path, file), file)
+  }
 
-  assert(cachedAssertion, "Missing historical client hash assertion")
-  const root = mkdtempSync(resolve(tmpdir(), "historical-client-path-"))
+  const baseline = { ...Baseline.artifacts(root.path), twoHexFieldsAnd123Rejected: true }
+  const receipt = JSON.stringify({ baseline })
+  expect(Baseline.verify(root.path, receipt)).toEqual(baseline)
 
-  try {
-    // A bounded path/hash fixture, never a historical runtime qualification receipt.
-    const client = resolve(root, "apps/website/dist/Client.js")
-    mkdirSync(resolve(root, "apps/website/dist"), { recursive: true })
-    writeFileSync(client, "historical client fixture")
-    const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
-    const expected = hash(readFileSync(client))
+  expect(() =>
+    Baseline.verify(root.path, JSON.stringify({ baseline: { ...baseline, head: "wrong" } }))
+  ).toThrow()
 
-    const context = {
-      assert,
-      hash,
-      readFileSync,
-      baselineRoot: root,
-      prior: { baseline: { clientSha256: expected } }
-    }
-
-    expect(() => runInNewContext(cachedAssertion, context)).not.toThrow()
-
-    for (const read of reads) {
-      expect(runInNewContext(read[0], context)).toBe(expected)
-    }
-
-    writeFileSync(client, "tampered historical fixture")
-    expect(() => runInNewContext(cachedAssertion, context)).toThrow()
-
-    for (const read of reads) {
-      expect(runInNewContext(read[0], context)).not.toBe(expected)
-    }
-  } finally {
-    rmSync(root, { recursive: true, force: true })
+  for (const file of files) {
+    writeFileSync(resolve(root.path, file), "tampered")
+    expect(() => Baseline.verify(root.path, receipt)).toThrow()
+    writeFileSync(resolve(root.path, file), file)
   }
 })

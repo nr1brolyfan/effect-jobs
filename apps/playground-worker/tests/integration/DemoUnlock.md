@@ -10,7 +10,7 @@ bun run build
 bun install --frozen-lockfile
 bun run playground:build
 mkdir -p .toolchain/demo-unlock
-apps/playground-worker/node_modules/.bin/esbuild apps/playground-worker/tests/integration/RepairPg.ts --bundle --platform=node --format=esm --external:effect '--external:effect/*' '--external:effect-jobs/*' --external:pg '--external:node:*' --outfile=.toolchain/demo-unlock/RepairPg.mjs
+node_modules/.bin/esbuild apps/playground-worker/tests/integration/RepairPg.ts --bundle --platform=node --format=esm --external:effect '--external:effect/*' '--external:effect-jobs/*' --external:pg '--external:node:*' --outfile=.toolchain/demo-unlock/RepairPg.mjs
 ```
 
 Quote wildcard arguments when entering these commands in shells that expand them.

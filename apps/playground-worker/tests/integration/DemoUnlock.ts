@@ -1,30 +1,73 @@
 // Finite real-PG/workerd/browser reproduction. Only fresh run-owned configuration.
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { isDeepStrictEqual } from "node:util"
+import { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
+import { JobRepairResult } from "@effect-jobs/playground-contracts/Repairs"
+import { SandboxView, SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import { SyntheticExportPayload } from "@effect-jobs/playground-contracts/ScenarioPayloads"
 import * as Fixture from "@effect-jobs/playground-contracts/SyntheticCryptoFixture"
-import { chromium, expect } from "@playwright/test"
-import { Effect } from "effect"
+import { chromium, expect, type Browser, type BrowserContext } from "@playwright/test"
+import { Effect, Schema } from "effect"
+import { JobState } from "effect-jobs/JobLifecycle"
 import { Pool } from "pg"
+import { readQualificationConfiguration } from "./Configuration.ts"
 import { createLocal } from "./Local.ts"
+import * as Baseline from "./UnlockBaseline.ts"
 
 const directory = process.env.D6_RESOURCE_DIRECTORY
 const configPath = process.env.PLAYGROUND_PRIVATE_CONFIG
+assert(configPath && directory)
 const original = readFileSync(configPath, "utf8")
-const cfg = JSON.parse(original)
-cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
+const cfg = readQualificationConfiguration()
 const pool = new Pool({ ...cfg, connectionTimeoutMillis: 2000, statement_timeout: 5000 })
-const report = { checks: [], stage: "baseline", success: false }
-let browser, local, publicLocal, baseline
-const query = async (sql, values = []) => (await pool.query(sql, values)).rows
-const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
 
-const postFor = async (context, origin) => {
-  const token = (await context.cookies()).find((cookie) => cookie.name.includes("csrf")).value
+const report: {
+  checks: string[]
+  stage: string
+  success: boolean
+  baseline?: ReturnType<typeof Baseline.artifacts> & { twoHexFieldsAnd123Rejected: true }
+  runtime?: { chromium: string }
+  failureClass?: string
+  site?: string | undefined
+} = { checks: [], stage: "baseline", success: false }
 
-  return async (path, body) => {
+type Local = Awaited<ReturnType<typeof createLocal>>
+let browser: Browser | undefined
+let host: Local | undefined
+let publicLocal: Local | undefined
+let baseline: Pick<Local, "origin" | "mf"> | undefined
+const query = async (sql: string, values: unknown[] = []) => (await pool.query(sql, values)).rows
+
+const decodeJobs = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.NonEmptyString,
+      state: JobState,
+      operation: Schema.String,
+      payload: Schema.instanceOf(Buffer)
+    })
+  )
+)
+
+const decodePayload = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
+const isSynthetic = Schema.is(SyntheticExportPayload)
+
+const payload = (bytes: Buffer) => {
+  const value = decodePayload(bytes.toString("utf8"))
+  assert(isSynthetic(value))
+
+  return value
+}
+
+const isDetail = Schema.is(JobDetail)
+
+const postFor = async (context: BrowserContext, origin: string) => {
+  const token = (await context.cookies()).find((cookie) => cookie.name.includes("csrf"))?.value
+  assert(token)
+
+  return async (path: string, body?: Record<string, unknown>): Promise<unknown> => {
     const response = await context.request.post(origin + path, {
       headers: {
         Origin: origin,
@@ -48,30 +91,24 @@ try {
   assert.ok(baselineRoot)
 
   if (process.env.DEMO_UNLOCK_BASELINE_RECEIPT) {
-    const prior = JSON.parse(readFileSync(process.env.DEMO_UNLOCK_BASELINE_RECEIPT, "utf8"))
-    assert.equal(prior.baseline.twoHexFieldsAnd123Rejected, true)
-
-    assert.equal(
-      prior.baseline.workerSha256,
-      hash(readFileSync(`${baselineRoot}/apps/playground-worker/dist/Worker.js`))
+    report.baseline = Baseline.verify(
+      baselineRoot,
+      readFileSync(process.env.DEMO_UNLOCK_BASELINE_RECEIPT, "utf8")
     )
 
-    assert.equal(
-      prior.baseline.clientSha256,
-      hash(readFileSync(`${baselineRoot}/apps/website/dist/Client.js`))
-    )
-
-    report.baseline = prior.baseline
     report.checks.push("consumed completed baseline reproduction with unchanged artifact hashes")
   } else {
     const oldCfg = { ...cfg, schema: "unlock_baseline" }
     writeFileSync(configPath, JSON.stringify(oldCfg))
-    const old = await import(`${directory}/BaselinePg.mjs`)
+    const old: { prepareRecorded: () => Promise<unknown> } = await import(`${directory}/BaselinePg.mjs`)
     await old.prepareRecorded()
 
-    const oldLocal = await import(
-      pathToFileURL(`${baselineRoot}/apps/playground-worker/tests/integration/Local.mjs`)
-    )
+    const oldLocal: {
+      createLocal: (
+        config: typeof oldCfg,
+        options: { https: false; localPrivate: true }
+      ) => Promise<Pick<Local, "origin" | "mf">>
+    } = await import(pathToFileURL(`${baselineRoot}/apps/playground-worker/tests/integration/Local.mjs`).href)
 
     baseline = await oldLocal.createLocal(oldCfg, { https: false, localPrivate: true })
     const oldContext = await browser.newContext()
@@ -79,7 +116,10 @@ try {
     await oldPage.goto(baseline.origin + "/jobs")
     await expect(oldPage.getByRole("table", { name: "Background jobs" })).toBeVisible()
     const oldPost = await postFor(oldContext, baseline.origin)
-    const oldRef = (await oldPost("/api/sandbox")).ref
+
+    const oldRef = Schema.decodeUnknownSync(Schema.Struct({ ref: SandboxRef }))(
+      await oldPost("/api/sandbox")
+    ).ref
 
     const [oldJob] = await query(
       `SELECT j.id FROM "unlock_baseline".jobs j JOIN "unlock_baseline".associations a ON a.job_id=j.id WHERE a.sandbox_id=$1 AND j.kind='playground.private-data-export'`,
@@ -97,29 +137,28 @@ try {
     await expect(oldPage.getByLabel("Locally decrypted document")).toHaveCount(0)
 
     report.baseline = {
-      head: "a5e7522e54a323c4342cd790c744ad89d7917c19",
-      workerSha256: hash(readFileSync(`${baselineRoot}/apps/playground-worker/dist/Worker.js`)),
-      clientSha256: hash(readFileSync(`${baselineRoot}/apps/website/dist/Client.js`)),
+      ...Baseline.artifacts(baselineRoot),
       twoHexFieldsAnd123Rejected: true
     }
 
     report.checks.push("original complaint reproduced on stored initial private job in baseline browser")
     await oldContext.close()
     await baseline.mf.dispose()
-    baseline = null
+    baseline = undefined
     writeFileSync(configPath, original)
   }
 
   report.stage = "final stored seed and executor"
-  const runtime = await import(`${directory}/RepairPg.mjs`)
+  const runtime: typeof import("./RepairPg.js") = await import(`${directory}/RepairPg.mjs`)
   const demo = await runtime.prepareRecorded()
-  local = await createLocal(cfg, { https: false, localPrivate: true })
+  const local = await createLocal(cfg, { https: false, localPrivate: true })
+  host = local
   const context = await browser.newContext()
   const page = await context.newPage()
 
-  const errors = [],
-    transmissions = [],
-    logs = []
+  const errors: string[] = [],
+    transmissions: string[] = [],
+    logs: string[] = []
 
   page.on("pageerror", () => errors.push("pageerror"))
   page.on("console", (message) => logs.push(message.text()))
@@ -127,12 +166,14 @@ try {
   await page.goto(local.origin + "/jobs")
   await expect(page.getByRole("table", { name: "Background jobs" })).toBeVisible()
   const post = await postFor(context, local.origin)
-  const ref = (await post("/api/sandbox")).ref
+  const ref = Schema.decodeUnknownSync(SandboxView)(await post("/api/sandbox")).ref
 
-  const encryptedJobs = async (sandbox) =>
-    query(
-      `SELECT j.id,j.state,j.operation,p.payload FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id JOIN "${cfg.schema}".job_payloads p ON p.job_id=j.id WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.kind='playground.synthetic-document-export' ORDER BY j.id`,
-      [sandbox.sandboxId, sandbox.generation]
+  const encryptedJobs = async (sandbox: SandboxRef) =>
+    decodeJobs(
+      await query(
+        `SELECT j.id,j.state,j.operation,p.payload FROM "${cfg.schema}".jobs j JOIN "${cfg.schema}".associations a ON a.job_id=j.id JOIN "${cfg.schema}".job_payloads p ON p.job_id=j.id WHERE a.sandbox_id=$1 AND a.generation=$2 AND j.kind='playground.synthetic-document-export' ORDER BY j.id`,
+        [sandbox.sandboxId, sandbox.generation]
+      )
     )
 
   const [starter] = await encryptedJobs(ref)
@@ -152,10 +193,16 @@ try {
   const publicJobs = await encryptedJobs(demo.ref)
   assert.ok(publicJobs.some((job) => job.state === "Completed"))
 
-  const inspect = async (prefix, sandbox, job, host = "127.0.0.1") => {
+  const inspect = async (
+    prefix: "jobs" | "demo",
+    sandbox: SandboxRef,
+    job: (typeof publicJobs)[number] | undefined,
+    host = "127.0.0.1"
+  ) => {
+    assert(job)
     report.stage = `${prefix} stored unlock (${host})`
     const origin = local.origin.replace("127.0.0.1", host)
-    const encoded = JSON.parse(Buffer.from(job.payload).toString("utf8"))
+    const encoded = payload(job.payload)
     const expected = await Effect.runPromise(Fixture.openSyntheticDocument(encoded.document))
 
     const response = await context.request.get(
@@ -163,7 +210,8 @@ try {
     )
 
     assert.equal(response.status(), 200)
-    const detail = await response.json()
+    const detail: unknown = await response.json()
+    assert(isDetail(detail) && detail.payload._tag === "Available")
     assert.ok(isDeepStrictEqual(detail.payload.encoded, encoded))
     assert.equal(detail.payload.encryption, "SyntheticDocumentV1")
     assert.deepEqual(detail.eligibility.correctedRedrive, detail.eligibility.redrive)
@@ -294,21 +342,24 @@ try {
     `${local.origin}/api/jobs/detail?sandboxId=${ref.sandboxId}&generation=${ref.generation}&jobId=${starter.id}`
   )
 
-  const source = await before.json()
+  const source: unknown = await before.json()
+  assert(isDetail(source))
   assert.equal(source.job.state, "Dead")
 
-  const repaired = await post("/api/jobs/repair", {
-    sandbox: ref,
-    requestId: crypto.randomUUID(),
-    jobId: starter.id,
-    expectedState: source.job.state,
-    expectedLifecycleVersion: source.job.lifecycleVersion,
-    expectedResolutionVersion: source.problem?.version ?? 0,
-    action: "redrive",
-    reason: "Synthetic encrypted immutable redrive qualification",
-    confirmDuplicateEffects: true,
-    investigation: { _tag: "KnownFailure" }
-  })
+  const repaired = Schema.decodeUnknownSync(JobRepairResult)(
+    await post("/api/jobs/repair", {
+      sandbox: ref,
+      requestId: crypto.randomUUID(),
+      jobId: starter.id,
+      expectedState: source.job.state,
+      expectedLifecycleVersion: source.job.lifecycleVersion,
+      expectedResolutionVersion: source.problem?.version ?? 0,
+      action: "redrive",
+      reason: "Synthetic encrypted immutable redrive qualification",
+      confirmDuplicateEffects: true,
+      investigation: { _tag: "KnownFailure" }
+    })
+  )
 
   assert.equal(repaired._tag, "Committed")
   await runtime.drainRecorded()
@@ -328,11 +379,11 @@ try {
   assert.equal(successor.state, "Dead")
 
   const successorDocument = await Effect.runPromise(
-    Fixture.openSyntheticDocument(JSON.parse(Buffer.from(successor.payload).toString("utf8")).document)
+    Fixture.openSyntheticDocument(payload(successor.payload).document)
   )
 
   const sourceDocument = await Effect.runPromise(
-    Fixture.openSyntheticDocument(JSON.parse(Buffer.from(starter.payload).toString("utf8")).document)
+    Fixture.openSyntheticDocument(payload(starter.payload).document)
   )
 
   assert.ok(isDeepStrictEqual(sourceDocument, successorDocument))
@@ -342,6 +393,8 @@ try {
   )
 
   report.stage = "private/public authority"
+
+  assert(publicJobs[0])
 
   const foreign = await context.request.get(
     `${local.origin}/api/jobs/detail?sandboxId=${ref.sandboxId}&generation=${ref.generation}&jobId=${publicJobs[0].id}`
@@ -356,7 +409,7 @@ try {
     "/api/jobs/resolution",
     "/api/demo/jobs/repair"
   ]) {
-    const response = await publicLocal.mf.dispatchFetch(publicLocal.origin + path, {
+    const response: Response = await publicLocal.mf.dispatchFetch(publicLocal.origin + path, {
       method: "POST",
       headers: { "X-Local-Private": "true" },
       body: "{}"
@@ -375,7 +428,7 @@ try {
   report.success = true
 } catch (error) {
   report.failureClass = error instanceof Error ? error.name : "Unknown"
-  report.site = error instanceof Error ? error.stack?.match(/DemoUnlock\.mjs:\d+:\d+/)?.[0] : undefined
+  report.site = error instanceof Error ? error.stack?.match(/DemoUnlock\.ts:\d+:\d+/)?.[0] : undefined
   process.exitCode = 1
 } finally {
   writeFileSync(configPath, original)
@@ -384,7 +437,7 @@ try {
     await browser.close()
   }
 
-  for (const runtime of [baseline, local, publicLocal]) {
+  for (const runtime of [baseline, host, publicLocal]) {
     if (runtime) {
       await runtime.mf.dispose()
     }
