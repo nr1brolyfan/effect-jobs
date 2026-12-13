@@ -98,15 +98,26 @@ test("the built client sends the exact opaque server cursor on next page and ref
 
   const expectCursorRead = async (button: string) => {
     const [response] = await Promise.all([
-      page.waitForResponse((response) => new URL(response.url()).pathname === "/api/demo/jobs"),
+      // Initial reconciliation may still return page one during click actionability.
+      page.waitForResponse((response) => {
+        const url = new URL(response.url())
+
+        return url.pathname === "/api/demo/jobs" && url.searchParams.has("cursor")
+      }, { timeout: 4_000 }),
       page.getByRole("button", { name: button, exact: true }).click()
     ])
 
-    assert.equal(new URL(response.url()).searchParams.get("cursor"), cursor, button)
+    assert.deepEqual(new URL(response.url()).searchParams.getAll("cursor"), [cursor], button)
     assert.equal(response.status(), 200, button)
   }
 
   try {
+    // Keep this HTTP fixture connected so a failed real socket cannot trigger
+    // reconnect reads. The response deadline is shorter than the periodic poll.
+    await page.routeWebSocket("ws://cursor.fixture/api/demo/changes", (socket) => {
+      socket.send(JSON.stringify({ kind: "ready", sandbox: sandbox.ref, reason: "reconcile", sequence: 1 }))
+    })
+
     await page.route("http://cursor.fixture/**", async (route) => {
       const url = new URL(route.request().url())
 
@@ -156,6 +167,7 @@ test("the built client sends the exact opaque server cursor on next page and ref
     })
 
     await page.goto("http://cursor.fixture/demo")
+    await connected(page)
     await expect(rows(page)).toHaveCount(20)
     await expect(rows(page).last()).toContainText(items[19]!.jobId)
     await expectCursorRead("Next page")

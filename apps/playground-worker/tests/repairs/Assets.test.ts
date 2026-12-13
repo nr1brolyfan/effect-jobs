@@ -225,6 +225,7 @@ test("native matching keeps identical alias headers and conflicting prefix overr
   }
 })
 
+// This integration starts workerd and reads every built route and alias serially.
 test("real staged public/canonical/alias/internal/dashboard bytes and full owned headers survive native parsing", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "asset-native-"))
   let native: Miniflare | undefined
@@ -285,4 +286,4 @@ test("real staged public/canonical/alias/internal/dashboard bytes and full owned
     await native?.dispose()
     await rm(directory, { recursive: true, force: true })
   }
-})
+}, 20_000)
