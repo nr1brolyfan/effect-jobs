@@ -7,16 +7,11 @@ import * as Read from "../server/read/HttpRead.js"
 import { Application } from "../server/Services.js"
 import type { Env } from "../Worker.js"
 import * as Manager from "./Manager.js"
+import { reads } from "./Routes.js"
+export { reads }
 
 // One statement snapshots both the pointer and the generation's showcase proof.
 export const readyCurrent = (schema: string) => Manager.current(schema, true)
-export const reads: ReadonlyMap<string, Parameters<typeof Read.handle>[2]> = new Map([
-  ["/api/demo/jobs", "list"],
-  ["/api/demo/jobs/detail", "detail"],
-  ["/api/demo/jobs/problems", "problems"],
-  ["/api/demo/jobs/history", "history"],
-  ["/api/demo/jobs/related", "related"]
-])
 
 export const handle = (request: Request, env: Env & { readonly LOCAL_PREVIEW?: string }) =>
   Effect.gen(function* () {

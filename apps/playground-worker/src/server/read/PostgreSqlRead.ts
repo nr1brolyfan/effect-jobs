@@ -124,14 +124,24 @@ const decodeResult = <S extends Schema.Top & { readonly DecodingServices: never 
   )
 
 export const make = (mapping: Queries.Mapping) =>
+  Effect.flatMap(ReadDatabase, (database) =>
+    makeReader(Queries.make(mapping), database.execute, "synthetic-postgresql")
+  )
+
+type Statements = ReturnType<typeof Queries.make>
+type ReadPlan<Q> = { readonly [K in keyof Statements]: (...args: Parameters<Statements[K]>) => Q }
+
+export const makeReader = <Q>(
+  queries: ReadPlan<Q>,
+  run: (query: Q) => Effect.Effect<unknown, PlaygroundError>,
+  source: NonNullable<JobDetail["provider"]>["source"]
+) =>
   Effect.gen(function* () {
     const definitions = yield* Definitions.Definitions
-    const database = yield* ReadDatabase
     const cursor = yield* CursorCodec
-    const queries = Queries.make(mapping)
 
-    const execute = (query: Queries.Query) =>
-      Effect.suspend(() => database.execute(query)).pipe(
+    const execute = (query: Q) =>
+      Effect.suspend(() => run(query)).pipe(
         Effect.onError((cause) => reportFailure("read-storage", "query", cause)),
         Effect.mapError(unavailable),
         Effect.timeoutOrElse({
@@ -327,7 +337,7 @@ export const make = (mapping: Queries.Mapping) =>
         payload,
         problem,
         lineage: row.lineage,
-        provider: row.provider ? { source: "synthetic-postgresql", ...row.provider, observedAt: null } : null,
+        provider: row.provider ? { source, ...row.provider, observedAt: null } : null,
         history: yield* historyPage(request, row.history, 50),
         related: yield* relatedPage(request, row.related, 50),
         eligibility: Projection.eligibility(row.detail, problem, payload, definitions)
