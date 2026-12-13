@@ -1,93 +1,11 @@
 // Original v4 -> v5 reproduction, with a correctness oracle and committed readback.
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
-import * as fs from "node:fs"
-import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
-import { pathToFileURL } from "node:url"
 import * as Schema from "effect/Schema"
-import { build } from "esbuild"
 import { Pool } from "pg"
 import { readQualificationConfiguration } from "./Configuration.ts"
+import * as Probe from "./PlaygroundProbe.ts"
 
-const root = resolve(import.meta.dirname, "../../../..")
-assert(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
-const out = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
-const commit = "358299e638c01c73bde356acbff3c134f5ceaef2"
 const cfg = readQualificationConfiguration()
-type Probe = typeof import("./DemoCounterProbe.js") & { Effect: typeof import("effect/Effect") }
-
-// The v4/v5 worker predates the repair tables and jobs.created_at. Compile
-// the original library, contracts and event together, on their own Effect.
-const historical = (cwd: string) => {
-  const tree = execFileSync(
-    "git",
-    [
-      "archive",
-      commit,
-      "src",
-      "apps",
-      "packages/playground-contracts",
-      "package.json",
-      "bun.lock",
-      "tsconfig.json",
-      "tsconfig.build.json",
-      "tsconfig.playground.json",
-      "README.md",
-      "LICENSE"
-    ],
-    { cwd: root, maxBuffer: 64 * 1024 * 1024 }
-  )
-
-  execFileSync("tar", ["-xf", "-"], { cwd, input: tree })
-
-  const run = (command: string, ...args: string[]) =>
-    execFileSync(command, args, { cwd, timeout: 90_000, stdio: "inherit" })
-
-  run("bun", "install", "--frozen-lockfile", "--ignore-scripts")
-  run("node_modules/.bin/tsc", "-p", "tsconfig.build.json")
-  run("bun", "install", "--frozen-lockfile", "--ignore-scripts", "--force")
-  run("node_modules/.bin/tsc", "-p", "packages/playground-contracts/tsconfig.build.json")
-}
-
-const probe = async (cwd: string, version: string): Promise<Probe> => {
-  const worker = join(cwd, "apps/playground-worker")
-  const outfile = join(cwd === root ? out : worker, "DemoCounterProbe.mjs")
-
-  const result = await build({
-    absWorkingDir: worker,
-    stdin: {
-      contents: 'export * from "./tests/integration/DemoCounterProbe.ts"; export {Effect} from "effect"',
-      resolveDir: worker
-    },
-    outfile,
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    metafile: true,
-    external: ["node:*", "effect", "effect/*", "pg", "@effect/sql-pg/*"]
-  })
-
-  const inputs = Object.keys(result.metafile.inputs).filter((path) => path !== "<stdin>")
-  assert.equal(inputs.filter((path) => path.endsWith("/worker/Capability.js")).length, 1)
-  const hash = (path: string) => createHash("sha256").update(fs.readFileSync(path)).digest("hex")
-
-  fs.writeFileSync(
-    join(out, `counter-${version}.json`),
-    JSON.stringify(
-      {
-        version,
-        sha256: hash(outfile),
-        inputs: inputs.map((path) => [path, hash(resolve(worker, path))])
-      },
-      null,
-      2
-    )
-  )
-
-  return import(pathToFileURL(outfile).href)
-}
 
 const counterRow = Schema.decodeUnknownSync(
   Schema.Tuple([
@@ -115,7 +33,7 @@ const rotationRow = Schema.decodeUnknownSync(
 
 const timeRow = Schema.decodeUnknownSync(Schema.Tuple([Schema.Struct({ now: Schema.NumberFromString })]))
 
-const run = async (runtime: Probe, schema: string, versions: readonly number[]) => {
+const run = async (runtime: Probe.Counter, schema: string, versions: readonly number[]) => {
   const { migrations, prepare, tick, batch, maxRetainedJobs, Effect } = runtime
   const pool = new Pool({ connectionString: cfg.connectionString, statement_timeout: 5000 })
   const config = { ...cfg, schema, localPrivate: true }
@@ -245,10 +163,5 @@ const run = async (runtime: Probe, schema: string, versions: readonly number[]) 
   }
 }
 
-{
-  using checkout = fs.mkdtempDisposableSync(join(tmpdir(), "effect-jobs-demo-counter-"))
-  historical(checkout.path)
-  await run(await probe(checkout.path, commit), "demo_counter", [4, 5])
-}
-
-await run(await probe(root, "current"), "demo_counter_current", [7])
+await Probe.withOriginal("DemoCounterProbe", async (url) => run(await import(url), "demo_counter", [4, 5]))
+await run(await Probe.currentCounter(), "demo_counter_current", [7])

@@ -1,18 +1,59 @@
 // Finite source-current PG/workerd/Chromium qualification. All lifecycle states come from enqueue + real handlers.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
-import { readFileSync, writeFileSync } from "node:fs"
+import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { chromium, expect } from "@playwright/test"
-import { Effect } from "effect"
+import { JobOperatorResult } from "@effect-jobs/playground-contracts/Operators"
+import { JobRepairResult } from "@effect-jobs/playground-contracts/Repairs"
+import { SandboxView, SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
+import { ResetResult, ScenarioResult } from "@effect-jobs/playground-contracts/Scenarios"
+import { chromium, expect, type Browser } from "@playwright/test"
+import { Effect, Schema } from "effect"
+import { JobId } from "effect-jobs/JobId"
+import { JobState } from "effect-jobs/JobLifecycle"
 import { Pool } from "pg"
+import { readQualificationConfiguration } from "./Configuration.ts"
 import { createLocal } from "./Local.ts"
+import { withOriginal } from "./PlaygroundProbe.ts"
+
+declare global {
+  interface Window {
+    __blank: number
+    __observe: MutationObserver
+  }
+}
+assert(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
 const evidence = resolve(process.env.PLAYGROUND_EVIDENCE_DIRECTORY)
-const { migrations } = await import(`${evidence}/Migrations.mjs`)
-const probe = await import(`${evidence}/ActionableProbe.mjs`)
+const { migrations }: typeof import("./SchemaEntry.js") = await import(`${evidence}/Migrations.mjs`)
+const probe: typeof import("./ActionableProbe.js") = await import(`${evidence}/ActionableProbe.mjs`)
+const resetReceipt = Schema.decodeUnknownSync(ResetResult)
+const scenario = Schema.decodeUnknownSync(ScenarioResult)
+const decodeId = Schema.decodeUnknownSync(JobId)
+const decodeView = Schema.decodeUnknownSync(SandboxView)
+
+const privateView = (input: unknown) => {
+  const view = decodeView(input)
+  assert(view.capacity)
+
+  return { ...view, capacity: view.capacity }
+}
+
+const isRows = Schema.is(
+  Schema.Array(
+    Schema.Struct({
+      id: JobId,
+      state: JobState,
+      available_at: Schema.String,
+      attempts_made: Schema.String,
+      policy: Schema.JsonObject,
+      payload: Schema.instanceOf(Buffer),
+      projection: Schema.instanceOf(Buffer)
+    })
+  )
+)
 
 const cfg = {
-  ...JSON.parse(readFileSync(process.env.PLAYGROUND_PRIVATE_CONFIG, "utf8")),
+  ...readQualificationConfiguration(),
   localPrivate: true
 }
 
@@ -23,19 +64,21 @@ const pool = new Pool({
   statement_timeout: 5000
 })
 
-const table = (name) => `"${cfg.schema}"."${name}"`
-const sql = async (text, values = []) => (await pool.query(text, values)).rows
-const checks = []
-const errors = []
+const table = (name: string) => `"${cfg.schema}"."${name}"`
+const sql = async (text: string, values: unknown[] = []) => (await pool.query(text, values)).rows
+const checks: string[] = []
+const errors: string[] = []
 
-const check = (name) => {
+const check = (name: string) => {
   checks.push(name)
   console.log(`PASS ${name}`)
 }
 
-let local, browser, bounded
+let host: Awaited<ReturnType<typeof createLocal>> | undefined
+let bounded: typeof host
+let browser: Browser | undefined
 
-const wait = async (fn, timeout = 25000) => {
+const wait = async (fn: () => Promise<boolean>, timeout = 25000) => {
   const end = Date.now() + timeout
 
   do {
@@ -51,18 +94,38 @@ const wait = async (fn, timeout = 25000) => {
 
 try {
   assert.match((await sql("SHOW server_version"))[0].server_version, /^16\.15/)
-  await sql(`CREATE SCHEMA "${cfg.schema}"`)
+  const originalSchema = `${cfg.schema}_legacy`
+  const registry = migrations(originalSchema)
+  await sql(`CREATE SCHEMA "${originalSchema}"`)
 
-  for (const m of migrations(cfg.schema).slice(0, 4)) {
+  for (const m of registry.slice(0, 4)) {
     await sql(m.sql)
   }
 
-  cfg.connectionString = `postgres://${cfg.user}:${cfg.password}@127.0.0.1:${cfg.port}/${cfg.database}`
-  const legacy = await Effect.runPromise(probe.issue({ ...cfg, localPrivate: false }))
-  const legacyId = legacy.sandbox.ref.sandboxId
+  await withOriginal("ActionableProbe", async (url) => {
+    const original: {
+      Effect: { runPromise: (program: unknown) => Promise<unknown> }
+      issue: (config: typeof cfg) => unknown
+    } = await import(url)
+
+    const issued = await original.Effect.runPromise(
+      original.issue({ ...cfg, schema: originalSchema, localPrivate: false })
+    )
+
+    const { sandbox } = Schema.decodeUnknownSync(
+      Schema.Struct({ sandbox: Schema.Struct({ ref: SandboxRef }) })
+    )(issued)
+
+    const [populated] = await sql(
+      `SELECT count(*)::int AS n FROM "${originalSchema}".associations WHERE sandbox_id=$1`,
+      [sandbox.ref.sandboxId]
+    )
+
+    assert.equal(populated.n, 6)
+  })
 
   const history = async () => {
-    const result = {}
+    const result: Record<string, unknown> = {}
 
     for (const name of [
       "sandboxes",
@@ -75,7 +138,7 @@ try {
       "provider_ledger"
     ]) {
       result[name] = await sql(
-        `SELECT row_to_json(t) AS row FROM ${table(name)} t ORDER BY row_to_json(t)::text`
+        `SELECT row_to_json(t)::text AS row FROM "${originalSchema}"."${name}" t ORDER BY row_to_json(t)::text`
       )
     }
 
@@ -83,30 +146,36 @@ try {
   }
 
   const beforeMigration = await history()
-  await sql("BEGIN")
-  await sql(migrations(cfg.schema)[4].sql)
-  await sql("COMMIT")
+  assert.equal(registry[4]?.id, "playground-local-private-v5")
+  await sql(registry[4].sql)
   assert.deepEqual(await history(), beforeMigration)
 
   assert.equal(
     (
       await sql(
         `SELECT data_type FROM information_schema.columns WHERE table_schema=$1 AND table_name='sandboxes' AND column_name='retained_jobs'`,
-        [cfg.schema]
+        [originalSchema]
       )
     )[0].data_type,
     "bigint"
   )
 
-  await sql(`UPDATE ${table("sandboxes")} SET viewer_until=0 WHERE sandbox_id=$1`, [legacyId])
-
   check(
     "additive v5 migration preserves real v4 enqueued jobs, payloads, associations, admissions, receipts, audit and sandbox values"
   )
 
-  local = await createLocal(cfg, { https: false, localPrivate: true })
+  for (const schema of [cfg.schema, `${cfg.schema}_bounded`]) {
+    await sql(`CREATE SCHEMA "${schema}"`)
 
-  const dispatch = (path, who, body) =>
+    for (const m of migrations(schema)) {
+      await sql(m.sql)
+    }
+  }
+
+  const local = await createLocal(cfg, { https: false, localPrivate: true })
+  host = local
+
+  const dispatch = (path: string, who?: { cookie: string; token: string }, body?: unknown) =>
     local.mf.dispatchFetch(local.origin + path, {
       method: "POST",
       headers: {
@@ -122,27 +191,42 @@ try {
     assert.equal(r.status, 200)
     const cookies = r.headers.getSetCookie()
 
+    const token = cookies
+      .find((c) => c.includes("csrf"))
+      ?.split(";")[0]
+      ?.split("=")[1]
+
+    const credential = cookies
+      .find((c) => c.includes("HttpOnly"))
+      ?.split(";")[0]
+      ?.split("=")[1]
+
+    assert(token && credential)
+
     return {
-      sandbox: await r.json(),
+      sandbox: privateView(await r.json()),
       cookie: cookies.map((c) => c.split(";")[0]).join("; "),
-      token: cookies
-        .find((c) => c.includes("csrf"))
-        .split(";")[0]
-        .split("=")[1]
+      token,
+      credential
     }
   }
 
-  const rows = async (ref) =>
-    await sql(
+  const rows = async (ref: SandboxRef) => {
+    const result: unknown = await sql(
       `SELECT j.*,p.payload,p.projection FROM ${table("jobs")} j JOIN ${table("associations")} a ON a.job_id=j.id JOIN ${table("job_payloads")} p ON p.job_id=j.id WHERE a.sandbox_id=$1 AND a.generation=$2 ORDER BY j.id`,
       [ref.sandboxId, ref.generation]
     )
 
-  const describe = async (who) => {
+    assert(isRows(result))
+
+    return result
+  }
+
+  const describe = async (who: Awaited<ReturnType<typeof issue>>) => {
     const r = await dispatch("/api/sandbox", who)
     assert.equal(r.status, 200)
 
-    return r.json()
+    return privateView(await r.json())
   }
 
   const a = await issue()
@@ -152,10 +236,7 @@ try {
   const initial = await rows(ref)
   const ids = initial.map((j) => j.id)
 
-  const credential = a.cookie
-    .split("; ")
-    .find((c) => !c.includes("csrf"))
-    .split("=")[1]
+  const credential = a.credential
 
   await Promise.all(Array.from({ length: 8 }, () => Effect.runPromise(probe.describe(cfg, credential))))
 
@@ -192,8 +273,11 @@ try {
   })
 
   const actionStates = await rows(ref)
-  assert(Number(actionStates.find((j) => j.state === "Pending").available_at) > Date.now() + 60000)
-  assert(Number(actionStates.find((j) => j.state === "RetryScheduled").available_at) > Date.now() + 60000)
+  const pending = actionStates.find((j) => j.state === "Pending")
+  const retry = actionStates.find((j) => j.state === "RetryScheduled")
+  assert(pending && retry)
+  assert(Number(pending.available_at) > Date.now() + 60000)
+  assert(Number(retry.available_at) > Date.now() + 60000)
 
   check(
     "real mixed starter handlers yield Pending/RetryScheduled/Dead/valid Isolated/Completed with human windows"
@@ -205,6 +289,7 @@ try {
   // Use the same freshly issued authority; no private configuration is included in evidence.
   for (const part of a.cookie.split("; ")) {
     const [name, value] = part.split("=")
+    assert(name && value)
 
     await context.addCookies([
       {
@@ -230,62 +315,82 @@ try {
   await expect(page.getByRole("region", { name: "Scenario launcher" })).toBeVisible()
   await expect(page.getByRole("combobox", { name: "Fake provider behavior" })).toBeFocused()
 
-  const open = async (id) => {
+  const open = async (id: string) => {
     await page.getByRole("button", { name: id, exact: true }).click()
-    await expect(page.locator('[aria-label="Job details"]')).toBeVisible()
+    await expect(page.getByRole("dialog", { name: "Quick job details" })).toBeVisible()
   }
 
-  const close = () => page.getByRole("button", { name: "Close details", exact: true }).click()
-  const pending = actionStates.find((j) => j.state === "Pending")
+  const close = () => page.getByRole("button", { name: "Close job details", exact: true }).click()
   await open(pending.id)
   await page.getByRole("button", { name: "Cancel job", exact: true }).click()
   await page.getByRole("button", { name: "Confirm action", exact: true }).click()
 
-  await expect(page.locator('[aria-label="Job details"]')).toContainText("Cancelled", {
+  await expect(page.getByRole("dialog", { name: "Quick job details" })).toContainText("Cancelled", {
     timeout: 15000
   })
 
   await close()
-  assert.equal((await rows(ref)).find((j) => j.id === pending.id).state, "Cancelled")
+  assert.equal((await rows(ref)).find((j) => j.id === pending.id)?.state, "Cancelled")
   check("actual Chromium cancel starter Pending -> Cancelled")
-  const retry = actionStates.find((j) => j.state === "RetryScheduled")
   await open(retry.id)
   await page.getByRole("button", { name: "Retry now", exact: true }).click()
   await page.getByRole("button", { name: "Confirm action", exact: true }).click()
-  await wait(async () => (await rows(ref)).find((j) => j.id === retry.id).state === "Completed")
+  await wait(async () => (await rows(ref)).find((j) => j.id === retry.id)?.state === "Completed")
   await close()
   const completedRetry = (await rows(ref)).find((j) => j.id === retry.id)
+  assert(completedRetry)
   assert.deepEqual(completedRetry.policy, retry.policy)
   assert.deepEqual(completedRetry.payload, retry.payload)
   assert.equal(Number(completedRetry.attempts_made), 2)
   check("actual Chromium retry-now reaches Completed with original budget and bytes")
 
-  for (const state of ["Dead", "Isolated"]) {
-    const source = (await rows(ref)).find((j) => j.state === state)
+  const redrive = async (scope: SandboxRef, source: (typeof actionStates)[number]) => {
     await open(source.id)
     await page.getByRole("button", { name: "Redrive as new job", exact: true }).click()
-    await expect(page.getByRole("dialog").last()).toContainText("can repeat those effects")
-    await page.getByRole("button", { name: "Confirm possible duplicate effects", exact: true }).click()
+    const dialog = page.getByRole("dialog", { name: "Confirm a new repair job" })
+    await expect(dialog).toContainText("External effects may repeat")
+    await dialog.getByLabel("Reason (synthetic context only)").fill("Starter redrive")
+    await dialog.getByLabel("Investigation", { exact: true }).selectOption("AcceptDuplicateRisk")
+    await dialog.getByLabel("Investigation reason").fill("Synthetic fixture has no external effects")
+    const submit = dialog.getByRole("button", { name: "Submit repair" })
+    await expect(submit).toBeDisabled()
+    await dialog.getByLabel("I confirm possible duplicate effects").check()
 
-    await wait(
-      async () =>
-        (await sql(`SELECT * FROM ${table("operator_redrives")} WHERE source_job_id=$1`, [source.id]))
-          .length === 1
+    const [response] = await Promise.all([
+      page.waitForResponse(local.origin + "/api/jobs/repair"),
+      submit.click()
+    ])
+
+    assert.equal(response.status(), 200)
+    const result = Schema.decodeUnknownSync(JobRepairResult)(await response.json())
+    assert.equal(result._tag, "Committed")
+    assert.equal(result.sourceJobId, source.id)
+    await expect(dialog).toHaveCount(0)
+    await close()
+    const after = await rows(scope)
+
+    assert.deepEqual(
+      after.find((job) => job.id === source.id),
+      source
     )
 
-    await close()
-    const after = (await rows(ref)).find((j) => j.id === source.id)
-    assert.deepEqual(after, source)
-
-    const [lineage] = await sql(`SELECT * FROM ${table("operator_redrives")} WHERE source_job_id=$1`, [
+    const edges = await sql(`SELECT result_job_id FROM ${table("job_repairs")} WHERE source_job_id=$1`, [
       source.id
     ])
 
-    const successor = (await rows(ref)).find((j) => j.id === lineage.successor_job_id)
+    assert.deepEqual(edges, [{ result_job_id: result.resultJobId }])
+    const successor = after.find((job) => job.id === result.resultJobId)
+    assert(successor)
     assert.notEqual(successor.id, source.id)
     assert.deepEqual(successor.payload, source.payload)
     assert.deepEqual(successor.projection, source.projection)
     assert.deepEqual(successor.policy, source.policy)
+  }
+
+  for (const state of ["Dead", "Isolated"]) {
+    const source = (await rows(ref)).find((j) => j.state === state)
+    assert(source)
+    await redrive(ref, source)
   }
 
   check(
@@ -300,14 +405,14 @@ try {
 
     window.__observe = new MutationObserver(() => {
       if (
-        document.querySelector(".connection-status")?.dataset.connection === "connected" &&
+        document.querySelector<HTMLElement>(".connection-status")?.dataset.connection === "connected" &&
         !document.querySelector(".jobs-table tbody tr")
       ) {
         window.__blank++
       }
     })
 
-    window.__observe.observe(document.getElementById("jobs"), {
+    window.__observe.observe(document.body, {
       childList: true,
       subtree: true
     })
@@ -344,7 +449,7 @@ try {
   assert.equal((await describe(a)).ref.generation, 1)
   assert.equal((await rows({ ...ref, generation: 2 })).length, 0)
   const unknownReceipt = await dispatch("/api/sandbox/reset/receipt", a, failedReset)
-  assert.equal((await unknownReceipt.json())._tag, "OutcomeUnknown")
+  assert.equal(resetReceipt(await unknownReceipt.json())._tag, "OutcomeUnknown")
   await sql(`DROP TRIGGER reject_starter ON ${table("command_receipts")}`)
   await sql(`DROP FUNCTION "${cfg.schema}".reject_starter()`)
 
@@ -355,7 +460,7 @@ try {
   const reset = { sandbox: ref, requestId: randomUUID() }
   const resetResponse = await dispatch("/api/sandbox/reset", a, reset)
   assert.equal(resetResponse.status, 200)
-  const resetResult = await resetResponse.json()
+  const resetResult = resetReceipt(await resetResponse.json())
   assert.equal(resetResult._tag, "Committed")
   assert.equal(resetResult.current.generation, 2)
   const current = resetResult.current
@@ -415,10 +520,7 @@ try {
 
   const c = await issue()
 
-  const cCredential = c.cookie
-    .split("; ")
-    .find((v) => !v.includes("csrf"))
-    .split("=")[1]
+  const cCredential = c.credential
 
   const races = await Promise.allSettled(
     Array.from({ length: 2 }, () =>
@@ -451,7 +553,7 @@ try {
     })
 
     assert.equal(r.status, 200)
-    assert.equal((await r.json())._tag, "Committed")
+    assert.equal(scenario(await r.json())._tag, "Committed")
     capacity = (await describe(a)).capacity.retainedJobs
   }
 
@@ -464,7 +566,7 @@ try {
         sandbox: current,
         requestId: randomUUID(),
         action: "cancel",
-        jobId: `owned-missing-${index}`,
+        jobId: decodeId(`owned-missing-${index}`),
         expectedState: "Pending",
         expectedLifecycleVersion: 0
       })
@@ -569,7 +671,7 @@ try {
   await page.getByRole("button", { name: "Create jobs", exact: true }).click()
   await expect(page.getByRole("button", { name: "Run scenario", exact: true })).toBeEnabled()
   await expect(page.getByRole("button", { name: "Reset my sandbox", exact: true })).toBeEnabled()
-  await expect(page.getByText(/No lifetime quota/)).toBeVisible()
+  await expect(page.getByLabel("Demo admin · Isolated sandbox")).toBeVisible()
   page.once("dialog", (dialog) => dialog.accept())
   await page.getByRole("button", { name: "Reset my sandbox", exact: true }).click()
 
@@ -611,7 +713,9 @@ try {
   await wait(async () => {
     const states = new Set((await rows(afterThresholdReset.ref)).map((job) => job.state))
 
-    return ["Pending", "RetryScheduled", "Dead", "Isolated", "Completed"].every((state) => states.has(state))
+    return (["Pending", "RetryScheduled", "Dead", "Isolated", "Completed"] as const).every((state) =>
+      states.has(state)
+    )
   })
 
   check(
@@ -622,10 +726,16 @@ try {
 
   for (const state of ["Pending", "RetryScheduled", "Dead", "Isolated"]) {
     const source = thresholdStates.find((job) => job.state === state)
+    assert(source)
+
+    if (state === "Dead" || state === "Isolated") {
+      await redrive(afterThresholdReset.ref, source)
+      continue
+    }
+
     await open(source.id)
 
-    const button =
-      state === "Pending" ? "Cancel job" : state === "RetryScheduled" ? "Retry now" : "Redrive as new job"
+    const button = state === "Pending" ? "Cancel job" : "Retry now"
 
     await page.getByRole("button", { name: button, exact: true }).click()
 
@@ -635,56 +745,22 @@ try {
 
     await page
       .getByRole("button", {
-        name:
-          state === "Dead" || state === "Isolated" ? "Confirm possible duplicate effects" : "Confirm action",
+        name: "Confirm action",
         exact: true
       })
       .click()
 
     const acceptedResponse = await operatorResponse
-    const acceptedBody = await acceptedResponse.json()
-
-    console.log(
-      JSON.stringify({
-        operatorState: state,
-        status: acceptedResponse.status(),
-        result: acceptedBody._tag,
-        reason: acceptedBody.reason,
-        code: acceptedBody.code
-      })
-    )
-
     assert.equal(acceptedResponse.status(), 200)
+    const acceptedBody = Schema.decodeUnknownSync(JobOperatorResult)(await acceptedResponse.json())
     assert.equal(acceptedBody._tag, "Committed")
+    assert.equal(acceptedBody.resultJobId, source.id)
 
-    if (state === "Pending" || state === "RetryScheduled") {
-      await wait(
-        async () =>
-          (await rows(afterThresholdReset.ref)).find((job) => job.id === source.id).state ===
-          (state === "Pending" ? "Cancelled" : "Completed")
-      )
-    } else {
-      await wait(
-        async () =>
-          (await sql(`SELECT * FROM ${table("operator_redrives")} WHERE source_job_id=$1`, [source.id]))
-            .length === 1
-      )
-
-      const unchanged = (await rows(afterThresholdReset.ref)).find((job) => job.id === source.id)
-      assert.deepEqual(unchanged, source)
-
-      const [lineage] = await sql(`SELECT * FROM ${table("operator_redrives")} WHERE source_job_id=$1`, [
-        source.id
-      ])
-
-      const successor = (await rows(afterThresholdReset.ref)).find(
-        (job) => job.id === lineage.successor_job_id
-      )
-
-      assert.notEqual(successor.id, source.id)
-      assert.deepEqual(successor.payload, source.payload)
-      assert.deepEqual(successor.policy, source.policy)
-    }
+    await wait(
+      async () =>
+        (await rows(afterThresholdReset.ref)).find((job) => job.id === source.id)?.state ===
+        (state === "Pending" ? "Cancelled" : "Completed")
+    )
 
     await close()
   }
@@ -713,20 +789,23 @@ try {
     timeout: 20000
   })
 
-  const readView = () =>
-    resetPage.evaluate(async () =>
-      (
-        await fetch("/api/sandbox", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Playground-CSRF": document.cookie
-              .split("; ")
-              .find((v) => v.includes("csrf"))
-              .split("=")[1]
-          }
-        })
-      ).json()
+  const readView = async () =>
+    privateView(
+      await resetPage.evaluate(async () =>
+        (
+          await fetch("/api/sandbox", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Playground-CSRF":
+                document.cookie
+                  .split("; ")
+                  .find((v) => v.includes("csrf"))
+                  ?.split("=")[1] ?? ""
+            }
+          })
+        ).json()
+      )
     )
 
   const beforeUiReset = await readView()
@@ -807,14 +886,14 @@ try {
 
   await assert.rejects(
     sql(`UPDATE ${table("sandboxes")} SET retained_jobs=20001 WHERE sandbox_id=$1`, [demo.sandbox_id]),
-    (error) => error.code === "23514"
+    { code: "23514" }
   )
 
   await assert.rejects(
     sql(`UPDATE ${table("sandboxes")} SET retained_jobs=9007199254740992 WHERE sandbox_id=$1`, [
       ref.sandboxId
     ]),
-    (error) => error.code === "23514"
+    { code: "23514" }
   )
 
   check("unchanged public demo20000 constraint and local safe integer database bound")
@@ -830,57 +909,9 @@ try {
     }
   })
 
-  assert.equal(boundedIssue.status, 200)
-  const boundedView = await boundedIssue.json()
-  assert.equal(boundedView.capacity.mode, "bounded")
-
-  const boundedCredential = boundedIssue.headers
-    .getSetCookie()
-    .find((value) => !value.includes("csrf"))
-    .split(";")[0]
-    .split("=")[1]
-
-  const boundedConfig = { ...cfg, localPrivate: false }
-  let boundedCount = 6
-
-  while (boundedCount < 100) {
-    const count = Math.min(10, 100 - boundedCount)
-
-    const result = await Effect.runPromise(
-      probe.scenario(boundedConfig, boundedCredential, {
-        sandbox: boundedView.ref,
-        requestId: randomUUID(),
-        scenario: "delayed-success",
-        count
-      })
-    )
-
-    assert.equal(result._tag, "Committed")
-    boundedCount += count
-  }
-
-  const blockedScenario = await Effect.runPromise(
-    probe.scenario(boundedConfig, boundedCredential, {
-      sandbox: boundedView.ref,
-      requestId: randomUUID(),
-      scenario: "success",
-      count: 1
-    })
-  )
-
-  assert.equal(blockedScenario.code, "limit-reached")
-
-  const blockedReset = await Promise.allSettled([
-    Effect.runPromise(
-      probe.reset(boundedConfig, boundedCredential, {
-        sandbox: boundedView.ref,
-        requestId: randomUUID()
-      })
-    )
-  ])
-
-  assert.equal(blockedReset[0].status, "rejected")
-  assert.equal((await Effect.runPromise(probe.describe(boundedConfig, boundedCredential))).ref.generation, 1)
+  assert.equal(boundedIssue.status, 404)
+  assert.deepEqual(boundedIssue.headers.getSetCookie(), [])
+  await Effect.runPromise(probe.boundedQuota({ ...cfg, schema: `${cfg.schema}_bounded` }))
 
   check(
     "trusted configuration only: localhost and spoofed request flags do not enable local mode; default bounded100/reset refusal remain enforced"
@@ -913,6 +944,6 @@ try {
 } finally {
   await browser?.close()
   await bounded?.mf.dispose()
-  await local?.mf.dispose()
+  await host?.mf.dispose()
   await pool.end()
 }

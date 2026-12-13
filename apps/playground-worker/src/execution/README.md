@@ -124,10 +124,11 @@ and checksums remain unchanged, and demo-owned rows keep their existing bound.
 Apply it before running the new executor. The preview launcher explicitly enables
 local mode and creates its own fresh resources; it does not reuse prior configs.
 
-Finite local qualification: build with
-`PLAYGROUND_EVIDENCE_DIRECTORY=.toolchain/actionable node apps/playground-worker/tests/integration/Build.ts`,
-bundle `ActionableProbe.ts` to that directory (external Effect/library imports),
-then run `python3 apps/playground-worker/tests/integration/ActionableRunOwned.py`.
+After building the playground, run
+`python3 apps/playground-worker/tests/integration/BrowserRunOwned.py actionable`.
+Use `demo-counter` to check the retained counter and rotation. Both profiles
+require Git object `358299e638c01c73bde356acbff3c134f5ceaef2` to build the
+original v4/v5 worker with its own frozen dependencies in a temporary directory.
 The runner owns a fresh loopback PG16.15 tmpfs container, private random credentials,
 workerd and Chromium; it removes its exact container/config and process group.
 It never reads an existing private config or touches a running preview.

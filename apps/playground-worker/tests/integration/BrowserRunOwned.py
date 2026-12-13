@@ -7,8 +7,10 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import socket
 import subprocess
+import tempfile
 import time
 
 import OwnedProcesses
@@ -24,6 +26,7 @@ programs = {
     'demo-counter': (integration / 'DemoCounter.ts', 'demo-counter', 'UPVE-2111', 360),
     'native-host': (integration / 'NativeHostQualification.ts', 'react-qualification', 'UPVE-2010', 240),
     'operators': (integration / 'Operators.ts', 'operators-qualification', 'UPVE-2093', 900),
+    'actionable': (integration / 'Actionable.ts', 'actionable', 'UPVE-2111', 900),
     'website': (root / 'apps/website/tests/ui/RealPg.ts', 'website-qualification', 'UPVE-2534', 360),
     'applicability': (root / 'apps/website/tests/ui/repair/Applicability.real.ts', 'task/real', 'UPVE-2382', 300),
 }
@@ -55,6 +58,8 @@ def browser_build(directory, suite):
         entries['RefreshSeed'] = 'RefreshSeed'
     if suite == 'operators':
         entries.update(OperatorProbe='OperatorProbe', NativeDrizzleOperators='NativeDrizzleOperators')
+    if suite == 'actionable':
+        entries['ActionableProbe'] = 'ActionableProbe'
     paths = ['apps/playground/dist/Client.js', 'apps/playground/dist/Jobs.css',
              str(integration / 'SchemaEntry.ts')]
     for source, name in entries.items():
@@ -75,37 +80,49 @@ def recorded_gate(receipt, directory, label, args, env, config, timeout):
     log = directory / (label + '.log')
     cleanup = {}
     started = now()
-    try:
-        with log.open('w') as stream:
+    code = None
+    with tempfile.TemporaryFile(mode='w+', dir=directory, errors='replace') as stream:
+        try:
             code = OwnedProcesses.run(args, cwd=root, env=env, stdout=stream, stderr=stream,
                                       timeout=timeout, receipt=cleanup)
-    finally:
-        text = log.read_text(errors='replace')
-        for key in ['password', 'encryptionKey', 'fingerprintKey', 'cursorKey']:
-            text = text.replace(config[key], '[REDACTED]')
-        log.write_text(text)
-    receipt.setdefault('gates', []).append({
-        'label': label, 'command': list(map(str, args)), 'exit': code,
-        'startedAt': started.isoformat(), 'finishedAt': now().isoformat(),
-        'processCleanup': cleanup, 'childProcessGroupAbsent': cleanup['absentVerified'],
-        'logSha256': digest(log)})
+        finally:
+            stream.seek(0)
+            text = stream.read()
+            for key in ['password', 'encryptionKey', 'fingerprintKey', 'cursorKey']:
+                text = text.replace(config[key], '[REDACTED]')
+            log.write_text(text)
+            receipt.setdefault('gates', []).append({
+                'label': label, 'command': list(map(str, args)), 'exit': code,
+                'startedAt': started.isoformat(), 'finishedAt': now().isoformat(),
+                'processCleanup': cleanup, 'childProcessGroupAbsent': cleanup.get('absentVerified', False),
+                'logSha256': digest(log)})
     if code or not cleanup['absentVerified']:
         raise RuntimeError(label + ' failed')
     return code
 
 
-def operator_inputs(directory):
-    return {
+def probe_inputs(directory, suite):
+    actionable = suite == 'actionable'
+    prefix = 'Actionable' if actionable else 'Operator'
+    probes = ['ActionableProbe.mjs'] if actionable else ['OperatorProbe.mjs', 'NativeDrizzleOperators.mjs']
+    inputs = {
         'head': output('git', 'rev-parse', 'HEAD'),
         'tree': output('git', 'rev-parse', 'HEAD^{tree}'),
-        'inputs': {str(p.relative_to(root)): digest(p) for p in sorted(integration.glob('Operator*'))
+        'inputs': {str(p.relative_to(root)): digest(p) for p in sorted(integration.glob(prefix + '*'))
                    if p.is_file()},
-        'artifacts': {name: digest(directory / name) for name in
-                      ['OperatorProbe.mjs', 'NativeDrizzleOperators.mjs', 'Migrations.mjs']}
+        'artifacts': {name: digest(directory / name) for name in [*probes, 'Migrations.mjs']}
     }
+    if actionable:
+        paths = output('git', 'ls-files', '-co', '--exclude-standard', 'src', 'apps',
+                       'packages/playground-contracts', 'package.json', 'bun.lock', 'tsconfig.playground.json')
+        inputs['sourceInputs'] = {p: digest(root / p) for p in paths.splitlines() if (root / p).is_file()}
+        inputs['tools'] = {tool: output(tool, '--version') for tool in ['node', 'bun']}
+    return inputs
 
 
 def docker_client():
+    if os.environ.get('DOCKER_BIN'):
+        return os.environ['DOCKER_BIN']
     try:
         output('docker', 'version', '--format', '{{.Server.Version}}')
         return 'docker'
@@ -173,11 +190,20 @@ def qualify(suite, combined_private):
     entry, default, task, timeout = programs[suite]
     directory = root / os.environ.get('PLAYGROUND_EVIDENCE_DIRECTORY', '.toolchain/' + default)
     directory.mkdir(parents=True, exist_ok=True)
+    if suite == 'actionable' and (directory / 'resource-receipt.json').exists():
+        archive = directory / ('attempt-' + now().strftime('%Y%m%dT%H%M%S%f'))
+        archive.mkdir()
+        for name in ['resource-receipt.json', 'runtime.log', 'actionable-results.json', 'artifact-hashes.json',
+                     'build-receipt.json', 'probe-build.log', 'private-actionable.png', 'private-reset.png',
+                     'private-over-threshold.png']:
+            path = directory / name
+            if path.is_file() and not path.is_symlink():
+                shutil.copy2(path, archive)
     owner = secrets.token_hex(16)
     private = None
     port = None
     docker = docker_client()
-    build = suite in ('website', 'refresh', 'applicability', 'creation-time', 'operators')
+    build = suite in ('website', 'refresh', 'applicability', 'creation-time', 'operators', 'actionable')
     deadline = now() + datetime.timedelta(seconds=timeout + (360 if suite in ('operators', 'creation-time') else 120))
     receipt = {'owner': task, 'startedAt': now().isoformat(), 'deadline': deadline.isoformat(),
                'image': image, 'storage': 'tmpfs', 'docker': docker, 'status': 'FAIL'}
@@ -186,13 +212,13 @@ def qualify(suite, combined_private):
             prior = set(directory.glob('native-host-*'))
             artifacts = browser_build(directory, suite)
             write(directory / 'artifact-hashes.json', artifacts)
-        if suite == 'operators':
-            receipt.update(operator_inputs(directory))
+        if suite in ('operators', 'actionable'):
+            receipt.update(probe_inputs(directory, suite))
 
         password = secrets.token_hex(32)
         postgres = dict(os.environ, POSTGRES_USER='react_probe', POSTGRES_DB='react_probe',
                         POSTGRES_PASSWORD=password)
-        if docker == 'docker.exe':
+        if docker.endswith('.exe'):
             postgres['WSLENV'] = ':'.join(filter(None, [postgres.get('WSLENV'), 'POSTGRES_USER',
                                                         'POSTGRES_DB', 'POSTGRES_PASSWORD']))
         cid = output(docker, 'create', '--label', 'task=' + task, '--label', 'owner=' + owner,
@@ -213,7 +239,7 @@ def qualify(suite, combined_private):
         wait_ready(docker, cid, port)
         receipt['hostTcpReady'] = True
         cfg = {'user': 'react_probe', 'database': 'react_probe', 'password': password, 'port': port,
-               'schema': 'operators_probe' if suite == 'operators' else 'react_probe',
+                'schema': 'operators_probe' if suite in ('operators', 'actionable') else 'react_probe',
                **{key: secrets.token_hex(32) for key in ['encryptionKey', 'fingerprintKey', 'cursorKey']}}
         candidate = directory / ('private-' + secrets.token_hex(8) + '.json')
         with os.fdopen(os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as stream:
@@ -241,14 +267,10 @@ def qualify(suite, combined_private):
             recorded_gate(receipt, directory, 'postgresql',
                           ['node', 'node_modules/vitest/vitest.mjs', 'run', '--config',
                            'tests/postgresql/vitest.config.ts', 'tests/postgresql/CreationTime.test.ts'], env, cfg, timeout)
-        if suite in ('creation-time', 'demo-counter'):
-            label = 'browser' if suite == 'creation-time' else suite
-            receipt['exit'] = recorded_gate(receipt, directory, label, args, env, cfg, timeout)
-            receipt['processCleanup'] = receipt['gates'][-1]['processCleanup']
-        else:
-            with (directory / ('run.log' if suite == 'applicability' else 'runtime.log')).open('w') as log:
-                receipt['exit'] = OwnedProcesses.run(args, cwd=root, env=env, stdout=log, stderr=log,
-                                                     timeout=timeout, receipt=receipt['processCleanup'])
+        label = {'creation-time': 'browser', 'demo-counter': suite, 'applicability': 'run'}.get(suite, 'runtime')
+        receipt['exit'] = recorded_gate(receipt, directory, label, args, env, cfg, timeout)
+        receipt['processCleanup'] = receipt['gates'][-1]['processCleanup']
+        receipt['childProcessGroupAbsent'] = receipt['processCleanup']['absentVerified']
         if build:
             hosts = sorted(set(directory.glob('native-host-*')) - prior)
             if not hosts:
