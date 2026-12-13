@@ -939,7 +939,9 @@ export const make = (initial: SandboxView, allowDemoRotation = false) => {
 
             return Effect.sync(() => {
               if (ownsPending(pending)) {
-                update({ notice: "Selection changed. Check the original receipt before taking another action." })
+                update({
+                  notice: "Selection changed. Check the original receipt before taking another action."
+                })
               }
             })
           }),

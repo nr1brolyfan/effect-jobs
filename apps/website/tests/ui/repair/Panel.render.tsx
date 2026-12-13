@@ -65,32 +65,36 @@ function App() {
 
   return (
     <>
-    <CommandStatus
-      detail
-      busy={false}
-      notice=""
-      pending={pending ? {
-        kind: "repair",
-        command: pending,
-        request: { sandbox: pending.sandbox, requestId: pending.requestId }
-      } : undefined}
-      onReceipt={() => {
-        receipts++
-      }}
-    />
-    <JobRepairPanel
-      detail={detail}
-      readOnly={readOnly}
-      blocked={pending !== null}
-      onSubmit={(command) => {
-        commands.push(command)
-        setPending(command)
-      }}
-      onResolve={(command) => {
-        commands.push(command)
-        setReadOnly(true)
-      }}
-    />
+      <CommandStatus
+        detail
+        busy={false}
+        notice=""
+        pending={
+          pending
+            ? {
+                kind: "repair",
+                command: pending,
+                request: { sandbox: pending.sandbox, requestId: pending.requestId }
+              }
+            : undefined
+        }
+        onReceipt={() => {
+          receipts++
+        }}
+      />
+      <JobRepairPanel
+        detail={detail}
+        readOnly={readOnly}
+        blocked={pending !== null}
+        onSubmit={(command) => {
+          commands.push(command)
+          setPending(command)
+        }}
+        onResolve={(command) => {
+          commands.push(command)
+          setReadOnly(true)
+        }}
+      />
     </>
   )
 }

@@ -434,12 +434,17 @@ try {
       await expect(status).toContainText(repairing ? job.jobId : problem.rootJobId)
 
       if (returnToList) {
-        await page.getByRole("button", {
-          name: surface === "drawer" ? "Close job details" : "Back to jobs",
-          exact: true
-        }).click()
+        await page
+          .getByRole("button", {
+            name: surface === "drawer" ? "Close job details" : "Back to jobs",
+            exact: true
+          })
+          .click()
 
-        await expect(page.getByRole("button", { name: "Create jobs" })).toHaveAttribute("aria-expanded", "false")
+        await expect(page.getByRole("button", { name: "Create jobs" })).toHaveAttribute(
+          "aria-expanded",
+          "false"
+        )
         await expect(status).toContainText("Outcome unknown")
         await expect(status).toContainText(sent.command.requestId)
         await expect(status).toContainText(job.jobId)

@@ -6,10 +6,12 @@ import type { State } from "./Atoms.js"
 import { styles } from "./Dashboard.stylex.js"
 import type { Runtime } from "./Runtime.js"
 
-export const CommandStatus = (props: Pick<State, "pending" | "busy" | "notice"> & {
-  readonly detail?: boolean
-  readonly onReceipt: () => void
-}) => {
+export const CommandStatus = (
+  props: Pick<State, "pending" | "busy" | "notice"> & {
+    readonly detail?: boolean
+    readonly onReceipt: () => void
+  }
+) => {
   const { pending, notice } = props
 
   if (!pending && !notice) {
@@ -24,7 +26,11 @@ export const CommandStatus = (props: Pick<State, "pending" | "busy" | "notice"> 
           <div {...stylex.props(styles.request)}>
             Pending {pending.kind} request: {pending.request.requestId}
             {"command" in pending && (
-              <> · {pending.command.action} · Job {"jobId" in pending.command ? pending.command.jobId : pending.command.rootJobId}</>
+              <>
+                {" "}
+                · {pending.command.action} · Job{" "}
+                {"jobId" in pending.command ? pending.command.jobId : pending.command.rootJobId}
+              </>
             )}
           </div>
         )}

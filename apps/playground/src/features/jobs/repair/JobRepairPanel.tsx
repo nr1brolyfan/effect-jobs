@@ -305,43 +305,34 @@ const RepairForm = (props: Props) => {
           If the effect already happened, reconcile it instead.
         </p>
       )}
-        <div {...stylex.props(styles.actions)}>
-          {redrive && (
-            <Button
-              disabled={blocked}
-              onClick={(event) => begin("redrive", event.currentTarget)}
-            >
-              Redrive as new job
-            </Button>
-          )}
-          {correct && (
-            <Button
-              disabled={blocked || (synthetic && !session?.document)}
-              onClick={(event) => begin("corrected-redrive", event.currentTarget)}
-            >
-              Correct and redrive
-            </Button>
-          )}
-          {resolve && (
-            <Button
-              disabled={blocked}
-              onClick={(event) => begin("reconcile-applied", event.currentTarget)}
-            >
-              Reconcile applied effect
-            </Button>
-          )}
-          {resolve && (
-            <Button
-              disabled={blocked}
-              onClick={(event) => begin("manual-close", event.currentTarget)}
-            >
-              Close problem
-            </Button>
-          )}
-        </div>
-        {correct && synthetic && !session?.document && (
-          <p {...stylex.props(styles.explanation)}>Unlock the payload to correct and redrive.</p>
+      <div {...stylex.props(styles.actions)}>
+        {redrive && (
+          <Button disabled={blocked} onClick={(event) => begin("redrive", event.currentTarget)}>
+            Redrive as new job
+          </Button>
         )}
+        {correct && (
+          <Button
+            disabled={blocked || (synthetic && !session?.document)}
+            onClick={(event) => begin("corrected-redrive", event.currentTarget)}
+          >
+            Correct and redrive
+          </Button>
+        )}
+        {resolve && (
+          <Button disabled={blocked} onClick={(event) => begin("reconcile-applied", event.currentTarget)}>
+            Reconcile applied effect
+          </Button>
+        )}
+        {resolve && (
+          <Button disabled={blocked} onClick={(event) => begin("manual-close", event.currentTarget)}>
+            Close problem
+          </Button>
+        )}
+      </div>
+      {correct && synthetic && !session?.document && (
+        <p {...stylex.props(styles.explanation)}>Unlock the payload to correct and redrive.</p>
+      )}
       <Dialog.Root
         open={action !== null && !readOnly}
         onOpenChange={(open) => {
