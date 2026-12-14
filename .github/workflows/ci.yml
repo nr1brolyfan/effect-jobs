@@ -3,12 +3,14 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "23 3 * * *"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -20,19 +22,44 @@ env:
   CI_EVIDENCE: /tmp/opencode/ci-evidence
 
 jobs:
-  verify:
-    name: Verify
+  changes:
+    name: Select checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 3
+    outputs:
+      suites: ${{ steps.select.outputs.suites }}
+      postgresql: ${{ steps.select.outputs.postgresql }}
+      sqlite: ${{ steps.select.outputs.sqlite }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.15.0
           package-manager-cache: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - id: select
+        run: node scripts/CiScope.ts
+
+  checks:
+    name: Check (${{ matrix.suite }})
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.changes.outputs.suites) }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *node
+      - &bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
       - name: Prepare evidence directory
@@ -40,57 +67,33 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/install.log"
       - name: Install locked SQLite qualification fixture dependencies
+        if: matrix.suite == 'core'
         run: |
           npm ci --prefix tests/qualification/do-sqlite-atomicity --ignore-scripts --no-audit --no-fund 2>&1 | tee "$CI_EVIDENCE/sqlite-atomicity-install.log"
           npm ci --prefix tests/qualification/do-sqlite-alchemy --ignore-scripts --no-audit --no-fund 2>&1 | tee "$CI_EVIDENCE/sqlite-alchemy-install.log"
       - name: Install the pinned browser for workspace tests
+        if: matrix.suite != 'core' && matrix.suite != 'native'
         run: bun run test:browser:install 2>&1 | tee "$CI_EVIDENCE/browser-install.log"
-      - name: Build applications and verify library and workspace tests
-        run: bun run verify 2>&1 | tee "$CI_EVIDENCE/verify.log"
-      - name: Check workspace types and lint
-        run: |
-          bun run playground:check 2>&1 | tee "$CI_EVIDENCE/workspace-types.log"
-          bun run playground:lint 2>&1 | tee "$CI_EVIDENCE/workspace-lint.log"
-          bun run --cwd apps/playground-worker check:native 2>&1 | tee "$CI_EVIDENCE/native-types.log"
-      - name: Check the local workerd serializer runtime graph
-        run: bun run check:capnp-runtime 2>&1 | tee "$CI_EVIDENCE/capnp-runtime.log"
-      - name: Qualify the native application locally
-        run: |
-          docker pull postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
-          bun run test:playground:native 2>&1 | tee "$CI_EVIDENCE/native.log"
-      - name: Check generated API reference
-        run: |
-          bun run check:docs:reference 2>&1 | tee "$CI_EVIDENCE/docs-reference.log"
-          bun run check:docs:snippets 2>&1 | tee "$CI_EVIDENCE/docs-snippets.log"
-      - name: Check built public site
-        run: |
-          bun run site:check 2>&1 | tee "$CI_EVIDENCE/site-types.log"
-          bun run site:test 2>&1 | tee "$CI_EVIDENCE/site-tests.log"
-          bun run site:routes 2>&1 | tee "$CI_EVIDENCE/site-routes.log"
-      - name: Check the compiled browser client
-        run: |
-          node apps/website/tests/ui/Production.ts 2>&1 | tee "$CI_EVIDENCE/browser.log"
-          bun run playground:test:ui 2>&1 | tee "$CI_EVIDENCE/ui-lifecycle.log"
-      - name: Check website provider resource release
-        run: bun run test:website:provider 2>&1 | tee "$CI_EVIDENCE/website-provider.log"
-      - name: Check public docs and interactive islands in Chromium
-        run: |
-          bun run site:models 2>&1 | tee "$CI_EVIDENCE/site-models.log"
-          bun run site:browser 2>&1 | tee "$CI_EVIDENCE/docs-browser.log"
-          bun run site:landing 2>&1 | tee "$CI_EVIDENCE/landing-browser.log"
-          bun run site:alignment 2>&1 | tee "$CI_EVIDENCE/docs-alignment.log"
-          bun run site:islands 2>&1 | tee "$CI_EVIDENCE/islands-browser.log"
+      - name: Fetch the disposable PostgreSQL image
+        if: matrix.suite == 'native'
+        run: docker pull postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+      - name: Run selected checks
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: bun run "verify:$SUITE" 2>&1 | tee "$CI_EVIDENCE/verify.log"
       - name: Upload failure logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: verify-failure-${{ github.run_attempt }}
+          name: verify-${{ matrix.suite }}-failure-${{ github.run_attempt }}
           path: /tmp/opencode/ci-evidence/*.log
           if-no-files-found: warn
           retention-days: 7
 
   do-sqlite:
     name: DO SQLite qualification
+    needs: changes
+    if: needs.changes.outputs.sqlite == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -129,16 +132,9 @@ jobs:
               probe
             fi
           } 2>&1 | tee "$CI_EVIDENCE/do-sqlite-namespaces.log"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.15.0
-          package-manager-cache: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.2
+      - *checkout
+      - *node
+      - *bun
       - name: Verify the local-mode guard
         timeout-minutes: 1
         run: |
@@ -174,6 +170,8 @@ jobs:
 
   postgresql:
     name: PostgreSQL (${{ matrix.runtime }})
+    needs: changes
+    if: needs.changes.outputs.postgresql == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -181,16 +179,9 @@ jobs:
       matrix:
         runtime: [node, bun]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.15.0
-          package-manager-cache: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.2
+      - *checkout
+      - *node
+      - *bun
       - name: Prepare evidence directory
         run: mkdir -p "$CI_EVIDENCE"
       - name: Install locked dependencies
@@ -222,19 +213,14 @@ jobs:
 
   worker-crash:
     name: PostgreSQL crash recovery
+    needs: changes
+    if: needs.changes.outputs.postgresql == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.15.0
-          package-manager-cache: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.2
+      - *checkout
+      - *node
+      - *bun
       - name: Prepare evidence directory
         run: mkdir -p "$CI_EVIDENCE"
       - name: Install locked dependencies
@@ -276,3 +262,26 @@ jobs:
             /tmp/opencode/ci-evidence/receipts/**/resource.json
           if-no-files-found: warn
           retention-days: 7
+
+  verify:
+    name: Verify
+    needs: [changes, checks, do-sqlite, postgresql, worker-crash]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require success for every selected job
+        env:
+          SELECT: ${{ needs.changes.result }}
+          CHECKS: ${{ needs.checks.result }}
+          SQLITE: ${{ needs.do-sqlite.result }}
+          PG: ${{ needs.postgresql.result }}
+          CRASH: ${{ needs.worker-crash.result }}
+          EXPECT_SQLITE: ${{ needs.changes.outputs.sqlite == 'true' && 'success' || 'skipped' }}
+          EXPECT_PG: ${{ needs.changes.outputs.postgresql == 'true' && 'success' || 'skipped' }}
+        run: |
+          test "$SELECT" = success
+          test "$CHECKS" = success
+          test "$SQLITE" = "$EXPECT_SQLITE"
+          test "$PG" = "$EXPECT_PG"
+          test "$CRASH" = "$EXPECT_PG"

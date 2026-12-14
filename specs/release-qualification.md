@@ -104,6 +104,7 @@ bun run build
 bun run release:pack
 # Set EFFECT_JOBS_ARCHIVE to that immutable archive for every following gate.
 bun run verify
+bun run test:website:provider
 bun run playground:check
 bun run playground:lint
 bun run test:postgresql:matrix all

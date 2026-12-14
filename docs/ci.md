@@ -1,10 +1,9 @@
 # CI
 
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on pull requests to
-any branch and supports manual dispatch once available on the default branch.
+any branch. Manual dispatch and the nightly run (03:23 UTC) select all suites.
 It does not publish, deploy, push changes or modify branch protection. Repository
-owners can make `Verify`, `PostgreSQL (node)`, `PostgreSQL (bun)` and
-`PostgreSQL crash recovery` required checks separately.
+owners can require `Verify` as the stable aggregate check.
 
 ## Local toolchain
 
@@ -22,11 +21,25 @@ Vitest directly so the chosen Node or Bun process runs the tests.
 
 ## Jobs
 
-- **Verify** installs with the frozen Bun lockfile, then runs `bun run verify`
-  (including workspace preparation, types, lint, format, tests, release-import
-  checks and API examples). It also runs `playground:check` and `playground:lint`.
-  Existing opt-in backend tests remain separate; a green Verify is not evidence
-  that every PostgreSQL qualification matrix ran.
+- **Select checks** compares the PR test merge to its first parent, counting
+  renames as deletion plus addition. [CiScope](../scripts/CiScope.ts) combines
+  checks for all paths. README and changelog need core only; docs add website,
+  the playground guide also adds playground, and landing changes add website
+  and landing. Dashboard sources and UI tests add playground. Driver changes
+  run all application suites and their corresponding backend. Shared, unknown
+  or empty diffs run the full PR matrix.
+- **Check** runs `bun run verify:<suite>` in parallel on separate runners:
+  - `core` (always): types, lint, format, workspace and website unit tests,
+    release imports, API examples and soak harness tests.
+  - `playground`: dashboard browser and E2E tests, UI controls and a three-project
+    provider cleanup smoke test.
+  - `native`: serializer, four local application profiles and the SQLite demo.
+  - `website`: API reference, site types, site E2E, alignment and islands.
+  - `landing`: row geometry and playback controls in headless Chromium.
+  - `lifecycle` (nightly/manual): resource release across all website test files.
+- **Verify** fails if selection fails, a selected check fails or a backend job
+  is unexpectedly skipped. Inspect the selection log for the actual coverage.
+- **DO SQLite qualification** runs local workerd and Alchemy in isolation.
 - **PostgreSQL crash recovery** installs the isolated fixture with `npm ci`, pulls
   `postgres:16.15-alpine` explicitly, then runs the real-PG Vitest suite with JUnit.
   The suite owns its random loopback-only container and removes it on teardown.
@@ -42,23 +55,23 @@ Vitest directly so the chosen Node or Bun process runs the tests.
   Setup waits up to 30 seconds for an authenticated query through the same host
   port used by the suites; test failures themselves are never retried.
 
-All jobs use ephemeral Ubuntu 24.04 runners, Node **24.15.0** and Bun **1.4.2**.
+Jobs use ephemeral Ubuntu 24.04 runners with Node **24.15.0** and Bun **1.4.2** where needed.
 Third-party actions are pinned to full commit SHAs; comments identify releases.
 No repository/application secrets or existing database URLs are required.
 The workflow uses `pull_request`, not `pull_request_target`, read-only contents
 permission, and checkout without persisted credentials. New runs cancel older
-runs for the same PR/ref. Timeouts are 20 minutes for Verify and 10 for integration.
+runs for the same event and PR/ref. Suite timeouts are 15 minutes, backend timeouts 10.
 
 The **30-minute soak is deliberately not part of this PR workflow**. Its
 [development harness](../tests/benchmarks/postgresql/README.md) is available through
 `bun run soak:postgresql` (plan only) or `bun run soak:postgresql --run` after its
 documented setup. No scheduled soak job or manual soak workflow is added here.
-Manual dispatch of CI runs the same jobs. The fast, database-free harness
+The fast, database-free harness
 support tests run through `test:soak` as part of the normal `verify` gate.
 
 ## Reports
 
-Verify uploads captured command logs on failure. The integration job uploads its
+Each Check suite uploads captured command logs on failure. The integration job uploads its
 JUnit report, captured command logs, and available non-secret fixture
 `metadata.json`/`resource.json` receipts even on failure. Artifacts expire after
 seven days. GitHub's normal step logs remain available for setup failures before
@@ -78,17 +91,20 @@ Bash `-e -o pipefail`, including pipelines through `tee`.
 
 ## Local reproduction
 
-With the pinned tools installed, reproduce the main Verify steps:
+With the pinned tools installed, reproduce a suite by name:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 npm ci --prefix tests/qualification/do-sqlite-atomicity --ignore-scripts --no-audit --no-fund
 npm ci --prefix tests/qualification/do-sqlite-alchemy --ignore-scripts --no-audit --no-fund
 bun run test:browser:install
-bun run verify
-bun run playground:check
-bun run playground:lint
+bun run verify:core
 ```
+
+`bun run verify` runs the combined local build and test gate. For the full set
+of application checks including provider cleanup, use `bun run verify:full`
+with Docker and the digest-pinned PostgreSQL image from the native job.
+Backend qualifications are separate.
 
 For the runtime matrix, a Linux Docker host is also required:
 

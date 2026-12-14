@@ -44,10 +44,13 @@ if (!process.argv.includes("--child")) {
     assert(files.includes(file), `Missing registered provider test module: ${file}`)
   }
 
-  const partitions = [
-    files.filter((file) => !laterAdapters.includes(file)),
-    ...laterAdapters.map((file) => [file])
-  ].map((group) => group.map((file) => `${directory}/${file}`))
+  const smoke = process.argv.includes("--smoke")
+
+  const groups = smoke
+    ? [["Theme.unit.ts", "Field.browser.tsx", "DateTime.e2e.ts"]]
+    : [files.filter((file) => !laterAdapters.includes(file)), ...laterAdapters.map((file) => [file])]
+
+  const partitions = groups.map((group) => group.map((file) => `${directory}/${file}`))
 
   const results = []
 
@@ -110,7 +113,7 @@ if (!process.argv.includes("--child")) {
   )
 
   console.log(
-    "All three projects, every test file: explicit close, resource absence and natural child exit PASS"
+    `All three projects, ${smoke ? "smoke" : "every test file"}: explicit close, resource absence and natural child exit PASS`
   )
 
   assert(
