@@ -47,7 +47,10 @@ export const scope = (paths: readonly string[], full = false) => {
       continue
     }
 
-    if (path === "apps/website/src/pages/index.astro" || path.startsWith("apps/website/src/components/landing/")) {
+    if (
+      path === "apps/website/src/pages/index.astro" ||
+      path.startsWith("apps/website/src/components/landing/")
+    ) {
       suites.add("website")
       suites.add("landing")
       continue
@@ -88,10 +91,15 @@ if (import.meta.main) {
     : execFileSync("git", ["diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD", "--"], {
         encoding: "utf8",
         maxBuffer: 32 * 1024 * 1024
-      }).split("\0").filter(Boolean)
+      })
+        .split("\0")
+        .filter(Boolean)
 
   const selected = scope(paths, full)
 
   console.log("CI selection", selected)
-  appendFileSync(output, `suites=${JSON.stringify(selected.suites)}\npostgresql=${selected.postgresql}\nsqlite=${selected.sqlite}\n`)
+  appendFileSync(
+    output,
+    `suites=${JSON.stringify(selected.suites)}\npostgresql=${selected.postgresql}\nsqlite=${selected.sqlite}\n`
+  )
 }
