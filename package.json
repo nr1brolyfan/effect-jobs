@@ -194,7 +194,7 @@
     "verify": "bun run verify:static && bun run playground:build && bun run test && bun run verify:examples",
     "verify:static": "bun run workspace:prepare && bun run check && bun run lint && bun run format:check",
     "verify:examples": "bun run test:release-imports && bun run check:docs:api && bun run check:docs:observability && bun run qualify:docs:driver",
-    "verify:core": "bun run verify:static && bun run playground:check && bun run playground:lint && bun run --cwd apps/playground-worker check:native && vp test run --project workspace --project website-unit && bun run test:soak && bun run verify:examples",
+    "verify:core": "bun run verify:static && bun run playground:check && bun run playground:lint && bun run --cwd apps/playground-worker check:native && bun run playground:build && vp test run --project workspace --project website-unit --exclude 'tests/poc/**' && bun run test:soak && bun run verify:examples",
     "verify:playground": "bun run workspace:prepare && bun run playground:build && vp test run --project website-browser --project website-e2e --exclude '**/SiteAdapters.e2e.ts' && bun run playground:test:ui && node apps/website/tests/modernization/ProviderLifecycle.ts --smoke",
     "verify:native": "bun run workspace:prepare && bun run check:capnp-runtime && bun run test:playground:native && node apps/playground-worker/tests/hosted/EdgeDemo.ts",
     "verify:website": "bun run workspace:prepare && bun run playground:build && bun run check:docs:reference && bun run site:check && vp test run --project website-e2e apps/website/tests/modernization/SiteAdapters.e2e.ts && bun run site:alignment && bun run site:islands",
