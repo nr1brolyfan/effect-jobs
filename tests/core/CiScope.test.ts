@@ -26,11 +26,13 @@ test("unknown, shared, empty and toolchain changes cannot narrow the PR checks",
 test("combine isolated changes, including deleted paths and the guide shared with dashboard tests", () => {
   expect(scope(["README.md"]).suites).toEqual(["core"])
   expect(scope(["apps/website/src/content/docs/concepts/jobs.mdx"]).suites).toEqual(["core", "website"])
+
   expect(scope(["apps/website/src/content/docs/playground.mdx"]).suites).toEqual([
     "core",
     "website",
     "playground"
   ])
+
   expect(scope(["apps/playground/src/ui/Button.tsx", "apps/website/src/pages/index.astro"])).toEqual({
     suites: ["core", "playground", "website", "landing"],
     postgresql: false,

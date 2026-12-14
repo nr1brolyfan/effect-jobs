@@ -45,9 +45,11 @@ if (!process.argv.includes("--child")) {
   }
 
   const smoke = process.argv.includes("--smoke")
+
   const groups = smoke
     ? [["Theme.unit.ts", "Field.browser.tsx", "DateTime.e2e.ts"]]
     : [files.filter((file) => !laterAdapters.includes(file)), ...laterAdapters.map((file) => [file])]
+
   const partitions = groups.map((group) => group.map((file) => `${directory}/${file}`))
 
   const results = []

@@ -98,6 +98,7 @@ if (import.meta.main) {
   const selected = scope(paths, full)
 
   console.log("CI selection", selected)
+
   appendFileSync(
     output,
     `suites=${JSON.stringify(selected.suites)}\npostgresql=${selected.postgresql}\nsqlite=${selected.sqlite}\n`
