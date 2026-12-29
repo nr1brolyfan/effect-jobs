@@ -191,8 +191,9 @@ renewal scheduling. We choose bounded ownership instead: each attempt must fit a
 finite timeout, leaving lease time for the storage response budget. BullMQ and
 effect-mq normally renew locks to support long-running work.
 
-Database time controls eligibility, expiry and durable transitions; worker clock
-skew must not grant ownership. Fencing rejects stale lifecycle writes, not external
+Effect Clock controls eligibility, expiry and durable transitions. Recovery waits
+one second after expiry to cover differences between synchronized worker clocks.
+Fencing rejects stale lifecycle writes, not external
 requests already sent. Forced shutdown therefore cannot release executing work as
 if it were safely unexecuted; scoped polling first allows a finite shared grace period.
 

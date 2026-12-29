@@ -27,7 +27,7 @@ lookup of the original application receipt; receipt absence does not grant repla
 
 All actions lock the source and validate complete snapshot and exact expected
 job/state/version. Retry and cancellation use a final CAS with null ownership
-and safe version increment. DB time is sampled after lock waits and validation.
+and safe version increment. Effect Clock is sampled after lock waits and validation.
 Accepted transitions expose it as `after.updatedAt`; redrive exposes `dbNow`.
 The application must revalidate expiry after waiting/decoding and before commit,
 rolling back the entire operator/receipt transaction when authority expires.
@@ -100,7 +100,7 @@ must be frozen before switching to the updated fresh generator.
 Internal integration: `makeOperators(adapter, jobs, payloads,
 operationResponseBudgetMillis)` uses the same adapter, quoted relations and
 response reserve as the jobs. `insertOrCompareAt` reuses the final operator
-clock sample; ordinary enqueue continues sampling its own DB time.
+clock sample; ordinary enqueue samples Effect Clock at insertion.
 
 `PostgreSqlSchema.lineageMigration(mapping)` is an additive, application-owned,
 one-time migration for existing tables. It adds three nullable text fields with

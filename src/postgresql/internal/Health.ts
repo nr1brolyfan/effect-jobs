@@ -5,7 +5,7 @@ import { BatchLimit } from "../../JobLifecycle.js"
 import { JobStoreProtocolError } from "../../JobStore.js"
 import { observe, recordHealth } from "../../JobTelemetry.js"
 import type { ApplicationAdapter, PostgreSqlError } from "../PostgreSqlTransaction.js"
-import { dbTime } from "./Rows.js"
+import { currentTimeMillis } from "./Time.js"
 
 /** One explicit reporter per storage/queue. Counts are bounded lower bounds,
  * never a page count presented as a global exact queue depth. */
@@ -58,7 +58,7 @@ export const makeHealth = (adapter: ApplicationAdapter, jobs: string) => ({
 
       const sample = yield* adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
-          const now = yield* dbTime(query)
+          const now = yield* currentTimeMillis
           const values: Array<unknown> = [request.queue, now, request.limit + 1]
 
           const catalogs = request.supportedCatalog

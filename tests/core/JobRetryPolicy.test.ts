@@ -368,7 +368,7 @@ describe("pure retry descriptions and typed policy assembly", () => {
     }
 
     expect(value(Reconciliation.inspectFinalization(different, reloaded, now + 1))._tag).toBe("OwnershipLost")
-    const recovered = value(Lifecycle.recoverExpired(before, before.leaseExpiresAt!))
+    const recovered = value(Lifecycle.recoverExpired(before, before.leaseExpiresAt! + 1000))
     expect(recovered.finalizedAttempts).toBe(0)
     expect(recovered.stalledCount).toBe(1)
   })

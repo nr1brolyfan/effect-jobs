@@ -13,7 +13,7 @@ description: Public TypeScript declarations for effect-jobs/JobLifecycle.
 
 ## addTimestamp
 
-Adds positive bounded milliseconds without overflow/clamping. Adapters supply one DB-time snapshot for the entire atomic transition; reads no process clock.
+Adds positive bounded milliseconds without overflow/clamping. Adapters supply one Clock sample for the entire atomic transition.
 
 ```ts title="Type declaration"
 export declare const addTimestamp: (dbNow: number, millis: number) => Result.Result<number, JobLifecycleError>
@@ -364,13 +364,21 @@ export declare const ownershipOf: (row: JobSnapshot) => Result.Result<JobOwnersh
 
 ## recoverExpired
 
-Plans recovery at leaseExpiresAt &lt;= dbNow. Increments stalls, not attempts; exceeding maxStalledCount makes the job Dead. Persistence owns bounded atomic recovery.
+Recovery waits one second beyond expiry for differences between worker clocks. Increments stalls, not attempts; exceeding maxStalledCount makes the job Dead. Persistence owns bounded atomic recovery.
 
 ```ts title="Type declaration"
 export declare const recoverExpired: (
   input: unknown,
   dbNow: number
 ) => Result.Result<JobSnapshot, JobLifecycleError>
+```
+
+## recoveryMarginMillis
+
+Maximum supported difference between two process clocks, in milliseconds.
+
+```ts title="Type declaration"
+export declare const recoveryMarginMillis = 1000
 ```
 
 ## release

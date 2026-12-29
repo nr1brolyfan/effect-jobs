@@ -1,4 +1,5 @@
 import { Cause, Context, Effect, Exit, Layer, Option, Schema, Scope } from "effect"
+import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import * as JobApi from "../../../src/JobApi.js"
 import * as Group from "../../../src/JobGroup.js"
@@ -29,7 +30,6 @@ const row = (
   availableAt: string | null,
   recoveryAt: string | null = null
 ) => ({
-  observed_at: "1000",
   kind,
   version,
   available_at: availableAt,
@@ -57,8 +57,8 @@ const fixture = (rows: ReadonlyArray<Record<string, unknown>>, beforeQuery: () =
       Effect.suspend(() => {
         transactions++
 
-        return body(query)
-      })
+        return TestClock.setTime(1000).pipe(Effect.andThen(body(query)))
+      }).pipe(Effect.provide(TestClock.layer()))
   }
 
   return {
@@ -79,7 +79,7 @@ describe("JobSchedule observations", () => {
     expect(observation).toEqual({
       observedAt: 1000,
       nextAvailableAt: 999,
-      nextRecoveryAt: 1100,
+      nextRecoveryAt: 2100,
       saturated: false
     })
 
@@ -87,7 +87,7 @@ describe("JobSchedule observations", () => {
     expect(test.transactions()).toBe(1)
     expect(test.queries).toHaveLength(1)
     expect(test.queries[0]!.values).toEqual([queue.name, 3])
-    expect(test.queries[0]!.text).toContain("clock_timestamp()")
+    expect(test.queries[0]!.text).not.toContain("clock_timestamp()")
     expect(test.queries[0]!.text).toContain("ORDER BY available_at,id LIMIT $2")
     expect(test.queries[0]!.text).not.toMatch(/\b(?:UPDATE|DELETE|INSERT|TRUNCATE|FOR|LOCK)\b/u)
     expect(test.queries[0]!.text).not.toMatch(/payload|projection|operation_id|lease_token/u)
@@ -118,7 +118,7 @@ describe("JobSchedule observations", () => {
     expect(await Effect.runPromise(test.reader.read(request))).toEqual({
       observedAt: 1000,
       nextAvailableAt: null,
-      nextRecoveryAt: 800,
+      nextRecoveryAt: 1800,
       saturated: false
     })
   })
@@ -162,7 +162,7 @@ describe("JobSchedule observations", () => {
     { rows: [] },
     { rows: [row("supported", 2, " 1000")] },
     { rows: [row("supported", 2, "-1")] },
-    { rows: [{ ...row("supported", 2, "1000"), observed_at: "NaN" }] },
+    { rows: [row("supported", 2, "1000", "8640000000000000")] },
     { rows: [{ ...row(null, null, null), recovery_at: "8640000000000001" }] },
     { rows: [row("supported", 0, "1000")] }
   ])("fails safely on malformed observation metadata %#", async (testCase) => {
@@ -329,7 +329,7 @@ describe("JobSchedule observations", () => {
     expect(observed).toEqual({
       observedAt: 1000,
       nextAvailableAt: null,
-      nextRecoveryAt: 800,
+      nextRecoveryAt: 1800,
       saturated: true
     })
 

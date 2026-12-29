@@ -3,11 +3,10 @@ import { Effect, Metric, Result, Schema } from "effect"
 import { ChildName, childOperation } from "../../internal/flow/Plan.js"
 import { JobId } from "../../JobId.js"
 import { JobAddress } from "../../JobIdentity.js"
-import { EpochMillis } from "../../JobPolicy.js"
 import { JobStoreProtocolError, type ClaimedJob } from "../../JobStore.js"
 import type { TransactionQuery } from "../PostgreSqlTransaction.js"
 import { matchesChildIdentity, type FlowRelations } from "./FlowSchema.js"
-import { Integer } from "./Rows.js"
+import { currentTimeMillis } from "./Time.js"
 
 export type MixedRoute = typeof MixedRoute.Type
 
@@ -52,10 +51,7 @@ const MixedClaimCandidate = Schema.Struct({
   lifecycle_version: Schema.BigIntFromString
 })
 
-const CandidateObservation = Schema.Struct({
-  ...MixedClaimCandidate.fields,
-  locked_at: Integer.pipe(Schema.decodeTo(EpochMillis), Schema.NullOr)
-}).pipe(
+const CandidateObservation = MixedClaimCandidate.pipe(
   Schema.encodeKeys({
     id: "candidate_id",
     mixed_route_key: "candidate_route",
@@ -145,7 +141,7 @@ export const makeMixedRouting = (
 
   const dueJobs = `FROM ${relations.jobs} j ${verifiedRoute}
     WHERE j.queue=$2 AND j.mixed_route_key=allowed.value
-      AND j.state IN ('Pending','RetryScheduled') AND j.available_at <= cutoff.now`
+      AND j.state IN ('Pending','RetryScheduled') AND j.available_at <= $4`
 
   const keysFor = (queue: string, supported?: ReadonlyArray<JobAddress>) => {
     const wanted =
@@ -168,11 +164,12 @@ export const makeMixedRouting = (
     selectCandidate: (query: TransactionQuery, queue: string, keys: string, skipped: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         // The materialized single ID drives LockRows. Keep the candidate on a
-        // lock miss, and sample the clock only after the locked row is returned.
+        // lock miss, and sample again after the locked row is returned.
+        const now = yield* currentTimeMillis
+
         const [row] = yield* query.query(
-          `WITH cutoff AS MATERIALIZED (SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now)
-        , candidate AS MATERIALIZED (
-          SELECT head.* FROM cutoff CROSS JOIN jsonb_array_elements($1::jsonb) AS allowed(value)
+          `WITH candidate AS MATERIALIZED (
+          SELECT head.* FROM jsonb_array_elements($1::jsonb) AS allowed(value)
           CROSS JOIN LATERAL (
              SELECT j.id,j.available_at,j.lifecycle_version,j.mixed_route_key
             ${dueJobs}
@@ -188,19 +185,18 @@ export const makeMixedRouting = (
            FOR UPDATE OF j SKIP LOCKED
          ), repair AS (
            SELECT CASE WHEN EXISTS (SELECT 1 FROM candidate) THEN false ELSE EXISTS (
-             SELECT 1 FROM cutoff CROSS JOIN jsonb_array_elements($1::jsonb) AS allowed(value)
+             SELECT 1 FROM jsonb_array_elements($1::jsonb) AS allowed(value)
              CROSS JOIN LATERAL (
                SELECT 1 ${dueJobs} AND NOT verified.identity_ok LIMIT 1
              ) inconsistent
            ) END AS bad_child_slot
          ) SELECT c.id AS candidate_id,c.mixed_route_key AS candidate_route,
            c.available_at::text AS candidate_available_at,c.lifecycle_version::text AS candidate_version,
-           CASE WHEN l.id IS NOT NULL THEN floor(extract(epoch FROM clock_timestamp())*1000)::bigint END AS locked_at,
            l.*,p.format_version,p.payload,p.projection,repair.bad_child_slot
            FROM repair LEFT JOIN candidate c ON true LEFT JOIN locked l ON l.id=c.id
            LEFT JOIN ${relations.payloads} p ON p.job_id=l.id
            WHERE c.id IS NOT NULL OR repair.bad_child_slot`,
-          [keys, queue, skipped]
+          [keys, queue, skipped, now]
         )
 
         if (row === undefined) {
@@ -211,9 +207,11 @@ export const makeMixedRouting = (
           return yield* new JobStoreProtocolError({ reason: "invalid-artifact" })
         }
 
-        const { locked_at: lockedAt, ...candidate } = yield* decodeObservation(row).pipe(
+        const candidate = yield* decodeObservation(row).pipe(
           Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-artifact" }))
         )
+
+        const lockedAt = row.id === null ? null : yield* currentTimeMillis
 
         return { candidate, lockedAt, row }
       }),

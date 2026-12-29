@@ -63,6 +63,8 @@ export const bundleWorker = async (directory: string, deadlineMs: number, packed
 
   const bundle = await build({
     absWorkingDir: root,
+    // Resolve the example's public imports against source in the unbuilt checkout.
+    ...(packed ? {} : { tsconfig: join(directory, "tsconfig.json") }),
     entryPoints: ["Worker.mts"],
     bundle: true,
     write: false,

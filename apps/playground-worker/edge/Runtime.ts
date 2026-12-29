@@ -1,8 +1,9 @@
 import type { DurableObjectStorage } from "@cloudflare/workers-types"
 import { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
-import { DateTime, Duration, Effect, Layer, Match, Schema } from "effect"
+import { Clock, DateTime, Duration, Effect, Layer, Match, Schema } from "effect"
 import * as Sqlite from "effect-jobs/DurableObjectSqlite"
 import * as JobApi from "effect-jobs/JobApi"
+import { recoveryMarginMillis } from "effect-jobs/JobLifecycle"
 import * as Policy from "effect-jobs/JobPolicy"
 import * as Retry from "effect-jobs/JobRetryPolicy"
 import * as Storage from "effect-jobs/JobStorage"
@@ -244,7 +245,7 @@ const publishBatch = (
 export const tick = (storage: DurableObjectStorage, definitions: Definitions.Setup, invalidate: () => void) =>
   Effect.gen(function* () {
     const sql = storage.sql
-    const now = Date.now()
+    const now = yield* Clock.currentTimeMillis
 
     // Keep serving the previous generation while its replacement is preparing.
     storage.transactionSync(() => {
@@ -297,7 +298,7 @@ export const tick = (storage: DurableObjectStorage, definitions: Definitions.Set
       (state IN ('Pending','RetryScheduled') AND availableAt<=?) OR
       (state='Active' AND leaseExpiresAt<=?) LIMIT 1`,
           now,
-          now
+          now - recoveryMarginMillis
         )
         .toArray().length
     ) {

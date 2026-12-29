@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { Duration, Effect, Match, Metric, Option, Result, Schema } from "effect"
+import { Clock, Duration, Effect, Match, Metric, Option, Result, Schema } from "effect"
 import * as Sqlite from "effect-jobs/DurableObjectSqlite"
 import * as Flows from "effect-jobs/DurableObjectSqliteFlow"
 import * as Job from "effect-jobs/Job"
@@ -385,8 +385,8 @@ class FlowProbe extends DurableObject<{ readonly CRASH_GATE?: boolean }> {
         Response.json(
           storage.sql
             .exec(
-              `SELECT jobId FROM jobs WHERE state='Pending'
-           AND availableAt <= CAST(round(unixepoch('subsec') * 1000) AS INTEGER)`
+              "SELECT jobId FROM jobs WHERE state='Pending' AND availableAt <= ?",
+              Effect.runSync(Clock.currentTimeMillis)
             )
             .toArray()
         )

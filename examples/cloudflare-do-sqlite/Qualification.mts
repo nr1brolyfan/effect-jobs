@@ -3,7 +3,7 @@ import { once } from "node:events"
 import { existsSync } from "node:fs"
 import { createConnection } from "node:net"
 import { join } from "node:path"
-import { Effect, Match, Schedule, Schema } from "effect"
+import { Clock, Effect, Match, Schedule, Schema } from "effect"
 import type { InvoiceJobs } from "./Worker.mjs"
 
 assert.equal(process.env.ALCHEMY_TEST_DEV, "true", "run the local launcher")
@@ -103,7 +103,8 @@ test(
     const drain = () => request(url, "/drain", { method: "POST" })
 
     const empty = { invoices: [], jobs: [], recordings: [], payloadCount: 0 }
-    assert.deepEqual(yield* inspect("commit"), empty)
+    const initial = yield* inspect("commit")
+    assert.deepEqual(initial, empty)
     // Keep the manual drain deterministic and prevent a previous fast alarm
     // from making the schedule registration look as if it woke the object.
     const result = yield* issue("commit", "dropNudge")
@@ -126,26 +127,34 @@ test(
       payloadCount: 1
     }
 
-    assert.deepEqual(yield* inspect("commit"), pending)
+    const committed = yield* inspect("commit")
+    assert.deepEqual(committed, pending)
     yield* Effect.logInfo("independent read saw the committed invoice and pending job")
 
-    assert.deepEqual(yield* issue("rollback", "failAfterWrites"), { _tag: "InjectedRollback" })
-    assert.deepEqual(yield* inspect("rollback"), { ...empty, payloadCount: 1 })
-    assert.deepEqual(yield* inspect("commit"), pending)
+    const rollback = yield* issue("rollback", "failAfterWrites")
+    assert.deepEqual(rollback, { _tag: "InjectedRollback" })
+    const rolledBack = yield* inspect("rollback")
+    assert.deepEqual(rolledBack, { ...empty, payloadCount: 1 })
+    const retained = yield* inspect("commit")
+    assert.deepEqual(retained, pending)
     yield* Effect.logInfo("independent read confirmed rollback of the invoice, job and payload")
 
-    assert.deepEqual(yield* drain(), { _tag: "MoreWork", claimed: 1, recovered: 0 })
+    const drained = yield* drain()
+    assert.deepEqual(drained, { _tag: "MoreWork", claimed: 1, recovered: 0 })
+    const finalized = yield* inspect("commit")
 
-    assert.deepEqual(yield* inspect("commit"), {
+    assert.deepEqual(finalized, {
       ...pending,
       jobs: [{ jobId, state: "Completed" }],
       recordings: [{ jobId, ...invoice }]
     })
 
-    assert.deepEqual(yield* drain(), { _tag: "Idle", claimed: 0, recovered: 0 })
+    const idle = yield* drain()
+    assert.deepEqual(idle, { _tag: "Idle", claimed: 0, recovered: 0 })
     yield* Effect.logInfo("one bounded drain recorded the invoice and finalized the job")
     const wake = () => request(url, "/tick", { method: "POST" })
-    assert.deepEqual(yield* wake(), { claimed: 0, snapshots: [] })
+    const firstWake = yield* wake()
+    assert.deepEqual(firstWake, { claimed: 0, snapshots: [] })
 
     const readAlarm = request(url, "/alarm").pipe(
       Effect.flatMap(
@@ -172,7 +181,8 @@ test(
     )
 
     const repair = yield* readAlarm
-    assert.ok(repair.next !== null && repair.next > Date.now() + 10_000)
+    const beforeSetup = yield* Clock.currentTimeMillis
+    assert.ok(repair.next !== null && repair.next > beforeSetup + 10_000)
     const setup = request(url, "/setup", { method: "POST" })
     const registrations = yield* Effect.all([setup, setup], { concurrency: 2 })
     assert.deepEqual(registrations, [{ registered: true }, { registered: true }])
@@ -204,8 +214,10 @@ test(
     ]
 
     assert.deepEqual(completed.snapshots, snapshots)
-    assert.ok(completed.next !== null && completed.next > Date.now())
-    assert.deepEqual(yield* wake(), { claimed: 0, snapshots })
+    const afterWake = yield* Clock.currentTimeMillis
+    assert.ok(completed.next !== null && completed.next > afterWake)
+    const repeated = yield* wake()
+    assert.deepEqual(repeated, { claimed: 0, snapshots })
     yield* Effect.logInfo("native alarm coalesced, drained, rearmed and survived a repeated wake")
 
     const automatic = yield* issue("automatic").pipe(

@@ -244,7 +244,7 @@ defaults must not mutate existing jobs or turn otherwise matching retries into
 integrity conflicts.
 
 `availableAt` is optional. If omitted on first insertion, the persistence assigns it
-using database time. A matching duplicate never resets it to a new current time.
+using Effect Clock. A matching duplicate never resets it to a new current time.
 A supplied past timestamp is valid and makes the job immediately eligible;
 a future timestamp postpones eligibility, not guarantees execution at that time.
 Availability is not a domain expiration deadline.
@@ -334,19 +334,41 @@ idempotency key nor a count of all handler invocations. `maxFinalizedAttempts` b
 finalized attempts, while `maxStalledCount` separately bounds uncertain recovery.
 This accepts counter semantics, not unpresented exact time-boundary comparisons.
 
-The owner subsequently accepted preserving these exact time boundaries:
+### Effect Clock and recovery across workers
 
-- A job is due when `availableAt <= dbNow`.
-- Fenced owned writes require `leaseExpiresAt > dbNow`; expiry recovery is
-  eligible when `leaseExpiresAt <= dbNow`.
+The PostgreSQL and Durable Object SQLite adapters use the invoking Effect
+`Clock` for durable time. This removes separate SQL reads and lets tests exercise
+the same boundaries with a controlled clock. The `dbNow` field in operator
+results retains its spelling for compatibility and contains the transition's
+Clock sample. Time is UTC epoch milliseconds; versions and lease tokens establish
+ownership independently of timestamp ordering.
+
+Deployments must monitor synchronization and keep the **pairwise** difference
+between participating clocks within 1,000 ms throughout a lease. An offset of
+500 ms per host relative to UTC is sufficient. Stop dispatch and repair time
+before resuming if the bound is lost. No global rollback detector is provided.
+Drain old recovery workers before switching producers and workers together:
+older versions can recover at expiry without the margin. Keep receipts, versions
+and absolute deadlines as stored.
+
+- A job is due when `availableAt <= now`. Availability, retry deadlines,
+  repeat schedules and retention use the observing process's time. Decisions
+  near a boundary may differ across hosts within the synchronization bound.
+- Fenced owned writes require `leaseExpiresAt > now`; recovery is eligible at
+  `leaseExpiresAt <= now - 1000`. Only recovery waits. This prevents a faster
+  worker from reclaiming a lease while the owner still sees it as live within
+  the bound. Recovery can be delayed by up to two seconds plus polling latency.
+  The margin cannot stop an external request, a paused process, or time jumps
+  outside the supported bound. External effects still require idempotency.
 - `attemptTimeoutMillis < leaseDurationMillis` is required.
 - A claim or reconciled lease is usable only with remaining lease time
   `>= attemptTimeoutMillis + operationResponseBudgetMillis`.
 - A retry whose computed next availability is `>= retryBefore` becomes Dead rather
   than being scheduled. `retryBefore` limits retry scheduling, not handler execution
   or initial availability.
-- Durable transitions use one database-time snapshot rather than process time.
-  Tests must exercise equality and immediately neighboring values.
+- Sample after blocking locks; bind the same value to predicates and writes
+  for that transition. Use a fresh sample for post-commit lease validation.
+  Tests exercise equality and immediately neighboring values.
 
 Exact constructor spellings and remaining boundary details must be specified,
 and the accepted behavior must be qualified before implementation; no unbounded retry or
@@ -788,7 +810,7 @@ const maintenance = Effect.gen(function* () {
 
 Applications select the generic PostgreSQL implementation or their domain
 implementation through ordinary Layer composition, not two independent cleanup
-paths over the same protected jobs. Maintenance must use database time and the
+paths over the same protected jobs. Maintenance must use Effect Clock and the
 configured connection infrastructure.
 
 Before qualification, specify exact retention fields, deletion authority, lock

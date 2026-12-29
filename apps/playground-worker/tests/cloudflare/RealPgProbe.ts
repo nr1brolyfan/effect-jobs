@@ -1,13 +1,25 @@
 // Qualification FFI: identical packed-library program on Node, Bun and workerd.
 import assert from "node:assert/strict"
 import * as Pg from "@effect/sql-pg/PgClient"
-import { Cause, DateTime, Deferred, Duration, Effect, Exit, Fiber, Layer, Redacted, Schema } from "effect"
+import {
+  Cause,
+  Clock,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Redacted,
+  Schema
+} from "effect"
 import { FailureCode } from "effect-jobs/FailureCode"
 import * as Job from "effect-jobs/Job"
 import * as JobApi from "effect-jobs/JobApi"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import * as Group from "effect-jobs/JobGroup"
-import { type JobFinalization, JobFinalizations } from "effect-jobs/JobLifecycle"
+import { type JobFinalization, JobFinalizations, recoveryMarginMillis } from "effect-jobs/JobLifecycle"
 import * as Policy from "effect-jobs/JobPolicy"
 import * as Producer from "effect-jobs/JobProducer"
 import * as Queue from "effect-jobs/JobQueue"
@@ -30,8 +42,6 @@ const jobRow = Schema.decodeUnknownSync(
     updated_at: millis
   })
 )
-
-const clock = Schema.decodeUnknownSync(Schema.Struct({ now: millis }))
 
 const snapshot = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -176,9 +186,7 @@ export const probe = (url: string, schema: string, alarm: Wake.WakeAlarm["Servic
             finalization
           })
 
-        const { now } = clock(
-          (yield* sql("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::text AS now"))[0]
-        )
+        const now = yield* Clock.currentTimeMillis
 
         yield* producer.enqueueStandalone(input("delayed", "delayed", now + 1000))
         assert.equal((yield* claim())._tag, "Empty")
@@ -195,12 +203,12 @@ export const probe = (url: string, schema: string, alarm: Wake.WakeAlarm["Servic
         assert.equal(second._tag, "Claimed")
         yield* finish(second.claim, JobFinalizations.Complete())
         assert.equal((yield* row("delayed")).state, "Completed")
-        checks.push("DB-time delayed eligibility and persisted retry delay")
+        checks.push("Effect Clock delayed eligibility and persisted retry delay")
         yield* producer.enqueueStandalone(input("recovery"))
         const old = yield* claim()
         assert.equal(old._tag, "Claimed")
         const fixed = Number(old.claim.ownership.leaseExpiresAt)
-        yield* Effect.sleep("1900 millis")
+        yield* Effect.sleep(1900 + recoveryMarginMillis)
         assert(Exit.isFailure(yield* Effect.exit(finish(old.claim, JobFinalizations.Complete()))))
         assert.equal(yield* jobs.store.recoverExpired(queue.name, 1), 1)
         const fresh = yield* claim()
@@ -265,7 +273,8 @@ export const probe = (url: string, schema: string, alarm: Wake.WakeAlarm["Servic
             Effect.map((r) => ({
               expiresInMillis: Math.max(0, r.expires_at - r.now),
               dueInMillis: r.due === null ? null : Math.max(0, r.due - r.now),
-              recoveryInMillis: r.recovery === null ? null : Math.max(0, r.recovery - r.now)
+              recoveryInMillis:
+                r.recovery === null ? null : Math.max(0, r.recovery + recoveryMarginMillis - r.now)
             })),
             Effect.mapError(() => new Wake.WakeUnavailable())
           )

@@ -6,7 +6,7 @@ import { JobStoreProtocolError } from "../../JobStore.js"
 import { childOperation, maximumChildren } from "../flow/Plan.js"
 import { cleanupDue, cleanupStates, decodeRoot } from "./Flow.js"
 import { checkFlowLayout } from "./FlowReadiness.js"
-import { attemptSql, storageTime, type Storage } from "./Storage.js"
+import { attemptSql, readTime, type Storage } from "./Storage.js"
 import { snapshot, workerTransactions } from "./Store.js"
 
 const Limits = Schema.Struct({
@@ -39,11 +39,11 @@ export const makeFlowCleanup = (native: Storage) => {
     })
 
   const cleanupFlows = (input: CleanupLimits) =>
-    transact(() =>
+    transact((clock) =>
       Result.gen(function* () {
         const limits = yield* Result.mapError(decodeLimits(input), invalidInput)
         yield* checkFlowLayout(sql)
-        const now = yield* storageTime(sql)
+        const now = yield* readTime(clock)
 
         const rows = yield* attemptSql(() =>
           sql
@@ -115,14 +115,14 @@ export const makeFlowCleanup = (native: Storage) => {
     ).pipe(Effect.tap((result) => (result.rootsDeleted === 0 ? Effect.void : sync)))
 
   const cleanupDetachedChildren = (limitInput: number) =>
-    transact(() =>
+    transact((clock) =>
       Result.gen(function* () {
         if (!Schema.is(BatchLimit)(limitInput)) {
           return yield* Result.fail(invalidInput())
         }
 
         yield* checkFlowLayout(sql)
-        const now = yield* storageTime(sql)
+        const now = yield* readTime(clock)
 
         const rows = yield* attemptSql(() =>
           sql

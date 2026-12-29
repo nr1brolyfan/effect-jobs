@@ -186,7 +186,7 @@
   {
     "subpath": "effect-jobs/JobGroup",
     "filename": "src/JobGroup.ts",
-    "sha256": "8b3a3aacd85bc81368dd933b38bbc80bbab752c4251f201a673794e8484b4453",
+    "sha256": "5e47645b3cbe6b141d66262a26ebc2c32c9c5285769ac2495267e7eba9262d51",
     "symbols": [
       {
         "name": "BoundHandler",
@@ -424,7 +424,7 @@
   {
     "subpath": "effect-jobs/JobContract",
     "filename": "src/JobContract.ts",
-    "sha256": "34aa82fbc57ba95fed44f3e1df84641deec4e986c806298cfba793be4c352ddc",
+    "sha256": "352691733a8fe5f9fbb51baca4ab04f9f1629a043ce5e640ee6ca018cd9dfd8b",
     "symbols": [
       {
         "name": "EncodedJobPayload",
@@ -595,13 +595,13 @@
   {
     "subpath": "effect-jobs/testing",
     "filename": "src/Testing.ts",
-    "sha256": "6238eb54e46e1025c5ca2250adb0b2850de7ab8689245f946084937cbca8c699",
+    "sha256": "25d5c7871bbb6855ef80d2c864ab95303e7f7792d5cc2d7c6576e089b241e43d",
     "symbols": [
       {
         "name": "checkStorage",
         "kind": "value",
         "category": "testing",
-        "description": "Run destructive standalone enqueue and worker contract checks against a fresh,\nisolated store with no other workers. Provide JobEnqueue and JobStorage together.\nUses a live clock and waits one lease (response budget plus 1.25 seconds).\nA violated expectation dies with a named check; operational errors propagate.\nDoes not certify crash durability, concurrent writers or joined transactions."
+        "description": "Run destructive standalone enqueue and worker contract checks against a fresh,\nisolated store with no other workers. Provide JobEnqueue and JobStorage together.\nUses a live clock and waits for recovery (response budget plus 2.25 seconds).\nA violated expectation dies with a named check; operational errors propagate.\nDoes not certify crash durability, concurrent writers or joined transactions."
       },
       {
         "name": "DecodedEnqueue",
@@ -1049,7 +1049,7 @@
   {
     "subpath": "effect-jobs/JobSchedule",
     "filename": "src/JobSchedule.ts",
-    "sha256": "5670cb42acec34f20b7c454a20261311ed106d8d168865758631f040a26000c0",
+    "sha256": "91c27b55de6f53ff6dd46ba1109e27d884e88ba2695c5e141deb9afcb1ed2b49",
     "symbols": [
       {
         "name": "JobSchedule",
@@ -1091,7 +1091,7 @@
         "name": "Observation",
         "kind": "value + type",
         "category": "contract",
-        "description": "The earliest supported availability in a bounded queue head and earliest active lease.\nNull availability with saturated=true is inconclusive, not an empty queue.\nSubtract observedAt from timestamps for delays; never treat process time as DB time.\nRuntime observation contract. Past timestamps are due; no lifecycle state is changed."
+        "description": "The earliest supported availability in a bounded queue head and earliest lease recovery.\nNull availability with saturated=true is inconclusive, not an empty queue.\nSubtract observedAt from timestamps for delays. Recovery includes the one-second clock margin.\nRuntime observation contract. Past timestamps are due; no lifecycle state is changed."
       },
       {
         "name": "observe",
@@ -1195,13 +1195,13 @@
   {
     "subpath": "effect-jobs/JobLifecycle",
     "filename": "src/JobLifecycle.ts",
-    "sha256": "4dd879dd8a1dcaeedf766bf2ce2064c118e230e70af3dee872c25f4ca9d8841b",
+    "sha256": "42c8290c32a2b1e784946ee1e2ae93a1d64e8deeef5658dc170c46876fdf5f74",
     "symbols": [
       {
         "name": "addTimestamp",
         "kind": "value",
         "category": "operations",
-        "description": "Adds positive bounded milliseconds without overflow/clamping. Adapters supply\none DB-time snapshot for the entire atomic transition; reads no process clock."
+        "description": "Adds positive bounded milliseconds without overflow/clamping. Adapters supply\none Clock sample for the entire atomic transition."
       },
       {
         "name": "BatchLimit",
@@ -1309,7 +1309,13 @@
         "name": "recoverExpired",
         "kind": "value",
         "category": "operations",
-        "description": "Plans recovery at leaseExpiresAt <= dbNow. Increments stalls, not attempts;\nexceeding maxStalledCount makes the job Dead. Persistence owns bounded atomic recovery."
+        "description": "Recovery waits one second beyond expiry for differences between worker clocks.\nIncrements stalls, not attempts;\nexceeding maxStalledCount makes the job Dead. Persistence owns bounded atomic recovery."
+      },
+      {
+        "name": "recoveryMarginMillis",
+        "kind": "value",
+        "category": "contract",
+        "description": "Maximum supported difference between two process clocks, in milliseconds."
       },
       {
         "name": "release",
@@ -1340,7 +1346,7 @@
   {
     "subpath": "effect-jobs/JobStore",
     "filename": "src/JobStore.ts",
-    "sha256": "df6547eb37bbbec969a72665f1cf117c1e2d99cd43afb3a17642cfccc2c08507",
+    "sha256": "b8a2154b9b70d7cc7c5dc85baf203d8069dffa7bf6a3844acc495d7884db5f5b",
     "symbols": [
       {
         "name": "ClaimedJob",
@@ -1406,7 +1412,7 @@
         "name": "JobStoreService",
         "kind": "type",
         "category": "contract",
-        "description": "Explicit configured port, not a persistence constructor or atomicity proof.\nE/R preserve provider failure and connection requirements. Unknown dispatched writes\nMUST be returned as Unknown (including response loss); typed failures cannot imply rollback.\nNever replay mutations automatically. Lock/CAS the exact state/token/version using one\nDB-time snapshot, fixed non-renewable leases and bounded validated arithmetic.\nClaim atomically selects at most one due supported row and its immutable payload;\nits lease must reserve stored timeout plus configured positive operation-response budget.\nReconciliation reads once by the ORIGINAL caller token, never by an unrelated new claim.\nAll transitions preserve first policy, identities and artifact bytes; no lease renewal."
+        "description": "Explicit configured port, not a persistence constructor or atomicity proof.\nE/R preserve provider failure and connection requirements. Unknown dispatched writes\nMUST be returned as Unknown (including response loss); typed failures cannot imply rollback.\nNever replay mutations automatically. Lock/CAS the exact state/token/version using one\nEffect Clock sample, fixed non-renewable leases and bounded validated arithmetic.\nClaim atomically selects at most one due supported row and its immutable payload;\nits lease must reserve stored timeout plus configured positive operation-response budget.\nReconciliation reads once by the ORIGINAL caller token, never by an unrelated new claim.\nAll transitions preserve first policy, identities and artifact bytes; no lease renewal."
       },
       {
         "name": "validateClaimRequest",

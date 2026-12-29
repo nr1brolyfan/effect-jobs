@@ -1,14 +1,15 @@
 import { Cause, Effect, Schema } from "effect"
+import { maximumLeaseExpiry } from "../../internal/lifecycle/Time.js"
 import { EnqueueResult, JobIntegrityConflict, JobPolicyIncompatible } from "../../JobContract.js"
 import type { PreparedJob } from "../../JobContract.js"
 import type { JobId } from "../../JobId.js"
 import { JobId as JobIdSchema } from "../../JobId.js"
 import { JobOperatorRejected, type JobLineage } from "../../JobOperators.js"
-import { maximumMillis, PersistedJobPolicy } from "../../JobPolicy.js"
-import { JobStoreProtocolError } from "../../JobStore.js"
+import { PersistedJobPolicy } from "../../JobPolicy.js"
 import type { TransactionQuery } from "../PostgreSqlTransaction.js"
 import { PostgreSqlFailure } from "../PostgreSqlTransaction.js"
-import { dbTime, lineage as readLineage } from "./Rows.js"
+import { lineage as readLineage } from "./Rows.js"
+import { currentTimeMillis } from "./Time.js"
 
 /** READ COMMITTED is required: the post-conflict statement sees the committed winner. */
 export const insertOrCompare = (
@@ -22,16 +23,8 @@ export const insertOrCompare = (
   Effect.gen(function* () {
     const id = yield* Effect.sync(() => globalThis.crypto.randomUUID() as JobId)
 
-    const now = yield* dbTime(query).pipe(
-      Effect.catchCause((cause) =>
-        Effect.failCause(
-          Cause.map(cause, (error) =>
-            error instanceof JobStoreProtocolError
-              ? new PostgreSqlFailure({ commitKnowledge: "NotCommitted" })
-              : error
-          )
-        )
-      )
+    const now = yield* currentTimeMillis.pipe(
+      Effect.mapError(() => new PostgreSqlFailure({ commitKnowledge: "NotCommitted" }))
     )
 
     return yield* insertOrCompareAt(
@@ -55,7 +48,7 @@ export const insertOrCompare = (
     )
   })
 
-/** Reuses an operator-owned DB clock sample; normal enqueue still samples per call. */
+/** Reuses the caller's transition timestamp; normal enqueue samples per call. */
 export const insertOrCompareAt = (
   query: TransactionQuery,
   jobs: string,
@@ -72,7 +65,7 @@ export const insertOrCompareAt = (
 
     const admissible =
       prepared.policy.leaseDurationMillis - prepared.policy.attemptTimeoutMillis >=
-        operationResponseBudgetMillis && prepared.policy.leaseDurationMillis <= maximumMillis - now
+        operationResponseBudgetMillis && prepared.policy.leaseDurationMillis <= maximumLeaseExpiry - now
 
     const id = generatedId ?? (yield* Effect.sync(() => globalThis.crypto.randomUUID() as JobId))
 

@@ -1,6 +1,6 @@
 ---
 title: Recover work after interruption
-description: Understand database-time leases, fenced finalization and bounded recovery of unknown outcomes.
+description: Understand fixed leases, fenced finalization and bounded recovery of unknown outcomes.
 ---
 
 import DeepDiveTrace from "../../../components/docs/DeepDiveTrace.astro"
@@ -20,17 +20,22 @@ Lease expiry alone tells you nothing about delivery.
 
 Claiming a due `Pending` or `RetryScheduled` job creates a fixed, non-renewable
 lease. Owned writes compare the exact job, lease token, lease expiry and lifecycle
-version; finalization also checks its expected pre-write snapshot. Database time
-decides whether ownership remains valid.
+version; finalization also checks its expected pre-write snapshot. The adapter
+samples Effect `Clock` after acquiring blocking locks.
 
 | Boundary                 | Rule                                                                    |
 | ------------------------ | ----------------------------------------------------------------------- |
-| Due job                  | `availableAt <= dbNow`                                                  |
-| Owned lease              | `leaseExpiresAt > dbNow`                                                |
-| Expired lease            | `leaseExpiresAt <= dbNow`                                               |
+| Due job                  | `availableAt <= now`                                                    |
+| Owned lease              | `leaseExpiresAt > now`                                                  |
+| Eligible for recovery    | `leaseExpiresAt <= now - 1000`                                          |
 | Usable execution reserve | Remaining lease is at least attempt timeout + operation response budget |
 
-At the expiry millisecond, the old owner no longer owns the job. Fencing prevents
+Keep every pair of worker clocks within one second. Recovery waits one extra
+second so a faster worker cannot reclaim a lease before its owner's clock reaches
+expiry. Stop processing if synchronization fails. Drain older workers before an
+upgrade because they can still recover at expiry.
+
+At expiry the owner's clock stops permitting writes. Fencing prevents
 that stale owner from committing a lifecycle transition. It does **not** revoke
 an upload already sent to an external service or stop arbitrary external work.
 Handlers receive application context, not the lease token or finalizer.

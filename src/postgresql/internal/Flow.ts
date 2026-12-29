@@ -10,20 +10,22 @@ import {
   decodeFinalizationReceipt,
   sameFinalizationRequest
 } from "../../internal/lifecycle/FinalizationReceipt.js"
+import { maximumLeaseExpiry } from "../../internal/lifecycle/Time.js"
 import { JobPolicyIncompatible } from "../../JobContract.js"
 import type { EncodedJobPayload } from "../../JobContract.js"
 import { FailureCode } from "../../JobFailure.js"
 import { JobId } from "../../JobId.js"
 import { JobAddress } from "../../JobIdentity.js"
 import * as Lifecycle from "../../JobLifecycle.js"
-import { EpochMillis, maximumMillis, PersistedJobPolicy } from "../../JobPolicy.js"
+import { PersistedJobPolicy } from "../../JobPolicy.js"
 import * as Store from "../../JobStore.js"
 import type { Tables } from "../PostgreSqlSchema.js"
 import type { ApplicationAdapter, TransactionQuery } from "../PostgreSqlTransaction.js"
 import { matchesChildIdentity, relations } from "./FlowSchema.js"
 import { routeIdentity } from "./MixedRouting.js"
-import { dbTime, fromResult, Integer, snapshot, writeSnapshot } from "./Rows.js"
+import { fromResult, snapshot, writeSnapshot } from "./Rows.js"
 import { unknownResult } from "./Store.js"
+import { currentTimeMillis } from "./Time.js"
 
 const Phase = Schema.Literals(["FanOut", "WaitingChildren", "Collect", "JoinFailed"])
 
@@ -35,7 +37,6 @@ const Root = Schema.Struct({
 
 const Membership = Schema.Struct({ parent_job_id: JobId })
 const Join = Schema.Struct({ pending: Schema.Boolean, failed: Schema.Boolean })
-const Observation = Schema.Struct({ now: Integer.pipe(Schema.decodeTo(EpochMillis)) })
 
 const ResultRequest = Schema.Struct({
   child: ChildName,
@@ -151,13 +152,13 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
 
           const before = yield* fromResult(snapshot(row))
           const root = yield* readRoot(query, ownership.jobId)
-          const now = yield* dbTime(query)
+          const now = yield* currentTimeMillis
 
           if (root.phase !== "FanOut" || !Lifecycle.isOwned(before, ownership, now)) {
             return yield* new Store.JobOwnershipLost()
           }
 
-          if (longestLease > maximumMillis - now) {
+          if (longestLease > 0 && longestLease > maximumLeaseExpiry - now) {
             return yield* new JobPolicyIncompatible()
           }
 
@@ -245,8 +246,7 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
       adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
           const row = (yield* query.query(
-            `SELECT j.*,r.phase,r.join_policy,r.publication_id,
-              floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now
+            `SELECT j.*,r.phase,r.join_policy,r.publication_id
               FROM ${jobs} j JOIN ${roots} r ON r.parent_job_id=j.id WHERE j.id=$1`,
             [ownership.jobId]
           ))[0]
@@ -266,9 +266,9 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
           }
 
           const before = yield* fromResult(snapshot(row))
-          const observation = yield* decodeRow(Observation, row)
+          const now = yield* currentTimeMillis
 
-          return Lifecycle.isOwned(before, ownership, observation.now)
+          return Lifecycle.isOwned(before, ownership, now)
             ? Store.FinalizationReconciliation.StillOwned()
             : Store.FinalizationReconciliation.OwnershipLost()
         })
@@ -286,9 +286,9 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
       }
 
       const before = yield* fromResult(snapshot(row))
-      const observation = yield* decodeRow(Observation, row)
+      const now = yield* currentTimeMillis
 
-      if (!Lifecycle.isOwned(before, ownership, observation.now)) {
+      if (!Lifecycle.isOwned(before, ownership, now)) {
         return yield* new Store.JobOwnershipLost()
       }
 
@@ -316,8 +316,7 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
       query
         .query(
           `SELECT j.*,r.phase,r.join_policy,r.publication_id,m.parent_job_id AS member_of,
-           ${matchesChildIdentity} AS child_identity_ok,
-           floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now
+           ${matchesChildIdentity} AS child_identity_ok
           FROM ${jobs} j LEFT JOIN ${roots} r ON r.parent_job_id=j.id
           LEFT JOIN ${members} m ON m.child_job_id=j.id WHERE j.id=$1`,
           [ownership.jobId]
@@ -385,12 +384,9 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
           // One statement snapshot for the fence and page in READ COMMITTED.
           // A live Collect with an empty page still returns its parent row.
           const rows = yield* query.query(
-            `WITH observed AS MATERIALIZED (
-              SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now
-            ) SELECT p.*,r.phase,r.join_policy,r.publication_id,
-              own.parent_job_id AS member_of,observed.now,page.*
+            `SELECT p.*,r.phase,r.join_policy,r.publication_id,
+              own.parent_job_id AS member_of,page.*
             FROM ${jobs} p JOIN ${roots} r ON r.parent_job_id=p.id
-            CROSS JOIN observed
             LEFT JOIN ${members} own ON own.child_job_id=p.id
             LEFT JOIN LATERAL (
                SELECT m.child_job_id,m.child_key,m.ordinal,m.outcome,m.result_required,
@@ -403,7 +399,6 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
             ) page ON true
             WHERE p.id=$1 AND r.phase='Collect' AND p.state='Active'
               AND p.lease_token=$5 AND p.lifecycle_version=$6 AND p.lease_expires_at=$7
-              AND p.lease_expires_at > observed.now
             ORDER BY page.ordinal`,
             [
               ownership.jobId,
@@ -416,7 +411,10 @@ export const make = (adapter: ApplicationAdapter, mapping: Tables, budget: numbe
             ]
           )
 
-          if ((yield* phaseOf(rows[0], ownership)) !== "Collect") {
+          // Check expiry after the page read, before exposing any results.
+          const phase = yield* phaseOf(rows[0], ownership)
+
+          if (phase !== "Collect") {
             return yield* new FlowResultReadError({ reason: "unavailable" })
           }
 

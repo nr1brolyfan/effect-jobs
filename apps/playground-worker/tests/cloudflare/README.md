@@ -7,7 +7,7 @@ Node 24.15.0, Bun 1.4.2 and local workerd 1.20261006.1 with PostgreSQL 16.15.
 Workerd ran in a native Durable Object with `nodejs_compat`, local Hyperdrive
 and native alarms. All three executions asserted same-client pid/xid identity
 for domain/job/receipt commit and rollback, no-active rejection, concurrent
-matching/conflicting dedup, DB-time delayed/retry eligibility, fixed lease
+matching/conflicting dedup, Effect Clock delayed/retry eligibility, fixed lease
 expiry, bounded recovery, stale-owner fencing, interruption during real SQL,
 rollback/client reuse and finite wake/drain with persisted completion.
 Node and Bun cleanup each observed zero remaining database sessions; Miniflare

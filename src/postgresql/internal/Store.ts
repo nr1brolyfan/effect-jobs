@@ -1,4 +1,4 @@
-import { Cause, Effect, Result, Schema, SchemaGetter } from "effect"
+import { Cause, Effect, Result, Schema } from "effect"
 import { childOperation } from "../../internal/flow/Plan.js"
 import { ResultArtifact } from "../../internal/flow/Results.js"
 import {
@@ -6,13 +6,13 @@ import {
   FinalizationRequest
 } from "../../internal/lifecycle/FinalizationReceipt.js"
 import * as Reconciliation from "../../internal/lifecycle/Reconciliation.js"
+import { maximumLeaseExpiry, recoveryCutoff } from "../../internal/lifecycle/Time.js"
 import { ClaimContended } from "../../internal/worker/Capability.js"
 import { JobPolicyIncompatible } from "../../JobContract.js"
 import type { EncodedJobPayload } from "../../JobContract.js"
 import { JobId } from "../../JobId.js"
 import { QueueName, type JobAddress } from "../../JobIdentity.js"
 import * as Lifecycle from "../../JobLifecycle.js"
-import { maximumMillis } from "../../JobPolicy.js"
 import * as Store from "../../JobStore.js"
 import { confirmedTransition, observe } from "../../JobTelemetry.js"
 import { PostgreSqlFailure } from "../PostgreSqlTransaction.js"
@@ -21,28 +21,13 @@ import type { makeHistoryWriter } from "./AttemptHistory.js"
 import type { make as makeFlow } from "./Flow.js"
 import type { FlowRelations } from "./FlowSchema.js"
 import { mixedClaimAttempts, type MixedClaimCandidate, type MixedRouting } from "./MixedRouting.js"
-import {
-  claimArtifact,
-  dbTime,
-  dbTimeSql,
-  decodeDbTime,
-  fromResult,
-  snapshot,
-  writeSnapshot
-} from "./Rows.js"
+import { claimArtifact, fromResult, integer, snapshot, writeSnapshot } from "./Rows.js"
+import { currentTimeMillis } from "./Time.js"
 
 const inputError = () => new Store.JobStoreProtocolError({ reason: "invalid-input" })
 
 const decode = <S extends Schema.Top>(schema: S, value: unknown) =>
   Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(value).pipe(Effect.mapError(inputError))
-
-// Reconciliation owns the existing timestamp bounds and diagnostic ordering.
-const ObservationRow = Schema.Struct({ db_now: Schema.Unknown }).pipe(
-  Schema.decodeTo(Schema.Struct({ dbNow: Schema.Number }), {
-    decode: SchemaGetter.transform((row) => ({ dbNow: Number(row.db_now) })),
-    encode: SchemaGetter.forbiddenEncoding
-  })
-)
 
 const finalizationInput = (input: Store.FinalizationRequest) =>
   decode(FinalizationRequest, input).pipe(
@@ -165,7 +150,7 @@ const makeStorage = (
       return yield* new JobPolicyIncompatible({ reserveMillis, requiredMillis: budget })
     }
 
-    if (leaseDurationMillis > maximumMillis - now) {
+    if (leaseDurationMillis > maximumLeaseExpiry - now) {
       return yield* new JobPolicyIncompatible()
     }
 
@@ -192,30 +177,14 @@ const makeStorage = (
       return Effect.succeed(result)
     }
 
-    // The commit response may consume the reserved lease. Read DB time once.
-    const clock =
-      readClaimObservation === undefined
-        ? adapter.ownedTransaction(dbTime)
-        : readClaimObservation(dbTimeSql).pipe(Effect.flatMap(decodeDbTime))
+    // The commit response may consume the reserved lease. Check again after acknowledgement.
+    const snapshot = result.claim.snapshot
 
-    return clock.pipe(
-      Effect.map((now) =>
-        Lifecycle.usableLease(result.claim.snapshot, now, budget) ? result : Store.ClaimResult.Unknown()
-      ),
-      Effect.catchCause((cause) => {
-        const [reason] = cause.reasons
-
-        if (
-          cause.reasons.length === 1 &&
-          reason !== undefined &&
-          Cause.isFailReason(reason) &&
-          reason.error instanceof PostgreSqlFailure
-        ) {
-          // A failed observation cannot settle an already acknowledged claim.
-          return Effect.succeed(Store.ClaimResult.Unknown())
-        }
-
-        return Effect.failCause(cause)
+    return currentTimeMillis.pipe(
+      Effect.match({
+        onFailure: () => Store.ClaimResult.Unknown(),
+        onSuccess: (now) =>
+          Lifecycle.usableLease(snapshot, now, budget) ? result : Store.ClaimResult.Unknown()
       })
     )
   }
@@ -240,7 +209,7 @@ const makeStorage = (
       const result = yield* unknownResult(
         adapter.ownedTransaction((query) =>
           Effect.gen(function* () {
-            const now = yield* dbTime(query)
+            const now = yield* currentTimeMillis
             const params: Array<unknown> = [request.queue, now]
 
             const supported = request.supportedCatalog
@@ -384,7 +353,7 @@ const makeStorage = (
                     return undefined
                   }
 
-                  const now = yield* dbTime(query)
+                  const now = yield* currentTimeMillis
 
                   if (
                     candidate.available_at > BigInt(now) ||
@@ -465,12 +434,7 @@ const makeStorage = (
 
       const observeToken = (read: TransactionQuery["query"]) =>
         Effect.gen(function* () {
-          // One statement snapshots row and DB time consistently, no write authority from absence.
-          const [row] = yield* read(
-            `${claimSelect.replace("SELECT j.*", "SELECT t.db_now,j.*")}, LATERAL (SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS db_now) t
-        WHERE j.lease_token=$1`,
-            [token]
-          )
+          const [row] = yield* read(`${claimSelect} WHERE j.lease_token=$1`, [token])
 
           if (row === undefined) {
             return Store.ClaimReconciliation.NotOwned()
@@ -479,11 +443,9 @@ const makeStorage = (
           const stored = yield* fromResult(snapshot(row))
           const observed = yield* artifact(row, stored)
 
-          const observation = yield* Schema.decodeUnknownEffect(ObservationRow)(row).pipe(
-            Effect.mapError(inputError)
-          )
+          const now = yield* currentTimeMillis
 
-          return yield* fromResult(Reconciliation.inspectClaim(token, observed, observation.dbNow, budget))
+          return yield* fromResult(Reconciliation.inspectClaim(token, observed, now, budget))
         })
 
       return yield* unknownResult(
@@ -512,7 +474,7 @@ const makeStorage = (
             }
 
             const before = yield* fromResult(snapshot(row))
-            const now = yield* dbTime(query)
+            const now = yield* currentTimeMillis
 
             if (!Lifecycle.isOwned(before, ownership, now)) {
               return yield* new Store.JobOwnershipLost()
@@ -559,7 +521,7 @@ const makeStorage = (
             }
 
             const before = yield* fromResult(snapshot(row))
-            const now = yield* dbTime(query)
+            const now = yield* currentTimeMillis
 
             if (
               !Lifecycle.isOwned(before, request.ownership, now) ||
@@ -649,30 +611,10 @@ const makeStorage = (
       return yield* unknownResult(
         adapter.ownedTransaction((query) =>
           Effect.gen(function* () {
-            // LEFT JOIN a singleton guarantees time evidence even when the original row is absent.
-            const rows = yield* query.query(
-              `SELECT j.*,floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS db_now
-        FROM (VALUES (1)) t(n) LEFT JOIN ${jobs} j ON j.id=$1`,
-              [request.ownership.jobId]
-            )
-
-            const row = rows[0]
-
-            if (row === undefined) {
-              return yield* new Store.JobStoreProtocolError({
-                reason: "invalid-artifact"
-              })
-            }
-
-            const observed = row.id === null ? null : yield* fromResult(snapshot(row))
-
-            const observation = yield* Schema.decodeUnknownEffect(ObservationRow)(row).pipe(
-              Effect.mapError(inputError)
-            )
-
-            const status = yield* fromResult(
-              Reconciliation.inspectTransition(request, observed, observation.dbNow)
-            )
+            const [row] = yield* query.query(`SELECT * FROM ${jobs} WHERE id=$1`, [request.ownership.jobId])
+            const observed = row === undefined ? null : yield* fromResult(snapshot(row))
+            const now = yield* currentTimeMillis
+            const status = yield* fromResult(Reconciliation.inspectTransition(request, observed, now))
 
             if (status !== "MatchingSnapshot") {
               return status
@@ -682,7 +624,7 @@ const makeStorage = (
               flow !== undefined &&
               observed !== null &&
               (encoded !== undefined ||
-                (row.operation === childOperation &&
+                (row?.operation === childOperation &&
                   (observed.state === "Completed" ||
                     observed.state === "Dead" ||
                     observed.state === "Isolated")))
@@ -708,12 +650,13 @@ const makeStorage = (
       // fabricated zero or success and NEVER replayed by this adapter.
       return yield* adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
-          const now = yield* dbTime(query)
+          const now = yield* currentTimeMillis
+          const cutoff = recoveryCutoff(now)
 
           if (flow !== undefined) {
             const candidates = yield* mixed === undefined
-              ? flow.expiredCandidates(query, queue, now, limit, parent !== undefined)
-              : mixed.expired(query, queue, now, limit, mixed.keysFor(queue))
+              ? flow.expiredCandidates(query, queue, cutoff, limit, parent !== undefined)
+              : mixed.expired(query, queue, cutoff, limit, mixed.keysFor(queue))
 
             let recovered = 0
 
@@ -721,7 +664,7 @@ const makeStorage = (
               const id = yield* decode(JobId, candidate.id)
               const parent = yield* flow.lockParent(query, id)
               // Recheck the route while acquiring the child lock, after the parent lock.
-              const params: Array<unknown> = [id, queue, now]
+              const params: Array<unknown> = [id, queue, cutoff]
 
               const scope =
                 mixed === undefined
@@ -743,15 +686,20 @@ const makeStorage = (
                 return yield* invalidArtifact()
               }
 
-              const lockedAt = yield* dbTime(query)
+              const lockedAt = yield* currentTimeMillis
+              // A backward adjustment must also protect rows with corrupt metadata
+              // that would otherwise be quarantined before lifecycle validation.
+              const expiry = integer(row.lease_expires_at)
+
+              if (typeof expiry === "number" && expiry > recoveryCutoff(lockedAt)) {
+                continue
+              }
 
               const plan = Result.flatMap(snapshot(row), (stored) =>
                 Lifecycle.recoverExpired(stored, lockedAt)
               )
 
               if (Result.isFailure(plan)) {
-                // The scan's cutoff is not a lease fence. DB time can move
-                // backwards while we acquire the parent and child locks.
                 if (plan.failure.reason === "not-eligible") {
                   continue
                 }
@@ -782,7 +730,7 @@ const makeStorage = (
           const rows = yield* query.query(
             `SELECT * FROM ${jobs} WHERE state='Active' AND lease_expires_at <= $1 AND queue=$2
         ORDER BY lease_expires_at,id LIMIT $3 FOR UPDATE SKIP LOCKED`,
-            [now, queue, limit]
+            [cutoff, queue, limit]
           )
 
           for (const row of rows) {
@@ -879,7 +827,7 @@ export const makeCleanup = (
 
       return yield* adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
-          const now = yield* dbTime(query)
+          const now = yield* currentTimeMillis
 
           // SQL narrows only terminal states; validated policies decide actual eligibility.
           // Scan/delete bound is identical; invalid or Forever rows are not automatic purges.

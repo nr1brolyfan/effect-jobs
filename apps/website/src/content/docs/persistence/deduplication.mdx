@@ -87,7 +87,7 @@ recreating it in that transaction.
 For a matching duplicate, **the first queue, policy and initial availability win**.
 Changing deployment defaults or supplying a different schedule does not update
 an existing job or create a content conflict. Duplicate enqueue is not debounce,
-reschedule or last-write-wins. Omitted initial availability uses database time
+reschedule or last-write-wins. Omitted initial availability uses Effect Clock
 on first insertion; a retry does not reset it.
 
 ## Semantic equality is more than matching JSON text

@@ -8,7 +8,7 @@ import * as Tables from "../../../src/postgresql/PostgreSqlSchema.js"
 import type { TransactionQuery } from "../../../src/postgresql/PostgreSqlTransaction.js"
 import { prepared } from "../lifecycle/fixtures.js"
 
-test("store insertion stamps DB time separately from future availability and does no duplicate rewrite", async () => {
+test("store insertion keeps creation time separate from future availability and does no duplicate rewrite", async () => {
   const value = {
     ...prepared(),
     encoded: { ...prepared().encoded, formatVersion: 1 as const },

@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { setTimeout as delay } from "node:timers/promises"
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core"
-import { Cause, Duration, Effect, Exit, Option, Result, Schema } from "effect"
+import { Cause, Clock, Duration, Effect, Exit, Option, Result, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import { Pool } from "pg"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import { JobOperatorExpected, JobOperators } from "../../../src/JobOperators.js"
@@ -102,6 +103,7 @@ describe.skipIf(!configPath)("operators real PostgreSQL (application-owned fixtu
     const result = await run((q) =>
       Effect.gen(function* () {
         const encoded = yield* encodeJobPayload(definition.payload, { value: "valid" })
+        const now = yield* Clock.currentTimeMillis
 
         return yield* insertOrCompare(
           q,
@@ -112,7 +114,7 @@ describe.skipIf(!configPath)("operators real PostgreSQL (application-owned fixtu
             producer: producer(),
             policy,
             encoded,
-            availableAt: Date.now() + 60000
+            availableAt: now + 60000
           },
           100
         )
@@ -565,7 +567,7 @@ describe.skipIf(!configPath)("operators real PostgreSQL (application-owned fixtu
       lifecycleVersion: 0
     })
 
-    let decoded = false
+    const decodedAt = 2_000_000_000_000
 
     const payload = Effect.runSync(
       Payload.encrypted({
@@ -574,9 +576,8 @@ describe.skipIf(!configPath)("operators real PostgreSQL (application-owned fixtu
           ...DocumentEncryption,
           open: (value) =>
             Effect.gen(function* () {
-              yield* Effect.sleep("10 millis")
               const document = yield* DocumentEncryption.open(value)
-              decoded = true
+              yield* TestClock.setTime(decodedAt)
 
               return document
             })
@@ -584,31 +585,13 @@ describe.skipIf(!configPath)("operators real PostgreSQL (application-owned fixtu
       })
     )
 
-    const sampled = makeOperators(
-      {
-        ...adapter,
-        ambient: adapter.ambient!.pipe(
-          Effect.map((q) => ({
-            query: (text: string, values?: ReadonlyArray<unknown>) => {
-              if (text.startsWith("SELECT floor")) {
-                expect(decoded).toBe(true)
-              }
-
-              return q.query(text, values)
-            }
-          }))
-        )
-      },
-      jobs,
-      payloads,
-      100
-    )
-
     const accepted = await run(() =>
-      sampled
+      operators
         .redrive({ ...definition, payload }, { expected, producer: producer() })
-        .pipe(Effect.provideService(DocumentKeys, ring))
+        .pipe(Effect.provideService(DocumentKeys, ring), Effect.provide(TestClock.layer()))
     )
+
+    expect(accepted.dbNow).toBe(decodedAt)
 
     const artifact = (
       await query(`SELECT payload,projection FROM ${payloads} WHERE job_id=$1`, [accepted.jobId])
@@ -823,7 +806,7 @@ describe.skipIf(!configPath)("operators real PostgreSQL (application-owned fixtu
     expect(failure(outcome)).toMatchObject({ value: { commitKnowledge: "Unknown" } })
     expect(callbacks).toBe(1)
     expect(source.counters.borrows - borrows).toBe(1)
-    expect(source.counters.sql.slice(sqlCount)).toHaveLength(7)
+    expect(source.counters.sql.slice(sqlCount)).toHaveLength(6)
 
     expect(
       (await query(`SELECT state,lifecycle_version FROM ${jobs} WHERE id=$1`, [expected.jobId]))[0]

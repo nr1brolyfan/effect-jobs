@@ -16,6 +16,7 @@ import {
   EncryptedDocument,
   keys
 } from "../codec/EncryptedFixture.js"
+import { withRecordedClock } from "./RecordedClock.js"
 
 const expected = Schema.decodeSync(JobOperatorExpected)({
   jobId: "source",
@@ -86,12 +87,6 @@ const fixture = (source: Record<string, unknown> | null = row(), events: string[
           return source === null ? [] : [source]
         }
 
-        if (sql.startsWith("SELECT floor")) {
-          events.push("DB time")
-
-          return [{ now: "200" }]
-        }
-
         if (sql.startsWith('INSERT INTO "jobs"')) {
           events.push("insert job")
 
@@ -110,6 +105,7 @@ const fixture = (source: Record<string, unknown> | null = row(), events: string[
 
   return {
     calls,
+    events,
     service: makeOperators({ ...unavailable, ambient: Effect.succeed(query) }, '"jobs"', '"payloads"', 10)
   }
 }
@@ -222,10 +218,9 @@ test.each([
     const { calls, service } = fixture(scenario.source, events)
 
     const exit = await Effect.runPromiseExit(
-      service.correctedRedrive(
-        { ...definition, payload },
-        { ...scenario.request, payload: { value: "fixed" } }
-      )
+      service
+        .correctedRedrive({ ...definition, payload }, { ...scenario.request, payload: { value: "fixed" } })
+        .pipe(withRecordedClock(events))
     )
 
     expect(calls[0]).toEqual({
@@ -241,7 +236,7 @@ test.each([
     }
 
     expect(Exit.isSuccess(exit)).toBe(true)
-    expect(events).toEqual(["lock", "encode", "decode", "DB time", "insert job", "insert payload"])
+    expect(events).toEqual(["lock", "encode", "decode", "clock", "insert job", "insert payload"])
   }
 )
 
@@ -250,16 +245,19 @@ test.each(["Dead", "Isolated"] as const)(
   async (state) => {
     const source = { ...row(), state, completed_at: state === "Dead" ? 100 : null }
     const before = structuredClone(source)
-    const { calls, service } = fixture(source)
+    const { calls, events, service } = fixture(source)
 
     const result = await Effect.runPromise(
-      service.correctedRedrive(definition, {
-        expected: { ...expected, state },
-        producer,
-        payload: { value: "fixed" }
-      })
+      service
+        .correctedRedrive(definition, {
+          expected: { ...expected, state },
+          producer,
+          payload: { value: "fixed" }
+        })
+        .pipe(withRecordedClock(events))
     )
 
+    expect(events).toEqual(["lock", "clock", "insert job", "insert payload"])
     expect(source).toEqual(before)
 
     expect(result).toMatchObject({
@@ -302,22 +300,17 @@ test.each([
   { original_source_job_id: "source", source_job_id: "source", redrive_kind: "Redrive" },
   { original_source_job_id: "other", redrive_kind: null }
 ])("invalid source metadata cannot be repaired: %j", async (change) => {
-  const { calls, service } = fixture({ ...row(), ...change })
+  const { calls, events, service } = fixture({ ...row(), ...change })
 
-  expect(
-    failure(
-      await Effect.runPromiseExit(
-        service.correctedRedrive(definition, {
-          expected,
-          producer,
-          payload: { value: "fixed" }
-        })
-      )
-    )
-  ).toMatchObject({ value: { reason: "invalid-artifact" } })
+  const exit = await Effect.runPromiseExit(
+    service
+      .correctedRedrive(definition, { expected, producer, payload: { value: "fixed" } })
+      .pipe(withRecordedClock(events))
+  )
 
+  expect(failure(exit)).toMatchObject({ value: { reason: "invalid-artifact" } })
   expect(calls.every((c) => c.sql.startsWith("SELECT"))).toBe(true)
-  expect(calls.some((c) => c.sql.startsWith("SELECT floor"))).toBe(false)
+  expect(events).toEqual(["lock"])
 })
 
 test.each(["Redrive", "CorrectedRedrive"] as const)(
@@ -361,7 +354,7 @@ test.each(["Redrive", "CorrectedRedrive"] as const)(
 test.each([9, 10, 11])(
   "distinguishes stored policy reserve %s from invalid artifact data",
   async (reserve) => {
-    const { calls, service } = fixture({
+    const { calls, events, service } = fixture({
       ...row(),
       policy: {
         ...Schema.encodeSync(PersistedJobPolicy)(defaultPolicy),
@@ -370,19 +363,18 @@ test.each([9, 10, 11])(
     })
 
     const result = await Effect.runPromiseExit(
-      service.correctedRedrive(definition, {
-        expected,
-        producer,
-        payload: { value: "fixed" }
-      })
+      service
+        .correctedRedrive(definition, { expected, producer, payload: { value: "fixed" } })
+        .pipe(withRecordedClock(events))
     )
 
     if (reserve < 10) {
       expect(failure(result)).toMatchObject({ value: { reason: "policy-incompatible" } })
       expect(calls.every((call) => call.sql.startsWith("SELECT"))).toBe(true)
-      expect(calls.some((call) => call.sql.startsWith("SELECT floor"))).toBe(false)
+      expect(events).toEqual(["lock"])
     } else {
       expect(Exit.isSuccess(result)).toBe(true)
+      expect(events).toEqual(["lock", "clock", "insert job", "insert payload"])
       expect(calls.some((call) => call.sql.startsWith('INSERT INTO "jobs"'))).toBe(true)
     }
   }
@@ -414,7 +406,7 @@ test("replacement enforces schema, canonical bounds, catalog and original produc
 })
 
 test("protected replacement encodes and decodes with explicit application services", async () => {
-  const { calls, service } = fixture()
+  const { calls, events, service } = fixture()
   const ring = keys()
 
   await Effect.runPromise(
@@ -423,10 +415,11 @@ test("protected replacement encodes and decodes with explicit application servic
         { ...definition, payload: EncryptedDocument },
         { expected, producer, payload: { recipient: "fixture", total: 12n } }
       )
-      .pipe(Effect.provideService(DocumentKeys, ring))
+      .pipe(Effect.provideService(DocumentKeys, ring), withRecordedClock(events))
   )
 
-  expect(calls).toHaveLength(4)
+  expect(calls).toHaveLength(3)
+  expect(events).toEqual(["lock", "clock", "insert job", "insert payload"])
 
   expect(new TextDecoder().decode(calls.at(-1)!.values![2] as Uint8Array)).not.toContain(
     '"recipient":"fixture"'
@@ -513,10 +506,6 @@ test("exact lineage duplicate accepts deleted live reference without reassignmen
 
         if (sql.startsWith("INSERT") || sql === "SELECT 1/0") {
           return []
-        }
-
-        if (sql.startsWith("SELECT floor")) {
-          return [{ now: "200" }]
         }
 
         return [

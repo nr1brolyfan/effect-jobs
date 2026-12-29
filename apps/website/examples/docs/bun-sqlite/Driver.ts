@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite"
-import { Data, Duration, Effect, Layer, Result, Schema } from "effect"
+import { Clock, Data, Duration, Effect, Layer, Result, Schema } from "effect"
 import {
   EnqueueResult,
   JobIntegrityConflict,
@@ -72,8 +72,10 @@ class NativeSqlError extends Data.TaggedError("NativeSqlError")<{}> {}
 // The native callback returns a plain value. Only synchronous SQL and pure plans
 // participate. A typed rejection throws a private marker to force rollback.
 // #region transaction
-const write = <A, E>(db: Database, body: () => Result.Result<A, E>) =>
+const write = <A, E>(db: Database, body: (clock: Clock.Clock) => Result.Result<A, E>) =>
   Effect.gen(function* () {
+    // Capture the service here, but sample it only after BEGIN IMMEDIATE succeeds.
+    const clock = yield* Clock.Clock
     let entered = false
     let readyToCommit = false
     let rejection: { readonly error: E } | undefined
@@ -87,7 +89,7 @@ const write = <A, E>(db: Database, body: () => Result.Result<A, E>) =>
         return db
           .transaction(() => {
             entered = true
-            const value = body()
+            const value = body(clock)
 
             if (Result.isFailure(value)) {
               rejection = { error: value.failure }
@@ -121,14 +123,10 @@ const invalidArtifact = () => new Store.JobStoreProtocolError({ reason: "invalid
 const invalidInput = () => new Store.JobStoreProtocolError({ reason: "invalid-input" })
 
 // #region time
-const storageTime = (db: Database) =>
-  Result.mapError(
-    Schema.decodeUnknownResult(EpochMillis)(
-      db.query<{ now: number }, []>("SELECT CAST(round(unixepoch('subsec') * 1000) AS INTEGER) AS now").get()
-        ?.now
-    ),
-    invalidArtifact
-  )
+const storageTime = (clock: Clock.Clock) =>
+  Result.mapError(Schema.decodeResult(EpochMillis)(clock.currentTimeMillisUnsafe()), invalidArtifact)
+
+const maximumLeaseExpiry = maximumMillis - Lifecycle.recoveryMarginMillis
 
 const admit = (policy: JobPolicy, now: number) => {
   const reserveMillis = policy.leaseDurationMillis - policy.attemptTimeoutMillis
@@ -137,7 +135,7 @@ const admit = (policy: JobPolicy, now: number) => {
     return Result.fail(new JobPolicyIncompatible({ reserveMillis, requiredMillis: responseBudgetMillis }))
   }
 
-  return policy.leaseDurationMillis <= maximumMillis - now
+  return policy.leaseDurationMillis <= maximumLeaseExpiry - now
     ? Result.succeed(undefined)
     : Result.fail(new JobPolicyIncompatible())
 }
@@ -158,7 +156,7 @@ const decodeExisting = Schema.decodeUnknownResult(
 )
 
 // #region insert
-const insertOrCompare = (db: Database, job: PreparedJob) =>
+const insertOrCompare = (db: Database, job: PreparedJob, clock: Clock.Clock) =>
   Result.gen(function* () {
     const { producer, catalog, encoded } = job
 
@@ -186,7 +184,7 @@ const insertOrCompare = (db: Database, job: PreparedJob) =>
       return EnqueueResult.AlreadyPresent({ jobId: existing.id })
     }
 
-    const now = yield* storageTime(db)
+    const now = yield* storageTime(clock)
     yield* admit(job.policy, now)
     const jobId = decodeId(crypto.randomUUID())
 
@@ -248,7 +246,7 @@ export const producerLayer = (db: Database) =>
 
         const job = yield* prepare
 
-        return yield* write(db, () => insertOrCompare(db, job)).pipe(
+        return yield* write(db, (clock) => insertOrCompare(db, job, clock)).pipe(
           Effect.catchTags({
             SqliteWriteFailed: (error) =>
               Effect.fail(
@@ -308,11 +306,10 @@ export const claim =
   (input) =>
     Effect.gen(function* () {
       const request = yield* Effect.fromResult(Store.validateClaimRequest(input))
-      const started = performance.now()
 
-      const result = yield* write(db, () =>
+      const result = yield* write(db, (clock) =>
         Result.gen(function* () {
-          const now = yield* storageTime(db)
+          const now = yield* storageTime(clock)
           const row = selectDue(db, request, now)
 
           if (row === null) {
@@ -356,10 +353,9 @@ export const claim =
         return result
       }
 
-      const snapshot = result.claim.snapshot
-      const elapsed = Math.ceil(performance.now() - started) + 1
+      const now = yield* Clock.currentTimeMillis
 
-      return Lifecycle.usableLease(snapshot, snapshot.updatedAt + elapsed, responseBudgetMillis)
+      return Lifecycle.usableLease(result.claim.snapshot, now, responseBudgetMillis)
         ? result
         : Store.ClaimResult.Unknown()
     })
@@ -395,9 +391,9 @@ export const release =
         return yield* invalidInput()
       }
 
-      return yield* write(db, () =>
+      return yield* write(db, (clock) =>
         Result.gen(function* () {
-          const now = yield* storageTime(db)
+          const now = yield* storageTime(clock)
 
           const row = db
             .query<{ snapshot: string }, [string]>("SELECT snapshot FROM jobs WHERE id = ?")
@@ -456,11 +452,8 @@ const reconcileClaim =
         return yield* invalidInput()
       }
 
-      const start = performance.now()
-
       const found = yield* write(db, () =>
         Result.gen(function* () {
-          const now = yield* storageTime(db)
           const row = db.query<ClaimRow, [string]>("SELECT * FROM jobs WHERE leaseToken = ?").get(token)
 
           if (!row) {
@@ -470,10 +463,7 @@ const reconcileClaim =
           const snapshot = yield* readSnapshot(row.snapshot)
           const ownership = yield* Result.mapError(Lifecycle.ownershipOf(snapshot), invalidArtifact)
 
-          return {
-            now,
-            claim: { ownership, snapshot, prepared: preparedFrom(row, snapshot) }
-          }
+          return { ownership, snapshot, prepared: preparedFrom(row, snapshot) }
         })
       )
 
@@ -481,13 +471,19 @@ const reconcileClaim =
         return Store.ClaimReconciliation.NotOwned()
       }
 
-      const elapsed = Math.ceil(performance.now() - start) + 1
+      const now = yield* Clock.currentTimeMillis
 
-      return Lifecycle.usableLease(found.claim.snapshot, found.now + elapsed, responseBudgetMillis)
-        ? Store.ClaimReconciliation.Owned({ claim: found.claim })
-        : Store.ClaimReconciliation.InsufficientLease({
-            ownership: found.claim.ownership
-          })
+      if (!Schema.is(EpochMillis)(now)) {
+        return yield* invalidArtifact()
+      }
+
+      if (now < found.snapshot.updatedAt) {
+        return Store.ClaimReconciliation.Unknown()
+      }
+
+      return Lifecycle.usableLease(found.snapshot, now, responseBudgetMillis)
+        ? Store.ClaimReconciliation.Owned({ claim: found })
+        : Store.ClaimReconciliation.InsufficientLease({ ownership: found.ownership })
     })
 
 const Request = Schema.Struct({
@@ -531,10 +527,10 @@ const read = (db: Database, id: JobId) =>
 const finalize =
   (db: Database): Port["finalize"] =>
   (input) =>
-    write(db, () =>
+    write(db, (clock) =>
       Result.gen(function* () {
         const command = yield* validate(input)
-        const now = yield* storageTime(db)
+        const now = yield* storageTime(clock)
         const row = read(db, command.ownership.jobId)
 
         if (!row || !sameSnapshot(yield* readSnapshot(row.snapshot), command.before)) {
@@ -568,10 +564,10 @@ const finalize =
 const reconcileFinalization =
   (db: Database): Port["reconcileFinalization"] =>
   (input) =>
-    write(db, () =>
+    write(db, (clock) =>
       Result.gen(function* () {
         const command = yield* validate(input)
-        const now = yield* storageTime(db)
+        const now = yield* storageTime(clock)
         const row = read(db, command.ownership.jobId)
 
         if (!row) {
@@ -612,20 +608,20 @@ const reconcileFinalization =
 const recoverExpired =
   (db: Database): Port["recoverExpired"] =>
   (queue, limit) =>
-    write(db, () =>
+    write(db, (clock) =>
       Result.gen(function* () {
         if (!Schema.is(QueueName)(queue) || !Schema.is(Lifecycle.BatchLimit)(limit)) {
           return yield* Result.fail(invalidInput())
         }
 
-        const now = yield* storageTime(db)
+        const now = yield* storageTime(clock)
 
         const rows = db
           .query<{ snapshot: string }, [string, number, number]>(`
       SELECT snapshot FROM jobs WHERE queue = ? AND state = 'Active' AND expires <= ?
       ORDER BY expires, id LIMIT ?
     `)
-          .all(queue, now, limit)
+          .all(queue, now - Lifecycle.recoveryMarginMillis, limit)
 
         const update = db.query("UPDATE jobs SET snapshot = ?, receipt = NULL WHERE id = ?")
 

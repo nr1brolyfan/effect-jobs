@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import * as Pg from "@effect/sql-pg/PgClient"
 import {
+  Clock,
   Context,
   DateTime,
   Deferred,
@@ -73,7 +74,6 @@ import * as MixedSchema from "../../src/postgresql/internal/MixedSchema.js"
 import * as MixedWorker from "../../src/postgresql/internal/MixedWorker.js"
 import { makeOperators } from "../../src/postgresql/internal/Operators.js"
 import { ready } from "../../src/postgresql/internal/Readiness.js"
-import { dbTimeSql } from "../../src/postgresql/internal/Rows.js"
 import { makeCleanup, makeMixedStore, makeStore } from "../../src/postgresql/internal/Store.js"
 import * as PostgreSqlFlow from "../../src/postgresql/PostgreSqlFlow.js"
 import * as PostgreSqlJobs from "../../src/postgresql/PostgreSqlJobs.js"
@@ -673,13 +673,7 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
                   }
 
                   if (input.payload === "limited" && attempt === 1) {
-                    const now = yield* Effect.promise(async () => {
-                      const result = await pool.query<{ millis: number }>(
-                        "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::float8 AS millis"
-                      )
-
-                      return result.rows[0]!.millis
-                    })
+                    const now = yield* Clock.currentTimeMillis
 
                     floor = now + 3000
 
@@ -814,12 +808,9 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
 
     expect(reports).toEqual([])
 
-    // Wait until the actual database clock makes the original row due;
-    // neither the test nor the new worker rewrites its saved availability.
-    await pool.query(
-      "SELECT pg_sleep(GREATEST(0, ($1::float8 - floor(extract(epoch FROM clock_timestamp()) * 1000)) / 1000.0))",
-      [floor]
-    )
+    // Let the original row become due without rewriting its saved availability.
+    const now = await Effect.runPromise(Clock.currentTimeMillis)
+    await Effect.runPromise(Effect.sleep(Math.max(0, floor - now + 1)))
 
     expect(await Effect.runPromise(resumed.drain(childQueue, { maxJobs: 1 }))).toMatchObject({ claimed: 1 })
     expect(await Effect.runPromise(resumed.drain(parentQueue, { maxJobs: 1 }))).toMatchObject({ claimed: 1 })
@@ -1311,7 +1302,7 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
           ])
 
           const recover = async (delta: number) => {
-            let reads = 0
+            let locked = false
 
             const controlled: ApplicationAdapter = {
               ...application,
@@ -1319,9 +1310,18 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
                 application.ownedTransaction((tx) =>
                   body({
                     query: (text, values) =>
-                      text === dbTimeSql
-                        ? Effect.succeed([{ now: String(cutoff + (reads++ === 0 ? 0 : delta)) }])
-                        : tx.query(text, values)
+                      tx.query(text, values).pipe(
+                        Effect.tap(() => {
+                          if (!text.includes("FOR UPDATE OF j SKIP LOCKED")) {
+                            return Effect.void
+                          }
+
+                          expect(values?.[2]).toBe(cutoff)
+                          locked = true
+
+                          return TestClock.setTime(cutoff + 1_000 + delta)
+                        })
+                      )
                   })
                 )
             }
@@ -1346,8 +1346,14 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
                     rootRoute.catalog
                   )
 
-            const count = await Effect.runPromise(storage.recoverExpired(childQueue.name, 1))
-            expect(reads).toBe(2)
+            const count = await Effect.runPromise(
+              TestClock.setTime(cutoff + 1_000).pipe(
+                Effect.andThen(storage.recoverExpired(childQueue.name, 1)),
+                Effect.provide(TestClock.layer())
+              )
+            )
+
+            expect(locked).toBe(true)
 
             return count
           }
@@ -1363,11 +1369,12 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
 
           if (offset === "invalid") {
             await pool.query(`UPDATE ${tables.jobs} SET policy='{}' WHERE id=$1`, [id])
+            expect(await recover(-1)).toBe(0)
             expect(await recover(0)).toBe(1)
-            expect(await read()).toMatchObject({ state: "Isolated" })
+            expect(await read()).toMatchObject({ state: "Isolated", updated_at: String(cutoff + 1_000) })
           } else {
             expect(await recover(offset)).toBe(1)
-            expect(await read()).toMatchObject({ state: "Dead" })
+            expect(await read()).toMatchObject({ state: "Dead", updated_at: String(cutoff + 1_000 + offset) })
           }
         }
 
@@ -1883,10 +1890,7 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
       await pool.query(`SELECT child_job_id AS id FROM ${tables.members} ORDER BY ordinal`)
     ).rows
 
-    const now = Number(
-      (await pool.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now")).rows[0]
-        .now
-    )
+    const now = await Effect.runPromise(Clock.currentTimeMillis)
 
     await pool.query(`UPDATE ${tables.jobs} SET available_at=1 WHERE id=$1`, [old.id])
     // Pause the real statement after the candidate has been read, before LockRows.
@@ -2393,6 +2397,7 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
 
     await Effect.runPromise(
       Effect.gen(function* () {
+        yield* TestClock.setTime(2_000_000_000_000)
         const entered = yield* Deferred.make<void>()
         let writes = 0
         let reconciliations = 0
@@ -2502,6 +2507,7 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
 
     await Effect.runPromise(
       Effect.gen(function* () {
+        yield* TestClock.setTime(2_000_000_000_000)
         const winnerLocked = yield* Deferred.make<void>()
         const finish = yield* Deferred.make<void>()
 
@@ -2571,6 +2577,7 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
 
       await Effect.runPromise(
         Effect.gen(function* () {
+          yield* TestClock.setTime(2_000_000_000_000)
           const first = yield* Deferred.make<void>()
           const resume = yield* Deferred.make<void>()
           const second = yield* Deferred.make<void>()
@@ -2585,7 +2592,7 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
                     Effect.suspend(() => {
                       const read = query.query(sql, params)
 
-                      if (!sql.includes("SELECT head.* FROM cutoff")) {
+                      if (!sql.includes("WITH candidate AS MATERIALIZED")) {
                         return read
                       }
 
@@ -2632,6 +2639,7 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
 
     await Effect.runPromise(
       Effect.gen(function* () {
+        yield* TestClock.setTime(2_000_000_000_000)
         const committed = yield* Deferred.make<void>()
 
         const delayedAck: typeof application = {
@@ -2662,7 +2670,7 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
     )
   })
 
-  test.each(["fresh", "insufficient", "failed", "timeout", "lost-ack"] as const)(
+  test.each(["fresh", "insufficient", "invalid-clock", "backward", "timeout", "lost-ack"] as const)(
     "mixed native claim observations preserve lease evidence when %s",
     async (mode) => {
       const budget = 250
@@ -2704,56 +2712,17 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
             operationTimeout: Duration.seconds(2)
           })
 
+          const now = 2_000_000_000_000
+          yield* TestClock.setTime(now)
           const entered = yield* Deferred.make<void>()
           let transactions = 0
-          let clockReads = 0
           const tokenReads: Array<unknown> = []
 
           const readClaimObservation: typeof native.readClaimObservation = (text, params) =>
             Effect.gen(function* () {
-              if (text !== dbTimeSql) {
-                expect(text).toContain("WHERE j.lease_token=$1")
-                expect(params).toHaveLength(1)
-                tokenReads.push(params?.[0])
-
-                return yield* native.readClaimObservation(text, params)
-              }
-
-              clockReads++
-
-              const [observed] = (yield* Effect.promise(() =>
-                pool.query(
-                  `SELECT state,lease_token,lease_expires_at::float8 AS expiry FROM ${tables.jobs} WHERE id=$1`,
-                  [root.jobId]
-                )
-              )).rows
-
-              // This is a separate connection: provisional writes cannot pass the check.
-              expect(observed).toMatchObject({
-                state: "Active",
-                lease_token: claimRequest.leaseToken
-              })
-
-              if (mode === "insufficient") {
-                const belowReserveAt = observed.expiry - leasePolicy.attemptTimeoutMillis - budget + 1
-
-                yield* Effect.promise(() =>
-                  pool.query(
-                    "SELECT pg_sleep(GREATEST(0, ($1::float8 - floor(extract(epoch FROM clock_timestamp()) * 1000)) / 1000.0))",
-                    [belowReserveAt]
-                  )
-                )
-              }
-
-              if (mode === "failed") {
-                return yield* new PostgreSqlFailure({ commitKnowledge: "NotCommitted" })
-              }
-
-              if (mode === "timeout") {
-                yield* Deferred.succeed(entered, undefined)
-
-                return yield* Effect.never
-              }
+              expect(text).toContain("WHERE j.lease_token=$1")
+              expect(params).toHaveLength(1)
+              tokenReads.push(params?.[0])
 
               return yield* native.readClaimObservation(text, params)
             })
@@ -2766,6 +2735,36 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
                 Effect.gen(function* () {
                   transactions++
                   const committed = yield* native.ownedTransaction(body)
+
+                  // A separate connection must already see the durable claim.
+                  const observed = yield* Effect.promise(() =>
+                    pool.query(
+                      `SELECT state,lease_token,lease_expires_at::float8 AS expiry FROM ${tables.jobs} WHERE id=$1`,
+                      [root.jobId]
+                    )
+                  )
+
+                  expect(observed.rows[0]).toMatchObject({
+                    state: "Active",
+                    lease_token: claimRequest.leaseToken
+                  })
+
+                  if (mode === "insufficient") {
+                    const belowReserveAt =
+                      observed.rows[0].expiry - leasePolicy.attemptTimeoutMillis - budget + 1
+
+                    yield* TestClock.setTime(belowReserveAt)
+                  }
+
+                  if (mode === "invalid-clock" || mode === "backward") {
+                    yield* TestClock.setTime(mode === "invalid-clock" ? 0 : now - 1)
+                  }
+
+                  if (mode === "timeout") {
+                    yield* Deferred.succeed(entered, undefined)
+
+                    return yield* Effect.never
+                  }
 
                   if (mode === "lost-ack") {
                     return yield* new PostgreSqlFailure({ commitKnowledge: "Unknown" })
@@ -2781,7 +2780,7 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
             makeMixedRouting(tables, [rootRoute])
           )
 
-          const running = yield* Effect.forkChild(storage.claim(claimRequest))
+          const running = yield* storage.claim(claimRequest).pipe(Effect.forkChild)
 
           if (mode === "timeout") {
             yield* Deferred.await(entered)
@@ -2789,7 +2788,7 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
           }
 
           const result = yield* Fiber.join(running)
-          expect(clockReads).toBe(mode === "lost-ack" ? 0 : 1)
+          expect(tokenReads).toHaveLength(0)
           expect(transactions).toBe(1)
 
           if (mode === "fresh") {
@@ -2835,6 +2834,10 @@ describe.skipIf(resource === undefined)("isolated parent–child transactions on
             })
           } else {
             expect(result).toMatchObject({ _tag: "Unknown" })
+          }
+
+          if (mode === "invalid-clock" || mode === "backward") {
+            yield* TestClock.setTime(now)
           }
 
           const reconciled = yield* storage.reconcileClaim(claimRequest.leaseToken)

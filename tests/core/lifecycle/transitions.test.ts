@@ -241,13 +241,14 @@ describe("portable lifecycle (not database qualification)", () => {
     expect(reason(L.claim(row, token, row.availableAt, 1))).toBe("not-eligible")
   })
 
-  it.each([-1, 0, 1])("recovery at expiry + %i", (offset) => {
+  it.each([-1, 0, 1, 999, 1000, 1001])("recovery at expiry + %i", (offset) => {
     const result = L.recoverExpired(active(), now + 100 + offset)
-    expect(Result.isSuccess(result)).toBe(offset >= 0)
+    expect(Result.isSuccess(result)).toBe(offset >= 1000)
 
     if (Result.isSuccess(result)) {
       expect(result.success).toMatchObject({
         state: "Pending",
+        updatedAt: now + 100 + offset,
         finalizedAttempts: 0,
         stalledCount: 1,
         lifecycleVersion: 2,
@@ -264,7 +265,7 @@ describe("portable lifecycle (not database qualification)", () => {
       row = value(L.claim(row, token, Math.max(now, row.updatedAt), 1))
       expect(L.nextFinalizationNumber(row)).toBe(1)
       const expiry = row.leaseExpiresAt!
-      row = value(L.recoverExpired(row, expiry))
+      row = value(L.recoverExpired(row, expiry + 1000))
       expect(row.state).toBe(n > maxStalledCount ? "Dead" : "Pending")
       expect(row.stalledCount).toBe(n)
       expect(row.finalizedAttempts).toBe(0)
@@ -332,7 +333,10 @@ describe("portable lifecycle (not database qualification)", () => {
     const max = Policy.maximumMillis
     expect(value(L.addTimestamp(max - 1, 1))).toBe(max)
     expect(reason(L.addTimestamp(max, 1))).toBe("arithmetic-bound")
-    expect(Result.isSuccess(L.claim(pending(), token, max - 100, 1))).toBe(true)
+    const lastLease = value(L.claim(pending(), token, max - 1100, 1))
+    expect(lastLease.leaseExpiresAt).toBe(max - 1000)
+    expect(value(L.recoverExpired(lastLease, max)).updatedAt).toBe(max)
+    expect(reason(L.claim(pending(), token, max - 1099, 1))).toBe("arithmetic-bound")
     expect(reason(L.claim(pending(), token, max - 99, 1))).toBe("arithmetic-bound")
     const row = active({ leaseExpiresAt: max, updatedAt: max - 10 })
     expect(reason(L.finalize(row, ownership(row), commands[1]!, max - 1))).toBe("arithmetic-bound")
@@ -351,7 +355,7 @@ describe("portable lifecycle (not database qualification)", () => {
     const row = active({ lifecycleVersion: version })
     expect(reason(L.release(row, ownership(row), now, "BeforeExecution"))).toBe("arithmetic-bound")
     expect(reason(L.finalize(row, ownership(row), commands[0]!, now))).toBe("arithmetic-bound")
-    expect(reason(L.recoverExpired(row, now + 100))).toBe("arithmetic-bound")
+    expect(reason(L.recoverExpired(row, now + 1100))).toBe("arithmetic-bound")
   })
 
   it.each([

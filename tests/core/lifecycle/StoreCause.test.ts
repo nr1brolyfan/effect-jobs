@@ -122,7 +122,7 @@ it("preserves successful claim and reconciliation values without another transac
   let transactions = 0
 
   const query: TransactionQuery = {
-    query: (sql) => Effect.succeed(sql.startsWith("SELECT floor") ? [{ now: 100_000 }] : [])
+    query: () => Effect.succeed([])
   }
 
   const adapter: ApplicationAdapter = {

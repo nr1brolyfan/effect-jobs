@@ -225,6 +225,7 @@ describe.skipIf(!directory)("repeatable jobs on PostgreSQL", () => {
   test("the idle recheck sees earlier registrations, replacement and cancellation during sleep", async () => {
     await run(
       Effect.gen(function* () {
+        yield* TestClock.setTime(DateTime.toEpochMillis(firstAt))
         const idle = yield* Deferred.make<void>()
         const published = yield* Deferred.make<ReadonlyArray<Repeat.Outcome>>()
 

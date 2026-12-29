@@ -39,7 +39,7 @@ bun run test:postgresql:crash --reporter=default --reporter=junit --outputFile.j
 2. **Crash after effect:** wait for an independent provider ledger commit and a real
    Active claim; kill that worker with **SIGKILL**. Assert that its job remains
    unchanged and neither recovery nor a new claim is possible before lease expiry.
-3. Observe expiry using **PostgreSQL time**, not a fixed sleep or fake Effect clock.
+3. Use live Effect Clock to observe the stored expiry plus the one-second recovery margin.
    Recover exactly one job through the queue-scoped public store API. Assert Pending, one stall,
    zero finalized attempts, cleared old ownership.
 4. A replacement worker claims with a different token and higher version, and

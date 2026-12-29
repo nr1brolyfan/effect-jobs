@@ -14,7 +14,8 @@ import { PostgreSqlInvalidHandle } from "../PostgreSqlTransaction.js"
 import type { ApplicationAdapter, PostgreSqlError, TransactionQuery } from "../PostgreSqlTransaction.js"
 import type { FlowRelations } from "./FlowSchema.js"
 import { insertOrCompareAt } from "./Producer.js"
-import { dbTime, snapshot, integer, lineage } from "./Rows.js"
+import { snapshot, integer, lineage } from "./Rows.js"
+import { currentTimeMillis } from "./Time.js"
 
 // Named Effect.fn spans normally receive the full failed Exit. These
 // operations are provisional; even a successful call is not a commit.
@@ -46,6 +47,7 @@ const operatorSpan =
     )
 
 const reject = (reason: JobOperatorRejected["reason"]) => new JobOperatorRejected({ reason })
+const operatorTime = currentTimeMillis.pipe(Effect.mapError(() => reject("invalid-artifact")))
 const strict = { onExcessProperty: "error" } as const
 
 const planResult = <A>(result: Result.Result<A, Lifecycle.JobLifecycleError>) =>
@@ -153,11 +155,7 @@ export const makeOperatorsWithQuery = (
 
       const { before } = yield* lock(query, expected, false)
 
-      const now = yield* dbTime(query).pipe(
-        Effect.mapError((error) =>
-          error._tag === "JobStoreProtocolError" ? reject("invalid-artifact") : error
-        )
-      )
+      const now = yield* operatorTime
 
       const after = yield* planResult(Lifecycle[action](before, expected, now))
 
@@ -271,11 +269,7 @@ export const makeOperatorsWithQuery = (
       // Both forms authenticate canonical projection and decode with the exact definition.
       yield* decodeJobPayload(definition.payload, encoded)
 
-      const now = yield* dbTime(query).pipe(
-        Effect.mapError((error) =>
-          error._tag === "JobStoreProtocolError" ? reject("invalid-artifact") : error
-        )
-      )
+      const now = yield* operatorTime
 
       const edge: JobLineage = {
         originalSourceJobId: request.expected.jobId,

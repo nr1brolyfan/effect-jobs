@@ -173,7 +173,7 @@ empty deployment. Emit bounded phase/settlement metrics without job IDs as metri
    a repair signal rather than guessing which parent to unblock.
    `OutcomeUnknown`, an unexpired lease and `RetryScheduled` are not settlements. Only
    the last edge seals the join and makes `Collect` runnable or ends the parent. Use
-   one DB-time snapshot per accepted write after lock waits; confirmed child finalization
+   one Effect Clock sample per accepted write after lock waits; confirmed child finalization
    must still have a valid lease. No user or network code inside a storage transaction.
 5. In PostgreSQL, transitions touching a flow and child lock parent first, then child
    and membership; never let a recovery query take child row locks before acquiring
@@ -307,7 +307,7 @@ persisted phase under the original ownership before running app code, uses the o
 bounded worker finalization protocol, and will not use an ordinary handler for a flow
 root in this mode. Linked terminal finalization and expiry recovery share root-first
 locking and settlement. Expiry recovery orders its bounded candidate set by root and
-rechecks eligibility under lock. When DB time moves back before lease expiry,
+rechecks eligibility under lock. When Clock moves back before recovery eligibility,
 the live row is skipped without isolation, settlement or recovery credit.
 Flow-only recovery covers flow members on the queue across parent versions;
 version-specific dispatch remains separate. Mixed recovery is restricted to

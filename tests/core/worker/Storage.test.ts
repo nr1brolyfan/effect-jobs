@@ -1,6 +1,7 @@
 import {
   Duration,
   Cause,
+  Clock,
   Context,
   Deferred,
   Effect,
@@ -70,10 +71,11 @@ const failing = <E>(error: E): Store.JobStoreService<E> => ({
 
 describe("configured JobStorage", () => {
   it.each(["storage", "worker", "both"] as const)(
-    "keeps provider resources and tracing local to each invocation through %s",
+    "keeps resources, tracing and Clock local to each invocation through %s",
     async (boundary) => {
       const traces: string[] = []
       const released: number[] = []
+      const observed: number[] = []
 
       const source: Store.JobStoreService<Store.JobOwnershipLost, Scope.Scope> = {
         ...harness().store,
@@ -81,6 +83,8 @@ describe("configured JobStorage", () => {
           Effect.gen(function* () {
             const span = yield* Effect.currentSpan.pipe(Effect.orDie)
             const call = traces.push(span.traceId)
+            const at = yield* Clock.currentTimeMillis
+            observed.push(at)
 
             yield* Effect.addFinalizer(() =>
               Effect.sync(() => {
@@ -119,9 +123,11 @@ describe("configured JobStorage", () => {
       await Effect.runPromise(
         Effect.scoped(
           Effect.gen(function* () {
-            const invoke = yield* install
+            const invoke = yield* install.pipe(Effect.provide(TestClock.layer()))
 
             for (const call of [1, 2]) {
+              yield* TestClock.setTime(call)
+
               const trace = yield* Effect.gen(function* () {
                 const span = yield* Effect.currentSpan.pipe(Effect.orDie)
                 yield* invoke
@@ -131,10 +137,11 @@ describe("configured JobStorage", () => {
               }).pipe(Effect.withSpan(`invoke-${call}`), Effect.scoped)
 
               expect(traces[call - 1]).toBe(trace)
+              expect(observed[call - 1]).toBe(call)
               expect(released).toEqual(call === 1 ? [1] : [1, 2])
             }
           })
-        )
+        ).pipe(Effect.provide(TestClock.layer()))
       )
     }
   )

@@ -177,7 +177,7 @@ describe("group-backed worker construction", () => {
         }
 
         const untouched = test.rows[1]!.snapshot
-        yield* TestClock.adjust(policy.leaseDurationMillis)
+        yield* TestClock.adjust(policy.leaseDurationMillis + 1000)
 
         const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
           queues: [{ queue }, { queue: other }]

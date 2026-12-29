@@ -1,10 +1,11 @@
-import { Context, Data, Effect, Schema, Scope, Tracer } from "effect"
+import { Data, Effect, Schema, Scope } from "effect"
 import type { HandlerInput, JobPayloadCodecError } from "../../JobContract.js"
 import type { JobFailure } from "../../JobFailure.js"
 import type { ChildDefinitions, FlowDefinition, Results } from "../../JobFlow.js"
 import { JobAddress, QueueName } from "../../JobIdentity.js"
 import { decodeJobPayload } from "../../JobPayloadCodec.js"
 import type { JobQueue } from "../../JobQueue.js"
+import { installationServices } from "../Invocation.js"
 import { addressKey, type FlowHandler, type JobHandler } from "../worker/Handler.js"
 import { makePlan, type PlanBuilder, type PlanGroup } from "./Plan.js"
 import { bindResults, encodeResult, type FlowResultReadError } from "./Results.js"
@@ -119,13 +120,10 @@ export const install = <
       return yield* new InvalidFlowHandlers({ reason: "invalid-handlers" })
     }
 
-    const context = Context.omit(
-      Scope.Scope,
-      Tracer.ParentSpan
-    )(yield* Effect.context<Exclude<RIn, Scope.Scope>>())
+    const context = yield* Effect.context<Exclude<RIn, Scope.Scope>>().pipe(Effect.map(installationServices))
 
     const captured = <T, E>(effect: Effect.Effect<T, E, RIn>): Effect.Effect<T, E> =>
-      // The invocation owns Scope and trace ancestry; the captured context supplies
+      // The invocation owns Scope, Clock and trace ancestry; the captured context supplies
       // the remaining handler and codec dependencies.
       // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion -- The generic requirement union does not express the trace parent supplied by the worker.
       Effect.scoped(effect).pipe(Effect.provide(context)) as Effect.Effect<T, E>

@@ -6,7 +6,7 @@ import type { IssuedSandbox } from "@effect-jobs/playground-contracts/Services"
 import * as Pg from "@effect/sql-pg/PgClient"
 import { Cause, Deferred, Duration, Effect, Exit, Fiber, Layer, Redacted, Schema } from "effect"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
-import { JobFinalizations } from "effect-jobs/JobLifecycle"
+import { JobFinalizations, recoveryMarginMillis } from "effect-jobs/JobLifecycle"
 import * as Codec from "effect-jobs/JobPayloadCodec"
 import * as Policy from "effect-jobs/JobPolicy"
 import * as Retry from "effect-jobs/JobRetryPolicy"
@@ -283,7 +283,7 @@ export const probe = (url: string, schema: string, alarm: WakeAlarm["Service"], 
       yield* Effect.sleep("800 millis")
       yield* wake()
       assert.equal((yield* queryJob(delayed.jobId)).state, "Completed")
-      checks.push("DB-time delayed and retry wake cycles with actual scenario consumers")
+      checks.push("Delayed and retry wake cycles with actual scenario consumers")
 
       const lost = yield* produce("lost", "accepted-response-lost")
       const pc = yield* providerCommand(lost.job)
@@ -319,7 +319,7 @@ export const probe = (url: string, schema: string, alarm: WakeAlarm["Service"], 
       const unknownWorker = yield* produce("unknown-worker", "accepted-response-lost")
       yield* wake()
       assert.equal((yield* queryJob(unknownWorker.jobId)).state, "Active")
-      yield* Effect.sleep("1900 millis")
+      yield* Effect.sleep(1900 + recoveryMarginMillis)
       yield* wake()
       assert.equal((yield* queryJob(unknownWorker.jobId)).state, "Completed")
       const dead = yield* produce("dead-worker", "dead")
@@ -337,7 +337,7 @@ export const probe = (url: string, schema: string, alarm: WakeAlarm["Service"], 
       })
 
       assert.equal(old._tag, "Claimed")
-      yield* Effect.sleep("1900 millis")
+      yield* Effect.sleep(1900 + recoveryMarginMillis)
       yield* wake()
       assert.equal((yield* queryJob(recovering.jobId)).state, "Completed")
 

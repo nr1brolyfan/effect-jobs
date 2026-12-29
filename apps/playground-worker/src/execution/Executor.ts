@@ -3,6 +3,7 @@ import { SandboxRef } from "@effect-jobs/playground-contracts/Sandbox"
 import { Clock, Context, Effect, Match, Layer, Schema, SchemaGetter, SchemaParser } from "effect"
 import * as JobApi from "effect-jobs/JobApi"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
+import { recoveryMarginMillis } from "effect-jobs/JobLifecycle"
 import * as Queue from "effect-jobs/JobQueue"
 import * as Storage from "effect-jobs/JobStorage"
 import * as Worker from "effect-jobs/JobWorker"
@@ -98,9 +99,9 @@ export const snapshot = (schema: string, queue: QueueName) =>
       (SELECT max(LEAST(expires_at,viewer_until)) FROM ${t.sandboxes} WHERE expires_at>t.now AND viewer_until>t.now) AS active_until,
       (SELECT min(j.available_at) FROM ${t.jobs} j JOIN ${t.associations} a ON a.job_id=j.id JOIN ${t.sandboxes} s ON s.sandbox_id=a.sandbox_id
         WHERE j.queue=$1 AND j.state IN ('Pending','RetryScheduled') AND a.generation=s.generation AND s.expires_at>t.now AND s.viewer_until>t.now) AS due,
-      (SELECT min(lease_expires_at) FROM ${t.jobs} WHERE queue=$1 AND state='Active') AS recovery,
+      (SELECT min(lease_expires_at) + $2::bigint FROM ${t.jobs} WHERE queue=$1 AND state='Active') AS recovery,
        (SELECT min(s.next_generation_at) FROM ${t.sandboxes} s WHERE NOT s.demo_owned AND s.expires_at>t.now AND s.viewer_until>t.now AND s.retained_jobs<${retainedMaximum} AND (SELECT count(*) FROM ${t.admission} WHERE sandbox_id=s.sandbox_id)<${admissionMaximum}) AS generate FROM t`,
-      [queue]
+      [queue, recoveryMarginMillis]
     )
 
     const now = Number(row!.now)

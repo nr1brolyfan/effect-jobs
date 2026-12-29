@@ -7,6 +7,7 @@ import type { EnqueueResult } from "../../../src/JobContract.js"
 import * as JobPolicy from "../../../src/JobPolicy.js"
 import * as JobProducer from "../../../src/JobProducer.js"
 import * as JobQueue from "../../../src/JobQueue.js"
+import { withMillis } from "./Clock.mjs"
 
 class Encoding extends Context.Service<
   Encoding,
@@ -190,15 +191,10 @@ export class Store extends DurableObject<Bindings> {
     const storage = {
       transaction,
       sql: {
-        corruptClock: false,
         exec<Row extends Record<string, SqlStorageValue>>(query: string, ...bindings: unknown[]) {
           if (mode === "payload-write-failure" && query.startsWith("INSERT INTO payloads")) {
             // Fail after the library has written the job, through native SQLite.
             return sql.exec<Row>("INSERT INTO payloads (jobId) VALUES (?)", bindings[0])
-          }
-
-          if (mode === "invalid-clock" && this.corruptClock && query.includes("unixepoch('subsec')")) {
-            return sql.exec<Row>("SELECT NULL AS now")
           }
 
           const cursor = sql.exec<Row>(query, ...bindings)
@@ -316,14 +312,13 @@ export class Store extends DurableObject<Bindings> {
         }
 
         if (mode === "invalid-clock") {
-          storage.sql.corruptClock = true
-
           yield* producer
             .enqueueInTransaction(tx, {
               ...input,
               operationId: operationId + "-bad-clock"
             })
             .pipe(
+              withMillis(() => 0),
               Effect.catchTags({
                 JobStoreProtocolError: () => Effect.sync(() => record("invalid-clock-caught"))
               })

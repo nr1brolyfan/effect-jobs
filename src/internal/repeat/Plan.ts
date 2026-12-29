@@ -5,6 +5,7 @@ import { JobAddress, OperationName, SlotName } from "../../JobIdentity.js"
 import { EpochMillis, JobPolicy, maximumMillis, PersistedJobPolicy } from "../../JobPolicy.js"
 import { JobRepeatError, Outcome, type Status } from "../../JobRepeat.js"
 import { bytesEqual } from "../codec/CanonicalJson.js"
+import { maximumLeaseExpiry } from "../lifecycle/Time.js"
 import { name } from "../ProducerDeclaration.js"
 
 export const invalid = () => new JobRepeatError({ reason: "invalid-input", commitKnowledge: "NotCommitted" })
@@ -251,7 +252,7 @@ export const register =
 
       if (
         job.policy.leaseDurationMillis - job.policy.attemptTimeoutMillis < budget ||
-        job.policy.leaseDurationMillis > maximumMillis - now
+        job.policy.leaseDurationMillis > maximumLeaseExpiry - now
       ) {
         return yield* Result.fail(incompatible())
       }

@@ -341,6 +341,6 @@ const lag = Metric.histogram("effect_jobs_scheduling_lag_millis", {
   attributes: { unit: "ms" }
 })
 
-/** Uses the validated claim's DB-time updatedAt sample, never a process clock. */
+/** Uses the validated claim's updatedAt sample without reading the clock again. */
 export const schedulingLag = (claimedAt: number, availableAt: number) =>
   isolated(Metric.update(lag, Math.max(0, claimedAt - availableAt)))

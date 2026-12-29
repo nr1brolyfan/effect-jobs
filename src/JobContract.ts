@@ -39,7 +39,7 @@ export interface EnqueueInput<Payload> {
   readonly producer: ProducerIdentity
   readonly payload: Payload
   readonly policy: JobPolicy
-  /** Omitted means database time on first insertion, never on matching duplicate. */
+  /** Omitted means Effect Clock time on first insertion, never on matching duplicate. */
   readonly availableAt?: DateTime.Utc
 }
 /**
