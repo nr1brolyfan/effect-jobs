@@ -1,270 +1,255 @@
-// Synthetic application-owned consumer. No credentials, external endpoint or production storage.
 import assert from "node:assert/strict"
+import { once } from "node:events"
 import { writeFileSync } from "node:fs"
-import type { Connection } from "effect/sql/SqlConnection"
-import type { PreparedJob } from "../../../src/JobContract.js"
-import type { JobEnqueueService } from "../../../src/JobEnqueue.js"
+import { createServer, type IncomingMessage } from "node:http"
 import * as BoundedSink from "./BoundedSink.ts"
 import * as Probe from "./Probe.ts"
 
-const { Cause, Duration, Effect, Exit, Layer, Logger, Metric, References, Schema } = Probe.effect
+const { Effect, Layer, Logger, Metric, References, Schema } = Probe.effect
 const { HttpClient } = Probe.http
 const { OtlpExporter, OtlpLogger, OtlpMetrics, OtlpSerialization, OtlpTracer } = Probe.otlp
-const { ConnectionError, SqlError } = Probe.errors
-const { Job, Queue, Policy, Group, Worker, Storage, JobApi, libraryProvenance } = Probe
+const { limits } = BoundedSink
+assert(process.env.OBS_RECEIPT)
 
-const [Producer, Enqueue, Native] = await Promise.all([
-  Probe.library("JobProducer"),
-  Probe.library("JobEnqueue"),
-  Probe.library("PostgreSqlNative")
-])
+// Store the actual wire bytes independently of the sink's local admission receipts.
+const received: Array<{ url: string; body: string }> = []
+let bytes = 0
 
-const base = process.env.OBS_COLLECTOR_URL
-const metricBase = process.env.OBS_METRIC_URL
-assert(base && metricBase && process.env.OBS_RECEIPT)
-assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/)
-assert.match(metricBase, /^http:\/\/127\.0\.0\.1:\d+$/)
-const queue = Effect.runSync(Queue.make("synthetic"))
+const collect = async (request: IncomingMessage) => {
+  assert.equal(request.method, "POST")
+  assert.equal(request.headers["content-type"], "application/json")
+  assert(request.url && /^\/v1\/(traces|logs|metrics)$/.test(request.url))
+  const chunks: Buffer[] = []
+  let length = 0
 
-const job = Effect.runSync(
-  Job.make({
-    name: "synthetic",
-    payload: Schema.Struct({ value: Schema.String })
-  })
-)
+  for await (const chunk of request) {
+    assert(Buffer.isBuffer(chunk))
+    length += chunk.length
+    assert(length <= limits.itemBytes)
+    chunks.push(chunk)
+  }
 
-const policy = Policy.defaultPolicy
-
-const production = Effect.runSync(
-  Producer.make("synthetic").pipe(Producer.withSlot("run", job, { queue, policy }))
-)
-
-const group = Effect.runSync(Group.make("synthetic", { synthetic: job }))
-const controlCanary = "SYNTHETIC_NATIVE_CONTROL_CANARY"
-const transactionService = Probe.sql.TransactionConnection(1)
-const unexpected = () => Effect.die("Unexpected SQL query in transaction control probe")
-
-const connection: Connection = {
-  execute: unexpected,
-  executeRaw: unexpected,
-  executeUnprepared: unexpected,
-  executeStream: () => Probe.effect.Stream.die("Unexpected SQL stream"),
-  executeValues: unexpected,
-  executeValuesUnprepared: unexpected
+  bytes += length
+  assert(bytes <= limits.captureBytes && received.length < limits.captureItems)
+  received.push({ url: `${base}${request.url}`, body: Buffer.concat(chunks).toString("utf8") })
 }
 
-const withTransaction = Probe.sql.makeWithTransaction({
-  transactionService,
-  spanAttributes: [],
-  acquireConnection: () => Effect.succeed(connection),
-  begin: () => Effect.void,
-  savepoint: () => Effect.void,
-  rollback: () => Effect.void,
-  rollbackSavepoint: () => Effect.void,
-  commit: () =>
-    Effect.fail(
-      new SqlError({
-        reason: new ConnectionError({
-          message: controlCanary,
-          cause: new Error(controlCanary)
-        })
-      })
-    )
+const server = createServer((request, response) => {
+  collect(request).then(
+    () => response.writeHead(200, { "content-type": "application/json" }).end("{}"),
+    () => response.writeHead(400).end()
+  )
 })
 
-const native = Native.make({
-  client: { transactionService, withTransaction },
-  operationTimeout: Duration.millis(100)
-})
-
-let invoked = 0
+await once(server.listen(0, "127.0.0.1"), "listening")
+const address = server.address()
+assert(address && typeof address !== "string")
+const base = `http://127.0.0.1:${address.port}`
+const urls = { traces: `${base}/v1/traces`, logs: `${base}/v1/logs`, metrics: `${base}/v1/metrics` }
 
 const program = Effect.gen(function* () {
-  const sink = yield* BoundedSink.make({
-    traces: `${base}/v1/traces`,
-    logs: `${base}/v1/logs`,
-    metrics: `${metricBase}/v1/metrics`
-  })
+  const sink = yield* BoundedSink.make(urls)
 
-  return yield* Effect.gen(function* () {
+  const job = yield* Effect.gen(function* () {
     const options = {
-      resource: {
-        serviceName: "jobs-synthetic",
-        serviceVersion: "test",
-        attributes: { "deployment.environment.name": "test" }
-      },
-      exportInterval: Duration.hours(1),
-      shutdownTimeout: Duration.millis(500)
-    }
+      resource: { serviceName: "jobs-synthetic", serviceVersion: "test" },
+      exportInterval: "1 hour",
+      shutdownTimeout: "500 millis",
+      maxBatchSize: 1
+    } as const
 
-    const tracer = sink.tracer(
-      yield* OtlpTracer.make({
-        ...options,
-        url: `${base}/v1/traces`,
-        maxBatchSize: 1
-      })
-    )
+    const tracer = sink.tracer(yield* OtlpTracer.make({ ...options, url: urls.traces }))
+    const logger = sink.logger(yield* OtlpLogger.make({ ...options, url: urls.logs }))
+    yield* OtlpMetrics.make({ ...options, url: urls.metrics })
 
-    const logger = sink.logger(
-      yield* OtlpLogger.make({
-        ...options,
-        url: `${base}/v1/logs`,
-        maxBatchSize: 1
-      })
-    )
+    const result = yield* Effect.gen(function* () {
+      const job = yield* Probe.runJob
 
-    yield* OtlpMetrics.make({ ...options, url: `${metricBase}/v1/metrics` })
-    let prepared: PreparedJob | undefined
-
-    const enqueue: JobEnqueueService["enqueue"] = (input) =>
-      Effect.map(input, (value) => {
-        prepared = value
-
-        return Probe.Contract.EnqueueResult.Inserted({ jobId: Probe.Identity.JobId.make("synthetic-job") })
-      })
-
-    const producer = Enqueue.JobEnqueue.of({ enqueue, enqueueStandalone: enqueue })
-
-    const work = Effect.gen(function* () {
-      yield* production
-        .enqueue({
-          payload: { value: "SYNTHETIC_PAYLOAD_CANARY" },
-          operationId: "SYNTHETIC_PRODUCER_CANARY",
-          slot: "run"
-        })
-        .pipe(Effect.provideService(Enqueue.JobEnqueue, producer))
-
-      assert(prepared)
-      const fixture = Probe.singleJob("synthetic-job", prepared)
-
-      const handlers = Group.handlers(group, (_handlers) =>
-        _handlers.handle("synthetic", () =>
-          Effect.sync(() => {
-            invoked++
-          })
-        )
-      )
-
-      const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
-        queues: [{ queue }]
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Storage.layer({ store: fixture.store, operationResponseBudget: Duration.millis(100) }),
-            handlers
-          )
-        )
-      )
-
-      yield* Worker.drain(queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
-        Effect.provideService(Worker.JobWorker, worker)
-      )
-
-      assert(fixture.finalized)
-
-      const exit = yield* native.ownedTransaction(() => Effect.void).pipe(Effect.exit)
-      assert.ok(Exit.isFailure(exit) && !Cause.pretty(exit.cause).includes(controlCanary))
-      yield* (yield* OtlpExporter.Flusher).flush
-      yield* sink.flush
-
-      // #region motel debug
-      // H1: native transaction failure escapes before controls; H2: annotations survive
-      // serialization; H3: positive app failure remains queryable after scoped protection.
-      yield* Effect.logInfo("synthetic query control").pipe(
-        Effect.annotateLogs({
-          "debug.session": "observability",
-          "debug.hypothesis": "annotations"
-        })
-      )
-
-      yield* Effect.die(new Error("SYNTHETIC_APP_POSITIVE_CONTROL")).pipe(
-        Effect.withSpan("application.positive", {
-          attributes: {
-            "debug.session": "observability",
-            "debug.hypothesis": "app-boundary"
-          }
-        }),
+      // Positive control: the application still owns its own failing span.
+      yield* Effect.die(new Error("APPLICATION_CONTROL")).pipe(
+        Effect.withSpan("application.positive"),
         Effect.exit
       )
-      // #endregion motel debug
+
+      return job
     }).pipe(Effect.withTracer(tracer), Effect.provide(Logger.layer([logger])))
 
-    yield* work
-    assert.equal(invoked, 1)
     yield* (yield* OtlpExporter.Flusher).flush
-    yield* sink.flush.pipe(Effect.timeout(10_000))
 
-    return { captures: [...sink.captures], accepted: [...sink.accepted], sinkStats: sink.stats }
-  }).pipe(Effect.provideService(HttpClient.HttpClient, sink.client))
+    return result
+  }).pipe(Effect.provideService(HttpClient.HttpClient, sink.client), Effect.scoped)
+
+  yield* sink.flush.pipe(Effect.timeout(5000))
+
+  return { job, sink }
 }).pipe(
-  Effect.provide(Layer.mergeAll(OtlpExporter.layerFlusher, OtlpSerialization.layerJson)),
+  Effect.provide(Layer.merge(OtlpExporter.layerFlusher, OtlpSerialization.layerJson)),
   Effect.provideService(Metric.MetricRegistry, new Map()),
-  Effect.provideService(Metric.CurrentMetricAttributes, {
-    "request.id": "SYNTHETIC_REQUEST_CANARY"
-  }),
   Effect.provideService(References.MinimumLogLevel, "Debug"),
   Effect.scoped
 )
 
-// Upstream 202 is local admission only; accepted below records real collector replies.
-const { captures, accepted, sinkStats } = await Effect.runPromise(program)
-assert.ok(captures.length >= 3)
-assert.ok(accepted.length >= 3 && accepted.every((entry) => entry.status === 200))
-const exported = captures.map((entry) => entry.body).join("\n")
-assert.ok(exported.includes("SYNTHETIC_APP_POSITIVE_CONTROL"))
+const { job, sink } = await Effect.runPromise(
+  program.pipe(
+    Effect.ensuring(
+      Effect.promise(async () => {
+        const closed = once(server, "close")
+        server.close()
+        server.closeAllConnections()
+        await closed
+      })
+    )
+  )
+)
 
-for (const canary of [
-  controlCanary,
-  "SYNTHETIC_PAYLOAD_CANARY",
-  "SYNTHETIC_PRODUCER_CANARY",
-  "SYNTHETIC_LEASE",
-  "SYNTHETIC_REQUEST_CANARY"
-]) {
-  assert.ok(!exported.includes(canary), `export leaked synthetic private value`)
-}
+assert.deepEqual(received, sink.captures)
+assert.equal(sink.stats.admitted, received.length)
+assert.equal(sink.stats.delivered, received.length)
+assert.equal(sink.stats.sourcePending, 0)
+assert.equal(sink.stats.droppedSource + sink.stats.droppedQueue + sink.stats.droppedOversize, 0)
 
-const decodeMetrics = Schema.decodeSync(
+assert.deepEqual(
+  sink.accepted,
+  received.map((frame) => ({ url: frame.url, status: 200 }))
+)
+
+assert(!JSON.stringify(received).includes("PRIVATE_"))
+
+const attribute = Schema.Struct({
+  key: Schema.String,
+  value: Schema.Struct({
+    stringValue: Schema.String.pipe(Schema.optionalKey)
+  })
+})
+
+type Span = typeof Span.Type
+
+const Span = Schema.Struct({
+  name: Schema.String,
+  traceId: Schema.String,
+  spanId: Schema.String,
+  attributes: Schema.Array(attribute)
+})
+
+const log = Schema.Struct({
+  body: Schema.Struct({ stringValue: Schema.String }),
+  traceId: Schema.String,
+  spanId: Schema.String
+})
+
+const points = Schema.Struct({ dataPoints: Schema.Array(Schema.Struct({ asDouble: Schema.Number })) })
+
+const metric = Schema.Struct({
+  name: Schema.String,
+  unit: Schema.String.pipe(Schema.optionalKey),
+  sum: points.pipe(Schema.optionalKey),
+  gauge: points.pipe(Schema.optionalKey),
+  histogram: Schema.Struct({ dataPoints: Schema.Array(Schema.Unknown) }).pipe(Schema.optionalKey)
+})
+
+const traces = Schema.decodeSync(
   Schema.fromJsonString(
     Schema.Struct({
-      resourceMetrics: Schema.Array(
-        Schema.Struct({
-          scopeMetrics: Schema.Array(
-            Schema.Struct({
-              metrics: Schema.Array(
-                Schema.Struct({ name: Schema.String, unit: Schema.String.pipe(Schema.optionalKey) })
-              )
-            })
-          )
-        })
+      resourceSpans: Schema.Array(
+        Schema.Struct({ scopeSpans: Schema.Array(Schema.Struct({ spans: Schema.Array(Span) })) })
       )
     })
   )
 )
 
-const metrics = captures
-  .filter((entry) => entry.url.endsWith("/v1/metrics"))
-  .flatMap((entry) =>
-    decodeMetrics(entry.body).resourceMetrics.flatMap((resource) =>
-      resource.scopeMetrics.flatMap((scope) => scope.metrics)
+const logs = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      resourceLogs: Schema.Array(
+        Schema.Struct({ scopeLogs: Schema.Array(Schema.Struct({ logRecords: Schema.Array(log) })) })
+      )
+    })
+  )
+)
+
+const metrics = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      resourceMetrics: Schema.Array(
+        Schema.Struct({ scopeMetrics: Schema.Array(Schema.Struct({ metrics: Schema.Array(metric) })) })
+      )
+    })
+  )
+)
+
+const frames = (url: string) => received.filter((frame) => frame.url === url).map((frame) => frame.body)
+
+const spans = frames(urls.traces).flatMap((body) =>
+  traces(body).resourceSpans.flatMap((resource) => resource.scopeSpans.flatMap((scope) => scope.spans))
+)
+
+const records = frames(urls.logs).flatMap((body) =>
+  logs(body).resourceLogs.flatMap((resource) => resource.scopeLogs.flatMap((scope) => scope.logRecords))
+)
+
+const samples = frames(urls.metrics).flatMap((body) =>
+  metrics(body).resourceMetrics.flatMap((resource) => resource.scopeMetrics.flatMap((scope) => scope.metrics))
+)
+
+const field = (item: Span, key: string) =>
+  item.attributes.find((entry) => entry.key === key)?.value.stringValue
+
+const execution = spans.find((item) => item.name === "Jobs.execute")
+assert(execution)
+assert.equal(field(execution, "job.id"), job.id)
+assert.equal(field(execution, "job.state"), job.state)
+assert(spans.some((item) => item.name === "Jobs.submit" && field(item, "job.mode") === "joined"))
+assert(spans.some((item) => item.name === "Jobs.transaction" && field(item, "jobs.outcome") === "failure"))
+assert(spans.some((item) => item.name === "Jobs.operate"))
+assert(frames(urls.traces).some((body) => body.includes("APPLICATION_CONTROL")))
+
+assert(
+  records.some(
+    (entry) =>
+      entry.body.stringValue === "effect-jobs operation completed" &&
+      entry.spanId === execution.spanId &&
+      entry.traceId === execution.traceId
+  )
+)
+
+assert(!frames(urls.metrics).some((body) => body.includes(job.id)))
+
+for (const [name, value] of [
+  ["queue_depth", 1],
+  ["diagnostics_saturated", 0],
+  ["diagnostics_observed_at_millis", job.observedAt]
+] as const) {
+  const sample = samples.find((item) => item.name === `effect_jobs_${name}`)
+  assert.equal(sample?.gauge?.dataPoints[0]?.asDouble, value)
+}
+
+for (const name of ["claims_total", "settlements_total", "execution_in_flight"]) {
+  const sample = samples.find((item) => item.name === `effect_jobs_${name}`)
+  assert.equal(sample?.sum?.dataPoints[0]?.asDouble, name === "execution_in_flight" ? 0 : 1)
+}
+
+for (const name of ["operation_duration", "queue_latency", "slot_wait"]) {
+  assert(
+    samples.some(
+      (item) =>
+        item.name === `effect_jobs_${name}_millis` && item.unit === "ms" && item.histogram?.dataPoints.length
     )
   )
-
-assert.ok(
-  metrics.some((metric) => metric.name === "effect_jobs_operation_duration_millis" && metric.unit === "ms")
-)
+}
 
 writeFileSync(
   process.env.OBS_RECEIPT,
   JSON.stringify(
     {
-      library: libraryProvenance,
+      status: "PASS",
+      library: Probe.libraryProvenance,
       runtime: process.version,
       bun: process.versions.bun,
-      invoked,
-      captures,
-      accepted,
-      sinkStats,
-      limits: BoundedSink.limits
+      job,
+      received,
+      accepted: sink.accepted,
+      stats: sink.stats,
+      limits
     },
     null,
     2

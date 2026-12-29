@@ -180,6 +180,7 @@ export const make = (urls: { traces: string; logs: string; metrics: string }) =>
             method: "POST",
             headers: { "content-type": "application/json" },
             body: item.body,
+            redirect: "error",
             signal
           })
 

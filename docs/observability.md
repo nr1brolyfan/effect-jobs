@@ -1,241 +1,115 @@
 # Jobs observability
 
-Load [the short checklist](observability-checklist.md) with the complete source file
-under assessment. Instrument an owned boundary, not every pure helper. Telemetry
-is best-effort operational evidence; durable rows and application receipts remain
-the authority. Imports and construction start no exporter, sampler or worker.
+Start with `Jobs.execute` to investigate an attempt. Read `job.state` for
+the stored result and `jobs.outcome` for the operation that produced it.
+A worker can successfully record a failed job or schedule another attempt.
+For authoritative history, read the run and its `Settled` events through an
+authorized `Jobs.Admin` service.
 
-## Ownership and privacy
+## Follow a run
 
-The library emits native Effect metrics, spans and annotated logs. The application
-owns logger/tracer/exporter Layers, resources, sampling, transport limits, retention
-and shutdown. It must sanitize its own driver/handler spans at their construction
-boundary: an outer observer cannot remove an already ended child's exception.
-Never persist traceparent or baggage in a payload to stitch execution together.
+1. Find `Jobs.submit` by `job.id`. Check `job.name`, `job.version` and
+   `job.mode`. For `joined`, confirm the outer transaction committed. Even a
+   successful nested `Jobs.transaction` may still roll back.
+2. Follow the run ID across worker invocations. `Jobs.drain` reports started,
+   settled, recovered and triggered counts and `timedOut`. `Jobs.route`
+   prepares execution settings. `Jobs.claim` can return `job.skipped` when
+   no claim was acquired.
+3. Check `job.queue` and `job.attempt` on `Jobs.execute`. Look for
+   `job.failure`, `job.retry` (`Domain` or `Transient`) and `job.retry_at`.
+   Follow `job.children` on the parent and `job.parent` on each child.
+   The attempt includes scoped handler cleanup and `Jobs.settle`.
+4. For workflow handoff inspect `WorkflowJob.execute`, `WorkflowJob.dispatch`
+   and `WorkflowJob.redeliver`. Check outstanding notifications separately:
+   a terminal job may still need a dispatcher.
 
-Jobs observers capture each invocation's original Exit locally, classify bounded
-fields, finish their OWN span with Success(void), then restore that Exit outside
-the span. Values, payloads, errors, Causes, identities, lease tokens, codes and
-stacks are never passed to those terminal sinks. Native Effect SQL 4.1 creates its
-transaction span inside the control wrapper. For transactions the native adapter
-establishes, it forwards the host span with a protected end method; transaction
-success/failure becomes `jobs.native.outcome=success|unknown`, and its end receives
-Success(void). The real transaction retains its Fail/Die/Interrupt and cleanup
-semantics. The host tracer is restored inside the callback so application-owned
-spans retain their behavior. Native attributes/events supplied by the configured
-client remain the application's policy responsibility. An ambient transaction
-already established by the application, and arbitrary custom adapters, are outside
-this protection. Do not infer a universal SQL/host redaction guarantee.
+Library spans end with a void success so tracers never receive a raw job
+result or error at span end. The caller still receives the operation's
+original `Exit`. Look for `jobs.operation` and `jobs.outcome` (`success`,
+`failure`, `unknown`, `lost` or `interrupted`). Failures also carry
+`jobs.cause_kind` and `jobs.reason_count_bucket` (`1`, `2`, `3+`).
+At Debug level, `effect-jobs operation completed` carries the same fields
+and `jobs.duration_ms`. Expect logs even for idle polls.
 
-A custom synchronous logger/tracer/metric hook may itself defect. That remains a
-real failure; observers do not silently fabricate success. Ordinary asynchronous
-exporter transport failure is separate from the job/business outcome. Do not flush
-or perform HTTP from a transaction, handler terminal callback or metric update.
+If a settlement reports `unknown`, inspect durable state from a fresh session.
+An interrupted or uncertain write may have committed. Leave outstanding
+leases to recovery and avoid replaying the business effect based on missing
+telemetry. See [SQL ownership](../specs/execution.md#sql-ownership-and-failure-evidence).
 
-## Signal and query contract
+## Measure throughput and pressure
 
-`JobOperators.*` spans describe provisional calls; a successful call does not
-confirm commit. The playground's `Operators.execute` and `Operators.receipt`
-spans use `playground.outcome` to distinguish `Committed`, `Rejected` and
-`OutcomeUnknown` from a failed Effect. The event scope protects application
-SQL statement spans, including reads outside transactions. Caller-created
-spans remain the caller's responsibility.
+All names in this table use the `effect_jobs_` prefix. Metrics update
+independently of log level and trace sampling. Verify exported names and
+units in your collector before configuring alerts.
 
-`effect_jobs_operation_total` is a monotonic count of entered operation boundaries;
-`effect_jobs_operation_duration_millis` is an explicit-bucket histogram in **ms**
-(OTLP unit `ms`). Elapsed time uses the Effect nanosecond clock; it is not DB time.
-Both use only `jobs.operation`, `jobs.phase`, `jobs.outcome`, `jobs.result` and,
-on failure, bounded `jobs.cause_kind` and `jobs.reason_count_bucket`. There are no
-queue/job/producer/error labels. Each duration's metadata includes `unit=ms`.
+| Metric suffix | Interpretation |
+| --- | --- |
+| `operation_total`, `operation_duration_millis` | Operation count and monotonic elapsed milliseconds by operation, outcome and optional cause fields. Nested operations overlap. |
+| `claims_total`, `execution_in_flight` | Acquired claims and current executions. The latter is an up/down counter. |
+| `settlements_total` | Confirmed settlements by `state`, `failure` and `retry`. Unknown commits are excluded. Parent joins add no extra handler invocation. |
+| `queue_latency_millis` | Storage time between current availability and claim, including contention. |
+| `slot_wait_millis` | Monotonic time from the candidate batch to local capacity acquisition. |
+| `allocation_blocked_total` | Denied rules by `algorithm`, including decisions followed by rollback. |
+| `lease_lost_total`, `recoveries_total` | Lease losses and recovered work. Investigate long attempts, timeouts and heartbeat delays. |
+| `trigger_occurrences_total`, `cleanup_roots_total` | Trigger occurrences and roots removed by cleanup. |
+| `workflow_delivered_total`, `workflow_delivery_failures_total`, `workflow_cancellation_failures_total` | Workflow handoff and cancellation outcomes. |
 
-All ambient `Metric.CurrentMetricAttributes` are excluded at each jobs update,
-without altering the caller's context. Put approved finite deployment dimensions
-such as environment/region/service in exporter **resource** attributes, configured
-once at application assembly. Never copy all request context into resources.
-This explicitly changes the former ambient-inheritance behavior. Per-request IDs,
-raw paths, trace IDs and hashes of identities remain prohibited label dimensions.
-Counts are independent of logger threshold and trace sampling; delivery is neither
-durable nor exactly once.
+For a Prometheus mapping that replaces label dots with underscores and
+preserves these metric names:
 
-| Unit / owner                 | Boundary / fields                                 | Meaning                                                                                                                            |
-| ---------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| enqueue call / definition    | `enqueue`, `provisional`; Inserted/AlreadyPresent | Inside the application's transaction; not a committed job count                                                                    |
-| standalone call / definition | `enqueue-standalone`, `committed`                 | Success follows the adapter's acknowledged commit; Unknown is not rollback                                                         |
-| claim / worker               | `claim`, dispatch or reconciliation               | Empty/Claimed/Unknown; Owned/InsufficientLease/NotOwned/Unknown                                                                    |
-| release / worker             | `release`, dispatch                               | Pre-execution release only; Applied is not queue-empty proof                                                                       |
-| handler / execution          | `execute`, handler                                | Includes bounded artifact decode before invocation; success/retry/dead/isolate/unknown/failure/interrupted                         |
-| registered handler / group   | `invoke`, handler                                 | Invocation of the registered handler when instrumented                                                                             |
-| attempt / execution          | `attempt`, protocol                               | One terminal measurement for every entered execution, including invalid ownership, unsupported artifacts, abandonment and deadline |
-| finalization / worker        | `finalize`, finalization/reconciliation/protocol  | Separate write calls, reads and bounded protocol; `jobs.requested` on protocol span is intent, not persisted state                 |
-| recovery / worker            | `recover-expired`, maintenance                    | Whole bounded recovery call, including count validation; invalid count is failure                                                  |
-| drain / runtime              | `drain`, dispatch                                 | Idle/MoreWork/Backoff; includes scoped execution cleanup                                                                           |
-| local permit / worker        | `permit-wait`, dispatch                           | Time waiting for a local execution permit                                                                                          |
-| polling / polling owner      | `polling`, dispatch; `backoff`, maintenance       | Cycle/sleep, never a completed-job count                                                                                           |
-| cleanup / PostgreSQL adapter | `cleanup`, committed                              | Bounded actual deletion after acknowledged commit                                                                                  |
-| health / explicit reporter   | `health`, maintenance                             | Bounded queue sample and gauge publication                                                                                         |
-
-`jobs.outcome` is success/failure/interrupted/unknown/timeout/retry/dead/isolate.
-Only one validated expected Fail gets a domain classification. Mixed Cause remains
-failure. All reasons and channels still reach the caller. An interrupted child
-handler is not automatically a timeout: only the owning attempt deadline records
-timeout, covering validation, handler and bounded finalization under the original
-single budget. The attempt span records `jobs.attempt_phase` as validation, decode-and-handler
-or finalization as those boundaries are entered; this is local phase context, not
-a new deadline or an assertion about an interrupted provider outcome. Unconfirmed/abandoned execution remains Active for existing recovery.
-An attempt's Complete/Retry/Dead/Isolate result describes acknowledged _requested_
-finalization, not its policy-resolved state. The adapter can turn Retry into Dead.
-`nextFinalizationNumber=finalizedAttempts+1` can repeat after Unknown and is neither invocation
-count nor an external idempotency key. Health/telemetry performs no lifecycle replay.
-
-| Additional name                          | OTLP unit / labels                                     | Interpretation                                                                                                  |
-| ---------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `effect_jobs_transition_total`           | `1`; jobs.state=Completed/RetryScheduled/Dead/Isolated | PostgreSQL transitions after commit acknowledgement and Durable Object SQLite flow transitions after storage sync; lower bound, lost acknowledgements not reconstructed |
-| `effect_jobs_maintenance_rows_total`     | `1`; jobs.operation=cleanup/recover-expired            | Confirmed removed/recovered row counts, not invocation counts                                                   |
-| `effect_jobs_mixed_expiry_repair_total`  | `1`; none                                             | Scans that observed a broken child slot at an installed route head; repeat observations are possible            |
-| `effect_jobs_execution_in_flight`        | `1`; none                                              | Non-monotonic sum, balanced entry/exit per process registry; sum across workers                                 |
-| operation duration, permit-wait/dispatch | `ms`; operation labels above                           | Local semaphore wait; includes interrupted wait                                                                 |
-| `effect_jobs_scheduling_lag_millis`      | `ms`; none                                             | Validated claim updatedAt − availableAt, using stored lifecycle timestamps |
-| `effect_jobs_health_rows`                | `1`; jobs.backlog                                      | supported/unsupported due work, expired leases or cleanup candidates; bounded lower bound                       |
-| `effect_jobs_health_saturated`           | `1`; jobs.backlog                                      | 1 means count exceeded the sample limit; 0 means exact observed count                                           |
-| `effect_jobs_health_oldest_age_seconds`  | `s`; jobs.backlog                                      | DB-sampled age of oldest candidate; -1 means no row; not zero age                                               |
-| `effect_jobs_health_sample_time_seconds` | `s`; none                                              | Last successful sample's DB epoch seconds; absent/stale is not healthy zero                                     |
-
-Recovery counts each acknowledged, validated batch even if a later batch
-fails or is interrupted. The operation outcome still describes the whole call.
-
-Operation logs use the constant message `effect-jobs operation completed` and put
-query fields in **annotations**. The `success`, `retry`, and `interrupted` outcomes
-use Debug. The `failure`, `unknown`, `timeout`, `isolate`, and `dead` outcomes use
-Warning. An Info threshold filters out Debug logs, including expected retries.
-The log threshold has no effect on metric collection. Query the jobs fields for
-degradation since operation spans finish with `Success(void)` for privacy.
-
-If a polling admission loop stops unexpectedly, the application logger receives
-`effect-jobs polling admission terminated unexpectedly` once for that loop.
-Closing the polling scope normally emits no such warning.
-
-```ts
-import { Effect, References } from "effect"
-import type { JobQueue } from "effect-jobs/JobQueue"
-import * as JobWorker from "effect-jobs/JobWorker"
-
-const drainWithDebugLogs = (queue: JobQueue) =>
-  JobWorker.drain(queue).pipe(Effect.provideService(References.MinimumLogLevel, "Debug"))
+```promql
+sum by (state, retry) (rate(effect_jobs_settlements_total[5m]))
+sum by (jobs_operation) (rate(effect_jobs_operation_total{jobs_outcome="unknown"}[5m]))
+histogram_quantile(0.95, sum by (le) (rate(effect_jobs_operation_duration_millis_bucket{jobs_operation="Jobs.execute"}[5m])))
 ```
 
-## Explicit health reporter
+Compare slot wait and in-flight work with local worker capacity. High queue
+latency with low local utilization warrants checking paused queues, missing
+handlers, competing workers and allocation denials.
 
-One application-owned scheduled reporter calls
-`jobs.health.sample({ queue, supportedCatalog, limit })` for its storage/queue
-in each metrics scope. A successful call returns the bounded sample and updates
-the health gauges without mutating any jobs. The gauges share a series per backlog
-bucket within the registry, so an interactive dashboard using the same registry
-can overwrite the reporter's values. With 80 matching jobs, a reporter limit of
-100 publishes 80, and a subsequent dashboard call with limit 20 publishes 20
-with saturation set. Keep independent dashboard reads off this publication path.
+## Sample queue health explicitly
 
-The limit and catalog size are each 1–500. Use catalog entries from the selected
-queue. The implementation does four bounded reads (at most limit+1 returned rows each), one Effect Clock sample, no writes/migrations,
-and no per-claim scan. It requires an owned transaction, rejects ambient native
-transactions and uses the application's finite SQL/query/control deadlines.
-Filtered scans can still cost more than returned rows; qualify indexes/load and
-bound statement time in the host. Failure preserves the last sample timestamp.
+Grant `Jobs.Admin` only to a caller authorized for the whole namespace.
+Schedule one reporter per namespace and metric registry at the host boundary:
 
-The buckets distinguish supported and unsupported due Pending/RetryScheduled work,
-expired Active leases and due Completed/Dead cleanup _candidates_. Invalid policies,
-domain references and Forever retention can still prevent candidate deletion.
-This is not a global count reconstructed from UI pages. A saturated sample is a
-lower bound; oldest selection remains ordered. In PostgreSQL READ COMMITTED each
-query can see later commits; this is an operational sample, not an atomic audit.
+```ts
+import { Effect } from "effect"
+import { Jobs } from "effect-jobs"
 
-Do not install a reporter per worker or sum replicas of the same gauge. Give each
-queue/storage reporter its own registry/resource identity; reuse that identity on
-restart. The current library has no distributed reporter election. Multiple
-workers may sum operation/transition/in-flight measurements; health gauges require
-a selected single source. Missing ownership, stale samples and unsupported backlog
-need an operator decision, not a false healthy zero.
+const sample = Effect.flatMap(Jobs.Admin, (admin) =>
+  admin.diagnostics({ limit: 500, publish: true })
+)
+```
 
-## Export qualification and bounds
+First check `effect_jobs_diagnostics_observed_at_millis` against storage time.
+Failed reads leave the previous gauges intact. If
+`effect_jobs_diagnostics_saturated` is `1`, all counts and ages are lower
+bounds, even zero. No background reporter starts on import.
 
-Run `bun run qualify:observability` after build. The synthetic consumer exercises
-enqueue, worker/dependencies, native control failure, annotated logs and metrics.
-Its private canaries are synthetic. Tests separately prove local capture and real
-Effect OTLP JSON/protobuf serialization. The consumer proves serialized JSON,
-loopback HTTP acceptance, stored motel span/log queries with positive controls,
-and stored metric queries against a tiny application-owned synthetic HTTP store.
-Motel 0.2.0 does not ingest metrics; its traces/logs are not metric-backend proof.
-The runner owns and closes both listeners and the exact collector child PID.
-The stored synthetic consumer is not real-PG or production collector qualification.
+`effect_jobs_queue_depth` includes scheduled and retrying jobs.
+`effect_jobs_queue_due` can include blocked work. Compare it with
+`effect_jobs_oldest_pending_millis`, `effect_jobs_expired_leases`,
+`effect_jobs_waiting_for_children` and `effect_jobs_workflow_pending`.
+For investigation, pass `supported: catalog.jobs` and follow each `next`
+cursor as `after` without publishing. Pages may change during a sweep.
+See [queue diagnostics](../specs/execution.md#queue-diagnostics).
 
-The maintained application example adds `BoundedSink.ts` around the actual Effect
-OTLP serializers/exporters. It is a private synthetic application transport, not a
-new library provider or default Layer. Its source admission caps native pending
-log/span records at 32 (including unfinished spans), before native buffering/forking.
-Dropped spans use an unsampled native span; application results are unchanged.
-Trace/log flush threshold is one; source reservations are released using actual
-serialized record counts, including frames coalesced by the native exporter.
-This example owns fixed, bounded attributes and synthetic errors;
-it does not promise bounded memory for arbitrary host objects or unbounded span
-attributes. Metrics have the library's closed labels and are explicitly flushed.
+## Protect application data
 
-The serialized transport queue admits at most **64 items / 512 KiB**; each body
-must fit **64 KiB**. One worker owns at most one **64 KiB** request, with a **75 ms**
-request timeout, no retry, and a **350 ms** shutdown drain/drop budget. These small
-local-example limits deliberately make overload and loss observable; they are not
-production SLO defaults. A real application must choose its own admission policy.
-The capture oracle is itself capped at **64 records / 1 MiB**, with at most 64
-remote response receipts. Raw library/application Causes are never diagnostic
-queue labels. One fixed worker and finite source reservations prevent a slow
-collector from creating unbounded sender fibers. Runtime/GC/HTTP implementation
-memory is separate from these explicit retained-data bounds.
+Supply the tracer, loggers, metric registry, sampling and resource labels
+at invocation. Choose trace-safe job and queue names. Keep run IDs out of
+metric labels. Avoid exporting payloads, results, errors, request metadata,
+operator evidence, worker IDs, tokens, resource keys or SQL. Library signals
+isolate ambient annotations. Handler spans can share trace ancestry; application
+spans, schema services, application SQL and workflow instrumentation each
+need redaction before their own records end.
 
-The native exporter receives a local **202** acknowledging only local handling
-(admission or drop). Only the sink's actual remote 2xx counters/receipts prove
-collector HTTP acceptance; the stored queries remain the stronger persistence
-oracle. `synthetic_telemetry_admission_total` has a closed outcome label
-(admitted/source-overflow/queue-overflow/oversize/closed), and
-`synthetic_telemetry_delivery_total` distinguishes delivered/transport-failed/
-shutdown-drop. They are application metrics, independent of exported logs/spans;
-no recursive failure log or job mutation is used to report pressure.
+Bound source records, serialized bytes, concurrent requests and shutdown
+time. Count delivery failures and drops independently. Local admission and
+HTTP acceptance each give different evidence; check retention at the
+destination. Synchronous sink defects propagate to the caller. Keep network
+delivery outside the job's critical path.
 
-`Sustained.ts` exercises 3,000 actual callback entries per slow/offline case after
-positive item-cap, oversize and source-admission controls. It asserts both byte and
-item ceilings, one in-flight request, repeated real failed requests, overflow
-measurements, unchanged business success and closed queues/worker/listeners.
-Run this proof on Node and Bun with `OBS_RECEIPT` pointing to an owned receipt file.
-Shutdown can drop queued telemetry. No process-kill durability or exactly-once
-telemetry delivery is promised. A custom synchronous sink defect remains a real
-Cause; ordinary asynchronous delivery failure remains isolated from business work.
-
-## Operational queries and runbooks
-
-These PromQL examples assume the host's OTLP-to-Prometheus mapping replaces dots
-with underscores and exports explicit histogram `_bucket` series. Verify that
-mapping and resource labels in the actual telemetry system before installing alerts.
-
-- Confirmed throughput: `sum by (jobs_state) (rate(effect_jobs_transition_total[5m]))`.
-  This is acknowledgements/s, a lower bound on durable transitions.
-- Retry/unknown: `sum by (jobs_outcome) (rate(effect_jobs_operation_total{jobs_operation="attempt",jobs_outcome=~"retry|unknown|timeout|isolate"}[5m]))`.
-  Inspect the owning attempt and finalization reconciliation; do not divide rare
-  Unknowns by empty poll counts or page on every normal Retry.
-- Handler p95: `histogram_quantile(0.95, sum by (le) (rate(effect_jobs_operation_duration_millis_bucket{jobs_operation="invoke",jobs_phase="handler"}[5m])))`.
-  Aggregate buckets after rate; never average per-worker p95 values.
-- Saturation: compare permit-wait histogram, handler/attempt/protocol durations and
-  `sum(effect_jobs_execution_in_flight)` with the configured total local concurrency.
-  Local concurrency is not a global distributed limit.
-- Oldest eligible work: select the one supported health reporter and reject stale
-  sample timestamps before comparing age. Negative age means no candidate. Treat
-  saturation as a lower-bound warning, not a fixed queue depth.
-- Stale recovery/cleanup: inspect expired/cleanup ages and timestamp freshness;
-  verify leases, DB/control timeouts, reporter ownership and application retention
-  references before invoking bounded maintenance. Never reset a budget or replay
-  Unknown writes merely to make a graph green.
-- Rising mixed expiry repair count: compare the stored child slot with the
-  membership and installed route. The scan skips that edge; the count does not
-  identify a job or authorize a write. Investigate using the storage owner's
-  read-only tooling.
-
-The application chooses SLO thresholds, pending duration, routing, retention and
-sampling. Start with disabled paging and validate synthetic controls, then choose
-alerts appropriate to the deployment. These are query recipes, not a dashboard,
-security audit or production rollout approval.
+Use the [review checklist](observability-checklist.md). The source repository
+includes a checked example in `docs/ai/Observability.ts` and a synthetic OTLP
+qualification guide in `tests/qualification/observability/README.md`.

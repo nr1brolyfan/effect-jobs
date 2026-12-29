@@ -1,61 +1,52 @@
-# Synthetic observability qualification
+# Synthetic OTLP qualification
 
-Build with pinned Node 24.15.0, Bun 1.4.2 and Effect 4.1.3. Motel 0.2.0
-imports the older `effect/unstable/httpapi` entrypoint. Install the collector
-separately so its beta peers do not affect the application:
+Use the [pinned tools](../../../docs/ci.md) and Effect 4.2.2. Run from the
+repository root. Each run creates a fresh directory under
+`.toolchain/observability`, or set `OBS_OUTPUT` to an empty directory.
 
 ```sh
-collector=$(mktemp -d)
-npm install --prefix "$collector" --ignore-scripts --save-exact \
-  @kitlangton/motel@0.2.0 effect@4.0.0-beta.49 @effect/atom-react@4.0.0-beta.49 \
-  @effect/platform-bun@4.0.0-beta.49 @effect/opentelemetry@4.0.0-beta.49
-MOTEL_PACKAGE="$collector/node_modules/@kitlangton/motel" bun run qualify:observability
-rm -rf -- "$collector"
-node tests/qualification/observability/RunPostgres.ts
+# Source, Bun only
+OBS_SOURCE=1 node tests/qualification/observability/Run.ts
+# Current build, Node and Bun
+bun run qualify:observability
+# Separate consumer with the package and Effect already installed
+OBS_PACKED=1 OBS_CONSUMER_ROOT=/path/to/consumer bun run qualify:observability
 ```
 
-The first runner starts its own Motel 0.2.0 child on an unused loopback port and
-uses its own SQLite file. `MOTEL_PACKAGE` can point to the installed package;
-the default is Bun's global `@kitlangton/motel` installation in the current user's home.
-Each run uses a fresh directory, or set `OBS_OUTPUT` to an empty directory.
-All children, listeners and private PostgreSQL configuration are cleaned before
-return. Logs, query results and cleanup receipts stay under `.toolchain/observability`.
-Only synthetic payloads/errors are generated; no application env/config is copied.
+`Run.ts` limits each probe to 30 seconds. Check `receipt.json` and the
+per-runtime files for completed cases, resolved modules and measurements.
+All listeners use ephemeral IPv4 loopback ports. No external collector,
+database or credentials are required.
 
-The consumer independently exercises Node and Bun, enqueue and a synthetic worker,
-the actual Effect SQL transaction wrapper with a failing control, native Effect
-OTLP JSON conversion/serialization, HTTP acceptance, and stored queries. Its
-application-owned positive error MUST remain visible. SQL/control/payload/producer
-canaries MUST remain absent. The synthetic metric store provides independent
-HTTP acceptance/query evidence; Motel itself supports traces/logs, not metrics.
-Tests separately exercise protobuf conversion and serialization. The test backend
-is neither a production collector nor a durable queue implementation.
+`Probe.ts` runs a rolled-back submission, a committed submission, an explicit
+diagnostic sample, a worker drain and an audited queue pause on one isolated
+`TestJobs` store. It checks the business failure, one invocation and the
+stored result. `Consumer.ts` uses Effect's OTLP JSON exporters and compares
+local captures with bodies received over HTTP. It queries those received
+frames for the matching execution span and debug log, transaction failure,
+operator span, counters, gauge values and millisecond histograms. Private
+canaries must stay absent and the application failure must remain visible.
+The receipt records synthetic wire data; production retention requires
+independent verification.
 
-For source execution use Bun with `OBS_SOURCE=1`; ordinary Node loads the current
-build. To use a separately installed immutable package, set `OBS_PACKED=1` and
-`OBS_CONSUMER_ROOT` to that consumer directory. The consumer resolves the package's
-public ESM export mapping. Actual package-export resolution/import inertness is
-also enforced by existing release/installed gates.
+`BoundedSink.ts` is an application fixture. It admits 32 pending log/span
+records including unfinished spans. Coalesced frames release the actual
+record count. It retains up to 64 queued bodies / 512 KiB, 64 KiB per body,
+one in-flight request, 64 captures / 1 MiB and 64 response receipts. The
+worker allows 75 ms per request, no retry or redirects and a 350 ms shutdown
+drain before dropping remaining work. These bounds cover explicit buffers
+with controlled synthetic attributes. They do not bound arbitrary host
+objects or runtime memory.
 
-The PostgreSQL runner creates a fresh label-verified, loopback-only PostgreSQL
-16.15 container with ephemeral credentials/data. It runs the existing source
-Node+Bun suites, including operator/creation fixtures, plus the bounded-health
-regression. With `EFFECT_JOBS_ARCHIVE` set, it additionally runs installed PostgreSQL
-and native Drizzle/ambient qualification. The separate foreign declaration audit
-uses `skipLibCheck:false` and retains its log. A nonzero exit blocks release even
-when the runtime checks pass. Each run writes a fresh receipt and logs under
-`.toolchain/observability/postgres/run-*`.
+An upstream 202 acknowledges local handling, including drops. Check actual
+HTTP replies and `synthetic_telemetry_admission_total` and
+`synthetic_telemetry_delivery_total` by outcome. `Sustained.ts` tests
+independent byte, item, oversize and source controls, real job spans and
+3,000 callbacks per stalled or offline listener. It requires continued work,
+multiple transport failures, bounded shutdown and accounting for every
+admission, including shutdown loss.
 
-The native SQL oracle uses the real pinned wrapper across begin/commit/rollback,
-release, mixed reasons, interruption and body failure. It compares caller channels,
-control counts and nonempty serialized bytes. Exporter fault tests independently
-exercise rejected, stalled and offline local HTTP, finite flush/shutdown and a
-synchronous sink defect. The maintained app-owned `BoundedSink.ts` additionally bounds source records,
-serialized queue bytes/items, in-flight requests, capture data and request/shutdown
-lifetimes. `Sustained.ts` provides positive slow/offline overload controls and
-unchanged business outcomes. Its limits and loss semantics are documented in the
-guide; no new library exporter API/default or provider registry is introduced.
-
-`bun run verify` includes the [observability example](../../../docs/ai/Observability.ts).
-An unavailable Traits tool, baseline formatter/linter failure, skipped backend or
-empty capture is never PASS. Attach the actual byte-bound receipt when handing off.
+Run the complementary `tests/execution` suites `Telemetry`, `ObserverMetadata`
+and `ExporterIsolation` for retry, mixed causes, context isolation, rejected
+requests, disconnects and synchronous sink defects. The database runtime
+suites use `tests/runtime/Storage.ts` to check real driver span boundaries.

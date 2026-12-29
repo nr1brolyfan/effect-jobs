@@ -1,33 +1,36 @@
-/**
- * Jobs operations already own safe terminal observations. The application owns
- * logger/tracer/exporter Layers, resources, finite transport/shutdown and sampling.
- * See docs/observability.md and load its checklist with each complete source file.
- */
-import { Effect, Schema } from "effect"
-import { define } from "../../src/FailureCode.js"
-import * as Job from "../../src/Job.js"
-import { JobFailures } from "../../src/JobFailure.js"
-import * as Group from "../../src/JobGroup.js"
+import { Effect, Layer, Schema } from "effect"
+import { Job, Jobs, Retry } from "../../src/index.js"
+import * as TestJobs from "../../src/TestJobs.js"
 
-const codes = define({ temporarilyUnavailable: "temporarily_unavailable" })
-export const makeInvoiceHandlers = Effect.gen(function* () {
-  const InvoiceJob = yield* Job.make({
-    name: "invoice.generate",
-    payload: Schema.Struct({ invoiceId: Schema.String })
-  })
-
-  // Expected failure classifies Retry. Do not attach payload, code, identity or Cause
-  // to a span. Single expected Fail and mixed Cause have different meanings.
-  const group = yield* Group.make("observability-invoices", { invoice: InvoiceJob })
-  const InvoiceHandlerLayer = Group.handlers(group, (handlers) =>
-    handlers.handle("invoice", () => Effect.fail(JobFailures.Retry({ code: codes.temporarilyUnavailable })))
-  )
-
-  // Use this same group reference in the catalog and its Layer at installation.
-  return { group, InvoiceHandlerLayer }
+export const GenerateInvoice = Job.make("GenerateInvoice", {
+  input: Schema.Struct({ invoiceId: Schema.String }),
+  success: Schema.String
 })
 
-// Own jobs spans deliberately finish with Success(void), then restore the original
-// Exit outside the span. A red span is not a durable-job/availability counter.
-// App-owned named failing spans can still export raw provider errors: sanitize at
-// their actual construction boundary. An outer observer cannot redact ended children.
+const handler = GenerateInvoice.handle(
+  Effect.fnUntraced(function* (input) {
+    const current = yield* Job.Current
+
+    if (current.attempt === 1) {
+      return yield* new Job.Transient({ retryAfter: 500 })
+    }
+
+    return input.invoiceId
+  }),
+  { retry: Retry.fixed({ attempts: 2, delay: 500 }) }
+)
+
+// Share one store across submission and execution. Supply the host tracer,
+// logger and metric registry at invocation. Keep private data off annotations.
+const services = Layer.merge(Jobs.client(GenerateInvoice), Jobs.worker(handler)).pipe(
+  Layer.provide(TestJobs.layer)
+)
+
+export const example = Effect.gen(function* () {
+  const run = yield* GenerateInvoice.submit({ invoiceId: "example" })
+  yield* Jobs.drain()
+
+  // The first settlement succeeded and scheduled a retry. A later drain
+  // can claim it when eligible. Read durable state separately from span status.
+  return yield* run.status
+}).pipe(Effect.provide(services))

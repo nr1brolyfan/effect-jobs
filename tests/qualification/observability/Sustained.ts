@@ -4,62 +4,11 @@ import { writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import * as BoundedSink from "./BoundedSink.ts"
 import * as Probe from "./Probe.ts"
-const { Duration, Effect, Layer, Logger, Metric, Schema } = Probe.effect
+const { Effect, Layer, Logger, Metric } = Probe.effect
 const { HttpBody, HttpClient, HttpClientRequest } = Probe.http
 const { OtlpExporter, OtlpSerialization, OtlpTracer } = Probe.otlp
-const { Job, Queue: JobQueue, Policy, Group, Worker, Storage, JobApi, libraryProvenance } = Probe
-const Codec = await Probe.library("JobPayloadCodec")
+const { libraryProvenance, runJob } = Probe
 assert(process.env.OBS_RECEIPT)
-
-const queue = Effect.runSync(JobQueue.make("load-proof"))
-const definition = Effect.runSync(Job.make({ name: "load-proof", payload: Schema.String }))
-const catalog = { queue: queue.name, name: definition.name, version: definition.version }
-const group = Effect.runSync(Group.make("load-proof", { synthetic: definition }))
-
-const runJob = () =>
-  Effect.gen(function* () {
-    const encoded = yield* Codec.encodeJobPayload(definition.payload, "synthetic")
-    let invoked = 0
-
-    const handlers = Group.handlers(group, (_handlers) =>
-      _handlers.handle("synthetic", () =>
-        Effect.sync(() => {
-          invoked++
-        })
-      )
-    )
-
-    const fixture = Probe.singleJob("load-job", {
-      catalog,
-      policy: Policy.defaultPolicy,
-      encoded,
-      producer: {
-        operation: "synthetic",
-        operationId: "synthetic-load",
-        slot: "run"
-      }
-    })
-
-    const worker = yield* Worker.make(yield* JobApi.make(group.name).pipe(JobApi.addGroup(group)), {
-      queues: [{ queue }]
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Storage.layer({ store: fixture.store, operationResponseBudget: Duration.millis(100) }),
-          handlers
-        )
-      )
-    )
-
-    yield* Worker.drain(queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
-      Effect.provideService(Worker.JobWorker, worker)
-    )
-
-    assert.equal(invoked, 1)
-    assert.equal(fixture.finalized, true)
-
-    return { invoked, finalized: fixture.finalized }
-  })
 
 const limits = BoundedSink.limits
 
@@ -113,27 +62,45 @@ for (const fault of ["slow", "offline"]) {
 
           const tracer = sink.tracer(host)
 
-          // Positive item-limit oracle: consume actual serialized local admissions,
-          // including one oversize frame. No telemetry result changes business work.
-          for (let i = 0; i < limits.queueItems * 2; i++) {
-            yield* sink.client.execute(
+          // Exercise byte rejection while the queue still has spare item capacity.
+          const send = (size: number) =>
+            sink.client.execute(
               HttpClientRequest.post(`${base}/v1/metrics`).pipe(
                 HttpClientRequest.setBody(
-                  HttpBody.uint8Array(new TextEncoder().encode("{}"), "application/json")
+                  HttpBody.uint8Array(new TextEncoder().encode("{}".padEnd(size)), "application/json")
                 )
               )
             )
+
+          yield* send(limits.itemBytes + 1)
+
+          for (let i = 0; i < 16; i++) {
+            yield* send(limits.itemBytes)
           }
 
-          yield* sink.client.execute(
-            HttpClientRequest.post(`${base}/v1/metrics`).pipe(
-              HttpClientRequest.setBody(
-                HttpBody.uint8Array(new Uint8Array(limits.itemBytes + 1), "application/json")
-              )
+          assert(sink.stats.droppedQueue > 0 && sink.stats.maxQueuedItems < limits.queueItems)
+          yield* sink.flush
+          const control = yield* runJob.pipe(Effect.withTracer(tracer))
+          yield* (yield* OtlpExporter.Flusher).flush
+          yield* sink.flush
+
+          assert(
+            sink.captures.some(
+              (frame) => frame.body.includes("Jobs.execute") && frame.body.includes(control.id)
             )
           )
 
+          assert(!sink.captures.some((frame) => frame.body.includes("PRIVATE_")))
+          const drops = sink.stats.droppedQueue
+
+          for (let i = 0; i < limits.queueItems * 2; i++) {
+            yield* send(2)
+          }
+
+          assert(sink.stats.droppedQueue > drops)
           yield* sink.flush
+          const failures = sink.stats.failed
+          const admitted = sink.stats.admitted
 
           // Source admission positive control: many unfinished owned spans cannot
           // accumulate an unbounded native exporter queue/fiber backlog.
@@ -152,8 +119,6 @@ for (const fault of ["slow", "offline"]) {
             }).pipe(
               Effect.withSpan("application.load", {
                 attributes: {
-                  "debug.session": "sustained",
-                  "debug.hypothesis": "bounded-admission",
                   padding: "s".repeat(i % 2 === 0 ? 16_384 : 64)
                 }
               }),
@@ -161,7 +126,7 @@ for (const fault of ["slow", "offline"]) {
             )
 
             if (i === 1500) {
-              jobResult = yield* runJob().pipe(Effect.withTracer(tracer))
+              jobResult = yield* runJob.pipe(Effect.withTracer(tracer))
             }
 
             if (i % 32 === 0) {
@@ -172,6 +137,7 @@ for (const fault of ["slow", "offline"]) {
           yield* (yield* OtlpExporter.Flusher).flush
           const snapshot = yield* Metric.snapshot
           assert(jobResult)
+          assert(sink.stats.admitted > admitted && sink.stats.failed > failures)
 
           // Return normally while exports are still backlogged. Scope shutdown has
           // its own finite drain/drop deadline and interrupts its ONE worker.
@@ -192,13 +158,13 @@ for (const fault of ["slow", "offline"]) {
     assert.ok(stats.closed && stats.queuedItems === 0 && stats.queuedBytes === 0 && stats.inFlight === 0)
     assert.equal(stats.sourcePending, 0, "all native frame reservations released")
     assert.equal(stats.maxInFlight, 1)
+    assert.equal(stats.delivered, 0)
+    assert.equal(stats.admitted, stats.failed + stats.droppedShutdown)
+    assert.ok(stats.captureBytes <= limits.captureBytes)
     assert.ok(stats.maxInFlightBytes <= limits.itemBytes)
     assert.equal(stats.maxQueuedItems, limits.queueItems, "positive item-cap oracle")
 
-    assert.ok(
-      stats.maxQueuedBytes > limits.queueBytes / 2 && stats.maxQueuedBytes <= limits.queueBytes,
-      "positive byte-pressure oracle"
-    )
+    assert.equal(stats.maxQueuedBytes, limits.queueBytes)
 
     assert.equal(stats.maxSourcePending, limits.sourceRecords)
     assert.ok(stats.droppedSource > 0 && stats.droppedQueue > 0 && stats.droppedOversize >= 1)
@@ -216,6 +182,7 @@ for (const fault of ["slow", "offline"]) {
 
     if (fault === "slow") {
       assert.ok(attempts >= 2)
+      assert.ok(stats.droppedShutdown > 0)
     }
 
     assert.ok(afterClose - start < 15000, "finite total workload and bounded shutdown")
@@ -240,4 +207,5 @@ for (const fault of ["slow", "offline"]) {
   }
 }
 
-writeFileSync(process.env.OBS_RECEIPT, JSON.stringify(report, null, 2))
+assert.equal(report.cases.length, 2)
+writeFileSync(process.env.OBS_RECEIPT, JSON.stringify({ ...report, status: "PASS" }, null, 2))
