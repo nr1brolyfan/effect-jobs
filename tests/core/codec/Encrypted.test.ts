@@ -1,14 +1,11 @@
 import { Cause, Effect, Exit, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
+import { Job, Jobs, Payload } from "../../../src/index.js"
+import { JobPayloadCodecError } from "../../../src/internal/codec/Artifact.js"
 import { canonicalBytes } from "../../../src/internal/codec/CanonicalJson.js"
 import { prepareProjection, project } from "../../../src/internal/codec/ProtectedProjection.js"
-import { JobPayloadCodecError } from "../../../src/JobContract.js"
-import { JobId } from "../../../src/JobId.js"
-import * as Payload from "../../../src/JobPayload.js"
 import { encodeJobPayload, decodeJobPayload } from "../../../src/JobPayloadCodec.js"
-import * as Queue from "../../../src/JobQueue.js"
-import * as Job from "../definitions/ProtocolJob.js"
-import * as Registry from "../definitions/ProtocolRegistry.js"
+import * as TestJobs from "../../../src/TestJobs.js"
 import {
   Document,
   DocumentEncryption,
@@ -21,6 +18,7 @@ import {
   PersonalEncryption,
   PersonalKeys
 } from "./EncryptedFixture.js"
+import { seed } from "./Seed.js"
 
 const document = { recipient: "PRIVATE recipient", total: 123n }
 const schema = Schema.Struct({ invoiceId: Schema.String, document: EncryptedDocument })
@@ -69,38 +67,32 @@ describe("schema-bound local encrypted fields", () => {
     expect(changed.semanticProjectionBytes).not.toEqual(a.semanticProjectionBytes)
     let calls = 0
 
-    const definition = Effect.runSync(
-      Job.make({
-        queue: Effect.runSync(Queue.make("billing")),
-        name: "receipt",
-        payload: schema
+    const receipt = Job.make("receipt", { input: schema })
+
+    const handler = receipt.handle((input) =>
+      Effect.sync(() => {
+        expect(input).toEqual(value)
+        calls++
       })
     )
 
-    const RegistryLayer = Registry.layer
+    const live = Layer.merge(Jobs.client(receipt), Jobs.worker(handler)).pipe(Layer.provide(TestJobs.layer))
 
-    const HandlerLayer = definition
-      .handlerLayer(
-        (input) =>
-          Effect.sync(() => {
-            expect(input.payload.document.total).toBe(123n)
-            calls++
-          }),
-        decodeJobPayload
-      )
-      .pipe(Layer.provide(configured), Layer.provide(RegistryLayer))
-
-    await Effect.runPromise(
+    await run(
       Effect.gen(function* () {
-        const registry = yield* Registry.JobRegistry
+        const options = { key: "invoice" }
+        const first = yield* receipt.submit(value, options)
+        const duplicate = yield* receipt.submit(value, options).pipe(Effect.provide(keysLayer(keys("two"))))
+        expect(duplicate.id).toBe(first.id)
 
-        yield* registry.find(definition.catalog)!.execute(a, {
-          jobId: Schema.decodeSync(JobId)("job"),
-          catalog: definition.catalog,
-          producer: { operation: "billing.issue", operationId: "id", slot: "receipt" },
-          nextFinalizationNumber: 1
-        })
-      }).pipe(Effect.provide(Layer.merge(RegistryLayer, HandlerLayer)))
+        const conflict = yield* Effect.flip(
+          receipt.submit({ ...value, document: { ...document, total: 124n } }, options)
+        )
+
+        expect(conflict._tag).toBe("Conflict")
+        expect((yield* Jobs.drain()).started).toBe(1)
+        expect((yield* first.status)._tag).toBe("Succeeded")
+      }).pipe(Effect.provide(live))
     )
 
     expect(calls).toBe(1)
@@ -268,24 +260,8 @@ describe("schema-bound local encrypted fields", () => {
   })
 })
 
-it("actual worker isolates invalid opened artifacts before the handler under existing attempt semantics", async () => {
-  const [{ harness }, Worker, Consumer, Runtime, { TestClock }, Policy] = await Promise.all([
-    import("../worker/Harness.js"),
-    import("../worker/ProtocolWorker.js"),
-    import("../definitions/ProtocolConsumer.js"),
-    import("../worker/ProtocolWorker.js"),
-    import("effect/testing"),
-    import("../../../src/JobPolicy.js")
-  ])
-
-  const definition = Effect.runSync(
-    Job.make({
-      queue: Effect.runSync(Queue.make("encrypted-worker")),
-      name: "receipt",
-      payload: schema
-    })
-  )
-
+it("rejects malformed or invalid opened artifacts before claim", async () => {
+  const definition = Job.make("receipt", { input: schema })
   const good = await run(encodeJobPayload(schema, value))
 
   const wire = JSON.parse(text(good.payloadBytes)) as {
@@ -304,50 +280,29 @@ it("actual worker isolates invalid opened artifacts before the handler under exi
     const bad = await Effect.runPromise(artifact({ ...wire, document }))
     let calls = 0
 
-    const store = harness([
-      {
-        catalog: definition.catalog,
-        producer: { operation: "billing.issue", operationId: "id", slot: "receipt" },
-        policy: Policy.defaultPolicy,
-        encoded: bad
-      }
-    ])
+    const handler = definition.handle(() =>
+      Effect.sync(() => {
+        calls++
+      })
+    )
 
-    await Effect.runPromise(
+    const live = Layer.merge(Jobs.client(definition), Jobs.worker(handler)).pipe(
+      Layer.provideMerge(TestJobs.layer)
+    )
+
+    await run(
       Effect.gen(function* () {
-        yield* Layer.build(
-          definition.handlerLayer(
-            () =>
-              Effect.sync(() => {
-                calls++
-              }),
-            decodeJobPayload
-          )
-        )
+        const id = yield* seed(definition, bad)
+        expect((yield* Jobs.drain()).started).toBe(0)
 
-        const worker = yield* Worker.make(store.store, {
-          catalog: [definition],
-          operationResponseBudgetMillis: 100
+        expect(yield* definition.run(id).status).toMatchObject({
+          _tag: "Failed",
+          failure: "InvalidData",
+          attempt: 0
         })
-
-        const consumer = yield* Consumer.make(definition.queue, {
-          localConcurrency: 1,
-          claimLimitPerRun: 1,
-          recoveryLimitPerRun: 1
-        })
-
-        yield* Runtime.drain(consumer).pipe(Effect.provideService(Worker.JobWorker, worker))
-      }).pipe(Effect.provide(Layer.mergeAll(configured, Registry.layer, TestClock.layer())), Effect.scoped)
+      }).pipe(Effect.provide(live))
     )
 
     expect(calls).toBe(0)
-
-    expect(store.rows[0]!.snapshot).toMatchObject({
-      state: "Isolated",
-      lastFailureCode: "invalid_claimed_artifact",
-      finalizedAttempts: 1
-    })
-
-    expect(store.calls.finalizations).toHaveLength(1)
   }
 })

@@ -1,0 +1,135 @@
+import { Deferred, Effect, Fiber, Layer, Schema, SchemaGetter } from "effect"
+import { TestClock } from "effect/testing"
+import { expect, it } from "vitest"
+import { Job, Jobs, Retry } from "../../src/index.js"
+import * as TestJobs from "../../src/TestJobs.js"
+
+it("closes routing and attempt scopes before settlement and starts backoff after release", () => {
+  const events: Array<string> = []
+
+  const record = (event: string) =>
+    Effect.sync(() => {
+      events.push(event)
+    })
+
+  const input = Schema.String.pipe(
+    Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.transformEffect((value) =>
+        Effect.acquireRelease(Effect.as(record("decode"), value), () => record("close decoder"))
+      ),
+      encode: SchemaGetter.transform(String)
+    })
+  )
+
+  const task = Job.make("Retry", { input })
+
+  const handler = task.handle(
+    Effect.fn(function* () {
+      const current = yield* Job.Current
+
+      yield* Effect.acquireRelease(record(`start ${current.attempt}`), () =>
+        Effect.andThen(Effect.sleep(7), record(`release ${current.attempt}`))
+      )
+
+      return yield* new Job.Transient({})
+    }),
+    { retry: Retry.exponential({ attempts: 4, delay: 10, factor: 2, maxDelay: 25 }) }
+  )
+
+  const services = Layer.merge(Jobs.client(task), Jobs.worker(handler)).pipe(
+    Layer.provide(TestJobs.layer),
+    Layer.provideMerge(TestClock.layer())
+  )
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const run = yield* task.submit("input")
+
+      // Absolute storage times: each release takes 7 ms, then the backoffs are 10, 20, 25 ms.
+      for (const [attempt, at, next] of [
+        [1, 0, 17],
+        [2, 17, 44],
+        [3, 44, 76],
+        [4, 76, null]
+      ] as const) {
+        const fiber = yield* Jobs.drain().pipe(Effect.forkChild)
+        yield* TestClock.adjust(6)
+        expect(yield* run.status).toMatchObject({ _tag: "Running", attempt, lastAttemptAt: at })
+        yield* TestClock.adjust(1)
+        expect(yield* Fiber.join(fiber)).toMatchObject({ started: 1, settled: 1 })
+
+        expect(events.splice(0)).toEqual([
+          ...(attempt === 1 ? ["decode", "close decoder"] : []),
+          "decode",
+          `start ${attempt}`,
+          `release ${attempt}`,
+          "close decoder"
+        ])
+
+        if (next !== null) {
+          expect(yield* run.status).toMatchObject({ _tag: "Retrying", availableAt: next })
+          yield* TestClock.adjust(next - at - 8)
+          expect((yield* Jobs.drain()).started).toBe(0)
+          yield* TestClock.adjust(1)
+        }
+      }
+
+      expect(yield* Effect.flip(run.await)).toMatchObject({ reason: "Attempts" })
+    }).pipe(Effect.provide(services))
+  )
+})
+
+it("releases local resources on interruption and fences the shared permit until exact lease expiry", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>()
+      const task = Job.make("Exclusive")
+      let active = 0
+
+      const handler = task.handle(
+        Effect.fn(function* () {
+          const current = yield* Job.Current
+
+          yield* Effect.acquireRelease(
+            Effect.sync(() => {
+              active++
+            }),
+            () =>
+              Effect.sync(() => {
+                active--
+              })
+          )
+
+          if (current.attempt === 1) {
+            yield* Deferred.succeed(entered, undefined)
+
+            return yield* Effect.never
+          }
+        }),
+        { concurrency: 1 }
+      )
+
+      const services = Layer.merge(
+        Jobs.client(task),
+        Jobs.worker(handler, { lease: 100, heartbeat: 30 })
+      ).pipe(Layer.provide(TestJobs.layer))
+
+      yield* Effect.gen(function* () {
+        const first = yield* task.submit()
+        const fiber = yield* Jobs.drain({ limit: 1 }).pipe(Effect.forkChild)
+        yield* Deferred.await(entered)
+        expect(active).toBe(1)
+        yield* Fiber.interrupt(fiber)
+        expect(active).toBe(0)
+        const second = yield* task.submit()
+        yield* TestClock.adjust(99)
+        expect(yield* Jobs.drain()).toMatchObject({ started: 0, recovered: 0 })
+        expect((yield* second.status).attempt).toBe(0)
+        yield* second.cancel
+        yield* TestClock.adjust(1)
+        expect(yield* Jobs.drain()).toMatchObject({ started: 1, recovered: 1, settled: 1 })
+        expect(yield* first.status).toMatchObject({ _tag: "Succeeded", attempt: 2 })
+        expect(active).toBe(0)
+      }).pipe(Effect.provide(services))
+    }).pipe(Effect.provide(TestClock.layer()))
+  ))

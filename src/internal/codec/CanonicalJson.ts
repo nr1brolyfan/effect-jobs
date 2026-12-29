@@ -1,5 +1,5 @@
 import { Effect, Match, Result } from "effect"
-import { JobPayloadCodecError, maximumJobPayloadDepth } from "../../JobContract.js"
+import { JobPayloadCodecError, maximumJobPayloadDepth } from "./Artifact.js"
 
 const encoder = new TextEncoder()
 

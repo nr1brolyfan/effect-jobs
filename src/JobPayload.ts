@@ -14,7 +14,7 @@ import { encryptionBoundary, registerEncryption } from "./internal/codec/Encrypt
  * @example
  * ```ts
  * import { Schema } from "effect"
- * import * as Payload from "effect-jobs/JobPayload"
+ * import { Payload } from "effect-jobs"
  *
  * // Supply actual app-sealed envelopes and keyed fingerprints when producing jobs.
  * const protectedValue = Payload.protected(Schema.Struct({

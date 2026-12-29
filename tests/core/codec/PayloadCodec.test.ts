@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { Cause, Context, Effect, Schema, SchemaGetter } from "effect"
 import { it } from "vitest"
-import { JobPayloadCodecError, type EncodedJobPayload } from "../../../src/JobContract.js"
-import * as JobPayload from "../../../src/JobPayload.js"
+import { Payload as JobPayload } from "../../../src/index.js"
+import { JobPayloadCodecError, type EncodedJobPayload } from "../../../src/internal/codec/Artifact.js"
 import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec.js"
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)

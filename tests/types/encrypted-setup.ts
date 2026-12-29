@@ -1,5 +1,5 @@
 import { Context, Effect, Schema } from "effect"
-import * as Payload from "../../src/JobPayload.js"
+import { Payload } from "../../src/index.js"
 
 class DomainEncoding extends Context.Service<DomainEncoding, {}>()("setup/types/DomainEncoding") {}
 class DomainDecoding extends Context.Service<DomainDecoding, {}>()("setup/types/DomainDecoding") {}

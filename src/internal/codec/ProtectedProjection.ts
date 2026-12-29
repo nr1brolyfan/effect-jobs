@@ -3,7 +3,7 @@ import {
   JobPayloadCodecError,
   maximumJobPayloadSchemaPathBytes,
   maximumProtectedJobPayloadSubtrees
-} from "../../JobContract.js"
+} from "./Artifact.js"
 import { encryptionBoundary } from "./EncryptedBoundary.js"
 
 const marked = (ast: SchemaAST.AST) => ast.annotations?.effectJobsProtectedPayload === true

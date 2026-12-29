@@ -1,6 +1,6 @@
 import { Context, Effect, Schema } from "effect"
-import type { EncodedJobPayload, JobPayloadCodecError } from "../../src/JobContract.js"
-import * as JobPayload from "../../src/JobPayload.js"
+import { Payload } from "../../src/index.js"
+import type { EncodedJobPayload, JobPayloadCodecError } from "../../src/internal/codec/Artifact.js"
 import { decodeJobPayload, encodeJobPayload } from "../../src/JobPayloadCodec.js"
 
 class Encoding extends Context.Service<Encoding, {}>()("tests/codec/types/Encoding") {}
@@ -26,10 +26,10 @@ export type ExactEncodeServices = True<Effect.Services<typeof encoding> extends 
 export type ExactDecodeServices = True<Effect.Services<typeof decoding> extends Decoding ? true : false>
 // @ts-expect-error Domain input is not the encoded representation.
 export const wrongInput = encodeJobPayload(schema, "persisted")
-const marked = JobPayload.protected(schema)
+const marked = Payload.protected(schema)
 export const markedEncoding = encodeJobPayload(marked, { amount: 1.5 })
 export type MarkerPreservesServices = False<
   typeof markedEncoding extends Effect.Effect<unknown, unknown> ? true : false
 >
 // @ts-expect-error Protection markers accept no projection callbacks.
-export const callback = JobPayload.protected(Schema.Unknown, () => "fingerprint")
+export const callback = Payload.protected(Schema.Unknown, () => "fingerprint")

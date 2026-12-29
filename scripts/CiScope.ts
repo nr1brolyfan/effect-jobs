@@ -61,11 +61,14 @@ export const scope = (paths: readonly string[], full = false) => {
       continue
     }
 
-    if (path.startsWith("src/postgresql/") || path.startsWith("src/internal/do-sqlite/")) {
+    const pg = path === "src/Postgres.ts" || path === "src/drizzle/PostgresTables.ts"
+    const local = path === "src/Sqlite.ts" || path === "src/drizzle/SqliteTables.ts"
+
+    if (pg || local) {
       allApplications()
 
-      postgresql ||= path.startsWith("src/postgresql/")
-      sqlite ||= path.startsWith("src/internal/do-sqlite/")
+      postgresql ||= pg
+      sqlite ||= local
       continue
     }
 

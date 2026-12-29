@@ -11,7 +11,9 @@ test("unknown, shared, empty and toolchain changes cannot narrow the PR checks",
   expect(scope([])).toEqual(complete)
 
   for (const path of [
-    "src/Job.ts",
+    "src/core/Job.ts",
+    "src/storage/Claims.ts",
+    "src/drizzle/Wire.ts",
     "bun.lock",
     ".github/workflows/ci.yml",
     "packages/playground-contracts/src/Jobs.ts",
@@ -41,9 +43,10 @@ test("combine isolated changes, including deleted paths and the guide shared wit
 })
 
 test("keep both runtimes and crash recovery together for PostgreSQL, and union driver changes", () => {
-  const pg = "src/postgresql/PostgreSqlJobs.ts"
-  const sqlite = "src/internal/do-sqlite/Store.ts"
+  const pg = "src/Postgres.ts"
+  const sqlite = "src/Sqlite.ts"
   expect(scope([pg])).toEqual({ ...complete, sqlite: false })
   expect(scope([sqlite])).toEqual({ ...complete, postgresql: false })
+  expect(scope(["src/Alchemy.ts"])).toEqual(complete)
   expect(scope([pg, sqlite])).toEqual(complete)
 })

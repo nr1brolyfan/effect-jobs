@@ -2,15 +2,15 @@
  * Encodes and validates bounded canonical payloads and protected semantic projections.
  */
 import { Cause, Effect, Result, Schema, SchemaAST } from "effect"
-import { bytesEqual, canonicalBytes, checkDecodedContainers } from "./internal/codec/CanonicalJson.js"
-import { prepareProjection, project } from "./internal/codec/ProtectedProjection.js"
 import {
   JobPayloadCodecError,
   jobPayloadFormatVersion,
   maximumJobPayloadBytes,
   maximumJobSemanticProjectionBytes
-} from "./JobContract.js"
-import type { JobPayloadEncoder, JobPayloadDecoder, EncodedJobPayload } from "./JobContract.js"
+} from "./internal/codec/Artifact.js"
+import type { JobPayloadEncoder, JobPayloadDecoder, EncodedJobPayload } from "./internal/codec/Artifact.js"
+import { bytesEqual, canonicalBytes, checkDecodedContainers } from "./internal/codec/CanonicalJson.js"
+import { prepareProjection, project } from "./internal/codec/ProtectedProjection.js"
 
 const strict = { onExcessProperty: "error" } as const
 
@@ -35,18 +35,6 @@ const prepareCodecProjection = (schema: Schema.Top) =>
  * copy buffers before retaining them; readonly properties do not freeze bytes.
  * Requires the Schema's encoding services; failures are JobPayloadCodecError.
  * Finite fractional numbers are supported; NaN and infinities are rejected.
- *
- * @example
- * ```ts
- * import { Effect, Schema } from "effect"
- * import * as Codec from "effect-jobs/JobPayloadCodec"
- *
- * const payload = Schema.Struct({ amount: Schema.Number })
- * const roundTrip = Effect.gen(function* () {
- *   const encoded = yield* Codec.encodeJobPayload(payload, { amount: 1.5 })
- *   return yield* Codec.decodeJobPayload(payload, encoded)
- * })
- * ```
  *
  * @see {@link decodeJobPayload} for artifact validation and domain decoding
  * @category encoding

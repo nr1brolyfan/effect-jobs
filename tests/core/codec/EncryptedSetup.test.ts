@@ -1,9 +1,9 @@
 import { Cause, Context, Effect, Exit, Layer, Schema, SchemaGetter } from "effect"
 import { describe, expect, it } from "vitest"
+import { Job, Jobs, Payload } from "../../../src/index.js"
 import { encryptionBoundary } from "../../../src/internal/codec/EncryptedBoundary.js"
-import * as Job from "../../../src/Job.js"
-import * as Payload from "../../../src/JobPayload.js"
 import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec.js"
+import * as TestJobs from "../../../src/TestJobs.js"
 
 const Envelope = Schema.Struct({ ciphertext: Schema.String, fingerprint: Schema.String })
 
@@ -207,12 +207,14 @@ describe("lazy encrypted schema setup", () => {
       })
     )
 
-    const definition = Job.make({
-      name: "encrypted-composition",
-      payload: Schema.Struct({ value: composed })
+    const definition = Job.make("encrypted-composition", {
+      input: Schema.Struct({ value: composed })
     })
 
-    const definitionExit = await Effect.runPromiseExit(definition)
+    const definitionExit = await Effect.runPromiseExit(
+      Effect.void.pipe(Effect.provide(Jobs.client(definition).pipe(Layer.provide(TestJobs.layer))))
+    )
+
     const codecExit = await Effect.runPromiseExit(encodeJobPayload(composed, "fixture"))
 
     expect(definitionExit).toMatchObject({
@@ -222,8 +224,8 @@ describe("lazy encrypted schema setup", () => {
           {
             _tag: "Fail",
             error: {
-              _tag: "InvalidJobDefinition",
-              schemaIssue: { reason: "unsupported-protection-boundary", path: "/value" }
+              _tag: "Invalid",
+              field: "input.schema"
             }
           }
         ]

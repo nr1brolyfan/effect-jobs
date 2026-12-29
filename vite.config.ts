@@ -13,12 +13,7 @@ export default defineConfig({
       {
         test: {
           name: "workspace",
-          exclude: [
-            ...configDefaults.exclude,
-            ".toolchain/**",
-            "apps/playground-worker/tests/native/**",
-            "tests/poc/**"
-          ]
+          exclude: [...configDefaults.exclude, ".toolchain/**", "apps/playground-worker/tests/native/**"]
         }
       },
       ...websiteProjects(playwright())

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
 import { Cause, Effect, Exit, Result, Schema } from "effect"
 import { it } from "vitest"
+import { Payload } from "../../../src/index.js"
+import { JobPayloadCodecError } from "../../../src/internal/codec/Artifact.js"
 import { canonicalText, canonicalBytes } from "../../../src/internal/codec/CanonicalJson.js"
 import { project } from "../../../src/internal/codec/ProtectedProjection.js"
-import { JobPayloadCodecError } from "../../../src/JobContract.js"
-import * as Payload from "../../../src/JobPayload.js"
 import * as Codec from "../../../src/JobPayloadCodec.js"
 
 it("returns recoverable canonical validation as a typed Result without throwing", () => {

@@ -1,20 +1,13 @@
 import assert from "node:assert/strict"
 import { Cause, Effect, Exit, Layer, Schema, SchemaGetter, SchemaIssue } from "effect"
-import { TestClock } from "effect/testing"
 import { it } from "vitest"
+import { Job, Jobs, Payload } from "../../../src/index.js"
+import { JobPayloadCodecError } from "../../../src/internal/codec/Artifact.js"
+import type { EncodedJobPayload } from "../../../src/internal/codec/Artifact.js"
 import { project } from "../../../src/internal/codec/ProtectedProjection.js"
-import { JobPayloadCodecError } from "../../../src/JobContract.js"
-import type { EncodedJobPayload } from "../../../src/JobContract.js"
-import * as Payload from "../../../src/JobPayload.js"
 import * as Codec from "../../../src/JobPayloadCodec.js"
-import * as Policy from "../../../src/JobPolicy.js"
-import * as Queue from "../../../src/JobQueue.js"
-import * as Consumer from "../definitions/ProtocolConsumer.js"
-import * as Job from "../definitions/ProtocolJob.js"
-import * as Registry from "../definitions/ProtocolRegistry.js"
-import { harness } from "../worker/Harness.js"
-import * as Worker from "../worker/ProtocolWorker.js"
-import * as Runtime from "../worker/ProtocolWorker.js"
+import * as TestJobs from "../../../src/TestJobs.js"
+import { seed } from "./Seed.js"
 
 const providerDetail = "PRIVATE_PROVIDER_DETAIL"
 const releaseDefect = { fixture: "release-defect" }
@@ -29,9 +22,7 @@ const failureWithRelease = <E>(error: E, kind: ReleaseKind) =>
     () => (kind === "defect" ? Effect.die(releaseDefect) : Effect.interrupt)
   )
 
-// Effect 4.1 elects Fail to Die when a finalizer dies. Construct an explicit
-// mixed cause to test codec preservation independently; real finalizers are
-// exercised separately below, without changing these original assertions.
+// Construct a mixed cause independently of Effect's finalizer normalization.
 const mixedFailure = <E>(error: E, kind: ReleaseKind) =>
   Effect.failCause(
     Cause.fromReasons<E>([
@@ -40,58 +31,43 @@ const mixedFailure = <E>(error: E, kind: ReleaseKind) =>
     ])
   )
 
-const assertUnfinalized = async (schema: Schema.Codec<unknown, unknown>, encoded: EncodedJobPayload) => {
-  const definition = Effect.runSync(
-    Job.make({
-      queue: Effect.runSync(Queue.make("mixed-codec")),
-      name: "receipt",
-      payload: schema
+const assertRoutingFailure = async (
+  schema: Schema.Codec<unknown, unknown>,
+  encoded: EncodedJobPayload,
+  kind: ReleaseKind
+) => {
+  const definition = Job.make("receipt", { input: schema })
+  let handlerCalls = 0
+
+  const handler = definition.handle(() =>
+    Effect.sync(() => {
+      handlerCalls++
     })
   )
 
-  const store = harness([
-    {
-      catalog: definition.catalog,
-      producer: { operation: "fixture", operationId: "one", slot: "receipt" },
-      policy: Policy.defaultPolicy,
-      encoded
-    }
-  ])
-
-  let handlerCalls = 0
+  const live = Layer.merge(Jobs.client(definition), Jobs.worker(handler)).pipe(
+    Layer.provideMerge(TestJobs.layer)
+  )
 
   await Effect.runPromise(
     Effect.gen(function* () {
-      yield* Layer.build(
-        definition.handlerLayer(
-          () =>
-            Effect.sync(() => {
-              handlerCalls++
-            }),
-          Codec.decodeJobPayload
-        )
-      )
+      const id = yield* seed(definition, encoded)
+      const exit = yield* Effect.exit(Jobs.drain())
+      const status = yield* definition.run(id).status
+      assert.equal(status.attempt, 0)
 
-      const worker = yield* Worker.make(store.store, {
-        catalog: [definition],
-        operationResponseBudgetMillis: 100
-      })
-
-      const consumer = yield* Consumer.make(definition.queue, {
-        localConcurrency: 1,
-        claimLimitPerRun: 1,
-        recoveryLimitPerRun: 1
-      })
-
-      yield* Runtime.drain(consumer).pipe(Effect.provideService(Worker.JobWorker, worker))
-    }).pipe(Effect.provide(Layer.merge(Registry.layer, TestClock.layer())), Effect.scoped)
+      if (kind === "interrupt") {
+        assert(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause))
+        assert.equal(status._tag, "Queued")
+      } else {
+        assert(Exit.isSuccess(exit))
+        assert.equal(status._tag, "Failed")
+        assert.equal(status.failure, "InvalidData")
+      }
+    }).pipe(Effect.provide(live))
   )
 
   assert.equal(handlerCalls, 0)
-  assert.equal(store.calls.finalizations.length, 0)
-  assert.equal(store.calls.finalizationReconciliations.length, 0)
-  assert.equal(store.rows[0]!.snapshot.state, "Active")
-  assert.equal(store.rows[0]!.snapshot.finalizedAttempts, 0)
 }
 
 const assertMixed = (exit: Exit.Exit<unknown, unknown>, kind: ReleaseKind) => {
@@ -165,7 +141,7 @@ for (const kind of ["defect", "interrupt"] as const) {
       })
     )
 
-  it(`preserves Fail plus ${kind} through encrypted open and standard decode without finalizing`, async () => {
+  it(`preserves Fail plus ${kind} through encrypted open and standard decode before claim`, async () => {
     const schema = encrypted("open")
     const encoded = await Effect.runPromise(Codec.encodeJobPayload(schema, "fixture"))
     assertMixed(await Effect.runPromiseExit(Schema.decodeUnknownEffect(schema)(envelope)), kind)
@@ -173,7 +149,7 @@ for (const kind of ["defect", "interrupt"] as const) {
     assert(Cause.isFailReason(cause.reasons[0]!))
     assert(cause.reasons[0].error instanceof JobPayloadCodecError)
 
-    await assertUnfinalized(schema, encoded)
+    await assertRoutingFailure(schema, encoded, kind)
   })
 
   it(`preserves Fail plus ${kind} through encrypted seal and standard encode`, async () => {
@@ -203,7 +179,7 @@ for (const kind of ["defect", "interrupt"] as const) {
     assert(cause.reasons[0].error instanceof JobPayloadCodecError)
   })
 
-  it(`preserves native finalizer ${kind} normalization without finalizing a job`, async () => {
+  it(`preserves native finalizer ${kind} normalization before claim`, async () => {
     const verify = (exit: Exit.Exit<unknown, unknown>, original: unknown) => {
       assert(Exit.isFailure(exit))
       assert.equal(exit.cause.reasons.length, 2)
@@ -242,7 +218,7 @@ for (const kind of ["defect", "interrupt"] as const) {
       if (direction === "open") {
         const encoded = await Effect.runPromise(Codec.encodeJobPayload(schema, "fixture"))
         verify(await Effect.runPromiseExit(Codec.decodeJobPayload(schema, encoded)), error)
-        await assertUnfinalized(schema, encoded)
+        await assertRoutingFailure(schema, encoded, kind)
       } else {
         verify(await Effect.runPromiseExit(Codec.encodeJobPayload(schema, "fixture")), error)
       }
@@ -265,7 +241,7 @@ for (const kind of ["defect", "interrupt"] as const) {
       if (direction === "decode") {
         const encoded = await Effect.runPromise(Codec.encodeJobPayload(schema, "fixture"))
         verify(await Effect.runPromiseExit(Codec.decodeJobPayload(schema, encoded)), error)
-        await assertUnfinalized(schema, encoded)
+        await assertRoutingFailure(schema, encoded, kind)
       } else {
         verify(await Effect.runPromiseExit(Codec.encodeJobPayload(schema, "fixture")), error)
       }

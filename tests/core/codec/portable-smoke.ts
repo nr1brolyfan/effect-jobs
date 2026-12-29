@@ -1,17 +1,14 @@
-// Direct built-module qualification, NOT an installed/public-subpath test.
+// Exercise the installed package through its portable entry points.
 // Run after build: node tests/core/codec/portable-smoke.ts
 //                  bun tests/core/codec/portable-smoke.ts
 import assert from "node:assert/strict"
-import { Effect, Schema } from "effect"
-import { JobPayloadCodecError } from "../../../dist/JobContract.js"
-import * as JobPayload from "../../../dist/JobPayload.js"
-import { encodeJobPayload, decodeJobPayload } from "../../../dist/JobPayloadCodec.js"
+import { Effect, Layer, Schema } from "effect"
+import { Job, Jobs, Payload } from "effect-jobs"
+import * as TestJobs from "effect-jobs/testing"
 
-const Protected = JobPayload.protected(
-  Schema.Struct({ ciphertext: Schema.String, fingerprint: Schema.String })
-)
+const Protected = Payload.protected(Schema.Struct({ ciphertext: Schema.String, fingerprint: Schema.String }))
 
-const Payload = Schema.Union([
+const Input = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("public"), value: Schema.String }),
   Schema.Struct({
     kind: Schema.Literal("secret"),
@@ -20,32 +17,38 @@ const Payload = Schema.Union([
   })
 ])
 
-const input: typeof Payload.Type = {
+const input: typeof Input.Type = {
   kind: "secret",
   value: { ciphertext: "one", fingerprint: "stable" },
   amount: 1.5
 }
 
-const first = await Effect.runPromise(encodeJobPayload(Payload, input))
+const job = Job.make("Protected", { input: Input })
+const handler = job.handle((value) => Effect.sync(() => assert.deepEqual(value, input)))
+const live = Layer.merge(Jobs.client(job), Jobs.worker(handler)).pipe(Layer.provideMerge(TestJobs.layer))
 
-const second = await Effect.runPromise(
-  encodeJobPayload(Payload, { ...input, value: { ...input.value, ciphertext: "two" } })
+await Effect.runPromise(
+  Effect.gen(function* () {
+    const first = yield* job.submit(input, { key: "invoice" })
+
+    const second = yield* job.submit(
+      { ...input, value: { ...input.value, ciphertext: "two" } },
+      { key: "invoice" }
+    )
+
+    assert.equal(first.id, second.id)
+    const store = yield* Jobs.Store
+    const tickets = yield* store.pendingRoutes([job], 2)
+    assert.equal(tickets.length, 1)
+
+    assert.equal(
+      tickets[0]?.input.projection,
+      '{"data":{"amount":"1.5","kind":"secret","value":null},"protected":{"/value":"stable"}}'
+    )
+
+    assert.equal((yield* Jobs.drain()).started, 1)
+    yield* first.await
+  }).pipe(Effect.provide(live))
 )
 
-assert.notDeepEqual(first.payloadBytes, second.payloadBytes)
-assert.deepEqual(first.semanticProjectionBytes, second.semanticProjectionBytes)
-
-assert.equal(
-  new TextDecoder().decode(first.semanticProjectionBytes),
-  '{"data":{"amount":"1.5","kind":"secret","value":null},"protected":{"/value":"stable"}}'
-)
-
-assert.deepEqual(await Effect.runPromise(decodeJobPayload(Payload, first)), input)
-
-const error = await Effect.runPromise(
-  Effect.flip(decodeJobPayload(Payload, { ...first, semanticProjectionBytes: first.payloadBytes }))
-)
-
-assert.ok(error instanceof JobPayloadCodecError)
-assert.equal(error.reason, "projection-mismatch")
 console.log(`PASS built codec smoke: Node ${process.version}, Bun ${process.versions.bun ?? "absent"}`)
