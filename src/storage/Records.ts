@@ -1,6 +1,6 @@
 import { Effect, Predicate } from "effect"
 import type { Cleanup } from "../core/Cleanup.js"
-import { Conflict, LeaseLost, NotFound } from "../core/Errors.js"
+import { Conflict, Invalid, LeaseLost, NotFound } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import { maximum } from "../core/Time.js"
 import type * as Client from "./Client.js"
@@ -98,6 +98,37 @@ const initial = (input: Model.Submission, now: number, origin: Origin): Model.Ro
   }
 })
 
+const existing = Effect.fnUntraced(function* (q: Queries.Service, input: Model.Submission, key: string) {
+  const [entry] = yield* q.find({ job: input, key, lock: "update", limit: 1 })
+
+  if (!entry) {
+    return undefined
+  }
+
+  if (entry.input.projection !== input.input.projection || entry.row.details.signal !== input.signal) {
+    return yield* new Conflict({ reason: "key" })
+  }
+
+  return entry.row
+})
+
+/** Replaying an unjournaled activity can cross the deadline of an already committed run. */
+export const submit = Effect.fnUntraced(function* (storage: Storage, input: Model.Submission, now: number) {
+  if (input.deadline !== null && input.deadline <= Math.max(now, input.availableAt)) {
+    if (input.signal !== null && input.key !== null) {
+      const match = yield* existing(storage.queries, input, `w:${input.key}`)
+
+      if (match) {
+        return match
+      }
+    }
+
+    return yield* new Invalid({ field: "deadline" })
+  }
+
+  return yield* insert(storage, input, now)
+})
+
 export const insert = Effect.fnUntraced(function* (
   storage: Storage,
   input: Model.Submission,
@@ -112,20 +143,13 @@ export const insert = Effect.fnUntraced(function* (
       return yield* Queries.writeError()
     }
 
-    const [existing] = yield* q.find({ job: row, key: row.key, lock: "update", limit: 1 })
+    const match = yield* existing(q, input, row.key)
 
-    if (!existing) {
+    if (!match) {
       return yield* Queries.writeError()
     }
 
-    if (
-      existing.input.projection !== input.input.projection ||
-      existing.row.details.signal !== input.signal
-    ) {
-      return yield* new Conflict({ reason: "key" })
-    }
-
-    return existing.row
+    return match
   }
 
   yield* append(q, row, origin.previousId ? "Retried" : "Submitted")
@@ -213,6 +237,9 @@ const transition = Effect.fnUntraced(function* (
   if (Model.terminal(row.state)) {
     if (row.details.signal !== null) {
       yield* q.notify({ id: row.id, token: row.details.signal, state: row.state })
+    }
+
+    if (row.details.signal !== null || previous.fifoKey !== null || previous.triggerId !== null) {
       yield* storage.client.wake(now)
     }
   } else {

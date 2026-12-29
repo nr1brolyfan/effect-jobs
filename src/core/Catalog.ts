@@ -16,10 +16,10 @@ export type Binding<J extends Contract, R> = Handler<J, R> | Installation<J, R>
 export type Requirements<B> = B extends Binding<Contract, infer R> ? R : never
 type JobsOf<B> = B extends Binding<infer J, unknown> ? J : never
 type Key<J extends Contract> = J extends Contract ? `${J["name"]}@${J["version"]}` : never
-type NonOverlapping<Items extends readonly unknown[], Seen extends string = never> = Items extends readonly [
-  infer First,
-  ...infer Rest
-]
+export type NonOverlapping<
+  Items extends readonly unknown[],
+  Seen extends string = never
+> = Items extends readonly [infer First, ...infer Rest]
   ? Extract<Key<JobsOf<First>>, Seen> extends never
     ? NonOverlapping<Rest, Seen | Key<JobsOf<First>>>
     : never

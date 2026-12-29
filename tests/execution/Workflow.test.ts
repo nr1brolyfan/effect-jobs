@@ -46,6 +46,17 @@ const run = <E>(effect: Effect.Effect<void, E, Services>) => Effect.runPromise(E
 const rows = Effect.flatMap(Jobs.Admin, (admin) => Stream.runCollect(admin.runs()))
 const pending = Effect.flatMap(Jobs.Store, (storage) => storage.notifications(100))
 
+it("refuses a first submission after the workflow deadline without creating a run", () =>
+  run(
+    Effect.gen(function* () {
+      yield* TestClock.adjust(1000)
+      const start = Process.execute({ id: 11 }).pipe(Effect.provide(register))
+      expect(yield* Effect.flip(start)).toBe("SubmissionFailed")
+      expect(yield* rows).toEqual([])
+      expect(yield* pending).toEqual([])
+    })
+  ))
+
 const cleanup = Effect.flatMap(Jobs.Admin, (admin) => admin.cleanup({ limit: 100 })).pipe(
   Effect.map((report) => report.removed)
 )

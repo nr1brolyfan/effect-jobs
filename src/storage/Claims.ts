@@ -118,21 +118,25 @@ const claim = Effect.fnUntraced(function* (
   const { entry } = locked
   const { row } = entry
   const execution = row.details.execution
-  const now = yield* q.now
 
   if (
     !execution ||
     row.revision !== ticket.row.revision ||
     !Model.ready(row.state) ||
-    row.availableAt > now ||
-    (row.deadline !== null && row.deadline <= now) ||
     (yield* q.isPaused(row.queue)) ||
     !(yield* ordered(q, entry))
   ) {
     return undefined
   }
 
-  const decision = yield* Limits.acquire(q, row, now)
+  const meters = yield* Limits.lock(q, row)
+  const now = yield* q.now
+
+  if (row.availableAt > now || (row.deadline !== null && row.deadline <= now) || now >= maximum) {
+    return undefined
+  }
+
+  const decision = yield* Limits.acquire(q, meters, now)
 
   if (!decision.accepted) {
     if (decision.next > now) {

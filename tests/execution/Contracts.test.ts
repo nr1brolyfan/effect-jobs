@@ -172,6 +172,7 @@ it("fails installation for duplicate bindings, invalid policies or unsupported n
   const duplicate = Empty.handle(() => Effect.void)
 
   const layers = [
+    // @ts-expect-error untyped callers must also get a runtime refusal
     Jobs.worker(duplicate, duplicate),
     Jobs.worker(Empty.handle(() => Effect.void, { timeout: Infinity })),
     Jobs.worker(duplicate, { capacity: 0 }),

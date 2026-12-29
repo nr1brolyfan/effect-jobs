@@ -294,11 +294,17 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   })
 })
 
+type ValidWorker<C extends ReadonlyArray<Component<unknown>>> = [
+  Exclude<C[number], Trigger<unknown>>
+] extends [never]
+  ? never
+  : Catalog.NonOverlapping<C>
+
 export function worker<const C extends readonly [Component<unknown>, ...Array<Component<unknown>>]>(
-  ...entries: C
+  ...entries: C & ValidWorker<C>
 ): Layer.Layer<Worker, Invalid | OperationError, Store | Requirements<C[number]>>
 export function worker<const C extends readonly [Component<unknown>, ...Array<Component<unknown>>]>(
-  ...entries: [...C, WorkerOptions]
+  ...entries: [...C, WorkerOptions] & ValidWorker<C>
 ): Layer.Layer<Worker, Invalid | OperationError, Store | Requirements<C[number]>>
 
 export function worker<R>(...entries: Array<Component<R> | WorkerOptions>) {

@@ -5,7 +5,41 @@ export const maximum = 253_402_300_799_999
 export const Timestamp = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum }))
 export type Instant = DateTime.Utc | number
 
+const components = [
+  "weeks",
+  "days",
+  "hours",
+  "minutes",
+  "seconds",
+  "milliseconds",
+  "microseconds",
+  "nanoseconds"
+] as const
+
+const isTuple = (input: Duration.Input): input is readonly [number, number] => Array.isArray(input)
+
+// Duration conversion can normalize NaN to zero or ignore it in an additive input.
+const validInput = (input: Duration.Input) => {
+  if (typeof input === "number") {
+    return Number.isInteger(input)
+  }
+
+  if (typeof input !== "object" || input === null || Duration.isDuration(input)) {
+    return true
+  }
+
+  if (isTuple(input)) {
+    return Number.isFinite(input[0]) && Number.isFinite(input[1])
+  }
+
+  return components.every((key) => input[key] === undefined || Number.isFinite(input[key]))
+}
+
 export const millis = (input: Duration.Input, field: string, allowZero = false) => {
+  if (!validInput(input)) {
+    return Effect.fail(new Invalid({ field }))
+  }
+
   const nanos = Duration.toNanos(input)
 
   if (Option.isNone(nanos) || nanos.value % 1_000_000n !== 0n) {

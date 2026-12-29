@@ -52,7 +52,14 @@ const execute = Effect.fnUntraced(function* <R>(
   const invalid = Effect.succeed(Model.Settlement.Failure({ failure: "InvalidData", result: null }))
 
   const invoke = handler.prepare(claim.input, claim.execution).pipe(
-    Effect.matchEffect({ onFailure: () => invalid, onSuccess: (prepared) => prepared.invoke(claim) }),
+    Effect.matchEffect({
+      onFailure: () => invalid,
+      // Both the claim commit and input decoding can outlast the lease.
+      onSuccess: (prepared) =>
+        Effect.flatMap(storage.check(claim), (state) =>
+          state === "Running" ? prepared.invoke(claim) : Effect.succeed(halted(state))
+        )
+    }),
     Effect.provideService(Job.Current, current),
     Effect.scoped,
     Effect.catchCauseIf(

@@ -77,6 +77,12 @@ const check = () => {
   Both.handlers(send)
   // @ts-expect-error duplicate handler
   Both.handlers(send, cleanup, cleanup)
+  // @ts-expect-error duplicate direct worker bindings
+  Jobs.worker(send, send)
+  // @ts-expect-error duplicate job across installation and handler
+  Jobs.worker(registered, cleanup)
+  // @ts-expect-error a trigger alone cannot execute its occurrences
+  Jobs.worker(Trigger.make("hourly", { job: Cleanup, every: "1 hour" }))
   // @ts-expect-error nested handlers must also cover the complete group
   App.handlers(cleanup)
   // @ts-expect-error trigger requires an input

@@ -199,6 +199,8 @@ export const account = Effect.fnUntraced(function* (
 const waiting = (parent: Model.Row, family: Model.Family): Model.Row => ({
   ...parent,
   state: "WaitingForChildren",
+  // The handler has finished. Holding its FIFO position could block its own children.
+  fifoKey: null,
   leaseUntil: null,
   routed: true,
   details: { ...parent.details, family, progress: progress(family), worker: null }

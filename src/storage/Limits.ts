@@ -54,21 +54,27 @@ const inspect = (rule: Policy.Rule, meter: Queries.Meter, now: number): Decision
     Match.exhaustive
   )
 
-/** Always lock the complete resource set in the same order. Charge rates only on a successful claim. */
-export const acquire = Effect.fnUntraced(function* (q: Queries.Service, row: Model.Row, now: number) {
-  const decisions = yield* Effect.forEach(
+/** Lock the complete resource set in the same order before sampling the claim clock. */
+export const lock = (q: Queries.Service, row: Model.Row) =>
+  Effect.forEach(
     ordered(row),
     Effect.fnUntraced(function* (rule) {
-      const meter = yield* q.meter(initial(rule, now))
+      const meter = yield* q.meter(initial(rule, row.updatedAt))
 
       if (meter.algorithm !== rule.algorithm) {
         return yield* Queries.corrupt()
       }
 
-      return inspect(rule, meter, now)
+      return { rule, meter }
     })
   )
 
+export const acquire = Effect.fnUntraced(function* (
+  q: Queries.Service,
+  locked: ReadonlyArray<{ readonly rule: Policy.Rule; readonly meter: Queries.Meter }>,
+  now: number
+) {
+  const decisions = locked.map((entry) => inspect(entry.rule, entry.meter, now))
   const blocked = decisions.filter((decision) => !decision.accepted)
 
   if (blocked.length > 0) {

@@ -45,9 +45,11 @@ export const fixed = (options: Options) => create<unknown>({ ...options, factor:
 export const exponential = (options: Options & { readonly factor?: number }) =>
   create<unknown>({ ...options, factor: options.factor ?? 2 })
 
-/** Custom decisions are evaluated once per failure. Persist the computed time, never the closure. */
+export const defaults = exponential({ attempts: 3, delay: "1 second", maxDelay: "1 minute", jitter: true })
+
+/** Custom decisions apply to domain errors. Transients use default backoff within the shared attempt budget. */
 export const make = <E>(decide: (context: Context<E>) => Decision, options?: { readonly attempts: number }) =>
-  create<E>({ attempts: options?.attempts ?? 100, delay: 0, factor: 1 }, decide)
+  create<E>({ ...defaults.options, attempts: options?.attempts ?? 100 }, decide)
 
 const whileError =
   <E>(test: (error: E) => boolean) =>
@@ -62,14 +64,15 @@ const whileError =
 
 export { whileError as while }
 
-export const defaults = exponential({ attempts: 3, delay: "1 second", maxDelay: "1 minute", jitter: true })
+const Attempts = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))
 
 export type Schedule = typeof Schedule.Type
 export const Schedule = Schema.Struct({
-  attempts: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })),
+  attempts: Attempts,
+  transientAttempts: Attempts.pipe(Schema.optionalKey),
   delay: Time.Timestamp,
   factor: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(1)),
-  maxDelay: Time.Timestamp,
+  maxDelay: Time.Timestamp.check(Schema.isGreaterThan(0)),
   jitter: Schema.Boolean,
   custom: Schema.Boolean
 })
@@ -81,6 +84,7 @@ export const resolve = Effect.fnUntraced(function* <E>(policy: Retry<E>) {
 
   return yield* Schema.decodeEffect(Schedule)({
     attempts: options.attempts,
+    ...(policy.decide ? { transientAttempts: Math.min(options.attempts, defaults.options.attempts) } : {}),
     delay,
     maxDelay,
     factor: options.factor,

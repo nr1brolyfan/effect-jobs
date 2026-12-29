@@ -68,7 +68,12 @@
             }
           },
           {
-            "include": ["src/WorkflowJob.ts", "tests/execution/Workflow.test.ts", "tests/runtime/Storage.ts"],
+            "include": [
+              "src/WorkflowJob.ts",
+              "tests/execution/Workflow.test.ts",
+              "tests/execution/Join.test.ts",
+              "tests/runtime/Storage.ts"
+            ],
             "options": {
               "allowedUnstableApis": [
                 "effect/workflow/WorkflowEngine#WorkflowEngine",
@@ -89,7 +94,7 @@
             }
           },
           {
-            "include": ["tests/runtime/Sqlite.runtime.ts"],
+            "include": ["tests/runtime/Sqlite.runtime.ts", "tests/runtime/LeaseBoundary.runtime.ts"],
             "options": {
               "allowedUnstableApis": ["@effect/sql-sqlite-bun/SqliteClient#layer"]
             }

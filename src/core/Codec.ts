@@ -47,7 +47,7 @@ export const prepare = Effect.fnUntraced(function* <J extends Contract>(
   const deadline = options.deadline === undefined ? null : yield* Time.instant(options.deadline, "deadline")
   const priority = options.priority ?? 0
 
-  if (deadline !== null && deadline <= Math.max(now, availableAt)) {
+  if (signal === null && deadline !== null && deadline <= Math.max(now, availableAt)) {
     return yield* new Invalid({ field: "deadline" })
   }
 

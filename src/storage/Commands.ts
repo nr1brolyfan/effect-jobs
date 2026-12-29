@@ -35,6 +35,10 @@ const resume = Effect.fnUntraced(function* (storage: Records.Storage, row: Model
   }
 
   if (row.details.family) {
+    if (row.deadline !== null && now >= row.deadline) {
+      return yield* Family.stop(storage, row, row.details.family, "Expired", now)
+    }
+
     yield* storage.client.wake(now)
 
     return yield* Family.update(storage, row, row.details.family, now, "WaitingForChildren")
@@ -262,7 +266,7 @@ export const make = (
         Effect.gen(function* () {
           const now = yield* q.now
           const submission = yield* prepare(now)
-          const row = yield* Records.insert(storage, submission, now)
+          const row = yield* Records.submit(storage, submission, now)
 
           return row.id
         })

@@ -1,4 +1,4 @@
-import { Cause, Clock, Context, Data, Duration, Effect, Exit, Schema } from "effect"
+import { Cause, Clock, Context, Data, Duration, Effect, Equal, Exit, Schema } from "effect"
 import type { Client } from "./Client.js"
 import * as Codec from "./Codec.js"
 import {
@@ -47,11 +47,20 @@ export type ChildResult<S, E> = Data.TaggedEnum<{
 }>
 export const ChildResult = <S, E>() => Data.taggedEnum<ChildResult<S, E>>()
 
-export class Children<A, R> {
-  declare readonly result: A
-  readonly prepare: Effect.Effect<Model.Plan, Invalid, R>
+/** Element schema for `failure: "collect"`. Reuses both child codecs, including transformations. */
+export const childResult = <J extends Codec.Contract>(job: J) =>
+  Schema.TaggedUnion({
+    Succeeded: { value: job.success as J["success"] },
+    Failed: { error: job.error as J["error"] },
+    Unavailable: { state: Schema.Literals(["Failed", "Defected", "Cancelled", "Expired"]) }
+  })
 
-  constructor(prepare: Effect.Effect<Model.Plan, Invalid, R>) {
+export class Children<A, R, Encoded> {
+  declare readonly result: A
+  declare readonly encoded: Encoded
+  readonly prepare: (parent: Schema.Top) => Effect.Effect<Model.Plan, Invalid, R>
+
+  constructor(prepare: (parent: Schema.Top) => Effect.Effect<Model.Plan, Invalid, R>) {
     this.prepare = prepare
   }
 }
@@ -65,15 +74,19 @@ interface ChildOptions<J extends Codec.Contract> {
 export function children<J extends Codec.Contract>(
   job: J,
   options: ChildOptions<NoInfer<J>> & { readonly failure: "collect" }
-): Children<ReadonlyArray<ChildResult<Success<J>, Error<J>>>, J["input"]["EncodingServices"]>
+): Children<
+  ReadonlyArray<ChildResult<Success<J>, Error<J>>>,
+  J["input"]["EncodingServices"],
+  ReadonlyArray<ChildResult<J["success"]["Encoded"], J["error"]["Encoded"]>>
+>
 export function children<J extends Codec.Contract>(
   job: J,
   options: ChildOptions<NoInfer<J>> & { readonly failure?: "wait-all" | "fail-fast" }
-): Children<ReadonlyArray<Success<J>>, J["input"]["EncodingServices"]>
+): Children<ReadonlyArray<Success<J>>, J["input"]["EncodingServices"], ReadonlyArray<J["success"]["Encoded"]>>
 
 export function children<J extends Codec.Contract>(job: J, options: ChildOptions<J>) {
   return new Children(
-    Effect.gen(function* () {
+    Effect.fnUntraced(function* (parent: Schema.Top) {
       const concurrency = options.concurrency ?? 10
       const failure = options.failure ?? "wait-all"
 
@@ -83,6 +96,14 @@ export function children<J extends Codec.Contract>(job: J, options: ChildOptions
         options.inputs.length > 1_000
       ) {
         return yield* new Invalid({ field: "children" })
+      }
+
+      // Join happens in storage, possibly on a different deployment. It assembles
+      // encoded results and cannot run a custom parent transform or refinement.
+      const element = failure === "collect" ? childResult(job) : job.success
+
+      if (!Equal.equals(parent.ast, Schema.Array(element).ast)) {
+        return yield* new Invalid({ field: "children.success" })
       }
 
       yield* Codec.validate(job)
@@ -153,7 +174,7 @@ const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
   if (failure instanceof Transient) {
     const delay = yield* Retry.delayFor(
       Retry.defaults,
-      schedule,
+      { ...schedule, attempts: schedule.transientAttempts ?? schedule.attempts },
       { ...context, error: failure },
       failure.retryAfter
     )
@@ -179,7 +200,7 @@ const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
 
 type Implementation<J extends Codec.Contract, R, CR> = (
   input: Input<J>
-) => Effect.Effect<Success<J> | Children<Success<J>, CR>, HandlerError<Error<J>>, R>
+) => Effect.Effect<Success<J> | Children<Success<J>, CR, J["success"]["Encoded"]>, HandlerError<Error<J>>, R>
 
 const execute = Effect.fnUntraced(function* <J extends Codec.Contract, R, CR>(
   job: J,
@@ -206,7 +227,7 @@ const execute = Effect.fnUntraced(function* <J extends Codec.Contract, R, CR>(
   }
 
   if (exit.value instanceof Children) {
-    return Model.Settlement.Children({ plan: yield* exit.value.prepare })
+    return Model.Settlement.Children({ plan: yield* exit.value.prepare(job.success) })
   }
 
   const result = yield* Codec.result<J["success"]>(job.success, exit.value)
