@@ -1,4 +1,5 @@
-import { Deferred, Effect, Exit, Layer, Option, Schema, Stream } from "effect"
+import { inspect } from "node:util"
+import { Deferred, Effect, Exit, Layer, Metric, Option, Schema, Stream, Tracer } from "effect"
 import { TestClock } from "effect/testing"
 import { DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow"
 import { expect, it } from "vitest"
@@ -57,6 +58,10 @@ const wait = Effect.fnUntraced(function* (id: string, state: "Complete" | "Suspe
       return result.value
     }
 
+    if (Option.isSome(result) && result.value._tag === "Complete") {
+      return yield* Effect.die(new Error("Workflow completed before the expected suspension"))
+    }
+
     yield* Effect.yieldNow
   }
 })
@@ -66,6 +71,55 @@ const start = Effect.fnUntraced(function* (id: number) {
   yield* wait(execution, "Suspended")
 
   return execution
+})
+
+it("keeps the deferred token and encoded receipt out of traces during suspension, delivery and replay", () => {
+  const spans: Array<Tracer.NativeSpan> = []
+
+  const tracer = Tracer.make({
+    span(options) {
+      const span = new Tracer.NativeSpan(options)
+      spans.push(span)
+
+      return span
+    }
+  })
+
+  const Private = Job.make("Private", { input: Schema.String, success: Schema.String })
+
+  const step = Process.toLayer(() =>
+    WorkflowJob.execute("private", Private, "PRIVATE_INPUT").pipe(Effect.as(1), Effect.orDie)
+  ).pipe(Layer.provideMerge(Jobs.client(Private)))
+
+  const consumer = Jobs.worker(Private.handle(() => Effect.succeed("PRIVATE_RESULT")))
+
+  return run(
+    Effect.gen(function* () {
+      const id = yield* start(42)
+      yield* Jobs.drain()
+      const [notification] = yield* pending
+      expect(notification).toBeDefined()
+      expect((yield* WorkflowJob.dispatch()).delivered).toBe(1)
+      yield* wait(id, "Complete")
+      expect(yield* Process.execute({ id: 42 })).toBe(1)
+      const names = spans.map((span) => span.name)
+      expect(names).toEqual(expect.arrayContaining(["WorkflowJob.execute", "WorkflowJob.dispatch"]))
+      expect(names.some((name) => name.startsWith("WorkflowEngine.deferred"))).toBe(false)
+      const metrics = yield* Metric.snapshot
+
+      expect(
+        metrics.find((metric) => metric.id === "effect_jobs_workflow_delivered_total")?.state
+      ).toMatchObject({ count: 1 })
+
+      const signals = inspect({ spans, metrics }, { depth: null })
+      expect(signals).not.toContain(notification!.token)
+      expect(signals).not.toContain("PRIVATE_")
+    }).pipe(
+      Effect.provide(Layer.merge(step, consumer)),
+      Effect.provideService(Metric.MetricRegistry, new Map()),
+      Effect.withTracer(tracer)
+    )
+  )
 })
 
 it("journals a typed result before wait and pins zero-retention work until the activity is durable", () =>

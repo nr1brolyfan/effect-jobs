@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Predicate } from "effect"
 import type { Cleanup } from "../core/Cleanup.js"
 import { Conflict, LeaseLost, NotFound } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
@@ -29,7 +29,12 @@ export const lookup = Effect.fnUntraced(function* (
   return entry
 })
 
-const append = (q: Queries.Service, row: Model.Row, action: Model.Event["action"]) =>
+const append = (
+  q: Queries.Service,
+  row: Model.Row,
+  action: Model.Event["action"],
+  retry?: Model.RetryReason
+) =>
   q.append({
     id: row.id,
     name: row.name,
@@ -39,6 +44,7 @@ const append = (q: Queries.Service, row: Model.Row, action: Model.Event["action"
     state: row.state,
     action,
     attempt: row.details.attempt,
+    ...(retry ? { retry } : {}),
     availableAt: row.availableAt,
     failure: row.details.failure,
     progress: row.details.progress
@@ -192,7 +198,8 @@ const transition = Effect.fnUntraced(function* (
   next: Model.Row,
   now: number,
   action: Model.Event["action"],
-  fence: boolean
+  fence: boolean,
+  retry?: Model.RetryReason
 ) {
   const q = storage.queries
   const row = { ...next, revision: previous.revision + 1, updatedAt: now }
@@ -201,7 +208,7 @@ const transition = Effect.fnUntraced(function* (
     return undefined
   }
 
-  yield* append(q, row, action)
+  yield* append(q, row, action, retry)
 
   if (Model.terminal(row.state)) {
     if (row.details.signal !== null) {
@@ -231,7 +238,7 @@ export const save = (
   action: Model.Event["action"]
 ) =>
   transition(storage, previous, next, now, action, false).pipe(
-    Effect.flatMap((row) => (row ? Effect.succeed(row) : Effect.fail(Queries.writeError())))
+    Effect.filterOrFail(Predicate.isNotUndefined, Queries.writeError)
   )
 
 export const settle = (
@@ -239,8 +246,9 @@ export const settle = (
   previous: Model.Row,
   next: Model.Row,
   now: number,
-  action: Model.Event["action"]
+  action: Model.Event["action"],
+  retry?: Model.RetryReason
 ) =>
-  transition(storage, previous, next, now, action, true).pipe(
-    Effect.flatMap((row) => (row ? Effect.succeed(row) : Effect.fail(new LeaseLost())))
+  transition(storage, previous, next, now, action, true, retry).pipe(
+    Effect.filterOrFail(Predicate.isNotUndefined, () => new LeaseLost())
   )

@@ -3,6 +3,7 @@ import { access, Client } from "./Client.js"
 import * as Codec from "./Codec.js"
 import { Invalid } from "./Errors.js"
 import * as Schedule from "./Schedule.js"
+import * as Telemetry from "./Telemetry.js"
 import * as Time from "./Time.js"
 
 export type Options<J extends Codec.Contract> = {
@@ -72,7 +73,7 @@ export const get = (id: string) => {
   }
 }
 
-export const upsert = Effect.fn("Jobs.trigger.upsert")(function* <J extends Codec.Contract>(
+export const upsert = Effect.fnUntraced(function* <J extends Codec.Contract>(
   options: Options<J> & { readonly id: string }
 ) {
   const client = yield* access(options.job)
@@ -81,4 +82,4 @@ export const upsert = Effect.fn("Jobs.trigger.upsert")(function* <J extends Code
   yield* client.storage.upsertTrigger(definition, true)
 
   return get(trigger.id)
-})
+}, Telemetry.observe("Jobs.trigger.upsert"))

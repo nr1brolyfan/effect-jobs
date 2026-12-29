@@ -7,7 +7,7 @@ import { Cause, Effect, Exit, Layer, Logger, Metric, Option, References } from "
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observability"
 import { it } from "vitest"
-import { observe } from "../../../src/JobTelemetry.js"
+import { observe } from "../../src/core/Telemetry.js"
 
 const assertJobExport = (body: string) => {
   const trace = JSON.parse(body) as OtlpTracer.TraceData
@@ -15,7 +15,7 @@ const assertJobExport = (body: string) => {
 
   assert.deepEqual(
     spans.map((span) => span.name),
-    ["effect-jobs.execute"]
+    ["Jobs.execute"]
   )
 }
 
@@ -96,7 +96,7 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
           const work = Effect.succeed(42)
 
           const result = yield* work.pipe(
-            mode === "unrelated" ? Effect.withSpan("application.unrelated") : observe("execute", "handler"),
+            mode === "unrelated" ? Effect.withSpan("application.unrelated") : observe("Jobs.execute"),
             Effect.withTracer(tracer)
           )
 
@@ -162,7 +162,7 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
 it("metrics survive disabled tracing/logs; synchronous sink defects remain defects", async () => {
   const samples = await Effect.runPromise(
     Effect.gen(function* () {
-      yield* Effect.void.pipe(observe("execute", "handler"), Effect.withTracerEnabled(false))
+      yield* Effect.void.pipe(observe("Jobs.execute"), Effect.withTracerEnabled(false))
 
       return yield* Metric.snapshot
     }).pipe(
@@ -186,7 +186,7 @@ it("metrics survive disabled tracing/logs; synchronous sink defects remain defec
 
   const exit = await Effect.runPromiseExit(
     Effect.void.pipe(
-      observe("execute", "handler"),
+      observe("Jobs.execute"),
       Effect.provide(Logger.layer([logger])),
       Effect.provideService(References.MinimumLogLevel, "Debug")
     )
@@ -203,10 +203,7 @@ it("metrics survive disabled tracing/logs; synchronous sink defects remain defec
   assertSinkDefect(exit)
 
   const unrelatedFailure = await Effect.runPromiseExit(
-    Effect.fail("SYNTHETIC_BUSINESS_FAILURE").pipe(
-      observe("execute", "handler"),
-      Effect.provide(Logger.layer([]))
-    )
+    Effect.fail("SYNTHETIC_BUSINESS_FAILURE").pipe(observe("Jobs.execute"), Effect.provide(Logger.layer([])))
   )
 
   assert.equal(unrelatedFailure._tag, "Failure")

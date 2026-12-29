@@ -1,4 +1,4 @@
-import { Cause, Effect, Option, Schema } from "effect"
+import { Cause, Effect, Option, References, Schema } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import { isSqlError, type SqlError } from "effect/sql/SqlError"
 import type { Cleanup } from "../core/Cleanup.js"
@@ -97,13 +97,14 @@ const observe = (client: SqlClient.SqlClient) =>
 const begin =
   (client: SqlClient.SqlClient): Client.Transaction =>
   <A, E, R>(body: Effect.Effect<A, E, R>) =>
-    Effect.suspend(() => {
+    Effect.flatMap(References.TracerEnabled, (enabled) => {
       // When the socket closes during ROLLBACK, the pinned transaction
       // finalizer can replace the application's exit with a SQL defect.
       // Retain that exit per evaluation, including defects and interrupts.
       let original: Cause.Cause<E> = Cause.empty
 
       const guarded = body.pipe(
+        Effect.withTracerEnabled(enabled),
         Effect.onExit((exit) => {
           if (exit._tag === "Success") {
             return Effect.void
@@ -117,6 +118,9 @@ const begin =
       )
 
       return client.withTransaction(guarded).pipe(
+        // The driver's transaction span ends with the raw application value
+        // or SQL control error. Restore tracing only inside the guarded body.
+        Effect.withTracerEnabled(false),
         Effect.catchCause((cause) => {
           const failure = Cause.fromReasons(cause.reasons.map(transactionFailure<E | StorageError>))
 

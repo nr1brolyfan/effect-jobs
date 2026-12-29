@@ -60,6 +60,9 @@ export const Failure = Schema.Literals([
   "Children"
 ])
 
+export type RetryReason = typeof RetryReason.Type
+export const RetryReason = Schema.Literals(["Transient", "Domain"])
+
 export type Status = typeof Status.Type
 export const Status = Schema.Struct({
   ...Address.fields,
@@ -93,6 +96,7 @@ export const Event = Schema.Struct({
   state: State,
   attempt: Count,
   availableAt: Timestamp,
+  retry: RetryReason.pipe(Schema.optionalKey),
   failure: Failure.pipe(Schema.NullOr),
   progress: Progress.pipe(Schema.NullOr),
   action: Schema.Literals([
@@ -271,7 +275,7 @@ export interface Plan {
 export type Settlement = Data.TaggedEnum<{
   Success: { readonly result: string }
   Failure: { readonly failure: Failure; readonly result: string | null }
-  Retry: { readonly delay: number }
+  Retry: { readonly delay: number; readonly reason: RetryReason }
   Defect: {}
   Stopped: {}
   Children: { readonly plan: Plan }

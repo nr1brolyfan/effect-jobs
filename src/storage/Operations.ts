@@ -3,6 +3,7 @@ import { Conflict, type ChangeError, StorageError, TransactionRequired } from ".
 import type * as Model from "../core/Model.js"
 import * as Operation from "../core/Operation.js"
 import type * as Store from "../core/Store.js"
+import * as Telemetry from "../core/Telemetry.js"
 import * as Commands from "./Commands.js"
 import * as Queries from "./Queries.js"
 import type * as Records from "./Records.js"
@@ -94,7 +95,13 @@ export const make = (
   })
 
   return {
-    operate: (request) => client.transaction(apply(request)).pipe(Effect.withSpan("Jobs.operate")),
+    operate: (request) =>
+      client.transaction(apply(request)).pipe(
+        Effect.tap((receipt) =>
+          Effect.annotateCurrentSpan({ "job.action": request.action, "job.outcome": receipt.outcome })
+        ),
+        Telemetry.observe("Jobs.operate")
+      ),
     receipt: (key) => client.standalone(q.receipt(key)),
     isPaused: (queue) => client.standalone(q.isPaused(queue)),
     history: (target, after) =>

@@ -148,6 +148,39 @@ require separate qualification.
   migration, silently reinterpret an old policy, or run two different
   protocols against the same rows.
 
+## Tracing and metrics
+
+The worker opens a separate Effect scope for each input routing operation
+and for each attempt. A handler can acquire scoped resources. Finalizers
+finish before settlement. Provider services belong to the installation;
+the invocation supplies its clock, trace parent, loggers and metric registry.
+
+Library spans end with a void success, including on failure. Read
+`jobs.outcome`, `jobs.cause_kind` and `jobs.reason_count_bucket` for the
+operation outcome. A successfully stored failed job has a successful
+settlement operation. Its `Jobs.execute` span includes `job.state`, attempt,
+job name, queue, version, run ID and, when applicable, parent ID, plan size,
+failure class or retry class and scheduled time. Submission spans distinguish
+joined and standalone requests. A joined ID is provisional until the outer
+commit. Durable `Settled` events distinguish `Domain` and `Transient` retries.
+
+Use the `effect_jobs_` metrics to measure claims, confirmed settlements,
+lease loss, recovery, trigger occurrences, blocked allocation decisions,
+workflow delivery, cleanup and in-flight executions. Operation and local
+slot-wait histograms use monotonic milliseconds; queue latency measures
+storage time from the current availability to a successful claim. Allocation
+contention counts denied rules even if a later statement rolls back. Confirmed
+settlement metrics exclude unknown commits and do not count parent joins as
+additional handler executions. No run or tenant identifiers are metric labels.
+
+Library debug logs, metrics and spans exclude ambient request annotations,
+application failures, payloads, results, SQL, tokens, worker IDs, resource
+keys and operator evidence. Job and queue names must be safe to trace.
+Job queries and transaction control disable driver spans that would expose
+raw exits. Application SQL, schema services, providers, the workflow engine
+and exporters retain their own telemetry policies. Configure redaction and
+bounded export outside job execution. Synchronous sink defects propagate.
+
 ## Bounded cleanup
 
 Call `admin.cleanup({ limit, after? })` from an authorized maintenance

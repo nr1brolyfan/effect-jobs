@@ -1,4 +1,4 @@
-import { Effect, Predicate, Schema } from "effect"
+import { Effect, flow, Predicate, Schema } from "effect"
 import { StorageError } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import * as Operation from "../core/Operation.js"
@@ -7,8 +7,10 @@ import { Timestamp } from "../core/Time.js"
 import * as Queries from "../storage/Queries.js"
 
 const readError = () => new StorageError({ operation: "read", outcome: "NotCommitted" })
-export const read = Effect.mapError(readError)
-export const write = Effect.mapError(Queries.writeError)
+// Effect SQL otherwise exposes raw query results and driver errors to the
+// tracer before we have an opportunity to decode or sanitize them.
+export const read = flow(Effect.withTracerEnabled(false), Effect.mapError(readError))
+export const write = flow(Effect.withTracerEnabled(false), Effect.mapError(Queries.writeError))
 
 export const rows =
   <S extends Schema.Codec<unknown, unknown>>(schema: S) =>

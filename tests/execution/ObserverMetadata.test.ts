@@ -4,7 +4,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, Logger, Metric, References, Trace
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { Otlp, OtlpExporter, type OtlpLogger, type OtlpMetrics, type OtlpTracer } from "effect/observability"
 import { expect, it } from "vitest"
-import { observe } from "../../../src/JobTelemetry.js"
+import { observe } from "../../src/core/Telemetry.js"
 
 type SignalFrame = Partial<OtlpLogger.LogsData & OtlpMetrics.MetricsData & OtlpTracer.TraceData>
 
@@ -46,7 +46,7 @@ it("keeps ambient request metadata off owned OTLP records and preserves caller c
         Effect.andThen(Metric.update(appMetric, 1)),
         Effect.as(value),
         Effect.withSpan("application.handler"),
-        observe("execute", "handler"),
+        observe("Jobs.execute"),
         Effect.annotateLogs("request.log", "SYNTHETIC_LOG_ANNOTATION"),
         Effect.withLogSpan("SYNTHETIC_LOG_SPAN"),
         Effect.annotateSpans("request.span", "SYNTHETIC_SPAN_ANNOTATION"),
@@ -90,7 +90,7 @@ it("keeps ambient request metadata off owned OTLP records and preserves caller c
       []
   )
 
-  const jobsSpan = spans.find((span) => span.name === "effect-jobs.execute")
+  const jobsSpan = spans.find((span) => span.name === "Jobs.execute")
   const caller = spans.find((span) => span.name === "application.caller")
   const handler = spans.find((span) => span.name === "application.handler")
   const jobsLog = logs.find((log) => log.body?.stringValue === "effect-jobs operation completed")
@@ -187,7 +187,7 @@ it.each([
           )
         )
 
-        const fiber = yield* Effect.forkChild(instrument ? work.pipe(observe("execute", "handler")) : work)
+        const fiber = yield* Effect.forkChild(instrument ? work.pipe(observe("Jobs.execute")) : work)
         expect(yield* Deferred.await(entered)).toBe(fiber.id)
         yield* Fiber.interrupt(fiber)
         const exit = yield* Fiber.await(fiber)
@@ -225,10 +225,8 @@ it.each([
   }
 
   const fields = {
-    "jobs.operation": "execute",
-    "jobs.phase": "handler",
+    "jobs.operation": "Jobs.execute",
     "jobs.outcome": scenario.outcome,
-    "jobs.result": "none",
     "jobs.cause_kind": scenario.kind,
     "jobs.reason_count_bucket": scenario.count
   }
@@ -236,7 +234,7 @@ it.each([
   expect(spans).toHaveLength(1)
   const [span] = spans
   assert.ok(span?.status._tag === "Ended")
-  expect(span.name).toBe("effect-jobs.execute")
+  expect(span.name).toBe("Jobs.execute")
   expect(span.status.exit).toEqual(Exit.void)
   expect(Object.fromEntries(span.attributes)).toEqual(fields)
   expect(logs).toHaveLength(1)

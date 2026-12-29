@@ -9,6 +9,7 @@ import { transaction } from "./core/Jobs.js"
 import * as Model from "./core/Model.js"
 import * as Policy from "./core/Policy.js"
 import { Store, type OperationError, type Notification, type Service } from "./core/Store.js"
+import * as Telemetry from "./core/Telemetry.js"
 import type * as Time from "./core/Time.js"
 
 /** A journal-safe submission failure. Do not retry an uncertain business operation. */
@@ -33,9 +34,13 @@ type Requirements<J extends Job.Contract> =
 const receipt = (name: string) => DurableDeferred.make(name, { success: Model.Receipt })
 const prefix = (job: Model.Reference) => `jobs/v1/${Model.identity(job)}:`
 const corrupt = () => new StorageError({ operation: "decode", outcome: "NotCommitted" })
-const cancellations = Metric.counter("jobs.workflow.cancellation.failures")
-const failures = Metric.counter("jobs.workflow.delivery.failures")
-const delivered = Metric.counter("jobs.workflow.delivered")
+
+const cancellations = Metric.counter("effect_jobs_workflow_cancellation_failures_total", {
+  incremental: true
+})
+
+const failures = Metric.counter("effect_jobs_workflow_delivery_failures_total", { incremental: true })
+const delivered = Metric.counter("effect_jobs_workflow_delivered_total", { incremental: true })
 
 // A response lost after COMMIT can leave the workflow without its activity
 // result. Only adopt the exact provisional ID and token on a fresh transaction.
@@ -77,7 +82,7 @@ const register = <J extends Job.Contract>(
  * One stable step per logical operation. Only submission is an activity. The
  * deferred stores the complete encoded outcome, so replay needs no live job.
  */
-export const execute = Effect.fn("WorkflowJob.execute")(function* <J extends Job.Contract>(
+export const execute = Effect.fnUntraced(function* <J extends Job.Contract>(
   step: string,
   job: J,
   ...args: Arguments<NoInfer<Job.Input<J>>>
@@ -113,17 +118,21 @@ export const execute = Effect.fn("WorkflowJob.execute")(function* <J extends Job
   })
 
   const address = { id, name: job.name, version: job.version }
+  yield* Effect.annotateCurrentSpan({ "job.id": id, "job.name": job.name, "job.version": job.version })
   let waiting = true
 
   // An ordinary scope finalizer would cancel a suspended execution. Workflow
   // finalizers survive replay and skip an abandoned owner.
   yield* Workflow.addFinalizer((exit) =>
     waiting && Exit.isFailure(exit)
-      ? client.storage.release(address, token, null).pipe(Effect.catch(() => Metric.update(cancellations, 1)))
+      ? client.storage
+          .release(address, token, null)
+          .pipe(Effect.catch(() => Metric.update(cancellations, 1).pipe(Telemetry.record)))
       : Effect.void
   )
 
-  const outcome = yield* DurableDeferred.await(deferred)
+  // The WorkflowEngine.deferredResult span would retain the encoded receipt.
+  const outcome = yield* DurableDeferred.await(deferred).pipe(Effect.withTracerEnabled(false))
   waiting = false
 
   if (outcome.id !== id || Model.identity(outcome) !== Model.identity(job)) {
@@ -133,7 +142,7 @@ export const execute = Effect.fn("WorkflowJob.execute")(function* <J extends Job
   yield* client.storage.release(address, token, outcome)
 
   return yield* Handle.decode(job, outcome)
-})
+}, Telemetry.observe("WorkflowJob.execute"))
 
 const send = Effect.fnUntraced(function* (storage: Service, id: string, pending?: Notification) {
   const delivery = yield* storage.delivery(id)
@@ -160,22 +169,22 @@ const send = Effect.fnUntraced(function* (storage: Service, id: string, pending?
   yield* DurableDeferred.succeed(receipt(parsed.deferredName), {
     token: DurableDeferred.Token.make(notification.token),
     value: outcome
-  })
+  }).pipe(Effect.withTracerEnabled(false))
 
   yield* storage.acknowledge(notification)
-  yield* Metric.update(delivered, 1)
+  yield* Metric.update(delivered, 1).pipe(Telemetry.record)
 
   return true
 })
 
 /** Explicit repair for a lost wake. Requires administration of this namespace and workflow engine. */
-export const redeliver = Effect.fn("WorkflowJob.redeliver")(function* (id: string) {
+export const redeliver = Effect.fnUntraced(function* (id: string) {
   if (!Schema.is(Model.Id)(id)) {
     return yield* new Invalid({ field: "id" })
   }
 
   return yield* send(yield* Store, id)
-})
+}, Telemetry.observe("WorkflowJob.redeliver"))
 
 export interface DispatchOptions {
   readonly limit?: number
@@ -187,7 +196,7 @@ export interface DispatchOptions {
  * acknowledgement leaves its obligation in storage. Continue with `next`
  * and start the next sweep from the beginning, including after a restart.
  */
-export const dispatch = Effect.fn("WorkflowJob.dispatch")(function* (options: DispatchOptions = {}) {
+export const dispatch = Effect.fnUntraced(function* (options: DispatchOptions = {}) {
   const limit = options.limit ?? 50
 
   if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
@@ -210,7 +219,7 @@ export const dispatch = Effect.fn("WorkflowJob.dispatch")(function* (options: Di
         () => {
           failed++
 
-          return Effect.as(Metric.update(failures, 1), false)
+          return Effect.as(Metric.update(failures, 1).pipe(Telemetry.record), false)
         }
       )
     )
@@ -221,4 +230,4 @@ export const dispatch = Effect.fn("WorkflowJob.dispatch")(function* (options: Di
   }
 
   return { delivered: sent, failed, next: pending.length > limit ? pending[limit - 1]!.id : null }
-})
+}, Telemetry.observe("WorkflowJob.dispatch"))

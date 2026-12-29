@@ -13,6 +13,7 @@ import * as Handle from "./Handle.js"
 import * as Model from "./Model.js"
 import * as Policy from "./Policy.js"
 import * as Retry from "./Retry.js"
+import * as Telemetry from "./Telemetry.js"
 
 export type { Contract, SubmitOptions } from "./Codec.js"
 
@@ -159,7 +160,7 @@ const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
 
     return delay === null
       ? Model.Settlement.Failure({ failure: "Attempts", result: null })
-      : Model.Settlement.Retry({ delay })
+      : Model.Settlement.Retry({ delay, reason: "Transient" })
   }
 
   const result = yield* Codec.result<J["error"]>(job.error, failure)
@@ -173,7 +174,7 @@ const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
 
   return delay === null
     ? Model.Settlement.Failure({ failure: "Domain", result })
-    : Model.Settlement.Retry({ delay })
+    : Model.Settlement.Retry({ delay, reason: "Domain" })
 })
 
 type Implementation<J extends Codec.Contract, R, CR> = (
@@ -188,7 +189,7 @@ const execute = Effect.fnUntraced(function* <J extends Codec.Contract, R, CR>(
   retry: Retry.Retry<Error<J>> | undefined
 ): Effect.fn.Return<Model.Settlement, ExecutionError | Invalid, R | CR | Requirements<J>> {
   const started = yield* Clock.currentTimeMillis
-  const exit = yield* Effect.exit(Effect.suspend(() => implementation(input)))
+  const exit = yield* Effect.exit(Effect.suspend(() => implementation(input)).pipe(Telemetry.invoke))
 
   if (Exit.isFailure(exit)) {
     if (Cause.hasInterrupts(exit.cause)) {

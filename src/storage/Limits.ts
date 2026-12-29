@@ -1,6 +1,7 @@
 import { Effect, Match } from "effect"
 import type * as Model from "../core/Model.js"
 import type * as Policy from "../core/Policy.js"
+import * as Telemetry from "../core/Telemetry.js"
 import { maximum } from "../core/Time.js"
 import * as Queries from "./Queries.js"
 
@@ -71,6 +72,11 @@ export const acquire = Effect.fnUntraced(function* (q: Queries.Service, row: Mod
   const blocked = decisions.filter((decision) => !decision.accepted)
 
   if (blocked.length > 0) {
+    // Measure allocation decisions, including contention before a rollback.
+    yield* Effect.forEach(blocked, (decision) => Telemetry.denied(decision.meter.algorithm), {
+      discard: true
+    })
+
     return { accepted: false, next: Math.max(...blocked.map((decision) => decision.next ?? 0)) }
   }
 

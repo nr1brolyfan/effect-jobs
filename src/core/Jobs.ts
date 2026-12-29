@@ -4,6 +4,7 @@ import { Client } from "./Client.js"
 import * as Codec from "./Codec.js"
 import { Invalid } from "./Errors.js"
 import { type Mode, Store } from "./Store.js"
+import * as Telemetry from "./Telemetry.js"
 
 export { make, add, type Group, type Installation } from "./Catalog.js"
 export { Admin } from "./Admin.js"
@@ -47,4 +48,4 @@ export const client = <J extends Codec.Contract>(
 export const transaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
   Effect.flatMap(Client, (client) =>
     client.storage.transaction(Effect.provideService(body, Client, { ...client, mode: "joined" }))
-  )
+  ).pipe(Telemetry.observe("Jobs.transaction"))

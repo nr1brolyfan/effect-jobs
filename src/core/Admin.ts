@@ -1,22 +1,23 @@
-import { Context, Effect, Layer, Option, Schema, Stream } from "effect"
+import { Context, Effect, Layer, Metric, Option, Schema, Stream } from "effect"
 import { CleanupOptions } from "./Cleanup.js"
 import { Invalid, NotFound, StorageError } from "./Errors.js"
 import * as Model from "./Model.js"
 import * as Operation from "./Operation.js"
 import * as Policy from "./Policy.js"
 import { Store } from "./Store.js"
+import * as Telemetry from "./Telemetry.js"
 import type * as Time from "./Time.js"
 
 const make = Effect.gen(function* () {
   const storage = yield* Store
 
-  const inspect = Effect.fn("Jobs.inspect")(function* (id: string) {
+  const inspect = Effect.fnUntraced(function* (id: string) {
     if (!Schema.is(Model.Id)(id)) {
       return yield* new Invalid({ field: "id" })
     }
 
     return Model.status(yield* storage.read(id))
-  })
+  }, Telemetry.observe("Jobs.inspect"))
 
   const queue = (action: "PauseQueue" | "ResumeQueue") => (name: string, audit: Operation.Audit) =>
     Operation.prepare(action, name, audit).pipe(Effect.flatMap(storage.operate), Effect.asVoid)
@@ -138,13 +139,16 @@ const make = Effect.gen(function* () {
           )
         )
       ),
-    cleanup: Effect.fn("Jobs.cleanup")(function* (options: CleanupOptions) {
+    cleanup: Effect.fnUntraced(function* (options: CleanupOptions) {
       const request = yield* Schema.decodeEffect(CleanupOptions)(options).pipe(
         Effect.mapError(() => new Invalid({ field: "cleanup" }))
       )
 
-      return yield* storage.cleanup(request)
-    })
+      const report = yield* storage.cleanup(request)
+      yield* Metric.update(Telemetry.removed, report.removed).pipe(Telemetry.record)
+
+      return report
+    }, Telemetry.observe("Jobs.cleanup"))
   }
 })
 

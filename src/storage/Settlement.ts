@@ -126,7 +126,9 @@ const settle = Effect.fnUntraced(function* (
           true
         )
 
-        return finish(row.state === "PauseRequested" ? Records.pause(next) : next)
+        const scheduled = row.state === "PauseRequested" ? Records.pause(next) : next
+
+        return Records.settle(storage, row, scheduled, now, "Settled", retry.reason)
       }),
       Match.tag("Children", (plan) => Family.register(storage, row, plan.plan, now)),
       Match.exhaustive

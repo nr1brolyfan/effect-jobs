@@ -11,6 +11,7 @@ import {
   type SubmitError
 } from "./Errors.js"
 import * as Model from "./Model.js"
+import * as Telemetry from "./Telemetry.js"
 import type * as Time from "./Time.js"
 
 export type ReadError = AccessError | Invalid
@@ -176,7 +177,7 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
   }
 }
 
-export const submit = Effect.fn("Jobs.submit")(function* <J extends Codec.Contract>(
+export const submit = Effect.fnUntraced(function* <J extends Codec.Contract>(
   job: J,
   input: J["input"]["Type"],
   options: Codec.SubmitOptions = {},
@@ -191,5 +192,13 @@ export const submit = Effect.fn("Jobs.submit")(function* <J extends Codec.Contra
 
   const id = yield* client.storage.submit(client.mode, prepare)
 
+  yield* Effect.annotateCurrentSpan({
+    "job.id": id,
+    "job.name": job.name,
+    "job.version": job.version,
+    "job.mode": client.mode,
+    "job.workflow": signal !== null
+  })
+
   return make(job, id)
-})
+}, Telemetry.observe("Jobs.submit"))

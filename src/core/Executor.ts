@@ -1,14 +1,9 @@
-import { Cause, Clock, Duration, Effect, Equal, Metric } from "effect"
+import { Cause, Effect, Equal, Metric } from "effect"
 import { Invalid } from "./Errors.js"
 import * as Job from "./Job.js"
 import * as Model from "./Model.js"
 import type * as Store from "./Store.js"
-
-const claims = Metric.counter("jobs.claims")
-const duration = Metric.timer("jobs.duration")
-const latency = Metric.timer("jobs.queue.latency")
-const outcomes = Metric.counter("jobs.settlements")
-const lost = Metric.counter("jobs.lease.lost")
+import * as Telemetry from "./Telemetry.js"
 
 export interface Options {
   readonly id: string
@@ -30,13 +25,14 @@ const monitor = Effect.fnUntraced(function* (storage: Store.Service, claim: Mode
   }
 })
 
-const execute = Effect.fn("Jobs.execute")(function* <R>(
+const execute = Effect.fnUntraced(function* <R>(
   storage: Store.Service,
   claim: Model.Claim,
   options: Options,
   handler: Job.Compiled<R>
 ) {
   yield* Effect.annotateCurrentSpan({
+    "job.id": claim.id,
     "job.name": claim.name,
     "job.version": claim.version,
     "job.attempt": claim.attempt,
@@ -58,6 +54,7 @@ const execute = Effect.fn("Jobs.execute")(function* <R>(
   const invoke = handler.prepare(claim.input, claim.execution).pipe(
     Effect.matchEffect({ onFailure: () => invalid, onSuccess: (prepared) => prepared.invoke(claim) }),
     Effect.provideService(Job.Current, current),
+    Effect.scoped,
     Effect.catchCauseIf(
       (cause) => Cause.hasDies(cause) && !Cause.hasInterrupts(cause),
       () => Effect.succeed(Model.Settlement.Defect())
@@ -68,11 +65,22 @@ const execute = Effect.fn("Jobs.execute")(function* <R>(
     })
   )
 
-  const started = yield* Clock.currentTimeMillis
   const settlement = yield* Effect.raceFirst(invoke, monitor(storage, claim, options))
-  const status = yield* storage.settle(claim, settlement)
-  yield* Metric.update(duration, Duration.millis(Math.max(0, (yield* Clock.currentTimeMillis) - started)))
-  yield* Metric.update(Metric.withAttributes(outcomes, { state: status._tag }), 1)
+
+  const status = yield* storage.settle(claim, settlement).pipe(Telemetry.observe("Jobs.settle"))
+
+  const retry =
+    settlement._tag === "Retry" && status.retries === claim.retryAttempt ? settlement.reason : undefined
+
+  yield* Telemetry.settled(status, retry)
+
+  yield* Effect.annotateCurrentSpan({
+    "job.state": status._tag,
+    ...(status.parentId === null ? {} : { "job.parent": status.parentId }),
+    ...(status.failure === null ? {} : { "job.failure": status.failure }),
+    ...(retry ? { "job.retry": retry, "job.retry_at": status.availableAt } : {}),
+    ...(settlement._tag === "Children" ? { "job.children": settlement.plan.inputs.length } : {})
+  })
 
   return status
 })
@@ -90,20 +98,29 @@ export const run = Effect.fnUntraced(function* <R>(
     return yield* new Invalid({ field: "worker.retryVersion" })
   }
 
-  const claim = yield* storage
-    .claim({ ticket, worker: options.id, lease: options.lease })
-    .pipe(Effect.withSpan("Jobs.claim"))
+  const claim = yield* storage.claim({ ticket, worker: options.id, lease: options.lease }).pipe(
+    Effect.tap((value) =>
+      Effect.annotateCurrentSpan(
+        value ? { "job.id": value.id, "job.attempt": value.attempt } : { "job.skipped": true }
+      )
+    ),
+    Telemetry.observe("Jobs.claim")
+  )
 
   if (!claim) {
     return undefined
   }
 
   onClaim()
-  yield* Metric.update(claims, 1)
-  yield* Metric.update(latency, Duration.millis(Math.max(0, claim.lastAttemptAt - ticket.row.availableAt)))
+  yield* Metric.update(Telemetry.claims, 1).pipe(Telemetry.record)
+  yield* Telemetry.admitted(ticket.row.availableAt, claim.lastAttemptAt)
 
   return yield* execute(storage, claim, options, handler).pipe(
-    Effect.catchTags({ LeaseLost: () => Effect.as(Metric.update(lost, 1), "Lost" as const) })
+    Telemetry.trackExecution,
+    Telemetry.observe("Jobs.execute"),
+    Effect.catchTags({
+      LeaseLost: () => Effect.as(Metric.update(Telemetry.lost, 1).pipe(Telemetry.record), "Lost" as const)
+    })
   )
 })
 
@@ -117,6 +134,7 @@ export const route = Effect.fnUntraced(function* <R>(
 
   if (handler) {
     const policy = yield* handler.prepare(ticket.input, null).pipe(
+      Effect.scoped,
       Effect.matchCauseEffect({
         onFailure: (cause) => (Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(null)),
         onSuccess: (prepared) => Effect.succeed(prepared.execution)

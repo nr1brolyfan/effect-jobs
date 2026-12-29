@@ -1,4 +1,5 @@
-import { Deferred, Effect, Fiber, Layer, Schema, Stream } from "effect"
+import { inspect } from "node:util"
+import { Deferred, Effect, Exit, Fiber, Layer, Schema, Stream, Tracer } from "effect"
 import { Workflow, WorkflowEngine } from "effect/workflow"
 import { expect, it } from "vitest"
 import * as Model from "../../src/core/Model.js"
@@ -20,6 +21,52 @@ type Test = <E>(
 ) => Promise<void>
 
 export const suite = (check: Test) => {
+  it("keeps raw SQL rows, application failures and operator data off tracer exits", () => {
+    const spans: Array<Tracer.NativeSpan> = []
+
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options)
+        spans.push(span)
+
+        return span
+      }
+    })
+
+    return check(
+      "telemetry",
+      Effect.gen(function* () {
+        const admin = yield* Jobs.Admin
+        const submit = Work.submit(11, { key: "PRIVATE_KEY", metadata: { secret: "PRIVATE_MESSAGE" } })
+        const rollback = Jobs.transaction(Effect.andThen(submit, Effect.fail("PRIVATE_FAILURE")))
+        expect(yield* Effect.flip(rollback)).toBe("PRIVATE_FAILURE")
+        const run = yield* Jobs.transaction(submit)
+        yield* drain
+        expect(yield* run.await).toBe("sent:11")
+
+        yield* admin.pause("default", {
+          key: "PRIVATE_COMMAND",
+          actor: "PRIVATE_USER",
+          reason: "PRIVATE_REASON"
+        })
+
+        expect(yield* Stream.runCollect(admin.runs())).toHaveLength(1)
+        expect(yield* Stream.runCollect(admin.history())).toHaveLength(1)
+
+        expect(spans.map((span) => span.name)).toEqual(
+          expect.arrayContaining(["Jobs.submit", "Jobs.claim", "Jobs.execute"])
+        )
+
+        for (const span of spans) {
+          expect(span.name).toMatch(/^Jobs\./u)
+          expect(span.status).toMatchObject({ _tag: "Ended", exit: Exit.void })
+        }
+
+        expect(inspect(spans, { depth: null })).not.toContain("PRIVATE_")
+      }).pipe(Effect.withTracer(tracer), Effect.annotateSpans("tenant", "PRIVATE_TENANT"))
+    )
+  })
+
   it("serializes operator requests with application rollback and durable audit replay", () =>
     check("administration", Administration.exercise))
 

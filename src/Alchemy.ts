@@ -6,6 +6,7 @@ import type { Cleanup } from "./core/Cleanup.js"
 import { Invalid, StorageError } from "./core/Errors.js"
 import * as Policy from "./core/Policy.js"
 import { Store, type OperationError } from "./core/Store.js"
+import * as Telemetry from "./core/Telemetry.js"
 import * as Time from "./core/Time.js"
 import { Batch, Worker, drain, type DrainOptions } from "./core/Worker.js"
 import * as Sqlite from "./Sqlite.js"
@@ -69,7 +70,7 @@ const callbackFailure = <A, E, R>(pass: Effect.Effect<A, E, R>) =>
  * database and object scope. Provide Cloudflare.DurableObjectCallbacks once
  * around initialization so all callbacks use the same Alchemy alarm.
  */
-export const durableObject = Effect.fn("Jobs.Alchemy.durableObject")(function* <E, R>(
+export const durableObject = Effect.fnUntraced(function* <E, R>(
   db: Sqlite.Database,
   installation: Layer.Layer<Worker, E, R>,
   options: Options = {}
@@ -157,14 +158,14 @@ export const durableObject = Effect.fn("Jobs.Alchemy.durableObject")(function* <
     pending,
     repair: reconcile("repair")
   }
-})
+}, Telemetry.observe("Jobs.Alchemy.durableObject"))
 
 /**
  * Register an alarm coordinator for a remote store such as PostgreSQL over
  * Hyperdrive. `installation` is built in a fresh scope per pass. The independent
  * repair schedule covers lost responses, missed nudges and crashed invocations.
  */
-export const coordinator = Effect.fn("Jobs.Alchemy.coordinator")(function* <E, R>(
+export const coordinator = Effect.fnUntraced(function* <E, R>(
   name: string,
   installation: Layer.Layer<Worker, E, R>,
   options: CoordinatorOptions = {}
@@ -241,4 +242,4 @@ export const coordinator = Effect.fn("Jobs.Alchemy.coordinator")(function* <E, R
     .pipe(Effect.mapError(failed))
 
   return { arm, wake }
-})
+}, Telemetry.observe("Jobs.Alchemy.coordinator"))

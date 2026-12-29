@@ -1,12 +1,27 @@
-import { Context, Duration, Effect, Fiber, Layer, Metric, Option, Schema, Semaphore } from "effect"
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Metric,
+  Option,
+  References,
+  Schema,
+  Scope,
+  Semaphore,
+  Tracer
+} from "effect"
 import * as Catalog from "./Catalog.js"
 import type { Contract } from "./Codec.js"
-import { Invalid } from "./Errors.js"
+import { Invalid, StorageError } from "./Errors.js"
 import * as Executor from "./Executor.js"
 import type * as Job from "./Job.js"
 import * as Model from "./Model.js"
 import * as Policy from "./Policy.js"
 import { type Cursor, type Observation, type OperationError, type ScheduleWake, Store } from "./Store.js"
+import * as Telemetry from "./Telemetry.js"
 import * as Time from "./Time.js"
 import type { Trigger } from "./Trigger.js"
 
@@ -43,11 +58,27 @@ export interface Service {
 export class Worker extends Context.Service<Worker, Service>()("effect-jobs/Worker") {}
 
 export const Batch = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))
-const recoveries = Metric.counter("jobs.recoveries")
-const occurrences = Metric.counter("jobs.trigger.occurrences")
 
 type Component<R> = Catalog.Binding<Contract, R> | Trigger<R>
-type Requirements<C> = C extends Trigger<infer R> ? R : Catalog.Requirements<C>
+type Requirements<C> =
+  C extends Trigger<infer R> ? R : Exclude<Catalog.Requirements<C>, Scope.Scope | Tracer.ParentSpan>
+
+// Keep dependencies of the installed handlers, but never pin the installing
+// request's parent span, annotations or resource scope for a later invocation.
+const services = Context.omit(
+  Scope.Scope,
+  Clock.Clock,
+  Tracer.Tracer,
+  References.CurrentLoggers,
+  References.MinimumLogLevel,
+  References.CurrentLogAnnotations,
+  References.CurrentLogSpans,
+  References.TracerEnabled,
+  References.TracerSpanAnnotations,
+  References.TracerSpanLinks,
+  Metric.MetricRegistry,
+  Metric.CurrentMetricAttributes
+)
 
 const configure = Effect.fnUntraced(function* (options: WorkerOptions) {
   const id = options.id ?? globalThis.crypto.randomUUID()
@@ -67,7 +98,7 @@ const configure = Effect.fnUntraced(function* (options: WorkerOptions) {
 const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component<R>>, config: WorkerOptions) {
   const storage = yield* Store
   const options = yield* configure(config)
-  const context = yield* Effect.context<R>()
+  const context = services(yield* Effect.context<R>()).pipe(Context.omit(Tracer.ParentSpan))
   const bindings = entries.filter((entry) => entry._tag !== "Trigger")
   const triggers = entries.filter((entry) => entry._tag === "Trigger")
   yield* Catalog.check(bindings)
@@ -99,7 +130,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   const observe = storage.nextWakeUp(jobs)
   let continuation: Cursor | undefined
 
-  const cycle = Effect.fn("Jobs.drain")(function* (input: DrainOptions, stopping: () => boolean) {
+  const cycle = Effect.fnUntraced(function* (input: DrainOptions, stopping: () => boolean) {
     const limit = input.limit ?? options.capacity
 
     if (!Schema.is(Batch)(limit)) {
@@ -124,19 +155,30 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
     }
 
     const work = Effect.gen(function* () {
-      recovered = yield* storage.recover(jobs, limit)
-      triggered = yield* storage.tick(jobs, limit)
-      yield* Metric.update(recoveries, recovered)
-      yield* Metric.update(occurrences, triggered)
+      // Check the external Store's batch contract before publishing metrics
+      // or continuing into dispatch with an invalid maintenance report.
+      const bounded = Effect.filterOrFail<number, StorageError>(
+        Schema.is(Model.Count.check(Schema.isLessThanOrEqualTo(limit))),
+        () => new StorageError({ operation: "decode", outcome: "Unknown" })
+      )
+
+      recovered = yield* storage.recover(jobs, limit).pipe(bounded, Telemetry.observe("Jobs.recover"))
+      yield* Metric.update(Telemetry.recoveries, recovered).pipe(Telemetry.record)
+      triggered = yield* storage.tick(jobs, limit).pipe(bounded)
+      yield* Metric.update(Telemetry.occurrences, triggered).pipe(Telemetry.record)
 
       while (remaining > 0 && scans > 0 && !stopping()) {
         const amount = Math.min(scans, Math.max(remaining, 32))
         const pending = yield* storage.pendingRoutes(jobs, amount)
 
-        yield* Effect.forEach(pending, (ticket) => Executor.route(storage, compiled, ticket), {
-          concurrency: options.capacity,
-          discard: true
-        })
+        yield* Effect.forEach(
+          pending,
+          (ticket) => Executor.route(storage, compiled, ticket).pipe(Telemetry.observe("Jobs.route")),
+          {
+            concurrency: options.capacity,
+            discard: true
+          }
+        )
 
         const candidates = yield* storage.candidates(jobs, Math.min(remaining, amount), cursor)
         scans -= Math.max(pending.length, candidates.length, 1)
@@ -156,6 +198,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
         }
 
         const before = started
+        const waiting = yield* Clock.monotonicTimeNanos
 
         yield* Effect.forEach(
           candidates,
@@ -166,7 +209,10 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
 
                 return !handler || stopping()
                   ? Effect.undefined
-                  : Executor.run(storage, options, handler, ticket, onClaim).pipe(
+                  : Effect.andThen(
+                      Telemetry.acquired(waiting),
+                      Executor.run(storage, options, handler, ticket, onClaim)
+                    ).pipe(
                       Effect.tap((outcome) =>
                         Effect.sync(() => {
                           if (outcome !== undefined && outcome !== "Lost") {
@@ -182,7 +228,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
 
         cursor = started !== before ? undefined : candidates.at(-1)
       }
-    }).pipe(Effect.provideContext(context))
+    }).pipe(Effect.updateContext((current: Context.Context<never>) => Context.merge(current, context)))
 
     const timedOut =
       budget === undefined
@@ -199,6 +245,8 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
       }
     }
 
+    yield* Effect.annotateCurrentSpan({ started, settled, recovered, triggered, timedOut })
+
     return {
       started,
       settled,
@@ -207,7 +255,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
       ...(yield* observe),
       exhausted: timedOut || remaining === 0 || scans <= 0
     } satisfies Report
-  })
+  }, Telemetry.observe("Jobs.drain"))
 
   const drain = (options: DrainOptions = {}) => cycle(options, () => false)
 
