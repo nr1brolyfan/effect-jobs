@@ -1,9 +1,10 @@
-import { Effect, Match } from "effect"
+import { Effect, Equal, Match, Schema } from "effect"
 import { Conflict, Invalid, NotFound } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import type * as Store from "../core/Store.js"
 import * as Time from "../core/Time.js"
 import * as Family from "./Family.js"
+import * as Queries from "./Queries.js"
 import * as Records from "./Records.js"
 
 export const cancel = Effect.fnUntraced(function* (storage: Records.Storage, row: Model.Row, now: number) {
@@ -122,7 +123,9 @@ export const make = (
   | "pauseQueue"
   | "cleanup"
   | "notifications"
+  | "delivery"
   | "acknowledge"
+  | "release"
 > => {
   const { client, queries: q } = storage
 
@@ -133,6 +136,69 @@ export const make = (
     yield* q.pruneMeters(now, limit)
 
     return expired.length
+  })
+
+  const delivery = Effect.fnUntraced(function* (id: string) {
+    const entry = yield* Records.byId(q, id)
+
+    if (!entry || entry.row.details.signal === null || !Model.terminal(entry.row.state)) {
+      return undefined
+    }
+
+    const row = entry.row
+    const receipt = Model.receipt(row)
+
+    if (!Schema.is(Model.Receipt)(receipt)) {
+      return yield* Queries.corrupt()
+    }
+
+    return { notification: { id, token: entry.row.details.signal, state: row.state }, receipt }
+  })
+
+  const release = Effect.fnUntraced(function* (
+    address: Model.Address,
+    token: string,
+    receipt: Model.Receipt | null
+  ) {
+    const entry = yield* Records.byId(q, address.id, "update")
+
+    if (!entry || entry.row.details.signal === null) {
+      return
+    }
+
+    const row = entry.row
+
+    if (
+      row.details.signal !== token ||
+      Model.identity(row) !== Model.identity(address) ||
+      row.parentId !== null ||
+      (receipt !== null && !Equal.equals(receipt, Model.receipt(row)))
+    ) {
+      return yield* Queries.corrupt()
+    }
+
+    const unpinned = { ...row, details: { ...row.details, signal: null } }
+
+    if (Model.terminal(row.state)) {
+      yield* q.acknowledge({ id: row.id, token, state: row.state })
+      const cleanupAt = Records.cleanupAt(unpinned, row.state, row.updatedAt)
+
+      if (!(yield* q.update(row, { ...unpinned, cleanupAt }, false))) {
+        return yield* Queries.writeError()
+      }
+
+      return
+    }
+
+    if (receipt !== null) {
+      return yield* Queries.corrupt()
+    }
+
+    if (!(yield* q.update(row, unpinned, false))) {
+      return yield* Queries.writeError()
+    }
+
+    yield* cancel(storage, unpinned, yield* q.now)
   })
 
   return {
@@ -172,7 +238,9 @@ export const make = (
         })
       ),
     cleanup: (limit) => client.standalone(cleanup(limit)),
-    notifications: q.notifications,
-    acknowledge: (notification) => client.standalone(q.acknowledge(notification))
+    notifications: (limit, after) => client.standalone(q.notifications(limit, after)),
+    delivery: (id) => client.standalone(delivery(id)),
+    acknowledge: (notification) => client.standalone(q.acknowledge(notification)),
+    release: (address, token, receipt) => client.standalone(release(address, token, receipt))
   }
 }

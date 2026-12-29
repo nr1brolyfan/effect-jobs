@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Schema } from "effect"
 import { Job, Jobs, Retry, Trigger } from "../../src/index.js"
 import type { Run } from "../../src/index.js"
+import * as WorkflowJob from "../../src/WorkflowJob.js"
 
 class Mailer extends Context.Service<Mailer, { readonly send: (id: string) => Effect.Effect<number> }>()(
   "test/Mailer"
@@ -45,7 +46,21 @@ const producer: Effect.Effect<Run.Run<number, "Rejected">, Jobs.SubmitError, Job
 
 const minimal: Effect.Effect<Run.Run<void, never>, Jobs.SubmitError, Jobs.Client> = Cleanup.submit()
 
+const step = WorkflowJob.execute("send", Send, { id: "1" })
+const stepResult: Effect.Success<typeof step> = 1
+const stepError: Effect.Error<typeof step> = "Rejected"
+const stepNeedsMailer: Mailer extends Effect.Services<typeof step> ? true : false = false
+
 const check = () => {
+  const noInput = WorkflowJob.execute("cleanup", Cleanup)
+  // @ts-expect-error a workflow cannot omit a required job input
+  const missingInput = WorkflowJob.execute("send", Send)
+  // @ts-expect-error the workflow derives the key, preventing cross-execution collisions
+  const customKey = WorkflowJob.execute("send", Send, { id: "1" }, { key: "custom" })
+  // @ts-expect-error the scheduling options are mutually exclusive inside a workflow too
+  const both = WorkflowJob.execute("send", Send, { id: "1" }, { delay: 1, at: 100 })
+  // @ts-expect-error workflow steps return the decoded output, not a handle
+  const handle: Effect.Success<typeof step> = Send.run("id")
   const unexpected = () => Effect.fail("Unknown" as const)
   // @ts-expect-error input is required
   const empty = Send.submit()
@@ -75,7 +90,28 @@ const check = () => {
   // @ts-expect-error a handler's dependencies cannot disappear in group composition
   const missing: Jobs.Installation<Job.Contract, never> = registered
 
-  return { missing, empty, malformed, ambiguous, acceptsUnknown }
+  return {
+    missing,
+    empty,
+    malformed,
+    ambiguous,
+    acceptsUnknown,
+    noInput,
+    missingInput,
+    customKey,
+    both,
+    handle
+  }
 }
 
-export { check, producer, minimal, registered, requiresMailer, requiresCurrent }
+export {
+  check,
+  producer,
+  minimal,
+  registered,
+  requiresMailer,
+  requiresCurrent,
+  stepResult,
+  stepError,
+  stepNeedsMailer
+}

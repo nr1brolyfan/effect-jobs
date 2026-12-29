@@ -9,10 +9,10 @@ import {
   type SubmitError,
   TransactionRequired
 } from "./Errors.js"
+import * as Handle from "./Handle.js"
 import * as Model from "./Model.js"
 import * as Policy from "./Policy.js"
 import * as Retry from "./Retry.js"
-import * as Run from "./Run.js"
 
 export type { Contract, SubmitOptions } from "./Codec.js"
 
@@ -271,8 +271,8 @@ export interface Job<
   readonly error: E
   readonly submit: (
     ...args: Arguments<I["Type"]>
-  ) => Effect.Effect<Run.Of<this>, SubmitError, Client | I["EncodingServices"]>
-  readonly run: (id: string) => Run.Of<this>
+  ) => Effect.Effect<Handle.Of<this>, SubmitError, Client | I["EncodingServices"]>
+  readonly run: (id: string) => Handle.Of<this>
   readonly handle: <R, CR = never>(
     implementation: Implementation<this, R, CR>,
     options?: Policy.Options<I["Type"], E["Type"]>
@@ -322,8 +322,8 @@ function define<I extends Schema.Top, S extends Schema.Top, E extends Schema.Top
     input,
     success,
     error,
-    submit: (...args) => Run.submit(contract, args[0], args[1]),
-    run: (id: string) => Run.make(contract, id),
+    submit: (...args) => Handle.submit(contract, args[0], args[1]),
+    run: (id: string) => Handle.make(contract, id),
     handle: (implementation, policy = {}) => handler(contract, implementation, policy)
   }
 

@@ -64,7 +64,7 @@ export interface Service {
   readonly dueTriggers: (jobs: Jobs, now: number, limit: number) => Query<ReadonlyArray<Schedule.Record>>
   readonly wakeUp: (jobs: Jobs) => Query<number | null>
   readonly notify: (notification: Notification) => Query<void>
-  readonly notifications: (limit: number) => Query<ReadonlyArray<Notification>>
+  readonly notifications: (limit: number, after?: string) => Query<ReadonlyArray<Notification>>
   readonly acknowledge: (notification: Notification) => Query<void>
 }
 

@@ -1,7 +1,9 @@
 import { Deferred, Effect, Fiber, Layer, Schema, Stream } from "effect"
+import { Workflow, WorkflowEngine } from "effect/workflow"
 import { expect, it } from "vitest"
 import * as Model from "../../src/core/Model.js"
 import { Job, Jobs, Policy, Trigger } from "../../src/index.js"
+import * as WorkflowJob from "../../src/WorkflowJob.js"
 
 const Work = Job.make("Send", { input: Schema.Int, success: Schema.String, error: Schema.Literal("Failed") })
 const Batch = Job.make("Batch", { input: Schema.Array(Schema.Int), success: Schema.Array(Schema.String) })
@@ -16,6 +18,49 @@ type Test = <E>(
 ) => Promise<void>
 
 export const suite = (check: Test) => {
+  it("persists the workflow signal with terminal settlement and holds cleanup across a failed delivery", () => {
+    const workflow = Workflow.make("SendWorkflow", {
+      payload: { id: Schema.Int },
+      success: Schema.String,
+      idempotencyKey: (payload) => String(payload.id)
+    })
+
+    const registration = workflow
+      .toLayer((payload) => WorkflowJob.execute("send", Work, payload.id).pipe(Effect.orDie))
+      .pipe(Layer.provideMerge(WorkflowEngine.layerMemory))
+
+    return check(
+      "workflow",
+      Effect.gen(function* () {
+        const instance = yield* Effect.forkChild(workflow.execute({ id: 8 }))
+        const admin = yield* Jobs.Admin
+        const storage = yield* Jobs.Store
+        const handler = Work.handle((id) => Effect.succeed(`sent:${id}`), { retention: { success: 0 } })
+        const jobs = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler)))
+
+        while ((yield* jobs).started === 0) {
+          yield* Effect.yieldNow
+        }
+
+        const engine = yield* WorkflowEngine.WorkflowEngine
+        const unavailable = { ...engine, deferredDone: () => Effect.die("offline") }
+
+        const failed = yield* WorkflowJob.dispatch().pipe(
+          Effect.provideService(WorkflowEngine.WorkflowEngine, unavailable)
+        )
+
+        expect(failed.failed).toBe(1)
+        expect(yield* admin.cleanup(1)).toBe(0)
+        expect(yield* storage.notifications(10)).toHaveLength(1)
+        expect((yield* WorkflowJob.dispatch()).delivered).toBe(1)
+        expect(yield* Fiber.join(instance)).toBe("sent:8")
+        expect(yield* storage.notifications(10)).toEqual([])
+        expect(yield* admin.cleanup(1)).toBe(1)
+        expect(yield* workflow.execute({ id: 8 })).toBe("sent:8")
+      }).pipe(Effect.provide(registration))
+    )
+  })
+
   it("rolls back sibling work independently and closes inherited transaction contexts", () =>
     check(
       "isolation",

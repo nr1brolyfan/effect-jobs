@@ -25,6 +25,27 @@
         },
         "overrides": [
           {
+            "include": ["src/WorkflowJob.ts", "tests/execution/Workflow.test.ts", "tests/runtime/Storage.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/workflow/WorkflowEngine#WorkflowEngine",
+                "effect/workflow/WorkflowEngine#WorkflowInstance",
+                "effect/workflow/WorkflowEngine#layerMemory",
+                "effect/workflow/Workflow#make",
+                "effect/workflow/Workflow#addFinalizer",
+                "effect/workflow/Workflow#withCompensation",
+                "effect/workflow/Activity#idempotencyKey",
+                "effect/workflow/Activity#make",
+                "effect/workflow/DurableDeferred#make",
+                "effect/workflow/DurableDeferred#token",
+                "effect/workflow/DurableDeferred#await",
+                "effect/workflow/DurableDeferred#succeed",
+                "effect/workflow/DurableDeferred#TokenParsed",
+                "effect/workflow/DurableDeferred#Token"
+              ]
+            }
+          },
+          {
             "include": ["tests/runtime/Sqlite.runtime.ts"],
             "options": {
               "allowedUnstableApis": ["@effect/sql-sqlite-bun/SqliteClient#layer"]

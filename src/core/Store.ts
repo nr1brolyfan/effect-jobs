@@ -39,6 +39,11 @@ export interface Notification {
   readonly state: Model.State
 }
 
+export interface Delivery {
+  readonly notification: Notification
+  readonly receipt: Model.Receipt
+}
+
 /** Storage contract. All transitions are atomic. Handler code is never passed to a transaction. */
 export interface Service {
   readonly defaultMode: Mode
@@ -97,8 +102,17 @@ export interface Service {
     jobs: ReadonlyArray<Model.Reference>,
     limit: number
   ) => Effect.Effect<number, OperationError>
-  readonly notifications: (limit: number) => Effect.Effect<ReadonlyArray<Notification>, StorageError>
+  readonly notifications: (
+    limit: number,
+    after?: string
+  ) => Effect.Effect<ReadonlyArray<Notification>, OperationError>
+  readonly delivery: (id: string) => Effect.Effect<Delivery | undefined, OperationError>
   readonly acknowledge: (notification: Notification) => Effect.Effect<void, OperationError>
+  readonly release: (
+    address: Model.Address,
+    token: string,
+    receipt: Model.Receipt | null
+  ) => Effect.Effect<void, OperationError>
 }
 
 export class Store extends Context.Service<Store, Service>()("effect-jobs/Store") {}

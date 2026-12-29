@@ -1,0 +1,224 @@
+/** Optional Effect Workflow integration. The workflow engine owns replay and suspension. */
+import { Cause, Effect, Exit, Metric, Option, Schema } from "effect"
+import { Activity, DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow"
+import { access, type Client } from "./core/Client.js"
+import { Invalid, StorageError, type SubmitError, type RunFailed } from "./core/Errors.js"
+import * as Handle from "./core/Handle.js"
+import type * as Job from "./core/Job.js"
+import { transaction } from "./core/Jobs.js"
+import * as Model from "./core/Model.js"
+import * as Policy from "./core/Policy.js"
+import { Store, type OperationError, type Notification, type Service } from "./core/Store.js"
+import type * as Time from "./core/Time.js"
+
+/** A journal-safe submission failure. Do not retry an uncertain business operation. */
+export class SubmissionFailed extends Schema.TaggedError<
+  SubmissionFailed,
+  { readonly brand: unique symbol }
+>()("SubmissionFailed", {
+  step: Policy.Name,
+  reason: Schema.Literals(["Conflict", "Invalid", "TransactionRequired", "Unknown", "NotCommitted"])
+}) {}
+
+export type Options = Partial<Time.Schedule> & Omit<Job.SubmitOptions, "delay" | "at" | "key">
+type Arguments<I> = [I] extends [void] ? [input?: I, options?: Options] : [input: I, options?: Options]
+type Requirements<J extends Job.Contract> =
+  | WorkflowEngine.WorkflowEngine
+  | WorkflowEngine.WorkflowInstance
+  | Client
+  | J["input"]["EncodingServices"]
+  | J["success"]["DecodingServices"]
+  | J["error"]["DecodingServices"]
+
+const receipt = (name: string) => DurableDeferred.make(name, { success: Model.Receipt })
+const prefix = (job: Model.Reference) => `jobs/v1/${Model.identity(job)}:`
+const corrupt = () => new StorageError({ operation: "decode", outcome: "NotCommitted" })
+const cancellations = Metric.counter("jobs.workflow.cancellation.failures")
+const failures = Metric.counter("jobs.workflow.delivery.failures")
+const delivered = Metric.counter("jobs.workflow.delivered")
+
+// A response lost after COMMIT can leave the workflow without its activity
+// result. Only adopt the exact provisional ID and token on a fresh transaction.
+const register = <J extends Job.Contract>(
+  job: J,
+  token: string,
+  storage: Service,
+  submit: Effect.Effect<Handle.Of<J>, SubmitError, Client | J["input"]["EncodingServices"]>
+) =>
+  Effect.suspend(() => {
+    let provisional: string | undefined
+
+    const body = Effect.map(submit, (run) => {
+      provisional = run.id
+
+      return run.id
+    })
+
+    return transaction(body).pipe(
+      Effect.catchTags({
+        StorageError: Effect.fnUntraced(function* (error) {
+          if (error.outcome === "Unknown" && provisional !== undefined) {
+            const row = yield* Effect.option(
+              storage.read({ name: job.name, version: job.version, id: provisional })
+            )
+
+            if (Option.isSome(row) && row.value.details.signal === token) {
+              return row.value.id
+            }
+          }
+
+          return yield* error
+        })
+      })
+    )
+  })
+
+/**
+ * One stable step per logical operation. Only submission is an activity. The
+ * deferred stores the complete encoded outcome, so replay needs no live job.
+ */
+export const execute = Effect.fn("WorkflowJob.execute")(function* <J extends Job.Contract>(
+  step: string,
+  job: J,
+  ...args: Arguments<NoInfer<Job.Input<J>>>
+): Effect.fn.Return<
+  Job.Success<J>,
+  Job.Error<J> | Invalid | SubmissionFailed | OperationError | RunFailed,
+  Requirements<J>
+> {
+  if (!Schema.is(Policy.Name)(step)) {
+    return yield* new Invalid({ field: "step" })
+  }
+
+  const client = yield* access(job)
+  const name = `${prefix(job)}${step}`
+  const deferred = receipt(name)
+  const token = yield* DurableDeferred.token(deferred)
+  const key = yield* Activity.idempotencyKey(name)
+  const submit = Handle.submit(job, args[0], { ...args[1], key }, token)
+
+  const id = yield* Activity.make({
+    name,
+    success: Model.Id,
+    error: SubmissionFailed,
+    execute: register(job, token, client.storage, submit).pipe(
+      Effect.mapError(
+        (error: SubmitError) =>
+          new SubmissionFailed({
+            step,
+            reason: error._tag === "StorageError" ? error.outcome : error._tag
+          })
+      )
+    )
+  })
+
+  const address = { id, name: job.name, version: job.version }
+  let waiting = true
+
+  // An ordinary scope finalizer would cancel a suspended execution. Workflow
+  // finalizers survive replay and skip an abandoned owner.
+  yield* Workflow.addFinalizer((exit) =>
+    waiting && Exit.isFailure(exit)
+      ? client.storage.release(address, token, null).pipe(Effect.catch(() => Metric.update(cancellations, 1)))
+      : Effect.void
+  )
+
+  const outcome = yield* DurableDeferred.await(deferred)
+  waiting = false
+
+  if (outcome.id !== id || Model.identity(outcome) !== Model.identity(job)) {
+    return yield* corrupt()
+  }
+
+  yield* client.storage.release(address, token, outcome)
+
+  return yield* Handle.decode(job, outcome)
+})
+
+const send = Effect.fnUntraced(function* (storage: Service, id: string, pending?: Notification) {
+  const delivery = yield* storage.delivery(id)
+
+  if (delivery === undefined) {
+    // An overlapping dispatcher or the workflow itself has already released it.
+    return false
+  }
+
+  const { notification, receipt: outcome } = delivery
+
+  if (pending && (pending.token !== notification.token || pending.state !== notification.state)) {
+    return yield* corrupt()
+  }
+
+  const parsed = yield* Schema.decodeEffect(DurableDeferred.TokenParsed.FromString)(notification.token).pipe(
+    Effect.mapError(corrupt)
+  )
+
+  if (!parsed.deferredName.startsWith(prefix(outcome))) {
+    return yield* corrupt()
+  }
+
+  yield* DurableDeferred.succeed(receipt(parsed.deferredName), {
+    token: DurableDeferred.Token.make(notification.token),
+    value: outcome
+  })
+
+  yield* storage.acknowledge(notification)
+  yield* Metric.update(delivered, 1)
+
+  return true
+})
+
+/** Explicit repair for a lost wake. Requires administration of this namespace and workflow engine. */
+export const redeliver = Effect.fn("WorkflowJob.redeliver")(function* (id: string) {
+  if (!Schema.is(Model.Id)(id)) {
+    return yield* new Invalid({ field: "id" })
+  }
+
+  return yield* send(yield* Store, id)
+})
+
+export interface DispatchOptions {
+  readonly limit?: number
+  readonly after?: string
+}
+
+/**
+ * Deliver a bounded page outside of storage transactions. A failed send or
+ * acknowledgement leaves its obligation in storage. Continue with `next`
+ * and start the next sweep from the beginning, including after a restart.
+ */
+export const dispatch = Effect.fn("WorkflowJob.dispatch")(function* (options: DispatchOptions = {}) {
+  const limit = options.limit ?? 50
+
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+    return yield* new Invalid({ field: "limit" })
+  }
+
+  if (options.after !== undefined && !Schema.is(Model.Id)(options.after)) {
+    return yield* new Invalid({ field: "after" })
+  }
+
+  const storage = yield* Store
+  const pending = yield* storage.notifications(limit + 1, options.after)
+  let sent = 0
+  let failed = 0
+
+  for (const notification of pending.slice(0, limit)) {
+    const success = yield* send(storage, notification.id, notification).pipe(
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterrupts(cause),
+        () => {
+          failed++
+
+          return Effect.as(Metric.update(failures, 1), false)
+        }
+      )
+    )
+
+    if (success) {
+      sent++
+    }
+  }
+
+  return { delivered: sent, failed, next: pending.length > limit ? pending[limit - 1]!.id : null }
+})

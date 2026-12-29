@@ -125,6 +125,32 @@ export const Family = Schema.Struct({
   stopping: Schema.Literals(["Cancelled", "Expired", "Failed"]).pipe(Schema.NullOr)
 })
 
+export type Failure = typeof Failure.Type
+export const Failure = Schema.Literals([
+  "Domain",
+  "Attempts",
+  "Timeout",
+  "Recovery",
+  "InvalidData",
+  "Children"
+])
+
+/** An independent terminal receipt can survive deletion of the execution record. */
+export type Receipt = typeof Receipt.Type
+export const Receipt = Schema.Struct({
+  ...Address.fields,
+  state: State,
+  failure: Failure.pipe(Schema.NullOr),
+  result: Schema.String.check(Schema.isMaxLength(65_536)).pipe(Schema.NullOr)
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      terminal(value.state) &&
+      (value.state === "Failed") === (value.failure !== null) &&
+      (value.result !== null) === (value.state === "Succeeded" || value.failure === "Domain")
+  )
+)
+
 export type Details = typeof Details.Type
 export const Details = Schema.Struct({
   format: Schema.Literal(1),
@@ -143,9 +169,7 @@ export const Details = Schema.Struct({
   family: Family.pipe(Schema.NullOr),
   pausedFrom: State.pipe(Schema.NullOr),
   result: Schema.String.pipe(Schema.NullOr),
-  failure: Schema.Literals(["Domain", "Attempts", "Timeout", "Recovery", "InvalidData", "Children"]).pipe(
-    Schema.NullOr
-  ),
+  failure: Failure.pipe(Schema.NullOr),
   signal: Schema.String.pipe(Schema.NullOr)
 })
 
@@ -202,6 +226,15 @@ export const status = (row: Row): Status => ({
   progress: row.details.progress
 })
 
+export const receipt = (row: Row): Receipt => ({
+  id: row.id,
+  name: row.name,
+  version: row.version,
+  state: row.state,
+  failure: row.details.failure,
+  result: row.details.result
+})
+
 export interface Claim extends Address {
   readonly worker: string
   readonly generation: number
@@ -223,7 +256,7 @@ export interface Plan {
 
 export type Settlement = Data.TaggedEnum<{
   Success: { readonly result: string }
-  Failure: { readonly failure: NonNullable<Details["failure"]>; readonly result: string | null }
+  Failure: { readonly failure: Failure; readonly result: string | null }
   Retry: { readonly delay: number }
   Defect: {}
   Stopped: {}

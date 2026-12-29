@@ -51,10 +51,13 @@ export const transaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
 const makeAdmin = Effect.gen(function* () {
   const storage = yield* Store
 
-  const queue = (name: string, paused: boolean) =>
-    Schema.is(Policy.Name)(name)
-      ? storage.pauseQueue(name, paused)
-      : Effect.fail(new Invalid({ field: "queue" }))
+  const queue = Effect.fnUntraced(function* (name: string, paused: boolean) {
+    if (!Schema.is(Policy.Name)(name)) {
+      return yield* new Invalid({ field: "queue" })
+    }
+
+    yield* storage.pauseQueue(name, paused)
+  })
 
   return {
     pause: (name: string) => queue(name, true),
@@ -70,10 +73,13 @@ const makeAdmin = Effect.gen(function* () {
           return [page.items, Option.fromNullishOr(page.next)] as const
         })
       ),
-    cleanup: (limit: number) =>
-      Number.isInteger(limit) && limit >= 1 && limit <= 500
-        ? storage.cleanup(limit)
-        : Effect.fail(new Invalid({ field: "limit" }))
+    cleanup: Effect.fnUntraced(function* (limit: number) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+        return yield* new Invalid({ field: "limit" })
+      }
+
+      return yield* storage.cleanup(limit)
+    })
   }
 })
 

@@ -140,21 +140,29 @@ export const copy = (entry: Queries.Entry, now: number): Model.Submission => ({
   signal: null
 })
 
+export const cleanupAt = (row: Model.Row, state: Model.State, now: number) => {
+  const policy = row.details.execution?.settings
+  const retention = state === "Succeeded" ? policy?.successRetention : policy?.failureRetention
+
+  // Keep the key and result until the workflow has journaled the submission
+  // and consumed its outcome. Delivery can precede both of those writes.
+  return retention === null || row.details.signal !== null
+    ? null
+    : Math.min(maximum, now + (retention ?? 604_800_000))
+}
+
 export const terminal = (
   row: Model.Row,
   state: "Succeeded" | "Defected" | "Failed" | "Cancelled" | "Expired",
   now: number,
-  failure: Model.Details["failure"] = null,
+  failure: Model.Failure | null = null,
   result: string | null = null
 ): Model.Row => {
-  const policy = row.details.execution?.settings
-  const retention = state === "Succeeded" ? policy?.successRetention : policy?.failureRetention
-
   return {
     ...row,
     state,
     leaseUntil: null,
-    cleanupAt: retention === null ? null : Math.min(maximum, now + (retention ?? 604_800_000)),
+    cleanupAt: cleanupAt(row, state, now),
     details: { ...row.details, worker: null, pausedFrom: null, failure, result }
   }
 }

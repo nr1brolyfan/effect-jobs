@@ -283,11 +283,11 @@ const queries = (db: Database, space: string): Queries.Service => {
         .insert(signals)
         .values({ ...value, space })
         .pipe(Wire.write, Effect.asVoid),
-    notifications: (limit) =>
+    notifications: (limit, after) =>
       db
         .select()
         .from(signals)
-        .where(eq(signals.space, space))
+        .where(and(eq(signals.space, space), after === undefined ? undefined : gt(signals.id, after)))
         .orderBy(asc(signals.id))
         .limit(limit)
         .pipe(Wire.rows(Wire.notification)),

@@ -94,6 +94,40 @@ its transaction.
   migration, silently reinterpret an old policy, or run two different
   protocols against the same rows.
 
+## Effect Workflow
+
+`effect-jobs/workflow` integrates with the pinned Effect Workflow APIs.
+`execute(step, job, input, options?)` uses a submission activity and a durable
+deferred. Keep the workflow name, its idempotency key, the step, the job
+version and the codecs stable during replay. Give each logical operation its
+own step, including loop iterations. The activity derives the submission key
+from its execution and step. If the commit response is lost, it checks the
+provisional ID and exact deferred token on a fresh transaction. It reports
+`SubmissionFailed` if that outcome cannot be established.
+
+The terminal transition and the pending signal commit together. An authorized
+dispatcher with access to the matching workflow engine and storage namespace
+must call `dispatch` repeatedly. Follow `next` to finish a sweep and restart
+at the beginning, including after a crash. Reserve time for each call and
+monitor `failed`. A send runs outside SQL. Delivery is at least once; use an
+engine that durably accepts early and duplicate signals. The deferred contains
+the run identity and encoded outcome. Protect the workflow journal as result
+storage and keep tokens private.
+
+Delivery acknowledgement removes the pending notification. Consumption
+checks the run identity and, while pinned, the stored receipt. It releases
+the retention pin, including when delivery preceded the activity journal.
+Replaying the release after cleanup is safe. The original termination time
+determines when retention expires. The engine owns workflow history and
+compensation. An interrupted workflow requests cancellation of its outstanding
+step through a workflow finalizer. Suspension and ordinary replay leave the
+step intact. Use a job `deadline` for bounded waiting, and keep recovery and
+dispatch running. Cancellation can race with execution. A finalizer failure,
+lost signal or conflicting receipt needs reconciliation: inspect the durable
+state, use `redeliver(id)` for the same pinned outcome, and reconcile with
+the workflow owner before releasing abandoned work. A conflicting deferred
+already accepted by the engine cannot be overwritten by redelivery.
+
 ## Cutover and recovery
 
 The alpha.6 worker and its dependency lock are preserved at

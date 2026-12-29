@@ -300,7 +300,13 @@ export const make = Effect.sync(() => {
       query((data) => {
         data.notifications.set(notification.id, notification)
       }),
-    notifications: (limit) => query((data) => Array.from(data.notifications.values()).slice(0, limit)),
+    notifications: (limit, after) =>
+      query((data) =>
+        Array.from(data.notifications.values())
+          .filter((entry) => after === undefined || entry.id > after)
+          .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+          .slice(0, limit)
+      ),
     acknowledge: (notification) =>
       query((data) => {
         if (data.notifications.get(notification.id)?.token === notification.token) {
