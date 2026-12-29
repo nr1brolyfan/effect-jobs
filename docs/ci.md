@@ -26,6 +26,26 @@ the applications and `bun run format:check` for the whole checkout.
 `vite.config.ts` defines the projects and formatting rules; `effect-tsgo`
 loads the [Effect lint configuration](../tools/lint/oxlint.json).
 
+## Type safety
+
+The library, tests, scripts, playground and website inherit
+[`tsconfig.strict.json`](../tsconfig.strict.json). Keep the two Cloudflare
+examples self-contained: their compiler settings must also work when copied
+outside the workspace. `bun run check` checks both the source project and
+the library build, including dependency declarations. The patched compiler
+also rejects lost Effect errors, missing services and floating Effects.
+
+Use declared fields for known keys and bracket access for open dictionaries
+such as `process.env`. A lookup can return `undefined`. Narrow it before use.
+Model alternatives with a discriminated union when a field is valid only in
+one state. Decode external data before constructing those states.
+
+The playground, Astro, Cloudflare fixtures and the README program that
+imports the Cloudflare provider use `skipLibCheck` for conflicting or missing
+ambient declarations. The same strict checks still apply to their source.
+[`tests/toolchain.test.ts`](../tests/toolchain.test.ts) compiles invalid
+programs to verify the diagnostics used by CI.
+
 ## Database and Worker checks
 
 PostgreSQL requires Docker and the image below. Each suite owns a temporary

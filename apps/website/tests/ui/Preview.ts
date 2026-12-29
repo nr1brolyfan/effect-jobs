@@ -16,7 +16,7 @@ export const withPreview = async (test: (page: Page, origin: string) => Promise<
     ],
     {
       stdio: ["ignore", "pipe", "inherit"],
-      env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR }
+      env: { PATH: process.env["PATH"], TMPDIR: process.env["TMPDIR"] }
     }
   )
 

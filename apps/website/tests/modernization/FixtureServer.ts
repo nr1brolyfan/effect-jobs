@@ -81,7 +81,9 @@ export const launch = async (): Promise<Browser> => {
 
   return chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH === undefined ? {} : { executablePath: process.env.UI_CHROMIUM_PATH })
+    ...(process.env["UI_CHROMIUM_PATH"] === undefined
+      ? {}
+      : { executablePath: process.env["UI_CHROMIUM_PATH"] })
   })
 }
 

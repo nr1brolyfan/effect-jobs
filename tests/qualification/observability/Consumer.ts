@@ -9,7 +9,7 @@ const { Effect, Layer, Logger, Metric, References, Schema } = Probe.effect
 const { HttpClient } = Probe.http
 const { OtlpExporter, OtlpLogger, OtlpMetrics, OtlpSerialization, OtlpTracer } = Probe.otlp
 const { limits } = BoundedSink
-assert(process.env.OBS_RECEIPT)
+assert(process.env["OBS_RECEIPT"])
 
 // Store the actual wire bytes independently of the sink's local admission receipts.
 const received: Array<{ url: string; body: string }> = []
@@ -238,13 +238,13 @@ for (const name of ["operation_duration", "queue_latency", "slot_wait"]) {
 }
 
 writeFileSync(
-  process.env.OBS_RECEIPT,
+  process.env["OBS_RECEIPT"],
   JSON.stringify(
     {
       status: "PASS",
       library: Probe.libraryProvenance,
       runtime: process.version,
-      bun: process.versions.bun,
+      bun: process.versions["bun"],
       job,
       received,
       accepted: sink.accepted,

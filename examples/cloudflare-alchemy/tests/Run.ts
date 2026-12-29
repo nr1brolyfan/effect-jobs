@@ -96,7 +96,7 @@ try {
     {
       cwd: directory,
       env: {
-        PATH: process.env.PATH,
+        PATH: process.env["PATH"],
         TMPDIR: join(directory, "tmp"),
         HOME: home,
         CI: "true",

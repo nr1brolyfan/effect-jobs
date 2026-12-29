@@ -71,7 +71,7 @@ try {
 
   browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
+    ...(process.env["UI_CHROMIUM_PATH"] ? { executablePath: process.env["UI_CHROMIUM_PATH"] } : {})
   })
 
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })

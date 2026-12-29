@@ -12,7 +12,7 @@ declare global {
   }
 }
 const require = createRequire(import.meta.url)
-const evidence = resolve(process.env.LANDING_EVIDENCE_DIRECTORY ?? ".toolchain/walkthrough-final")
+const evidence = resolve(process.env["LANDING_EVIDENCE_DIRECTORY"] ?? ".toolchain/walkthrough-final")
 await mkdir(evidence, { recursive: true })
 
 const server = await Browser.start()
@@ -184,7 +184,7 @@ try {
       const highlights = await tx
         .locator(".commit-code .line")
         .evaluateAll((nodes) =>
-          nodes.flatMap((node, index) => (node.dataset.active === "true" ? [index + 1] : []))
+          nodes.flatMap((node, index) => (node.dataset["active"] === "true" ? [index + 1] : []))
         )
 
       assert.deepEqual(highlights, [[2], [4], [6, 7, 8, 9], [10, 11]][phase])
@@ -275,7 +275,7 @@ try {
       const highlights = await tx
         .locator(".rollback-code .line")
         .evaluateAll((nodes) =>
-          nodes.flatMap((node, index) => (node.dataset.active === "true" ? [index + 1] : []))
+          nodes.flatMap((node, index) => (node.dataset["active"] === "true" ? [index + 1] : []))
         )
 
       assert.deepEqual(highlights, [[2], [4], [5, 6, 7, 8], [9, 10, 11]][phase])
@@ -368,7 +368,7 @@ try {
     })
 
     await page.waitForTimeout(450)
-    assert.equal(await page.evaluate(() => window.detachedWorker.dataset.phase), "1")
+    assert.equal(await page.evaluate(() => window.detachedWorker.dataset["phase"]), "1")
     await page.evaluate(() => document.querySelector("#shared")!.before(window.detachedWorker))
     // Replaying the transaction cancels even an in-flight copy, not just its timer.
     await tx.locator(".transaction-playback").click()

@@ -14,7 +14,7 @@ const { expect } = require("@playwright/test") as typeof import("@playwright/tes
 
 const evidence = resolve(
   repository,
-  process.env.SITE_EVIDENCE_DIRECTORY ?? "apps/website/dist/evidence/evidence"
+  process.env["SITE_EVIDENCE_DIRECTORY"] ?? "apps/website/dist/evidence/evidence"
 )
 
 mkdirSync(evidence, { recursive: true })
@@ -63,7 +63,7 @@ try {
       )
     }
 
-    if (process.env.SITE_TYPOGRAPHY_BASELINE !== "1") {
+    if (process.env["SITE_TYPOGRAPHY_BASELINE"] !== "1") {
       assert.equal(
         audit.parsedParagraphs,
         audit.sourceParagraphs,
@@ -80,7 +80,7 @@ try {
   await parser.close()
   writeFileSync(`${evidence}/artifact-audit.json`, JSON.stringify(artifactAudit, null, 2) + "\n")
   const typography: Array<ReturnType<typeof inspectTypography> & { route: string; codeStyle?: unknown }> = []
-  const baseline = process.env.SITE_TYPOGRAPHY_BASELINE === "1"
+  const baseline = process.env["SITE_TYPOGRAPHY_BASELINE"] === "1"
 
   const inspectTypography = () => {
     const box = (element: Element | null | undefined) => {
@@ -494,7 +494,7 @@ try {
 
     await page.goto(origin + "/docs")
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Getting Started")
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark")
+    assert.equal(await page.evaluate(() => document.documentElement.dataset["theme"]), "dark")
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     await page.keyboard.press("Tab")
     await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused()

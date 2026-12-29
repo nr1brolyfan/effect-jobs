@@ -3,8 +3,10 @@ import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 
 // Keep Effect, its service keys and the application on the same consumer installation.
-const mode = process.env.OBS_PACKED ? "packed" : process.env.OBS_SOURCE ? "source" : "built"
-const root = resolve(mode === "packed" ? process.env.OBS_CONSUMER_ROOT! : ".")
+const mode = process.env["OBS_PACKED"] ? "packed" : process.env["OBS_SOURCE"] ? "source" : "built"
+const consumer = mode === "packed" ? process.env["OBS_CONSUMER_ROOT"] : "."
+assert(consumer, "Packed verification requires OBS_CONSUMER_ROOT")
+const root = resolve(consumer)
 const parent = pathToFileURL(resolve(root, "package.json")).href
 const moduleUrl = (name: string) => import.meta.resolve(name, parent)
 const entry = mode === "source" ? new URL("src/index.ts", parent).href : moduleUrl("effect-jobs")

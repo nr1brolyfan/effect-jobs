@@ -70,24 +70,24 @@ export default function Playback() {
     const currentTx = environment.ready ? transaction.phase : 3
     const currentWorker = environment.ready ? worker.phase : 4
     const committed = currentTx === 3 && outcome === "commit"
-    main.dataset.outcome = outcome
-    main.dataset.result = currentTx < 3 ? "pending" : committed ? "saved" : "rolled-back"
-    tx.dataset.phase = String(currentTx)
-    execution.dataset.phase = String(currentWorker)
-    tx.dataset.focused = String(environment.ready && transaction.focused)
-    execution.dataset.focused = String(environment.ready && committed && worker.focused)
-    tx.dataset.playing = String(txPlaying && !transaction.paused && !transaction.terminal)
-    execution.dataset.playing = String(workerPlaying && !worker.paused && !worker.terminal && committed)
+    main.dataset["outcome"] = outcome
+    main.dataset["result"] = currentTx < 3 ? "pending" : committed ? "saved" : "rolled-back"
+    tx.dataset["phase"] = String(currentTx)
+    execution.dataset["phase"] = String(currentWorker)
+    tx.dataset["focused"] = String(environment.ready && transaction.focused)
+    execution.dataset["focused"] = String(environment.ready && committed && worker.focused)
+    tx.dataset["playing"] = String(txPlaying && !transaction.paused && !transaction.terminal)
+    execution.dataset["playing"] = String(workerPlaying && !worker.paused && !worker.terminal && committed)
 
     for (const [scene, clock] of [
       [tx, transaction],
       [execution, worker]
     ] as const) {
-      scene.dataset.remainingMs = String(clock.remaining)
-      scene.dataset.elapsedMs = String(clock.elapsed)
+      scene.dataset["remainingMs"] = String(clock.remaining)
+      scene.dataset["elapsedMs"] = String(clock.elapsed)
 
       scene.querySelectorAll<HTMLElement>("[data-stage]").forEach((button) => {
-        const active = button.dataset.stage === String(clock.phase)
+        const active = button.dataset["stage"] === String(clock.phase)
 
         button
           .querySelector<HTMLElement>(".stage-progress")
@@ -98,7 +98,7 @@ export default function Playback() {
     for (const [line, operation] of operations.current) {
       const allowed = operation.kind === "transaction" || committed
       const clock = operation.kind === "transaction" ? transaction : worker
-      line.dataset.active = String(operation.active.includes(clock.phase))
+      line.dataset["active"] = String(operation.active.includes(clock.phase))
       line.setAttribute("aria-disabled", String(!allowed))
 
       if (line.getAttribute("role") === "button") {
@@ -191,7 +191,7 @@ export default function Playback() {
       for (let index = operation.first; index <= operation.last; index++) {
         const line = lines[index - 1]!
         operations.current.set(line, operation)
-        line.dataset.codeSeek = String(operation.phase)
+        line.dataset["codeSeek"] = String(operation.phase)
 
         if (index === operation.first) {
           line.setAttribute("role", "button")
@@ -254,12 +254,12 @@ export default function Playback() {
       }
 
       operations.current.clear()
-      main.dataset.result = "saved"
-      main.dataset.outcome = "commit"
-      tx.dataset.phase = "3"
-      execution.dataset.phase = "4"
-      tx.dataset.focused = execution.dataset.focused = "false"
-      execution.dataset.playing = tx.dataset.playing = "false"
+      main.dataset["result"] = "saved"
+      main.dataset["outcome"] = "commit"
+      tx.dataset["phase"] = "3"
+      execution.dataset["phase"] = "4"
+      tx.dataset["focused"] = execution.dataset["focused"] = "false"
+      execution.dataset["playing"] = tx.dataset["playing"] = "false"
     }
   }, [transaction, worker])
 

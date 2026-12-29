@@ -502,7 +502,7 @@ it("preserves the original root Union regression oracle and optional marked fiel
 
 it("rejects cycles, nonfinite/non-JSON values, arbitrary objects, accessors and excess properties", async () => {
   const cyclic: Record<string, unknown> = {}
-  cyclic.self = cyclic
+  cyclic["self"] = cyclic
   const sparse: Array<string> = []
   sparse.length = 1
 

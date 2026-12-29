@@ -92,7 +92,7 @@ void test("published code and stage highlights match the checked landing example
     assert.match(first, expected, operation.label)
   }
 
-  if (!process.env.VITEST) {
+  if (!process.env["VITEST"]) {
     console.log(
       JSON.stringify(
         {

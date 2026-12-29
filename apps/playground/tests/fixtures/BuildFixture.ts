@@ -35,6 +35,8 @@ export const buildFixture = async (entry: string, directory: string) => {
               skipSelf: true
             })
           }
+
+          return null
         }
       }
     ],

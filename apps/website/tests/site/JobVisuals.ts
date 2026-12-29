@@ -6,9 +6,9 @@ import { resolve, join } from "node:path"
 const root = resolve(import.meta.dirname, "../../../..")
 const require = createRequire(join(root, "apps/playground-worker/package.json"))
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
-const origin = process.env.DOCS_CORRECTIONS_URL
+const origin = process.env["DOCS_CORRECTIONS_URL"]
 assert(origin, "Provide the actual local preview origin")
-const output = process.env.JOB_VISUAL_EVIDENCE ?? join(root, "apps/website/dist/evidence/job-visuals")
+const output = process.env["JOB_VISUAL_EVIDENCE"] ?? join(root, "apps/website/dist/evidence/job-visuals")
 mkdirSync(output, { recursive: true })
 const browser = await chromium.launch({ headless: true })
 
@@ -122,7 +122,9 @@ try {
 
     // Independent slots have no edge between them. Delivery exists only after handoff.
     assert.deepEqual(
-      await handoff.locator(".jv-wire").evaluateAll((paths) => paths.map((path) => path.dataset.connection)),
+      await handoff
+        .locator(".jv-wire")
+        .evaluateAll((paths) => paths.map((path) => path.dataset["connection"])),
       ["confirmation", "invoice", "delivery"]
     )
 

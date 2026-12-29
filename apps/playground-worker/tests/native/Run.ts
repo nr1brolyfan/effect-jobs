@@ -43,7 +43,7 @@ try {
     {
       cwd,
       env: {
-        PATH: process.env.PATH,
+        PATH: process.env["PATH"],
         HOME: join(cwd, "home"),
         TMPDIR: join(cwd, "tmp"),
         CI: "true",

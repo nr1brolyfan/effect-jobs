@@ -12,7 +12,7 @@ fail() {
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 alchemy=tests/qualification/do-sqlite-alchemy
 
-for file in tsconfig.json "$alchemy/package-lock.json" "$alchemy/Run.sh"; do
+for file in tsconfig.json tsconfig.strict.json "$alchemy/package-lock.json" "$alchemy/Run.sh"; do
   [[ -f $file ]] || fail "Missing qualification input: $file"
 done
 
@@ -51,7 +51,7 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -p -- "$sandbox/home" "$sandbox/tmp" "$sandbox/$alchemy"
-cp -R src tsconfig.json "$sandbox/"
+cp -R src tsconfig.json tsconfig.strict.json "$sandbox/"
 cp "$alchemy/"{package.json,package-lock.json,tsconfig.json,Run.sh,*.mts} "$sandbox/$alchemy/"
 cd "$sandbox"
 # Resolve imports from the copied library against the same locked peers as the Worker.

@@ -70,6 +70,30 @@ it("preserves ordinary TypeScript type checking", () => {
   expect(result.output).toContain("TS2322")
 }, 30_000)
 
+it("rejects unchecked lookups, ambiguous optionals and incomplete control flow", () => {
+  const result = probe(
+    `declare const options: Record<string, string>
+     export const label: string = options["label"]
+     export const key = options.key
+     export const input: { at?: number } = { at: undefined }
+     class Base { run() {} }
+     export class Worker extends Base { run() {} }
+     export function next(n: number) {
+       switch (n) {
+         case 0: n++
+         case 1: return n
+       }
+     }`,
+    "tsc"
+  )
+
+  expect(result.status).not.toBe(0)
+
+  for (const code of ["TS2322", "TS4111", "TS2375", "TS4114", "TS7029", "TS7030"]) {
+    expect(result.output, result.output).toContain(code)
+  }
+}, 30_000)
+
 it("rejects a floating Effect through type-aware Oxlint", () => {
   const result = probe('import { Effect } from "effect"\nEffect.succeed(1)\n', "oxlint")
   expect(result.status).not.toBe(0)

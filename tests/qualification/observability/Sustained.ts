@@ -8,7 +8,7 @@ const { Effect, Layer, Logger, Metric } = Probe.effect
 const { HttpBody, HttpClient, HttpClientRequest } = Probe.http
 const { OtlpExporter, OtlpSerialization, OtlpTracer } = Probe.otlp
 const { libraryProvenance, runJob } = Probe
-assert(process.env.OBS_RECEIPT)
+assert(process.env["OBS_RECEIPT"])
 
 const limits = BoundedSink.limits
 
@@ -17,7 +17,7 @@ const cases: unknown[] = []
 const report = {
   library: libraryProvenance,
   runtime: process.version,
-  bun: process.versions.bun,
+  bun: process.versions["bun"],
   limits,
   cases
 }
@@ -176,7 +176,7 @@ for (const fault of ["slow", "offline"]) {
           metric.id === "synthetic_telemetry_admission_total" &&
           metric.type === "Counter" &&
           metric.state.count > 0 &&
-          metric.attributes?.outcome === "queue-overflow"
+          metric.attributes?.["outcome"] === "queue-overflow"
       )
     )
 
@@ -208,4 +208,4 @@ for (const fault of ["slow", "offline"]) {
 }
 
 assert.equal(report.cases.length, 2)
-writeFileSync(process.env.OBS_RECEIPT, JSON.stringify({ ...report, status: "PASS" }, null, 2))
+writeFileSync(process.env["OBS_RECEIPT"], JSON.stringify({ ...report, status: "PASS" }, null, 2))

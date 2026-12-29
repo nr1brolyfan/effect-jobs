@@ -12,12 +12,12 @@ const { extractRegion, addedLines } = (await import(
 const root = resolve(import.meta.dirname, "../../../..")
 const require = createRequire(join(root, "apps/playground-worker/package.json"))
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
-const origin = process.env.DOCS_CORRECTIONS_URL
+const origin = process.env["DOCS_CORRECTIONS_URL"]
 assert(origin, "DOCS_CORRECTIONS_URL must identify the served candidate")
 
 const output = resolve(
   root,
-  process.env.DOCS_CORRECTIONS_EVIDENCE ?? "apps/website/dist/evidence/corrections-browser"
+  process.env["DOCS_CORRECTIONS_EVIDENCE"] ?? "apps/website/dist/evidence/corrections-browser"
 )
 
 mkdirSync(output, { recursive: true })

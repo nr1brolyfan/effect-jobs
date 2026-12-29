@@ -51,4 +51,4 @@ await Effect.runPromise(
   }).pipe(Effect.provide(live))
 )
 
-console.log(`PASS built codec smoke: Node ${process.version}, Bun ${process.versions.bun ?? "absent"}`)
+console.log(`PASS built codec smoke: Node ${process.version}, Bun ${process.versions["bun"] ?? "absent"}`)

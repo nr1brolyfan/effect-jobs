@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 
-const test: (name: string, check: () => Promise<void>) => void | Promise<void> = process.env.VITEST
+const test: (name: string, check: () => Promise<void>) => void | Promise<void> = process.env["VITEST"]
   ? (await import("vitest")).test
   : (await import("node:test")).test
 

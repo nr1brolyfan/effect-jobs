@@ -1,4 +1,5 @@
 {
+  "extends": "./tsconfig.strict.json",
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "ESNext.Disposable"],
@@ -9,19 +10,23 @@
       "drizzle-orm": ["./node_modules/drizzle-orm/index.d.ts"],
       "drizzle-orm/*": ["./node_modules/drizzle-orm/*.d.ts"]
     },
-    "strict": true,
-    "exactOptionalPropertyTypes": true,
-    "noUncheckedIndexedAccess": true,
-    "verbatimModuleSyntax": true,
-    "isolatedModules": true,
-    "skipLibCheck": true,
+    "skipLibCheck": false,
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "plugins": [
       {
         "name": "@effect/language-service",
         "diagnosticSeverity": {
-          "floatingEffect": "error"
+          "anyUnknownInErrorContext": "error",
+          "effectFnImplicitAny": "error",
+          "floatingEffect": "error",
+          "floatingEffectInVitest": "error",
+          "missingEffectContext": "error",
+          "missingEffectError": "error",
+          "missingLayerContext": "error",
+          "missingStarInYieldEffectGen": "error",
+          "promiseInEffectSuccess": "error",
+          "unsafeEffectTypeAssertion": "error"
         },
         "overrides": [
           {

@@ -85,8 +85,8 @@ export const hashes = (path: string) => {
 }
 
 export const candidate = (
-  path = process.env.EFFECT_JOBS_ARCHIVE,
-  expected = process.env.EFFECT_JOBS_SHA256
+  path = process.env["EFFECT_JOBS_ARCHIVE"],
+  expected = process.env["EFFECT_JOBS_SHA256"]
 ) => {
   assert(path, "EFFECT_JOBS_ARCHIVE must name the packed tarball")
   const archive = resolve(path)

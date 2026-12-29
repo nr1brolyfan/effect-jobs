@@ -11,7 +11,7 @@ import { candidate, root } from "./Release.ts"
 const artifact = candidate()
 using fixture = installedConsumer("postgresql")
 const cwd = fixture.directory
-const env = { PATH: process.env.PATH, HOME: cwd, TMPDIR: cwd, CI: "true" }
+const env = { PATH: process.env["PATH"], HOME: cwd, TMPDIR: cwd, CI: "true" }
 
 const json = (file: string, value: unknown) =>
   writeFileSync(join(cwd, file), JSON.stringify(value, null, 2) + "\n")

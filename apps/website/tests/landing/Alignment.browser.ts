@@ -10,12 +10,12 @@ import * as Browser from "./Browser.ts"
 import * as Preservation from "./Preservation.ts"
 import * as SharedStyles from "./SharedStyles.ts"
 
-const output = resolve(process.env.DOCS_ALIGNMENT_BUILD_DIRECTORY ?? Browser.site)
+const output = resolve(process.env["DOCS_ALIGNMENT_BUILD_DIRECTORY"] ?? Browser.site)
 assert([Browser.site, resolve("apps/website/dist/hosting/client")].includes(output))
 const before = process.argv.includes("--before")
 
 const docsEvidence = resolve(
-  process.env.DOCS_EVIDENCE_DIRECTORY ??
+  process.env["DOCS_EVIDENCE_DIRECTORY"] ??
     (output === Browser.site
       ? ".toolchain/walkthrough-final/f1-correction"
       : ".toolchain/docs-landing-alignment/native-styles"),
@@ -23,7 +23,7 @@ const docsEvidence = resolve(
 )
 
 const evidence = resolve(
-  process.env.DOCS_ALIGNMENT_EVIDENCE_DIRECTORY ?? ".toolchain/docs-landing-alignment",
+  process.env["DOCS_ALIGNMENT_EVIDENCE_DIRECTORY"] ?? ".toolchain/docs-landing-alignment",
   output.endsWith("/client") ? "native-browser" : "browser"
 )
 
@@ -31,14 +31,14 @@ await mkdir(evidence, { recursive: true })
 await mkdir(docsEvidence, { recursive: true })
 
 assert(
-  !before || process.env.DOCS_ALIGNMENT_PRESERVATION_MANIFEST === undefined,
+  !before || process.env["DOCS_ALIGNMENT_PRESERVATION_MANIFEST"] === undefined,
   "Historical stylesheet reproduction is separate from preservation"
 )
 
 const preservation =
-  process.env.DOCS_ALIGNMENT_PRESERVATION_MANIFEST === undefined
+  process.env["DOCS_ALIGNMENT_PRESERVATION_MANIFEST"] === undefined
     ? null
-    : await Preservation.readOwnerPreservation(process.env.DOCS_ALIGNMENT_PRESERVATION_MANIFEST)
+    : await Preservation.readOwnerPreservation(process.env["DOCS_ALIGNMENT_PRESERVATION_MANIFEST"])
 
 const ownerScreenshots: Array<Awaited<ReturnType<typeof Preservation.compareOwnerLanding>>> = []
 const indexSha256 = SharedStyles.sha(await readFile(resolve(output, "index.html")))
@@ -462,7 +462,7 @@ try {
               nodes
                 .filter((node) => node.scrollWidth > node.clientWidth + 1)
                 .map((node) => ({
-                  role: node.dataset.node ?? "row",
+                  role: node.dataset["node"] ?? "row",
                   client: node.clientWidth,
                   scroll: node.scrollWidth,
                   text: node.textContent

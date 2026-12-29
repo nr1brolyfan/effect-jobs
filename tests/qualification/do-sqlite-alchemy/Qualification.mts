@@ -5,11 +5,11 @@ import { createConnection } from "node:net"
 import { join } from "node:path"
 import { Effect } from "effect"
 
-assert.equal(process.env.ALCHEMY_TEST_DEV, "true", "refusing to initialize Alchemy outside local mode")
-assert.equal(process.env.CI, "true")
-assert.equal(process.env.ALCHEMY_TELEMETRY_DISABLED, "1")
-assert.equal(process.env.JOBS_QUALIFICATION_ROOT, process.cwd())
-assert.equal(process.env.HOME, join(process.cwd(), "home"))
+assert.equal(process.env["ALCHEMY_TEST_DEV"], "true", "refusing to initialize Alchemy outside local mode")
+assert.equal(process.env["CI"], "true")
+assert.equal(process.env["ALCHEMY_TELEMETRY_DISABLED"], "1")
+assert.equal(process.env["JOBS_QUALIFICATION_ROOT"], process.cwd())
+assert.equal(process.env["HOME"], join(process.cwd(), "home"))
 assert.equal(existsSync(join(process.cwd(), "home", ".alchemy")), false)
 assert.equal(existsSync(".env"), false)
 assert.equal(existsSync(".alchemy/state"), false)
@@ -187,7 +187,7 @@ test(
       readdirSync(".alchemy/local", { recursive: true }).some((path) => path.toString().endsWith(".sqlite"))
     )
 
-    assert.notEqual(process.env.JOBS_QUALIFICATION_FAIL, "true", "intentional failure after drain")
+    assert.notEqual(process.env["JOBS_QUALIFICATION_FAIL"], "true", "intentional failure after drain")
   }),
   { timeout: 40_000 }
 )

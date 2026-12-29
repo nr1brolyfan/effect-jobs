@@ -8,7 +8,11 @@ export const root = resolve(import.meta.dirname, "../..")
 
 // Keep imports exactly as printed. Mirror only the public entry points, resolving
 // them to the live checkout even when a release build exists in dist.
-export const qualify = (files: ReadonlyMap<string, string>, programs: Record<string, string>) => {
+export const qualify = (
+  files: ReadonlyMap<string, string>,
+  programs: Record<string, string>,
+  options: { readonly skipLibCheck?: boolean } = {}
+) => {
   const cwd = fs.mkdtempSync(join(import.meta.dirname, ".examples-"))
 
   try {
@@ -35,7 +39,7 @@ export const qualify = (files: ReadonlyMap<string, string>, programs: Record<str
       join(cwd, "tsconfig.json"),
       JSON.stringify({
         extends: "../../../tsconfig.json",
-        compilerOptions: { plugins: [], strict: true, exactOptionalPropertyTypes: true },
+        compilerOptions: { plugins: [], ...options },
         include: ["*.ts"]
       })
     )

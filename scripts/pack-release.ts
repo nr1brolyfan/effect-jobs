@@ -8,7 +8,7 @@ import { checkManifest, filename, hashes, root } from "./Release.ts"
 checkManifest()
 
 const directory = resolve(
-  process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY ?? join(root, ".toolchain/release/artifact")
+  process.env["EFFECT_JOBS_ARTIFACT_DIRECTORY"] ?? join(root, ".toolchain/release/artifact")
 )
 
 fs.mkdirSync(directory, { recursive: true })

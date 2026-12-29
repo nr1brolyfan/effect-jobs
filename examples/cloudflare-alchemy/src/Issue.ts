@@ -32,7 +32,7 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
         return HttpServerResponse.empty({ status: 404 })
       }
 
-      const tenantId = yield* admitDevelopment(request.headers.authorization ?? "")
+      const tenantId = yield* admitDevelopment(request.headers["authorization"] ?? "")
       const input = yield* request.json.pipe(Effect.flatMap(decodeRequest))
       phase = "prearm"
       const coordinator = getWake()

@@ -6,10 +6,10 @@ import { createConnection } from "node:net"
 import { join } from "node:path"
 import { Effect, Schedule, Schema } from "effect"
 
-assert.equal(process.env.ALCHEMY_TEST_DEV, "true", "run the local launcher")
-assert.equal(process.env.ALCHEMY_TELEMETRY_DISABLED, "1")
-assert.equal(process.env.CI, "true")
-assert.equal(process.env.HOME, join(process.cwd(), "home"))
+assert.equal(process.env["ALCHEMY_TEST_DEV"], "true", "run the local launcher")
+assert.equal(process.env["ALCHEMY_TELEMETRY_DISABLED"], "1")
+assert.equal(process.env["CI"], "true")
+assert.equal(process.env["HOME"], join(process.cwd(), "home"))
 assert.equal(existsSync(".alchemy/state"), false)
 assert.equal(existsSync(".env"), false)
 

@@ -67,7 +67,7 @@ try {
 
   browser = await chromium.launch({
     headless: true,
-    ...(process.env.UI_CHROMIUM_PATH ? { executablePath: process.env.UI_CHROMIUM_PATH } : {})
+    ...(process.env["UI_CHROMIUM_PATH"] ? { executablePath: process.env["UI_CHROMIUM_PATH"] } : {})
   })
 
   const context = await browser.newContext({

@@ -1,5 +1,5 @@
 {
-  "extends": "astro/tsconfigs/strictest",
+  "extends": ["astro/tsconfigs/strictest", "../../tsconfig.strict.json"],
   "compilerOptions": {
     "noEmit": true,
     "skipLibCheck": true,

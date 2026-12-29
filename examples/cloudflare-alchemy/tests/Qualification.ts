@@ -12,11 +12,11 @@ import { DeliverInvoice } from "../src/Domain.js"
 import { handleIssue } from "../src/Issue.js"
 import { invoices, receipts, tenants } from "../src/Tables.js"
 
-assert.equal(process.env.ALCHEMY_TEST_DEV, "true")
-assert.equal(process.env.ALCHEMY_TELEMETRY_DISABLED, "1")
-assert.equal(process.env.HOME, join(process.cwd(), "home"))
+assert.equal(process.env["ALCHEMY_TEST_DEV"], "true")
+assert.equal(process.env["ALCHEMY_TELEMETRY_DISABLED"], "1")
+assert.equal(process.env["HOME"], join(process.cwd(), "home"))
 assert.ok(!existsSync(".env") && !existsSync(".alchemy/state"))
-const database = process.env.EXAMPLE_DATABASE_URL
+const database = process.env["EXAMPLE_DATABASE_URL"]
 assert.ok(database && new URL(database).hostname === "127.0.0.1")
 const client = Pg.DrizzlePostgresClient.layer({ url: Redacted.make(database) })
 const Test = await import("@alchemy.run/test/Alchemy")

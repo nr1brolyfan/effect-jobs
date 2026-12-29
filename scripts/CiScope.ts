@@ -80,8 +80,8 @@ export const scope = (paths: readonly string[], full = false) => {
 }
 
 if (import.meta.main) {
-  const full = process.env.GITHUB_EVENT_NAME !== "pull_request"
-  const output = process.env.GITHUB_OUTPUT
+  const full = process.env["GITHUB_EVENT_NAME"] !== "pull_request"
+  const output = process.env["GITHUB_OUTPUT"]
 
   if (!output) {
     throw new Error("Missing GitHub output path")

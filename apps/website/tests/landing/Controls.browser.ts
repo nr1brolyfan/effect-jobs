@@ -11,7 +11,7 @@ declare global {
 }
 
 const evidence = resolve(
-  process.env.LANDING_EVIDENCE_DIRECTORY ?? ".toolchain/walkthrough-final",
+  process.env["LANDING_EVIDENCE_DIRECTORY"] ?? ".toolchain/walkthrough-final",
   "controls-refinement/controls"
 )
 
@@ -70,7 +70,7 @@ try {
     const worker = page.locator("#handler")
     const txStage = (phase: number) => tx.locator(`.stage-button[data-stage="${phase}"]`)
     const workStage = (phase: number) => worker.locator(`.stage-button[data-stage="${phase}"]`)
-    const remaining = (scene: Locator) => scene.evaluate((node) => Number(node.dataset.remainingMs))
+    const remaining = (scene: Locator) => scene.evaluate((node) => Number(node.dataset["remainingMs"]))
 
     const ratio = (scene: Locator) =>
       scene
@@ -164,7 +164,7 @@ try {
     const emphasis = await tx.locator(".commit-code .line").evaluateAll((nodes) =>
       nodes.map((node) => ({
         opacity: Number(getComputedStyle(node).opacity),
-        active: node.dataset.active === "true",
+        active: node.dataset["active"] === "true",
         colors: [...node.querySelectorAll("span[style]")].map((token) => getComputedStyle(token).color)
       }))
     )
@@ -222,7 +222,7 @@ try {
     await worker.locator(".worker-playback").click()
     await page.clock.runFor(600)
     const moving = await worker.locator(".travel-row").evaluate(rowGeometry)
-    const elapsed = await worker.evaluate((node) => Number(node.dataset.elapsedMs))
+    const elapsed = await worker.evaluate((node) => Number(node.dataset["elapsedMs"]))
 
     const animationTime = await worker
       .locator(".travel-row")

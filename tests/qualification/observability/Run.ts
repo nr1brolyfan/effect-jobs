@@ -6,11 +6,14 @@ import * as Schema from "effect/Schema"
 
 const base = resolve(".toolchain/observability")
 
-if (!process.env.OBS_OUTPUT) {
+if (!process.env["OBS_OUTPUT"]) {
   mkdirSync(base, { recursive: true })
 }
 
-const output = process.env.OBS_OUTPUT ? resolve(process.env.OBS_OUTPUT) : mkdtempSync(resolve(base, "run-"))
+const output = process.env["OBS_OUTPUT"]
+  ? resolve(process.env["OBS_OUTPUT"])
+  : mkdtempSync(resolve(base, "run-"))
+
 mkdirSync(output, { recursive: true })
 assert.equal(readdirSync(output).length, 0, "Use a fresh evidence directory")
 console.log(`Telemetry evidence: ${output}`)

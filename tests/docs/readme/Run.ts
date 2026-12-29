@@ -33,5 +33,6 @@ for (const pin of [
 }
 
 files.set("Checks.ts", readFileSync(join(import.meta.dirname, "Checks.ts.txt"), "utf8"))
-qualify(files, { "demo.ts": "3", "sqlite.ts": "3", "Checks.ts": "ok" })
+// object.ts imports the Cloudflare provider, which expects ambient Worker bindings.
+qualify(files, { "demo.ts": "3", "sqlite.ts": "3", "Checks.ts": "ok" }, { skipLibCheck: true })
 console.log("README examples: strict types, memory, SQLite and workflow passed")

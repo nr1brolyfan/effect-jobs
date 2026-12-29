@@ -44,7 +44,7 @@ export const qualify = (suite: "public" | "public-api" | "creation-time") => {
   const run = (name: string, command: string, args: string[], expected = 0) => {
     const result = spawnSync(command, args, {
       cwd,
-      env: { PATH: process.env.PATH, HOME: cwd, TMPDIR: cwd, CI: "true", BUN_CONFIG_NO_INSTALL: "1" },
+      env: { PATH: process.env["PATH"], HOME: cwd, TMPDIR: cwd, CI: "true", BUN_CONFIG_NO_INSTALL: "1" },
       encoding: "utf8",
       timeout: 180_000,
       maxBuffer: 8 * 1024 * 1024
@@ -169,7 +169,7 @@ export const qualify = (suite: "public" | "public-api" | "creation-time") => {
     execFileSync(process.execPath, [join(root, "tests/qualification/observability/Run.ts")], {
       cwd: root,
       env: {
-        PATH: process.env.PATH,
+        PATH: process.env["PATH"],
         TMPDIR: cwd,
         OBS_PACKED: "1",
         OBS_CONSUMER_ROOT: cwd,

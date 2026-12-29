@@ -3,8 +3,8 @@ import { join } from "node:path"
 import { Snapshot } from "@effect-jobs/playground-contracts/Dashboard"
 import { Effect, Schedule, Schema } from "effect"
 
-assert.equal(process.env.HOME, join(process.cwd(), "home"))
-assert.equal(process.env.ALCHEMY_TEST_DEV, "true")
+assert.equal(process.env["HOME"], join(process.cwd(), "home"))
+assert.equal(process.env["ALCHEMY_TEST_DEV"], "true")
 const Test = await import("@alchemy.run/test/Alchemy")
 assert.equal(Test.resolveDev({}), true)
 const { default: dashboard } = await import("../../edge/Worker.js")
