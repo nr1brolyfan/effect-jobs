@@ -6,6 +6,7 @@ import { basename, join, relative } from "node:path"
 import * as Schema from "effect/Schema"
 import manifest from "../package.json" with { type: "json" }
 import * as Snapshot from "../tests/qualification/DrizzleSnapshot.ts"
+import strict from "../tsconfig.strict.json" with { type: "json" }
 import { installedConsumer } from "./InstalledConsumer.ts"
 import { candidate, modules, root } from "./Release.ts"
 
@@ -135,14 +136,11 @@ export const qualify = (suite: "public" | "public-api" | "creation-time") => {
   }
 
   const compilerOptions = {
+    ...strict.compilerOptions,
     target: "ES2022",
     module: "NodeNext",
     moduleResolution: "NodeNext",
     types: ["node"],
-    strict: true,
-    exactOptionalPropertyTypes: true,
-    noUncheckedIndexedAccess: true,
-    verbatimModuleSyntax: true,
     skipLibCheck: false,
     noEmit: true
   }

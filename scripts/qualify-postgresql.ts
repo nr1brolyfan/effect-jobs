@@ -5,6 +5,7 @@ import { join } from "node:path"
 import manifest from "../package.json" with { type: "json" }
 import "../tests/postgresql/Source.ts"
 import * as Snapshot from "../tests/qualification/DrizzleSnapshot.ts"
+import strict from "../tsconfig.strict.json" with { type: "json" }
 import { installedConsumer } from "./InstalledConsumer.ts"
 import { candidate, root } from "./Release.ts"
 
@@ -41,13 +42,11 @@ copyFileSync(join(root, "tests/postgresql/Installed.mts"), join(cwd, "Installed.
 
 json("tsconfig.json", {
   compilerOptions: {
+    ...strict.compilerOptions,
     module: "NodeNext",
     target: "ES2022",
     types: ["node"],
-    strict: true,
-    exactOptionalPropertyTypes: true,
-    noUncheckedIndexedAccess: true,
-    skipLibCheck: true,
+    skipLibCheck: false,
     noEmit: true
   },
   include: ["Installed.mts"]

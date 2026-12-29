@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect"
 import { Job, Jobs } from "effect-jobs"
-import { JobApi } from "effect-jobs" // reject TS2305
-import { JobProducer } from "effect-jobs/JobProducer" // reject TS2307
+export { JobApi } from "effect-jobs" // reject TS2305
+export { JobProducer } from "effect-jobs/JobProducer" // reject TS2307
 
 const A = Job.make("A", { input: Schema.Int, success: Schema.String })
 const B = Job.make("B")
@@ -13,5 +13,5 @@ A.handle((n) => Effect.succeed(n)) // reject TS2375
 A.handle(async () => "ok") // reject TS2739
 group.handlers(handler) // reject TS2345
 group.handlers(handler, handler, B.handle(() => Effect.void)) // reject TS2345
-const missing: Effect.Effect<unknown, unknown> = A.submit(1) // reject TS2375
-const promise: Promise<string> = A.run("id").await // reject TS2739
+export const missing: Effect.Effect<unknown, unknown> = A.submit(1) // reject TS2375
+export const promise: Promise<string> = A.run("id").await // reject TS2739
