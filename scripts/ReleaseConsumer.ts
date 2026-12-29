@@ -165,6 +165,21 @@ export const qualify = (suite: "public" | "public-api" | "creation-time") => {
 
   run("declarations", tsc, ["-p", "tsconfig.json"])
 
+  if (suite === "public") {
+    execFileSync(process.execPath, [join(root, "tests/qualification/observability/Run.ts")], {
+      cwd: root,
+      env: {
+        PATH: process.env.PATH,
+        TMPDIR: cwd,
+        OBS_PACKED: "1",
+        OBS_CONSUMER_ROOT: cwd,
+        OBS_OUTPUT: join(fixture.evidence, "observability")
+      },
+      timeout: 130_000,
+      stdio: "inherit"
+    })
+  }
+
   if (suite !== "creation-time") {
     fs.copyFileSync(join(root, "tests/qualification/api/Negative.mts.txt"), join(cwd, "Negative.mts"))
     const output = run("negative", tsc, ["-p", "tsconfig.json", "--pretty", "false"], 1)

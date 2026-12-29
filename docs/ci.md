@@ -1,140 +1,115 @@
-# CI
+# CI and local verification
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on pull requests to
-any branch. Manual dispatch and the nightly run (03:23 UTC) select all suites.
-It does not publish, deploy, push changes or modify branch protection. Repository
-owners can require `Verify` as the stable aggregate check.
-
-## Local toolchain
-
-Use Node 24.15.0 and Bun 1.4.2. Run `bun install --frozen-lockfile --ignore-scripts`
-then `bun run workspace:prepare` to build the library and refresh local packages.
-When upgrading an existing checkout, start with a clean dependency installation:
-an old `node_modules/oxlint-tsgolint` can override the version supplied by Vite+.
-
-`vite.config.ts` defines the workspace test projects, formatter and lint rules.
-Use `bun run format` to format and sort imports, and `bun run lint` and
-`bun run playground:lint` for type-aware checks. For fixes on selected files,
-run `bun run effect-tsgo vp lint --fix <paths>`. The wrapper loads the Effect
-rules from `tools/lint/oxlint.json`. Runtime-specific PostgreSQL tests invoke
-Vitest directly so the chosen Node or Bun process runs the tests.
-
-## Jobs
-
-- **Select checks** compares the PR test merge to its first parent, counting
-  renames as deletion plus addition. [CiScope](../scripts/CiScope.ts) combines
-  checks for all paths. README and changelog need core only; docs add website,
-  the playground guide also adds playground, and landing changes add website
-  and landing. Dashboard sources and UI tests add playground. Driver changes
-  run all application suites and their corresponding backend. Shared, unknown
-  or empty diffs run the full PR matrix.
-- **Check** runs `bun run verify:<suite>` in parallel on separate runners:
-  - `core` (always): types, lint, format, workspace and website unit tests,
-    release imports, API examples and soak harness tests.
-  - `playground`: dashboard browser and E2E tests, UI controls and a three-project
-    provider cleanup smoke test.
-  - `native`: serializer, four local application profiles and the SQLite demo.
-  - `website`: API reference, site types, site E2E, alignment and islands.
-  - `landing`: row geometry and playback controls in headless Chromium.
-  - `lifecycle` (nightly/manual): resource release across all website test files.
-- **Verify** fails if selection fails, a selected check fails or a backend job
-  is unexpectedly skipped. Inspect the selection log for the actual coverage.
-- **DO SQLite qualification** runs local workerd and Alchemy in isolation.
-- **PostgreSQL crash recovery** installs the isolated fixture with `npm ci`, pulls
-  `postgres:16.15-alpine` explicitly, then runs the real-PG Vitest suite with JUnit.
-  The suite owns its random loopback-only container and removes it on teardown.
-  Missing infrastructure and failed assertions fail the job, not skip it.
-- **PostgreSQL (node/bun)** runs the storage, operator, D6 transaction-bridge,
-  schema and playground persistence suites against a fresh `postgres:16.15-alpine`
-  container per runtime. Demo publication, detail reads and migration enforcement
-  use this same disposable database with independent schemas.
-  Root and both fixture dependency trees use frozen Bun locks. Files run serially
-  because backend/D6 fixtures revoke and restore database-wide PUBLIC TEMP privileges.
-  The runner checks the JSON report against [the suite inventory](../tests/postgresql/MatrixReport.ts):
-  missing, empty, skipped, pending or failed suites/tests cannot produce a green job.
-  Setup waits up to 30 seconds for an authenticated query through the same host
-  port used by the suites; test failures themselves are never retried.
-
-Jobs use ephemeral Ubuntu 24.04 runners with Node **24.15.0** and Bun **1.4.2** where needed.
-Third-party actions are pinned to full commit SHAs; comments identify releases.
-No repository/application secrets or existing database URLs are required.
-The workflow uses `pull_request`, not `pull_request_target`, read-only contents
-permission, and checkout without persisted credentials. New runs cancel older
-runs for the same event and PR/ref. Suite timeouts are 15 minutes, backend timeouts 10.
-
-The **30-minute soak is deliberately not part of this PR workflow**. Its
-[development harness](../tests/benchmarks/postgresql/README.md) is available through
-`bun run soak:postgresql` (plan only) or `bun run soak:postgresql --run` after its
-documented setup. No scheduled soak job or manual soak workflow is added here.
-The fast, database-free harness
-support tests run through `test:soak` as part of the normal `verify` gate.
-
-## Reports
-
-Each Check suite uploads captured command logs on failure. The integration job uploads its
-JUnit report, captured command logs, and available non-secret fixture
-`metadata.json`/`resource.json` receipts even on failure. Artifacts expire after
-seven days. GitHub's normal step logs remain available for setup failures before
-file capture begins; a report cannot be guaranteed if the runner is lost.
-The runtime matrix also uploads JSON/JUnit results and its cleanup receipt using
-explicit report filenames. Its private `postgres.env` and `private-config.json` files
-are removed on teardown and never included in artifacts, even if teardown fails.
-The parent bounds each test child to seven minutes, and checks ownership before
-container removal on success, failure, timeout or handled SIGINT/SIGTERM. SIGKILL
-or runner loss cannot execute teardown; CI runners are disposable.
-
-Artifact paths are an explicit allowlist under `/tmp/opencode/ci-evidence`.
-Never upload entire `/tmp/opencode/effect-jobs-worker-crash-*` directories:
-interrupted teardown can leave `postgres.env` or `private.json` credentials there.
-JUnit generation does not convert failures into success: all command steps use
-Bash `-e -o pipefail`, including pipelines through `tee`.
-
-## Local reproduction
-
-With the pinned tools installed, reproduce a suite by name:
+Use **Node 24.15.0**, **npm 11.12.1** and **Bun 1.4.2** on Linux. Use a clean
+checkout so another build cannot replace `dist` or the workspace file
+dependency while tests are running. The browser checks use the Chromium
+revision installed by the pinned Playwright package.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
-npm ci --prefix tests/qualification/do-sqlite-atomicity --ignore-scripts --no-audit --no-fund
-npm ci --prefix tests/qualification/do-sqlite-alchemy --ignore-scripts --no-audit --no-fund
 bun run test:browser:install
-bun run verify:core
+bun run verify
 ```
 
-`bun run verify` runs the combined local build and test gate. For the full set
-of application checks including provider cleanup, use `bun run verify:full`
-with Docker and the digest-pinned PostgreSQL image from the native job.
-Backend qualifications are separate.
+`verify` refreshes workspace packages, applies the pinned Effect TypeScript
+patch and installs the isolated SQLite fixture with `npm ci`. It checks
+types, lint and formatting, builds the playground and site, exercises the
+local SQLite preview, runs all four Vitest projects and checks the examples,
+release import rules, telemetry and soak harness. Use `bun run verify:full`
+to include the native playground, API reference, site types, landing page
+checks, static Workers hosting qualification and browser provider teardown.
 
-For the runtime matrix, a Linux Docker host is also required:
+For focused work, run `bun run workspace:prepare` after changing the library.
+Run `npm ci --prefix tests/qualification/do-sqlite-alchemy --ignore-scripts`
+before running `bun run lint` separately. Use `bun run playground:lint` for
+the applications and `bun run format:check` for the whole checkout.
+`vite.config.ts` defines the projects and formatting rules; `effect-tsgo`
+loads the [Effect lint configuration](../tools/lint/oxlint.json).
+
+## Database and Worker checks
+
+PostgreSQL requires Docker and the image below. Each suite owns a temporary
+loopback-only database. The harness verifies container identity before removal.
+Never pass a production URL. Bun runs the shared SQLite suite as well.
 
 ```sh
-bun install --frozen-lockfile --ignore-scripts
-bun run workspace:prepare
-bun install --cwd tests/postgresql --frozen-lockfile --ignore-scripts
-bun install --cwd tests/qualification/d6-pg --frozen-lockfile --ignore-scripts
 docker pull postgres:16.15-alpine
-bun run test:postgresql:matrix all
+bun run check:postgresql
+bun run test:postgresql:node
+bun run test:postgresql:bun
+bun run test:postgresql:crash
+bun run soak:postgresql --run --smoke
+bun run qualify:docs:orders
+bun run qualify:cloudflare:alchemy
 ```
 
-Use `node` or `bun` instead of `all` for a single variant. Reports default to a
-fresh `/tmp/opencode/effect-jobs-pg-matrix-*/reports` directory; optionally set
-`PG_MATRIX_EVIDENCE_DIRECTORY` to place reports under its runtime subdirectories.
-No external database connection options are accepted. The older raw
-`test:postgresql:node`/`bun` commands still require manually prepared resources;
-they are not the CI completeness gate.
+The crash suite kills a real worker process and checks recovery and fencing.
+The [soak harness](../tests/benchmarks/postgresql/README.md) defaults to
+printing a plan. `--run` without `--smoke` starts the separate 30-minute
+workload. The coordinator example installs its locked dependencies before
+running local Alchemy and workerd against disposable PostgreSQL.
 
-For crash recovery:
+For SQLite alone:
 
 ```sh
-bun install --frozen-lockfile --ignore-scripts
-npm ci --prefix tests/integration/worker-crash --ignore-scripts --no-audit --no-fund
-docker pull postgres:16.15-alpine
-mkdir -p /tmp/opencode/ci-evidence
-bun run test:postgresql:crash --reporter=default --reporter=junit --outputFile.junit=/tmp/opencode/ci-evidence/worker-crash.junit.xml
+bun run test:sqlite:bun
+ALCHEMY_TEST_DEV=true bun run qualify:cloudflare:sqlite
 ```
 
-Do not run other builds/tests in the same checkout while `verify` refreshes its
-Bun-installed workspace copies. A local PASS validates these commands, not GitHub
-runner setup, permissions or artifact upload. Those need the first hosted run;
-adding this file does not authorize a push or workflow dispatch.
+The Durable Object harness requires `unshare -Urnp`, `ip`, `timeout` and
+permission to bring up loopback in a new network namespace. It checks the
+local-mode guard, installs the locked toolchain in a temporary directory
+and discards workerd state on exit. For the packed tests, follow
+[the candidate procedure](releasing.md) and keep the same archive and
+adjacent receipts throughout:
+
+```sh
+bun run qualify:postgresql:installed
+ALCHEMY_TEST_DEV=true sh examples/cloudflare-do-sqlite/Run.sh "$EFFECT_JOBS_ARCHIVE"
+```
+
+`qualify:release` runs the OTLP probes on Node and Bun from the installed
+portable consumer. The [release contract](../specs/release-qualification.md)
+describes the other installed checks and separate hosted requirements.
+
+## GitHub Actions
+
+[CI](../.github/workflows/ci.yml) runs on pull requests, manual dispatch and
+the nightly schedule at 03:23 UTC. The [selector](../scripts/CiScope.ts)
+compares the PR test merge to its first parent and treats renames as deletion
+plus addition. Shared code, unknown paths and empty diffs select all regular
+suites. Manual and nightly runs also select `lifecycle`.
+
+| Suite | Coverage |
+| --- | --- |
+| `core` | Always: static checks, application build, workspace and website unit tests, examples and telemetry. |
+| `playground` | SQLite scenario and operator qualification, Chromium controls and dashboard, provider cleanup smoke test. |
+| `native` | Dashboard build and local Alchemy Durable Object on workerd. |
+| `website` | Reference generation check, site types, built guide, routes, alignment, islands and static assets served locally through the Workers asset layer. |
+| `landing` | Landing page layout and interactive playback in Chromium. |
+| `lifecycle` | All website test files in finite partitions, with explicit resource cleanup and natural process exit. |
+
+Use `bun run verify:<suite>` to reproduce one row. The candidate job always
+checks the tarball and both installed consumers. Driver changes also select
+their storage checks. SQLite runs in the Bun matrix or separately when
+PostgreSQL is absent. The candidate job exercises both source and packed
+Durable Objects for SQLite changes. On Ubuntu runners the job can load a
+temporary AppArmor profile for `unshare`; it removes that profile on exit.
+PostgreSQL selects installed, Node, Bun, crash, smoke and coordinator checks.
+
+`Verify` requires the candidate, selected checks and expected PostgreSQL
+jobs to succeed. The workflow uses read-only repository access, pinned
+actions and checkout without persisted credentials. It neither publishes
+packages nor deploys infrastructure. A local pass covers the commands;
+runner setup and artifact upload require a hosted run.
+
+## Failure evidence
+
+`bash -e -o pipefail` propagates command failures through `tee`. Application
+jobs upload failure logs. The candidate and database jobs retain selected
+logs, candidate digests and receipts or crash JUnit output for seven days.
+The full local installed-consumer evidence is under `.toolchain/release`.
+Never upload entire temporary database directories, local Alchemy state,
+environment files, connection strings or unreviewed traces. Process death
+can bypass teardown; use disposable runners and inspect ownership before
+manual cleanup.

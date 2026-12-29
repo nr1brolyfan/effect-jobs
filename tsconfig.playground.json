@@ -20,8 +20,13 @@
     "apps/**/*.ts",
     "apps/**/*.tsx",
     "apps/**/*.d.ts",
-    "packages/playground-contracts/qualification/**/*.ts",
     "vite.config.ts"
   ],
-  "exclude": ["apps/website/src/**", "apps/website/.astro/**"]
+  "exclude": [
+    "apps/**/dist/**",
+    "apps/**/node_modules/**",
+    "apps/**/.alchemy/**",
+    "apps/website/src/**",
+    "apps/website/.astro/**"
+  ]
 }

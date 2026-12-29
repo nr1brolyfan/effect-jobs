@@ -66,17 +66,9 @@ jobs:
         run: mkdir -p "$CI_EVIDENCE"
       - name: Install locked dependencies
         run: bun install --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/install.log"
-      - name: Install locked SQLite qualification fixture dependencies
-        if: matrix.suite == 'core'
-        run: |
-          npm ci --prefix tests/qualification/do-sqlite-atomicity --ignore-scripts --no-audit --no-fund 2>&1 | tee "$CI_EVIDENCE/sqlite-atomicity-install.log"
-          npm ci --prefix tests/qualification/do-sqlite-alchemy --ignore-scripts --no-audit --no-fund 2>&1 | tee "$CI_EVIDENCE/sqlite-alchemy-install.log"
       - name: Install the pinned browser for workspace tests
         if: matrix.suite != 'core' && matrix.suite != 'native'
         run: bun run test:browser:install 2>&1 | tee "$CI_EVIDENCE/browser-install.log"
-      - name: Fetch the disposable PostgreSQL image
-        if: matrix.suite == 'native'
-        run: docker pull postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
       - name: Run selected checks
         env:
           SUITE: ${{ matrix.suite }}
@@ -90,14 +82,38 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  do-sqlite:
-    name: DO SQLite qualification
+  candidate:
+    name: Packed consumers and selected storage integrations
     needs: changes
-    if: needs.changes.outputs.sqlite == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
+      - *checkout
+      - *node
+      - *bun
+      - name: Pack and verify one local candidate
+        run: |
+          mkdir -p "$CI_EVIDENCE"
+          export EFFECT_JOBS_ARTIFACT_DIRECTORY="$RUNNER_TEMP/candidate"
+          bun install --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/install.log"
+          bun run build 2>&1 | tee "$CI_EVIDENCE/build.log"
+          bun run release:pack 2>&1 | tee "$CI_EVIDENCE/pack.log"
+          filename=$(node -p "require('$EFFECT_JOBS_ARTIFACT_DIRECTORY/artifact.json').filename")
+          export EFFECT_JOBS_ARCHIVE="$EFFECT_JOBS_ARTIFACT_DIRECTORY/$filename"
+          printf 'EFFECT_JOBS_ARCHIVE=%s\n' "$EFFECT_JOBS_ARCHIVE" >> "$GITHUB_ENV"
+          bun run release:check 2>&1 | tee "$CI_EVIDENCE/archive.log"
+          bun run qualify:release 2>&1 | tee "$CI_EVIDENCE/portable.log"
+          bun run qualify:api:installed 2>&1 | tee "$CI_EVIDENCE/adapters.log"
+      - name: Check installed PostgreSQL on Node and Bun
+        if: needs.changes.outputs.postgresql == 'true'
+        run: |
+          docker pull postgres:16.15-alpine
+          bun run qualify:postgresql:installed 2>&1 | tee "$CI_EVIDENCE/installed-pg.log"
+      - name: Exercise SQLite when the combined Bun matrix is not selected
+        if: needs.changes.outputs.sqlite == 'true' && needs.changes.outputs.postgresql != 'true'
+        run: bun run test:sqlite:bun 2>&1 | tee "$CI_EVIDENCE/bun-sqlite.log"
       - name: Prepare loopback-only namespace support
+        if: needs.changes.outputs.sqlite == 'true'
         id: namespaces
         timeout-minutes: 1
         run: |
@@ -132,10 +148,8 @@ jobs:
               probe
             fi
           } 2>&1 | tee "$CI_EVIDENCE/do-sqlite-namespaces.log"
-      - *checkout
-      - *node
-      - *bun
       - name: Verify the local-mode guard
+        if: needs.changes.outputs.sqlite == 'true'
         timeout-minutes: 1
         run: |
           status=0
@@ -144,11 +158,18 @@ jobs:
           cat "$CI_EVIDENCE/do-sqlite-guard.log"
           test "$status" -eq 2
           grep -Fxq 'Qualification requires ALCHEMY_TEST_DEV=true' "$CI_EVIDENCE/do-sqlite-guard.log"
-      - name: Run native workerd and local Alchemy qualification
+      - name: Run workerd and local Alchemy qualification
+        if: needs.changes.outputs.sqlite == 'true'
         timeout-minutes: 7
         env:
           ALCHEMY_TEST_DEV: "true"
         run: bash scripts/qualify-do-sqlite-local.sh 2>&1 | tee "$CI_EVIDENCE/do-sqlite-runtime.log"
+      - name: Run the packed Durable Object example
+        if: needs.changes.outputs.sqlite == 'true'
+        timeout-minutes: 6
+        env:
+          ALCHEMY_TEST_DEV: "true"
+        run: sh examples/cloudflare-do-sqlite/Run.sh "$EFFECT_JOBS_ARCHIVE" 2>&1 | tee "$CI_EVIDENCE/do-sqlite-packed.log"
       - name: Remove the temporary AppArmor profile
         if: always() && steps.namespaces.outputs.profile_loaded == 'true'
         timeout-minutes: 1
@@ -159,12 +180,19 @@ jobs:
             userns,
           }
           PROFILE
-      - name: Upload DO SQLite qualification logs
+      - name: Upload candidate identity and qualification logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: do-sqlite-qualification-${{ github.run_attempt }}
-          path: /tmp/opencode/ci-evidence/do-sqlite-*.log
+          name: candidate-qualification-${{ github.run_attempt }}
+          # Only the named receipts below are public evidence from .toolchain.
+          include-hidden-files: true
+          path: |
+            /tmp/opencode/ci-evidence/*.log
+            ${{ runner.temp }}/candidate/artifact.json
+            ${{ runner.temp }}/candidate/npm-pack.json
+            .toolchain/release/*/receipt.json
+            .toolchain/release/*/observability/receipt.json
           if-no-files-found: warn
           retention-days: 7
 
@@ -187,27 +215,30 @@ jobs:
       - name: Install locked dependencies
         run: |
           bun install --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/install.log"
-          bun run workspace:prepare 2>&1 | tee "$CI_EVIDENCE/workspace-prepare.log"
-          bun install --cwd tests/postgresql --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/backend-install.log"
-          bun install --cwd tests/qualification/d6-pg --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/bridge-install.log"
+          bun run workspace:prepare 2>&1 | tee "$CI_EVIDENCE/build.log"
+          bun run check:postgresql 2>&1 | tee "$CI_EVIDENCE/check.log"
       - name: Fetch the disposable PostgreSQL image
         run: docker pull postgres:16.15-alpine 2>&1 | tee "$CI_EVIDENCE/postgres-image.log"
-      - name: Test all existing PostgreSQL suites
+      - name: Test PostgreSQL and shared storage behavior
         env:
           MATRIX_RUNTIME: ${{ matrix.runtime }}
-          PG_MATRIX_EVIDENCE_DIRECTORY: /tmp/opencode/ci-evidence/postgresql
-        run: bun run test:postgresql:matrix "$MATRIX_RUNTIME" 2>&1 | tee "$CI_EVIDENCE/postgresql.log"
-      - name: Upload PostgreSQL reports and logs
+        run: bun run "test:postgresql:$MATRIX_RUNTIME" 2>&1 | tee "$CI_EVIDENCE/postgresql.log"
+      - name: Run a bounded contention workload
+        if: matrix.runtime == 'node'
+        run: bun run soak:postgresql --run --smoke 2>&1 | tee "$CI_EVIDENCE/soak.log"
+      - name: Run the order tutorial against disposable PostgreSQL
+        if: matrix.runtime == 'bun'
+        run: bun run qualify:docs:orders 2>&1 | tee "$CI_EVIDENCE/orders.log"
+      - name: Qualify the local Alchemy coordinator against PostgreSQL
+        if: matrix.runtime == 'bun'
+        run: bun run qualify:cloudflare:alchemy 2>&1 | tee "$CI_EVIDENCE/coordinator.log"
+      - name: Upload PostgreSQL logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: postgresql-${{ matrix.runtime }}-${{ github.run_attempt }}
           # Never include resource directories or connection configuration.
-          path: |
-            /tmp/opencode/ci-evidence/*.log
-            /tmp/opencode/ci-evidence/postgresql/*/results.json
-            /tmp/opencode/ci-evidence/postgresql/*/results.junit.xml
-            /tmp/opencode/ci-evidence/postgresql/*/resource.json
+          path: /tmp/opencode/ci-evidence/*.log
           if-no-files-found: warn
           retention-days: 7
 
@@ -226,29 +257,11 @@ jobs:
       - name: Install locked dependencies
         run: |
           bun install --frozen-lockfile --ignore-scripts 2>&1 | tee "$CI_EVIDENCE/install.log"
-          npm ci --prefix tests/integration/worker-crash --ignore-scripts --no-audit --no-fund 2>&1 | tee "$CI_EVIDENCE/fixture-install.log"
       - name: Fetch the disposable PostgreSQL image
         run: docker pull postgres:16.15-alpine 2>&1 | tee "$CI_EVIDENCE/postgres-image.log"
       - name: Test SIGKILL, lease recovery and fencing
         run: |
           bun run test:postgresql:crash --reporter=default --reporter=junit --outputFile.junit="$CI_EVIDENCE/worker-crash.junit.xml" 2>&1 | tee "$CI_EVIDENCE/worker-crash.log"
-      - name: Collect non-secret fixture receipts
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import os
-          import shutil
-          from pathlib import Path
-
-          destination = Path(os.environ["CI_EVIDENCE"]) / "receipts"
-          for fixture in Path("/tmp/opencode").glob("effect-jobs-worker-crash-*"):
-              for name in ("metadata.json", "resource.json"):
-                  source = fixture / name
-                  if source.is_file():
-                      target = destination / fixture.name / name
-                      target.parent.mkdir(parents=True, exist_ok=True)
-                      shutil.copyfile(source, target)
-          PY
       - name: Upload integration report and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -258,14 +271,12 @@ jobs:
           path: |
             /tmp/opencode/ci-evidence/*.log
             /tmp/opencode/ci-evidence/*.xml
-            /tmp/opencode/ci-evidence/receipts/**/metadata.json
-            /tmp/opencode/ci-evidence/receipts/**/resource.json
           if-no-files-found: warn
           retention-days: 7
 
   verify:
     name: Verify
-    needs: [changes, checks, do-sqlite, postgresql, worker-crash]
+    needs: [changes, checks, candidate, postgresql, worker-crash]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -274,14 +285,13 @@ jobs:
         env:
           SELECT: ${{ needs.changes.result }}
           CHECKS: ${{ needs.checks.result }}
-          SQLITE: ${{ needs.do-sqlite.result }}
+          CANDIDATE: ${{ needs.candidate.result }}
           PG: ${{ needs.postgresql.result }}
           CRASH: ${{ needs.worker-crash.result }}
-          EXPECT_SQLITE: ${{ needs.changes.outputs.sqlite == 'true' && 'success' || 'skipped' }}
           EXPECT_PG: ${{ needs.changes.outputs.postgresql == 'true' && 'success' || 'skipped' }}
         run: |
           test "$SELECT" = success
           test "$CHECKS" = success
-          test "$SQLITE" = "$EXPECT_SQLITE"
+          test "$CANDIDATE" = success
           test "$PG" = "$EXPECT_PG"
           test "$CRASH" = "$EXPECT_PG"
