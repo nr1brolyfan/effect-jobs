@@ -44,7 +44,7 @@ export const exercise = Effect.gen(function* () {
   expect(new Set(copies.map((row) => row.id)).size).toBe(1)
   const successor = copies[0]!
   expect(successor.previousId).toBe(run.id)
-  expect(yield* admin.cleanup(1)).toBe(1)
+  expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)
   expect(yield* retry).toEqual(successor)
   expect((yield* Effect.flip(admin.inspect(run.id)))._tag).toBe("NotFound")
   expect((yield* Effect.flip(admin.retry(run.id, audit("absent"))))._tag).toBe("NotFound")

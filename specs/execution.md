@@ -148,6 +148,31 @@ require separate qualification.
   migration, silently reinterpret an old policy, or run two different
   protocols against the same rows.
 
+## Bounded cleanup
+
+Call `admin.cleanup({ limit, after? })` from an authorized maintenance
+process. A transaction inspects at most `limit` terminal roots (1–500),
+and prunes at most that many idle meters. Each root and all its children
+and events form a deletion unit. The storage clock must have reached each
+member's `cleanupAt`; a child retained forever protects the entire family.
+Workflow pins and pending signals protect the root. Copied results keep the
+original retention timestamp. The report counts removed and retained roots.
+Follow `next` until null, then start a new sweep later to revisit protected
+records, leases or locks skipped by the previous sweep. A full page can
+return a cursor even when the next page is empty.
+
+Use the adapter's `cleanup` option when application data references jobs.
+Configure it consistently on every installation with cleanup authority. It
+runs once per eligible root in the storage transaction, after locking roots
+in insertion order and that root's children by position. Lock application
+references in a stable order on the same connection. Return `"retain"` to
+preserve the family or `"release"` after removing expired references. Fail
+the Effect to roll back the entire page, including any earlier domain writes.
+Do not call external services, start new transactions or wait on timers.
+Enforce referential integrity in the database, and qualify the application's
+write and cleanup lock order together. Without this option cleanup assumes
+there are no additional references.
+
 ## Administrative authority and replay
 
 Install `Jobs.Admin.layer` only after authorizing the caller for the entire

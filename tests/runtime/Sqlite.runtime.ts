@@ -29,10 +29,10 @@ const database = Effect.gen(function* () {
 
 const memory = (foreignKeys: boolean) => BunDb.layer({ filename: ":memory:", foreignKeys })
 
-Storage.suite((namespace, test) =>
+Storage.suite((namespace, test, cleanup) =>
   Effect.runPromise(
     Effect.flatMap(database, (db) =>
-      Effect.provide(test, Storage.provide(Sqlite.layer(db, { namespace })))
+      Effect.provide(test, Storage.provide(Sqlite.layer(db, { namespace, ...(cleanup ? { cleanup } : {}) })))
     ).pipe(Effect.provide(memory(false)))
   )
 )

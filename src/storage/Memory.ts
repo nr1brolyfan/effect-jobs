@@ -227,14 +227,31 @@ export const make = Effect.sync(() => {
           return true
         })
       ),
+    members: (parentId) =>
+      query((data) =>
+        Array.from(data.entries.values())
+          .filter((entry) => entry.row.parentId === parentId)
+          .map((entry) => ({
+            id: entry.row.id,
+            state: entry.row.state,
+            position: entry.row.position!,
+            cleanupAt: entry.row.cleanupAt
+          }))
+      ),
     remove: (row) =>
       query((data) => {
+        if (data.entries.get(row.id)?.row.revision !== row.revision) {
+          return false
+        }
+
         for (const entry of data.entries.values()) {
           if (entry.row.id === row.id || entry.row.parentId === row.id) {
             data.entries.delete(entry.row.id)
             data.events.delete(entry.row.id)
           }
         }
+
+        return true
       }),
     append: (event) =>
       query((data) => {

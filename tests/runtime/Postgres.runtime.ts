@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm"
-import { integer, pgTable, text } from "drizzle-orm/pg-core"
+import { boolean, integer, pgTable, text } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schedule, Schema, Stream } from "effect"
 import { afterAll, beforeAll, expect, it } from "vitest"
@@ -11,6 +11,13 @@ import * as Database from "./Database.js"
 import * as Storage from "./Storage.js"
 
 const orders = pgTable("orders", { id: integer("id").primaryKey(), note: text("note").notNull() })
+
+const receipts = pgTable("receipts", {
+  space: text("space").notNull(),
+  run: text("run_id").notNull(),
+  expired: boolean("expired").notNull()
+})
+
 const Send = Job.make("Send", { input: Schema.Int, success: Schema.String })
 const handler = Send.handle((id) => Effect.succeed(`sent:${id}`))
 let instance: ReturnType<typeof Database.postgres>
@@ -42,6 +49,11 @@ beforeAll(async () => {
             }
 
             yield* tx.execute(sql`create table orders (id integer primary key, note text not null)`)
+
+            yield* tx.execute(sql`create table receipts (
+              space text not null, run_id text not null, expired boolean not null,
+              primary key (space, run_id), foreign key (space, run_id) references ej_runs(space, id)
+            )`)
           })
         )
       })
@@ -51,11 +63,14 @@ beforeAll(async () => {
 
 afterAll(() => instance?.close())
 
-Storage.suite((namespace, test) =>
+Storage.suite((namespace, test, cleanup) =>
   Effect.runPromise(
     withDatabase(
       Effect.flatMap(Pg.makeWithDefaults(), (db) =>
-        Effect.provide(test, Storage.provide(Postgres.layer(db, { namespace })))
+        Effect.provide(
+          test,
+          Storage.provide(Postgres.layer(db, { namespace, ...(cleanup ? { cleanup } : {}) }))
+        )
       )
     )
   )
@@ -203,6 +218,87 @@ it("refuses a second client at the same URL, an unguarded transaction and standa
 
         expect(yield* db.select().from(runs).where(eq(runs.space, namespace))).toEqual([])
         expect((yield* Effect.provide(Send.submit(5), standalone)).id).toBeTruthy()
+      })
+    )
+  ))
+
+it("locks runs before domain receipts and keeps both deletes atomic across a competing sweep", () =>
+  Effect.runPromise(
+    withDatabase(
+      Effect.gen(function* () {
+        const db = yield* Pg.makeWithDefaults()
+        const namespace = "protected"
+        const staged = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        let abort = true
+        const invalid = () => new Jobs.StorageError({ operation: "write", outcome: "NotCommitted" })
+
+        const cleanup: Jobs.Cleanup = Effect.fnUntraced(function* (candidate) {
+          const where = and(eq(receipts.space, namespace), eq(receipts.run, candidate.root.id))
+
+          const [receipt] = yield* db
+            .select()
+            .from(receipts)
+            .where(where)
+            .for("update")
+            .pipe(Effect.mapError(invalid))
+
+          if (!receipt?.expired) {
+            return "retain"
+          }
+
+          yield* db.delete(receipts).where(where).pipe(Effect.mapError(invalid))
+
+          if (abort) {
+            yield* Deferred.succeed(staged, undefined)
+            yield* Deferred.await(release)
+
+            return yield* invalid()
+          }
+
+          return "release"
+        })
+
+        const work = Send.handle((value) => Effect.succeed(String(value)), { retention: { success: 0 } })
+
+        const layer = Layer.mergeAll(Jobs.client(Send), Jobs.worker(work), Jobs.Admin.layer).pipe(
+          Layer.provide(Postgres.layer(db, { namespace, cleanup }))
+        )
+
+        yield* Effect.gen(function* () {
+          const admin = yield* Jobs.Admin
+          const submit = Send.submit(1, { key: "order:1" })
+
+          const run = yield* Jobs.transaction(
+            Effect.gen(function* () {
+              const run = yield* submit
+              yield* db.insert(receipts).values({ space: namespace, run: run.id, expired: false })
+
+              return run
+            })
+          )
+
+          const visible = db.select().from(receipts).where(eq(receipts.run, run.id))
+          yield* Jobs.drain()
+          const sweep = admin.cleanup({ limit: 5 })
+          expect((yield* sweep).retained).toBe(1)
+          yield* db.update(receipts).set({ expired: true }).where(eq(receipts.run, run.id))
+          const failed = yield* Effect.forkChild(Effect.flip(sweep))
+          yield* Deferred.await(staged)
+          expect(yield* visible).toHaveLength(1)
+          expect((yield* run.status)._tag).toBe("Succeeded")
+          expect(yield* sweep).toEqual({ removed: 0, retained: 0, next: null })
+          const replay = yield* Effect.forkChild(Jobs.transaction(submit))
+          yield* Deferred.succeed(release, undefined)
+          expect((yield* Fiber.join(failed))._tag).toBe("StorageError")
+          expect((yield* Fiber.join(replay)).id).toBe(run.id)
+          expect(yield* visible).toHaveLength(1)
+          abort = false
+          expect((yield* sweep).removed).toBe(1)
+          expect(yield* visible).toEqual([])
+          expect((yield* Effect.flip(run.status))._tag).toBe("NotFound")
+          expect((yield* Jobs.transaction(submit)).id).not.toBe(run.id)
+        }).pipe(Effect.provide(layer))
       })
     )
   ))

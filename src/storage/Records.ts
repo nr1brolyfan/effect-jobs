@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import type { Cleanup } from "../core/Cleanup.js"
 import { Conflict, LeaseLost, NotFound } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import { maximum } from "../core/Time.js"
@@ -8,6 +9,7 @@ import * as Queries from "./Queries.js"
 export interface Storage {
   readonly client: Client.Service
   readonly queries: Queries.Service
+  readonly cleanup?: Cleanup
 }
 
 export const byId = (q: Queries.Service, id: string, lock?: Queries.Lock) =>

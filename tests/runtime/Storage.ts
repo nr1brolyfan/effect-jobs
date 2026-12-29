@@ -15,12 +15,87 @@ const drain = Jobs.drain({ limit: 10 }).pipe(Effect.provide(Jobs.worker(echo)))
 
 type Test = <E>(
   space: string,
-  test: Effect.Effect<void, E, Jobs.Client | Jobs.Admin | Jobs.Store>
+  test: Effect.Effect<void, E, Jobs.Client | Jobs.Admin | Jobs.Store>,
+  cleanup?: Jobs.Cleanup
 ) => Promise<void>
 
 export const suite = (check: Test) => {
   it("serializes operator requests with application rollback and durable audit replay", () =>
     check("administration", Administration.exercise))
+
+  it("revisits protected families without starving other roots and rolls a failed cleanup back", () => {
+    let mode: "retain" | "release" | "fail" = "retain"
+    const observed: Array<string> = []
+    let held = ""
+
+    const cleanup: Jobs.Cleanup = Effect.fnUntraced(function* (candidate) {
+      const { root, children, observedAt } = candidate
+      expect(root.cleanupAt).toBeLessThanOrEqual(observedAt)
+      observed.push(root.id)
+
+      if (root.id === held) {
+        expect(children).toHaveLength(2)
+
+        return mode === "retain" ? "retain" : "release"
+      }
+
+      if (mode === "fail") {
+        return yield* new Jobs.StorageError({ operation: "write", outcome: "NotCommitted" })
+      }
+
+      return "release"
+    })
+
+    return check(
+      "cleanup",
+      Effect.gen(function* () {
+        const admin = yield* Jobs.Admin
+
+        const plan = Batch.handle((inputs) => Effect.succeed(Job.children(Work, { inputs })), {
+          retention: { success: 0 }
+        })
+
+        const part = Work.handle((value) => Effect.succeed(String(value)), { retention: { success: 0 } })
+        const run = yield* Jobs.transaction(Batch.submit([1, 2]))
+        held = run.id
+        const second = yield* Jobs.transaction(Work.submit(3))
+
+        const consume = Jobs.drain({ limit: 5 }).pipe(
+          Effect.provide(Jobs.worker(plan, part, { capacity: 1 }))
+        )
+
+        yield* consume
+
+        expect((yield* Effect.flip(admin.cleanup({ limit: 0 })))._tag).toBe("Invalid")
+        expect((yield* Effect.flip(admin.cleanup({ limit: 501 })))._tag).toBe("Invalid")
+        expect((yield* Effect.flip(admin.cleanup({ limit: 1, after: -1 })))._tag).toBe("Invalid")
+        const page = yield* admin.cleanup({ limit: 1 })
+        expect(page).toMatchObject({ removed: 0, retained: 1 })
+        expect(page.next).toBeGreaterThan(0)
+        expect(observed).toEqual([held])
+
+        expect(yield* admin.cleanup({ limit: 2, after: page.next! })).toEqual({
+          removed: 1,
+          retained: 0,
+          next: null
+        })
+
+        expect(observed).toEqual([held, second.id])
+        expect(yield* run.await).toEqual(["1", "2"])
+        const third = yield* Jobs.transaction(Work.submit(4))
+        yield* consume
+
+        mode = "fail"
+        expect((yield* Effect.flip(admin.cleanup({ limit: 2 })))._tag).toBe("StorageError")
+        expect(yield* Stream.runCollect(run.children)).toHaveLength(2)
+        expect(yield* third.await).toBe("4")
+        mode = "release"
+        expect(yield* admin.cleanup({ limit: 5 })).toEqual({ removed: 2, retained: 0, next: null })
+        expect(yield* Stream.runCollect(admin.runs())).toEqual([])
+      }),
+      cleanup
+    )
+  })
 
   it("persists the workflow signal with terminal settlement and holds cleanup across a failed delivery", () => {
     const workflow = Workflow.make("SendWorkflow", {
@@ -54,12 +129,12 @@ export const suite = (check: Test) => {
         )
 
         expect(failed.failed).toBe(1)
-        expect(yield* admin.cleanup(1)).toBe(0)
+        expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(0)
         expect(yield* storage.notifications(10)).toHaveLength(1)
         expect((yield* WorkflowJob.dispatch()).delivered).toBe(1)
         expect(yield* Fiber.join(instance)).toBe("sent:8")
         expect(yield* storage.notifications(10)).toEqual([])
-        expect(yield* admin.cleanup(1)).toBe(1)
+        expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)
         expect(yield* workflow.execute({ id: 8 })).toBe("sent:8")
       }).pipe(Effect.provide(registration))
     )
@@ -225,28 +300,29 @@ export const suite = (check: Test) => {
 
         const handler = Work.handle(
           (n) => (n === 2 ? Effect.fail("Failed" as const) : Effect.succeed(String(n))),
-          { policy: shared }
+          { policy: shared, retention: { success: 0, failure: 0 } }
         )
 
         const batch = yield* Jobs.transaction(Batch.submit([1, 2, 3]))
         const admin = yield* Jobs.Admin
         yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(plan)))
         expect((yield* batch.status)._tag).toBe("WaitingForChildren")
-        expect(yield* admin.cleanup(1)).toBe(0)
+        expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(0)
         const perform = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler)))
         yield* perform
         expect((yield* batch.status)._tag).toBe("Failed")
         const replacement = yield* batch.retry({ children: "failed" })
-        expect(yield* admin.cleanup(1)).toBe(1)
+        expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)
         expect(yield* Stream.runCollect(admin.runs())).toHaveLength(4)
-        expect((yield* drain).started).toBe(1)
+        const fixed = Work.handle((n) => Effect.succeed(`sent:${n}`), { retention: { success: 0 } })
+        expect((yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(fixed)))).started).toBe(1)
         expect(yield* replacement.await).toEqual(["1", "sent:2", "3"])
 
         expect(
           (yield* Stream.runCollect(replacement.events)).filter((event) => event.action === "Joined")
         ).toHaveLength(1)
 
-        expect(yield* admin.cleanup(1)).toBe(1)
+        expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)
         expect(yield* Stream.runCollect(admin.runs())).toEqual([])
       })
     ))

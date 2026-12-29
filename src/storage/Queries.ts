@@ -34,6 +34,15 @@ export const Entry = Schema.Struct({
   input: Model.Artifact
 })
 
+/** Retention never needs to materialize child inputs or result documents. */
+export type Member = typeof Member.Type
+export const Member = Schema.Struct({
+  id: Model.Id,
+  position: Model.Count,
+  state: Model.State,
+  cleanupAt: Timestamp.pipe(Schema.NullOr)
+})
+
 export type Meter = typeof Meter.Type
 export const Meter = Schema.Struct({
   id: Schema.String,
@@ -49,7 +58,8 @@ export interface Service {
   /** A collision leaves the transaction usable for an exact, locked deduplication check. */
   readonly insert: (row: Model.Row, input: Model.Artifact) => Query<boolean>
   readonly update: (previous: Model.Row, row: Model.Row, fence: boolean) => Query<boolean>
-  readonly remove: (row: Model.Row) => Query<void>
+  readonly members: (parentId: string) => Query<ReadonlyArray<Member>>
+  readonly remove: (row: Model.Row) => Query<boolean>
   readonly append: (event: Model.Event) => Query<void>
   readonly events: (id: string, after: number, limit: number) => Query<ReadonlyArray<Model.Event>>
   readonly pause: (queue: string, paused: boolean) => Query<void>

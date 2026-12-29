@@ -2,6 +2,7 @@
 import * as Alchemy from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { Cause, Clock, Context, Duration, Effect, Layer, Schema, type Scope, Semaphore } from "effect"
+import type { Cleanup } from "./core/Cleanup.js"
 import { Invalid, StorageError } from "./core/Errors.js"
 import * as Policy from "./core/Policy.js"
 import { Store, type OperationError } from "./core/Store.js"
@@ -17,6 +18,7 @@ interface Pass extends DrainOptions {
 export interface Options extends Pass {
   /** One complete handler catalog per namespace in this object. */
   readonly namespace?: string
+  readonly cleanup?: Cleanup
 }
 
 export interface CoordinatorOptions extends Pass {
@@ -106,7 +108,12 @@ export const durableObject = Effect.fn("Jobs.Alchemy.durableObject")(function* <
     }
   })
 
-  const storage = yield* Sqlite.make(db, { namespace, wake })
+  const storage = yield* Sqlite.make(db, {
+    namespace,
+    wake,
+    ...(options.cleanup ? { cleanup: options.cleanup } : {})
+  })
+
   const context = yield* Layer.build(installation.pipe(Layer.provide(Layer.succeed(Store, storage))))
   const worker = Context.get(context, Worker)
 

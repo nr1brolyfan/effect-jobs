@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Option, Schema, Stream } from "effect"
+import { CleanupOptions } from "./Cleanup.js"
 import { Invalid, NotFound, StorageError } from "./Errors.js"
 import * as Model from "./Model.js"
 import * as Operation from "./Operation.js"
@@ -137,12 +138,12 @@ const make = Effect.gen(function* () {
           )
         )
       ),
-    cleanup: Effect.fn("Jobs.cleanup")(function* (limit: number) {
-      if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
-        return yield* new Invalid({ field: "limit" })
-      }
+    cleanup: Effect.fn("Jobs.cleanup")(function* (options: CleanupOptions) {
+      const request = yield* Schema.decodeEffect(CleanupOptions)(options).pipe(
+        Effect.mapError(() => new Invalid({ field: "cleanup" }))
+      )
 
-      return yield* storage.cleanup(limit)
+      return yield* storage.cleanup(request)
     })
   }
 })

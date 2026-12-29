@@ -1,4 +1,5 @@
 import { Effect, Equal, Match, Schema } from "effect"
+import type { CleanupOptions } from "../core/Cleanup.js"
 import { Conflict, Invalid, NotFound } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import type * as Store from "../core/Store.js"
@@ -140,13 +141,54 @@ export const make = (
 > => {
   const { client, queries: q } = storage
 
-  const cleanup = Effect.fnUntraced(function* (limit: number) {
+  const cleanup = Effect.fnUntraced(function* (options: CleanupOptions) {
+    const { limit, after = 0 } = options
     const now = yield* q.now
-    const expired = yield* q.find({ purge: now, lock: "skip", limit })
-    yield* Effect.forEach(expired, (entry) => q.remove(entry.row), { discard: true })
+    const expired = yield* q.find({ purge: now, lock: "skip", limit, after })
+    let removed = 0
+
+    for (const entry of expired) {
+      const row = entry.row
+      const members = yield* q.members(row.id)
+
+      if (
+        row.details.signal !== null ||
+        members.length !== (row.details.family?.total ?? 0) ||
+        members.some((member, index) => member.position !== index || !Model.terminal(member.state))
+      ) {
+        return yield* Queries.corrupt()
+      }
+
+      if (members.some((member) => member.cleanupAt === null || member.cleanupAt > now)) {
+        continue
+      }
+
+      if (storage.cleanup) {
+        const decision = yield* storage.cleanup({
+          root: Model.status(row),
+          children: members.map((member) => member.id),
+          observedAt: now
+        })
+
+        if (decision !== "release") {
+          continue
+        }
+      }
+
+      if (!(yield* q.remove(row))) {
+        return yield* Queries.writeError()
+      }
+
+      removed++
+    }
+
     yield* q.pruneMeters(now, limit)
 
-    return expired.length
+    return {
+      removed,
+      retained: expired.length - removed,
+      next: expired.length === limit ? expired[limit - 1]!.sequence : null
+    }
   })
 
   const delivery = Effect.fnUntraced(function* (id: string) {
@@ -238,7 +280,7 @@ export const make = (
       }
     }),
     change: (address, command) => client.standalone(change(storage, address, command)),
-    cleanup: (limit) => client.standalone(cleanup(limit)),
+    cleanup: (options) => client.standalone(cleanup(options)),
     notifications: (limit, after) => client.standalone(q.notifications(limit, after)),
     delivery: (id) => client.standalone(delivery(id)),
     acknowledge: (notification) => client.standalone(q.acknowledge(notification)),

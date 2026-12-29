@@ -138,6 +138,14 @@ const queries = (db: Database, space: string): Queries.Service => {
           .returning({ id: runs.id })
       )
     }),
+    members: (parentId) =>
+      db
+        .select({ id: runs.id, position: runs.position, state: runs.state, cleanupAt: runs.cleanupAt })
+        .from(runs)
+        .where(and(eq(runs.space, space), eq(runs.parentId, parentId)))
+        .orderBy(asc(runs.position))
+        .limit(1_001)
+        .pipe(Wire.rows(Queries.Member)),
     remove: Effect.fnUntraced(function* (value) {
       // Some application-owned SQLite connections disable foreign keys. Delete dependent
       // records explicitly so cleanup has the same result with or without FK enforcement.
@@ -156,10 +164,12 @@ const queries = (db: Database, space: string): Queries.Service => {
 
       yield* db.delete(runs).where(family).pipe(Wire.write)
 
-      yield* db
-        .delete(runs)
-        .where(and(Where.address(runs, space, value.id), eq(runs.revision, value.revision)))
-        .pipe(Wire.write)
+      return yield* Wire.returned(
+        db
+          .delete(runs)
+          .where(and(Where.address(runs, space, value.id), eq(runs.revision, value.revision)))
+          .returning({ id: runs.id })
+      )
     }),
     append: Effect.fnUntraced(function* (event) {
       const body = yield* Wire.encodeEvent(event)

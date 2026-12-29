@@ -308,13 +308,10 @@ export const retry = Effect.fnUntraced(function* (
         return yield* Queries.corrupt()
       }
 
-      yield* Records.save(
-        storage,
-        child,
-        Records.terminal(child, "Succeeded", now, null, result),
-        now,
-        "Joined"
-      )
+      // Reusing a completed result neither shortens its original protection
+      // nor starts a new default window for a handler that did not run.
+      const copied = Records.terminal(child, "Succeeded", now, null, result)
+      yield* Records.save(storage, child, { ...copied, cleanupAt: previous.row.cleanupAt }, now, "Joined")
     }
   }
 

@@ -1,6 +1,7 @@
 import { Cause, Effect, Option, Schema } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import { isSqlError, type SqlError } from "effect/sql/SqlError"
+import type { Cleanup } from "../core/Cleanup.js"
 import { Invalid, StorageError, TransactionRequired } from "../core/Errors.js"
 import { Name } from "../core/Policy.js"
 import type * as Store from "../core/Store.js"
@@ -13,6 +14,8 @@ export interface Options {
   readonly namespace?: string
   /** Schedule an earlier wake-up in the same commit, e.g. through an Alchemy DO callback. */
   readonly wake?: (at: number) => Effect.Effect<void, StorageError>
+  /** Install one domain retention policy for this namespace. */
+  readonly cleanup?: Cleanup
 }
 
 export interface Database {
@@ -139,5 +142,9 @@ export const make = <D extends Database>(
       ...(options.wake ? { wake: options.wake } : {})
     })
 
-    return Engine.make({ client, queries: queries(db, space) })
+    return Engine.make({
+      client,
+      queries: queries(db, space),
+      ...(options.cleanup ? { cleanup: options.cleanup } : {})
+    })
   })

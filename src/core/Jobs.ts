@@ -7,6 +7,7 @@ import { type Mode, Store } from "./Store.js"
 
 export { make, add, type Group, type Installation } from "./Catalog.js"
 export { Admin } from "./Admin.js"
+export { CleanupOptions, type Cleanup, type CleanupReport } from "./Cleanup.js"
 export { Audit, Receipt, type Change, type Retry as RetryOptions } from "./Operation.js"
 export { Client } from "./Client.js"
 export { Store } from "./Store.js"

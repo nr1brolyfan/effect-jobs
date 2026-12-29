@@ -142,11 +142,22 @@ const queries = (db: Database, space: string): Queries.Service => {
           .returning({ id: runs.id })
       )
     }),
-    remove: (value) =>
+    members: (parentId) =>
       db
-        .delete(runs)
-        .where(and(Where.address(runs, space, value.id), eq(runs.revision, value.revision)))
-        .pipe(Wire.write, Effect.asVoid),
+        .select({ id: runs.id, position: runs.position, state: runs.state, cleanupAt: runs.cleanupAt })
+        .from(runs)
+        .where(and(eq(runs.space, space), eq(runs.parentId, parentId)))
+        .orderBy(asc(runs.position))
+        .limit(1_001)
+        .for("update")
+        .pipe(Wire.rows(Queries.Member)),
+    remove: (value) =>
+      Wire.returned(
+        db
+          .delete(runs)
+          .where(and(Where.address(runs, space, value.id), eq(runs.revision, value.revision)))
+          .returning({ id: runs.id })
+      ),
     append: Effect.fnUntraced(function* (event) {
       const body = yield* Wire.encodeEvent(event)
       yield* db.insert(events).values({ space, id: event.id, cursor: event.cursor, body }).pipe(Wire.write)

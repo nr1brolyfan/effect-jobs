@@ -131,10 +131,48 @@ it("selectively replays failed children, preserving complete results and lineage
       expect(successors.map((child) => child.previousId)).toEqual(original.map((child) => child.id))
       yield* TestClock.adjust("8 days")
       const admin = yield* Jobs.Admin
-      expect(yield* admin.cleanup(1)).toBe(1)
+      expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)
       expect((yield* Effect.flip(handle.status))._tag).toBe("NotFound")
       expect((yield* drain(part)).started).toBe(1)
       expect(yield* replacement.await).toEqual(["original:1", "part:2", "original:3"])
+    })
+  ))
+
+it("preserves each child's retention window, including a copied result retained forever", () =>
+  run(
+    Effect.gen(function* () {
+      const short = Batch.handle((inputs) => Effect.succeed(Job.children(Part, { inputs })), {
+        retention: { success: 0, failure: 0 }
+      })
+
+      const limited = Part.handle((value) => Effect.succeed(String(value)), {
+        retention: { success: "1 hour" }
+      })
+
+      const admin = yield* Jobs.Admin
+      const cleanup = admin.cleanup({ limit: 20 })
+      const run = yield* Batch.submit([1])
+      yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(short, limited)))
+      expect(yield* cleanup).toEqual({ removed: 0, retained: 1, next: null })
+      expect(yield* run.await).toEqual(["1"])
+      yield* TestClock.adjust("1 hour")
+      expect(yield* cleanup).toEqual({ removed: 1, retained: 0, next: null })
+
+      const mixed = Part.handle(
+        (value) => (value === 1 ? Effect.fail("Broken" as const) : Effect.succeed(String(value))),
+        {
+          retention: { success: "forever", failure: 0 }
+        }
+      )
+
+      const failed = yield* Batch.submit([1, 2])
+      yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(short, mixed)))
+      const successor = yield* failed.retry({ children: "failed" })
+      yield* drain(limited)
+      yield* TestClock.adjust("365 days")
+      expect(yield* cleanup).toEqual({ removed: 0, retained: 2, next: null })
+      expect(yield* successor.await).toEqual(["1", "2"])
+      expect((yield* Stream.runCollect(successor.children))[1]?.cleanupAt).toBeNull()
     })
   ))
 

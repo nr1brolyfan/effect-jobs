@@ -1,4 +1,5 @@
 import { Context, Effect } from "effect"
+import type { CleanupOptions, CleanupReport } from "./Cleanup.js"
 import type {
   AccessError,
   ChangeError,
@@ -108,7 +109,7 @@ export interface Service {
     jobs: ReadonlyArray<Model.Reference>,
     schedule?: ScheduleWake
   ) => Effect.Effect<Observation, OperationError>
-  readonly cleanup: (limit: number) => Effect.Effect<number, OperationError>
+  readonly cleanup: (options: CleanupOptions) => Effect.Effect<CleanupReport, OperationError>
   readonly upsertTrigger: (
     definition: Schedule.Definition,
     replace: boolean

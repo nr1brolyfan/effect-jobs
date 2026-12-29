@@ -44,7 +44,10 @@ const run = <E>(effect: Effect.Effect<void, E, Services>) => Effect.runPromise(E
 
 const rows = Effect.flatMap(Jobs.Admin, (admin) => Stream.runCollect(admin.runs()))
 const pending = Effect.flatMap(Jobs.Store, (storage) => storage.notifications(100))
-const cleanup = Effect.flatMap(Jobs.Admin, (admin) => admin.cleanup(100))
+
+const cleanup = Effect.flatMap(Jobs.Admin, (admin) => admin.cleanup({ limit: 100 })).pipe(
+  Effect.map((report) => report.removed)
+)
 
 const wait = Effect.fnUntraced(function* (id: string, state: "Complete" | "Suspended") {
   while (true) {
