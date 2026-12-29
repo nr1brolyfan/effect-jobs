@@ -1,12 +1,20 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync
+} from "node:fs"
 import { resolve } from "node:path"
 import * as Schema from "effect/Schema"
 
 const base = resolve(".toolchain/observability")
 
-if (!process.env["OBS_OUTPUT"]) {
+if (!process.env["OBS_OUTPUT"] || process.env["OBS_SOURCE"]) {
   mkdirSync(base, { recursive: true })
 }
 
@@ -25,13 +33,34 @@ const receipt = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ status: 
 let status = "FAIL"
 
 try {
+  // Resolve bare imports with the consumer's own loader and dependencies on both runtimes.
+  // Source.ts keeps its relative source paths when copied at the same depth.
+  using fixture =
+    OBS_PACKED && OBS_CONSUMER_ROOT
+      ? mkdtempDisposableSync(resolve(OBS_CONSUMER_ROOT, ".observability-"))
+      : OBS_SOURCE
+        ? mkdtempDisposableSync(resolve(base, "source-"))
+        : undefined
+
+  const directory = fixture?.path ?? import.meta.dirname
+
+  if (fixture) {
+    copyFileSync(
+      resolve(import.meta.dirname, OBS_SOURCE ? "Source.ts" : "Library.ts"),
+      resolve(directory, "Library.ts")
+    )
+
+    for (const name of ["Probe.ts", "BoundedSink.ts", "Consumer.ts", "Sustained.ts"]) {
+      copyFileSync(resolve(import.meta.dirname, name), resolve(directory, name))
+    }
+  }
+
   for (const runtime of OBS_SOURCE ? ["bun"] : ["node", "bun"]) {
     for (const probe of ["Consumer", "Sustained"]) {
       const file = `${runtime}-${probe}.json`
       const target = resolve(output, file)
-      const flags = runtime === "node" && OBS_PACKED ? ["--experimental-import-meta-resolve"] : []
 
-      const result = spawnSync(runtime, [...flags, resolve(import.meta.dirname, `${probe}.ts`)], {
+      const result = spawnSync(runtime, [resolve(directory, `${probe}.ts`)], {
         env: { PATH, TMPDIR, OBS_SOURCE, OBS_PACKED, OBS_CONSUMER_ROOT, OBS_RECEIPT: target },
         stdio: "inherit",
         timeout: 30_000,

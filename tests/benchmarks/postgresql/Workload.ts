@@ -27,7 +27,8 @@ export const workload = (options: ReturnType<typeof plan>) =>
       const handle = Effect.fnUntraced(function* (value: typeof input.Type) {
         const current = yield* Job.Current
         assert.equal(value.data, data)
-        const previous = attempts[value.sequence]!
+        const previous = attempts[value.sequence]
+        assert(previous !== undefined)
         assert.equal(current.attempt, previous + 1)
         attempts[value.sequence] = current.attempt
         yield* Effect.sleep(5)

@@ -15,6 +15,11 @@ OBS_PACKED=1 OBS_CONSUMER_ROOT=/path/to/consumer bun run qualify:observability
 
 `Run.ts` limits each probe to 30 seconds. Check `receipt.json` and the
 per-runtime files for completed cases, resolved modules and measurements.
+Source runs use the workspace's `src` entrypoints. Packed runs copy the
+probes into a temporary directory inside the writable consumer root. Each
+runtime resolves the application and Effect through its own module loader.
+The probes check the resolved paths and the runner removes the temporary
+directory on exit.
 All listeners use ephemeral IPv4 loopback ports. No external collector,
 database or credentials are required.
 

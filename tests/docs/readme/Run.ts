@@ -9,12 +9,16 @@ const files = new Map<string, string>()
 const sections = readme.split(/^\*\*`(\w+\.ts)`\*\*/m)
 
 for (let index = 1; index < sections.length; index += 2) {
-  const name = sections[index]!
-  const block = /^```ts\n([\s\S]*?)^```$/m.exec(sections[index + 1]!)
+  const name = sections[index]
+  const section = sections[index + 1]
+  assert(name !== undefined && section !== undefined)
+  const block = /^```ts\n([\s\S]*?)^```$/m.exec(section)
   assert(block, `Missing TypeScript for ${name}`)
   assert(!files.has(name), `Duplicate example: ${name}`)
-  assert.doesNotMatch(block[1]!, /@ts-|effect-jobs\/src/)
-  files.set(name, block[1]!)
+  const code = block[1]
+  assert(code !== undefined)
+  assert.doesNotMatch(code, /@ts-|effect-jobs\/src/)
+  files.set(name, code)
 }
 
 assert.deepEqual(

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import * as effect from "effect"
+import * as http from "effect/http"
+import * as otlp from "effect/observability"
+import { entry, Job, Jobs, testing, TestJobs } from "./Library.ts"
+
+export { effect, http, otlp }
 
 // Keep Effect, its service keys and the application on the same consumer installation.
 const mode = process.env["OBS_PACKED"] ? "packed" : process.env["OBS_SOURCE"] ? "source" : "built"
@@ -8,21 +14,24 @@ const consumer = mode === "packed" ? process.env["OBS_CONSUMER_ROOT"] : "."
 assert(consumer, "Packed verification requires OBS_CONSUMER_ROOT")
 const root = resolve(consumer)
 const parent = pathToFileURL(resolve(root, "package.json")).href
-const moduleUrl = (name: string) => import.meta.resolve(name, parent)
-const entry = mode === "source" ? new URL("src/index.ts", parent).href : moduleUrl("effect-jobs")
-const testing = mode === "source" ? new URL("src/TestJobs.ts", parent).href : moduleUrl("effect-jobs/testing")
 
 if (mode === "packed") {
   const installed = new URL("node_modules/effect-jobs/", parent).href
   assert(entry.startsWith(installed) && testing.startsWith(installed), "Expected an installed consumer")
+  const runtime = new URL("node_modules/effect/", parent).href
+
+  for (const name of ["effect", "effect/http", "effect/observability"]) {
+    assert(import.meta.resolve(name).startsWith(runtime), `Expected installed ${name}`)
+  }
+} else if (mode === "source") {
+  assert.equal(entry, new URL("src/index.ts", parent).href)
+  assert.equal(testing, new URL("src/TestJobs.ts", parent).href)
+} else {
+  assert.equal(entry, new URL("dist/index.js", parent).href)
+  assert.equal(testing, new URL("dist/TestJobs.js", parent).href)
 }
 
 export const libraryProvenance = { mode, entry, testing }
-export const effect: typeof import("effect") = await import(moduleUrl("effect"))
-export const http: typeof import("effect/http") = await import(moduleUrl("effect/http"))
-export const otlp: typeof import("effect/observability") = await import(moduleUrl("effect/observability"))
-const { Job, Jobs }: typeof import("../../../src/index.js") = await import(entry)
-const TestJobs: typeof import("../../../src/TestJobs.js") = await import(testing)
 const { Effect, Layer, Schema } = effect
 
 const Work = Job.make("Synthetic", { input: Schema.String, success: Schema.String })

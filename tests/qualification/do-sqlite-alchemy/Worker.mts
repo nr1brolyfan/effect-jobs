@@ -96,7 +96,7 @@ const initialize = Effect.gen(function* () {
   const services = Layer.merge(Jobs.client(Send), Jobs.Admin.layer).pipe(Layer.provideMerge(jobs.layer))
   const noWake = Jobs.client(Send).pipe(Layer.provide(Sqlite.layer(db)))
 
-  const issue = Effect.fnUntraced(function* (id: number, delay = 0) {
+  const issue = Effect.fnUntraced(function* (id: number, delay: number = 0) {
     const run = yield* Send.submit(id, { key: `invoice-${id}`, delay })
     yield* db.insert(invoices).values({ id, run: run.id }).onConflictDoNothing()
 
@@ -187,7 +187,11 @@ const initialize = Effect.gen(function* () {
 
           const admin = yield* Jobs.Admin
 
-          return yield* admin.cancel(row!.run, {
+          if (!row) {
+            return yield* Effect.fail(new Error(`Missing invoice for ${path}`))
+          }
+
+          return yield* admin.cancel(row.run, {
             key: path,
             actor: "on-call",
             reason: "withdrawn"

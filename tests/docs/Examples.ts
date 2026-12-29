@@ -25,7 +25,7 @@ export const qualify = (
       assert.match(source, /^\.\/src\/\w+\.ts$/)
       assert(fs.existsSync(join(pkg, source)), source)
 
-      return [name, source]
+      return [name, source] as const
     })
 
     fs.writeFileSync(

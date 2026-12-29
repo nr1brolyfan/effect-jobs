@@ -92,7 +92,7 @@ export const candidate = (
   const archive = resolve(path)
   assert.equal(basename(archive), filename)
   const digest = hashes(archive)
-  const receipt = JSON.parse(readFileSync(join(dirname(archive), "artifact.json"), "utf8"))
+  const receipt: unknown = JSON.parse(readFileSync(join(dirname(archive), "artifact.json"), "utf8"))
   assert.deepEqual(receipt, { name: manifest.name, version: manifest.version, filename, ...digest })
 
   if (expected !== undefined) {

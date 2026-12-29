@@ -124,7 +124,7 @@ export const qualify = (suite: "public" | "public-api" | "creation-time") => {
   const copy = (path: string) =>
     fs.copyFileSync(join(root, "tests/qualification", path), join(cwd, basename(path)))
 
-  copy("release/Inert.mjs")
+  copy("release/Inert.mts")
   copy("creation-time/Clock.mts")
 
   if (suite !== "creation-time") {
@@ -154,9 +154,9 @@ export const qualify = (suite: "public" | "public-api" | "creation-time") => {
 
   for (const runtime of ["node", "bun"]) {
     const args = runtime === "bun" ? ["--no-env-file", "--no-install"] : []
-    run(`${runtime}-imports`, runtime, [...args, "Inert.mjs", suite])
+    run(`${runtime}-imports`, runtime, [...args, "Inert.mts", suite])
 
-    for (const file of fs.readdirSync(cwd).filter((name) => name.endsWith(".mts"))) {
+    for (const file of fs.readdirSync(cwd).filter((name) => name.endsWith(".mts") && name !== "Inert.mts")) {
       run(`${runtime}-${file}`, runtime, [...args, file])
     }
   }

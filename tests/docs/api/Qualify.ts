@@ -17,12 +17,14 @@ for (const path of fs.readdirSync(source, { recursive: true, encoding: "utf8" })
   let count = 0
 
   for (const comment of contents.matchAll(/\/\*\*([\s\S]*?)\*\//g)) {
-    const doc = comment[1]!.replace(/^[ \t]*\* ?/gm, "")
+    assert(comment[1] !== undefined)
+    const doc = comment[1].replace(/^[ \t]*\* ?/gm, "")
 
     for (const block of doc.matchAll(/^```(?:ts|typescript)\n([\s\S]*?)^```$/gm)) {
       count++
       const name = path === "JobPayload.ts" && count === 1 ? "Payload.ts" : `Example${files.size}.ts`
-      const code = block[1]!
+      const code = block[1]
+      assert(code !== undefined)
       assert.doesNotMatch(code, /@ts-|effect-jobs\/src/)
       files.set(name, code)
       programs[name] = ""

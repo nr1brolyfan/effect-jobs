@@ -3,7 +3,7 @@ import { once } from "node:events"
 import { existsSync, readdirSync } from "node:fs"
 import { createConnection } from "node:net"
 import { join } from "node:path"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 
 assert.equal(process.env["ALCHEMY_TEST_DEV"], "true", "refusing to initialize Alchemy outside local mode")
 assert.equal(process.env["CI"], "true")
@@ -41,7 +41,39 @@ const stack = Alchemy.Stack(
 
 let deployedUrl: URL | undefined
 
-const request = (path: string) =>
+const invoice = Schema.Struct({ id: Schema.Int, run: Schema.String })
+const status = Schema.Struct({ id: Schema.String, _tag: Schema.String })
+const alarm = Schema.NullOr(Schema.Int)
+
+const snapshot = Schema.Struct({
+  object: Schema.String,
+  epoch: Schema.String,
+  invoices: Schema.Array(invoice),
+  deliveries: Schema.Array(Schema.Struct({ ...invoice.fields, attempt: Schema.Int })),
+  jobs: Schema.Array(
+    Schema.Struct({
+      ...status.fields,
+      createdAt: Schema.Int,
+      availableAt: Schema.Int,
+      attempt: Schema.Int,
+      recoveries: Schema.Int,
+      result: Schema.NullOr(Schema.String),
+      progress: Schema.NullOr(Schema.Struct({ completed: Schema.Int, total: Schema.Int })),
+      events: Schema.Array(Schema.String)
+    })
+  ),
+  alarm,
+  reminder: Schema.Boolean
+})
+
+const commands = Schema.Array(
+  Schema.Struct({
+    request: Schema.Struct({ target: Schema.String }),
+    result: Schema.Struct({ _tag: Schema.String })
+  })
+)
+
+const request = <A,>(path: string, schema: Schema.Schema<A>) =>
   Effect.tryPromise(async (signal) => {
     assert.ok(deployedUrl)
 
@@ -54,12 +86,18 @@ const request = (path: string) =>
     const text = await response.text()
     assert.equal(response.status, 200, text)
 
-    return JSON.parse(text)
+    // Keep extra fields visible to the full snapshot equality checks.
+    const body: unknown = JSON.parse(text)
+    Schema.asserts(schema, body)
+
+    return body
   }).pipe(Effect.withSpan(`qualification.${path}`))
+
+const stateOf = (path = "/state") => request(path, snapshot)
 
 const completed = Effect.fnUntraced(function* (target: number) {
   for (let i = 0; i < 100; i++) {
-    const snapshot = yield* request("/state")
+    const snapshot = yield* stateOf()
 
     if (snapshot.deliveries.length === target && snapshot.alarm === null) {
       return snapshot
@@ -68,7 +106,7 @@ const completed = Effect.fnUntraced(function* (target: number) {
     yield* Effect.sleep(100)
   }
 
-  return yield* Effect.die(new Error(`alarm did not finish: ${JSON.stringify(yield* request("/state"))}`))
+  return yield* Effect.die(new Error(`alarm did not finish: ${JSON.stringify(yield* stateOf())}`))
 })
 
 test(
@@ -87,7 +125,7 @@ test(
     deployedUrl = url
     assert.ok(existsSync(".alchemy/state/SqliteQualification/qualification"))
 
-    const empty = yield* request("/state")
+    const empty = yield* stateOf()
     assert.match(empty.object, /^[a-f0-9]{64}$/)
 
     assert.deepEqual(empty, {
@@ -100,43 +138,53 @@ test(
       reminder: false
     })
 
-    assert.equal(yield* request("/rollback"), "rolled back")
-    assert.deepEqual(yield* request("/state"), empty)
-    assert.equal(yield* request("/interrupt"), true)
-    assert.deepEqual(yield* request("/state"), empty)
-    const first = yield* request("/savepoint")
+    assert.equal(yield* request("/rollback", Schema.String), "rolled back")
+    assert.deepEqual(yield* stateOf(), empty)
+    assert.equal(yield* request("/interrupt", Schema.Boolean), true)
+    assert.deepEqual(yield* stateOf(), empty)
+    const first = yield* request("/savepoint", Schema.Struct({ id: Schema.String, failure: Schema.String }))
     assert.equal(first.failure, "savepoint")
-    const pending = yield* request("/state")
+    const pending = yield* stateOf()
     assert.deepEqual(pending.invoices, [{ id: 1, run: first.id }])
     assert.equal(pending.jobs.length, 1)
+    assert.ok(pending.jobs[0])
     assert.equal(pending.jobs[0]._tag, "Scheduled")
-    const diagnostics = yield* request("/diagnostics")
+
+    const diagnostics = yield* request(
+      "/diagnostics",
+      Schema.Struct({ depth: Schema.Int, due: Schema.Int, unsupported: Schema.Int })
+    )
+
     assert.equal(diagnostics.depth, 1)
     assert.equal(diagnostics.due, 0)
     assert.equal(diagnostics.unsupported, 0)
     assert.equal(pending.alarm, pending.jobs[0].availableAt)
     assert.equal(pending.alarm - pending.jobs[0].createdAt, 60_000)
-    assert.equal(yield* request("/conflict"), "TransactionRequired")
-    assert.deepEqual(yield* request("/state"), pending)
-    const second = yield* request("/state?tenant=second")
+    assert.equal(yield* request("/conflict", Schema.String), "TransactionRequired")
+    assert.deepEqual(yield* stateOf(), pending)
+    const second = yield* stateOf("/state?tenant=second")
     assert.notEqual(second.object, empty.object)
     assert.deepEqual(second, { ...empty, object: second.object, epoch: second.epoch })
-    assert.equal(yield* request("/abort?tenant=second"), "reset")
-    const resetBeforeCommit = yield* request("/state?tenant=second")
+    assert.equal(yield* request("/abort?tenant=second", Schema.String), "reset")
+    const resetBeforeCommit = yield* stateOf("/state?tenant=second")
     assert.notEqual(resetBeforeCommit.epoch, second.epoch)
     assert.deepEqual(resetBeforeCommit, { ...second, epoch: resetBeforeCommit.epoch })
     yield* Effect.logInfo("rollback, interruption, savepoint, conflict and object isolation passed")
 
-    const earlier = yield* request("/earlier?tenant=first")
+    const earlier = yield* request(
+      "/earlier?tenant=first",
+      Schema.Struct({ before: Schema.Int, now: Schema.Int, after: Schema.Int })
+    )
+
     assert.equal(earlier.before, pending.alarm)
     assert.ok(earlier.after >= earlier.now + 30_000 && earlier.after < pending.alarm)
-    assert.equal((yield* request("/cancel"))._tag, "Cancelled")
-    const ids = yield* request("/batch")
-    const initial = yield* request("/state")
-    assert.ok(initial.alarm < earlier.after)
+    assert.equal((yield* request("/cancel", status))._tag, "Cancelled")
+    const ids = yield* request("/batch", Schema.Tuple([Schema.String, Schema.String, Schema.String]))
+    const initial = yield* stateOf()
+    assert.ok(initial.alarm !== null && initial.alarm < earlier.after)
     assert.equal(initial.invoices.length, 5)
     // Cancel the other future invoice. A stale alarm must not run it.
-    assert.equal((yield* request("/cancel-later"))._tag, "Cancelled")
+    assert.equal((yield* request("/cancel-later", status))._tag, "Cancelled")
 
     const after = yield* completed(3)
     assert.equal(after.reminder, true)
@@ -150,7 +198,8 @@ test(
     assert.deepEqual(after.deliveries, deliveries)
 
     for (const delivery of deliveries) {
-      const job = after.jobs.find((row: { id: string }) => row.id === delivery.run)
+      const job = after.jobs.find((row) => row.id === delivery.run)
+      assert.ok(job)
       assert.equal(job._tag, "Succeeded")
       assert.equal(job.attempt, delivery.attempt)
       assert.equal(job.recoveries, delivery.id === 4 ? 1 : 0)
@@ -161,28 +210,30 @@ test(
     }
 
     yield* Effect.logInfo("alarm retry, sibling callback, heartbeat, bounded pass and lease recovery passed")
-    const missed = yield* request("/missed")
-    assert.equal((yield* request("/state")).alarm, null)
-    assert.ok(yield* request("/repair"))
+    const missed = yield* request("/missed", Schema.String)
+    assert.equal((yield* stateOf()).alarm, null)
+    assert.ok(yield* request("/repair", alarm))
     const fixed = yield* completed(4)
     assert.deepEqual(fixed.deliveries.at(-1), { id: 5, run: missed, attempt: 1 })
-    assert.equal(yield* request("/repair"), null)
+    assert.equal(yield* request("/repair", alarm), null)
 
-    const reset = yield* request("/reset")
+    const reset = yield* request("/reset", Schema.String)
     const restarted = yield* completed(5)
     assert.equal(restarted.object, empty.object)
     assert.notEqual(restarted.epoch, fixed.epoch)
     assert.deepEqual(restarted.deliveries.at(-1), { id: 8, run: reset, attempt: 1 })
-    const recovered = restarted.jobs.find((row: { id: string }) => row.id === reset)
+    const recovered = restarted.jobs.find((row) => row.id === reset)
+    assert.ok(recovered)
     assert.equal(recovered.attempt, 2)
     assert.equal(recovered.recoveries, 1)
     assert.equal(recovered.result, "sent:8")
-    assert.equal((yield* request("/cancel")).id, first.id)
-    const history = yield* request("/history")
+    assert.equal((yield* request("/cancel", status)).id, first.id)
+    const history = yield* request("/history", commands)
     assert.equal(history.length, 2)
+    assert.ok(history[0])
     assert.equal(history[0].request.target, first.id)
     assert.equal(history[0].result._tag, "Cancelled")
-    assert.deepEqual(yield* request("/history?tenant=second"), [])
+    assert.deepEqual(yield* request("/history?tenant=second", commands), [])
     yield* Effect.logInfo("lost callback repaired; recovery after eviction reused the same delivery ID")
 
     assert.ok(
