@@ -1,0 +1,115 @@
+import { Cron, Effect, Option, Random, Result, Schema } from "effect"
+import { Invalid } from "./Errors.js"
+import { Count, Submission } from "./Model.js"
+import { Key } from "./Policy.js"
+import { maximum, Timestamp } from "./Time.js"
+
+export type Definition = typeof Definition.Type
+export const Definition = Schema.Struct({
+  id: Key,
+  job: Submission,
+  every: Timestamp.check(Schema.isGreaterThan(0)).pipe(Schema.NullOr),
+  cron: Schema.String.pipe(Schema.NullOr),
+  timeZone: Schema.String,
+  startsAt: Timestamp.pipe(Schema.NullOr),
+  endsAt: Timestamp.pipe(Schema.NullOr),
+  limit: Count.check(Schema.isGreaterThan(0)).pipe(Schema.NullOr),
+  jitter: Timestamp,
+  overlap: Schema.Literals(["skip", "allow", "queue", "replace"]),
+  missed: Schema.Literals(["latest", "skip", "catch-up"])
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      (value.every === null) !== (value.cron === null) &&
+      (value.endsAt === null || value.startsAt === null || value.endsAt >= value.startsAt)
+  )
+)
+
+export type Record = typeof Record.Type
+export const Record = Schema.Struct({
+  definition: Definition,
+  occurrence: Timestamp.pipe(Schema.NullOr),
+  due: Timestamp.pipe(Schema.NullOr),
+  paused: Schema.Boolean,
+  count: Count
+})
+
+const parse = (expression: string, zone: string) => {
+  const parsed = Cron.parse(expression, zone)
+
+  return Result.isSuccess(parsed) ? Option.some(parsed.success) : Option.none<Cron.Cron>()
+}
+
+const at = (definition: Definition, point: number, forward: boolean) => {
+  if (definition.every !== null) {
+    return forward ? point + definition.every : point - definition.every
+  }
+
+  const cron = parse(definition.cron!, definition.timeZone)
+
+  if (Option.isNone(cron)) {
+    return NaN
+  }
+
+  return (forward ? Cron.next(cron.value, point) : Cron.prev(cron.value, point)).getTime()
+}
+
+export const advance = Effect.fnUntraced(function* (
+  definition: Definition,
+  from: number,
+  count: number,
+  initial = false
+) {
+  const occurrence = yield* Effect.try({
+    try: () =>
+      initial && definition.startsAt !== null && definition.every !== null
+        ? definition.startsAt
+        : at(definition, from, true),
+    catch: () => new Invalid({ field: "cron" })
+  })
+
+  if (!Number.isSafeInteger(occurrence) || occurrence <= from) {
+    return yield* new Invalid({ field: "schedule" })
+  }
+
+  const done =
+    occurrence > maximum ||
+    (definition.limit !== null && count >= definition.limit) ||
+    (definition.endsAt !== null && occurrence > definition.endsAt)
+
+  const jitter = definition.jitter === 0 || done ? 0 : yield* Random.nextIntBetween(0, definition.jitter)
+
+  return {
+    definition,
+    occurrence: done ? null : occurrence,
+    due: done ? null : Math.min(maximum, occurrence + jitter),
+    count,
+    paused: false
+  } satisfies Record
+})
+
+/** An occurrence is missed once the next logical occurrence is also due. */
+export const due = Effect.fnUntraced(function* (record: Record, now: number) {
+  const { definition, occurrence } = record
+
+  if (record.paused || record.due === null || occurrence === null || record.due > now) {
+    return undefined
+  }
+
+  const until = Math.min(now, definition.endsAt ?? maximum)
+
+  const latest = yield* Effect.try({
+    try: () =>
+      definition.every === null
+        ? at(definition, until + 1, false)
+        : occurrence + Math.floor((until - occurrence) / definition.every) * definition.every,
+    catch: () => new Invalid({ field: "schedule" })
+  })
+
+  const missed = latest > occurrence
+
+  return {
+    occurrence: missed && definition.missed !== "catch-up" ? latest : occurrence,
+    skip: missed && definition.missed === "skip"
+  }
+})

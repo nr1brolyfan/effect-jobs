@@ -1,0 +1,74 @@
+import { Context, Effect, Schema } from "effect"
+import { Job, Jobs, Retry, Trigger } from "../../src/index.js"
+import type { Run } from "../../src/index.js"
+
+class Mailer extends Context.Service<Mailer, { readonly send: (id: string) => Effect.Effect<number> }>()(
+  "test/Mailer"
+) {}
+
+const Send = Job.make("Send", {
+  version: 2,
+  input: Schema.Struct({ id: Schema.String }),
+  success: Schema.Int,
+  error: Schema.Literal("Rejected")
+})
+
+const Cleanup = Job.make("Cleanup")
+const Both = Jobs.make("Both").pipe(Jobs.add(Send), Jobs.add(Cleanup))
+const App = Jobs.make("App").pipe(Jobs.add(Both))
+
+const send = Send.handle(
+  Effect.fn(function* (input) {
+    const mailer = yield* Mailer
+    const current = yield* Job.Current
+    yield* current.checkCancellation
+
+    return yield* mailer.send(input.id)
+  }),
+  { retry: Retry.fixed({ attempts: 2, delay: "3 seconds" }).pipe(Retry.while((e) => e === "Rejected")) }
+)
+
+const cleanup = Cleanup.handle(() => Effect.void)
+const installed = Both.handlers(send, cleanup)
+const registered = App.handlers(installed)
+
+const producer: Effect.Effect<Run.Run<number, "Rejected">, Jobs.SubmitError, Jobs.Client> = Send.submit({
+  id: "1"
+})
+
+const minimal: Effect.Effect<Run.Run<void, never>, Jobs.SubmitError, Jobs.Client> = Cleanup.submit()
+
+const check = () => {
+  const unexpected = () => Effect.fail("Unknown" as const)
+  // @ts-expect-error input is required
+  const empty = Send.submit()
+  // @ts-expect-error payload must match the input Schema
+  const malformed = Send.submit({ id: 1 })
+  // @ts-expect-error the submit schedule is exclusive
+  const ambiguous = Send.submit({ id: "a" }, { delay: "1 minute", at: 1 })
+  // @ts-expect-error successful results match the declared contract
+  Send.handle(() => Effect.succeed("wrong"))
+  const acceptsUnknown: typeof unexpected extends Parameters<typeof Send.handle>[0] ? true : false = false
+  // @ts-expect-error duplicate contract
+  Both.pipe(Jobs.add(Send))
+  // @ts-expect-error missing handler
+  Both.handlers(send)
+  // @ts-expect-error duplicate handler
+  Both.handlers(send, cleanup, cleanup)
+  // @ts-expect-error nested handlers must also cover the complete group
+  App.handlers(cleanup)
+  // @ts-expect-error trigger requires an input
+  Trigger.make("send", { job: Send, every: "1 hour" })
+  // @ts-expect-error cron and interval cannot both be supplied
+  Trigger.make("hourly", { job: Cleanup, cron: "0 * * * *", every: "1 hour" })
+  // @ts-expect-error invalid child input
+  Job.children(Send, { inputs: [{ id: 42 }] })
+  // @ts-expect-error aggregation result is an array
+  Send.handle(() => Effect.succeed(Job.children(Send, { inputs: [] })))
+  // @ts-expect-error a handler's dependencies cannot disappear in group composition
+  const missing: Jobs.Installation<Job.Contract, never> = registered
+
+  return { missing, empty, malformed, ambiguous, acceptsUnknown }
+}
+
+export { check, producer, minimal, registered }

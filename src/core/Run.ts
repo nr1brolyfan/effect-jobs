@@ -1,0 +1,186 @@
+import { Clock, Effect, Match, Option, Schema, Stream } from "effect"
+import { access, type Client } from "./Client.js"
+import * as Codec from "./Codec.js"
+import {
+  type AccessError,
+  type ChangeError,
+  Invalid,
+  NotFound,
+  RunFailed,
+  StorageError,
+  type SubmitError
+} from "./Errors.js"
+import * as Model from "./Model.js"
+import * as Time from "./Time.js"
+
+export { Event, Progress, State, Status } from "./Model.js"
+export type ReadError = AccessError | Invalid
+
+export interface Run<Success, Error, R = never> {
+  readonly id: string
+  readonly status: Effect.Effect<Model.Status, ReadError, Client>
+  readonly progress: Effect.Effect<Model.Progress | null, ReadError, Client>
+  readonly await: Effect.Effect<Success, Error | ReadError | RunFailed, Client | R>
+  readonly events: Stream.Stream<Model.Event, ReadError, Client>
+  readonly eventsAfter: (cursor: number) => Stream.Stream<Model.Event, ReadError, Client>
+  readonly children: Stream.Stream<Model.Status, ReadError, Client>
+  readonly cancel: Effect.Effect<Model.Status, ChangeError, Client>
+  readonly pause: Effect.Effect<Model.Status, ChangeError, Client>
+  readonly resume: Effect.Effect<Model.Status, ChangeError, Client>
+  readonly reschedule: (schedule: Time.Schedule) => Effect.Effect<Model.Status, ChangeError, Client>
+  readonly retry: (options?: {
+    readonly children: "failed"
+  }) => Effect.Effect<Run<Success, Error, R>, ChangeError, Client>
+}
+
+export type Of<J extends Codec.Contract> = Run<
+  J["success"]["Type"],
+  J["error"]["Type"],
+  J["success"]["DecodingServices"] | J["error"]["DecodingServices"]
+>
+
+const read = Effect.fnUntraced(function* (job: Codec.Contract, address: Model.Address) {
+  if (!Schema.is(Model.Id)(address.id)) {
+    return yield* new NotFound()
+  }
+
+  const client = yield* access(job)
+
+  return yield* client.storage.read(address)
+})
+
+const result = Effect.fnUntraced(function* <J extends Codec.Contract>(
+  job: J,
+  row: Model.Row
+): Effect.fn.Return<
+  J["success"]["Type"],
+  J["error"]["Type"] | StorageError | RunFailed,
+  J["success"]["DecodingServices"] | J["error"]["DecodingServices"]
+> {
+  const { failure, result } = row.details
+
+  if (row.state === "Succeeded" && result !== null) {
+    return yield* Codec.decode<J["success"]>(job.success, result)
+  }
+
+  if (row.state === "Failed" && failure === "Domain" && result !== null) {
+    const error = yield* Codec.decode<J["error"]>(job.error, result)
+
+    return yield* Effect.fail<J["error"]["Type"]>(error)
+  }
+
+  const reason = Match.value(row.state).pipe(
+    Match.when("Failed", () =>
+      failure === null || failure === "Domain" ? ("InvalidData" as const) : failure
+    ),
+    Match.whenOr("Expired", "Cancelled", "Defected", (state) => state),
+    Match.orElse(() => "InvalidData" as const)
+  )
+
+  return yield* new RunFailed({ id: row.id, reason })
+})
+
+/** Handles keep only portable schemas and the durable ID. Rebinding requires the matching catalog. */
+export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
+  const address = { name: job.name, version: job.version, id }
+  const load = read(job, address)
+  const status = Effect.map(load, Model.status)
+
+  const change = (command: Model.Command) =>
+    Effect.flatMap(access(job), (client) => client.storage.change(address, command))
+
+  const eventsAfter = (cursor: number) =>
+    Stream.paginate(
+      cursor,
+      Effect.fnUntraced(function* (after) {
+        if (!Schema.is(Model.Count)(after)) {
+          return yield* new Invalid({ field: "cursor" })
+        }
+
+        const client = yield* access(job)
+        const events = yield* client.storage.events(address, after)
+        const last = events.at(-1)
+
+        if (!last) {
+          const row = yield* load
+
+          if (after > row.revision) {
+            return yield* new Invalid({ field: "cursor" })
+          }
+
+          if (Model.terminal(row.state) && after === row.revision) {
+            return [events, Option.none<number>()] as const
+          }
+
+          yield* Effect.sleep("100 millis")
+        }
+
+        return [
+          events,
+          last && Model.terminal(last.state) ? Option.none<number>() : Option.some(last?.cursor ?? after)
+        ] as const
+      })
+    )
+
+  return {
+    id,
+    status,
+    progress: Effect.map(status, (value) => value.progress),
+    await: Effect.gen(function* () {
+      while (true) {
+        const row = yield* load
+
+        if (Model.terminal(row.state)) {
+          return yield* result(job, row)
+        }
+
+        yield* Effect.sleep("100 millis")
+      }
+    }),
+    events: eventsAfter(0),
+    eventsAfter,
+    children: Stream.paginate(
+      0,
+      Effect.fnUntraced(function* (after) {
+        const client = yield* access(job)
+        yield* load
+        const page = yield* client.storage.list({ parentId: id }, after)
+
+        return [page.items, Option.fromNullishOr(page.next)] as const
+      })
+    ),
+    cancel: change(Model.Command.Cancel()),
+    pause: change(Model.Command.Pause()),
+    resume: change(Model.Command.Resume()),
+    reschedule: Effect.fnUntraced(function* (schedule) {
+      if (schedule.delay === undefined && schedule.at === undefined) {
+        return yield* new Invalid({ field: "delay/at" })
+      }
+
+      const at = yield* Time.scheduledAt(schedule, yield* Clock.currentTimeMillis)
+
+      return yield* change(Model.Command.Reschedule({ at }))
+    }),
+    retry: (options) =>
+      change(Model.Command.Retry({ failedChildren: options?.children === "failed" })).pipe(
+        Effect.map((next) => make(job, next.id))
+      )
+  }
+}
+
+export const submit = Effect.fn("Jobs.submit")(function* <J extends Codec.Contract>(
+  job: J,
+  input: J["input"]["Type"],
+  options: Codec.SubmitOptions = {},
+  signal: string | null = null
+): Effect.fn.Return<Of<J>, SubmitError, Client | J["input"]["EncodingServices"]> {
+  const client = yield* access(job)
+
+  const prepare = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    Codec.prepare(job, input, options, now, signal)
+  )
+
+  const id = yield* client.storage.submit(client.mode, prepare)
+
+  return make(job, id)
+})

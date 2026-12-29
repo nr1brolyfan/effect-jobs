@@ -1,0 +1,95 @@
+import { Context, Effect } from "effect"
+import type {
+  AccessError,
+  ChangeError,
+  ExecutionError,
+  Invalid,
+  StorageError,
+  SubmitError,
+  TransactionRequired
+} from "./Errors.js"
+import type * as Model from "./Model.js"
+import type * as Policy from "./Policy.js"
+import type * as Schedule from "./Schedule.js"
+
+export type Mode = "joined" | "standalone"
+export type OperationError = StorageError | TransactionRequired
+export type Page<A> = { readonly items: ReadonlyArray<A>; readonly next: number | null }
+
+export interface Ticket {
+  readonly row: Model.Row
+  readonly input: Model.Artifact
+  readonly sequence: number
+}
+
+export interface ClaimRequest {
+  readonly ticket: Ticket
+  readonly execution: Policy.Execution
+  readonly worker: string
+  readonly lease: number
+}
+
+export interface Notification {
+  readonly id: string
+  readonly token: string
+  readonly state: Model.State
+}
+
+/** Storage contract. All transitions are atomic. Handler code is never passed to a transaction. */
+export interface Service {
+  readonly defaultMode: Mode
+  readonly transaction: <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.Effect<A, E | OperationError, R>
+  readonly submit: <R>(
+    mode: Mode,
+    prepare: Effect.Effect<Model.Submission, Invalid, R>
+  ) => Effect.Effect<string, SubmitError, R>
+  readonly read: (address: Model.Address) => Effect.Effect<Model.Row, AccessError>
+  readonly events: (
+    address: Model.Address,
+    after: number
+  ) => Effect.Effect<ReadonlyArray<Model.Event>, AccessError>
+  readonly list: (filter: Model.Filter, after: number) => Effect.Effect<Page<Model.Status>, StorageError>
+  readonly change: (
+    address: Model.Address,
+    command: Model.Command
+  ) => Effect.Effect<Model.Status, ChangeError>
+  readonly pauseQueue: (queue: string, paused: boolean) => Effect.Effect<void, OperationError>
+  readonly candidates: (
+    jobs: ReadonlyArray<Model.Reference>,
+    limit: number,
+    after?: Ticket
+  ) => Effect.Effect<ReadonlyArray<Ticket>, OperationError>
+  readonly claim: (request: ClaimRequest) => Effect.Effect<Model.Claim | undefined, OperationError>
+  readonly renew: (claim: Model.Claim, lease: number) => Effect.Effect<Model.State, ExecutionError>
+  readonly progress: (
+    claim: Model.Claim,
+    progress: Model.Progress
+  ) => Effect.Effect<void, ExecutionError | Invalid>
+  readonly check: (claim: Model.Claim) => Effect.Effect<Model.State, ExecutionError>
+  readonly settle: (
+    claim: Model.Claim,
+    settlement: Model.Settlement
+  ) => Effect.Effect<Model.Status, ExecutionError>
+  readonly recover: (
+    jobs: ReadonlyArray<Model.Reference>,
+    limit: number
+  ) => Effect.Effect<number, OperationError>
+  readonly nextWakeUp: (jobs: ReadonlyArray<Model.Reference>) => Effect.Effect<number | null, OperationError>
+  readonly cleanup: (limit: number) => Effect.Effect<number, OperationError>
+  readonly upsertTrigger: (
+    definition: Schedule.Definition,
+    replace: boolean
+  ) => Effect.Effect<void, OperationError | Invalid>
+  readonly trigger: (
+    id: string,
+    action: "pause" | "resume" | "remove" | "nextRun"
+  ) => Effect.Effect<number | null, AccessError>
+  readonly tick: (
+    jobs: ReadonlyArray<Model.Reference>,
+    limit: number
+  ) => Effect.Effect<number, OperationError>
+  readonly notifications: (limit: number) => Effect.Effect<ReadonlyArray<Notification>, StorageError>
+  readonly acknowledge: (notification: Notification) => Effect.Effect<void, OperationError>
+}
+
+export class Store extends Context.Service<Store, Service>()("effect-jobs/Store") {}

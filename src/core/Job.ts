@@ -1,0 +1,320 @@
+import { Cause, Clock, Context, Data, Duration, Effect, Exit, Schema } from "effect"
+import type { Client } from "./Client.js"
+import * as Codec from "./Codec.js"
+import {
+  type ExecutionError,
+  Invalid,
+  LeaseLost,
+  StorageError,
+  type SubmitError,
+  TransactionRequired
+} from "./Errors.js"
+import * as Model from "./Model.js"
+import * as Policy from "./Policy.js"
+import * as Retry from "./Retry.js"
+import * as Run from "./Run.js"
+
+export type { Contract, SubmitOptions } from "./Codec.js"
+
+export class Current extends Context.Service<
+  Current,
+  {
+    readonly id: string
+    readonly attempt: number
+    readonly metadata: Schema.JsonObject
+    readonly checkCancellation: Effect.Effect<void, ExecutionError>
+    readonly progress: (value: Model.Progress) => Effect.Effect<void, ExecutionError | Invalid>
+  }
+>()("effect-jobs/Job/Current") {}
+
+/** Explicitly retryable infrastructure failure. The underlying provider response stays private. */
+export class Transient extends Data.TaggedError("Transient")<{ readonly retryAfter?: Duration.Input }> {}
+
+export type Input<J extends Codec.Contract> = J["input"]["Type"]
+export type Success<J extends Codec.Contract> = J["success"]["Type"]
+export type Error<J extends Codec.Contract> = J["error"]["Type"]
+export type Requirements<J extends Codec.Contract> =
+  | J["input"]["DecodingServices"]
+  | J["success"]["EncodingServices"]
+  | J["error"]["EncodingServices"]
+
+export type ChildResult<S, E> = Data.TaggedEnum<{
+  Succeeded: { readonly value: S }
+  Failed: { readonly error: E }
+  Unavailable: { readonly state: "Failed" | "Defected" | "Cancelled" | "Expired" }
+}>
+export const ChildResult = <S, E>() => Data.taggedEnum<ChildResult<S, E>>()
+
+export class Children<A, R> {
+  declare readonly result: A
+  readonly prepare: Effect.Effect<Model.Plan, Invalid, R>
+
+  constructor(prepare: Effect.Effect<Model.Plan, Invalid, R>) {
+    this.prepare = prepare
+  }
+}
+
+interface ChildOptions<J extends Codec.Contract> {
+  readonly inputs: ReadonlyArray<Input<J>>
+  readonly concurrency?: number
+  readonly failure?: Model.Plan["failure"]
+}
+
+export function children<J extends Codec.Contract>(
+  job: J,
+  options: ChildOptions<NoInfer<J>> & { readonly failure: "collect" }
+): Children<ReadonlyArray<ChildResult<Success<J>, Error<J>>>, J["input"]["EncodingServices"]>
+export function children<J extends Codec.Contract>(
+  job: J,
+  options: ChildOptions<NoInfer<J>> & { readonly failure?: "wait-all" | "fail-fast" }
+): Children<ReadonlyArray<Success<J>>, J["input"]["EncodingServices"]>
+
+export function children<J extends Codec.Contract>(job: J, options: ChildOptions<J>) {
+  return new Children(
+    Effect.gen(function* () {
+      const concurrency = options.concurrency ?? 10
+      const failure = options.failure ?? "wait-all"
+
+      if (
+        !Schema.is(Policy.Limit)(concurrency) ||
+        !Schema.is(Model.FailurePolicy)(failure) ||
+        options.inputs.length > 1_000
+      ) {
+        return yield* new Invalid({ field: "children" })
+      }
+
+      yield* Codec.validate(job)
+      const now = yield* Clock.currentTimeMillis
+      const inputs = yield* Effect.forEach(options.inputs, (input) => Codec.prepare(job, input, {}, now))
+
+      return { inputs, concurrency, failure }
+    })
+  )
+}
+
+export interface Prepared<R> {
+  readonly execution: Policy.Execution
+  readonly invoke: (claim: Model.Claim) => Effect.Effect<Model.Settlement, ExecutionError, R | Current>
+}
+
+export interface Compiled<R> {
+  readonly job: Codec.Contract
+  readonly settings: Policy.Settings
+  readonly fifo: boolean
+  readonly prepare: (
+    input: Model.Artifact,
+    saved: Policy.Execution | null
+  ) => Effect.Effect<Prepared<R>, Invalid | StorageError, R>
+}
+
+export interface Handler<J extends Codec.Contract, R> {
+  readonly _tag: "Handler"
+  readonly job: J
+  readonly compile: Effect.Effect<Compiled<R>, Invalid>
+}
+
+export type HandlerError<E> = E | Transient | ExecutionError | Invalid
+
+const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
+  job: J,
+  failure: HandlerError<Error<J>>,
+  claim: Model.Claim,
+  retry: Retry.Retry<Error<J>> | undefined
+): Effect.fn.Return<Model.Settlement, ExecutionError | Invalid, J["error"]["EncodingServices"]> {
+  if (
+    failure instanceof StorageError ||
+    failure instanceof LeaseLost ||
+    failure instanceof TransactionRequired
+  ) {
+    return yield* failure
+  }
+
+  if (failure instanceof Invalid) {
+    return Model.Settlement.Failure({ failure: "InvalidData", result: null })
+  }
+
+  const now = yield* Clock.currentTimeMillis
+
+  const context = {
+    attempt: claim.attempt,
+    firstAttemptAt: claim.firstAttemptAt,
+    lastAttemptAt: claim.lastAttemptAt,
+    elapsed: Math.max(0, now - claim.firstAttemptAt)
+  }
+
+  const schedule = claim.execution.settings.retry
+
+  if (failure instanceof Transient) {
+    const at = yield* Retry.next(
+      Retry.defaults,
+      schedule,
+      { ...context, error: failure },
+      now,
+      failure.retryAfter
+    )
+
+    return at === null
+      ? Model.Settlement.Failure({ failure: "Attempts", result: null })
+      : Model.Settlement.Retry({ at })
+  }
+
+  const result = yield* Codec.result<J["error"]>(job.error, failure)
+  const at = retry ? yield* Retry.next(retry, schedule, { ...context, error: failure }, now) : null
+
+  return at === null
+    ? Model.Settlement.Failure({ failure: "Domain", result })
+    : Model.Settlement.Retry({ at })
+})
+
+type Implementation<J extends Codec.Contract, R, CR> = (
+  input: Input<J>
+) => Effect.Effect<Success<J> | Children<Success<J>, CR>, HandlerError<Error<J>>, R>
+
+const execute = Effect.fnUntraced(function* <J extends Codec.Contract, R, CR>(
+  job: J,
+  implementation: Implementation<J, R, CR>,
+  input: Input<J>,
+  claim: Model.Claim,
+  retry: Retry.Retry<Error<J>> | undefined
+): Effect.fn.Return<Model.Settlement, ExecutionError | Invalid, R | CR | Requirements<J>> {
+  const exit = yield* Effect.exit(Effect.suspend(() => implementation(input)))
+
+  if (Exit.isFailure(exit)) {
+    if (Cause.hasInterrupts(exit.cause)) {
+      return yield* Effect.interrupt
+    }
+
+    const reason = exit.cause.reasons[0]
+
+    if (!reason || !Cause.isFailReason(reason) || exit.cause.reasons.length !== 1) {
+      return Model.Settlement.Defect()
+    }
+
+    return yield* failed(job, reason.error, claim, retry)
+  }
+
+  if (exit.value instanceof Children) {
+    return Model.Settlement.Children({ plan: yield* exit.value.prepare })
+  }
+
+  const result = yield* Codec.result<J["success"]>(job.success, exit.value)
+
+  return Model.Settlement.Success({ result })
+})
+
+const handler = <J extends Codec.Contract, R, CR>(
+  job: J,
+  implementation: Implementation<J, R, CR>,
+  options: Policy.Options<Input<J>, Error<J>>
+): Handler<J, Exclude<R, Current> | CR | Requirements<J>> => ({
+  _tag: "Handler",
+  job,
+  compile: Effect.gen(function* () {
+    yield* Codec.validate(job)
+    const retry = options.retry
+
+    const policy = yield* Policy.resolve(Model.identity(job), {
+      ...options,
+      queue: options.queue ?? job.queue
+    })
+
+    return {
+      job,
+      settings: policy.settings,
+      fifo: policy.fifo,
+      prepare: Effect.fnUntraced(function* (artifact, saved) {
+        const input = yield* Codec.read<J["input"]>(job.input, artifact)
+        const execution = saved ?? (yield* policy.forInput(input))
+
+        return {
+          execution,
+          invoke: (claim: Model.Claim) =>
+            execute(job, implementation, input, claim, retry).pipe(
+              Effect.catchTags({
+                Invalid: () =>
+                  Effect.succeed(Model.Settlement.Failure({ failure: "InvalidData", result: null }))
+              })
+            )
+        }
+      })
+    }
+  })
+})
+
+type Arguments<I> = [I] extends [void]
+  ? [input?: I, options?: Codec.SubmitOptions]
+  : [input: I, options?: Codec.SubmitOptions]
+
+export interface Job<
+  Name extends string,
+  Version extends number,
+  I extends Schema.Top,
+  S extends Schema.Top,
+  E extends Schema.Top
+>
+  extends Codec.Contract {
+  readonly name: Name
+  readonly version: Version
+  readonly input: I
+  readonly success: S
+  readonly error: E
+  readonly submit: (
+    ...args: Arguments<I["Type"]>
+  ) => Effect.Effect<Run.Of<this>, SubmitError, Client | I["EncodingServices"]>
+  readonly run: (id: string) => Run.Of<this>
+  readonly handle: <R, CR = never>(
+    implementation: Implementation<this, R, CR>,
+    options?: Policy.Options<I["Type"], E["Type"]>
+  ) => Handler<this, Exclude<R, Current> | CR | Requirements<this>>
+}
+
+export function make<
+  const N extends string,
+  const V extends number = 1,
+  I extends Schema.Top = Schema.Void,
+  S extends Schema.Top = Schema.Void,
+  E extends Schema.Top = Schema.Never
+>(
+  name: N,
+  options?: {
+    readonly version?: V
+    readonly input?: I
+    readonly success?: S
+    readonly error?: E
+    readonly queue?: string
+  }
+): Job<N, V, I, S, E>
+
+export function make(name: string, options: Partial<Omit<Codec.Contract, "name">> = {}): Codec.Contract {
+  return define(
+    name,
+    options.version ?? 1,
+    options.queue ?? "default",
+    options.input ?? Schema.Void,
+    options.success ?? Schema.Void,
+    options.error ?? Schema.Never
+  )
+}
+
+function define<I extends Schema.Top, S extends Schema.Top, E extends Schema.Top>(
+  name: string,
+  version: number,
+  queue: string,
+  input: I,
+  success: S,
+  error: E
+) {
+  const contract: Job<string, number, I, S, E> = {
+    name,
+    version,
+    queue,
+    input,
+    success,
+    error,
+    submit: (...args) => Run.submit(contract, args[0], args[1]),
+    run: (id: string) => Run.make(contract, id),
+    handle: (implementation, policy = {}) => handler(contract, implementation, policy)
+  }
+
+  return Object.freeze(contract)
+}
