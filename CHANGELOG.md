@@ -20,7 +20,7 @@
 ## 0.1.0-alpha.6 (unpublished candidate)
 
 - Add opt-in PostgreSQL worker finalization and lease-recovery history with an
-  additive [migration and retention API](./specs/postgresql-attempt-history.md).
+  additive [migration and retention API](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/postgresql-attempt-history.md).
 
 - Refresh the npm README with a Bun quick start, typed order jobs, and links to
   the PostgreSQL and Durable Object examples.
@@ -39,7 +39,7 @@
 
 - Require Effect `4.1.3`. Use the exact optional Drizzle peer
   `1.0.0-rc.6-effect-jobs.1` for integrations that use Drizzle. Install it from
-  the immutable tarball in the [Drizzle compatibility guide](./specs/drizzle-compatibility.md) while
+  the immutable tarball in the [Drizzle compatibility guide](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/drizzle-compatibility.md) while
   [Drizzle #6728](https://github.com/drizzle-team/drizzle-orm/issues/6728) is open.
 - Qualify optional-peer isolation and the installed Drizzle graph independently,
   with a blocking full declaration audit on TypeScript `7.0.2`.
@@ -60,7 +60,7 @@ Breaking prerelease changes since the published alpha.2 package:
   Enqueue now takes one object containing `slot`, `operationId` and `payload`.
   Fixed bindings forbid an enqueue queue; selectable `{ queues: [...] }` bindings
   require a declared queue-name string. Job-level enqueue and producer `identity`
-  are removed. See [the API migration contract](./specs/core-contract.md#job-api-refinements).
+  are removed. See [the API migration contract](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/core-contract.md#job-api-refinements).
 - Replace `JobRegistry`, `JobConsumer`, `JobWorkerRuntime` and `PollingJobWorker`
   public entrypoints with `JobGroup`, `JobApi`, `JobStorage`,
   `JobSchedule` and `JobPolling`. Declare complete catalog handlers and compose
@@ -107,8 +107,8 @@ application-owned `creationTimeMigration`, focused PostgreSQL implementation
 subpaths behind the unchanged public PostgreSQL export names, and bounded
 observability with application-owned exporters. Review schema readiness and
 apply required migrations before starting readers; runtime never migrates or
-resets an installation. See [retry rollout](./specs/retry-policy.md) and the
-[PostgreSQL contract](./specs/postgresql-jobs.md).
+resets an installation. See [retry rollout](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/retry-policy.md) and the
+[PostgreSQL contract](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/postgresql-jobs.md).
 
 This entry describes prepared source, not publication or a fresh qualification
 PASS. The release handoff binds actual commands, exceptions and cleanup to one
@@ -125,7 +125,7 @@ Breaking prerelease changes since alpha.1:
   `.name`, including `extraIndexes` callbacks. Keep existing name values and
   catalog versions: the physical PostgreSQL column is still `kind`, so this
   rename alone needs no column rename, data rewrite/reset or migration. See
-  [the API migration contract](./specs/core-contract.md#job-api-refinements).
+  [the API migration contract](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/core-contract.md#job-api-refinements).
 - Require exact Effect `4.0.5`; the qualified native PostgreSQL companion is
   `@effect/sql-pg@4.0.5`. Optional Drizzle peers are the exact snapshots
   `1.0.0-rc.5-ab785fc` and `1.0.0-rc.5-169397b`.

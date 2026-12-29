@@ -99,7 +99,8 @@ caching. A Worker request uses its own producer scope. Neither an SQL
 session nor an in-memory queue is shared across these invocations.
 
 Call the coordinator's `arm` before accepting the first write, including
-when bootstrapping a trigger-only installation. The example verifies the
+when bootstrapping a worker whose only source of work is recurring triggers.
+Install the corresponding handlers alongside the triggers. The example verifies the
 repair schedule before each mutation. Wake the coordinator **after** the
 outermost SQL commit. A failed or delayed wake cannot invalidate that
 commit. A recurring callback sweeps the database independently of traffic;
