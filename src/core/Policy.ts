@@ -7,6 +7,8 @@ export const Name = Schema.String.check(Schema.isPattern(/^[a-zA-Z][a-zA-Z0-9._/
 export const Key = Schema.String.check(Schema.isBetweenLength(1, 256), Schema.isPattern(/^[^\0]+$/u))
 export const Limit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))
 
+const rateAlgorithm = Schema.Literals(["fixed-window", "token-bucket"])
+
 export interface RateLimit<I> {
   readonly limit: number
   readonly per: Duration.Input
@@ -104,7 +106,8 @@ const rules = Effect.fnUntraced(function* <I>(scope: string, options: Limits<I>)
     if (
       !Schema.is(Limit)(limit) ||
       !Schema.is(Limit)(burst) ||
-      (algorithm !== "token-bucket" && (algorithm !== "fixed-window" || rate.burst !== undefined))
+      !Schema.is(rateAlgorithm)(algorithm) ||
+      (algorithm === "fixed-window" && rate.burst !== undefined)
     ) {
       return yield* new Invalid({ field: "rateLimit" })
     }

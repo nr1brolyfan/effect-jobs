@@ -83,6 +83,8 @@ export const encodeJobPayload: JobPayloadEncoder = Effect.fnUntraced(function* <
   return { formatVersion: jobPayloadFormatVersion, payloadBytes, semanticProjectionBytes }
 })
 
+const isCurrentVersion = Schema.is(Schema.Literal(jobPayloadFormatVersion))
+
 const readArtifact = (encoded: EncodedJobPayload) =>
   Effect.suspend(() =>
     Effect.fromResult(
@@ -90,7 +92,7 @@ const readArtifact = (encoded: EncodedJobPayload) =>
         const valid = yield* Result.try({
           // Foreign getters/proxies can throw even for the typed artifact port.
           try: () =>
-            encoded.formatVersion === jobPayloadFormatVersion &&
+            isCurrentVersion(encoded.formatVersion) &&
             encoded.payloadBytes instanceof Uint8Array &&
             encoded.semanticProjectionBytes instanceof Uint8Array,
           catch: (error) =>

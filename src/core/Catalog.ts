@@ -1,4 +1,4 @@
-import { Effect, Pipeable } from "effect"
+import { Effect, Pipeable, Predicate } from "effect"
 import type { Contract } from "./Codec.js"
 import { Invalid } from "./Errors.js"
 import type { Handler } from "./Job.js"
@@ -36,7 +36,7 @@ export interface Group<J extends Contract> extends Pipeable.Pipeable {
 }
 
 export const isGroup = <J extends Contract>(value: J | Group<J>): value is Group<J> =>
-  "_tag" in value && value._tag === "Group"
+  Predicate.isTagged(value, "Group")
 
 export const validate = (name: string, contracts: ReadonlyArray<Contract>) =>
   Effect.suspend(() =>

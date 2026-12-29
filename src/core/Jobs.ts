@@ -1,9 +1,9 @@
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import * as Catalog from "./Catalog.js"
 import { Client } from "./Client.js"
 import * as Codec from "./Codec.js"
 import { Invalid } from "./Errors.js"
-import { type Mode, Store } from "./Store.js"
+import { Mode, Store } from "./Store.js"
 import * as Telemetry from "./Telemetry.js"
 
 export { make, add, type Group, type Installation } from "./Catalog.js"
@@ -31,7 +31,7 @@ export const client = <J extends Codec.Contract>(
       const jobs = Catalog.isGroup(catalog) ? catalog.jobs : [catalog]
       const mode = options.mode ?? storage.defaultMode
 
-      if (mode !== "joined" && mode !== "standalone") {
+      if (!Schema.is(Mode)(mode)) {
         return yield* new Invalid({ field: "mode" })
       }
 

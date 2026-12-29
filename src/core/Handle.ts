@@ -12,7 +12,7 @@ import {
 } from "./Errors.js"
 import * as Model from "./Model.js"
 import * as Telemetry from "./Telemetry.js"
-import type * as Time from "./Time.js"
+import * as Time from "./Time.js"
 
 export type ReadError = AccessError | Invalid
 
@@ -164,7 +164,7 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
     pause: change(Model.Command.Pause()),
     resume: change(Model.Command.Resume()),
     reschedule: Effect.fnUntraced(function* (schedule) {
-      if (schedule.delay === undefined && schedule.at === undefined) {
+      if (!Time.isSchedule(schedule)) {
         return yield* new Invalid({ field: "delay/at" })
       }
 

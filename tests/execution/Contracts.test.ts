@@ -168,6 +168,34 @@ it("rolls a nested scope back independently and rejects a handle outside its cat
     })
   ))
 
+it("rejects malformed schedules from untyped callers without changing the run", () =>
+  run(
+    Effect.gen(function* () {
+      // @ts-expect-error JavaScript can supply both scheduling options
+      const ambiguous = yield* Effect.flip(Empty.submit(undefined, { at: 100, delay: 1 }))
+      expect(ambiguous).toMatchObject({ _tag: "Invalid", field: "delay/at" })
+      // @ts-expect-error JSON can supply null instead of a duration
+      const invalid = yield* Effect.flip(Empty.submit(undefined, { delay: null }))
+      expect(invalid).toMatchObject({ _tag: "Invalid", field: "delay" })
+      const handle = yield* Empty.submit(undefined, { at: 100 })
+      const before = yield* handle.status
+      // @ts-expect-error rescheduling requires exactly one time
+      const missing = yield* Effect.flip(handle.reschedule({}))
+      expect(missing).toMatchObject({ _tag: "Invalid", field: "delay/at" })
+      // @ts-expect-error rescheduling also rejects both fields
+      const both = yield* Effect.flip(handle.reschedule({ at: 150, delay: 1 }))
+      expect(both).toMatchObject({ _tag: "Invalid", field: "delay/at" })
+      expect(yield* handle.status).toEqual(before)
+    })
+  ))
+
+it("rejects unknown client modes at installation", async () => {
+  // @ts-expect-error untyped callers can pass an unsupported mode
+  const client = Jobs.client(Empty, { mode: "automatic" }).pipe(Layer.provide(TestJobs.layer))
+  const error = await Effect.runPromise(Effect.flip(Empty.submit().pipe(Effect.provide(client))))
+  expect(error).toMatchObject({ _tag: "Invalid", field: "mode" })
+})
+
 it("fails installation for duplicate bindings, invalid policies or unsupported names", async () => {
   const duplicate = Empty.handle(() => Effect.void)
 
@@ -175,6 +203,9 @@ it("fails installation for duplicate bindings, invalid policies or unsupported n
     // @ts-expect-error untyped callers must also get a runtime refusal
     Jobs.worker(duplicate, duplicate),
     Jobs.worker(Empty.handle(() => Effect.void, { timeout: Infinity })),
+    // @ts-expect-error the algorithm is also checked at runtime
+    Jobs.worker(Empty.handle(() => Effect.void, { rateLimit: { limit: 1, per: 10, algorithm: "unknown" } })),
+    Jobs.worker(Empty.handle(() => Effect.void, { rateLimit: { limit: 1, per: 10, burst: 2 } })),
     Jobs.worker(duplicate, { capacity: 0 }),
     Jobs.worker(duplicate, { lease: 100, heartbeat: 100 }),
     Jobs.worker(Empty.handle(() => Effect.void, { retry: Retry.fixed({ attempts: 0, delay: 0 }) })),

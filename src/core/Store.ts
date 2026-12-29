@@ -1,4 +1,4 @@
-import { Context, Effect } from "effect"
+import { Context, Effect, Schema } from "effect"
 import type { CleanupOptions, CleanupReport } from "./Cleanup.js"
 import type { DiagnosticOptions, Diagnostics } from "./Diagnostics.js"
 import type {
@@ -16,7 +16,8 @@ import type * as Operation from "./Operation.js"
 import type * as Policy from "./Policy.js"
 import type * as Schedule from "./Schedule.js"
 
-export type Mode = "joined" | "standalone"
+export const Mode = Schema.Literals(["joined", "standalone"])
+export type Mode = typeof Mode.Type
 export type OperationError = StorageError | TransactionRequired
 /** Runs with the scheduler snapshot inside the same short storage transaction. */
 export type ScheduleWake = (at: number | null) => Effect.Effect<void, StorageError>

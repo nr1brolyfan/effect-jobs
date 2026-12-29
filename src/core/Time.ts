@@ -19,12 +19,16 @@ const components = [
 const isTuple = (input: Duration.Input): input is readonly [number, number] => Array.isArray(input)
 
 // Duration conversion can normalize NaN to zero or ignore it in an additive input.
-const validInput = (input: Duration.Input) => {
+const validInput = (input: Duration.Input | null) => {
+  if (input === null) {
+    return false
+  }
+
   if (typeof input === "number") {
     return Number.isInteger(input)
   }
 
-  if (typeof input !== "object" || input === null || Duration.isDuration(input)) {
+  if (typeof input !== "object" || Duration.isDuration(input)) {
     return true
   }
 
@@ -66,8 +70,21 @@ export type Schedule =
       readonly at?: never
     }
 
+// Untyped callers can supply either field, both or neither. Only submission allows neither.
+interface ScheduleFields {
+  readonly at?: Instant
+  readonly delay?: Duration.Input
+}
+
+export const isSchedule = (when: ScheduleFields): when is Schedule =>
+  (when.at !== undefined) !== (when.delay !== undefined)
+
 export const scheduledAt = Effect.fnUntraced(function* (when: Partial<Schedule>, now: number) {
-  if (when.at !== undefined && when.delay !== undefined) {
+  if (when.at === undefined && when.delay === undefined) {
+    return yield* instant(now, "delay")
+  }
+
+  if (!isSchedule(when)) {
     return yield* new Invalid({ field: "delay/at" })
   }
 
@@ -75,7 +92,7 @@ export const scheduledAt = Effect.fnUntraced(function* (when: Partial<Schedule>,
     return yield* instant(when.at, "at")
   }
 
-  const delay = when.delay === undefined ? 0 : yield* millis(when.delay, "delay", true)
+  const delay = yield* millis(when.delay, "delay", true)
 
   return yield* instant(now + delay, "delay")
 })

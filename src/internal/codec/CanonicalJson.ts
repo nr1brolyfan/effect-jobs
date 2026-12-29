@@ -79,7 +79,7 @@ export const canonicalText = (
             : Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
         ),
         Match.when(
-          (item): item is object => typeof item === "object" && item !== null,
+          (item): item is object => typeof item === "object",
           (item) =>
             Result.gen(function* () {
               if (seen.has(item)) {
