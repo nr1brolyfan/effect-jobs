@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { resolve } from "node:path"
+import { posix, resolve } from "node:path"
 import * as ts from "typescript/unstable/ast"
 import { createVirtualFileSystem } from "typescript/unstable/fs"
 import { API } from "typescript/unstable/sync"
@@ -43,8 +43,14 @@ export const releaseImports = (
           add(node.argument.literal)
         } else if (ts.isExternalModuleReference(node)) {
           add(node.expression)
-        } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        } else if (
+          ts.isCallExpression(node) &&
+          (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+            (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+        ) {
+          const before = imports.length
           add(node.arguments[0])
+          assert(imports.length > before, `Computed import in ${entry.filename}`)
         }
 
         node.forEachChild(visit)
@@ -59,4 +65,73 @@ export const releaseImports = (
   } finally {
     api.close()
   }
+}
+
+export const checkGraph = (
+  sources: Parameters<typeof releaseImports>[0],
+  entries: ReadonlyArray<{ subpath: string; import: string; types: string }>
+) => {
+  const graph = new Map(releaseImports(sources).map((entry) => [entry.filename, entry.imports]))
+  const reached = new Set<string>()
+  const dependencies: Record<string, string[]> = {}
+
+  for (const entry of entries) {
+    const peers = new Set<string>()
+    const files = new Set([entry.import, entry.types])
+
+    for (const file of files) {
+      const stem = file.replace(/\.(?:d\.ts|js)$/, "")
+      reached.add(stem)
+      files.add(`${stem}.js`)
+      files.add(`${stem}.d.ts`)
+      const imports = graph.get(file)
+      assert(imports, `Missing module ${file}`)
+
+      for (const specifier of imports) {
+        if (specifier.startsWith(".")) {
+          const target = posix.join(posix.dirname(file), specifier)
+
+          assert(
+            target.startsWith("dist/") && target.endsWith(".js"),
+            `Invalid relative import ${specifier} in ${file}`
+          )
+
+          const path = file.endsWith(".d.ts") ? target.replace(/\.js$/, ".d.ts") : target
+          assert(graph.has(path), `Missing relative import ${specifier} in ${file}`)
+          files.add(path)
+        } else {
+          const [name] = specifier.split("/")
+
+          assert(
+            name &&
+              /^(effect|alchemy|drizzle-orm)(?:\/[\w.-]+)*$/.test(specifier) &&
+              !specifier.split("/").includes(".."),
+            `Unexpected dependency ${specifier} in ${file}`
+          )
+
+          peers.add(name)
+        }
+      }
+    }
+
+    const allowed = ["effect"]
+
+    if (["./postgres", "./sqlite", "./alchemy"].includes(entry.subpath)) {
+      allowed.push("drizzle-orm")
+    }
+
+    if (entry.subpath === "./alchemy") {
+      allowed.push("alchemy")
+    }
+
+    assert.deepEqual([...peers].sort(), allowed.sort(), `Wrong peers for ${entry.subpath}`)
+    dependencies[entry.subpath] = [...peers].sort()
+  }
+
+  for (const file of graph.keys()) {
+    const stem = file.replace(/\.(?:d\.ts|js)$/, "")
+    assert(reached.has(stem), `Unreachable module ${file}`)
+  }
+
+  return dependencies
 }

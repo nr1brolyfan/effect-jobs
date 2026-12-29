@@ -1,35 +1,33 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
 import * as fs from "node:fs"
 import { join, resolve } from "node:path"
 import manifest from "../package.json" with { type: "json" }
+import { checkManifest, filename, hashes, root } from "./Release.ts"
 
-const root = resolve(import.meta.dirname, "..")
-assert.equal(manifest.name, "effect-jobs")
-assert.match(manifest.version, /^\d+\.\d+\.\d+-alpha\.\d+(?:-effect\.4\.\d+\.\d+\.local\.\d+)?$/)
-assert.equal(manifest.private, false)
-assert.equal(manifest.publishConfig.tag, "alpha")
-assert.equal(process.version, "v24.15.0")
+checkManifest()
 
 const directory = resolve(
   process.env.EFFECT_JOBS_ARTIFACT_DIRECTORY ?? join(root, ".toolchain/release/artifact")
 )
 
 fs.mkdirSync(directory, { recursive: true })
-const archive = join(directory, `${manifest.name}-${manifest.version}.tgz`)
-assert(!fs.existsSync(archive), "Immutable archive exists; do not overwrite qualified bytes")
+const archive = join(directory, filename)
+assert(fs.readdirSync(directory).length === 0, "Use a fresh empty artifact directory")
+using scratch = fs.mkdtempDisposableSync(join(directory, "pack-"))
 
-const output = execFileSync("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", directory], {
-  cwd: root,
-  timeout: 60000,
-  encoding: "utf8"
-})
+const output = execFileSync(
+  "npm",
+  ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch.path],
+  {
+    cwd: root,
+    timeout: 60000,
+    encoding: "utf8"
+  }
+)
 
-const bytes = fs.readFileSync(archive)
-
-const digest = (algorithm: "sha256" | "sha512", encoding: "hex" | "base64" = "hex") =>
-  createHash(algorithm).update(bytes).digest(encoding)
+fs.copyFileSync(join(scratch.path, filename), archive, fs.constants.COPYFILE_EXCL)
+fs.writeFileSync(join(directory, "npm-pack.json"), output, { flag: "wx" })
 
 fs.writeFileSync(
   join(directory, "artifact.json"),
@@ -37,15 +35,13 @@ fs.writeFileSync(
     {
       name: manifest.name,
       version: manifest.version,
-      filename: archive,
-      sha256: digest("sha256"),
-      sha512: digest("sha512"),
-      integrity: `sha512-${digest("sha512", "base64")}`,
-      npmPack: JSON.parse(output)
+      filename,
+      ...hashes(archive)
     },
     null,
     2
-  ) + "\n"
+  ) + "\n",
+  { flag: "wx" }
 )
 
 console.log(archive)

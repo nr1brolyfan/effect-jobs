@@ -1,15 +1,25 @@
 import assert from "node:assert/strict"
-import { execFileSync, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { join, resolve } from "node:path"
+import { mkdtempDisposableSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
 import manifest from "../../package.json" with { type: "json" }
-import { releaseImports } from "../../scripts/release-imports.ts"
+import { checkGraph, releaseImports } from "../../scripts/release-imports.ts"
+import { candidate, checkManifest, filename, hashes } from "../../scripts/Release.ts"
 
-const root = resolve(import.meta.dirname, "../..")
+void test("only the alpha.7 package surface is public", async () => {
+  checkManifest()
 
-void test("obsolete registry/consumer/plan concepts are not public package subpaths", async () => {
-  for (const name of ["JobRegistry", "JobConsumer", "JobPlan", "JobWorkerRuntime", "PollingJobWorker"]) {
+  for (const name of [
+    "Job",
+    "JobApi",
+    "JobWorker",
+    "JobProducer",
+    "Testing",
+    "PostgreSqlJobs",
+    "DurableObjectSqlite",
+    "dist/index.js"
+  ]) {
     assert.equal(Object.hasOwn(manifest.exports, `./${name}`), false)
 
     await assert.rejects(import(`effect-jobs/${name}`), {
@@ -66,70 +76,57 @@ export { Job as Other } from "actual-export"
   )
 })
 
-void test("release guard still rejects actual disallowed imports", () => {
-  const scratch = join(root, ".toolchain")
-  mkdirSync(scratch, { recursive: true })
-  const directory = mkdtempSync(join(scratch, "release-import-regression-"))
+void test("transitive JS and declaration dependencies must stay portable", () => {
+  const entry = { subpath: ".", import: "dist/index.js", types: "dist/index.d.ts" }
 
-  try {
-    const packageDirectory = join(directory, "package")
-    mkdirSync(join(packageDirectory, "dist"), { recursive: true })
-    writeFileSync(join(packageDirectory, "package.json"), JSON.stringify(manifest))
+  const check = (js: string, types = "export {}") =>
+    checkGraph(
+      [
+        { filename: entry.import, source: 'import "effect"; export * from "./job.js"' },
+        { filename: entry.types, source: 'export * from "./job.js"' },
+        { filename: "dist/job.js", source: js },
+        { filename: "dist/job.d.ts", source: types }
+      ],
+      [entry]
+    )
 
-    for (const target of Object.values(manifest.exports)) {
-      for (const filename of Object.values(target)) {
-        mkdirSync(resolve(packageDirectory, filename, ".."), { recursive: true })
-        writeFileSync(join(packageDirectory, filename), "export {}\n")
-      }
-    }
+  assert.deepEqual(check("export {}"), { ".": ["effect"] })
 
-    const archive = join(directory, "fixture.tgz")
-
-    for (const source of [
-      'import "effect-jobs/Job"',
-      'export * from "not-allowed"',
-      'const dynamic = import(/* gap */ "not-allowed")',
-      'export type T = import("not-allowed").T',
-      'import "./missing.js"',
-      'export type T = import("./missing.js").T'
-    ]) {
-      const filename = source.includes("type T") ? "Job.d.ts" : "Job.js"
-      writeFileSync(join(packageDirectory, "dist", filename), source)
-
-      execFileSync(
-        "tar",
-        [
-          "-czf",
-          archive,
-          "-C",
-          directory,
-          "package/package.json",
-          ...Object.values(manifest.exports).flatMap((target) =>
-            Object.values(target).map((path) => `package/${path.slice(2)}`)
-          )
-        ],
-        { timeout: 60000 }
-      )
-
-      const result = spawnSync("node", ["scripts/check-release.ts"], {
-        cwd: root,
-        env: { ...process.env, EFFECT_JOBS_ARCHIVE: archive },
-        encoding: "utf8",
-        timeout: 60000
-      })
-
-      assert.equal(result.status, 1)
-
-      assert.match(
-        result.stderr,
-        source.includes("./missing.js")
-          ? /Missing relative import \.\/missing\.js/
-          : /Unexpected dependency (effect-jobs\/Job|not-allowed)/
-      )
-
-      writeFileSync(join(packageDirectory, "dist", filename), "export {}\n")
-    }
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
+  for (const source of [
+    'import "effect-jobs/Job"',
+    'export * from "node:fs"',
+    'import("other")',
+    'require("pg")'
+  ]) {
+    assert.throws(() => check(source), /Unexpected dependency/)
   }
+
+  assert.throws(() => check('import("./missing.js")'), /Missing relative import/)
+  assert.throws(() => check('import("../outside.js")'), /Invalid relative import/)
+  assert.throws(() => check("import(name)"), /Computed import/)
+  assert.throws(() => check('import "drizzle-orm"'), /Wrong peers/)
+  assert.throws(() => check("", 'export type T = import("alchemy").T'), /Wrong peers/)
+  assert.throws(() => check("", 'export type T = import("./missing.js").T'), /Missing relative import/)
+})
+
+void test("an archive substitution fails with the original receipt", () => {
+  using scratch = mkdtempDisposableSync(join(tmpdir(), "effect-jobs-digest-"))
+  const archive = join(scratch.path, filename)
+  writeFileSync(archive, "original")
+  const digest = hashes(archive)
+
+  writeFileSync(
+    join(scratch.path, "artifact.json"),
+    JSON.stringify({
+      name: manifest.name,
+      version: manifest.version,
+      filename,
+      ...digest
+    })
+  )
+
+  assert.equal(candidate(archive, digest.sha256).sha256, digest.sha256)
+  assert.throws(() => candidate(archive, "wrong"), /differs from handoff/)
+  writeFileSync(archive, "changed")
+  assert.throws(() => candidate(archive, digest.sha256), /deep-equal/)
 })

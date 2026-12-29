@@ -1,30 +1,37 @@
 import { describe, expect, it } from "vitest"
+import repository from "../../package.json" with { type: "json" }
 import { publicModules } from "../../scripts/SourceExports.ts"
 
-const manifest = (target: unknown, subpath = "./PostgreSqlJobs") => ({
+const manifest = (target: unknown, subpath = "./testing") => ({
   exports: { [subpath]: target }
 })
 
 const target = {
-  types: "./dist/postgresql/PostgreSqlJobs.d.ts",
-  import: "./dist/postgresql/PostgreSqlJobs.js"
+  types: "./dist/TestJobs.d.ts",
+  import: "./dist/TestJobs.js"
 }
 
 describe("public export source mapping", () => {
-  it("maps actual nested targets and keeps public names", () => {
+  it("maps the testing namespace to TestJobs and keeps the public name", () => {
     expect(publicModules(manifest(target))).toEqual([
       {
-        subpath: "./PostgreSqlJobs",
-        name: "PostgreSqlJobs",
-        source: "src/postgresql/PostgreSqlJobs.ts",
-        import: "dist/postgresql/PostgreSqlJobs.js",
-        types: "dist/postgresql/PostgreSqlJobs.d.ts"
+        subpath: "./testing",
+        name: "testing",
+        source: "src/TestJobs.ts",
+        import: "dist/TestJobs.js",
+        types: "dist/TestJobs.d.ts"
       }
     ])
 
-    expect(
-      publicModules(manifest({ types: "./dist/index.d.ts", import: "./dist/index.js" }, "."))[0]?.source
-    ).toBe("src/index.ts")
+    expect(Object.fromEntries(publicModules(repository).map((entry) => [entry.name, entry.source]))).toEqual({
+      index: "src/index.ts",
+      testing: "src/TestJobs.ts",
+      workflow: "src/WorkflowJob.ts",
+      cli: "src/Cli.ts",
+      postgres: "src/Postgres.ts",
+      sqlite: "src/Sqlite.ts",
+      alchemy: "src/Alchemy.ts"
+    })
   })
 
   it.each([
