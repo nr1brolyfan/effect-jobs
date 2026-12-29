@@ -31,8 +31,12 @@ export const postgres = () => {
     const info = database.start("postgres:16.15-alpine", credentials)
     rmSync(credentials)
 
+    const url = Redacted.make(`postgres://postgres:${password}@127.0.0.1:${info.port}/postgres`)
+
     return {
-      url: Redacted.make(`postgres://postgres:${password}@127.0.0.1:${info.port}/postgres`),
+      url,
+      // Isolated fixture installations have independent Redacted registries.
+      childUrl: () => Redacted.value(url),
       port: info.port,
       close
     }

@@ -191,6 +191,17 @@ export const make = (
       ),
     claim: (request) => client.standalone(claim(storage, request)),
     nextWakeUp: (jobs, schedule) =>
-      client.standalone(schedule === undefined ? q.wakeUp(jobs) : Effect.tap(q.wakeUp(jobs), schedule))
+      client.standalone(
+        Effect.gen(function* () {
+          const nextWakeUp = yield* q.wakeUp(jobs)
+          const observedAt = yield* q.now
+
+          if (schedule) {
+            yield* schedule(nextWakeUp)
+          }
+
+          return { nextWakeUp, observedAt }
+        })
+      )
   }
 }

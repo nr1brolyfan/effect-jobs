@@ -1,4 +1,4 @@
-import { Clock, Context, Duration, Effect, Fiber, Layer, Metric, Option, Schema, Semaphore } from "effect"
+import { Context, Duration, Effect, Fiber, Layer, Metric, Option, Schema, Semaphore } from "effect"
 import * as Catalog from "./Catalog.js"
 import type { Contract } from "./Codec.js"
 import { Invalid } from "./Errors.js"
@@ -6,7 +6,7 @@ import * as Executor from "./Executor.js"
 import type * as Job from "./Job.js"
 import * as Model from "./Model.js"
 import * as Policy from "./Policy.js"
-import { type Cursor, type OperationError, type ScheduleWake, Store } from "./Store.js"
+import { type Cursor, type Observation, type OperationError, type ScheduleWake, Store } from "./Store.js"
 import * as Time from "./Time.js"
 import type { Trigger } from "./Trigger.js"
 
@@ -24,12 +24,11 @@ export interface DrainOptions {
   readonly budget?: Duration.Input
 }
 
-export interface Report {
+export interface Report extends Observation {
   readonly started: number
   readonly settled: number
   readonly recovered: number
   readonly triggered: number
-  readonly nextWakeUp: number | null
   readonly exhausted: boolean
 }
 
@@ -97,7 +96,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   }
 
   const capacity = yield* Semaphore.make(options.capacity)
-  const nextWakeUp = storage.nextWakeUp(jobs)
+  const observe = storage.nextWakeUp(jobs)
   let continuation: Cursor | undefined
 
   const cycle = Effect.fn("Jobs.drain")(function* (input: DrainOptions, stopping: () => boolean) {
@@ -205,7 +204,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
       settled,
       recovered,
       triggered,
-      nextWakeUp: yield* nextWakeUp,
+      ...(yield* observe),
       exhausted: timedOut || remaining === 0 || scans <= 0
     } satisfies Report
   })
@@ -227,19 +226,24 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
       )
 
       if (report.started === 0) {
-        const now = yield* Clock.currentTimeMillis
-
         const delay =
-          report.nextWakeUp === null || report.nextWakeUp <= now
+          report.nextWakeUp === null || report.nextWakeUp <= report.observedAt
             ? options.poll
-            : Math.min(report.nextWakeUp - now, options.poll)
+            : Math.min(report.nextWakeUp - report.observedAt, options.poll)
 
         yield* Effect.sleep(delay)
       }
     }
   })
 
-  return Worker.of({ drain, nextWakeUp, run, synchronize: (schedule) => storage.nextWakeUp(jobs, schedule) })
+  const time = (observation: Observation) => observation.nextWakeUp
+
+  return Worker.of({
+    drain,
+    nextWakeUp: Effect.map(observe, time),
+    run,
+    synchronize: (schedule) => Effect.map(storage.nextWakeUp(jobs, schedule), time)
+  })
 })
 
 export function worker<const C extends readonly [Component<unknown>, ...Array<Component<unknown>>]>(

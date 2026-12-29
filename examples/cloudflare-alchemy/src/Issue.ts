@@ -1,6 +1,6 @@
-// @effect-diagnostics unstableApiUsage:off
 import { Cause, Effect, Exit, References, type Scope } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
+import type { CommitKnowledge } from "./Billing.js"
 import {
   admitDevelopment,
   AdmissionRejected,
@@ -8,7 +8,6 @@ import {
   OperationUnconfirmed,
   type IssueRequest
 } from "./Domain.js"
-import type { CommitKnowledge } from "./Invocation.js"
 
 export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequirements>(
   getWake: () => {
@@ -28,11 +27,21 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
 
     return Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
+
+      if (request.method !== "POST" || request.url !== "/issue") {
+        return HttpServerResponse.empty({ status: 404 })
+      }
+
       const tenantId = yield* admitDevelopment(request.headers.authorization ?? "")
       const input = yield* request.json.pipe(Effect.flatMap(decodeRequest))
       phase = "prearm"
       const coordinator = getWake()
-      yield* coordinator.prearm().pipe(Effect.mapError(() => new OperationUnconfirmed()))
+
+      yield* coordinator.prearm().pipe(
+        Effect.timeout("2 seconds"),
+        Effect.mapError(() => new OperationUnconfirmed())
+      )
+
       phase = "issue"
 
       const result = yield* Effect.scoped(
@@ -48,6 +57,7 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
       wake = "unconfirmed"
 
       yield* coordinator.wake().pipe(
+        Effect.timeout("1 second"),
         Effect.tap(() =>
           Effect.sync(() => {
             wake = "acknowledged"
@@ -58,7 +68,7 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
 
       phase = "response"
 
-      return HttpServerResponse.jsonUnsafe(result)
+      return HttpServerResponse.jsonUnsafe(result, { status: 202 })
     }).pipe(
       Effect.catchTags({
         AdmissionRejected: () => Effect.succeed(HttpServerResponse.empty({ status: 403 })),

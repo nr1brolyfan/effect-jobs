@@ -1,18 +1,34 @@
 /** Install in the per-instance Effect of an Alchemy SQLite Durable Object. */
 import * as Alchemy from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import { Clock, Context, Duration, Effect, Layer, Schema, type Scope } from "effect"
+import { Cause, Clock, Context, Duration, Effect, Layer, Schema, type Scope, Semaphore } from "effect"
 import { Invalid, StorageError } from "./core/Errors.js"
+import * as Policy from "./core/Policy.js"
 import { Store, type OperationError } from "./core/Store.js"
 import * as Time from "./core/Time.js"
-import { Batch, Worker, type DrainOptions } from "./core/Worker.js"
+import { Batch, Worker, drain, type DrainOptions } from "./core/Worker.js"
 import * as Sqlite from "./Sqlite.js"
 
-export interface Options extends DrainOptions {
-  /** One complete handler catalog per namespace in this object. */
-  readonly namespace?: string
+interface Pass extends DrainOptions {
   /** Cooldown for immediately due work after a bounded pass. Default: one second. */
   readonly cooldown?: Duration.Input
+}
+
+export interface Options extends Pass {
+  /** One complete handler catalog per namespace in this object. */
+  readonly namespace?: string
+}
+
+export interface CoordinatorOptions extends Pass {
+  /** An independent recurring sweep of the remote database. Defaults to one minute. */
+  readonly repairInterval?: Duration.Input
+}
+
+export interface Coordinator {
+  /** Persist a recurring repair before admitting a business transaction. */
+  readonly arm: Effect.Effect<void, StorageError, RuntimeContext>
+  /** Request a pass after commit. Correctness does not depend on this call. */
+  readonly wake: Effect.Effect<void, StorageError, RuntimeContext>
 }
 
 export interface DurableJobs {
@@ -26,6 +42,25 @@ export interface DurableJobs {
 const failed = () => new StorageError({ operation: "wakeup", outcome: "Unknown" })
 const id = "drain"
 const fullStorage = Schema.is(Schema.Struct({ storage: Schema.ObjectKeyword }))
+
+const configure = Effect.fnUntraced(function* (options: Pass) {
+  const limit = options.limit ?? 10
+  const budget = yield* Time.millis(options.budget ?? "20 seconds", "budget")
+  const cooldown = yield* Time.millis(options.cooldown ?? "1 second", "cooldown")
+
+  if (!Schema.is(Batch)(limit)) {
+    return yield* new Invalid({ field: "limit" })
+  }
+
+  return { limit, budget, cooldown }
+})
+
+// Alchemy acknowledges a successful callback and logs the cause of a failed
+// one. Keep the delivery recoverable without exposing driver diagnostics.
+const callbackFailure = <A, E, R>(pass: Effect.Effect<A, E, R>) =>
+  pass.pipe(
+    Effect.catchCause((cause) => (Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.die(failed())))
+  )
 
 /**
  * Register one multiplexed callback. The application owns the SQLite schema,
@@ -46,14 +81,7 @@ export const durableObject = Effect.fn("Jobs.Alchemy.durableObject")(function* <
   }
 
   const namespace = options.namespace ?? "default"
-  const limit = options.limit ?? 10
-  const budget = yield* Time.millis(options.budget ?? "20 seconds", "budget")
-  const cooldown = yield* Time.millis(options.cooldown ?? "1 second", "cooldown")
-
-  if (!Schema.is(Batch)(limit)) {
-    return yield* new Invalid({ field: "limit" })
-  }
-
+  const { limit, budget, cooldown } = yield* configure(options)
   const runtime = yield* RuntimeContext
 
   const within = <A>(effect: Effect.Effect<A, Alchemy.CallbackError, RuntimeContext>) =>
@@ -62,7 +90,7 @@ export const durableObject = Effect.fn("Jobs.Alchemy.durableObject")(function* <
   // Alchemy invokes this only after instance initialization and durably
   // pre-arms recovery before entry. Failed passes must stay unacknowledged.
   const callback: Alchemy.Callback<null> = yield* Alchemy.makeCallback(`effect-jobs/${namespace}`, () =>
-    Effect.suspend(() => run).pipe(Effect.orDie)
+    Effect.suspend(() => run).pipe(callbackFailure)
   )
 
   const status = within(callback.getStatus(id))
@@ -122,4 +150,88 @@ export const durableObject = Effect.fn("Jobs.Alchemy.durableObject")(function* <
     pending,
     repair: reconcile("repair")
   }
+})
+
+/**
+ * Register an alarm coordinator for a remote store such as PostgreSQL over
+ * Hyperdrive. `installation` is built in a fresh scope per pass. The independent
+ * repair schedule covers lost responses, missed nudges and crashed invocations.
+ */
+export const coordinator = Effect.fn("Jobs.Alchemy.coordinator")(function* <E, R>(
+  name: string,
+  installation: Layer.Layer<Worker, E, R>,
+  options: CoordinatorOptions = {}
+): Effect.fn.Return<Coordinator, Invalid, Alchemy.Callbacks | Exclude<R, Scope.Scope> | RuntimeContext> {
+  if (!Schema.is(Policy.Name)(name)) {
+    return yield* new Invalid({ field: "name" })
+  }
+
+  const { limit, budget, cooldown } = yield* configure(options)
+  const interval = yield* Time.millis(options.repairInterval ?? "1 minute", "repairInterval")
+  const lock = yield* Semaphore.make(1)
+  let generation = 0
+
+  const pass = Effect.fnUntraced(function* (source: string) {
+    const before = generation
+
+    const report = yield* drain({ limit, budget }).pipe(
+      Effect.provide(installation, { local: true }),
+      Effect.timeout(budget + 5_000)
+    )
+
+    if (report.nextWakeUp === null) {
+      return
+    }
+
+    // Both timestamps come from the storage clock. The coordinator might have
+    // a different local clock. The claim always rechecks eligibility in storage.
+    const delay = Math.max(cooldown, report.nextWakeUp - report.observedAt)
+
+    if (delay >= interval) {
+      return
+    }
+
+    yield* lock.withPermit(
+      Effect.gen(function* () {
+        if (before !== generation) {
+          return
+        }
+
+        const current = yield* callback.getStatus(id)
+        const at = (yield* Clock.currentTimeMillis) + delay
+
+        if (source !== id && current && current.scheduledAt <= at) {
+          return
+        }
+
+        yield* callback.schedule(id, { at, progress: (current?.progress ?? 0) + 1, payload: id })
+      })
+    )
+  })
+
+  const callback: Alchemy.Callback<string> = yield* Alchemy.makeCallback(
+    `effect-jobs/remote/${name}`,
+    (source: string) => pass(source).pipe(callbackFailure)
+  )
+
+  const arm = lock
+    .withPermit(
+      Effect.gen(function* () {
+        if (!(yield* callback.getStatus("repair"))) {
+          yield* callback.schedule("repair", { every: interval, payload: "repair" })
+        }
+      })
+    )
+    .pipe(Effect.mapError(failed))
+
+  const wake = lock
+    .withPermit(
+      Effect.gen(function* () {
+        yield* callback.schedule(id, { after: 0, payload: id })
+        generation++
+      })
+    )
+    .pipe(Effect.mapError(failed))
+
+  return { arm, wake }
 })

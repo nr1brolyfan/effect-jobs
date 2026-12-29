@@ -1,90 +1,28 @@
-import { Context, Data, Effect, Layer, Match, Schema } from "effect"
-import * as Codes from "effect-jobs/FailureCode"
-import * as Job from "effect-jobs/Job"
-import * as JobApi from "effect-jobs/JobApi"
-import { JobFailures } from "effect-jobs/JobFailure"
-import * as Group from "effect-jobs/JobGroup"
-import * as Policy from "effect-jobs/JobPolicy"
-import * as Producer from "effect-jobs/JobProducer"
-import * as Queue from "effect-jobs/JobQueue"
+import { Data, Effect, Match, Schema } from "effect"
+import { Job } from "effect-jobs"
 
 export class AdmissionRejected extends Data.TaggedError("AdmissionRejected")<{}> {}
 export class OperationUnconfirmed extends Data.TaggedError("OperationUnconfirmed")<{}> {}
 
-const identifier = Schema.String.pipe(Schema.check(Schema.isPattern(/^[a-zA-Z0-9-]{1,64}$/)))
+const Identifier = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9-]{1,64}$/))
 export type IssueRequest = typeof IssueRequest.Type
-export const IssueRequest = Schema.Struct({
-  invoiceId: identifier,
-  requestId: identifier
-})
-export const decodeRequest = Schema.decodeUnknownEffect(IssueRequest, {
-  onExcessProperty: "error"
+export const IssueRequest = Schema.Struct({ invoiceId: Identifier, requestId: Identifier })
+export const decodeRequest = Schema.decodeUnknownEffect(IssueRequest, { onExcessProperty: "error" })
+
+export const DeliverInvoice = Job.make("Invoice.Deliver", {
+  input: Schema.Struct({ tenantId: Identifier, invoiceId: Identifier }),
+  error: Schema.Literals(["Forbidden", "Rejected"])
 })
 
-// DEVELOPMENT ONLY. The credential attests a principal; request data cannot select a tenant.
+export const Receipt = Schema.Struct({
+  invoiceId: Identifier,
+  runId: Schema.String.check(Schema.isUUID(4)).pipe(Schema.NullOr)
+})
+
+// Local test credentials. A request cannot choose the principal's tenant.
 export const admitDevelopment = (authorization: string) =>
   Match.value(authorization).pipe(
     Match.when("Bearer development-alice", () => Effect.succeed("tenant-a")),
     Match.when("Bearer development-bob", () => Effect.succeed("tenant-b")),
     Match.orElse(() => Effect.fail(new AdmissionRejected()))
   )
-
-export const BillingQueue = Effect.runSync(Queue.make("billing"))
-// One explicit setup graph owns the contract, producer, group and catalog.
-// Importing this module does not validate, execute Schema services or register handlers.
-export const definitions = Effect.gen(function* () {
-  const DeliverInvoice = yield* Job.make({
-    name: "invoice.deliver",
-    payload: Schema.Struct({ tenantId: identifier, invoiceId: identifier })
-  })
-
-  const IssueInvoice = yield* Producer.make("billing.issue-invoice").pipe(
-    Producer.withSlot("deliver", DeliverInvoice, {
-      queue: BillingQueue,
-      policy: Policy.defaultPolicy
-    })
-  )
-
-  const BillingJobs = yield* Group.make("alchemy-billing", { deliver: DeliverInvoice })
-  const api = yield* JobApi.make("billing").pipe(JobApi.addGroup(BillingJobs))
-
-  return { DeliverInvoice, IssueInvoice, BillingJobs, api }
-})
-export class Definitions extends Context.Service<Definitions, Effect.Success<typeof definitions>>()(
-  "example/Definitions"
-) {}
-export const DefinitionsLayer = Layer.effect(Definitions, definitions)
-
-export class InvoiceDelivery extends Context.Service<
-  InvoiceDelivery,
-  {
-    readonly deliver: (
-      tenantId: string,
-      invoiceId: string,
-      idempotencyKey: string
-    ) => Effect.Effect<void, AdmissionRejected | OperationUnconfirmed>
-  }
->()("example/InvoiceDelivery") {}
-
-const codes = Codes.define({
-  forbidden: "invoice_forbidden"
-})
-
-export const Handlers = Layer.unwrap(
-  Effect.map(Definitions, (declarations) =>
-    Group.handlers(declarations.BillingJobs, (_handlers) =>
-      _handlers.handle("deliver", (input) =>
-        Effect.gen(function* () {
-          const delivery = yield* InvoiceDelivery
-
-          yield* delivery.deliver(input.payload.tenantId, input.payload.invoiceId, input.context.jobId).pipe(
-            Effect.catchTags({
-              AdmissionRejected: () => Effect.fail(JobFailures.Dead({ code: codes.forbidden })),
-              OperationUnconfirmed: () => Effect.fail(JobFailures.OutcomeUnknown())
-            })
-          )
-        })
-      )
-    )
-  )
-)

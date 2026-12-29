@@ -9,7 +9,18 @@
     "skipLibCheck": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    "types": ["node", "@cloudflare/workers-types"]
+    "types": ["node", "@cloudflare/workers-types"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "allowedUnstableApis": [
+          "effect/http/HttpServerRequest#HttpServerRequest",
+          "effect/http/HttpServerRequest#fromWeb",
+          "effect/http/HttpServerResponse#empty",
+          "effect/http/HttpServerResponse#jsonUnsafe"
+        ]
+      }
+    ]
   },
   "include": ["src/**/*.ts", "alchemy.run.ts", "tests/**/*.ts"]
 }

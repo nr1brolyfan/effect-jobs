@@ -89,6 +89,33 @@ Initialization checks for omitted wakes. An authorized `repair` recomputes
 the wake and resets delivery backoff. A dormant object needs an independent
 request if the platform loses its alarm.
 
+## Alchemy and remote databases
+
+`coordinator(name, workerLayer, options)` binds an Alchemy Durable Object
+to a remote worker installation. Each callback builds its layer in a new
+scope and closes it before returning. Acquire the Hyperdrive connection
+string and the Drizzle `/cf` pool in that scope. Disable Hyperdrive query
+caching. A Worker request uses its own producer scope. Neither an SQL
+session nor an in-memory queue is shared across these invocations.
+
+Call the coordinator's `arm` before accepting the first write, including
+when bootstrapping a trigger-only installation. The example verifies the
+repair schedule before each mutation. Wake the coordinator **after** the
+outermost SQL commit. A failed or delayed wake cannot invalidate that
+commit. A recurring callback sweeps the database independently of traffic;
+the default interval is one minute. Keep the name and recurrence stable
+while a schedule is installed. Use a single logical object per coordinated
+catalog or explicitly account for redundant sweeps.
+
+An invocation reports `observedAt` and `nextWakeUp` in storage time.
+Calculate relative waits from those values. An earlier submission during a
+drain takes precedence over that drain's stale observation. All eligibility,
+recovery and settlement checks run against fresh storage time. The operator
+must monitor callback failures and maintain a separate repair path for a
+permanently unavailable coordinator. The local Hyperdrive binding talks
+directly to PostgreSQL; managed pooling, TLS and network failure behavior
+require separate qualification.
+
 ## Execution and retention
 
 * Claim, execute and settlement are separate. A handler runs outside storage

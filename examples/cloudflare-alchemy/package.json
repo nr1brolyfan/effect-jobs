@@ -5,39 +5,33 @@
   "packageManager": "npm@11.12.1",
   "scripts": {
     "check": "tsc -p tsconfig.json",
-    "build": "node tests/Build.ts",
-    "test": "node .toolchain/Policy.mjs && node tests/Run.ts && node tests/FullApp.ts",
-    "test:postgresql": "node tests/PostgreSql.ts",
+    "test": "bun --no-env-file tests/Run.ts",
     "dev": "alchemy dev",
-    "qualify": "npm run check && npm run lint && npm run build && npm run test",
+    "qualify": "npm run check && npm run lint && npm test",
     "lint": "cd ../.. && node_modules/.bin/effect-tsgo vp lint --deny-warnings examples/cloudflare-alchemy/src examples/cloudflare-alchemy/tests examples/cloudflare-alchemy/alchemy.run.ts"
   },
   "dependencies": {
-    "alchemy": "2.0.0-beta.85",
-    "@alchemy.run/cloudflare": "2.0.0-beta.85",
-    "@alchemy.run/domain": "2.0.0-beta.85",
-    "@alchemy.run/frontend-frameworks": "2.0.0-beta.85",
-    "@effect/platform-bun": "4.1.3",
-    "@effect/platform-node": "4.1.3",
-    "@effect/platform-node-shared": "4.1.3",
-    "drizzle-orm": "https://raw.githubusercontent.com/nr1brolyfan/drizzle-orm/3f651f2bce7edf64f1217a1cfb6ed3d2e6e9c54b/fork-artifacts/drizzle-orm-1.0.0-rc.6-effect-jobs.1.tgz",
-    "effect": "4.1.3",
-    "effect-jobs": "file:../..",
-    "vite": "8.1.0",
-    "ws": "8.21.0",
-    "@effect/sql-d1": "4.1.3"
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@alchemy.run/cloudflare-runtime": "2.0.0-beta.88",
+    "@effect/platform-bun": "4.2.2",
+    "@effect/platform-node": "4.2.2",
+    "alchemy": "2.0.0-beta.88",
+    "drizzle-orm": "https://pkg.pr.new/drizzle-team/drizzle-orm/drizzle-orm@2d5cc5bb70c47cbba6ce7c9f1a04503073b91caf",
+    "effect": "4.2.2",
+    "effect-jobs": "file:../.."
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261108.1",
     "@types/node": "26.4.1",
-    "typescript": "6.0.3",
-    "esbuild": "0.28.2",
-    "miniflare": "5.20261006.1-alpha"
+    "@alchemy.run/test": "2.0.0-beta.88",
+    "typescript": "7.0.2",
+    "workerd": "1.20261026.1"
   },
   "overrides": {
-    "@effect/sql-d1": "4.1.3",
-    "@effect/sql-libsql": "4.1.3",
-    "@effect/sql-mysql2": "4.1.3",
-    "@effect/sql-pg": "4.1.3"
+    "effect": "4.2.2",
+    "@effect/sql-d1": "4.2.2",
+    "@effect/sql-libsql": "4.2.2",
+    "@effect/sql-mysql2": "4.2.2",
+    "@effect/sql-pg": "4.2.2"
   }
 }

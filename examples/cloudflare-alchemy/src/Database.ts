@@ -1,10 +1,9 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Config, Data, Effect, Redacted } from "effect"
+import { Config, Context, Data, Effect, Layer, Redacted } from "effect"
 
 class DatabaseConfigurationError extends Data.TaggedError("DatabaseConfigurationError")<{}> {}
 
-// The resource is evaluated by Alchemy's local provider in dev. Qualification only
-// builds/types this declaration; it never runs a plan or provisions an account.
+// The stack refuses live mode. Only a disposable loopback origin can disable TLS.
 const JobsPostgres = Cloudflare.Hyperdrive.Connection(
   "JobsPostgres",
   Effect.gen(function* () {
@@ -16,7 +15,7 @@ const JobsPostgres = Cloudflare.Hyperdrive.Connection(
 
         if (
           (url.protocol !== "postgres:" && url.protocol !== "postgresql:") ||
-          url.hostname === "" ||
+          url.hostname !== "127.0.0.1" ||
           url.pathname.length <= 1 ||
           url.username === ""
         ) {
@@ -43,10 +42,34 @@ const JobsPostgres = Cloudflare.Hyperdrive.Connection(
   }).pipe(Effect.orDie)
 )
 
-// Resolve the stable binding in construction. The returned accessor reads fresh
-// invocation-bound Hyperdrive credentials only when openInvocation executes it.
+// `cloudflare:sockets` is available only in the Worker. Keep it out of the
+// Alchemy control plane by loading the transport inside the invocation.
+const open = Effect.fnUntraced(function* (binding: Cloudflare.Hyperdrive.ConnectClient) {
+  const Pg = yield* Effect.promise(() => import("drizzle-orm/postgres/effect/cf"))
+  const url = yield* binding.connectionString
+
+  const services = yield* Layer.build(
+    Pg.DrizzlePostgresClient.layer({
+      url,
+      maxConnections: 1,
+      connectTimeout: "3 seconds",
+      applicationName: "billing-worker",
+      prepare: false,
+      reconnect: false,
+      ssl: false
+    })
+  )
+
+  return yield* Pg.makeWithDefaults().pipe(Effect.provideContext(services))
+})
+
+export class Database extends Context.Service<Database, Effect.Success<ReturnType<typeof open>>>()(
+  "billing/Database"
+) {}
+
 export const connection = Effect.gen(function* () {
   const resource = yield* JobsPostgres
+  const binding = yield* Cloudflare.Hyperdrive.Connect(resource)
 
-  return yield* Cloudflare.Hyperdrive.Connect(resource)
+  return Layer.effect(Database, open(binding))
 }).pipe(Effect.provide(Cloudflare.Hyperdrive.ConnectBinding))

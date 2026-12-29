@@ -1,7 +1,8 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
+import { defaultProviderMode } from "alchemy/ProviderMode"
 import { Effect } from "effect"
-import ApplicationLayer, { InvoiceApplication } from "./src/Application.js"
+import InvoiceApplication from "./src/Application.js"
 
 export default Alchemy.Stack(
   "JobsExample",
@@ -10,8 +11,16 @@ export default Alchemy.Stack(
     state: Alchemy.localState()
   },
   Effect.gen(function* () {
-    const application = yield* InvoiceApplication.pipe(Effect.provide(ApplicationLayer))
+    if ((yield* defaultProviderMode) !== "local") {
+      return yield* Effect.die("This example accepts development credentials and requires alchemy dev")
+    }
 
-    return { url: application.url }
+    const application = yield* InvoiceApplication
+
+    return {
+      url: application.url,
+      workerId: application.workerId,
+      namespaces: application.durableObjectNamespaces
+    }
   })
 )
