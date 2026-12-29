@@ -114,7 +114,7 @@ export const summarize = (
   return {
     observedAt,
     inspected: page.length,
-    next: samples.length > limit ? page[limit - 1]!.sequence : null,
+    next: samples.length > limit ? (page.at(-1)?.sequence ?? null) : null,
     depth,
     due,
     oldestPendingMillis,

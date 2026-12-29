@@ -120,7 +120,7 @@ export const make = (
         q.history(target, after, 101).pipe(
           Effect.map((entries) => ({
             items: entries.slice(0, 100).map((entry) => entry.body),
-            next: entries.length > 100 ? entries[99]!.sequence : null
+            next: entries.length > 100 ? (entries[99]?.sequence ?? null) : null
           }))
         )
       )

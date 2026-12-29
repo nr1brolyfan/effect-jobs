@@ -1,6 +1,5 @@
 import { Effect, Schema } from "effect"
 import { Conflict } from "../core/Errors.js"
-import { ChildResult } from "../core/Job.js"
 import * as Model from "../core/Model.js"
 import { canonicalText } from "../internal/codec/CanonicalJson.js"
 import * as Queries from "./Queries.js"
@@ -29,7 +28,7 @@ export const lock = Effect.fnUntraced(function* (q: Queries.Service, id: string,
 })
 
 const decode = Schema.decodeEffect(Schema.fromJsonString(Schema.Json))
-const outcome = ChildResult<Schema.Json, Schema.Json>()
+const outcome = Model.ChildResult<Schema.Json, Schema.Json>()
 
 const aggregate = Effect.fnUntraced(function* (q: Queries.Service, parent: Model.Row, family: Model.Family) {
   const entries = yield* children(q, parent.id)

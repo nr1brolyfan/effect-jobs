@@ -22,9 +22,9 @@ export declare function children<J extends Codec.Contract>(
     readonly failure: "collect"
   }
 ): Children<
-  ReadonlyArray<ChildResult<Success<J>, Error<J>>>,
+  ReadonlyArray<Model.ChildResult<Success<J>, Error<J>>>,
   J["input"]["EncodingServices"],
-  ReadonlyArray<ChildResult<J["success"]["Encoded"], J["error"]["Encoded"]>>
+  ReadonlyArray<Model.ChildResult<J["success"]["Encoded"], J["error"]["Encoded"]>>
 >
 
 export declare function children<J extends Codec.Contract>(

@@ -91,7 +91,13 @@ export const after = (t: Runs, cursor: Cursor) =>
     )
   )
 
-export const search = (t: Runs, space: string, search: Queries.Search, enabled: SQL, unpinned: SQL) =>
+export const search = (
+  t: Runs,
+  space: string,
+  search: Queries.Search,
+  enabled: readonly [SQL, ...Array<SQL>],
+  unpinned: SQL
+) =>
   and(
     eq(t.space, space),
     search.id === undefined ? undefined : eq(t.id, search.id),
@@ -113,7 +119,7 @@ export const search = (t: Runs, space: string, search: Queries.Search, enabled: 
       : and(
           eq(t.routed, true),
           ready(t),
-          enabled,
+          ...enabled,
           lte(t.availableAt, search.due),
           or(isNull(t.deadline), gt(t.deadline, search.due))
         ),

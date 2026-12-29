@@ -432,7 +432,32 @@ declare const Admin_base: Context.ServiceClass<
             readonly failedChildren: boolean
             readonly at: number | null
             readonly delay: number | null
-          }
+          } & (
+            | {
+                readonly action: "Reschedule"
+                readonly at: number
+                readonly delay: null
+              }
+            | {
+                readonly action: "Reschedule"
+                readonly at: null
+                readonly delay: number
+              }
+            | {
+                readonly action:
+                  | "Cancel"
+                  | "Pause"
+                  | "PauseQueue"
+                  | "PauseTrigger"
+                  | "RemoveTrigger"
+                  | "Resume"
+                  | "ResumeQueue"
+                  | "ResumeTrigger"
+                  | "Retry"
+                readonly at: null
+                readonly delay: null
+              }
+          )
           readonly observedAt: number
           readonly outcome: "Applied" | "InvalidSchedule" | "NotFound" | "RevisionConflict" | "StateConflict"
           readonly result: {
@@ -506,7 +531,32 @@ declare const Admin_base: Context.ServiceClass<
           readonly failedChildren: boolean
           readonly at: number | null
           readonly delay: number | null
-        }
+        } & (
+          | {
+              readonly action: "Reschedule"
+              readonly at: number
+              readonly delay: null
+            }
+          | {
+              readonly action: "Reschedule"
+              readonly at: null
+              readonly delay: number
+            }
+          | {
+              readonly action:
+                | "Cancel"
+                | "Pause"
+                | "PauseQueue"
+                | "PauseTrigger"
+                | "RemoveTrigger"
+                | "Resume"
+                | "ResumeQueue"
+                | "ResumeTrigger"
+                | "Retry"
+              readonly at: null
+              readonly delay: null
+            }
+        )
         readonly observedAt: number
         readonly outcome: "Applied" | "InvalidSchedule" | "NotFound" | "RevisionConflict" | "StateConflict"
         readonly result: {
@@ -969,30 +1019,78 @@ Self-contained audit evidence survives ordinary result cleanup.
 export type Receipt = typeof Receipt.Type
 
 export declare const Receipt: Schema.Struct<{
-  readonly request: Schema.Struct<{
-    readonly key: Schema.String
-    readonly actor: Schema.String
-    readonly reason: Schema.String
-    readonly action: Schema.Literals<
-      readonly [
-        "PauseQueue",
-        "ResumeQueue",
-        "PauseTrigger",
-        "ResumeTrigger",
-        "RemoveTrigger",
-        "Pause",
-        "Resume",
-        "Cancel",
-        "Reschedule",
-        "Retry"
-      ]
-    >
-    readonly target: Schema.String
-    readonly revision: Schema.NullOr<Schema.Int>
-    readonly failedChildren: Schema.Boolean
-    readonly at: Schema.NullOr<Schema.Int>
-    readonly delay: Schema.NullOr<Schema.Int>
-  }>
+  readonly request: Schema.refine<
+    {
+      readonly key: string
+      readonly actor: string
+      readonly reason: string
+      readonly action:
+        | "Cancel"
+        | "Pause"
+        | "PauseQueue"
+        | "PauseTrigger"
+        | "RemoveTrigger"
+        | "Reschedule"
+        | "Resume"
+        | "ResumeQueue"
+        | "ResumeTrigger"
+        | "Retry"
+      readonly target: string
+      readonly revision: number | null
+      readonly failedChildren: boolean
+      readonly at: number | null
+      readonly delay: number | null
+    } & (
+      | {
+          readonly action: "Reschedule"
+          readonly at: number
+          readonly delay: null
+        }
+      | {
+          readonly action: "Reschedule"
+          readonly at: null
+          readonly delay: number
+        }
+      | {
+          readonly action:
+            | "Cancel"
+            | "Pause"
+            | "PauseQueue"
+            | "PauseTrigger"
+            | "RemoveTrigger"
+            | "Resume"
+            | "ResumeQueue"
+            | "ResumeTrigger"
+            | "Retry"
+          readonly at: null
+          readonly delay: null
+        }
+    ),
+    Schema.Struct<{
+      readonly key: Schema.String
+      readonly actor: Schema.String
+      readonly reason: Schema.String
+      readonly action: Schema.Literals<
+        readonly [
+          "PauseQueue",
+          "ResumeQueue",
+          "PauseTrigger",
+          "ResumeTrigger",
+          "RemoveTrigger",
+          "Pause",
+          "Resume",
+          "Cancel",
+          "Reschedule",
+          "Retry"
+        ]
+      >
+      readonly target: Schema.String
+      readonly revision: Schema.NullOr<Schema.Int>
+      readonly failedChildren: Schema.Boolean
+      readonly at: Schema.NullOr<Schema.Int>
+      readonly delay: Schema.NullOr<Schema.Int>
+    }>
+  >
   readonly observedAt: Schema.Int
   readonly outcome: Schema.Literals<
     readonly ["Applied", "NotFound", "StateConflict", "RevisionConflict", "InvalidSchedule"]

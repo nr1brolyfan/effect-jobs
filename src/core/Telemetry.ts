@@ -87,11 +87,11 @@ const outcome = <A, E>(exit: Exit.Exit<A, E>) => {
 
   const { reasons } = exit.cause
 
-  const kinds = new Set(
-    reasons.map((reason) =>
-      Cause.isFailReason(reason) ? "failure" : Cause.isDieReason(reason) ? "defect" : "interrupted"
-    )
+  const kinds = reasons.map((reason) =>
+    Cause.isFailReason(reason) ? "failure" : Cause.isDieReason(reason) ? "defect" : "interrupted"
   )
+
+  const first = kinds[0]
 
   const unknown = reasons.some(
     (reason) =>
@@ -108,7 +108,7 @@ const outcome = <A, E>(exit: Exit.Exit<A, E>) => {
         : Cause.hasInterruptsOnly(exit.cause)
           ? "interrupted"
           : "failure",
-    "jobs.cause_kind": kinds.size === 1 ? [...kinds][0]! : "mixed",
+    "jobs.cause_kind": first !== undefined && kinds.every((kind) => kind === first) ? first : "mixed",
     "jobs.reason_count_bucket": reasons.length === 1 ? "1" : reasons.length === 2 ? "2" : "3+"
   }
 }

@@ -4,11 +4,20 @@ import { Count, Submission } from "./Model.js"
 import { Key } from "./Policy.js"
 import { maximum, Timestamp } from "./Time.js"
 
+const interval = Timestamp.check(Schema.isGreaterThan(0))
+
+const recurrence = Schema.is(
+  Schema.Union([
+    Schema.Struct({ every: interval, cron: Schema.Null }),
+    Schema.Struct({ every: Schema.Null, cron: Schema.String })
+  ])
+)
+
 export type Definition = typeof Definition.Type
 export const Definition = Schema.Struct({
   id: Key,
   job: Submission,
-  every: Timestamp.check(Schema.isGreaterThan(0)).pipe(Schema.NullOr),
+  every: interval.pipe(Schema.NullOr),
   cron: Schema.String.pipe(Schema.NullOr),
   timeZone: Schema.String,
   startsAt: Timestamp.pipe(Schema.NullOr),
@@ -17,13 +26,13 @@ export const Definition = Schema.Struct({
   jitter: Timestamp,
   overlap: Schema.Literals(["skip", "allow", "queue", "replace"]),
   missed: Schema.Literals(["latest", "skip", "catch-up"])
-}).check(
-  Schema.makeFilter(
-    (value) =>
-      (value.every === null) !== (value.cron === null) &&
-      (value.endsAt === null || value.startsAt === null || value.endsAt >= value.startsAt)
+})
+  .check(
+    Schema.makeFilter(
+      (value) => value.endsAt === null || value.startsAt === null || value.endsAt >= value.startsAt
+    )
   )
-)
+  .pipe(Schema.refine((value) => recurrence(value)))
 
 export type Record = typeof Record.Type
 export const Record = Schema.Struct({
@@ -48,7 +57,7 @@ const at = (definition: Definition, point: number, forward: boolean) => {
     return forward ? point + definition.every : point - definition.every
   }
 
-  const cron = parse(definition.cron!, definition.timeZone)
+  const cron = parse(definition.cron, definition.timeZone)
 
   if (Option.isNone(cron)) {
     return NaN

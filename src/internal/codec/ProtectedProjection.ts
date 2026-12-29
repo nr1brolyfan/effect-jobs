@@ -37,9 +37,12 @@ const schemaIssue = (path: string, reason: PayloadSchemaIssue["reason"]): Payloa
 
   for (const char of display) {
     // Escape control/format characters and isolated surrogates for use in logs.
-    const safe = /^[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\\]$/u.test(char)
-      ? `\\u{${char.codePointAt(0)!.toString(16)}}`
-      : char
+    const code = char.codePointAt(0)
+
+    const safe =
+      code !== undefined && /^[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\\]$/u.test(char)
+        ? `\\u{${code.toString(16)}}`
+        : char
 
     bytes += encoder.encode(safe).byteLength
 
@@ -307,7 +310,7 @@ export const project = (ast: SchemaAST.AST, value: unknown, checkedUnions?: Read
     const protectedFields: Array<readonly [string, unknown]> = []
 
     const visit = Effect.fnUntraced(function* (
-      node: SchemaAST.AST,
+      node: SchemaAST.AST | undefined,
       item: unknown,
       path: string
     ): Effect.fn.Return<unknown, JobPayloadCodecError> {
@@ -315,6 +318,10 @@ export const project = (ast: SchemaAST.AST, value: unknown, checkedUnions?: Read
 
       if (pathLength > maximumJobPayloadSchemaPathBytes) {
         return yield* new JobPayloadCodecError({ reason: "schema-path-too-long" })
+      }
+
+      if (node === undefined) {
+        return yield* new JobPayloadCodecError({ reason: "invalid-schema" })
       }
 
       if (yield* inspect(() => marked(node))) {
@@ -424,7 +431,7 @@ export const project = (ast: SchemaAST.AST, value: unknown, checkedUnions?: Read
 
       const arrays = yield* inspect(() => (SchemaAST.isArrays(node) ? node : undefined))
 
-      const array =
+      const array: ReadonlyArray<unknown> | undefined =
         arrays === undefined ? undefined : yield* inspect(() => (Array.isArray(item) ? item : undefined))
 
       if (arrays !== undefined && array !== undefined) {
@@ -439,8 +446,8 @@ export const project = (ast: SchemaAST.AST, value: unknown, checkedUnions?: Read
             continue
           }
 
-          const entry: unknown = yield* inspect(() => array[index])
-          const member = yield* inspect(() => arrays.rest[0]!)
+          const entry = yield* inspect(() => array[index])
+          const member = yield* inspect(() => arrays.rest[0])
           projected[index] = yield* visit(member, entry, `${path}/${index}`)
         }
 
@@ -458,7 +465,7 @@ export const project = (ast: SchemaAST.AST, value: unknown, checkedUnions?: Read
           return yield* new JobPayloadCodecError({ reason: "invalid-json-value" })
         }
 
-        const entries = yield* inspect(() => Object.entries(item))
+        const entries: Array<[string, unknown]> = yield* inspect(() => Object.entries(item))
         const projected: Array<readonly [string, unknown]> = []
 
         for (const entry of entries) {

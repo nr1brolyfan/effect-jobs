@@ -56,7 +56,7 @@ const selection = { sequence, row, owner, generation, input: { json, projection 
 const queries = (db: Database, space: string): Queries.Service => {
   const other = alias(runs, "other")
 
-  const enabled = and(
+  const enabled = [
     notExists(
       db
         .select({ queue: queues.queue })
@@ -77,7 +77,7 @@ const queries = (db: Database, space: string): Queries.Service => {
         .innerJoin(meters, and(eq(meters.space, requirements.space), eq(meters.id, requirements.meter)))
         .where(Where.saturated(runs, requirements, meters))
     )
-  )!
+  ] as const
 
   const unpinned = notExists(
     db
@@ -396,7 +396,7 @@ const queries = (db: Database, space: string): Queries.Service => {
         earliest(jobs, runs.leaseUntil),
         earliest(jobs, runs.deadline, Where.recoverable(runs)),
         earliest(jobs, runs.createdAt, eq(runs.routed, false)),
-        earliest(jobs, runs.availableAt, and(Where.ready(runs), enabled)),
+        earliest(jobs, runs.availableAt, and(Where.ready(runs), ...enabled)),
         db
           .select({ at: triggers.due })
           .from(triggers)

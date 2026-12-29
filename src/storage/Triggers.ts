@@ -46,7 +46,7 @@ export const make = (
 ): Pick<Store.Service, "trigger" | "upsertTrigger" | "tick"> => {
   const { client, queries: q } = storage
 
-  const save = Effect.fnUntraced(function* (record: Schedule.Record, insert = false) {
+  const save = Effect.fnUntraced(function* (record: Schedule.Record, insert: boolean = false) {
     const written = yield* q.saveTrigger(record, insert)
 
     if (written && record.due !== null && !record.paused) {

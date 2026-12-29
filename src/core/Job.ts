@@ -40,20 +40,19 @@ export type Requirements<J extends Codec.Contract> =
   | J["success"]["EncodingServices"]
   | J["error"]["EncodingServices"]
 
-export type ChildResult<S, E> = Data.TaggedEnum<{
-  Succeeded: { readonly value: S }
-  Failed: { readonly error: E }
-  Unavailable: { readonly state: "Failed" | "Defected" | "Cancelled" | "Expired" }
-}>
-export const ChildResult = <S, E>() => Data.taggedEnum<ChildResult<S, E>>()
+export { ChildResult } from "./Model.js"
 
 /** Element schema for `failure: "collect"`. Reuses both child codecs, including transformations. */
-export const childResult = <J extends Codec.Contract>(job: J) =>
-  Schema.TaggedUnion({
-    Succeeded: { value: job.success as J["success"] },
-    Failed: { error: job.error as J["error"] },
+export const childResult = <J extends Codec.Contract>(job: J) => {
+  const success: J["success"] = job.success
+  const error: J["error"] = job.error
+
+  return Schema.TaggedUnion({
+    Succeeded: { value: success },
+    Failed: { error },
     Unavailable: { state: Schema.Literals(["Failed", "Defected", "Cancelled", "Expired"]) }
   })
+}
 
 export class Children<A, R, Encoded> {
   declare readonly result: A
@@ -75,9 +74,9 @@ export function children<J extends Codec.Contract>(
   job: J,
   options: ChildOptions<NoInfer<J>> & { readonly failure: "collect" }
 ): Children<
-  ReadonlyArray<ChildResult<Success<J>, Error<J>>>,
+  ReadonlyArray<Model.ChildResult<Success<J>, Error<J>>>,
   J["input"]["EncodingServices"],
-  ReadonlyArray<ChildResult<J["success"]["Encoded"], J["error"]["Encoded"]>>
+  ReadonlyArray<Model.ChildResult<J["success"]["Encoded"], J["error"]["Encoded"]>>
 >
 export function children<J extends Codec.Contract>(
   job: J,

@@ -2,6 +2,13 @@ import { Data, Schema } from "effect"
 import * as Policy from "./Policy.js"
 import { type Schedule, Timestamp } from "./Time.js"
 
+export type ChildResult<S, E> = Data.TaggedEnum<{
+  Succeeded: { readonly value: S }
+  Failed: { readonly error: E }
+  Unavailable: { readonly state: "Failed" | "Defected" | "Cancelled" | "Expired" }
+}>
+export const ChildResult = <S, E>() => Data.taggedEnum<ChildResult<S, E>>()
+
 export type State = typeof State.Type
 export const State = Schema.Literals([
   "Scheduled",

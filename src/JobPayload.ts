@@ -34,8 +34,11 @@ const protectedPayload = <S extends Schema.Top>(schema: S): S["Rebuild"] => {
 
   // Effect annotates the last check on checked nodes. A protection marker
   // belongs to the node and must survive projection to the encoded AST.
+  const copy = {}
+  Object.setPrototypeOf(copy, Reflect.getPrototypeOf(ast))
+
   return schema.rebuild(
-    Object.assign(Object.create(Object.getPrototypeOf(ast)) as S["ast"], ast, {
+    Object.assign(copy, ast, {
       annotations: { ...ast.annotations, effectJobsProtectedPayload: true }
     })
   )
@@ -162,11 +165,13 @@ const inspectEnvelope = (ast: SchemaAST.AST): Result.Result<boolean, InvalidEncr
     }
 
     if (SchemaAST.isArrays(ast)) {
-      if (ast.elements.length !== 0 || ast.rest.length !== 1) {
+      const item = ast.elements.length === 0 && ast.rest.length === 1 ? ast.rest[0] : undefined
+
+      if (item === undefined) {
         return yield* Result.fail(new InvalidEncryptedSchema({ reason: "invalid-envelope" }))
       }
 
-      yield* inspectEnvelope(ast.rest[0]!)
+      yield* inspectEnvelope(item)
 
       // The empty array is JSON even if its item type has no JSON values.
       return true

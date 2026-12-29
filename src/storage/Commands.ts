@@ -191,7 +191,7 @@ export const make = (
     return {
       removed,
       retained: expired.length - removed,
-      next: expired.length === limit ? expired[limit - 1]!.sequence : null
+      next: expired.length === limit ? (expired.at(-1)?.sequence ?? null) : null
     }
   })
 
@@ -280,7 +280,7 @@ export const make = (
 
       return {
         items: page.map((entry) => Model.status(entry.row)),
-        next: entries.length > 100 ? page[99]!.sequence : null
+        next: entries.length > 100 ? (page.at(-1)?.sequence ?? null) : null
       }
     }),
     change: (address, command) => client.standalone(change(storage, address, command)),

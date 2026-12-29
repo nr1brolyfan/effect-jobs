@@ -229,5 +229,5 @@ export const dispatch = Effect.fnUntraced(function* (options: DispatchOptions = 
     }
   }
 
-  return { delivered: sent, failed, next: pending.length > limit ? pending[limit - 1]!.id : null }
+  return { delivered: sent, failed, next: pending.length > limit ? (pending[limit - 1]?.id ?? null) : null }
 }, Telemetry.observe("WorkflowJob.dispatch"))

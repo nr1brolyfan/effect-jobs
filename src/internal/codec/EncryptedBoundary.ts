@@ -1,11 +1,11 @@
-import { SchemaAST } from "effect"
+import { Array, SchemaAST } from "effect"
 
 // The terminal transformation identifies the helper, but only its registered
 // chain may cross the protected boundary. Earlier links belong to the domain codec.
 const encodings = new WeakMap<SchemaAST.Link["transformation"], SchemaAST.Encoding>()
 
 export const registerEncryption = (encoding: SchemaAST.Encoding): void => {
-  encodings.set(encoding.at(-1)!.transformation, encoding)
+  encodings.set(Array.lastNonEmpty(encoding).transformation, encoding)
 }
 
 export const encryptionBoundary = (ast: SchemaAST.AST) => {
@@ -16,14 +16,14 @@ export const encryptionBoundary = (ast: SchemaAST.AST) => {
   }
 
   const lastIndex = encoding.length - 1
-  const last = encoding[lastIndex]!
+  const last = Array.lastNonEmpty(encoding)
   const registered = encodings.get(last.transformation)
 
   if (registered === undefined) {
     return encoding.some((link) => encodings.has(link.transformation)) ? "composed" : undefined
   }
 
-  const expected = registered.at(-1)!.to
+  const expected = Array.lastNonEmpty(registered).to
   const envelope = last.to
 
   // Field modifiers can rebuild the terminal link with a different context.

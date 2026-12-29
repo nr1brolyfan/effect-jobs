@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Option, Semaphore } from "effect"
+import { Clock, Context, Effect, Option, Schema, Semaphore } from "effect"
 import type { Sample } from "../core/Diagnostics.js"
 import { TransactionRequired } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
@@ -281,9 +281,15 @@ export const make = Effect.sync(() => {
           .map((entry) => ({
             id: entry.row.id,
             state: entry.row.state,
-            position: entry.row.position!,
+            position: entry.row.position,
             cleanupAt: entry.row.cleanupAt
           }))
+      ).pipe(
+        Effect.flatMap((rows) =>
+          Schema.decodeUnknownEffect(Schema.Array(Queries.Member))(rows).pipe(
+            Effect.mapError(Queries.corrupt)
+          )
+        )
       ),
     remove: (row) =>
       query((data) => {

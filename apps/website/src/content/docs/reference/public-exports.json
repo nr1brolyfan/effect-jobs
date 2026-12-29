@@ -2,7 +2,7 @@
   {
     "subpath": "effect-jobs",
     "filename": "src/core/Job.ts",
-    "sha256": "89d586a81780350368c1d06de9a3e93544c8f5c28e3893a1a2922574771c82b0",
+    "sha256": "c99358a2f8bf992596cd25ca29e2fc7fe93a32b815bb22fdf2338793d5a5dc02",
     "symbols": [
       {
         "name": "children",
@@ -662,7 +662,7 @@
   {
     "subpath": "effect-jobs",
     "filename": "src/JobPayload.ts",
-    "sha256": "9cc2163bbc1b28975590fee30f31b2872a3d66a7f4ae1d957550916fb5a09e2c",
+    "sha256": "c7900b98e5fa5d35e27f17412bb3e92914b4ae43a20735a71e5121c293e9a600",
     "symbols": [
       {
         "name": "encrypted",
@@ -699,7 +699,7 @@
   {
     "subpath": "effect-jobs/postgres",
     "filename": "src/Postgres.ts",
-    "sha256": "9ae0ed1a4d300ff2b24844b9a87b21efdeb6d80d5ff0249edee26e85e7bb8227",
+    "sha256": "794ff62153c60afafcb003d1cded580b2bc03c8a38a1c3dcc048b3900fca8bd5",
     "symbols": [
       {
         "name": "Database",
@@ -736,7 +736,7 @@
   {
     "subpath": "effect-jobs/sqlite",
     "filename": "src/Sqlite.ts",
-    "sha256": "fde5e86d536cc8281ec735c57d8c7570235916ad716f242412522926751e3658",
+    "sha256": "04832fea10bd8561aca43d86bffe35c020a5df0bd2553a60e5ea830c9dd6eb17",
     "symbols": [
       {
         "name": "Database",
@@ -792,7 +792,7 @@
   {
     "subpath": "effect-jobs/workflow",
     "filename": "src/WorkflowJob.ts",
-    "sha256": "5f678234044eb555bc770660ee506d3e26893de1685b197518491182482e4115",
+    "sha256": "f858293c1ae412a46aae70a8ef4ac03c952fa58890bffeb52a93291038f1be26",
     "symbols": [
       {
         "name": "dispatch",

@@ -5,9 +5,9 @@ const encoder = new TextEncoder()
 
 const validScalars = (value: string): boolean => {
   for (const scalar of value) {
-    const code = scalar.codePointAt(0)!
+    const code = scalar.codePointAt(0)
 
-    if (code >= 0xd800 && code <= 0xdfff) {
+    if (code === undefined || (code >= 0xd800 && code <= 0xdfff)) {
       return false
     }
   }
@@ -126,12 +126,12 @@ export const canonicalText = (
                   continue
                 }
 
-                const descriptor = descriptors[key as string]!
+                const descriptor = typeof key === "string" ? descriptors[key] : undefined
 
                 if (
                   typeof key !== "string" ||
                   !validScalars(key) ||
-                  !descriptor.enumerable ||
+                  !descriptor?.enumerable ||
                   !("value" in descriptor)
                 ) {
                   return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
@@ -184,7 +184,7 @@ export const canonicalText = (
 
                   const name = yield* quote(key)
                   yield* emit(":")
-                  const entry = yield* visit(descriptors[key]!.value, depth + 1)
+                  const entry = yield* visit(descriptors[key]?.value, depth + 1)
                   entries.push(`${name}:${entry}`)
                 }
 
@@ -312,12 +312,12 @@ export const checkDecodedContainers = (value: unknown) =>
             continue
           }
 
-          const descriptor = descriptors[key as string]!
+          const descriptor = typeof key === "string" ? descriptors[key] : undefined
 
           if (
             typeof key !== "string" ||
             !validScalars(key) ||
-            !descriptor.enumerable ||
+            !descriptor?.enumerable ||
             !("value" in descriptor)
           ) {
             return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-json-value" }))
