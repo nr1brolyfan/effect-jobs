@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.0-alpha.7 (unreleased)
+
+- **Breaking:** Replace the producer, queue and worker API with versioned
+  `Job.make` contracts, typed run handles and explicit `Jobs` layers. Remove
+  the old exports without aliases. Submission keys now identify a run within
+  a namespace, job name and version.
+- **Breaking:** Use separate storage for the new execution protocol. Follow
+  [cutover and recovery](./specs/execution.md#cutover-and-recovery) before
+  switching producers. Existing rows require their original worker.
+- Require Effect `4.2.2`. Use Drizzle `0.0.0-preview-2d5cc5b` for PostgreSQL,
+  Bun SQLite and Durable Object SQLite. Applications own migrations and join
+  domain writes to submissions with `Jobs.transaction`.
+- Add durable results, progress, retries, resource limits, recurring triggers,
+  child jobs, Effect Workflow delivery and Alchemy alarm coordination.
+- Add an isolated memory store for testing, administrative command receipts,
+  bounded cleanup and a CLI for application-authorized operations.
+
 ## 0.1.0-alpha.6 (unpublished candidate)
 
 - Add opt-in PostgreSQL worker finalization and lease-recovery history with an

@@ -1,0 +1,39 @@
+import assert from "node:assert/strict"
+import { Effect, Layer, Schema } from "effect"
+import { Job, Jobs, Policy, Retry, Run, Trigger } from "effect-jobs"
+import * as TestJobs from "effect-jobs/testing"
+import { protectedValue } from "./Payload.js"
+
+const Inspect = Job.make("Inspect", { input: protectedValue, success: Schema.String })
+const policy = Policy.make("reads", { concurrency: 1 })
+const handler = Inspect.handle((input) => Effect.succeed(input.envelope), { policy, retry: Retry.none })
+const catalog = Jobs.make("Checks").pipe(Jobs.add(Inspect))
+const services = Layer.merge(Jobs.client(catalog), Jobs.worker(catalog.handlers(handler))).pipe(
+  Layer.provide(TestJobs.layer)
+)
+
+export function negativeTypes() {
+  // @ts-expect-error The example's fingerprint field is required.
+  Inspect.submit({ envelope: "first" })
+  // @ts-expect-error A trigger needs the contract's input.
+  Trigger.make("Check", { job: Inspect, every: "1 hour" })
+  // @ts-expect-error A complete catalog needs a handler for Inspect.
+  catalog.handlers()
+  // @ts-expect-error The former declaration shape is removed.
+  Job.make({ name: "Inspect", payload: protectedValue })
+}
+
+const program = Effect.gen(function* () {
+  const options = { key: "document" }
+  const run = yield* Inspect.submit({ envelope: "first", fingerprint: "a" }, options)
+  assert(Schema.is(Run.Id)(run.id))
+  const duplicate = yield* Inspect.submit({ envelope: "rotated", fingerprint: "a" }, options)
+  assert.equal(duplicate.id, run.id)
+  const changed = Inspect.submit({ envelope: "first", fingerprint: "b" }, options)
+  assert.equal((yield* Effect.flip(changed))._tag, "Conflict")
+  assert.equal((yield* Jobs.drain()).started, 1)
+  assert.equal(yield* duplicate.await, "first")
+})
+
+await Effect.runPromise(program.pipe(Effect.provide(services), Effect.timeout("5 seconds")))
+console.log("ok")

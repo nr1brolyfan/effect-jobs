@@ -1,0 +1,71 @@
+import assert from "node:assert/strict"
+import * as Client from "@effect/sql-sqlite-bun/SqliteClient"
+import { sql } from "drizzle-orm"
+import * as Db from "drizzle-orm/effect-sqlite-bun"
+import { Effect, Layer, Option } from "effect"
+import { WorkflowEngine } from "effect/workflow"
+import { Jobs } from "effect-jobs"
+import * as Sqlite from "effect-jobs/sqlite"
+import * as TestJobs from "effect-jobs/testing"
+import { CountWords } from "./article.js"
+import { drafts, save } from "./drafts.js"
+import { Review, review, deliver } from "./review.js"
+import { worker } from "./worker.js"
+
+export function negativeTypes() {
+  // @ts-expect-error The input schema requires text.
+  CountWords.submit({ id: "x" })
+  // @ts-expect-error The handler must return a number.
+  CountWords.handle(() => Effect.succeed("2"))
+  // @ts-expect-error The schema fixes the decoded result type.
+  const wrong: Effect.Effect<string, unknown, Jobs.Client> = CountWords.run("x").await
+  return wrong
+}
+
+const draft = { id: "draft-9", text: "  Two\twords\n" }
+const services = Layer.merge(Jobs.client(CountWords), worker)
+const database = Effect.gen(function* () {
+  const db = yield* Db.makeWithDefaults()
+  for (const statement of Sqlite.migration) {
+    yield* db.run(sql.raw(statement))
+  }
+  yield* db.run(sql`create table drafts (id text primary key, text text not null)`)
+
+  yield* Effect.gen(function* () {
+    assert.equal((yield* Effect.flip(CountWords.submit(draft)))._tag, "TransactionRequired")
+    assert.equal((yield* Effect.flip(save(db, { ...draft, id: "" })))._tag, "Invalid")
+    assert.deepEqual(yield* db.select().from(drafts), [])
+
+    const id = yield* save(db, draft)
+    assert.deepEqual(yield* db.select().from(drafts), [draft])
+    const again = yield* Jobs.transaction(CountWords.submit(draft, { key: draft.id }))
+    assert.equal(again.id, id)
+    const changed = CountWords.submit({ ...draft, text: "changed" }, { key: draft.id })
+    assert.equal((yield* Effect.flip(Jobs.transaction(changed)))._tag, "Conflict")
+    assert.equal((yield* Jobs.drain()).started, 1)
+    assert.equal(yield* CountWords.run(id).await, 2)
+  }).pipe(Effect.provide(services.pipe(Layer.provide(Sqlite.layer(db)))))
+}).pipe(Effect.provide(Client.layer({ filename: ":memory:" })))
+
+const workflow = Effect.gen(function* () {
+  const id = yield* Review.execute(draft, { discard: true })
+  while (true) {
+    const state = yield* Review.poll(id)
+    if (Option.isSome(state)) {
+      assert.equal(state.value._tag, "Suspended")
+      break
+    }
+    yield* Effect.yieldNow
+  }
+  assert.equal((yield* deliver).delivered, 0)
+  assert.equal((yield* Jobs.drain()).started, 1)
+  assert.equal((yield* deliver).delivered, 1)
+  assert.equal(yield* Review.execute(draft), 2)
+  assert.equal((yield* deliver).delivered, 0)
+}).pipe(
+  Effect.provide(review),
+  Effect.provide(Layer.merge(services, WorkflowEngine.layerMemory).pipe(Layer.provideMerge(TestJobs.layer)))
+)
+
+await Effect.runPromise(Effect.andThen(database, workflow).pipe(Effect.timeout("10 seconds")))
+console.log("ok")
