@@ -196,6 +196,9 @@ const initialize = Effect.gen(function* () {
       ),
       Match.when("/missed", () => Jobs.transaction(issue(5)).pipe(Effect.provide(noWake))),
       Match.when("/repair", () => jobs.repair),
+      Match.when("/diagnostics", () =>
+        Effect.flatMap(Jobs.Admin, (admin) => admin.diagnostics({ supported: [Send] }))
+      ),
       Match.when("/history", () => Effect.flatMap(Jobs.Admin, (admin) => Stream.runCollect(admin.history()))),
       Match.when("/reset", () => Jobs.transaction(issue(8, 100))),
       Match.when("/earlier", () =>

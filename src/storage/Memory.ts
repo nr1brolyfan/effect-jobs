@@ -1,4 +1,5 @@
 import { Clock, Context, Effect, Option, Semaphore } from "effect"
+import type { Sample } from "../core/Diagnostics.js"
 import { TransactionRequired } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import type * as Operation from "../core/Operation.js"
@@ -185,6 +186,41 @@ export const make = Effect.sync(() => {
 
   const queries: Queries.Service = {
     now: Clock.currentTimeMillis,
+    sample: (after, limit, queue) =>
+      query((data) => {
+        const samples: Array<Sample> = []
+
+        for (const entry of data.entries.values()) {
+          const { sequence, row } = entry
+          const signal = data.notifications.has(row.id) ? row.id : null
+
+          if (
+            sequence <= after ||
+            (queue !== undefined && queue !== row.queue) ||
+            (Model.terminal(row.state) && signal === null)
+          ) {
+            continue
+          }
+
+          samples.push({
+            sequence,
+            name: row.name,
+            version: row.version,
+            state: row.state,
+            availableAt: row.availableAt,
+            leaseUntil: row.leaseUntil,
+            deadline: row.deadline,
+            pausedQueue: data.paused.has(row.queue) ? row.queue : null,
+            signal
+          })
+
+          if (samples.length === limit) {
+            break
+          }
+        }
+
+        return samples
+      }),
     find: (search) =>
       query((data) =>
         Array.from(data.entries.values())

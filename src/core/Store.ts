@@ -1,5 +1,6 @@
 import { Context, Effect } from "effect"
 import type { CleanupOptions, CleanupReport } from "./Cleanup.js"
+import type { DiagnosticOptions, Diagnostics } from "./Diagnostics.js"
 import type {
   AccessError,
   ChangeError,
@@ -80,6 +81,7 @@ export interface Service {
     after: number
   ) => Effect.Effect<Page<Operation.Receipt>, OperationError>
   readonly isPaused: (queue: string) => Effect.Effect<boolean, OperationError>
+  readonly diagnostics: (options: DiagnosticOptions) => Effect.Effect<Diagnostics, OperationError>
   readonly pendingRoutes: (
     jobs: ReadonlyArray<Model.Reference>,
     limit: number

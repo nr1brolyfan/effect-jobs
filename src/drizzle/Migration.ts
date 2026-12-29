@@ -100,4 +100,8 @@ const operations = (dialect: "postgres" | "sqlite") => {
 }
 
 export const migration = (dialect: "postgres" | "sqlite") =>
-  Object.freeze([...initial(dialect), ...operations(dialect)])
+  Object.freeze([
+    ...initial(dialect),
+    ...operations(dialect),
+    `create index ej_observation on ej_runs(space, sequence) where cleanup_at is null`
+  ])

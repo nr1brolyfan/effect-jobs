@@ -1,4 +1,5 @@
 import { Cause, Effect, Equal, Exit, Match } from "effect"
+import * as Diagnostics from "../core/Diagnostics.js"
 import { Conflict, type ChangeError, StorageError, TransactionRequired } from "../core/Errors.js"
 import type * as Model from "../core/Model.js"
 import * as Operation from "../core/Operation.js"
@@ -37,7 +38,7 @@ const rejected = (cause: Cause.Cause<ChangeError>) => {
 
 export const make = (
   storage: Records.Storage
-): Pick<Store.Service, "operate" | "history" | "receipt" | "isPaused"> => {
+): Pick<Store.Service, "operate" | "history" | "receipt" | "isPaused" | "diagnostics"> => {
   const { client, queries: q } = storage
 
   const apply = Effect.fnUntraced(function* (
@@ -95,6 +96,16 @@ export const make = (
   })
 
   return {
+    diagnostics: (options) =>
+      client.standalone(
+        Effect.gen(function* () {
+          const limit = options.limit ?? 100
+          const now = yield* q.now
+          const samples = yield* q.sample(options.after ?? 0, limit + 1, options.queue)
+
+          return Diagnostics.summarize(now, samples, limit, options.supported)
+        })
+      ),
     operate: (request) =>
       client.transaction(apply(request)).pipe(
         Effect.tap((receipt) =>

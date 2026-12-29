@@ -24,6 +24,14 @@ type Catalog = Pick<Runs, "name" | "version">
 
 const terminal = ["Succeeded", "Failed", "Defected", "Cancelled", "Expired"]
 export const unfinished = (t: Runs) => notInArray(t.state, terminal)
+export const diagnostic = (t: Runs, signal: Column, space: string, after: number, queue?: string) =>
+  and(
+    eq(t.space, space),
+    gt(t.sequence, after),
+    queue === undefined ? undefined : eq(t.queue, queue),
+    isNull(t.cleanupAt),
+    or(unfinished(t), isNotNull(signal))
+  )
 // A waiting parent already stopping its family has no lease to recover. The
 // children must stay visible even when the recovery batch contains one row.
 export const recoverable = (t: Runs) => or(ne(t.state, "CancelRequested"), isNotNull(t.leaseUntil))

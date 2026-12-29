@@ -1,5 +1,6 @@
 import { Context, Effect, Layer, Metric, Option, Schema, Stream } from "effect"
 import { CleanupOptions } from "./Cleanup.js"
+import * as Diagnostics from "./Diagnostics.js"
 import { Invalid, NotFound, StorageError } from "./Errors.js"
 import * as Model from "./Model.js"
 import * as Operation from "./Operation.js"
@@ -39,6 +40,19 @@ const make = Effect.gen(function* () {
 
   return {
     inspect,
+    diagnostics: Effect.fnUntraced(function* (options: Diagnostics.DiagnosticOptions = {}) {
+      const request = yield* Schema.decodeEffect(Diagnostics.DiagnosticOptions)(options).pipe(
+        Effect.mapError(() => new Invalid({ field: "diagnostics" }))
+      )
+
+      const report = yield* storage.diagnostics(request)
+
+      if (request.publish) {
+        yield* Diagnostics.publish(report)
+      }
+
+      return report
+    }, Telemetry.observe("Jobs.diagnostics")),
     pause: queue("PauseQueue"),
     resume: queue("ResumeQueue"),
     pauseTrigger: trigger("PauseTrigger"),

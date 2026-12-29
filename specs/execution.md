@@ -181,6 +181,35 @@ raw exits. Application SQL, schema services, providers, the workflow engine
 and exporters retain their own telemetry policies. Configure redaction and
 bounded export outside job execution. Synchronous sink defects propagate.
 
+### Queue diagnostics
+
+`admin.diagnostics({ queue, supported: catalog.jobs, limit, after })` returns
+one insertion-ordered page of counts for unfinished jobs and undelivered
+workflow notifications. All arguments are optional. The default limit is 100
+and the maximum is 500. The storage query reads one lookahead row and projects
+only scheduling, contract, paused queue and notification presence fields. The
+`ej_observation` index skips terminal history with a cleanup time. A non-null
+`next` is a continuation cursor: pass it as `after` with the same filters.
+Pages can change between calls. Restart sweeps to observe concurrent writes.
+
+`depth` includes queued, scheduled and retrying jobs. `due` counts those whose
+availability has arrived and deadline has not elapsed, including rows blocked
+by a pause, unavailable handler, FIFO or permit. `oldestPendingMillis` is the
+greatest age since availability among those due rows, or zero. `leased`
+includes expired leases until recovery. Paused runs, waiting families, elapsed
+deadlines and pending workflow deliveries are separate counts. `unsupported`
+counts unfinished runs outside the supplied name/version set and `missing`
+lists distinct contracts on this page. Without a catalog coverage is unknown
+(`unsupported: null`). A notification needs a dispatcher even if no worker
+handles that job anymore.
+
+To publish gauges, use one reporter per namespace and metric registry:
+`admin.diagnostics({ publish: true, limit: 500 })`. Filtered or continuation
+pages cannot overwrite them. Inspect `effect_jobs_diagnostics_saturated`
+first: if 1, every count and age is a lower bound, including any zero. Use
+`effect_jobs_diagnostics_observed_at_millis` to check freshness. Failed reads
+leave the last report in place. No periodic reporter starts automatically.
+
 ## Bounded cleanup
 
 Call `admin.cleanup({ limit, after? })` from an authorized maintenance

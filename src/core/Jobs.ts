@@ -8,6 +8,7 @@ import * as Telemetry from "./Telemetry.js"
 
 export { make, add, type Group, type Installation } from "./Catalog.js"
 export { Admin } from "./Admin.js"
+export { Diagnostics, DiagnosticOptions } from "./Diagnostics.js"
 export { CleanupOptions, type Cleanup, type CleanupReport } from "./Cleanup.js"
 export { Audit, Receipt, type Change, type Retry as RetryOptions } from "./Operation.js"
 export { Client } from "./Client.js"

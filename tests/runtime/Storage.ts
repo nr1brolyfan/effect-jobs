@@ -21,6 +21,35 @@ type Test = <E>(
 ) => Promise<void>
 
 export const suite = (check: Test) => {
+  it("pages narrow diagnostics by insertion order across paused queues and unsupported versions", () =>
+    check(
+      "diagnostics",
+      Effect.gen(function* () {
+        const admin = yield* Jobs.Admin
+        const done = yield* Jobs.transaction(Work.submit(0))
+        yield* drain
+        yield* done.await
+        yield* Jobs.transaction(Batch.submit([1]))
+        yield* Jobs.transaction(Work.submit(2, { delay: "1 day" }))
+        yield* admin.pause("default", { key: "pause", actor: "operator", reason: "maintenance" })
+        const first = yield* admin.diagnostics({ supported: [Work], limit: 1 })
+
+        expect(first).toMatchObject({
+          inspected: 1,
+          depth: 1,
+          due: 1,
+          pausedQueuesDepth: 1,
+          unsupported: 1,
+          missing: [{ name: "Batch", version: 1 }]
+        })
+
+        expect(first.next).toBeGreaterThan(0)
+        const second = yield* admin.diagnostics({ queue: "default", supported: All.jobs, after: first.next! })
+        expect(second).toMatchObject({ inspected: 1, next: null, depth: 1, due: 0, unsupported: 0 })
+        expect((yield* admin.diagnostics({ queue: "another" })).inspected).toBe(0)
+      })
+    ))
+
   it("keeps raw SQL rows, application failures and operator data off tracer exits", () => {
     const spans: Array<Tracer.NativeSpan> = []
 
@@ -176,10 +205,12 @@ export const suite = (check: Test) => {
         )
 
         expect(failed.failed).toBe(1)
+        expect(yield* admin.diagnostics()).toMatchObject({ depth: 0, workflowDeliveries: 1 })
         expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(0)
         expect(yield* storage.notifications(10)).toHaveLength(1)
         expect((yield* WorkflowJob.dispatch()).delivered).toBe(1)
         expect(yield* Fiber.join(instance)).toBe("sent:8")
+        expect((yield* admin.diagnostics()).workflowDeliveries).toBe(0)
         expect(yield* storage.notifications(10)).toEqual([])
         expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)
         expect(yield* workflow.execute({ id: 8 })).toBe("sent:8")
@@ -280,6 +311,7 @@ export const suite = (check: Test) => {
         expect(stale?.id).toBe(first.id)
         expect(yield* storage.claim({ ticket: b!, worker: "two", lease: 5000 })).toBeUndefined()
         yield* Effect.sleep(400)
+        expect(yield* (yield* Jobs.Admin).diagnostics()).toMatchObject({ leased: 1, expiredLeases: 1 })
         const success = Model.Settlement.Success({ result: '"stale"' })
         expect((yield* Effect.flip(storage.settle(stale!, success)))._tag).toBe("LeaseLost")
         expect(yield* storage.recover([Work], 1)).toBe(1)

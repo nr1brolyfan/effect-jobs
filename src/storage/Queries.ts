@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect"
+import type { Sample } from "../core/Diagnostics.js"
 import { StorageError } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import type * as Operation from "../core/Operation.js"
@@ -54,6 +55,7 @@ export const Meter = Schema.Struct({
 
 export interface Service {
   readonly now: Query<number>
+  readonly sample: (after: number, limit: number, queue?: string) => Query<ReadonlyArray<Sample>>
   readonly find: (search: Search) => Query<ReadonlyArray<Entry>>
   /** A collision leaves the transaction usable for an exact, locked deduplication check. */
   readonly insert: (row: Model.Row, input: Model.Artifact) => Query<boolean>

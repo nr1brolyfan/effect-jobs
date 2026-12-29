@@ -17,6 +17,7 @@ import type { EffectDrizzleQueryError, QueryEffectHKTBase } from "drizzle-orm/ef
 import { alias } from "drizzle-orm/sqlite-core"
 import type { SQLiteEffectDatabase } from "drizzle-orm/sqlite-core/effect"
 import { Effect, Layer } from "effect"
+import { Sample } from "./core/Diagnostics.js"
 import { Store } from "./core/Store.js"
 import * as Connection from "./drizzle/Connection.js"
 import * as Migration from "./drizzle/Migration.js"
@@ -108,6 +109,26 @@ const queries = (db: Database, space: string): Queries.Service => {
   // The driver serializes writes with BEGIN IMMEDIATE or the object's storage transaction.
   return {
     now,
+    sample: (after, limit, queue) =>
+      db
+        .select({
+          sequence,
+          name: runs.name,
+          version: runs.version,
+          state: runs.state,
+          availableAt: runs.availableAt,
+          deadline: runs.deadline,
+          leaseUntil: runs.leaseUntil,
+          pausedQueue: queues.queue,
+          signal: signals.id
+        })
+        .from(runs)
+        .leftJoin(queues, and(eq(queues.space, runs.space), eq(queues.queue, runs.queue)))
+        .leftJoin(signals, and(eq(signals.space, runs.space), eq(signals.id, runs.id)))
+        .where(Where.diagnostic(runs, signals.id, space, after, queue))
+        .orderBy(asc(sequence))
+        .limit(limit)
+        .pipe(Wire.rows(Sample)),
     find: (search) =>
       db
         .select(selection)
