@@ -53,6 +53,7 @@ export type Settings = typeof Settings.Type
 export const Settings = Schema.Struct({
   queue: Name,
   timeout: Time.Timestamp.check(Schema.isGreaterThan(0)),
+  retryDomain: Schema.Boolean,
   retry: Retry.Schedule,
   recoveryAttempts: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
   successRetention: Time.Timestamp.pipe(Schema.NullOr),
@@ -69,6 +70,9 @@ export const Execution = Schema.Struct({
 const retention = (input: Duration.Input | "forever") =>
   input === "forever" ? Effect.succeed(null) : Time.millis(input, "retention", true)
 
+const keyOf = <I>(resolve: ((input: I) => string) | undefined, input: I) =>
+  resolve ? `key:${Key.make(resolve(input))}` : "global"
+
 const rules = Effect.fnUntraced(function* <I>(scope: string, options: Limits<I>) {
   const concurrent = options.concurrency
   const rate = options.rateLimit
@@ -83,7 +87,7 @@ const rules = Effect.fnUntraced(function* <I>(scope: string, options: Limits<I>)
     }
 
     resolve.push((input) => ({
-      id: `${scope}:c:${key ? key(input) : "*"}`,
+      id: `${scope}:c:${keyOf(key, input)}`,
       algorithm: "concurrency",
       limit,
       per: 0,
@@ -106,7 +110,7 @@ const rules = Effect.fnUntraced(function* <I>(scope: string, options: Limits<I>)
     }
 
     resolve.push((input) => ({
-      id: `${scope}:r:${key ? key(input) : "*"}`,
+      id: `${scope}:r:${keyOf(key, input)}`,
       algorithm,
       limit,
       per,
@@ -123,6 +127,7 @@ export const resolve = Effect.fnUntraced(function* <I, E>(identity: string, opti
   const settings = yield* Schema.decodeEffect(Settings)({
     queue: options.queue ?? "default",
     timeout: yield* Time.millis(options.timeout ?? "5 minutes", "timeout"),
+    retryDomain: options.retry !== undefined,
     retry: yield* Retry.resolve(retry),
     recoveryAttempts: options.recoveryAttempts ?? 3,
     successRetention: yield* retention(options.retention?.success ?? "24 hours"),
@@ -148,14 +153,6 @@ export const resolve = Effect.fnUntraced(function* <I, E>(identity: string, opti
       Effect.try({
         try: (): Execution => ({ settings, fifo, rules: all.map((resolve) => resolve(input)) }),
         catch: () => new Invalid({ field: "policy.key" })
-      }).pipe(
-        Effect.filterOrFail(
-          (execution) =>
-            execution.rules.every(
-              (rule) => rule.id.length <= 512 && !rule.id.includes("\0") && !rule.id.endsWith(":")
-            ),
-          () => new Invalid({ field: "policy.key" })
-        )
-      )
+      })
   }
 })

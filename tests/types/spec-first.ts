@@ -1,4 +1,4 @@
-import { Context, Effect, Schema } from "effect"
+import { Context, Effect, Layer, Schema } from "effect"
 import { Job, Jobs, Retry, Trigger } from "../../src/index.js"
 import type { Run } from "../../src/index.js"
 
@@ -31,6 +31,13 @@ const send = Send.handle(
 const cleanup = Cleanup.handle(() => Effect.void)
 const installed = Both.handlers(send, cleanup)
 const registered = App.handlers(installed)
+
+const worker = Jobs.worker(registered, Trigger.make("hourly", { job: Cleanup, every: "1 hour" }), {
+  capacity: 2
+})
+
+const requiresMailer: Mailer extends Layer.Services<typeof worker> ? true : false = true
+const requiresCurrent: Job.Current extends Layer.Services<typeof worker> ? true : false = false
 
 const producer: Effect.Effect<Run.Run<number, "Rejected">, Jobs.SubmitError, Jobs.Client> = Send.submit({
   id: "1"
@@ -71,4 +78,4 @@ const check = () => {
   return { missing, empty, malformed, ambiguous, acceptsUnknown }
 }
 
-export { check, producer, minimal, registered }
+export { check, producer, minimal, registered, requiresMailer, requiresCurrent }

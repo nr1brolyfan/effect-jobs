@@ -1,0 +1,175 @@
+import { Effect, Match } from "effect"
+import { Conflict, Invalid, NotFound } from "../core/Errors.js"
+import * as Model from "../core/Model.js"
+import type * as Store from "../core/Store.js"
+import * as Family from "./Family.js"
+import * as Records from "./Records.js"
+
+export const cancel = Effect.fnUntraced(function* (storage: Records.Storage, row: Model.Row, now: number) {
+  if (Model.terminal(row.state) || row.state === "CancelRequested") {
+    return row
+  }
+
+  if (row.details.family) {
+    return yield* Family.stop(storage, row, row.details.family, "Cancelled", now)
+  }
+
+  const next =
+    row.leaseUntil !== null
+      ? { ...row, state: "CancelRequested" as const }
+      : Records.terminal(row, "Cancelled", now)
+
+  return yield* Records.save(storage, row, next, now, "Cancelled")
+})
+
+const resume = Effect.fnUntraced(function* (storage: Records.Storage, row: Model.Row, now: number) {
+  if (row.state === "PauseRequested") {
+    return yield* Records.save(storage, row, { ...row, state: "Running" }, now, "Resumed")
+  }
+
+  if (row.state !== "Paused") {
+    return yield* new Conflict({ reason: "state" })
+  }
+
+  if (row.details.family) {
+    yield* storage.client.wake(now)
+
+    return yield* Family.update(storage, row, row.details.family, now, "WaitingForChildren")
+  }
+
+  const next = Records.ready(row, now, row.availableAt, row.details.pausedFrom === "Retrying")
+
+  return yield* Records.save(storage, row, next, now, "Resumed")
+})
+
+const pause = Effect.fnUntraced(function* (storage: Records.Storage, row: Model.Row, now: number) {
+  if (row.state === "Paused" || row.state === "PauseRequested") {
+    return row
+  }
+
+  if (Model.terminal(row.state) || row.state === "CancelRequested") {
+    return yield* new Conflict({ reason: "state" })
+  }
+
+  const next = row.state === "Running" ? { ...row, state: "PauseRequested" as const } : Records.pause(row)
+
+  return yield* Records.save(storage, row, next, now, "Paused")
+})
+
+const reschedule = Effect.fnUntraced(function* (
+  storage: Records.Storage,
+  row: Model.Row,
+  now: number,
+  at: number
+) {
+  if (!Model.ready(row.state) && (row.state !== "Paused" || row.details.family)) {
+    return yield* new Conflict({ reason: "state" })
+  }
+
+  if (row.deadline !== null && Math.max(now, at) >= row.deadline) {
+    return yield* new Invalid({ field: "deadline" })
+  }
+
+  const next = row.state === "Paused" ? { ...row, availableAt: at } : Records.ready(row, now, at)
+
+  return yield* Records.save(storage, row, next, now, "Rescheduled")
+})
+
+const change = Effect.fnUntraced(function* (
+  storage: Records.Storage,
+  address: Model.Address,
+  command: Model.Command
+) {
+  const locked = yield* Family.lock(storage.queries, address.id, "update")
+
+  if (!locked || Model.identity(locked.entry.row) !== Model.identity(address)) {
+    return yield* new NotFound()
+  }
+
+  const now = yield* storage.queries.now
+  const { row } = locked.entry
+
+  const next = yield* Match.value(command).pipe(
+    Match.tag("Pause", () => pause(storage, row, now)),
+    Match.tag("Resume", () => resume(storage, row, now)),
+    Match.tag("Reschedule", (request) => reschedule(storage, row, now, request.at)),
+    Match.tag("Cancel", () => cancel(storage, row, now)),
+    Match.tag("Retry", (request) => Family.retry(storage, locked.entry, request.failedChildren, now)),
+    Match.exhaustive
+  )
+
+  if (next.id === row.id && next.revision !== row.revision) {
+    yield* Family.account(storage, locked.parent, next, now)
+  }
+
+  return Model.status(next)
+})
+
+export const make = (
+  storage: Records.Storage
+): Pick<
+  Store.Service,
+  | "submit"
+  | "transaction"
+  | "defaultMode"
+  | "read"
+  | "events"
+  | "list"
+  | "change"
+  | "pauseQueue"
+  | "cleanup"
+  | "notifications"
+  | "acknowledge"
+> => {
+  const { client, queries: q } = storage
+
+  const cleanup = Effect.fnUntraced(function* (limit: number) {
+    const now = yield* q.now
+    const expired = yield* q.find({ purge: now, lock: "skip", limit })
+    yield* Effect.forEach(expired, (entry) => q.remove(entry.row), { discard: true })
+    yield* q.pruneMeters(now, limit)
+
+    return expired.length
+  })
+
+  return {
+    defaultMode: client.defaultMode,
+    transaction: client.transaction,
+    submit: (mode, prepare) =>
+      client[mode](
+        Effect.gen(function* () {
+          const now = yield* q.now
+          const submission = yield* prepare(now)
+          const row = yield* Records.insert(storage, submission, now)
+
+          return row.id
+        })
+      ),
+    read: (address) => client.standalone(Effect.map(Records.lookup(q, address), (entry) => entry.row)),
+    events: (address, after) =>
+      client.standalone(Effect.andThen(Records.lookup(q, address), q.events(address.id, after, 100))),
+    list: Effect.fnUntraced(function* (filter, after) {
+      const entries = yield* q.find({ ...filter, after, limit: 101 })
+      const page = entries.slice(0, 100)
+
+      return {
+        items: page.map((entry) => Model.status(entry.row)),
+        next: entries.length > 100 ? page[99]!.sequence : null
+      }
+    }),
+    change: (address, command) => client.standalone(change(storage, address, command)),
+    pauseQueue: (name, paused) =>
+      client.standalone(
+        Effect.gen(function* () {
+          yield* q.pause(name, paused)
+
+          if (!paused) {
+            yield* client.wake(yield* q.now)
+          }
+        })
+      ),
+    cleanup: (limit) => client.standalone(cleanup(limit)),
+    notifications: q.notifications,
+    acknowledge: (notification) => client.standalone(q.acknowledge(notification))
+  }
+}

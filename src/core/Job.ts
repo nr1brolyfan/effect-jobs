@@ -22,13 +22,14 @@ export class Current extends Context.Service<
     readonly id: string
     readonly attempt: number
     readonly metadata: Schema.JsonObject
-    readonly checkCancellation: Effect.Effect<void, ExecutionError>
+    readonly checkCancellation: Effect.Effect<void, ExecutionError | Halted>
     readonly progress: (value: Model.Progress) => Effect.Effect<void, ExecutionError | Invalid>
   }
 >()("effect-jobs/Job/Current") {}
 
 /** Explicitly retryable infrastructure failure. The underlying provider response stays private. */
 export class Transient extends Data.TaggedError("Transient")<{ readonly retryAfter?: Duration.Input }> {}
+export class Halted extends Data.TaggedError("Halted")<{}> {}
 
 export type Input<J extends Codec.Contract> = J["input"]["Type"]
 export type Success<J extends Codec.Contract> = J["success"]["Type"]
@@ -57,7 +58,7 @@ export class Children<A, R> {
 interface ChildOptions<J extends Codec.Contract> {
   readonly inputs: ReadonlyArray<Input<J>>
   readonly concurrency?: number
-  readonly failure?: Model.Plan["failure"]
+  readonly failure?: Model.FailurePolicy
 }
 
 export function children<J extends Codec.Contract>(
@@ -113,7 +114,7 @@ export interface Handler<J extends Codec.Contract, R> {
   readonly compile: Effect.Effect<Compiled<R>, Invalid>
 }
 
-export type HandlerError<E> = E | Transient | ExecutionError | Invalid
+export type HandlerError<E> = E | Transient | ExecutionError | Invalid | Halted
 
 const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
   job: J,
@@ -131,6 +132,10 @@ const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
 
   if (failure instanceof Invalid) {
     return Model.Settlement.Failure({ failure: "InvalidData", result: null })
+  }
+
+  if (failure instanceof Halted) {
+    return Model.Settlement.Stopped()
   }
 
   const now = yield* Clock.currentTimeMillis
@@ -159,7 +164,10 @@ const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
   }
 
   const result = yield* Codec.result<J["error"]>(job.error, failure)
-  const at = retry ? yield* Retry.next(retry, schedule, { ...context, error: failure }, now) : null
+
+  const at = claim.execution.settings.retryDomain
+    ? yield* Retry.next(retry ?? Retry.defaults, schedule, { ...context, error: failure }, now)
+    : null
 
   return at === null
     ? Model.Settlement.Failure({ failure: "Domain", result })

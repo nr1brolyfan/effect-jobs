@@ -24,7 +24,6 @@ export interface Ticket {
 
 export interface ClaimRequest {
   readonly ticket: Ticket
-  readonly execution: Policy.Execution
   readonly worker: string
   readonly lease: number
 }
@@ -41,7 +40,7 @@ export interface Service {
   readonly transaction: <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.Effect<A, E | OperationError, R>
   readonly submit: <R>(
     mode: Mode,
-    prepare: Effect.Effect<Model.Submission, Invalid, R>
+    prepare: (now: number) => Effect.Effect<Model.Submission, Invalid, R>
   ) => Effect.Effect<string, SubmitError, R>
   readonly read: (address: Model.Address) => Effect.Effect<Model.Row, AccessError>
   readonly events: (
@@ -54,6 +53,11 @@ export interface Service {
     command: Model.Command
   ) => Effect.Effect<Model.Status, ChangeError>
   readonly pauseQueue: (queue: string, paused: boolean) => Effect.Effect<void, OperationError>
+  readonly pendingRoutes: (
+    jobs: ReadonlyArray<Model.Reference>,
+    limit: number
+  ) => Effect.Effect<ReadonlyArray<Ticket>, OperationError>
+  readonly route: (ticket: Ticket, execution: Policy.Execution | null) => Effect.Effect<void, OperationError>
   readonly candidates: (
     jobs: ReadonlyArray<Model.Reference>,
     limit: number,

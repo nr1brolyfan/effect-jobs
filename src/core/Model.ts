@@ -113,6 +113,7 @@ export const Submission = Schema.Struct({
   signal: Schema.String.pipe(Schema.NullOr)
 })
 
+export type FailurePolicy = typeof FailurePolicy.Type
 export const FailurePolicy = Schema.Literals(["wait-all", "fail-fast", "collect"])
 export type Family = typeof Family.Type
 export const Family = Schema.Struct({
@@ -120,7 +121,8 @@ export const Family = Schema.Struct({
   concurrency: Policy.Limit,
   failure: FailurePolicy,
   completed: Count,
-  failed: Count
+  failed: Count,
+  stopping: Schema.Literals(["Cancelled", "Expired", "Failed"]).pipe(Schema.NullOr)
 })
 
 export type Details = typeof Details.Type
@@ -136,6 +138,7 @@ export const Details = Schema.Struct({
   progress: Progress.pipe(Schema.NullOr),
   metadata: Schema.JsonObject,
   previousId: Id.pipe(Schema.NullOr),
+  serialTrigger: Schema.Boolean,
   family: Family.pipe(Schema.NullOr),
   pausedFrom: State.pipe(Schema.NullOr),
   result: Schema.String.pipe(Schema.NullOr),
@@ -158,6 +161,8 @@ export const Row = Schema.Struct({
   availableAt: Timestamp,
   deadline: Timestamp.pipe(Schema.NullOr),
   leaseUntil: Timestamp.pipe(Schema.NullOr),
+  routed: Schema.Boolean,
+  fifoKey: Schema.String.pipe(Schema.NullOr),
   cleanupAt: Timestamp.pipe(Schema.NullOr),
   parentId: Id.pipe(Schema.NullOr),
   position: Count.pipe(Schema.NullOr),
@@ -167,8 +172,9 @@ export const Row = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (row) =>
-      active(row.state) === (row.leaseUntil !== null) &&
-      active(row.state) === (row.details.worker !== null) &&
+      (active(row.state) && row.details.family === null) === (row.leaseUntil !== null) &&
+      (row.leaseUntil !== null) === (row.details.worker !== null) &&
+      row.routed === (row.details.execution !== null) &&
       (row.parentId === null) === (row.position === null) &&
       (row.state !== "WaitingForChildren" || row.details.family !== null) &&
       (row.state !== "Succeeded" || row.details.result !== null)
@@ -210,7 +216,7 @@ export interface Claim extends Address {
 export interface Plan {
   readonly inputs: ReadonlyArray<Submission>
   readonly concurrency: number
-  readonly failure: typeof FailurePolicy.Type
+  readonly failure: FailurePolicy
 }
 
 export type Settlement = Data.TaggedEnum<{
@@ -218,6 +224,7 @@ export type Settlement = Data.TaggedEnum<{
   Failure: { readonly failure: NonNullable<Details["failure"]>; readonly result: string | null }
   Retry: { readonly at: number }
   Defect: {}
+  Stopped: {}
   Children: { readonly plan: Plan }
   Expired: {}
 }>

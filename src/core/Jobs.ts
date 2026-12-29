@@ -10,6 +10,7 @@ import { type Mode, Store } from "./Store.js"
 export { make, add, type Group, type Installation } from "./Catalog.js"
 export { Client } from "./Client.js"
 export { Store } from "./Store.js"
+export { Worker, worker, drain, run, type WorkerOptions, type DrainOptions, type Report } from "./Worker.js"
 export * from "./Errors.js"
 
 export interface ClientOptions {
@@ -25,6 +26,11 @@ export const client = <J extends Codec.Contract>(
     Effect.gen(function* () {
       const storage = yield* Store
       const jobs = Catalog.isGroup(catalog) ? catalog.jobs : [catalog]
+      const mode = options.mode ?? storage.defaultMode
+
+      if (mode !== "joined" && mode !== "standalone") {
+        return yield* new Invalid({ field: "mode" })
+      }
 
       if (Catalog.isGroup(catalog)) {
         yield* catalog.validate
@@ -32,7 +38,7 @@ export const client = <J extends Codec.Contract>(
 
       yield* Effect.forEach(jobs, Codec.validate, { discard: true })
 
-      return Client.of({ storage, mode: options.mode ?? storage.defaultMode, contracts: new Set(jobs) })
+      return Client.of({ storage, mode, contracts: new Set(jobs) })
     })
   )
 

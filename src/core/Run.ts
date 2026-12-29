@@ -176,9 +176,7 @@ export const submit = Effect.fn("Jobs.submit")(function* <J extends Codec.Contra
 ): Effect.fn.Return<Of<J>, SubmitError, Client | J["input"]["EncodingServices"]> {
   const client = yield* access(job)
 
-  const prepare = Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    Codec.prepare(job, input, options, now, signal)
-  )
+  const prepare = (now: number) => Codec.prepare(job, input, options, now, signal)
 
   const id = yield* client.storage.submit(client.mode, prepare)
 
