@@ -1,11 +1,11 @@
 // Frozen playground-v1 SQL generator from accepted base 5e17f109.
 // Historical migration bytes must never follow later library schema changes.
-import { indexPrefix, relations, tables, type Tables } from "effect-jobs/PostgreSqlSchema"
+import { relations } from "./authority/Schema.js"
+import { prefix } from "./LegacyJobsSchema.js"
 
-export const migration = (mapping: Tables = tables()): string => {
-  const { jobs, payloads } = relations(mapping)
-  // Index names are table-local derivatives bounded below PostgreSQL's 63-byte limit.
-  const prefix = indexPrefix(mapping)
+export const migration = (schema: string): string => {
+  const { jobs } = relations(schema)
+  const payloads = `"${schema}"."job_payloads"`
 
   return `CREATE TABLE ${jobs} (
   id text PRIMARY KEY,

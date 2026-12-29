@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto"
-import * as Jobs from "effect-jobs/PostgreSqlSchema"
 import * as Demo from "../demo/Schema.js"
 import * as LocalPrivate from "./authority/LocalPrivateSchema.js"
 import * as Authority from "./authority/Schema.js"
 import * as Operators from "./commands/OperatorSchema.js"
 import * as Repairs from "./commands/RepairSchema.js"
+import * as LegacyJobs from "./LegacyJobsSchema.js"
 import * as LegacyJobsV1 from "./LegacyJobsV1.js"
 import * as LegacyOperatorsV4 from "./LegacyOperatorsV4.js"
 
@@ -17,7 +17,7 @@ export interface MigrationDescriptor {
 
 export const migrations = (schema: string): ReadonlyArray<MigrationDescriptor> => {
   const sql =
-    LegacyJobsV1.migration(Jobs.tables({ schema })) +
+    LegacyJobsV1.migration(schema) +
     Authority.proposal(schema) +
     `
     ALTER TABLE "${schema}"."sandboxes"
@@ -27,9 +27,9 @@ export const migrations = (schema: string): ReadonlyArray<MigrationDescriptor> =
       ADD CHECK (generation BETWEEN 1 AND 9007199254740991),
       ADD CHECK (jsonb_typeof(relations)='object');`
 
-  const operators = LegacyOperatorsV4.operatorMigration(Jobs.tables({ schema })) + Operators.proposal(schema)
-  const repairs = Jobs.lineageMigration(Jobs.tables({ schema })) + Repairs.proposal(schema)
-  const creationTime = Jobs.creationTimeMigration(Jobs.tables({ schema }))
+  const operators = LegacyOperatorsV4.operatorMigration(schema) + Operators.proposal(schema)
+  const repairs = LegacyJobs.lineage(schema) + Repairs.proposal(schema)
+  const creationTime = LegacyJobs.creationTime(schema)
 
   return Object.freeze([
     {

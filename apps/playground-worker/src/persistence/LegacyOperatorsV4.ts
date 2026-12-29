@@ -1,4 +1,4 @@
-import { relations, tables, type Tables } from "effect-jobs/PostgreSqlSchema"
+import { relations } from "./authority/Schema.js"
 
 // Frozen v4 SQL; never regenerate historical checksums.
 const operatorChecks = {
@@ -11,8 +11,8 @@ const operatorChecks = {
  * in its migration transaction after preserving historical migration bytes.
  * @category operations
  */
-export const operatorMigration = (mapping: Tables = tables()): string => {
-  const { jobs } = relations(mapping)
+export const operatorMigration = (schema: string): string => {
+  const { jobs } = relations(schema)
   const oldState = "state=ANYARRAY['Pending','Active','RetryScheduled','Completed','Dead','Isolated']"
   const oldTerminal = "state=ANYARRAY['Completed','Dead']=completed_atISNOTNULL"
   const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'"
