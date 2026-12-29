@@ -1,86 +1,19 @@
 ---
-title: Job APIs and handlers
-description: Share contracts across processes and install implementations only in workers.
+title: Catalogs and handlers
 ---
 
-import { CodeExample } from "../../../components/docs/index"
+import CodeExample from "../../../components/docs/CodeExample.astro"
 
-`JobGroup` gives related job contracts local names. `JobApi` groups those declarations into the catalog a worker can execute. If you know Effect's `HttpApi`, the separation is familiar: compose a catalog first, then attach implementations per group.
+A shared orders module can describe confirmation, invoice creation and delivery without importing a mail provider. Build a catalog by adding the exact contract objects that producers use.
 
-## Share the contract, not the provider
+<CodeExample sourcePath="orders/Contracts.ts" region="catalog" role="Shared contract" />
 
-The Orders API enqueues a confirmation without importing the mail service. Its worker installs this handler against the **same group declaration**:
+## Install complete coverage
 
-<CodeExample
-  sourcePath="orders/apps/worker/src/orders/jobs/SendConfirmation.ts"
-  region="handler"
-  role="Worker handler"
-/>
+`Orders.handlers` checks for missing or duplicate bindings. Pass the installation to `Jobs.worker`. Supply the client before building the worker when a handler needs to submit another job.
 
-## Swap the delivery provider
+<CodeExample sourcePath="orders/Worker.ts" region="worker" role="Composition" />
 
-The handler depends on the application's `TransactionalEmails` service, not on a
-provider SDK. Supply the implementation when composing the worker:
+## Per-attempt resources
 
-```ts
-import { Layer } from "effect"
-import { TransactionalEmails } from "#worker/orders/TransactionalEmails"
-import { ConfirmationHandlerLayer } from "#worker/orders/jobs/SendConfirmation"
-import { sendWithGateway } from "./GatewayAdapter.js"
-
-const GatewayEmailsLayer = Layer.succeed(TransactionalEmails, {
-  send: sendWithGateway
-})
-
-export const MailHandlers = ConfirmationHandlerLayer.pipe(Layer.provide(GatewayEmailsLayer))
-```
-
-`GatewayAdapter` is your code: implement `TransactionalEmails.send` with your
-gateway and map its errors to the service's typed failures. Forward the delivery
-key if the provider supports idempotency; a lost response does not mean the
-message was rejected. Give `MailHandlers` to the worker in place of the original
-handler layer. To change providers or use a test double, supply a different
-`TransactionalEmails` layer before building the handler layer. The job contract,
-producer, and handler stay the same.
-
-## Share setup across handlers
-
-When multiple jobs in a group use the same service, return an Effect from the
-`JobGroup.handlers` builder. This example assumes `BillingJobs` declares `receipt`
-and `reminder`, and `BillingDelivery` can send both:
-
-```ts
-import { Effect } from "effect"
-import * as JobGroup from "effect-jobs/JobGroup"
-import { BillingJobs } from "./BillingJobs.js"
-import { BillingDelivery } from "./BillingDelivery.js"
-
-export const BillingHandlers = JobGroup.handlers(
-  BillingJobs,
-  Effect.fn("Billing.installHandlers")(function* (handlers) {
-    const delivery = yield* BillingDelivery
-
-    return handlers
-      .handle("receipt", (job) => delivery.sendReceipt(job.payload))
-      .handle("reminder", (job) => delivery.sendReminder(job.payload))
-  })
-)
-```
-
-Supply `BillingDelivery` when composing the handler layer. The setup runs when
-that layer is built; the two callbacks reuse the service and run only when their
-respective jobs are executed. Chain one `.handle` per alias: the builder still
-requires every alias in the group and infers its payload type. Open resources
-that belong to a single job, such as a transaction, inside that job's handler.
-
-## Choose what each worker can run
-
-`JobApi` is a catalog, not a runner. `JobGroup.handlers` installs implementations for one group. Build the catalog and its handler Layers from the **same group declarations**, then give the worker storage and all handlers for the selected catalog.
-
-For example, when email and PDF rendering need different provider credentials, keep their definitions in separate groups. A mail-only deployment can use `JobApi.pick` to select the mail group. It doesn't rewrite any durable job identity, and it can't claim a definition it doesn't support. A **queue** still controls where that worker looks for eligible jobs.
-
-Building the worker Layer isn't the same as starting processing: call `drain` explicitly, or keep the polling Layer built in the application's worker Scope.
-
-Follow [one drain from claim to finalization](/docs/execution/workers), then
-[map provider errors](/docs/execution/retries). See [JobGroup](/docs/reference/modules/job-group)
-and [JobApi](/docs/reference/modules/job-api) for the declarations.
+Provide reusable services at installation. Acquire short-lived resources inside the handler scope. Finalizers finish before settlement; interruptions can leave a claim for recovery. Use `Job.Current.progress` for counts and `checkCancellation` before expensive work. [Read the full worker](/docs/reference/examples#order-worker).

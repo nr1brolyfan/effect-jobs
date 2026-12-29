@@ -20,7 +20,7 @@ declare global {
 
 const website = fileURLToPath(new URL("../", import.meta.url))
 const directory = join(website, "dist/hosting/client")
-const evidence = resolve(website, "../../.toolchain/docs-hosting/implementation/workers")
+const evidence = resolve(website, "dist/evidence/hosting")
 await mkdir(evidence, { recursive: true })
 
 const build = Schema.decodeSync(
@@ -228,7 +228,8 @@ try {
   const sitemap = await request("/sitemap-0.xml")
   const sitemapText = await sitemap.text()
   assert.match(sitemapText, /https:\/\/effect-jobs.dev\/docs/)
-  assert.doesNotMatch(sitemapText, /localhost|\/404|\/demo|\/jobs</)
+  assert.doesNotMatch(sitemapText, /localhost|\/404|\/demo|effect-jobs\.dev\/(?:docs\/)?jobs(?:\/|<)/)
+  assert.match(sitemapText, /\/docs\/reference\/modules\/jobs</)
 
   assert.match(
     await (await request("/robots.txt")).text(),

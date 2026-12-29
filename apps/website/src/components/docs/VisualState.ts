@@ -34,7 +34,7 @@ export const presentation = (variant: Variant, step: number, mode: Outcome) => {
     text("apiState", s >= 3 ? "Responded" : s === 2 ? "Committed" : s === 1 ? "Saving order" : "Waiting")
     text("order", s >= 2 ? "#041" : "—")
     text("orderState", s >= 2 ? "✓" : "")
-    text("jobState", s >= 6 ? "Completed" : s >= 4 ? "Active" : s >= 2 ? "Pending" : "—")
+    text("jobState", s >= 6 ? "Succeeded" : s >= 4 ? "Running" : s >= 2 ? "Queued" : "—")
     text("workerState", s >= 6 ? "Done" : s === 5 ? "Finalizing" : s === 4 ? "Sending…" : "Waiting")
     text("emailState", s >= 5 ? "Sent" : "—")
     active("client", s >= 1)
@@ -50,7 +50,7 @@ export const presentation = (variant: Variant, step: number, mode: Outcome) => {
     stages = [
       "Ready",
       "Insert order",
-      "Enqueue confirmation",
+      "Submit confirmation",
       rolledBack ? "Nothing persisted" : "Both records committed",
       rolledBack ? "Nothing to claim" : "Worker claims the job"
     ]
@@ -70,14 +70,14 @@ export const presentation = (variant: Variant, step: number, mode: Outcome) => {
       "Ready",
       "Two independent jobs",
       "Both handlers run",
-      "Invoice saved + delivery enqueued",
+      "Invoice saved + delivery submitted",
       "Delivery runs independently",
       "Both emails sent"
     ]
 
-    text("confirmationState", s === 5 ? "Completed" : s >= 2 ? "Active" : s === 1 ? "Pending" : "—")
-    text("invoiceState", s >= 3 ? "Completed" : s === 2 ? "Active" : s === 1 ? "Pending" : "—")
-    text("deliveryState", s === 5 ? "Completed" : s === 4 ? "Active" : s === 3 ? "Pending" : "—")
+    text("confirmationState", s === 5 ? "Succeeded" : s >= 2 ? "Running" : s === 1 ? "Queued" : "—")
+    text("invoiceState", s >= 3 ? "Succeeded" : s === 2 ? "Running" : s === 1 ? "Queued" : "—")
+    text("deliveryState", s === 5 ? "Succeeded" : s === 4 ? "Running" : s === 3 ? "Queued" : "—")
     active("origin", s >= 1)
     active("confirmation", s >= 2)
     active("invoice", s >= 2)
@@ -96,5 +96,5 @@ export const descriptions = {
   transaction:
     "Illustration: an order and a job are staged inside one transaction. Commit persists both; confirmed rollback persists neither. Only a committed, due job can be claimed by a worker. This does not depict an unknown commit outcome.",
   handoff:
-    "Illustration: order placement produces independent confirmation and invoice jobs. Creating the invoice explicitly enqueues its delivery. Confirmation is not a prerequisite for invoice creation or delivery."
+    "Illustration: order placement produces independent confirmation and invoice jobs. Creating the invoice explicitly submits its delivery. Confirmation is not a prerequisite for invoice creation or delivery."
 }

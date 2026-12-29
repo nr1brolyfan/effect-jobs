@@ -1,78 +1,50 @@
 # Website and playground boundaries
 
-The public site and browser playground build independently. Their HTTP paths,
-cookie policy, CSRF checks and content security policies remain owned by the
-worker and its asset adapter. Moving a source file does not change a public URL.
+Astro and Starlight build the public landing page and documentation. The React
+playground has its own Vite build. Neither the dashboard nor an API is part of
+the public documentation deployment.
 
-| Responsibility                               | Source                                                    | Build output                                         |
-| -------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------- |
-| Public landing and documentation             | `apps/website/src/{pages,components,content,styles/site}` | `apps/website/dist/site`                             |
-| React playground                             | `apps/playground/src`                                     | `apps/playground/dist/Client.js`, `Jobs.css`         |
-| HTTP admission, reads, commands and upgrades | `apps/playground-worker/src/server`                       | Worker bundle                                        |
-| Origin policy                                | `apps/playground-worker/src/OriginPolicy.ts`              | Worker bundle                                        |
-| Portable HTTP route map                      | `packages/playground-contracts/src/Routes.ts`             | `@effect-jobs/playground-contracts/Routes`           |
-| Portable WebSocket schemas and bounds        | `packages/playground-contracts/src/LiveProtocol.ts`       | `@effect-jobs/playground-contracts/LiveProtocol`     |
-| Scenario payload schemas                     | `packages/playground-contracts/src/ScenarioPayloads.ts`   | `@effect-jobs/playground-contracts/ScenarioPayloads` |
-| Scenario catalog identities                  | `packages/playground-contracts/src/ScenarioCatalogs.ts`   | `@effect-jobs/playground-contracts/ScenarioCatalogs` |
-| UI fixture entry, client and HTML            | `apps/playground/tests/fixtures`                          | Explicit fixture build only                          |
+| Responsibility | Source | Output or consumer |
+| --- | --- | --- |
+| Landing page and guides | `apps/website/src` | `apps/website/dist/site` |
+| Assets-only Alchemy build | `apps/website/hosting` | `apps/website/dist/hosting/client` |
+| Checked examples | `apps/website/examples/docs` | MDX `CodeExample` panels |
+| React dashboard | `apps/playground/src` | `apps/playground/dist/Client.js`, `Jobs.css` |
+| Local routing and sessions | `apps/playground-worker/hosting` | Loopback Bun preview |
+| Dashboard schemas | `packages/playground-contracts/src/Dashboard.ts` | Client and server |
 
-For local setup and private API access see [the playground guide](playground.md).
+Only serve the indicated static directory. The parent `dist` also contains
+build receipts, test evidence and temporary declaration output. The preview
+handles `/demo`, `/jobs` and `/api/` separately. Its origin policy checks the
+actual request origin, and private writes require a matching Origin header.
+See [the playground guide](playground.md) and [site commands](../apps/website/Site.md).
 
-## Commands and compiler contract
+## Build and verification
 
-From the repository root, install locked dependencies and prepare the library
-and private contracts:
+Use the [pinned tools](ci.md) and a prepared workspace. The website imports the
+built library through the package export map. Keep its file dependency and the
+application on the same Effect installation. `bun run site:check` covers the
+examples, landing fixture and islands. `bun run site:build` compiles the Astro
+templates, extracts StyleX, hashes inline scripts and indexes static pages with
+Pagefind. `bun run playground:build` assembles the separate applications.
 
-```sh
-bun install --frozen-lockfile --ignore-scripts
-bun run workspace:prepare
-```
+The [Vite+ config](../vite.config.ts) registers `workspace`, `website-unit`,
+`website-browser` and `website-e2e`. Browser tests need Chromium. The site
+adapters serve built bytes through the preview asset adapter; the separate
+[hosting qualification](../apps/website/hosting/README.md) runs the native
+Workers assets layer. Neither test deploys anything.
 
-```sh
-bun run --cwd apps/playground build
-bun run site:build
-bun run playground:build
-bun run playground:fixtures
-bun run playground:check
-bun run playground:lint
-bun run site:check
-bun run site:test
-bun run site:routes
-node apps/website/tests/ui/Production.ts
-```
+## API reference
 
-The first two build commands are independent; `playground:build` assembles
-contracts, browser, worker and site for local integration. Fixture compilation
-uses the same Vite configuration with explicit modes and produces independent
-`FixtureEntry.js` and `BrowserEntry.js` bundles. `UI_BUILD_DIRECTORY` selects an
-isolated output directory for existing browser fixtures.
-
-`apps/playground/vite.config.ts` compiles original TypeScript through Vite and
-the official StyleX unplugin. It extracts static CSS with runtime injection
-disabled, resolving the existing `.js` theme imports directly to TypeScript.
-There is no production Babel source mirror or Bun compiler. `build.ts` is a
-fixture orchestration entrypoint using Vite's build API. The build rejects worker
-imports and production test imports and emits a module inventory for each entry.
-
-## Canonical installation and website test projects
-
-Bun 1.4.2 uses the hoisted linker in `bunfig.toml`. Keep one root library
-link: duplicate nested `effect-jobs@root:` lock entries produce incorrect
-workspace-relative links in this Bun release. A clean locked install must
-resolve every consumer to the root library, without manual node_modules aliases.
-The contracts qualification runner resolves ESM exports and checks their bytes;
-its independent packed consumer also installs with Bun.
-
-The root [Vite+ config](../vite.config.ts) registers `workspace` alongside
-`website-unit`, `website-e2e` and `website-browser`. Run the following after
-building the site. Install the browser binaries before `verify`:
-
-```sh
-bun run test:browser:install
-bun run test:website
-bun run site:models
-bun run site:browser
-```
+`tests/docs-reference/Reference.ts` in the website workspace reads the package
+export map, resolves root namespaces and inspects fresh TypeScript declarations
+in a temporary directory. It emits the module pages, grouped export tables,
+navigation and source inventory. Export descriptions come from JSDoc, with
+short usage notes in `tests/docs-reference/Summaries.ts` for undocumented symbols.
+Run `bun run generate:docs:reference` after
+public source changes, review the generated files, then run
+`bun run check:docs:reference`. Handwritten guides embed regions from the
+examples tree. Use `bun run check:docs:snippets` to validate all paths and markers.
 
 ## Editorial and executable examples
 
@@ -80,7 +52,7 @@ Use the checked synthetic order confirmation/invoice narrative for the guided
 path. Retain report examples as checked reference recipes. No real provider
 credentials, email delivery or cloud resources are needed for examples. Introduce
 a realistic problem before the solution: slow request, crash between application
-write and enqueue, duplicated request, interrupted worker, ambiguous external
+write and submission, duplicated request, interrupted worker, ambiguous external
 outcome. Then show the smallest useful code, visual or table and the result.
 Avoid long prose and repeated paragraphs; use concise connective explanation.
 Reference entries need not invent a story. Never omit essential correctness or

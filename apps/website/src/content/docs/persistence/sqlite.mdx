@@ -1,0 +1,15 @@
+---
+title: Bun SQLite
+---
+
+import CodeExample from "../../../components/docs/CodeExample.astro"
+
+For a single writer, install the [Drizzle preview](/docs/persistence/drizzle) and `@effect/sql-sqlite-bun@4.2.2`. Use Bun SQLite with immediate write transactions. Keep the database open across the client and worker scopes.
+
+<CodeExample sourcePath="bun-sqlite/Check.ts" region="setup" role="Composition" />
+
+## Prove rollback
+
+Run `bun bun-sqlite/Check.ts` from the [checked examples](/docs/reference/examples). The first order commits. The second uses the same key for another order, causing a conflict. The check reads back one order and drains one confirmation. This example uses a fresh in-memory SQLite database. Choose a durable file and a migration ledger for restarts.
+
+For object-local storage, follow the [Alchemy guide](/docs/deployment/cloudflare-sqlite).

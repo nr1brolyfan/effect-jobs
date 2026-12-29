@@ -1,102 +1,17 @@
 ---
-title: The job model
-description: Separate the shared job contract from production, handling and execution.
-sidebar:
-  order: 1
+title: Contracts and runs
 ---
 
-import TransitionDiagram from "../../../components/docs/TransitionDiagram.astro"
 import CodeExample from "../../../components/docs/CodeExample.astro"
 
-The Orders API knows that an order needs a confirmation. It can commit that
-decision without importing the mail provider. Follow one request, `submission-1`,
-from the shared contract to the worker that handles it.
+An order confirmation has one definition and many executions. Keep its input small enough to validate at submission and decode during recovery. The worker looks up the definition by name and version within the selected namespace.
 
-## What does the worker need?
+<CodeExample sourcePath="orders/Contracts.ts" region="contract" role="Shared contract" />
 
-The API and worker share a definition for `orders.send-confirmation`. It has
-a name, a version (default `1`) and a payload Schema. The worker receives
-`{ orderId: "order-1" }` and loads the order. The definition itself has no route
-or handler.
+## Submit and reconnect
 
-<CodeExample
-  sourcePath="orders/packages/orders/src/contracts/jobs.ts"
-  region="shared-contract"
-  role="Shared contract"
-/>
+`Confirm.submit` produces an Effect requiring a `Jobs.Client`. Compose the client with the same contract object. The returned `Run.Of<typeof Confirm>` holds an ID and typed operations. Save the ID after commit. Later, `Confirm.run(id)` rebuilds the handle without reading storage until you evaluate an operation.
 
-## Which business action creates it?
+## Pick the time
 
-At startup the API resolves `OrderPolicy` and the job definitions. It builds
-`PlaceOrder` once. The `send-confirmation` slot names one consequence of placing
-the order and assigns the `orders` queue and retry policy.
-
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/Definitions.ts"
-  region="confirmation-producer"
-  role="Producer"
-/>
-
-No job exists yet. The [request handler](/docs/persistence/transactions#write-the-request-and-enqueue)
-calls `PlaceOrder.enqueue` with the slot, operation ID and payload inside the
-order transaction. Only after commit can another process claim the job.
-
-## Which contract runs and which write deduplicates?
-
-| Question                               | Identity in this example                                                                     |
-| -------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Which consequence did the API request? | `(order.place, submission-1, send-confirmation)` — the deduplication key within one storage. |
-| Which implementation can run it?       | `(orders, orders.send-confirmation, 1)` — the stored `JobAddress`.                           |
-| Which execution do we inspect?         | The generated job ID, shown as `J1` below. It survives retries and recovery.                 |
-
-Suppose a new deployment routes confirmations to `orders-priority`. If an
-idempotent producer repeats the original enqueue with matching content,
-storage finds the first job. Only a **new** consequence uses the new queue.
-
-<TransitionDiagram
-  title="A matching replay keeps the original queue"
-  summary="Both requests use the same producer identity and matching content."
-  groups={[
-    {
-      from: { title: "First enqueue", detail: "Target queue: orders" },
-      transitions: [
-        {
-          when: "No existing job",
-          to: { title: "Inserted(J1)", detail: "J1 is stored on orders", tone: "green" }
-        }
-      ]
-    },
-    {
-      from: { title: "Matching replay", detail: "Target queue: orders-priority" },
-      transitions: [
-        {
-          when: "Original evidence is retained",
-          to: {
-            title: "AlreadyPresent(J1)",
-            detail: "J1 stays on orders",
-            tone: "violet"
-          }
-        }
-      ]
-    }
-  ]}
-/>
-
-Keep workers on the [old queue](/docs/execution/workers#retire-an-old-queue)
-until outstanding work is accounted for. A changed payload under the same key
-is a [conflict](/docs/persistence/deduplication#interpret-the-result), not an edit.
-
-One operation can also create an invoice in a second slot. Neither slot waits
-for the other. For ordering, [enqueue delivery when the invoice exists](/docs/persistence/transactions#commit-a-dependent-handoff).
-For a result that depends on several jobs, [join their results](/docs/execution/flows).
-
-## Layers make execution explicit
-
-The application supplies `JobStorage` and installs handlers with
-`JobGroup.handlers` for every group in the worker's `JobApi`. It then constructs
-the worker and explicitly runs a finite drain or scoped polling runtime.
-
-The `concurrency` option limits concurrent claims and executions for a queue
-within one worker instance. Each replica has its own limit. See
-[workers](/docs/execution/workers) for lifetime and shutdown, or
-[Getting Started](/docs#your-first-job) for a concrete composition.
+Pass `delay` for a relative wait or `at` for an absolute UTC instant. A deadline must be later than both storage time and availability. Eligibility can still be delayed by capacity, a paused queue or rate limits. Use a distinct [key](/docs/persistence/deduplication) for each intentional delivery.

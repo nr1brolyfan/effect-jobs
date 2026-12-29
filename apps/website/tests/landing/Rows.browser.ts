@@ -83,25 +83,19 @@ try {
     await expect(main).toHaveAttribute("data-result", "saved")
     const shared = page.locator("#shared .scene-pair > .code-panel pre")
     await expect(shared).toBeVisible()
-    await expect(shared).toContainText("export const orderJobDefinitions")
+    await expect(shared).toContainText("export const Confirm")
 
-    for (const symbol of [
-      "JobProducer.make",
-      "JobProducer.withSlot",
-      "JobQueue.make",
-      "JobGroup.make",
-      "JobApi.make"
-    ]) {
+    for (const symbol of ["Job.make", 'queue: "orders"', "Schema.Struct", "orderId: Schema.NonEmptyString"]) {
       await expect(shared).toContainText(symbol)
     }
 
     for (const [name, binding] of [
-      ["Application / API setup", "{ PlaceOrder }"],
-      ["Worker setup", "{ OrdersQueue, ConfirmationJobGroup, OrdersJobApi }"]
+      ["Application / API setup", "Jobs.client(Confirm)"],
+      ["Worker setup", "const Store = Postgres.layer(db)"]
     ] as const) {
       const excerpt = page.getByRole("heading", { name, exact: true }).locator("..").locator("pre")
-      await expect(excerpt).toContainText("import { orderJobDefinitions }")
-      await expect(excerpt).toContainText(`const ${binding} = yield* orderJobDefinitions`)
+      await expect(excerpt).toContainText("import { Confirm }")
+      await expect(excerpt).toContainText(binding)
     }
 
     const overflow = async () => {
@@ -193,7 +187,7 @@ try {
           nodes.flatMap((node, index) => (node.dataset.active === "true" ? [index + 1] : []))
         )
 
-      assert.deepEqual(highlights, [[2], [4], [6, 7, 8, 9, 10], [11, 12]][phase])
+      assert.deepEqual(highlights, [[2], [4], [6, 7, 8, 9], [10, 11]][phase])
       transaction.push(counts)
       await shot(`commit-${phase}`, tx)
 
@@ -284,7 +278,7 @@ try {
           nodes.flatMap((node, index) => (node.dataset.active === "true" ? [index + 1] : []))
         )
 
-      assert.deepEqual(highlights, [[2], [4], [5, 6, 7, 8, 9], [10, 11, 12]][phase])
+      assert.deepEqual(highlights, [[2], [4], [5, 6, 7, 8], [9, 10, 11]][phase])
       await shot(`rollback-${phase}`, tx)
 
       if (phase < 3) {

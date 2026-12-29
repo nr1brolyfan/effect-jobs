@@ -11,7 +11,7 @@ import { frames, explanations, stateOf } from "./Storyboard.js"
 
 registerPlaybackHost("ej-job-system")
 interface Props {
-  readonly enqueueSource: string
+  readonly submitSource: string
   readonly handlerSource: string
 }
 const reports = ["Monthly revenue", "Usage summary", "Invoice export", "Audit archive"]
@@ -34,7 +34,7 @@ function Simulation(props: Props) {
   const { frame, selected } = playback
   const values: ReadonlyArray<string> = frames[frame]!
   const state = stateOf(values[selected]!)
-  const region = state === "Pending" || state === "Awaiting request" ? "enqueue" : "handler"
+  const region = state === "Queued" || state === "Awaiting request" ? "submit" : "handler"
 
   const update = (next: typeof playback) => {
     setPlayback(next)
@@ -47,7 +47,7 @@ function Simulation(props: Props) {
   const select = (index: number) => update({ ...playback, selected: index, playing: false })
 
   const workerLabel = (worker: number) => {
-    const job = values.findIndex((value) => value === `Active:${worker}`)
+    const job = values.findIndex((value) => value === `Running:${worker}`)
 
     return job < 0 ? "ready" : `report 0${job + 1}`
   }
@@ -57,13 +57,13 @@ function Simulation(props: Props) {
 
     return Match.value(stateOf(value)).pipe(
       Match.when(
-        "Active",
+        "Running",
         () => `Worker ${Number(value.split(":")[1]) + 1} · attempt ${index === 1 && frame >= 9 ? 2 : 1}`
       ),
-      Match.when("RetryScheduled", () => "Confirmed failure · waiting for stored delay"),
-      Match.when("Completed", () => "Finalization confirmed"),
-      Match.when("Pending", () => "Committed · waiting for a worker"),
-      Match.when("Awaiting request", () => "No job enqueued yet"),
+      Match.when("Retrying", () => "Confirmed failure · waiting for stored delay"),
+      Match.when("Succeeded", () => "Finalization confirmed"),
+      Match.when("Queued", () => "Committed · waiting for a worker"),
+      Match.when("Awaiting request", () => "No job submitted yet"),
       Match.exhaustive
     )
   }
@@ -186,14 +186,14 @@ function Simulation(props: Props) {
             <div
               {...stylex.props(styles.resultNode3)}
               data-worker="0"
-              data-busy={values.includes("Active:0")}
+              data-busy={values.includes("Running:0")}
             >
               W1{" "}
               <span
                 {...stylex.props(
                   styles.workerPair2,
-                  values.includes("Active:0") && styles.workerPairSelected,
-                  running && values.includes("Active:0") && styles.workerPulse
+                  values.includes("Running:0") && styles.workerPairSelected,
+                  running && values.includes("Running:0") && styles.workerPulse
                 )}
               >
                 {workerLabel(0)}
@@ -202,14 +202,14 @@ function Simulation(props: Props) {
             <div
               {...stylex.props(styles.resultNode3)}
               data-worker="1"
-              data-busy={values.includes("Active:1")}
+              data-busy={values.includes("Running:1")}
             >
               W2{" "}
               <span
                 {...stylex.props(
                   styles.workerPair2,
-                  values.includes("Active:1") && styles.workerPairSelected,
-                  running && values.includes("Active:1") && styles.workerPulse
+                  values.includes("Running:1") && styles.workerPairSelected,
+                  running && values.includes("Running:1") && styles.workerPulse
                 )}
               >
                 {workerLabel(1)}
@@ -226,10 +226,10 @@ function Simulation(props: Props) {
           <div
             className={["result-node", stylex.props(styles.resultNode4).className].filter(Boolean).join(" ")}
           >
-            ✓<small {...stylex.props(styles.flowMap2)}>Completed</small>
+            ✓<small {...stylex.props(styles.flowMap2)}>Succeeded</small>
           </div>
           <div className={["retry-wire", stylex.props(styles.retryWire).className].filter(Boolean).join(" ")}>
-            ↶ <span {...stylex.props(styles.retryWire2)}>RetryScheduled · wait until available</span>
+            ↶ <span {...stylex.props(styles.retryWire2)}>Retrying · wait until available</span>
           </div>
         </div>
         <div
@@ -241,7 +241,7 @@ function Simulation(props: Props) {
             >
               <span>SELECT A REPORT</span>
               <span data-capacity>
-                {values.filter((value) => stateOf(value) === "Active").length} / 2 active
+                {values.filter((value) => stateOf(value) === "Running").length} / 2 active
               </span>
             </div>
             {reports.map((report, i) => (
@@ -282,9 +282,9 @@ function Simulation(props: Props) {
                       "state",
                       stylex.props(
                         styles.state,
-                        stateOf(values[i]!) === "Active" && styles.elementActiveSelected,
-                        stateOf(values[i]!) === "Completed" && styles.elementCompletedSelected,
-                        stateOf(values[i]!) === "RetryScheduled" && styles.elementRetryScheduledSelected
+                        stateOf(values[i]!) === "Running" && styles.elementActiveSelected,
+                        stateOf(values[i]!) === "Succeeded" && styles.elementSucceededSelected,
+                        stateOf(values[i]!) === "Retrying" && styles.elementRetryingSelected
                       ).className
                     ]
                       .filter(Boolean)
@@ -314,7 +314,7 @@ function Simulation(props: Props) {
               aria-label={`Partial ${region} source for the selected report`}
             >
               <code {...stylex.props(styles.element4)} data-code>
-                {region === "enqueue" ? props.enqueueSource : props.handlerSource}
+                {region === "submit" ? props.submitSource : props.handlerSource}
               </code>
             </pre>
             <p {...stylex.props(styles.codePanel2)} data-explanation>
@@ -381,9 +381,9 @@ function Simulation(props: Props) {
         </p>
       </div>
       <template
-        data-source="enqueue"
+        data-source="submit"
         dangerouslySetInnerHTML={{
-          __html: `<code>${escapeSource(props.enqueueSource)}</code>`
+          __html: `<code>${escapeSource(props.submitSource)}</code>`
         }}
       />
       <template
@@ -401,8 +401,8 @@ function Simulation(props: Props) {
         a report to inspect its current operation.
       </div>
       <p className={["no-script", stylex.props(styles.noScript).className].filter(Boolean).join(" ")}>
-        Pending → Active → Completed. A confirmed retry waits in RetryScheduled until due, then can be claimed
-        as Active again.
+        Queued → Running → Succeeded. A confirmed retry waits in Retrying until due, then can be claimed as
+        Running again.
       </p>
     </>
   )

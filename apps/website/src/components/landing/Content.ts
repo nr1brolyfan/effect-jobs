@@ -1,79 +1,60 @@
-/** Syntax regions from the landing example; checked by tests/landing/Content.test.ts. */
+/** Checked against LandingExample.ts by tests/landing/Content.test.ts. */
 export const transaction = `const placeOrder = (input: OrderInput) =>
-  pg.withTransaction(
+  Jobs.transaction(
     Effect.gen(function* () {
       yield* db.insert(orders).values(input)
 
-      return yield* PlaceOrder.enqueue({
-        slot: "send-confirmation",
-        operationId: input.operationId,
-        payload: { orderId: input.orderId }
-      })
+      return yield* Confirm.submit(
+        { orderId: input.orderId },
+        { key: input.operationId }
+      )
     })
   )`
 
 export const rollback = `const rollbackOrder = (input: OrderInput) =>
-  pg.withTransaction(
+  Jobs.transaction(
     Effect.gen(function* () {
       yield* db.insert(orders).values(input)
-      yield* PlaceOrder.enqueue({
-        slot: "send-confirmation",
-        operationId: input.operationId,
-        payload: { orderId: input.orderId }
-      })
+      yield* Confirm.submit(
+        { orderId: input.orderId },
+        { key: input.operationId }
+      )
       return yield* new OrderRejected()
     })
   )`
 
-export const shared = `export const orderJobDefinitions = Effect.gen(function* () {
-  const OrdersQueue = yield* JobQueue.make("orders")
-  const ConfirmationJob = yield* Job.make({
-    name: "orders.send-confirmation",
-    payload: Schema.Struct({ orderId: Schema.String })
+export const shared = `export const Confirm = Job.make("Confirm", {
+  queue: "orders",
+  input: Schema.Struct({
+    orderId: Schema.NonEmptyString
   })
-  const ConfirmationJobGroup = yield* JobGroup.make("confirmation", {
-    confirmation: ConfirmationJob
-  })
-  const OrdersJobApi = yield* JobApi.make("orders").pipe(
-    JobApi.addGroup(ConfirmationJobGroup)
-  )
-  const PlaceOrder = yield* JobProducer.make("order.place").pipe(
-    JobProducer.withSlot("send-confirmation", ConfirmationJob, {
-      queue: OrdersQueue
-    })
-  )
-  return { OrdersQueue, ConfirmationJobGroup, OrdersJobApi, PlaceOrder }
 })`
 
-export const handler = `const HandlerLayer = JobGroup.handlers(ConfirmationJobGroup, (handlers) =>
-  handlers.handle("confirmation", (input) =>
-    Effect.gen(function* () {
-      const emails = yield* TransactionalEmails
-      yield* emails.send({
-        deliveryKey: input.context.jobId,
-        orderId: input.payload.orderId
-      })
+export const handler = `const handler = Confirm.handle((input) =>
+  Effect.gen(function* () {
+    const run = yield* Job.Current
+    const emails = yield* TransactionalEmails
+    yield* emails.send({
+      deliveryKey: run.id,
+      orderId: input.orderId
     })
-  )
+  })
 )`
 
-export const execution = `const WorkerLayer = JobWorker.layer(OrdersJobApi, {
-  queues: [{ queue: OrdersQueue, concurrency: 2 }]
-}).pipe(
-  Layer.provide(HandlerLayer),
-  Layer.provide(Layer.succeed(JobStorage.JobStorage, jobs.storage))
-)
-const workerContext = yield* Layer.build(WorkerLayer)
-const processJobs = JobWorker.drain(OrdersQueue, {
-  maxJobs: 20, recoveryLimit: 20
-}).pipe(Effect.provide(workerContext))`
+export const execution = `const Worker = Jobs.worker(handler, {
+  capacity: 2
+}).pipe(Layer.provide(Store))
 
-const setupImport = 'import { orderJobDefinitions } from "./shared/jobs/orders.js"'
+return yield* Jobs.drain({ limit: 20 }).pipe(
+  Effect.provide(Worker)
+)`
 
-export const apiSetup = `${setupImport}
+export const apiSetup = `import { Confirm } from "./shared/jobs/orders.js"
 
-const { PlaceOrder } = yield* orderJobDefinitions`
+const Client = Jobs.client(Confirm).pipe(
+  Layer.provide(Postgres.layer(db))
+)`
 
-export const workerSetup = `${setupImport}
+export const workerSetup = `import { Confirm } from "./shared/jobs/orders.js"
 
-const { OrdersQueue, ConfirmationJobGroup, OrdersJobApi } = yield* orderJobDefinitions`
+const Store = Postgres.layer(db)`

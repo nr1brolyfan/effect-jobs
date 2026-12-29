@@ -1,141 +1,22 @@
 ---
-title: Run the jobs playground locally
-description: Read synthetic jobs, inspect their lifecycle and reconcile uncertain commands.
+title: Local playground
 ---
 
-Follow one failed delivery through investigation, correction and a successful
-replacement. The local playground runs a Worker against disposable PostgreSQL.
-Its fake providers record synthetic calls without sending email, payments or
-webhooks.
-
-To explore without installing anything, open the [Live demo](https://demo.effect-jobs.dev/demo).
-You can search orders and inspect jobs there. Run the playground locally to
-retry, cancel or repair a job.
+Use the [read-only demo](https://demo.effect-jobs.dev/demo) to explore synthetic runs. Use an isolated local session to try an operator action without contacting a real provider.
 
 ## Start a session
 
-Use the [repository toolchain](https://github.com/nr1brolyfan/effect-jobs/blob/main/docs/ci.md#local-toolchain)
-with Docker running. From the repository root:
+From the repository root with the [pinned tools](https://github.com/nr1brolyfan/effect-jobs/blob/next/docs/ci.md), build the browser and public pages before starting the local server.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
-node apps/playground-worker/tests/integration/Build.ts
-bun run playground:preview
+bun run workspace:prepare
+bun run playground:build
+bun run --cwd apps/playground-worker preview
 ```
 
-Open the URL printed by the launcher. Start at `/demo` to explore a read-only
-dataset. Use `/jobs` for a private session with server-enforced commands.
-Stop the preview with Ctrl+C. A new preview starts with a fresh database.
+Open the printed loopback address. Keep the private `/jobs` session local. `/demo` is read-only. Stop the process when finished.
 
-## Read and inspect
+## Walk through a repair
 
-1. Select the **Dead** tab. Narrow the results by **Job type**. The result
-   count describes this query; the overview still describes the whole session.
-2. Read **Last failure** for a short diagnosis, then open a row to see the
-   exact code, an explanation and the provider calls in the drawer.
-   Choose **Open full details** to compare the payload, policy, timeline and
-   related jobs. Use **Back to jobs** to return to the filtered page.
-3. **Needs attention** takes you to open problems. Use **Resolution** to find
-   repaired chains, including ones whose original execution is still `Dead`.
-
-## Find related work
-
-Enter a job, order or customer ID and press **Enter** to search across all
-pages. Part of an ID works too, regardless of case. For a direct lookup outside
-the current filters, paste a full job ID and choose **Open ID**.
-
-Try `ORD-11038` in `/demo`. Open a result and choose **View jobs** beside
-the order number to see every retained execution for that order. This clears
-the other filters. **Related jobs** follows the repair chain instead.
-
-Choose **Filters** to narrow results by queue, last failure or update dates.
-Both dates are inclusive in your local time zone. **Top failures** ranks
-the three most frequent last failure codes across matching rows, including
-other pages. Select a reason to filter by it. Each execution contributes at
-most one code, or one per representative in the problems view.
-
-Each page reflects a fresh read. Jobs can change state between pages. Refresh
-and reconnect fetch another observation. A stale page preserves your place
-while telling you that the server hasn't confirmed a new snapshot.
-
-Open a job to inspect its persisted policy, attempts, failure classification and
-available actions. Missing observations mean unknown. A configured lease duration
-does not prove current ownership. The store, item and amount in **Overview**
-come from a fictional order directory. The same order follows a repair chain.
-
-`Active` means a claim was recorded and has not been finalized. The holder might
-be working, have lost contact, or have stopped. At the database observation
-time, a lease with `expiresAt > dbNow` is still valid; `expiresAt <= dbNow`
-means the row is awaiting recovery. Both rows remain `Active`. In the job overview,
-**Lease at last read** shows that distinction and the database observation time.
-If no observation is available, refresh rather than guessing. The configured
-lease duration in the detail view is policy, not the expiry of this claim.
-
-## Commands and receipts
-
-The local launcher creates bounded scenarios. The server independently checks
-sandbox authority, CSRF, capabilities and budgets for every command. Operator
-actions are available only for eligible jobs; see the
-[lifecycle](/docs/concepts/lifecycle) and [recovery guide](/docs/execution/recovery)
-for durable-state semantics.
-
-An acknowledged enqueue does not establish handler success. A lost command
-response may follow a committed write. The interface retains that exact request
-identity and blocks conflicting commands. If you've closed the details or
-collapsed **Create jobs**, use **Check exact request receipt** above the job
-list. Check the original request ID and, for job operations, the job ID.
-Receipt lookup is a read: absence of a receipt never grants permission to
-replay the command. Reloading loses mount-local uncertain request state; it
-does not undo an operation or prove rollback.
-
-### Walk through a repair
-
-1. In `/jobs` choose **Create jobs**, select `terminal-failure`, set **Jobs** to
-   `6` and click **Run scenario**. The batch covers all six workloads. Open
-   the `Dead` **Welcome Email** job. Inspect the fake provider's recorded
-   rejection. If the provider had accepted the request, use **Reconcile applied
-   effect** when available instead of sending it again.
-2. Choose **Correct and redrive**. In **Fields**, change **Provider behavior**
-   to `success`. Check `Changed: /behavior`. Switch to **JSON** and back: both
-   views edit one draft. Reset it and verify you can't submit unchanged content.
-   Set `success` again. Use **Redrive as new job** instead if the original input
-   is valid and only the handler needed fixing.
-3. Select **Recorded known failure** when offered, add an **Operator note**,
-   review the diff and confirm the duplicate-effects risk. Choose **Submit repair**.
-   If the reply is lost, use **Check repair receipt** for that request.
-4. Open the linked successor. It has a new ID and a fresh attempt budget.
-   Once it completes, look up the original ID. Expect the original state
-   `Dead` and the problem resolution `Resolved`.
-
-### Try isolation and encrypted input
-
-Repeat with six jobs in the `isolated` scenario. A recorded rejection isn't an option for
-`Isolated`. If your investigation establishes no effect occurred, choose
-**Investigated: effects not applied** and record how you verified it. Accepting
-duplicate risk instead leaves the original effect unknown: a successful
-successor alone can't resolve that uncertainty.
-
-Open **Invoice Export** from either batch. Unlock its
-`SyntheticDocumentV1` payload locally with the demo code `123`. Choose
-**Correct and redrive** and edit the document note (up to 256 characters).
-Change **Provider behavior** to `success` too. You can inspect each changed
-path before submission. The editor seals the document again; the server checks
-the replacement, including the original tenant. The separate `PrivateDataExport`
-contract doesn't offer correction.
-
-Reset advances the sandbox generation and hides its old observations. It does
-not cancel running jobs or rewrite the library lifecycle. Old-generation results
-must not replace the new view.
-
-## Privacy and isolation
-
-The server chooses the sandbox and keeps credentials in its protected cookie.
-Browser-supplied identifiers do not grant authority. The read-only demo has no
-mutation capability; a disabled control is not a substitute for server checks.
-
-Protected payloads remain protected at storage and transport boundaries. When a
-synthetic private-document example reveals detail plaintext, that value belongs
-to the selected detail session and is discarded when the session closes or
-changes. It is not global application state or browser storage.
-
-To adapt the UI and command protocol, follow [Build an admin dashboard](/docs/operations/dashboard).
+Choose a failed run and inspect the last event and failure class. Check whether an external action could already have succeeded. When a retry is safe, follow the new run ID and compare it with the original. The original remains evidence of the failure. For your own service, implement [operator authorization and receipts](/docs/operations/dashboard).

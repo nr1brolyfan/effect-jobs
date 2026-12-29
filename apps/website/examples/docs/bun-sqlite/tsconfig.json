@@ -1,5 +1,5 @@
 {
-  "extends": "../../../../../tsconfig.json",
-  "compilerOptions": { "types": ["node", "bun"] },
-  "include": ["*.ts"]
+  "extends": "../../../tsconfig.site.json",
+  "include": ["Check.ts"],
+  "compilerOptions": { "types": ["node"] }
 }

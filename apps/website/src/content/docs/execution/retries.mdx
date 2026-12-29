@@ -1,117 +1,19 @@
 ---
-title: Retry reports without duplicating effects
-description: Separate persisted retry policy, enqueue deduplication and application idempotency.
+title: Retries and failure outcomes
 ---
 
-import { CodeExample } from "../../../components/docs/index"
+import CodeExample from "../../../components/docs/CodeExample.astro"
 
-A report provider accepts an upload, then the connection closes before its reply.
-Repeating the upload may create a second report. A queue cannot infer from that
-missing reply whether the first upload succeeded.
+The mail provider explicitly rejects a request because it is busy. The adapter can fail with `new Job.Transient()` and optionally provide `retryAfter`. By default transient failures use exponential backoff starting at one second, with jitter, a one-minute cap and three attempts including the first.
 
-Design the report operation's idempotency and reconciliation protocol before
-mapping failures to retries.
+## Choose what to retry
 
-## Choose the handler outcome
+Declared domain errors are terminal by default. Supplying an explicit retry schedule also enables domain retries. Use `Retry.while` to restrict the eligible errors. Use `Retry.none` when even a second attempt would be unsafe. Keep custom predicates stable for the lifetime of a job version.
 
-Handlers return success or fail with a value from `JobFailures`. Map application
-errors through ordinary Effect composition; keep raw provider messages out of
-failure codes. Define bounded diagnostic codes with `FailureCode.define`.
+<CodeExample sourcePath="ReportWorkflow.ts" region="handler" role="Consumer" />
 
-| Handler result                                               | Durable action when fenced finalization succeeds                                  |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------- |
-| Success                                                      | `Completed`                                                                       |
-| `JobFailures.Retry({ code, retryNotBefore?, retryBefore? })` | `RetryScheduled`, or `Dead` when the retry budget/cutoff prevents another attempt |
-| `JobFailures.Dead({ code })`                                 | `Dead`; no scheduled retry                                                        |
-| `JobFailures.Isolate({ code })`                              | `Isolated`; investigate the artifact or invariant                                 |
-| `JobFailures.OutcomeUnknown()`                               | No confirmed finalization; leave recovery to the bounded lease protocol           |
+The report example fixes the delay at five seconds. Its calculation is deterministic; the policy becomes relevant if the handler gains a transient dependency. The chosen availability is stored at settlement. [Step through a restart](/docs/deep-dives/durable-retries).
 
-Use `Retry` only when the application's effect contract makes another attempt
-safe. A defect, interruption, timeout or mixed Cause is not automatically mapped
-to `Retry`. Invalid persisted payloads fail decoding before the handler and can be
-fenced to `Isolated`.
+## Count attempts correctly
 
-The [order tutorial](/docs#your-first-job) supplies a stable job ID to the
-application mail service. A known replay-safe rejection becomes Retry;
-uncertain acceptance becomes OutcomeUnknown. A production adapter needs an
-independent idempotency/reconciliation contract for that key and request body.
-
-<CodeExample
-  sourcePath="orders/apps/worker/src/orders/jobs/SendConfirmation.ts"
-  region="handler"
-  role="Consumer"
-/>
-
-Use a named application function for handlers that share a failure policy.
-Give workflows separate mappings when they have different replay guarantees.
-The example treats a missing cutoff as an unrestricted cutoff under the retry
-policy. It validates a supplied epoch value before constructing a `DateTime.Utc`
-and chooses `Isolate` for invalid provider data.
-
-<CodeExample sourcePath="ReportWorkflow.ts" region="shared-failure-policy" role="Consumer" />
-
-## Store the policy once
-
-`JobPolicy.make` is a lazy typed Effect that resolves a complete immutable policy.
-Attach the resolved value to a producer slot or supply it as a complete enqueue
-override. The table lists constructor options and their defaults.
-
-| Option            | Default                                                       |
-| ----------------- | ------------------------------------------------------------- |
-| `retry`           | Fixed 5 seconds                                               |
-| `maxStalledCount` | 1 expired-lease recovery before the next makes the job `Dead` |
-| `attemptTimeout`  | 30 seconds                                                    |
-| `leaseDuration`   | Fixed, non-renewable 90 seconds                               |
-
-The resolved policy's `maxFinalizedAttempts` defaults to three. Configure this
-field on the retry description. Three includes the first finalized attempt and
-allows at most two scheduled retries. Expired-lease recovery can invoke the handler
-again without consuming a finalized attempt.
-
-<CodeExample sourcePath="ReportWorkflow.ts" region="finalized-attempt-limit" role="Producer" />
-
-Use `JobRetryPolicy.none` for a single finalized attempt and no scheduled retries.
-Expired leases still follow `maxStalledCount`.
-
-Compose `JobRetryPolicy.fixed(duration)` or `exponential(base)` with
-`capped(duration)`, `jittered()` and `maxFinalizedAttempts(limit)` as needed.
-A confirmed retry uses Effect Clock plus its bounded computed delay. If the
-upstream provider returned `Retry-After`, parse it in your application and pass
-the resulting absolute `DateTime.Utc` as `retryNotBefore`:
-
-```ts
-return Effect.fail(JobFailures.Retry({ code: codes.rateLimited, retryNotBefore }))
-```
-
-The store persists the later of the policy's next time and `retryNotBefore`.
-A worker will not automatically claim the job before that time, even after
-restart. This does not add attempts, require the handler to sleep or change
-explicit operator acceleration where supported. Reconciliation does not redraw
-jitter, and timestamp arithmetic rejects overflow. If the final availability is
-**at or after** `retryBefore` (also a `DateTime.Utc`), the job becomes `Dead`.
-These bounds govern scheduling; the execution deadline comes from `attemptTimeout`.
-
-The attempt timeout must be strictly shorter than the lease. The runtime deadline
-covers validation, decoding, handler execution and the bounded finalization
-protocol; budget the handler's work accordingly.
-
-Changing deployment defaults or submitting a matching duplicate does not replace
-the first job's policy. See [deduplication](/docs/persistence/deduplication).
-
-## Use a stable application effect key
-
-For a report request, the application might identify the external effect by a
-stable report request ID and operation. Preserve that identity across worker
-invocations, check the provider's actual idempotency scope and retention window,
-and reconcile its authoritative result after response loss.
-
-Do not use `context.nextFinalizationNumber` as an external idempotency key. It is
-`finalizedAttempts + 1` and can repeat after an unknown outcome. Confirmed finalizations
-increment attempts; expired-lease recovery increments `stalledCount` instead.
-Consequently `maxFinalizedAttempts` does not bound every handler invocation.
-
-Enqueue deduplication compares the producer tuple and semantic payload inside
-jobs storage. It neither deduplicates an external upload nor proves that a report
-was delivered. Removing retained identity evidence also ends that deduplication
-window. The [order tutorial](/docs#your-first-job) provides the complete example;
-[recovery](/docs/execution/recovery) explains uncertain execution.
+`Job.Current.attempt` increments on claim. A crash or acknowledged pause does not consume the retry budget. Recovery has its own limit. A missing provider reply requires a receipt check or idempotent delivery; never infer rejection from a timeout.

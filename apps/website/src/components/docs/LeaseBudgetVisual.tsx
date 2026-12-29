@@ -3,39 +3,37 @@ import { useState, type CSSProperties } from "react"
 import { LabNode, LabSlider } from "./LabUI.js"
 import "./LeaseBudgetVisual.css"
 
-const initial = { attempt: 2000, lease: 3000, reserve: 700, elapsed: 100 }
+const initial = { heartbeat: 2000, lease: 3000, reserve: 700, elapsed: 100 }
 
 const fields = [
-  { name: "attempt", label: "Attempt timeout", min: 500, max: 4000 },
+  { name: "heartbeat", label: "Heartbeat interval", min: 500, max: 4000 },
   { name: "lease", label: "Lease duration", min: 500, max: 6000 },
-  { name: "reserve", label: "Response budget", min: 100, max: 2000 },
-  { name: "elapsed", label: "Elapsed since claim", min: 0, max: 3000 }
+  { name: "reserve", label: "Storage latency", min: 100, max: 2000 },
+  { name: "elapsed", label: "Scheduling delay", min: 0, max: 3000 }
 ] as const
 
 const ms = (value: number) => `${value} ms`
 
 export default function LeaseBudgetVisual() {
   const [values, setValues] = useState(initial)
-  const { attempt, lease, reserve, elapsed } = values
+  const { heartbeat, lease, reserve, elapsed } = values
   const remaining = lease - elapsed
-  const headroom = remaining - attempt - reserve
-  const compatible = lease - attempt >= reserve
-  const usable = compatible && headroom >= 0
-  const scale = Math.max(lease, elapsed + attempt + reserve)
+  const headroom = remaining - heartbeat - reserve
+  const compatible = lease > heartbeat
+  const usable = compatible && headroom > 0
+  const scale = Math.max(lease, elapsed + heartbeat + reserve)
   const width = (duration: number) => `${(duration / scale) * 100}%`
 
   const decision = !compatible
-    ? "Policy incompatible"
+    ? "Heartbeat must precede expiry"
     : remaining <= 0
       ? "Lease expired"
       : !usable
-        ? "Claim has too little time left"
-        : headroom === 0
-          ? "Usable at the minimum"
-          : "Claim usable"
+        ? "Renewal arrives too late"
+        : "Renewal arrives in time"
 
   return (
-    <figure className="wd lb" aria-label="Claim lease and response budget simulator">
+    <figure className="wd lb" aria-label="First heartbeat simulator">
       <div className="wd-settings" role="group" aria-label="Timing settings">
         {fields.map((field) => (
           <LabSlider
@@ -58,7 +56,7 @@ export default function LeaseBudgetVisual() {
               <dd>{ms(lease)}</dd>
             </div>
             <div>
-              <dt>Lease left at check</dt>
+              <dt>Lease after delay alone</dt>
               <dd>{ms(Math.max(0, remaining))}</dd>
             </div>
           </dl>
@@ -69,12 +67,12 @@ export default function LeaseBudgetVisual() {
         <LabNode title="Worker" icon="worker" label="Worker decision">
           <dl>
             <div>
-              <dt>Required time</dt>
-              <dd>{ms(attempt + reserve)}</dd>
+              <dt>Heartbeat + latency</dt>
+              <dd>{ms(heartbeat + reserve)}</dd>
             </div>
             <div>
-              <dt>Handler admission</dt>
-              <dd data-tone={usable ? "green" : "amber"}>{usable ? "Can start" : "Don't start"}</dd>
+              <dt>Renewal timing</dt>
+              <dd data-tone={usable ? "green" : "amber"}>{usable ? "Before expiry" : "Too late"}</dd>
             </div>
           </dl>
         </LabNode>
@@ -94,7 +92,7 @@ export default function LeaseBudgetVisual() {
           </div>
           <div className="lb-lane">
             <span className="lb-elapsed" style={{ width: width(elapsed) }} />
-            <span className="lb-attempt" style={{ width: width(attempt) }} />
+            <span className="lb-attempt" style={{ width: width(heartbeat) }} />
             <span className="lb-response" style={{ width: width(reserve) }} />
           </div>
         </div>
@@ -103,13 +101,13 @@ export default function LeaseBudgetVisual() {
             <i className="lb-lease" /> Lease
           </span>
           <span>
-            <i className="lb-elapsed" /> Elapsed
+            <i className="lb-elapsed" /> Delay
           </span>
           <span>
-            <i className="lb-attempt" /> Attempt
+            <i className="lb-attempt" /> Heartbeat
           </span>
           <span>
-            <i className="lb-response" /> Response budget
+            <i className="lb-response" /> Storage latency
           </span>
         </div>
       </div>
@@ -120,16 +118,18 @@ export default function LeaseBudgetVisual() {
           </div>
           <div className="wd-plan">
             {!compatible
-              ? "The policy is too tight even with no elapsed time."
+              ? "Choose a shorter heartbeat interval."
               : remaining <= 0
                 ? "The expired lease no longer grants ownership."
-                : headroom < 0
-                  ? `Missing ${ms(-headroom)} of the required reserve.`
-                  : `${ms(headroom)} extra after the attempt and response budget.`}
+                : headroom === 0
+                  ? "Arrival exactly at expiry loses ownership."
+                  : headroom < 0
+                    ? `Missing ${ms(-headroom)} before renewal.`
+                    : `${ms(headroom)} before expiry.`}
           </div>
         </div>
         <div className="lb-clock">
-          <Clock3 aria-hidden="true" /> Check at {ms(elapsed)}
+          <Clock3 aria-hidden="true" /> Arrival at {ms(elapsed + heartbeat + reserve)}
         </div>
       </figcaption>
     </figure>

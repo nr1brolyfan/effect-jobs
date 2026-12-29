@@ -24,12 +24,9 @@
   },
   "devDependencies": {
     "workerd": "1.20261006.1",
-    "@playwright/test": "1.56.1",
     "@cloudflare/workers-types": "5.20261110.1",
     "@types/bun": "1.4.3",
-    "@types/ws": "8.18.1",
     "@effect/platform-bun": "4.2.2",
-    "ws": "8.22.0",
     "@alchemy.run/test": "2.0.0-beta.88"
   }
 }

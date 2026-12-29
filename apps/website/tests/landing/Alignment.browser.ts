@@ -501,12 +501,12 @@ try {
     await page.goto(origin + "/docs/reference/definitions")
 
     if (width === 1440) {
-      await page.locator('.right-sidebar starlight-toc a[href="#jobproducer"]').click()
-      await expect(page).toHaveURL(origin + "/docs/reference/definitions#jobproducer")
+      await page.locator('.right-sidebar starlight-toc a[href="#jobs"]').click()
+      await expect(page).toHaveURL(origin + "/docs/reference/definitions#jobs")
     } else {
       await page.locator("mobile-starlight-toc summary").click()
-      await page.locator('mobile-starlight-toc a[href="#jobproducer"]').click()
-      await expect(page).toHaveURL(origin + "/docs/reference/definitions#jobproducer")
+      await page.locator('mobile-starlight-toc a[href="#jobs"]').click()
+      await expect(page).toHaveURL(origin + "/docs/reference/definitions#jobs")
     }
 
     await shot("definitions-section", null, false)
@@ -517,12 +517,12 @@ try {
     }
 
     const keyboardToc = page.locator(
-      `${width === 1440 ? ".right-sidebar starlight-toc" : "mobile-starlight-toc"} a[href="#jobqueue"]`
+      `${width === 1440 ? ".right-sidebar starlight-toc" : "mobile-starlight-toc"} a[href="#policy"]`
     )
 
     await keyboardToc.focus()
     await page.keyboard.press("Enter")
-    await expect(page).toHaveURL(origin + "/docs/reference/definitions#jobqueue")
+    await expect(page).toHaveURL(origin + "/docs/reference/definitions#policy")
     await shot("definitions-keyboard-section", null, false)
     await context.close()
   }

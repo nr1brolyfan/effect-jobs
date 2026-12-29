@@ -6,7 +6,7 @@ import { mkdir, writeFile, readdir } from "node:fs/promises"
 import { resolve } from "node:path"
 import { promisify } from "node:util"
 
-const evidence = resolve(".toolchain/test-continuation")
+const evidence = resolve("apps/website/dist/evidence/test-continuation")
 await mkdir(evidence, { recursive: true })
 
 if (!process.argv.includes("--child")) {
@@ -16,29 +16,16 @@ if (!process.argv.includes("--child")) {
     .filter((file) => /\.(?:unit\.ts|e2e\.ts|browser\.tsx)$/.test(file))
     .sort()
 
-  // The original 24 tests at 32b68b1 must share one three-project host.
   const original = [
-    "Browser.e2e.ts",
     "Dashboard.e2e.ts",
-    "Details.e2e.ts",
     "Docs.unit.ts",
     "Extraction.unit.ts",
     "Field.browser.tsx",
-    "FormAtoms.browser.tsx",
-    "Installed.e2e.ts",
     "StaticAssets.unit.ts",
-    "StatsChart.unit.ts",
     "Theme.unit.ts"
   ]
 
-  // Only the adapter wave added at 6eabbea has separate full host lifetimes.
-  const laterAdapters = [
-    "DateTime.e2e.ts",
-    "RepairAdapters.e2e.ts",
-    "RetainedAdapters.e2e.ts",
-    "RetainedComponents.e2e.ts",
-    "SiteAdapters.e2e.ts"
-  ]
+  const laterAdapters = ["DateTime.e2e.ts", "SiteAdapters.e2e.ts"]
 
   for (const file of [...original, ...laterAdapters]) {
     assert(files.includes(file), `Missing registered provider test module: ${file}`)

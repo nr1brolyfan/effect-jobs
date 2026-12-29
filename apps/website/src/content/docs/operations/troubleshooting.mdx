@@ -1,83 +1,21 @@
 ---
-title: Diagnose a report that is not progressing
-description: Follow concrete state, readiness and telemetry checks before retrying or changing durable data.
+title: Troubleshooting
 ---
 
-A user is still waiting for a report. First identify the job through the
-application's authorized private lookup, then compare its durable state with
-worker readiness and operation telemetry. Keep payloads, tokens and provider
-responses out of shared logs and support tickets.
+Begin with a fresh status read and the last durable event. Keep the original run ID and request key throughout the investigation.
 
-## Start with the symptom
+## Submission fails with TransactionRequired
 
-### No job or no claim
+Verify the same database instance backs Drizzle and `Jobs.client`. Use `Jobs.transaction` and finish all work before its scope closes. Check for an earlier submission failure caught inside the boundary. [Inspect rollback behavior](/docs/persistence/transactions).
 
-| Observation                    | Check next                                                                                                                                                                           |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| No job for a submitted request | Look up the original transaction receipt. Verify the storage mapping and scope before concluding the job is missing.                                                                 |
-| Missing recurring refresh      | Inspect the [schedule](/docs/execution/repeatable-jobs) revision, next due time and last tick. Polling a queue cannot publish a missed occurrence.                                   |
-| `Pending` or `RetryScheduled`  | Compare stored availability with database time. Check the active poller or wake source and the exact queue, name and version. New policy defaults don't move an old retry.           |
-| `Idle` despite a backlog       | One claim found no eligible work. Check future due times, concurrent writes, active leases, unsupported versions and competing workers.                                              |
-| `WaitingChildren`              | [Inspect the flow](/docs/execution/flows#inspect-progress-across-drains). Check the unsettled child queues and their retry times. Once the join succeeds, wake the parent queue too. |
+## The run stays queued
 
-### The worker runs but nothing finishes
+Check the installed name and version, paused queues, eligibility, FIFO blockers, worker capacity and shared policy limits. On Cloudflare inspect the Alchemy wake and independent repair path. Repeated submission with the same key cannot move the run forward.
 
-| Observation                | Check next                                                                                                                                                                    |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Backoff`                  | Read `phase`: `recovery`, `claim` or `reconciliation`. Delay further drains. Check database health, connection and query budgets, and the original operation's evidence.      |
-| Repeated `Active` expiries | Compare `invoke` time with the [lease reserve](/docs/deep-dives/budgets). Check shutdowns and lost replies. Look for an external receipt before changing timeouts.            |
-| `Dead`                     | Compare the failure code and stored policy with `finalizedAttempts` and `stalledCount`. Was it a permanent rejection, retry cutoff, exhausted retry budget or repeated stall? |
-| `Isolated`                 | Check the stored version, codec, key availability and artifact integrity. Never force a corrupt row back to `Pending`.                                                        |
-| `Completed` but no report  | Check what handler success promises. Provider acceptance may precede delivery. Find the application or provider receipt for this exact effect.                                |
+## The provider accepted but the run is still running
 
-For example, `Dead` with zero finalized attempts and multiple stalls can mean
-the worker repeatedly disappeared. The provider may already have the report.
-Use the [investigation and redrive guide](/docs/operations/dashboard) to choose
-between recording the existing effect and authorizing a replacement.
+Reconcile the delivery key with the provider before authorizing further work. Check lease expiry and recovery events. A fresh worker may still invoke the handler. [Replay the crash](/docs/execution/recovery).
 
-## Check startup and storage separately
+## A workflow waits after success
 
-If the worker can't start, check the [handler installation](/docs/concepts/handlers)
-before investigating individual jobs:
-
-- `JobWorkerNotReady`: supply every required handler group, even outside the queue you intend to drain. Reuse the catalog's actual group instances.
-- `DuplicateJobHandler`: remove the duplicate handler installation from the Layer graph.
-- Queue configuration failure: configure each queue once with consistent, [supported limits](/docs/execution/workers#read-the-limits-correctly).
-
-Construction is inert: invoke jobs readiness explicitly after application-owned
-migrations. A readiness failure can mean missing tables, incompatible constraints
-or storage mapping mismatch. Runtime never repairs the schema or applies DDL.
-Verify that jobs and migration configuration name the same namespace/tables.
-
-`operationResponseBudget` must agree between worker and store, and the
-stored lease must reserve the attempt timeout plus that budget. Keep native
-acquisition/control/release timeouts finite in the application adapter; a body
-query timeout alone does not bound every native transaction finalizer.
-
-Missing encryption configuration should fail application initialization. Malformed
-or tampered artifacts and invalid decoded data follow isolation semantics.
-Defects, timeouts and interruption preserve unknown-outcome handling; do not
-reclassify every decoding problem as a transient retry.
-
-## Stop before an unsafe replay
-
-A timeout, interruption or lost commit response does not prove rollback or failed
-external delivery. Preserve the original operation identity and inspect its
-receipt under the application's authority. Do not enqueue with a fresh identity
-simply to bypass a conflict or an uncertain result.
-
-Changing the policy on a duplicate enqueue leaves the first policy intact. Once
-retention removes all durable producer-identity evidence, a later enqueue can
-create another job. Keep application receipts and job retention coordinated for
-the required deduplication window.
-
-Operator tools require application authorization, admission and receipt/audit
-handling in the same qualified transaction. `retryNow` only accelerates a future
-`RetryScheduled` job. Cancellation applies to `Pending`/`RetryScheduled`, cannot
-undo past effects and does not interrupt Active work. Redrive of an eligible
-terminal job creates a new job with lineage; inspect external evidence and confirm
-duplicate-effects risk first.
-
-Read [worker ownership](/docs/execution/workers),
-[retry semantics](/docs/execution/retries), and
-[lease recovery](/docs/execution/recovery) before choosing an intervention.
+Check dispatch failures and pending notifications in the correct namespace. Verify the engine execution and step before redelivery. A conflicting deferred requires workflow-owner reconciliation.

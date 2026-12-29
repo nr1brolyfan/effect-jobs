@@ -10,7 +10,7 @@ const resolveAlias = (checker: Checker, symbol: Symbol) =>
 
 /** Extract exact declarations from a fresh emit; never read a potentially stale dist/. */
 export const openDeclarations = (root: string) => {
-  const parent = join(root, ".toolchain")
+  const parent = join(root, "apps/website/dist")
   mkdirSync(parent, { recursive: true })
   const scratch = mkdtempSync(join(parent, "reference-declarations-"))
   const emit = join(scratch, "emit")

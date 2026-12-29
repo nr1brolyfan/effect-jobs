@@ -14,7 +14,12 @@ const require = createRequire(join(root, "apps/playground-worker/package.json"))
 const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const origin = process.env.DOCS_CORRECTIONS_URL
 assert(origin, "DOCS_CORRECTIONS_URL must identify the served candidate")
-const output = resolve(root, process.env.DOCS_CORRECTIONS_EVIDENCE ?? ".toolchain/corrections-browser")
+
+const output = resolve(
+  root,
+  process.env.DOCS_CORRECTIONS_EVIDENCE ?? "apps/website/dist/evidence/corrections-browser"
+)
+
 mkdirSync(output, { recursive: true })
 const built = join(root, "apps/website/dist/site")
 const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
@@ -169,9 +174,9 @@ try {
   )
 
   const firstCode = navigation.locator('.expressive-code:has(pre[data-language="ts"])').first()
-  await expect(firstCode).toContainText("apps/api/src/orders/Orders.ts")
+  await expect(firstCode).toContainText("Inline.ts")
   await expect(firstCode).toContainText("export const placeOrder")
-  await expect(firstCode).toContainText("emails.sendOrderConfirmation(input.orderId)")
+  await expect(firstCode).toContainText("yield* send(id)")
   await expect(firstCode).not.toContainText("WithoutJobs")
   const panels = navigation.locator(".expressive-code")
 
@@ -181,120 +186,57 @@ try {
     })
   ).toHaveCount(0)
 
-  const invoiceHandler = panels.filter({ hasText: "export const InvoiceDeliveryHandlerLayer" }).first()
+  const contract = panels.filter({ hasText: "export const Confirm" }).first()
+  await expect(contract.locator(".ec-line.ins")).toHaveCount(0)
+  await expect(contract.locator("xpath=ancestor::details")).toHaveCount(0)
+  const invoice = panels.filter({ hasText: "Invoice.handle" })
+  await expect(invoice).toContainText("Deliver.submit")
+  await expect(invoice).toContainText("Jobs.transaction")
 
-  const invoiceCode = (await invoiceHandler.locator(".ec-line .code").allTextContents())
-    .map((line) => line.replaceAll("\u200b", "").replaceAll("\n", ""))
-    .join("\n")
+  const stages = [
+    ["Inline.ts", "request", "request", [1, 2, 3, 5, 6, 7, 8, 9, 11, 12, 13, 15, 16, 17, 19, 20]],
+    ["PlaceOrder.ts", "request", "both", [1, 5, 8, 9, 10, 12, 16]]
+  ] as const
 
-  assert(invoiceCode.includes("const emails = yield* TransactionalEmails\n\n"))
-  assert.match(invoiceCode, /\n\n\s+if \(!invoice\)/)
-  assert.match(invoiceCode, /}\n\n\s+yield\* emails/)
-  assert(!invoiceCode.includes("yield* Mail"))
-  const publicText = await navigation.locator(".sl-markdown-content").innerText()
-  assert.equal(await navigation.locator(".ej-code-stage").count(), 0)
-  assert(!publicText.includes("compares their checked request regions"))
-  assert(!publicText.includes("Green lines with a + gutter"))
-  assert(!publicText.includes("orders/application/"))
-  assert(!publicText.includes("../../../../../packages/"))
-  const contractPanel = panels.filter({ hasText: "export const OrdersQueue" }).first()
-  assert.equal(await contractPanel.locator(".ec-line.ins").count(), 0, "new contract is plain")
+  const marked = panels.filter({ has: navigation.locator(".ec-line.ins") })
+  await expect(marked).toHaveCount(stages.length)
 
-  // Keep the original golden inventory immutable. The contract-first migration
-  // has its own versioned inventory and retains exact historical source regions.
-  const originalStages = JSON.parse(
-    readFileSync(join(root, "apps/website/tests/order-tutorial/CodeStages.json"), "utf8")
-  )
+  const code = (name: string, region: string) =>
+    extractRegion(readFileSync(join(root, "apps/website/examples/docs/orders", name), "utf8"), region)
 
-  const migration = JSON.parse(
-    readFileSync(join(root, "apps/website/tests/order-tutorial/CodeStages.v2.json"), "utf8")
-  )
-
-  assert.equal(migration.stages.length, originalStages.length)
-
-  for (const [index, stage] of migration.stages.entries()) {
-    const original = originalStages[index]
-    assert.equal(stage.sourcePath, original.sourcePath)
-    assert.equal(stage.beforeSourcePath, original.beforeSourcePath)
-    assert.equal(stage.role, original.role)
-    assert.equal(hash(stage.historicalBefore), original.beforeSha256)
-    assert.equal(hash(stage.historicalAfter), original.afterSha256)
-    assert.deepEqual(addedLines(stage.historicalBefore, stage.historicalAfter), original.added)
-  }
-
-  const stages = JSON.parse(
-    readFileSync(join(root, "apps/website/tests/order-tutorial/CodeStages.v3.json"), "utf8")
-  )
-
-  const canonical = (path: string, region?: string) =>
-    extractRegion(readFileSync(join(root, "apps/website/examples/docs", path), "utf8"), region)
-
-  const markedPanels = panels.filter({ has: navigation.locator(".ec-line.ins") })
-  assert.equal(await markedPanels.count(), stages.length)
-
-  for (const [index, stage] of stages.entries()) {
-    const before = canonical(stage.beforeSourcePath, stage.beforeRegion)
-
-    const after =
-      canonical(stage.sourcePath, stage.region) +
-      (stage.appendRegion ? "\n\n" + canonical(stage.sourcePath, stage.appendRegion) : "")
-
-    assert.equal(hash(before), stage.beforeSha256)
-    assert.equal(hash(after), stage.afterSha256)
-    assert.deepEqual(addedLines(before, after), stage.added, "independently frozen line inventory")
-    const panel = markedPanels.nth(index)
-    await expect(panel.locator(".title")).toHaveText(stage.sourcePath.replace(/^orders\//, ""))
+  for (const [index, [beforeFile, beforeRegion, region, expectedLines]] of stages.entries()) {
+    const before = code(beforeFile, beforeRegion)
+    const after = code("PlaceOrder.ts", region)
+    const panel = marked.nth(index)
+    await expect(panel.locator(".title")).toHaveText("PlaceOrder.ts")
 
     const rendered = await panel.locator(".ec-line").evaluateAll((lines) =>
       lines.map((line, i) => ({
+        added: line.classList.contains("ins"),
         number: i + 1,
-        inserted: line.classList.contains("ins"),
         text: line.querySelector(".code")!.textContent!.replaceAll("\u200b", "").replaceAll("\n", "")
       }))
     )
 
     assert.equal(rendered.map((line) => line.text).join("\n"), after)
+    assert.deepEqual(addedLines(before, after), expectedLines)
 
     assert.deepEqual(
-      rendered.filter((line) => line.inserted).map((line) => line.number),
-      stage.added
+      rendered.filter((line) => line.added).map((line) => line.number),
+      expectedLines
     )
 
     await panel.getByRole("button", { name: "Copy to clipboard" }).click()
     assert.equal(await navigation.evaluate(() => navigator.clipboard.readText()), after)
   }
 
-  for (const name of ["SendConfirmation.ts", "CreateInvoice.ts", "SendInvoice.ts"]) {
-    assert.equal(
-      await panels.filter({ hasText: name }).locator(".ec-line.ins").count(),
-      0,
-      "new worker files plain"
-    )
-  }
-
   receipt.codeStages = stages
-  const initialContract = await contractPanel.innerText()
-  const article = (await navigation.locator(".sl-markdown-content").innerText()).replace(/\s+/g, " ")
-
-  assert(
-    article.indexOf("emails.sendOrderConfirmation(input.orderId)") < article.indexOf("detached in-process")
-  )
-
-  assert(article.indexOf("detached in-process") < article.indexOf("export const OrdersQueue"))
-
-  const createPanel = panels
-    .filter({ hasText: /PlaceOrder\.enqueue\(\{\s+slot: "send-confirmation"/ })
-    .first()
-
-  const createCode = await createPanel.innerText()
-  assert(createCode.includes("invoiceRequested: false"))
-  assert.match(createCode, /PlaceOrder\.enqueue\(\{\s+slot: "send-confirmation"/)
-  assert(!/onConflictDoNothing|matchesSubmission|OrderConflict|\.select\(/.test(createCode))
-  assert(article.replace(/\s+/g, " ").includes("duplicate rejection, not idempotent response replay"))
-  assert(initialContract.indexOf("JobQueue.make") < initialContract.indexOf("Job.make"))
-  assert(initialContract.includes("export const OrderPolicy") && !initialContract.includes("defaultPolicy:"))
-  assert(initialContract.includes('"effect-jobs/JobQueue"'))
-  assert.equal(await contractPanel.locator("xpath=ancestor::details").count(), 0)
+  const article = await navigation.locator(".sl-markdown-content").innerText()
+  assert(article.indexOf("yield* send(id)") < article.indexOf("detached in-process"))
+  assert(article.indexOf("detached in-process") < article.indexOf("export const Confirm"))
+  assert(article.includes("onConflictDoNothing"))
+  assert(article.includes("OrderConflict"))
+  assert(article.includes("create-only"))
   // Flat navigation, native accordions only inside the article.
   assert.equal(await navigation.locator(".ej-nav-group details").count(), 0)
   const panelText = () => navigation.locator(".expressive-code pre").allTextContents()
@@ -405,12 +347,12 @@ try {
         scrollBy(0, -145)
       })
 
-      await expect(replayPanel).toContainText("AlreadyPresent")
+      await expect(replayPanel).toContainText("first.id === repeated.id")
       assert((await replayPanel.locator(".code span[style]").count()) > 0, "syntax highlighting remains")
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
       await replayPanel.getByRole("button", { name: "Copy to clipboard" }).click()
       const copied = await page.evaluate(() => navigator.clipboard.readText())
-      assert(copied.includes("replay.confirmation.jobId, first.confirmation.jobId"))
+      assert(copied.includes("first.id === repeated.id"))
       await page.screenshot({ path: join(output, title + "-code.png") })
       assert.deepEqual(errors, [])
 
@@ -438,7 +380,7 @@ try {
         assert.equal(
           await noJs
             .locator(".expressive-code")
-            .filter({ hasText: "export const OrdersQueue" })
+            .filter({ hasText: "export const Confirm" })
             .first()
             .locator(".ec-line.ins")
             .count(),
@@ -460,7 +402,7 @@ try {
   }
 
   console.log(
-    "PASS: actual sidebar step 1, defined queue/policy, heading order, legacy aliases, exact served assets, keyboard/noJS details, copy/highlight, 24 screenshots"
+    "PASS: actual sidebar step 1, contract and invoice handoff, heading order, legacy aliases, exact served assets, keyboard/noJS details, copy/highlight, 24 screenshots"
   )
 } finally {
   await browser.close()

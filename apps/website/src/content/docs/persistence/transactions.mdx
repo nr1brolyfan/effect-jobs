@@ -1,256 +1,57 @@
 ---
-title: Enqueueing & transactions
-description: Save an order and schedule its work in one PostgreSQL transaction, using Drizzle and Effect.
+title: Transactions
 ---
 
 import CodeExample from "../../../components/docs/CodeExample.astro"
 import TransactionFlow from "../../../components/docs/TransactionFlow.astro"
 
-<p className="ej-lead">Save the order. Schedule the work. Commit both together.</p>
-
-A customer places an order. If the order is saved but the process stops before
-enqueueing, its confirmation is lost. Put the application write and job enqueue in
-**one PostgreSQL transaction**, so they share the same durable outcome.
+If the process stops after saving the order but before submitting the confirmation, the customer may never get a receipt. Put the order and the request to send it in `Jobs.transaction` using one Drizzle database and Effect transaction context.
 
 <TransactionFlow />
 
-## Write the request and enqueue
+## Write both records
 
-Use Drizzle for application queries and **`PgClient.withTransaction`** for the
-transaction boundary. `PlaceOrder.enqueue` joins the active transaction of
-that exact client. Providing `JobEnqueue` alone does not start a transaction.
-Inside the transaction the enqueue result is provisional until the outer commit.
+<CodeExample sourcePath="orders/PlaceOrder.ts" region="request" role="Producer" />
 
-<CodeExample sourcePath="orders/apps/api/src/orders/PlaceOrder.ts" region="request" role="Producer" />
+The SQL default requires joined submission. A bare Drizzle transaction alone is insufficient. A failed submission makes its boundary rollback-only even if the application catches the error. Nested boundaries use savepoints. Join all fibers using the session before the owner returns.
 
-<div className="ej-result">
-  <span>RESULT</span>
-  <div>
-
-After acknowledged COMMIT, the new order, job and payload are durable.
-Return the committed job ID to the caller; an installed worker can claim it when due.
-
-  </div>
-</div>
-
-## When the job is the whole transaction
-
-If there is no business write to commit alongside the job, use
-`enqueueStandalone`. It requires `JobEnqueue`, rejects an active transaction on
-the configured client and acknowledges its own commit when it succeeds.
-
-<CodeExample sourcePath="ReportWorkflow.ts" region="standalone" role="Producer" />
-
-Run standalone reports with `StandaloneReportHandlerLayer` in a separate,
-private storage directory keyed by job ID. A standalone job cannot claim a
-request-owned file. For a legacy report, verify its original request receipt
-and artifact ownership before recovery. Changed content needs a new, explicitly
-versioned artifact; a corrected redrive cannot overwrite the old one.
-
-## Order submission and replay
-
-`placeOrder` validates external input and creates a new order. Its unique
-`operationId` rejects duplicates and rolls back the whole transaction, even when
-the submitted fields match. The unique order ID also prevents a different
-operation from claiming the same order. No additional job or order is created.
-This path does not implement idempotent submission replay.
-
-For that separate application contract, `placeOrderIdempotent` checks every
-retained business field and invoice choice, then reuses the first job and receipt.
-A changed SKU or quantity raises `OrderConflict`, even when the queued payload
-matches. A changed job catalog or semantic payload under the same producer tuple
-raises `JobIntegrityConflict`. Let these errors fail the transaction.
-
-<details className="ej-setup">
-<summary>Advanced idempotent submission and retained receipt</summary>
-
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/PlaceOrderIdempotent.ts"
-  region="request"
-  role="Advanced idempotent producer"
-/>
-
-</details>
-
-## Try replay and conflict cases
-
-Each example owns its transaction through the application use case or `pg`.
-Failures are observed **after** that owner rolls back, never recovered inside it.
-These are complete source functions; their imports come from the labelled file.
-
-<details className="ej-setup">
-<summary>Imports for the checked scenarios</summary>
-
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/SubmissionScenarios.ts"
-  region="imports"
-  role="Checked scenario"
-/>
-
-</details>
-
-<details className="ej-setup">
-<summary>Two slots create two independent consequences</summary>
-
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/SubmissionScenarios.ts"
-  region="two-consequences"
-  role="Checked scenario"
-/>
-
-</details>
-
-<details className="ej-setup">
-<summary>Matching replay returns AlreadyPresent and the first ID</summary>
-
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/SubmissionScenarios.ts"
-  region="matching-replay"
-  role="Checked scenario"
-/>
-
-</details>
-
-<details className="ej-setup">
-<summary>Changed business fields raise OrderConflict</summary>
-
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/SubmissionScenarios.ts"
-  region="business-conflict"
-  role="Checked scenario"
-/>
-
-</details>
-
-<details className="ej-setup">
-<summary>Same tuple with changed payload raises JobIntegrityConflict</summary>
-
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/SubmissionScenarios.ts"
-  region="payload-conflict"
-  role="Checked scenario"
-/>
-
-</details>
-
-<details className="ej-setup">
-<summary>Low-level identity with a different job raises JobIntegrityConflict</summary>
-
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/SubmissionScenarios.ts"
-  region="catalog-conflict"
-  role="Checked scenario"
-/>
-
-</details>
-
-## Set up once, then serve requests
-
-The application owns **one scoped PgClient**, its pool, finite acquisition/control/release
-timeouts and migrations. Build the tutorial’s `ProducerLayer` once with that
-client and keep the same PgClient service available to request handlers. Drizzle
-and the jobs adapter then observe the same client's transaction service in the
-same Effect Context.
-
-<details className="ej-setup">
-<summary>Show the checked composition and application schema</summary>
-
-<CodeExample sourcePath="orders/packages/database/src/Database.ts" region="setup" role="Composition" />
-
-<CodeExample sourcePath="orders/packages/database/src/schema.ts" region="schema" role="Composition" />
-
-Apply `migrationSql` from `packages/database/src/Migrations.ts` through your host
-migration tool before application startup. Migration DDL is separate from Drizzle
-application queries; imports and readiness checks never migrate storage. Keep
-receipt-to-job references protected by your application cleanup policy.
-
-This example uses Effect's `PgClient.withTransaction` as its transaction boundary.
-Drizzle builds the application queries on the same client; it doesn't open a
-second transaction. See [Using Drizzle](/docs/persistence/drizzle) for the supported composition.
-
-</details>
-
-## Acknowledge only what you know
-
-An enqueue result **inside** the callback is provisional. A later write can still
-fail. Return success only after the outer transaction acknowledges COMMIT.
-Keep typed errors, defects and interruption visible to the transaction owner;
-never catch an integrity conflict to commit the other writes.
+## Interpret the outer result
 
 <div className="ej-outcome-list">
   <div>
-    <strong>Commit acknowledged</strong>
+    <strong>Commit confirmed</strong>
     <div>
-
-Return the committed result. The worker owns claiming and finalization.
-
+      <p>Return the order and run IDs. A worker can now claim the due run.</p>
     </div>
-
   </div>
   <div>
-    <strong>Proven NotCommitted</strong>
+    <strong>Rollback confirmed</strong>
     <div>
-
-Retry only if the complete business operation is replay-safe.
-
+      <p>Neither new write survives. Correct the business error before trying again.</p>
     </div>
-
   </div>
   <div>
     <strong>Commit outcome Unknown</strong>
     <div>
-
-A lost response, timeout or interruption does not prove rollback. Read the exact
-durable receipt on the primary database; keep the outcome unresolved if it cannot be
-established.
-
+      Inspect the whole Exit, including interruptions and StorageError. Reconcile the original order and run
+      identities on a fresh session. A lost reply alone cannot establish rollback.
     </div>
-
   </div>
 </div>
 
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/PlaceOrderIdempotent.ts"
-  region="reconcile"
-  role="Producer"
-/>
+## Try replay
 
-The advanced use case's receipt records the exact operation-to-job mapping. The immutable order row
-and unique business identity make matching acknowledged submission replay safe;
-this is still not a complete HTTP response replay protocol. **Receipt absence never authorizes replay of an uncertain
-mutation.** The application owns reconciliation. The queue does not rerun your
-business callback to discover whether it committed.
+<details>
+<summary>Matching replay returns the same run</summary>
 
-## Commit a dependent handoff
+<CodeExample sourcePath="orders/PlaceOrder.ts" region="replay" role="Checked scenario" />
 
-The [order tutorial](/docs#your-first-job) adds invoice creation beside confirmation.
-Those order slots are independent. Invoice delivery is different: it needs a
-persisted invoice, so the invoice handler explicitly produces the delivery job.
+The result is `true` while the key is retained. Changing the SKU raises `OrderConflict`. A matching order alone cannot tell you whether the provider sent email.
 
-<CodeExample
-  sourcePath="orders/apps/worker/src/orders/jobs/CreateInvoice.ts"
-  region="handoff"
-  role="Consumer + producer"
-/>
+</details>
 
-One synthetic invoice per order makes the order ID a stable `invoice.create`
-operation identity. The unique invoice/order reference and delivery tuple survive
-retries. Invoice persistence and delivery enqueue share one transaction; a failed
-invoice write rolls back the new job. No external provider call belongs inside
-this transaction. A real invoice service needs its own idempotency/reconciliation
-contract. The transaction orders these writes. Slots alone do not. If a parent
-must wait for child results, see [parent–child flows](/docs/execution/flows).
+## Submit without a business write
 
-Keep every transactional Effect awaited inside the owner callback. Do not call
-`Effect.runPromise` inside it, fork unawaited work, retain transaction Context past
-its lifetime, or independently commit a consequence of a parent transaction.
-Workers can run handlers again after uncertain outcomes: make external effects
-idempotent or reconcile them. This is not an exactly-once execution promise.
+<CodeExample sourcePath="ReportWorkflow.ts" region="standalone" appendRegion="submit" role="Producer" />
 
-<div className="ej-next">
-  <span>CONTINUE BUILDING</span>
-  <a href="/docs/execution/workers">
-    Workers & handlers <span aria-hidden="true">→</span>
-  </a>
-  <p>Install the handler and give processing an explicit lifetime.</p>
-</div>
+Explicit standalone production owns a transaction for the run. It rejects an active transaction on the configured client. Never use a second connection to bypass that check.

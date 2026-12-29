@@ -1,57 +1,19 @@
 ---
 title: Why background jobs?
-description: Return an order submission promptly while keeping its work durable.
-sidebar:
-  order: 1
 ---
 
 import TransactionFlow from "../../../components/docs/TransactionFlow.astro"
 
-A customer places an order. Sending its confirmation inside the HTTP request makes
-them wait for the mail provider. Starting an untracked
-background promise shortens the response, but a process restart can lose the work.
-
-Save the order and a durable job together. Return after that transaction commits;
-a separately started worker can send the confirmation later.
+If checkout waits for the email provider, a slow provider holds up the customer. If checkout launches a detached fiber and exits, a restart can erase the work. Save the intent to send while the application still owns the order transaction.
 
 <TransactionFlow />
 
-The response acknowledges durable acceptance, before confirmation delivery. Your
-application decides how customers check progress or receive the result.
+## Find the commit boundary
 
-## What should stay in the request?
+Imagine the payment has cleared but the mail service is unavailable. The customer should see the order number while the confirmation waits for delivery. The committed run gives the next worker a durable record of that promise. It also lets a support agent look up the delivery status by run ID.
 
-Ask what must be true when the customer sees “Order accepted”.
+Switch to rollback and step past the job insert. The database discards both writes. A worker can claim only a committed run. After an acknowledged commit the API can return the order ID even if the worker has yet to start.
 
-- **Reserve the item now** if accepting the order promises stock. A background
-  job that discovers an empty shelf later would break that promise.
-- **Send confirmation later** if the order can stand without an immediate email.
-  Commit the obligation to send it alongside the reservation.
-- **Return a reference** for long work such as generating an invoice. Store
-  the finished document in the application and let the customer fetch it there.
-  A job ID alone doesn't contain the result.
+## Plan for a second invocation
 
-## What the queue takes care of
-
-| Problem                                            | Mechanism                                                              |
-| -------------------------------------------------- | ---------------------------------------------------------------------- |
-| Crash between the business write and enqueue       | Both writes use the same application-owned transaction.                |
-| Retried request creates the same consequence twice | A stable producer identity returns the existing matching job.          |
-| Several workers see the same due job               | Fixed leases and fenced state transitions establish durable ownership. |
-| Safe transient failure                             | Persisted policy schedules a bounded retry.                            |
-| Worker disappears                                  | Bounded recovery handles expired leases.                               |
-
-## What remains application work
-
-Authenticate the request, validate business input and own the database pool and
-migrations. Write handlers that tolerate repeated execution. A queue cannot make
-an external delivery exactly once: a provider might accept a message just before
-the response is lost. Use stable provider idempotency keys and a reconciliation
-contract for that case.
-
-Jobs do not implicitly depend on one another. If invoice delivery must follow creation,
-the application must record that next consequence after the invoice exists. The
-[order tutorial](/docs#your-first-job) builds that explicit handoff.
-
-Try [your first job](/docs#your-first-job) or [inspect a local job](/docs/playground)
-before choosing how to [run a worker](/docs/deployment).
+An email provider can accept a request just before the worker crashes. A new worker can recover the run without knowing about that acceptance. Reuse an external delivery key, or check a provider receipt before sending again. [Simulate a lost response](/docs/execution/recovery).

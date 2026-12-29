@@ -9,6 +9,7 @@
   "include": [
     ".astro/types.d.ts",
     "src/content.config.ts",
+    "examples/docs/**/*.ts",
     "src/components/**/*.ts",
     "src/components/**/*.tsx"
   ],

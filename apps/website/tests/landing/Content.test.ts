@@ -45,14 +45,14 @@ void test("published code and stage highlights match the checked landing example
     assert.deepEqual(setupTokens(content[name]), setupTokens(excerpt), name)
   }
 
-  assert(content.shared.includes("return { OrdersQueue, ConfirmationJobGroup, OrdersJobApi, PlaceOrder }"))
-  assert(content.shared.includes("queue: OrdersQueue"))
-  assert(content.transaction.includes("PlaceOrder.enqueue"))
+  assert(content.shared.includes("export const Confirm = Job.make("))
+  assert(content.shared.includes('queue: "orders"'))
+  assert(content.transaction.includes("Confirm.submit"))
   assert(content.rollback.includes("return yield* new OrderRejected()"))
-  assert(content.handler.includes('handlers.handle("confirmation", (input) =>'))
-  assert(content.execution.includes("JobWorker.layer(OrdersJobApi"))
-  assert(content.execution.includes("Layer.provide(HandlerLayer)"))
-  assert(content.execution.includes("JobWorker.drain(OrdersQueue"))
+  assert(content.handler.includes("Confirm.handle((input) =>"))
+  assert(content.execution.includes("Jobs.worker(handler"))
+  assert(content.execution.includes("Layer.provide(Store)"))
+  assert(content.execution.includes("Jobs.drain({ limit: 20 }"))
 
   const page = await readFile("apps/website/src/pages/index.astro", "utf8")
   assert(page.indexOf('id="transaction"') < page.indexOf('id="rows"'))
@@ -85,8 +85,8 @@ void test("published code and stage highlights match the checked landing example
 
     const expected =
       operation.kind === "transaction"
-        ? [/withTransaction/, /db\.insert/, /PlaceOrder\.enqueue/, /\}\)|OrderRejected/][operation.phase]
-        : [/JobWorker\.drain/, undefined, undefined, /handlers\.handle/, /emails\.send/][operation.phase]
+        ? [/Jobs\.transaction/, /db\.insert/, /Confirm\.submit/, /\}\)|OrderRejected/][operation.phase]
+        : [/Jobs\.drain/, undefined, undefined, /Effect\.gen/, /emails\.send/][operation.phase]
 
     assert(first && expected, operation.label)
     assert.match(first, expected, operation.label)

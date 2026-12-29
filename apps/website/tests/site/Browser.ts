@@ -11,7 +11,12 @@ import { serveGuide } from "../modernization/Guide.ts"
 const repository = fileURLToPath(new URL("../../../../", import.meta.url))
 const require = createRequire(resolve(repository, "apps/playground-worker/package.json"))
 const { expect } = require("@playwright/test") as typeof import("@playwright/test")
-const evidence = resolve(repository, process.env.SITE_EVIDENCE_DIRECTORY ?? ".toolchain/evidence")
+
+const evidence = resolve(
+  repository,
+  process.env.SITE_EVIDENCE_DIRECTORY ?? "apps/website/dist/evidence/evidence"
+)
+
 mkdirSync(evidence, { recursive: true })
 
 const server = await serveGuide()
@@ -215,12 +220,16 @@ try {
       }
 
       if (route === "concepts/api-design-decisions") {
-        const source = readFileSync(
-          resolve(repository, "apps/website/src/content/docs/concepts/api-design-decisions.mdx"),
-          "utf8"
+        const snippets = [
+          ["Contracts.ts", "contract"],
+          ["First.ts", "request"]
+        ].map(([file, region]) =>
+          extractRegion(
+            readFileSync(resolve(repository, "apps/website/examples/docs/orders", file!), "utf8"),
+            region
+          )
         )
 
-        const snippets = [...source.matchAll(/```ts\n([\s\S]*?)\n```/g)]
         const panels = page.locator(".expressive-code")
         await expect(panels).toHaveCount(snippets.length)
         await expect(page.locator("job-visual")).toHaveCount(0)
@@ -230,7 +239,7 @@ try {
 
           assert.equal(
             lines.map((line) => line.replaceAll("\u200b", "").replaceAll("\n", "")).join("\n"),
-            snippets[index]![1],
+            snippets[index],
             "API design snippet matches typechecked source"
           )
 
@@ -247,8 +256,8 @@ try {
         }
       } else if (route !== "start/why-background-jobs") {
         const sourceByRoute: Record<string, readonly [string, string]> = {
-          "persistence/transactions": ["apps/api/src/orders/PlaceOrder.ts", "request"],
-          "": ["apps/api/src/orders/Orders.ts", "request"]
+          "persistence/transactions": ["PlaceOrder.ts", "request"],
+          "": ["Inline.ts", "request"]
         }
 
         const [sourcePath, region] = sourceByRoute[route]!
@@ -585,13 +594,13 @@ try {
 
     await expect(reference.getByRole("link", { name: "Overview", exact: true })).toHaveCount(0)
 
-    await navigation.goto(`${origin}/docs/reference/modules/postgre-sql-drizzle-schema`)
+    await navigation.goto(`${origin}/docs/reference/modules/postgres`)
     await openMobileMenu()
     const active = reference.locator('a[aria-current="page"]')
-    await expect(active).toHaveText("PostgreSqlDrizzleSchema")
+    await expect(active).toHaveText("postgres")
     await expect(active).toBeVisible()
-    await expect(reference.getByRole("link", { name: "PostgreSqlJobs", exact: true })).toBeVisible()
-    await expect(reference.getByRole("link", { name: "JobWorker", exact: true })).toHaveCount(0)
+    await expect(reference.getByRole("link", { name: "sqlite", exact: true })).toBeVisible()
+    await expect(reference.getByRole("link", { name: "Jobs", exact: true })).toHaveCount(0)
 
     if (width >= 800) {
       const sidebar = navigation.locator("#starlight__sidebar")
@@ -601,7 +610,7 @@ try {
       })
 
       assert.equal(await sidebar.evaluate((pane) => pane.scrollTop), 350)
-      await navigation.goto(`${origin}/docs/reference/modules/postgre-sql-jobs`)
+      await navigation.goto(`${origin}/docs/reference/modules/sqlite`)
       await expect.poll(() => sidebar.evaluate((pane) => pane.scrollTop)).toBe(350)
       await navigation.evaluate(() => window.scrollTo(0, 300))
       await navigation.goto(`${origin}/docs/reference`)
@@ -639,7 +648,7 @@ try {
     )
 
     const budgets = await openLab("budgets")
-    const elapsed = budgets.getByRole("slider", { name: "Elapsed since claim" })
+    const elapsed = budgets.getByRole("slider", { name: "Scheduling delay" })
 
     for (let i = 0; i < 3; i++) {
       await elapsed.press("ArrowRight")
@@ -653,7 +662,7 @@ try {
       await retry.getByRole("button", { name: "Step" }).click()
     }
 
-    await expect(retry.getByRole("region", { name: "PostgreSQL" })).toContainText("RetryScheduled")
+    await expect(retry.getByRole("region", { name: "PostgreSQL" })).toContainText("Retrying")
     await expect(retry.getByRole("region", { name: "Worker" })).toContainText("Too early to claim")
 
     const outcomes = await openLab("job-states")
@@ -663,8 +672,8 @@ try {
       await outcomes.getByRole("button", { name: "Step" }).click()
     }
 
-    await expect(outcomes.getByRole("region", { name: "PostgreSQL" })).toContainText("Active")
-    await expect(outcomes.getByRole("region", { name: "Worker" })).toContainText("OutcomeUnknown")
+    await expect(outcomes.getByRole("region", { name: "PostgreSQL" })).toContainText("Running")
+    await expect(outcomes.getByRole("region", { name: "Worker" })).toContainText("Response lost")
 
     const rollout = await openLab("migrations")
     await rollout.getByRole("button", { name: "Producer first" }).click()
@@ -689,14 +698,14 @@ try {
     const next = flow.getByRole("button", { name: "Step" })
 
     await next.click()
-    await expect(flow.getByRole("region", { name: "Parent" })).toContainText("WaitingChildren")
+    await expect(flow.getByRole("region", { name: "Parent" })).toContainText("WaitingForChildren")
     await next.click()
     await next.click()
-    await expect(flow.getByRole("region", { name: "Parent" })).toContainText("Collect")
-    await expect(flow.getByRole("region", { name: "Report table" })).not.toContainText("12")
+    await expect(flow.getByRole("region", { name: "Parent" })).toContainText("[5, 7]")
+    await expect(flow.getByRole("region", { name: "Caller" })).not.toContainText("12")
     await next.click()
     await next.click()
-    await expect(flow.getByRole("region", { name: "Report table" })).toContainText("12")
+    await expect(flow.getByRole("region", { name: "Caller" })).toContainText("12")
     await flow.screenshot({ path: `${evidence}/stock-flow-${width}.png` })
     await flow.getByRole("button", { name: "East fails" }).click()
 
@@ -704,8 +713,8 @@ try {
       await next.click()
     }
 
-    await expect(flow.getByRole("region", { name: "Parent" })).toContainText("JoinFailed")
-    await expect(flow.getByRole("region", { name: "Report table" })).not.toContainText("12")
+    await expect(flow.getByRole("region", { name: "Parent" })).toContainText("Children")
+    await expect(flow.getByRole("region", { name: "Caller" })).not.toContainText("12")
 
     const repeat = await openLab("repeatable-jobs", "execution")
     await repeat.getByRole("button", { name: "Step" }).click()
@@ -725,7 +734,7 @@ try {
       await recovery.getByRole("button", { name: "Step" }).click()
     }
 
-    await expect(recovery.getByRole("region", { name: "Job J07" })).toContainText("Completed")
+    await expect(recovery.getByRole("region", { name: "Job J07" })).toContainText("Succeeded")
     await expect(recovery.getByRole("region", { name: "Mail provider" }).locator("dd").last()).toHaveText("1")
 
     await page.goto(`${origin}/docs/operations/dashboard`)

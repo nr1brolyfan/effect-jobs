@@ -1,163 +1,43 @@
 ---
 title: Checked examples
-description: Run the Orders application or find a focused example for storage, scheduling, recovery and operations.
 ---
 
 import CodeExample from "../../../components/docs/CodeExample.astro"
 
-Start with the [Orders application](/docs) for a complete producer and worker.
-Use these smaller examples to answer a specific integration question. Paths
-are relative to [examples/docs](https://github.com/nr1brolyfan/effect-jobs/tree/main/apps/website/examples/docs).
+All examples use public package imports. Copy the [examples directory](https://github.com/nr1brolyfan/effect-jobs/tree/next/apps/website/examples/docs) with its relative paths intact. Install [Effect and effect-jobs](/docs#install), then add the [Drizzle preview](/docs/persistence/drizzle) for SQL.
 
-| Task                                                                                          | Open this source                                |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| [Save an order with a confirmation](/docs/deployment/postgresql)                              | `orders/` — separate API and worker entrypoints |
-| [Enqueue with a Drizzle write](/docs/persistence/drizzle)                                     | `DrizzleReportRequest.ts`                       |
-| [Send one job per recipient](/docs/persistence/deduplication#fan-out-to-persisted-deliveries) | `CampaignDelivery.ts`                           |
-| [Handle an uncertain delivery](/docs/execution/retries)                                       | `ReportWorkflow.ts`                             |
-| [Register or stop a recurring refresh](/docs/execution/repeatable-jobs)                       | `Repeats.ts`                                    |
-| [Join warehouse results](/docs/execution/flows)                                               | `StockFlow.ts`                                  |
-| [Guard a corrected redrive](/docs/operations/dashboard)                                       | `ReportOperators.ts`                            |
-| [Test a custom driver after reopening SQLite](/docs/persistence/writing-a-driver)             | `bun-sqlite/`                                   |
+## First worker
 
-## Share a payload schema with another module
+These two files run in memory with no provider credentials. Execute `first` using the [Bun command](/docs#3-add-a-client-and-run-one-pass).
 
-When a module needs to validate a payload independently, export the named Schema
-directly and reuse it in the lazy job declaration. Keep concrete database,
-mailer, worker and key-provider wiring in the applications that use them.
+<CodeExample sourcePath="orders/Contracts.ts" />
 
-<CodeExample sourcePath="ReceiptJob.ts" role="Shared contract" />
+<CodeExample sourcePath="orders/First.ts" />
 
-The API can validate input using only the imported schema:
+## Order worker
 
-<CodeExample sourcePath="ReceiptValidation.ts" />
+The host supplies a scoped Drizzle PostgreSQL client and a `Mail` implementation. Run `install` once in an empty database. Evaluate `api` to obtain the replay-aware producer, or `checkout` for the create-only invoice variant. Run `poll` in another process.
 
-The worker evaluates `SendReceipt` during
-[its setup](/docs/execution/workers/#choose-groups-for-independent-deployments).
-Local setup can keep its schema inline when it has no independent consumers.
-If multiple modules in one worker installation need the same resolved group
-instance, share it through a small domain Layer. The schema import works on
-its own.
+<CodeExample sourcePath="orders/Database.ts" />
 
-## Source map
+<CodeExample sourcePath="orders/PlaceOrder.ts" />
 
-| File                                              | Responsibility                                                       |
-| ------------------------------------------------- | -------------------------------------------------------------------- |
-| `packages/orders/src/contracts/jobs.ts`           | Shared payload contracts, logical queue and policy.                  |
-| `packages/database/src/schema.ts`                 | Orders, operation receipts, synthetic invoices and mail records.     |
-| `packages/database/src/Database.ts`               | Drizzle Database and same-client jobs setup.                         |
-| `packages/database/src/Migrations.ts`             | Host-owned DDL; imports perform no migration.                        |
-| `apps/api/src/orders/PlaceOrder.ts`               | New order creation; repeated submissions reject.                     |
-| `apps/api/src/orders/PlaceOrderIdempotent.ts`     | Advanced validated submission replay and read-only receipt lookup.   |
-| `apps/api/src/orders/OrderSubmission.ts`          | Input schema and advanced replay predicate.                          |
-| `apps/api/src/orders/Orders.ts`                   | Order placement with synchronous confirmation email.                 |
-| `apps/api/src/orders/TransactionalEmails.ts`      | Application-owned transactional email service contract.              |
-| `apps/api/src/orders/PlaceOrderWithInvoice.ts`    | Expanded two-slot submission with explicit immutable invoice intent. |
-| `apps/worker/src/orders/TransactionalEmails.ts`   | Worker-local mail service and provider errors.                       |
-| `apps/worker/src/orders/jobs/EmailCodes.ts`       | Shared handler failure codes.                                        |
-| `apps/worker/src/orders/jobs/SendConfirmation.ts` | Confirmation handler.                                                |
-| `apps/worker/src/orders/jobs/CreateInvoice.ts`    | Repeatable synthetic invoice and atomic delivery handoff.            |
-| `apps/worker/src/orders/jobs/SendInvoice.ts`      | Delivery of the committed invoice document.                          |
-| `apps/worker/src/orders/SyntheticMail.ts`         | Local database recording adapter; no email is sent.                  |
-| `apps/api/src/main.ts`                            | Producer CLI composition.                                            |
-| `apps/worker/src/main.ts`                         | Worker composition, bounded drains and scoped polling.               |
+<CodeExample sourcePath="orders/Worker.ts" />
 
-These are application example paths, not new library exports or a mandatory
-microservice layout. The API imports shared contracts, not worker/provider code.
-Each role composes its own startup with the shared `PersistenceLayer`.
+## SQLite rollback
 
-## Complete shared contract
+Run this with Bun and `@effect/sql-sqlite-bun@4.2.2`. The assertions cover a conflicting submission, the surviving order and the actual event sequence.
 
-<CodeExample sourcePath="orders/packages/orders/src/contracts/jobs.ts" role="Shared contract" />
+<CodeExample sourcePath="bun-sqlite/Check.ts" />
 
-`(operation, operationId, slot)` locates retained job evidence. Matching job name,
-version, payload format and semantic payload return the original ID. Changes to
-those fields conflict. Queue, policy and initial availability remain first-write-wins. Removing all evidence ends that deduplication
-window. Whole-operation safety additionally needs the unique order and receipt.
+## Reports and workflow
 
-## Producer and application schema
+The report recipes are separate compositions. Provide a client covering `Report` and `Stock` for `total`, run `ReportWorker` independently and use the same store. Only run `countStep` inside a workflow and `sendPage` with a matching dispatcher.
 
-<CodeExample sourcePath="orders/apps/api/src/orders/PlaceOrder.ts" role="Producer" />
+<CodeExample sourcePath="ReportWorkflow.ts" />
 
-<CodeExample sourcePath="orders/apps/api/src/orders/Orders.ts" role="Producer without effect-jobs" />
+## Administration
 
-<CodeExample sourcePath="orders/apps/api/src/orders/TransactionalEmails.ts" role="Application service" />
+Provide `Jobs.Admin.layer` after authorizing access to the namespace. Keep the original revision across command replay.
 
-<CodeExample sourcePath="orders/apps/api/src/orders/OrderSubmission.ts" role="Producer contract" />
-
-<CodeExample
-  sourcePath="orders/apps/api/src/orders/PlaceOrderIdempotent.ts"
-  role="Advanced idempotent producer"
-/>
-
-<CodeExample sourcePath="orders/apps/api/src/orders/PlaceOrderWithInvoice.ts" role="Producer" />
-
-<CodeExample sourcePath="orders/packages/database/src/schema.ts" role="Composition" />
-
-Receipt and invoice foreign keys retain their referenced jobs. Generic cleanup
-does not understand application retention; coordinate removal atomically through
-an application-owned cleanup policy. This example supplies no automatic cleanup.
-
-## Consumer implementation
-
-<CodeExample sourcePath="orders/apps/worker/src/orders/jobs/SendConfirmation.ts" role="Consumer" />
-
-<CodeExample sourcePath="orders/apps/worker/src/orders/jobs/CreateInvoice.ts" role="Consumer + producer" />
-
-<CodeExample sourcePath="orders/apps/worker/src/orders/jobs/SendInvoice.ts" role="Consumer" />
-
-<CodeExample sourcePath="orders/apps/worker/src/orders/SyntheticMail.ts" role="Composition" />
-
-The local adapter records an immutable synthetic message under the stable job ID.
-Invoice content explicitly says **SYNTHETIC PDF STAND-IN**; no real PDF, email,
-payment, fiscal issuance or cloud integration is qualified. Production provider
-adapters need independent idempotency, reconciliation and privacy controls.
-
-## Compose and run
-
-Copy the [Orders example](https://github.com/nr1brolyfan/effect-jobs/tree/main/apps/website/examples/docs/orders) and run this from the copied directory:
-
-```sh
-bun add --exact effect-jobs
-```
-
-<CodeExample sourcePath="orders/packages/database/src/Database.ts" role="Composition" />
-
-<CodeExample sourcePath="orders/packages/database/src/Migrations.ts" role="Composition" />
-
-Apply the exported migration SQL with your migration tool **before startup**.
-This DDL reuses the library jobs schema; it is not a copied second jobs schema.
-Set `DATABASE_URL` privately. The application owns its pool and finite native
-acquisition/control/release deadlines. Server-side statement and lock deadlines
-bound healthy-server work, not every network failure.
-
-<CodeExample sourcePath="orders/apps/api/src/main.ts" role="Composition" />
-
-<CodeExample sourcePath="orders/apps/worker/src/main.ts" role="Composition" />
-
-The included `package.json` defines the `#orders`, `#database`, `#api/orders`
-and `#worker/orders` import aliases. The `development` condition resolves
-TypeScript sources; compiled Node and Bun programs use `dist` instead.
-From the copied source root, run the introductory confirmation:
-
-```sh
-OPERATION_ID=submission-1 ORDER_ID=order-1 bun --conditions=development apps/api/src/main.ts
-WORKER_MODE=confirmation bun --conditions=development apps/worker/src/main.ts
-```
-
-Then use a **new** submission for the expanded application:
-
-```sh
-WITH_INVOICE=true OPERATION_ID=submission-2 ORDER_ID=order-2 bun --conditions=development apps/api/src/main.ts
-WORKER_MODE=drain bun --conditions=development apps/worker/src/main.ts
-WORKER_MODE=drain bun --conditions=development apps/worker/src/main.ts
-WORKER_MODE=poll bun --conditions=development apps/worker/src/main.ts
-```
-
-Choose finite drains or continuous polling. A later drain may be needed if a new
-handoff was not visible before an empty claim. Inspect durable invoices and mail
-records rather than treating claim counts as proof of completion. For Node, run `bun run build` with the included standalone `tsconfig.json`, then
-invoke `node dist/apps/api/src/main.js` or `node dist/apps/worker/src/main.js`
-with the same environment settings.
-
-The example records mail locally and does not contact an email provider.
+<CodeExample sourcePath="ReportOperators.ts" />

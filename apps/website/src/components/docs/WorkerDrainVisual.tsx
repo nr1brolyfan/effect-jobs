@@ -5,9 +5,8 @@ import { drainTrace, initialLimits, jobLabel, type Limits } from "./WorkerDrainT
 import "./WorkerDrainVisual.css"
 
 const fields = [
-  { name: "concurrency", label: "Concurrency", max: 8 },
-  { name: "maxJobs", label: "Max jobs per drain", max: 16 },
-  { name: "recovery", label: "Recovery limit", max: 8 },
+  { name: "capacity", label: "Capacity", max: 8 },
+  { name: "limit", label: "Limit per drain", max: 16 },
   { name: "workers", label: "Workers", max: 3 }
 ] as const
 
@@ -38,7 +37,7 @@ export default function WorkerDrainVisual() {
 
   const change = (name: keyof Limits, value: number) => {
     setLimits((previous) => ({ ...previous, [name]: value }))
-    setStep(name === "recovery" || name === "workers" ? 1 : 3)
+    setStep(name === "limit" || name === "workers" ? 1 : 3)
     setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
   }
 
@@ -70,11 +69,11 @@ export default function WorkerDrainVisual() {
               <dd>{current.pending}</dd>
             </div>
             <div>
-              <dt>Active</dt>
+              <dt>Running</dt>
               <dd data-tone="violet">{current.active}</dd>
             </div>
             <div>
-              <dt>Completed</dt>
+              <dt>Succeeded</dt>
               <dd data-tone="green">{current.completed}</dd>
             </div>
             <div>
@@ -93,7 +92,7 @@ export default function WorkerDrainVisual() {
             const running = worker.slots.filter((job) => job?.phase === "run").length
 
             const finished =
-              (worker.started === limits.maxJobs || ended) && worker.slots.every((job) => job === null)
+              (worker.started === limits.limit || ended) && worker.slots.every((job) => job === null)
 
             return (
               <div key={index} className="wd-worker-row">
@@ -112,7 +111,7 @@ export default function WorkerDrainVisual() {
                       <span>{packet.text}</span>
                       {packet.kind === "claim" && (
                         <small>
-                          {packet.ordinal}/{limits.maxJobs}
+                          {packet.ordinal}/{limits.limit}
                         </small>
                       )}
                       <ArrowRight />
@@ -147,14 +146,14 @@ export default function WorkerDrainVisual() {
                         <dt>Started this drain</dt>
                         <dd>
                           {worker.started}
-                          <span> / {limits.maxJobs}</span>
+                          <span> / {limits.limit}</span>
                         </dd>
                       </div>
                       <div>
                         <dt>Recovered this drain</dt>
                         <dd>
                           {worker.recovered}
-                          <span> / {limits.recovery}</span>
+                          <span> / {limits.limit}</span>
                         </dd>
                       </div>
                     </dl>
@@ -213,7 +212,7 @@ export default function WorkerDrainVisual() {
               ? current.pending > 0
                 ? `${current.pending} ready for the next drain`
                 : "No ready jobs left"
-              : `This drain: up to ${limits.maxJobs * limits.workers} starts across ${limits.workers} ${limits.workers === 1 ? "worker" : "workers"}`}
+              : `This drain: up to ${limits.limit * limits.workers} starts across ${limits.workers} ${limits.workers === 1 ? "worker" : "workers"}`}
           </div>
         </div>
         <LabPlayback

@@ -50,7 +50,21 @@ export default defineConfig({
   vite: {
     // The renderer imports virtual options, which must be bundled for prerendering.
     environments: { prerender: { resolve: { noExternal: ["@astrojs/react"] } } },
-    plugins: [extraction]
+    plugins: [
+      extraction,
+      {
+        name: "node-markdown",
+        enforce: "pre",
+        resolveId(id) {
+          // Alchemy also builds a Workers environment. Only Node prerenders Markdown.
+          if (id === "satteri" && this.environment.name !== "client") {
+            return { id, external: true }
+          }
+
+          return null
+        }
+      }
+    ]
   },
   integrations: [
     {

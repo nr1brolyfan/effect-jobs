@@ -6,7 +6,7 @@ import { frames, stateOf } from "../../src/components/landing/Storyboard.js"
 describe("landing storyboard contracts", () => {
   it("bounds execution to two slots and never assigns a slot twice", () => {
     for (const frame of frames) {
-      const active = frame.filter((value) => stateOf(value) === "Active")
+      const active = frame.filter((value) => stateOf(value) === "Running")
       expect(active.length).toBeLessThanOrEqual(2)
       expect(new Set(active).size).toBe(active.length)
       expect(frame).toHaveLength(4)
@@ -14,14 +14,14 @@ describe("landing storyboard contracts", () => {
   })
 
   it("persists the illustrated retry delay before a second claim and finishes finitely", () => {
-    expect(frames.slice(4, 9).map((frame) => frame[1])).toEqual(Array(5).fill("RetryScheduled"))
-    expect(frames[9][1]).toBe("Active:0")
-    expect(frames.at(-1)).toEqual(Array(4).fill("Completed"))
+    expect(frames.slice(4, 9).map((frame) => frame[1])).toEqual(Array(5).fill("Retrying"))
+    expect(frames[9][1]).toBe("Running:0")
+    expect(frames.at(-1)).toEqual(Array(4).fill("Succeeded"))
 
     // No terminal completion is depicted as becoming Active again.
     for (let job = 0; job < 4; job++) {
-      const completed = frames.findIndex((frame) => frame[job] === "Completed")
-      expect(frames.slice(completed).every((frame) => frame[job] === "Completed")).toBe(true)
+      const completed = frames.findIndex((frame) => frame[job] === "Succeeded")
+      expect(frames.slice(completed).every((frame) => frame[job] === "Succeeded")).toBe(true)
     }
   })
 })
@@ -29,14 +29,13 @@ describe("landing storyboard contracts", () => {
 describe("documentation illustration contracts", () => {
   it("keeps expired-lease recovery separate from claim caps and slot usage", () => {
     const { frames, peak } = drainTrace({
-      concurrency: 8,
-      maxJobs: 16,
-      recovery: 8,
+      capacity: 8,
+      limit: 16,
       workers: 3
     })
 
     expect(frames[1]?.workers.map((worker) => worker.packets)).toEqual(
-      Array.from({ length: 3 }, () => [{ kind: "recover", text: "≤8 leases" }])
+      Array.from({ length: 3 }, () => [{ kind: "recover", text: "≤16 leases" }])
     )
 
     expect(frames[2]).toMatchObject({ pending: 88, recovered: 24, expired: 0, active: 0 })
@@ -72,22 +71,22 @@ describe("documentation illustration contracts", () => {
     expect(presentation("transaction", 4, "commit").labels["workerState"]).toBe("Claimed")
   })
 
-  it("enqueues invoice delivery while confirmation remains independent", () => {
+  it("submits invoice delivery while confirmation remains independent", () => {
     const view = presentation("handoff", 3, "commit")
-    expect(view.labels["confirmationState"]).toBe("Active")
-    expect(view.labels["invoiceState"]).toBe("Completed")
-    expect(view.labels["deliveryState"]).toBe("Pending")
+    expect(view.labels["confirmationState"]).toBe("Running")
+    expect(view.labels["invoiceState"]).toBe("Succeeded")
+    expect(view.labels["deliveryState"]).toBe("Queued")
     expect(view.dim).toBe(false)
   })
 
   it("keeps the API response, external side effect and durable completion distinct", () => {
     expect(presentation("overview", 1, "commit").labels["response"]).toBe("Waiting for API")
     expect(presentation("overview", 1, "commit").labels["jobState"]).toBe("—")
-    expect(presentation("overview", 2, "commit").labels["jobState"]).toBe("Pending")
+    expect(presentation("overview", 2, "commit").labels["jobState"]).toBe("Queued")
     expect(presentation("overview", 3, "commit").labels["response"]).toBe("201 Created")
     expect(presentation("overview", 3, "commit").labels["emailState"]).toBe("—")
     expect(presentation("overview", 5, "commit").labels["emailState"]).toBe("Sent")
-    expect(presentation("overview", 5, "commit").labels["jobState"]).toBe("Active")
-    expect(presentation("overview", 6, "commit").labels["jobState"]).toBe("Completed")
+    expect(presentation("overview", 5, "commit").labels["jobState"]).toBe("Running")
+    expect(presentation("overview", 6, "commit").labels["jobState"]).toBe("Succeeded")
   })
 })

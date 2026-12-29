@@ -1,17 +1,10 @@
-import * as PgClient from "@effect/sql-pg/PgClient"
-import * as Drizzle from "drizzle-orm/effect-postgres"
 import { integer, pgTable, text } from "drizzle-orm/pg-core"
-// Landing-owned, compile-checked composition. The host supplies one configured
-// PgClient, PostgreSqlJobs and an email adapter with mapped JobFailure outcomes.
-// @effect-diagnostics unstableApiUsage:off
+import * as Pg from "drizzle-orm/postgres/effect"
 import { Context, Data, Effect, Layer } from "effect"
-import type { JobFailure } from "effect-jobs/JobFailure"
-import * as JobGroup from "effect-jobs/JobGroup"
-import * as JobStorage from "effect-jobs/JobStorage"
-import * as JobWorker from "effect-jobs/JobWorker"
-import * as PostgreSqlJobs from "effect-jobs/PostgreSqlJobs"
+import { Job, Jobs } from "effect-jobs"
+import * as Postgres from "effect-jobs/postgres"
 // #region setupImport
-import { orderJobDefinitions } from "./shared/jobs/orders.js"
+import { Confirm } from "./shared/jobs/orders.js"
 // #endregion setupImport
 
 interface OrderInput {
@@ -36,94 +29,72 @@ export class TransactionalEmails extends Context.Service<
     readonly send: (message: {
       readonly deliveryKey: string
       readonly orderId: string
-    }) => Effect.Effect<void, JobFailure>
+    }) => Effect.Effect<void, Job.Transient>
   }
 >()("landing/TransactionalEmails") {}
 
-// Application input is already admitted and validated at its boundary.
-const apiSetup = Effect.gen(function* () {
+export const api = Effect.gen(function* () {
+  const db = yield* Pg.makeWithDefaults()
+
   // #region apiSetup
-  const { PlaceOrder } = yield* orderJobDefinitions
+  const Client = Jobs.client(Confirm).pipe(Layer.provide(Postgres.layer(db)))
   // #endregion apiSetup
-  const pg = yield* PgClient.PgClient
-  const db = yield* Drizzle.makeWithDefaults()
 
   // #region transaction
   const placeOrder = (input: OrderInput) =>
-    pg.withTransaction(
+    Jobs.transaction(
       Effect.gen(function* () {
         yield* db.insert(orders).values(input)
 
-        return yield* PlaceOrder.enqueue({
-          slot: "send-confirmation",
-          operationId: input.operationId,
-          payload: { orderId: input.orderId }
-        })
+        return yield* Confirm.submit({ orderId: input.orderId }, { key: input.operationId })
       })
     )
   // #endregion transaction
 
   // #region rollback
   const rollbackOrder = (input: OrderInput) =>
-    pg.withTransaction(
+    Jobs.transaction(
       Effect.gen(function* () {
         yield* db.insert(orders).values(input)
 
-        yield* PlaceOrder.enqueue({
-          slot: "send-confirmation",
-          operationId: input.operationId,
-          payload: { orderId: input.orderId }
-        })
+        yield* Confirm.submit({ orderId: input.orderId }, { key: input.operationId })
 
         return yield* new OrderRejected()
       })
     )
   // #endregion rollback
 
-  return { placeOrder, rollbackOrder }
+  return {
+    place: (input: OrderInput) => placeOrder(input).pipe(Effect.provide(Client)),
+    reject: (input: OrderInput) => rollbackOrder(input).pipe(Effect.provide(Client))
+  }
 })
 
-const workerSetup = Effect.gen(function* () {
+export const processJobs = Effect.gen(function* () {
+  const db = yield* Pg.makeWithDefaults()
   // #region workerSetup
-  const { OrdersQueue, ConfirmationJobGroup, OrdersJobApi } = yield* orderJobDefinitions
+  const Store = Postgres.layer(db)
   // #endregion workerSetup
-  const jobs = yield* PostgreSqlJobs.PostgreSqlJobs
 
   // #region handler
-  const HandlerLayer = JobGroup.handlers(ConfirmationJobGroup, (handlers) =>
-    handlers.handle("confirmation", (input) =>
-      Effect.gen(function* () {
-        const emails = yield* TransactionalEmails
+  const handler = Confirm.handle((input) =>
+    Effect.gen(function* () {
+      const run = yield* Job.Current
+      const emails = yield* TransactionalEmails
 
-        yield* emails.send({
-          deliveryKey: input.context.jobId,
-          orderId: input.payload.orderId
-        })
+      yield* emails.send({
+        deliveryKey: run.id,
+        orderId: input.orderId
       })
-    )
+    })
   )
   // #endregion handler
 
   // #region execution
-  const WorkerLayer = JobWorker.layer(OrdersJobApi, {
-    queues: [{ queue: OrdersQueue, concurrency: 2 }]
-  }).pipe(Layer.provide(HandlerLayer), Layer.provide(Layer.succeed(JobStorage.JobStorage, jobs.storage)))
+  const Worker = Jobs.worker(handler, {
+    capacity: 2
+  }).pipe(Layer.provide(Store))
 
-  const workerContext = yield* Layer.build(WorkerLayer)
-
-  const processJobs = JobWorker.drain(OrdersQueue, {
-    maxJobs: 20,
-    recoveryLimit: 20
-  }).pipe(Effect.provide(workerContext))
+  return yield* Jobs.drain({ limit: 20 }).pipe(Effect.provide(Worker))
   // #endregion execution
-
-  return processJobs
-})
-
-// The host keeps this scope open while evaluating placeOrder and processJobs.
-export const example = Effect.gen(function* () {
-  const { placeOrder, rollbackOrder } = yield* apiSetup
-  const processJobs = yield* workerSetup
-
-  return { placeOrder, rollbackOrder, processJobs }
 })

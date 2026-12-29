@@ -5,7 +5,7 @@ import { expect, type Browser } from "@playwright/test"
 import { launch } from "../modernization/FixtureServer.ts"
 import { serveGuide } from "../modernization/Guide.ts"
 
-const evidence = resolve(".toolchain/website-favicon/browser")
+const evidence = resolve("apps/website/dist/evidence/website-favicon/browser")
 await mkdir(evidence, { recursive: true })
 
 const dimensionsByName = {

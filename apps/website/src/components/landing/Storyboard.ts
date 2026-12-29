@@ -1,26 +1,26 @@
-export type JobState = "Awaiting request" | "Pending" | "Active" | "RetryScheduled" | "Completed"
+export type JobState = "Awaiting request" | "Queued" | "Running" | "Retrying" | "Succeeded"
 export const frames = [
-  ["Pending", "Awaiting request", "Awaiting request", "Awaiting request"],
-  ["Active:0", "Pending", "Awaiting request", "Awaiting request"],
-  ["Active:0", "Active:1", "Awaiting request", "Awaiting request"],
-  ["Active:0", "Active:1", "Pending", "Pending"],
-  ["Completed", "RetryScheduled", "Pending", "Pending"],
-  ["Completed", "RetryScheduled", "Active:0", "Active:1"],
-  ["Completed", "RetryScheduled", "Active:0", "Active:1"],
-  ["Completed", "RetryScheduled", "Completed", "Active:1"],
-  ["Completed", "RetryScheduled", "Completed", "Completed"],
-  ["Completed", "Active:0", "Completed", "Completed"],
-  ["Completed", "Active:0", "Completed", "Completed"],
-  ["Completed", "Completed", "Completed", "Completed"]
+  ["Queued", "Awaiting request", "Awaiting request", "Awaiting request"],
+  ["Running:0", "Queued", "Awaiting request", "Awaiting request"],
+  ["Running:0", "Running:1", "Awaiting request", "Awaiting request"],
+  ["Running:0", "Running:1", "Queued", "Queued"],
+  ["Succeeded", "Retrying", "Queued", "Queued"],
+  ["Succeeded", "Retrying", "Running:0", "Running:1"],
+  ["Succeeded", "Retrying", "Running:0", "Running:1"],
+  ["Succeeded", "Retrying", "Succeeded", "Running:1"],
+  ["Succeeded", "Retrying", "Succeeded", "Succeeded"],
+  ["Succeeded", "Running:0", "Succeeded", "Succeeded"],
+  ["Succeeded", "Running:0", "Succeeded", "Succeeded"],
+  ["Succeeded", "Succeeded", "Succeeded", "Succeeded"]
 ] as const
 export const explanations = {
-  "Awaiting request": "The next synthetic request has not arrived. No job has been enqueued.",
-  Pending: "The job is persisted. A free worker slot can claim it when it is due.",
-  Active:
+  "Awaiting request": "The next synthetic request has not arrived. No job has been submitted.",
+  Queued: "The job is persisted. A free worker slot can claim it when it is due.",
+  Running:
     "A worker is executing the handler. The worker owns durable finalization; the handler does not acknowledge its own job.",
-  RetryScheduled:
+  Retrying:
     "Report 02 has a confirmed retryable failure. Its first persisted policy allows another attempt after the stored delay. This is not an unknown outcome.",
-  Completed:
+  Succeeded:
     "The worker has confirmed completion. Retention bounds how long the producer identity can prevent duplicate production."
 }
 

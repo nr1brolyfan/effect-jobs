@@ -123,7 +123,7 @@ export const codeOperations: ReadonlyArray<CodeOperation> = [
     kind: "transaction",
     selector: ".commit-code",
     first: 6,
-    last: 10,
+    last: 9,
     phase: 2,
     active: [2],
     label: "Enqueue confirmation"
@@ -131,8 +131,8 @@ export const codeOperations: ReadonlyArray<CodeOperation> = [
   {
     kind: "transaction",
     selector: ".commit-code",
-    first: 11,
-    last: 12,
+    first: 10,
+    last: 11,
     phase: 3,
     active: [3],
     label: "Commit transaction"
@@ -159,7 +159,7 @@ export const codeOperations: ReadonlyArray<CodeOperation> = [
     kind: "transaction",
     selector: ".rollback-code",
     first: 5,
-    last: 9,
+    last: 8,
     phase: 2,
     active: [2],
     label: "Enqueue confirmation"
@@ -167,8 +167,8 @@ export const codeOperations: ReadonlyArray<CodeOperation> = [
   {
     kind: "transaction",
     selector: ".rollback-code",
-    first: 10,
-    last: 12,
+    first: 9,
+    last: 11,
     phase: 3,
     active: [3],
     label: "Rollback after rejection"
@@ -176,8 +176,8 @@ export const codeOperations: ReadonlyArray<CodeOperation> = [
   {
     kind: "worker",
     selector: ".worker-code",
-    first: 8,
-    last: 10,
+    first: 5,
+    last: 7,
     phase: 0,
     active: [0, 1, 2],
     label: "Start worker drain"

@@ -1,102 +1,37 @@
 ---
 title: Lifecycle and outcomes
-description: Read durable job states without confusing uncertainty with a safe retry.
-sidebar:
-  order: 2
 ---
 
 import TransitionDiagram from "../../../components/docs/TransitionDiagram.astro"
 
-A worker can finish rendering a report and still lose the database response that
-confirms completion. Read durable state separately from what the handler appeared
-to do.
+Read `run.status` for a snapshot. Its `_tag` is the current state; `attempt` counts claims and `revision` tracks event-producing transitions. Subscribe to `run.eventsAfter(cursor)` to follow changes through termination. Persist the last consumed cursor after processing the event.
 
 <TransitionDiagram
-  title="How a job changes state"
-  summary="Read each branch from the stored state through the event to the next stored state."
+  title="A single run"
   groups={[
     {
-      from: { title: "Pending or RetryScheduled", detail: "Waiting for a claim" },
+      from: { title: "Queued", detail: "Or due Scheduled / Retrying" },
       transitions: [
-        { when: "Claim when due", to: { title: "Active", tone: "violet" } },
-        { when: "Guarded cancellation", to: { title: "Cancelled" } }
+        { when: "Claim commits", to: { title: "Running", tone: "violet" } },
+        { when: "Deadline passes", to: { title: "Expired", tone: "amber" } }
       ]
     },
     {
-      from: { title: "Active", detail: "Claimed under a fixed lease", tone: "violet" },
+      from: { title: "Running" },
       transitions: [
-        { when: "Confirm success", to: { title: "Completed", tone: "green" } },
-        {
-          when: "Confirm retry within policy",
-          to: { title: "RetryScheduled", tone: "amber" }
-        },
-        { when: "Recover expired lease within stall budget", to: { title: "Pending" } },
-        {
-          when: "Permanent failure or policy exhausted",
-          to: { title: "Dead", tone: "amber" }
-        },
-        { when: "Quarantine invalid work", to: { title: "Isolated", tone: "amber" } }
+        { when: "Result stored", to: { title: "Succeeded", tone: "green" } },
+        { when: "Retry approved", to: { title: "Retrying" } },
+        { when: "Failure settles", to: { title: "Failed or Defected", tone: "amber" } },
+        { when: "Plan registered", to: { title: "WaitingForChildren" } }
       ]
     }
   ]}
 />
 
-This is a reading guide. Database transitions require the expected ownership or
-operator guard; the diagram grants no mutation authority.
+## Control an in-flight run
 
-| State            | Meaning                                                                                 |
-| ---------------- | --------------------------------------------------------------------------------------- |
-| `Pending`        | Waiting to become due, or recovered after an expired lease.                             |
-| `Active`         | Claimed under a fixed lease; work may be executing or its outcome uncertain.            |
-| `RetryScheduled` | A confirmed safe retry is waiting for stored availability.                              |
-| `Completed`      | Completion was durably finalized.                                                       |
-| `Dead`           | Explicit permanent failure, exhausted attempts, retry cutoff or stalled-recovery limit. |
-| `Isolated`       | Quarantined for investigation, including payload decode failures.                       |
-| `Cancelled`      | Explicitly cancelled while Pending or RetryScheduled; does not interrupt Active work.   |
+`pause` or `cancel` can first record `PauseRequested` or `CancelRequested`. Check the latest state before deciding what happened. Resume a `Paused` run; a `Cancelled` run is terminal. External calls can outlive cancellation.
 
-## Unknown is an outcome, not a state
+## Read a result
 
-`JobFailures.OutcomeUnknown` means the external effect may have happened. It does
-not finalize an ordinary retry. The row remains Active pending recovery or
-reconciliation. Defects, interruption and timeouts also do not prove a safe Retry.
-
-Expired-lease recovery increments `stalledCount`, not `finalizedAttempts`. Within the
-stored budget it returns the job to Pending; exceeding that budget makes it Dead.
-This mechanism does not prove that repeating the external effect is harmless.
-Handlers must preserve the same external identity and reconcile uncertain results.
-
-## Counters and clocks
-
-Claiming does not consume a finalized attempt. Confirmed Complete, Retry, Dead or
-Isolate finalization increments `finalizedAttempts` once. Handler `nextFinalizationNumber` is
-`finalizedAttempts + 1`, so it can repeat after uncertainty; use `context.jobId`, not
-the attempt number, as a stable per-job external idempotency key.
-
-Take `J07`, a confirmation whose first provider response was lost. The
-[recovery simulation](/docs/execution/recovery) ends with **two claims, one
-stall and one finalized attempt**. The second handler finds the first provider
-receipt, so there is one delivery. You cannot reconstruct the number of
-provider calls from `finalizedAttempts`.
-
-By contrast, if `J07` ends `Dead` and an operator [redrives it](/docs/operations/dashboard),
-the successor starts its own counters. Read both jobs and the provider evidence
-before reporting whether the customer received two messages.
-
-Storage samples Effect Clock. Due means `availableAt <= now`; ownership is
-valid only while `leaseExpiresAt > now`. Recovery waits another second to allow
-for differences between worker clocks. Leases do not renew. Fencing rejects
-stale finalization; it cannot undo an external effect already performed.
-
-## Terminal does not mean deleted
-
-Cleanup is an explicit, bounded operation. Completed and Dead rows need their
-stored retention policy and any application receipt protections to permit removal.
-Isolated and Cancelled are excluded from automatic cleanup. Deleting identity
-evidence ends its deduplication protection.
-
-These are ordinary job states. A [flow parent](/docs/execution/flows#inspect-progress-across-drains)
-can also be `WaitingChildren`: it has no lease to recover. Inspect its children
-to find the next runnable work.
-
-Continue with [retries](/docs/execution/retries) and
-[recovery](/docs/execution/recovery) for handling uncertainty, or compare the [same job under four outcomes](/docs/deep-dives/job-states).
+`run.await` polls until termination. It decodes success or the declared domain error. Other terminal failures surface through `Jobs.RunFailed`. A manual `retry()` creates a linked successor. Use [audited commands](/docs/operations/dashboard) for operator actions.

@@ -6,14 +6,12 @@
   "dependencies": {
     "@base-ui/react": "1.9.0",
     "@effect-jobs/playground-contracts": "workspace:*",
-    "@effect/atom-react": "4.2.2",
     "@stylexjs/stylex": "0.19.1",
     "effect": "4.2.2",
     "effect-jobs": "file:../..",
     "lucide-react": "1.71.0",
     "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "scheduler": "0.27.0"
+    "react-dom": "19.3.0"
   },
   "scripts": {
     "check": "tsc -p tsconfig.json",

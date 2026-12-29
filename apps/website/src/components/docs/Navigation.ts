@@ -12,8 +12,8 @@ export const guides = [
   {
     label: "Job model",
     items: [
-      guide("Jobs, producers & queues", "concepts/model"),
-      guide("Job APIs & handlers", "concepts/handlers"),
+      guide("Contracts & runs", "concepts/model"),
+      guide("Catalogs & handlers", "concepts/handlers"),
       guide("Payloads & versioning", "concepts/payloads"),
       guide("Lifecycle & outcomes", "concepts/lifecycle"),
       guide("API design decisions", "concepts/api-design-decisions")
@@ -26,7 +26,7 @@ export const guides = [
       guide("Deduplication", "persistence/deduplication"),
       guide("PostgreSQL & migrations", "persistence/postgresql"),
       guide("Using Drizzle", "persistence/drizzle"),
-      guide("Writing a storage driver", "persistence/writing-a-driver")
+      guide("Bun SQLite", "persistence/sqlite")
     ]
   },
   {
@@ -36,7 +36,8 @@ export const guides = [
       guide("Retries & failure outcomes", "execution/retries"),
       guide("Crash recovery", "execution/recovery"),
       guide("Repeatable jobs", "execution/repeatable-jobs"),
-      guide("Parent–child flows", "execution/flows")
+      guide("Parent–child flows", "execution/flows"),
+      guide("Effect Workflow", "execution/workflow")
     ]
   },
   {
@@ -63,7 +64,7 @@ export const guides = [
       guide("Job states & failure outcomes", "deep-dives/job-states"),
       guide("Durable retries, step by step", "deep-dives/durable-retries"),
       guide("Worker limits & throughput", "deep-dives/worker-limits"),
-      guide("Timeouts, leases & response budget", "deep-dives/budgets"),
+      guide("Leases & heartbeats", "deep-dives/budgets"),
       guide("Migrations & rolling upgrades", "deep-dives/migrations"),
       guide("Payload encryption", "deep-dives/encryption")
     ]

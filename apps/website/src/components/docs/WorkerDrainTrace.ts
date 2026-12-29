@@ -1,4 +1,4 @@
-export const initialLimits = { concurrency: 3, maxJobs: 8, recovery: 2, workers: 1 }
+export const initialLimits = { capacity: 3, limit: 8, workers: 1 }
 export type Limits = typeof initialLimits
 
 type Phase = "claim" | "run" | "finalize"
@@ -22,7 +22,7 @@ export function drainTrace(limits: Limits) {
   const workers = Array.from({ length: limits.workers }, () => ({
     started: 0,
     recovered: 0,
-    slots: Array.from<Job | null>({ length: limits.concurrency }).fill(null),
+    slots: Array.from<Job | null>({ length: limits.capacity }).fill(null),
     packets: [] as Packet[]
   }))
 
@@ -55,15 +55,15 @@ export function drainTrace(limits: Limits) {
       worker.packets = []
 
       if (tick === 1) {
-        worker.packets.push({ kind: "recover", text: `≤${limits.recovery} leases` })
+        worker.packets.push({ kind: "recover", text: `≤${limits.limit} leases` })
         changed = true
         continue
       }
 
       if (tick === 2) {
-        worker.recovered = Math.min(expired, limits.recovery)
+        worker.recovered = Math.min(expired, limits.limit)
         expired -= worker.recovered
-        // These rows become due Pending. The 64 seeded ready rows sort ahead of them.
+        // These rows become due Queued. The 64 seeded ready rows sort ahead of them.
         recovered += worker.recovered
         pending += worker.recovered
         worker.packets.push({ kind: "recovered", text: `${worker.recovered} recovered` })
@@ -95,7 +95,7 @@ export function drainTrace(limits: Limits) {
 
       const open = worker.slots.indexOf(null)
 
-      if (open !== -1 && worker.started < limits.maxJobs && pending > 0) {
+      if (open !== -1 && worker.started < limits.limit && pending > 0) {
         const id = ++claimed
         pending--
         worker.started++
@@ -119,7 +119,7 @@ export function drainTrace(limits: Limits) {
 
     done = workers.every(
       (worker) =>
-        (worker.started === limits.maxJobs || pending === 0) && worker.slots.every((slot) => slot === null)
+        (worker.started === limits.limit || pending === 0) && worker.slots.every((slot) => slot === null)
     )
 
     if (done) {

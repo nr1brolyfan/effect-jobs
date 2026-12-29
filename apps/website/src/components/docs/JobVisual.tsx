@@ -235,14 +235,14 @@ function Illustration(props: Props) {
                   "jv-status",
                   stylex.props(
                     styles.status,
-                    ["201 Created", "Completed", "Sent", "Done"].includes(view.labels["response"] ?? "") ===
+                    ["201 Created", "Succeeded", "Sent", "Done"].includes(view.labels["response"] ?? "") ===
                       true && styles.checkSelected
                   ).className
                 ]
                   .filter(Boolean)
                   .join(" ")}
                 data-label="response"
-                data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                   view.labels["response"] ?? ""
                 )}
               >
@@ -292,7 +292,7 @@ function Illustration(props: Props) {
                   <span
                     {...stylex.props(styles.element6)}
                     data-label="order"
-                    data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                    data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["order"] ?? ""
                     )}
                   >
@@ -301,7 +301,7 @@ function Illustration(props: Props) {
                   <span
                     className={["jv-check", stylex.props(styles.check).className].filter(Boolean).join(" ")}
                     data-label="orderState"
-                    data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                    data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["orderState"] ?? ""
                     )}
                   >
@@ -328,7 +328,7 @@ function Illustration(props: Props) {
                       "jv-status",
                       stylex.props(
                         styles.status2,
-                        ["201 Created", "Completed", "Sent", "Done"].includes(
+                        ["201 Created", "Succeeded", "Sent", "Done"].includes(
                           view.labels["jobState"] ?? ""
                         ) === true && styles.checkSelected,
                         isOverview && styles.rowSelected2
@@ -337,7 +337,7 @@ function Illustration(props: Props) {
                       .filter(Boolean)
                       .join(" ")}
                     data-label="jobState"
-                    data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                    data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["jobState"] ?? ""
                     )}
                   >
@@ -367,7 +367,7 @@ function Illustration(props: Props) {
                   "jv-status",
                   stylex.props(
                     styles.status,
-                    ["201 Created", "Completed", "Sent", "Done"].includes(
+                    ["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["workerState"] ?? ""
                     ) === true && styles.checkSelected
                   ).className
@@ -375,7 +375,7 @@ function Illustration(props: Props) {
                   .filter(Boolean)
                   .join(" ")}
                 data-label="workerState"
-                data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                   view.labels["workerState"] ?? ""
                 )}
               >
@@ -403,14 +403,14 @@ function Illustration(props: Props) {
                   "jv-status",
                   stylex.props(
                     styles.status,
-                    ["201 Created", "Completed", "Sent", "Done"].includes(view.labels["emailState"] ?? "") ===
+                    ["201 Created", "Succeeded", "Sent", "Done"].includes(view.labels["emailState"] ?? "") ===
                       true && styles.checkSelected
                   ).className
                 ]
                   .filter(Boolean)
                   .join(" ")}
                 data-label="emailState"
-                data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                   view.labels["emailState"] ?? ""
                 )}
               >
@@ -462,7 +462,7 @@ function Illustration(props: Props) {
                       view.result === "rollback" && styles.boundaryTitleRollbackSelected
                     )}
                     data-label="decision"
-                    data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                    data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["decision"] ?? ""
                     )}
                   >
@@ -489,7 +489,7 @@ function Illustration(props: Props) {
                   <span
                     {...stylex.props(styles.element6)}
                     data-label="order"
-                    data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                    data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["order"] ?? ""
                     )}
                   >
@@ -498,7 +498,7 @@ function Illustration(props: Props) {
                   <span
                     className={["jv-check", stylex.props(styles.check).className].filter(Boolean).join(" ")}
                     data-label="orderState"
-                    data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                    data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["orderState"] ?? ""
                     )}
                   >
@@ -525,7 +525,7 @@ function Illustration(props: Props) {
                   <span
                     {...stylex.props(styles.element6)}
                     data-label="job"
-                    data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                    data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["job"] ?? ""
                     )}
                   >
@@ -534,7 +534,7 @@ function Illustration(props: Props) {
                   <span
                     className={["jv-check", stylex.props(styles.check).className].filter(Boolean).join(" ")}
                     data-label="jobState"
-                    data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                    data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["jobState"] ?? ""
                     )}
                   >
@@ -564,7 +564,7 @@ function Illustration(props: Props) {
                   "jv-status",
                   stylex.props(
                     styles.status,
-                    ["201 Created", "Completed", "Sent", "Done"].includes(
+                    ["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["workerState"] ?? ""
                     ) === true && styles.checkSelected
                   ).className
@@ -572,7 +572,7 @@ function Illustration(props: Props) {
                   .filter(Boolean)
                   .join(" ")}
                 data-label="workerState"
-                data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                   view.labels["workerState"] ?? ""
                 )}
               >
@@ -622,7 +622,7 @@ function Illustration(props: Props) {
                   "jv-status",
                   stylex.props(
                     styles.status,
-                    ["201 Created", "Completed", "Sent", "Done"].includes(
+                    ["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["confirmationState"] ?? ""
                     ) === true && styles.checkSelected
                   ).className
@@ -630,7 +630,7 @@ function Illustration(props: Props) {
                   .filter(Boolean)
                   .join(" ")}
                 data-label="confirmationState"
-                data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                   view.labels["confirmationState"] ?? ""
                 )}
               >
@@ -658,7 +658,7 @@ function Illustration(props: Props) {
                   "jv-status",
                   stylex.props(
                     styles.status,
-                    ["201 Created", "Completed", "Sent", "Done"].includes(
+                    ["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["invoiceState"] ?? ""
                     ) === true && styles.checkSelected
                   ).className
@@ -666,7 +666,7 @@ function Illustration(props: Props) {
                   .filter(Boolean)
                   .join(" ")}
                 data-label="invoiceState"
-                data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                   view.labels["invoiceState"] ?? ""
                 )}
               >
@@ -696,7 +696,7 @@ function Illustration(props: Props) {
                   "jv-status",
                   stylex.props(
                     styles.status,
-                    ["201 Created", "Completed", "Sent", "Done"].includes(
+                    ["201 Created", "Succeeded", "Sent", "Done"].includes(
                       view.labels["deliveryState"] ?? ""
                     ) === true && styles.checkSelected
                   ).className
@@ -704,7 +704,7 @@ function Illustration(props: Props) {
                   .filter(Boolean)
                   .join(" ")}
                 data-label="deliveryState"
-                data-done={["201 Created", "Completed", "Sent", "Done"].includes(
+                data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(
                   view.labels["deliveryState"] ?? ""
                 )}
               >
@@ -723,7 +723,7 @@ function Illustration(props: Props) {
           role="status"
           aria-live="polite"
           data-label="progress"
-          data-done={["201 Created", "Completed", "Sent", "Done"].includes(view.labels["progress"] ?? "")}
+          data-done={["201 Created", "Succeeded", "Sent", "Done"].includes(view.labels["progress"] ?? "")}
         >
           {view.labels["progress"]}
         </span>
@@ -767,7 +767,7 @@ function Illustration(props: Props) {
           ? "The customer gets a response after commit, without waiting for email."
           : props.variant === "transaction"
             ? "Commit saves both records. Confirmed rollback saves neither."
-            : "Confirmation and invoice creation are independent. Invoice creation enqueues delivery."}
+            : "Confirmation and invoice creation are independent. Invoice creation submits delivery."}
       </p>
     </figure>
   )

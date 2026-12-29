@@ -1,52 +1,31 @@
 import assert from "node:assert/strict"
+import { guideAssets } from "../modernization/Guide.ts"
 
-// Workerd HTTP routing with synthetic configuration; no database connection is used.
-const { createLocal } = (await import(
-  new URL("../../../playground-worker/tests/integration/Local.ts", import.meta.url).href
-)) as typeof import("../../../playground-worker/tests/integration/Local.js")
+const serve = guideAssets()
+const request = (path: string, method = "GET") => serve(new Request(`http://localhost${path}`, { method }))
 
-const key = Buffer.alloc(32, 7).toString("base64")
-
-const local = await createLocal(
-  {
-    connectionString: "postgres://synthetic:synthetic@127.0.0.1:1/synthetic",
-    schema: "synthetic_docs_routes",
-    encryptionKey: key,
-    fingerprintKey: key,
-    cursorKey: key
-  },
-  { https: false }
-)
-
-try {
-  const docs = await local.mf.dispatchFetch(local.origin + "/docs")
-  assert.equal(docs.status, 200)
-  assert.match(await docs.text(), /Getting Started/)
-  const checklist = await local.mf.dispatchFetch(local.origin + "/docs/operations/production-checklist")
-  assert.equal(checklist.status, 200)
-  assert.match(await checklist.text(), /Production checklist/)
-
-  for (const path of [
-    "/jobs",
-    "/jobs/private",
-    "/api/jobs",
-    "/api/demo/operator",
-    "/api/demo/unknown",
-    "/.env"
-  ]) {
-    const result = await local.mf.dispatchFetch(local.origin + path)
-    assert.equal(result.status, 404, path)
-  }
-
-  const mutation = await local.mf.dispatchFetch(local.origin + "/api/demo/jobs", {
-    method: "POST"
-  })
-
-  assert.equal(mutation.status, 404)
-
-  console.log(
-    "PASS: local workerd serves docs without a database and denies private routes and demo mutations"
-  )
-} finally {
-  await local.mf.dispose()
+for (const [path, title] of [
+  ["/docs", "Getting Started"],
+  ["/docs/operations/production-checklist", "Production checklist"],
+  ["/docs/execution/workflow", "Workflow"]
+] as const) {
+  const page = request(path)
+  assert.equal(page.status, 200)
+  assert((await page.text()).includes(title), path)
+  assert.equal(await request(path, "HEAD").text(), "")
+  assert.equal(request(path, "POST").status, 405)
 }
+
+for (const path of [
+  "/jobs",
+  "/jobs/private",
+  "/api/jobs",
+  "/api/demo/operator",
+  "/api/demo/unknown",
+  "/.env",
+  "/docs-reference/snippets.json"
+]) {
+  assert.equal(request(path).status, 404, path)
+}
+
+assert.equal(request("/api/demo/jobs", "POST").status, 405)

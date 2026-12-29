@@ -1,94 +1,17 @@
 ---
-title: Recover work after interruption
-description: Understand fixed leases, fenced finalization and bounded recovery of unknown outcomes.
+title: Crash recovery
 ---
 
 import DeepDiveTrace from "../../../components/docs/DeepDiveTrace.astro"
 
-A mail provider accepts a confirmation from job `J07`, then the worker
-disappears. The customer has the email. PostgreSQL still says `Active`. Should
-the replacement worker send it again?
+The worker calls a mail provider with a stable delivery key. The provider accepts the request and the worker crashes before recording success. Watch the provider counter during the second claim. This example uses a 90-second lease with no renewal after the crash.
 
 <DeepDiveTrace name="recovery" />
 
-Here the provider can look up the original key and confirm that exact delivery.
-The new handler checks it before sending. If your provider can't confirm the
-outcome, use its idempotency contract or an application reconciliation process.
-Lease expiry alone tells you nothing about delivery.
+## Fence the old owner
 
-## A lease is durable ownership
+An owner write needs a matching run, worker, generation, active state and unexpired lease. A stalled worker that wakes up cannot settle after losing ownership. A running external request can still finish. This example checks the original provider receipt before reporting success.
 
-Claiming a due `Pending` or `RetryScheduled` job creates a fixed, non-renewable
-lease. Owned writes compare the exact job, lease token, lease expiry and lifecycle
-version; finalization also checks its expected pre-write snapshot. The adapter
-samples Effect `Clock` after acquiring blocking locks.
+## Bound recovery
 
-| Boundary                 | Rule                                                                    |
-| ------------------------ | ----------------------------------------------------------------------- |
-| Due job                  | `availableAt <= now`                                                    |
-| Owned lease              | `leaseExpiresAt > now`                                                  |
-| Eligible for recovery    | `leaseExpiresAt <= now - 1000`                                          |
-| Usable execution reserve | Remaining lease is at least attempt timeout + operation response budget |
-
-Keep every pair of worker clocks within one second. Recovery waits one extra
-second so a faster worker cannot reclaim a lease before its owner's clock reaches
-expiry. Stop processing if synchronization fails. Drain older workers before an
-upgrade because they can still recover at expiry.
-
-At expiry the owner's clock stops permitting writes. Fencing prevents
-that stale owner from committing a lifecycle transition. It does **not** revoke
-an upload already sent to an external service or stop arbitrary external work.
-Handlers receive application context, not the lease token or finalizer.
-
-## Recover in bounded steps
-
-A finite drain performs bounded expiry recovery before claiming. Recovery clears
-ownership and increments `stalledCount`, leaving `finalizedAttempts` unchanged. It
-returns the job to `Pending` while the stored stall budget permits; exceeding that
-budget makes it `Dead`. Recovery is not confirmation that a previous effect failed.
-
-On `Backoff`, `recovered` counts only the rows from acknowledged recovery
-batches. For example, `claimed: 0, recovered: 500` can mean a later batch
-timed out before any claim. `commitKnowledge`, when present, concerns that
-failed batch. Wait before scanning again; do not replay a presumed rollback.
-
-If the handler reports `OutcomeUnknown`, the job can remain `Active` until its
-lease expires and recovery runs. This differs from a confirmed safe retry,
-which applies the stored retry policy. See the [full lifecycle diagram](/docs/concepts/lifecycle)
-for all state transitions.
-
-## Reconcile the original operation
-
-| Uncertainty                                        | Existing worker protocol                                                                             |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Claim response lost or its usable reserve consumed | Reconcile the original claim token; do not issue a replacement claim as proof                        |
-| Claim found but insufficient lease remains         | Attempt bounded release before execution; return unresolved/backoff rather than claim empty          |
-| Finalization not acknowledged                      | Reconcile the exact original finalization request                                                    |
-| Reconciliation proves `StillOwned`                 | Permit one fenced repeat of that same finalization; never rerun the handler as part of this protocol |
-| Finalization remains unresolved                    | Leave durable ownership/outcome unresolved for bounded expiry recovery                               |
-
-An identical stored row can result from `Dead` or an exhausted `Retry`.
-Without enough evidence to identify the command, reconciliation returns
-`Unknown`. See the [PostgreSQL storage contract](https://github.com/nr1brolyfan/effect-jobs/blob/main/specs/postgresql-jobs.md#lifecycle-unknown-outcomes-and-cleanup).
-
-Release is allowed only before execution, under valid ownership. Once execution
-starts, interruption must not release the job as if no effect could have happened.
-A shutdown or timeout can therefore leave an `Active` row until its lease expires.
-
-The application separately owns **business transaction** commit knowledge. An
-uncertain enqueue commit is not a worker retry instruction: inspect the original
-application receipt using the application's reconciliation contract. Absence of a
-receipt does not authorize blindly replaying the mutation. See
-[transactions](/docs/persistence/transactions).
-
-## Investigate before manual recovery
-
-Inspect durable state/version, stored policy and authoritative application/provider
-evidence through an [authorized private tool](/docs/operations/dashboard). Do not reset counters or edit lease
-columns to force execution. Where the application exposes supported operator
-commands, a redrive creates a new job with lineage and requires explicit duplicate
-effects confirmation; it does not prove the original had no effect. Active jobs
-cannot be cancelled through that operator contract.
-
-Use [troubleshooting](/docs/operations/troubleshooting) to distinguish waiting,
-store backoff, unknown outcomes and invalid artifacts before choosing an action.
+The default recovery allowance is three. If it runs out, inspect `failure` and the provider evidence before authorizing a successor. A manual retry uses a new run ID, so use a domain delivery key if the same effect must stay unique across successors.

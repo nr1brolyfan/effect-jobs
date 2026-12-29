@@ -1,662 +1,668 @@
 [
   {
     "subpath": "effect-jobs",
-    "filename": "src/index.ts",
-    "sha256": "2a8b4e59a3b273899eb0cffc674bbc84907dd4e3515f59a1b3a4a05073efa3d1",
-    "symbols": []
-  },
-  {
-    "subpath": "effect-jobs/Job",
-    "filename": "src/Job.ts",
-    "sha256": "12cdcee037af08bb2fcaa06c5277a5394f4cb00b12e2b248bfcb17c0a7d13211",
+    "filename": "src/core/Job.ts",
+    "sha256": "89d586a81780350368c1d06de9a3e93544c8f5c28e3893a1a2922574771c82b0",
     "symbols": [
       {
-        "name": "InvalidJobDefinition",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Invalid static declaration. Schema issues include a stable reason and a bounded\ndeclaration path. The root path is empty and array elements use index 0.\nControl characters are escaped and long diagnostic paths end in an ellipsis."
-      },
-      {
-        "name": "JobDefinition",
-        "kind": "type",
-        "category": "models",
-        "description": "Schema preserves decoded/encoded types and both service requirements.\nRouting and policy are selected during production, not by this contract."
-      },
-      {
-        "name": "make",
+        "name": "children",
         "kind": "value",
-        "category": "constructors",
-        "description": "Lazily declares a frozen contract with version 1 when omitted. Each execution\nsnapshots the configuration. Invalid declarations and unsupported Schemas fail\nwith InvalidJobDefinition, without acquiring encoding or decoding services.\nInstall complete handlers with JobGroup; produce through JobProducer slots."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobFlow",
-    "filename": "src/JobFlow.ts",
-    "sha256": "0155b14f0c40f7bdac9a746dd680b063ceba57dc9491379b0f552f56d46a1cff",
-    "symbols": [
-      {
-        "name": "ChildDefinitions",
-        "kind": "type",
-        "category": "models",
-        "description": "Fixed child routes, with an optional result Schema for each child contract."
+        "category": "contract",
+        "description": "Return a plan that starts child runs and joins their results in input order."
       },
       {
-        "name": "ChildProgress",
-        "kind": "type",
-        "category": "models",
-        "description": "One child's live lifecycle metadata in plan order, without its payload or result."
-      },
-      {
-        "name": "FlowDefinition",
-        "kind": "type",
-        "category": "models",
-        "description": "A flow is not an ordinary `JobDefinition`, and cannot\nbe registered with a plain worker or producer as an ordinary job."
-      },
-      {
-        "name": "FlowProgress",
-        "kind": "type",
-        "category": "models",
-        "description": "One bounded storage snapshot. The root phase is distinct from its job state."
-      },
-      {
-        "name": "FlowProgressReadError",
+        "name": "Children",
         "kind": "value + type",
-        "category": "errors",
-        "description": "Inspection failed without exposing raw storage errors or input values."
+        "category": "contract",
+        "description": "A child plan returned by a parent handler."
       },
       {
-        "name": "handlers",
+        "name": "childResult",
         "kind": "value",
-        "category": "constructors",
-        "description": "Install the parent phases and one handler per child alias. Callbacks run only\ninside a bounded worker invocation. Schema and handler services are captured here."
+        "category": "contract",
+        "description": "Element schema for `failure: \"collect\"`. Reuses both child codecs, including transformations."
       },
       {
-        "name": "InstalledHandlers",
-        "kind": "type",
-        "category": "models",
-        "description": "Captured flow and child handlers, ready for a configured flow worker."
-      },
-      {
-        "name": "InvalidFlowDefinition",
+        "name": "ChildResult",
         "kind": "value + type",
-        "category": "errors",
-        "description": "Rejected declaration, without input values or Schema diagnostic data."
+        "category": "contract",
+        "description": "Tagged outcome of one child when collecting results."
       },
       {
-        "name": "JoinPolicy",
-        "kind": "type",
-        "category": "models",
-        "description": "Default: run collect after every child settles, even if some did not complete successfully."
-      },
-      {
-        "name": "make",
-        "kind": "value",
-        "category": "constructors",
-        "description": "Declare an immutable flow, defaulting to version 1 and `allSettled`. Evaluation\nvalidates its schemas without running their codecs; it does not install a worker,\nenqueue a parent, or provision storage. Install with `handlers` and use a\ncompatible flow runtime, such as the experimental PostgreSQL adapter."
-      },
-      {
-        "name": "Results",
-        "kind": "type",
-        "category": "models",
-        "description": "Paged outcomes inferred from the child alias. Callers never supply a decoder."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobQueue",
-    "filename": "src/JobQueue.ts",
-    "sha256": "abbb5868c3978a4066acdee1a08eb149feb89846117b827511ba05644a17230c",
-    "symbols": [
-      {
-        "name": "InvalidJobQueue",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Typed setup failure when the queue name violates QueueName."
-      },
-      {
-        "name": "JobQueue",
-        "kind": "type",
-        "category": "models",
-        "description": "Logical queue identity; Name preserves the declaration literal."
-      },
-      {
-        "name": "make",
-        "kind": "value",
-        "category": "constructors",
-        "description": "Creates a frozen logical queue. Names are 1–64 ASCII characters matching\n^[a-z][a-z0-9.-]*$; invalid names fail with InvalidJobQueue. Creates no storage or worker."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobProducer",
-    "filename": "src/JobProducer.ts",
-    "sha256": "376eec27779efd02e6006478964655ecfa0bcd10d4cb709364b7fe8f6404008e",
-    "symbols": [
-      {
-        "name": "Binding",
+        "name": "Compiled",
         "kind": "type",
         "category": "contract",
-        "description": "One consequence's contract, closed routing declaration and resolved policy."
+        "description": "Worker representation of a handler with resolved settings and input preparation."
       },
       {
-        "name": "Bindings",
+        "name": "Contract",
         "kind": "type",
         "category": "contract",
-        "description": "Named consequences; aliases are persisted producer slots."
+        "description": "Job identity and schemas shared by clients and workers."
+      },
+      {
+        "name": "Current",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Access the current claim, report progress and check cancellation inside a handler."
+      },
+      {
+        "name": "Error",
+        "kind": "type",
+        "category": "contract",
+        "description": "Decoded domain error of a job."
+      },
+      {
+        "name": "Halted",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Signals that the current invocation should stop."
+      },
+      {
+        "name": "Handler",
+        "kind": "type",
+        "category": "contract",
+        "description": "Implementation bound to a specific contract and its required services."
+      },
+      {
+        "name": "HandlerError",
+        "kind": "type",
+        "category": "contract",
+        "description": "Domain errors and execution signals a handler can return."
       },
       {
         "name": "Input",
         "kind": "type",
         "category": "contract",
-        "description": "Discriminated per-slot inputs preserve payload/routing correlation, including unions."
+        "description": "Decoded input accepted by the handler."
       },
       {
-        "name": "InvalidProducerBinding",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Invalid static slot configuration; diagnostics expose only declaration names."
-      },
-      {
-        "name": "JobProducer",
+        "name": "Job",
         "kind": "type",
         "category": "contract",
-        "description": "Immutable operation declaration and typed production methods; no transaction ownership on joined enqueue."
+        "description": "Typed contract with submission, run lookup and handler construction."
       },
       {
         "name": "make",
         "kind": "value",
         "category": "contract",
-        "description": "Starts an immutable producer declaration. Add consequences with withSlot;\nan empty declaration has no legal enqueue slot. Construction starts no work."
+        "description": "Declare a named job with input, success and error schemas."
       },
       {
-        "name": "Routing",
+        "name": "Prepared",
         "kind": "type",
         "category": "contract",
-        "description": "Exactly one route declaration; selectable queues have no implicit default."
+        "description": "Resolved execution policy and invocation for a claim."
       },
       {
-        "name": "withSlot",
-        "kind": "value",
+        "name": "Requirements",
+        "kind": "type",
         "category": "contract",
-        "description": "Adds one immutable binding, preserving prior slot types and Schema services.\nDuplicate names fail in the typed channel, never overwrite. Configuration is copied\nwhen the setup Effect executes; omitted policy resolves to defaultPolicy. Explicit choices and\nmatching-duplicate first-write-wins semantics are independent of assembly."
+        "description": "Services needed to decode input and encode results or domain errors."
+      },
+      {
+        "name": "SubmitOptions",
+        "kind": "type",
+        "category": "contract",
+        "description": "Control submission identity, timing and scheduling."
+      },
+      {
+        "name": "Success",
+        "kind": "type",
+        "category": "contract",
+        "description": "Decoded result returned by a successful run."
+      },
+      {
+        "name": "Transient",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Explicitly retryable infrastructure failure. The underlying provider response stays private."
       }
     ]
   },
   {
-    "subpath": "effect-jobs/JobGroup",
-    "filename": "src/JobGroup.ts",
-    "sha256": "5e47645b3cbe6b141d66262a26ebc2c32c9c5285769ac2495267e7eba9262d51",
+    "subpath": "effect-jobs",
+    "filename": "src/core/Jobs.ts",
+    "sha256": "114fb457a1a6fee768193cbe6ed277072fefda00ba3bf21d1b34c6de17d54618",
     "symbols": [
       {
-        "name": "BoundHandler",
+        "name": "AccessError",
         "kind": "type",
         "category": "contract",
-        "description": "Encoded invocation boundary used by installed handler services."
+        "description": "Failures encountered when accessing a stored run."
       },
       {
-        "name": "DecodingServices",
-        "kind": "type",
-        "category": "contract",
-        "description": "Schema decoding requirements of every contract in the group."
-      },
-      {
-        "name": "Definitions",
-        "kind": "type",
-        "category": "contract",
-        "description": "Named job contracts, independent of queue routing."
-      },
-      {
-        "name": "HandlerBuilder",
-        "kind": "type",
-        "category": "contract",
-        "description": "Immutable builder. A union alias cannot prove that every possible member ran."
-      },
-      {
-        "name": "handlers",
+        "name": "add",
         "kind": "value",
         "category": "contract",
-        "description": "Acquires callback dependencies once per Layer acquisition; invocation services\nand Schema decoders use the existing per-job scoped installation runtime."
+        "description": "Extend a catalog with another contract."
       },
       {
-        "name": "Handlers",
-        "kind": "type",
-        "category": "contract",
-        "description": "The group name and definitions participate in the worker's service requirement."
-      },
-      {
-        "name": "HandlerServices",
-        "kind": "type",
-        "category": "contract",
-        "description": "Union of implementation service requirements captured during installation."
-      },
-      {
-        "name": "HandlersFrom",
-        "kind": "type",
-        "category": "contract",
-        "description": "Complete decoded handler implementations inferred from the group contracts."
-      },
-      {
-        "name": "InstalledHandlers",
-        "kind": "type",
-        "category": "contract",
-        "description": "Decoding and execution dependencies are captured when the Layer is acquired."
-      },
-      {
-        "name": "InvalidJobGroup",
+        "name": "Admin",
         "kind": "value + type",
         "category": "contract",
-        "description": "Invalid static declaration; diagnostics expose aliases, never payload values."
+        "description": "Grant only to callers authorized for the whole storage namespace."
       },
       {
-        "name": "JobGroup",
-        "kind": "type",
-        "category": "contract",
-        "description": "Immutable contract declaration with a distinct installation service identity."
-      },
-      {
-        "name": "JobGroupConfigurationError",
+        "name": "Audit",
         "kind": "value + type",
         "category": "contract",
-        "description": "Installation rejected incomplete handlers or an unsupported payload Schema."
+        "description": "Stable application request identity, authenticated actor reference and a non-sensitive reason."
       },
       {
-        "name": "make",
-        "kind": "value",
+        "name": "Change",
+        "kind": "type",
         "category": "contract",
-        "description": "Declares a named group, preserving aliases and payload types. The name is a\ncompile-time service identity, not a durable job identity. Each construction\nallocates a distinct Context key, even for identical names and definitions.\nReuse the same group reference when installing handlers and building a worker."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobApi",
-    "filename": "src/JobApi.ts",
-    "sha256": "36410669ade1dab475e8fdc3246f60753eb620f4334ba6b27b9cad817a45a4a5",
-    "symbols": [
+        "description": "An audited operator request with an optional revision check."
+      },
       {
-        "name": "addGroup",
+        "name": "ChangeError",
+        "kind": "type",
+        "category": "contract",
+        "description": "Failures that can prevent an administrative change."
+      },
+      {
+        "name": "Cleanup",
+        "kind": "type",
+        "category": "contract",
+        "description": "Application-owned retention integration. Called under the root and child\nlocks after their storage retention windows have elapsed. Use the same\nDrizzle database for domain receipts. No external I/O or nested transaction."
+      },
+      {
+        "name": "CleanupOptions",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Bound a cleanup pass and resume from a cursor."
+      },
+      {
+        "name": "CleanupReport",
+        "kind": "type",
+        "category": "contract",
+        "description": "Cleanup results and the cursor for the next page."
+      },
+      {
+        "name": "client",
         "kind": "value",
         "category": "contract",
-        "description": "Adds a group without mutating earlier or sibling catalogs."
+        "description": "Provide submission and read operations for one job or a catalog."
+      },
+      {
+        "name": "Client",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Service used by contracts and run handles to access storage."
+      },
+      {
+        "name": "ClientOptions",
+        "kind": "type",
+        "category": "contract",
+        "description": "Select the transaction mode for submissions."
+      },
+      {
+        "name": "Conflict",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "An existing identity or revision conflicts with the request."
+      },
+      {
+        "name": "DiagnosticOptions",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Limit the scope of a queue observation."
+      },
+      {
+        "name": "Diagnostics",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Queue measurements at a storage timestamp. Check for truncation before interpreting counts."
+      },
+      {
+        "name": "drain",
+        "kind": "value",
+        "category": "contract",
+        "description": "Run one bounded pass of recovery, scheduling and execution."
+      },
+      {
+        "name": "DrainOptions",
+        "kind": "type",
+        "category": "contract",
+        "description": "Limit starts and set the time budget for a pass."
+      },
+      {
+        "name": "ExecutionError",
+        "kind": "type",
+        "category": "contract",
+        "description": "Failures accessing storage or maintaining ownership during execution."
       },
       {
         "name": "Group",
         "kind": "type",
         "category": "contract",
-        "description": "Existential group view; concrete catalogs preserve each original group type."
+        "description": "A named catalog that associates contracts with their implementations."
       },
       {
-        "name": "Groups",
+        "name": "Installation",
         "kind": "type",
         "category": "contract",
-        "description": "Groups keyed by their declaration names, independent of durable job identity."
+        "description": "Handlers assembled for a catalog and their required services."
       },
       {
-        "name": "HandlerServices",
-        "kind": "type",
-        "category": "contract",
-        "description": "Every declared group's exact installation requirement. Structural TS types\ncannot distinguish separate same-shaped declarations; runtime keys do."
-      },
-      {
-        "name": "InvalidJobApi",
+        "name": "Invalid",
         "kind": "value + type",
         "category": "contract",
-        "description": "Invalid catalog assembly; diagnostics never include payloads."
+        "description": "Configuration and input diagnostics never include the supplied value."
       },
       {
-        "name": "JobApi",
-        "kind": "type",
+        "name": "LeaseLost",
+        "kind": "value + type",
         "category": "contract",
-        "description": "A pipeable declaration; there is no acquisition, registry or finalize step."
+        "description": "The worker can no longer write as the owner of the claim."
       },
       {
         "name": "make",
         "kind": "value",
         "category": "contract",
-        "description": "Starts an empty catalog. Workers require at least one runnable definition."
+        "description": "Start an empty named catalog and extend it with add."
       },
       {
-        "name": "pick",
+        "name": "NotFound",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "The requested record is absent from the current namespace."
+      },
+      {
+        "name": "Receipt",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Self-contained audit evidence survives ordinary result cleanup."
+      },
+      {
+        "name": "Report",
+        "kind": "type",
+        "category": "contract",
+        "description": "Counts and timing observations from one worker pass."
+      },
+      {
+        "name": "RetryOptions",
+        "kind": "type",
+        "category": "contract",
+        "description": "Audited parameters for starting a linked successor."
+      },
+      {
+        "name": "run",
         "kind": "value",
         "category": "contract",
-        "description": "Snapshots the selected group names and retains their original installation keys."
+        "description": "Poll continuously until interrupted or a worker operation fails."
+      },
+      {
+        "name": "RunFailed",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "A run can terminate without yielding a value of its domain error schema."
+      },
+      {
+        "name": "StorageError",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "A failed acknowledgement never authorizes replay. Inspect the run or business receipt first."
+      },
+      {
+        "name": "Store",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Storage service shared by clients, workers and administration."
+      },
+      {
+        "name": "SubmitError",
+        "kind": "type",
+        "category": "contract",
+        "description": "Validation, identity or storage failures during submission."
+      },
+      {
+        "name": "transaction",
+        "kind": "value",
+        "category": "contract",
+        "description": "Establish the configured application's transaction and require joined production inside it."
+      },
+      {
+        "name": "TransactionRequired",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "The operation lacks the required transaction context."
+      },
+      {
+        "name": "worker",
+        "kind": "value",
+        "category": "contract",
+        "description": "Install handlers and triggers for use by run or drain."
+      },
+      {
+        "name": "Worker",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Service that owns scheduling, claims and settlement."
+      },
+      {
+        "name": "WorkerOptions",
+        "kind": "type",
+        "category": "contract",
+        "description": "Configure worker capacity, polling and shutdown."
       }
     ]
   },
   {
-    "subpath": "effect-jobs/JobIdentity",
-    "filename": "src/JobIdentity.ts",
-    "sha256": "56404bf30fed66a4efe4a54f92718a6866c2fcffe2d753316b7b98d74a5e7599",
+    "subpath": "effect-jobs",
+    "filename": "src/core/Run.ts",
+    "sha256": "91fce8830f4708715e9eaf596e28e65ceac53e4410fa064e96f7398b8fa1c49f",
     "symbols": [
       {
-        "name": "InvalidOperationId",
+        "name": "Address",
         "kind": "value + type",
-        "category": "errors",
-        "description": "Typed identifier failure; reports the violated rule without echoing the ID."
+        "category": "contract",
+        "description": "Job name, version and run ID together."
       },
       {
-        "name": "JobAddress",
+        "name": "Event",
         "kind": "value + type",
-        "category": "schemas",
-        "description": "Queue/name/version Schema and literal-preserving structural identity."
+        "category": "contract",
+        "description": "A recorded transition with its revision and attempt."
       },
       {
-        "name": "JobDeclarationError",
+        "name": "Failure",
         "kind": "value + type",
-        "category": "errors",
-        "description": "Declaration validation failure with an actionable field/name constraint."
+        "category": "contract",
+        "description": "Stored classification of a failed execution."
       },
       {
-        "name": "JobName",
+        "name": "Filter",
         "kind": "value + type",
-        "category": "schemas",
-        "description": "Job-name Schema: 1–128 ASCII characters matching nameFormat.\nStable job-name Schema: 1–128 ASCII characters matching nameFormat."
+        "category": "contract",
+        "description": "Criteria for selecting runs in an administrative query."
       },
       {
-        "name": "JobVersion",
+        "name": "Id",
         "kind": "value",
-        "category": "schemas",
-        "description": "Explicit catalog version Schema: an integer in 1–32,767."
+        "category": "contract",
+        "description": "Schema for a run identifier."
       },
       {
-        "name": "nameFormat",
-        "kind": "value",
-        "category": "constants",
-        "description": "ASCII declaration-name grammar shared by queue, name, operation and slot Schemas."
+        "name": "Of",
+        "kind": "type",
+        "category": "contract",
+        "description": "Infer the typed run handle from a job contract."
       },
       {
-        "name": "OperationId",
-        "kind": "value",
-        "category": "schemas",
-        "description": "Opaque operation-ID Schema: valid Unicode scalars, no NUL, 1–256 UTF-8 bytes.\nApplication-branded strings are accepted without an extra library brand."
-      },
-      {
-        "name": "OperationName",
-        "kind": "value",
-        "category": "schemas",
-        "description": "Producer operation-name Schema: 1–128 ASCII characters matching nameFormat."
-      },
-      {
-        "name": "ProducerIdentity",
+        "name": "Progress",
         "kind": "value + type",
-        "category": "schemas",
-        "description": "Operation/operationId/slot Schema and literal-preserving deduplication identity."
+        "category": "contract",
+        "description": "Progress reported by the handler."
       },
       {
-        "name": "QueueName",
-        "kind": "value",
-        "category": "schemas",
-        "description": "Queue-name Schema: 1–64 ASCII characters matching nameFormat."
+        "name": "ReadError",
+        "kind": "type",
+        "category": "contract",
+        "description": "Possible access and validation failures when reading a run."
       },
       {
-        "name": "SlotName",
-        "kind": "value",
-        "category": "schemas",
-        "description": "Consequence-slot Schema: 1–128 ASCII characters matching nameFormat."
+        "name": "Reference",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "A job name and contract version."
       },
       {
-        "name": "validateOperationId",
-        "kind": "value",
-        "category": "operations",
-        "description": "Lazily validates Unicode scalars, absence of NUL and 1–256 UTF-8 bytes.\nFails with InvalidOperationId without echoing the ID; never normalizes it."
+        "name": "RetryReason",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Distinguish a transient failure from a retryable domain error."
       },
       {
-        "name": "validateProducerDeclaration",
+        "name": "Run",
+        "kind": "type",
+        "category": "contract",
+        "description": "Handle for reading status, following events, awaiting a result and controlling a run."
+      },
+      {
+        "name": "State",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "All lifecycle states a run can occupy."
+      },
+      {
+        "name": "Status",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Snapshot of a run at a particular revision."
+      },
+      {
+        "name": "terminal",
         "kind": "value",
-        "category": "operations",
-        "description": "Validates operation and unique slots synchronously; throws\nJobDeclarationError. Empty slots are valid during immutable assembly."
+        "category": "contract",
+        "description": "Check whether a lifecycle state ends the run."
       }
     ]
   },
   {
-    "subpath": "effect-jobs/JobId",
-    "filename": "src/JobId.ts",
-    "sha256": "c87865be817e34c56ff90b751872ae1830ba14fd99f8420c008df4b857c1d41f",
+    "subpath": "effect-jobs",
+    "filename": "src/core/Policy.ts",
+    "sha256": "655ecea6c67294794e5ce2b3b4513dc62262eaa6e9648307006ad6cca8fbd645",
     "symbols": [
       {
-        "name": "JobId",
+        "name": "Execution",
         "kind": "value + type",
-        "category": "models",
-        "description": "Decoded value of the JobId Schema.\nNonempty branded identifier generated by persistence on first insertion.\nApplications never supply job IDs to enqueue."
+        "category": "contract",
+        "description": "Resolved settings and allocation rules for one execution."
+      },
+      {
+        "name": "Key",
+        "kind": "value",
+        "category": "contract",
+        "description": "Schema for an allocation key."
+      },
+      {
+        "name": "Limit",
+        "kind": "value",
+        "category": "contract",
+        "description": "Schema for an integer allocation limit."
+      },
+      {
+        "name": "Limits",
+        "kind": "type",
+        "category": "contract",
+        "description": "Concurrency and rate constraints evaluated for an input."
+      },
+      {
+        "name": "make",
+        "kind": "value",
+        "category": "contract",
+        "description": "Name a set of limits to share across handlers."
+      },
+      {
+        "name": "Name",
+        "kind": "value",
+        "category": "contract",
+        "description": "Schema for a policy name."
+      },
+      {
+        "name": "Options",
+        "kind": "type",
+        "category": "contract",
+        "description": "Handler overrides for routing, retry, timing and allocation."
+      },
+      {
+        "name": "Policy",
+        "kind": "type",
+        "category": "contract",
+        "description": "Named allocation policy for a particular input type."
+      },
+      {
+        "name": "RateLimit",
+        "kind": "type",
+        "category": "contract",
+        "description": "Bound admissions over time, optionally by input key."
+      },
+      {
+        "name": "resolve",
+        "kind": "value",
+        "category": "contract",
+        "description": "Validate policy options and calculate execution settings."
+      },
+      {
+        "name": "Rule",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "A concurrency, fixed-window or token-bucket constraint."
+      },
+      {
+        "name": "Settings",
+        "kind": "value + type",
+        "category": "contract",
+        "description": "Queue, timeout and retry configuration used during execution."
       }
     ]
   },
   {
-    "subpath": "effect-jobs/JobContract",
-    "filename": "src/JobContract.ts",
-    "sha256": "352691733a8fe5f9fbb51baca4ab04f9f1629a043ce5e640ee6ca018cd9dfd8b",
+    "subpath": "effect-jobs",
+    "filename": "src/core/Retry.ts",
+    "sha256": "88ad703218fcbdc8bb7e6dbd67d39095db9732d9ee86cb0c53acc3b89092420a",
     "symbols": [
       {
-        "name": "EncodedJobPayload",
-        "kind": "type",
-        "category": "models",
-        "description": "Validated canonical payload and semantic bytes. Codec executions own their buffers;\nreceivers copy before retention because readonly does not freeze Uint8Array contents."
+        "name": "after",
+        "kind": "value",
+        "category": "contract",
+        "description": "Request another attempt following a delay."
       },
       {
-        "name": "EnqueueInput",
+        "name": "Context",
         "kind": "type",
-        "category": "models",
-        "description": "Decoded payload, stable producer identity and resolved policy. No caller job ID.\nMatching duplicates retain the original queue, policy and availability."
+        "category": "contract",
+        "description": "Information available when deciding how to handle a failure."
       },
       {
-        "name": "EnqueueResult",
+        "name": "Decision",
         "kind": "value + type",
-        "category": "models",
-        "description": "Inserted or AlreadyPresent with the durable job ID. Success inside a joined\ntransaction is provisional until the application owner commits.\nTagged constructors and matchers for enqueue results."
+        "category": "contract",
+        "description": "Choose whether to stop or schedule another attempt."
       },
       {
-        "name": "HandlerContext",
+        "name": "defaults",
+        "kind": "value",
+        "category": "contract",
+        "description": "Default retry behavior for transient failures."
+      },
+      {
+        "name": "delayFor",
+        "kind": "value",
+        "category": "contract",
+        "description": "An explicit retry-after is a lower bound, even with jitter or a capped backoff."
+      },
+      {
+        "name": "exponential",
+        "kind": "value",
+        "category": "contract",
+        "description": "Increase the retry delay exponentially up to a cap."
+      },
+      {
+        "name": "fixed",
+        "kind": "value",
+        "category": "contract",
+        "description": "Use a fixed delay between attempts."
+      },
+      {
+        "name": "immediate",
+        "kind": "value",
+        "category": "contract",
+        "description": "Retry without an intentional delay, subject to the attempt limit."
+      },
+      {
+        "name": "make",
+        "kind": "value",
+        "category": "contract",
+        "description": "Custom decisions apply to domain errors. Transients use default backoff within the shared attempt budget."
+      },
+      {
+        "name": "none",
+        "kind": "value",
+        "category": "contract",
+        "description": "Disable automatic retries."
+      },
+      {
+        "name": "Options",
         "kind": "type",
-        "category": "models",
-        "description": "Handler metadata without SQL, lease tokens or finalization authority.\nnextFinalizationNumber is one-based and may repeat after unknown outcomes and recovery."
+        "category": "contract",
+        "description": "Attempt and delay parameters for a retry schedule."
       },
       {
-        "name": "HandlerInput",
+        "name": "resolve",
+        "kind": "value",
+        "category": "contract",
+        "description": "Validate a retry policy and resolve its persisted settings."
+      },
+      {
+        "name": "Retry",
         "kind": "type",
-        "category": "models",
-        "description": "Decoded Schema payload plus library metadata; handler dependencies use Effect services."
+        "category": "contract",
+        "description": "Retry policy parameterized by the domain error."
       },
       {
-        "name": "InvalidJobInput",
+        "name": "Schedule",
         "kind": "value + type",
-        "category": "errors",
-        "description": "Typed enqueue validation failure exposing only the invalid field."
+        "category": "contract",
+        "description": "Serializable retry timing and attempt limits."
       },
       {
-        "name": "JobIntegrityConflict",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Same producer tuple with different kind/version or semantic payload. Propagate the\nfailure to the transaction owner; do not commit partial domain writes."
-      },
-      {
-        "name": "JobPayloadCodecError",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Bounded codec failure reason without raw payload or Schema diagnostic inputs."
-      },
-      {
-        "name": "JobPayloadDecoder",
-        "kind": "type",
-        "category": "models",
-        "description": "Codec signature preserving Schema decoding services in the Effect environment."
-      },
-      {
-        "name": "JobPayloadEncoder",
-        "kind": "type",
-        "category": "models",
-        "description": "Codec signature preserving Schema encoding services in the Effect environment."
-      },
-      {
-        "name": "jobPayloadFormatVersion",
+        "name": "stop",
         "kind": "value",
-        "category": "constants",
-        "description": "Current canonical encoded payload/projection format discriminator."
+        "category": "contract",
+        "description": "End retry processing for this failure."
       },
       {
-        "name": "JobPolicyIncompatible",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "The persisted or proposed policy cannot support the deployment's claim budget.\nReserve details are available for claims rejected for insufficient reserve.\nMatching duplicates still retain their original policy. No payload data is exposed."
-      },
-      {
-        "name": "maximumJobPayloadBytes",
+        "name": "while",
         "kind": "value",
-        "category": "constants",
-        "description": "Maximum canonical payload size in bytes (64 KiB)."
-      },
-      {
-        "name": "maximumJobPayloadDepth",
-        "kind": "value",
-        "category": "constants",
-        "description": "Maximum payload nesting depth (32)."
-      },
-      {
-        "name": "maximumJobPayloadSchemaPathBytes",
-        "kind": "value",
-        "category": "constants",
-        "description": "Maximum UTF-8 bytes in any JSON Pointer visited by the payload codec (1,024)."
-      },
-      {
-        "name": "maximumJobSemanticProjectionBytes",
-        "kind": "value",
-        "category": "constants",
-        "description": "Maximum canonical semantic-projection size in bytes (64 KiB)."
-      },
-      {
-        "name": "maximumProtectedJobPayloadSubtrees",
-        "kind": "value",
-        "category": "constants",
-        "description": "Maximum marked protected subtrees per payload (16)."
-      },
-      {
-        "name": "PreparedJob",
-        "kind": "type",
-        "category": "models",
-        "description": "Prepared production artifact and first configuration; persistence assigns the ID."
+        "category": "contract",
+        "description": "Restrict domain retries to errors that satisfy a predicate."
       }
     ]
   },
   {
-    "subpath": "effect-jobs/JobEnqueue",
-    "filename": "src/JobEnqueue.ts",
-    "sha256": "11470bd8bb19e24ae3f0d42b24cc36a1b9510c0d4459d534a3458e5850d6f4b0",
+    "subpath": "effect-jobs",
+    "filename": "src/core/Trigger.ts",
+    "sha256": "a2168e8644964cdc017e9a5c277244c2f09114941d883d769b80e08e0c9a4a7f",
     "symbols": [
       {
-        "name": "JobEnqueue",
-        "kind": "value + type",
-        "category": "services",
-        "description": "Configured application storage; provided by a qualified persistence Layer."
+        "name": "get",
+        "kind": "value",
+        "category": "contract",
+        "description": "Access controls and next-run lookup for a schedule ID."
       },
       {
-        "name": "JobEnqueueService",
+        "name": "make",
+        "kind": "value",
+        "category": "contract",
+        "description": "Declare a recurring schedule to install alongside the handler."
+      },
+      {
+        "name": "Options",
         "kind": "type",
-        "category": "models",
-        "description": "The configured producer owns presence checks and the transaction; preparation preserves E/R.\nenqueue joins only an active configured transaction. Standalone owns the entire\nprepare/insert/commit operation and returns after commit acknowledgement."
+        "category": "contract",
+        "description": "Select the job, cadence, input and policies for missed or overlapping occurrences."
       },
       {
-        "name": "JobPersistenceError",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Safe persistence failure preserving commit knowledge and transaction misuse.\nNo SQL, credentials, provider Causes or payloads are retained."
+        "name": "Trigger",
+        "kind": "type",
+        "category": "contract",
+        "description": "A recurring job schedule with its service requirements."
+      },
+      {
+        "name": "upsert",
+        "kind": "value",
+        "category": "contract",
+        "description": "A changed definition keeps the pause state, emitted count and last processed\nlogical time. An explicit start anchors the new schedule strictly beyond\nprocessed occurrences, including skipped ones. Removal deletes the cursor."
       }
     ]
   },
   {
-    "subpath": "effect-jobs/JobTransaction",
-    "filename": "src/JobTransaction.ts",
-    "sha256": "d5f5beaccce33b36e07e91e969c0df66d9227f4150eed6988ea5ce76769763c1",
-    "symbols": [
-      {
-        "name": "JobEnqueueError",
-        "kind": "type",
-        "category": "models",
-        "description": "Core enqueue failures; storage errors remain in the caller's separate E channel."
-      },
-      {
-        "name": "JobsTransaction",
-        "kind": "type",
-        "category": "models",
-        "description": "Transaction callback capability; never fabricate or retain it outside the callback.\nE and R preserve storage errors and requirements. No public constructor, SQL,\ncommit, rollback or replay authority; sequence operations on the same transaction."
-      },
-      {
-        "name": "JobsTransactionClosed",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Typed failure when enqueue runs after its transaction callback has exited."
-      },
-      {
-        "name": "JobTransactionsService",
-        "kind": "type",
-        "category": "models",
-        "description": "Qualified application manager port, delegating join-or-establish without a\nsecond transaction engine. The outer application owner controls commit and replay."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/testing",
-    "filename": "src/Testing.ts",
-    "sha256": "25d5c7871bbb6855ef80d2c864ab95303e7f7792d5cc2d7c6576e089b241e43d",
-    "symbols": [
-      {
-        "name": "checkStorage",
-        "kind": "value",
-        "category": "testing",
-        "description": "Run destructive standalone enqueue and worker contract checks against a fresh,\nisolated store with no other workers. Provide JobEnqueue and JobStorage together.\nUses a live clock and waits for recovery (response budget plus 2.25 seconds).\nA violated expectation dies with a named check; operational errors propagate.\nDoes not certify crash durability, concurrent writers or joined transactions."
-      },
-      {
-        "name": "DecodedEnqueue",
-        "kind": "type",
-        "category": "contract",
-        "description": "A recorded request with its payload decoded by the supplied job definition."
-      },
-      {
-        "name": "enqueued",
-        "kind": "value",
-        "category": "contract",
-        "description": "Requests recorded after successful preparation, in recording order."
-      },
-      {
-        "name": "enqueuedOf",
-        "kind": "value",
-        "category": "contract",
-        "description": "Match a job name and version across queues. Decode with its payload Schema\nand retain the Schema's decoding service requirements."
-      },
-      {
-        "name": "EnqueueRecorder",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Test-only inspection service; install it with `layer`."
-      },
-      {
-        "name": "layer",
-        "kind": "value",
-        "category": "contract",
-        "description": "Fresh recorder per Layer build. Runs normal producer preparation, but never\npersists, deduplicates, runs a handler or models commit/rollback. Only\n`JobEnqueue` paths are captured, not explicit `JobsTransaction` calls."
-      },
-      {
-        "name": "memoryLayer",
-        "kind": "value",
-        "category": "contract",
-        "description": "Non-durable test storage for standalone enqueue and bounded worker drain.\nProvide one Layer build to both paths. Samples Effect Clock and reserves\n100 ms for storage responses. Supports no joined transaction or cleanup."
-      },
-      {
-        "name": "RecordedEnqueue",
-        "kind": "type",
-        "category": "contract",
-        "description": "Prepared request metadata. The synthetic job ID is local to this recorder."
-      },
-      {
-        "name": "withJoinedEnqueue",
-        "kind": "value",
-        "category": "contract",
-        "description": "Mark this test Effect as a joined enqueue scope. Does not begin a transaction."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobPayload",
+    "subpath": "effect-jobs",
     "filename": "src/JobPayload.ts",
-    "sha256": "e5380f9be596c735fdda2736c7bf6b1bcc396871e71d9295f941da89dc47f9b1",
+    "sha256": "9cc2163bbc1b28975590fee30f31b2872a3d66a7f4ae1d957550916fb5a09e2c",
     "symbols": [
       {
         "name": "encrypted",
@@ -691,1308 +697,200 @@
     ]
   },
   {
-    "subpath": "effect-jobs/JobPayloadCodec",
-    "filename": "src/JobPayloadCodec.ts",
-    "sha256": "6a682fa697aaa436072c2e564de4a99eacb66e656729577e3a62a66b87b5f9e9",
+    "subpath": "effect-jobs/postgres",
+    "filename": "src/Postgres.ts",
+    "sha256": "9ae0ed1a4d300ff2b24844b9a87b21efdeb6d80d5ff0249edee26e85e7bb8227",
     "symbols": [
       {
-        "name": "decodeJobPayload",
-        "kind": "value",
-        "category": "decoding",
-        "description": "Validates canonical format, bounds, Schema and semantic projection before\ndomain decoding. Requires the Schema's decoding services; fails with\nJobPayloadCodecError. Consistent projection bytes are not authenticity."
-      },
-      {
-        "name": "encodeJobPayload",
-        "kind": "value",
-        "category": "encoding",
-        "description": "Encodes the validated wire representation, not the decoded domain object.\nStructs, arrays, absent optional keys and unions are supported. Domain\ntransforms must have a JSON encoded side; transforms across protected markers,\nrecursive/custom shapes, records and tuples fail with invalid-schema.\nIf a transformation leaves multiple matching wire branches, they must agree\nabout which paths are protected.\nEach returned buffer is owned independently by this execution. Receivers must\ncopy buffers before retaining them; readonly properties do not freeze bytes.\nRequires the Schema's encoding services; failures are JobPayloadCodecError.\nFinite fractional numbers are supported; NaN and infinities are rejected."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobPolicy",
-    "filename": "src/JobPolicy.ts",
-    "sha256": "4f33674c4cb838f3bc975114679f5457ef78fb576628f003ba9e71296f1d7636",
-    "symbols": [
-      {
-        "name": "defaultPolicy",
-        "kind": "value",
-        "category": "constants",
-        "description": "Deeply immutable shared policy with the same defaults as make().\nCaller-owned options are never frozen or mutated."
-      },
-      {
-        "name": "EpochMillis",
-        "kind": "value",
-        "category": "schemas",
-        "description": "Positive bounded epoch-millisecond Schema. Epoch zero is rejected; past positive\ntimestamps are valid and availability is not an execution deadline."
-      },
-      {
-        "name": "FixedDelayV1",
-        "kind": "value",
-        "category": "schemas",
-        "description": "Versioned persisted fixed-delay retry schedule; no exponential backoff."
-      },
-      {
-        "name": "JobPolicy",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Complete immutable policy resolved by make; the attempt limit counts finalizations.\nValidates resolved in-memory policy without decoding its storage representation.\nRequires attemptTimeoutMillis < leaseDurationMillis."
-      },
-      {
-        "name": "JobPolicyConfigurationError",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Expected validation failure in make's typed error channel; supplied values are not echoed."
-      },
-      {
-        "name": "JobPolicyConfigurationField",
+        "name": "Database",
         "kind": "type",
         "category": "contract",
-        "description": "Exact option path reported for invalid public configuration."
-      },
-      {
-        "name": "JobPolicyOptions",
-        "kind": "type",
-        "category": "models",
-        "description": "Optional Duration-based configuration. Finite durations must be positive integer\nmilliseconds; only retention accepts Duration.infinity."
-      },
-      {
-        "name": "JobRetention",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Decoded value of the JobRetention Schema.\nPersisted Forever or finite Duration retention, measured from terminal completion."
-      },
-      {
-        "name": "make",
-        "kind": "value",
-        "category": "constructors",
-        "description": "Lazily validates and freezes complete policy; expected errors stay in the Effect channel.\nDefaults: 90s fixed lease, 30s attempt timeout, 5s retry delay, 3 finalized attempts,\n1 stalled recovery, 90d Completed retention and Forever Dead retention.\nTimeout must be strictly shorter than the lease. Unknown outcomes can repeat a\nfinalization ordinal; maxFinalizedAttempts does not bound every handler invocation."
-      },
-      {
-        "name": "maximumMillis",
-        "kind": "value",
-        "category": "constants",
-        "description": "Upper bound for persisted durations and positive epoch-millisecond timestamps."
-      },
-      {
-        "name": "PersistedJobPolicy",
-        "kind": "value",
-        "category": "schemas",
-        "description": "Storage codec: retained JSON maxAttempts maps to public maxFinalizedAttempts.\nEncode with this codec before persistence, never JSON.stringify a resolved policy.\nDecoding stored policy never applies current deployment defaults or changes limits."
-      },
-      {
-        "name": "PositiveMillis",
-        "kind": "value",
-        "category": "schemas",
-        "description": "Integer milliseconds in 1–253,402,300,799,999; no rounding or clamping."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobRetryPolicy",
-    "filename": "src/JobRetryPolicy.ts",
-    "sha256": "8e148fffc6da09f0f038e3c3b8add8751b3390ebb8230d20455830ad1d2a7659",
-    "symbols": [
-      {
-        "name": "capped",
-        "kind": "value",
-        "category": "contract",
-        "description": "Cap the base delay before jitter, regardless of combinator order."
-      },
-      {
-        "name": "exponential",
-        "kind": "value",
-        "category": "contract",
-        "description": "Exponential delay, factor 2 by default; first retry uses the supplied base."
-      },
-      {
-        "name": "fixed",
-        "kind": "value",
-        "category": "contract",
-        "description": "Fixed delay; defaults to at most three finalized attempts."
-      },
-      {
-        "name": "jittered",
-        "kind": "value",
-        "category": "contract",
-        "description": "Integer jitter in 80–120% of nominal delay, with the range bounded by the hard cap."
-      },
-      {
-        "name": "JobRetryPolicy",
-        "kind": "type",
-        "category": "contract",
-        "description": "A reusable unvalidated description; Policy.make supplies the typed validation boundary."
-      },
-      {
-        "name": "maxFinalizedAttempts",
-        "kind": "value",
-        "category": "contract",
-        "description": "Maximum finalized attempts including the first, 1–100; 1 disables retries."
-      },
-      {
-        "name": "none",
-        "kind": "value",
-        "category": "contract",
-        "description": "Disable scheduled retries. Bounded expired-lease recovery remains independent."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobFailure",
-    "filename": "src/JobFailure.ts",
-    "sha256": "591de4a570d67a5560fd38d6e58aa499cc7ac829d672f629d78879e326b03c37",
-    "symbols": [
-      {
-        "name": "FailureCode",
-        "kind": "value + type",
-        "category": "models",
-        "description": "1–128 ASCII identifier characters. Catalog membership is not a storage requirement.\nCodes must never contain provider messages, secrets or private identifiers.\nValidation checks syntax, not whether a valid identifier contains sensitive data."
-      },
-      {
-        "name": "InvalidJobFailure",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Thrown synchronously by JobFailures for an invalid retry instant."
-      },
-      {
-        "name": "JobFailure",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Decoded value of the JobFailure Schema.\nExplicit Retry, Dead, Isolate or OutcomeUnknown handler failure Schema/type.\nUnknown does not prove the external effect failed and is not a durable state."
-      },
-      {
-        "name": "JobFailures",
-        "kind": "value",
-        "category": "constructors",
-        "description": "Frozen outcome factories taking validated codes; invalid retry instants throw InvalidJobFailure.\nMap domain errors with ordinary Effect composition before installing handlers."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/FailureCode",
-    "filename": "src/FailureCode.ts",
-    "sha256": "315896764d8d62e1403edc43d424b2d9c539cb531a46bfb91ea2dd859c1139f6",
-    "symbols": [
-      {
-        "name": "define",
-        "kind": "value",
-        "category": "constructors",
-        "description": "Validate a catalog once, preserving each literal and adding the brand.\nThrows InvalidFailureCode at definition time. Define catalogs before startup."
-      },
-      {
-        "name": "FailureCode",
-        "kind": "value + type",
-        "category": "models",
-        "description": "1–128 ASCII identifier characters. Catalog membership is not a storage requirement.\nCodes must never contain provider messages, secrets or private identifiers.\nValidation checks syntax, not whether a valid identifier contains sensitive data."
-      },
-      {
-        "name": "InvalidFailureCode",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Safe entry-specific configuration diagnostic, without retaining the value."
-      },
-      {
-        "name": "parse",
-        "kind": "value",
-        "category": "decoding",
-        "description": "Parse a dynamic or historical identifier without throwing or requiring a catalog."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobStorage",
-    "filename": "src/JobStorage.ts",
-    "sha256": "56e06cfcdda75686997f4d9a1f19bd2851a72ae735487c6c514767e014e5862a",
-    "symbols": [
-      {
-        "name": "JobStorage",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Application-selected storage, independent of SQL peers and handler groups."
-      },
-      {
-        "name": "JobStorageConfigurationError",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Invalid storage configuration; no provider or payload values are retained."
-      },
-      {
-        "name": "JobStorageService",
-        "kind": "type",
-        "category": "contract",
-        "description": "Captured execution port and its one positive finite response reserve."
-      },
-      {
-        "name": "JobStorageUnavailable",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Safe infrastructure failure. Does not prove that a dispatched write rolled back."
+        "description": "Drizzle operations required by the store, including transaction ownership."
       },
       {
         "name": "layer",
         "kind": "value",
         "category": "contract",
-        "description": "Provides captured storage; source requirements remain visible on the Layer."
+        "description": "Provide a store over an application-owned database."
       },
       {
         "name": "make",
         "kind": "value",
         "category": "contract",
-        "description": "Captures provider requirements once and snapshots the budget. Typed provider\nfailures cross a safe infrastructure boundary; library protocol/admission errors,\ndefects, interruptions and explicit Unknown results retain their semantics.\nOwn the source's lifetime outside this service; no borrowing, readiness, DDL,\npolling, cleanup or pool shutdown occurs here. This is not an atomicity proof."
-      },
-      {
-        "name": "Options",
-        "kind": "type",
-        "category": "contract",
-        "description": "Adapter input. The qualified store must use this same budget for admission."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobWorker",
-    "filename": "src/JobWorker.ts",
-    "sha256": "090a06c4f773dfcaa3d140c1875a3421a5c05f22ad7214563cb8735c2ebd91f8",
-    "symbols": [
-      {
-        "name": "drain",
-        "kind": "value",
-        "category": "contract",
-        "description": "Runs bounded recovery and claims with concurrency fixed at worker construction.\nIdle observes an empty claim; MoreWork reaches the run limit; Backoff requests\ndelayed retry after storage uncertainty. None promises exactly-once effects."
-      },
-      {
-        "name": "DrainLimits",
-        "kind": "type",
-        "category": "contract",
-        "description": "Public integration contract; see the exported declaration."
-      },
-      {
-        "name": "DrainResult",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Public integration contract; see the exported declaration."
-      },
-      {
-        "name": "JobWorker",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Application-composed worker service; construction starts no execution."
-      },
-      {
-        "name": "JobWorkerConfigurationError",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Public integration contract; see the exported declaration."
-      },
-      {
-        "name": "JobWorkerNotReady",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Public integration contract; see the exported declaration."
-      },
-      {
-        "name": "JobWorkerService",
-        "kind": "type",
-        "category": "contract",
-        "description": "Sealed execution capability captured by bounded drain and scoped polling."
-      },
-      {
-        "name": "JobWorkerUnavailable",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Public integration contract; see the exported declaration."
-      },
-      {
-        "name": "layer",
-        "kind": "value",
-        "category": "contract",
-        "description": "Requires installed handlers for every group in the supplied JobApi. Construction is inert; drain and polling have explicit application-owned lifetimes."
-      },
-      {
-        "name": "make",
-        "kind": "value",
-        "category": "contract",
-        "description": "Requires installed handlers for every group in the supplied JobApi and configures queue concurrency before use."
-      },
-      {
-        "name": "Options",
-        "kind": "type",
-        "category": "contract",
-        "description": "Public integration contract; see the exported declaration."
-      },
-      {
-        "name": "QueueOptions",
-        "kind": "type",
-        "category": "contract",
-        "description": "Public integration contract; see the exported declaration."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobPolling",
-    "filename": "src/JobPolling.ts",
-    "sha256": "940805a5094afe2f8dfaf994487b0b7a51033953208cba04fd8a5263fbdf5054",
-    "symbols": [
-      {
-        "name": "layer",
-        "kind": "value",
-        "category": "layers",
-        "description": "Starts one scoped loop per queue when the Layer is built, requiring JobWorker.\nValidates all queues before forking. Scope closure first interrupts admission\nloops, including permit waits, recovery and in-flight claims. Already-started\nexecutions retain their scopes and can finalize during one shared grace period.\nAfter grace expiry remaining executions are interrupted, never released as safe\nunexecuted work. Unknown effects remain subject to lease recovery.\nSource acquisition/control/release and handler finalizers must be finitely bounded\nand interruption-cooperative; a grace timer cannot hard-kill arbitrary native or\nuninterruptible user code. One-shot drain interruption remains immediate.\nBuild only in the application-owned lifetime; importing or constructing starts no work."
-      },
-      {
-        "name": "Options",
-        "kind": "type",
-        "category": "models",
-        "description": "Polling configuration. idlePoll defaults to one second and must be positive.\nIdle/backoff sleeps include jitter. shutdownGrace defaults to 30 seconds\nand accepts zero through five minutes. Each option uses whole milliseconds.\nrecoveryRetryInterval accepts a positive, bounded Duration and defaults to\nDuration.seconds(30). It enables recovery on the next eligible round during\nclaim backoff."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobSchedule",
-    "filename": "src/JobSchedule.ts",
-    "sha256": "91c27b55de6f53ff6dd46ba1109e27d884e88ba2695c5e141deb9afcb1ed2b49",
-    "symbols": [
-      {
-        "name": "JobSchedule",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Application-selected observation source, provided separately from execution storage."
-      },
-      {
-        "name": "JobScheduleProtocolError",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Invalid observation request or malformed storage metadata; never includes row values."
-      },
-      {
-        "name": "JobScheduleService",
-        "kind": "type",
-        "category": "contract",
-        "description": "Captured safe observation service; independent of handler installation and workers."
-      },
-      {
-        "name": "JobScheduleUnavailable",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Safe source failure; no provider diagnostics or database parameters are retained."
-      },
-      {
-        "name": "layer",
-        "kind": "value",
-        "category": "contract",
-        "description": "Provide an explicit observation source. No polling, alarms or migrations are installed."
-      },
-      {
-        "name": "make",
-        "kind": "value",
-        "category": "contract",
-        "description": "Capture source requirements without performing reads or owning its resource lifetime."
-      },
-      {
-        "name": "Observation",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "The earliest supported availability in a bounded queue head and earliest lease recovery.\nNull availability with saturated=true is inconclusive, not an empty queue.\nSubtract observedAt from timestamps for delays. Recovery includes the one-second clock margin.\nRuntime observation contract. Past timestamps are due; no lifecycle state is changed."
-      },
-      {
-        "name": "observe",
-        "kind": "value",
-        "category": "contract",
-        "description": "Observe one group's contracts or the worker's JobApi catalog in one queue.\nThis read requires no handlers and accepts at most 500 catalog identities,\nindependently of the metadata sample limit.\nRecovery is queue-scoped, including expired leases for other contracts, just like drain.\nHints can become stale immediately after reading. Keep a finite repair wakeup even\nwhen timestamps are null; saturated samples especially cannot establish emptiness.\nThe application owns authorization, activation expiry and exclusive alarm ownership."
-      },
-      {
-        "name": "Options",
-        "kind": "type",
-        "category": "contract",
-        "description": "Per-observation metadata sample size; defaults to 100, maximum 500."
-      },
-      {
-        "name": "Reader",
-        "kind": "type",
-        "category": "contract",
-        "description": "Qualified read-only source. Validate requests before queries, snapshot their selection,\nreturn only bounded metadata from one authoritative-clock observation, and never lock,\nclaim, recover or modify jobs. Source acquisition/query/release must be finitely bounded.\nSaturation reports an incomplete pending/retry sample, not an exact queue count."
-      },
-      {
-        "name": "Request",
-        "kind": "type",
-        "category": "contract",
-        "description": "One queue and at most 500 supported contracts; limit is an integer in 1–500."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobRepeat",
-    "filename": "src/JobRepeat.ts",
-    "sha256": "29a2deba323df9f06d2ea72465a8ea6983f04bfbe51ae84c0dfbcfa87c87a866",
-    "symbols": [
-      {
-        "name": "Identity",
-        "kind": "type",
-        "category": "contract",
-        "description": "One store-wide key. Increase revision to replace a definition or resume after cancellation."
-      },
-      {
-        "name": "JobRepeat",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Optional service for applications that inject a scheduler through a Layer."
-      },
-      {
-        "name": "JobRepeatError",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "A missing acknowledgement is not proof of rollback. Observe durable state before retrying."
-      },
-      {
-        "name": "occurrence",
-        "kind": "value",
-        "category": "contract",
-        "description": "Read the nominal slot from a handler's producer operation ID. This is metadata,\nnot proof of origin: reserve `repeat:` for the scheduler on participating producers."
-      },
-      {
-        "name": "Options",
-        "kind": "type",
-        "category": "contract",
-        "description": "Intervals default to one period after registration. Five-field Effect cron defaults to UTC."
-      },
-      {
-        "name": "Outcome",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Each selected key settles independently. Superseded candidates enqueue nothing.\nConstructors and matchers for one bounded sweep."
-      },
-      {
-        "name": "run",
-        "kind": "value",
-        "category": "contract",
-        "description": "Run as a supervised application task or forkScoped. Sweep immediately,\nthen sleep relative to storage time, rechecking at least every idlePoll\nwhile healthy. Failures back off before a fresh selection, never replay a\ncaptured publication. Interruption and defects terminate the loop.\nThis only publishes jobs; install a worker separately."
-      },
-      {
-        "name": "RunOptions",
-        "kind": "type",
-        "category": "contract",
-        "description": "One serial publisher. Limit is 1–500. Both intervals are positive whole\nmilliseconds up to 24 hours. Defaults: five seconds idle, one second on failure."
-      },
-      {
-        "name": "Service",
-        "kind": "type",
-        "category": "contract",
-        "description": "Configure once per store or invocation. No operation starts a background task."
-      },
-      {
-        "name": "Status",
-        "kind": "type",
-        "category": "contract",
-        "description": "Schedule metadata only. No encoded payloads, private keys or provider diagnostics."
-      },
-      {
-        "name": "Template",
-        "kind": "type",
-        "category": "contract",
-        "description": "Slot, route, payload and optional policy. The scheduler owns identity and availability."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobLifecycle",
-    "filename": "src/JobLifecycle.ts",
-    "sha256": "42c8290c32a2b1e784946ee1e2ae93a1d64e8deeef5658dc170c46876fdf5f74",
-    "symbols": [
-      {
-        "name": "addTimestamp",
-        "kind": "value",
-        "category": "operations",
-        "description": "Adds positive bounded milliseconds without overflow/clamping. Adapters supply\none Clock sample for the entire atomic transition."
-      },
-      {
-        "name": "BatchLimit",
-        "kind": "value",
-        "category": "schemas",
-        "description": "Bounded storage recovery/cleanup batch Schema: integer 1–500."
-      },
-      {
-        "name": "cancel",
-        "kind": "value",
-        "category": "operations",
-        "description": "Cancels only unowned executable rows. Cancelled retention is Forever."
-      },
-      {
-        "name": "claim",
-        "kind": "value",
-        "category": "operations",
-        "description": "Plans a due Pending/RetryScheduled claim (availableAt <= dbNow) with a fixed lease.\nDoes not increment attempts; storage must lock/CAS and commit atomically."
-      },
-      {
-        "name": "cleanupEligible",
-        "kind": "value",
-        "category": "operations",
-        "description": "Pure terminal-retention eligibility at expiry <= dbNow. Pending, Active,\nRetryScheduled, Isolated and Cancelled are excluded. Application/persistence must coordinate\ndomain references and deletion atomically; this result is not deletion authority."
-      },
-      {
-        "name": "Counter",
-        "kind": "value",
-        "category": "schemas",
-        "description": "Nonnegative safe integer Schema for durable counters, not a policy limit."
-      },
-      {
-        "name": "finalizationFromFailure",
-        "kind": "value",
-        "category": "operations",
-        "description": "Maps only validated explicit failure values; OutcomeUnknown returns null, leaving\nno confirmed transition. Cause/defect/interruption classification belongs to the worker."
-      },
-      {
-        "name": "finalize",
-        "kind": "value",
-        "category": "operations",
-        "description": "Plans one fenced Complete/Retry/Dead/Isolate transition and increments attempts once.\nUses the first stored retry policy and postpones availability to retryNotBefore if later.\nNext availability >= retryBefore or exhausted attempts becomes Dead."
-      },
-      {
-        "name": "isOwned",
-        "kind": "value",
-        "category": "operations",
-        "description": "Checks exact Active job/token/version/expiry and leaseExpiresAt > dbNow.\nA lease at the expiry millisecond is no longer owned."
-      },
-      {
-        "name": "JobFinalization",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Confirmable durable transitions; OutcomeUnknown is deliberately absent.\nRetry uses the first stored policy; callers cannot replace its schedule."
-      },
-      {
-        "name": "JobFinalizations",
-        "kind": "value",
-        "category": "constructors",
-        "description": "Tagged constructors and matchers for durable finalization commands."
-      },
-      {
-        "name": "JobLifecycleError",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Bounded validation, arithmetic, eligibility or ownership failure for a pure plan."
-      },
-      {
-        "name": "JobOwnership",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Decoded value of the JobOwnership Schema.\nExact job/token/expiry/version fencing identity; handlers do not receive it."
-      },
-      {
-        "name": "JobSnapshot",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Decoded complete lifecycle metadata; does not include or validate the payload.\nComplete durable metadata. Payload validation belongs to the codec, not this Schema."
-      },
-      {
-        "name": "JobState",
-        "kind": "value",
-        "category": "schemas",
-        "description": "Durable states; OutcomeUnknown is an attempt outcome rather than a state."
-      },
-      {
-        "name": "LeaseToken",
-        "kind": "value",
-        "category": "schemas",
-        "description": "Bounded lease token Schema: 1–128 hexadecimal/hyphen characters."
-      },
-      {
-        "name": "nextFinalizationNumber",
-        "kind": "value",
-        "category": "operations",
-        "description": "One-based finalizedAttempts + 1; may repeat after unknown outcomes and recovery.\nNot an invocation count or external idempotency key."
-      },
-      {
-        "name": "ownershipOf",
-        "kind": "value",
-        "category": "operations",
-        "description": "Extracts fencing identity from an Active snapshot; otherwise returns ownership-lost."
-      },
-      {
-        "name": "recoverExpired",
-        "kind": "value",
-        "category": "operations",
-        "description": "Recovery waits one second beyond expiry for differences between worker clocks.\nIncrements stalls, not attempts;\nexceeding maxStalledCount makes the job Dead. Persistence owns bounded atomic recovery."
-      },
-      {
-        "name": "recoveryMarginMillis",
-        "kind": "value",
-        "category": "contract",
-        "description": "Maximum supported difference between two process clocks, in milliseconds."
-      },
-      {
-        "name": "release",
-        "kind": "value",
-        "category": "operations",
-        "description": "Plans release only before execution and while the exact lease remains owned.\nClears ownership without incrementing attempts; storage commits the plan atomically."
-      },
-      {
-        "name": "retryNow",
-        "kind": "value",
-        "category": "operations",
-        "description": "Strictly accelerates a future stored retry without changing any budget or policy."
-      },
-      {
-        "name": "usableLease",
-        "kind": "value",
-        "category": "operations",
-        "description": "Checks remaining lease >= attempt timeout + positive operation response budget."
-      },
-      {
-        "name": "validateSnapshot",
-        "kind": "value",
-        "category": "operations",
-        "description": "Validates complete lifecycle metadata and cross-field invariants, returning\nResult rather than raw Schema diagnostics; does not validate payload artifacts."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobStore",
-    "filename": "src/JobStore.ts",
-    "sha256": "b8a2154b9b70d7cc7c5dc85baf203d8069dffa7bf6a3844acc495d7884db5f5b",
-    "symbols": [
-      {
-        "name": "ClaimedJob",
-        "kind": "type",
-        "category": "models",
-        "description": "Fenced claim plus untrusted prepared artifact; validate fully before handler dispatch."
-      },
-      {
-        "name": "ClaimReconciliation",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Read-only original-token result: usable Owned, InsufficientLease, NotOwned or Unknown.\nTagged constructors and matchers for claim reconciliation."
-      },
-      {
-        "name": "ClaimRequest",
-        "kind": "type",
-        "category": "models",
-        "description": "One supported queue/catalog selection with a fresh caller token for reconciliation."
-      },
-      {
-        "name": "ClaimResult",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Claimed, observed Empty or uncertain Unknown; reconcile Unknown by its original\ncaller token before further dispatch.\nTagged constructors and matchers for claim results."
-      },
-      {
-        "name": "FinalizationReconciliation",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Read-only exact-transition result; StillOwned permits only bounded identical\nfinalization retry, never immediate handler replay.\nTagged constructors and matchers for finalization reconciliation."
-      },
-      {
-        "name": "FinalizationRequest",
-        "kind": "type",
-        "category": "models",
-        "description": "Exact ownership, frozen pre-write snapshot and requested durable transition."
-      },
-      {
-        "name": "FinalizationResult",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Applied or Unknown write result; response loss does not prove rollback.\nTagged constructors and matchers for finalization results."
-      },
-      {
-        "name": "JobCleanupService",
-        "kind": "type",
-        "category": "contract",
-        "description": "Separate replaceable app-owned port; the store must not bypass domain references."
-      },
-      {
-        "name": "JobOwnershipLost",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Typed rejection of a stale or expired ownership capability."
-      },
-      {
-        "name": "JobStoreProtocolError",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Bounded malformed input/artifact failure, without persisted payload diagnostics."
-      },
-      {
-        "name": "JobStoreService",
-        "kind": "type",
-        "category": "contract",
-        "description": "Explicit configured port, not a persistence constructor or atomicity proof.\nE/R preserve provider failure and connection requirements. Unknown dispatched writes\nMUST be returned as Unknown (including response loss); typed failures cannot imply rollback.\nNever replay mutations automatically. Lock/CAS the exact state/token/version using one\nEffect Clock sample, fixed non-renewable leases and bounded validated arithmetic.\nClaim atomically selects at most one due supported row and its immutable payload;\nits lease must reserve stored timeout plus configured positive operation-response budget.\nReconciliation reads once by the ORIGINAL caller token, never by an unrelated new claim.\nAll transitions preserve first policy, identities and artifact bytes; no lease renewal."
-      },
-      {
-        "name": "validateClaimRequest",
-        "kind": "value",
-        "category": "operations",
-        "description": "Validates queue, nonempty same-queue catalogs and token before dispatching mutation.\nReturns Result with sanitized JobStoreProtocolError on malformed input."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/JobOperators",
-    "filename": "src/JobOperators.ts",
-    "sha256": "0ed6e319ea4eb45c615f2d402a40a157eca2d7518d10c376ea7482ef1401ba10",
-    "symbols": [
-      {
-        "name": "JobCorrectedRedriveRequest",
-        "kind": "type",
-        "category": "models",
-        "description": "Full replacement in the definition's decoded payload type."
-      },
-      {
-        "name": "JobLineage",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Live reference may disappear without erasing original identity."
-      },
-      {
-        "name": "JobOperatorExpected",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Exact source state/version guard."
-      },
-      {
-        "name": "JobOperatorRejected",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Bounded rejection; no SQL, payload or provider diagnostics."
-      },
-      {
-        "name": "JobOperators",
-        "kind": "value + type",
-        "category": "services",
-        "description": "Trusted application composition, not caller authentication."
-      },
-      {
-        "name": "JobOperatorsService",
-        "kind": "type",
-        "category": "models",
-        "description": "All successes are provisional until the outer owner commits."
-      },
-      {
-        "name": "JobOperatorTransition",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Provisional transition evidence; commit belongs to the application."
-      },
-      {
-        "name": "JobRedriveKind",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Immediate repair edge; original identity survives source retention."
-      },
-      {
-        "name": "JobRedriveRequest",
-        "kind": "value + type",
-        "category": "models",
-        "description": "New producer identity, never the original tuple."
-      },
-      {
-        "name": "JobRedriveResult",
-        "kind": "value + type",
-        "category": "models",
-        "description": "Source remains unchanged; timestamp is sampled after validation."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/PostgreSqlJobs",
-    "filename": "src/postgresql/PostgreSqlJobs.ts",
-    "sha256": "98156b2d6212b3c48eecc554c6695faeb570d42948e324a26b059c113bde60bc",
-    "symbols": [
-      {
-        "name": "AttemptHistoryCapture",
-        "kind": "type",
-        "category": "models",
-        "description": "Per-instance capture settings. Omitted settings default to off."
-      },
-      {
-        "name": "AttemptHistoryCursor",
-        "kind": "type",
-        "category": "models",
-        "description": "Opaque continuation. Pass it back for the same job."
-      },
-      {
-        "name": "AttemptHistoryEntry",
-        "kind": "type",
-        "category": "models",
-        "description": "Persisted worker outcome projected onto the stable operational read contract."
-      },
-      {
-        "name": "AttemptHistoryPage",
-        "kind": "type",
-        "category": "models",
-        "description": "Descending version page. Entries may expire or be removed between reads."
-      },
-      {
-        "name": "AttemptHistoryRead",
-        "kind": "type",
-        "category": "models",
-        "description": "Reads up to 500 unexpired entries for one job."
-      },
-      {
-        "name": "AttemptHistoryService",
-        "kind": "type",
-        "category": "models",
-        "description": "Explicit PostgreSQL history reads and retention maintenance."
-      },
-      {
-        "name": "layerNoDeps",
-        "kind": "value",
-        "category": "layers",
-        "description": "Produces PostgreSqlJobs while requiring PostgreSqlApplication. Supply a qualified\napplication adapter separately; neither the driver nor a transaction engine is bundled."
-      },
-      {
-        "name": "make",
-        "kind": "value",
-        "category": "constructors",
-        "description": "Captures PostgreSqlApplication and validates mapping/budget. Fails with\nPostgreSqlConfigurationError; performs no borrowing, readiness SQL, DDL,\nworker startup or pool shutdown. Invoke jobs.ready explicitly before use."
-      },
-      {
-        "name": "makeRepeatable",
-        "kind": "value",
-        "category": "contract",
-        "description": "Explicit scheduler for an ordinary jobs mapping with repeatableMigration applied. No loop or DDL."
-      },
-      {
-        "name": "Options",
-        "kind": "type",
-        "category": "models",
-        "description": "Storage mapping and its single positive operation response budget."
-      },
-      {
-        "name": "PostgreSqlJobs",
-        "kind": "value + type",
-        "category": "services",
-        "description": "Context service produced by make or layerNoDeps; construction starts no SQL."
-      },
-      {
-        "name": "Service",
-        "kind": "type",
-        "category": "models",
-        "description": "Configured persistence and callback bridge. Readiness, workers and cleanup are\nexplicit; migrations and pool lifetime remain application-owned."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/PostgreSqlFlow",
-    "filename": "src/postgresql/PostgreSqlFlow.ts",
-    "sha256": "98d09a2c0dc21c0bef74be71d21878205206bd356c33e65aa03d00f759f241e2",
-    "symbols": [
-      {
-        "name": "CleanupLimits",
-        "kind": "type",
-        "category": "models",
-        "description": "Limits both the number of root candidates and cascading membership deletes."
-      },
-      {
-        "name": "make",
-        "kind": "value",
-        "category": "constructors",
-        "description": "Compose a flow producer, bounded worker, live inspection and cleanup over one PostgreSQL mapping.\nPerforms read-only readiness checks; does not migrate, start workers, or own the pool.\n`withTransaction` delegates to the configured adapter; `joinTransaction` requires an\nexact active application handle. Their enqueue callback is valid only in that scope."
+        "description": "Construct a store service from an existing database."
       },
       {
         "name": "migration",
         "kind": "value",
-        "category": "operations",
-        "description": "DDL for the selected flow layout. Apply once after the ordinary jobs migration;\ndo not run ordinary writers and workers against the flow mapping."
+        "category": "contract",
+        "description": "Ordered SQL statements for the application migrator."
       },
       {
         "name": "Options",
         "kind": "type",
-        "category": "models",
-        "description": "Mapping and shared positive time reserve used for PostgreSQL storage and worker calls."
-      },
-      {
-        "name": "RootInput",
-        "kind": "type",
-        "category": "models",
-        "description": "Input to the enqueue callback. Reuse the producer tuple on a business retry."
+        "category": "contract",
+        "description": "Configure the storage namespace and retention integration."
       }
     ]
   },
   {
-    "subpath": "effect-jobs/PostgreSqlMixed",
-    "filename": "src/postgresql/PostgreSqlMixed.ts",
-    "sha256": "38998e5c724a9b9cb32dc412a88946b1ac15018d41fb957391e9fbf792c48d3e",
+    "subpath": "effect-jobs/sqlite",
+    "filename": "src/Sqlite.ts",
+    "sha256": "fde5e86d536cc8281ec735c57d8c7570235916ad716f242412522926751e3658",
     "symbols": [
       {
-        "name": "Handlers",
+        "name": "Database",
         "kind": "type",
-        "category": "models",
-        "description": "Optional ordinary catalog and versioned flow installations. A worker\nneeds at least one route and a supported handler on each configured queue."
+        "category": "contract",
+        "description": "Drizzle operations required by the store, including transaction ownership."
+      },
+      {
+        "name": "layer",
+        "kind": "value",
+        "category": "contract",
+        "description": "Provide a store over an application-owned database."
       },
       {
         "name": "make",
         "kind": "value",
-        "category": "constructors",
-        "description": "Validate an isolated PostgreSQL mapping with a qualified native PgClient, and\ncompose scoped producers, worker setup and inspection. The application owns the\nconnection pool, migrations and worker lifetime. No polling starts here."
+        "category": "contract",
+        "description": "Construct a store service from an existing database."
       },
       {
         "name": "migration",
         "kind": "value",
-        "category": "operations",
-        "description": "Complete DDL for a fresh mixed mapping in an application-created schema.\nApply using the migration owner and grant the dedicated runtime login separately."
-      },
-      {
-        "name": "MixedReadinessError",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "A required property of the mixed mapping or its configured roles did not match."
+        "category": "contract",
+        "description": "Ordered SQL statements for the application migrator."
       },
       {
         "name": "Options",
         "kind": "type",
-        "category": "models",
-        "description": "Application-owned PostgreSQL client, explicit response budget and runtime login.\nThe role must have access to the fresh mixed mapping. Supply legacy logins to\nverify they have no access to that mapping."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/PostgreSqlTransaction",
-    "filename": "src/postgresql/PostgreSqlTransaction.ts",
-    "sha256": "cdbcbc83b9ceea7c79add1272d4b97ce9599e91c341f8ad70854e9c4b75051a3",
-    "symbols": [
-      {
-        "name": "ApplicationAdapter",
-        "kind": "type",
         "category": "contract",
-        "description": "Explicit trusted extension contract, NOT a structural SQL-client constructor.\nvalidate must prove private registration, source identity and active invocation.\nwithTransaction delegates join-or-establish to the application's manager.\nownedTransaction must reject ambient transactions, commit before returning, and\nreport uncertain COMMIT/response delivery as Unknown. No automatic replay.\nA COMMIT command tag of ROLLBACK is a NotCommitted failure, not success.\nAll acquisition/query/control/release paths must have finite application bounds.\nThe application owns rollback, pool lifetime, readiness and migrations."
-      },
-      {
-        "name": "PostgreSqlApplication",
-        "kind": "value + type",
-        "category": "services",
-        "description": "Context service supplied by the application; no universal pg/Drizzle adapter ships."
-      },
-      {
-        "name": "PostgreSqlError",
-        "kind": "type",
-        "category": "models",
-        "description": "Sanitized persistence failure or rejected transaction handle."
-      },
-      {
-        "name": "PostgreSqlFailure",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Sanitized adapter failure. Unknown commit knowledge must stay unknown; never\nattach SQL, parameters, DSNs or provider Causes, or infer rollback from timeout."
-      },
-      {
-        "name": "PostgreSqlInvalidHandle",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Typed rejection of foreign, unqualified, inactive or ambient transaction handles."
-      },
-      {
-        "name": "TransactionQuery",
-        "kind": "type",
-        "category": "models",
-        "description": "Exact-connection query capability supplied only by the owning qualified adapter.\nSequence queries and revalidate invocation lifetime before each query."
+        "description": "Configure the storage namespace and retention integration."
       }
     ]
   },
   {
-    "subpath": "effect-jobs/PostgreSqlNative",
-    "filename": "src/postgresql/PostgreSqlNative.ts",
-    "sha256": "faa76a9abcdffb5880562d425d733f21d010ac616fbc09fbace6cdc24bf9ca48",
+    "subpath": "effect-jobs/testing",
+    "filename": "src/TestJobs.ts",
+    "sha256": "5b1f38c2ba5fb066e69305419e57f90939e54cdfebae5c40f281004ec754d1b8",
     "symbols": [
       {
         "name": "layer",
         "kind": "value",
-        "category": "layers",
-        "description": "Supply the application-owned native client explicitly; starts no work."
+        "category": "contract",
+        "description": "Provide an in-memory store. Share one installation between the test client and worker."
       },
       {
         "name": "make",
         "kind": "value",
-        "category": "constructors",
-        "description": "Construct an adapter without borrowing connections or reading keys/env.\nAmbient enqueue resolves this client's transactionService, with no fallback.\nThe transaction owner must sequence operations and await them in its callback;\nretaining/forking transaction contexts outside that callback is unsupported.\nStandalone rejects active same-client transactions and returns after native\nchecked COMMIT. Provider control failures retain Unknown; no automatic replay."
+        "category": "contract",
+        "description": "Create an isolated in-memory store service."
+      }
+    ]
+  },
+  {
+    "subpath": "effect-jobs/workflow",
+    "filename": "src/WorkflowJob.ts",
+    "sha256": "5f678234044eb555bc770660ee506d3e26893de1685b197518491182482e4115",
+    "symbols": [
+      {
+        "name": "dispatch",
+        "kind": "value",
+        "category": "contract",
+        "description": "Deliver a bounded page outside of storage transactions. A failed send or\nacknowledgement leaves its obligation in storage. Continue with `next`\nand start the next sweep from the beginning, including after a restart."
+      },
+      {
+        "name": "DispatchOptions",
+        "kind": "type",
+        "category": "contract",
+        "description": "Bound a dispatch pass and continue from a previous page."
+      },
+      {
+        "name": "execute",
+        "kind": "value",
+        "category": "contract",
+        "description": "One stable step per logical operation. Only submission is an activity. The\ndeferred stores the complete encoded outcome, so replay needs no live job."
       },
       {
         "name": "Options",
         "kind": "type",
-        "category": "models",
-        "description": "Pass the same application-owned client to Drizzle and jobs: the bundled\nDrizzlePostgresClient on rc.6 or the qualified PgClient from `@effect/sql-pg@4.1.3`.\nOther SQL drivers/clients require\nseparate qualification; structural type compatibility is not a driver guarantee."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/PostgreSqlSchema",
-    "filename": "src/postgresql/PostgreSqlSchema.ts",
-    "sha256": "d29eb4657e4aee6822deeb997bcd39c0a163ffd67f5f9529efac2ac6e7006bbb",
-    "symbols": [
-      {
-        "name": "attemptHistoryMigration",
-        "kind": "value",
-        "category": "operations",
-        "description": "Creates the optional, initially empty history relation. Run once after the jobs migration."
+        "category": "contract",
+        "description": "Submission settings for a workflow step. The workflow supplies its identity."
       },
       {
-        "name": "attemptHistoryTableName",
+        "name": "redeliver",
         "kind": "value",
-        "category": "operations",
-        "description": "Validated physical name of the optional relation for this jobs mapping."
+        "category": "contract",
+        "description": "Explicit repair for a lost wake. Requires administration of this namespace and workflow engine."
       },
       {
-        "name": "creationTimeMigration",
-        "kind": "value",
-        "category": "operations",
-        "description": "Adds truthful creation metadata without inventing times for existing rows.\nApplications run this once in their own migration transaction. Runtime never\nmigrates; readiness requires this nullable bigint column before use."
-      },
-      {
-        "name": "indexPrefix",
-        "kind": "value",
-        "category": "operations",
-        "description": "Bounded schema-wide index prefix retaining a hash of the jobs table name."
-      },
-      {
-        "name": "lineageMigration",
-        "kind": "value",
-        "category": "operations",
-        "description": "Add empty lineage to existing rows; never infer historical operator edges.\nApplications run this once in their own migration transaction."
-      },
-      {
-        "name": "migration",
-        "kind": "value",
-        "category": "operations",
-        "description": "Returns DDL for the configured jobs and immutable payload tables and indexes.\nThe application creates the schema and runs migrations; runtime never invokes DDL.\nUse the same mapping for jobs construction."
-      },
-      {
-        "name": "operatorMigration",
-        "kind": "value",
-        "category": "operations",
-        "description": "Adds Cancelled to exactly the two known legacy CHECKs; refuses unexpected schema.\nDoes not alter rows, indexes or unrelated constraints. The application runs it\nin its migration transaction after preserving historical migration bytes."
-      },
-      {
-        "name": "PostgreSqlConfigurationError",
+        "name": "SubmissionFailed",
         "kind": "value + type",
-        "category": "errors",
-        "description": "Thrown for invalid table configuration or returned for invalid storage budget."
-      },
-      {
-        "name": "relations",
-        "kind": "value",
-        "category": "operations",
-        "description": "Returns quoted qualified relation names after validating the mapping.\nNever interpolate producer or catalog values as identifiers."
-      },
-      {
-        "name": "repeatableMigration",
-        "kind": "value",
         "category": "contract",
-        "description": "Add repeatable jobs to an ordinary mapping. Run once in an application migration."
-      },
-      {
-        "name": "repeatableSweepIndex",
-        "kind": "value",
-        "category": "contract",
-        "description": "Optional index for large due backlogs. Apply separately after repeatableMigration.\nMeasure sparse sweeps and write costs before enabling it."
-      },
-      {
-        "name": "repeatableTableName",
-        "kind": "value",
-        "category": "contract",
-        "description": "Name of the optional schedule relation. Independent of ordinary job retention."
-      },
-      {
-        "name": "TableOptions",
-        "kind": "type",
-        "category": "models",
-        "description": "Optional lowercase PostgreSQL identifiers; defaults to public.jobs/job_payloads."
-      },
-      {
-        "name": "tables",
-        "kind": "value",
-        "category": "constructors",
-        "description": "Validates and freezes mapping without database access. Names match\n^[a-z_][a-z0-9_]{0,62}$ and tables must differ; throws PostgreSqlConfigurationError."
-      },
-      {
-        "name": "Tables",
-        "kind": "type",
-        "category": "models",
-        "description": "Complete storage mapping shared by runtime configuration and application migration generation."
+        "description": "A journal-safe submission failure. Do not retry an uncertain business operation."
       }
     ]
   },
   {
-    "subpath": "effect-jobs/PostgreSqlDrizzleSchema",
-    "filename": "src/postgresql/PostgreSqlDrizzleSchema.ts",
-    "sha256": "29a2bfec68d32b10c377e669796bf450c2919f7753b8cd0ea6256217e7b0c940",
+    "subpath": "effect-jobs/alchemy",
+    "filename": "src/Alchemy.ts",
+    "sha256": "ed9af43f8ae16bcc2a9d34926d8dc98dc2ffa1fc3c834da8e1b24c066577c802",
     "symbols": [
       {
-        "name": "JobsIndexColumns",
+        "name": "coordinator",
+        "kind": "value",
+        "category": "contract",
+        "description": "Register an alarm coordinator for a remote store such as PostgreSQL over\nHyperdrive. `installation` is built in a fresh scope per pass. The independent\nrepair schedule covers lost responses, missed nudges and crashed invocations."
+      },
+      {
+        "name": "Coordinator",
         "kind": "type",
-        "category": "models",
-        "description": "Actual typed required jobs columns supplied to the extraIndexes callback."
+        "category": "contract",
+        "description": "Arm the repair schedule and request a pass after a remote database commit."
       },
       {
-        "name": "makeAttemptHistoryTable",
-        "kind": "value",
-        "category": "constructors",
-        "description": "Optional Drizzle declaration. Export it alongside the same jobs mapping and apply\nthe generated migration before enabling capture."
+        "name": "CoordinatorOptions",
+        "kind": "type",
+        "category": "contract",
+        "description": "Configure coordinator pass bounds and the repair interval."
       },
       {
-        "name": "makeJobTables",
+        "name": "DurableJobs",
+        "kind": "type",
+        "category": "contract",
+        "description": "Object-local installation with scheduling and repair operations."
+      },
+      {
+        "name": "durableObject",
         "kind": "value",
-        "category": "constructors",
-        "description": "Creates fixed-column Drizzle declarations for the configured namespace/table names.\nRequires optional drizzle-orm@1.0.0-rc.6-effect-jobs.1. Applications generate/run migrations;\nthese declarations neither open a connection nor qualify a transaction adapter.\nDependency qualification scope is documented in specs/drizzle-compatibility.md."
+        "category": "contract",
+        "description": "Register one multiplexed callback. The application owns the SQLite schema,\ndatabase and object scope. Provide Cloudflare.DurableObjectCallbacks once\naround initialization so all callbacks use the same Alchemy alarm."
       },
       {
         "name": "Options",
         "kind": "type",
-        "category": "models",
-        "description": "Drizzle-only additive jobs indexes. The application owns unique schema-wide\nnames and migration generation. Runtime readiness and baseline SQL are unchanged."
+        "category": "contract",
+        "description": "Configure the object namespace, cleanup and worker pass bounds."
       }
     ]
   },
   {
-    "subpath": "effect-jobs/DurableObjectSqlite",
-    "filename": "src/cloudflare/DurableObjectSqlite.ts",
-    "sha256": "6d7dd78b1bc48d7d55992e780f8efdefdb1ccf77434fca8052ce59c63862db01",
+    "subpath": "effect-jobs/cli",
+    "filename": "src/Cli.ts",
+    "sha256": "6af604c4b808669e8e4e98ae41d4df9c6bc5ff5750ff01382b092f966718efb1",
     "symbols": [
       {
-        "name": "ddl",
-        "kind": "value",
-        "category": "contract",
-        "description": "SQLite DDL for application-owned migrations. Importing the module runs no SQL."
-      },
-      {
-        "name": "makeRepeatable",
-        "kind": "value",
-        "category": "contract",
-        "description": "Same-object scheduler. Owns transactionSync and awaits sync before acknowledging writes."
-      },
-      {
-        "name": "makeStore",
-        "kind": "value",
-        "category": "contract",
-        "description": "Adapt one object's storage for ordinary jobs. Construction runs no SQL."
-      },
-      {
-        "name": "repeatableDdl",
-        "kind": "value",
-        "category": "contract",
-        "description": "Apply alongside the ordinary jobs DDL inside each participating object."
-      },
-      {
-        "name": "SqliteStoreUnavailable",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "SQLite storage could not acknowledge the operation. Its commit status is unknown."
-      },
-      {
-        "name": "SqliteTransactionClosed",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "The transaction callback has closed and its write capability can no longer be used."
-      },
-      {
-        "name": "SqliteTransactionUnavailable",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Native transaction settlement failed without a confirmed commit or rollback."
-      },
-      {
-        "name": "SqliteWriteFailed",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "A SQLite statement failed inside the transaction, requiring rollback."
-      },
-      {
-        "name": "SqlStorage",
+        "name": "Access",
         "kind": "type",
         "category": "contract",
-        "description": "Synchronous SQL cursor operations on the current object."
-      },
-      {
-        "name": "Storage",
-        "kind": "type",
-        "category": "contract",
-        "description": "Native SQLite DO storage capabilities required by the worker store."
-      },
-      {
-        "name": "TransactionStorage",
-        "kind": "type",
-        "category": "contract",
-        "description": "Native SQLite DO storage capabilities required by the producer boundary."
-      },
-      {
-        "name": "withTransaction",
-        "kind": "value",
-        "category": "contract",
-        "description": "Run domain SQL and enqueue within one native SQLite Durable Object transaction.\nOpen once per operation and keep domain writes synchronous through the callback's\nwrite capability. Keep other I/O outside the native transaction. Await the\nreturned Effect and the storage sync barrier before acknowledging success.\nThe application owns receipts and reconciliation."
-      }
-    ]
-  },
-  {
-    "subpath": "effect-jobs/DurableObjectSqliteFlow",
-    "filename": "src/cloudflare/DurableObjectSqliteFlow.ts",
-    "sha256": "c4b15ba1e3baf6eac2f33e6ddeee517610b4eadd476476aa4d43807df563d707",
-    "symbols": [
-      {
-        "name": "CleanupLimits",
-        "kind": "type",
-        "category": "models",
-        "description": "Limits root candidates and cascading membership deletes."
-      },
-      {
-        "name": "ddl",
-        "kind": "value",
-        "category": "operations",
-        "description": "Apply once to a new isolated object in an application-owned migration."
+        "description": "Grant access to one entire namespace, with an authenticated opaque actor reference."
       },
       {
         "name": "make",
         "kind": "value",
-        "category": "constructors",
-        "description": "Check the layout and compose an inert flow runtime. `withTransaction` opens\none native transaction and resolves only after the storage sync barrier.\nKeep callback IO limited to synchronous application SQL through `write` and\nlocal payload preparation. Callbacks and their capabilities cannot escape.\nAn unavailable acknowledgement is Unknown: reconcile with your receipt or\nretry the same business tuple, not a new operation."
-      },
-      {
-        "name": "Options",
-        "kind": "type",
-        "category": "models",
-        "description": "Positive reserve shared by enqueue, worker claims and acknowledgement."
-      },
-      {
-        "name": "RootInput",
-        "kind": "type",
-        "category": "models",
-        "description": "Typed root request; reuse the producer tuple on a business retry."
-      },
-      {
-        "name": "SqliteFlowConfigurationError",
-        "kind": "value + type",
-        "category": "errors",
-        "description": "Invalid flow runtime configuration."
-      },
-      {
-        "name": "SqliteFlowNotReady",
-        "kind": "value + type",
         "category": "contract",
-        "description": "Public integration contract; see the exported declaration."
-      },
-      {
-        "name": "SqliteStoreUnavailable",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "SQLite storage could not acknowledge the operation. Its commit status is unknown."
-      },
-      {
-        "name": "SqliteTransactionClosed",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "The transaction callback has closed and its write capability can no longer be used."
-      },
-      {
-        "name": "SqliteTransactionUnavailable",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "Native transaction settlement failed without a confirmed commit or rollback."
-      },
-      {
-        "name": "SqliteWriteFailed",
-        "kind": "value + type",
-        "category": "contract",
-        "description": "A SQLite statement failed inside the transaction, requiring rollback."
-      },
-      {
-        "name": "Storage",
-        "kind": "type",
-        "category": "models",
-        "description": "Capabilities of one native SQLite Durable Object's storage."
+        "description": "Build an embeddable `jobs` command. Each data operation evaluates authorize afresh."
       }
     ]
   }

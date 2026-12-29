@@ -1,48 +1,13 @@
 ---
-title: Payloads and versioning
-description: Keep payloads small and evolve contracts without stranding persisted jobs.
+title: Inputs, results and versioning
 ---
 
-import CodeExample from "../../../components/docs/CodeExample.astro"
+Store an order ID when a worker can load the current order. Store a validated snapshot when the operation must reflect the price at checkout. Choosing an ID makes the lifetime of the referenced record part of your recovery contract.
 
-A customer updates their billing address while an invoice waits in the queue.
-Which address should appear on the receipt? Decide that **before** choosing the
-payload. The worker may start hours after the original request.
+## Encode both directions
 
-| Requirement                                 | What to enqueue and why                                                                 |
-| ------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Send to the current contact                 | A customer ID lets the handler look up the latest authorized address.                   |
-| Reproduce an issued invoice                 | An immutable invoice ID points to the issued document with its original address.        |
-| Preserve a decision with no external record | A snapshot supplies the exact facts as submitted. Include only fields the worker needs. |
+`input` is decoded before the handler runs. The worker encodes a `success` value or a declared `error` for the caller. Supply schema services on the side that uses them. `Job.make` defaults to void input, void success and no domain error. Never persist credentials in metadata, results or failures.
 
-## Share the input Schema
+## Keep old readers
 
-The receipt job refers to a stored invoice. Export its Schema so the API can
-check the shape of external input without loading the worker or a database.
-
-<CodeExample sourcePath="ReceiptJob.ts" role="Shared contract" />
-
-<CodeExample sourcePath="ReceiptValidation.ts" role="Producer" />
-
-This example checks only that `invoiceId` is a string. Enforce your identifier
-format and verify that the caller may use that invoice before enqueueing.
-The worker decodes the stored representation before invoking its handler.
-If the invoice can be deleted, decide how long to retain it and what a missing
-document means for [retry or isolation](/docs/execution/retries).
-
-## Change the contract safely
-
-For an incompatible change, register a new job version and deploy workers that can handle both versions before newer producers start enqueueing. Remove the old handler only after you know the old version no longer needs execution or recovery. A payload version is not a database schema migration.
-
-Suppose v2 requires `locale`. A v1 job containing only `invoiceId` can't supply
-it. Test your upgrade with one **stored v1 artifact** and one newly encoded v2
-payload. Verify the correct handler runs for each. Check the same pair on the
-rollback path: undoing the producer release won't undo v2 writes.
-
-Don't use a version change to bypass [producer identity](/docs/persistence/deduplication).
-The same retained key with a different version conflicts. See the
-[rolling upgrade simulation](/docs/deep-dives/migrations) for deployment order.
-
-## Protect content independently of metadata
-
-If a job needs sensitive data, explicitly choose [payload protection](/docs/deep-dives/encryption) and provide its codec to both roles. Keeping content out of operator views is not the same as encrypting it at rest.
+Bump the contract version for an incompatible interpretation. Install both handlers before switching producers. A key belongs to a version, so switching versions can produce a fresh run for a previously accepted business operation. Review [rolling upgrades](/docs/deep-dives/migrations) and [protected fields](/docs/deep-dives/encryption).

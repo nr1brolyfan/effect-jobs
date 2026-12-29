@@ -3,7 +3,7 @@ import SystemIsland from "./System.js";
 import { root } from "astro:config/server";
 import { extractExample } from "../docs/ExtractExample.js";
 const examplesDirectory = new URL("./examples/docs/", root);
-const enqueueSource = await extractExample("ReportWorkflow.ts", "enqueue", examplesDirectory);
+const submitSource = await extractExample("ReportWorkflow.ts", "submit", examplesDirectory);
 const handlerSource = await extractExample("ReportWorkflow.ts", "handler", examplesDirectory);
 ---
-<SystemIsland client:load enqueueSource={enqueueSource} handlerSource={handlerSource} />
+<SystemIsland client:load submitSource={submitSource} handlerSource={handlerSource} />

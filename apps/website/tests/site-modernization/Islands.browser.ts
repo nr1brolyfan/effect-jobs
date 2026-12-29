@@ -95,7 +95,7 @@ try {
   assert(address && typeof address !== "string")
   const origin = `http://127.0.0.1:${address.port}`
   browser = await chromium.launch({ headless: true })
-  const evidence = resolve(".toolchain/site/browser")
+  const evidence = resolve("apps/website/dist/evidence/site/browser")
   await mkdir(evidence, { recursive: true })
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
   const errors: string[] = []
@@ -249,7 +249,7 @@ try {
   await staticPage.goto(`${origin}/docs`)
 
   await expect(staticPage.locator('[data-job-visual="overview"] [data-label="jobState"]')).toHaveText(
-    "Completed"
+    "Succeeded"
   )
 
   await expect(staticPage.locator(".jv-controls").first()).toBeHidden()
@@ -263,7 +263,7 @@ try {
 
   await staticPage.goto(`${origin}/docs/jobs`)
   await expect(staticPage).toHaveURL(`${origin}/docs/playground`)
-  await expect(staticPage.locator("h1")).toHaveText("Run the jobs playground locally")
+  await expect(staticPage.locator("h1")).toHaveText("Local playground")
   await noJs.close()
 
   await writeFile(

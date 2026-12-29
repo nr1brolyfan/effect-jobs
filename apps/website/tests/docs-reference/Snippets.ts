@@ -126,12 +126,12 @@ export const checkSnippets = () => {
     return embeds.length
   }
 
-  const control = `<CodeExample sourcePath="ReportWorkflow.ts" region="standalone" appendRegion="enqueue" beforeSourcePath="ReportOperators.ts" beforeRegion="actions" />`
+  const control = `<CodeExample sourcePath="ReportWorkflow.ts" region="standalone" appendRegion="submit" beforeSourcePath="ReportOperators.ts" beforeRegion="actions" />`
   assert.equal(checkEmbeds("control", control), 1)
 
   for (const [old, replacement, expected] of [
     ['region="standalone"', 'region="missing"', /canonical region \(region\)/],
-    ['appendRegion="enqueue"', 'appendRegion="actions"', /canonical region \(appendRegion\)/],
+    ['appendRegion="submit"', 'appendRegion="actions"', /canonical region \(appendRegion\)/],
     [
       'beforeSourcePath="ReportOperators.ts"',
       'beforeSourcePath="missing.ts"',
@@ -139,7 +139,7 @@ export const checkSnippets = () => {
     ],
     ['beforeRegion="actions"', 'beforeRegion="standalone"', /canonical region \(beforeRegion\)/],
     ['beforeSourcePath="ReportOperators.ts"', "", /canonical file \(beforeSourcePath\)/],
-    ['appendRegion="enqueue"', 'appendRegion={"enqueue"}', /expected a static CodeExample prop/]
+    ['appendRegion="submit"', 'appendRegion={"submit"}', /expected a static CodeExample prop/]
   ] as const) {
     assert.throws(() => checkEmbeds("control", control.replace(old, replacement)), expected)
   }
@@ -171,10 +171,10 @@ export const checkSnippets = () => {
   }
 
   assert(checked > 0, "No reference snippet embeds checked")
-  mkdirSync(join(root, ".toolchain/docs-reference"), { recursive: true })
+  mkdirSync(join(root, "apps/website/dist/docs-reference"), { recursive: true })
 
   writeFileSync(
-    join(root, ".toolchain/docs-reference/snippets.json"),
+    join(root, "apps/website/dist/docs-reference/snippets.json"),
     JSON.stringify({ inventory, checked }, null, 2) + "\n"
   )
 

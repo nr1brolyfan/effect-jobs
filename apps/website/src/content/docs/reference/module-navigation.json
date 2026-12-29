@@ -8,170 +8,58 @@
         "href": "/docs/reference/modules/job"
       },
       {
-        "title": "JobFlow",
-        "href": "/docs/reference/modules/job-flow"
+        "title": "Jobs",
+        "href": "/docs/reference/modules/jobs"
       },
       {
-        "title": "JobQueue",
-        "href": "/docs/reference/modules/job-queue"
+        "title": "Run",
+        "href": "/docs/reference/modules/run"
       },
       {
-        "title": "JobProducer",
-        "href": "/docs/reference/modules/job-producer"
+        "title": "Policy",
+        "href": "/docs/reference/modules/policy"
       },
       {
-        "title": "JobGroup",
-        "href": "/docs/reference/modules/job-group"
+        "title": "Retry",
+        "href": "/docs/reference/modules/retry"
       },
       {
-        "title": "JobApi",
-        "href": "/docs/reference/modules/job-api"
+        "title": "Trigger",
+        "href": "/docs/reference/modules/trigger"
       },
       {
-        "title": "JobIdentity",
-        "href": "/docs/reference/modules/job-identity"
+        "title": "Payload",
+        "href": "/docs/reference/modules/payload"
+      }
+    ]
+  },
+  {
+    "title": "Storage and runtime integrations",
+    "href": "/docs/reference/postgresql",
+    "modules": [
+      {
+        "title": "postgres",
+        "href": "/docs/reference/modules/postgres"
       },
       {
-        "title": "JobId",
-        "href": "/docs/reference/modules/job-id"
-      },
-      {
-        "title": "JobContract",
-        "href": "/docs/reference/modules/job-contract"
-      },
-      {
-        "title": "JobEnqueue",
-        "href": "/docs/reference/modules/job-enqueue"
-      },
-      {
-        "title": "JobTransaction",
-        "href": "/docs/reference/modules/job-transaction"
+        "title": "sqlite",
+        "href": "/docs/reference/modules/sqlite"
       },
       {
         "title": "testing",
         "href": "/docs/reference/modules/testing"
-      }
-    ]
-  },
-  {
-    "title": "Payloads and policy",
-    "href": "/docs/reference/payloads",
-    "modules": [
-      {
-        "title": "JobPayload",
-        "href": "/docs/reference/modules/job-payload"
       },
       {
-        "title": "JobPayloadCodec",
-        "href": "/docs/reference/modules/job-payload-codec"
+        "title": "workflow",
+        "href": "/docs/reference/modules/workflow"
       },
       {
-        "title": "JobPolicy",
-        "href": "/docs/reference/modules/job-policy"
+        "title": "alchemy",
+        "href": "/docs/reference/modules/alchemy"
       },
       {
-        "title": "JobRetryPolicy",
-        "href": "/docs/reference/modules/job-retry-policy"
-      },
-      {
-        "title": "JobFailure",
-        "href": "/docs/reference/modules/job-failure"
-      },
-      {
-        "title": "FailureCode",
-        "href": "/docs/reference/modules/failure-code"
-      }
-    ]
-  },
-  {
-    "title": "Handlers and workers",
-    "href": "/docs/reference/workers",
-    "modules": [
-      {
-        "title": "JobStorage",
-        "href": "/docs/reference/modules/job-storage"
-      },
-      {
-        "title": "JobWorker",
-        "href": "/docs/reference/modules/job-worker"
-      },
-      {
-        "title": "JobPolling",
-        "href": "/docs/reference/modules/job-polling"
-      },
-      {
-        "title": "JobSchedule",
-        "href": "/docs/reference/modules/job-schedule"
-      },
-      {
-        "title": "JobRepeat",
-        "href": "/docs/reference/modules/job-repeat"
-      }
-    ]
-  },
-  {
-    "title": "Lifecycle and operator ports",
-    "href": "/docs/reference/lifecycle",
-    "modules": [
-      {
-        "title": "JobLifecycle",
-        "href": "/docs/reference/modules/job-lifecycle"
-      },
-      {
-        "title": "JobStore",
-        "href": "/docs/reference/modules/job-store"
-      },
-      {
-        "title": "JobOperators",
-        "href": "/docs/reference/modules/job-operators"
-      }
-    ]
-  },
-  {
-    "title": "PostgreSQL integration",
-    "href": "/docs/reference/postgresql",
-    "modules": [
-      {
-        "title": "PostgreSqlJobs",
-        "href": "/docs/reference/modules/postgre-sql-jobs"
-      },
-      {
-        "title": "PostgreSqlFlow",
-        "href": "/docs/reference/modules/postgre-sql-flow"
-      },
-      {
-        "title": "PostgreSqlMixed",
-        "href": "/docs/reference/modules/postgre-sql-mixed"
-      },
-      {
-        "title": "PostgreSqlTransaction",
-        "href": "/docs/reference/modules/postgre-sql-transaction"
-      },
-      {
-        "title": "PostgreSqlNative",
-        "href": "/docs/reference/modules/postgre-sql-native"
-      },
-      {
-        "title": "PostgreSqlSchema",
-        "href": "/docs/reference/modules/postgre-sql-schema"
-      },
-      {
-        "title": "PostgreSqlDrizzleSchema",
-        "href": "/docs/reference/modules/postgre-sql-drizzle-schema"
-      }
-    ]
-  },
-  {
-    "title": "Durable Object SQLite integration",
-    "href": "/docs/reference/durable-object-sqlite",
-    "modules": [
-      {
-        "title": "DurableObjectSqlite",
-        "href": "/docs/reference/modules/durable-object-sqlite"
-      },
-      {
-        "title": "DurableObjectSqliteFlow",
-        "href": "/docs/reference/modules/durable-object-sqlite-flow"
+        "title": "cli",
+        "href": "/docs/reference/modules/cli"
       }
     ]
   }

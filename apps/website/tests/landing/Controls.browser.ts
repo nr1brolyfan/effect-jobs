@@ -102,16 +102,16 @@ try {
 
     await assertCleanCode()
     await expect(page.locator("#shared .file-label")).toHaveText("shared/jobs/orders.ts")
-    await expect(page.locator("#shared .scene-pair > .code-panel pre")).toContainText("ConfirmationJobGroup")
-    await expect(page.locator("#shared .scene-pair > .code-panel pre")).toContainText("OrdersJobApi")
+    await expect(page.locator("#shared .scene-pair > .code-panel pre")).toContainText("Job.make")
+    await expect(page.locator("#shared .scene-pair > .code-panel pre")).toContainText("Schema.NonEmptyString")
     await expect(page.locator("#shared .stage-button, #shared [data-code-seek]")).toHaveCount(0)
 
     await expect(worker.getByRole("button", { name: "Inspect: Start worker drain" })).toContainText(
-      "JobWorker.drain"
+      "Jobs.drain"
     )
 
-    await expect(worker.locator('.worker-code [data-code-seek="0"]').last()).toContainText(
-      "Effect.provide(workerContext)"
+    await expect(worker.locator('.worker-code [data-code-seek="0"]').nth(1)).toContainText(
+      "Effect.provide(Worker)"
     )
 
     await shot(page, width, "full")
@@ -190,7 +190,7 @@ try {
         return selection.toString()
       })
 
-    assert(selectedText.includes("PlaceOrder.enqueue"))
+    assert(selectedText.includes("Confirm.submit"))
     await expect(tx).toHaveAttribute("data-phase", "1")
     await page.evaluate(() => getSelection()!.removeAllRanges())
     await tx.locator(".transaction-playback").click()

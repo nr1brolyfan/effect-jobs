@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { resolve, join } from "node:path"
 import * as Order from "effect/Order"
 import { API, SymbolFlags } from "typescript/unstable/sync"
-import { publicModules } from "../../../../scripts/SourceExports.ts"
+import { summaries } from "./Summaries.ts"
 
 const { openDeclarations } = (await import(
   new URL("./Declarations.ts", import.meta.url).href
@@ -23,109 +23,59 @@ const groups = {
   definitions: {
     title: "Definitions and production",
     intro:
-      "Declare logical queues and versioned payloads, then identify each business consequence. Constructors do not create storage or start workers. The root entrypoint intentionally exports nothing; use the focused subpaths below.",
-    modules: [
-      "index",
-      "Job",
-      "JobFlow",
-      "JobQueue",
-      "JobProducer",
-      "JobGroup",
-      "JobApi",
-      "JobIdentity",
-      "JobId",
-      "JobContract",
-      "JobEnqueue",
-      "JobTransaction",
-      "testing"
-    ]
-  },
-  payloads: {
-    title: "Payloads and policy",
-    intro:
-      "Schema owns the encoded/domain boundary. Protected markers and encrypted transformations do not supply cryptographic keys or algorithms. Persisted policy is first-write-wins; a matching duplicate does not refresh its retention or retry budget.",
-    modules: ["JobPayload", "JobPayloadCodec", "JobPolicy", "JobRetryPolicy", "JobFailure", "FailureCode"]
-  },
-  workers: {
-    title: "Handlers and workers",
-    intro:
-      "Install every catalog group before constructing a worker. A finite drain and a scoped polling Layer are separate operations. Local permits bound claims for one worker; they do not provide global concurrency or exactly-once external delivery.",
-    modules: ["JobStorage", "JobWorker", "JobPolling", "JobSchedule", "JobRepeat"]
-  },
-  lifecycle: {
-    title: "Lifecycle and operator ports",
-    intro:
-      "These are storage and application integration contracts. Handlers receive payload and metadata, never lease tokens or finalization authority. Database time and exact ownership fencing remain storage responsibilities. OutcomeUnknown is an attempt outcome, not a durable state.",
-    modules: ["JobLifecycle", "JobStore", "JobOperators"]
+      "Import these namespaces from `effect-jobs`. Declare a contract once, submit from the application and install its implementation in a worker. Importing the root starts no processes and loads no database driver.",
+    modules: ["Job", "Jobs", "Run", "Policy", "Retry", "Trigger", "Payload"]
   },
   postgresql: {
-    title: "PostgreSQL integration",
+    title: "Storage and runtime integrations",
     intro:
-      "The application owns migrations, one configured native client, finite control timeouts and pool lifetime. Use the same PgClient for domain writes and enqueue. Runtime imports do no SQL. Drizzle declarations are optional and do not themselves qualify a transaction adapter.",
-    modules: [
-      "PostgreSqlJobs",
-      "PostgreSqlFlow",
-      "PostgreSqlMixed",
-      "PostgreSqlTransaction",
-      "PostgreSqlNative",
-      "PostgreSqlSchema",
-      "PostgreSqlDrizzleSchema"
-    ]
-  },
-  "durable-object-sqlite": {
-    title: "Durable Object SQLite integration",
-    intro:
-      "Use a single SQLite-backed Durable Object for domain writes and enqueue. The application owns object routing, migrations, commit acknowledgement and bounded drain scheduling.",
-    modules: ["DurableObjectSqlite", "DurableObjectSqliteFlow"]
+      "Use a namespace import for each subpath. The application owns the driver, migrations, runtime scope and authorization. Keep test storage isolated from durable installations.",
+    modules: ["postgres", "sqlite", "testing", "workflow", "alchemy", "cli"]
   }
 }
 
-const modules = publicModules(manifest)
-const guideByModule = new Map<string, string>()
+const entry = (name: string, types: string) => ({
+  name,
+  types: types.replace(/^\.\//, ""),
+  source: types.replace(/^(?:\.\/)?dist\//, "src/").replace(/\.d\.ts$/, ".ts")
+})
 
-for (const [guide, names] of [
-  ["[Define jobs and routes](/docs/concepts/model)", ["Job", "JobQueue", "JobProducer"]],
-  ["[Install handlers](/docs/concepts/handlers)", ["JobApi", "JobGroup"]],
-  ["[Keep a stable identity](/docs/persistence/deduplication)", ["JobId", "JobIdentity"]],
-  ["[Choose a payload](/docs/concepts/payloads)", ["JobContract", "JobPayload", "JobPayloadCodec"]],
-  [
-    "[Commit a job with business data](/docs/persistence/transactions)",
-    ["JobEnqueue", "JobTransaction", "PostgreSqlTransaction"]
-  ],
-  [
-    "[Handle provider failures](/docs/execution/retries)",
-    ["JobFailure", "JobPolicy", "JobRetryPolicy", "FailureCode"]
-  ],
-  ["[Run a worker](/docs/execution/workers)", ["JobWorker", "JobPolling"]],
-  ["[Choose a wake source](/docs/deployment)", ["JobSchedule"]],
-  ["[Schedule stock refreshes](/docs/execution/repeatable-jobs)", ["JobRepeat"]],
-  [
-    "[Join child results](/docs/execution/flows)",
-    ["JobFlow", "PostgreSqlFlow", "PostgreSqlMixed", "DurableObjectSqliteFlow"]
-  ],
-  ["[Follow an execution](/docs/concepts/lifecycle)", ["JobLifecycle"]],
-  ["[Build an admin dashboard](/docs/operations/dashboard)", ["JobOperators"]],
-  ["[Write a storage driver](/docs/persistence/writing-a-driver)", ["JobStore", "JobStorage"]],
-  [
-    "[Configure PostgreSQL](/docs/persistence/postgresql)",
-    ["PostgreSqlJobs", "PostgreSqlNative", "PostgreSqlSchema"]
-  ],
-  ["[Use Drizzle](/docs/persistence/drizzle)", ["PostgreSqlDrizzleSchema"]],
-  ["[Run the invoice object](/docs/deployment/cloudflare-sqlite)", ["DurableObjectSqlite"]],
-  ["[Explore checked scenarios](/docs/reference/examples)", ["testing"]]
-] as const) {
-  for (const name of names) {
-    assert(!guideByModule.has(name), `Duplicate guide for ${name}`)
-    guideByModule.set(name, guide)
+const modules = Object.entries(manifest.exports as Record<string, { types: string }>).flatMap(
+  ([key, value]) => {
+    if (key !== ".") {
+      return [entry(key.slice(2), value.types)]
+    }
+
+    const source = readFileSync(join(root, entry("index", value.types).source), "utf8")
+
+    return [...source.matchAll(/export \* as (\w+) from "\.\/(.*)\.js"/g)].map(([, name, path]) =>
+      entry(name!, `dist/${path}.d.ts`)
+    )
   }
-}
+)
+
+const guideByModule = new Map<string, string>([
+  ["Job", "[Define a contract](/docs/concepts/model)"],
+  ["Jobs", "[Install a worker](/docs/execution/workers)"],
+  ["Run", "[Read a run](/docs/concepts/lifecycle)"],
+  ["Policy", "[Limit concurrency](/docs/deep-dives/worker-limits)"],
+  ["Retry", "[Choose retry behavior](/docs/execution/retries)"],
+  ["Trigger", "[Schedule work](/docs/execution/repeatable-jobs)"],
+  ["Payload", "[Protect data](/docs/deep-dives/encryption)"],
+  ["postgres", "[Connect PostgreSQL](/docs/persistence/postgresql)"],
+  ["sqlite", "[Use SQLite](/docs/persistence/sqlite)"],
+  ["testing", "[Run a local test](/docs#your-first-job)"],
+  ["workflow", "[Dispatch workflow signals](/docs/execution/workflow)"],
+  ["alchemy", "[Schedule an object](/docs/deployment/cloudflare-sqlite)"],
+  ["cli", "[Authorize commands](/docs/operations/dashboard)"]
+])
 
 const exportedModules = modules.map((module) => module.name)
 const assigned = Object.values(groups).flatMap((group) => group.modules)
 
 assert.deepEqual(
-  [...assigned].sort(),
-  [...exportedModules].sort(),
+  [...assigned].sort(Order.String),
+  [...exportedModules].sort(Order.String),
   "Every public subpath needs exactly one reference group"
 )
 
@@ -138,6 +88,11 @@ assert(project, "Build project must be available to the pinned TypeScript compil
 const { program, checker } = project
 const declarations = openDeclarations(root)
 process.on("exit", declarations.close)
+
+assert.deepEqual(
+  [...declarations.forModule("dist/index.d.ts").keys()].sort(Order.String),
+  [...groups.definitions.modules].sort(Order.String)
+)
 
 const escaped = (value: string) =>
   value
@@ -159,7 +114,7 @@ const inventory: Array<{
 const generated = new Map<string, string>()
 const moduleSlug = (name: string) => name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase()
 assert.equal(new Set(exportedModules.map(moduleSlug)).size, exportedModules.length, "Duplicate module slugs")
-let directory = `---\ntitle: Public modules\ndescription: Browse the public subpaths of effect-jobs.\n---\n\n{/* Generated by tests/docs-reference/Reference.ts. */}\n\nEach module lists its public exports and their TypeScript declarations. The bare \`effect-jobs\` entrypoint is intentionally empty. For complete usage, see the [checked examples](/docs/reference/examples).\n`
+let directory = `---\ntitle: Public modules\ndescription: Browse the public subpaths of effect-jobs.\n---\n\n{/* Generated by tests/docs-reference/Reference.ts. */}\n\nEach module lists its public exports and their TypeScript declarations. Use named imports from \`effect-jobs\` for the core and namespace imports for integrations. For complete usage, see the [checked examples](/docs/reference/examples).\n`
 
 const navigation: Array<{
   title: string
@@ -211,15 +166,24 @@ for (const [slug, group] of Object.entries(groups)) {
         .filter(Boolean)
         .join(" + ")
 
+      const description = descriptions || summaries[name]?.[symbol.name]
+      assert(description, `Document ${name}.${symbol.name} in JSDoc or Summaries.ts`)
+
       return {
         name: symbol.name,
         kind: namespaces,
         category: category ?? "contract",
-        description: descriptions || "Public integration contract; see the exported declaration."
+        description
       }
     })
 
-    const subpath = name === "index" ? "effect-jobs" : `effect-jobs/${name}`
+    const core = slug === "definitions"
+    const subpath = core ? "effect-jobs" : `effect-jobs/${name}`
+
+    const usage = core
+      ? `import { ${name} } from "effect-jobs"`
+      : `import * as ${name === "testing" ? "TestJobs" : name[0]!.toUpperCase() + name.slice(1)} from "${subpath}"`
+
     const signatures = declarations.forModule(entry.types)
 
     assert.deepEqual(
@@ -237,20 +201,20 @@ for (const [slug, group] of Object.entries(groups)) {
       symbols
     })
 
-    body += `\n## ${name === "index" ? "Root entrypoint" : name}\n\n`
+    body += `\n## ${name}\n\n`
 
-    if (symbols.length === 0) {
-      body += "This entrypoint is intentionally empty. Import a focused subpath.\n"
-    } else {
+    assert(symbols.length > 0)
+
+    {
       const slugForModule = moduleSlug(name)
       const url = `/docs/reference/modules/${slugForModule}`
       navGroup.modules.push({ title: name, href: url })
       const guide = guideByModule.get(name)
       assert(guide, `Missing usage guide for ${name}`)
-      directory += `- [\`${subpath}\`](${url}) — ${guide}\n`
+      directory += `- [\`${name}\`](${url}) — ${guide}\n`
       body += `[\`${subpath}\` signatures](${url})\n\n`
       body += "| Export | Kind | Contract |\n| --- | --- | --- |\n"
-      let page = `---\ntitle: ${name}\ndescription: Public TypeScript declarations for ${subpath}.\n---\n\n{/* Generated by tests/docs-reference/Reference.ts. */}\n\n[Public modules](/docs/reference/modules) / [${group.title}](${navGroup.href})\n\n**Import path:** \`${subpath}\` · [Source](https://github.com/nr1brolyfan/effect-jobs/blob/main/${filename}) · [Checked examples](/docs/reference/examples)\n\n`
+      let page = `---\ntitle: ${name}\ndescription: Public TypeScript declarations for ${subpath}.\n---\n\n{/* Generated by tests/docs-reference/Reference.ts. */}\n\n[Public modules](/docs/reference/modules) / [${group.title}](${navGroup.href})\n\n\`${usage}\` · [Source](https://github.com/nr1brolyfan/effect-jobs/blob/next/${filename}) · [Checked examples](/docs/reference/examples)\n\n`
       page += `**Usage:** ${guide}\n\n`
       const anchors = new Map<string, number>()
 
@@ -264,9 +228,7 @@ for (const [slug, group] of Object.entries(groups)) {
         const { declaredAs, signature, resolved } = signatures.get(symbol.name)!
         page += `## ${symbol.name}\n\n`
 
-        if (symbol.description !== "Public integration contract; see the exported declaration.") {
-          page += `${escaped(symbol.description)}\n\n`
-        }
+        page += `${escaped(symbol.description)}\n\n`
 
         if (declaredAs !== symbol.name) {
           page += `Exported as \`${symbol.name}\`; declared as \`${declaredAs}\`.\n\n`
@@ -281,51 +243,6 @@ for (const [slug, group] of Object.entries(groups)) {
 
       savePage(join(moduleOutput, `${slugForModule}.mdx`), page)
     }
-  }
-
-  if (slug === "lifecycle") {
-    body += `
-### Allowed source states
-
-Every command checks the exact job ID, expected state and lifecycle version
-under lock. Supply the values from the snapshot the application authorized.
-
-| Command | Allowed source | Effect after commit |
-| --- | --- | --- |
-| \`cancel\` | Pending or RetryScheduled | Stops future execution. An active handler keeps running, and earlier external effects cannot be undone. |
-| \`retryNow\` | RetryScheduled, strictly in the future | Advances availability to database time. Keeps existing limits and counters. |
-| \`redrive\` | Dead or eligible, investigated Isolated | Creates a Pending successor with lineage and a copy of the valid original payload. |
-| \`correctedRedrive\` | Dead or eligible, investigated Isolated | Creates a Pending successor with lineage and a complete replacement payload. |
-
-Both redrive methods use a definition whose public \`name\` and \`version\` match the
-source. Use a new producer identity for the successor. A redrive leaves the
-source as it was. Execution is a later worker operation.
-
-### Transaction and receipt
-
-The application checks authorization and command admission in the same-client
-transaction as the operator call and receipt write. Admit only a fresh command
-after checking its exact identity and any existing receipt. Keep the result
-provisional inside the transaction and return it after the outer commit is
-acknowledged. If commit is unknown, read the receipt for the original command
-outside that transaction. A missing receipt leaves the outcome unresolved and
-does not authorize replay.
-
-For every redrive, require explicit application confirmation that this exact
-command may repeat an external effect. This applies even when
-\`correctedRedrive\` supplies a complete replacement payload. If confirmation is
-missing or denied, fail the transaction before calling the operator or writing
-the receipt.
-
-<CodeExample sourcePath="ReportOperators.ts" region="transaction" role="Composition" />
-
-<CodeExample sourcePath="ReportOperators.ts" region="actions" appendRegion="correction" role="Checked scenario" />
-`
-
-    body = body.replace(
-      "{/* Generated",
-      'import CodeExample from "../../../components/docs/CodeExample.astro"\n\n{/* Generated'
-    )
   }
 
   savePage(join(output, `${slug}.mdx`), body)
@@ -353,7 +270,7 @@ for (const [path, bytes] of generated) {
 }
 
 console.log(
-  `${inventory.length} public entrypoints, ${inventory.reduce((n, item) => n + item.symbols.length, 0)} exported names: reference ${check ? "consistent" : "generated"}`
+  `${inventory.length} public namespaces and integrations, ${inventory.reduce((n, item) => n + item.symbols.length, 0)} exported names: reference ${check ? "consistent" : "generated"}`
 )
 
 snapshot.dispose()

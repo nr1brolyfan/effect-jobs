@@ -24,7 +24,7 @@ void test("Definition modules stay in the API reference, separate from Getting S
   const definition = groups.find((group) => group.href === "/docs/reference/definitions")
   assert(definition)
 
-  for (const title of ["Job", "JobQueue", "JobProducer", "JobGroup", "JobApi"]) {
+  for (const title of ["Job", "Jobs", "Run", "Policy", "Trigger", "Retry", "Payload"]) {
     assert(
       definition.modules.some((module) => module.title === title),
       title

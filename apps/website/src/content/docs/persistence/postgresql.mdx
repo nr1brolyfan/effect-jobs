@@ -1,138 +1,21 @@
 ---
-title: Store orders in PostgreSQL
-description: Own the schema, migrations and connection lifetime for durable order jobs.
+title: PostgreSQL and migrations
 ---
 
-import { CodeExample } from "../../../components/docs/index"
+import CodeExample from "../../../components/docs/CodeExample.astro"
 
-An order request must survive an API restart. PostgreSQL stores the job beside
-application data; a worker can claim it after the request process has gone away.
-Start with a database and migration runner your application already owns.
+Apply the ordered `Postgres.migration` statements through your application migrator before starting any clients. Record the migration in your own ledger. This example installs a fresh database and the two application tables used by checkout.
 
-## Choose the layout
+<CodeExample sourcePath="orders/Database.ts" region="migration" role="Composition" />
 
-| Work to store                     | Migration path for a fresh mapping                                                                                           |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Ordinary orders and confirmations | `PostgreSqlSchema.migration(mapping)`                                                                                        |
-| Ordinary jobs plus schedules      | Apply the base migration, then [repeatable storage](/docs/execution/repeatable-jobs#vps-or-container-with-postgresql).       |
-| Experimental parent–child jobs    | Apply the base migration and [flow extension](/docs/execution/flows#enqueue-the-root) in a dedicated mapping.                |
-| Ordinary and flow jobs together   | Review [PostgreSqlMixed](/docs/reference/modules/postgre-sql-mixed) and its worker requirements before choosing this layout. |
+## Start a client
 
-Keep the migration and runtime mapping together in one module. A different
-schema name points at a different set of jobs, even on the same connection.
+Build a scoped [Drizzle client](/docs/persistence/drizzle) from a redacted PostgreSQL URL. Provide this layer to the migration and to the application. Each process owns its pool.
 
-## Prepare storage before starting workers
+<CodeExample sourcePath="orders/Database.ts" region="connection" role="Composition" />
 
-1. Choose one storage mapping. Defaults are `public.jobs` and
-   `public.job_payloads`; namespace and table names are configurable.
-2. Create the namespace with application migration credentials. Generate baseline
-   DDL with `PostgreSqlSchema.migration(mapping)`, or generate migrations from
-   [`makeJobTables`](/docs/persistence/drizzle/). Run and record those migrations
-   through your application's migration system.
-3. Pass the **same mapping** to `PostgreSqlJobs.layerNoDeps` or
-   `PostgreSqlJobs.make`. Set a positive `operationResponseBudget` matching
-   the worker's response budget. Supply it as a whole-millisecond `Duration`.
-4. Explicitly run `jobs.ready` before admitting work. It checks required
-   columns, keys, cascade and valid indexes; it never repairs the schema.
+Pass the same database to `Postgres.layer` and all statements in the business transaction. Set connection and statement limits for your deployment.
 
-Define the mapping in a shared application module. Apply the generated SQL
-through your migration runner, and give both producer and worker this same
-mapping when building their runtime Layers.
+## Watch contention
 
-```ts
-export const JobTables = PostgreSqlSchema.tables({
-  schema: "billing",
-  jobsTable: "tasks",
-  payloadsTable: "task_artifacts"
-})
-
-const ddl = PostgreSqlSchema.migration(JobTables)
-const drizzleTables = makeJobTables(JobTables)
-const JobsLayer = PostgreSqlJobs.layerNoDeps({
-  ...JobTables,
-  operationResponseBudget: Duration.millis(500)
-})
-```
-
-Both deployments must also connect to the same intended database. Identical
-names can exist in different databases.
-
-Names must match `^[a-z_][a-z0-9_]{0,62}$`; the jobs and payload table names must
-be different. The mapping configures relation names, not arbitrary columns.
-Keep the library's required constraints and indexes when adding application indexes.
-
-`jobs` holds producer/catalog identity, the first policy and lifecycle state.
-`job_payloads` holds immutable encoded payload and semantic projection, with a
-parent foreign key and cascading deletion. Application orders and request
-receipts remain application relations. Do not write queue state directly.
-
-## Connect the application-owned client
-
-For the native route, obtain the application's `PgClient`, pass that exact object
-to `PostgreSqlNative.layer({ client, operationTimeout })`, and provide that
-Layer to `PostgreSqlJobs.layerNoDeps`. The jobs Layer supplies `PostgreSqlJobs`,
-`JobEnqueue` and `JobOperators`; the native Layer supplies `PostgreSqlApplication`.
-Build Drizzle from the same `PgClient` service when using it for order queries.
-
-The checked report example captures that client and supplies the native Layer.
-The jobs Layer also provides the configured `JobStorage` and `JobSchedule`. Use
-`PostgreSqlJobs.make` when you intentionally assemble a narrower set of services.
-
-<CodeExample sourcePath="DrizzleReportRequest.ts" region="setup" role="Composition" />
-
-After providing the Layer, explicitly check readiness before admitting work.
-
-<CodeExample sourcePath="DrizzleReportRequest.ts" region="readiness" role="Composition" />
-
-The application owns client/pool lifetime and finite acquisition, statement,
-transaction-control and release timeouts. `operationTimeout` is a positive whole-millisecond `Duration` that bounds adapter
-operations; it does not replace those native timeout settings. Reuse the configured
-Layer graph and close its scope during shutdown. Building the jobs Layer runs
-no migrations and starts no worker.
-
-## Interpret readiness
-
-`jobs.ready` checks the configured relations. A confirmed schema mismatch has a
-bounded `PostgreSqlFailure.readiness` reason and check, for example
-`{ reason: "missing-required-index", check: "claim" }`. A failed SQL/control
-operation may report a generic `PostgreSqlFailure` without a readiness reason.
-The diagnostic carries no relation names, SQL, payloads or provider errors.
-
-Install the local worker's declared handlers and queues separately. Validate
-[producer route coverage and running consumers](/docs/execution/workers/) in
-the intended deployment. Before raising the worker reserve, check it against outstanding jobs' persisted policies; see [timeouts and leases](/docs/deep-dives/budgets).
-
-See [atomic transactions](/docs/persistence/transactions/) before writing an order
-and enqueuing its job. See [workers](/docs/execution/workers/) for the separate
-explicit execution lifetime.
-
-## Keep migration and runtime authority separate
-
-Runtime credentials need access to the configured relations, not permission to
-create or rebuild them. Run DDL during application deployment/migration, never
-inside request handlers or worker startup. A payload version change is separate
-from a database migration: retain old definitions and handlers while retained
-jobs still require them.
-
-For existing installations, preserve applied migration bytes. The public
-`operatorMigration` and `lineageMigration` helpers are explicit additive steps
-for their documented earlier layouts, not automatic upgrades or permission to
-reset storage. Fresh `migration(mapping)` includes the current layout.
-
-## Plan retention with receipts
-
-Cleanup is explicit and bounded. The generic jobs service exposes `cleanup`; it does
-not automatically install or run maintenance. Completed and Dead jobs are eligible
-only under their persisted retention policy. Pending, RetryScheduled, Active,
-Isolated and Cancelled jobs are not generic cleanup candidates.
-
-If order receipts or other domain records must protect jobs, select an
-application-owned coordinated cleanup adapter. Check references, expire eligible
-receipts and delete terminal jobs atomically with consistent locking and foreign
-keys. Running generic deletion alongside it can bypass those protections.
-Removing durable identity evidence ends the corresponding
-[deduplication window](/docs/persistence/deduplication/).
-
-The [complete examples](/docs/reference/examples/) keep migration, jobs and
-worker sources together; [PostgreSQL API reference](/docs/reference/postgresql/)
-lists the public constructors and service requirements.
+PostgreSQL uses server time and row locks. A competing claim can skip locked rows. Treat the observed order as a scheduling decision; enforce business invariants with constraints. Keep transactions short and avoid waiting for a worker inside a producer transaction.

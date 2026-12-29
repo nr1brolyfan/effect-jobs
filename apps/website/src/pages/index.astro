@@ -15,7 +15,7 @@ const { default: ScenePlayback } = await import("../components/landing/Playback.
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Background jobs for Effect. Define the work, enqueue in your application's PostgreSQL transaction, and run an explicit worker." />
+    <meta name="description" content="Background jobs for Effect. Define the work, submit in your application's PostgreSQL transaction, and run an explicit worker." />
     <meta name="theme-color" content="#171719" />
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="/favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48" />
@@ -56,7 +56,7 @@ const { default: ScenePlayback } = await import("../components/landing/Playback.
             <div class="transaction-code rollback-code"><Code code={rollback} lang="ts" theme="github-dark" /></div>
           </div>
           <figure class="transaction-compare" aria-label="Selected outcome of the application transaction">
-            <figcaption><strong>One transaction</strong><span data-at="0">BEGIN · empty</span><span data-at="1">Insert order</span><span data-at="2">Enqueue confirmation</span><span data-at="3">Transaction closed</span></figcaption>
+            <figcaption><strong>One transaction</strong><span data-at="0">BEGIN · empty</span><span data-at="1">Insert order</span><span data-at="2">Submit confirmation</span><span data-at="3">Transaction closed</span></figcaption>
             <ScenePlayback />
             <div class="branches">
               <div class="branch commit-path"><h3>COMMIT <span data-at="3">Confirmed ✓</span></h3><div class="branch-rows"><p class="empty-tx">No staged rows</p><div class="stage-order row-chip"><strong>Order</strong><code>order-041</code></div><div class="stage-job row-chip"><strong>Confirmation job</strong><code>order-041</code></div></div><p class="branch-result"><span data-at="0">0 saved</span><span data-at="1">1 staged · 0 saved</span><span data-at="2">2 staged · 0 saved</span><span data-at="3">Both rows saved</span></p></div>
@@ -65,7 +65,7 @@ const { default: ScenePlayback } = await import("../components/landing/Playback.
             <div class="transaction-status"><span data-at="0">The transaction is open. Nothing has been written.</span><span data-at="1">Only the order is staged inside the transaction.</span><span data-at="2">The job is staged too. Neither row is visible outside.</span><span data-at="3"><span class="commit-only">Saved to the database. The worker can now process the job.</span><span class="rollback-only">Rollback confirmed. Neither row was saved. No job to process.</span></span></div>
           </figure>
         </div>
-        <p class="transaction-note"><span class="commit-only">Success commits both rows.</span><span class="rollback-only">The application rejects after enqueue; confirmed rollback saves neither row.</span> A lost COMMIT response remains unknown.</p>
+        <p class="transaction-note"><span class="commit-only">Success commits both rows.</span><span class="rollback-only">The application rejects after submission; confirmed rollback saves neither row.</span> A lost COMMIT response remains unknown.</p>
         <div id="transaction-stages"></div>
       </section>
 
@@ -75,10 +75,10 @@ const { default: ScenePlayback } = await import("../components/landing/Playback.
           <figcaption><strong>Database <span class="saved-only">After COMMIT</span><span class="pending-only">Transaction open</span><span class="rolled-back-only">After ROLLBACK</span></strong><Postgres /></figcaption>
           <div class="row-pair">
             <table><caption>Orders</caption><thead><tr><th scope="col">orderId</th><th scope="col">sku</th><th scope="col">quantity</th></tr></thead><tbody><tr><td class="relation-key">order-041</td><td>book</td><td>1</td></tr></tbody></table>
-            <table><caption>Jobs</caption><thead><tr><th scope="col">id</th><th scope="col">queue</th><th scope="col">payload.orderId</th></tr></thead><tbody><tr><td>job-7f2</td><td>orders</td><td class="relation-key">order-041</td></tr></tbody></table>
+            <table><caption>Jobs</caption><thead><tr><th scope="col">id</th><th scope="col">queue</th><th scope="col">input.orderId</th></tr></thead><tbody><tr><td>job-7f2</td><td>orders</td><td class="relation-key">order-041</td></tr></tbody></table>
           </div>
           <p class="result-empty"><span class="pending-only">No saved rows yet.</span><span class="rolled-back-only">No order. No confirmation job.</span></p>
-          <p class="projection-note">Logical projections; Jobs joins metadata with the separately stored <code>job_payloads</code>. The shared <code>orderId</code> connects the work to the order.</p>
+          <p class="projection-note">Logical projections with a shortened run ID. The shared <code>orderId</code> connects the work to the order.</p>
         </figure>
       </section>
 
@@ -87,13 +87,13 @@ const { default: ScenePlayback } = await import("../components/landing/Playback.
         <div class="scene-pair">
           <div class="code-stack">
             <div class="code-panel registration-code"><div class="file-label">Worker · register the handler</div><Code code={handler} lang="ts" theme="github-dark" /></div>
-            <div class="code-panel worker-code"><div class="file-label">Worker · bind the queue, then explicitly drain</div><Code code={execution} lang="ts" theme="github-dark" /></div>
+            <div class="code-panel worker-code"><div class="file-label">Worker · install the handler and drain</div><Code code={execution} lang="ts" theme="github-dark" /></div>
           </div>
           <figure class="outcome worker-outcome" aria-label="Worker claims a copy of the stored job row, runs its handler, then calls the email adapter">
             <div class="worker-flow">
-              <div class="flow-database"><h3>Database <Postgres /></h3><div class="job-column-labels"><span>jobId</span><span>orderId</span></div><div class="job-row stored-job"><code>job-7f2</code><code>order-041</code></div><p class="storage-state"><span data-at="0">Saved</span><span data-at="1">Claimed · still stored</span><span data-at="2">Claimed · still stored</span><span data-at="3">Claimed · still stored</span><span data-at="4">Still stored</span><span class="blocked-only">No saved job</span></p></div>
+              <div class="flow-database"><h3>Database <Postgres /></h3><div class="job-column-labels"><span>runId</span><span>orderId</span></div><div class="job-row stored-job"><code>job-7f2</code><code>order-041</code></div><p class="storage-state"><span data-at="0">Saved</span><span data-at="1">Claimed · still stored</span><span data-at="2">Claimed · still stored</span><span data-at="3">Claimed · still stored</span><span data-at="4">Still stored</span><span class="blocked-only">No saved job</span></p></div>
               <div class="flow-arrow claim-arrow">↓ Claim + read</div>
-              <div class="worker-box"><h3>Worker <span class="worker-state"><span data-at="0">Started</span><span data-at="1">Claiming</span><span data-at="2">Row received</span><span data-at="3">Executing</span><span data-at="4">Handler finished</span></span></h3><div class="job-column-labels"><span>jobId</span><span>orderId</span></div><div class="job-row received-job"><code>job-7f2</code><code>order-041</code></div><div class="handler-operation"><strong>Handler</strong><span class="handler-state"><span data-at="0">Waiting for a job</span><span data-at="1">Waiting for the row</span><span data-at="2">Ready to run</span><span data-at="3">Confirming order-041</span><span data-at="4">Email adapter called ✓</span></span></div><p class="blocked-only">No committed job to process.</p></div>
+              <div class="worker-box"><h3>Worker <span class="worker-state"><span data-at="0">Started</span><span data-at="1">Claiming</span><span data-at="2">Row received</span><span data-at="3">Executing</span><span data-at="4">Handler finished</span></span></h3><div class="job-column-labels"><span>runId</span><span>orderId</span></div><div class="job-row received-job"><code>job-7f2</code><code>order-041</code></div><div class="handler-operation"><strong>Handler</strong><span class="handler-state"><span data-at="0">Waiting for a job</span><span data-at="1">Waiting for the row</span><span data-at="2">Ready to run</span><span data-at="3">Confirming order-041</span><span data-at="4">Email adapter called ✓</span></span></div><p class="blocked-only">No committed job to process.</p></div>
               <div class="flow-arrow adapter-arrow">↓ emails.send(…)</div>
               <div class="adapter-box"><strong>Email adapter</strong><span class="adapter-key">deliveryKey: <code>job-7f2</code></span></div>
               <div class="job-row travel-row" aria-hidden="true"><code>job-7f2</code><code>order-041</code></div>
@@ -108,8 +108,8 @@ const { default: ScenePlayback } = await import("../components/landing/Playback.
         <div class="scene-pair">
           <div class="code-panel"><div class="file-label">shared/jobs/orders.ts</div><Code code={shared} lang="ts" theme="github-dark" /></div>
           <div class="shared-roles">
-            <div><h3>Application / API setup</h3><div class="code-panel"><Code code={apiSetup} lang="ts" theme="github-dark" /></div><p>Use this producer for <code>PlaceOrder.enqueue</code> inside the order transaction.</p></div>
-            <div><h3>Worker setup</h3><div class="code-panel"><Code code={workerSetup} lang="ts" theme="github-dark" /></div><p>Evaluate setup once per worker installation. Use the resolved group to register handlers and its catalog to build the worker.</p></div>
+            <div><h3>Application / API setup</h3><div class="code-panel"><Code code={apiSetup} lang="ts" theme="github-dark" /></div><p>Provide this client to the order transaction. It uses the same Drizzle database as the insert.</p></div>
+            <div><h3>Worker setup</h3><div class="code-panel"><Code code={workerSetup} lang="ts" theme="github-dark" /></div><p>Use a worker-owned connection to the same database. Provide the store and email service when running the drain.</p></div>
           </div>
         </div>
       </section>

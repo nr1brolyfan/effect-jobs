@@ -441,12 +441,12 @@ export const styles = stylex.create({
     outlineColor: { ":focus-visible": "var(--accent)" },
     outlineOffset: { ":focus-visible": "5px" }
   },
-  // .ej-landing [data-state="Active"]
+  // .ej-landing [data-state="Running"]
   elementActiveSelected: { color: "var(--accent)", borderColor: "#506995" },
-  // .ej-landing [data-state="Completed"]
-  elementCompletedSelected: { color: "var(--success)", borderColor: "#345f50" },
-  // .ej-landing [data-state="RetryScheduled"]
-  elementRetryScheduledSelected: { color: "var(--warning)", borderColor: "#766447" },
+  // .ej-landing [data-state="Succeeded"]
+  elementSucceededSelected: { color: "var(--success)", borderColor: "#345f50" },
+  // .ej-landing [data-state="Retrying"]
+  elementRetryingSelected: { color: "var(--warning)", borderColor: "#766447" },
   // .ej-landing a | .ej-landing a:hover | .ej-landing button, .ej-landing a | .ej-landing .skip | .ej-landing .skip:not(:focus) | .ej-landing .skip:focus
   element8: {
     color: "var(--bg)",
