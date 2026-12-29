@@ -25,6 +25,16 @@
         },
         "overrides": [
           {
+            "include": ["tests/qualification/do-sqlite-alchemy/Worker.mts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/sql-sqlite-do/SqliteClient#layer",
+                "effect/http/HttpServerRequest#HttpServerRequest",
+                "effect/http/HttpServerResponse#text"
+              ]
+            }
+          },
+          {
             "include": ["src/WorkflowJob.ts", "tests/execution/Workflow.test.ts", "tests/runtime/Storage.ts"],
             "options": {
               "allowedUnstableApis": [

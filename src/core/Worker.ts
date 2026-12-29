@@ -6,7 +6,7 @@ import * as Executor from "./Executor.js"
 import type * as Job from "./Job.js"
 import * as Model from "./Model.js"
 import * as Policy from "./Policy.js"
-import { type Cursor, type OperationError, Store } from "./Store.js"
+import { type Cursor, type OperationError, type ScheduleWake, Store } from "./Store.js"
 import * as Time from "./Time.js"
 import type { Trigger } from "./Trigger.js"
 
@@ -37,11 +37,13 @@ export interface Service {
   readonly drain: (options?: DrainOptions) => Effect.Effect<Report, Invalid | OperationError>
   readonly run: Effect.Effect<never, Invalid | OperationError>
   readonly nextWakeUp: Effect.Effect<number | null, OperationError>
+  /** Reconcile a co-located scheduler under the same storage transaction as the fresh read. */
+  readonly synchronize: (schedule: ScheduleWake) => Effect.Effect<number | null, OperationError>
 }
 
 export class Worker extends Context.Service<Worker, Service>()("effect-jobs/Worker") {}
 
-const batch = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))
+export const Batch = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))
 const recoveries = Metric.counter("jobs.recoveries")
 const occurrences = Metric.counter("jobs.trigger.occurrences")
 
@@ -56,7 +58,7 @@ const configure = Effect.fnUntraced(function* (options: WorkerOptions) {
   const poll = yield* Time.millis(options.pollInterval ?? "1 second", "pollInterval")
   const shutdown = yield* Time.millis(options.shutdown ?? "30 seconds", "shutdown", true)
 
-  if (!Schema.is(Policy.Key)(id) || !Schema.is(batch)(capacity) || heartbeat >= lease) {
+  if (!Schema.is(Policy.Key)(id) || !Schema.is(Batch)(capacity) || heartbeat >= lease) {
     return yield* new Invalid({ field: "worker" })
   }
 
@@ -101,7 +103,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   const cycle = Effect.fn("Jobs.drain")(function* (input: DrainOptions, stopping: () => boolean) {
     const limit = input.limit ?? options.capacity
 
-    if (!Schema.is(batch)(limit)) {
+    if (!Schema.is(Batch)(limit)) {
       return yield* new Invalid({ field: "limit" })
     }
 
@@ -237,7 +239,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
     }
   })
 
-  return Worker.of({ drain, nextWakeUp, run })
+  return Worker.of({ drain, nextWakeUp, run, synchronize: (schedule) => storage.nextWakeUp(jobs, schedule) })
 })
 
 export function worker<const C extends readonly [Component<unknown>, ...Array<Component<unknown>>]>(

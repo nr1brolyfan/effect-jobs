@@ -190,6 +190,7 @@ export const make = (
         Effect.flatMap(q.now, (due) => q.find({ jobs, limit, due, ...(cursor ? { cursor } : {}) }))
       ),
     claim: (request) => client.standalone(claim(storage, request)),
-    nextWakeUp: (jobs) => client.standalone(q.wakeUp(jobs))
+    nextWakeUp: (jobs, schedule) =>
+      client.standalone(schedule === undefined ? q.wakeUp(jobs) : Effect.tap(q.wakeUp(jobs), schedule))
   }
 }

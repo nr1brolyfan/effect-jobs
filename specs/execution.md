@@ -62,6 +62,33 @@ client with full `storage`. SQLite time is evaluated by the same database.
 Only one DO can participate in a local commit. Do not wait on a timer inside
 its transaction.
 
+The pinned Drizzle build is `0.0.0-preview-2d5cc5b` from
+`2d5cc5bb70c47cbba6ce7c9f1a04503073b91caf`. The Effect SQL and Drizzle
+adapters must resolve the same Effect runtime and the same database client.
+Qualify any change to the driver, including its transaction implementation.
+
+## Alchemy and SQLite Durable Objects
+
+`effect-jobs/alchemy` registers a named callback in the instance constructor.
+Use `Cloudflare.DurableObjectCallbacks`, one database made with full
+`state.raw.storage`, and a complete catalog for each storage namespace.
+Install the schema through the application's own migration before attaching
+the worker. All producers in the object must use the same store. Multiple
+namespaces can share Alchemy's alarm. Do not write the native alarm directly.
+
+The callback row, alarm, job and domain writes share the object's storage
+transaction. A producer can move the requested wake earlier. After each
+bounded pass, a fresh read of outstanding work and replacement or cancellation
+of the wake share one transaction. This closes the race with a concurrent
+producer. Defaults are ten claims, a 20-second execution budget and a
+one-second cooldown for work already due. Budget expiry interrupts the pass;
+the last lease is still recoverable. Leave time for finalization and storage
+I/O within the platform's request budget. Alchemy prearms delivery recovery
+and may delay failed callbacks beyond the time reported by `pending`.
+Initialization checks for omitted wakes. An authorized `repair` recomputes
+the wake and resets delivery backoff. A dormant object needs an independent
+request if the platform loses its alarm.
+
 ## Execution and retention
 
 * Claim, execute and settlement are separate. A handler runs outside storage

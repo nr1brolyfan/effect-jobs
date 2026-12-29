@@ -1,0 +1,125 @@
+/** Install in the per-instance Effect of an Alchemy SQLite Durable Object. */
+import * as Alchemy from "alchemy/Callback"
+import { RuntimeContext } from "alchemy/RuntimeContext"
+import { Clock, Context, Duration, Effect, Layer, Schema, type Scope } from "effect"
+import { Invalid, StorageError } from "./core/Errors.js"
+import { Store, type OperationError } from "./core/Store.js"
+import * as Time from "./core/Time.js"
+import { Batch, Worker, type DrainOptions } from "./core/Worker.js"
+import * as Sqlite from "./Sqlite.js"
+
+export interface Options extends DrainOptions {
+  /** One complete handler catalog per namespace in this object. */
+  readonly namespace?: string
+  /** Cooldown for immediately due work after a bounded pass. Default: one second. */
+  readonly cooldown?: Duration.Input
+}
+
+export interface DurableJobs {
+  readonly layer: Layer.Layer<Store | Worker>
+  /** Requested time. Alchemy can apply additional backoff after delivery failures. */
+  readonly pending: Effect.Effect<number | null, StorageError>
+  /** Reconcile from durable work and reset callback backoff, even if a stale row still exists. */
+  readonly repair: Effect.Effect<number | null, OperationError>
+}
+
+const failed = () => new StorageError({ operation: "wakeup", outcome: "Unknown" })
+const id = "drain"
+const fullStorage = Schema.is(Schema.Struct({ storage: Schema.ObjectKeyword }))
+
+/**
+ * Register one multiplexed callback. The application owns the SQLite schema,
+ * database and object scope. Provide Cloudflare.DurableObjectCallbacks once
+ * around initialization so all callbacks use the same Alchemy alarm.
+ */
+export const durableObject = Effect.fn("Jobs.Alchemy.durableObject")(function* <E, R>(
+  db: Sqlite.Database,
+  installation: Layer.Layer<Worker, E, R>,
+  options: Options = {}
+): Effect.fn.Return<
+  DurableJobs,
+  Invalid | E | OperationError,
+  Alchemy.Callbacks | RuntimeContext | Scope.Scope | Exclude<R, Store>
+> {
+  if (db.$client.driver !== "sqlite-do" || !("config" in db.$client) || !fullStorage(db.$client.config)) {
+    return yield* new Invalid({ field: "database" })
+  }
+
+  const namespace = options.namespace ?? "default"
+  const limit = options.limit ?? 10
+  const budget = yield* Time.millis(options.budget ?? "20 seconds", "budget")
+  const cooldown = yield* Time.millis(options.cooldown ?? "1 second", "cooldown")
+
+  if (!Schema.is(Batch)(limit)) {
+    return yield* new Invalid({ field: "limit" })
+  }
+
+  const runtime = yield* RuntimeContext
+
+  const within = <A>(effect: Effect.Effect<A, Alchemy.CallbackError, RuntimeContext>) =>
+    effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.mapError(failed))
+
+  // Alchemy invokes this only after instance initialization and durably
+  // pre-arms recovery before entry. Failed passes must stay unacknowledged.
+  const callback: Alchemy.Callback<null> = yield* Alchemy.makeCallback(`effect-jobs/${namespace}`, () =>
+    Effect.suspend(() => run).pipe(Effect.orDie)
+  )
+
+  const status = within(callback.getStatus(id))
+  const pending = Effect.map(status, (value) => value?.scheduledAt ?? null)
+
+  // The Drizzle transaction already owns this object's storage. An earlier
+  // producer must never be postponed by a later producer or a lease renewal.
+  const wake = Effect.fnUntraced(function* (at: number) {
+    const current = yield* pending
+
+    if (current === null || at < current) {
+      yield* within(callback.schedule(id, { at: Math.max(at, 1), payload: null }))
+    }
+  })
+
+  const storage = yield* Sqlite.make(db, { namespace, wake })
+  const context = yield* Layer.build(installation.pipe(Layer.provide(Layer.succeed(Store, storage))))
+  const worker = Context.get(context, Worker)
+
+  // Read the next deadline and replace (or cancel) the callback under one
+  // storage transaction. A later commit can still move it earlier. The
+  // completed generation resets Alchemy's failure counter for the next pass.
+  const reconcile = (phase: "initialize" | "completed" | "repair") =>
+    worker.synchronize(
+      Effect.fnUntraced(function* (next) {
+        const current = yield* status
+
+        if (next === null) {
+          if (current !== undefined) {
+            yield* within(callback.cancel(id))
+          }
+
+          return
+        }
+
+        const now = yield* Clock.currentTimeMillis
+        const at = next <= now ? now + (phase === "completed" ? cooldown : 1) : next
+
+        if (phase === "initialize" && current !== undefined && current.scheduledAt <= at) {
+          return
+        }
+
+        const progress = (current?.progress ?? 0) + 1
+        yield* within(callback.schedule(id, { at, progress, payload: null }))
+      })
+    )
+
+  const run: Effect.Effect<number | null, OperationError | Invalid> = Effect.andThen(
+    worker.drain({ limit, budget }),
+    reconcile("completed")
+  )
+
+  yield* reconcile("initialize")
+
+  return {
+    layer: Layer.succeedContext(Context.add(context, Store, storage)),
+    pending,
+    repair: reconcile("repair")
+  }
+})

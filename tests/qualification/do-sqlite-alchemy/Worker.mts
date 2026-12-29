@@ -1,34 +1,244 @@
-import type { SqlStorage } from "../../../src/internal/do-sqlite/Storage.js"
-import { Jobs } from "../do-sqlite-drain/Worker.mjs"
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Client from "@effect/sql-sqlite-do/SqliteClient"
+import { makeCallback } from "alchemy/Callback"
+import { eq, sql } from "drizzle-orm"
+import * as Db from "drizzle-orm/effect-sqlite-do"
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { Clock, Effect, Exit, Layer, Match, Schema, Stream } from "effect"
+import { HttpServerRequest } from "effect/http/HttpServerRequest"
+import * as Response from "effect/http/HttpServerResponse"
+import * as AlchemyJobs from "../../../src/Alchemy.js"
+import { Job, Jobs, Retry } from "../../../src/index.js"
+import * as Sqlite from "../../../src/Sqlite.js"
 
-export class InvoiceJobs extends Jobs {
-  constructor(ctx: DurableObjectState, env: ConstructorParameters<typeof Jobs>[1]) {
-    super(ctx, env)
+const Send = Job.make("Invoice", { input: Schema.Int, success: Schema.String })
+const versions = sqliteTable("versions", { version: integer("version").primaryKey() })
+const invoices = sqliteTable("invoices", { id: integer("id").primaryKey(), run: text("run").notNull() })
 
-    ctx.storage.sql.exec(`
-      CREATE TABLE IF NOT EXISTS invoices (
-        operationId TEXT PRIMARY KEY,
-        invoiceId TEXT NOT NULL,
-        amountCents INTEGER NOT NULL
-      ) STRICT
-    `)
-  }
+const deliveries = sqliteTable("deliveries", {
+  id: integer("id").primaryKey(),
+  run: text("run").notNull(),
+  attempt: integer("attempt").notNull()
+})
 
-  protected override writeDomain(
-    sql: SqlStorage,
-    operationId: string,
-    payload: { readonly invoiceId: string; readonly amountCents: number }
-  ) {
-    sql.exec("INSERT INTO invoices VALUES (?, ?, ?)", operationId, payload.invoiceId, payload.amountCents)
-  }
+const initialize = Effect.gen(function* () {
+  const epoch = crypto.randomUUID()
+  const state = yield* Cloudflare.DurableObjectState
+  const db = yield* Db.makeWithDefaults({}).pipe(Effect.provide(Client.layer({ storage: state.raw.storage })))
 
-  override fetch(request: Request): Promise<Response> {
-    if (request.method === "GET" && new URL(request.url).pathname === "/domain") {
-      return Promise.resolve(Response.json(this.ctx.storage.sql.exec("SELECT * FROM invoices").toArray()))
+  yield* db.transaction((tx) =>
+    Effect.gen(function* () {
+      yield* tx.run(sql`create table if not exists versions (version integer primary key)`)
+
+      if ((yield* tx.select().from(versions)).length === 0) {
+        for (const statement of Sqlite.migration) {
+          yield* tx.run(sql.raw(statement))
+        }
+
+        yield* tx.run(sql`create table invoices (id integer primary key, run text not null)`)
+
+        yield* tx.run(
+          sql`create table deliveries (id integer primary key, run text not null, attempt integer not null)`
+        )
+
+        yield* tx.insert(versions).values({ version: 1 })
+      }
+    })
+  )
+
+  const handler = Send.handle(
+    Effect.fnUntraced(function* (id) {
+      const current = yield* Job.Current
+      yield* current.progress({ completed: 1, total: 2 })
+
+      if (id === 2 && current.attempt === 1) {
+        return yield* new Job.Transient({})
+      }
+
+      if (id === 3) {
+        // Longer than the lease. Renewal must run while the handler sleeps.
+        yield* Effect.sleep(800)
+      }
+
+      if (id === 4 && current.attempt === 1) {
+        // Consume a whole invocation. The next callback must recover the claim.
+        return yield* Effect.never
+      }
+
+      yield* db
+        .insert(deliveries)
+        .values({ id, run: current.id, attempt: current.attempt })
+        .onConflictDoNothing()
+        .pipe(Effect.orDie)
+
+      if (id === 8 && current.attempt === 1) {
+        yield* state.storage.sync()
+        yield* state.abort("qualification: reset after a durable side effect")
+      }
+
+      yield* current.progress({ completed: 2, total: 2 })
+
+      return `sent:${id}`
+    }),
+    { retry: Retry.fixed({ attempts: 2, delay: 150 }) }
+  )
+
+  const sibling = yield* makeCallback("reminder", () =>
+    state.storage.put("reminded", true).pipe(Effect.orDie)
+  )
+
+  const jobs = yield* AlchemyJobs.durableObject(
+    db,
+    Jobs.worker(handler, { capacity: 1, lease: 500, heartbeat: 100 }),
+    { limit: 1, budget: 1_500, cooldown: 60 }
+  )
+
+  const services = Layer.merge(Jobs.client(Send), Jobs.Admin.layer).pipe(Layer.provideMerge(jobs.layer))
+  const noWake = Jobs.client(Send).pipe(Layer.provide(Sqlite.layer(db)))
+
+  const issue = Effect.fnUntraced(function* (id: number, delay = 0) {
+    const run = yield* Send.submit(id, { key: `invoice-${id}`, delay })
+    yield* db.insert(invoices).values({ id, run: run.id }).onConflictDoNothing()
+
+    return run.id
+  })
+
+  const snapshot = Effect.gen(function* () {
+    const admin = yield* Jobs.Admin
+    const rows = yield* admin.runs().pipe(Stream.runCollect)
+
+    const records = yield* Effect.forEach(rows, (row) =>
+      Effect.gen(function* () {
+        const run = Send.run(row.id)
+        const events = yield* run.events.pipe(Stream.take(row.revision), Stream.runCollect)
+
+        return {
+          ...row,
+          events: events.map((event) => event.action),
+          result: row._tag === "Succeeded" ? yield* run.await : null
+        }
+      })
+    )
+
+    return {
+      object: state.id.toString(),
+      epoch,
+      invoices: yield* db.select().from(invoices).orderBy(invoices.id),
+      deliveries: yield* db.select().from(deliveries).orderBy(deliveries.id),
+      jobs: records,
+      alarm: yield* jobs.pending,
+      reminder: (yield* state.storage.get<boolean>("reminded")) ?? false
     }
+  })
 
-    return super.fetch(request)
+  const command = (path: string) =>
+    Match.value(path).pipe(
+      Match.when("/rollback", () =>
+        Effect.flip(Jobs.transaction(Effect.andThen(issue(7), Effect.fail("rolled back"))))
+      ),
+      Match.when("/interrupt", () =>
+        Effect.gen(function* () {
+          const exit = yield* Jobs.transaction(Effect.andThen(issue(7), Effect.interrupt)).pipe(Effect.exit)
+
+          return Exit.isFailure(exit)
+        })
+      ),
+      Match.when("/abort", () =>
+        Jobs.transaction(Effect.andThen(issue(7), state.abort("qualification: reset before commit")))
+      ),
+      Match.when("/savepoint", () =>
+        Jobs.transaction(
+          Effect.gen(function* () {
+            const id = yield* issue(1, 60_000)
+            const nested = Jobs.transaction(Effect.andThen(issue(7), Effect.fail("savepoint")))
+            const failure = yield* Effect.flip(nested)
+
+            return { id, failure }
+          })
+        )
+      ),
+      Match.when("/conflict", () =>
+        Effect.gen(function* () {
+          const failure = yield* Effect.flip(
+            Jobs.transaction(
+              Effect.gen(function* () {
+                yield* issue(7)
+                yield* Send.submit(100, { key: "invoice-1" }).pipe(Effect.ignore)
+              })
+            )
+          )
+
+          return failure._tag
+        })
+      ),
+      Match.when("/batch", () =>
+        Effect.gen(function* () {
+          yield* sibling.schedule("independent", { after: 300, payload: null })
+
+          return yield* Jobs.transaction(Effect.forEach([2, 3, 4], (id) => issue(id, 250)))
+        })
+      ),
+      Match.whenOr("/cancel", "/cancel-later", () =>
+        Effect.gen(function* () {
+          const [row] = yield* db
+            .select()
+            .from(invoices)
+            .where(eq(invoices.id, path === "/cancel" ? 1 : 6))
+
+          return yield* Send.run(row!.run).cancel
+        })
+      ),
+      Match.when("/missed", () => Jobs.transaction(issue(5)).pipe(Effect.provide(noWake))),
+      Match.when("/repair", () => jobs.repair),
+      Match.when("/reset", () => Jobs.transaction(issue(8, 100))),
+      Match.when("/earlier", () =>
+        Effect.gen(function* () {
+          const before = yield* jobs.pending
+          const now = yield* Clock.currentTimeMillis
+          const id = yield* Jobs.transaction(issue(6, 30_000))
+
+          return { id, before, now, after: yield* jobs.pending }
+        })
+      ),
+      Match.orElse(() => snapshot)
+    )
+
+  return {
+    request: (path: string) =>
+      command(path).pipe(Effect.provide(services), Effect.map(JSON.stringify), Effect.orDie)
   }
-}
+}).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks), Effect.orDie)
 
-export { default } from "../do-sqlite-drain/Worker.mjs"
+class InvoiceJobs extends Cloudflare.DurableObject<InvoiceJobs>()(
+  "InvoiceJobs",
+  Effect.succeed(initialize)
+) {}
+
+export default Cloudflare.Worker(
+  "InvoiceWorker",
+  {
+    main: import.meta.url,
+    compatibility: { date: "2026-10-01" },
+    dev: { host: "127.0.0.1", port: 0 }
+  },
+  Effect.gen(function* () {
+    const objects = yield* InvoiceJobs
+
+    return {
+      fetch: Effect.gen(function* () {
+        const req = yield* HttpServerRequest
+        const url = new URL(req.url, "http://localhost")
+        const tenant = objects.getByName(url.searchParams.get("tenant") ?? "first")
+
+        return Response.text(
+          yield* tenant.request(url.pathname).pipe(
+            Effect.catchCauseIf(
+              () => url.pathname === "/abort",
+              () => Effect.succeed(JSON.stringify("reset"))
+            )
+          )
+        )
+      })
+    }
+  })
+)

@@ -19,7 +19,8 @@ telemetry and Bun dotenv loading, and enables only loopback in the child network
 namespace. The PID namespace bounds the lifetime of the sidecar and workerd even
 if the outer deadline terminates the run. Package installation is a separate
 step. The fixture lock pins Alchemy, `@alchemy.run/test`, the Cloudflare provider
-and its runtime to 2.0.0-beta.85, Effect to 4.1.3, and workerd to 1.20261026.1.
+and its runtime to 2.0.0-beta.88, Effect to 4.2.2, Drizzle to the commit in
+the [execution contract](../../../specs/execution.md), and workerd to 1.20261026.1.
 
 The harness uses `Test.make` with the default RPC sidecar and the real provider.
 The pinned provider's local account lookup uses its built-in fallback under
@@ -29,12 +30,20 @@ URL and sends HTTP to the literal loopback address with redirects disabled.
 HTTP requests have a five-second deadline. The test and destroy hook are bounded
 separately, with a 60-second process deadline and five-second kill grace.
 
-One deployment starts with empty domain and job tables. The producer's joined
-native transaction inserts the invoice, job and payload. Separate requests
-observe the Pending job and confirm that Layer assembly alone invokes no
-handler. One explicit drain allows one claim and one recovery candidate. An
-independent state request checks the actual handler input, a separate SQLite
-delivery row, and the fenced Complete transition with one finalized attempt.
+One deployment starts with fresh SQLite tables on two objects. The fixture
+copies the library source into its disposable workspace so the Worker and
+the application share the exact same Effect, Alchemy and Drizzle instances.
+Requests check domain, run and callback state after rollback, interruption,
+a nested rollback, a caught key conflict and a forced reset. The Worker
+advances an existing alarm when earlier work commits. The host then reads
+state only; Alchemy callbacks drive all execution. Each pass has a budget and
+a one-job limit. A second application callback shares the single native alarm.
+
+Assertions cover retry, progress, lease renewal during a long handler,
+recovery after the pass exceeds its budget, explicit repair of a missing
+wake, and an object reset after a durable delivery. An independent delivery
+table retains the original run ID and attempt. The test checks the new
+instance epoch, the original delivery, the second claim and the typed result.
 
 The following controls should exit nonzero. The first exits at the launcher
 guard. The second fails after the state assertions and still reports successful
@@ -45,9 +54,5 @@ ALCHEMY_TEST_DEV=false npm test --prefix "$fixture"
 ALCHEMY_TEST_DEV=true JOBS_QUALIFICATION_FAIL=true npm test --prefix "$fixture"
 ```
 
-The fixture owns the domain schema and uses the shared internal SQLite adapter. The delivery writes a
-synthetic row without calling an external provider. This probe covers one local
-success path and graceful teardown. Hosted provisioning, remote bindings, crash
-durability, concurrency, recovery of an expired lease, exactly-once effects and
-production receipt policy are outside its scope. The dependent SQLite suites
-exercise their own atomicity, storage and restart boundaries.
+This is a local qualification with a synthetic idempotent recipient. It does
+not qualify a managed Cloudflare deployment or an external provider.

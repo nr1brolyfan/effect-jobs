@@ -17,6 +17,7 @@
         "@types/node": "26.4.1",
         "@types/pg": "8.20.0",
         "@vitest/browser-playwright": "5.1.1",
+        "alchemy": "2.0.0-beta.88",
         "axe-core": "4.11.0",
         "drizzle-orm": "https://pkg.pr.new/drizzle-team/drizzle-orm/drizzle-orm@2d5cc5bb70c47cbba6ce7c9f1a04503073b91caf",
         "effect": "4.2.2",
@@ -31,10 +32,12 @@
         "ws": "8.22.0",
       },
       "peerDependencies": {
+        "alchemy": "2.0.0-beta.88",
         "drizzle-orm": "0.0.0-preview-2d5cc5b",
         "effect": "4.2.2",
       },
       "optionalPeers": [
+        "alchemy",
         "drizzle-orm",
       ],
     },

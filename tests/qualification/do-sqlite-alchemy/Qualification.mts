@@ -4,13 +4,11 @@ import { existsSync, readdirSync } from "node:fs"
 import { createConnection } from "node:net"
 import { join } from "node:path"
 import { Effect } from "effect"
-import type { InvoiceJobs } from "./Worker.mjs"
 
-const root = process.env.JOBS_QUALIFICATION_ROOT
 assert.equal(process.env.ALCHEMY_TEST_DEV, "true", "refusing to initialize Alchemy outside local mode")
 assert.equal(process.env.CI, "true")
 assert.equal(process.env.ALCHEMY_TELEMETRY_DISABLED, "1")
-assert.equal(root, process.cwd())
+assert.equal(process.env.JOBS_QUALIFICATION_ROOT, process.cwd())
 assert.equal(process.env.HOME, join(process.cwd(), "home"))
 assert.equal(existsSync(join(process.cwd(), "home", ".alchemy")), false)
 assert.equal(existsSync(".env"), false)
@@ -20,7 +18,11 @@ assert.equal(existsSync(".alchemy/local"), false)
 const Test = await import("@alchemy.run/test/Alchemy")
 assert.equal(Test.resolveDev({}), true)
 
-const [Alchemy, Cloudflare] = await Promise.all([import("alchemy"), import("@alchemy.run/cloudflare")])
+const [Alchemy, Cloudflare, Worker] = await Promise.all([
+  import("alchemy"),
+  import("@alchemy.run/cloudflare"),
+  import("./Worker.mjs")
+])
 
 const providers = Cloudflare.providers()
 const state = Alchemy.localState()
@@ -31,58 +33,46 @@ const stack = Alchemy.Stack(
   "SqliteQualification",
   { providers, state },
   Effect.gen(function* () {
-    const worker = yield* Cloudflare.Worker("InvoiceWorker", {
-      main: join(import.meta.dirname, "Worker.mts"),
-      env: {
-        JOBS: Cloudflare.DurableObject<InvoiceJobs>("InvoiceJobs", { storage: "sqlite" })
-      },
-      compatibility: { date: "2026-10-01" },
-      build: {
-        input: {
-          // The drain fixture's tsconfig points at declarations. Bundle the
-          // executable modules, with one Effect installation for the full Worker.
-          tsconfig: false,
-          resolve: {
-            alias: {
-              effect: join(import.meta.dirname, "node_modules/effect/dist")
-            }
-          }
-        }
-      },
-      dev: { host: "127.0.0.1", port: 0 }
-    })
+    const worker = yield* Worker.default
 
-    return {
-      url: worker.url,
-      workerId: worker.workerId,
-      namespaces: worker.durableObjectNamespaces
-    }
+    return { url: worker.url, workerId: worker.workerId, namespaces: worker.durableObjectNamespaces }
   })
 )
 
 let deployedUrl: URL | undefined
 
-const request = (method: "GET" | "POST", path: string, body?: unknown) =>
+const request = (path: string) =>
   Effect.tryPromise(async (signal) => {
     assert.ok(deployedUrl)
 
     const response = await fetch(new URL(path, deployedUrl), {
-      method,
+      method: path.startsWith("/state") ? "GET" : "POST",
       signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
-      redirect: "error",
-      ...(body === undefined
-        ? {}
-        : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+      redirect: "error"
     })
 
     const text = await response.text()
     assert.equal(response.status, 200, text)
 
     return JSON.parse(text)
-  })
+  }).pipe(Effect.withSpan(`qualification.${path}`))
+
+const completed = Effect.fnUntraced(function* (target: number) {
+  for (let i = 0; i < 100; i++) {
+    const snapshot = yield* request("/state")
+
+    if (snapshot.deliveries.length === target && snapshot.alarm === null) {
+      return snapshot
+    }
+
+    yield* Effect.sleep(100)
+  }
+
+  return yield* Effect.die(new Error(`alarm did not finish: ${JSON.stringify(yield* request("/state"))}`))
+})
 
 test(
-  "deploys once and explicitly drains one native SQLite job through HTTP",
+  "commits SQLite data and callbacks together and drains bounded passes through workerd alarms",
   Effect.gen(function* () {
     const deployed = yield* deploy(stack)
     assert.match(deployed.workerId, /^dev:/)
@@ -96,101 +86,100 @@ test(
     url.hostname = "127.0.0.1"
     deployedUrl = url
     assert.ok(existsSync(".alchemy/state/SqliteQualification/qualification"))
-    yield* Effect.logInfo("local deployment and SQLite DO binding ready")
 
-    const operationId = "qualification-invoice"
-    const payload = { invoiceId: "fixture-invoice", amountCents: 4200 }
-    const domain = [{ operationId, ...payload }]
-    const empty = yield* request("GET", "/state")
-    assert.deepEqual(yield* request("GET", "/domain"), [])
-    assert.match(empty.objectId, /^[a-f0-9]{64}$/)
+    const empty = yield* request("/state")
+    assert.match(empty.object, /^[a-f0-9]{64}$/)
 
     assert.deepEqual(empty, {
-      objectId: empty.objectId,
+      object: empty.object,
       epoch: empty.epoch,
+      invoices: [],
+      deliveries: [],
       jobs: [],
-      scopes: { acquired: 0, released: 0 },
-      drains: 0,
-      entries: [],
-      deliveries: []
+      alarm: null,
+      reminder: false
     })
 
-    const { _tag, jobId } = yield* request("POST", "/enqueue", { operationId, payload })
-    assert.equal(_tag, "Inserted")
-    assert.equal(typeof jobId, "string")
-    assert.deepEqual(yield* request("GET", "/domain"), domain)
-    const pending = yield* request("GET", "/state")
-    assert.deepEqual(pending, { ...empty, jobs: pending.jobs })
+    assert.equal(yield* request("/rollback"), "rolled back")
+    assert.deepEqual(yield* request("/state"), empty)
+    assert.equal(yield* request("/interrupt"), true)
+    assert.deepEqual(yield* request("/state"), empty)
+    const first = yield* request("/savepoint")
+    assert.equal(first.failure, "savepoint")
+    const pending = yield* request("/state")
+    assert.deepEqual(pending.invoices, [{ id: 1, run: first.id }])
     assert.equal(pending.jobs.length, 1)
-    assert.equal(pending.jobs[0].jobId, jobId)
-    assert.equal(pending.jobs[0].operationId, operationId)
-    assert.equal(pending.jobs[0].state, "Pending")
-    assert.equal(pending.jobs[0].finalizedAttempts, 0)
-    assert.equal(pending.jobs[0].finalizationReceipt, null)
-    assert.equal(yield* request("POST", "/assemble"), "assembled")
+    assert.equal(pending.jobs[0]._tag, "Scheduled")
+    assert.equal(pending.alarm, pending.jobs[0].availableAt)
+    assert.equal(pending.alarm - pending.jobs[0].createdAt, 60_000)
+    assert.equal(yield* request("/conflict"), "TransactionRequired")
+    assert.deepEqual(yield* request("/state"), pending)
+    const second = yield* request("/state?tenant=second")
+    assert.notEqual(second.object, empty.object)
+    assert.deepEqual(second, { ...empty, object: second.object, epoch: second.epoch })
+    assert.equal(yield* request("/abort?tenant=second"), "reset")
+    const resetBeforeCommit = yield* request("/state?tenant=second")
+    assert.notEqual(resetBeforeCommit.epoch, second.epoch)
+    assert.deepEqual(resetBeforeCommit, { ...second, epoch: resetBeforeCommit.epoch })
+    yield* Effect.logInfo("rollback, interruption, savepoint, conflict and object isolation passed")
 
-    assert.deepEqual(yield* request("GET", "/state"), {
-      ...pending,
-      scopes: { acquired: 1, released: 1 }
-    })
+    const earlier = yield* request("/earlier?tenant=first")
+    assert.equal(earlier.before, pending.alarm)
+    assert.ok(earlier.after >= earlier.now + 30_000 && earlier.after < pending.alarm)
+    assert.equal((yield* request("/cancel"))._tag, "Cancelled")
+    const ids = yield* request("/batch")
+    const initial = yield* request("/state")
+    assert.ok(initial.alarm < earlier.after)
+    assert.equal(initial.invoices.length, 5)
+    // Cancel the other future invoice. A stale alarm must not run it.
+    assert.equal((yield* request("/cancel-later"))._tag, "Cancelled")
 
-    assert.deepEqual(yield* request("POST", "/drain"), {
-      _tag: "MoreWork",
-      claimed: 1,
-      recovered: 0
-    })
-
-    const after = yield* request("GET", "/state")
-    assert.equal(after.objectId, empty.objectId)
-    assert.equal(after.epoch, empty.epoch)
-    assert.equal(after.drains, 1)
-    assert.deepEqual(after.scopes, { acquired: 2, released: 2 })
-
-    assert.deepEqual(after.entries, [
-      {
-        payload,
-        context: {
-          jobId,
-          catalog: { queue: "invoices", name: "invoice.deliver", version: 1 },
-          producer: { operation: "invoice.issue", operationId, slot: "deliver" },
-          nextFinalizationNumber: 1
-        }
-      }
-    ])
+    const after = yield* completed(3)
+    assert.equal(after.reminder, true)
 
     assert.deepEqual(after.deliveries, [
-      { jobId, ...payload, confirmation: "delivered:fixture-invoice:4200" }
+      { id: 2, run: ids[0], attempt: 2 },
+      { id: 3, run: ids[1], attempt: 1 },
+      { id: 4, run: ids[2], attempt: 2 }
     ])
 
-    assert.equal(after.jobs.length, 1)
-    const [job] = after.jobs
-    assert.equal(job.jobId, jobId)
-    assert.equal(job.state, "Completed")
-    assert.equal(job.finalizedAttempts, 1)
-    assert.equal(job.stalledCount, 0)
-    assert.equal(job.lifecycleVersion, 2)
-    assert.equal(job.leaseToken, null)
-    assert.equal(job.leaseExpiresAt, null)
-    assert.ok(Number.isInteger(job.completedAt) && job.completedAt >= job.createdAt)
-    const receipt = JSON.parse(job.finalizationReceipt)
-    assert.deepEqual(receipt.finalization, { _tag: "Complete" })
-    assert.equal(receipt.before.state, "Active")
-    assert.equal(receipt.before.jobId, jobId)
-    assert.equal(receipt.before.finalizedAttempts, 0)
-    assert.equal(receipt.before.lifecycleVersion, 1)
-    assert.equal(receipt.ownership.jobId, jobId)
-    assert.equal(receipt.ownership.leaseToken, receipt.before.leaseToken)
-    assert.ok(receipt.ownership.leaseToken)
-    assert.deepEqual(yield* request("GET", "/domain"), domain)
+    for (const delivery of after.deliveries) {
+      const job = after.jobs.find((row: { id: string }) => row.id === delivery.run)
+      assert.equal(job._tag, "Succeeded")
+      assert.equal(job.attempt, delivery.attempt)
+      assert.equal(job.recoveries, delivery.id === 4 ? 1 : 0)
+      assert.equal(job.result, `sent:${delivery.id}`)
+      assert.deepEqual(job.progress, { completed: 2, total: 2 })
+      assert.equal(job.events.at(0), "Submitted")
+      assert.equal(job.events.at(-1), "Settled")
+    }
+
+    yield* Effect.logInfo("alarm retry, sibling callback, heartbeat, bounded pass and lease recovery passed")
+    const missed = yield* request("/missed")
+    assert.equal((yield* request("/state")).alarm, null)
+    assert.ok(yield* request("/repair"))
+    const fixed = yield* completed(4)
+    assert.deepEqual(fixed.deliveries.at(-1), { id: 5, run: missed, attempt: 1 })
+    assert.equal(yield* request("/repair"), null)
+
+    const reset = yield* request("/reset")
+    const restarted = yield* completed(5)
+    assert.equal(restarted.object, empty.object)
+    assert.notEqual(restarted.epoch, fixed.epoch)
+    assert.deepEqual(restarted.deliveries.at(-1), { id: 8, run: reset, attempt: 1 })
+    const recovered = restarted.jobs.find((row: { id: string }) => row.id === reset)
+    assert.equal(recovered.attempt, 2)
+    assert.equal(recovered.recoveries, 1)
+    assert.equal(recovered.result, "sent:8")
+    yield* Effect.logInfo("lost callback repaired; recovery after eviction reused the same delivery ID")
 
     assert.ok(
       readdirSync(".alchemy/local", { recursive: true }).some((path) => path.toString().endsWith(".sqlite"))
     )
 
-    yield* Effect.logInfo("fresh storage, domain and Pending observed, one delivery and finalizedAttempts=1")
     assert.notEqual(process.env.JOBS_QUALIFICATION_FAIL, "true", "intentional failure after drain")
   }),
-  { timeout: 30_000 }
+  { timeout: 40_000 }
 )
 
 afterAll(

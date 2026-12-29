@@ -14,6 +14,8 @@ import type * as Schedule from "./Schedule.js"
 
 export type Mode = "joined" | "standalone"
 export type OperationError = StorageError | TransactionRequired
+/** Runs with the scheduler snapshot inside the same short storage transaction. */
+export type ScheduleWake = (at: number | null) => Effect.Effect<void, StorageError>
 export type Page<A> = { readonly items: ReadonlyArray<A>; readonly next: number | null }
 
 export interface Ticket {
@@ -88,7 +90,10 @@ export interface Service {
     jobs: ReadonlyArray<Model.Reference>,
     limit: number
   ) => Effect.Effect<number, OperationError>
-  readonly nextWakeUp: (jobs: ReadonlyArray<Model.Reference>) => Effect.Effect<number | null, OperationError>
+  readonly nextWakeUp: (
+    jobs: ReadonlyArray<Model.Reference>,
+    schedule?: ScheduleWake
+  ) => Effect.Effect<number | null, OperationError>
   readonly cleanup: (limit: number) => Effect.Effect<number, OperationError>
   readonly upsertTrigger: (
     definition: Schedule.Definition,

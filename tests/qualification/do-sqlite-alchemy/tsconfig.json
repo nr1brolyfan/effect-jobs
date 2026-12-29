@@ -1,11 +1,14 @@
 {
-  "extends": "../do-sqlite-drain/tsconfig.json",
+  "extends": "../../../tsconfig.json",
   "compilerOptions": {
     "typeRoots": ["./node_modules/@types", "./node_modules/@cloudflare"],
-    "types": ["node", "workers-types"],
+    "types": ["node"],
     "paths": {
-      "alchemy/RuntimeContext": ["./node_modules/alchemy/lib/RuntimeContext.d.ts"],
-      "@alchemy.run/cloudflare/Workers": ["./node_modules/@alchemy.run/cloudflare/lib/Workers/index.d.ts"]
+      "effect": ["./node_modules/effect/dist/index.d.ts"],
+      "effect/*": ["./node_modules/effect/dist/*.d.ts"],
+      "alchemy/*": ["./node_modules/alchemy/lib/*.d.ts"],
+      "drizzle-orm": ["./node_modules/drizzle-orm/index.d.ts"],
+      "drizzle-orm/*": ["./node_modules/drizzle-orm/*.d.ts", "./node_modules/drizzle-orm/*/index.d.ts"]
     }
   },
   "include": ["*.mts"]

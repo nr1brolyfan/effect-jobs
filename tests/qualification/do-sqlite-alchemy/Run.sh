@@ -22,6 +22,10 @@ trap 'exit 1' HUP INT TERM
 mkdir "$sandbox/home" "$sandbox/tmp"
 ln -s "$fixture/node_modules" "$sandbox/node_modules"
 cp "$fixture/package.json" "$sandbox/package.json"
+target="$sandbox/tests/qualification/do-sqlite-alchemy"
+mkdir -p "$target"
+cp "$fixture/"*.mts "$target/"
+cp -R "$fixture/../../../src" "$sandbox/src"
 cd "$sandbox"
 
 status=0
@@ -30,7 +34,7 @@ env -i PATH="$(dirname -- "$bun"):/usr/bin:/bin:/usr/sbin:/sbin" HOME="$sandbox/
   JOBS_QUALIFICATION_ROOT="$sandbox" JOBS_QUALIFICATION_FAIL="${JOBS_QUALIFICATION_FAIL:-}" \
   timeout --verbose --kill-after=5s 60s unshare -Urnp --fork --kill-child sh -ec 'ip link set lo up; exec "$@"' sh \
   "$bun" --no-env-file "$fixture/node_modules/@alchemy.run/test/bin/alchemy-test.ts" \
-  --concurrency 1 --retry 0 "$fixture/Qualification.mts" || status=$?
+  --concurrency 1 --retry 0 "$target/Qualification.mts" || status=$?
 
 for log in .alchemy/log/test/*.log; do
   if [ -f "$log" ]; then

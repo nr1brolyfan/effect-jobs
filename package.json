@@ -8,6 +8,22 @@
   "sideEffects": false,
   "packageManager": "bun@1.4.2",
   "exports": {
+    "./alchemy": {
+      "types": "./dist/Alchemy.d.ts",
+      "import": "./dist/Alchemy.js"
+    },
+    "./postgres": {
+      "types": "./dist/Postgres.d.ts",
+      "import": "./dist/Postgres.js"
+    },
+    "./sqlite": {
+      "types": "./dist/Sqlite.d.ts",
+      "import": "./dist/Sqlite.js"
+    },
+    "./workflow": {
+      "types": "./dist/WorkflowJob.d.ts",
+      "import": "./dist/WorkflowJob.js"
+    },
     "./testing": {
       "types": "./dist/Testing.d.ts",
       "import": "./dist/Testing.js"
@@ -241,15 +257,20 @@
     "qualify:cloudflare:hosted": "env -i HOME=\"$HOME\" PATH=\"$PATH\" node apps/playground-worker/tests/hosted/Run.ts"
   },
   "peerDependencies": {
+    "alchemy": "2.0.0-beta.88",
     "drizzle-orm": "0.0.0-preview-2d5cc5b",
     "effect": "4.2.2"
   },
   "peerDependenciesMeta": {
+    "alchemy": {
+      "optional": true
+    },
     "drizzle-orm": {
       "optional": true
     }
   },
   "devDependencies": {
+    "alchemy": "2.0.0-beta.88",
     "@effect/ai-cloudflare": "4.2.2",
     "@effect/platform-node": "4.2.2",
     "@effect/platform-node-shared": "4.2.2",

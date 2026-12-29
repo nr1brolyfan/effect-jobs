@@ -290,8 +290,15 @@ const decodeManifest = Schema.decodeSync(
   Schema.fromJsonString(
     Schema.Struct({
       version: Schema.String,
-      peerDependencies: Schema.Struct({ effect: Schema.String, "drizzle-orm": Schema.String }),
-      peerDependenciesMeta: Schema.Struct({ "drizzle-orm": Schema.Struct({ optional: Schema.Boolean }) })
+      peerDependencies: Schema.Struct({
+        alchemy: Schema.String,
+        effect: Schema.String,
+        "drizzle-orm": Schema.String
+      }),
+      peerDependenciesMeta: Schema.Struct({
+        alchemy: Schema.Struct({ optional: Schema.Boolean }),
+        "drizzle-orm": Schema.Struct({ optional: Schema.Boolean })
+      })
     })
   )
 )
