@@ -141,13 +141,15 @@ test(
     const after = yield* completed(3)
     assert.equal(after.reminder, true)
 
-    assert.deepEqual(after.deliveries, [
+    const deliveries = [
       { id: 2, run: ids[0], attempt: 2 },
       { id: 3, run: ids[1], attempt: 1 },
       { id: 4, run: ids[2], attempt: 2 }
-    ])
+    ]
 
-    for (const delivery of after.deliveries) {
+    assert.deepEqual(after.deliveries, deliveries)
+
+    for (const delivery of deliveries) {
       const job = after.jobs.find((row: { id: string }) => row.id === delivery.run)
       assert.equal(job._tag, "Succeeded")
       assert.equal(job.attempt, delivery.attempt)

@@ -11,7 +11,7 @@ const Send = Job.make("Send", {
   version: 2,
   input: Schema.Struct({ id: Schema.String }),
   success: Schema.Int,
-  error: Schema.Literal("Rejected")
+  error: Schema.Literals(["Rejected", "Expired"])
 })
 
 const Cleanup = Job.make("Cleanup")
@@ -40,7 +40,11 @@ const worker = Jobs.worker(registered, Trigger.make("hourly", { job: Cleanup, ev
 const requiresMailer: Mailer extends Layer.Services<typeof worker> ? true : false = true
 const requiresCurrent: Job.Current extends Layer.Services<typeof worker> ? true : false = false
 
-const producer: Effect.Effect<Run.Run<number, "Rejected">, Jobs.SubmitError, Jobs.Client> = Send.submit({
+const producer: Effect.Effect<
+  Run.Run<number, "Rejected" | "Expired">,
+  Jobs.SubmitError,
+  Jobs.Client
+> = Send.submit({
   id: "1"
 })
 

@@ -39,7 +39,7 @@ try {
       })
 
       assert.ifError(result.error)
-      assert.equal(result.status, 0, `${runtime} ${probe}: ${result.signal}`)
+      assert.equal(result.status, 0, `${runtime} ${probe}: ${result.signal ?? "nonzero exit"}`)
       receipt(readFileSync(target, "utf8"))
       completed.push(file)
     }

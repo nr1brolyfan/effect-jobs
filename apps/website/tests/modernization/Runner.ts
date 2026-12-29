@@ -53,7 +53,7 @@ export const runQualification = async (
         ? exitCode
         : execution.child.killed
           ? `timed out after ${timeout} ms (sent SIGTERM)`
-          : `terminated by ${failure?.signal}`
+          : `terminated by ${failure?.signal ?? "unknown signal"}`
 
     const message = `${name}: ${executable} ${entry}: ${reason}; see ${log}`
     const detail = failure === undefined ? "" : `${failure.message}\n`

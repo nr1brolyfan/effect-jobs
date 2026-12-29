@@ -68,7 +68,7 @@ local.test(
     )
 
     assert.equal(final?.id, initial.id)
-    assert.equal(final?.attempt, 2)
+    assert.equal(final.attempt, 2)
   })
 )
 

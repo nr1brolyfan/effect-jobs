@@ -114,7 +114,7 @@ try {
     return {
       viewport: innerWidth,
       article: box(article),
-      heading: box(document.querySelector("h1"))!,
+      heading: box(document.querySelector("h1")),
       headings: [...article.querySelectorAll(":scope > .sl-heading-wrapper")].map(box),
       code: box(article.querySelector(".expressive-code")),
       toc: box(document.querySelector(".right-sidebar-container"))!,

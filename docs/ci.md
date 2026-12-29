@@ -43,6 +43,14 @@ Oxlint requires exhaustive switches over unions and rejects `@ts-ignore`
 and `@ts-nocheck`. Use a described `@ts-expect-error` in a negative type test
 so the test fails if the invalid call becomes legal.
 
+The [Vite+ lint options](../vite.config.ts) allow numbers and booleans in
+template strings. Narrow nullable values and decode untyped input before
+interpolation. Select a meaningful field for object labels and keys.
+The condition check permits literal loops such as `while (true)`. When it
+flags a runtime guard, keep validating external input at the boundary;
+TypeScript's guarantees only hold for callers that respect the declared types.
+Oxlint also rejects duplicate object keys and empty Effect pipes.
+
 The playground, Astro, Cloudflare fixtures and the README program that
 imports the Cloudflare provider use `skipLibCheck` for conflicting or missing
 ambient declarations. The same strict checks still apply to their source.

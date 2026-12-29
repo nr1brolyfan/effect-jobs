@@ -298,7 +298,6 @@ try {
 
         await problems.screenshot({ path: join(output, title + "-problems.png") })
         await page.setViewportSize(viewport)
-        receipt.intro ??= []
         receipt.intro.push({ width, javaScript: true, ...intro })
         await page.evaluate(() => scrollTo(0, 0))
       }

@@ -7,6 +7,7 @@
   },
   "plugins": ["typescript", "unicorn", "oxc", "effecttsgo"],
   "rules": {
+    "no-dupe-keys": "error",
     "effecttsgo/any-unknown-in-error-context": "warn",
     "effecttsgo/class-self-mismatch": "warn",
     "effecttsgo/duplicate-package": "warn",
@@ -29,6 +30,7 @@
     "effecttsgo/schema-literal-non-finite": "warn",
     "effecttsgo/schema-opaque-instance-member": "warn",
     "effecttsgo/unsafe-effect-type-assertion": "error",
+    "effecttsgo/unnecessary-pipe": "error",
     "effecttsgo/unstable-api-usage": "warn",
     "effecttsgo/lazy-promise-in-effect-sync": "error",
     "effecttsgo/prefer-namespace-import": "error",
@@ -36,6 +38,7 @@
     "effecttsgo/schema-class-missing-brand": "off",
     "typescript/await-thenable": "error",
     "typescript/ban-ts-comment": "error",
+    "typescript/no-base-to-string": "error",
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
     "typescript/switch-exhaustiveness-check": "error",

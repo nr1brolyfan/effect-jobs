@@ -46,6 +46,7 @@ for (const path of [
 
 const calls = []
 
+/** @param {string} name */
 const forbid = (name) => () => {
   calls.push(name)
   throw new Error(`Import attempted ${name}`)

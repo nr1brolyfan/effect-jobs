@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm"
 import { pgTable, text } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
 import { Effect, Layer, Schema, Stream } from "effect"
-import { afterAll, beforeAll, expect, it } from "vitest"
+import { beforeAll, expect, it } from "vitest"
 import { events, runs } from "../../src/drizzle/PostgresTables.js"
 import { Job, Jobs } from "../../src/index.js"
 import * as Postgres from "../../src/Postgres.js"
@@ -15,13 +15,16 @@ const worker = Jobs.worker(Send.handle(Effect.succeed))
 const indexes = pgTable("pg_indexes", { schema: text("schemaname"), name: text("indexname") })
 let instance: ReturnType<typeof Database.postgres>
 
-beforeAll(async () => {
+beforeAll(() => {
   instance = Database.postgres()
+
+  return () => instance.close()
+})
+
+beforeAll(async () => {
   await Effect.runPromise(Fixture.wait(instance))
   await Effect.runPromise(Effect.provide(Fixture.migrate(), Fixture.connect(instance)))
 })
-
-afterAll(() => instance?.close())
 
 it("preserves queued rows across the application migration and installs the expected indexes", () =>
   Effect.runPromise(

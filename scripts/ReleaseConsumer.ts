@@ -51,7 +51,7 @@ export const qualify = (suite: "public" | "public-api" | "creation-time") => {
       maxBuffer: 8 * 1024 * 1024
     })
 
-    const output = (result.stdout ?? "") + (result.stderr ?? "")
+    const output = [result.stdout, result.stderr].join("")
     fs.writeFileSync(join(cwd, `${name}.log`), output)
     assert.ifError(result.error)
     assert.equal(result.status, expected, `See ${fixture.evidence}/${name}.log`)
@@ -88,7 +88,7 @@ export const qualify = (suite: "public" | "public-api" | "creation-time") => {
   const { packages } = decodeLock(lock)
   const installed = packages["node_modules/effect-jobs"]
   assert.equal(installed?.resolved, `file:${relative(cwd, artifact.archive)}`)
-  assert.equal(installed?.integrity, artifact.integrity)
+  assert.equal(installed.integrity, artifact.integrity)
   Snapshot.verifyDriverIsolation(cwd, adapters)
 
   if (adapters) {
@@ -118,7 +118,7 @@ export const qualify = (suite: "public" | "public-api" | "creation-time") => {
     )
 
     assert.equal(packages[path]?.version, name === "drizzle-orm" ? Snapshot.drizzleVersion : pin)
-    assert.equal(decodeVersion(read(`${path}/package.json`)).version, packages[path]?.version)
+    assert.equal(decodeVersion(read(`${path}/package.json`)).version, packages[path].version)
   }
 
   const copy = (path: string) =>

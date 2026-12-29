@@ -33,6 +33,9 @@ export class PlaybackClock {
   get terminal() {
     return this.phase === this.stages.length - 1
   }
+  isPlaying() {
+    return !this.paused && !this.terminal
+  }
   get duration() {
     return this.stages[this.phase]!.duration
   }
@@ -44,7 +47,7 @@ export class PlaybackClock {
   }
 
   advance(delta: number) {
-    if (this.paused || this.terminal) {
+    if (!this.isPlaying()) {
       return false
     }
 

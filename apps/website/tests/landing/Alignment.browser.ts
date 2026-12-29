@@ -4,7 +4,7 @@
 // DOCS_ALIGNMENT_EVIDENCE_DIRECTORY redirects reports only, never served inputs.
 import assert from "node:assert/strict"
 import { readFile, mkdir, writeFile } from "node:fs/promises"
-import { resolve } from "node:path"
+import { basename, resolve } from "node:path"
 import { expect, type Locator } from "@playwright/test"
 import * as Browser from "./Browser.ts"
 import * as Preservation from "./Preservation.ts"
@@ -434,7 +434,7 @@ try {
         await expect(illustration.locator("svg").first()).toHaveCSS("display", "block")
 
         await page.screenshot({
-          path: resolve(docsEvidence, `${width}-${path.split("/").at(-1)}.png`),
+          path: resolve(docsEvidence, `${width}-${basename(path)}.png`),
           fullPage: true
         })
       }
@@ -480,7 +480,9 @@ try {
           }
 
           await expect(diagram.locator('[data-action="step"]')).toBeDisabled()
-          await shot(`tutorial-${await diagram.getAttribute("data-job-visual")}-final`, diagram)
+          const visual = await diagram.getAttribute("data-job-visual")
+          assert(visual, "Missing tutorial diagram name")
+          await shot(`tutorial-${visual}-final`, diagram)
         }
       }
 

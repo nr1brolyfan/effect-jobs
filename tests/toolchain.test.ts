@@ -115,6 +115,58 @@ it("rejects explicit any through Oxlint", () => {
   expect(result.output).toContain("no-explicit-any")
 }, 30_000)
 
+it("rejects unsafe interpolation, default stringification, duplicate keys and redundant checks", () => {
+  const result = probe(
+    `declare const label: string | undefined
+     export const text = \`label: \${label}\`
+     export const key = String({ id: 1 })
+     export const options = { limit: 1, limit: 2 }
+     export const redundant = (id: string) => id !== undefined`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+
+  for (const rule of [
+    "restrict-template-expressions",
+    "no-base-to-string",
+    "no-dupe-keys",
+    "no-unnecessary-condition"
+  ]) {
+    expect(result.output, result.output).toContain(rule)
+  }
+}, 30_000)
+
+it("rejects an empty Effect pipe and a Promise returned from Effect.sync", () => {
+  const result = probe(
+    `import { Effect } from "effect"
+     export const empty = Effect.succeed(1).pipe()
+     export const nested = Effect.sync(() => Promise.resolve(1))`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+  expect(result.output).toContain("unnecessary-pipe")
+  expect(result.output).toContain("lazy-promise-in-effect-sync")
+}, 30_000)
+
+it("allows intentional loops and primitive labels", () => {
+  const result = probe(
+    `export function read(next: () => number) {
+       while (true) {
+         const count = next()
+
+         if (count > 0) {
+           return \`count=\${count} ready=\${count > 1}\`
+         }
+       }
+     }`,
+    "oxlint"
+  )
+
+  expect(result.status, result.output).toBe(0)
+}, 30_000)
+
 it("rejects silent suppressions and switches missing a union member", () => {
   const result = probe(
     `// @ts-ignore

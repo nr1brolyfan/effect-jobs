@@ -14,7 +14,6 @@ declare global {
     datetimeCsp?: string[]
   }
 }
-const baseline = false
 
 assert(
   !process.argv.includes("--before"),
@@ -139,9 +138,7 @@ try {
   await expect(popup).toContainText("2026-10-25T00:30:00.123Z")
   assert.equal(await trigger.locator("time").getAttribute("datetime"), "2026-10-25T00:30:00.123Z")
 
-  if (!baseline) {
-    assert.equal(await popup.getByRole("button", { name: "Close", exact: true }).count(), 0)
-  }
+  assert.equal(await popup.getByRole("button", { name: "Close", exact: true }).count(), 0)
 
   assert.equal(
     await popup
@@ -157,13 +154,13 @@ try {
   await expect(trigger).toBeFocused()
   await page.keyboard.press("Space")
   await expect(popup).toBeVisible()
-  await expect(baseline ? popup.getByRole("button", { name: "Close", exact: true }) : popup).toBeFocused()
+  await expect(popup).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(popup).toBeHidden()
   await expect(trigger).toBeFocused()
   await page.keyboard.press("Space")
   await expect(popup).toBeVisible()
-  await expect(baseline ? popup.getByRole("button", { name: "Close", exact: true }) : popup).toBeFocused()
+  await expect(popup).toBeFocused()
   await page.keyboard.press("Tab")
   // A nonmodal popover allows Tab to leave; it must not steal that focus back.
   await expect(popup).toBeHidden()
@@ -194,20 +191,18 @@ try {
   await expect(defaultPopup).toBeHidden()
   checks.push("null/undefined/invalid/epoch semantics; unrelated default Popover Close retained")
 
-  if (!baseline) {
-    assert.equal(desktop.fontWeight, "400")
-    assert.equal(desktop.paddingInlineStart, "8px")
-    assert.equal(desktop.paddingInlineEnd, "8px")
-    assert.equal(desktop.alignItems, "baseline")
-    assert.equal(desktop.alignContent, "center")
-    assert(desktop.hintX > desktop.dateX)
-    assert(Math.abs(desktop.dateX - desktop.buttonX - 8) < 1)
-    assert(Math.abs(desktop.endInset - 8) < 1)
-    assert(desktop.width <= desktop.containerWidth)
-    assert(Math.abs(details.dateX - details.containerX - 8) < 1)
-    assert(details.hintX > details.dateX)
-    assert.deepEqual(focusRing, { style: "solid", width: "2px" })
-  }
+  assert.equal(desktop.fontWeight, "400")
+  assert.equal(desktop.paddingInlineStart, "8px")
+  assert.equal(desktop.paddingInlineEnd, "8px")
+  assert.equal(desktop.alignItems, "baseline")
+  assert.equal(desktop.alignContent, "center")
+  assert(desktop.hintX > desktop.dateX)
+  assert(Math.abs(desktop.dateX - desktop.buttonX - 8) < 1)
+  assert(Math.abs(desktop.endInset - 8) < 1)
+  assert(desktop.width <= desktop.containerWidth)
+  assert(Math.abs(details.dateX - details.containerX - 8) < 1)
+  assert(details.hintX > details.dateX)
+  assert.deepEqual(focusRing, { style: "solid", width: "2px" })
 
   const touch = await browser.newContext({
     viewport: { width: 390, height: 844 },

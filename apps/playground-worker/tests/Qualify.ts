@@ -127,7 +127,7 @@ const qualify = Effect.gen(function* () {
   assert.deepEqual(yield* evidence(yield* body(yield* a.send("receipt", pause))), paused)
   const after = yield* a.read(id)
   assert.equal(after.detail?.history.length, 5)
-  assert.equal(after.detail?.events.at(-1)?.state, "Cancelled")
+  assert.equal(after.detail.events.at(-1)?.state, "Cancelled")
   assert.equal(after.runs.filter((row) => row.previousId === id).length, 1)
 
   const rescheduled = yield* runId(

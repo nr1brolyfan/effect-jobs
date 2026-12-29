@@ -37,11 +37,15 @@ function Simulation(props: Props) {
   const region = state === "Queued" || state === "Awaiting request" ? "submit" : "handler"
 
   const update = (next: typeof playback) => {
-    setPlayback(next)
+    const report = reports[next.selected]
+    const value = frames[next.frame]?.[next.selected]
 
-    setAnnouncement(
-      `${reports[next.selected]}: ${stateOf(frames[next.frame]![next.selected]!)}. Step ${next.frame + 1} of ${frames.length}.`
-    )
+    if (report === undefined || value === undefined) {
+      return
+    }
+
+    setPlayback(next)
+    setAnnouncement(`${report}: ${stateOf(value)}. Step ${next.frame + 1} of ${frames.length}.`)
   }
 
   const select = (index: number) => update({ ...playback, selected: index, playing: false })

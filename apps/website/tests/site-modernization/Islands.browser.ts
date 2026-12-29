@@ -78,6 +78,7 @@ const assets = createAssets({
 })
 
 const serve = async (request: IncomingMessage, response: ServerResponse) => {
+  assert(request.url, "Expected a request URL")
   const result = assets(new Request(`http://localhost${request.url}`))
   response.writeHead(result.status, Object.fromEntries(result.headers))
   response.end(Buffer.from(await result.arrayBuffer()))

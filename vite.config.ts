@@ -48,6 +48,14 @@ export default defineConfig({
     ignorePatterns: ["**/dist/**", ".agents/**"],
     jsPlugins: ["@gregdev/oxlint-plugin-padding-lines"],
     rules: {
+      "typescript/restrict-template-expressions": [
+        "error",
+        { allowAny: false, allowNullish: false, allowRegExp: false, allowNumber: true, allowBoolean: true }
+      ],
+      "typescript/no-unnecessary-condition": [
+        "error",
+        { allowConstantLoopConditions: "only-allowed-literals" }
+      ],
       curly: ["error", "all"],
       "@gregdev/oxlint-plugin-padding-lines/padding-line-between-statements": [
         "error",

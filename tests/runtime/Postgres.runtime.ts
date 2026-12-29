@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm"
 import { boolean, integer, pgTable, text } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schedule, Schema, Stream } from "effect"
-import { afterAll, beforeAll, expect, it } from "vitest"
+import { beforeAll, expect, it } from "vitest"
 import { clock, events, operations, runs } from "../../src/drizzle/PostgresTables.js"
 import { Job, Jobs, Policy } from "../../src/index.js"
 import * as Postgres from "../../src/Postgres.js"
@@ -25,9 +25,13 @@ let instance: ReturnType<typeof Database.postgres>
 const withDatabase = <A, E, R>(body: Effect.Effect<A, E, R>) =>
   Effect.provide(body, Pg.DrizzlePostgresClient.layer({ url: instance.url }))
 
-beforeAll(async () => {
+beforeAll(() => {
   instance = Database.postgres()
 
+  return () => instance.close()
+})
+
+beforeAll(async () => {
   const ready = Effect.gen(function* () {
     const db = yield* Pg.makeWithDefaults()
     yield* db.execute(sql`select 1`)
@@ -60,8 +64,6 @@ beforeAll(async () => {
     )
   )
 })
-
-afterAll(() => instance?.close())
 
 Storage.suite((namespace, test, cleanup) =>
   Effect.runPromise(

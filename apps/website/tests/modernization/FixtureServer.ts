@@ -39,7 +39,13 @@ export const serve = async (listener: (...args: Parameters<RequestListener>) => 
     const handled = Promise.resolve()
       .then(() => listener(request, response))
       .catch((cause: unknown) => {
-        requestFailure ??= new Error(`Fixture request failed: ${request.method} ${request.url}`, { cause })
+        requestFailure ??= new Error(
+          `Fixture request failed: ${request.method ?? "?"} ${request.url ?? "?"}`,
+          {
+            cause
+          }
+        )
+
         response.destroy()
       })
       .finally(() => pending.delete(handled))

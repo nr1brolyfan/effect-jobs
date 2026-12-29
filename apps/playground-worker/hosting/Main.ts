@@ -34,7 +34,7 @@ BunRuntime.runMain(
         (server) => Effect.promise(() => server.stop(true))
       )
 
-      const origin = `http://127.0.0.1:${server.port}`
+      const origin = server.url.origin
       const route = yield* preview(origin, true)
 
       server.reload({

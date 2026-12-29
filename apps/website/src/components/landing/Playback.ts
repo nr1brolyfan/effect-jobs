@@ -44,19 +44,10 @@ export default function Playback() {
   const eligible = txPhase === 3 && outcome === "commit"
 
   const txPlaying =
-    environment.ready &&
-    !environment.reduced &&
-    environment.transactionVisible &&
-    !transaction.paused &&
-    !transaction.terminal
+    environment.ready && !environment.reduced && environment.transactionVisible && transaction.isPlaying()
 
   const workerPlaying =
-    environment.ready &&
-    !environment.reduced &&
-    environment.workerVisible &&
-    !worker.paused &&
-    !worker.terminal &&
-    eligible
+    environment.ready && !environment.reduced && environment.workerVisible && worker.isPlaying() && eligible
 
   drawRef.current = () => {
     const main = root.current?.closest("main")
@@ -76,8 +67,8 @@ export default function Playback() {
     execution.dataset["phase"] = String(currentWorker)
     tx.dataset["focused"] = String(environment.ready && transaction.focused)
     execution.dataset["focused"] = String(environment.ready && committed && worker.focused)
-    tx.dataset["playing"] = String(txPlaying && !transaction.paused && !transaction.terminal)
-    execution.dataset["playing"] = String(workerPlaying && !worker.paused && !worker.terminal && committed)
+    tx.dataset["playing"] = String(txPlaying && transaction.isPlaying())
+    execution.dataset["playing"] = String(workerPlaying && worker.isPlaying() && committed)
 
     for (const [scene, clock] of [
       [tx, transaction],

@@ -45,7 +45,7 @@ await writeFile(
     {
       provider: "@alchemy.run/frontend-frameworks/astro/source@2.0.0-beta.88",
       runtime: process.version,
-      assetsOnly: output.bundle === undefined,
+      assetsOnly: true,
       directory: output.assets.directory,
       assets: output.assets.manifest,
       hash: output.hash

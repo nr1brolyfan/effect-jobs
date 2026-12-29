@@ -86,9 +86,11 @@ export const checkSnippets = () => {
       while (attributes.slice(attribute.lastIndex).trim() !== "") {
         const prop = attribute.exec(attributes)
         assert(prop, `${file}: expected a static CodeExample prop`)
-        const name = prop[1]!
+        const name = prop[1]
+        const value = prop.at(2) ?? prop.at(3)
+        assert(name && value !== undefined, `${file}: expected a quoted snippet prop`)
         assert(!props.has(name), `${file}: duplicate snippet prop ${name}`)
-        props.set(name, prop[2] ?? prop[3]!)
+        props.set(name, value)
       }
 
       const source = props.get("sourcePath")
