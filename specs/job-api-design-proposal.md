@@ -6,7 +6,8 @@ kształt, pomijają importy i lokalne definicje domenowe. Nazwy, subpathy, typy
 pomocnicze i wartości domyślne wymagają jeszcze zatwierdzenia. Przykład kodu
 nie oznacza, że dana funkcja jest dostępna w wydanej bibliotece.
 
-Obowiązujące decyzje pozostają w [D1–D8](architecture-decisions.md),
+Implementację alpha.7 opisuje [kontrakt wykonania](execution.md).
+Decyzje dotyczące poprzedniej generacji są w [D1–D8](architecture-decisions.md),
 [kontrakcie core](core-contract.md), [kontrakcie PostgreSQL](postgresql-jobs.md),
 [polityce retry](retry-policy.md) i [kwalifikacji Drizzle](drizzle-compatibility.md).
 Są też odrębne dokumenty o [operacjach](operator-contract.md),

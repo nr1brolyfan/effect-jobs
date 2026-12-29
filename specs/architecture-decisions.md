@@ -1,7 +1,8 @@
 # Architecture decisions
 
-D1–D8 record the accepted extraction decisions. The [core contract](core-contract.md)
-defines current APIs, including features added after the initial scope.
+D1–D8 record the alpha.6 extraction decisions. They remain relevant to
+recovering that generation's data. See the [execution contract](execution.md)
+for the breaking alpha.7 API, its storage boundaries and cutover procedure.
 
 ## D1 — focused initial scope and package boundary
 

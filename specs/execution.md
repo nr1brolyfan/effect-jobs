@@ -1,0 +1,66 @@
+# Execution contract — alpha.7
+
+The public API follows the [contract-first design](job-api-design-proposal.md).
+This contract settles the implementation choices below. Experiments, candidate
+features and proposed defaults elsewhere in the proposal are not release claims.
+The alpha.6 source API is retired; it has no compatibility exports.
+
+## Boundaries
+
+* `Job.make(name, schemas)` is an inert declaration. A producer imports that
+  contract and uses `submit`. `handle` and the handler's required services
+  belong to the consumer. No queue starts, migrates, registers globals or
+  connects to storage on import.
+* `Jobs` composes contracts and validates installations. Worker installation
+  exposes bounded `drain` and a long-running polling Effect. The caller chooses
+  which to run and owns its scope. The same worker can process a single alarm.
+* The public operations use the portable store. The store composes conditional
+  transitions from queries and a transaction owner. Only dialect adapters
+  import Drizzle. Memory uses the same transition rules as durable storage.
+* Names and versions identify contracts within an application-selected
+  namespace. A key deduplicates one such contract in that namespace. The
+  application derives it from stable business identity. Matching content returns
+  the first run unchanged. Conflicting content fails. Removing all evidence
+  ends the deduplication window. A key alone is never authorization.
+* Use the same database object and Effect transaction context for both writes.
+  SQL producers default to joined mode. Standalone production is an explicit
+  choice and cannot start another transaction inside the configured client's
+  transaction. Observe the outer transaction result before acting on a run ID.
+  An uncertain commit requires reconciliation; the adapter never retries the
+  business transaction.
+
+## Execution and retention
+
+* Claim, execute and settlement are separate. A handler runs outside storage
+  transactions. A run ID, worker ID, increasing generation, active state and
+  unexpired lease fence every owner write. Interruption and unknown outcomes
+  leave recoverable state. A worker cannot revoke a remote side effect.
+* A handler receives decoded input. `Job.Current` supplies the run ID, attempt,
+  progress and cancellation check. The worker owns settlement. Domain failures,
+  transient failures, defects, lease loss and cancellation have distinct paths.
+  Automatic retry keeps the run ID; manual retry creates a linked successor.
+* Waiting consumes no worker capacity. A returned children plan ends the
+  parent's handler. Registration, terminal child accounting and the decision
+  to join are durable. Results follow input order. For continuations and
+  replay use Effect Workflow.
+* The application owns migrations, provider idempotency, operator authorization
+  and any longer domain retention requirement. No automatic purge runs on
+  startup. Use separate tables for new writes. Never change a registered
+  migration, silently reinterpret an old policy, or run two different
+  protocols against the same rows.
+
+## Cutover and recovery
+
+The alpha.6 worker and its dependency lock are preserved at
+`ebe1ae9956c9b8f4256440cd9fea120ab1f99871`. Keep that deployment and its
+contract versions available through the recovery window. Stop the old
+producers and repeat schedules, drain pending work, recover expired claims
+with their original policy, and reconcile uncertain deliveries and outstanding
+operator receipts. Inventory unresolved families, deferred retries, isolated
+rows and unexpired keys before enabling a new producer for the same business
+operations. Do not copy pending rows or resubmit them as part of deployment.
+Keep old relations and domain receipts for their full retention periods.
+Apply the new schema separately. A rollback must also drain the new protocol
+with its matching worker; switching binaries does not transfer its leases.
+For future contract changes, install readers and handlers for both versions
+before switching producers; retire an old handler only after the same checks.
