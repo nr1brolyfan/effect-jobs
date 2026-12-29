@@ -17,8 +17,7 @@
   },
   "scripts": {
     "check": "tsc -p tsconfig.json",
-    "build": "vp build",
-    "build:fixtures": "node build.ts --fixtures"
+    "build": "vp build"
   },
   "devDependencies": {
     "@stylexjs/unplugin": "0.19.1",

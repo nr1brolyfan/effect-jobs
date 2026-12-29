@@ -1,76 +1,29 @@
 {
   "extends": "../../tsconfig.playground.json",
-  "include": [
-    "src/**/*.ts",
-    "tests/integration/RepairPg.ts",
-    "tests/integration/RepairHistorical.ts",
-    "tests/cloudflare/RealPgProbe.ts",
-    "tests/execution/Probe.ts",
-    "tests/execution/*.test.ts",
-    "tests/repairs/PostgreSqlSetup.test.ts"
-  ],
+  "include": ["src/**/*.ts", "hosting/**/*.ts", "tests/**/*.ts", "alchemy.run.ts", "edge/**/*.ts"],
   "compilerOptions": {
     "plugins": [
       {
         "name": "@effect/language-service",
         "overrides": [
           {
-            "include": [
-              "src/demo/Http.ts",
-              "src/demo/RepairShowcase.ts",
-              "src/persistence/SyntheticTenantBackfill.ts"
-            ],
-            "options": {
-              "allowedUnstableApis": ["effect/sql/SqlClient#SqlClient"]
-            }
+            "include": ["hosting/Database.ts"],
+            "options": { "allowedUnstableApis": ["@effect/sql-sqlite-bun/SqliteClient#layer"] }
           },
           {
-            "include": ["tests/cloudflare/RealPgProbe.ts"],
-            "options": {
-              "allowedUnstableApis": ["@effect/sql-pg/PgClient#make", "effect/reactivity/Reactivity#layer"]
-            }
+            "include": ["hosting/Main.ts"],
+            "options": { "allowedUnstableApis": ["@effect/platform-bun/BunRuntime#runMain"] }
           },
           {
-            "include": ["tests/execution/Probe.ts"],
+            "include": ["edge/Worker.ts"],
             "options": {
               "allowedUnstableApis": [
-                "@effect/sql-pg/PgClient#make",
-                "@effect/sql-pg/PgClient#PgClient",
-                "effect/reactivity/Reactivity#layer",
-                "effect/sql/SqlClient#SqlClient"
+                "@effect/sql-sqlite-do/SqliteClient#layer",
+                "effect/http/HttpServerRequest#HttpServerRequest",
+                "effect/http/HttpServerResponse#empty",
+                "effect/http/HttpServerResponse#text",
+                "effect/http/HttpServerResponse#jsonUnsafe"
               ]
-            }
-          },
-          {
-            "include": ["tests/execution/Executor.test.ts"],
-            "options": {
-              "allowedUnstableApis": ["effect/sql/SqlClient#SqlClient"]
-            }
-          },
-          {
-            "include": ["tests/execution/ProviderCause.test.ts"],
-            "options": {
-              "allowedUnstableApis": [
-                "effect/sql/SqlClient#SqlClient",
-                "effect/sql/SqlError#ConnectionError",
-                "effect/sql/SqlError#SqlError"
-              ]
-            }
-          },
-          {
-            "include": ["tests/integration/RepairPg.ts", "tests/integration/RepairHistorical.ts"],
-            "options": {
-              "allowedUnstableApis": [
-                "@effect/sql-pg/PgClient#make",
-                "effect/reactivity/Reactivity#layer",
-                "effect/sql/SqlClient#SqlClient"
-              ]
-            }
-          },
-          {
-            "include": ["tests/repairs/PostgreSqlSetup.test.ts"],
-            "options": {
-              "allowedUnstableApis": ["@effect/sql-pg/PgClient#PgClient"]
             }
           }
         ]

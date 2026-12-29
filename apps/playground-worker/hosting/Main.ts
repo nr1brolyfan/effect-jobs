@@ -1,80 +1,55 @@
-import { SQL } from "bun"
-import { Effect, Exit, Schema } from "effect"
-import { migrations } from "../src/persistence/MigrationRegistry.js"
-import { serve } from "./Server.js"
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { BunRuntime } from "@effect/platform-bun"
+import { Effect } from "effect"
+import { createAssets } from "../src/assets/StaticAssets.js"
+import { preview } from "./Preview.js"
 
-const schema = "effect_jobs_demo"
-const url = Schema.String.pipe(Schema.check(Schema.isPattern(/^postgres(?:ql)?:\/\/\S+$/u)))
-const key = Schema.String.pipe(Schema.check(Schema.isPattern(/^[a-f0-9]{64}$/u)))
+const root = resolve(import.meta.dirname, "../..")
+const asset = (name: string) => readFileSync(resolve(root, "playground/dist", name))
+const port = process.argv.includes("--disposable") ? 0 : 8787
 
-const environment = Schema.Struct({
-  DEMO_DATABASE_URL: url,
-  DEMO_ENCRYPTION_KEY: key,
-  DEMO_FINGERPRINT_KEY: key,
-  DEMO_CURSOR_KEY: key
-})
+BunRuntime.runMain(
+  Effect.scoped(
+    Effect.gen(function* () {
+      const assets = createAssets({
+        siteDirectory: resolve(root, "website/dist/site"),
+        dashboard: {
+          "/Client.js": [asset("Client.js"), "text/javascript"],
+          "/Jobs.css": [asset("Jobs.css"), "text/css"]
+        }
+      })
 
-// One-shot setup only. CREATE SCHEMA refuses an existing installation.
-const initialize = (connection: string) =>
-  Effect.acquireUseRelease(
-    Effect.sync(() => new SQL(connection)),
-    (sql) =>
-      Effect.tryPromise(() =>
-        sql.begin(async (tx) => {
-          await tx.unsafe(`CREATE SCHEMA "${schema}"`)
+      const run = Effect.runPromiseWith(yield* Effect.context<never>())
 
-          for (const migration of migrations(schema)) {
-            await tx.unsafe(migration.sql).simple()
-          }
-        })
-      ),
-    (sql) => Effect.promise(() => sql.close())
+      const server = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            hostname: "127.0.0.1",
+            port,
+            maxRequestBodySize: 2048,
+            fetch: () => new Response(null, { status: 503 })
+          })
+        ),
+        (server) => Effect.promise(() => server.stop(true))
+      )
+
+      const origin = `http://127.0.0.1:${server.port}`
+      const route = yield* preview(origin, true)
+
+      server.reload({
+        fetch(request: Request) {
+          const path = new URL(request.url).pathname
+
+          return path === "/demo" || path === "/jobs" || path.startsWith("/api/")
+            ? run(route(request))
+            : assets(request)
+        }
+      })
+
+      yield* Effect.log(`Read-only demo: ${origin}/demo · Private sandbox: ${origin}/jobs`)
+
+      return yield* Effect.never
+    })
   )
-
-const stop = Effect.callback<void>((resume) => {
-  const finish = () => resume(Effect.void)
-  process.once("SIGINT", finish)
-  process.once("SIGTERM", finish)
-
-  return Effect.sync(() => {
-    process.off("SIGINT", finish)
-    process.off("SIGTERM", finish)
-  })
-})
-
-const main = Effect.gen(function* () {
-  const action = process.argv[2]
-
-  if (process.argv.length !== 3 || (action !== "init" && action !== "serve")) {
-    return yield* Effect.die("Expected init or serve")
-  }
-
-  if (action === "init") {
-    const connection = yield* Schema.decodeUnknownEffect(url)(process.env.DEMO_DATABASE_URL)
-    yield* initialize(connection)
-
-    return
-  }
-
-  const env = yield* Schema.decodeUnknownEffect(environment)(process.env)
-
-  if (new Set([env.DEMO_ENCRYPTION_KEY, env.DEMO_FINGERPRINT_KEY, env.DEMO_CURSOR_KEY]).size !== 3) {
-    return yield* Effect.die("Distinct keys required")
-  }
-
-  const server = yield* serve({
-    schema,
-    connectionString: env.DEMO_DATABASE_URL,
-    encryptionKey: env.DEMO_ENCRYPTION_KEY,
-    fingerprintKey: env.DEMO_FINGERPRINT_KEY,
-    cursorKey: env.DEMO_CURSOR_KEY
-  })
-
-  yield* Effect.logInfo({ event: "demo.listening", port: server.port })
-  yield* stop
-})
-
-if (Exit.isFailure(await Effect.runPromiseExit(Effect.scoped(main)))) {
-  console.error("Public demo failed. Check command, database, keys, assets and listener.")
-  process.exitCode = 1
-}
+)

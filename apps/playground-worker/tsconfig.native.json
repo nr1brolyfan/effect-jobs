@@ -4,5 +4,5 @@
     "lib": ["ES2022", "DOM", "ESNext.Disposable"],
     "types": ["node", "bun", "@cloudflare/workers-types"]
   },
-  "include": ["alchemy.run.ts", "tests/native/**/*.ts", "build/**/*.ts"]
+  "include": ["alchemy.run.ts", "edge/**/*.ts"]
 }

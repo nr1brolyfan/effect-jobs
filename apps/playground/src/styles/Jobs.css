@@ -16,6 +16,132 @@
 body {
   margin: 0;
 }
+.dashboard {
+  margin: auto;
+  max-width: 1500px;
+  padding: clamp(14px, 4vw, 56px);
+  font-size: 14px;
+}
+.dashboard :is(header, header strong, .tools) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.dashboard header {
+  color: #a0abbd;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #2b303b;
+}
+.dashboard header strong,
+.dashboard a,
+.dashboard .live {
+  color: #c4f68a;
+}
+.dashboard header strong {
+  font-size: 18px;
+  margin-right: auto;
+}
+.dashboard .tools {
+  margin-block: 14px;
+}
+.dashboard .tools > :is(h1, h2) {
+  margin: 6px auto 6px 0;
+  letter-spacing: -0.035em;
+}
+.dashboard .tools > div {
+  max-width: 100%;
+}
+.dashboard .tools select {
+  max-width: 100%;
+}
+.dashboard [role="status"]:not(:empty) {
+  margin: 16px 0;
+  color: #ffcb75;
+}
+.dashboard .stats,
+.dashboard .split {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.dashboard .stats strong {
+  display: block;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard .split {
+  grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr);
+}
+.dashboard .details {
+  align-self: start;
+}
+.dashboard .details ol {
+  padding-left: 20px;
+}
+.dashboard .details li {
+  padding-block: 5px;
+}
+.dashboard .table-scroll {
+  overflow: auto;
+}
+.dashboard table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+}
+.dashboard :is(th, td) {
+  padding: 10px 8px;
+  border-bottom: 1px solid #2b303b;
+  white-space: nowrap;
+}
+.dashboard th,
+.dashboard code {
+  color: #a0abbd;
+  font-size: 12px;
+}
+.dashboard code {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.dashboard tr:is(:hover, [aria-selected="true"]) {
+  background: #1e232c;
+}
+.dashboard .inspect {
+  background: none;
+  border: 0;
+  text-align: left;
+  color: #f0f3f8;
+  padding: 5px;
+  cursor: pointer;
+}
+.dashboard .inspect:hover {
+  color: #c4f68a;
+}
+.dashboard dialog {
+  max-width: min(90vw, 440px);
+  background: #14171d;
+  color: inherit;
+  border: 1px solid #2b303b;
+  border-radius: 12px;
+}
+.dashboard dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+@media (max-width: 1050px) {
+  .dashboard .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dashboard .details {
+    grid-row: 1;
+  }
+}
+@media (max-width: 600px) {
+  .dashboard .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 button,
 input,
 select,

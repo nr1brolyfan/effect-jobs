@@ -70,9 +70,7 @@ export const migrations = (schema: string): ReadonlyArray<MigrationDescriptor> =
   ])
 }
 
-// Application setup calls this after applying v6 in its own migration transaction.
-// No pool or automatic migration runs on module import.
-export { run as backfillSyntheticTenants } from "./SyntheticTenantBackfill.js"
+// Run the v6 synthetic tenant backfill only with the pinned alpha.6 worker.
 
 // The v6 descriptor is immutable. Keep this check usable both before and
 // after its lineage backfill, including after live job references are gone.

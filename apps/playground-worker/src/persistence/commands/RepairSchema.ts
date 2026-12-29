@@ -1,6 +1,3 @@
-import { JobProblem } from "@effect-jobs/playground-contracts/Repairs"
-import { PlaygroundError } from "@effect-jobs/playground-contracts/Services"
-import { Effect, Schema } from "effect"
 import * as Tables from "../authority/Schema.js"
 
 export const relations = (schema: string) => ({
@@ -13,17 +10,6 @@ export const relations = (schema: string) => ({
   audit: `"${schema}"."repair_audit"`,
   payloads: `"${schema}"."job_payloads"`
 })
-export const decodeProblem = (input: unknown) =>
-  Schema.decodeUnknownEffect(JobProblem)(input, { onExcessProperty: "error" }).pipe(
-    Effect.mapError(() => new PlaygroundError({ code: "unavailable" })),
-    Effect.flatMap((problem) =>
-      (problem.state === "InProgress" && problem.activeSuccessorJobId === null) ||
-      (problem.state === "Resolved") !== (problem.resolution !== null) ||
-      (problem.resolution !== null && problem.resolution.successorJobId !== problem.activeSuccessorJobId)
-        ? Effect.fail(new PlaygroundError({ code: "unavailable" }))
-        : Effect.succeed(problem)
-    )
-  )
 
 // Additive v6 proposal ONLY. Serial owner registers/runs it AFTER the core
 // lineage migration. No v1-v5 descriptor/checksum is modified by this module.

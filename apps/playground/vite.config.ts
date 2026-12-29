@@ -5,15 +5,7 @@ import { defineConfig } from "vite"
 // Standard Vite compilation directly from TypeScript; no generated source mirror.
 export default defineConfig((environment) => {
   const fixture = environment.mode === "fixtures"
-  const browser = environment.mode === "browser-test"
-
-  const entry = browser
-    ? "../website/tests/ui/BrowserEntry.ts"
-    : fixture
-      ? "tests/fixtures/FixtureEntry.ts"
-      : "src/Client.ts"
-
-  const name = browser ? "BrowserEntry" : fixture ? "FixtureEntry" : "Client"
+  const name = fixture ? "Fixture" : "Client"
 
   return {
     plugins: [
@@ -36,10 +28,7 @@ export default defineConfig((environment) => {
             .sort()
 
           for (const path of modules) {
-            if (
-              path.startsWith("apps/playground-worker/") ||
-              (!fixture && !browser && path.includes("/tests/"))
-            ) {
+            if (path.startsWith("apps/playground-worker/") || (!fixture && path.includes("/tests/"))) {
               this.error(`Forbidden browser dependency: ${path}`)
             }
           }
@@ -53,17 +42,17 @@ export default defineConfig((environment) => {
       }
     ],
     define: {
-      "process.env.NODE_ENV": JSON.stringify(fixture || browser ? "development" : "production")
+      "process.env.NODE_ENV": JSON.stringify(fixture ? "development" : "production")
     },
     build: {
-      outDir: process.env.UI_BUILD_DIRECTORY ?? "dist",
-      emptyOutDir: !fixture && !browser,
+      outDir: "dist",
+      emptyOutDir: !fixture,
       minify: true,
       lib: {
-        entry: resolve(import.meta.dirname, entry),
+        entry: resolve(import.meta.dirname, "src/Client.ts"),
         formats: ["es"],
         fileName: name,
-        cssFileName: fixture || browser ? name : "Jobs"
+        cssFileName: "Jobs"
       },
       cssCodeSplit: false,
       rolldownOptions: {

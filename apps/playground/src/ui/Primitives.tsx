@@ -1,7 +1,7 @@
 // Adapted from shadcn-cssinjs (MIT); see Primitives.LICENSE and Primitives.md.
 import { Tabs as BaseTabs } from "@base-ui/react/tabs"
 import * as stylex from "@stylexjs/stylex"
-import type { JobState } from "effect-jobs/JobLifecycle"
+import type { Run } from "effect-jobs"
 import {
   LayoutGrid,
   BriefcaseBusiness,
@@ -91,7 +91,7 @@ export const Panel = forwardRef<HTMLElement, ComponentPropsWithoutRef<"section">
   }
 )
 
-export function Badge(props: { readonly state: typeof JobState.Type; readonly children?: ReactNode }) {
+export function Badge(props: { readonly state: Run.State; readonly children?: ReactNode }) {
   return (
     <span {...stylex.props(styles.badge, styles[props.state])}>
       <span {...stylex.props(styles.dot)} aria-hidden="true" />

@@ -1,137 +1,107 @@
-import type { JobDetail } from "@effect-jobs/playground-contracts/Jobs"
-import type { SandboxView } from "@effect-jobs/playground-contracts/Sandbox"
-import * as stylex from "@stylexjs/stylex"
-import { useEffect, useRef } from "react"
-import { Button, Panel } from "../../ui/Primitives.js"
-import * as Section from "./details/DetailSection.js"
-import { styles as propertyStyles } from "./details/PropertyGrid.stylex.js"
-import { useFormAtom } from "./FormAtoms.js"
-import { styles } from "./OperatorControls.stylex.js"
-import * as Eligibility from "./OperatorEligibility.js"
-import type { Runtime } from "./Runtime.js"
+import { type Action, Command } from "@effect-jobs/playground-contracts/Dashboard"
+import { Match, Schema } from "effect"
+import type { Run } from "effect-jobs"
+import { useRef, useState } from "react"
+import { Button, Field } from "../../ui/Primitives.js"
 
-const labels = {
-  "retry-now": "Retry now",
-  cancel: "Cancel job"
-} as const
+const reasons = {
+  Retry: "Provider recovered",
+  Pause: "Investigate",
+  Resume: "Release",
+  Cancel: "Duplicate",
+  Reschedule: "Run now"
+} satisfies Record<Action, Command["reason"]>
 
-export const OperatorControls = (props: {
-  readonly runtime: Runtime
-  readonly detail: JobDetail
-  readonly sandbox: SandboxView
-  readonly now: number
-  readonly blocked: boolean
-}) => {
-  const [confirmation, setConfirmation] = useFormAtom<
-    (Eligibility.Target & { readonly action: keyof typeof labels }) | undefined
-  >(undefined)
+export const available = (state: Run.State): ReadonlyArray<Action> =>
+  Match.value(state).pipe(
+    Match.whenOr("Succeeded", "Expired", "CancelRequested", () => [] as const),
+    Match.whenOr("Failed", "Defected", "Cancelled", () => ["Retry"] as const),
+    Match.whenOr("Paused", "PauseRequested", () => ["Resume", "Cancel"] as const),
+    Match.whenOr("Scheduled", "Retrying", () => ["Reschedule", "Pause", "Cancel"] as const),
+    Match.whenOr("Queued", "Running", "WaitingForChildren", () => ["Pause", "Cancel"] as const),
+    Match.exhaustive
+  )
 
-  const action = confirmation?.action
+export function OperatorControls(props: {
+  run: Run.Status
+  sandbox: string
+  disabled: boolean
+  send: (command: Command) => void
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const trigger = useRef<HTMLButtonElement | null>(null)
-  const available = Eligibility.eligibility(props.detail, props.sandbox, props.now)
-
-  const actionApplicable =
-    confirmation !== undefined &&
-    Eligibility.matches(confirmation, props.detail) &&
-    (action === "cancel" ? available.cancel.enabled : available.retryNow.enabled)
-
-  useEffect(() => {
-    if (action !== undefined && !actionApplicable) {
-      setConfirmation(undefined)
-
-      return
-    }
-
-    const element = dialog.current
-
-    if (action !== undefined && element && !element.open) {
-      element.showModal()
-    }
-
-    return () => {
-      if (element?.open) {
-        element.close()
-      }
-    }
-  }, [action, actionApplicable])
-
-  const dismiss = () => {
-    dialog.current?.close()
-    setConfirmation(undefined)
-    trigger.current?.focus({ preventScroll: true })
-  }
-
-  const confirm = () => {
-    if (!actionApplicable || props.blocked) {
-      return
-    }
-
-    void props.runtime.run(
-      props.runtime.operate(confirmation.action, crypto.randomUUID(), false, confirmation)
-    )
-
-    dismiss()
-  }
-
-  if (!available.retryNow.enabled && !available.cancel.enabled) {
-    return null
-  }
+  const [command, setCommand] = useState<Command>()
+  const { run, sandbox } = props
 
   return (
-    <Panel {...stylex.props(propertyStyles.panel)} aria-label="Job operators">
-      <Section.Heading icon="settings" title="Job actions" />
-      <Section.Actions>
-        {(["retry-now", "cancel"] as const).map((value) => {
-          const entry = value === "retry-now" ? available.retryNow : available.cancel
+    <>
+      <div className="tools">
+        {available(run._tag).map((action) => (
+          <Button
+            key={action}
+            disabled={props.disabled}
+            onClick={() => {
+              setCommand({
+                action,
+                sandbox,
+                target: run.id,
+                revision: run.revision,
+                reason: reasons[action],
+                key: crypto.randomUUID()
+              })
 
-          return entry.enabled ? (
-            <Section.Action
-              key={value}
-              title={labels[value]}
-              icon={value === "retry-now" ? "redrive" : "stop"}
-              description={value === "retry-now" ? "Skip the remaining delay." : "Stop future execution."}
-              disabled={props.blocked}
-              onClick={(event) => {
-                trigger.current = event.currentTarget
-                setConfirmation({ action: value, job: props.detail.job, sandbox: props.detail.sandbox })
-              }}
-            />
-          ) : null
-        })}
-      </Section.Actions>
-      <dialog
-        ref={dialog}
-        aria-labelledby="operator-confirm-title"
-        aria-describedby="operator-confirm-warning"
-        {...stylex.props(styles.dialog)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.stopPropagation()
-          }
-        }}
-        onCancel={(event) => {
-          event.preventDefault()
-          dismiss()
-        }}
-      >
-        <h3 id="operator-confirm-title" {...stylex.props(styles.heading)}>
-          {action === undefined ? "Confirm operator" : labels[action]}
-        </h3>
-        <p id="operator-confirm-warning" {...stylex.props(styles.warning)}>
-          {action === "cancel"
-            ? "Prevent future execution of this pending or scheduled job? Cancellation cannot undo effects that already happened. Active execution cannot be safely interrupted."
-            : "Make this future scheduled retry eligible now? The same job ID, retry budget and payload are preserved. This does not guarantee immediate execution."}
-        </p>
-        <div {...stylex.props(styles.actions)}>
-          <Button autoFocus onClick={dismiss}>
-            Keep current job
+              dialog.current?.showModal()
+            }}
+          >
+            {action === "Reschedule" ? "Run now" : action}
           </Button>
-          <Button disabled={props.blocked || !actionApplicable} onClick={confirm}>
-            Confirm action
+        ))}
+      </div>
+      <dialog ref={dialog} aria-labelledby="confirm-title">
+        <h2 id="confirm-title">
+          {command?.action} {run.name}?
+        </h2>
+        <p>Revision {command?.revision}</p>
+        {command && (
+          <Field label="Audit reason">
+            <select
+              value={command.reason}
+              onChange={(event) =>
+                setCommand({
+                  ...command,
+                  reason: Schema.decodeUnknownSync(Command.fields.reason)(event.target.value)
+                })
+              }
+            >
+              {Command.fields.reason.literals.map((reason) => (
+                <option key={reason}>{reason}</option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {command?.action === "Retry" && (
+          <p>This creates a new run and may duplicate side effects. The original run stays unchanged.</p>
+        )}
+        {command?.action === "Cancel" && <p>Cancellation cannot undo work already performed.</p>}
+        {command?.revision !== run.revision && (
+          <p>The run changed. Close this dialog and review its latest state.</p>
+        )}
+        <div className="tools">
+          <Button onClick={() => dialog.current?.close()}>Go back</Button>
+          <Button
+            variant="primary"
+            disabled={props.disabled || command?.revision !== run.revision}
+            onClick={() => {
+              dialog.current?.close()
+
+              if (command) {
+                props.send(command)
+              }
+            }}
+          >
+            Confirm
           </Button>
         </div>
       </dialog>
-    </Panel>
+    </>
   )
 }

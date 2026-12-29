@@ -1,36 +1,21 @@
 import * as stylex from "@stylexjs/stylex"
-import type { JobState } from "effect-jobs/JobLifecycle"
-
-export const stateOrder = [
-  "Completed",
-  "Active",
-  "Pending",
-  "RetryScheduled",
-  "Dead",
-  "Isolated",
-  "Cancelled"
-] as const
-
-// The literals also feed SVG fills. Keep this as the single state palette.
-export const stateColors = {
-  Completed: "#65dfad",
-  Active: "#79baff",
-  Pending: "#b4bfce",
-  RetryScheduled: "#ffcb75",
-  Dead: "#ff898c",
-  Isolated: "#c5a1ff",
-  Cancelled: "#9da8ba"
-} as const satisfies Record<typeof JobState.Type, string>
+import type { Run } from "effect-jobs"
 
 export const stateLabels = {
-  Completed: "Completed",
-  Active: "Active",
-  Pending: "Pending",
-  RetryScheduled: "Retry scheduled",
-  Dead: "Dead",
-  Isolated: "Isolated",
+  Succeeded: "Succeeded",
+  Running: "Running",
+  Queued: "Queued",
+  Scheduled: "Scheduled",
+  Retrying: "Retrying",
+  Failed: "Failed",
+  Defected: "Defected",
+  Expired: "Expired",
+  Paused: "Paused",
+  PauseRequested: "Pause requested",
+  CancelRequested: "Cancel requested",
+  WaitingForChildren: "Waiting for children",
   Cancelled: "Cancelled"
-} as const satisfies Record<typeof JobState.Type, string>
+} as const satisfies Record<Run.State, string>
 
 export const colors = stylex.defineVars({
   canvas: "#0c0e12",
@@ -42,13 +27,13 @@ export const colors = stylex.defineVars({
   accent: "#c4f68a",
   accentText: "#14200b",
   focus: "#c4f68a",
-  completed: stateColors.Completed,
-  active: stateColors.Active,
-  pending: stateColors.Pending,
-  retryScheduled: stateColors.RetryScheduled,
-  dead: stateColors.Dead,
-  isolated: stateColors.Isolated,
-  cancelled: stateColors.Cancelled
+  completed: "#65dfad",
+  active: "#79baff",
+  pending: "#b4bfce",
+  warning: "#ffcb75",
+  failure: "#ff898c",
+  paused: "#c5a1ff",
+  cancelled: "#9da8ba"
 })
 
 export const spacing = stylex.defineVars({
