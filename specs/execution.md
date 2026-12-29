@@ -72,10 +72,22 @@ its transaction.
   progress and cancellation check. The worker owns settlement. Domain failures,
   transient failures, defects, lease loss and cancellation have distinct paths.
   Automatic retry keeps the run ID; manual retry creates a linked successor.
+  `Current.attempt` counts claims. The `Retry` decision counts completed
+  handler failures and includes the initial attempt. A crash or acknowledged
+  pause does not consume that budget. Retry delays start at settlement on
+  the storage clock. The resulting timestamp, including jitter, is durable.
+  A custom retry predicate or decision belongs to the job version. Keep its
+  code stable; different closures with the same configuration are indistinguishable.
 * Waiting consumes no worker capacity. A returned children plan ends the
   parent's handler. Registration, terminal child accounting and the decision
   to join are durable. Results follow input order. For continuations and
   replay use Effect Workflow.
+  The parent deadline applies to every child. A cancelling parent waits for
+  the remaining children to settle or lose ownership. A child's terminal
+  transition and its parent accounting are in the same commit, with the
+  parent locked first. A plan accepts up to 1,000 children in one level,
+  4,194,304 combined input and projection code units, and a 65,536-byte
+  encoded aggregate. Use durable references for larger values.
 * The application owns migrations, provider idempotency, operator authorization
   and any longer domain retention requirement. No automatic purge runs on
   startup. Use separate tables for new writes. Never change a registered

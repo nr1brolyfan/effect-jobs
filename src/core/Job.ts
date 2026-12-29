@@ -85,8 +85,7 @@ export function children<J extends Codec.Contract>(job: J, options: ChildOptions
       }
 
       yield* Codec.validate(job)
-      const now = yield* Clock.currentTimeMillis
-      const inputs = yield* Effect.forEach(options.inputs, (input) => Codec.prepare(job, input, {}, now))
+      const inputs = yield* Effect.forEach(options.inputs, (input) => Codec.prepare(job, input, {}, 0))
 
       return { inputs, concurrency, failure }
     })
@@ -120,6 +119,7 @@ const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
   job: J,
   failure: HandlerError<Error<J>>,
   claim: Model.Claim,
+  started: number,
   retry: Retry.Retry<Error<J>> | undefined
 ): Effect.fn.Return<Model.Settlement, ExecutionError | Invalid, J["error"]["EncodingServices"]> {
   if (
@@ -138,40 +138,42 @@ const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
     return Model.Settlement.Stopped()
   }
 
-  const now = yield* Clock.currentTimeMillis
+  const duration = Math.max(0, (yield* Clock.currentTimeMillis) - started)
 
   const context = {
-    attempt: claim.attempt,
+    attempt: claim.retryAttempt,
     firstAttemptAt: claim.firstAttemptAt,
     lastAttemptAt: claim.lastAttemptAt,
-    elapsed: Math.max(0, now - claim.firstAttemptAt)
+    elapsed: Math.max(0, claim.lastAttemptAt - claim.firstAttemptAt) + duration
   }
 
   const schedule = claim.execution.settings.retry
 
   if (failure instanceof Transient) {
-    const at = yield* Retry.next(
+    const delay = yield* Retry.delayFor(
       Retry.defaults,
       schedule,
       { ...context, error: failure },
-      now,
       failure.retryAfter
     )
 
-    return at === null
+    return delay === null
       ? Model.Settlement.Failure({ failure: "Attempts", result: null })
-      : Model.Settlement.Retry({ at })
+      : Model.Settlement.Retry({ delay })
   }
 
   const result = yield* Codec.result<J["error"]>(job.error, failure)
 
-  const at = claim.execution.settings.retryDomain
-    ? yield* Retry.next(retry ?? Retry.defaults, schedule, { ...context, error: failure }, now)
+  const delay = claim.execution.settings.retryDomain
+    ? yield* Retry.delayFor(schedule.custom && retry ? retry : Retry.defaults, schedule, {
+        ...context,
+        error: failure
+      })
     : null
 
-  return at === null
+  return delay === null
     ? Model.Settlement.Failure({ failure: "Domain", result })
-    : Model.Settlement.Retry({ at })
+    : Model.Settlement.Retry({ delay })
 })
 
 type Implementation<J extends Codec.Contract, R, CR> = (
@@ -185,6 +187,7 @@ const execute = Effect.fnUntraced(function* <J extends Codec.Contract, R, CR>(
   claim: Model.Claim,
   retry: Retry.Retry<Error<J>> | undefined
 ): Effect.fn.Return<Model.Settlement, ExecutionError | Invalid, R | CR | Requirements<J>> {
+  const started = yield* Clock.currentTimeMillis
   const exit = yield* Effect.exit(Effect.suspend(() => implementation(input)))
 
   if (Exit.isFailure(exit)) {
@@ -198,7 +201,7 @@ const execute = Effect.fnUntraced(function* <J extends Codec.Contract, R, CR>(
       return Model.Settlement.Defect()
     }
 
-    return yield* failed(job, reason.error, claim, retry)
+    return yield* failed(job, reason.error, claim, started, retry)
   }
 
   if (exit.value instanceof Children) {

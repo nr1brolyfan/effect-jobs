@@ -70,6 +70,7 @@ const initial = (input: Model.Submission, now: number, origin: Origin): Model.Ro
     format: 1,
     worker: null,
     attempt: 0,
+    retries: 0,
     generation: 0,
     recoveries: 0,
     firstAttemptAt: null,

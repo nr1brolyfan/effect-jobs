@@ -166,6 +166,7 @@ const claim = Effect.fnUntraced(function* (
     version: row.version,
     worker,
     attempt,
+    retryAttempt: row.details.retries + 1,
     generation,
     firstAttemptAt,
     lastAttemptAt: now,

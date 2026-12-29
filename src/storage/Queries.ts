@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect"
 import { StorageError } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import type * as Schedule from "../core/Schedule.js"
-import type { Notification, Ticket } from "../core/Store.js"
+import type { Cursor, Notification } from "../core/Store.js"
 import { Timestamp } from "../core/Time.js"
 
 export type Query<A> = Effect.Effect<A, StorageError>
@@ -21,7 +21,7 @@ export interface Search extends Model.Filter {
   readonly fifoKey?: string
   readonly unrouted?: boolean
   readonly due?: number
-  readonly cursor?: Ticket
+  readonly cursor?: Cursor
   readonly recover?: number
   readonly purge?: number
   readonly lock?: Lock
@@ -71,7 +71,7 @@ export interface Service {
 export const corrupt = () => new StorageError({ operation: "decode", outcome: "NotCommitted" })
 export const writeError = () => new StorageError({ operation: "write", outcome: "NotCommitted" })
 
-export const order = (a: Ticket, b: Ticket) =>
+export const order = (a: Cursor, b: Cursor) =>
   b.row.priority - a.row.priority || a.row.availableAt - b.row.availableAt || a.sequence - b.sequence
 
 export const matches = (entry: Entry, search: Search) => {
@@ -99,6 +99,7 @@ export const matches = (entry: Entry, search: Search) => {
         (row.deadline === null || row.deadline > search.due))) &&
     (search.recover === undefined ||
       (!Model.terminal(row.state) &&
+        !row.details.family?.stopping &&
         ((row.leaseUntil !== null && row.leaseUntil <= search.recover) ||
           (row.deadline !== null && row.deadline <= search.recover)))) &&
     (search.purge === undefined ||

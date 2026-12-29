@@ -23,6 +23,74 @@ const run = <A, E>(effect: Effect.Effect<A, E, Jobs.Client | Jobs.Admin | Jobs.S
 const drain = (handler: typeof Echo, options?: Jobs.WorkerOptions, input?: Jobs.DrainOptions) =>
   Jobs.drain(input).pipe(Effect.provide(Jobs.worker(handler, options ?? {})))
 
+it("does not charge an expired claim against the handler's retry budget", () =>
+  run(
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>()
+
+      const slow = Work.handle(() => Effect.andThen(Deferred.succeed(gate, undefined), Effect.never), {
+        retry: Retry.fixed({ attempts: 2, delay: 100 })
+      })
+
+      const handle = yield* Work.submit("a")
+      const work = yield* Effect.forkChild(drain(slow, { lease: 300 }))
+      yield* Deferred.await(gate)
+      yield* Fiber.interrupt(work)
+      yield* TestClock.adjust(300)
+      const failing = Work.handle(() => Effect.fail("Fault" as const))
+      expect((yield* drain(failing)).recovered).toBe(1)
+      expect(yield* handle.status).toMatchObject({ attempt: 2, _tag: "Retrying", availableAt: 400 })
+      yield* TestClock.adjust(100)
+      yield* drain(failing)
+      expect(yield* handle.status).toMatchObject({ attempt: 3, _tag: "Failed" })
+    })
+  ))
+
+it("does not replace a persisted custom policy with default behavior on restart", () =>
+  run(
+    Effect.gen(function* () {
+      const handle = yield* Work.submit("a")
+
+      const custom = Work.handle(() => Effect.fail("Fault" as const), {
+        retry: Retry.make(() => Retry.after(100))
+      })
+
+      yield* drain(custom)
+      yield* TestClock.adjust(100)
+      expect(yield* Effect.flip(drain(Echo))).toMatchObject({ field: "worker.retryVersion" })
+      expect((yield* handle.status).attempt).toBe(1)
+      yield* drain(custom)
+      expect((yield* handle.status).attempt).toBe(2)
+    })
+  ))
+
+it("does not let a large FIFO backlog hide eligible work from bounded polling", () =>
+  run(
+    Effect.gen(function* () {
+      const handler = Work.handle(Effect.succeed, {
+        ordering: "fifo",
+        concurrency: { limit: 1, key: (value) => value.slice(0, 1) }
+      })
+
+      yield* Work.submit("a", { delay: "3 days" })
+
+      yield* Jobs.transaction(
+        Effect.forEach(
+          Array.from({ length: 130 }, (_, i) => i),
+          (id) => Work.submit(`a${id}`),
+          { discard: true }
+        )
+      )
+
+      const other = yield* Work.submit("b")
+      const once = drain(handler, { capacity: 1 }, { limit: 1 })
+      expect((yield* once).exhausted).toBe(true)
+      expect((yield* once).started).toBe(1)
+      expect(yield* other.await).toBe("b")
+      expect((yield* once).nextWakeUp).toBe(3 * 86_400_000)
+    })
+  ))
+
 it("reports an interrupted attempt at the invocation budget and keeps its recovery wake-up", () =>
   run(
     Effect.gen(function* () {

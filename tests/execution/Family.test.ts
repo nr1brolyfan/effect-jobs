@@ -28,6 +28,37 @@ const drain = (implementation: typeof part, limit = 10) =>
 
 const plan = Jobs.drain().pipe(Effect.provide(Jobs.worker(batch)))
 
+it("recovers an expired waiting parent and its abandoned child in batches of one", () =>
+  run(
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>()
+      const handle = yield* Batch.submit([1, 2], { deadline: 100 })
+      yield* plan
+      const slow = Part.handle(() => Effect.andThen(Deferred.succeed(entered, undefined), Effect.never))
+      const work = yield* Effect.forkChild(drain(slow, 1))
+      yield* Deferred.await(entered)
+      yield* Fiber.interrupt(work)
+      yield* TestClock.adjust(100)
+      const once = Jobs.drain({ limit: 1 }).pipe(Effect.provide(Jobs.worker(batch, part)))
+      expect((yield* once).recovered).toBe(1)
+      expect((yield* handle.status)._tag).toBe("CancelRequested")
+      expect((yield* once).recovered).toBe(1)
+      expect(yield* Effect.flip(handle.await)).toMatchObject({ reason: "Expired" })
+      expect((yield* once).nextWakeUp).toBeNull()
+    })
+  ))
+
+it("enforces the parent deadline when only a child worker is installed", () =>
+  run(
+    Effect.gen(function* () {
+      const handle = yield* Batch.submit([1, 2], { deadline: 100 })
+      yield* plan
+      yield* TestClock.adjust(100)
+      expect((yield* drain(part)).started).toBe(0)
+      expect((yield* handle.status)._tag).toBe("Expired")
+    })
+  ))
+
 it("releases a parent's shared permit and lease before processing a durable plan and joins once", () =>
   run(
     Effect.gen(function* () {

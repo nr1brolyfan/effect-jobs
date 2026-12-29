@@ -1,5 +1,5 @@
-import { Clock, Effect, Match, Option, Schema, Stream } from "effect"
-import { access, type Client } from "./Client.js"
+import { Effect, Match, Option, Schema, Stream } from "effect"
+import { access, Client } from "./Client.js"
 import * as Codec from "./Codec.js"
 import {
   type AccessError,
@@ -11,7 +11,7 @@ import {
   type SubmitError
 } from "./Errors.js"
 import * as Model from "./Model.js"
-import * as Time from "./Time.js"
+import type * as Time from "./Time.js"
 
 export { Event, Progress, State, Status } from "./Model.js"
 export type ReadError = AccessError | Invalid
@@ -101,6 +101,17 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
         const events = yield* client.storage.events(address, after)
         const last = events.at(-1)
 
+        if (
+          events.some(
+            (event, index) =>
+              event.id !== id ||
+              event.cursor !== after + index + 1 ||
+              Model.identity(event) !== Model.identity(job)
+          )
+        ) {
+          return yield* new StorageError({ operation: "decode", outcome: "NotCommitted" })
+        }
+
         if (!last) {
           const row = yield* load
 
@@ -157,9 +168,7 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
         return yield* new Invalid({ field: "delay/at" })
       }
 
-      const at = yield* Time.scheduledAt(schedule, yield* Clock.currentTimeMillis)
-
-      return yield* change(Model.Command.Reschedule({ at }))
+      return yield* change(Model.Command.Reschedule({ schedule }))
     }),
     retry: (options) =>
       change(Model.Command.Retry({ failedChildren: options?.children === "failed" })).pipe(
@@ -174,9 +183,12 @@ export const submit = Effect.fn("Jobs.submit")(function* <J extends Codec.Contra
   options: Codec.SubmitOptions = {},
   signal: string | null = null
 ): Effect.fn.Return<Of<J>, SubmitError, Client | J["input"]["EncodingServices"]> {
-  const client = yield* access(job)
+  const client = yield* Client
 
-  const prepare = (now: number) => Codec.prepare(job, input, options, now, signal)
+  const prepare = (now: number) =>
+    client.contracts.has(job)
+      ? Codec.prepare(job, input, options, now, signal)
+      : Effect.fail(new Invalid({ field: "catalog" }))
 
   const id = yield* client.storage.submit(client.mode, prepare)
 

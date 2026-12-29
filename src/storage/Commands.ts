@@ -2,6 +2,7 @@ import { Effect, Match } from "effect"
 import { Conflict, Invalid, NotFound } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import type * as Store from "../core/Store.js"
+import * as Time from "../core/Time.js"
 import * as Family from "./Family.js"
 import * as Records from "./Records.js"
 
@@ -60,11 +61,13 @@ const reschedule = Effect.fnUntraced(function* (
   storage: Records.Storage,
   row: Model.Row,
   now: number,
-  at: number
+  schedule: Time.Schedule
 ) {
   if (!Model.ready(row.state) && (row.state !== "Paused" || row.details.family)) {
     return yield* new Conflict({ reason: "state" })
   }
+
+  const at = yield* Time.scheduledAt(schedule, now)
 
   if (row.deadline !== null && Math.max(now, at) >= row.deadline) {
     return yield* new Invalid({ field: "deadline" })
@@ -92,7 +95,7 @@ const change = Effect.fnUntraced(function* (
   const next = yield* Match.value(command).pipe(
     Match.tag("Pause", () => pause(storage, row, now)),
     Match.tag("Resume", () => resume(storage, row, now)),
-    Match.tag("Reschedule", (request) => reschedule(storage, row, now, request.at)),
+    Match.tag("Reschedule", (request) => reschedule(storage, row, now, request.schedule)),
     Match.tag("Cancel", () => cancel(storage, row, now)),
     Match.tag("Retry", (request) => Family.retry(storage, locked.entry, request.failedChildren, now)),
     Match.exhaustive

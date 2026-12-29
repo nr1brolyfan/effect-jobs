@@ -97,12 +97,8 @@ const settle = Effect.fnUntraced(function* (
       return yield* finish(Records.terminal(row, "Expired", now))
     }
 
-    if (row.state === "PauseRequested") {
-      const availableAt = settlement._tag === "Retry" ? settlement.at : now
-
-      if (settlement._tag === "Stopped" || settlement._tag === "Retry") {
-        return yield* finish(Records.pause(Records.ready(row, now, availableAt, settlement._tag === "Retry")))
-      }
+    if (row.state === "PauseRequested" && settlement._tag === "Stopped") {
+      return yield* finish(Records.pause(Records.ready(row, now, now)))
     }
 
     return yield* Match.value(settlement).pipe(
@@ -113,7 +109,25 @@ const settle = Effect.fnUntraced(function* (
       Match.tag("Expired", () => finish(Records.terminal(row, "Expired", now))),
       Match.tag("Defect", () => finish(Records.terminal(row, "Defected", now))),
       Match.tag("Stopped", () => finish(Records.ready(row, now, now))),
-      Match.tag("Retry", (retry) => finish(Records.ready(row, now, retry.at, true))),
+      Match.tag("Retry", (retry) => {
+        const availableAt = now + retry.delay
+
+        if (availableAt > maximum) {
+          return finish(Records.terminal(row, "Failed", now, "InvalidData"))
+        }
+
+        const next = Records.ready(
+          {
+            ...row,
+            details: { ...row.details, retries: row.details.retries + 1 }
+          },
+          now,
+          availableAt,
+          true
+        )
+
+        return finish(row.state === "PauseRequested" ? Records.pause(next) : next)
+      }),
       Match.tag("Children", (plan) => Family.register(storage, row, plan.plan, now)),
       Match.exhaustive
     )

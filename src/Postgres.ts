@@ -1,5 +1,6 @@
 /** Drizzle's bundled Effect PostgreSQL driver. The caller supplies and owns the database. */
 import { and, asc, eq, getColumns, gt, inArray, isNotNull, lte, notExists, sql, type SQL } from "drizzle-orm"
+import { alias } from "drizzle-orm/pg-core"
 import type { EffectPostgresDatabase } from "drizzle-orm/postgres/effect"
 import { Effect, Layer } from "effect"
 import { Store } from "./core/Store.js"
@@ -21,12 +22,17 @@ const { sequence, json, projection, owner, generation, ...row } = getColumns(run
 const selection = { sequence, row, owner, generation, input: { json, projection } }
 
 const queries = (db: Database, space: string): Queries.Service => {
-  const enabled = notExists(
-    db
-      .select({ queue: queues.queue })
-      .from(queues)
-      .where(and(eq(queues.space, space), eq(queues.queue, runs.queue)))
-  )
+  const other = alias(runs, "other")
+
+  const enabled = and(
+    notExists(
+      db
+        .select({ queue: queues.queue })
+        .from(queues)
+        .where(and(eq(queues.space, space), eq(queues.queue, runs.queue)))
+    ),
+    notExists(db.select({ id: other.id }).from(other).where(Where.blocks(other, runs)))
+  )!
 
   const unpinned = notExists(
     db
@@ -253,7 +259,7 @@ const queries = (db: Database, space: string): Queries.Service => {
     wakeUp: (jobs) =>
       Effect.all([
         earliest(jobs, runs.leaseUntil),
-        earliest(jobs, runs.deadline),
+        earliest(jobs, runs.deadline, Where.recoverable(runs)),
         earliest(jobs, runs.createdAt, eq(runs.routed, false)),
         earliest(jobs, runs.availableAt, and(Where.ready(runs), enabled)),
         db

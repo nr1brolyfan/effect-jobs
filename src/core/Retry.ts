@@ -90,11 +90,10 @@ export const resolve = Effect.fnUntraced(function* <E>(policy: Retry<E>) {
 })
 
 /** An explicit retry-after is a lower bound, even with jitter or a capped backoff. */
-export const next = Effect.fnUntraced(function* <E>(
+export const delayFor = Effect.fnUntraced(function* <E>(
   policy: Retry<E>,
   schedule: Schedule,
   context: Context<E>,
-  now: number,
   retryAfter?: Duration.Input
 ) {
   if (context.attempt >= schedule.attempts || (policy.predicate && !policy.predicate(context.error))) {
@@ -127,5 +126,5 @@ export const next = Effect.fnUntraced(function* <E>(
 
   const minimum = retryAfter === undefined ? 0 : yield* Time.millis(retryAfter, "retryAfter", true)
 
-  return yield* Time.instant(now + Math.max(delay, minimum), "retry.at")
+  return Math.max(delay, minimum)
 })

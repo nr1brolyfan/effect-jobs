@@ -10,11 +10,13 @@ import {
   isNull,
   lt,
   lte,
+  ne,
   notInArray,
   or,
   type SQL
 } from "drizzle-orm"
 import type * as Model from "../core/Model.js"
+import type { Cursor } from "../core/Store.js"
 import type * as Queries from "../storage/Queries.js"
 
 type Runs = { readonly [K in keyof Model.Row | "sequence" | "space" | "owner" | "generation"]: Column }
@@ -22,13 +24,31 @@ type Catalog = Pick<Runs, "name" | "version">
 
 const terminal = ["Succeeded", "Failed", "Defected", "Cancelled", "Expired"]
 export const unfinished = (t: Runs) => notInArray(t.state, terminal)
+// A waiting parent already stopping its family has no lease to recover. The
+// children must stay visible even when the recovery batch contains one row.
+export const recoverable = (t: Runs) => or(ne(t.state, "CancelRequested"), isNotNull(t.leaseUntil))
+
+/** Skip blocked heads before LIMIT. Claim rechecks these conditions under its locks. */
+export const blocks = (other: Runs, t: Runs) =>
+  and(
+    eq(other.space, t.space),
+    or(
+      and(eq(other.id, t.parentId), ne(other.state, "WaitingForChildren")),
+      and(
+        isNotNull(t.fifoKey),
+        eq(other.fifoKey, t.fifoKey),
+        lt(other.sequence, t.sequence),
+        unfinished(other)
+      )
+    )
+  )
 export const ready = (t: Runs) => inArray(t.state, ["Queued", "Scheduled", "Retrying"])
 export const same = (t: Catalog, job: Model.Reference) =>
   and(eq(t.name, job.name), eq(t.version, job.version))
 export const catalog = (t: Catalog, jobs: Queries.Jobs) =>
   or(...jobs.map((job) => same(t, job))) ?? inArray(t.name, [])
 
-export const after = (t: Runs, cursor: Queries.Entry) =>
+export const after = (t: Runs, cursor: Cursor) =>
   or(
     lt(t.priority, cursor.row.priority),
     and(eq(t.priority, cursor.row.priority), gt(t.availableAt, cursor.row.availableAt)),
@@ -67,7 +87,11 @@ export const search = (t: Runs, space: string, search: Queries.Search, enabled: 
         ),
     search.recover === undefined
       ? undefined
-      : and(unfinished(t), or(lte(t.leaseUntil, search.recover), lte(t.deadline, search.recover))),
+      : and(
+          unfinished(t),
+          recoverable(t),
+          or(lte(t.leaseUntil, search.recover), lte(t.deadline, search.recover))
+        ),
     search.purge === undefined
       ? undefined
       : and(

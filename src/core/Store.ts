@@ -22,6 +22,11 @@ export interface Ticket {
   readonly sequence: number
 }
 
+export interface Cursor {
+  readonly row: Pick<Model.Row, "priority" | "availableAt">
+  readonly sequence: number
+}
+
 export interface ClaimRequest {
   readonly ticket: Ticket
   readonly worker: string
@@ -61,7 +66,7 @@ export interface Service {
   readonly candidates: (
     jobs: ReadonlyArray<Model.Reference>,
     limit: number,
-    after?: Ticket
+    after?: Cursor
   ) => Effect.Effect<ReadonlyArray<Ticket>, OperationError>
   readonly claim: (request: ClaimRequest) => Effect.Effect<Model.Claim | undefined, OperationError>
   readonly renew: (claim: Model.Claim, lease: number) => Effect.Effect<Model.State, ExecutionError>

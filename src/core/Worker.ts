@@ -6,7 +6,7 @@ import * as Executor from "./Executor.js"
 import type * as Job from "./Job.js"
 import * as Model from "./Model.js"
 import * as Policy from "./Policy.js"
-import { type OperationError, Store, type Ticket } from "./Store.js"
+import { type Cursor, type OperationError, Store } from "./Store.js"
 import * as Time from "./Time.js"
 import type { Trigger } from "./Trigger.js"
 
@@ -96,6 +96,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
 
   const capacity = yield* Semaphore.make(options.capacity)
   const nextWakeUp = storage.nextWakeUp(jobs)
+  let continuation: Cursor | undefined
 
   const cycle = Effect.fn("Jobs.drain")(function* (input: DrainOptions, stopping: () => boolean) {
     const limit = input.limit ?? options.capacity
@@ -111,7 +112,10 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
     let started = 0
     let settled = 0
     let scans = Math.max(100, 4 * limit)
-    let cursor: Ticket | undefined
+    // Busy keys that fill a complete scan must not hide independent work on every poll.
+    let cursor = continuation
+    let resume = cursor !== undefined
+    continuation = undefined
 
     const onClaim = () => {
       remaining--
@@ -137,6 +141,12 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
         scans -= Math.max(pending.length, candidates.length, 1)
 
         if (candidates.length === 0) {
+          if (resume && cursor && !started && scans > 0) {
+            cursor = undefined
+            resume = false
+            continue
+          }
+
           if (pending.length >= amount) {
             continue
           }
@@ -177,6 +187,16 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
       budget === undefined
         ? yield* Effect.as(work, false)
         : Option.isNone(yield* Effect.timeoutOption(work, budget))
+
+    if (cursor && scans <= 0) {
+      continuation = {
+        sequence: cursor.sequence,
+        row: {
+          priority: cursor.row.priority,
+          availableAt: cursor.row.availableAt
+        }
+      }
+    }
 
     return {
       started,

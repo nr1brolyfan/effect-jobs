@@ -187,7 +187,9 @@ export const account = Effect.fnUntraced(function* (
       ? { ...family, completed: family.completed + 1 }
       : { ...family, failed: family.failed + 1 }
 
-  if (next.failed > 0 && family.failure === "fail-fast" && !family.stopping) {
+  if (!family.stopping && parent.deadline !== null && parent.deadline <= now) {
+    yield* stop(storage, parent, next, "Expired", now)
+  } else if (next.failed > 0 && family.failure === "fail-fast" && !family.stopping) {
     yield* stop(storage, parent, next, "Failed", now)
   } else {
     yield* update(storage, parent, next, now)
@@ -246,9 +248,9 @@ export const register = Effect.fnUntraced(function* (
   yield* Effect.forEach(
     plan.inputs,
     (input, position) =>
-      Records.insert(storage, input, now, { parent: { id: parent.id, position } }).pipe(
-        Effect.catchTags({ Conflict: () => Effect.fail(Queries.writeError()) })
-      ),
+      Records.insert(storage, { ...input, availableAt: now, deadline: parent.deadline }, now, {
+        parent: { id: parent.id, position }
+      }).pipe(Effect.catchTags({ Conflict: () => Effect.fail(Queries.writeError()) })),
     { discard: true }
   )
 

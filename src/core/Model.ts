@@ -1,6 +1,6 @@
 import { Data, Schema } from "effect"
 import * as Policy from "./Policy.js"
-import { Timestamp } from "./Time.js"
+import { type Schedule, Timestamp } from "./Time.js"
 
 export type State = typeof State.Type
 export const State = Schema.Literals([
@@ -129,6 +129,7 @@ export type Details = typeof Details.Type
 export const Details = Schema.Struct({
   format: Schema.Literal(1),
   attempt: Count,
+  retries: Count,
   recoveries: Count,
   generation: Count,
   worker: Schema.String.pipe(Schema.NullOr),
@@ -205,6 +206,7 @@ export interface Claim extends Address {
   readonly worker: string
   readonly generation: number
   readonly attempt: number
+  readonly retryAttempt: number
   readonly firstAttemptAt: number
   readonly lastAttemptAt: number
   readonly deadline: number | null
@@ -222,7 +224,7 @@ export interface Plan {
 export type Settlement = Data.TaggedEnum<{
   Success: { readonly result: string }
   Failure: { readonly failure: NonNullable<Details["failure"]>; readonly result: string | null }
-  Retry: { readonly at: number }
+  Retry: { readonly delay: number }
   Defect: {}
   Stopped: {}
   Children: { readonly plan: Plan }
@@ -234,7 +236,7 @@ export type Command = Data.TaggedEnum<{
   Pause: {}
   Resume: {}
   Cancel: {}
-  Reschedule: { readonly at: number }
+  Reschedule: { readonly schedule: Schedule }
   Retry: { readonly failedChildren: boolean }
 }>
 export const Command = Data.taggedEnum<Command>()

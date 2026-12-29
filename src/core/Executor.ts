@@ -1,4 +1,5 @@
-import { Cause, Clock, Duration, Effect, Metric } from "effect"
+import { Cause, Clock, Duration, Effect, Equal, Metric } from "effect"
+import { Invalid } from "./Errors.js"
 import * as Job from "./Job.js"
 import * as Model from "./Model.js"
 import type * as Store from "./Store.js"
@@ -57,10 +58,9 @@ const execute = Effect.fn("Jobs.execute")(function* <R>(
   const invoke = handler.prepare(claim.input, claim.execution).pipe(
     Effect.matchEffect({ onFailure: () => invalid, onSuccess: (prepared) => prepared.invoke(claim) }),
     Effect.provideService(Job.Current, current),
-    Effect.catchCause((cause) =>
-      Cause.hasDies(cause) && !Cause.hasInterrupts(cause)
-        ? Effect.succeed(Model.Settlement.Defect())
-        : Effect.failCause(cause)
+    Effect.catchCauseIf(
+      (cause) => Cause.hasDies(cause) && !Cause.hasInterrupts(cause),
+      () => Effect.succeed(Model.Settlement.Defect())
     ),
     Effect.timeoutOrElse({
       duration: claim.execution.settings.timeout,
@@ -84,6 +84,12 @@ export const run = Effect.fnUntraced(function* <R>(
   ticket: Store.Ticket,
   onClaim: () => void
 ) {
+  const retry = ticket.row.details.execution?.settings.retry
+
+  if (retry?.custom && !Equal.equals(retry, handler.settings.retry)) {
+    return yield* new Invalid({ field: "worker.retryVersion" })
+  }
+
   const claim = yield* storage
     .claim({ ticket, worker: options.id, lease: options.lease })
     .pipe(Effect.withSpan("Jobs.claim"))

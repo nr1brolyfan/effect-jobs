@@ -155,6 +155,16 @@ it("rolls a nested scope back independently and rejects a handle outside its cat
       expect(rows.map((row) => row.id)).toEqual(pair)
       const sameName = Job.make("Empty")
       expect((yield* Effect.flip(sameName.submit()))._tag).toBe("Invalid")
+
+      const caught = Jobs.transaction(
+        Effect.gen(function* () {
+          yield* Empty.submit()
+          yield* Effect.ignore(sameName.submit())
+        })
+      )
+
+      expect(yield* Effect.flip(caught)).toMatchObject({ reason: "rollback-only" })
+      expect(yield* Stream.runCollect(admin.runs())).toEqual(rows)
     })
   ))
 

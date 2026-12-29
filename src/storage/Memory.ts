@@ -46,6 +46,31 @@ const duplicate = (row: Model.Row, existing: Model.Row) =>
 
 const accepts = (jobs: Queries.Jobs, job: Model.Reference) => jobs.some((entry) => same(entry, job))
 
+const enabled = (data: Database, entry: Queries.Entry) => {
+  const { row } = entry
+
+  if (
+    data.paused.has(row.queue) ||
+    (row.parentId !== null && data.entries.get(row.parentId)?.row.state !== "WaitingForChildren")
+  ) {
+    return false
+  }
+
+  if (row.fifoKey !== null) {
+    for (const other of data.entries.values()) {
+      if (
+        other.sequence < entry.sequence &&
+        row.fifoKey === other.row.fifoKey &&
+        !Model.terminal(other.row.state)
+      ) {
+        return false
+      }
+    }
+  }
+
+  return true
+}
+
 const wakeUp = (data: Database, jobs: Queries.Jobs) => {
   let next: number | null = null
 
@@ -62,12 +87,15 @@ const wakeUp = (data: Database, jobs: Queries.Jobs) => {
       continue
     }
 
-    include(row.deadline)
+    if (!row.details.family?.stopping) {
+      include(row.deadline)
+    }
+
     include(row.leaseUntil)
 
     if (!row.routed) {
       include(row.createdAt)
-    } else if (Model.ready(row.state) && !data.paused.has(row.queue)) {
+    } else if (Model.ready(row.state) && enabled(data, entry)) {
       include(row.availableAt)
     }
   }
@@ -160,7 +188,7 @@ export const make = Effect.sync(() => {
           .filter(
             (entry) =>
               Queries.matches(entry, search) &&
-              (search.due === undefined || !data.paused.has(entry.row.queue)) &&
+              (search.due === undefined || enabled(data, entry)) &&
               (search.purge === undefined || !data.notifications.has(entry.row.id))
           )
           .sort(search.due === undefined ? (a, b) => a.sequence - b.sequence : Queries.order)
