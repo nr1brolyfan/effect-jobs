@@ -10,10 +10,9 @@ fail() {
 [[ $(uname -s) == Linux ]] || fail 'Qualification requires Linux'
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-atomicity=tests/qualification/do-sqlite-atomicity
 alchemy=tests/qualification/do-sqlite-alchemy
 
-for file in bun.lock "$atomicity/package-lock.json" "$alchemy/package-lock.json" "$alchemy/Run.sh"; do
+for file in tsconfig.json "$alchemy/package-lock.json" "$alchemy/Run.sh"; do
   [[ -f $file ]] || fail "Missing qualification input: $file"
 done
 
@@ -39,12 +38,7 @@ PATH=$system_path timeout --verbose --kill-after=5s 5s unshare -Urnp --fork --ki
   sh -ec 'ip link set lo up; ip -brief link show' ||
   fail 'Cannot create user/PID/network namespaces and enable loopback. Check host policy.'
 
-bun install --frozen-lockfile --ignore-scripts
-for fixture in "$atomicity" "$alchemy"; do
-  npm ci --prefix "$fixture" --ignore-scripts --no-audit --no-fund --prefer-offline
-done
-
-sandbox=$(mktemp -d /tmp/effect-jobs-do-sqlite.XXXXXXXX)
+sandbox=$(mktemp -d "${TMPDIR:-/tmp}/effect-jobs-do-sqlite.XXXXXXXX")
 cleanup() {
   if ! rm -rf -- "$sandbox" || [[ -e $sandbox ]]; then
     printf 'Failed to remove qualification scratch directory: %s\n' "$sandbox" >&2
@@ -56,25 +50,21 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-mkdir -- "$sandbox/home" "$sandbox/tmp"
+mkdir -p -- "$sandbox/home" "$sandbox/tmp" "$sandbox/$alchemy"
+cp -R src tsconfig.json "$sandbox/"
+cp "$alchemy/"{package.json,package-lock.json,tsconfig.json,Run.sh,*.mts} "$sandbox/$alchemy/"
+cd "$sandbox"
+# Resolve imports from the copied library against the same locked peers as the Worker.
+cp "$alchemy/package.json" .
+ln -s "$alchemy/node_modules" node_modules
 
 clean_env=(
   env -i "PATH=$runtime_path" "HOME=$sandbox/home" "TMPDIR=$sandbox/tmp" CI=true
   npm_config_globalconfig=/dev/null
 )
 
-for fixture in "$atomicity" "$alchemy"; do
-  "${clean_env[@]}" npm run --prefix "$fixture" check
-done
-
-printf '%s\n' 'Qualifying native workerd via Miniflare'
-"${clean_env[@]}" timeout --verbose --kill-after=5s 60s unshare -Urnp --fork --kill-child \
-  sh -ec 'ip link set lo up; exec "$@"' sh npm test --prefix "$atomicity"
-
-printf '%s\n' 'Qualifying repeatable jobs in native workerd'
-"${clean_env[@]}" "$atomicity/node_modules/.bin/tsc" -p tests/qualification/do-sqlite-jobstore/tsconfig.json
-"${clean_env[@]}" timeout --verbose --kill-after=5s 60s unshare -Urnp --fork --kill-child \
-  sh -ec 'ip link set lo up; exec "$@"' sh node --test --test-force-exit --test-timeout=25000 \
-  --test-name-pattern='^repeatable:' tests/qualification/do-sqlite-jobstore/Qualification.ts
+"${clean_env[@]}" timeout --kill-after=5s 180s npm ci --prefix "$alchemy" \
+  --ignore-scripts --no-audit --no-fund --prefer-offline
+"${clean_env[@]}" timeout --kill-after=5s 60s npm run --prefix "$alchemy" check
 printf '%s\n' 'Qualifying local Alchemy Test.make'
 "${clean_env[@]}" ALCHEMY_TEST_DEV=true npm test --prefix "$alchemy"

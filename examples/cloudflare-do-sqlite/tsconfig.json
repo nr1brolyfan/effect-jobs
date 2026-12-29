@@ -10,7 +10,24 @@
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "overrides": [
+          {
+            "include": ["Worker.mts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/sql-sqlite-do/SqliteClient#layer",
+                "effect/http/HttpServerRequest#HttpServerRequest",
+                "effect/http/HttpServerResponse#text"
+              ]
+            }
+          }
+        ]
+      }
+    ]
   },
   "include": ["Worker.mts", "Qualification.mts"]
 }

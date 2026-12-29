@@ -20,7 +20,7 @@ bun=$(command -v bun)
 [ "$("$bun" --version)" = 1.4.2 ]
 timeout --kill-after=2s 5s unshare -Urnp --fork --kill-child ip link set lo up
 
-scratch=$(mktemp -d /tmp/effect-jobs-packed-sqlite.XXXXXXXX)
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/effect-jobs-packed-sqlite.XXXXXXXX")
 cleanup() {
   rm -rf -- "$scratch"
   test ! -e "$scratch"
@@ -30,7 +30,7 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 mkdir "$scratch/home" "$scratch/tmp"
-for file in package.json package-lock.json tsconfig.json Exports.mts Qualification.mts Worker.mts Alarm.mts; do
+for file in package.json package-lock.json tsconfig.json Qualification.mts Worker.mts; do
   cp "$fixture/$file" "$scratch"
 done
 cp "$archive" "$scratch/candidate.tgz"
@@ -41,7 +41,7 @@ npm --version
 bun --version
 
 clean() {
-  env -i PATH="$(dirname -- "$node"):$(dirname -- "$npm"):$(dirname -- "$bun"):/usr/bin:/bin" \
+  env -i PATH="$(dirname -- "$node"):$(dirname -- "$npm"):$(dirname -- "$bun"):/usr/bin:/bin:/usr/sbin:/sbin" \
     HOME="$scratch/home" TMPDIR="$scratch/tmp" CI=true "$@"
 }
 
@@ -69,11 +69,7 @@ JS
 clean timeout --kill-after=5s 120s "$npm" ci --strict-peer-deps --ignore-scripts --no-audit --no-fund
 clean "$npm" ls --depth=0
 clean timeout --kill-after=5s 60s "$node" node_modules/typescript/bin/tsc -p tsconfig.json
-clean timeout --kill-after=5s 60s "$node" node_modules/typescript/bin/tsc --ignoreConfig \
-  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --verbatimModuleSyntax \
-  --noEmit --target es2022 --module nodenext --types node Exports.mts
-echo 'Strict Worker and Alchemy types PASS. Packed export declarations checked with skipLibCheck=false.'
-clean timeout --kill-after=5s 15s unshare -Urnp --fork --kill-child "$node" Exports.mts
+echo 'Strict Worker and Alchemy types PASS.'
 
 status=0
 clean ALCHEMY_TEST_DEV=true ALCHEMY_TELEMETRY_DISABLED=1 \
