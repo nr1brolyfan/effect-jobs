@@ -1,8 +1,7 @@
 # Effect patterns in effect-jobs
 
-Start with the [execution contract](../../specs/execution.md) and the project
-conventions in [`.agents/traits`](../../.agents/traits). Use the pinned Effect
-version and the real jobs modules for examples.
+Start with the [execution contract](../../specs/execution.md). Use the pinned
+Effect version and the real jobs modules for examples.
 
 ## Composition
 
