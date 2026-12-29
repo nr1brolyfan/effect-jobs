@@ -66,6 +66,12 @@ export const operation = Schema.Struct({
 export const encodeOperation = (value: Operation.Receipt) =>
   Schema.encodeEffect(Schema.fromJsonString(Operation.Receipt))(value).pipe(Effect.mapError(Queries.corrupt))
 export const time = Schema.Struct({ at: Timestamp.pipe(Schema.NullOr) })
+// Routing freezes the job, shared policy and parent limits for every subsequent attempt.
+export const requirements = (space: string, row: Model.Row) =>
+  (row.details.execution?.rules ?? [])
+    .filter((rule) => rule.algorithm === "concurrency")
+    .map((rule) => ({ space, id: row.id, meter: rule.id, capacity: rule.limit }))
+
 export const encodeRow = (row: Model.Row) =>
   Schema.encodeEffect(Model.Row)(row).pipe(
     Effect.map((encoded) => ({ ...encoded, owner: row.details.worker, generation: row.details.generation })),

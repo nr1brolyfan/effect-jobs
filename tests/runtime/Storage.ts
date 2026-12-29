@@ -295,6 +295,50 @@ export const suite = (check: Test) => {
       })
     ))
 
+  it("skips a saturated shared policy before limiting a fresh worker's scan", () =>
+    check(
+      "contention",
+      Effect.gen(function* () {
+        const storage = yield* Jobs.Store
+
+        const options = {
+          concurrency: 2,
+          policy: Policy.make<number>("tenant", {
+            concurrency: { limit: 1, key: (id) => (id < 102 ? "busy" : "free") }
+          })
+        }
+
+        const handler = Work.handle((id) => Effect.succeed(String(id)), options)
+        const policy = yield* Policy.resolve("Send@1", options)
+
+        const submitted = yield* Jobs.transaction(
+          Effect.forEach(
+            Array.from({ length: 103 }, (_, id) => id),
+            (id) => Work.submit(id)
+          )
+        )
+
+        const pending = yield* storage.pendingRoutes([Work], 103)
+
+        for (const [id, ticket] of pending.entries()) {
+          yield* storage.route(ticket, yield* policy.forInput(id))
+        }
+
+        const [ticket] = yield* storage.candidates([Work], 1)
+        const holder = yield* storage.claim({ ticket: ticket!, worker: "holder", lease: 60_000 })
+        const lease = (yield* submitted[0]!.status).leaseUntil
+        expect(lease).not.toBeNull()
+
+        const pass = () => Jobs.drain({ limit: 1 }).pipe(Effect.provide(Jobs.worker(handler)))
+        expect(yield* pass()).toMatchObject({ started: 1, nextWakeUp: lease })
+        expect((yield* submitted[102]!.status)._tag).toBe("Succeeded")
+        expect(yield* pass()).toMatchObject({ started: 0, nextWakeUp: lease })
+        yield* storage.settle(holder!, Model.Settlement.Success({ result: '"0"' }))
+        expect((yield* pass()).started).toBe(1)
+        expect((yield* submitted[1]!.status)._tag).toBe("Succeeded")
+      })
+    ))
+
   it("charges a single permit across workers and fences stale owners after an abandoned claim", () =>
     check(
       "fencing",
@@ -319,6 +363,35 @@ export const suite = (check: Test) => {
         expect((yield* Effect.flip(storage.renew(stale!, 10_000)))._tag).toBe("LeaseLost")
         expect(yield* first.await).toBe("sent:1")
         expect(yield* first.status).toMatchObject({ attempt: 2, recoveries: 1 })
+      })
+    ))
+
+  it("leaves a serial trigger dormant until its paused head is released", () =>
+    check(
+      "serial",
+      Effect.gen(function* () {
+        const admin = yield* Jobs.Admin
+        const store = yield* Jobs.Store
+
+        yield* Trigger.upsert({
+          id: "serial",
+          job: Work,
+          input: 1,
+          every: 100,
+          startsAt: 0,
+          limit: 2,
+          missed: "catch-up",
+          overlap: "queue"
+        })
+
+        expect(yield* store.tick([Work], 2)).toBe(2)
+        const [first, second] = yield* Stream.runCollect(admin.runs())
+        const head = Work.run(first!.id)
+        yield* head.pause
+        expect(yield* drain).toMatchObject({ started: 0, nextWakeUp: null })
+        yield* head.cancel
+        expect((yield* drain).started).toBe(1)
+        expect(yield* Work.run(second!.id).await).toBe("sent:1")
       })
     ))
 

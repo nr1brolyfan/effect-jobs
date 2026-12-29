@@ -26,6 +26,7 @@ import {
   meters,
   operations,
   queues,
+  requirements,
   runs,
   signals,
   triggers
@@ -54,7 +55,20 @@ const queries = (db: Database, space: string): Queries.Service => {
         .from(queues)
         .where(and(eq(queues.space, space), eq(queues.queue, runs.queue)))
     ),
-    notExists(db.select({ id: other.id }).from(other).where(Where.blocks(other, runs)))
+    notExists(db.select({ id: other.id }).from(other).where(Where.blocks(other, runs))),
+    notExists(
+      db
+        .select({ id: other.id })
+        .from(other)
+        .where(Where.precedesTrigger(other, runs, sql`${runs.details}::json ->> 'serialTrigger' = 'true'`))
+    ),
+    notExists(
+      db
+        .select({ id: requirements.id })
+        .from(requirements)
+        .innerJoin(meters, and(eq(meters.space, requirements.space), eq(meters.id, requirements.meter)))
+        .where(Where.saturated(runs, requirements, meters))
+    )
   )!
 
   const unpinned = notExists(
@@ -155,13 +169,23 @@ const queries = (db: Database, space: string): Queries.Service => {
     update: Effect.fnUntraced(function* (previous, value, fence) {
       const encoded = yield* Wire.encodeRow(value)
 
-      return yield* Wire.returned(
+      const updated = yield* Wire.returned(
         db
           .update(runs)
           .set(encoded)
           .where(Where.write(runs, space, previous, fence, clockMillis))
           .returning({ id: runs.id })
       )
+
+      if (updated && !previous.routed && value.routed) {
+        const limits = Wire.requirements(space, value)
+
+        if (limits.length) {
+          yield* db.insert(requirements).values(limits).pipe(Wire.write)
+        }
+      }
+
+      return updated
     }),
     members: (parentId) =>
       db

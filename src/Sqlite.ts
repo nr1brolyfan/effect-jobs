@@ -22,7 +22,17 @@ import { Store } from "./core/Store.js"
 import * as Connection from "./drizzle/Connection.js"
 import * as Migration from "./drizzle/Migration.js"
 import * as Where from "./drizzle/Predicates.js"
-import { clock, events, meters, operations, queues, runs, signals, triggers } from "./drizzle/SqliteTables.js"
+import {
+  clock,
+  events,
+  meters,
+  operations,
+  queues,
+  requirements,
+  runs,
+  signals,
+  triggers
+} from "./drizzle/SqliteTables.js"
 import * as Wire from "./drizzle/Wire.js"
 import * as Queries from "./storage/Queries.js"
 
@@ -53,7 +63,20 @@ const queries = (db: Database, space: string): Queries.Service => {
         .from(queues)
         .where(and(eq(queues.space, space), eq(queues.queue, runs.queue)))
     ),
-    notExists(db.select({ id: other.id }).from(other).where(Where.blocks(other, runs)))
+    notExists(db.select({ id: other.id }).from(other).where(Where.blocks(other, runs))),
+    notExists(
+      db
+        .select({ id: other.id })
+        .from(other)
+        .where(Where.precedesTrigger(other, runs, sql`json_extract(${runs.details}, '$.serialTrigger') = 1`))
+    ),
+    notExists(
+      db
+        .select({ id: requirements.id })
+        .from(requirements)
+        .innerJoin(meters, and(eq(meters.space, requirements.space), eq(meters.id, requirements.meter)))
+        .where(Where.saturated(runs, requirements, meters))
+    )
   )!
 
   const unpinned = notExists(
@@ -151,13 +174,23 @@ const queries = (db: Database, space: string): Queries.Service => {
     update: Effect.fnUntraced(function* (previous, value, fence) {
       const encoded = yield* Wire.encodeRow(value)
 
-      return yield* Wire.returned(
+      const updated = yield* Wire.returned(
         db
           .update(runs)
           .set(encoded)
           .where(Where.write(runs, space, previous, fence, clockMillis))
           .returning({ id: runs.id })
       )
+
+      if (updated && !previous.routed && value.routed) {
+        const limits = Wire.requirements(space, value)
+
+        if (limits.length) {
+          yield* db.insert(requirements).values(limits).pipe(Wire.write)
+        }
+      }
+
+      return updated
     }),
     members: (parentId) =>
       db
@@ -172,6 +205,16 @@ const queries = (db: Database, space: string): Queries.Service => {
       // records explicitly so cleanup has the same result with or without FK enforcement.
       const family = and(eq(runs.space, space), eq(runs.parentId, value.id))
       const ids = db.select({ id: runs.id }).from(runs).where(family)
+
+      yield* db
+        .delete(requirements)
+        .where(and(eq(requirements.space, space), inArray(requirements.id, ids)))
+        .pipe(Wire.write)
+
+      yield* db
+        .delete(requirements)
+        .where(Where.address(requirements, space, value.id))
+        .pipe(Wire.write)
 
       yield* db
         .delete(events)

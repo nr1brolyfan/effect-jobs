@@ -71,8 +71,13 @@ export const make = (
       }
     }
 
-    const from = definition.startsAt === null ? now : definition.startsAt - 1
-    const initial = yield* Schedule.advance(definition, from, 0, true)
+    const initial = yield* Schedule.advance(
+      definition,
+      current?.lastOccurrence ?? null,
+      current?.count ?? 0,
+      now
+    )
+
     const saved = yield* save({ ...initial, paused: current?.paused ?? false }, !current)
 
     if (!saved) {
@@ -88,6 +93,8 @@ export const make = (
     const now = yield* q.now
     const due = yield* q.dueTriggers(jobs, now, limit)
     let remaining = limit
+    // A replacement normally sees at most one cancelling owner and one queued successor.
+    let cancellations = 2 * limit
     let count = 0
 
     for (const first of due) {
@@ -103,8 +110,23 @@ export const make = (
 
         remaining--
         let skip = next.skip
+        const key = `${definition.id}:${next.occurrence}`
 
-        if (!skip && (definition.overlap === "skip" || definition.overlap === "replace")) {
+        // Removal drops the cursor, but a retained run still owns its occurrence.
+        // Check before replacement so a reinstall cannot cancel that very run.
+        if (!skip) {
+          const retained = yield* q.find({ job: definition.job, key: `t:${key}`, limit: 1 })
+
+          if (retained.length > 0) {
+            record = yield* Schedule.advance(definition, next.occurrence, record.count + 1).pipe(
+              Effect.mapError(Queries.corrupt)
+            )
+
+            continue
+          }
+        }
+
+        if (!skip && definition.overlap === "skip") {
           const previous = yield* q.find({
             triggerId: definition.id,
             unfinished: true,
@@ -112,15 +134,38 @@ export const make = (
             limit: 1
           })
 
-          if (definition.overlap === "skip") {
-            skip = previous.length > 0
-          } else if (previous[0]) {
-            yield* cancel(previous[0])
+          skip = previous.length > 0
+        }
+
+        if (!skip && definition.overlap === "replace") {
+          // A previous policy may have left an arbitrary backlog. Continue after locked
+          // rows on the next tick, including owners still awaiting cancellation.
+          const previous = yield* q.find({
+            triggerId: definition.id,
+            unfinished: true,
+            lock: "update",
+            after: record.cancelAfter,
+            limit: cancellations + 1
+          })
+
+          const page = previous.slice(0, cancellations)
+
+          for (const entry of page) {
+            if (entry.row.state !== "CancelRequested") {
+              yield* cancel(entry)
+            }
+          }
+
+          cancellations -= page.length
+
+          if (previous.length > page.length) {
+            record = { ...record, cancelAfter: page.at(-1)?.sequence ?? record.cancelAfter }
+            break
           }
         }
 
         if (!skip) {
-          const job = { ...definition.job, availableAt: now, key: `${definition.id}:${next.occurrence}` }
+          const job = { ...definition.job, availableAt: now, key }
           const serial = definition.overlap === "queue" || definition.overlap === "replace"
 
           yield* Records.insert(storage, job, now, { trigger: { id: definition.id, serial } }).pipe(

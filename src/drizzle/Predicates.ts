@@ -5,6 +5,7 @@ import {
   desc,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -36,7 +37,30 @@ export const diagnostic = (t: Runs, signal: Column, space: string, after: number
 // children must stay visible even when the recovery batch contains one row.
 export const recoverable = (t: Runs) => or(ne(t.state, "CancelRequested"), isNotNull(t.leaseUntil))
 
+// Only suppress availability. Lease and deadline recovery must still wake the worker.
+export const saturated = (
+  runs: Runs,
+  requirements: Pick<Runs, "space" | "id"> & { readonly capacity: Column },
+  meters: { readonly algorithm: Column; readonly used: Column }
+) =>
+  and(
+    eq(requirements.space, runs.space),
+    eq(requirements.id, runs.id),
+    eq(meters.algorithm, "concurrency"),
+    gte(meters.used, requirements.capacity)
+  )
+
 /** Skip blocked heads before LIMIT. Claim rechecks these conditions under its locks. */
+export const precedesTrigger = (other: Runs, t: Runs, serial: SQL) =>
+  and(
+    isNotNull(t.triggerId),
+    serial,
+    eq(other.space, t.space),
+    eq(other.triggerId, t.triggerId),
+    lt(other.sequence, t.sequence),
+    unfinished(other)
+  )
+
 export const blocks = (other: Runs, t: Runs) =>
   and(
     eq(other.space, t.space),

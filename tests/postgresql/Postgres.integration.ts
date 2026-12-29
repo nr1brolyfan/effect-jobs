@@ -34,6 +34,7 @@ it("preserves queued rows across the application migration and installs the expe
       expect(digest(18)).toBe("a00ccfceeb1dfb284a2213db0d20ef907b8636a80f758cae5e2f9850e13fddda")
       expect(digest(21)).toBe("fc811f8ecdd4694b3f69429d3eb67566b3f5c98673e47b40bd250cb58e3206ad")
       expect(digest(22)).toBe("8381e4d9e361dba9d11130af0bf879714b06dc09fa0ee6c7c50da32e21fa4131")
+      expect(digest(23)).toBe("98069f9efbb7478e7ed5586c46719b2d19a2fec3e3311a7a4efa246c87442675")
 
       // One connection with a private search path; the public installation cannot mask missing tables.
       const db = yield* Pg.makeWithDefaults()
@@ -72,7 +73,8 @@ it("preserves queued rows across the application migration and installs the expe
           "ej_trigger_due",
           "ej_operations_page",
           "ej_operations_target",
-          "ej_observation"
+          "ej_observation",
+          "ej_requirements_pkey"
         ])
       )
 

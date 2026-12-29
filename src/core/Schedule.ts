@@ -28,6 +28,9 @@ export const Definition = Schema.Struct({
 export type Record = typeof Record.Type
 export const Record = Schema.Struct({
   definition: Definition,
+  // Keep the processed frontier even when there is no next occurrence or retained run.
+  lastOccurrence: Timestamp.pipe(Schema.NullOr),
+  cancelAfter: Count,
   occurrence: Timestamp.pipe(Schema.NullOr),
   due: Timestamp.pipe(Schema.NullOr),
   paused: Schema.Boolean,
@@ -56,14 +59,17 @@ const at = (definition: Definition, point: number, forward: boolean) => {
 
 export const advance = Effect.fnUntraced(function* (
   definition: Definition,
-  from: number,
+  lastOccurrence: number | null,
   count: number,
-  initial = false
+  installedAt?: number
 ) {
+  const { startsAt, every } = definition
+  const from = Math.max(lastOccurrence ?? -1, startsAt === null ? (installedAt ?? -1) : startsAt - 1)
+
   const occurrence = yield* Effect.try({
     try: () =>
-      initial && definition.startsAt !== null && definition.every !== null
-        ? definition.startsAt
+      startsAt !== null && every !== null
+        ? startsAt + (Math.floor((from - startsAt) / every) + 1) * every
         : at(definition, from, true),
     catch: () => new Invalid({ field: "cron" })
   })
@@ -81,6 +87,8 @@ export const advance = Effect.fnUntraced(function* (
 
   return {
     definition,
+    lastOccurrence,
+    cancelAfter: 0,
     occurrence: done ? null : occurrence,
     due: done ? null : Math.min(maximum, occurrence + jitter),
     count,

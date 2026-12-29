@@ -60,11 +60,22 @@ const enabled = (data: Database, entry: Queries.Entry) => {
     return false
   }
 
-  if (row.fifoKey !== null) {
+  for (const rule of row.details.execution?.rules ?? []) {
+    if (rule.algorithm === "concurrency") {
+      const meter = data.meters.get(rule.id)
+
+      if (meter?.algorithm === "concurrency" && meter.used >= rule.limit) {
+        return false
+      }
+    }
+  }
+
+  if (row.fifoKey !== null || row.details.serialTrigger) {
     for (const other of data.entries.values()) {
       if (
         other.sequence < entry.sequence &&
-        row.fifoKey === other.row.fifoKey &&
+        ((row.fifoKey !== null && row.fifoKey === other.row.fifoKey) ||
+          (row.details.serialTrigger && row.triggerId !== null && row.triggerId === other.row.triggerId)) &&
         !Model.terminal(other.row.state)
       ) {
         return false

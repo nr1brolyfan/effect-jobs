@@ -46,6 +46,12 @@ export const queues = sqliteTable("ej_queues", {
   space: text("space").notNull(),
   queue: text("queue").notNull()
 })
+export const requirements = sqliteTable("ej_requirements", {
+  space: text("space").notNull(),
+  id: text("id").notNull(),
+  meter: text("meter").notNull(),
+  capacity: integer("capacity").notNull()
+})
 export const meters = sqliteTable("ej_meters", {
   space: text("space").notNull(),
   id: text("id").notNull(),

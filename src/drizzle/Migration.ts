@@ -103,5 +103,10 @@ export const migration = (dialect: "postgres" | "sqlite") =>
   Object.freeze([
     ...initial(dialect),
     ...operations(dialect),
-    `create index ej_observation on ej_runs(space, sequence) where cleanup_at is null`
+    `create index ej_observation on ej_runs(space, sequence) where cleanup_at is null`,
+    `create table ej_requirements (
+  space text not null, id text not null, meter text not null, capacity integer not null check (capacity > 0),
+  primary key (space, id, meter),
+  foreign key (space, id) references ej_runs(space, id) on delete cascade
+)`
   ])

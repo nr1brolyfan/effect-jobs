@@ -45,6 +45,12 @@ export const operations = pgTable("ej_operations", {
   target: text("target").notNull(),
   body: text("body")
 })
+export const requirements = pgTable("ej_requirements", {
+  space: text("space").notNull(),
+  id: text("id").notNull(),
+  meter: text("meter").notNull(),
+  capacity: integer("capacity").notNull()
+})
 export const meters = pgTable("ej_meters", {
   space: text("space").notNull(),
   id: text("id").notNull(),

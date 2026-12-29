@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import * as BunDb from "@effect/sql-sqlite-bun/SqliteClient"
 import { sql } from "drizzle-orm"
 import * as Db from "drizzle-orm/effect-sqlite-bun"
@@ -29,6 +30,16 @@ const database = Effect.gen(function* () {
 
 const memory = (foreignKeys: boolean) => BunDb.layer({ filename: ":memory:", foreignKeys })
 
+it("preserves registered SQLite statements when appending concurrency requirements", () => {
+  const digest = (length: number) =>
+    createHash("sha256")
+      .update(JSON.stringify(Sqlite.migration.slice(0, length)))
+      .digest("hex")
+
+  expect(digest(22)).toBe("97ce24168a19be6d0b6df8684329da9e2d7647a10e732ff9dab0a714ca1d2f5f")
+  expect(digest(23)).toBe("a58efb8859a1265d2ea76b363b6d661c4851ba0674db70f695a0e64368a40d3f")
+})
+
 Storage.suite((namespace, test, cleanup) =>
   Effect.runPromise(
     Effect.flatMap(database, (db) =>
@@ -36,6 +47,36 @@ Storage.suite((namespace, test, cleanup) =>
     ).pipe(Effect.provide(memory(false)))
   )
 )
+
+it("wakes a FIFO successor when a paused head is cancelled outside the worker", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const db = yield* database
+      const wakes: number[] = []
+
+      const storage = Sqlite.layer(db, {
+        wake: (at) =>
+          Effect.sync(() => {
+            wakes.push(at)
+          })
+      })
+
+      const handler = Send.handle((id) => Effect.succeed(String(id)), { ordering: "fifo" })
+      const layer = Layer.merge(Jobs.client(Send), Jobs.worker(handler)).pipe(Layer.provide(storage))
+
+      yield* Effect.gen(function* () {
+        const head = yield* Jobs.transaction(Send.submit(1))
+        yield* head.pause
+        const next = yield* Jobs.transaction(Send.submit(2))
+        expect(yield* Jobs.drain()).toMatchObject({ started: 0, nextWakeUp: null })
+        wakes.length = 0
+        const cancelled = yield* head.cancel
+        expect(wakes).toEqual([cancelled.updatedAt])
+        expect((yield* Jobs.drain()).settled).toBe(1)
+        expect(yield* next.await).toBe("2")
+      }).pipe(Effect.provide(layer))
+    }).pipe(Effect.provide(memory(true)))
+  ))
 
 it("atomically commits both tables, rolls back a failed savepoint and closes a caught conflict", () =>
   Effect.runPromise(

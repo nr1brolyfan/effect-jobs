@@ -73,6 +73,11 @@ export const get = (id: string) => {
   }
 }
 
+/**
+ * A changed definition keeps the pause state, emitted count and last processed
+ * logical time. An explicit start anchors the new schedule strictly beyond
+ * processed occurrences, including skipped ones. Removal deletes the cursor.
+ */
 export const upsert = Effect.fnUntraced(function* <J extends Codec.Contract>(
   options: Options<J> & { readonly id: string }
 ) {
