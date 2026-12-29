@@ -8,9 +8,17 @@
   "sideEffects": false,
   "packageManager": "bun@1.4.2",
   "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
     "./alchemy": {
       "types": "./dist/Alchemy.d.ts",
       "import": "./dist/Alchemy.js"
+    },
+    "./cli": {
+      "types": "./dist/Cli.d.ts",
+      "import": "./dist/Cli.js"
     },
     "./postgres": {
       "types": "./dist/Postgres.d.ts",
@@ -25,148 +33,8 @@
       "import": "./dist/WorkflowJob.js"
     },
     "./testing": {
-      "types": "./dist/Testing.d.ts",
-      "import": "./dist/Testing.js"
-    },
-    "./JobRepeat": {
-      "types": "./dist/JobRepeat.d.ts",
-      "import": "./dist/JobRepeat.js"
-    },
-    "./JobSchedule": {
-      "types": "./dist/JobSchedule.d.ts",
-      "import": "./dist/JobSchedule.js"
-    },
-    "./JobStorage": {
-      "types": "./dist/JobStorage.d.ts",
-      "import": "./dist/JobStorage.js"
-    },
-    "./JobGroup": {
-      "types": "./dist/JobGroup.d.ts",
-      "import": "./dist/JobGroup.js"
-    },
-    "./JobFlow": {
-      "types": "./dist/JobFlow.d.ts",
-      "import": "./dist/JobFlow.js"
-    },
-    "./PostgreSqlJobs": {
-      "types": "./dist/postgresql/PostgreSqlJobs.d.ts",
-      "import": "./dist/postgresql/PostgreSqlJobs.js"
-    },
-    "./PostgreSqlFlow": {
-      "types": "./dist/postgresql/PostgreSqlFlow.d.ts",
-      "import": "./dist/postgresql/PostgreSqlFlow.js"
-    },
-    "./PostgreSqlMixed": {
-      "types": "./dist/postgresql/PostgreSqlMixed.d.ts",
-      "import": "./dist/postgresql/PostgreSqlMixed.js"
-    },
-    "./PostgreSqlTransaction": {
-      "types": "./dist/postgresql/PostgreSqlTransaction.d.ts",
-      "import": "./dist/postgresql/PostgreSqlTransaction.js"
-    },
-    "./PostgreSqlSchema": {
-      "types": "./dist/postgresql/PostgreSqlSchema.d.ts",
-      "import": "./dist/postgresql/PostgreSqlSchema.js"
-    },
-    "./PostgreSqlDrizzleSchema": {
-      "types": "./dist/postgresql/PostgreSqlDrizzleSchema.d.ts",
-      "import": "./dist/postgresql/PostgreSqlDrizzleSchema.js"
-    },
-    "./DurableObjectSqlite": {
-      "types": "./dist/cloudflare/DurableObjectSqlite.d.ts",
-      "import": "./dist/cloudflare/DurableObjectSqlite.js"
-    },
-    "./DurableObjectSqliteFlow": {
-      "types": "./dist/cloudflare/DurableObjectSqliteFlow.d.ts",
-      "import": "./dist/cloudflare/DurableObjectSqliteFlow.js"
-    },
-    "./JobWorker": {
-      "types": "./dist/JobWorker.d.ts",
-      "import": "./dist/JobWorker.js"
-    },
-    "./JobPolling": {
-      "types": "./dist/JobPolling.d.ts",
-      "import": "./dist/JobPolling.js"
-    },
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    },
-    "./JobLifecycle": {
-      "types": "./dist/JobLifecycle.d.ts",
-      "import": "./dist/JobLifecycle.js"
-    },
-    "./JobStore": {
-      "types": "./dist/JobStore.d.ts",
-      "import": "./dist/JobStore.js"
-    },
-    "./Job": {
-      "types": "./dist/Job.d.ts",
-      "import": "./dist/Job.js"
-    },
-    "./JobQueue": {
-      "types": "./dist/JobQueue.d.ts",
-      "import": "./dist/JobQueue.js"
-    },
-    "./JobProducer": {
-      "types": "./dist/JobProducer.d.ts",
-      "import": "./dist/JobProducer.js"
-    },
-    "./JobPayload": {
-      "types": "./dist/JobPayload.d.ts",
-      "import": "./dist/JobPayload.js"
-    },
-    "./JobPayloadCodec": {
-      "types": "./dist/JobPayloadCodec.d.ts",
-      "import": "./dist/JobPayloadCodec.js"
-    },
-    "./JobId": {
-      "types": "./dist/JobId.d.ts",
-      "import": "./dist/JobId.js"
-    },
-    "./JobIdentity": {
-      "types": "./dist/JobIdentity.d.ts",
-      "import": "./dist/JobIdentity.js"
-    },
-    "./JobPolicy": {
-      "types": "./dist/JobPolicy.d.ts",
-      "import": "./dist/JobPolicy.js"
-    },
-    "./JobRetryPolicy": {
-      "types": "./dist/JobRetryPolicy.d.ts",
-      "import": "./dist/JobRetryPolicy.js"
-    },
-    "./JobFailure": {
-      "types": "./dist/JobFailure.d.ts",
-      "import": "./dist/JobFailure.js"
-    },
-    "./JobContract": {
-      "types": "./dist/JobContract.d.ts",
-      "import": "./dist/JobContract.js"
-    },
-    "./JobTransaction": {
-      "types": "./dist/JobTransaction.d.ts",
-      "import": "./dist/JobTransaction.js"
-    },
-    "./FailureCode": {
-      "types": "./dist/FailureCode.d.ts",
-      "import": "./dist/FailureCode.js"
-    },
-    "./JobEnqueue": {
-      "types": "./dist/JobEnqueue.d.ts",
-      "import": "./dist/JobEnqueue.js"
-    },
-    "./PostgreSqlNative": {
-      "types": "./dist/postgresql/PostgreSqlNative.d.ts",
-      "import": "./dist/postgresql/PostgreSqlNative.js"
-    },
-    "./JobOperators": {
-      "types": "./dist/JobOperators.d.ts",
-      "import": "./dist/JobOperators.js"
-    },
-    "./JobApi": {
-      "types": "./dist/JobApi.d.ts",
-      "import": "./dist/JobApi.js"
+      "types": "./dist/TestJobs.d.ts",
+      "import": "./dist/TestJobs.js"
     }
   },
   "files": [
@@ -174,14 +42,10 @@
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
-    "specs/architecture-decisions.md",
-    "specs/core-contract.md",
-    "specs/drizzle-compatibility.md",
+    "specs/execution.md",
+    "specs/job-api-design-proposal.md",
     "specs/release-qualification.md",
-    "specs/operator-contract.md",
-    "specs/postgresql-jobs.md",
-    "specs/postgresql-attempt-history.md",
-    "specs/retry-policy.md",
+    "docs/cli.md",
     "docs/observability.md",
     "docs/observability-checklist.md"
   ],
@@ -189,7 +53,7 @@
     "toolchain:setup": "effect-tsgo patch --typescript",
     "workspace:prepare": "bun run build && bun install --frozen-lockfile --ignore-scripts --force && bun run toolchain:setup && bun run --filter @effect-jobs/playground-contracts build",
     "check": "bun run toolchain:setup && tsc --project tsconfig.json --noEmit && tsc --project tsconfig.build.json --noEmit",
-    "build": "bun run toolchain:setup && tsc --project tsconfig.build.json",
+    "build": "bun run toolchain:setup && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc --project tsconfig.build.json",
     "lint": "effect-tsgo vp lint --deny-warnings src tests scripts/*.ts",
     "format": "vp fmt --write .",
     "format:check": "vp fmt --check .",

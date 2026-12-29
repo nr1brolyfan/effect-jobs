@@ -25,6 +25,39 @@
         },
         "overrides": [
           {
+            "include": ["src/Cli.ts", "src/cli/**/*.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/cli/Argument#String",
+                "effect/cli/Command#make",
+                "effect/cli/Command#withSubcommands",
+                "effect/cli/Flag#Boolean",
+                "effect/cli/Flag#Int",
+                "effect/cli/Flag#Literals",
+                "effect/cli/Flag#String",
+                "effect/cli/Flag#optional",
+                "effect/cli/Flag#withDefault",
+                "effect/cli/Flag#withSchema"
+              ]
+            }
+          },
+          {
+            "include": ["tests/execution/Cli.test.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/cli/Command#runWith",
+                "effect/FileSystem#layerNoop",
+                "effect/Path#layer",
+                "effect/Stdio#layerTest",
+                "effect/testing/TestConsole#layer",
+                "effect/testing/TestConsole#logLines",
+                "effect/testing/TestTerminal#layer",
+                "effect/process/ChildProcessSpawner#ChildProcessSpawner",
+                "effect/process/ChildProcessSpawner#make"
+              ]
+            }
+          },
+          {
             "include": ["tests/qualification/do-sqlite-alchemy/Worker.mts"],
             "options": {
               "allowedUnstableApis": [
