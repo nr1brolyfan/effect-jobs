@@ -329,6 +329,52 @@ const activity = pgTable("pg_stat_activity", {
   wait: text("wait_event")
 })
 
+it("preserves the original error and poisons an outer boundary after a failed savepoint rollback", () =>
+  Effect.runPromise(
+    withDatabase(
+      Effect.gen(function* () {
+        const db = yield* Pg.makeWithDefaults()
+        const namespace = "savepoint-control"
+        const layer = Jobs.client(Send).pipe(Layer.provide(Postgres.layer(db, { namespace })))
+
+        const outer = Jobs.transaction(
+          Effect.gen(function* () {
+            yield* Send.submit(1)
+
+            const failed = yield* Effect.exit(
+              Jobs.transaction(
+                Effect.gen(function* () {
+                  yield* Send.submit(2)
+                  // Force a real transaction-control error at the pinned driver's boundary.
+                  yield* db.execute(sql`release savepoint effect_sql_1`)
+
+                  return yield* Effect.fail("inner error" as const)
+                })
+              )
+            )
+
+            if (Exit.isSuccess(failed)) {
+              return yield* Effect.die("Expected the inner transaction to fail")
+            }
+
+            const errors = failed.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error)
+
+            expect(errors).toEqual([
+              "inner error",
+              expect.objectContaining({ _tag: "StorageError", outcome: "Unknown" })
+            ])
+          })
+        )
+
+        expect(yield* Effect.flip(outer.pipe(Effect.provide(layer)))).toMatchObject({
+          reason: "rollback-only"
+        })
+
+        expect(yield* db.select().from(runs).where(eq(runs.space, namespace))).toEqual([])
+      })
+    )
+  ))
+
 it("cancels a witnessed query, preserves the rollback failure on session loss and reuses the pool", () =>
   Effect.runPromise(
     withDatabase(
@@ -466,6 +512,16 @@ it("returns Unknown on lost COMMIT, reconciles from a fresh session and never re
             const reconcile = Effect.provide(Jobs.transaction(Send.submit(30, { key: "order:30" })), layer)
             expect((yield* Effect.flip(reconcile))._tag).toBe("StorageError")
             proxy.disable(false)
+
+            // The pool's next reconnect probe can be later than an individual
+            // acquire timeout. Wait for a read on this pool before the one write.
+            const ready = yield* db
+              .select({ id: runs.id })
+              .from(runs)
+              .where(eq(runs.space, namespace))
+              .pipe(Effect.retry({ times: 4, schedule: Schedule.spaced(100) }))
+
+            expect(ready).toEqual([{ id: visible[0]!.id }])
             expect((yield* reconcile).id).toBe(visible[0]!.id)
             expect(yield* jobs).toHaveLength(1)
             expect(writes).toBe(1)

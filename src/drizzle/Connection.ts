@@ -94,18 +94,33 @@ const observe = (client: SqlClient.SqlClient) =>
 const begin =
   (client: SqlClient.SqlClient): Client.Transaction =>
   <A, E, R>(body: Effect.Effect<A, E, R>) =>
-    client
-      .withTransaction(
-        body.pipe(
-          Effect.mapError((error) => new ApplicationFailure(error)),
-          Effect.onExit((exit) => (exit._tag === "Failure" ? observe(client) : Effect.void))
-        )
+    Effect.suspend(() => {
+      // When the socket closes during ROLLBACK, the pinned transaction
+      // finalizer can replace the application's exit with a SQL defect.
+      // Retain that exit per evaluation, including defects and interrupts.
+      let original: Cause.Cause<E> = Cause.empty
+
+      const guarded = body.pipe(
+        Effect.onExit((exit) => {
+          if (exit._tag === "Success") {
+            return Effect.void
+          }
+
+          original = exit.cause
+
+          return observe(client)
+        }),
+        Effect.mapError((error) => new ApplicationFailure(error))
       )
-      .pipe(
-        Effect.catchCause((cause) =>
-          Effect.failCause(Cause.fromReasons(cause.reasons.map(transactionFailure<E>)))
-        )
+
+      return client.withTransaction(guarded).pipe(
+        Effect.catchCause((cause) => {
+          const failure = Cause.fromReasons(cause.reasons.map(transactionFailure<E | StorageError>))
+
+          return Effect.failCause(Cause.combine(original, failure))
+        })
       )
+    })
 
 export const make = <D extends Database>(
   db: D,

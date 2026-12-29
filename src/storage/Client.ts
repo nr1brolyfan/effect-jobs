@@ -1,5 +1,5 @@
-import { Context, Effect, Exit, Option, Semaphore } from "effect"
-import { TransactionRequired, type StorageError } from "../core/Errors.js"
+import { Cause, Context, Effect, Exit, Option, Semaphore } from "effect"
+import { TransactionRequired, StorageError } from "../core/Errors.js"
 import type { Mode, OperationError } from "../core/Store.js"
 
 export type Transaction = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.Effect<A, E | OperationError, R>
@@ -92,7 +92,23 @@ export const make = (driver: Driver): Service => {
           return Effect.fail(new TransactionRequired({ reason: frame.open ? "rollback-only" : "ended" }))
         }
 
-        return run
+        return run.pipe(
+          Effect.onError((cause) =>
+            Effect.sync(() => {
+              // A rejected savepoint rollback cannot certify the outer transaction.
+              if (
+                cause.reasons.some(
+                  (reason) =>
+                    Cause.isFailReason(reason) &&
+                    reason.error instanceof StorageError &&
+                    reason.error.outcome === "Unknown"
+                )
+              ) {
+                frame.failed = true
+              }
+            })
+          )
+        )
       })
     )
   })
