@@ -74,11 +74,17 @@ try {
         let minimumAlpha = 255
 
         for (let i = 3; i < rgba.length; i += 4) {
-          if (rgba[i] === 0) {
+          const alpha = rgba[i]
+
+          if (alpha === undefined) {
+            throw new Error("Missing icon pixel alpha")
+          }
+
+          if (alpha === 0) {
             transparent++
           }
 
-          minimumAlpha = Math.min(minimumAlpha, rgba[i]!)
+          minimumAlpha = Math.min(minimumAlpha, alpha)
         }
 
         return {

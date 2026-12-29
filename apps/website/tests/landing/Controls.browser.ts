@@ -28,9 +28,7 @@ const result = {
   videos: new Array<{ width: number; path: string }>(),
   errors: new Array<string>(),
   violations: new Array<Browser.Violation>(),
-  status: "FAILED",
-  error: undefined as string | undefined,
-  serverStopped: false
+  ...Browser.initialStatus()
 }
 
 try {
@@ -165,7 +163,7 @@ try {
       nodes.map((node) => ({
         opacity: Number(getComputedStyle(node).opacity),
         active: node.dataset["active"] === "true",
-        colors: [...node.querySelectorAll("span[style]")].map((token) => getComputedStyle(token).color)
+        colors: Array.from(node.querySelectorAll("span[style]")).map((token) => getComputedStyle(token).color)
       }))
     )
 
@@ -182,7 +180,12 @@ try {
       .evaluate((node) => {
         const range = document.createRange()
         range.selectNodeContents(node)
-        const selection = getSelection()!
+        const selection = getSelection()
+
+        if (!selection) {
+          throw new Error("Selection API unavailable")
+        }
+
         selection.removeAllRanges()
         selection.addRange(range)
         node.dispatchEvent(new MouseEvent("click", { bubbles: true }))
@@ -192,7 +195,17 @@ try {
 
     assert(selectedText.includes("Confirm.submit"))
     await expect(tx).toHaveAttribute("data-phase", "1")
-    await page.evaluate(() => getSelection()!.removeAllRanges())
+
+    await page.evaluate(() => {
+      const selection = getSelection()
+
+      if (!selection) {
+        throw new Error("Selection API unavailable")
+      }
+
+      selection.removeAllRanges()
+    })
+
     await tx.locator(".transaction-playback").click()
     await page.clock.runFor(700)
     const partial = await remaining(tx)
@@ -297,13 +310,23 @@ try {
     await shot(page, width, "adapter-code-seek", worker)
 
     await page.evaluate(() => {
-      const buttons = [...document.querySelectorAll<HTMLButtonElement>("#handler .stage-button")]
+      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("#handler .stage-button"))
 
-      for (let index = 0; index < 100; index++) {
-        buttons[index % 5]!.click()
+      const click = (index: number) => {
+        const button = buttons[index]
+
+        if (!(button instanceof HTMLButtonElement)) {
+          throw new Error(`Missing stage button ${index}`)
+        }
+
+        button.click()
       }
 
-      buttons[1]!.click()
+      for (let index = 0; index < 100; index++) {
+        click(index % 5)
+      }
+
+      click(1)
     })
 
     await expect(worker).toHaveAttribute("data-phase", "1")

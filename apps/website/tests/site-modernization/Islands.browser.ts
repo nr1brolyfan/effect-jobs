@@ -8,7 +8,9 @@ import { chromium, expect, type Browser, type Locator } from "@playwright/test"
 import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.js"
 
 // Expected palette is independent of renderer attributes and StyleX output.
-const palette: Record<string, Record<string, readonly [number, string]>> = {
+type ConnectionColor = readonly [step: number, color: string]
+
+const palette: Record<string, Record<string, ConnectionColor>> = {
   overview: {
     request: [1, "rgb(100, 170, 255)"],
     save: [2, "rgb(100, 170, 255)"],
@@ -31,13 +33,21 @@ const assertColors = async (visual: Locator, variant: string, step: number, enab
 
   const colors = await visual.locator("[data-connection]").evaluateAll((nodes) =>
     nodes.map((node) => {
-      const packet = node.parentElement!.querySelector("[data-packet]")!
-      const rectangle = getComputedStyle(packet.querySelector("rect")!)
-      const text = getComputedStyle(packet.querySelector("text")!)
+      const id = node.getAttribute("data-connection")
+      const packet = node.parentElement?.querySelector("[data-packet]")
+      const rect = packet?.querySelector("rect")
+      const label = packet?.querySelector("text")
+
+      if (!id || !rect || !label) {
+        throw new Error(`Missing connection or packet elements for ${id ?? "unnamed connection"}`)
+      }
+
+      const rectangle = getComputedStyle(rect)
+      const text = getComputedStyle(label)
       const wire = getComputedStyle(node)
 
       return {
-        id: node.getAttribute("data-connection")!,
+        id,
         active: node.getAttribute("data-active"),
         stroke: wire.stroke,
         fill: wire.fill,
@@ -49,11 +59,15 @@ const assertColors = async (visual: Locator, variant: string, step: number, enab
     })
   )
 
-  assert.equal(colors.length, Object.keys(palette[variant]!).length)
+  const expectedColors = palette[variant]
+  assert(expectedColors, `Missing palette for ${variant}`)
+  assert.equal(colors.length, Object.keys(expectedColors).length)
 
   for (const color of colors) {
-    const [at, expected] = palette[variant]![color.id]!
-    const active = enabled && step >= at
+    const connection: ConnectionColor | undefined = expectedColors[color.id]
+    assert(connection, `Unknown connection ${variant}/${color.id}`)
+    const [at, expected]: ConnectionColor = connection
+    const active: boolean = enabled && step >= at
     assert.equal(color.active, String(active), `${variant}/${color.id} state`)
 
     assert.equal(
@@ -85,7 +99,9 @@ const serve = async (request: IncomingMessage, response: ServerResponse) => {
 }
 
 const server = createServer((request, response) => {
-  serve(request, response).catch((error) => response.destroy(error))
+  serve(request, response).catch((cause: unknown) =>
+    response.destroy(cause instanceof Error ? cause : new Error("Failed to serve site asset", { cause }))
+  )
 })
 
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
@@ -132,10 +148,13 @@ try {
   assert.equal(new Set(markers).size, markers.length)
 
   const geometry = await overview.locator("[data-connection]").evaluateAll((nodes) =>
-    nodes.map((node) => ({
-      path: node.getAttribute("d"),
-      length: (node as SVGPathElement).getTotalLength()
-    }))
+    nodes.map((node) => {
+      if (!(node instanceof SVGPathElement)) {
+        throw new Error("Expected an SVG connection path")
+      }
+
+      return { path: node.getAttribute("d"), length: node.getTotalLength() }
+    })
   )
 
   assert(geometry.every((item) => item.path && item.length > 0))

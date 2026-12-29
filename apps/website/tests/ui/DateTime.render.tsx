@@ -6,7 +6,13 @@ import * as Popover from "../../../playground/src/ui/Popover.js"
 
 const instant = Date.parse("2026-10-25T00:30:00.123Z")
 
-createRoot(document.getElementById("fixture")!).render(
+const fixture = document.getElementById("fixture")
+
+if (!fixture) {
+  throw new Error("Missing #fixture")
+}
+
+createRoot(fixture).render(
   <>
     <h1>Timestamp alignment</h1>
     <table aria-label="Synthetic timestamps">

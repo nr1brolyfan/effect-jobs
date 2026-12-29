@@ -31,7 +31,7 @@ const sitePolicy = (entry: Asset) => {
   const hashes = entry[1].startsWith("text/html")
     ? Array.from(
         entry[0].toString().matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi),
-        (match) => "'sha256-" + createHash("sha256").update(match[1]!).digest("base64") + "'"
+        ([, body = ""]) => "'sha256-" + createHash("sha256").update(body).digest("base64") + "'"
       )
     : []
 

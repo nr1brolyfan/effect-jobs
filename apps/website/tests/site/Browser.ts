@@ -1,16 +1,14 @@
 import assert from "node:assert/strict"
 import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs"
-import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { expect } from "@playwright/test"
 import { extractRegion } from "../../src/components/docs/ExtractExample.ts"
 import { launch } from "../modernization/FixtureServer.ts"
 import { serveGuide } from "../modernization/Guide.ts"
 
 // Built static docs only. No backend, private data, or hosted qualification.
 const repository = fileURLToPath(new URL("../../../../", import.meta.url))
-const require = createRequire(resolve(repository, "apps/playground-worker/package.json"))
-const { expect } = require("@playwright/test") as typeof import("@playwright/test")
 
 const evidence = resolve(
   repository,
@@ -49,7 +47,7 @@ try {
         sourceParagraphs: (html.match(/<p(?:\s|>)/g) ?? []).length,
         parsedParagraphs: doc.querySelectorAll("p").length,
         emptyParagraphs: [...doc.querySelectorAll(".sl-markdown-content p")].filter(
-          (p) => !p.textContent!.trim()
+          (p) => !p.textContent.trim()
         ).length,
         blockInParagraph: doc.querySelectorAll("p :is(p,div,ul,ol,pre,section)").length
       }
@@ -93,7 +91,11 @@ try {
       return { x, y, width, height, right, bottom }
     }
 
-    const article = document.querySelector(".sl-markdown-content")!
+    const article = document.querySelector(".sl-markdown-content")
+
+    if (!article) {
+      throw new Error("Missing documentation article")
+    }
 
     const paragraphs = [...article.querySelectorAll(":scope > p")].map((p) => {
       const style = getComputedStyle(p)
@@ -117,17 +119,17 @@ try {
       heading: box(document.querySelector("h1")),
       headings: [...article.querySelectorAll(":scope > .sl-heading-wrapper")].map(box),
       code: box(article.querySelector(".expressive-code")),
-      toc: box(document.querySelector(".right-sidebar-container"))!,
+      toc: box(document.querySelector(".right-sidebar-container")),
       overflow: document.documentElement.scrollWidth > innerWidth,
       paragraphs,
       rows: [...article.querySelectorAll(".ej-outcome-list > div")].map((row) => ({
         box: box(row),
         tags: [...row.children].map((c) => c.tagName),
-        texts: [...row.children].map((c) => c.textContent!.trim()),
+        texts: [...row.children].map((c) => c.textContent.trim()),
         label: box(row.firstElementChild),
         description: box(row.children[1]),
         paragraphs: row.querySelectorAll("p").length,
-        empty: [...row.querySelectorAll("p")].filter((p) => !p.textContent!.trim()).length,
+        empty: [...row.querySelectorAll("p")].filter((p) => !p.textContent.trim()).length,
         nestedBlocks: row.querySelectorAll("p :is(p,div,ul,ol,pre,section)").length
       }))
     }
@@ -152,7 +154,8 @@ try {
       assert.equal(p.textWrap, "wrap", "natural prose wrap")
       assert.equal(p.maxWidth, "none", "no secondary prose measure")
       assert.equal(p.breaks, 0, "no manual prose line breaks")
-      assert.ok(Math.abs(p.box!.width - value.article.width) < 1, "prose fills article")
+      assert(p.box)
+      assert.ok(Math.abs(p.box.width - value.article.width) < 1, "prose fills article")
     }
 
     if (value.rows.length) {
@@ -167,18 +170,21 @@ try {
       assert.equal(row.nestedBlocks, 0)
       const stacked = value.viewport < 800 || value.article.width <= 608
 
+      assert(row.description && row.label && row.box, "missing outcome cell geometry")
+
       if (stacked) {
-        assert.ok(row.description!.y >= row.label!.bottom - 1, "stacked description")
-        assert.ok(Math.abs(row.description!.width - row.box!.width) < 1, "full stacked width")
+        assert.ok(row.description.y >= row.label.bottom - 1, "stacked description")
+        assert.ok(Math.abs(row.description.width - row.box.width) < 1, "full stacked width")
       } else {
-        assert.ok(row.description!.x >= row.label!.right + 18, "description in second track")
-        assert.ok(row.description!.width > 300, "Unknown must not occupy label track")
-        assert.ok(Math.abs(row.description!.right - row.box!.right) < 1)
+        assert.ok(row.description.x >= row.label.right + 18, "description in second track")
+        assert.ok(row.description.width > 300, "Unknown must not occupy label track")
+        assert.ok(Math.abs(row.description.right - row.box.right) < 1)
       }
     }
 
     if (value.viewport >= 1152) {
-      assert.ok(value.toc!.x >= value.article.right + 30, "TOC has its own track")
+      assert(value.toc, "missing desktop TOC")
+      assert.ok(value.toc.x >= value.article.right + 30, "TOC has its own track")
     }
   }
 
@@ -220,12 +226,14 @@ try {
       }
 
       if (route === "concepts/api-design-decisions") {
-        const snippets = [
-          ["Contracts.ts", "contract"],
-          ["First.ts", "request"]
-        ].map(([file, region]) =>
+        const snippets = (
+          [
+            ["Contracts.ts", "contract"],
+            ["First.ts", "request"]
+          ] as const
+        ).map(([file, region]) =>
           extractRegion(
-            readFileSync(resolve(repository, "apps/website/examples/docs/orders", file!), "utf8"),
+            readFileSync(resolve(repository, "apps/website/examples/docs/orders", file), "utf8"),
             region
           )
         )
@@ -260,7 +268,9 @@ try {
           "": ["Inline.ts", "request"]
         }
 
-        const [sourcePath, region] = sourceByRoute[route]!
+        const source = sourceByRoute[route]
+        assert(source, `Missing example for ${route}`)
+        const [sourcePath, region] = source
 
         const panel = page
           .locator(".expressive-code")
@@ -388,11 +398,14 @@ try {
     if (!baseline) {
       const variations = typography.filter((v) => v.route === route && [1100, 1040, 980].includes(v.viewport))
 
-      assert.equal(
-        new Set(variations.map((v) => Math.round(v.paragraphs[0]!.box!.width))).size,
-        3,
-        "prose width follows available track"
-      )
+      const widths = variations.map((v) => {
+        const box = v.paragraphs[0]?.box
+        assert(box, `Missing first paragraph on ${route} at ${v.viewport}px`)
+
+        return Math.round(box.width)
+      })
+
+      assert.equal(new Set(widths).size, 3, "prose width follows available track")
 
       assert.ok(
         new Set(variations.map((v) => v.paragraphs.map((p) => p.lines).join(","))).size > 1,
@@ -507,8 +520,7 @@ try {
 
     const contrast = await page.evaluate(() => {
       const luminance = (color: string) => {
-        const values = color
-          .match(/[0-9.]+/g)!
+        const [red, green, blue] = (color.match(/[0-9.]+/g) ?? [])
           .slice(0, 3)
           .map(Number)
           .map((value) => {
@@ -517,7 +529,11 @@ try {
             return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
           })
 
-        return values[0]! * 0.2126 + values[1]! * 0.7152 + values[2]! * 0.0722
+        if (red === undefined || green === undefined || blue === undefined) {
+          throw new Error(`Missing RGB channels in ${color}`)
+        }
+
+        return red * 0.2126 + green * 0.7152 + blue * 0.0722
       }
 
       const style = getComputedStyle(document.body)

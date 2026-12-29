@@ -106,9 +106,9 @@ for (const file of files) {
 
     assert.doesNotMatch(html, /href="\/demo(?:["/#?])|href="\/jobs(?:["/#?])|alpha\.3/)
 
-    for (const script of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
-      if (!/\bsrc\s*=/.test(script[1]!) && script[2]) {
-        const hash = createHash("sha256").update(script[2]).digest("base64")
+    for (const [, attributes = "", body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      if (!/\bsrc\s*=/.test(attributes) && body) {
+        const hash = createHash("sha256").update(body).digest("base64")
         assert.ok(headers.includes(`'sha256-${hash}'`), `${file}: final inline script hash`)
       }
     }

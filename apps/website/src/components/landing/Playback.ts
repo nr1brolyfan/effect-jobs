@@ -1,5 +1,6 @@
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { required } from "../illustrations/Required.js"
 import { PlaybackClock, transactionStages, workerStages, codeOperations } from "./PlaybackClock.js"
 import type { SceneKind, CodeOperation } from "./PlaybackClock.js"
 
@@ -180,7 +181,8 @@ export default function Playback() {
       const lines = main.querySelectorAll<HTMLElement>(`${operation.selector} .line`)
 
       for (let index = operation.first; index <= operation.last; index++) {
-        const line = lines[index - 1]!
+        const line = required(lines[index - 1], `${operation.selector} line ${index}`)
+
         operations.current.set(line, operation)
         line.dataset["codeSeek"] = String(operation.phase)
 
@@ -332,7 +334,7 @@ export default function Playback() {
     }
 
     const moving = row.animate(frames(), {
-      duration: workerStages[1]!.duration,
+      duration: workerStages[1].duration,
       easing: "ease-in-out",
       fill: "both"
     })
@@ -491,7 +493,7 @@ export default function Playback() {
         { className: "visually-hidden", "aria-live": "polite", "aria-atomic": true },
         kind === "worker" && !eligible
           ? "Waiting for a committed job"
-          : `${kind === "transaction" && clock.terminal && outcome === "rollback" ? "Rollback" : clock.stages[clock.phase]!.label}${clock.paused ? ", paused" : clock.terminal ? ", finished" : ""}`
+          : `${kind === "transaction" && clock.terminal && outcome === "rollback" ? "Rollback" : clock.stage.label}${clock.paused ? ", paused" : clock.terminal ? ", finished" : ""}`
       )
     )
   }

@@ -4,11 +4,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { createServer, type Server } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import type { Browser } from "@playwright/test"
+import { chromium, expect, type Browser } from "@playwright/test"
 import { buildFixture } from "../modernization/FixtureServer.ts"
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 declare global {
   interface Window {
     datetimeCsp?: string[]
@@ -41,7 +40,7 @@ const errors: string[] = [],
 let server: Server | undefined, browser: Browser | undefined
 
 try {
-  server = createServer((req, res) => {
+  const listener = createServer((req, res) => {
     if (req.url === "/axe.js") {
       res.setHeader("Content-Type", "text/javascript")
       res.end(axeScript)
@@ -62,7 +61,8 @@ try {
     }
   })
 
-  await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done))
+  server = listener
+  await new Promise<void>((done) => listener.listen(0, "127.0.0.1", done))
 
   browser = await chromium.launch({
     headless: true,
@@ -85,41 +85,46 @@ try {
     })
   )
 
-  const url = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`
+  const address = server.address()
+  assert(address && typeof address === "object")
+  const url = `http://127.0.0.1:${address.port}`
   await page.goto(url)
   const trigger = page.getByRole("button", { name: /^Updated:/ })
   await expect(trigger).toBeVisible()
 
-  const geometry = async () =>
-    trigger.evaluate((node) => {
-      const css = getComputedStyle(node),
-        date = node.querySelector("time")!,
-        hint = node.querySelector("span")!
+  const measure = (node: Element) => {
+    const css = getComputedStyle(node),
+      date = node.querySelector("time"),
+      hint = node.querySelector("span"),
+      container = node.parentElement
 
-      return {
-        fontWeight: css.fontWeight,
-        paddingInlineStart: css.paddingInlineStart,
-        paddingInlineEnd: css.paddingInlineEnd,
-        endInset: node.getBoundingClientRect().right - hint.getBoundingClientRect().right,
-        alignItems: css.alignItems,
-        alignContent: css.alignContent,
-        textAlign: css.textAlign,
-        minHeight: css.minHeight,
-        width: node.getBoundingClientRect().width,
-        containerWidth: node.parentElement!.getBoundingClientRect().width,
-        dateX: date!.getBoundingClientRect().x,
-        hintX: hint!.getBoundingClientRect().x,
-        buttonX: node.getBoundingClientRect().x
-      }
-    })
+    if (!date || !hint || !container) {
+      throw new Error("Incomplete date/time trigger")
+    }
+
+    return {
+      fontWeight: css.fontWeight,
+      paddingInlineStart: css.paddingInlineStart,
+      paddingInlineEnd: css.paddingInlineEnd,
+      endInset: node.getBoundingClientRect().right - hint.getBoundingClientRect().right,
+      alignItems: css.alignItems,
+      alignContent: css.alignContent,
+      textAlign: css.textAlign,
+      minHeight: css.minHeight,
+      width: node.getBoundingClientRect().width,
+      containerWidth: container.getBoundingClientRect().width,
+      containerX: container.getBoundingClientRect().x,
+      dateX: date.getBoundingClientRect().x,
+      hintX: hint.getBoundingClientRect().x,
+      buttonX: node.getBoundingClientRect().x
+    }
+  }
+
+  const geometry = () => trigger.evaluate(measure)
 
   const desktop = await geometry()
 
-  const details = await page.getByRole("button", { name: /^Available:/ }).evaluate((node) => ({
-    dateX: node.querySelector("time")!.getBoundingClientRect().x,
-    hintX: node.querySelector("span")!.getBoundingClientRect().x,
-    containerX: node.parentElement!.getBoundingClientRect().x
-  }))
+  const details = await page.getByRole("button", { name: /^Available:/ }).evaluate(measure)
 
   await page.screenshot({ path: resolve(output, "desktop.png"), fullPage: true })
   await trigger.focus()
@@ -269,7 +274,9 @@ try {
 } finally {
   await browser?.close()
 
-  if (server) {
-    await new Promise<void>((done, reject) => server!.close((error) => (error ? reject(error) : done())))
+  const listener = server
+
+  if (listener) {
+    await new Promise<void>((done, reject) => listener.close((error) => (error ? reject(error) : done())))
   }
 }

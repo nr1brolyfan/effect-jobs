@@ -75,9 +75,11 @@ export function Pagination(props: PaginationProps) {
           </Button>
         </li>
         {visible.map((item, v) => {
+          const previous = visible[v - 1]
+
           return (
             <Fragment key={item.page}>
-              {v > 0 && item.index > visible[v - 1]!.index + 1 ? (
+              {previous && item.index > previous.index + 1 ? (
                 <li>
                   <span {...stylex.props(styles.ellipsis)} aria-label="More pages">
                     …

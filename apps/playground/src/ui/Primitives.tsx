@@ -103,7 +103,9 @@ export function Badge(props: { readonly state: Run.State; readonly children?: Re
 
 export function Field(inputProps: {
   readonly label: string
-  readonly children: ReactElement<{ id?: string }>
+  readonly children: ReactElement<
+    Pick<ComponentPropsWithoutRef<"input">, "id" | "type" | "className" | "style">
+  >
 }) {
   const generatedId = useId()
   const id = inputProps.children.props.id || generatedId
@@ -117,7 +119,7 @@ export function Field(inputProps: {
     inputProps.children.type === "select" ||
     inputProps.children.type === "textarea"
   ) {
-    const native = inputProps.children as ReactElement<ComponentPropsWithoutRef<"input">>
+    const native = inputProps.children
 
     check = native.props.type === "checkbox" || native.props.type === "radio"
     const styled = stylex.props(styles.control, check && styles.checkbox)

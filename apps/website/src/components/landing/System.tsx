@@ -6,8 +6,9 @@ import * as Atom from "effect/reactivity/Atom"
 import { createElement, useEffect, useRef, useState } from "react"
 import { useVisibility } from "../illustrations/Playback.js"
 import { registerPlaybackHost } from "../illustrations/PlaybackHost.js"
+import { required } from "../illustrations/Required.js"
 import { styles } from "./LandingStyles.js"
-import { frames, explanations, stateOf } from "./Storyboard.js"
+import { frames, explanations, stateOf, type FrameValue } from "./Storyboard.js"
 
 registerPlaybackHost("ej-job-system")
 interface Props {
@@ -32,8 +33,8 @@ function Simulation(props: Props) {
 
   const [announcement, setAnnouncement] = useState("")
   const { frame, selected } = playback
-  const values: ReadonlyArray<string> = frames[frame]!
-  const state = stateOf(values[selected]!)
+  const values: ReadonlyArray<FrameValue> = required(frames[frame], "report frame")
+  const state = stateOf(required(values[selected], "selected report"))
   const region = state === "Queued" || state === "Awaiting request" ? "submit" : "handler"
 
   const update = (next: typeof playback) => {
@@ -56,9 +57,7 @@ function Simulation(props: Props) {
     return job < 0 ? "ready" : `report 0${job + 1}`
   }
 
-  const detail = (index: number) => {
-    const value = values[index]!
-
+  const detail = (value: FrameValue, index: number) => {
     return Match.value(stateOf(value)).pipe(
       Match.when(
         "Running",
@@ -248,58 +247,63 @@ function Simulation(props: Props) {
                 {values.filter((value) => stateOf(value) === "Running").length} / 2 active
               </span>
             </div>
-            {reports.map((report, i) => (
-              <button
-                type="button"
-                className={[
-                  "job",
-                  stylex.props(styles.element2, (selected === i) === true && styles.jobSelected).className
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                data-job={i}
-                aria-pressed={selected === i}
-                disabled={!environment.ready}
-                key={report}
-                onClick={() => select(i)}
-              >
-                <>
-                  <span
-                    className={["job-number", stylex.props(styles.jobNumber).className]
-                      .filter(Boolean)
-                      .join(" ")}
-                  >
-                    0{i + 1}
-                  </span>
-                  <span
-                    className={["job-title", stylex.props(styles.jobTitle).className]
-                      .filter(Boolean)
-                      .join(" ")}
-                  >
-                    {report}
-                    <small {...stylex.props(styles.jobTitle2)} data-detail>
-                      {detail(i)}
-                    </small>
-                  </span>
-                  <span
-                    className={[
-                      "state",
-                      stylex.props(
-                        styles.state,
-                        stateOf(values[i]!) === "Running" && styles.elementActiveSelected,
-                        stateOf(values[i]!) === "Succeeded" && styles.elementSucceededSelected,
-                        stateOf(values[i]!) === "Retrying" && styles.elementRetryingSelected
-                      ).className
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    data-state={stateOf(values[i]!)}
-                  >
-                    {stateOf(values[i]!)}
-                  </span>
-                </>
-              </button>
-            ))}
+            {values.map((value, i) => {
+              const report = required(reports[i], "report title")
+              const jobState = stateOf(value)
+
+              return (
+                <button
+                  type="button"
+                  className={[
+                    "job",
+                    stylex.props(styles.element2, (selected === i) === true && styles.jobSelected).className
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  data-job={i}
+                  aria-pressed={selected === i}
+                  disabled={!environment.ready}
+                  key={report}
+                  onClick={() => select(i)}
+                >
+                  <>
+                    <span
+                      className={["job-number", stylex.props(styles.jobNumber).className]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      0{i + 1}
+                    </span>
+                    <span
+                      className={["job-title", stylex.props(styles.jobTitle).className]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      {report}
+                      <small {...stylex.props(styles.jobTitle2)} data-detail>
+                        {detail(value, i)}
+                      </small>
+                    </span>
+                    <span
+                      className={[
+                        "state",
+                        stylex.props(
+                          styles.state,
+                          jobState === "Running" && styles.elementActiveSelected,
+                          jobState === "Succeeded" && styles.elementSucceededSelected,
+                          jobState === "Retrying" && styles.elementRetryingSelected
+                        ).className
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                      data-state={jobState}
+                    >
+                      {jobState}
+                    </span>
+                  </>
+                </button>
+              )
+            })}
           </div>
           <div className={["code-panel", stylex.props(styles.codePanel).className].filter(Boolean).join(" ")}>
             <div

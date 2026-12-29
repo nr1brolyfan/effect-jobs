@@ -1,6 +1,9 @@
 import { relative, resolve } from "node:path"
-import { unplugin as stylex } from "@stylexjs/unplugin"
+import { unplugin, type UserOptions } from "@stylexjs/unplugin"
+import type { UnpluginInstance } from "unplugin"
 import { defineConfig } from "vite"
+
+const stylex: UnpluginInstance<Partial<UserOptions>, false> = unplugin
 
 // Standard Vite compilation directly from TypeScript; no generated source mirror.
 export default defineConfig((environment) => {

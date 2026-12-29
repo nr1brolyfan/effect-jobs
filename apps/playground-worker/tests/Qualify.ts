@@ -40,9 +40,12 @@ const qualify = Effect.gen(function* () {
     assert.equal(response.status, 204)
     const cookies = response.headers.getSetCookie()
     assert.equal(cookies.length, 2)
-    assert.match(cookies[0]!, /HttpOnly/)
+    const [session, token] = cookies
+    assert.ok(session && token)
+    assert.match(session, /HttpOnly/)
     const cookie = cookies.map((value) => value.split(";")[0]).join("; ")
-    const csrf = cookies[1]!.split(";")[0]!.split("=")[1]!
+    const csrf = token.split(";")[0]?.split("=")[1]
+    assert.ok(csrf)
 
     const read = (id?: string) =>
       get("/api/jobs" + (id ? `?id=${id}` : ""), cookie).pipe(Effect.flatMap(body), Effect.flatMap(snapshot))
@@ -71,7 +74,8 @@ const qualify = Effect.gen(function* () {
   assert.equal((yield* a.send("launch", { ...launch, scenario: "Charge" })).status, 409)
   assert.equal((yield* b.read(id)).detail, null)
   const before = yield* a.read(id)
-  const run = before.runs.find((row) => row.id === id)!
+  const run = before.runs.find((row) => row.id === id)
+  assert.ok(run)
   assert.equal(run._tag, "Scheduled")
 
   const pause: Command = {
@@ -88,7 +92,8 @@ const qualify = Effect.gen(function* () {
 
   assert.equal((yield* a.send("receipt", pause)).status, 202)
   const paused = yield* change(pause)
-  assert.equal(paused.result?._tag, "Paused")
+  assert.ok(paused.result)
+  assert.equal(paused.result._tag, "Paused")
   assert.equal((yield* b.send("receipt", pause)).status, 403)
   assert.equal((yield* b.send("receipt", { ...pause, sandbox: b.sandbox })).status, 202)
   assert.equal((yield* a.send("operator", { ...pause, reason: "Duplicate" })).status, 409)
@@ -99,25 +104,28 @@ const qualify = Effect.gen(function* () {
     ...pause,
     key: crypto.randomUUID(),
     action: "Resume",
-    revision: paused.result!.revision,
+    revision: paused.result.revision,
     reason: "Release"
   })
+
+  assert.ok(resumed.result)
 
   const cancelled = yield* change({
     ...pause,
     key: crypto.randomUUID(),
     action: "Cancel",
-    revision: resumed.result!.revision,
+    revision: resumed.result.revision,
     reason: "Duplicate"
   })
 
-  assert.equal(cancelled.result?._tag, "Cancelled")
+  assert.ok(cancelled.result)
+  assert.equal(cancelled.result._tag, "Cancelled")
 
   const retry: Command = {
     ...pause,
     key: crypto.randomUUID(),
     action: "Retry",
-    revision: cancelled.result!.revision,
+    revision: cancelled.result.revision,
     reason: "Provider recovered"
   }
 

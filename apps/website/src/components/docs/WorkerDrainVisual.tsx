@@ -15,7 +15,7 @@ export default function WorkerDrainVisual() {
   const [step, setStep] = useState(0)
   const [playing, setPlaying] = useState(false)
   const { frames, peak, durationSeconds, jobsPerMinute } = useMemo(() => drainTrace(limits), [limits])
-  const current = frames[step] ?? frames[0]!
+  const current = frames[step] ?? frames[0]
   const last = frames.length - 1
   const ended = step === last
 

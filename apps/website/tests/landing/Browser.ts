@@ -65,6 +65,11 @@ export const start = async (directory = site) => {
   }
 }
 
+export const initialStatus = (): { status: string; error?: string; serverStopped: boolean } => ({
+  status: "FAILED",
+  serverStopped: false
+})
+
 export interface Violation {
   directive: string
   blocked: string
@@ -87,7 +92,11 @@ export const observePolicy = (context: BrowserContext) =>
 
 export const geometry = (node: Element) => {
   const row = node.getBoundingClientRect()
-  const flow = node.closest(".worker-flow")!.getBoundingClientRect()
+  const flow = node.closest(".worker-flow")?.getBoundingClientRect()
+
+  if (!flow) {
+    throw new Error("Missing worker flow")
+  }
 
   return { x: row.x - flow.x, y: row.y - flow.y, width: row.width, height: row.height }
 }

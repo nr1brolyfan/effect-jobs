@@ -13,7 +13,8 @@ for (const file of readdirSync(site, { recursive: true, encoding: "utf8" })) {
   }
 }
 
-const guide = pages.get("/docs")!
+const guide = pages.get("/docs")
+assert(guide, "Missing /docs")
 assert.match(guide, /Getting Started/)
 
 for (const id of ["overview", "install", "your-first-job"]) {
@@ -22,7 +23,8 @@ for (const id of ["overview", "install", "your-first-job"]) {
 
 for (const [route, html] of pages) {
   for (const match of html.matchAll(/<a\b[^>]*\bhref="(\/docs[^"?]*|#[^"]+)"/g)) {
-    const url = new URL(match[1]!, `https://effect-jobs.dev${route}`)
+    assert(match[1], `${route}: missing link target`)
+    const url = new URL(match[1], `https://effect-jobs.dev${route}`)
     const target = pages.get(url.pathname.replace(/\/$/, "") || "/")
     assert(target, `${route}: missing ${url.pathname}`)
 

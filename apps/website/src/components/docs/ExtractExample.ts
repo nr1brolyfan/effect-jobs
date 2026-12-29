@@ -18,11 +18,20 @@ export const extractRegion = (source: string, region?: string) => {
   const starts = lines.flatMap((line, index) => (line.trim() === start ? [index] : []))
   const ends = lines.flatMap((line, index) => (line.trim() === end ? [index] : []))
 
-  if (starts.length !== 1 || ends.length !== 1 || ends[0]! <= starts[0]!) {
+  const [first] = starts
+  const [last] = ends
+
+  if (
+    first === undefined ||
+    last === undefined ||
+    starts.length !== 1 ||
+    ends.length !== 1 ||
+    last <= first
+  ) {
     throw new Error("Example region must have one ordered matching marker pair: " + region)
   }
 
-  return lines.slice(starts[0]! + 1, ends[0]).join("\n")
+  return lines.slice(first + 1, last).join("\n")
 }
 
 export const extractExample = async (sourcePath: string, region?: string, examplesDirectory?: URL) => {
@@ -50,14 +59,18 @@ export const extractExample = async (sourcePath: string, region?: string, exampl
 export const addedLines = (before: string, after: string) => {
   const previous = before.split("\n")
   const current = after.split("\n")
-  const lengths = Array.from({ length: previous.length + 1 }, () => new Uint32Array(current.length + 1))
+  const lengths: Uint32Array[] = []
+  const lengthAt = (i: number, j: number) => lengths[i]?.[j] ?? 0
 
   for (let i = previous.length - 1; i >= 0; i--) {
+    const row = new Uint32Array(current.length)
+    lengths[i] = row
+
     for (let j = current.length - 1; j >= 0; j--) {
-      lengths[i]![j] =
+      row[j] =
         previous[i] === current[j]
-          ? 1 + lengths[i + 1]![j + 1]!
-          : Math.max(lengths[i + 1]![j]!, lengths[i]![j + 1]!)
+          ? 1 + lengthAt(i + 1, j + 1)
+          : Math.max(lengthAt(i + 1, j), lengthAt(i, j + 1))
     }
   }
 
@@ -69,7 +82,7 @@ export const addedLines = (before: string, after: string) => {
     if (previous[i] === current[j]) {
       unchanged.add(j++)
       i++
-    } else if (lengths[i + 1]![j]! >= lengths[i]![j + 1]!) {
+    } else if (lengthAt(i + 1, j) >= lengthAt(i, j + 1)) {
       i++
     } else {
       j++

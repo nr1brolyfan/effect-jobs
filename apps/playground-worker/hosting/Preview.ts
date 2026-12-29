@@ -17,7 +17,7 @@ const cookie = (request: Request, name: string) => {
     .map((value) => value.trim())
     .filter((value) => value.startsWith(`${name}=`))
 
-  return entries?.length === 1 ? entries[0]!.slice(name.length + 1) : undefined
+  return entries?.length === 1 ? entries[0]?.slice(name.length + 1) : undefined
 }
 
 interface Session {

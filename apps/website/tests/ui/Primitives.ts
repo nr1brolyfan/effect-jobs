@@ -6,10 +6,10 @@ import { createServer } from "node:http"
 import type { Server } from "node:http"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import type { Browser } from "@playwright/test"
+import { chromium, expect, type Browser } from "@playwright/test"
+import { auditAccessibility } from "../modernization/Axe.ts"
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))
-const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const output = resolve(".toolchain/primitives-browser")
 await mkdir(output, { recursive: true })
 const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
@@ -44,7 +44,7 @@ try {
 
   const axeScript = await readFile(require.resolve("axe-core/axe.min.js"))
 
-  server = createServer((req, res) => {
+  const listener = createServer((req, res) => {
     if (req.url === "/axe.js") {
       res.setHeader("Content-Type", "text/javascript")
       res.end(axeScript)
@@ -65,7 +65,8 @@ try {
     }
   })
 
-  await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done))
+  server = listener
+  await new Promise<void>((done) => listener.listen(0, "127.0.0.1", done))
   const address = server.address()
   assert(address && typeof address === "object")
 
@@ -148,8 +149,8 @@ try {
   assert(
     await list.evaluate(
       (el) =>
-        new Set([...el.querySelectorAll('[role="tab"]')].map((tab) => tab.getBoundingClientRect().top)).size >
-        1
+        new Set(Array.from(el.querySelectorAll('[role="tab"]')).map((tab) => tab.getBoundingClientRect().top))
+          .size > 1
     )
   )
 
@@ -236,18 +237,7 @@ try {
   )
 
   const audit = async () => {
-    await page.addScriptTag({ url: "/axe.js" })
-
-    const violations = await page.evaluate(async () =>
-      (
-        await window.axe.run(document, {
-          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] }
-        })
-      ).violations.map((violation) => ({
-        id: violation.id,
-        nodes: violation.nodes.map((node) => node.target)
-      }))
-    )
+    const violations = await auditAccessibility(page)
 
     assert.deepEqual(violations, [])
   }
@@ -313,10 +303,12 @@ try {
 } finally {
   await browser?.close()
 
-  if (server) {
+  const listener = server
+
+  if (listener) {
     await new Promise<void>((done, reject) => {
-      server!.close((error) => (error ? reject(error) : done()))
-      server!.closeAllConnections()
+      listener.close((error) => (error ? reject(error) : done()))
+      listener.closeAllConnections()
     })
   }
 }

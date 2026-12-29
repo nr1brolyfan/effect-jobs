@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react"
+import { required } from "../illustrations/Required.js"
 import type { Variant } from "./VisualState.js"
 interface Connection {
   readonly id: string
@@ -93,13 +94,17 @@ export const useGeometry = (
       return
     }
 
-    const stage = element.querySelector<HTMLElement>(".jv-stage")!
-    const node = (name: string) => element.querySelector<HTMLElement>(`[data-node="${name}"]`)!
-    const path = (id: string) => element.querySelector<SVGPathElement>(`[data-connection="${id}"]`)!
+    const stage = required(element.querySelector(".jv-stage"), "stage")
+    const node = (name: string) => required(element.querySelector(`[data-node="${name}"]`), name)
+    const path = (id: string) => required(element.querySelector(`[data-connection="${id}"]`), id)
 
     const layout = () => {
       const box = stage.getBoundingClientRect()
-      element.querySelector(".jv-wires")!.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`)
+
+      required(element.querySelector(".jv-wires"), "wires").setAttribute(
+        "viewBox",
+        `0 0 ${box.width} ${box.height}`
+      )
 
       for (const connection of connections) {
         const from = node(connection.from).getBoundingClientRect()
@@ -158,8 +163,11 @@ export const useGeometry = (
 
     const packets = connections.map((connection) => ({
       connection,
-      path: element.querySelector<SVGPathElement>(`[data-connection="${connection.id}"]`)!,
-      packet: element.querySelector<SVGGElement>(`[data-packet="${connection.id}"]`)!
+      path: required(
+        element.querySelector<SVGPathElement>(`[data-connection="${connection.id}"]`),
+        connection.id
+      ),
+      packet: required(element.querySelector(`[data-packet="${connection.id}"]`), connection.id)
     }))
 
     let frame: number

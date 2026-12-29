@@ -5,6 +5,7 @@ import { execFile } from "node:child_process"
 import { mkdir, writeFile, readdir } from "node:fs/promises"
 import { resolve } from "node:path"
 import { promisify } from "node:util"
+import { childFailure } from "./Runner.ts"
 
 const evidence = resolve("apps/website/dist/evidence/test-continuation")
 await mkdir(evidence, { recursive: true })
@@ -61,20 +62,14 @@ if (!process.argv.includes("--child")) {
       stdout = result.stdout
       stderr = result.stderr
     } catch (caught) {
-      const error = caught as Error & {
-        stdout?: string
-        stderr?: string
-        code?: number | string | null
-        signal?: string | null
-        killed?: boolean
-      }
+      const error = childFailure(caught)
 
-      stdout = error.stdout ?? ""
-      stderr = error.stderr ?? ""
+      stdout = error.stdout
+      stderr = error.stderr
       exitCode = typeof error.code === "number" ? error.code : null
 
       if (error.killed || error.signal || exitCode === null) {
-        termination = error.message
+        termination = error.error.message
       }
     }
 
@@ -108,12 +103,12 @@ if (!process.argv.includes("--child")) {
     "Test failures remain failures; inspect provider-partitions.json"
   )
 } else {
-  const timers = new Map<number, { readonly hasRef: () => boolean }>()
+  const timers = new Map<number, unknown>()
 
   const hook = createHook({
     init(id, type, _trigger, resource: unknown) {
       if (type === "Timeout") {
-        timers.set(id, resource as { readonly hasRef: () => boolean })
+        timers.set(id, resource)
       }
     },
     destroy(id) {
@@ -167,7 +162,14 @@ if (!process.argv.includes("--child")) {
   await new Promise<void>((done) => setImmediate(done))
   const resources = process.getActiveResourcesInfo().filter((type) => type !== "PipeWrap")
   assert.deepEqual(resources, [])
-  assert.equal([...timers.values()].filter((timer) => timer.hasRef()).length, 0)
+
+  for (const timer of timers.values()) {
+    assert(typeof timer === "object" && timer !== null && "hasRef" in timer)
+    assert(typeof timer.hasRef === "function")
+    const referenced: unknown = Reflect.apply(timer.hasRef, timer, [])
+    assert.equal(referenced, false)
+  }
+
   hook.disable()
 
   await writeFile(

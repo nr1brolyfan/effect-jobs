@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { expect, type Locator } from "@playwright/test"
+import { auditAccessibility } from "../modernization/Axe.ts"
 import * as Browser from "./Browser.ts"
 
 declare global {
@@ -135,13 +136,25 @@ try {
 
     const tables = await page.locator("#rows table").evaluateAll((nodes) =>
       nodes.map((table) => {
-        const headers = [...table.querySelectorAll("thead th")].map((cell) => cell.getBoundingClientRect())
-        const cells = [...table.querySelectorAll("tbody td")].map((cell) => cell.getBoundingClientRect())
+        const headers = Array.from(table.querySelectorAll("thead th")).map((cell) =>
+          cell.getBoundingClientRect()
+        )
+
+        const cells = Array.from(table.querySelectorAll("tbody td")).map((cell) =>
+          cell.getBoundingClientRect()
+        )
+
+        const first = cells.at(0)
+        const header = headers.at(0)
+
+        if (!first || !header) {
+          throw new Error("Expected table cells and headers")
+        }
 
         return {
           columns: cells.length,
-          horizontal: cells.every((cell) => Math.abs(cell.top - cells[0]!.top) < 1),
-          below: cells[0]!.top >= headers[0]!.bottom - 1
+          horizontal: cells.every((cell) => Math.abs(cell.top - first.top) < 1),
+          below: first.top >= header.bottom - 1
         }
       })
     )
@@ -299,15 +312,7 @@ try {
     await shot("rollback-tables", page.locator("#rows"))
     await shot("rollback-worker", worker)
 
-    await page.addScriptTag({ url: "/axe.js" })
-
-    const selectorAxe = await page.evaluate(async () =>
-      (
-        await window.axe.run(document, {
-          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] }
-        })
-      ).violations.map((finding) => finding.id)
-    )
+    const selectorAxe = (await auditAccessibility(page)).map((finding) => finding.id)
 
     assert.deepEqual(selectorAxe, [])
     await page.waitForTimeout(2400)
@@ -363,13 +368,29 @@ try {
     sameGeometry(offscreen, await worker.locator(".travel-row").evaluate(geometry))
 
     await page.evaluate(() => {
-      window.detachedWorker = document.querySelector<HTMLElement>("#handler")!
+      const handler = document.getElementById("handler")
+
+      if (!handler) {
+        throw new Error("Missing #handler")
+      }
+
+      window.detachedWorker = handler
       window.detachedWorker.remove()
     })
 
     await page.waitForTimeout(450)
     assert.equal(await page.evaluate(() => window.detachedWorker.dataset["phase"]), "1")
-    await page.evaluate(() => document.querySelector("#shared")!.before(window.detachedWorker))
+
+    await page.evaluate(() => {
+      const shared = document.getElementById("shared")
+
+      if (!shared) {
+        throw new Error("Missing #shared")
+      }
+
+      shared.before(window.detachedWorker)
+    })
+
     // Replaying the transaction cancels even an in-flight copy, not just its timer.
     await tx.locator(".transaction-playback").click()
     await expect(tx).toHaveAttribute("data-phase", "0")
@@ -398,18 +419,7 @@ try {
 
     await overflow()
 
-    await page.addScriptTag({ url: "/axe.js" })
-
-    const axe = await page.evaluate(async () =>
-      (
-        await window.axe.run(document, {
-          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] }
-        })
-      ).violations.map((finding) => ({
-        id: finding.id,
-        targets: finding.nodes.map((node) => node.target)
-      }))
-    )
+    const axe = await auditAccessibility(page)
 
     assert.deepEqual(axe, [])
 

@@ -24,4 +24,6 @@ export const explanations = {
     "The worker has confirmed completion. Retention bounds how long the producer identity can prevent duplicate production."
 }
 
-export const stateOf = (value: string): JobState => value.split(":")[0] as JobState
+export type FrameValue = (typeof frames)[number][number]
+export const stateOf = (value: FrameValue): JobState =>
+  value === "Running:0" || value === "Running:1" ? "Running" : value

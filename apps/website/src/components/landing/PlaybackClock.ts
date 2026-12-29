@@ -1,3 +1,5 @@
+import { required } from "../illustrations/Required.js"
+
 export interface Stage {
   readonly label: string
   readonly duration: number
@@ -9,13 +11,13 @@ export const transactionStages: ReadonlyArray<Stage> = [
   { label: "Enqueue", duration: 2200 },
   { label: "Commit", duration: 0 }
 ]
-export const workerStages: ReadonlyArray<Stage> = [
+export const workerStages = [
   { label: "Start", duration: 2200 },
   { label: "Claim", duration: 1800 },
   { label: "Receive", duration: 1500 },
   { label: "Handle", duration: 2200 },
   { label: "Send", duration: 0 }
-]
+] as const satisfies ReadonlyArray<Stage>
 
 /** Pure UI clock. Its elapsed time drives BOTH the track and the row's currentTime.
  * Visibility suspension belongs to the caller: suspended time is never advanced. */
@@ -36,8 +38,11 @@ export class PlaybackClock {
   isPlaying() {
     return !this.paused && !this.terminal
   }
+  get stage() {
+    return required(this.stages[this.phase], `stage ${this.phase}`)
+  }
   get duration() {
-    return this.stages[this.phase]!.duration
+    return this.stage.duration
   }
   get remaining() {
     return this.duration - this.elapsed

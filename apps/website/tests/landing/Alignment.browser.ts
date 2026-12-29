@@ -68,9 +68,7 @@ const results = {
   screenshots: new Array<string>(),
   errors: new Array<string>(),
   violations: new Array<Browser.Violation>(),
-  status: "FAILED",
-  error: undefined as string | undefined,
-  serverStopped: false
+  ...Browser.initialStatus()
 }
 
 const checks: Array<
@@ -250,13 +248,22 @@ try {
     const panel = await example.locator("pre").evaluate(typography)
     const header = await example.locator(".frame .header").evaluate(typography)
 
-    const headerPaint = await example.locator(".frame .header").evaluate((node) => ({
-      before: getComputedStyle(node, "::before").backgroundColor,
-      title: getComputedStyle(node.querySelector(".title")!).backgroundColor,
-      frame: getComputedStyle(node.closest(".frame")!).backgroundColor,
-      gradient: getComputedStyle(node).backgroundImage,
-      height: node.getBoundingClientRect().height
-    }))
+    const headerPaint = await example.locator(".frame .header").evaluate((node) => {
+      const title = node.querySelector(".title")
+      const frame = node.closest(".frame")
+
+      if (!title || !frame) {
+        throw new Error("Missing example title or frame")
+      }
+
+      return {
+        before: getComputedStyle(node, "::before").backgroundColor,
+        title: getComputedStyle(title).backgroundColor,
+        frame: getComputedStyle(frame).backgroundColor,
+        gradient: getComputedStyle(node).backgroundImage,
+        height: node.getBoundingClientRect().height
+      }
+    })
 
     await shot("code-panel", example)
 

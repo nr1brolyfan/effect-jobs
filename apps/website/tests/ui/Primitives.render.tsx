@@ -72,7 +72,11 @@ function Fixture() {
       <TabsRoot
         orientation={vertical ? "vertical" : "horizontal"}
         value={value}
-        onValueChange={(next) => {
+        onValueChange={(next: unknown) => {
+          if (typeof next !== "string") {
+            throw new Error("Expected a string tab value")
+          }
+
           setValue(next)
           setActivations(activations + 1)
         }}

@@ -1,17 +1,12 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs"
-import { createRequire } from "node:module"
 import { join, resolve } from "node:path"
+import { chromium, expect } from "@playwright/test"
+import { extractRegion, addedLines } from "../../src/components/docs/ExtractExample.ts"
 
 // Finite browser qualification of the live, immutable corrected preview.
-const { extractRegion, addedLines } = (await import(
-  new URL("../../src/components/docs/ExtractExample.ts", import.meta.url).href
-)) as typeof import("../../src/components/docs/ExtractExample.js")
-
 const root = resolve(import.meta.dirname, "../../../..")
-const require = createRequire(join(root, "apps/playground-worker/package.json"))
-const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const origin = process.env["DOCS_CORRECTIONS_URL"]
 assert(origin, "DOCS_CORRECTIONS_URL must identify the served candidate")
 
@@ -96,33 +91,41 @@ const inspectIntro = async (page: import("@playwright/test").Page) => {
     assert(text.includes(phrase), phrase)
   }
 
-  const geometry = await list.evaluate((element) => ({
-    overflow: document.documentElement.scrollWidth > innerWidth,
-    items: [...element.children].map((item) => {
-      const heading = item.querySelector("strong")
-      const paragraph = item.querySelector("p:nth-of-type(2)")
+  const geometry = await list.evaluate((element) => {
+    const example = element.parentElement?.querySelector('.expressive-code:has(pre[data-language="ts"])')
 
-      const h = heading!.getBoundingClientRect(),
-        p = paragraph!.getBoundingClientRect()
+    if (!example) {
+      throw new Error("Missing TypeScript example beside the problem list")
+    }
 
-      const style = getComputedStyle(paragraph!)
+    return {
+      overflow: document.documentElement.scrollWidth > innerWidth,
+      items: [...element.children].map((item) => {
+        const heading = item.querySelector("strong")
+        const paragraph = item.querySelector("p:nth-of-type(2)")
 
-      return {
-        top: h.top,
-        headingBottom: h.bottom,
-        proseTop: p.top,
-        bottom: p.bottom,
-        whiteSpace: style.whiteSpace,
-        textWrap: style.textWrap,
-        breaks: paragraph!.querySelectorAll("br").length
-      }
-    }),
-    followsCode: Boolean(
-      element
-        .parentElement!.querySelector('.expressive-code:has(pre[data-language="ts"])')!
-        .compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING
-    )
-  }))
+        if (!heading || !paragraph) {
+          throw new Error("Missing problem heading or description")
+        }
+
+        const h = heading.getBoundingClientRect()
+        const p = paragraph.getBoundingClientRect()
+
+        const style = getComputedStyle(paragraph)
+
+        return {
+          top: h.top,
+          headingBottom: h.bottom,
+          proseTop: p.top,
+          bottom: p.bottom,
+          whiteSpace: style.whiteSpace,
+          textWrap: style.textWrap,
+          breaks: paragraph.querySelectorAll("br").length
+        }
+      }),
+      followsCode: Boolean(example.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
+    }
+  })
 
   assert.equal(geometry.overflow, false)
   assert.equal(geometry.followsCode, true, "problems follow the checked example")
@@ -131,7 +134,8 @@ const inspectIntro = async (page: import("@playwright/test").Page) => {
     assert(item.proseTop >= item.headingBottom)
 
     if (index) {
-      assert(item.top > geometry.items[index - 1]!.bottom, "separated problems")
+      const previous = geometry.items[index - 1]
+      assert(previous && item.top > previous.bottom, "separated problems")
     }
 
     assert.equal(item.whiteSpace, "normal")
@@ -211,11 +215,19 @@ try {
     await expect(panel.locator(".title")).toHaveText("PlaceOrder.ts")
 
     const rendered = await panel.locator(".ec-line").evaluateAll((lines) =>
-      lines.map((line, i) => ({
-        added: line.classList.contains("ins"),
-        number: i + 1,
-        text: line.querySelector(".code")!.textContent!.replaceAll("\u200b", "").replaceAll("\n", "")
-      }))
+      lines.map((line, i) => {
+        const code = line.querySelector(".code")
+
+        if (!code) {
+          throw new Error(`Missing code at line ${i + 1}`)
+        }
+
+        return {
+          added: line.classList.contains("ins"),
+          number: i + 1,
+          text: code.textContent.replaceAll("\u200b", "").replaceAll("\n", "")
+        }
+      })
     )
 
     assert.equal(rendered.map((line) => line.text).join("\n"), after)
@@ -278,10 +290,18 @@ try {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
         const marker = changed.locator(".ec-line.ins").first()
 
-        const markerStyle = await marker.evaluate((line) => ({
-          background: getComputedStyle(line).backgroundColor,
-          indicator: getComputedStyle(line.querySelector(".code")!, "::before").content
-        }))
+        const markerStyle = await marker.evaluate((line) => {
+          const code = line.querySelector(".code")
+
+          if (!code) {
+            throw new Error("Missing code in highlighted line")
+          }
+
+          return {
+            background: getComputedStyle(line).backgroundColor,
+            indicator: getComputedStyle(code, "::before").content
+          }
+        })
 
         assert.notEqual(markerStyle.indicator, "none", "non-color addition indicator")
         const intro = await inspectIntro(page)

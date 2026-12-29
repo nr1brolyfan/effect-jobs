@@ -1,5 +1,5 @@
 import { createElement, type ReactElement } from "react"
-import { afterEach, expect, test } from "vitest"
+import { assert, afterEach, expect, test } from "vitest"
 import { page, userEvent } from "vitest/browser"
 import { Button, Icon, Field, type IconName } from "../../../playground/src/ui/Primitives.js"
 import { mount } from "./BrowserMount.js"
@@ -65,7 +65,8 @@ test("Field preserves explicit id and native checkbox props", async () => {
   )
 
   expect(associations(mounted.container)).toEqual(["due-jobs"])
-  const input = mounted.container.querySelector("input")!
+  const input = mounted.container.querySelector("input")
+  assert(input)
   expect(input.type).toBe("checkbox")
   expect(input.checked).toBe(true)
   expect(input.disabled).toBe(true)
@@ -89,12 +90,14 @@ test("decorative icon preserves the button's accessible name and keyboard activa
 
   const button = page.getByRole("button", { name: "Refresh reads", exact: true })
   await expect.element(button).toBeVisible()
-  const svg = mounted.container.querySelector("svg")!
+  const svg = mounted.container.querySelector("svg")
+  assert(svg)
   expect(svg.getAttribute("aria-hidden")).toBe("true")
   expect(svg.getAttribute("focusable")).toBe("false")
   await button.click()
   expect(clicks).toBe(1)
-  const native = mounted.container.querySelector("button")!
+  const native = mounted.container.querySelector("button")
+  assert(native)
   native.focus()
   await userEvent.keyboard("{Enter}")
   expect(clicks).toBe(2)
@@ -156,7 +159,8 @@ test("all public icon names render named Lucide graphics with decorative semanti
   expect(graphics).toHaveLength(iconCases.length + 1)
 
   for (const [index, [, lucide]] of iconCases.entries()) {
-    const svg = graphics[index]!
+    const svg = graphics[index]
+    assert(svg)
     expect(svg.classList.contains(`lucide-${lucide}`)).toBe(true)
     expect(svg.getAttribute("width")).toBe("18")
     expect(svg.getAttribute("height")).toBe("18")
@@ -166,6 +170,6 @@ test("all public icon names render named Lucide graphics with decorative semanti
     expect(svg.children.length).toBeGreaterThan(0)
   }
 
-  expect(graphics.at(-1)!.getAttribute("width")).toBe("32")
-  expect(graphics.at(-1)!.getAttribute("height")).toBe("32")
+  expect(graphics.at(-1)?.getAttribute("width")).toBe("32")
+  expect(graphics.at(-1)?.getAttribute("height")).toBe("32")
 })

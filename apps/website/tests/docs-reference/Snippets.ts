@@ -14,18 +14,21 @@ export const checkSnippets = () => {
     let active: { readonly name: string; readonly start: number } | undefined
     const lines = text.replaceAll("\r\n", "\n").split("\n")
 
-    for (let i = 0; i < lines.length; i++) {
-      const marker = /^\s*\/\/ #(region|endregion) ([A-Za-z][A-Za-z0-9_-]*)\s*$/.exec(lines[i]!)
+    for (const [i, line] of lines.entries()) {
+      const marker = /^\s*\/\/ #(region|endregion) ([A-Za-z][A-Za-z0-9_-]*)\s*$/.exec(line)
 
       if (!marker) {
         continue
       }
 
-      if (marker[1] === "region") {
-        assert(!active && !found.has(marker[2]!), "duplicate/nested region")
-        active = { name: marker[2]!, start: i + 1 }
+      const [, kind, name] = marker
+      assert(name, "missing region name")
+
+      if (kind === "region") {
+        assert(!active && !found.has(name), "duplicate/nested region")
+        active = { name, start: i + 1 }
       } else {
-        assert(active && active.name === marker[2], "unmatched region closure")
+        assert(active && active.name === name, "unmatched region closure")
         found.set(active.name, lines.slice(active.start, i).join("\n"))
         active = undefined
       }
@@ -78,7 +81,8 @@ export const checkSnippets = () => {
 
     for (const match of embeds) {
       const props = new Map<string, string>()
-      const attributes = match[1]!
+      const attributes = match[1]
+      assert(attributes !== undefined, `${file}: missing snippet attributes`)
 
       const attribute =
         /\s+(sourcePath|region|appendRegion|beforeSourcePath|beforeRegion|role)\s*=\s*(?:"([^"]*)"|'([^']*)')/y
@@ -97,9 +101,10 @@ export const checkSnippets = () => {
       const before = props.get("beforeSourcePath")
 
       const checkSource = (path: string | undefined, prop: string) => {
-        assert(path && files.has(path), `${file}: unknown canonical file (${prop})`)
+        const regions = path && files.get(path)
+        assert(regions, `${file}: unknown canonical file (${prop})`)
 
-        return files.get(path)!
+        return regions
       }
 
       const checkRegion = (sourceRegions: ReadonlyMap<string, string>, prop: string) => {

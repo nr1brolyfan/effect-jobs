@@ -48,6 +48,6 @@ describe("immutable historical playground migration bytes", () => {
   })
 
   it("rejects unvalidated schema names before generating additive DDL", () => {
-    expect(() => OperatorSchema.proposal('x"; DROP TABLE jobs; --')).toThrow()
+    expect(() => OperatorSchema.proposal('x"; DROP TABLE jobs; --')).toThrow("Invalid playground schema")
   })
 })

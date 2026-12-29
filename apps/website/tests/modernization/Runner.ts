@@ -3,11 +3,28 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { promisify } from "node:util"
 
-interface ChildFailure extends Error {
-  readonly code?: number | string | null
-  readonly signal?: string | null
-  readonly stdout?: string
-  readonly stderr?: string
+export const childFailure = (error: unknown) => {
+  if (!(error instanceof Error)) {
+    throw error
+  }
+
+  const code = "code" in error ? error.code : undefined
+  const signal = "signal" in error ? error.signal : undefined
+  const killed = "killed" in error ? error.killed : undefined
+  const stdout = "stdout" in error ? error.stdout : ""
+  const stderr = "stderr" in error ? error.stderr : ""
+
+  if (
+    (code != null && typeof code !== "number" && typeof code !== "string") ||
+    (signal != null && typeof signal !== "string") ||
+    (killed !== undefined && typeof killed !== "boolean") ||
+    typeof stdout !== "string" ||
+    typeof stderr !== "string"
+  ) {
+    throw error
+  }
+
+  return { error, code, signal, killed, stdout, stderr }
 }
 
 export const runQualification = async (
@@ -31,17 +48,13 @@ export const runQualification = async (
   })
 
   let output: { stdout: string; stderr: string }
-  let failure: ChildFailure | undefined
+  let failure: ReturnType<typeof childFailure> | undefined
 
   try {
     output = await execution
   } catch (error) {
-    failure = error as ChildFailure
-
-    output = {
-      stdout: failure.stdout ?? "",
-      stderr: failure.stderr ?? ""
-    }
+    failure = childFailure(error)
+    output = failure
   }
 
   const { stdout, stderr } = output
@@ -56,9 +69,9 @@ export const runQualification = async (
           : `terminated by ${failure?.signal ?? "unknown signal"}`
 
     const message = `${name}: ${executable} ${entry}: ${reason}; see ${log}`
-    const detail = failure === undefined ? "" : `${failure.message}\n`
+    const detail = failure === undefined ? "" : `${failure.error.message}\n`
     await writeFile(log, `${message}\n${detail}${stdout}${stderr}`)
-    throw new Error(message, { cause: failure })
+    throw new Error(message, { cause: failure?.error })
   }
 
   await writeFile(log, stdout + stderr)

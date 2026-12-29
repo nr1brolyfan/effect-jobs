@@ -23,6 +23,7 @@ export default function LeaseBudgetVisual() {
   const usable = compatible && headroom > 0
   const scale = Math.max(lease, elapsed + heartbeat + reserve)
   const width = (duration: number) => `${(duration / scale) * 100}%`
+  const timeline: CSSProperties & { "--lb-expiry": string } = { "--lb-expiry": width(lease) }
 
   const decision = !compatible
     ? "Heartbeat must precede expiry"
@@ -77,11 +78,7 @@ export default function LeaseBudgetVisual() {
           </dl>
         </LabNode>
       </div>
-      <div
-        className="lb-timeline"
-        aria-hidden="true"
-        style={{ "--lb-expiry": width(lease) } as CSSProperties}
-      >
+      <div className="lb-timeline" aria-hidden="true" style={timeline}>
         <div className="lb-axis">
           <span>Claim · 0 ms</span>
           <span>{ms(scale)}</span>

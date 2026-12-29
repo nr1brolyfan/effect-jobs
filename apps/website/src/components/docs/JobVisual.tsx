@@ -14,9 +14,9 @@ interface Props {
   readonly variant: Variant
 }
 
-const playbackAtom = Atom.make({
+const playbackAtom = Atom.make<{ step: number; mode: Outcome; playing: boolean; revision: number }>({
   step: 0,
-  mode: "commit" as Outcome,
+  mode: "commit",
   playing: false,
   revision: 0
 })

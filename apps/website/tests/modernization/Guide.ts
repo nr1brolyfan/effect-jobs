@@ -22,7 +22,8 @@ export const serveGuide = () => {
     const url = new URL(request.url ?? "/", "http://localhost")
     const asset = assets(new Request(url, { method: request.method ?? "GET" }))
     const body = Buffer.from(await asset.arrayBuffer())
-    response.writeHead(asset.status, Object.fromEntries(asset.headers))
+    asset.headers.forEach((value, name) => response.setHeader(name, value))
+    response.writeHead(asset.status)
     response.end(body)
   })
 }

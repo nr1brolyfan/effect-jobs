@@ -1,3 +1,5 @@
+import { required } from "../illustrations/Required.js"
+
 export type Variant = "overview" | "transaction" | "handoff"
 export type Outcome = "commit" | "rollback"
 export const maximum = (variant: Variant) => (variant === "overview" ? 6 : variant === "transaction" ? 4 : 5)
@@ -85,7 +87,7 @@ export const presentation = (variant: Variant, step: number, mode: Outcome) => {
     dim = s < 3
   }
 
-  text("progress", stages[s]!)
+  text("progress", required(stages[s], "progress label"))
 
   return { labels, nodes, result, dim }
 }

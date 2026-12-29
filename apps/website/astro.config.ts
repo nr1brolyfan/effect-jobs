@@ -1,11 +1,14 @@
 import react from "@astrojs/react"
 import sitemap from "@astrojs/sitemap"
 import starlight from "@astrojs/starlight"
-import { unplugin as stylex } from "@stylexjs/unplugin"
+import { unplugin, type UserOptions } from "@stylexjs/unplugin"
 import { defineConfig } from "astro/config"
+import type { UnpluginInstance } from "unplugin"
 import type { Plugin } from "vite"
 import { productionAssets } from "./hosting/Assets.js"
 import { guides } from "./src/components/docs/Navigation.js"
+
+const stylex: UnpluginInstance<Partial<UserOptions>, false> = unplugin
 
 // Astro emits shared illustration CSS during prerender. Running extraction again
 // in the client environment renames Expressive Code's CSS after its href is frozen.

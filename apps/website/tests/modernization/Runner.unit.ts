@@ -41,7 +41,8 @@ test("timeout and spawn failures identify the child and leave actionable logs", 
 
     await assert.rejects(runQualification(name, entry, process.env, { timeout }), (error: Error) => {
       assert.equal(error.message, timedOut)
-      assert.equal((error.cause as { signal?: string }).signal, "SIGTERM")
+      assert(error.cause instanceof Error && "signal" in error.cause)
+      assert.equal(error.cause.signal, "SIGTERM")
 
       return true
     })
@@ -55,7 +56,8 @@ test("timeout and spawn failures identify the child and leave actionable logs", 
 
     await assert.rejects(runQualification(name, entry, process.env, { executable }), (error: Error) => {
       assert.equal(error.message, spawnFailed)
-      assert.equal((error.cause as NodeJS.ErrnoException).code, "ENOENT")
+      assert(error.cause instanceof Error && "code" in error.cause)
+      assert.equal(error.cause.code, "ENOENT")
 
       return true
     })

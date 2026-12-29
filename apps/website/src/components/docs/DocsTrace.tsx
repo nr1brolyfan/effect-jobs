@@ -1,5 +1,6 @@
 import { ArrowRight } from "lucide-react"
 import { useEffect, useState } from "react"
+import { required } from "../illustrations/Required.js"
 import { LabNode, LabPlayback, type LabIcon } from "./LabUI.js"
 import "./DocsTrace.css"
 
@@ -29,8 +30,8 @@ export default function DocsTrace(props: { readonly trace: Trace }) {
   const [selected, select] = useState(0)
   const [step, seek] = useState(0)
   const [playing, play] = useState(false)
-  const { frames } = props.trace.scenarios[selected]!
-  const frame = frames[step]!
+  const { frames } = required(props.trace.scenarios[selected], "scenario")
+  const frame = required(frames[step], "frame")
   const last = step === frames.length - 1
   const packet = frame.packet
   const edge = packet ? Math.min(packet.from, packet.to) : -1
@@ -67,7 +68,7 @@ export default function DocsTrace(props: { readonly trace: Trace }) {
       )}
       <div className="dt-stage">
         {props.trace.nodes.map((node, index) => {
-          const values = frame.nodes[index]!
+          const values = required(frame.nodes[index], node.title)
 
           return (
             <div className="dt-cell" key={node.title}>

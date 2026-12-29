@@ -1,22 +1,20 @@
 import assert from "node:assert/strict"
 import { mkdirSync, writeFileSync } from "node:fs"
-import { createRequire } from "node:module"
 import { resolve, join } from "node:path"
+import { chromium, expect } from "@playwright/test"
 
 const root = resolve(import.meta.dirname, "../../../..")
-const require = createRequire(join(root, "apps/playground-worker/package.json"))
-const { chromium, expect } = require("@playwright/test") as typeof import("@playwright/test")
 const origin = process.env["DOCS_CORRECTIONS_URL"]
 assert(origin, "Provide the actual local preview origin")
 const output = process.env["JOB_VISUAL_EVIDENCE"] ?? join(root, "apps/website/dist/evidence/job-visuals")
 mkdirSync(output, { recursive: true })
 const browser = await chromium.launch({ headless: true })
 
-const receipt = {
-  screenshots: [] as string[],
-  checks: [] as string[],
-  pageErrors: [] as string[],
-  mutations: [] as string[]
+const receipt: Record<"screenshots" | "checks" | "pageErrors" | "mutations", string[]> = {
+  screenshots: [],
+  checks: [],
+  pageErrors: [],
+  mutations: []
 }
 
 const label = (figure: import("@playwright/test").Locator, name: string) =>
@@ -57,13 +55,13 @@ try {
       }
 
       return {
-        before: host.previousElementSibling!.textContent,
-        after: next!.textContent
+        before: host.previousElementSibling?.textContent,
+        after: next?.textContent
       }
     })
 
-    assert(position.before!.includes("For local runs"))
-    assert(position.after!.includes("Keep heavy dependencies out of the API"))
+    assert(position.before?.includes("For local runs"))
+    assert(position.after?.includes("Keep heavy dependencies out of the API"))
 
     await expect(label(overview, "order")).toHaveText("—")
     await expect(label(overview, "jobState")).toHaveText("—")
@@ -146,10 +144,18 @@ try {
       const figure = page.locator(`[data-job-visual="${variant}"]`)
 
       const boxes = await figure.locator(".jv-node").evaluateAll((nodes) =>
-        nodes.map((node) => ({
-          width: node.getBoundingClientRect().width,
-          font: parseFloat(getComputedStyle(node.querySelector("strong")!).fontSize)
-        }))
+        nodes.map((node) => {
+          const title = node.querySelector("strong")
+
+          if (!title) {
+            throw new Error("Missing job node title")
+          }
+
+          return {
+            width: node.getBoundingClientRect().width,
+            font: parseFloat(getComputedStyle(title).fontSize)
+          }
+        })
       )
 
       assert(boxes.every((box) => box.width >= 110 && box.font >= 12))
@@ -160,7 +166,9 @@ try {
           .evaluateAll((paths) =>
             paths.every(
               (path) =>
-                (path as SVGPathElement).getTotalLength() > 10 && !path.getAttribute("d")!.includes("NaN")
+                path instanceof SVGPathElement &&
+                path.getTotalLength() > 10 &&
+                path.getAttribute("d")?.includes("NaN") === false
             )
           )
       )
@@ -219,18 +227,26 @@ try {
       await expect(handoff.locator(".jv-packet").first()).toHaveAttribute("opacity", "1")
       const island = await handoff.elementHandle()
       assert(island)
-      const parent = await island.evaluateHandle((element) => element.parentElement!)
+
+      const parent = await island.evaluateHandle((element) => {
+        if (!element.parentElement) {
+          throw new Error("Missing island parent")
+        }
+
+        return element.parentElement
+      })
 
       const detach = await island.evaluate((element) => {
         element.remove()
 
-        return element.querySelector(".jv-packet")!.getAttribute("transform")
+        return element.querySelector(".jv-packet")?.getAttribute("transform")
       })
 
+      assert(detach !== undefined, "Missing packet after disconnect")
       await page.clock.runFor(200)
 
       assert.equal(
-        await island.evaluate((element) => element.querySelector(".jv-packet")!.getAttribute("transform")),
+        await island.evaluate((element) => element.querySelector(".jv-packet")?.getAttribute("transform")),
         detach
       )
 

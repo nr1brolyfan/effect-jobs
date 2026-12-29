@@ -1,13 +1,11 @@
 import { execFile } from "node:child_process"
 import { readFile, mkdtemp, rm, mkdir } from "node:fs/promises"
 import { createServer, type RequestListener } from "node:http"
-import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { promisify } from "node:util"
 import type { Browser } from "@playwright/test"
 
 const playground = resolve(import.meta.dirname, "../../../playground")
-const requireWorker = createRequire(resolve(playground, "../playground-worker/package.json"))
 
 // Vite's compiler runs in an awaited child, so its compiler services cannot
 // outlive a Vitest worker. The parent owns output cleanup on every exit path.
@@ -83,7 +81,7 @@ export const serve = async (listener: (...args: Parameters<RequestListener>) => 
 }
 
 export const launch = async (): Promise<Browser> => {
-  const { chromium } = requireWorker("@playwright/test") as typeof import("@playwright/test")
+  const { chromium } = await import("@playwright/test")
 
   return chromium.launch({
     headless: true,

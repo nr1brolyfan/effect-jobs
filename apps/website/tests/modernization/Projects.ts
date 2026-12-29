@@ -1,6 +1,7 @@
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import { unplugin as stylex } from "@stylexjs/unplugin"
+import { unplugin, type UserOptions } from "@stylexjs/unplugin"
+import type { UnpluginInstance } from "unplugin"
 import type { Plugin } from "vite"
 import { defineProject } from "vitest/config"
 import type { BrowserProviderOption } from "vitest/node"
@@ -8,17 +9,18 @@ import type { BrowserProviderOption } from "vitest/node"
 const repository = resolve(import.meta.dirname, "../../../..")
 const requireWorker = createRequire(resolve(repository, "apps/playground-worker/package.json"))
 const testDirectory = "apps/website/tests/modernization"
+const stylex: UnpluginInstance<Partial<UserOptions>, false> = unplugin
 
 // StyleX 0.19.1 installs its CSS-update interval in configureServer and
 // finalizes it only on httpServer.close. Vitest can create a transform server
 // with an HTTP server that never listens and never emits close.
 const fixtureStyles = (): Plugin => {
-  const plugin = stylex.vite({
+  const plugin: Plugin = stylex.vite({
     dev: false,
     runtimeInjection: false,
     treeshakeCompensation: true,
     unstable_moduleResolution: { type: "commonJS", rootDir: repository }
-  }) as Plugin
+  })
 
   const configure = plugin.configureServer
 

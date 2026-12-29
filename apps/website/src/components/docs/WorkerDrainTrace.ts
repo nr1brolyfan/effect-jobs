@@ -23,7 +23,7 @@ export function drainTrace(limits: Limits) {
     started: 0,
     recovered: 0,
     slots: Array.from<Job | null>({ length: limits.capacity }).fill(null),
-    packets: [] as Packet[]
+    packets: Array<Packet>()
   }))
 
   const snapshot = () => ({
@@ -43,7 +43,8 @@ export function drainTrace(limits: Limits) {
     )
   })
 
-  const frames = [snapshot()]
+  type Frame = ReturnType<typeof snapshot>
+  const frames: [Frame, ...Frame[]] = [snapshot()]
   let peak = 0
   let durationSeconds = 0
   let done = false

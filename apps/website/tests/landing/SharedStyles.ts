@@ -24,17 +24,26 @@ export const inspect = async (page: Page, directory: string, screenshot: string,
   assert.equal(sha(await response.body()), sharedAsset.sha256)
 
   const styles = () =>
-    page.evaluate(() => ({
-      header: getComputedStyle(document.querySelector(".ej-header")!).display,
-      wordmark: getComputedStyle(document.querySelector(".ej-wordmark")!).textDecorationLine
-    }))
+    page.evaluate(() => {
+      const header = document.querySelector(".ej-header")
+      const wordmark = document.querySelector(".ej-wordmark")
+
+      if (!header || !wordmark) {
+        throw new Error("Missing site header or wordmark")
+      }
+
+      return {
+        header: getComputedStyle(header).display,
+        wordmark: getComputedStyle(wordmark).textDecorationLine
+      }
+    })
 
   const actual = await styles()
   const expected = { header: "flex", wordmark: "none" }
 
   if (before) {
     assert.deepEqual(actual, { header: "block", wordmark: "underline" })
-    const classes = await page.locator(".ej-header").evaluate((node) => [...node.classList])
+    const classes = await page.locator(".ej-header").evaluate((node) => Array.from(node.classList))
     const candidates = []
 
     for (const file of assets.filter((name) => name.endsWith(".css") && name !== playback[0])) {
@@ -57,23 +66,29 @@ export const inspect = async (page: Page, directory: string, screenshot: string,
   assert.deepEqual(actual, expected)
 
   const actualSharedRules = await page.evaluate((sharedHref) => {
-    const sheet = [...document.styleSheets].find((value) => value.href?.endsWith(sharedHref))
+    const sheet = Array.from(document.styleSheets).find((value) => value.href?.endsWith(sharedHref))
+
+    if (!sheet) {
+      throw new Error(`Missing stylesheet ${sharedHref}`)
+    }
+
+    const header = document.querySelector(".ej-header")
+    const wordmark = document.querySelector(".ej-wordmark")
+
+    if (!header || !wordmark) {
+      throw new Error("Missing site header or wordmark")
+    }
+
     const found: Array<{ role: string; selector: string; declaration: string }> = []
 
     const visit = (rules: CSSRuleList) => {
-      for (const rule of rules) {
+      for (const rule of Array.from(rules)) {
         if (rule instanceof CSSStyleRule) {
-          if (
-            document.querySelector(".ej-header")!.matches(rule.selectorText) &&
-            rule.style.display === "flex"
-          ) {
+          if (header.matches(rule.selectorText) && rule.style.display === "flex") {
             found.push({ role: "header", selector: rule.selectorText, declaration: "display: flex" })
           }
 
-          if (
-            document.querySelector(".ej-wordmark")!.matches(rule.selectorText) &&
-            rule.style.textDecorationLine === "none"
-          ) {
+          if (wordmark.matches(rule.selectorText) && rule.style.textDecorationLine === "none") {
             found.push({
               role: "wordmark",
               selector: rule.selectorText,
@@ -88,7 +103,7 @@ export const inspect = async (page: Page, directory: string, screenshot: string,
       }
     }
 
-    visit(sheet!.cssRules)
+    visit(sheet.cssRules)
 
     return found
   }, href)
