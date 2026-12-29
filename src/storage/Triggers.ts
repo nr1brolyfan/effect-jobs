@@ -5,6 +5,41 @@ import type * as Store from "../core/Store.js"
 import * as Queries from "./Queries.js"
 import * as Records from "./Records.js"
 
+export const control = Effect.fnUntraced(function* (
+  storage: Records.Storage,
+  id: string,
+  action: "pause" | "resume" | "remove" | "nextRun"
+) {
+  const q = storage.queries
+  const current = yield* q.trigger(id)
+
+  if (!current) {
+    return yield* new NotFound()
+  }
+
+  if (action === "remove") {
+    yield* q.deleteTrigger(id)
+
+    return null
+  }
+
+  if (action === "nextRun") {
+    return current.paused ? null : current.due
+  }
+
+  const paused = action === "pause"
+
+  if (!(yield* q.saveTrigger({ ...current, paused }, false))) {
+    return yield* Queries.writeError()
+  }
+
+  if (!paused && current.due !== null) {
+    yield* storage.client.wake(current.due)
+  }
+
+  return paused ? null : current.due
+})
+
 export const make = (
   storage: Records.Storage,
   cancel: (entry: Queries.Entry) => Queries.Query<void>
@@ -47,29 +82,6 @@ export const make = (
         return yield* new Invalid({ field: "trigger.id" })
       }
     }
-  })
-
-  const control = Effect.fnUntraced(function* (
-    id: string,
-    action: "pause" | "resume" | "remove" | "nextRun"
-  ) {
-    const current = yield* q.trigger(id)
-
-    if (!current) {
-      return yield* new NotFound()
-    }
-
-    if (action === "remove") {
-      yield* q.deleteTrigger(id)
-
-      return null
-    }
-
-    if (action !== "nextRun") {
-      yield* save({ ...current, paused: action === "pause" })
-    }
-
-    return current.paused ? null : current.due
   })
 
   const process = Effect.fnUntraced(function* (jobs: Queries.Jobs, limit: number) {
@@ -131,7 +143,7 @@ export const make = (
 
   return {
     upsertTrigger: (definition, replace) => client.standalone(configure(definition, replace)),
-    trigger: (id, action) => client.standalone(control(id, action)),
+    trigger: (id, action) => client.standalone(control(storage, id, action)),
     tick: (jobs, limit) => client.standalone(process(jobs, limit))
   }
 }

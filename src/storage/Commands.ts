@@ -79,15 +79,27 @@ const reschedule = Effect.fnUntraced(function* (
   return yield* Records.save(storage, row, next, now, "Rescheduled")
 })
 
-const change = Effect.fnUntraced(function* (
+export const change = Effect.fnUntraced(function* (
   storage: Records.Storage,
-  address: Model.Address,
-  command: Model.Command
+  address: Model.Address | string,
+  command: Model.Command,
+  revision: number | null = null
 ) {
-  const locked = yield* Family.lock(storage.queries, address.id, "update")
+  const locked = yield* Family.lock(
+    storage.queries,
+    typeof address === "string" ? address : address.id,
+    "update"
+  )
 
-  if (!locked || Model.identity(locked.entry.row) !== Model.identity(address)) {
+  if (
+    !locked ||
+    (typeof address !== "string" && Model.identity(locked.entry.row) !== Model.identity(address))
+  ) {
     return yield* new NotFound()
+  }
+
+  if (revision !== null && locked.entry.row.revision !== revision) {
+    return yield* new Conflict({ reason: "revision" })
   }
 
   const now = yield* storage.queries.now
@@ -120,7 +132,6 @@ export const make = (
   | "events"
   | "list"
   | "change"
-  | "pauseQueue"
   | "cleanup"
   | "notifications"
   | "delivery"
@@ -227,16 +238,6 @@ export const make = (
       }
     }),
     change: (address, command) => client.standalone(change(storage, address, command)),
-    pauseQueue: (name, paused) =>
-      client.standalone(
-        Effect.gen(function* () {
-          yield* q.pause(name, paused)
-
-          if (!paused) {
-            yield* client.wake(yield* q.now)
-          }
-        })
-      ),
     cleanup: (limit) => client.standalone(cleanup(limit)),
     notifications: (limit, after) => client.standalone(q.notifications(limit, after)),
     delivery: (id) => client.standalone(delivery(id)),

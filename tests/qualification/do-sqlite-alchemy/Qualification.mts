@@ -171,6 +171,12 @@ test(
     assert.equal(recovered.attempt, 2)
     assert.equal(recovered.recoveries, 1)
     assert.equal(recovered.result, "sent:8")
+    assert.equal((yield* request("/cancel")).id, first.id)
+    const history = yield* request("/history")
+    assert.equal(history.length, 2)
+    assert.equal(history[0].request.target, first.id)
+    assert.equal(history[0].result._tag, "Cancelled")
+    assert.deepEqual(yield* request("/history?tenant=second"), [])
     yield* Effect.logInfo("lost callback repaired; recovery after eviction reused the same delivery ID")
 
     assert.ok(

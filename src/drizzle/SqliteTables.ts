@@ -35,6 +35,13 @@ export const events = sqliteTable("ej_events", {
   cursor: integer("cursor").notNull(),
   body: text("body").notNull()
 })
+export const operations = sqliteTable("ej_operations", {
+  sequence: integer("sequence").primaryKey({ autoIncrement: true }),
+  space: text("space").notNull(),
+  id: text("request_key").notNull(),
+  target: text("target").notNull(),
+  body: text("body")
+})
 export const queues = sqliteTable("ej_queues", {
   space: text("space").notNull(),
   queue: text("queue").notNull()

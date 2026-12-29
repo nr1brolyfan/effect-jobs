@@ -1,12 +1,34 @@
 /** Drizzle's bundled Effect PostgreSQL driver. The caller supplies and owns the database. */
-import { and, asc, eq, getColumns, gt, inArray, isNotNull, lte, notExists, sql, type SQL } from "drizzle-orm"
+import {
+  and,
+  asc,
+  eq,
+  getColumns,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notExists,
+  sql,
+  type SQL
+} from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import type { EffectPostgresDatabase } from "drizzle-orm/postgres/effect"
 import { Effect, Layer } from "effect"
 import { Store } from "./core/Store.js"
 import * as Connection from "./drizzle/Connection.js"
 import * as Migration from "./drizzle/Migration.js"
-import { clock, events, meters, queues, runs, signals, triggers } from "./drizzle/PostgresTables.js"
+import {
+  clock,
+  events,
+  meters,
+  operations,
+  queues,
+  runs,
+  signals,
+  triggers
+} from "./drizzle/PostgresTables.js"
 import * as Where from "./drizzle/Predicates.js"
 import * as Wire from "./drizzle/Wire.js"
 import * as Queries from "./storage/Queries.js"
@@ -14,7 +36,7 @@ import * as Queries from "./storage/Queries.js"
 export type { Options } from "./drizzle/Connection.js"
 export type Database = Pick<EffectPostgresDatabase, "select" | "insert" | "update" | "delete"> &
   Connection.Database
-export const migration = Migration.initial("postgres")
+export const migration = Migration.migration("postgres")
 
 // Evaluate the actual server clock even when a row lock had to wait. `now()` is transaction-start time.
 const clockMillis = sql<number>`floor(extract(epoch from clock_timestamp()) * 1000)::bigint`.mapWith(Number)
@@ -157,6 +179,49 @@ const queries = (db: Database, space: string): Queries.Service => {
           Wire.read,
           Effect.map((rows) => rows.length !== 0)
         ),
+    reserve: (request) =>
+      Wire.returned(
+        db
+          .insert(operations)
+          .values({ space, id: request.key, target: request.target })
+          .onConflictDoNothing()
+          .returning({ id: operations.id })
+      ),
+    record: Effect.fnUntraced(function* (receipt) {
+      const body = yield* Wire.encodeOperation(receipt)
+
+      return yield* Wire.returned(
+        db
+          .update(operations)
+          .set({ body })
+          .where(and(Where.address(operations, space, receipt.request.key), isNull(operations.body)))
+          .returning({ id: operations.id })
+      )
+    }),
+    receipt: (key) =>
+      db
+        .select()
+        .from(operations)
+        .where(Where.address(operations, space, key))
+        .limit(1)
+        .pipe(
+          Wire.rows(Wire.operation),
+          Effect.map((rows) => rows[0]?.body)
+        ),
+    history: (target, after, limit) =>
+      db
+        .select()
+        .from(operations)
+        .where(
+          and(
+            eq(operations.space, space),
+            gt(operations.sequence, after),
+            target === undefined ? undefined : eq(operations.target, target)
+          )
+        )
+        .orderBy(asc(operations.sequence))
+        .limit(limit)
+        .pipe(Wire.rows(Wire.operation)),
     meter: Effect.fnUntraced(function* (initial) {
       yield* db
         .insert(meters)

@@ -15,12 +15,12 @@ export const byId = (q: Queries.Service, id: string, lock?: Queries.Lock) =>
 
 export const lookup = Effect.fnUntraced(function* (
   q: Queries.Service,
-  address: Model.Address,
+  address: Model.Address | string,
   lock?: Queries.Lock
 ) {
-  const entry = yield* byId(q, address.id, lock)
+  const entry = yield* byId(q, typeof address === "string" ? address : address.id, lock)
 
-  if (!entry || entry.row.name !== address.name || entry.row.version !== address.version) {
+  if (!entry || (typeof address !== "string" && Model.identity(entry.row) !== Model.identity(address))) {
     return yield* new NotFound()
   }
 
@@ -37,6 +37,8 @@ const append = (q: Queries.Service, row: Model.Row, action: Model.Event["action"
     state: row.state,
     action,
     attempt: row.details.attempt,
+    availableAt: row.availableAt,
+    failure: row.details.failure,
     progress: row.details.progress
   })
 

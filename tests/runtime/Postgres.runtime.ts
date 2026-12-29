@@ -3,7 +3,7 @@ import { integer, pgTable, text } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schedule, Schema, Stream } from "effect"
 import { afterAll, beforeAll, expect, it } from "vitest"
-import { clock, events, runs } from "../../src/drizzle/PostgresTables.js"
+import { clock, events, operations, runs } from "../../src/drizzle/PostgresTables.js"
 import { Job, Jobs, Policy } from "../../src/index.js"
 import * as Postgres from "../../src/Postgres.js"
 import * as CommitLoss from "./CommitLoss.js"
@@ -468,6 +468,62 @@ it("cancels a witnessed query, preserves the rollback failure on session loss an
       })
     )
   ))
+
+it("reconciles an operator retry after a lost COMMIT without creating a second successor", async () => {
+  const proxy = await CommitLoss.proxy(instance.url)
+
+  try {
+    await Effect.runPromise(
+      withDatabase(
+        Effect.gen(function* () {
+          const db = yield* Pg.makeWithDefaults()
+          const namespace = "operator-loss"
+
+          const layer = Layer.merge(Jobs.client(Send), Jobs.Admin.layer).pipe(
+            Layer.provide(Postgres.layer(db, { namespace }))
+          )
+
+          const run = yield* Effect.provide(Jobs.transaction(Send.submit(1)), layer)
+          const stopped = yield* Effect.provide(run.cancel, layer)
+
+          const request = {
+            key: "support:1",
+            actor: "support",
+            reason: "restored",
+            revision: stopped.revision
+          }
+
+          const retry = Effect.flatMap(Jobs.Admin, (admin) => admin.retry(run.id, request))
+
+          const lost = yield* Effect.flatMap(Pg.makeWithDefaults(), (remote) =>
+            Effect.provide(
+              Effect.flip(retry),
+              Jobs.Admin.layer.pipe(Layer.provide(Postgres.layer(remote, { namespace })))
+            )
+          ).pipe(
+            Effect.provide(Pg.DrizzlePostgresClient.layer({ url: proxy.url, ssl: false, maxConnections: 1 }))
+          )
+
+          expect(proxy.dropped()).toBe(true)
+          expect(lost).toMatchObject({ _tag: "StorageError", outcome: "Unknown" })
+          const admin = yield* Effect.provide(Jobs.Admin, layer)
+          const receipt = yield* admin.receipt(request.key)
+          expect(receipt?.result?.previousId).toBe(run.id)
+          expect(yield* Effect.provide(retry, layer)).toEqual(receipt?.result)
+          expect(yield* Stream.runCollect(admin.runs())).toHaveLength(2)
+
+          // Corrupt evidence cannot authorize a second command or escape a validated read.
+          yield* db.update(operations).set({ target: "unrelated" }).where(eq(operations.space, namespace))
+          expect(yield* Effect.flip(admin.receipt(request.key))).toMatchObject({ operation: "decode" })
+          expect(yield* Effect.flip(Effect.provide(retry, layer))).toMatchObject({ operation: "decode" })
+          expect(yield* Stream.runCollect(admin.runs())).toHaveLength(2)
+        })
+      )
+    )
+  } finally {
+    proxy.close()
+  }
+})
 
 it("returns Unknown on lost COMMIT, reconciles from a fresh session and never replays automatically", async () => {
   const proxy = await CommitLoss.proxy(instance.url)

@@ -110,7 +110,7 @@ const initialize = Effect.gen(function* () {
     const records = yield* Effect.forEach(rows, (row) =>
       Effect.gen(function* () {
         const run = Send.run(row.id)
-        const events = yield* run.events.pipe(Stream.take(row.revision), Stream.runCollect)
+        const events = yield* admin.events(row.id).pipe(Stream.runCollect)
 
         return {
           ...row,
@@ -185,11 +185,18 @@ const initialize = Effect.gen(function* () {
             .from(invoices)
             .where(eq(invoices.id, path === "/cancel" ? 1 : 6))
 
-          return yield* Send.run(row!.run).cancel
+          const admin = yield* Jobs.Admin
+
+          return yield* admin.cancel(row!.run, {
+            key: path,
+            actor: "on-call",
+            reason: "withdrawn"
+          })
         })
       ),
       Match.when("/missed", () => Jobs.transaction(issue(5)).pipe(Effect.provide(noWake))),
       Match.when("/repair", () => jobs.repair),
+      Match.when("/history", () => Effect.flatMap(Jobs.Admin, (admin) => Stream.runCollect(admin.history()))),
       Match.when("/reset", () => Jobs.transaction(issue(8, 100))),
       Match.when("/earlier", () =>
         Effect.gen(function* () {

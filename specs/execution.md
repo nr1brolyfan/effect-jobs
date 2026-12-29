@@ -148,6 +148,38 @@ require separate qualification.
   migration, silently reinterpret an old policy, or run two different
   protocols against the same rows.
 
+## Administrative authority and replay
+
+Install `Jobs.Admin.layer` only after authorizing the caller for the entire
+namespace. A catalog, a queue filter, a run ID and the actor field are not
+access controls. The application authenticates the operator, chooses the
+namespace, derives a stable request key and supplies an opaque actor reference
+and a non-sensitive reason. Recheck authority before replaying a response.
+Use these operations for manual changes to runs, queues and triggers.
+Programmatic lifecycle operations on a typed handle have no operator receipt.
+Removing a statically installed trigger allows the next installation to
+recreate it. Pause it for a durable suspension.
+
+Each command reserves one namespace-local key. The command, its outcome and
+any new run commit together. Retrying the identical request returns that
+outcome, even after later commands or run cleanup. A change to the actor,
+reason, target, action or options conflicts with the original request. Use
+`revision` for decisions based on an observed run: it fences event-producing
+transitions, not heartbeat renewal or eligibility updates. State, revision,
+schedule and missing-target refusals are recorded after rolling back the
+command savepoint. Validation failures before reservation leave no receipt.
+An outer application transaction still owns its commit or rollback.
+
+Reconcile an uncertain response with `admin.receipt(key)` in a fresh session.
+Absence alone does not establish rollback. Keep the original key throughout
+reconciliation. Audit records contain status projections, never the input,
+result, failure value, workflow token or metadata. They are retained separately;
+archive and remove them only under application policy after the required
+replay and audit windows. `history(target?)` and `runs(filter?)` page by
+insertion sequence; they are observations, not a transaction snapshot or a
+change feed. `events(id, after?)` reads up to the revision at subscription.
+`run.eventsAfter(cursor)` follows subsequent transitions until termination.
+
 ## Effect Workflow
 
 `effect-jobs/workflow` integrates with the pinned Effect Workflow APIs.

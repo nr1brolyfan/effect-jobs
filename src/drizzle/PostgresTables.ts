@@ -38,6 +38,13 @@ export const events = pgTable("ej_events", {
   body: text("body").notNull()
 })
 export const queues = pgTable("ej_queues", { space: text("space").notNull(), queue: text("queue").notNull() })
+export const operations = pgTable("ej_operations", {
+  sequence: bigserial("sequence", { mode: "number" }).primaryKey(),
+  space: text("space").notNull(),
+  id: text("request_key").notNull(),
+  target: text("target").notNull(),
+  body: text("body")
+})
 export const meters = pgTable("ej_meters", {
   space: text("space").notNull(),
   id: text("id").notNull(),

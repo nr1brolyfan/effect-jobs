@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect"
 import { StorageError } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
+import type * as Operation from "../core/Operation.js"
 import type * as Schedule from "../core/Schedule.js"
 import type { Cursor, Notification } from "../core/Store.js"
 import { Timestamp } from "../core/Time.js"
@@ -11,10 +12,8 @@ export type Lock = "update" | "skip"
 
 /** All scans are namespace-local and bounded. The adapter applies the limit after filtering. */
 export interface Search extends Model.Filter {
-  readonly id?: string
   readonly key?: string
   readonly jobs?: Jobs
-  readonly triggerId?: string
   readonly unfinished?: boolean
   readonly before?: number
   readonly after?: number
@@ -55,6 +54,14 @@ export interface Service {
   readonly events: (id: string, after: number, limit: number) => Query<ReadonlyArray<Model.Event>>
   readonly pause: (queue: string, paused: boolean) => Query<void>
   readonly isPaused: (queue: string) => Query<boolean>
+  readonly reserve: (request: Operation.Request) => Query<boolean>
+  readonly record: (receipt: Operation.Receipt) => Query<boolean>
+  readonly receipt: (key: string) => Query<Operation.Receipt | undefined>
+  readonly history: (
+    target: string | undefined,
+    after: number,
+    limit: number
+  ) => Query<ReadonlyArray<{ readonly sequence: number; readonly body: Operation.Receipt }>>
   readonly meter: (initial: Meter) => Query<Meter>
   readonly saveMeter: (meter: Meter) => Query<void>
   readonly pruneMeters: (now: number, limit: number) => Query<void>

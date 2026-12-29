@@ -310,9 +310,9 @@ it("separates the priority queue from per-key FIFO, including a delayed head and
       yield* Work.submit("b1")
       yield* Work.submit("c1", { priority: 1 })
       const admin = yield* Jobs.Admin
-      yield* admin.pause("mail")
+      yield* admin.pause("mail", { key: "hold", actor: "on-call", reason: "maintenance" })
       expect((yield* drain(handler)).started).toBe(0)
-      yield* admin.resume("mail")
+      yield* admin.resume("mail", { key: "release", actor: "on-call", reason: "restored" })
       yield* drain(handler, { capacity: 1 }, { limit: 4 })
       expect(order).toEqual(["c1", "b1"])
       yield* TestClock.adjust(1000)

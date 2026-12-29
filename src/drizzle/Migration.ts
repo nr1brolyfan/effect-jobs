@@ -83,3 +83,21 @@ where state in ('Queued','Scheduled','Retrying')`,
 )`
   ])
 }
+
+/** Separate from run retention. A reservation is completed in the same commit as the command. */
+const operations = (dialect: "postgres" | "sqlite") => {
+  const id = dialect === "postgres" ? "bigserial primary key" : "integer primary key autoincrement"
+
+  return [
+    `create table ej_operations (
+  sequence ${id},
+  space text not null, request_key text not null, target text not null, body text,
+  unique(space, request_key)
+)`,
+    `create index ej_operations_page on ej_operations(space, sequence)`,
+    `create index ej_operations_target on ej_operations(space, target, sequence)`
+  ]
+}
+
+export const migration = (dialect: "postgres" | "sqlite") =>
+  Object.freeze([...initial(dialect), ...operations(dialect)])

@@ -2,6 +2,7 @@ import { Context, Effect } from "effect"
 import type {
   AccessError,
   ChangeError,
+  Conflict,
   ExecutionError,
   Invalid,
   StorageError,
@@ -9,6 +10,7 @@ import type {
   TransactionRequired
 } from "./Errors.js"
 import type * as Model from "./Model.js"
+import type * as Operation from "./Operation.js"
 import type * as Policy from "./Policy.js"
 import type * as Schedule from "./Schedule.js"
 
@@ -58,7 +60,7 @@ export interface Service {
     mode: Mode,
     prepare: (now: number) => Effect.Effect<Model.Submission, Invalid, R>
   ) => Effect.Effect<string, SubmitError, R>
-  readonly read: (address: Model.Address) => Effect.Effect<Model.Row, AccessError>
+  readonly read: (address: Model.Address | string) => Effect.Effect<Model.Row, AccessError>
   readonly events: (
     address: Model.Address,
     after: number
@@ -68,7 +70,15 @@ export interface Service {
     address: Model.Address,
     command: Model.Command
   ) => Effect.Effect<Model.Status, ChangeError>
-  readonly pauseQueue: (queue: string, paused: boolean) => Effect.Effect<void, OperationError>
+  readonly operate: (
+    request: Operation.Request
+  ) => Effect.Effect<Operation.Receipt, OperationError | Conflict>
+  readonly receipt: (key: string) => Effect.Effect<Operation.Receipt | undefined, OperationError>
+  readonly history: (
+    target: string | undefined,
+    after: number
+  ) => Effect.Effect<Page<Operation.Receipt>, OperationError>
+  readonly isPaused: (queue: string) => Effect.Effect<boolean, OperationError>
   readonly pendingRoutes: (
     jobs: ReadonlyArray<Model.Reference>,
     limit: number

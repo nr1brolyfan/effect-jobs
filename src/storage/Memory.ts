@@ -1,6 +1,7 @@
 import { Clock, Context, Effect, Option, Semaphore } from "effect"
 import { TransactionRequired } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
+import type * as Operation from "../core/Operation.js"
 import type * as Schedule from "../core/Schedule.js"
 import type { Notification } from "../core/Store.js"
 import * as Client from "./Client.js"
@@ -14,6 +15,7 @@ interface Database {
   readonly meters: Map<string, Queries.Meter>
   readonly triggers: Map<string, Schedule.Record>
   readonly notifications: Map<string, Notification>
+  readonly operations: Map<string, Operation.Receipt | null>
 }
 
 interface Session {
@@ -33,7 +35,8 @@ const copy = (data?: Database): Database => ({
   paused: new Set(data?.paused),
   meters: new Map(data?.meters),
   triggers: new Map(data?.triggers),
-  notifications: new Map(data?.notifications)
+  notifications: new Map(data?.notifications),
+  operations: new Map(data?.operations)
 })
 
 const same = (left: Model.Reference, right: Model.Reference) =>
@@ -248,6 +251,37 @@ export const make = Effect.sync(() => {
         }
       }),
     isPaused: (queue) => query((data) => data.paused.has(queue)),
+    reserve: (request) =>
+      query((data) => {
+        if (data.operations.has(request.key)) {
+          return false
+        }
+
+        data.operations.set(request.key, null)
+
+        return true
+      }),
+    record: (receipt) =>
+      query((data) => {
+        if (data.operations.get(receipt.request.key) !== null) {
+          return false
+        }
+
+        data.operations.set(receipt.request.key, structuredClone(receipt))
+
+        return true
+      }),
+    receipt: (key) => query((data) => data.operations.get(key) ?? undefined),
+    history: (target, after, limit) =>
+      query((data) =>
+        Array.from(data.operations.values())
+          .flatMap((body, index) =>
+            index >= after && body && (target === undefined || body.request.target === target)
+              ? [{ sequence: index + 1, body }]
+              : []
+          )
+          .slice(0, limit)
+      ),
     meter: (initial) => query((data) => data.meters.get(initial.id) ?? initial),
     saveMeter: (meter) =>
       query((data) => {

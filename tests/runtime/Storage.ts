@@ -4,6 +4,7 @@ import { expect, it } from "vitest"
 import * as Model from "../../src/core/Model.js"
 import { Job, Jobs, Policy, Trigger } from "../../src/index.js"
 import * as WorkflowJob from "../../src/WorkflowJob.js"
+import * as Administration from "../execution/Administration.js"
 
 const Work = Job.make("Send", { input: Schema.Int, success: Schema.String, error: Schema.Literal("Failed") })
 const Batch = Job.make("Batch", { input: Schema.Array(Schema.Int), success: Schema.Array(Schema.String) })
@@ -18,6 +19,9 @@ type Test = <E>(
 ) => Promise<void>
 
 export const suite = (check: Test) => {
+  it("serializes operator requests with application rollback and durable audit replay", () =>
+    check("administration", Administration.exercise))
+
   it("persists the workflow signal with terminal settlement and holds cleanup across a failed delivery", () => {
     const workflow = Workflow.make("SendWorkflow", {
       payload: { id: Schema.Int },
@@ -169,7 +173,7 @@ export const suite = (check: Test) => {
       "recurring",
       Effect.gen(function* () {
         const admin = yield* Jobs.Admin
-        yield* admin.pause("mail")
+        yield* admin.pause("mail", { key: "hold", actor: "on-call", reason: "maintenance" })
 
         const scheduled = Trigger.make("daily", {
           job: Work,
@@ -190,12 +194,18 @@ export const suite = (check: Test) => {
         expect(reports.every((row) => row.started === 0)).toBe(true)
         expect(yield* Trigger.get("daily").nextRun).toBeNull()
         const second = yield* Jobs.transaction(Work.submit(2))
-        yield* admin.resume("mail")
+        yield* admin.resume("mail", { key: "release", actor: "on-call", reason: "restored" })
         expect((yield* tick).started).toBe(1)
-        const blocked = yield* second.status
+        // Both claims race for the same token. Without FIFO the order in which
+        // they reach the meter lock is independent of candidate selection.
+        const rows = yield* Stream.runCollect(admin.runs({ queue: "mail" }))
+        expect(rows).toHaveLength(2)
+        expect(rows[1]?.id).toBe(second.id)
+        expect(rows.filter((row) => row._tag === "Succeeded")).toHaveLength(1)
+        const blocked = rows.find((row) => row.attempt === 0)!
         expect(blocked.availableAt).toBeGreaterThan(blocked.createdAt)
         expect((yield* drain).started).toBe(0)
-        expect(yield* Stream.runCollect(admin.runs({ queue: "mail" }))).toHaveLength(2)
+        expect(yield* admin.inspect(blocked.id)).toEqual(blocked)
       })
     ))
 

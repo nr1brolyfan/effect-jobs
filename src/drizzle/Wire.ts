@@ -1,6 +1,7 @@
 import { Effect, Predicate, Schema } from "effect"
 import { StorageError } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
+import * as Operation from "../core/Operation.js"
 import * as Schedule from "../core/Schedule.js"
 import { Timestamp } from "../core/Time.js"
 import * as Queries from "../storage/Queries.js"
@@ -52,6 +53,16 @@ export const schedule = Schema.Struct({
   })
 )
 export const notification = Schema.Struct({ id: Model.Id, token: Schema.String, state: Model.State })
+export const operation = Schema.Struct({
+  sequence: Model.Count.check(Schema.isGreaterThan(0)),
+  id: Schema.String,
+  target: Schema.String,
+  body: Schema.fromJsonString(Operation.Receipt)
+}).check(
+  Schema.makeFilter((row) => row.id === row.body.request.key && row.target === row.body.request.target)
+)
+export const encodeOperation = (value: Operation.Receipt) =>
+  Schema.encodeEffect(Schema.fromJsonString(Operation.Receipt))(value).pipe(Effect.mapError(Queries.corrupt))
 export const time = Schema.Struct({ at: Timestamp.pipe(Schema.NullOr) })
 export const encodeRow = (row: Model.Row) =>
   Schema.encodeEffect(Model.Row)(row).pipe(

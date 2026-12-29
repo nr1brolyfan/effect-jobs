@@ -50,6 +50,16 @@ export const identity = (job: Reference) => `${job.name}@${job.version}`
 export type Address = typeof Address.Type
 export const Address = Schema.Struct({ ...Reference.fields, id: Id })
 
+export type Failure = typeof Failure.Type
+export const Failure = Schema.Literals([
+  "Domain",
+  "Attempts",
+  "Timeout",
+  "Recovery",
+  "InvalidData",
+  "Children"
+])
+
 export type Status = typeof Status.Type
 export const Status = Schema.Struct({
   ...Address.fields,
@@ -57,6 +67,12 @@ export const Status = Schema.Struct({
   queue: Policy.Name,
   attempt: Count,
   recoveries: Count,
+  retries: Count,
+  firstAttemptAt: Timestamp.pipe(Schema.NullOr),
+  lastAttemptAt: Timestamp.pipe(Schema.NullOr),
+  leaseUntil: Timestamp.pipe(Schema.NullOr),
+  cleanupAt: Timestamp.pipe(Schema.NullOr),
+  failure: Failure.pipe(Schema.NullOr),
   revision: Count,
   priority: Priority,
   createdAt: Timestamp,
@@ -76,6 +92,8 @@ export const Event = Schema.Struct({
   at: Timestamp,
   state: State,
   attempt: Count,
+  availableAt: Timestamp,
+  failure: Failure.pipe(Schema.NullOr),
   progress: Progress.pipe(Schema.NullOr),
   action: Schema.Literals([
     "Submitted",
@@ -124,16 +142,6 @@ export const Family = Schema.Struct({
   failed: Count,
   stopping: Schema.Literals(["Cancelled", "Expired", "Failed"]).pipe(Schema.NullOr)
 })
-
-export type Failure = typeof Failure.Type
-export const Failure = Schema.Literals([
-  "Domain",
-  "Attempts",
-  "Timeout",
-  "Recovery",
-  "InvalidData",
-  "Children"
-])
 
 /** An independent terminal receipt can survive deletion of the execution record. */
 export type Receipt = typeof Receipt.Type
@@ -214,6 +222,12 @@ export const status = (row: Row): Status => ({
   queue: row.queue,
   attempt: row.details.attempt,
   recoveries: row.details.recoveries,
+  retries: row.details.retries,
+  firstAttemptAt: row.details.firstAttemptAt,
+  lastAttemptAt: row.details.lastAttemptAt,
+  leaseUntil: row.leaseUntil,
+  cleanupAt: row.cleanupAt,
+  failure: row.details.failure,
   revision: row.revision,
   priority: row.priority,
   createdAt: row.createdAt,
@@ -274,9 +288,12 @@ export type Command = Data.TaggedEnum<{
 }>
 export const Command = Data.taggedEnum<Command>()
 
-export interface Filter {
-  readonly job?: Reference
-  readonly queue?: string
-  readonly status?: State
-  readonly parentId?: string
-}
+export type Filter = typeof Filter.Type
+export const Filter = Schema.Struct({
+  id: Id.pipe(Schema.optionalKey),
+  job: Reference.pipe(Schema.optionalKey),
+  queue: Policy.Name.pipe(Schema.optionalKey),
+  status: State.pipe(Schema.optionalKey),
+  parentId: Id.pipe(Schema.optionalKey),
+  triggerId: Policy.Key.pipe(Schema.optionalKey)
+})

@@ -86,7 +86,7 @@ it("serializes trigger runs in queue mode and skips or replaces pending runs", (
   run(
     Effect.gen(function* () {
       const admin = yield* Jobs.Admin
-      yield* admin.pause("default")
+      yield* admin.pause("default", { key: "hold", actor: "on-call", reason: "maintenance" })
 
       for (const overlap of ["queue", "replace", "skip"] as const) {
         yield* Trigger.upsert({ id: overlap, job: Refresh, input: "a", every: 10, overlap })
@@ -104,7 +104,7 @@ it("serializes trigger runs in queue mode and skips or replaces pending runs", (
       ])
 
       expect(pending.filter((row) => row.triggerId === "queue")).toHaveLength(2)
-      yield* admin.resume("default")
+      yield* admin.resume("default", { key: "release", actor: "on-call", reason: "restored" })
       expect((yield* drain).started).toBe(4)
     })
   ))

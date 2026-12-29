@@ -1,5 +1,18 @@
 /** Effect SQLite, including a database made over one Durable Object's full storage. */
-import { and, asc, eq, getColumns, gt, inArray, isNotNull, lte, notExists, sql, type SQL } from "drizzle-orm"
+import {
+  and,
+  asc,
+  eq,
+  getColumns,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notExists,
+  sql,
+  type SQL
+} from "drizzle-orm"
 import type { EffectDrizzleQueryError, QueryEffectHKTBase } from "drizzle-orm/effect-core"
 import { alias } from "drizzle-orm/sqlite-core"
 import type { SQLiteEffectDatabase } from "drizzle-orm/sqlite-core/effect"
@@ -8,7 +21,7 @@ import { Store } from "./core/Store.js"
 import * as Connection from "./drizzle/Connection.js"
 import * as Migration from "./drizzle/Migration.js"
 import * as Where from "./drizzle/Predicates.js"
-import { clock, events, meters, queues, runs, signals, triggers } from "./drizzle/SqliteTables.js"
+import { clock, events, meters, operations, queues, runs, signals, triggers } from "./drizzle/SqliteTables.js"
 import * as Wire from "./drizzle/Wire.js"
 import * as Queries from "./storage/Queries.js"
 
@@ -22,7 +35,7 @@ export type Database = Pick<
   "select" | "insert" | "update" | "delete"
 > &
   Connection.Database
-export const migration = Migration.initial("sqlite")
+export const migration = Migration.migration("sqlite")
 
 // The Bun driver enables safe integers for projections; a bare expression returns bigint.
 const clockMillis = sql<number>`cast(round(unixepoch('subsec') * 1000) as integer)`.mapWith(Number)
@@ -180,6 +193,49 @@ const queries = (db: Database, space: string): Queries.Service => {
           Wire.read,
           Effect.map((rows) => rows.length !== 0)
         ),
+    reserve: (request) =>
+      Wire.returned(
+        db
+          .insert(operations)
+          .values({ space, id: request.key, target: request.target })
+          .onConflictDoNothing()
+          .returning({ id: operations.id })
+      ),
+    record: Effect.fnUntraced(function* (receipt) {
+      const body = yield* Wire.encodeOperation(receipt)
+
+      return yield* Wire.returned(
+        db
+          .update(operations)
+          .set({ body })
+          .where(and(Where.address(operations, space, receipt.request.key), isNull(operations.body)))
+          .returning({ id: operations.id })
+      )
+    }),
+    receipt: (key) =>
+      db
+        .select()
+        .from(operations)
+        .where(Where.address(operations, space, key))
+        .limit(1)
+        .pipe(
+          Wire.rows(Wire.operation),
+          Effect.map((rows) => rows[0]?.body)
+        ),
+    history: (target, after, limit) =>
+      db
+        .select()
+        .from(operations)
+        .where(
+          and(
+            eq(operations.space, space),
+            gt(operations.sequence, after),
+            target === undefined ? undefined : eq(operations.target, target)
+          )
+        )
+        .orderBy(asc(operations.sequence))
+        .limit(limit)
+        .pipe(Wire.rows(Wire.operation)),
     meter: Effect.fnUntraced(function* (initial) {
       const [meter] = yield* db
         .select()
