@@ -1,13 +1,11 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
-
-const test: (name: string, check: () => Promise<void>) => void | Promise<void> = process.env["VITEST"]
-  ? (await import("vitest")).test
-  : (await import("node:test")).test
+import { test } from "vitest"
+import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.js"
 
 const assets = new URL("../../public/", import.meta.url)
 
-void test("vector favicon uses the header badge geometry, colours and font", async () => {
+test("vector favicon uses the header badge geometry, colours and font", async () => {
   const svg = await readFile(new URL("favicon.svg", assets), "utf8")
   const styles = await readFile(new URL("../../src/components/docs/ShellStyles.ts", import.meta.url), "utf8")
 
@@ -23,7 +21,7 @@ void test("vector favicon uses the header badge geometry, colours and font", asy
   assert(!/<(?:script|foreignObject|image)\b|(?:href|src)=/.test(svg))
 })
 
-void test("ICO contains complete legacy-compatible 32-bit frames at 16, 32 and 48 pixels", async () => {
+test("ICO contains complete legacy-compatible 32-bit frames at 16, 32 and 48 pixels", async () => {
   const ico = await readFile(new URL("favicon.ico", assets))
   assert.equal(ico.readUInt16LE(0), 0)
   assert.equal(ico.readUInt16LE(2), 1)
@@ -49,7 +47,7 @@ void test("ICO contains complete legacy-compatible 32-bit frames at 16, 32 and 4
   assert.equal(end, ico.length)
 })
 
-void test("Apple touch icon is a standard 180-pixel PNG", async () => {
+test("Apple touch icon is a standard 180-pixel PNG", async () => {
   const png = await readFile(new URL("apple-touch-icon.png", assets))
   assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a")
   assert.equal(png.subarray(12, 16).toString(), "IHDR")
@@ -59,7 +57,7 @@ void test("Apple touch icon is a standard 180-pixel PNG", async () => {
   assert(png[25] === 2 || png[25] === 6)
 })
 
-void test("landing and docs advertise SVG, ICO and Apple touch variants", async () => {
+test("landing and docs advertise SVG, ICO and Apple touch variants", async () => {
   const landing = await readFile(new URL("../../src/pages/index.astro", import.meta.url), "utf8")
   const config = await readFile(new URL("../../astro.config.ts", import.meta.url), "utf8")
 
@@ -69,11 +67,7 @@ void test("landing and docs advertise SVG, ICO and Apple touch variants", async 
   }
 })
 
-void test("local assets serve the same icon bytes with image MIME types", async () => {
-  const { createAssets } = (await import(
-    new URL("../../../playground-worker/src/assets/StaticAssets.ts", import.meta.url).href
-  )) as typeof import("../../../playground-worker/src/assets/StaticAssets.js")
-
+test("local assets serve the same icon bytes with image MIME types", async () => {
   const serve = createAssets({
     siteDirectory: new URL("../../public/", import.meta.url).pathname,
     dashboard: {}

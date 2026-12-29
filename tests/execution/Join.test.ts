@@ -1,7 +1,7 @@
+import { expect, it } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Workflow, WorkflowEngine } from "effect/workflow"
-import { expect, it } from "vitest"
 import { Job, Jobs, Policy } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 import * as WorkflowJob from "../../src/WorkflowJob.js"
@@ -10,62 +10,55 @@ const Batch = Job.make("Batch", { success: Schema.Array(Schema.Finite) })
 const Part = Job.make("Part", { success: Schema.Finite })
 const plan = () => Effect.succeed(Job.children(Part, { inputs: [undefined] }))
 
-const layer = Jobs.client(Batch).pipe(
-  Layer.provideMerge(TestJobs.layer),
-  Layer.provideMerge(TestClock.layer())
+const layer = Jobs.client(Batch).pipe(Layer.provideMerge(TestJobs.layer))
+
+it.effect("rejects an incompatible parent before fan-out and joins using the shared child codec", () =>
+  Effect.gen(function* () {
+    const Numeric = Job.make("Numeric", { success: Schema.FiniteFromString })
+    const results = () => Effect.succeed(Job.children(Numeric, { inputs: [undefined] }))
+    // @ts-expect-error a numeric parent cannot join string-encoded results
+    const parent = Batch.handle(results)
+    const child = Numeric.handle(() => Effect.succeed(42))
+    const batch = yield* Batch.submit()
+    expect((yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(parent, child)))).started).toBe(1)
+    expect(yield* Effect.flip(batch.await)).toMatchObject({ reason: "InvalidData" })
+    const NumericBatch = Job.make("NumericBatch", { success: Schema.Array(Numeric.success) })
+    const Collect = Job.make("Collect", { success: Schema.Array(Job.childResult(Numeric)) })
+
+    const collect = Collect.handle(() =>
+      Effect.succeed(Job.children(Numeric, { inputs: [undefined], failure: "collect" }))
+    )
+
+    yield* Effect.gen(function* () {
+      const valid = yield* NumericBatch.submit()
+      const tagged = yield* Collect.submit()
+      yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(NumericBatch.handle(results), collect, child)))
+      expect(yield* valid.await).toEqual([42])
+      expect(yield* tagged.await).toEqual([{ _tag: "Succeeded", value: 42 }])
+    }).pipe(Effect.provide(Jobs.client(Jobs.make("Group").pipe(Jobs.add(NumericBatch), Jobs.add(Collect)))))
+  }).pipe(Effect.provide(layer))
 )
 
-const run = <E>(effect: Effect.Effect<void, E, Jobs.Client | Jobs.Store>) =>
-  Effect.runPromise(Effect.provide(effect, layer))
+it.effect("does not leave a child blocked forever behind its waiting parent on a shared FIFO policy", () =>
+  Effect.gen(function* () {
+    const policy = Policy.make("shared", { concurrency: 1, ordering: "fifo" })
+    const parent = Batch.handle(plan, { policy })
+    const child = Part.handle(() => Effect.succeed(1), { policy })
+    const batch = yield* Batch.submit()
+    const drain = Jobs.drain().pipe(Effect.provide(Jobs.worker(parent, child)))
+    yield* drain
+    const report = yield* drain
 
-it("rejects an incompatible parent before fan-out and joins using the shared child codec", () =>
-  run(
-    Effect.gen(function* () {
-      const Numeric = Job.make("Numeric", { success: Schema.FiniteFromString })
-      const results = () => Effect.succeed(Job.children(Numeric, { inputs: [undefined] }))
-      // @ts-expect-error a numeric parent cannot join string-encoded results
-      const parent = Batch.handle(results)
-      const child = Numeric.handle(() => Effect.succeed(42))
-      const batch = yield* Batch.submit()
-      expect((yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(parent, child)))).started).toBe(1)
-      expect(yield* Effect.flip(batch.await)).toMatchObject({ reason: "InvalidData" })
-      const NumericBatch = Job.make("NumericBatch", { success: Schema.Array(Numeric.success) })
-      const Collect = Job.make("Collect", { success: Schema.Array(Job.childResult(Numeric)) })
-
-      const collect = Collect.handle(() =>
-        Effect.succeed(Job.children(Numeric, { inputs: [undefined], failure: "collect" }))
-      )
-
-      yield* Effect.gen(function* () {
-        const valid = yield* NumericBatch.submit()
-        const tagged = yield* Collect.submit()
-        yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(NumericBatch.handle(results), collect, child)))
-        expect(yield* valid.await).toEqual([42])
-        expect(yield* tagged.await).toEqual([{ _tag: "Succeeded", value: 42 }])
-      }).pipe(Effect.provide(Jobs.client(Jobs.make("Group").pipe(Jobs.add(NumericBatch), Jobs.add(Collect)))))
+    expect({ state: (yield* batch.status)._tag, wake: report.nextWakeUp }).toEqual({
+      state: "Succeeded",
+      wake: null
     })
-  ))
+  }).pipe(Effect.provide(layer))
+)
 
-it("does not leave a child blocked forever behind its waiting parent on a shared FIFO policy", () =>
-  run(
-    Effect.gen(function* () {
-      const policy = Policy.make("shared", { concurrency: 1, ordering: "fifo" })
-      const parent = Batch.handle(plan, { policy })
-      const child = Part.handle(() => Effect.succeed(1), { policy })
-      const batch = yield* Batch.submit()
-      const drain = Jobs.drain().pipe(Effect.provide(Jobs.worker(parent, child)))
-      yield* drain
-      const report = yield* drain
-
-      expect({ state: (yield* batch.status)._tag, wake: report.nextWakeUp }).toEqual({
-        state: "Succeeded",
-        wake: null
-      })
-    })
-  ))
-
-it("checks the deadline before joining a paused family whose last child finished during the pause", () =>
-  run(
+it.effect(
+  "checks the deadline before joining a paused family whose last child finished during the pause",
+  () =>
     Effect.gen(function* () {
       const entered = yield* Deferred.make<void>()
       const finish = yield* Deferred.make<number>()
@@ -84,11 +77,12 @@ it("checks the deadline before joining a paused family whose last child finished
       expect(yield* batch.status).toMatchObject({ _tag: "Paused", progress: { completed: 1 } })
       yield* TestClock.adjust(100)
       expect((yield* batch.resume)._tag).toBe("Expired")
-    })
-  ))
+    }).pipe(Effect.provide(layer))
+)
 
-it.each([99, 100])("recovers a delivered result on activity replay at %i ms with a 100 ms deadline", (at) =>
-  run(
+it.effect.each([99, 100])(
+  "recovers a delivered result on activity replay at %i ms with a 100 ms deadline",
+  (at) =>
     Effect.gen(function* () {
       const Process = Workflow.make("Process", {
         payload: {},
@@ -140,6 +134,5 @@ it.each([99, 100])("recovers a delivered result on activity replay at %i ms with
         Effect.provideService(Jobs.Client, retrying),
         Effect.provide(Layer.merge(WorkflowEngine.layerMemory, Jobs.Admin.layer))
       )
-    })
-  )
+    }).pipe(Effect.provide(layer))
 )

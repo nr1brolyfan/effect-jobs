@@ -9,7 +9,40 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "types": ["node", "bun"],
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "overrides": [
+          {
+            "include": ["**/tests/**/*.ts"],
+            "options": {
+              "allowedUnstableApis": ["@effect/vitest#it"]
+            }
+          },
+          {
+            "include": ["apps/playground-worker/hosting/Database.ts"],
+            "options": { "allowedUnstableApis": ["@effect/sql-sqlite-bun/SqliteClient#layer"] }
+          },
+          {
+            "include": ["apps/playground-worker/hosting/Main.ts"],
+            "options": { "allowedUnstableApis": ["@effect/platform-bun/BunRuntime#runMain"] }
+          },
+          {
+            "include": ["apps/playground-worker/edge/Worker.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/sql-sqlite-do/SqliteClient#layer",
+                "effect/http/HttpServerRequest#HttpServerRequest",
+                "effect/http/HttpServerResponse#empty",
+                "effect/http/HttpServerResponse#text",
+                "effect/http/HttpServerResponse#jsonUnsafe"
+              ]
+            }
+          }
+        ]
+      }
+    ]
   },
   "include": [
     "packages/playground-contracts/src/**/*.ts",

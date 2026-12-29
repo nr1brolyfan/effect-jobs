@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
+import { test } from "vitest"
 import { PlaybackClock, transactionStages, workerStages } from "../../src/components/landing/PlaybackClock.ts"
-import { test } from "./Test.ts"
 
-void test("countdown starts full, drains, then the next actual phase starts full", () => {
+test("countdown starts full, drains, then the next actual phase starts full", () => {
   const clock = new PlaybackClock(transactionStages)
   assert.equal(clock.ratio, 1)
   assert.equal(clock.advance(700), false)
@@ -13,7 +13,7 @@ void test("countdown starts full, drains, then the next actual phase starts full
   assert.equal(clock.ratio, 1)
 })
 
-void test("pause preserves remaining time; resume never restarts a phase", () => {
+test("pause preserves remaining time; resume never restarts a phase", () => {
   const clock = new PlaybackClock(workerStages)
   clock.seek(1)
   clock.resume()
@@ -30,7 +30,7 @@ void test("pause preserves remaining time; resume never restarts a phase", () =>
   assert.equal(clock.ratio, 1)
 })
 
-void test("all manual seeks reset their own clock and pause, including rapid repeated seeks", () => {
+test("all manual seeks reset their own clock and pause, including rapid repeated seeks", () => {
   const clock = new PlaybackClock(workerStages)
 
   for (let index = 0; index < 1000; index++) {
@@ -44,7 +44,7 @@ void test("all manual seeks reset their own clock and pause, including rapid rep
   }
 })
 
-void test("terminal states are finite, idle source stays readable, replay is a fresh clock", () => {
+test("terminal states are finite, idle source stays readable, replay is a fresh clock", () => {
   const clock = new PlaybackClock(transactionStages)
 
   for (let index = 0; index < 3; index++) {

@@ -3,10 +3,10 @@ import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Schema from "effect/Schema"
+import { test } from "vitest"
 import { readOwnerPreservation } from "./Preservation.ts"
-import { test } from "./Test.ts"
 
-void test("Definition modules stay in the API reference, separate from Getting Started", async () => {
+test("Definition modules stay in the API reference, separate from Getting Started", async () => {
   const sidebar = await readFile("apps/website/src/components/docs/Sidebar.astro", "utf8")
   assert(sidebar.includes('href="/docs" aria-current={gettingStarted ? "page" : undefined}>Getting Started'))
 
@@ -40,7 +40,7 @@ void test("Definition modules stay in the API reference, separate from Getting S
   assert(reference.includes("title: Definitions and production"))
 })
 
-void test("docs use a supported Github Dark theme without painting token spans", async () => {
+test("docs use a supported Github Dark theme without painting token spans", async () => {
   const config = await readFile("apps/website/astro.config.ts", "utf8")
   assert(config.includes('themes: ["github-dark"]'))
   assert(config.includes('codeFontSize: "14px"'))
@@ -52,7 +52,7 @@ void test("docs use a supported Github Dark theme without painting token spans",
   assert(css.includes("--sl-color-accent: #b5a4d1"))
 })
 
-void test("explicit owner references fail actionably instead of becoming a skipped PASS", async () => {
+test("explicit owner references fail actionably instead of becoming a skipped PASS", async () => {
   const directory = await mkdtemp(join(tmpdir(), "docs-preservation-input-"))
 
   try {

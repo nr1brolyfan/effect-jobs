@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
-import { test } from "node:test"
+import { test } from "vitest"
 import { plan } from "./Support.ts"
 
-await test("requires explicit execution and bounds the workload", () => {
+test("requires explicit execution and bounds the workload", () => {
   assert.equal(plan([]).run, false)
   assert.deepEqual(plan(["--run", "--smoke"]), { run: true, duration: 5, rate: 20, workers: 3, total: 100 })
 

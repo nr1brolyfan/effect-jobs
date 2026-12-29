@@ -9,6 +9,7 @@
         "@effect/sql-sqlite-bun": "4.2.2",
         "@effect/sql-sqlite-do": "4.2.2",
         "@effect/tsgo": "0.74.2",
+        "@effect/vitest": "4.2.2",
         "@gregdev/oxlint-plugin-padding-lines": "0.1.0",
         "@types/node": "26.4.1",
         "@vitest/browser-playwright": "5.1.1",
@@ -356,6 +357,8 @@
     "@effect/tsgo-win32-arm64": ["@effect/tsgo-win32-arm64@0.74.2", "", { "os": "win32", "cpu": "arm64" }, "sha512-qnR4pcw/sE5eMPUWyfa/eBjId0VTRob7Pii/An3nfvrecWv5IjHsLbLugdSIFYJTb+UP3jJ6IPX693tC3FGNwA=="],
 
     "@effect/tsgo-win32-x64": ["@effect/tsgo-win32-x64@0.74.2", "", { "os": "win32", "cpu": "x64" }, "sha512-/jCVCK9TWjm79bxRTxEuc0H3s4Hp0jyO809famUFEP0XnZ274lrK8ejUKbYwDcn+EZaVsKTeq+SDpsj+jjqY/A=="],
+
+    "@effect/vitest": ["@effect/vitest@4.2.2", "", { "peerDependencies": { "effect": "^4.2.2", "vitest": ">=5.0.0 <6.0.0" } }, "sha512-AGtOutaOrjsVsRKEcx+1cn8Q+uySJNGrXS30QlHWEs0RpphJ7oWw6Z8KC0oB2frQk/Te0zwwSBBcr307nvYpzw=="],
 
     "@emnapi/core": ["@emnapi/core@1.11.1", "", { "dependencies": { "@emnapi/wasi-threads": "1.2.2", "tslib": "^2.4.0" } }, "sha512-RSvbQmHzdKzNsLYa/wHrbc3KN4sYLKAdPZxqiM2HATqv/SBk2/ENSHpvXGaLOMcsAyz0poEGqkmmKYG3OWiJEQ=="],
 

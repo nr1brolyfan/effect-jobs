@@ -4,7 +4,7 @@ Use the repository dependencies, Node and a Docker daemon with `postgres:16.15-a
 already available. The runner creates and removes a disposable loopback database.
 
 ```sh
-node --test tests/benchmarks/postgresql/Support.node.ts
+bun run test:soak
 node tests/benchmarks/postgresql/Run.ts
 node tests/benchmarks/postgresql/Run.ts --run --smoke
 node tests/benchmarks/postgresql/Run.ts --run --duration 1800 --rate 100 --workers 3

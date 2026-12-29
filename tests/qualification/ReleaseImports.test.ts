@@ -1,16 +1,17 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { mkdtempDisposableSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { test } from "node:test"
+import { test } from "vitest"
 import manifest from "../../package.json" with { type: "json" }
-import { checkGraph, releaseImports } from "../../scripts/release-imports.ts"
+import { checkGraph, parseImports } from "../../scripts/release-imports.ts"
 import { candidate, checkManifest, filename, hashes } from "../../scripts/Release.ts"
 
-void test("only the alpha.7 package surface is public", async () => {
+test("only the alpha.7 package surface is public", () => {
   checkManifest()
 
-  for (const name of [
+  const removed = [
     "Job",
     "JobApi",
     "JobWorker",
@@ -19,17 +20,26 @@ void test("only the alpha.7 package surface is public", async () => {
     "PostgreSqlJobs",
     "DurableObjectSqlite",
     "dist/index.js"
-  ]) {
-    assert.equal(Object.hasOwn(manifest.exports, `./${name}`), false)
+  ]
 
-    await assert.rejects(import(`effect-jobs/${name}`), {
-      code: "ERR_PACKAGE_PATH_NOT_EXPORTED"
-    })
+  for (const name of removed) {
+    assert.equal(Object.hasOwn(manifest.exports, `./${name}`), false)
   }
+
+  // Exercise native package exports without Vitest's module resolver.
+  execFileSync(process.execPath, [
+    "--input-type=module",
+    "-e",
+    `import assert from "node:assert/strict"
+     for (const name of process.argv.slice(1)) {
+       await assert.rejects(import("effect-jobs/" + name), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" })
+     }`,
+    ...removed
+  ])
 })
 
-void test("archive graph ignores comments and literal prose, and parses import syntax", () => {
-  const result = releaseImports([
+test("archive graph ignores comments and literal prose, and parses import syntax", () => {
+  const result = parseImports([
     {
       filename: "Job.js",
       source: `
@@ -76,7 +86,7 @@ export { Job as Other } from "actual-export"
   )
 })
 
-void test("transitive JS and declaration dependencies must stay portable", () => {
+test("transitive JS and declaration dependencies must stay portable", () => {
   const entry = { subpath: ".", import: "dist/index.js", types: "dist/index.d.ts" }
 
   const check = (js: string, types = "export {}") =>
@@ -109,7 +119,7 @@ void test("transitive JS and declaration dependencies must stay portable", () =>
   assert.throws(() => check("", 'export type T = import("./missing.js").T'), /Missing relative import/)
 })
 
-void test("an archive substitution fails with the original receipt", () => {
+test("an archive substitution fails with the original receipt", () => {
   using scratch = mkdtempDisposableSync(join(tmpdir(), "effect-jobs-digest-"))
   const archive = join(scratch.path, filename)
   writeFileSync(archive, "original")

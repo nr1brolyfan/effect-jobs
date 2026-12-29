@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto"
 import * as BunDb from "@effect/sql-sqlite-bun/SqliteClient"
+import { expect, it } from "@effect/vitest"
 import { sql } from "drizzle-orm"
 import * as Db from "drizzle-orm/effect-sqlite-bun"
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import { Effect, Layer, Schema, Stream } from "effect"
-import { expect, it } from "vitest"
 import { Job, Jobs } from "../../src/index.js"
 import * as Sqlite from "../../src/Sqlite.js"
 import * as Storage from "./Storage.js"
@@ -30,100 +30,96 @@ const database = Effect.gen(function* () {
 
 const memory = (foreignKeys: boolean) => BunDb.layer({ filename: ":memory:", foreignKeys })
 
-it("preserves registered SQLite statements when appending concurrency requirements", () => {
-  const digest = (length: number) =>
-    createHash("sha256")
-      .update(JSON.stringify(Sqlite.migration.slice(0, length)))
-      .digest("hex")
+it.effect("preserves registered SQLite statements when appending concurrency requirements", () =>
+  Effect.sync(() => {
+    const digest = (length: number) =>
+      createHash("sha256")
+        .update(JSON.stringify(Sqlite.migration.slice(0, length)))
+        .digest("hex")
 
-  expect(digest(22)).toBe("97ce24168a19be6d0b6df8684329da9e2d7647a10e732ff9dab0a714ca1d2f5f")
-  expect(digest(23)).toBe("a58efb8859a1265d2ea76b363b6d661c4851ba0674db70f695a0e64368a40d3f")
-})
-
-Storage.suite((namespace, test, cleanup) =>
-  Effect.runPromise(
-    Effect.flatMap(database, (db) =>
-      Effect.provide(test, Storage.provide(Sqlite.layer(db, { namespace, ...(cleanup ? { cleanup } : {}) })))
-    ).pipe(Effect.provide(memory(false)))
-  )
+    expect(digest(22)).toBe("97ce24168a19be6d0b6df8684329da9e2d7647a10e732ff9dab0a714ca1d2f5f")
+    expect(digest(23)).toBe("a58efb8859a1265d2ea76b363b6d661c4851ba0674db70f695a0e64368a40d3f")
+  })
 )
 
-it("wakes a FIFO successor when a paused head is cancelled outside the worker", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const db = yield* database
-      const wakes: number[] = []
+Storage.suite((namespace, test, cleanup) =>
+  Effect.flatMap(database, (db) =>
+    Effect.provide(test, Storage.provide(Sqlite.layer(db, { namespace, ...(cleanup ? { cleanup } : {}) })))
+  ).pipe(Effect.provide(memory(false)))
+)
 
-      const storage = Sqlite.layer(db, {
-        wake: (at) =>
-          Effect.sync(() => {
-            wakes.push(at)
-          })
+it.live("wakes a FIFO successor when a paused head is cancelled outside the worker", () =>
+  Effect.gen(function* () {
+    const db = yield* database
+    const wakes: number[] = []
+
+    const storage = Sqlite.layer(db, {
+      wake: (at) =>
+        Effect.sync(() => {
+          wakes.push(at)
+        })
+    })
+
+    const handler = Send.handle((id) => Effect.succeed(String(id)), { ordering: "fifo" })
+    const layer = Layer.merge(Jobs.client(Send), Jobs.worker(handler)).pipe(Layer.provide(storage))
+
+    yield* Effect.gen(function* () {
+      const head = yield* Jobs.transaction(Send.submit(1))
+      yield* head.pause
+      const next = yield* Jobs.transaction(Send.submit(2))
+      expect(yield* Jobs.drain()).toMatchObject({ started: 0, nextWakeUp: null })
+      wakes.length = 0
+      const cancelled = yield* head.cancel
+      expect(wakes).toEqual([cancelled.updatedAt])
+      expect((yield* Jobs.drain()).settled).toBe(1)
+      expect(yield* next.await).toBe("2")
+    }).pipe(Effect.provide(layer))
+  }).pipe(Effect.provide(memory(true)))
+)
+
+it.live("atomically commits both tables, rolls back a failed savepoint and closes a caught conflict", () =>
+  Effect.gen(function* () {
+    const db = yield* database
+    const handler = Send.handle((id) => Effect.succeed(`sent:${id}`))
+
+    const layer = Layer.mergeAll(Jobs.client(Send), Jobs.worker(handler), Jobs.Admin.layer).pipe(
+      Layer.provide(Sqlite.layer(db))
+    )
+
+    const create = (id: number, key: string) =>
+      Effect.gen(function* () {
+        yield* db.insert(orders).values({ id, note: "created" })
+
+        return yield* Send.submit(id, { key })
       })
 
-      const handler = Send.handle((id) => Effect.succeed(String(id)), { ordering: "fifo" })
-      const layer = Layer.merge(Jobs.client(Send), Jobs.worker(handler)).pipe(Layer.provide(storage))
+    yield* Effect.gen(function* () {
+      expect((yield* Effect.flip(Send.submit(1)))._tag).toBe("TransactionRequired")
 
-      yield* Effect.gen(function* () {
-        const head = yield* Jobs.transaction(Send.submit(1))
-        yield* head.pause
-        const next = yield* Jobs.transaction(Send.submit(2))
-        expect(yield* Jobs.drain()).toMatchObject({ started: 0, nextWakeUp: null })
-        wakes.length = 0
-        const cancelled = yield* head.cancel
-        expect(wakes).toEqual([cancelled.updatedAt])
-        expect((yield* Jobs.drain()).settled).toBe(1)
-        expect(yield* next.await).toBe("2")
-      }).pipe(Effect.provide(layer))
-    }).pipe(Effect.provide(memory(true)))
-  ))
+      const handle = yield* Jobs.transaction(
+        Effect.gen(function* () {
+          const handle = yield* create(1, "order")
 
-it("atomically commits both tables, rolls back a failed savepoint and closes a caught conflict", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const db = yield* database
-      const handler = Send.handle((id) => Effect.succeed(`sent:${id}`))
+          yield* Effect.ignore(Jobs.transaction(Effect.andThen(create(2, "inner"), Effect.fail("rollback"))))
 
-      const layer = Layer.mergeAll(Jobs.client(Send), Jobs.worker(handler), Jobs.Admin.layer).pipe(
-        Layer.provide(Sqlite.layer(db))
+          return handle
+        })
       )
 
-      const create = (id: number, key: string) =>
-        Effect.gen(function* () {
-          yield* db.insert(orders).values({ id, note: "created" })
+      const failure = yield* Effect.flip(Jobs.transaction(Effect.ignore(create(3, "order"))))
+      expect(failure).toMatchObject({ _tag: "TransactionRequired", reason: "rollback-only" })
+      expect(yield* db.select().from(orders)).toEqual([{ id: 1, note: "created" }])
+      expect((yield* Jobs.drain()).started).toBe(1)
+      expect(yield* handle.await).toBe("sent:1")
 
-          return yield* Send.submit(id, { key })
-        })
+      expect((yield* Stream.runCollect(handle.events)).map((event) => event.state)).toEqual([
+        "Queued",
+        "Running",
+        "Succeeded"
+      ])
 
-      yield* Effect.gen(function* () {
-        expect((yield* Effect.flip(Send.submit(1)))._tag).toBe("TransactionRequired")
-
-        const handle = yield* Jobs.transaction(
-          Effect.gen(function* () {
-            const handle = yield* create(1, "order")
-
-            yield* Effect.ignore(
-              Jobs.transaction(Effect.andThen(create(2, "inner"), Effect.fail("rollback")))
-            )
-
-            return handle
-          })
-        )
-
-        const failure = yield* Effect.flip(Jobs.transaction(Effect.ignore(create(3, "order"))))
-        expect(failure).toMatchObject({ _tag: "TransactionRequired", reason: "rollback-only" })
-        expect(yield* db.select().from(orders)).toEqual([{ id: 1, note: "created" }])
-        expect((yield* Jobs.drain()).started).toBe(1)
-        expect(yield* handle.await).toBe("sent:1")
-
-        expect((yield* Stream.runCollect(handle.events)).map((event) => event.state)).toEqual([
-          "Queued",
-          "Running",
-          "Succeeded"
-        ])
-
-        const admin = yield* Jobs.Admin
-        expect(yield* Stream.runCollect(admin.runs())).toHaveLength(1)
-      }).pipe(Effect.provide(layer))
-    }).pipe(Effect.provide(memory(true)))
-  ))
+      const admin = yield* Jobs.Admin
+      expect(yield* Stream.runCollect(admin.runs())).toHaveLength(1)
+    }).pipe(Effect.provide(layer))
+  }).pipe(Effect.provide(memory(true)))
+)

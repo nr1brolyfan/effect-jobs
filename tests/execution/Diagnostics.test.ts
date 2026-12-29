@@ -1,6 +1,7 @@
+import assert from "node:assert/strict"
+import { expect, it } from "@effect/vitest"
 import { Effect, Layer, Metric, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { expect, it } from "vitest"
 import { Job, Jobs } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 
@@ -8,13 +9,11 @@ const Work = Job.make("Work", { input: Schema.String, queue: "mail" })
 const Batch = Job.make("Batch", { success: Schema.Array(Schema.Void) })
 const catalog = Jobs.make("Jobs").pipe(Jobs.add(Batch), Jobs.add(Work))
 
-const layer = Layer.merge(Jobs.Admin.layer, Jobs.client(catalog)).pipe(
-  Layer.provideMerge(TestJobs.layer),
-  Layer.provideMerge(TestClock.layer())
-)
+const layer = Layer.merge(Jobs.Admin.layer, Jobs.client(catalog)).pipe(Layer.provideMerge(TestJobs.layer))
 
-it("reports storage-relative ages and incomplete coverage without exposing private data or overwriting gauges", () =>
-  Effect.runPromise(
+it.effect(
+  "reports storage-relative ages and incomplete coverage without exposing private data or overwriting gauges",
+  () =>
     Effect.gen(function* () {
       const admin = yield* Jobs.Admin
       const batch = yield* Batch.submit()
@@ -38,8 +37,9 @@ it("reports storage-relative ages and incomplete coverage without exposing priva
         missing: [{ name: "Work", version: 1 }]
       })
 
+      assert.ok(first.next !== null)
       expect(first.next).toBeGreaterThan(0)
-      const rest = yield* admin.diagnostics({ after: first.next!, supported: catalog.jobs })
+      const rest = yield* admin.diagnostics({ after: first.next, supported: catalog.jobs })
 
       expect(rest).toMatchObject({
         inspected: 3,
@@ -77,4 +77,4 @@ it("reports storage-relative ages and incomplete coverage without exposing priva
       Effect.provideService(Metric.MetricRegistry, new Map()),
       Effect.provideService(Metric.CurrentMetricAttributes, { user: "PRIVATE_USER" })
     )
-  ))
+)

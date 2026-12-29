@@ -1,10 +1,10 @@
+import { expect, it } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Schema, SchemaGetter } from "effect"
 import { TestClock } from "effect/testing"
-import { expect, it } from "vitest"
 import { Job, Jobs, Retry } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 
-it("closes routing and attempt scopes before settlement and starts backoff after release", () => {
+it.effect("closes routing and attempt scopes before settlement and starts backoff after release", () => {
   const events: Array<string> = []
 
   const record = (event: string) =>
@@ -36,51 +36,47 @@ it("closes routing and attempt scopes before settlement and starts backoff after
     { retry: Retry.exponential({ attempts: 4, delay: 10, factor: 2, maxDelay: 25 }) }
   )
 
-  const services = Layer.merge(Jobs.client(task), Jobs.worker(handler)).pipe(
-    Layer.provide(TestJobs.layer),
-    Layer.provideMerge(TestClock.layer())
-  )
+  const services = Layer.merge(Jobs.client(task), Jobs.worker(handler)).pipe(Layer.provide(TestJobs.layer))
 
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const run = yield* task.submit("input")
+  return Effect.gen(function* () {
+    const run = yield* task.submit("input")
 
-      // Absolute storage times: each release takes 7 ms, then the backoffs are 10, 20, 25 ms.
-      for (const [attempt, at, next] of [
-        [1, 0, 17],
-        [2, 17, 44],
-        [3, 44, 76],
-        [4, 76, null]
-      ] as const) {
-        const fiber = yield* Jobs.drain().pipe(Effect.forkChild)
-        yield* TestClock.adjust(6)
-        expect(yield* run.status).toMatchObject({ _tag: "Running", attempt, lastAttemptAt: at })
+    // Absolute storage times: each release takes 7 ms, then the backoffs are 10, 20, 25 ms.
+    for (const [attempt, at, next] of [
+      [1, 0, 17],
+      [2, 17, 44],
+      [3, 44, 76],
+      [4, 76, null]
+    ] as const) {
+      const fiber = yield* Jobs.drain().pipe(Effect.forkChild)
+      yield* TestClock.adjust(6)
+      expect(yield* run.status).toMatchObject({ _tag: "Running", attempt, lastAttemptAt: at })
+      yield* TestClock.adjust(1)
+      expect(yield* Fiber.join(fiber)).toMatchObject({ started: 1, settled: 1 })
+
+      expect(events.splice(0)).toEqual([
+        ...(attempt === 1 ? ["decode", "close decoder"] : []),
+        "decode",
+        `start ${attempt}`,
+        `release ${attempt}`,
+        "close decoder"
+      ])
+
+      if (next !== null) {
+        expect(yield* run.status).toMatchObject({ _tag: "Retrying", availableAt: next })
+        yield* TestClock.adjust(next - at - 8)
+        expect((yield* Jobs.drain()).started).toBe(0)
         yield* TestClock.adjust(1)
-        expect(yield* Fiber.join(fiber)).toMatchObject({ started: 1, settled: 1 })
-
-        expect(events.splice(0)).toEqual([
-          ...(attempt === 1 ? ["decode", "close decoder"] : []),
-          "decode",
-          `start ${attempt}`,
-          `release ${attempt}`,
-          "close decoder"
-        ])
-
-        if (next !== null) {
-          expect(yield* run.status).toMatchObject({ _tag: "Retrying", availableAt: next })
-          yield* TestClock.adjust(next - at - 8)
-          expect((yield* Jobs.drain()).started).toBe(0)
-          yield* TestClock.adjust(1)
-        }
       }
+    }
 
-      expect(yield* Effect.flip(run.await)).toMatchObject({ reason: "Attempts" })
-    }).pipe(Effect.provide(services))
-  )
+    expect(yield* Effect.flip(run.await)).toMatchObject({ reason: "Attempts" })
+  }).pipe(Effect.provide(services))
 })
 
-it("releases local resources on interruption and fences the shared permit until exact lease expiry", () =>
-  Effect.runPromise(
+it.effect(
+  "releases local resources on interruption and fences the shared permit until exact lease expiry",
+  () =>
     Effect.gen(function* () {
       const entered = yield* Deferred.make<void>()
       const task = Job.make("Exclusive")
@@ -131,5 +127,5 @@ it("releases local resources on interruption and fences the shared permit until 
         expect(yield* first.status).toMatchObject({ _tag: "Succeeded", attempt: 2 })
         expect(active).toBe(0)
       }).pipe(Effect.provide(services))
-    }).pipe(Effect.provide(TestClock.layer()))
-  ))
+    })
+)

@@ -2,20 +2,44 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { parse } from "@babel/parser"
+import { test } from "vitest"
 import * as content from "../../src/components/landing/Content.ts"
 import { codeOperations } from "../../src/components/landing/PlaybackClock.ts"
-import { test } from "./Test.ts"
 
-void test("published code and stage highlights match the checked landing example", async () => {
+test("published code and stage highlights match the checked landing example", async () => {
   const fixturePath = "apps/website/src/components/landing/LandingExample.ts"
   const sharedPath = "apps/website/src/components/landing/shared/jobs/orders.ts"
   const fixture = await readFile(fixturePath, "utf8")
   const sharedFixture = await readFile(sharedPath, "utf8")
 
-  const tokens = (text: string) =>
-    parse(text, { sourceType: "module", plugins: ["typescript"], tokens: true })
-      .tokens!.filter((token) => token.type.label !== "eof")
-      .map((token) => text.slice(token.start, token.end))
+  const tokens = (text: string) => {
+    const { tokens } = parse(text, { sourceType: "module", plugins: ["typescript"], tokens: true })
+    assert(tokens)
+
+    return tokens.flatMap((token: unknown) => {
+      assert(typeof token === "object" && token !== null && "type" in token)
+      const { type } = token
+
+      // Babel uses string types for comments.
+      if (typeof type !== "string") {
+        assert(typeof type === "object" && type !== null && "label" in type && typeof type.label === "string")
+
+        if (type.label === "eof") {
+          return []
+        }
+      }
+
+      assert("start" in token && "end" in token)
+      const { start, end } = token
+      assert(typeof start === "number" && typeof end === "number")
+
+      assert(
+        Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start <= end && end <= text.length
+      )
+
+      return [text.slice(start, end)]
+    })
+  }
 
   const region = (source: string, name: string) => {
     const excerpt = source.split(`// #region ${name}\n`)[1]?.split(`// #endregion ${name}`)[0]
@@ -36,6 +60,7 @@ void test("published code and stage highlights match the checked landing example
   // Setup excerpts pair a module import with a line from inside an Effect generator.
   const setupTokens = (text: string) => {
     const [importLine, ...body] = text.split("\n")
+    assert(importLine, "Missing setup import")
 
     return tokens(`${importLine}\nfunction* setup() {\n${body.join("\n")}\n}`)
   }

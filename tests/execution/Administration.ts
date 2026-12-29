@@ -1,5 +1,6 @@
+import assert from "node:assert/strict"
+import { expect } from "@effect/vitest"
 import { Effect, Layer, Schema, Stream } from "effect"
-import { expect } from "vitest"
 import { Job, Jobs, Trigger } from "../../src/index.js"
 
 const Dispatch = Job.make("Dispatch", { input: Schema.String, error: Schema.Literal("Failed") })
@@ -42,7 +43,8 @@ export const exercise = Effect.gen(function* () {
   const retry = admin.retry(run.id, { ...audit("again"), revision: failed.revision })
   const copies = yield* Effect.forEach([0, 1, 2, 3], () => retry, { concurrency: 4 })
   expect(new Set(copies.map((row) => row.id)).size).toBe(1)
-  const successor = copies[0]!
+  const successor = copies[0]
+  assert.ok(successor)
   expect(successor.previousId).toBe(run.id)
   expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)
   expect(yield* retry).toEqual(successor)

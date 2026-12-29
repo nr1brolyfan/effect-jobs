@@ -51,7 +51,13 @@ const seal = (ring: Keyring, value: typeof Document.Encoded) =>
     try: () => {
       const plaintext = canonical(value)
       const nonce = randomBytes(12)
-      const cipher = createCipheriv("aes-256-gcm", ring.encryption[ring.active]!, nonce)
+      const key = ring.encryption[ring.active]
+
+      if (!key) {
+        throw new Error("invalid fixture key")
+      }
+
+      const cipher = createCipheriv("aes-256-gcm", key, nonce)
       const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()])
 
       return {
@@ -64,6 +70,9 @@ const seal = (ring: Keyring, value: typeof Document.Encoded) =>
     },
     catch: () => new Payload.JobEncryptionError()
   })
+
+// Check the wire shape here; the domain decoder still validates the bigint.
+const decodeDocument = Schema.decodeEffect(Schema.fromJsonString(Schema.toEncoded(Document)))
 
 const open = (ring: Keyring, envelope: typeof Envelope.Type) =>
   Effect.try({
@@ -88,11 +97,14 @@ const open = (ring: Keyring, envelope: typeof Envelope.Type) =>
         throw new Error("invalid fixture fingerprint")
       }
 
-      // Schema owns validation after this untrusted decoded JSON boundary.
-      return JSON.parse(plaintext) as typeof Document.Encoded
+      return plaintext
     },
     catch: () => new Payload.JobEncryptionError()
-  })
+  }).pipe(
+    Effect.flatMap((plaintext) =>
+      decodeDocument(plaintext).pipe(Effect.mapError(() => new Payload.JobEncryptionError()))
+    )
+  )
 
 export const DocumentEncryption: Payload.EncryptionCodec<
   typeof Document.Encoded,
@@ -114,9 +126,7 @@ export const PersonalEncryption: Payload.EncryptionCodec<
   seal: (value) => Effect.flatMap(PersonalKeys, (ring) => seal(ring, value)),
   open: (value) => Effect.flatMap(PersonalKeys, (ring) => open(ring, value))
 }
-export const EncryptedDocument = Effect.runSync(
-  Payload.encrypted({
-    schema: Document,
-    codec: DocumentEncryption
-  })
-)
+export const encryptedDocument = Payload.encrypted({
+  schema: Document,
+  codec: DocumentEncryption
+})

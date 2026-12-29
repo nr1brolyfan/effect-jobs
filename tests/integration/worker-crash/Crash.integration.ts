@@ -1,8 +1,8 @@
 import { fork } from "node:child_process"
 import { once } from "node:events"
+import { assert, expect, it } from "@effect/vitest"
 import { sql } from "drizzle-orm"
 import { Deferred, Effect, Fiber, Layer, Schedule, Stream } from "effect"
-import { expect, it } from "vitest"
 import * as Model from "../../../src/core/Model.js"
 import { runs } from "../../../src/drizzle/PostgresTables.js"
 import { Jobs } from "../../../src/index.js"
@@ -31,142 +31,146 @@ const launch = (url: string) => {
   }
 }
 
-it("fences a killed worker after a committed delivery and redelivers with the same provider key", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const instance = yield* Fixture.database
-      yield* Fixture.wait(instance)
+it.live("fences a killed worker after a committed delivery and redelivers with the same provider key", () =>
+  Effect.gen(function* () {
+    const instance = yield* Fixture.database
+    yield* Fixture.wait(instance)
+
+    yield* Effect.gen(function* () {
+      const db = yield* Fixture.migrate()
+
+      yield* db.execute(
+        sql`create table requests (key text not null, run text not null, attempt integer primary key)`
+      )
+
+      yield* db.execute(sql`create table ledger (key text primary key)`)
+      const storage = yield* Postgres.make(db)
+      const client = Jobs.client(Deliver).pipe(Layer.provide(Layer.succeed(Jobs.Store, storage)))
+      const key = "invoice:42"
 
       yield* Effect.gen(function* () {
-        const db = yield* Fixture.migrate()
+        const run = yield* Jobs.transaction(Deliver.submit(key, { key }))
 
-        yield* db.execute(
-          sql`create table requests (key text not null, run text not null, attempt integer primary key)`
+        const child = yield* Effect.acquireRelease(
+          Effect.sync(() => launch(instance.childUrl())),
+          (worker) => worker.stop
         )
 
-        yield* db.execute(sql`create table ledger (key text primary key)`)
-        const storage = yield* Postgres.make(db)
-        const client = Jobs.client(Deliver).pipe(Layer.provide(Layer.succeed(Jobs.Store, storage)))
-        const key = "invoice:42"
+        const deliveries = db.select().from(requests).orderBy(requests.attempt)
+        const first = { key, run: run.id, attempt: 1 }
 
-        yield* Effect.gen(function* () {
-          const run = yield* Jobs.transaction(Deliver.submit(key, { key }))
-
-          const child = yield* Effect.acquireRelease(
-            Effect.sync(() => launch(instance.childUrl())),
-            (worker) => worker.stop
+        expect(
+          yield* deliveries.pipe(
+            Effect.repeat({ until: (rows) => rows.length > 0, schedule: Schedule.spaced(25) }),
+            Effect.timeout(15000)
           )
+        ).toEqual([first])
 
-          const deliveries = db.select().from(requests).orderBy(requests.attempt)
-          const first = { key, run: run.id, attempt: 1 }
+        expect(yield* db.select().from(ledger)).toEqual([{ key }])
+        expect(yield* child.stop).toEqual([null, "SIGKILL"])
 
-          expect(
-            yield* deliveries.pipe(
-              Effect.repeat({ until: (rows) => rows.length > 0, schedule: Schedule.spaced(25) }),
-              Effect.timeout(15000)
-            )
-          ).toEqual([first])
+        const active = yield* storage.read(run.id)
 
-          expect(yield* db.select().from(ledger)).toEqual([{ key }])
-          expect(yield* child.stop).toEqual([null, "SIGKILL"])
+        expect(active).toMatchObject({
+          state: "Running",
+          details: { worker: "original", attempt: 1, recoveries: 0 }
+        })
 
-          const active = yield* storage.read(run.id)
+        const [input] = yield* db.select({ json: runs.json, projection: runs.projection }).from(runs)
 
-          expect(active).toMatchObject({
-            state: "Running",
-            details: { worker: "original", attempt: 1, recoveries: 0 }
-          })
+        assert.isDefined(input)
+        assert.isNotNull(active.leaseUntil)
+        assert.isNotNull(active.details.worker)
+        assert.isNotNull(active.details.firstAttemptAt)
+        assert.isNotNull(active.details.lastAttemptAt)
+        assert.isNotNull(active.details.execution)
 
-          const [input] = yield* db.select({ json: runs.json, projection: runs.projection }).from(runs)
+        const stale: Model.Claim = {
+          id: run.id,
+          name: active.name,
+          version: active.version,
+          worker: active.details.worker,
+          generation: active.details.generation,
+          attempt: active.details.attempt,
+          retryAttempt: active.details.retries + 1,
+          firstAttemptAt: active.details.firstAttemptAt,
+          lastAttemptAt: active.details.lastAttemptAt,
+          deadline: active.deadline,
+          execution: active.details.execution,
+          metadata: active.details.metadata,
+          input
+        }
 
-          const stale: Model.Claim = {
-            id: run.id,
-            name: active.name,
-            version: active.version,
-            worker: active.details.worker!,
-            generation: active.details.generation,
-            attempt: active.details.attempt,
-            retryAttempt: active.details.retries + 1,
-            firstAttemptAt: active.details.firstAttemptAt!,
-            lastAttemptAt: active.details.lastAttemptAt!,
-            deadline: active.deadline,
-            execution: active.details.execution!,
-            metadata: active.details.metadata,
-            input: input!
-          }
+        const recover = storage.recover([Deliver], 1)
+        expect(yield* storage.check(stale)).toBe("Running")
+        expect(yield* recover).toBe(0)
+        expect(yield* storage.candidates([Deliver], 1)).toEqual([])
+        expect(yield* storage.read(run.id)).toEqual(active)
 
-          const recover = storage.recover([Deliver], 1)
-          expect(yield* storage.check(stale)).toBe("Running")
-          expect(yield* recover).toBe(0)
-          expect(yield* storage.candidates([Deliver], 1)).toEqual([])
-          expect(yield* storage.read(run.id)).toEqual(active)
-
-          expect(
-            yield* recover.pipe(
-              Effect.repeat({ until: (count) => count > 0, schedule: Schedule.spaced(50) }),
-              Effect.timeout(8000)
-            )
-          ).toBe(1)
-
-          const recovered = yield* storage.read(run.id)
-          expect(recovered.updatedAt).toBeGreaterThanOrEqual(active.leaseUntil!)
-
-          expect(recovered).toMatchObject({
-            state: "Queued",
-            leaseUntil: null,
-            details: { worker: null, recoveries: 1, retries: 0 }
-          })
-
-          const delivered = yield* Deferred.make<void>()
-          const release = yield* Deferred.make<void>()
-          const deliver = yield* Effect.provide(provider, yield* Layer.build(Fixture.connect(instance)))
-
-          const handler = deliver(
-            Deferred.succeed(delivered, undefined).pipe(Effect.andThen(Deferred.await(release)))
+        expect(
+          yield* recover.pipe(
+            Effect.repeat({ until: (count) => count > 0, schedule: Schedule.spaced(50) }),
+            Effect.timeout(8000)
           )
+        ).toBe(1)
 
-          const replacement = Jobs.worker(handler, { id: "replacement" }).pipe(
-            Layer.provide(Postgres.layer(db))
-          )
+        const recovered = yield* storage.read(run.id)
+        expect(recovered.updatedAt).toBeGreaterThanOrEqual(active.leaseUntil)
 
-          const drain = yield* Effect.forkChild(Effect.provide(Jobs.drain({ limit: 1 }), replacement))
-          yield* Deferred.await(delivered).pipe(Effect.timeout(5000))
-          const current = yield* storage.read(run.id)
-          expect(current.details.generation).toBeGreaterThan(stale.generation)
-          expect(current.details.worker).toBe("replacement")
-          expect((yield* Effect.flip(storage.renew(stale, 60000)))._tag).toBe("LeaseLost")
+        expect(recovered).toMatchObject({
+          state: "Queued",
+          leaseUntil: null,
+          details: { worker: null, recoveries: 1, retries: 0 }
+        })
 
-          expect(
-            (yield* Effect.flip(storage.settle(stale, Model.Settlement.Success({ result: '"stale"' }))))._tag
-          ).toBe("LeaseLost")
+        const delivered = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        const deliver = yield* Effect.provide(provider, yield* Layer.build(Fixture.connect(instance)))
 
-          expect(yield* storage.read(run.id)).toEqual(current)
-          yield* Deferred.succeed(release, undefined)
-          expect(yield* Fiber.join(drain)).toMatchObject({ started: 1, settled: 1 })
-          expect(yield* run.await).toBe(key)
+        const handler = deliver(
+          Deferred.succeed(delivered, undefined).pipe(Effect.andThen(Deferred.await(release)))
+        )
 
-          expect(yield* run.status).toMatchObject({
-            _tag: "Succeeded",
-            attempt: 2,
-            recoveries: 1,
-            retries: 0
-          })
+        const replacement = Jobs.worker(handler, { id: "replacement" }).pipe(
+          Layer.provide(Postgres.layer(db))
+        )
 
-          expect((yield* Stream.runCollect(run.events)).map((event) => event.action)).toEqual([
-            "Submitted",
-            "Claimed",
-            "Recovered",
-            "Claimed",
-            "Settled"
-          ])
+        const drain = yield* Effect.forkChild(Effect.provide(Jobs.drain({ limit: 1 }), replacement))
+        yield* Deferred.await(delivered).pipe(Effect.timeout(5000))
+        const current = yield* storage.read(run.id)
+        expect(current.details.generation).toBeGreaterThan(stale.generation)
+        expect(current.details.worker).toBe("replacement")
+        expect((yield* Effect.flip(storage.renew(stale, 60000)))._tag).toBe("LeaseLost")
 
-          expect(yield* deliveries).toEqual([first, { ...first, attempt: 2 }])
-          expect(yield* db.select().from(ledger)).toEqual([{ key }])
+        expect(
+          (yield* Effect.flip(storage.settle(stale, Model.Settlement.Success({ result: '"stale"' }))))._tag
+        ).toBe("LeaseLost")
 
-          expect(yield* db.select({ json: runs.json, projection: runs.projection }).from(runs)).toEqual([
-            input
-          ])
-        }).pipe(Effect.provide(client))
-      }).pipe(Effect.provide(Fixture.connect(instance)), Effect.timeout(35000))
-    }).pipe(Effect.scoped)
-  ))
+        expect(yield* storage.read(run.id)).toEqual(current)
+        yield* Deferred.succeed(release, undefined)
+        expect(yield* Fiber.join(drain)).toMatchObject({ started: 1, settled: 1 })
+        expect(yield* run.await).toBe(key)
+
+        expect(yield* run.status).toMatchObject({
+          _tag: "Succeeded",
+          attempt: 2,
+          recoveries: 1,
+          retries: 0
+        })
+
+        expect((yield* Stream.runCollect(run.events)).map((event) => event.action)).toEqual([
+          "Submitted",
+          "Claimed",
+          "Recovered",
+          "Claimed",
+          "Settled"
+        ])
+
+        expect(yield* deliveries).toEqual([first, { ...first, attempt: 2 }])
+        expect(yield* db.select().from(ledger)).toEqual([{ key }])
+
+        expect(yield* db.select({ json: runs.json, projection: runs.projection }).from(runs)).toEqual([input])
+      }).pipe(Effect.provide(client))
+    }).pipe(Effect.provide(Fixture.connect(instance)), Effect.timeout(35000))
+  }).pipe(Effect.scoped)
+)

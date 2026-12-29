@@ -4,17 +4,24 @@ import * as ts from "typescript/unstable/ast"
 import { createVirtualFileSystem } from "typescript/unstable/fs"
 import { API } from "typescript/unstable/sync"
 
-// Parse archive bytes without executing them or resolving their dependencies.
+// Parse source or archive bytes without executing them or resolving their dependencies.
 // The compiler is an existing, exact-pinned development tool, not a package peer.
-export const releaseImports = (
-  sources: ReadonlyArray<{ readonly filename: string; readonly source: string }>
+export interface Source {
+  readonly filename: string
+  readonly source: string
+}
+
+export const parseImports = (
+  sources: ReadonlyArray<Source>,
+  inspect?: (filename: string, node: ts.Node) => void,
+  allowComputed?: (filename: string) => boolean
 ) => {
   const directory = resolve(import.meta.dirname, "../.toolchain/release-graph")
   const config = resolve(directory, "tsconfig.json")
   const files = Object.fromEntries(sources.map((entry) => [resolve(directory, entry.filename), entry.source]))
 
   files[config] = JSON.stringify({
-    compilerOptions: { allowJs: true, noResolve: true, noLib: true },
+    compilerOptions: { allowJs: true, jsx: "preserve", noResolve: true, noLib: true },
     files: Object.keys(files)
   })
 
@@ -23,9 +30,9 @@ export const releaseImports = (
   try {
     using snapshot = api.updateSnapshot({ openProjects: [config] })
     const project = snapshot.getProject(config)
-    assert(project, "Missing archive source project")
+    assert(project, "Missing source project")
     const { program } = project
-    assert.deepEqual(program.getSyntacticDiagnostics(), [], "Invalid archive syntax")
+    assert.deepEqual(program.getSyntacticDiagnostics(), [], "Invalid module syntax")
 
     return sources.map((entry) => {
       const imports: string[] = []
@@ -37,6 +44,8 @@ export const releaseImports = (
       }
 
       const visit = (node: ts.Node) => {
+        inspect?.(entry.filename, node)
+
         if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
           add(node.moduleSpecifier)
         } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
@@ -50,14 +59,18 @@ export const releaseImports = (
         ) {
           const before = imports.length
           add(node.arguments[0])
-          assert(imports.length > before, `Computed import in ${entry.filename}`)
+
+          assert(
+            imports.length > before || allowComputed?.(entry.filename),
+            `Computed import in ${entry.filename}`
+          )
         }
 
         node.forEachChild(visit)
       }
 
       const sourceFile = program.getSourceFile(resolve(directory, entry.filename))
-      assert(sourceFile, `Missing archive source ${entry.filename}`)
+      assert(sourceFile, `Missing source ${entry.filename}`)
       visit(sourceFile)
 
       return { filename: entry.filename, imports }
@@ -68,10 +81,10 @@ export const releaseImports = (
 }
 
 export const checkGraph = (
-  sources: Parameters<typeof releaseImports>[0],
+  sources: ReadonlyArray<Source>,
   entries: ReadonlyArray<{ subpath: string; import: string; types: string }>
 ) => {
-  const graph = new Map(releaseImports(sources).map((entry) => [entry.filename, entry.imports]))
+  const graph = new Map(parseImports(sources).map((entry) => [entry.filename, entry.imports]))
   const reached = new Set<string>()
   const dependencies: Record<string, string[]> = {}
 

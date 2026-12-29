@@ -1,7 +1,7 @@
 import { inspect } from "node:util"
+import { assert, expect, it } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, Layer, Schema, Stream, Tracer } from "effect"
 import { Workflow, WorkflowEngine } from "effect/workflow"
-import { expect, it } from "vitest"
 import * as Model from "../../src/core/Model.js"
 import { Job, Jobs, Policy, Trigger } from "../../src/index.js"
 import * as WorkflowJob from "../../src/WorkflowJob.js"
@@ -14,14 +14,14 @@ const services = Layer.merge(Jobs.client(All), Jobs.Admin.layer)
 const echo = Work.handle((id) => Effect.succeed(`sent:${id}`))
 const drain = Jobs.drain({ limit: 10 }).pipe(Effect.provide(Jobs.worker(echo)))
 
-type Test = <E>(
+type Test<Failure> = <E>(
   space: string,
   test: Effect.Effect<void, E, Jobs.Client | Jobs.Admin | Jobs.Store>,
   cleanup?: Jobs.Cleanup
-) => Promise<void>
+) => Effect.Effect<void, E | Failure>
 
-export const suite = (check: Test) => {
-  it("pages narrow diagnostics by insertion order across paused queues and unsupported versions", () =>
+export const suite = <Failure>(check: Test<Failure>) => {
+  it.live("pages narrow diagnostics by insertion order across paused queues and unsupported versions", () =>
     check(
       "diagnostics",
       Effect.gen(function* () {
@@ -44,13 +44,15 @@ export const suite = (check: Test) => {
         })
 
         expect(first.next).toBeGreaterThan(0)
-        const second = yield* admin.diagnostics({ queue: "default", supported: All.jobs, after: first.next! })
+        assert.isNotNull(first.next)
+        const second = yield* admin.diagnostics({ queue: "default", supported: All.jobs, after: first.next })
         expect(second).toMatchObject({ inspected: 1, next: null, depth: 1, due: 0, unsupported: 0 })
         expect((yield* admin.diagnostics({ queue: "another" })).inspected).toBe(0)
       })
-    ))
+    )
+  )
 
-  it("keeps raw SQL rows, application failures and operator data off tracer exits", () => {
+  it.live("keeps raw SQL rows, application failures and operator data off tracer exits", () => {
     const spans: Array<Tracer.NativeSpan> = []
 
     const tracer = Tracer.make({
@@ -96,10 +98,11 @@ export const suite = (check: Test) => {
     )
   })
 
-  it("serializes operator requests with application rollback and durable audit replay", () =>
-    check("administration", Administration.exercise))
+  it.live("serializes operator requests with application rollback and durable audit replay", () =>
+    check("administration", Administration.exercise)
+  )
 
-  it("revisits protected families without starving other roots and rolls a failed cleanup back", () => {
+  it.live("revisits protected families without starving other roots and rolls a failed cleanup back", () => {
     let mode: "retain" | "release" | "fail" = "retain"
     const observed: Array<string> = []
     let held = ""
@@ -150,7 +153,9 @@ export const suite = (check: Test) => {
         expect(page.next).toBeGreaterThan(0)
         expect(observed).toEqual([held])
 
-        expect(yield* admin.cleanup({ limit: 2, after: page.next! })).toEqual({
+        assert.isNotNull(page.next)
+
+        expect(yield* admin.cleanup({ limit: 2, after: page.next })).toEqual({
           removed: 1,
           retained: 0,
           next: null
@@ -173,52 +178,55 @@ export const suite = (check: Test) => {
     )
   })
 
-  it("persists the workflow signal with terminal settlement and holds cleanup across a failed delivery", () => {
-    const workflow = Workflow.make("SendWorkflow", {
-      payload: { id: Schema.Int },
-      success: Schema.String,
-      idempotencyKey: (payload) => String(payload.id)
-    })
+  it.live(
+    "persists the workflow signal with terminal settlement and holds cleanup across a failed delivery",
+    () => {
+      const workflow = Workflow.make("SendWorkflow", {
+        payload: { id: Schema.Int },
+        success: Schema.String,
+        idempotencyKey: (payload) => String(payload.id)
+      })
 
-    const registration = workflow
-      .toLayer((payload) => WorkflowJob.execute("send", Work, payload.id).pipe(Effect.orDie))
-      .pipe(Layer.provideMerge(WorkflowEngine.layerMemory))
+      const registration = workflow
+        .toLayer((payload) => WorkflowJob.execute("send", Work, payload.id).pipe(Effect.orDie))
+        .pipe(Layer.provideMerge(WorkflowEngine.layerMemory))
 
-    return check(
-      "workflow",
-      Effect.gen(function* () {
-        const instance = yield* Effect.forkChild(workflow.execute({ id: 8 }))
-        const admin = yield* Jobs.Admin
-        const storage = yield* Jobs.Store
-        const handler = Work.handle((id) => Effect.succeed(`sent:${id}`), { retention: { success: 0 } })
-        const jobs = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler)))
+      return check(
+        "workflow",
+        Effect.gen(function* () {
+          const instance = yield* Effect.forkChild(workflow.execute({ id: 8 }))
+          const admin = yield* Jobs.Admin
+          const storage = yield* Jobs.Store
+          const handler = Work.handle((id) => Effect.succeed(`sent:${id}`), { retention: { success: 0 } })
+          const jobs = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler)))
 
-        while ((yield* jobs).started === 0) {
-          yield* Effect.yieldNow
-        }
+          while ((yield* jobs).started === 0) {
+            yield* Effect.yieldNow
+          }
 
-        const engine = yield* WorkflowEngine.WorkflowEngine
-        const unavailable = { ...engine, deferredDone: () => Effect.die("offline") }
+          const engine = yield* WorkflowEngine.WorkflowEngine
+          const unavailable = { ...engine, deferredDone: () => Effect.die("offline") }
 
-        const failed = yield* WorkflowJob.dispatch().pipe(
-          Effect.provideService(WorkflowEngine.WorkflowEngine, unavailable)
-        )
+          const failed = yield* WorkflowJob.dispatch().pipe(
+            Effect.provideService(WorkflowEngine.WorkflowEngine, unavailable)
+          )
 
-        expect(failed.failed).toBe(1)
-        expect(yield* admin.diagnostics()).toMatchObject({ depth: 0, workflowDeliveries: 1 })
-        expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(0)
-        expect(yield* storage.notifications(10)).toHaveLength(1)
-        expect((yield* WorkflowJob.dispatch()).delivered).toBe(1)
-        expect(yield* Fiber.join(instance)).toBe("sent:8")
-        expect((yield* admin.diagnostics()).workflowDeliveries).toBe(0)
-        expect(yield* storage.notifications(10)).toEqual([])
-        expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)
-        expect(yield* workflow.execute({ id: 8 })).toBe("sent:8")
-      }).pipe(Effect.provide(registration))
-    )
-  })
+          expect(failed.failed).toBe(1)
+          expect(yield* admin.diagnostics()).toMatchObject({ depth: 0, workflowDeliveries: 1 })
+          expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(0)
+          expect(yield* storage.notifications(10)).toHaveLength(1)
+          expect((yield* WorkflowJob.dispatch()).delivered).toBe(1)
+          expect(yield* Fiber.join(instance)).toBe("sent:8")
+          expect((yield* admin.diagnostics()).workflowDeliveries).toBe(0)
+          expect(yield* storage.notifications(10)).toEqual([])
+          expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)
+          expect(yield* workflow.execute({ id: 8 })).toBe("sent:8")
+        }).pipe(Effect.provide(registration))
+      )
+    }
+  )
 
-  it("rolls back sibling work independently and closes inherited transaction contexts", () =>
+  it.live("rolls back sibling work independently and closes inherited transaction contexts", () =>
     check(
       "isolation",
       Effect.gen(function* () {
@@ -260,9 +268,10 @@ export const suite = (check: Test) => {
         expect(yield* Stream.runCollect(admin.runs())).toHaveLength(2)
         expect((yield* drain).started).toBe(2)
       })
-    ))
+    )
+  )
 
-  it("retains one identity for simultaneous submissions, protects content, and bounds enumeration", () =>
+  it.live("retains one identity for simultaneous submissions, protects content, and bounds enumeration", () =>
     check(
       "keys",
       Effect.gen(function* () {
@@ -291,11 +300,13 @@ export const suite = (check: Test) => {
         const page = yield* Stream.runCollect(admin.runs({ job: Work, status: "Scheduled" }))
         expect(new Set(page.map((row) => row.id)).size).toBe(102)
         expect((yield* drain).started).toBe(1)
-        expect(yield* handles[0]!.await).toBe("sent:1")
+        assert.isDefined(handles[0])
+        expect(yield* handles[0].await).toBe("sent:1")
       })
-    ))
+    )
+  )
 
-  it("skips a saturated shared policy before limiting a fresh worker's scan", () =>
+  it.live("skips a saturated shared policy before limiting a fresh worker's scan", () =>
     check(
       "contention",
       Effect.gen(function* () {
@@ -325,21 +336,27 @@ export const suite = (check: Test) => {
         }
 
         const [ticket] = yield* storage.candidates([Work], 1)
-        const holder = yield* storage.claim({ ticket: ticket!, worker: "holder", lease: 60_000 })
-        const lease = (yield* submitted[0]!.status).leaseUntil
+        assert.isDefined(ticket)
+        const holder = yield* storage.claim({ ticket, worker: "holder", lease: 60_000 })
+        assert.isDefined(submitted[0])
+        const lease = (yield* submitted[0].status).leaseUntil
         expect(lease).not.toBeNull()
 
         const pass = () => Jobs.drain({ limit: 1 }).pipe(Effect.provide(Jobs.worker(handler)))
         expect(yield* pass()).toMatchObject({ started: 1, nextWakeUp: lease })
-        expect((yield* submitted[102]!.status)._tag).toBe("Succeeded")
+        assert.isDefined(submitted[102])
+        expect((yield* submitted[102].status)._tag).toBe("Succeeded")
         expect(yield* pass()).toMatchObject({ started: 0, nextWakeUp: lease })
-        yield* storage.settle(holder!, Model.Settlement.Success({ result: '"0"' }))
+        assert.isDefined(holder)
+        yield* storage.settle(holder, Model.Settlement.Success({ result: '"0"' }))
         expect((yield* pass()).started).toBe(1)
-        expect((yield* submitted[1]!.status)._tag).toBe("Succeeded")
+        assert.isDefined(submitted[1])
+        expect((yield* submitted[1].status)._tag).toBe("Succeeded")
       })
-    ))
+    )
+  )
 
-  it("charges a single permit across workers and fences stale owners after an abandoned claim", () =>
+  it.live("charges a single permit across workers and fences stale owners after an abandoned claim", () =>
     check(
       "fencing",
       Effect.gen(function* () {
@@ -351,22 +368,34 @@ export const suite = (check: Test) => {
         const pending = yield* storage.pendingRoutes([Work], 10)
         yield* Effect.forEach(pending, (row) => storage.route(row, execution))
         const [a, b] = yield* storage.candidates([Work], 2)
-        const stale = yield* storage.claim({ ticket: a!, worker: "one", lease: 350 })
-        expect(stale?.id).toBe(first.id)
-        expect(yield* storage.claim({ ticket: b!, worker: "two", lease: 5000 })).toBeUndefined()
+        assert.isDefined(a)
+        assert.isDefined(b)
+        const stale = yield* storage.claim({ ticket: a, worker: "one", lease: 350 })
+        assert.isDefined(stale)
+        expect(stale.id).toBe(first.id)
+        expect(yield* storage.claim({ ticket: b, worker: "two", lease: 5000 })).toBeUndefined()
         yield* Effect.sleep(400)
         expect(yield* (yield* Jobs.Admin).diagnostics()).toMatchObject({ leased: 1, expiredLeases: 1 })
         const success = Model.Settlement.Success({ result: '"stale"' })
-        expect((yield* Effect.flip(storage.settle(stale!, success)))._tag).toBe("LeaseLost")
+        expect((yield* Effect.flip(storage.settle(stale, success)))._tag).toBe("LeaseLost")
         expect(yield* storage.recover([Work], 1)).toBe(1)
         expect((yield* drain).started).toBe(2)
-        expect((yield* Effect.flip(storage.renew(stale!, 10_000)))._tag).toBe("LeaseLost")
+        expect((yield* Effect.flip(storage.renew(stale, 10_000)))._tag).toBe("LeaseLost")
         expect(yield* first.await).toBe("sent:1")
         expect(yield* first.status).toMatchObject({ attempt: 2, recoveries: 1 })
-      })
-    ))
 
-  it("leaves a serial trigger dormant until its paused head is released", () =>
+        expect(yield* Stream.runCollect(first.events)).toMatchObject([
+          { cursor: 1, action: "Submitted", attempt: 0 },
+          { cursor: 2, action: "Claimed", attempt: 1 },
+          { cursor: 3, action: "Recovered", attempt: 1 },
+          { cursor: 4, action: "Claimed", attempt: 2 },
+          { cursor: 5, action: "Settled", attempt: 2 }
+        ])
+      })
+    )
+  )
+
+  it.live("leaves a serial trigger dormant until its paused head is released", () =>
     check(
       "serial",
       Effect.gen(function* () {
@@ -386,57 +415,64 @@ export const suite = (check: Test) => {
 
         expect(yield* store.tick([Work], 2)).toBe(2)
         const [first, second] = yield* Stream.runCollect(admin.runs())
-        const head = Work.run(first!.id)
+        assert.isDefined(first)
+        assert.isDefined(second)
+        const head = Work.run(first.id)
         yield* head.pause
         expect(yield* drain).toMatchObject({ started: 0, nextWakeUp: null })
         yield* head.cancel
         expect((yield* drain).started).toBe(1)
-        expect(yield* Work.run(second!.id).await).toBe("sent:1")
+        expect(yield* Work.run(second.id).await).toBe("sent:1")
       })
-    ))
+    )
+  )
 
-  it("uses a single cursor for concurrent trigger ticks and persists routing, pause and rate windows", () =>
-    check(
-      "recurring",
-      Effect.gen(function* () {
-        const admin = yield* Jobs.Admin
-        yield* admin.pause("mail", { key: "hold", actor: "on-call", reason: "maintenance" })
+  it.live(
+    "uses a single cursor for concurrent trigger ticks and persists routing, pause and rate windows",
+    () =>
+      check(
+        "recurring",
+        Effect.gen(function* () {
+          const admin = yield* Jobs.Admin
+          yield* admin.pause("mail", { key: "hold", actor: "on-call", reason: "maintenance" })
 
-        const scheduled = Trigger.make("daily", {
-          job: Work,
-          input: 1,
-          every: "1 day",
-          startsAt: 0,
-          limit: 1
+          const scheduled = Trigger.make("daily", {
+            job: Work,
+            input: 1,
+            every: "1 day",
+            startsAt: 0,
+            limit: 1
+          })
+
+          const handler = Work.handle((n) => Effect.succeed(String(n)), {
+            queue: "mail",
+            rateLimit: { limit: 1, per: "1 day", algorithm: "token-bucket" }
+          })
+
+          const tick = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler, scheduled)))
+          const reports = yield* Effect.all([tick, tick, tick], { concurrency: 3 })
+          expect(reports.reduce((count, row) => count + row.triggered, 0)).toBe(1)
+          expect(reports.every((row) => row.started === 0)).toBe(true)
+          expect(yield* Trigger.get("daily").nextRun).toBeNull()
+          const second = yield* Jobs.transaction(Work.submit(2))
+          yield* admin.resume("mail", { key: "release", actor: "on-call", reason: "restored" })
+          expect((yield* tick).started).toBe(1)
+          // Both claims race for the same token. Without FIFO the order in which
+          // they reach the meter lock is independent of candidate selection.
+          const rows = yield* Stream.runCollect(admin.runs({ queue: "mail" }))
+          expect(rows).toHaveLength(2)
+          expect(rows[1]?.id).toBe(second.id)
+          expect(rows.filter((row) => row._tag === "Succeeded")).toHaveLength(1)
+          const blocked = rows.find((row) => row.attempt === 0)
+          assert.isDefined(blocked)
+          expect(blocked.availableAt).toBeGreaterThan(blocked.createdAt)
+          expect((yield* drain).started).toBe(0)
+          expect(yield* admin.inspect(blocked.id)).toEqual(blocked)
         })
+      )
+  )
 
-        const handler = Work.handle((n) => Effect.succeed(String(n)), {
-          queue: "mail",
-          rateLimit: { limit: 1, per: "1 day", algorithm: "token-bucket" }
-        })
-
-        const tick = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler, scheduled)))
-        const reports = yield* Effect.all([tick, tick, tick], { concurrency: 3 })
-        expect(reports.reduce((count, row) => count + row.triggered, 0)).toBe(1)
-        expect(reports.every((row) => row.started === 0)).toBe(true)
-        expect(yield* Trigger.get("daily").nextRun).toBeNull()
-        const second = yield* Jobs.transaction(Work.submit(2))
-        yield* admin.resume("mail", { key: "release", actor: "on-call", reason: "restored" })
-        expect((yield* tick).started).toBe(1)
-        // Both claims race for the same token. Without FIFO the order in which
-        // they reach the meter lock is independent of candidate selection.
-        const rows = yield* Stream.runCollect(admin.runs({ queue: "mail" }))
-        expect(rows).toHaveLength(2)
-        expect(rows[1]?.id).toBe(second.id)
-        expect(rows.filter((row) => row._tag === "Succeeded")).toHaveLength(1)
-        const blocked = rows.find((row) => row.attempt === 0)!
-        expect(blocked.availableAt).toBeGreaterThan(blocked.createdAt)
-        expect((yield* drain).started).toBe(0)
-        expect(yield* admin.inspect(blocked.id)).toEqual(blocked)
-      })
-    ))
-
-  it("durably joins, replays a subset after failure and cleans whole terminal families", () =>
+  it.live("durably joins, replays a subset after failure and cleans whole terminal families", () =>
     check(
       "family",
       Effect.gen(function* () {
@@ -477,7 +513,8 @@ export const suite = (check: Test) => {
         expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)
         expect(yield* Stream.runCollect(admin.runs())).toEqual([])
       })
-    ))
+    )
+  )
 }
 
 export const provide = (storage: Layer.Layer<Jobs.Store, Jobs.Invalid>) =>

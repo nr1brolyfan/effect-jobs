@@ -1,29 +1,32 @@
+import assert from "node:assert/strict"
+import { it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { Jobs } from "effect-jobs"
 import * as TestJobs from "effect-jobs/testing"
-import { expect, test } from "vitest"
 import { Confirm } from "../../examples/docs/orders/Contracts.js"
 import { confirmation } from "../../examples/docs/orders/First.js"
 
-test("each installation owns its keys and worker", async () => {
-  const run = (orderId: string) =>
-    Effect.gen(function* () {
-      const handle = yield* Confirm.submit({ orderId }, { key: "same" })
-      yield* Jobs.drain({ limit: 1 })
+it.live("each installation owns its keys and worker", () =>
+  Effect.gen(function* () {
+    const run = (orderId: string) =>
+      Effect.gen(function* () {
+        const handle = yield* Confirm.submit({ orderId }, { key: "same" })
+        yield* Jobs.drain({ limit: 1 })
 
-      return yield* handle.await
-    }).pipe(
-      Effect.provide(
-        Layer.merge(Jobs.client(Confirm), Jobs.worker(confirmation)).pipe(Layer.provide(TestJobs.layer))
+        return yield* handle.await
+      }).pipe(
+        Effect.provide(
+          Layer.merge(Jobs.client(Confirm), Jobs.worker(confirmation)).pipe(Layer.provide(TestJobs.layer))
+        )
       )
+
+    const receipts = yield* Effect.all([run("a"), run("b")], { concurrency: 2 }).pipe(
+      Effect.timeout("5 seconds")
     )
 
-  expect(
-    await Effect.runPromise(
-      Effect.all([run("a"), run("b")], { concurrency: 2 }).pipe(Effect.timeout("5 seconds"))
-    )
-  ).toEqual(["Receipt for a", "Receipt for b"])
-})
+    assert.deepEqual(receipts, ["Receipt for a", "Receipt for b"])
+  })
+)
 
 export function negativeTypes() {
   // @ts-expect-error Order IDs are strings.

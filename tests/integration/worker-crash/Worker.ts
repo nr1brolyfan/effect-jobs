@@ -5,7 +5,7 @@ import { Jobs } from "../../../src/index.js"
 import * as Postgres from "../../../src/Postgres.js"
 import { provider } from "./Scenario.js"
 
-const [message] = await once(process, "message")
+const message: unknown = (await once(process, "message"))[0]
 
 const url = Redacted.make(
   Schema.decodeUnknownSync(

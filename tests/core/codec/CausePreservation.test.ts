@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
+import { it } from "@effect/vitest"
 import { Cause, Effect, Exit, Layer, Schema, SchemaGetter, SchemaIssue } from "effect"
-import { it } from "vitest"
 import { Job, Jobs, Payload } from "../../../src/index.js"
 import { JobPayloadCodecError } from "../../../src/internal/codec/Artifact.js"
 import type { EncodedJobPayload } from "../../../src/internal/codec/Artifact.js"
@@ -31,11 +31,11 @@ const mixedFailure = <E>(error: E, kind: ReleaseKind) =>
     ])
   )
 
-const assertRoutingFailure = async (
+function* assertRoutingFailure(
   schema: Schema.Codec<unknown, unknown>,
   encoded: EncodedJobPayload,
   kind: ReleaseKind
-) => {
+) {
   const definition = Job.make("receipt", { input: schema })
   let handlerCalls = 0
 
@@ -49,23 +49,21 @@ const assertRoutingFailure = async (
     Layer.provideMerge(TestJobs.layer)
   )
 
-  await Effect.runPromise(
-    Effect.gen(function* () {
-      const id = yield* seed(definition, encoded)
-      const exit = yield* Effect.exit(Jobs.drain())
-      const status = yield* definition.run(id).status
-      assert.equal(status.attempt, 0)
+  yield* Effect.gen(function* () {
+    const id = yield* seed(definition, encoded)
+    const exit = yield* Effect.exit(Jobs.drain())
+    const status = yield* definition.run(id).status
+    assert.equal(status.attempt, 0)
 
-      if (kind === "interrupt") {
-        assert(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause))
-        assert.equal(status._tag, "Queued")
-      } else {
-        assert(Exit.isSuccess(exit))
-        assert.equal(status._tag, "Failed")
-        assert.equal(status.failure, "InvalidData")
-      }
-    }).pipe(Effect.provide(live))
-  )
+    if (kind === "interrupt") {
+      assert(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause))
+      assert.equal(status._tag, "Queued")
+    } else {
+      assert(Exit.isSuccess(exit))
+      assert.equal(status._tag, "Failed")
+      assert.equal(status.failure, "InvalidData")
+    }
+  }).pipe(Effect.provide(live))
 
   assert.equal(handlerCalls, 0)
 }
@@ -90,40 +88,41 @@ const assertMixed = (exit: Exit.Exit<unknown, unknown>, kind: ReleaseKind) => {
   return exit.cause
 }
 
-it("does not treat a mixed projection probe as a schema mismatch", async () => {
-  for (const kind of ["defect", "interrupt"] as const) {
-    const member = Schema.declareConstructor<string>()(
-      [],
-      () => () => mixedFailure(new SchemaIssue.Forbidden({ message: providerDetail }), kind)
-    )
+it.effect("does not treat a mixed projection probe as a schema mismatch", () =>
+  Effect.gen(function* () {
+    for (const kind of ["defect", "interrupt"] as const) {
+      const member = Schema.declareConstructor<string>()(
+        [],
+        () => () => mixedFailure(new SchemaIssue.Forbidden({ message: providerDetail }), kind)
+      )
 
-    const schema = Schema.Union([member, Schema.String])
-    const cause = assertMixed(await Effect.runPromiseExit(project(schema.ast, "fixture")), kind)
-    const reason = cause.reasons[0]!
-    assert(Cause.isFailReason(reason))
-    assert(reason.error instanceof JobPayloadCodecError)
-    assert.equal(reason.error.reason, "invalid-schema")
-  }
-})
+      const schema = Schema.Union([member, Schema.String])
+      const cause = assertMixed(yield* Effect.exit(project(schema.ast, "fixture")), kind)
+      const reason = cause.reasons[0]
+      assert(reason)
+      assert(Cause.isFailReason(reason))
+      assert(reason.error instanceof JobPayloadCodecError)
+      assert.equal(reason.error.reason, "invalid-schema")
+    }
+  })
+)
 
 for (const kind of ["defect", "interrupt"] as const) {
   const encrypted = (direction: "open" | "seal") =>
-    Effect.runSync(
-      Payload.encrypted({
-        schema: Schema.String,
-        codec: {
-          envelope: Envelope,
-          open: () =>
-            direction === "open"
-              ? mixedFailure(Object.assign(new Payload.JobEncryptionError(), { providerDetail }), kind)
-              : Effect.succeed("fixture"),
-          seal: () =>
-            direction === "seal"
-              ? mixedFailure(Object.assign(new Payload.JobEncryptionError(), { providerDetail }), kind)
-              : Effect.succeed(envelope)
-        }
-      })
-    )
+    Payload.encrypted({
+      schema: Schema.String,
+      codec: {
+        envelope: Envelope,
+        open: () =>
+          direction === "open"
+            ? mixedFailure(Object.assign(new Payload.JobEncryptionError(), { providerDetail }), kind)
+            : Effect.succeed("fixture"),
+        seal: () =>
+          direction === "seal"
+            ? mixedFailure(Object.assign(new Payload.JobEncryptionError(), { providerDetail }), kind)
+            : Effect.succeed(envelope)
+      }
+    })
 
   const standard = (direction: "decode" | "encode") =>
     Schema.String.pipe(
@@ -141,71 +140,82 @@ for (const kind of ["defect", "interrupt"] as const) {
       })
     )
 
-  it(`preserves Fail plus ${kind} through encrypted open and standard decode before claim`, async () => {
-    const schema = encrypted("open")
-    const encoded = await Effect.runPromise(Codec.encodeJobPayload(schema, "fixture"))
-    assertMixed(await Effect.runPromiseExit(Schema.decodeUnknownEffect(schema)(envelope)), kind)
-    const cause = assertMixed(await Effect.runPromiseExit(Codec.decodeJobPayload(schema, encoded)), kind)
-    assert(Cause.isFailReason(cause.reasons[0]!))
-    assert(cause.reasons[0].error instanceof JobPayloadCodecError)
+  it.effect(`preserves Fail plus ${kind} through encrypted open and standard decode before claim`, () =>
+    Effect.gen(function* () {
+      const schema = yield* encrypted("open")
+      const encoded = yield* Codec.encodeJobPayload(schema, "fixture")
+      assertMixed(yield* Effect.exit(Schema.decodeUnknownEffect(schema)(envelope)), kind)
+      const cause = assertMixed(yield* Effect.exit(Codec.decodeJobPayload(schema, encoded)), kind)
+      assert(cause.reasons[0] && Cause.isFailReason(cause.reasons[0]))
+      assert(cause.reasons[0].error instanceof JobPayloadCodecError)
 
-    await assertRoutingFailure(schema, encoded, kind)
-  })
+      yield* assertRoutingFailure(schema, encoded, kind)
+    })
+  )
 
-  it(`preserves Fail plus ${kind} through encrypted seal and standard encode`, async () => {
-    const schema = encrypted("seal")
-    assertMixed(await Effect.runPromiseExit(Schema.encodeEffect(schema)("fixture")), kind)
-    assertMixed(await Effect.runPromiseExit(Codec.encodeJobPayload(schema, "fixture")), kind)
-  })
+  it.effect(`preserves Fail plus ${kind} through encrypted seal and standard encode`, () =>
+    Effect.gen(function* () {
+      const schema = yield* encrypted("seal")
+      assertMixed(yield* Effect.exit(Schema.encodeEffect(schema)("fixture")), kind)
+      assertMixed(yield* Effect.exit(Codec.encodeJobPayload(schema, "fixture")), kind)
+    })
+  )
 
-  it(`preserves Fail plus ${kind} at the independent standard decoder boundary`, async () => {
-    const schema = standard("decode")
-    const encoded = await Effect.runPromise(Codec.encodeJobPayload(schema, "fixture"))
-    const native = await Effect.runPromiseExit(Schema.decodeUnknownEffect(schema)("fixture"))
-    assert(Exit.isFailure(native))
-    assert.equal(native.cause.reasons.length, 2)
-    const cause = assertMixed(await Effect.runPromiseExit(Codec.decodeJobPayload(schema, encoded)), kind)
-    assert(Cause.isFailReason(cause.reasons[0]!))
-    assert(cause.reasons[0].error instanceof JobPayloadCodecError)
-  })
+  it.effect(`preserves Fail plus ${kind} at the independent standard decoder boundary`, () =>
+    Effect.gen(function* () {
+      const schema = standard("decode")
+      const encoded = yield* Codec.encodeJobPayload(schema, "fixture")
+      const native = yield* Effect.exit(Schema.decodeUnknownEffect(schema)("fixture"))
+      assert(Exit.isFailure(native))
+      assert.equal(native.cause.reasons.length, 2)
+      const cause = assertMixed(yield* Effect.exit(Codec.decodeJobPayload(schema, encoded)), kind)
+      assert(cause.reasons[0] && Cause.isFailReason(cause.reasons[0]))
+      assert(cause.reasons[0].error instanceof JobPayloadCodecError)
+    })
+  )
 
-  it(`preserves Fail plus ${kind} at the independent standard encoder boundary`, async () => {
-    const schema = standard("encode")
-    const native = await Effect.runPromiseExit(Schema.encodeEffect(schema)("fixture"))
-    assert(Exit.isFailure(native))
-    assert.equal(native.cause.reasons.length, 2)
-    const cause = assertMixed(await Effect.runPromiseExit(Codec.encodeJobPayload(schema, "fixture")), kind)
-    assert(Cause.isFailReason(cause.reasons[0]!))
-    assert(cause.reasons[0].error instanceof JobPayloadCodecError)
-  })
+  it.effect(`preserves Fail plus ${kind} at the independent standard encoder boundary`, () =>
+    Effect.gen(function* () {
+      const schema = standard("encode")
+      const native = yield* Effect.exit(Schema.encodeEffect(schema)("fixture"))
+      assert(Exit.isFailure(native))
+      assert.equal(native.cause.reasons.length, 2)
+      const cause = assertMixed(yield* Effect.exit(Codec.encodeJobPayload(schema, "fixture")), kind)
+      assert(cause.reasons[0] && Cause.isFailReason(cause.reasons[0]))
+      assert(cause.reasons[0].error instanceof JobPayloadCodecError)
+    })
+  )
 
-  it(`preserves native finalizer ${kind} normalization before claim`, async () => {
-    const verify = (exit: Exit.Exit<unknown, unknown>, original: unknown) => {
-      assert(Exit.isFailure(exit))
-      assert.equal(exit.cause.reasons.length, 2)
-      assert.equal(Cause.hasFails(exit.cause), kind === "interrupt")
-      assert.equal(Cause.hasDies(exit.cause), kind === "defect")
-      assert.equal(Cause.hasInterrupts(exit.cause), kind === "interrupt")
+  it.effect(`preserves native finalizer ${kind} normalization before claim`, () =>
+    Effect.gen(function* () {
+      const verify = (exit: Exit.Exit<unknown, unknown>, original: unknown) => {
+        assert(Exit.isFailure(exit))
+        assert.equal(exit.cause.reasons.length, 2)
+        assert.equal(Cause.hasFails(exit.cause), kind === "interrupt")
+        assert.equal(Cause.hasDies(exit.cause), kind === "defect")
+        assert.equal(Cause.hasInterrupts(exit.cause), kind === "interrupt")
 
-      if (kind === "defect") {
-        const first = exit.cause.reasons[0]!
-        const second = exit.cause.reasons[1]!
-        assert(Cause.isDieReason(first))
-        assert.equal(first.defect, original)
-        assert(Cause.isDieReason(second))
-        assert.equal(second.defect, releaseDefect)
-      } else {
-        const first = exit.cause.reasons[0]!
-        assert(Cause.isFailReason(first))
-        assert(first.error instanceof JobPayloadCodecError)
+        if (kind === "defect") {
+          const first = exit.cause.reasons[0]
+          assert(first)
+          const second = exit.cause.reasons[1]
+          assert(second)
+          assert(Cause.isDieReason(first))
+          assert.equal(first.defect, original)
+          assert(Cause.isDieReason(second))
+          assert.equal(second.defect, releaseDefect)
+        } else {
+          const first = exit.cause.reasons[0]
+          assert(first)
+          assert(Cause.isFailReason(first))
+          assert(first.error instanceof JobPayloadCodecError)
+        }
       }
-    }
 
-    for (const direction of ["open", "seal"] as const) {
-      const error = new Payload.JobEncryptionError()
+      for (const direction of ["open", "seal"] as const) {
+        const error = new Payload.JobEncryptionError()
 
-      const schema = Effect.runSync(
-        Payload.encrypted({
+        const schema = yield* Payload.encrypted({
           schema: Schema.String,
           codec: {
             envelope: Envelope,
@@ -213,38 +223,38 @@ for (const kind of ["defect", "interrupt"] as const) {
             seal: () => (direction === "seal" ? failureWithRelease(error, kind) : Effect.succeed(envelope))
           }
         })
-      )
 
-      if (direction === "open") {
-        const encoded = await Effect.runPromise(Codec.encodeJobPayload(schema, "fixture"))
-        verify(await Effect.runPromiseExit(Codec.decodeJobPayload(schema, encoded)), error)
-        await assertRoutingFailure(schema, encoded, kind)
-      } else {
-        verify(await Effect.runPromiseExit(Codec.encodeJobPayload(schema, "fixture")), error)
+        if (direction === "open") {
+          const encoded = yield* Codec.encodeJobPayload(schema, "fixture")
+          verify(yield* Effect.exit(Codec.decodeJobPayload(schema, encoded)), error)
+          yield* assertRoutingFailure(schema, encoded, kind)
+        } else {
+          verify(yield* Effect.exit(Codec.encodeJobPayload(schema, "fixture")), error)
+        }
       }
-    }
 
-    for (const direction of ["decode", "encode"] as const) {
-      const error = new SchemaIssue.Forbidden({ message: "finalizer fixture" })
+      for (const direction of ["decode", "encode"] as const) {
+        const error = new SchemaIssue.Forbidden({ message: "finalizer fixture" })
 
-      const schema = Schema.String.pipe(
-        Schema.decodeTo(Schema.String, {
-          decode: SchemaGetter.transformEffect((value) =>
-            direction === "decode" ? failureWithRelease(error, kind) : Effect.succeed(value)
-          ),
-          encode: SchemaGetter.transformEffect((value) =>
-            direction === "encode" ? failureWithRelease(error, kind) : Effect.succeed(value)
-          )
-        })
-      )
+        const schema = Schema.String.pipe(
+          Schema.decodeTo(Schema.String, {
+            decode: SchemaGetter.transformEffect((value) =>
+              direction === "decode" ? failureWithRelease(error, kind) : Effect.succeed(value)
+            ),
+            encode: SchemaGetter.transformEffect((value) =>
+              direction === "encode" ? failureWithRelease(error, kind) : Effect.succeed(value)
+            )
+          })
+        )
 
-      if (direction === "decode") {
-        const encoded = await Effect.runPromise(Codec.encodeJobPayload(schema, "fixture"))
-        verify(await Effect.runPromiseExit(Codec.decodeJobPayload(schema, encoded)), error)
-        await assertRoutingFailure(schema, encoded, kind)
-      } else {
-        verify(await Effect.runPromiseExit(Codec.encodeJobPayload(schema, "fixture")), error)
+        if (direction === "decode") {
+          const encoded = yield* Codec.encodeJobPayload(schema, "fixture")
+          verify(yield* Effect.exit(Codec.decodeJobPayload(schema, encoded)), error)
+          yield* assertRoutingFailure(schema, encoded, kind)
+        } else {
+          verify(yield* Effect.exit(Codec.encodeJobPayload(schema, "fixture")), error)
+        }
       }
-    }
-  })
+    })
+  )
 }

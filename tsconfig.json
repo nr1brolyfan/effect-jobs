@@ -30,6 +30,12 @@
         },
         "overrides": [
           {
+            "include": ["tests/**/*.ts"],
+            "options": {
+              "allowedUnstableApis": ["@effect/vitest#it", "@effect/vitest#beforeAll"]
+            }
+          },
+          {
             "include": ["src/Cli.ts", "src/cli/**/*.ts"],
             "options": {
               "allowedUnstableApis": [
@@ -50,6 +56,7 @@
             "include": ["tests/execution/Cli.test.ts"],
             "options": {
               "allowedUnstableApis": [
+                "@effect/vitest#it",
                 "effect/cli/Command#runWith",
                 "effect/FileSystem#layerNoop",
                 "effect/Path#layer",
@@ -74,13 +81,13 @@
           },
           {
             "include": [
-              "src/WorkflowJob.ts",
               "tests/execution/Workflow.test.ts",
               "tests/execution/Join.test.ts",
               "tests/runtime/Storage.ts"
             ],
             "options": {
               "allowedUnstableApis": [
+                "@effect/vitest#it",
                 "effect/workflow/WorkflowEngine#WorkflowEngine",
                 "effect/workflow/WorkflowEngine#WorkflowInstance",
                 "effect/workflow/WorkflowEngine#layerMemory",
@@ -99,9 +106,29 @@
             }
           },
           {
+            "include": ["src/WorkflowJob.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/workflow/WorkflowEngine#WorkflowEngine",
+                "effect/workflow/WorkflowEngine#WorkflowInstance",
+                "effect/workflow/Workflow#make",
+                "effect/workflow/Workflow#addFinalizer",
+                "effect/workflow/Workflow#withCompensation",
+                "effect/workflow/Activity#idempotencyKey",
+                "effect/workflow/Activity#make",
+                "effect/workflow/DurableDeferred#make",
+                "effect/workflow/DurableDeferred#token",
+                "effect/workflow/DurableDeferred#await",
+                "effect/workflow/DurableDeferred#succeed",
+                "effect/workflow/DurableDeferred#TokenParsed",
+                "effect/workflow/DurableDeferred#Token"
+              ]
+            }
+          },
+          {
             "include": ["tests/runtime/Sqlite.runtime.ts", "tests/runtime/LeaseBoundary.runtime.ts"],
             "options": {
-              "allowedUnstableApis": ["@effect/sql-sqlite-bun/SqliteClient#layer"]
+              "allowedUnstableApis": ["@effect/vitest#it", "@effect/sql-sqlite-bun/SqliteClient#layer"]
             }
           },
           {
@@ -145,5 +172,12 @@
       }
     ]
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "tests/**/*.ts",
+    "tests/qualification/api/*.mts",
+    "tests/qualification/creation-time/*.mts",
+    "tests/qualification/release/*.mts",
+    "scripts/**/*.ts"
+  ]
 }
