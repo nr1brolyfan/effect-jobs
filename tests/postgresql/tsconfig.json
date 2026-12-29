@@ -2,9 +2,15 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "paths": {
-      "drizzle-orm": ["./node_modules/drizzle-orm/index.d.ts"],
-      "drizzle-orm/*": ["./node_modules/drizzle-orm/*.d.ts"]
+      "effect-jobs": ["../../src/index.ts"],
+      "effect-jobs/postgres": ["../../src/Postgres.ts"]
     }
   },
-  "include": ["../../src/**/*.ts", "./**/*.ts"]
+  "include": [
+    "./**/*.ts",
+    "./Installed.mts",
+    "../integration/worker-crash/*.ts",
+    "../benchmarks/postgresql/*.ts",
+    "../../scripts/qualify-postgresql.ts"
+  ]
 }

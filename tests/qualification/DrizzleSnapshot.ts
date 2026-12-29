@@ -4,12 +4,12 @@ import { join } from "node:path"
 import * as Schema from "effect/Schema"
 import type repository from "../../package.json"
 
-export const effectVersion = "4.1.3"
-export const drizzleVersion = "1.0.0-rc.6-effect-jobs.1"
+export const effectVersion = "4.2.2"
+export const drizzleVersion = "0.0.0-preview-2d5cc5b"
 export const drizzleSource =
-  "https://raw.githubusercontent.com/nr1brolyfan/drizzle-orm/3f651f2bce7edf64f1217a1cfb6ed3d2e6e9c54b/fork-artifacts/drizzle-orm-1.0.0-rc.6-effect-jobs.1.tgz"
+  "https://pkg.pr.new/drizzle-team/drizzle-orm/drizzle-orm@2d5cc5bb70c47cbba6ce7c9f1a04503073b91caf"
 export const drizzleIntegrity =
-  "sha512-rP3Z9XbX0I3d7AuiIUQXcseQSOIanjCWHrRfh54AE3Ltyw9TUdPcuHosK2pT1vt+pAoHawFiBbOhz71yYza8og=="
+  "sha512-1coSwCA6KOXEMvCFkMYBF2PH64f/OSHMqxYNCjwIb876YE3naSelqw0otH+FDHmYJBp61CnYI0VAnkndie8C0w=="
 
 type PeerManifest = Pick<typeof repository, "peerDependencies" | "peerDependenciesMeta">
 

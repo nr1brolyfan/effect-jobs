@@ -1,100 +1,29 @@
-import { readFileSync } from "node:fs"
-import { Duration, Effect, Layer, Schema } from "effect"
-import pg from "pg"
-import * as Group from "../../../dist/JobGroup.js"
-import * as Storage from "../../../dist/JobStorage.js"
-import * as Worker from "../../../dist/JobWorker.js"
-import * as Scenario from "./Scenario.ts"
+import { once } from "node:events"
+import * as Pg from "drizzle-orm/postgres/effect"
+import { Effect, Layer, Redacted, Schema } from "effect"
+import { Jobs } from "../../../src/index.js"
+import * as Postgres from "../../../src/Postgres.js"
+import { provider } from "./Scenario.js"
 
-const decodeConfig = Schema.decodeSync(
-  Schema.fromJsonString(Schema.Struct({ connection: Scenario.Connection }))
+const [message] = await once(process, "message")
+
+const url = Redacted.make(
+  Schema.decodeUnknownSync(
+    Schema.String.check(Schema.isPattern(/^postgres:\/\/postgres:[0-9a-f-]+@127\.0\.0\.1:\d+\/postgres$/))
+  )(message)
 )
 
-const { connection } = decodeConfig(readFileSync(process.argv[2]!, "utf8"))
-const hold = process.argv[3] === "hold"
-const send = (message: Scenario.Message) => process.send?.(message)
+const connection = () => Pg.DrizzlePostgresClient.layer({ url, maxConnections: 1 })
 
-const provider = new pg.Pool({
-  ...connection,
-  user: "crash_runtime",
-  max: 1,
-  connectionTimeoutMillis: 2000,
-  statement_timeout: 2000,
-  query_timeout: 3000
-})
+await Effect.runPromise(
+  Effect.gen(function* () {
+    const db = yield* Pg.makeWithDefaults()
+    const deliver = yield* Effect.provide(provider, yield* Layer.build(connection()))
 
-const resumed = new Promise<void>((resolve) => {
-  process.on("message", (message) => {
-    if (message === "resume") {
-      resolve()
-    }
-  })
-})
-
-let composition: Awaited<ReturnType<typeof Scenario.makeJobs>> | undefined
-
-try {
-  composition = await Scenario.makeJobs(connection)
-  const { jobs, runtime } = composition
-
-  const store: typeof jobs.store = {
-    ...jobs.store,
-    claim: (request) =>
-      jobs.store.claim(request).pipe(
-        Effect.tap((result) =>
-          Effect.sync(() => {
-            if (result._tag === "Claimed") {
-              send({
-                type: "claimed",
-                ownership: result.claim.ownership,
-                snapshot: result.claim.snapshot
-              })
-            }
-          })
-        )
-      )
-  }
-
-  const handler = Group.handlers(Scenario.group, (handlers) =>
-    handlers.handle("delivery", (input) =>
-      Effect.gen(function* () {
-        // Separate committed provider ledger, outside the queue transaction. The key is
-        // the business consequence, never the attempt/lease/process ID.
-        yield* Effect.promise(() =>
-          provider.query(
-            `INSERT INTO crash_provider.effects (idempotency_key,requests)
-      VALUES ($1,1) ON CONFLICT (idempotency_key) DO UPDATE SET requests=crash_provider.effects.requests+1`,
-            [input.payload.consequenceId]
-          )
-        )
-
-        yield* Effect.sync(() => send({ type: "effect-committed" }))
-
-        if (hold) {
-          yield* Effect.promise(() => resumed)
-        }
-      })
+    const worker = Jobs.worker(deliver(Effect.never), { id: "original", lease: 3000 }).pipe(
+      Layer.provide(Postgres.layer(db))
     )
-  )
 
-  const result = await runtime.runPromise(
-    Worker.drain(Scenario.queue, { maxJobs: 1, recoveryLimit: 1 }).pipe(
-      Effect.provide(
-        Worker.layer(Scenario.api, { queues: [{ queue: Scenario.queue, concurrency: 1 }] }).pipe(
-          Layer.provide(
-            Layer.mergeAll(handler, Storage.layer({ store, operationResponseBudget: Duration.millis(1000) }))
-          )
-        )
-      )
-    )
-  )
-
-  send({ type: "drained", claimed: result.claimed })
-} catch {
-  send({ type: "failed" })
-  process.exitCode = 1
-} finally {
-  await composition?.runtime.dispose()
-  await provider.end()
-  process.disconnect?.()
-}
+    yield* Effect.provide(Jobs.drain({ limit: 1 }), worker)
+  }).pipe(Effect.provide(connection()), Effect.scoped)
+)
