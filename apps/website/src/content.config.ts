@@ -1,3 +1,4 @@
+/// <reference types="astro/client" />
 import { docsLoader, i18nLoader } from "@astrojs/starlight/loaders"
 import { docsSchema, i18nSchema } from "@astrojs/starlight/schema"
 import { defineCollection } from "astro:content"

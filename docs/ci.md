@@ -24,7 +24,7 @@ Run `npm ci --prefix tests/qualification/do-sqlite-alchemy --ignore-scripts`
 before running `bun run lint` separately. Use `bun run playground:lint` for
 the applications and `bun run format:check` for the whole checkout.
 `vite.config.ts` defines the projects and formatting rules; `effect-tsgo`
-loads the [Effect lint configuration](../tools/lint/oxlint.json).
+loads the [Effect lint configuration](../tools/lint/oxlint.ts).
 
 ## Type safety
 
@@ -51,11 +51,69 @@ flags a runtime guard, keep validating external input at the boundary;
 TypeScript's guarantees only hold for callers that respect the declared types.
 Oxlint also rejects duplicate object keys and empty Effect pipes.
 
+The five `typescript/no-unsafe-*` rules for assignments, arguments, calls,
+member access and returns apply even when `any` comes from a dependency.
+Treat parsed JSON and untyped messages as `unknown` until validated. Use
+`Schema.decodeUnknownEffect` for decoding and `Schema.is` or `Schema.asserts`
+when retaining the original value matters, for example when checking a full
+response for unexpected fields. Use `satisfies` or a typed binding to check
+constructed values. Type assertions and non-null assertions are errors;
+`as const` is permitted. Preserve the runtime check when a JavaScript caller
+can bypass an otherwise exhaustive union.
+
 The playground, Astro, Cloudflare fixtures and the README program that
 imports the Cloudflare provider use `skipLibCheck` for conflicting or missing
 ambient declarations. The same strict checks still apply to their source.
 [`tests/toolchain.test.ts`](../tests/toolchain.test.ts) compiles invalid
 programs to verify the diagnostics used by CI.
+
+## Architecture
+
+`bun run lint` includes `bun run lint:architecture`. The
+[source checker](../scripts/Architecture.ts) uses the pinned TypeScript
+parser on tracked and non-ignored JavaScript and TypeScript files in a Git
+checkout. It checks every dependency edge, including type imports,
+re-exports, literal dynamic imports and `require`. Computed imports are
+restricted to the installed package probe that enumerates export names.
+An ordered list of layers makes cycles between layers invalid. Imports
+within one layer can still be cyclic. The release checker also walks emitted
+JavaScript and declarations from each public entrypoint.
+
+| Area | Responsibility |
+| --- | --- |
+| `core/Store.ts` | Portable storage contract over domain types. |
+| `core` services | Submission, execution and administration through the contract. |
+| `storage/Engine.ts` and transitions | One state machine using the `Queries` and transaction `Client` ports. |
+| `storage/Queries.ts` | Data operations, without ownership of transactions. |
+| `storage/Client.ts` | Transaction lifetime, joining, rollback and wake coordination. |
+| `drizzle/Connection.ts`, `TestJobs.ts` | Compose a concrete driver with the engine. |
+| `Postgres.ts`, `Sqlite.ts` | Dialect-specific queries and schemas. Each dialect has its own import list. |
+
+Add a new adapter as a separate layer and list its direct dependencies.
+Keep driver imports out of the service and engine. Applications, examples
+and workspace packages consume the exported package paths. Add a negative
+case in [Architecture.test.ts](../tests/Architecture.test.ts) when changing
+a boundary. Import checks cannot prove transactional or scheduling behavior.
+Run the [same contract suite](../tests/runtime/Storage.ts) with fresh state
+on each adapter, alongside driver-specific migration and isolation tests.
+
+## Test runners
+
+Use Vitest for pure tests and `@effect/vitest` for Effect programs.
+`it.effect` supplies test services and a scope. Use `it.live` when a test
+needs a real clock, network listener or database. Keep mutable state local
+to a test. Use scoped acquisition for shared external resources and ensure
+cleanup also runs if setup fails. Prefer `it.prop` or `it.effect.prop` for
+invariants over generated inputs. Record the seed and keep explicit cases
+for critical boundaries such as zero timestamps.
+
+CI rejects `node:test`, `bun:test`, alternative test commands in package
+scripts, focused tests and manual `runPromise` / `runSync` calls in suites.
+Node and Bun remain execution targets. Independent installed consumers,
+crash workers, benchmarks and local Alchemy provider tests keep their own
+processes and lifecycle. Run `bun run test:release-imports` or
+`bun run test:soak` to select the corresponding Vitest tests; the latter
+checks the benchmark plan without starting a database.
 
 ## Database and Worker checks
 

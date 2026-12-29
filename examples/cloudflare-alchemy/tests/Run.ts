@@ -109,7 +109,7 @@ try {
     }
   )
 
-  const [code] = await once(test, "exit")
+  const code: unknown = (await once(test, "exit"))[0]
   assert.equal(failure, undefined)
   assert.equal(code, 0)
   assert.equal(requests.size, 5)

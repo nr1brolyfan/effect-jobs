@@ -182,7 +182,9 @@ test(
           yield* issue({ invoiceId, requestId: invoiceId }, 202)
         }
 
-        const first = DeliverInvoice.run(ids[0]!)
+        const [id] = ids
+        assert(id, "Expected a committed invoice run")
+        const first = DeliverInvoice.run(id)
         yield* first.await.pipe(Effect.timeout("12 seconds"))
         assert.equal((yield* first.status).attempt, 2)
         yield* DeliverInvoice.run(bob).await.pipe(Effect.timeout("12 seconds"))
@@ -190,7 +192,8 @@ test(
         assert.equal(rows.length, 4)
 
         for (const row of rows.filter((row) => row.invoiceId.startsWith("redirect-"))) {
-          const run = DeliverInvoice.run(row.runId!)
+          assert(row.runId, "Expected a committed redirect run")
+          const run = DeliverInvoice.run(row.runId)
           assert.equal(yield* Effect.flip(run.await.pipe(Effect.timeout("10 seconds"))), "Rejected")
           assert.equal((yield* run.status).attempt, 1)
         }

@@ -3,11 +3,11 @@ import type { UserConfig } from "vite"
 import { defineConfig } from "vite-plus"
 import { configDefaults } from "vitest/config"
 import { websiteProjects } from "./apps/website/tests/modernization/Projects.js"
-import oxlint from "./tools/lint/oxlint.json" with { type: "json" }
+import oxlint from "./tools/lint/oxlint.js"
 
 const paddedStatements = ["block-like", "multiline-const", "multiline-let", "multiline-expression"]
 
-export default defineConfig({
+const config = defineConfig({
   test: {
     projects: [
       {
@@ -41,13 +41,18 @@ export default defineConfig({
         options: { embeddedLanguageFormatting: "off" }
       }
     ]
-  },
+  }
+})
+
+export default {
+  ...config,
   lint: {
-    // Stock Vite+ types don't know about the patched Oxlint's effecttsgo plugin.
-    extends: [oxlint as NonNullable<UserConfig["lint"]>],
+    ...oxlint,
     ignorePatterns: ["**/dist/**", ".agents/**"],
     jsPlugins: ["@gregdev/oxlint-plugin-padding-lines"],
     rules: {
+      ...oxlint.rules,
+      "typescript/consistent-type-assertions": ["error", { assertionStyle: "never" }],
       "typescript/restrict-template-expressions": [
         "error",
         { allowAny: false, allowNullish: false, allowRegExp: false, allowNumber: true, allowBoolean: true }
@@ -63,6 +68,6 @@ export default defineConfig({
         { blankLine: "always", prev: paddedStatements, next: "*" },
         { blankLine: "always", prev: "*", next: "return" }
       ]
-    }
+    } satisfies NonNullable<UserConfig["lint"]>["rules"]
   }
-})
+}

@@ -109,6 +109,38 @@ it("accepts a properly yielded Effect through type-aware Oxlint", () => {
   expect(result.status, result.output).toBe(0)
 }, 30_000)
 
+it("rejects unsafe flows from any, unchecked casts and non-null assertions", () => {
+  const result = probe(
+    `declare function accept(id: string): void
+     const parsed = JSON.parse("{}")
+     export const run = () => parsed.job()
+     accept(parsed)
+     export const cast = parsed as string
+     export const first = (items: string[]) => items[0]!`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+
+  for (const rule of [
+    "no-unsafe-assignment",
+    "no-unsafe-call",
+    "no-unsafe-member-access",
+    "no-unsafe-return",
+    "no-unsafe-argument",
+    "consistent-type-assertions",
+    "no-non-null-assertion"
+  ]) {
+    expect(result.output, result.output).toContain(rule)
+  }
+}, 30_000)
+
+it("rejects alternative test runners through Oxlint", () => {
+  const result = probe('import "node:test"\nimport "bun:test"\n', "oxlint")
+  expect(result.status).not.toBe(0)
+  expect(result.output.match(/no-restricted-imports/g)).toHaveLength(2)
+}, 30_000)
+
 it("rejects explicit any through Oxlint", () => {
   const result = probe("export const identity = (value: any) => value\n", "oxlint")
   expect(result.status).not.toBe(0)
