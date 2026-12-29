@@ -9,7 +9,7 @@ import { JobEnqueue, JobPersistenceError } from "../../JobEnqueue.js"
 import { JobId } from "../../JobId.js"
 import { JobAddress, ProducerIdentity, QueueName } from "../../JobIdentity.js"
 import * as Lifecycle from "../../JobLifecycle.js"
-import { EpochMillis, maximumMillis } from "../../JobPolicy.js"
+import { EpochMillis } from "../../JobPolicy.js"
 import * as Storage from "../../JobStorage.js"
 import * as Store from "../../JobStore.js"
 import { bytesEqual } from "../codec/CanonicalJson.js"
@@ -17,6 +17,7 @@ import { NonDurableEnqueue } from "../EnqueueObservation.js"
 import { PreparedArtifact } from "../lifecycle/Artifacts.js"
 import { FinalizationRequest } from "../lifecycle/FinalizationReceipt.js"
 import { inspectClaim, inspectFinalization } from "../lifecycle/Reconciliation.js"
+import { maximumLeaseExpiry } from "../lifecycle/Time.js"
 
 interface Row {
   readonly prepared: PreparedJob
@@ -280,7 +281,7 @@ const make = Effect.gen(function* () {
           )
         }
 
-        if (!Schema.is(EpochMillis)(now) || policy.leaseDurationMillis > maximumMillis - now) {
+        if (!Schema.is(EpochMillis)(now) || policy.leaseDurationMillis > maximumLeaseExpiry - now) {
           return yield* Result.fail(new JobPolicyIncompatible())
         }
 

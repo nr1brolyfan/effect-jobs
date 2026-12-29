@@ -5,7 +5,7 @@ import { dirname, join } from "node:path"
 import { performance } from "node:perf_hooks"
 import { setTimeout as delay } from "node:timers/promises"
 import * as PgClient from "@effect/sql-pg/PgClient"
-import { Duration, Effect, Exit, Layer, ManagedRuntime, Redacted, References, Schema } from "effect"
+import { Clock, Duration, Effect, Exit, Layer, ManagedRuntime, Redacted, References, Schema } from "effect"
 import type { HandlerInput } from "effect-jobs/JobContract"
 import * as Group from "effect-jobs/JobGroup"
 import * as Policy from "effect-jobs/JobPolicy"
@@ -130,7 +130,7 @@ const measured = <A extends number | { readonly _tag: string }, E, R>(
 
     return effect.pipe(
       Effect.onExit((exit) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
           const outcome = Exit.isSuccess(exit)
             ? typeof exit.value === "number"
               ? "Success"
@@ -147,7 +147,8 @@ const measured = <A extends number | { readonly _tag: string }, E, R>(
           if (request?.finalization._tag === "Complete" && outcome === "Applied" && !confirmed.has(request)) {
             confirmed.add(request)
             count("completed.Applied")
-            record("completed.sinceEligible", Math.max(0, Date.now() - request.before.availableAt))
+            const now = yield* Clock.currentTimeMillis
+            record("completed.sinceEligible", Math.max(0, now - request.before.availableAt))
           }
         })
       )
@@ -292,10 +293,15 @@ try {
   const start = performance.now()
 
   const sample = async () => {
+    const now = await run(Clock.currentTimeMillis)
+
     const pending = (
-      await observer.query(`SELECT count(*)::integer AS count,
-      greatest(0,extract(epoch FROM clock_timestamp())*1000-min(available_at))::double precision AS oldest_millis
-      FROM soak.jobs WHERE state IN ('Pending','RetryScheduled') AND available_at <= extract(epoch FROM clock_timestamp())*1000`)
+      await observer.query(
+        `SELECT count(*)::integer AS count,
+        greatest(0,$1::bigint-min(available_at))::double precision AS oldest_millis
+        FROM soak.jobs WHERE state IN ('Pending','RetryScheduled') AND available_at <= $1`,
+        [now]
+      )
     ).rows[0]
 
     const tables = (

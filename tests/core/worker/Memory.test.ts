@@ -209,7 +209,7 @@ it("limits finalized retries to three attempts using the fixed persisted delay",
   )
 })
 
-it("recovers an unconfirmed attempt at lease expiry without consuming its attempt number", async () => {
+it("waits for clock skew after expiry without consuming an unconfirmed attempt number", async () => {
   await run(
     Effect.gen(function* () {
       const attempts: number[] = []
@@ -233,6 +233,8 @@ it("recovers an unconfirmed attempt at lease expiry without consuming its attemp
       yield* TestClock.adjust(Policy.defaultPolicy.leaseDurationMillis - 1)
       assert.deepEqual(yield* drain(), { _tag: "Idle", claimed: 0, recovered: 0 })
       assert.deepEqual(attempts, [1])
+      yield* TestClock.adjust(1000)
+      assert.deepEqual(yield* drain(), { _tag: "Idle", claimed: 0, recovered: 0 })
       yield* TestClock.adjust(1)
       assert.deepEqual(yield* drain(), { _tag: "Idle", claimed: 1, recovered: 1 })
       assert.deepEqual(attempts, [1, 1])

@@ -42,7 +42,7 @@ Persisted worker outcome projected onto the stable operational read contract.
 export type AttemptHistoryEntry = {
   readonly jobId: JobId
   readonly lifecycleVersion: number
-  /** Sampled database time in Unix epoch milliseconds. */
+  /** Transition time in Unix epoch milliseconds. */
   readonly occurredAt: number
 } & (
   | ({

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { Cause, Effect, Exit } from "effect"
+import { Cause, Clock, Effect, Exit } from "effect"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { JobId } from "../../../dist/JobId.js"
 import { createFixture, type Child } from "./Fixture.ts"
@@ -40,6 +40,8 @@ describe("real PostgreSQL worker process crash", { concurrent: false }, () => {
     const result = await fixture.pool.query<{
       state: string
       lease_token: string | null
+      lease_expires_at: string | null
+      updated_at: string
       attempts_made: number
       stalled_count: number
       policy: unknown
@@ -113,17 +115,11 @@ describe("real PostgreSQL worker process crash", { concurrent: false }, () => {
       await first.kill()
     }
 
-    // Use DB time as the oracle. A slow environment must fail rather than silently
-    // skip the pre-expiry negative control.
-    const remaining = (
-      await fixture.pool.query(
-        `SELECT lease_expires_at-floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS millis
-      FROM crash_fixture.jobs WHERE id=$1`,
-        [inserted.jobId]
-      )
-    ).rows[0]
-
-    expect(Number(remaining.millis)).toBeGreaterThan(1000)
+    // Keep the pre-expiry negative control even on a slow runner.
+    const expiresAt = oldClaim.ownership.leaseExpiresAt
+    expect(Number(active.lease_expires_at)).toBe(expiresAt)
+    const now = await run(Clock.currentTimeMillis)
+    expect(expiresAt - now).toBeGreaterThan(1_000)
     expect(await run(composition.jobs.store.recoverExpired(Scenario.queue.name, 1))).toBe(0)
 
     expect(
@@ -139,23 +135,16 @@ describe("real PostgreSQL worker process crash", { concurrent: false }, () => {
     expect(await row(inserted.jobId)).toEqual(active)
     expect(await provider("crash")).toEqual([{ idempotency_key: "crash", requests: 1 }])
 
+    const recoveryAt = expiresAt + 1_000
+
     await expect
-      .poll(
-        async () =>
-          (
-            await fixture.pool.query(
-              `SELECT lease_expires_at <= floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS expired
-      FROM crash_fixture.jobs WHERE id=$1`,
-              [inserted.jobId]
-            )
-          ).rows[0].expired,
-        { timeout: 15000, interval: 50 }
-      )
-      .toBe(true)
+      .poll(() => run(Clock.currentTimeMillis), { timeout: 16_000, interval: 50 })
+      .toBeGreaterThanOrEqual(recoveryAt)
 
     expect(await run(composition.jobs.store.recoverExpired(Scenario.queue.name, 1))).toBe(1)
     const recovered = await row(inserted.jobId)
     expect(recovered.state).toBe("Pending")
+    expect(Number(recovered.updated_at)).toBeGreaterThanOrEqual(recoveryAt)
     expect(recovered.lease_token).toBeNull()
     expect(Number(recovered.stalled_count)).toBe(1)
     expect(Number(recovered.attempts_made)).toBe(0)

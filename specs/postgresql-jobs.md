@@ -52,7 +52,7 @@ or a worker. PostgreSQL exposes its native-error
 port as `jobs.schedule`; `JobSchedule.layer(jobs.schedule)` captures it for
 portable callers. `PostgreSqlJobs.layerNoDeps` already provides that service.
 
-One SELECT observes a materialized PostgreSQL-time sample, the queue's bounded
+One SELECT binds an Effect Clock sample and observes the queue's bounded
 Pending/RetryScheduled head ordered by availability/ID, and its earliest Active
 lease. No payload bytes, producer IDs or lease tokens are selected, and there is no
 row locking or lifecycle write. Requests allow 1–500 sampled pending rows and at
@@ -62,8 +62,8 @@ Contract filtering applies within that head, so `nextAvailableAt: null` with
 includes all Active contracts in the selected queue, matching drain recovery.
 
 `observedAt`, `nextAvailableAt` and `nextRecoveryAt` are bounded epoch milliseconds.
-Past timestamps are already due. Derive relative delays from the observed database
-time, not the host clock. Hints can immediately become stale; applications retain
+Recovery includes the one-second margin after lease expiry. Derive relative
+delays from `observedAt`. Hints can immediately become stale; applications retain
 finite repair wakeups, authorization/activation checks and one explicit alarm owner.
 The row limit bounds returned metadata, not total PostgreSQL query work; qualified
 adapter acquisition/statement/operation/release deadlines bound latency. Ambient
@@ -147,7 +147,7 @@ also classify a COMMIT command tag of ROLLBACK as a NotCommitted failure rather
 than advertise successful business commit. The final fixture regression passed
 both durable rollback and that response classification on Node and Bun.
 
-Creation time (`created_at`, Unix epoch milliseconds) reuses the genuine server-time
+Creation time (`created_at`, Unix epoch milliseconds) reuses the Effect Clock
 sample taken for initial insertion. It is immutable across duplicate production and
 all lifecycle operations. Each redrive/corrected successor gets its own insertion
 sample. This is an insertion-time observation, not a commit-time guarantee.
@@ -162,7 +162,7 @@ rejects a missing column, wrong type, NOT NULL or a default that could fabricate
 historical creation metadata. The playground registers this as additive v7,
 preserving v1–v6 migration bytes and checksums.
 
-Omitted availability uses a genuine server-time sample. Supplied availability
+Omitted availability uses an Effect Clock sample. Supplied availability
 is persisted separately as the immutable initial envelope field. Due eligibility
 uses `available_at <= dbNow`; rescheduled availability is lifecycle state.
 
@@ -176,9 +176,9 @@ handler invocation. Fixed leases are never renewed; attempts and stalls preserve
 the accepted existing protocol. Finalization compares the exact frozen pre-write
 snapshot as well as token/version/expiry. Inputs are copied before async work.
 
-One DB-time snapshot governs each transition; owned writes sample after locking
+One Effect Clock sample governs each transition; owned writes sample after locking
 the row. Claims sample before non-waiting SKIP LOCKED selection and perform one
-post-commit DB-time check before exposing a usable lease. A response consuming its
+post-commit Clock check before exposing a usable lease. A response consuming its
 reserve returns Unknown for original-token reconciliation, not a second claim.
 Configured response budget is positive and must agree with the worker's budget.
 

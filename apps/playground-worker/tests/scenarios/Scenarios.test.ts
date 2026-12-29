@@ -170,12 +170,15 @@ describe("deterministic application planning", () => {
     const delayed = initial(2000)
     expect(Result.isFailure(Lifecycle.claim(delayed, "a", 1999, 1))).toBe(true)
     const active = unwrap(Lifecycle.claim(delayed, "a", 2000, 1))
-    expect(Result.isFailure(Lifecycle.recoverExpired(active, active.leaseExpiresAt! - 1))).toBe(true)
-    const recovered = unwrap(Lifecycle.recoverExpired(active, active.leaseExpiresAt!))
+    const recoverAt = active.leaseExpiresAt! + Lifecycle.recoveryMarginMillis
+    const early = Lifecycle.recoverExpired(active, recoverAt - 1)
+    expect(Result.isFailure(early)).toBe(true)
+    const recovered = unwrap(Lifecycle.recoverExpired(active, recoverAt))
     expect(recovered.stalledCount).toBe(1)
     expect(recovered.finalizedAttempts).toBe(0)
     expect(Lifecycle.nextFinalizationNumber(recovered)).toBe(Lifecycle.nextFinalizationNumber(active))
-    expect(unwrap(Lifecycle.claim(recovered, "b", active.leaseExpiresAt!, 1)).state).toBe("Active")
+    const resumed = unwrap(Lifecycle.claim(recovered, "b", recoverAt, 1))
+    expect(resumed.state).toBe("Active")
   })
 
   it("decodes fixtures for every actual dashboard state and keeps unknown Active", () => {
@@ -508,12 +511,14 @@ describe("encrypted consumer payload and installed handlers", () => {
           expect(failure._tag).toBe(behavior === "retry-then-success" ? "Retry" : "OutcomeUnknown")
           const finalization = unwrap(Lifecycle.finalizationFromFailure(failure))
 
+          const recoverAt = active.leaseExpiresAt! + Lifecycle.recoveryMarginMillis
+
           const waiting =
             finalization === null
-              ? unwrap(Lifecycle.recoverExpired(active, active.leaseExpiresAt!))
+              ? unwrap(Lifecycle.recoverExpired(active, recoverAt))
               : unwrap(Lifecycle.finalize(active, unwrap(Lifecycle.ownershipOf(active)), finalization, 1001))
 
-          const resumedAt = finalization === null ? active.leaseExpiresAt! : waiting.availableAt
+          const resumedAt = finalization === null ? recoverAt : waiting.availableAt
           const resumed = unwrap(Lifecycle.claim(waiting, "b", resumedAt, 1))
           expect(Lifecycle.nextFinalizationNumber(resumed)).toBe(finalization === null ? 1 : 2)
 

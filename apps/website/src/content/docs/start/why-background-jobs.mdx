@@ -33,13 +33,13 @@ Ask what must be true when the customer sees “Order accepted”.
 
 ## What the queue takes care of
 
-| Problem                                            | Mechanism                                                                      |
-| -------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Crash between the business write and enqueue       | Both writes use the same application-owned transaction.                        |
-| Retried request creates the same consequence twice | A stable producer identity returns the existing matching job.                  |
-| Several workers see the same due job               | Database-time leases and fenced state transitions establish durable ownership. |
-| Safe transient failure                             | Persisted policy schedules a bounded retry.                                    |
-| Worker disappears                                  | Bounded recovery handles expired leases.                                       |
+| Problem                                            | Mechanism                                                              |
+| -------------------------------------------------- | ---------------------------------------------------------------------- |
+| Crash between the business write and enqueue       | Both writes use the same application-owned transaction.                |
+| Retried request creates the same consequence twice | A stable producer identity returns the existing matching job.          |
+| Several workers see the same due job               | Fixed leases and fenced state transitions establish durable ownership. |
+| Safe transient failure                             | Persisted policy schedules a bounded retry.                            |
+| Worker disappears                                  | Bounded recovery handles expired leases.                               |
 
 ## What remains application work
 

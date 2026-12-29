@@ -2,14 +2,16 @@ import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Duration, Effect, Exit, Schema, Scope } from "effect"
+import { Clock, Duration, Effect, Exit, Schema, Scope } from "effect"
 import * as Job from "effect-jobs/Job"
 import { JobEnqueue } from "effect-jobs/JobEnqueue"
 import * as Lifecycle from "effect-jobs/JobLifecycle"
 import * as Policy from "effect-jobs/JobPolicy"
 import * as Producer from "effect-jobs/JobProducer"
 import * as Queue from "effect-jobs/JobQueue"
+import { JobStorage } from "effect-jobs/JobStorage"
 import * as Testing from "effect-jobs/testing"
+import { TestClock } from "effect/testing"
 import { delivery } from "./Delivery.js"
 import { claim, database, producerLayer, release, sqliteLayer } from "./Driver.js"
 
@@ -34,6 +36,97 @@ const request = () => ({
   supportedCatalog: [definitions.catalog],
   leaseToken: crypto.randomUUID()
 })
+
+// A synchronous SQLite transaction and its reply can see different wall times.
+const withWallTime = (sample: () => number) =>
+  Effect.updateService(Clock.Clock, (clock) => ({
+    currentTimeMillisUnsafe: sample,
+    currentTimeMillis: Effect.sync(sample),
+    currentTimeNanosUnsafe: () => BigInt(sample()) * 1_000_000n,
+    currentTimeNanos: Effect.sync(() => BigInt(sample()) * 1_000_000n),
+    monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+    monotonicTimeNanos: clock.monotonicTimeNanos,
+    sleep: (duration) => clock.sleep(duration)
+  }))
+
+const checkClock = Effect.gen(function* () {
+  const db = yield* database(":memory:")
+  const { store } = yield* JobStorage.pipe(Effect.provide(sqliteLayer(db)))
+  const policy = Policy.defaultPolicy
+  const start = Policy.maximumMillis - Lifecycle.recoveryMarginMillis - policy.leaseDurationMillis
+
+  const insert = definitions.producer
+    .enqueueStandalone({ slot: "generate", operationId: "clock", payload: "sales", policy })
+    .pipe(Effect.provide(producerLayer(db)))
+
+  yield* TestClock.setTime(start + 1)
+  const rejected = yield* Effect.flip(insert)
+  assert.equal(rejected._tag, "JobPolicyIncompatible")
+
+  yield* TestClock.setTime(start)
+  const inserted = yield* insert
+  assert.equal(inserted._tag, "Inserted")
+
+  const readSnapshot = () => {
+    const row = db
+      .query<{ snapshot: string }, [string]>("SELECT snapshot FROM jobs WHERE id = ?")
+      .get(inserted.jobId)
+
+    assert(row)
+
+    return Schema.decodeSync(Schema.fromJsonString(Lifecycle.JobSnapshot))(row.snapshot)
+  }
+
+  const pending = readSnapshot()
+  assert.equal(pending.createdAt, start)
+  assert.equal(pending.availableAt, start)
+  yield* TestClock.setTime(0)
+  const invalid = yield* Effect.flip(store.claim(request()))
+  assert.equal(invalid._tag, "JobStoreProtocolError")
+  yield* TestClock.setTime(start + 1)
+  const incompatible = yield* Effect.flip(store.claim(request()))
+  assert.equal(incompatible._tag, "JobPolicyIncompatible")
+  assert.deepEqual(readSnapshot(), pending)
+
+  yield* TestClock.setTime(start)
+
+  for (const response of [0, start - 1]) {
+    const original = request()
+    const wallTime = withWallTime(() => (db.inTransaction ? start : response))
+    const uncertain = yield* store.claim(original).pipe(wallTime)
+    assert.equal(uncertain._tag, "Unknown")
+    const observed = yield* store.reconcileClaim(original.leaseToken)
+    assert.equal(observed._tag, "Owned")
+    const released = yield* store.release(observed.claim.ownership, "BeforeExecution")
+    assert.equal(released._tag, "Applied")
+  }
+
+  const claimed = yield* store.claim(request())
+  assert.equal(claimed._tag, "Claimed")
+  const { ownership } = claimed.claim
+  const recoveryAt = ownership.leaseExpiresAt + Lifecycle.recoveryMarginMillis
+  assert.equal(recoveryAt, Policy.maximumMillis)
+
+  const recover = store.recoverExpired(definitions.catalog.queue, 1)
+  yield* TestClock.setTime(ownership.leaseExpiresAt)
+  const expired = yield* Effect.flip(store.release(ownership, "BeforeExecution"))
+  assert.equal(expired._tag, "JobOwnershipLost")
+  const atExpiry = yield* recover
+  assert.equal(atExpiry, 0)
+  yield* TestClock.setTime(recoveryAt - 1)
+  const early = yield* recover
+  assert.equal(early, 0)
+  assert.deepEqual(readSnapshot(), claimed.claim.snapshot)
+
+  yield* TestClock.setTime(recoveryAt)
+  const count = yield* recover
+  assert.equal(count, 1)
+  const recovered = readSnapshot()
+  assert.equal(recovered.updatedAt, recoveryAt)
+  assert.equal(recovered.state, "Pending")
+  assert.equal(recovered.stalledCount, 1)
+  assert.equal(recovered.finalizedAttempts, 0)
+}).pipe(Effect.provide(TestClock.layer()), Effect.scoped)
 
 if (process.argv[2] === "--claim") {
   const [, , , filename, ready] = process.argv
@@ -63,6 +156,8 @@ if (process.argv[2] === "--claim") {
   }
 
   try {
+    await Effect.runPromise(checkClock)
+
     // #region contract
     const file = join(directory, "contract.sqlite")
 
@@ -168,12 +263,6 @@ if (process.argv[2] === "--claim") {
 
       assert.equal(unsupported._tag, "Empty")
 
-      const sqliteNow = db.query<{ now: number }, []>(
-        "SELECT CAST(round(unixepoch('subsec') * 1000) AS INTEGER) AS now"
-      )
-
-      const beforeRace = sqliteNow.get()?.now
-      assert(beforeRace)
       const readyFiles = [join(directory, "first.ready"), join(directory, "second.ready")]
       children.push(...readyFiles.map(startClaim))
       const deadline = performance.now() + 5000
@@ -184,6 +273,7 @@ if (process.argv[2] === "--claim") {
       }
 
       db.exec("BEGIN IMMEDIATE")
+      let beforeUnlock: number
 
       try {
         for (const child of children) {
@@ -191,6 +281,7 @@ if (process.argv[2] === "--claim") {
         }
 
         await Bun.sleep(50)
+        beforeUnlock = Effect.runSync(Clock.currentTimeMillis)
       } finally {
         db.exec("ROLLBACK")
       }
@@ -213,8 +304,8 @@ if (process.argv[2] === "--claim") {
 
       assert(stored)
       const active = Schema.decodeSync(Schema.fromJsonString(Lifecycle.JobSnapshot))(stored.snapshot)
-      const afterRace = sqliteNow.get()?.now
-      assert(afterRace && active.updatedAt >= beforeRace && active.updatedAt <= afterRace)
+      const afterRace = Effect.runSync(Clock.currentTimeMillis)
+      assert(active.updatedAt >= beforeUnlock && active.updatedAt <= afterRace)
       const owner = Effect.runSync(Effect.fromResult(Lifecycle.ownershipOf(active)))
       assert.equal(active.policy.leaseDurationMillis, Policy.defaultPolicy.leaseDurationMillis)
       assert.equal(owner.leaseExpiresAt - active.updatedAt, active.policy.leaseDurationMillis)
@@ -242,7 +333,12 @@ if (process.argv[2] === "--claim") {
       const exact = await Effect.runPromise(insert("two", "sales", policyWithReserve(250)))
       assert.equal(exact._tag, "Inserted")
       const original = request()
-      const unknown = await Effect.runPromise(claim(db)(original))
+      const started = Effect.runSync(Clock.currentTimeMillis)
+
+      const unknown = await Effect.runPromise(
+        claim(db)(original).pipe(withWallTime(() => (db.inTransaction ? started : started + 1)))
+      )
+
       assert.equal(unknown._tag, "Unknown", "elapsed response time consumes the exact initial reserve")
 
       assert.equal(
@@ -267,7 +363,7 @@ if (process.argv[2] === "--claim") {
     assert.equal(count, 2)
 
     console.log(
-      "PASS: standalone dedup/conflict, admission and response reserve, competing Bun processes, fenced release, stale ownership, file reopen"
+      "PASS: standalone dedup/conflict, admission and response reserve, Clock and recovery margin, competing Bun processes, fenced release, stale ownership, file reopen"
     )
   } finally {
     for (const child of children) {

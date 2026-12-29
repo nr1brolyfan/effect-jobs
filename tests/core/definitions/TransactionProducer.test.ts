@@ -1,5 +1,6 @@
 /** Port doubles exercise bridge composition and lifetime, not PostgreSQL atomicity. */
 import { Duration, Effect, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import type { PreparedJob } from "../../../src/JobContract.js"
 import { JobEnqueue } from "../../../src/JobEnqueue.js"
@@ -39,11 +40,9 @@ const fixture = (native: boolean) => {
           return Effect.fail(new PostgreSqlInvalidHandle({ reason: "inactive-handle" }))
         }
 
-        if (text.startsWith("SELECT floor")) {
-          return Effect.succeed([{ now: 100000 }])
-        }
-
         if (text.includes("'Pending'")) {
+          expect(values.slice(8, 11)).toEqual([null, 100_000, 100_000])
+
           return Effect.succeed([{ id: values[0] }])
         }
 
@@ -97,14 +96,15 @@ describe("invocation-bound ambient production", () => {
       await Effect.runPromise(
         Effect.gen(function* () {
           const jobs = yield* Jobs.make({ operationResponseBudget: Duration.millis(100) })
+          yield* TestClock.setTime(100_000)
 
           const result = yield* jobs.withTransaction(() =>
             producer.enqueue({ slot: "receipt", operationId: "one", payload: "one" })
           )
 
           expect(result._tag).toBe("Inserted")
-          expect(test.calls).toHaveLength(3)
-        }).pipe(Effect.provideService(PostgreSqlApplication, test.adapter))
+          expect(test.calls).toHaveLength(2)
+        }).pipe(Effect.provideService(PostgreSqlApplication, test.adapter), Effect.provide(TestClock.layer()))
       )
     }
   )
@@ -115,6 +115,7 @@ describe("invocation-bound ambient production", () => {
     await Effect.runPromise(
       Effect.gen(function* () {
         const jobs = yield* Jobs.make({ operationResponseBudget: Duration.millis(100) })
+        yield* TestClock.setTime(100_000)
 
         const result = yield* test.adapter.withTransaction((handle) =>
           jobs.joinTransaction(handle, () =>
@@ -123,8 +124,8 @@ describe("invocation-bound ambient production", () => {
         )
 
         expect(result._tag).toBe("Inserted")
-        expect(test.calls).toHaveLength(3)
-      }).pipe(Effect.provideService(PostgreSqlApplication, test.adapter))
+        expect(test.calls).toHaveLength(2)
+      }).pipe(Effect.provideService(PostgreSqlApplication, test.adapter), Effect.provide(TestClock.layer()))
     )
   })
 

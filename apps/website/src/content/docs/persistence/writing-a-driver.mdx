@@ -79,7 +79,7 @@ accepted submission fail. A different payload under that identity conflicts.
 ## Draw the transaction boundary
 
 The example uses `BEGIN IMMEDIATE` even for reconciliation, so every decision
-sees a consistent row and SQLite time after acquiring the lock. The transaction
+reads a consistent row and samples Effect Clock after acquiring the lock. The transaction
 callback is synchronous. It returns a value to commit or throws to roll back.
 Returning a failed `Result` directly would still be a normal return to Bun.
 
@@ -119,13 +119,17 @@ equivalent row lock or conditional write.
 
 </details>
 
-SQLite supplies the timestamp. A monotonic timer measures time spent
-returning the claim. If the remaining lease cannot cover the handler timeout
+Read the invoking Clock again after commit. If the clock is invalid, moves
+backwards or the remaining lease cannot cover the handler timeout
 and [response budget](/docs/deep-dives/budgets), return `Unknown` and
 reconcile. Never extend the lease to make the check pass.
 
+Ownership ends at expiry. Wait `recoveryMarginMillis` beyond expiry before
+recovery to allow for up to one second of clock skew between workers. Use
+the actual observation time for the transition.
+
 <details>
-<summary>Recover at the expiry boundary</summary>
+<summary>Recover after the clock skew margin</summary>
 
 <CodeExample sourcePath="bun-sqlite/Driver.ts" region="recover" />
 

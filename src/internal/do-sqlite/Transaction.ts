@@ -1,4 +1,4 @@
-import { Data, Effect, Exit, Fiber, Result, Scheduler, Schema } from "effect"
+import { Clock, Data, Effect, Exit, Fiber, Result, Scheduler, Schema } from "effect"
 import {
   EnqueueResult,
   JobIntegrityConflict,
@@ -14,7 +14,7 @@ import {
   attemptSql,
   checkOrdinaryLayout,
   incompatiblePolicy,
-  storageTime,
+  readTime,
   type JobRow,
   SqliteSqlFault,
   type SqlStorage,
@@ -38,7 +38,7 @@ export const insertOrCompare = (
   sql: SqlStorage,
   prepared: PreparedJob,
   operationResponseBudgetMillis: number,
-  publication?: { readonly now: number; readonly jobId: JobId }
+  source: { readonly clock: Clock.Clock } | { readonly now: number; readonly jobId: JobId }
 ) =>
   Result.gen(function* () {
     const { producer, catalog, encoded } = prepared
@@ -80,7 +80,7 @@ export const insertOrCompare = (
       return EnqueueResult.AlreadyPresent({ jobId })
     }
 
-    const now = publication?.now ?? (yield* storageTime(sql))
+    const now = "clock" in source ? yield* readTime(source.clock) : source.now
     const incompatible = incompatiblePolicy(prepared.policy, now, operationResponseBudgetMillis)
 
     if (incompatible !== undefined) {
@@ -88,7 +88,9 @@ export const insertOrCompare = (
     }
 
     const jobId =
-      publication?.jobId ?? (yield* Result.mapError(decodeJobId(crypto.randomUUID()), invalidArtifact))
+      "jobId" in source
+        ? source.jobId
+        : yield* Result.mapError(decodeJobId(crypto.randomUUID()), invalidArtifact)
 
     const policy = yield* Result.mapError(
       encodePolicy(prepared.policy),
@@ -150,8 +152,8 @@ const joined = <A, E, R>(
       return Effect.die(value)
     }
 
-    const whileWritable = <B, F>(run: () => Effect.Effect<B, F>) =>
-      Effect.suspend((): Effect.Effect<B, F | WriteFailure> => {
+    const whileWritable = <B, F>(run: (clock: Clock.Clock) => Effect.Effect<B, F>) =>
+      Clock.clockWith((clock): Effect.Effect<B, F | WriteFailure> => {
         if (!active) {
           return Effect.fail(new SqliteTransactionClosed())
         }
@@ -160,7 +162,7 @@ const joined = <A, E, R>(
           return Effect.die(writeDefect.value)
         }
 
-        return doomed === undefined ? run() : Effect.fail(doomed)
+        return doomed === undefined ? run(clock) : Effect.fail(doomed)
       })
 
     // Application writes use the native cursor shape. Mark SQL faults at the
@@ -203,9 +205,9 @@ const joined = <A, E, R>(
 
     return withJoinedTransaction(
       (prepared) =>
-        whileWritable((): Effect.Effect<EnqueueResult, RollbackFailure | JobPolicyIncompatible> => {
+        whileWritable((clock): Effect.Effect<EnqueueResult, RollbackFailure | JobPolicyIncompatible> => {
           try {
-            const result = insert(sql, prepared, operationResponseBudgetMillis)
+            const result = insert(sql, prepared, operationResponseBudgetMillis, { clock })
 
             if (Result.isSuccess(result)) {
               return Effect.succeed(result.success)
@@ -342,6 +344,6 @@ export const transactionWith =
  * returned Effect and the storage sync barrier before acknowledging success.
  * The application owns receipts and reconciliation.
  */
-export const withTransaction = transactionWith((sql, prepared, budget) =>
-  Result.flatMap(checkOrdinaryLayout(sql), () => insertOrCompare(sql, prepared, budget))
+export const withTransaction = transactionWith((sql, prepared, budget, source) =>
+  checkOrdinaryLayout(sql).pipe(Result.flatMap(() => insertOrCompare(sql, prepared, budget, source)))
 )

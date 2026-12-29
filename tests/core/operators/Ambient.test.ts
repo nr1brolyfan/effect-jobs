@@ -7,6 +7,7 @@ import * as Policy from "../../../src/JobPolicy.js"
 import { makeOperators } from "../../../src/postgresql/internal/Operators.js"
 import { PostgreSqlFailure, PostgreSqlInvalidHandle } from "../../../src/postgresql/PostgreSqlTransaction.js"
 import type { ApplicationAdapter, TransactionQuery } from "../../../src/postgresql/PostgreSqlTransaction.js"
+import { withRecordedClock } from "./RecordedClock.js"
 
 const expected = Schema.decodeSync(JobOperatorExpected)({
   jobId: "source",
@@ -98,7 +99,7 @@ test("unknown provider query failure is preserved without retry", async () => {
   expect(calls).toBe(1)
 })
 
-test("redrive snapshots both source buffers before decoding and samples DB time afterward", async () => {
+test("redrive snapshots both source buffers before decoding and samples Clock afterward", async () => {
   const encoded = await Effect.runPromise(encodeJobPayload(definition.payload, { value: "safe" }))
   const calls: string[] = []
   const originalPayload = new Uint8Array(encoded.payloadBytes)
@@ -161,12 +162,6 @@ test("redrive snapshots both source buffers before decoding and samples DB time 
           ]
         }
 
-        if (sql.startsWith("SELECT floor")) {
-          calls.push("DB time")
-
-          return [{ now: "200" }]
-        }
-
         if (sql.startsWith('INSERT INTO "jobs"')) {
           calls.push("insert job")
           expect(values?.slice(8, 11)).toEqual([200, 200, 200])
@@ -193,16 +188,18 @@ test("redrive snapshots both source buffers before decoding and samples DB time 
   )
 
   const result = await Effect.runPromise(
-    service.redrive(
-      { ...definition, payload },
-      {
-        expected,
-        producer: { operation: "manual", operationId: "new", slot: "replacement" }
-      }
-    )
+    service
+      .redrive(
+        { ...definition, payload },
+        {
+          expected,
+          producer: { operation: "manual", operationId: "new", slot: "replacement" }
+        }
+      )
+      .pipe(withRecordedClock(calls))
   )
 
   expect(result).toMatchObject({ source: expected, inserted: true, dbNow: 200 })
   expect(result.jobId).not.toBe(expected.jobId)
-  expect(calls).toEqual(["lock", "decode", "DB time", "insert job", "insert payload"])
+  expect(calls).toEqual(["lock", "decode", "clock", "insert job", "insert payload"])
 })

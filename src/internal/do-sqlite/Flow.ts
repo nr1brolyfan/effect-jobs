@@ -13,7 +13,7 @@ import {
 import { childOperation, maximumChildren, type PreparedChild } from "../flow/Plan.js"
 import { reconcileUntil } from "../flow/ReconciliationWindow.js"
 import { maximumResultBytes } from "../flow/Results.js"
-import { attemptSql, storageTime, type SqlStorage, type Storage } from "./Storage.js"
+import { attemptSql, readTime, type SqlStorage, type Storage } from "./Storage.js"
 import { snapshot, workerTransactions } from "./Store.js"
 import { insertOrCompare, transactionWith } from "./Transaction.js"
 
@@ -91,13 +91,13 @@ const invalidArtifact = () => new JobStoreProtocolError({ reason: "invalid-artif
 /** Use only on the isolated layout. Domain SQL and insert/compare use the same
  * rollback authority, including when a conflict is caught inside the callback. */
 export const rootTransaction = (join: typeof JoinPolicy.Type) =>
-  transactionWith((sql, prepared, budget) =>
+  transactionWith((sql, prepared, budget, source) =>
     Result.gen(function* () {
       if (!Schema.is(JoinPolicy)(join) || prepared.producer.operation === childOperation) {
         return yield* Result.fail(invalidInput())
       }
 
-      const enqueued = yield* insertOrCompare(sql, prepared, budget)
+      const enqueued = yield* insertOrCompare(sql, prepared, budget, source)
 
       if (enqueued._tag === "Inserted") {
         yield* attemptSql(() =>
@@ -155,7 +155,7 @@ export const makePublication = (native: Storage, budget: number) => {
       }
     }))
 
-    const write = transact(() =>
+    const write = transact((clock) =>
       Result.gen(function* () {
         const row = yield* readRoot(sql, ownership.jobId)
 
@@ -165,7 +165,7 @@ export const makePublication = (native: Storage, budget: number) => {
 
         const root = yield* Result.mapError(decodeRoot(row), invalidArtifact)
         const before = yield* snapshot(row)
-        const now = yield* storageTime(sql)
+        const now = yield* readTime(clock)
 
         if (root.phase !== "FanOut" || !isOwned(before, ownership, now)) {
           return yield* Result.fail(new JobOwnershipLost())
@@ -247,7 +247,7 @@ export const makePublication = (native: Storage, budget: number) => {
       })
     )
 
-    const reconcile = transact(() =>
+    const reconcile = transact((clock) =>
       Result.gen(function* () {
         const row = yield* readRoot(sql, ownership.jobId)
 
@@ -266,7 +266,7 @@ export const makePublication = (native: Storage, budget: number) => {
         }
 
         const before = yield* snapshot(row)
-        const now = yield* storageTime(sql)
+        const now = yield* readTime(clock)
 
         return isOwned(before, ownership, now)
           ? FinalizationReconciliation.StillOwned()

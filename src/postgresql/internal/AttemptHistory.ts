@@ -11,7 +11,8 @@ import {
   type PostgreSqlError,
   type TransactionQuery
 } from "../PostgreSqlTransaction.js"
-import { dbTime, Integer } from "./Rows.js"
+import { Integer } from "./Rows.js"
+import { currentTimeMillis } from "./Time.js"
 
 const PositiveCounter = Counter.pipe(Schema.check(Schema.isGreaterThan(0)))
 
@@ -84,7 +85,7 @@ const HistoryRow = Schema.Union([
 export type AttemptHistoryEntry = {
   readonly jobId: JobId
   readonly lifecycleVersion: number
-  /** Sampled database time in Unix epoch milliseconds. */
+  /** Transition time in Unix epoch milliseconds. */
   readonly occurredAt: number
 } & (
   | ({
@@ -191,7 +192,7 @@ export const makeAttemptHistory = (
 
       return yield* adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
-          const now = yield* dbTime(query)
+          const now = yield* currentTimeMillis
           const params: Array<unknown> = [request.jobId, now, request.limit + 1]
           const boundary = before === null ? "" : "AND lifecycle_version < $4"
 
@@ -231,7 +232,7 @@ export const makeAttemptHistory = (
 
       return yield* adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
-          const now = yield* dbTime(query)
+          const now = yield* currentTimeMillis
 
           const rows = yield* query.query(
             `WITH expired AS (

@@ -2,9 +2,10 @@
 /* oxlint-disable effecttsgo/any-unknown-in-error-context -- Unknown is only the
  * existential upper bound for heterogeneous handlers inside acquisition. The
  * exported Layer infers concrete requirements, verified by service-negative tests. */
-import { Context, Data, Effect, Layer, Schema, Scope, Tracer } from "effect"
+import { Context, Data, Effect, Layer, Schema, Scope } from "effect"
 import { prepareProjection } from "./internal/codec/ProtectedProjection.js"
 import type { SingleKey } from "./internal/DeclarationTypes.js"
+import { installationServices } from "./internal/Invocation.js"
 import type { JobDefinition } from "./Job.js"
 import type { EncodedJobPayload, HandlerInput, HandlerContext } from "./JobContract.js"
 import type { JobPayloadCodecError } from "./JobContract.js"
@@ -251,7 +252,7 @@ const install = <I, D extends Definitions, H extends HandlersFrom<D>, E, R>(
     // Heterogeneous records are erased only inside acquisition. The public
     // mapped types retain each payload and the union of all actual services.
     // Both scope and trace parent belong to each invocation.
-    const services = Context.omit(Scope.Scope, Tracer.ParentSpan)(yield* Effect.context<unknown>())
+    const services = yield* Effect.context<unknown>().pipe(Effect.map(installationServices))
     const implementations = yield* build
     const aliases = Object.keys(group.definitions)
     const supplied = Object.keys(implementations)

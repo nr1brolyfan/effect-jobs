@@ -6,7 +6,8 @@ import { confirmedMaintenanceRows, observe } from "../../JobTelemetry.js"
 import type { Tables } from "../PostgreSqlSchema.js"
 import type { ApplicationAdapter } from "../PostgreSqlTransaction.js"
 import { relations } from "./FlowSchema.js"
-import { dbTime, snapshot } from "./Rows.js"
+import { snapshot } from "./Rows.js"
+import { currentTimeMillis } from "./Time.js"
 
 const Limits = Schema.Struct({
   roots: BatchLimit,
@@ -29,7 +30,7 @@ export const makeFlowCleanup = (adapter: ApplicationAdapter, mapping: Tables) =>
 
       const result = yield* adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
-          const now = yield* dbTime(query)
+          const now = yield* currentTimeMillis
 
           const candidates = yield* query.query(
             `SELECT j.* FROM ${jobs} j JOIN ${roots} r ON r.parent_job_id=j.id

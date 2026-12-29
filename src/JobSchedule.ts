@@ -24,9 +24,9 @@ export interface Request {
   readonly limit: number
 }
 
-/** The earliest supported availability in a bounded queue head and earliest active lease.
+/** The earliest supported availability in a bounded queue head and earliest lease recovery.
  * Null availability with saturated=true is inconclusive, not an empty queue.
- * Subtract observedAt from timestamps for delays; never treat process time as DB time.
+ * Subtract observedAt from timestamps for delays. Recovery includes the one-second clock margin.
  */
 export type Observation = typeof Observation.Type
 /** Runtime observation contract. Past timestamps are due; no lifecycle state is changed. */

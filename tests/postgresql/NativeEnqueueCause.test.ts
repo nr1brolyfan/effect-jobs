@@ -21,7 +21,6 @@ import * as Job from "../../src/Job.js"
 import { JobEnqueue, JobPersistenceError } from "../../src/JobEnqueue.js"
 import * as Producer from "../../src/JobProducer.js"
 import * as Queue from "../../src/JobQueue.js"
-import { dbTimeSql } from "../../src/postgresql/internal/Rows.js"
 import * as Jobs from "../../src/postgresql/PostgreSqlJobs.js"
 import * as Native from "../../src/postgresql/PostgreSqlNative.js"
 import * as Tables from "../../src/postgresql/PostgreSqlSchema.js"
@@ -244,7 +243,7 @@ describe.skipIf(resource === undefined || configFile === undefined)(
             expect(yield* count).toEqual(empty)
 
             for (const timeout of ["adapter", "server"] as const) {
-              const clockFailure = yield* Effect.exit(
+              const insertFailure = yield* Effect.exit(
                 client.withTransaction(
                   Effect.gen(function* () {
                     if (timeout === "server") {
@@ -263,15 +262,20 @@ describe.skipIf(resource === undefined || configFile === undefined)(
                     const [connection] = Option.getOrThrow(yield* active)
                     const original = connection.execute
 
-                    // Fault only the production clock statement, on the same connection.
+                    // Fault the first producer write on the same connection.
                     const execute: typeof original = (sql, params, transform) => {
-                      if (sql !== dbTimeSql) {
+                      if (!sql.startsWith(`INSERT INTO "${schema}"."jobs"`)) {
                         return original.call(connection, sql, params, transform)
                       }
 
                       return timeout === "adapter"
                         ? Effect.never
-                        : original.call(connection, `${sql} FROM pg_sleep(1)`, params, transform)
+                        : original.call(
+                            connection,
+                            sql.replace("WHERE $15::boolean", "FROM pg_sleep(1) WHERE $15::boolean"),
+                            params,
+                            transform
+                          )
                     }
 
                     return yield* Effect.acquireUseRelease(
@@ -287,10 +291,10 @@ describe.skipIf(resource === undefined || configFile === undefined)(
                 )
               )
 
-              expect(Exit.isFailure(clockFailure)).toBe(true)
+              expect(Exit.isFailure(insertFailure)).toBe(true)
 
-              if (Exit.isFailure(clockFailure)) {
-                expect.soft(clockFailure.cause.reasons).toMatchObject([
+              if (Exit.isFailure(insertFailure)) {
+                expect.soft(insertFailure.cause.reasons).toMatchObject([
                   {
                     _tag: "Fail",
                     error: new JobPersistenceError({

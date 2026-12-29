@@ -82,8 +82,9 @@ By contrast, if `J07` ends `Dead` and an operator [redrives it](/docs/operations
 the successor starts its own counters. Read both jobs and the provider evidence
 before reporting whether the customer received two messages.
 
-Storage uses database time. Due means `availableAt <= dbNow`; ownership is
-valid only while `leaseExpiresAt > dbNow`. Leases do not renew. Fencing rejects
+Storage samples Effect Clock. Due means `availableAt <= now`; ownership is
+valid only while `leaseExpiresAt > now`. Recovery waits another second to allow
+for differences between worker clocks. Leases do not renew. Fencing rejects
 stale finalization; it cannot undo an external effect already performed.
 
 ## Terminal does not mean deleted

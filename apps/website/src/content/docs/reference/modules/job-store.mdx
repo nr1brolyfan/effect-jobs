@@ -203,7 +203,7 @@ export declare class JobStoreProtocolError extends JobStoreProtocolError_base<{
 
 ## JobStoreService
 
-Explicit configured port, not a persistence constructor or atomicity proof. E/R preserve provider failure and connection requirements. Unknown dispatched writes MUST be returned as Unknown (including response loss); typed failures cannot imply rollback. Never replay mutations automatically. Lock/CAS the exact state/token/version using one DB-time snapshot, fixed non-renewable leases and bounded validated arithmetic. Claim atomically selects at most one due supported row and its immutable payload; its lease must reserve stored timeout plus configured positive operation-response budget. Reconciliation reads once by the ORIGINAL caller token, never by an unrelated new claim. All transitions preserve first policy, identities and artifact bytes; no lease renewal.
+Explicit configured port, not a persistence constructor or atomicity proof. E/R preserve provider failure and connection requirements. Unknown dispatched writes MUST be returned as Unknown (including response loss); typed failures cannot imply rollback. Never replay mutations automatically. Lock/CAS the exact state/token/version using one Effect Clock sample, fixed non-renewable leases and bounded validated arithmetic. Claim atomically selects at most one due supported row and its immutable payload; its lease must reserve stored timeout plus configured positive operation-response budget. Reconciliation reads once by the ORIGINAL caller token, never by an unrelated new claim. All transitions preserve first policy, identities and artifact bytes; no lease renewal.
 
 ```ts title="Type declaration"
 export interface JobStoreService<E = never, R = never> {
@@ -220,7 +220,7 @@ export interface JobStoreService<E = never, R = never> {
     ownership: JobOwnership,
     phase: "BeforeExecution"
   ) => Effect.Effect<FinalizationResult, E | JobOwnershipLost | JobStoreProtocolError, R>
-  /** Fenced transition on exact state/token/version using DB time; Unknown requires reconciliation. */
+  /** Fenced transition on exact state/token/version using Effect Clock; Unknown requires reconciliation. */
   readonly finalize: (
     request: FinalizationRequest
   ) => Effect.Effect<FinalizationResult, E | JobOwnershipLost | JobStoreProtocolError, R>
@@ -229,7 +229,7 @@ export interface JobStoreService<E = never, R = never> {
     request: FinalizationRequest
   ) => Effect.Effect<FinalizationReconciliation, E | JobStoreProtocolError, R>
   /**
-   * Atomic queue-scoped 1–500 batch; expiry <= DB time; no handler invocation.
+   * Atomic queue-scoped 1–500 batch; expiry <= now - 1000 ms; no handler invocation.
    * Only an acknowledged batch returns a count. Report uncertain writes through
    * E with commitKnowledge: "Unknown"; only proven rollback is "NotCommitted".
    */

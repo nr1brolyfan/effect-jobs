@@ -1,8 +1,8 @@
 import { DurableObject } from "cloudflare:workers"
-import { DateTime, Duration, Effect, Match, Result, Schema } from "effect"
+import { Clock, DateTime, Duration, Effect, identity, Match, Result, Schema } from "effect"
 import * as Alarm from "../../../examples/cloudflare-do-sqlite/Alarm.mjs"
 import { makeRepeatable, repeatableDdl } from "../../../src/cloudflare/DurableObjectSqlite.js"
-import { ddl, storageTime } from "../../../src/internal/do-sqlite/Storage.js"
+import { ddl } from "../../../src/internal/do-sqlite/Storage.js"
 import { makeStore } from "../../../src/internal/do-sqlite/Store.js"
 import { withTransaction } from "../../../src/internal/do-sqlite/Transaction.js"
 import * as Job from "../../../src/Job.js"
@@ -13,6 +13,8 @@ import * as JobPolicy from "../../../src/JobPolicy.js"
 import * as JobProducer from "../../../src/JobProducer.js"
 import * as JobQueue from "../../../src/JobQueue.js"
 import * as JobRetryPolicy from "../../../src/JobRetryPolicy.js"
+import { withMillis } from "../do-sqlite-atomicity/Clock.mjs"
+
 interface Bindings {
   readonly STORE: DurableObjectNamespace<Store>
   readonly OBSERVE: Fetcher
@@ -41,7 +43,13 @@ const Seed = Schema.Struct({
 
 const decodeSeed = Schema.decodeUnknownSync(Seed, { onExcessProperty: "error" })
 const jobId = Schema.decodeUnknownSync(JobId)
-const decodeBoundaryIds = Schema.decodeUnknownSync(Schema.Tuple([JobId, JobId, JobId]))
+
+const requestClock = (url: URL, synced = () => false) => {
+  const now = url.searchParams.get("now")
+  const afterSync = url.searchParams.get("afterSync") ?? now
+
+  return now === null ? identity : withMillis(() => Number(synced() ? afterSync : now))
+}
 
 const RecoveryFault = Schema.Literals(["sql", "fence"])
 const decodeRecoveryFault = Schema.decodeUnknownResult(RecoveryFault)
@@ -150,7 +158,7 @@ export class Store extends DurableObject<Bindings> {
     await observe(this.env.OBSERVE, "alarm", { epoch: this.epoch, page, next: await storage.getAlarm() })
   }
 
-  async seed(input: unknown, budget: number) {
+  async seed(input: unknown, budget: number, url: URL) {
     const { operationId, queue, artifact, lease, availableAt, maxStalledCount, maxFinalizedAttempts } =
       decodeSeed(input)
 
@@ -161,28 +169,26 @@ export class Store extends DurableObject<Bindings> {
     const native = this.ctx.storage
 
     const result = await Effect.runPromise(
-      Effect.result(
-        withTransaction(native, budget, (tx) =>
-          Effect.gen(function* () {
-            const policy = yield* JobPolicy.make({
-              ...seedPolicies[lease],
-              maxStalledCount,
-              retry: JobRetryPolicy.fixed(Duration.millis(500)).pipe(
-                JobRetryPolicy.maxFinalizedAttempts(maxFinalizedAttempts)
-              )
-            })
-
-            return yield* producer.enqueueInTransaction(tx, {
-              queue,
-              slot: artifact,
-              operationId,
-              payload: "invoice:" + operationId,
-              ...(availableAt === undefined ? {} : { availableAt: DateTime.makeUnsafe(availableAt) }),
-              policy
-            })
+      withTransaction(native, budget, (tx) =>
+        Effect.gen(function* () {
+          const policy = yield* JobPolicy.make({
+            ...seedPolicies[lease],
+            maxStalledCount,
+            retry: JobRetryPolicy.fixed(Duration.millis(500)).pipe(
+              JobRetryPolicy.maxFinalizedAttempts(maxFinalizedAttempts)
+            )
           })
-        )
-      )
+
+          return yield* producer.enqueueInTransaction(tx, {
+            queue,
+            slot: artifact,
+            operationId,
+            payload: "invoice:" + operationId,
+            ...(availableAt === undefined ? {} : { availableAt: DateTime.makeUnsafe(availableAt) }),
+            policy
+          })
+        })
+      ).pipe(requestClock(url), Effect.result)
     )
 
     if (Result.isFailure(result)) {
@@ -211,7 +217,7 @@ export class Store extends DurableObject<Bindings> {
     return native.transactionSync(() => ({
       epoch: this.epoch,
       objectId: this.ctx.id.toString(),
-      now: Result.getOrThrowWith(storageTime(sql), (failure) => failure),
+      now: Effect.runSync(Clock.currentTimeMillis),
       calls: this.calls,
       acknowledgments: this.acknowledgments,
       dropped: this.dropped,
@@ -283,7 +289,12 @@ export class Store extends DurableObject<Bindings> {
 
       if (body === "protect" || body === "refresh" || body === "repair") {
         const timer = Alarm.make(storage, "invoices", body === "repair" ? 3000 : 120_000)
-        await Effect.runPromise(body === "refresh" ? timer.refresh : timer.protect)
+        const command = body === "refresh" ? timer.refresh : timer.protect
+        const result = await Effect.runPromise(command.pipe(requestClock(url), Effect.result))
+
+        if (Result.isFailure(result)) {
+          return json({ error: result.failure._tag })
+        }
 
         return json(await storage.getAlarm())
       }
@@ -317,11 +328,11 @@ export class Store extends DurableObject<Bindings> {
       }
 
       if (body === "register") {
-        const now = (await Effect.runPromise(scheduler.observe)).observedAt
-        const firstAt = DateTime.makeUnsafe(DateTime.toEpochMillis(now) - 60_000)
+        const register = Effect.gen(function* () {
+          const { observedAt } = yield* scheduler.observe
+          const firstAt = DateTime.makeUnsafe(DateTime.toEpochMillis(observedAt) - 60_000)
 
-        const status = await Effect.runPromise(
-          scheduler.register(
+          return yield* scheduler.register(
             producer,
             { ...id, firstAt, every: Duration.days(1) },
             {
@@ -330,7 +341,9 @@ export class Store extends DurableObject<Bindings> {
               payload: "scheduled"
             }
           )
-        )
+        })
+
+        const status = await Effect.runPromise(register.pipe(requestClock(url)))
 
         return json(status)
       }
@@ -347,12 +360,26 @@ export class Store extends DurableObject<Bindings> {
       }
 
       try {
-        return json(await Effect.runPromise(scheduler.tick({ limit: 1 })))
+        const tick = scheduler.tick({ limit: 1 }).pipe(requestClock(url))
+
+        return json(await Effect.runPromise(tick))
       } finally {
         if (body === "rollback") {
           storage.sql.exec("DROP TRIGGER rejectAdvance")
         }
       }
+    }
+
+    if (url.pathname === "/fixture-legacy-expiry") {
+      const updated = this.ctx.storage.sql
+        .exec<{ jobId: string }>(
+          "UPDATE jobs SET leaseExpiresAt = ? WHERE jobId = ? AND state = 'Active' RETURNING jobId",
+          JobPolicy.maximumMillis,
+          jobId(body)
+        )
+        .one()
+
+      return json(updated.jobId)
     }
 
     if (url.pathname === "/fixture-increment-terminal-version") {
@@ -381,11 +408,11 @@ export class Store extends DurableObject<Bindings> {
     }
 
     if (url.pathname === "/seed") {
-      return json(await this.seed(body, responseBudgetMillis))
+      return json(await this.seed(body, responseBudgetMillis, url))
     }
 
     if (url.pathname === "/fixture-seed-legacy") {
-      return json(await this.seed(body, legacyResponseBudgetMillis))
+      return json(await this.seed(body, legacyResponseBudgetMillis, url))
     }
 
     if (url.pathname === "/fixture-fail-second-recovery") {
@@ -402,7 +429,7 @@ export class Store extends DurableObject<Bindings> {
 
     const native = this.ctx.storage
     const drop = url.searchParams.get("ack") === "drop"
-    const failClock = url.searchParams.get("clock") === "unavailable"
+    const failRead = url.searchParams.get("read") === "unavailable"
 
     const heldOperation = url.searchParams.has("hold-sync")
       ? Match.value(url.pathname).pipe(
@@ -418,8 +445,6 @@ export class Store extends DurableObject<Bindings> {
     const observation = { operation: heldOperation, objectId: this.ctx.id.toString() }
     let barrierPhase = "not-started"
     let dropPhase: string | undefined
-    const boundaryIds = url.pathname === "/fixture-recover-at-boundary" ? decodeBoundaryIds(body) : undefined
-    let sampledNow: number | undefined
 
     const operationToAck =
       url.pathname === "/claim" ? "claim" : url.pathname === "/finalize" ? "finalize" : undefined
@@ -453,42 +478,11 @@ export class Store extends DurableObject<Bindings> {
         },
         sql: {
           exec<Row extends Record<string, SqlStorageValue>>(query: string, ...bindings: unknown[]) {
-            if (failClock && query.includes("unixepoch('subsec')")) {
-              return native.sql.exec<Row>("SELECT * FROM fixture_missing_clock")
+            if (failRead && query.startsWith("SELECT * FROM jobs")) {
+              return native.sql.exec<Row>("SELECT * FROM fixture_missing_jobs")
             }
 
-            const cursor = native.sql.exec<Row>(query, ...bindings)
-
-            if (boundaryIds === undefined || !query.includes("unixepoch('subsec')")) {
-              return cursor
-            }
-
-            return {
-              toArray: () => cursor.toArray(),
-              one: () => {
-                const row = cursor.one()
-                const now = row.now
-
-                if (typeof now !== "number") {
-                  throw new Error("fixture expected SQLite time")
-                }
-
-                sampledNow = now
-
-                boundaryIds.forEach((id, index) => {
-                  native.sql
-                    .exec(
-                      `UPDATE jobs SET leaseExpiresAt = ? WHERE jobId = ?
-                    AND state = 'Active' AND queue = 'invoices' RETURNING jobId`,
-                      now + index - 1,
-                      id
-                    )
-                    .one()
-                })
-
-                return row
-              }
-            }
+            return native.sql.exec<Row>(query, ...bindings)
           }
         }
       },
@@ -511,7 +505,6 @@ export class Store extends DurableObject<Bindings> {
         return store.finalize(body)
       }),
       Match.when("/reconcile-finalization", () => store.reconcileFinalization(body)),
-      Match.when("/fixture-recover-at-boundary", () => store.recoverExpired("invoices", 3)),
       Match.when("/recover", () => {
         const recovery = decodeRecovery(body)
 
@@ -526,11 +519,16 @@ export class Store extends DurableObject<Bindings> {
       return operation
     }
 
-    const result = await Effect.runPromise(Effect.result(operation))
+    const result = await Effect.runPromise(
+      operation.pipe(
+        requestClock(url, () => barrierPhase === "native-fulfilled"),
+        Effect.result
+      )
+    )
 
     const response = json(
       Result.match(result, {
-        onSuccess: (value) => (boundaryIds === undefined ? value : { count: value, sampledNow }),
+        onSuccess: identity,
         onFailure: (error) => ({
           _tag: error._tag,
           ...("reason" in error ? { reason: error.reason } : {}),

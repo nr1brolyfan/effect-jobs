@@ -13,7 +13,7 @@ same setting. Each enabled mode requires an explicit positive safe integer TTL i
 milliseconds. TTL changes apply to newly captured events.
 
 Capture occurs inside the same owned, fenced transaction as the transition, using
-its sampled database time. An insert failure aborts that transaction. An ambiguous
+its Effect Clock sample. An insert failure aborts that transaction. An ambiguous
 commit follows the existing Unknown protocol. Reconciliation reads the existing
 lifecycle state and adds no history. Finalization records the actual resulting
 state, including Dead when a Retry command exhausts its budget. Recovery records
@@ -22,7 +22,7 @@ fallback recovery quarantine writes no history when decoding or planning fails:
 that path cannot establish a canonical post-transition version and stall count.
 Claim-time isolation, release, enqueue and operator changes are outside capture.
 
-Each event contains the job ID, post-transition lifecycle version, DB timestamp,
+Each event contains the job ID, post-transition lifecycle version, transition timestamp,
 event kind, resulting state, the finalized-attempt number or stall count, and a
 validated failure code when the transition supplies one. RetryScheduled carries
 the persisted next eligibility time. Payloads, results, raw errors and lease
@@ -32,7 +32,7 @@ tokens stay outside history.
 
 Read a bounded page for one job in descending lifecycle-version order. Pass the
 opaque continuation to read older entries for that job. Each page hides entries
-whose persisted expiry is at or before the sampled database time. Pages can
+whose persisted expiry is at or before the Effect Clock sample. Pages can
 change as time passes and writers commit. Empty pages and gaps imply no
 conclusion about job existence or execution.
 

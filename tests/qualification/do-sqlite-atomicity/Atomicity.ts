@@ -24,6 +24,7 @@ if (packedConsumer !== undefined) {
     inputs.every(
       (path) =>
         path === "Worker.mts" ||
+        path === "Clock.mts" ||
         path.startsWith("node_modules/effect-jobs/dist/") ||
         path.startsWith("node_modules/effect/")
     )

@@ -159,7 +159,7 @@ Never convert a foreign FAIL or unavailable prerequisite into PASS.
 Evidence must cover immutable slot/routing inference and negative controls,
 complete catalog handlers, constructor snapshots, same-client atomic
 producer/domain/receipt writes, first-write policy and queue retention,
-protected/fractional payloads, bounded artifacts, DB-time leases/fencing,
+protected/fractional payloads, bounded artifacts, Effect Clock leases/fencing,
 retry/cap/jitter/creation metadata, read-only scheduling, finite shutdown,
 Unknown reconciliation without replay, and cleanup/authority/privacy races.
 Keep SQL oracles independent of implementation builders.

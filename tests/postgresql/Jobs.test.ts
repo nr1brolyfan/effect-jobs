@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import {
   Cause,
+  Clock,
   DateTime,
   Effect,
   Exit,
@@ -16,6 +17,7 @@ import {
   Scope,
   Tracer
 } from "effect"
+import { TestClock } from "effect/testing"
 import type { PoolConfig } from "pg"
 import { beforeAll, afterAll, describe, expect, test } from "vitest"
 import * as FailureCodes from "../../src/FailureCode.js"
@@ -101,6 +103,69 @@ const request = (token = randomUUID()) => ({
   leaseToken: token
 })
 
+test("Clock bounds, the recovery cutoff and wake hints are independent of PostgreSQL time", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const statements: Array<ReadonlyArray<unknown>> = []
+      let expiry = Policy.maximumMillis - 1_000
+
+      const adapter: ApplicationAdapter = {
+        validate: () => Effect.die("unexpected join"),
+        withTransaction: () => Effect.die("unexpected business transaction"),
+        ownedTransaction: (body) =>
+          body({
+            query: (sql, params) =>
+              Effect.sync(() => {
+                statements.push(params ?? [])
+
+                if (sql.includes("AS recovery_at")) {
+                  return [{ kind: null, version: null, available_at: null, recovery_at: String(expiry) }]
+                }
+
+                return []
+              })
+          })
+      }
+
+      const jobs = yield* Jobs.make({ ...mapping, operationResponseBudget: Duration.millis(100) }).pipe(
+        Effect.provideService(PostgreSqlApplication, adapter)
+      )
+
+      const recovery = jobs.store.recoverExpired(queue.name, 1)
+      const invalid = yield* recovery.pipe(Effect.result)
+
+      expect(invalid).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "JobStoreProtocolError", reason: "invalid-artifact" }
+      })
+
+      expect(statements).toEqual([])
+
+      yield* TestClock.setTime(1)
+      yield* recovery
+      yield* TestClock.adjust(1_000)
+      yield* recovery
+      yield* jobs.cleanup.cleanup(1)
+
+      expect(statements).toEqual([
+        [-999, queue.name, 1],
+        [1, queue.name, 1],
+        [1_001, 1]
+      ])
+
+      const read = jobs.schedule.read({ queue: queue.name, supportedCatalog: [catalog], limit: 1 })
+      const hint = yield* read
+      expect(hint).toMatchObject({ observedAt: 1_001, nextRecoveryAt: Policy.maximumMillis })
+      expiry++
+      const overflow = yield* read.pipe(Effect.result)
+
+      expect(overflow).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "JobScheduleProtocolError", reason: "invalid-observation" }
+      })
+    }).pipe(Effect.provide(TestClock.layer()))
+  ))
+
 describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
   let admin: Pool
   let pool: Pool
@@ -116,7 +181,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
   const boundaries: Array<{
     operation: string
     expiry: number
-    dbNow: number
+    now: number
     delta: number
   }> = []
 
@@ -322,11 +387,10 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     await observer.query("DELETE FROM jobs_fixture.tasks")
   }
 
-  const serverNow = async () =>
-    Number(
-      (await observer.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now"))
-        .rows[0].now
-    )
+  const at =
+    (now: number) =>
+    <A, E>(operation: Effect.Effect<A, E>) =>
+      TestClock.setTime(now).pipe(Effect.andThen(operation), Effect.provide(TestClock.layer()))
 
   test("dispatches complete catalogs with repeated aliases and versions on several queues", async () => {
     await clear()
@@ -427,9 +491,9 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     expect(rows.map((row) => row.attempts_made).sort((a, b) => a - b)).toEqual([1, 1, 1, 1, 1, 2])
   })
 
-  test("read-only schedule hints use one DB clock, bound unsupported heads and isolate queue recovery", async () => {
+  test("read-only schedule hints use Clock, bound unsupported heads and isolate queue recovery", async () => {
     await clear()
-    const now = await serverNow()
+    const now = await Effect.runPromise(Clock.currentTimeMillis)
     await enqueue("schedule-active", "active", policy, now - 1000)
     const active = await claim()
 
@@ -512,27 +576,29 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
 
     const beforeRows = (await observer.query("SELECT * FROM jobs_fixture.tasks ORDER BY id")).rows
     const beforeRead = source.counters.sql.length
-    const clockBefore = await serverNow()
+    const observedAt = 2_000_000_000_000
 
     const small = await Effect.runPromise(
-      jobs.schedule.read({ queue: queue.name, supportedCatalog: [catalog], limit: 1 })
+      jobs.schedule.read({ queue: queue.name, supportedCatalog: [catalog], limit: 1 }).pipe(at(observedAt))
     )
 
     expect(small).toMatchObject({
       nextAvailableAt: null,
-      nextRecoveryAt: active.ownership.leaseExpiresAt,
+      observedAt,
+      nextRecoveryAt: active.ownership.leaseExpiresAt + 1_000,
       saturated: true
     })
 
     const full = await Effect.runPromise(
-      Schedule.observe(workerGroup, queue, { limit: 500 }).pipe(Effect.provide(Schedule.layer(jobs.schedule)))
+      Schedule.observe(workerGroup, queue, { limit: 500 }).pipe(
+        Effect.provide(Schedule.layer(jobs.schedule)),
+        at(observedAt)
+      )
     )
 
-    const clockAfter = await serverNow()
-    expect(full.observedAt).toBeGreaterThanOrEqual(clockBefore)
-    expect(full.observedAt).toBeLessThanOrEqual(clockAfter)
+    expect(full.observedAt).toBe(observedAt)
     expect(full.nextAvailableAt).toBe(Number((await row("schedule-retry")).available_at))
-    expect(full.nextRecoveryAt).toBe(active.ownership.leaseExpiresAt)
+    expect(full.nextRecoveryAt).toBe(active.ownership.leaseExpiresAt + 1_000)
     expect(full.saturated).toBe(false)
     expect(Object.keys(full).sort()).toEqual(["nextAvailableAt", "nextRecoveryAt", "observedAt", "saturated"])
     expect(JSON.stringify(full)).not.toContain("PRIVATE_SCHEDULE_PAYLOAD")
@@ -558,7 +624,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       Producer.make("reports.request").pipe(Producer.withSlot("report", report, { queue, policy }))
     )
 
-    const due = (await serverNow()) + 10_000
+    const due = (await Effect.runPromise(Clock.currentTimeMillis)) + 10_000
 
     await Effect.runPromise(
       jobs.withTransaction(() =>
@@ -1184,44 +1250,58 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
         )
       )
 
-      const dbTimes: Array<number> = []
-
       const measured = await make({
         ...adapter,
-        ownedTransaction: (body) =>
-          adapter.ownedTransaction((query) =>
-            body({
-              query: (sql, values) =>
-                query.query(sql, values).pipe(
-                  Effect.tap((rows) =>
-                    Effect.sync(() => {
-                      if (sql.includes(" AS now")) {
-                        dbTimes.push(Number(rows[0]?.now))
-                      }
-                    })
-                  )
-                )
-            })
-          )
+        ownedTransaction: (body) => adapter.ownedTransaction(body).pipe(Effect.tap(() => TestClock.adjust(1)))
       })
 
       return {
         catalog,
-        claim: (claimRequest) => Effect.runPromise(measured.store.claim(claimRequest).pipe(Effect.result)),
+        claim: (claimRequest) =>
+          Effect.runPromise(measured.store.claim(claimRequest).pipe(at(2_000_000_000_000), Effect.result)),
         read: async () => {
           const snapshot = await row(id)
 
           return { state: snapshot.state, leaseToken: snapshot.lease_token, snapshot }
         },
         expectAccepted: (result) => {
-          expect(dbTimes).toHaveLength(2)
-          const [selected, afterCommit] = dbTimes
-          expect(selected).toBeGreaterThan(1_000)
-          expect(afterCommit).toBeGreaterThanOrEqual(selected!)
-          expect(result._tag).toBe(afterCommit === selected ? "Claimed" : "Unknown")
+          // One millisecond elapsed on the response after the claim committed.
+          expect(result._tag).toBe("Unknown")
         }
       }
     })
+  })
+
+  test("admission and claim leave room for recovery at the last representable millisecond", async () => {
+    await clear()
+    const now = Policy.maximumMillis - policy.leaseDurationMillis - 1_000
+    const insert = jobs.withTransaction(() => producer.enqueue(input("last-lease")))
+
+    await expect(Effect.runPromise(insert.pipe(at(now + 1)))).rejects.toMatchObject({
+      _tag: "JobPolicyIncompatible"
+    })
+
+    expect(await row("last-lease")).toBeUndefined()
+    await Effect.runPromise(insert.pipe(at(now)))
+    const before = await row("last-lease")
+
+    await expect(Effect.runPromise(jobs.store.claim(request()).pipe(at(now + 1)))).rejects.toMatchObject({
+      _tag: "JobPolicyIncompatible"
+    })
+
+    expect(await row("last-lease")).toEqual(before)
+    const result = await Effect.runPromise(jobs.store.claim(request()).pipe(at(now)))
+
+    expect(result).toMatchObject({
+      _tag: "Claimed",
+      claim: { ownership: { leaseExpiresAt: Policy.maximumMillis - 1_000 } }
+    })
+
+    const recovered = await Effect.runPromise(
+      jobs.store.recoverExpired(queue.name, 1).pipe(at(Policy.maximumMillis))
+    )
+
+    expect(recovered).toBe(1)
   })
 
   test("reports a sanitized claim diagnostic and retains an incompatible head", async () => {
@@ -1280,7 +1360,6 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       })
 
       expect(statements).toEqual([
-        expect.stringContaining("clock_timestamp()"),
         expect.stringContaining("ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED")
       ])
     }
@@ -1398,7 +1477,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       })
     )
 
-    const later = (await serverNow()) + 86_400_000
+    const later = (await Effect.runPromise(Clock.currentTimeMillis)) + 86_400_000
     await enqueue("future-incompatible", "pending", tight, later)
     await enqueue("retry-incompatible", "retry", tight, 1_000)
     await enqueue("compatible", "eligible", wide, later)
@@ -1861,31 +1940,19 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     ).toEqual(artifacts.rows)
   })
 
-  test("omitted availability comes from database time; future/unsupported tuples remain untouched", async () => {
+  test("omitted availability comes from Clock; future/unsupported tuples remain untouched", async () => {
     await clear()
+    const now = 1_000_000_000_000
+    await Effect.runPromise(jobs.withTransaction(() => producer.enqueue(input("clock"))).pipe(at(now)))
+    expect(Number((await row("clock")).available_at)).toBe(now)
+    await enqueue("future", "future", policy, now + 1)
+    await observer.query("UPDATE jobs_fixture.tasks SET version=2 WHERE operation_id='clock'")
 
-    const before = Number(
-      (await observer.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS n")).rows[0]
-        .n
-    )
-
-    await enqueue("db-time")
-
-    const after = Number(
-      (await observer.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS n")).rows[0]
-        .n
-    )
-
-    expect(Number((await row("db-time")).available_at)).toBeGreaterThanOrEqual(before)
-    expect(Number((await row("db-time")).available_at)).toBeLessThanOrEqual(after)
-    await enqueue("future", "future", policy, after + 100000)
-    await observer.query("UPDATE jobs_fixture.tasks SET version=2 WHERE operation_id='db-time'")
-
-    expect(await Effect.runPromise(jobs.store.claim(request()))).toEqual({
+    expect(await Effect.runPromise(jobs.store.claim(request()).pipe(at(now)))).toEqual({
       _tag: "Empty"
     })
 
-    expect((await row("db-time")).state).toBe("Pending")
+    expect((await row("clock")).state).toBe("Pending")
     expect((await row("future")).state).toBe("Pending")
   })
 
@@ -1917,77 +1984,31 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
     }
   })
 
-  test("due equality and immediate neighbors use one genuine PostgreSQL-time snapshot", async () => {
+  test("due equality and immediate neighbors use the selection time", async () => {
+    const now = 2_000_000_000_000
+
     for (const delta of [-1, 0, 1]) {
       await clear()
-      const inserted = await enqueue(`due-${delta}`, `due-${delta}`, policy, Policy.maximumMillis)
-      let sampled = 0
+      await enqueue(`due-${delta}`, `due-${delta}`, policy, now + delta)
+      const result = await Effect.runPromise(jobs.store.claim(request()).pipe(at(now)))
+      expect(result._tag).toBe(delta <= 0 ? "Claimed" : "Empty")
 
-      const controlled: ApplicationAdapter = {
-        ...adapter,
-        ownedTransaction: (body) =>
-          adapter.ownedTransaction((query) =>
-            body({
-              query: (sql, values) =>
-                query.query(sql, values).pipe(
-                  Effect.tap((rows) => {
-                    if (sql.includes(" AS now") && sampled === 0) {
-                      sampled = Number(rows[0]?.now)
-
-                      // Fixture DML only, after the production time read and before selection.
-                      // Neither the production SQL nor the clock result is replaced or mocked.
-                      return query.query("UPDATE jobs_fixture.tasks SET available_at=$2 WHERE id=$1", [
-                        inserted.jobId,
-                        sampled + delta
-                      ])
-                    }
-
-                    return Effect.void
-                  })
-                )
-            })
-          )
+      if (result._tag === "Claimed") {
+        expect(result.claim.snapshot.updatedAt).toBe(now)
+        expect(result.claim.ownership.leaseExpiresAt).toBe(now + policy.leaseDurationMillis)
       }
 
-      const timeJobs = await Effect.runPromise(
-        Jobs.make({ ...mapping, operationResponseBudget: Duration.millis(100) }).pipe(
-          Effect.provideService(PostgreSqlApplication, controlled)
-        )
-      )
-
-      const result = await Effect.runPromise(timeJobs.store.claim(request()))
-      expect(result._tag).toBe(delta <= 0 ? "Claimed" : "Empty")
-      expect(sampled).toBeGreaterThan(0)
-
-      boundaries.push({
-        operation: "due",
-        expiry: sampled + delta,
-        dbNow: sampled,
-        delta
-      })
+      boundaries.push({ operation: "due", expiry: now + delta, now, delta })
     }
   })
 
-  test("actual expiry equality and neighbors reject/accept the exact same owner without a fake clock", async () => {
-    const observed = new Set<number>()
-    let lag = 2
-
-    for (let i = 0; i < 90 && observed.size < 3; i++) {
+  test("expiry equality and neighbors fence the exact owner after locking", async () => {
+    for (const delta of [-1, 0, 1]) {
       await clear()
-      await enqueue(`expiry-boundary-${i}`)
+      await enqueue(`expiry-boundary-${delta}`)
       const claimed = await claim()
-      const setup = await serverNow()
-      const target = [-1, 0, 1][i % 3]!
-      const expiry = setup + lag + target
-
-      await observer.query("UPDATE jobs_fixture.tasks SET lease_expires_at=$2 WHERE id=$1", [
-        claimed.ownership.jobId,
-        expiry
-      ])
-
-      const before = { ...claimed.snapshot, leaseExpiresAt: expiry }
-      const ownership = { ...claimed.ownership, leaseExpiresAt: expiry }
-      let now = 0
+      const expiry = claimed.ownership.leaseExpiresAt
+      const now = expiry - delta
 
       const measured: ApplicationAdapter = {
         ...adapter,
@@ -1995,221 +2016,104 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
           adapter.ownedTransaction((query) =>
             body({
               query: (sql, values) =>
-                query.query(sql, values).pipe(
-                  Effect.tap((rows) =>
-                    Effect.sync(() => {
-                      if (sql.includes(" AS now")) {
-                        now = Number(rows[0]?.now)
-                      }
-                    })
-                  )
-                )
+                query
+                  .query(sql, values)
+                  .pipe(Effect.tap(() => (sql.includes("FOR UPDATE") ? TestClock.setTime(now) : Effect.void)))
             })
           )
       }
 
-      const measuredJobs = await Effect.runPromise(
-        Jobs.make({ ...mapping, operationResponseBudget: Duration.millis(100) }).pipe(
-          Effect.provideService(PostgreSqlApplication, measured)
-        )
+      const measuredJobs = await make(measured)
+
+      const result = await Effect.runPromise(
+        measuredJobs.store
+          .finalize({
+            ownership: claimed.ownership,
+            before: claimed.snapshot,
+            finalization: { _tag: "Complete" }
+          })
+          .pipe(at(claimed.snapshot.updatedAt), Effect.result)
       )
 
-      const exit = await Effect.runPromiseExit(
-        measuredJobs.store.finalize({
-          ownership,
-          before,
-          finalization: { _tag: "Complete" }
-        })
+      expect(result).toMatchObject(
+        delta > 0
+          ? { _tag: "Success", success: { _tag: "Applied" } }
+          : { _tag: "Failure", failure: { _tag: "JobOwnershipLost" } }
       )
 
-      const delta = expiry - now
-      expect(now).toBeGreaterThan(0)
-      expect(Exit.isSuccess(exit)).toBe(delta > 0)
-
-      if (delta >= -1 && delta <= 1) {
-        observed.add(delta)
-        boundaries.push({ operation: "expiry", expiry, dbNow: now, delta })
-      }
-
-      lag = Math.max(0, now - setup)
+      boundaries.push({ operation: "expiry", expiry, now, delta })
     }
+  })
 
-    // Finite observation budget; inability to observe any exact neighbor is FAIL,
-    // not a skipped timing test. Clock SQL/results are entirely unmodified.
-    expect([...observed].sort((a, b) => a - b)).toEqual([-1, 0, 1])
-  }, 30000)
-
-  test("expiry recovery equality and neighbors use the genuine selection snapshot", async () => {
+  test("recovery waits one second past expiry and writes the actual transition time", async () => {
     for (const delta of [-1, 0, 1]) {
       await clear()
-      await enqueue(`recovery-boundary-${delta}`)
+      const id = `recovery-boundary-${delta}`
+      await enqueue(id)
       const claimed = await claim()
-      let sampled = 0
+      const expiry = claimed.ownership.leaseExpiresAt
+      const now = expiry + 1_000 - delta
 
-      const controlled: ApplicationAdapter = {
-        ...adapter,
-        ownedTransaction: (body) =>
-          adapter.ownedTransaction((query) =>
-            body({
-              query: (sql, values) =>
-                query.query(sql, values).pipe(
-                  Effect.tap((rows) => {
-                    if (sql.includes(" AS now") && sampled === 0) {
-                      sampled = Number(rows[0]?.now)
-
-                      return query.query("UPDATE jobs_fixture.tasks SET lease_expires_at=$2 WHERE id=$1", [
-                        claimed.ownership.jobId,
-                        sampled + delta
-                      ])
-                    }
-
-                    return Effect.void
-                  })
-                )
-            })
-          )
-      }
-
-      const controlledJobs = await make(controlled)
-
-      expect(await Effect.runPromise(controlledJobs.store.recoverExpired(queue.name, 1))).toBe(
+      expect(await Effect.runPromise(jobs.store.recoverExpired(queue.name, 1).pipe(at(now)))).toBe(
         delta <= 0 ? 1 : 0
       )
 
-      expect((await row(`recovery-boundary-${delta}`)).state).toBe(delta <= 0 ? "Pending" : "Active")
+      const persisted = await row(id)
+      expect(persisted.state).toBe(delta <= 0 ? "Pending" : "Active")
+      expect(Number(persisted.updated_at)).toBe(delta <= 0 ? now : claimed.snapshot.updatedAt)
 
-      boundaries.push({
-        operation: "recovery",
-        expiry: sampled + delta,
-        dbNow: sampled,
-        delta
-      })
+      boundaries.push({ operation: "recovery", expiry, now, delta })
     }
   })
 
-  test("lease reserve equality and neighbors reconcile using actual PostgreSQL time", async () => {
-    const observed = new Set<number>()
-    let lag = 2
-
-    for (let i = 0; i < 90 && observed.size < 3; i++) {
+  test("lease reserve equality and neighbors reconcile against Clock", async () => {
+    for (const delta of [-1, 0, 1]) {
       await clear()
-      await enqueue(`reserve-boundary-${i}`)
+      await enqueue(`reserve-boundary-${delta}`)
       const claimed = await claim()
-      const setup = await serverNow()
-      const target = [-1, 0, 1][i % 3]!
       const reserve = claimed.snapshot.policy.attemptTimeoutMillis + 100
-      const expiry = setup + reserve + lag + target
+      const expiry = claimed.ownership.leaseExpiresAt
+      const now = expiry - reserve - delta
 
-      await observer.query("UPDATE jobs_fixture.tasks SET lease_expires_at=$2 WHERE id=$1", [
-        claimed.ownership.jobId,
-        expiry
-      ])
-
-      let now = 0
-
-      const measured: ApplicationAdapter = {
-        ...adapter,
-        ownedTransaction: (body) =>
-          adapter.ownedTransaction((query) =>
-            body({
-              query: (sql, values) =>
-                query.query(sql, values).pipe(
-                  Effect.tap((rows) =>
-                    Effect.sync(() => {
-                      if (sql.includes(" AS db_now")) {
-                        now = Number(rows[0]?.db_now)
-                      }
-                    })
-                  )
-                )
-            })
-          )
-      }
-
-      const measuredJobs = await make(measured)
-      const result = await Effect.runPromise(measuredJobs.store.reconcileClaim(claimed.ownership.leaseToken))
-      const delta = expiry - now - reserve
-      expect(now).toBeGreaterThan(0)
-      expect(result._tag).toBe(delta >= 0 ? "Owned" : "InsufficientLease")
-
-      if (delta >= -1 && delta <= 1) {
-        observed.add(delta)
-        boundaries.push({ operation: "reserve", expiry, dbNow: now, delta })
-      }
-
-      lag = Math.max(0, now - setup)
-    }
-
-    expect([...observed].sort((a, b) => a - b)).toEqual([-1, 0, 1])
-  }, 30000)
-
-  test("retryBefore equality and neighbors preserve the exact persisted scheduling rule", async () => {
-    const observed = new Set<number>()
-    let lag = 2
-
-    for (let i = 0; i < 90 && observed.size < 3; i++) {
-      await clear()
-      await enqueue(`retry-boundary-${i}`)
-      const claimed = await claim()
-      const setup = await serverNow()
-      const target = [-1, 0, 1][i % 3]!
-      const retryBefore = setup + claimed.snapshot.policy.retrySchedule.delayMillis + lag + target
-      let now = 0
-
-      const measured: ApplicationAdapter = {
-        ...adapter,
-        ownedTransaction: (body) =>
-          adapter.ownedTransaction((query) =>
-            body({
-              query: (sql, values) =>
-                query.query(sql, values).pipe(
-                  Effect.tap((rows) =>
-                    Effect.sync(() => {
-                      if (sql.includes(" AS now")) {
-                        now = Number(rows[0]?.now)
-                      }
-                    })
-                  )
-                )
-            })
-          )
-      }
-
-      const measuredJobs = await make(measured)
-
-      await Effect.runPromise(
-        measuredJobs.store.finalize({
-          ownership: claimed.ownership,
-          before: claimed.snapshot,
-          finalization: {
-            _tag: "Retry",
-            code: FailureCodes.define({ value: "temporary" }).value,
-            retryBefore
-          }
-        })
+      const result = await Effect.runPromise(
+        jobs.store.reconcileClaim(claimed.ownership.leaseToken).pipe(at(now))
       )
 
-      const next = now + claimed.snapshot.policy.retrySchedule.delayMillis
-      const delta = retryBefore - next
-      expect(now).toBeGreaterThan(0)
-      expect((await row(`retry-boundary-${i}`)).state).toBe(delta <= 0 ? "Dead" : "RetryScheduled")
-
-      if (delta >= -1 && delta <= 1) {
-        observed.add(delta)
-
-        boundaries.push({
-          operation: "retryNotAfter",
-          expiry: retryBefore,
-          dbNow: now,
-          delta
-        })
-      }
-
-      lag = Math.max(0, now - setup)
+      expect(result._tag).toBe(delta >= 0 ? "Owned" : "InsufficientLease")
+      boundaries.push({ operation: "reserve", expiry, now, delta })
     }
+  })
 
-    expect([...observed].sort((a, b) => a - b)).toEqual([-1, 0, 1])
-  }, 30000)
+  test("retryBefore equality and neighbors preserve the exact persisted scheduling rule", async () => {
+    for (const delta of [-1, 0, 1]) {
+      await clear()
+      const id = `retry-boundary-${delta}`
+      await enqueue(id)
+      const claimed = await claim()
+      const now = claimed.snapshot.updatedAt + 1_000
+      const next = now + claimed.snapshot.policy.retrySchedule.delayMillis
+      const retryBefore = next + delta
+
+      await Effect.runPromise(
+        jobs.store
+          .finalize({
+            ownership: claimed.ownership,
+            before: claimed.snapshot,
+            finalization: {
+              _tag: "Retry",
+              code: FailureCodes.define({ value: "temporary" }).value,
+              retryBefore
+            }
+          })
+          .pipe(at(now))
+      )
+
+      const persisted = await row(id)
+      expect(persisted.state).toBe(delta <= 0 ? "Dead" : "RetryScheduled")
+      expect(Number(persisted.available_at)).toBe(next)
+      boundaries.push({ operation: "retryNotAfter", expiry: retryBefore, now, delta })
+    }
+  })
 
   test("stale/expired owner cannot finalize; bounded recovery changes version and respects stall limits", async () => {
     await clear()
@@ -2486,7 +2390,7 @@ describe.skipIf(directory === undefined)("production PostgreSQL jobs", () => {
       expect(aged.rowCount).toBe(1)
       const deadline = Number(aged.rows[0].cleanup_at)
       expect(deadline).toBe(Number(aged.rows[0].completed_at) + 1)
-      expect(deadline).toBeLessThan(await serverNow())
+      expect(deadline).toBeLessThan(await Effect.runPromise(Clock.currentTimeMillis))
       remaining = 1
 
       await expect(Effect.runPromise(faulted.cleanup.cleanup(1))).rejects.toMatchObject({

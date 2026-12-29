@@ -5,7 +5,7 @@ import { JobRepeatError, type Service } from "../../JobRepeat.js"
 import * as Schema from "../PostgreSqlSchema.js"
 import { PostgreSqlApplication, PostgreSqlInvalidHandle } from "../PostgreSqlTransaction.js"
 import { insertOrCompareAt } from "./Producer.js"
-import { dbTime } from "./Rows.js"
+import { currentTimeMillis } from "./Time.js"
 
 const safe = <A, E>(effect: Effect.Effect<A, E>) =>
   Scheduler.safe(effect, (error) =>
@@ -68,7 +68,7 @@ export const makeRepeatable = (
                 ? null
                 : yield* Effect.fromResult(Result.mapError(Plan.decodeRow(raw), Plan.corrupt))
 
-            const now = yield* dbTime(query)
+            const now = yield* currentTimeMillis
             const change = yield* Effect.fromResult(decide(row, now))
 
             if (change.publication) {
@@ -129,7 +129,7 @@ export const makeRepeatable = (
           safe(
             adapter.ownedTransaction((query) =>
               Effect.gen(function* () {
-                const now = yield* dbTime(query)
+                const now = yield* currentTimeMillis
 
                 // Rotate a bounded page independently of publication. A failing
                 // definition cannot monopolize limit=1, even after process restart.
@@ -150,7 +150,7 @@ export const makeRepeatable = (
         observe: safe(
           adapter.ownedTransaction((query) =>
             Effect.gen(function* () {
-              const now = yield* dbTime(query)
+              const now = yield* currentTimeMillis
               const [row] = yield* query.query(`SELECT min(next_at)::float8 AS next_at FROM ${schedules}`)
 
               return yield* Effect.fromResult(Scheduler.wake(now, row))

@@ -239,13 +239,13 @@ For matching producer tuples, duplicate equality compares job name/version and v
 canonical semantic payload/fingerprints only. It excludes queue routing, generated IDs, policy,
 initial/current availability, ciphertext randomness and lifecycle state. Matching
 duplicates return the original ID and retain first queue/policy/availability. Omitted
-availability uses DB time only on first insertion. Conflicts are typed
+availability uses Effect Clock only on first insertion. Conflicts are typed
 `JobIntegrityConflict` with no raw payload/identifiers; they cannot be swallowed
 to commit partial application writes.
 
 The configured storage admits only new policies that reserve attempt timeout plus
 its single operation-response budget and keep lease expiry within the bounded
-storage clock. `JobPolicyIncompatible` rejects a new record without inserting the
+Effect Clock. `JobPolicyIncompatible` rejects a new record without inserting the
 parent or payload. Matching duplicates still retain their original policy even
 if current producer defaults are incompatible. A valid retained job incompatible
 with the current claim budget fails with this configuration error without being
@@ -521,7 +521,7 @@ remain unknown; absence of a receipt never authorizes replay.
 ## Wakeups and future storage
 
 `JobSchedule` provides bounded observations of the next availability and expired
-lease recovery time using the storage's authoritative clock. These are hints, not
+lease recovery time including the one-second clock margin. These are hints, not
 proof that no concurrent insertion can occur. External wake notifications require
 a repair mechanism. Alarm ownership remains explicit and exclusive.
 

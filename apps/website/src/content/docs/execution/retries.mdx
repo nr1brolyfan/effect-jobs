@@ -75,7 +75,7 @@ Expired leases still follow `maxStalledCount`.
 
 Compose `JobRetryPolicy.fixed(duration)` or `exponential(base)` with
 `capped(duration)`, `jittered()` and `maxFinalizedAttempts(limit)` as needed.
-A confirmed retry uses database time plus its bounded computed delay. If the
+A confirmed retry uses Effect Clock plus its bounded computed delay. If the
 upstream provider returned `Retry-After`, parse it in your application and pass
 the resulting absolute `DateTime.Utc` as `retryNotBefore`:
 

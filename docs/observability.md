@@ -94,7 +94,7 @@ count nor an external idempotency key. Health/telemetry performs no lifecycle re
 | `effect_jobs_mixed_expiry_repair_total`  | `1`; none                                             | Scans that observed a broken child slot at an installed route head; repeat observations are possible            |
 | `effect_jobs_execution_in_flight`        | `1`; none                                              | Non-monotonic sum, balanced entry/exit per process registry; sum across workers                                 |
 | operation duration, permit-wait/dispatch | `ms`; operation labels above                           | Local semaphore wait; includes interrupted wait                                                                 |
-| `effect_jobs_scheduling_lag_millis`      | `ms`; none                                             | Validated claim updatedAt − availableAt, both from DB-time lifecycle data; no browser/process clock subtraction |
+| `effect_jobs_scheduling_lag_millis`      | `ms`; none                                             | Validated claim updatedAt − availableAt, using stored lifecycle timestamps |
 | `effect_jobs_health_rows`                | `1`; jobs.backlog                                      | supported/unsupported due work, expired leases or cleanup candidates; bounded lower bound                       |
 | `effect_jobs_health_saturated`           | `1`; jobs.backlog                                      | 1 means count exceeded the sample limit; 0 means exact observed count                                           |
 | `effect_jobs_health_oldest_age_seconds`  | `s`; jobs.backlog                                      | DB-sampled age of oldest candidate; -1 means no row; not zero age                                               |
@@ -135,7 +135,7 @@ can overwrite the reporter's values. With 80 matching jobs, a reporter limit of
 with saturation set. Keep independent dashboard reads off this publication path.
 
 The limit and catalog size are each 1–500. Use catalog entries from the selected
-queue. The implementation does four bounded reads (at most limit+1 returned rows each), one DB-time sample, no writes/migrations,
+queue. The implementation does four bounded reads (at most limit+1 returned rows each), one Effect Clock sample, no writes/migrations,
 and no per-claim scan. It requires an owned transaction, rejects ambient native
 transactions and uses the application's finite SQL/query/control deadlines.
 Filtered scans can still cost more than returned rows; qualify indexes/load and

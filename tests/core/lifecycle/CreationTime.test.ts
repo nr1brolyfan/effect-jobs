@@ -15,7 +15,7 @@ test.each([null, now - 100])("all lifecycle plans preserve creation time %s", (c
   const claimed = Result.getOrThrow(L.claim(initial, token, now, 10))
   const ownership = Result.getOrThrow(L.ownershipOf(claimed))
   const released = Result.getOrThrow(L.release(claimed, ownership, now + 1, "BeforeExecution"))
-  const recovered = Result.getOrThrow(L.recoverExpired(claimed, claimed.leaseExpiresAt!))
+  const recovered = Result.getOrThrow(L.recoverExpired(claimed, claimed.leaseExpiresAt! + 1000))
 
   for (const command of [
     L.JobFinalizations.Complete(),

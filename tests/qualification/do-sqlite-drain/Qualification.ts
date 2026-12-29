@@ -1441,9 +1441,10 @@ void test("terminal lease recovery can seal the last SQLite edge", async () => {
     const last = await request(
       "POST",
       "/flow/expire",
-      Schema.Struct({ childId: Schema.String, recovered: Schema.Int })
+      Schema.Struct({ childId: Schema.String, early: Schema.Int, recovered: Schema.Int })
     )
 
+    assert.equal(last.early, 0)
     assert.equal(last.recovered, 1)
     const joined = await request("GET", "/flow/state", FlowState)
     assert.equal(joined.roots[0]?.phase, "Collect")

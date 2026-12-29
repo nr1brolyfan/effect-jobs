@@ -337,7 +337,12 @@ Effect's clock for availability, retry delays and lease expiry. With
 then advance the clock and drain again. For assertions about what a service
 enqueues, including calls that use a joined transaction, use the recorder above.
 
-Use real backends to verify transaction rollback, database time, ownership
+Keep producer and worker clocks synchronized to within one second of each other.
+The adapters sample Effect `Clock` for scheduling and durable transitions. Lease
+recovery waits an extra second after expiry to allow for clock differences.
+Drain workers running older versions before upgrading. See [clock assumptions](specs/architecture-decisions.md#effect-clock-and-recovery-across-workers).
+
+Use real backends to verify transaction rollback, clock boundaries, ownership
 fencing under database contention and crash durability. Use controlled fault
 injection to exercise acknowledgement loss and its reconciliation paths.
 The memory Layer supports standalone enqueue only, retains rows for the

@@ -1416,10 +1416,13 @@ it("recovery repeats nextFinalizationNumber but consumes only the independent st
       yield* once
       yield* TestClock.adjust(90_000)
       yield* once
+      assert.deepEqual(attempts, [1])
+      yield* TestClock.adjust(1_000)
+      yield* once
       assert.deepEqual(attempts, [1, 1])
       assert.equal(test.rows[0]!.snapshot.finalizedAttempts, 0)
       assert.equal(test.rows[0]!.snapshot.stalledCount, 1)
-      yield* TestClock.adjust(90_000)
+      yield* TestClock.adjust(91_000)
       yield* once
       assert.deepEqual(attempts, [1, 1])
       assert.equal(test.rows[0]!.snapshot.state, "Dead")

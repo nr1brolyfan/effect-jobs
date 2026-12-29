@@ -3,7 +3,7 @@ import { EpochMillis, maximumMillis } from "../../JobPolicy.js"
 import type { JobRepeatError, Service } from "../../JobRepeat.js"
 import * as Plan from "../repeat/Plan.js"
 import * as Scheduler from "../repeat/Scheduler.js"
-import { attemptSql, checkOrdinaryLayout, storageTime, type Storage } from "./Storage.js"
+import { attemptSql, checkOrdinaryLayout, readTime, type Storage } from "./Storage.js"
 import { workerTransactions } from "./Store.js"
 import { insertOrCompare } from "./Transaction.js"
 
@@ -89,104 +89,98 @@ export const makeRepeatable = (
     const tx = workerTransactions(native)
 
     const transact: Scheduler.Store["transact"] = (key, _create, decide) =>
-      Scheduler.safe(
-        tx
-          .transact(() =>
-            Result.gen(function* () {
-              yield* checkOrdinaryLayout(sql)
+      tx
+        .transact((clock) =>
+          Result.gen(function* () {
+            yield* checkOrdinaryLayout(sql)
 
-              const [raw] = yield* attemptSql(() =>
-                sql.exec("SELECT key,revision,next_at,definition FROM jobRepeats WHERE key=?", key).toArray()
+            const [raw] = yield* attemptSql(() =>
+              sql.exec("SELECT key,revision,next_at,definition FROM jobRepeats WHERE key=?", key).toArray()
+            )
+
+            const row = raw ? yield* Result.mapError(Plan.decodeRow(raw), Plan.corrupt) : null
+            const now = yield* readTime(clock)
+            const change = yield* decide(row, now)
+            const publication = change.publication
+
+            if (publication) {
+              const result = yield* insertOrCompare(sql, publication.prepared, budget, {
+                now,
+                jobId: publication.jobId
+              }).pipe(
+                Result.mapError((error) =>
+                  Match.value(error).pipe(
+                    Match.tag("JobPolicyIncompatible", Plan.incompatible),
+                    Match.tag("JobIntegrityConflict", Plan.collision),
+                    Match.tag("JobStoreProtocolError", Plan.corrupt),
+                    Match.tag("SqliteSqlFault", (fault) => fault),
+                    Match.exhaustive
+                  )
+                )
               )
 
-              const row = raw ? yield* Result.mapError(Plan.decodeRow(raw), Plan.corrupt) : null
-              const now = yield* storageTime(sql)
-              const change = yield* decide(row, now)
-              const publication = change.publication
-
-              if (publication) {
-                const result = yield* Result.mapError(
-                  insertOrCompare(sql, publication.prepared, budget, {
-                    now,
-                    jobId: publication.jobId
-                  }),
-                  (error) =>
-                    Match.value(error).pipe(
-                      Match.tag("JobPolicyIncompatible", Plan.incompatible),
-                      Match.tag("JobIntegrityConflict", Plan.collision),
-                      Match.tag("JobStoreProtocolError", Plan.corrupt),
-                      Match.tag("SqliteSqlFault", (fault) => fault),
-                      Match.exhaustive
-                    )
-                )
-
-                if (result._tag !== "Inserted") {
-                  return yield* Result.fail(Plan.collision())
-                }
+              if (result._tag !== "Inserted") {
+                return yield* Result.fail(Plan.collision())
               }
+            }
 
-              const save = change.save
+            const save = change.save
 
-              if (save) {
-                const rows = yield* attemptSql(() =>
-                  publication
-                    ? sql
-                        .exec("UPDATE jobRepeats SET next_at=? WHERE key=? RETURNING key", save.next_at, key)
-                        .toArray()
-                    : sql
-                        .exec(
-                          `INSERT INTO jobRepeats(key,revision,definition,next_at) VALUES (?,?,?,?)
+            if (save) {
+              const rows = yield* attemptSql(() =>
+                publication
+                  ? sql
+                      .exec("UPDATE jobRepeats SET next_at=? WHERE key=? RETURNING key", save.next_at, key)
+                      .toArray()
+                  : sql
+                      .exec(
+                        `INSERT INTO jobRepeats(key,revision,definition,next_at) VALUES (?,?,?,?)
               ON CONFLICT(key) DO UPDATE SET revision=excluded.revision,definition=excluded.definition,next_at=excluded.next_at RETURNING key`,
-                          key,
-                          save.revision,
-                          save.definition,
-                          save.next_at
-                        )
-                        .toArray()
-                )
+                        key,
+                        save.revision,
+                        save.definition,
+                        save.next_at
+                      )
+                      .toArray()
+              )
 
-                if (rows.length !== 1) {
-                  return yield* Result.fail(Plan.corrupt())
-                }
+              if (rows.length !== 1) {
+                return yield* Result.fail(Plan.corrupt())
               }
+            }
 
-              return change.value
-            })
-          )
-          .pipe(Effect.tap(tx.sync))
-      )
+            return change.value
+          })
+        )
+        .pipe(Effect.tap(tx.sync), Scheduler.safe)
 
     return Scheduler.make(
       {
         transact,
         select: (limit) =>
-          Scheduler.safe(
-            tx
-              .transact(() =>
-                Result.gen(function* () {
-                  yield* checkOrdinaryLayout(sql)
-                  const now = yield* storageTime(sql)
-
-                  return yield* selectPage(sql, now, limit)
-                })
-              )
-              .pipe(Effect.tap(tx.sync))
-          ),
-        observe: Scheduler.safe(
           tx
-            .transact(() =>
+            .transact((clock) =>
               Result.gen(function* () {
-                const now = yield* storageTime(sql)
+                yield* checkOrdinaryLayout(sql)
+                const now = yield* readTime(clock)
 
-                const row = yield* attemptSql(() =>
-                  sql.exec("SELECT min(next_at) AS next_at FROM jobRepeats").one()
-                )
-
-                return yield* Scheduler.wake(now, row)
+                return yield* selectPage(sql, now, limit)
               })
             )
-            .pipe(Effect.tap(tx.sync))
-        )
+            .pipe(Effect.tap(tx.sync), Scheduler.safe),
+        observe: tx
+          .transact((clock) =>
+            Result.gen(function* () {
+              const now = yield* readTime(clock)
+
+              const row = yield* attemptSql(() =>
+                sql.exec("SELECT min(next_at) AS next_at FROM jobRepeats").one()
+              )
+
+              return yield* Scheduler.wake(now, row)
+            })
+          )
+          .pipe(Effect.tap(tx.sync), Scheduler.safe)
       },
       budget
     )

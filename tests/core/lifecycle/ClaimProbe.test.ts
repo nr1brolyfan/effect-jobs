@@ -1,4 +1,5 @@
 import { Cause, Effect, Exit, Metric, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { PersistedJobPolicy } from "../../../src/JobPolicy.js"
 import { ClaimResult } from "../../../src/JobStore.js"
@@ -49,7 +50,7 @@ const defect = new Error("probe defect")
 
 const failures: ReadonlyArray<readonly [string, Cause.Cause<PostgreSqlError>, boolean]> = [
   ["unknown commit", Cause.fail(unknown), true],
-  ["known observation failure", Cause.fail(notCommitted), true],
+  ["known rollback", Cause.fail(notCommitted), false],
   ["unhandled tag", Cause.fail(invalidHandle), false],
   ["defect", Cause.die(defect), false],
   ["interruption", Cause.interrupt(41), false],
@@ -58,21 +59,13 @@ const failures: ReadonlyArray<readonly [string, Cause.Cause<PostgreSqlError>, bo
 ]
 
 it.each(failures)(
-  "preserves claim probe recovery for %s without replay",
+  "preserves claim transaction outcome for %s without replay",
   async (_name, cause, isUnconfirmed) => {
     let transactions = 0
     let writes = 0
 
     const query: TransactionQuery = {
       query: (sql) => {
-        if (transactions === 2) {
-          return Effect.failCause(cause)
-        }
-
-        if (sql.startsWith("SELECT floor")) {
-          return Effect.succeed([{ now }])
-        }
-
         if (sql.startsWith("SELECT j.*")) {
           return Effect.succeed([row()])
         }
@@ -94,7 +87,7 @@ it.each(failures)(
         Effect.suspend(() => {
           transactions++
 
-          return body(query)
+          return body(query).pipe(Effect.andThen(Effect.failCause(cause)))
         })
     }
 
@@ -106,10 +99,40 @@ it.each(failures)(
       expect(Exit.isFailure(actual) && actual.cause.reasons).toEqual(cause.reasons)
     }
 
-    expect(transactions).toBe(2)
+    expect(transactions).toBe(1)
     expect(writes).toBe(1)
   }
 )
+
+it.each([-1, 0, 60, 61])("rechecks the clock after claim commit with offset %i ms", async (offset) => {
+  const statements: string[] = []
+
+  const query: TransactionQuery = {
+    query: (sql) => {
+      statements.push(sql)
+
+      return Effect.succeed(sql.startsWith("SELECT j.*") ? [row()] : [])
+    }
+  }
+
+  const adapter: ApplicationAdapter = {
+    validate: () => Effect.succeed(query),
+    withTransaction: (body) => body({}),
+    ownedTransaction: (body) => body(query).pipe(Effect.tap(() => TestClock.setTime(now + offset)))
+  }
+
+  const store = makeStore(adapter, "jobs", "payloads", 10)
+
+  const result = await TestClock.setTime(now).pipe(
+    Effect.andThen(store.claim(request)),
+    Effect.provide(TestClock.layer()),
+    Effect.runPromise
+  )
+
+  expect(result._tag).toBe(offset < 0 || offset > 60 ? "Unknown" : "Claimed")
+  expect(statements).toHaveLength(2)
+  expect(statements[1]).toMatch(/^UPDATE/u)
+})
 
 it.each(["acknowledged", "response lost"] as const)(
   "counts a quarantined row only when commit is %s",
@@ -118,10 +141,6 @@ it.each(["acknowledged", "response lost"] as const)(
 
     const query: TransactionQuery = {
       query: (sql) => {
-        if (sql.startsWith("SELECT floor")) {
-          return Effect.succeed([{ now }])
-        }
-
         if (sql.startsWith("SELECT j.*")) {
           return Effect.succeed([{ ...row(), last_failure_code: "x".repeat(129) }])
         }

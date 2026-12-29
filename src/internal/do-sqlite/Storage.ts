@@ -1,7 +1,8 @@
-import { Data, Result, Schema } from "effect"
+import { Data, Result, Schema, type Clock } from "effect"
 import { JobPolicyIncompatible } from "../../JobContract.js"
-import { EpochMillis, maximumMillis, type JobPolicy } from "../../JobPolicy.js"
+import { EpochMillis, type JobPolicy } from "../../JobPolicy.js"
 import { JobStoreProtocolError } from "../../JobStore.js"
+import { maximumLeaseExpiry } from "../lifecycle/Time.js"
 
 type SqlValue = ArrayBuffer | string | number | null
 export type JobRow = Record<string, SqlValue>
@@ -74,19 +75,17 @@ export const checkOrdinaryLayout = (sql: SqlStorage) =>
         : Result.fail(new JobStoreProtocolError({ reason: "invalid-artifact" }))
   )
 
-export const storageTime = (sql: SqlStorage) =>
-  Result.gen(function* () {
-    const { now } = yield* attemptSql(() =>
-      sql.exec<{ now: SqlValue }>("SELECT CAST(round(unixepoch('subsec') * 1000) AS INTEGER) AS now").one()
-    )
+// Sample inside the synchronous transaction, after validating the command.
+export const readTime = (clock: Clock.Clock) => {
+  const now = clock.currentTimeMillisUnsafe()
 
-    return Schema.is(EpochMillis)(now)
-      ? now
-      : yield* Result.fail(new JobStoreProtocolError({ reason: "invalid-artifact" }))
-  })
+  return Schema.is(EpochMillis)(now)
+    ? Result.succeed(now)
+    : Result.fail(new JobStoreProtocolError({ reason: "invalid-artifact" }))
+}
 
 // Admission and claim share the same lease constraints. Claim rechecks them
-// against its own SQLite time and the worker's current response budget.
+// against its own time sample and the worker's current response budget.
 export const incompatiblePolicy = (policy: JobPolicy, now: number, operationResponseBudgetMillis: number) => {
   const reserveMillis = policy.leaseDurationMillis - policy.attemptTimeoutMillis
 
@@ -97,7 +96,7 @@ export const incompatiblePolicy = (policy: JobPolicy, now: number, operationResp
     })
   }
 
-  if (policy.leaseDurationMillis > maximumMillis - now) {
+  if (policy.leaseDurationMillis > maximumLeaseExpiry - now) {
     return new JobPolicyIncompatible()
   }
 

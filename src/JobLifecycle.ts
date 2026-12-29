@@ -1,12 +1,18 @@
 /**
- * Pure lifecycle transition plans; Persistence implementations own atomic fencing and database-time writes.
+ * Pure lifecycle transition plans. Adapters supply a Clock sample and own atomic fencing.
  */
 import { Data, DateTime, Match, Result, Schema } from "effect"
 import { define as defineFailureCodes } from "./FailureCode.js"
+import { maximumLeaseExpiry, recoveryCutoff } from "./internal/lifecycle/Time.js"
 import * as Retry from "./internal/policy/Retry.js"
 import { FailureCode, JobFailure } from "./JobFailure.js"
 import { JobId } from "./JobId.js"
 import { EpochMillis, JobPolicy, maximumMillis } from "./JobPolicy.js"
+
+/** Delay after lease expiry to include when scheduling a recovery wake-up.
+ * @category constants
+ */
+export { recoveryMarginMillis } from "./internal/lifecycle/Time.js"
 
 /**
  * Nonnegative safe integer Schema for durable counters, not a policy limit.
@@ -165,7 +171,7 @@ export const validateSnapshot = (row: unknown): Result.Result<JobSnapshot, JobLi
 
 /**
  * Adds positive bounded milliseconds without overflow/clamping. Adapters supply
- * one DB-time snapshot for the entire atomic transition; reads no process clock.
+ * one Clock sample for the entire atomic transition.
  *
  * @category operations
  */
@@ -207,6 +213,7 @@ export const usableLease = (
   Schema.is(EpochMillis)(dbNow) &&
   Schema.is(EpochMillis)(operationResponseBudgetMillis) &&
   row.state === "Active" &&
+  dbNow >= row.updatedAt &&
   row.leaseExpiresAt !== null &&
   row.leaseExpiresAt - dbNow - row.policy.attemptTimeoutMillis >= operationResponseBudgetMillis
 
@@ -247,6 +254,11 @@ export const claim = (
     }
 
     const leaseExpiresAt = yield* addTimestamp(dbNow, row.policy.leaseDurationMillis)
+
+    if (leaseExpiresAt > maximumLeaseExpiry) {
+      return yield* Result.fail(invalid("arithmetic-bound"))
+    }
+
     const lifecycleVersion = yield* increment(row.lifecycleVersion)
 
     return {
@@ -392,7 +404,8 @@ export const finalize = (
   })
 
 /**
- * Plans recovery at leaseExpiresAt <= dbNow. Increments stalls, not attempts;
+ * Recovery waits one second beyond expiry for differences between worker clocks.
+ * Increments stalls, not attempts;
  * exceeding maxStalledCount makes the job Dead. Persistence owns bounded atomic recovery.
  *
  * @category operations
@@ -405,7 +418,7 @@ export const recoverExpired = (
     const row = yield* validateSnapshot(input)
     yield* validateTime(dbNow)
 
-    if (row.state !== "Active" || row.leaseExpiresAt === null || row.leaseExpiresAt > dbNow) {
+    if (row.state !== "Active" || row.leaseExpiresAt === null || row.leaseExpiresAt > recoveryCutoff(dbNow)) {
       return yield* Result.fail(invalid("not-eligible"))
     }
 

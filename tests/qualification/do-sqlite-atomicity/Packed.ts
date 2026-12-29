@@ -98,6 +98,7 @@ if (profile === "atomicity") {
   )
 
   const source = await readFile(join(fixture, "Worker.mts"), "utf8")
+  await copyFile(join(fixture, "Clock.mts"), join(consumer, "Clock.mts"))
 
   await writeFile(
     join(consumer, "Worker.mts"),

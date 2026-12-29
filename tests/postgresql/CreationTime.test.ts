@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 /** Real disposable PG only. The foreground owner supplies fresh private config. */
 import { readFileSync } from "node:fs"
 import { DateTime, Duration, Cause, Effect, Exit, Option, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import { define } from "../../src/FailureCode.js"
 import * as Job from "../../src/Job.js"
@@ -130,21 +131,22 @@ describe.skipIf(config === undefined)("creation metadata on real PostgreSQL", ()
     expect(after).toEqual(before)
   })
 
-  test("initial/delayed/duplicate/replayed receipt writes preserve the first DB insertion sample", async () => {
-    const before = Number(
-      (await pool.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS n")).rows[0].n
+  test("initial/delayed/duplicate/replayed receipt writes preserve the first Clock sample", async () => {
+    const now = 2_000_000_000_000
+    const future = now + 3_600_000
+
+    const first = await Effect.runPromise(
+      TestClock.setTime(now).pipe(
+        Effect.andThen(
+          jobs.withTransaction((tx) => producer.enqueueInTransaction(tx, input("delayed", future)))
+        ),
+        Effect.provide(TestClock.layer())
+      )
     )
 
-    const future = before + 3_600_000
-    const first = await enqueue("delayed", future)
     const original = await read(first.jobId)
 
-    const after = Number(
-      (await pool.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS n")).rows[0].n
-    )
-
-    expect(Number(original.created_at)).toBeGreaterThanOrEqual(before)
-    expect(Number(original.created_at)).toBeLessThanOrEqual(after)
+    expect(Number(original.created_at)).toBe(now)
     expect(original.created_at).toBe(original.updated_at)
     expect(Number(original.available_at)).toBe(future)
     const duplicate = await enqueue("delayed", future + 1)

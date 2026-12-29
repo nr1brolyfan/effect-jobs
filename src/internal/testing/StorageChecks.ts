@@ -6,6 +6,7 @@ import * as Policy from "../../JobPolicy.js"
 import * as Producer from "../../JobProducer.js"
 import * as Queue from "../../JobQueue.js"
 import { JobStorage } from "../../JobStorage.js"
+import { recoveryMarginMillis } from "../lifecycle/Time.js"
 
 const codes = FailureCode.define({ rejected: "rejected" })
 const failed = (check: string) => Effect.die(new Error(`Storage check failed: ${check}`))
@@ -102,8 +103,8 @@ export const run = Effect.gen(function* () {
     return yield* failed("stale fence or live lease")
   }
 
-  // Wait outside storage. The driver still decides eligibility from its own clock.
-  yield* Effect.sleep(Duration.millis(policy.leaseDurationMillis + 50))
+  const recoveryDelay = Duration.millis(policy.leaseDurationMillis + recoveryMarginMillis + 50)
+  yield* Effect.sleep(recoveryDelay)
 
   if (
     (yield* store.recoverExpired("another-queue", 1)) !== 0 ||

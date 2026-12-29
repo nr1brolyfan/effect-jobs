@@ -1,4 +1,7 @@
-import { Context, Effect, Option, Scope, Tracer } from "effect"
+import { Clock, Context, Effect, Option, Scope, Tracer } from "effect"
+
+/** Leave the scope, trace parent and clock to the invoking fiber. */
+export const installationServices = Context.omit(Scope.Scope, Tracer.ParentSpan, Clock.Clock)
 
 /** Capture provider dependencies without pinning the installer's scope or trace.
  * A worker owns each operation, even when running inside a long-lived poller.
@@ -7,7 +10,7 @@ export const capture = <R>(lifetime: "caller" | "operation") =>
   Effect.gen(function* () {
     const installed = yield* Effect.context<R>()
     const hadParent = Option.isSome(Context.getOption(installed, Tracer.ParentSpan))
-    const services = installed.pipe(Context.omit(Scope.Scope, Tracer.ParentSpan))
+    const services = installed.pipe(installationServices)
 
     return <A, E>(run: () => Effect.Effect<A, E, R>) =>
       Effect.gen(function* () {
@@ -29,7 +32,7 @@ export const capture = <R>(lifetime: "caller" | "operation") =>
               )
             : scoped
 
-        // The captured context provides R except for the invocation's scope and trace parent.
+        // The invocation supplies its own scope, trace parent and clock.
         // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion -- TypeScript cannot subtract the captured part of a generic context.
         return yield* local as Effect.Effect<A, E>
       })

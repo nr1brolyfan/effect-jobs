@@ -97,6 +97,10 @@ export const inspectClaim = (
       return Store.ClaimReconciliation.NotOwned()
     }
 
+    if (dbNow < row.updatedAt) {
+      return Store.ClaimReconciliation.Unknown()
+    }
+
     return Lifecycle.usableLease(row, dbNow, operationResponseBudgetMillis)
       ? Store.ClaimReconciliation.Owned({ claim: observed })
       : Store.ClaimReconciliation.InsufficientLease({ ownership })

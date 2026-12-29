@@ -1,7 +1,7 @@
 import { Effect, Result, Schema, SchemaGetter, SchemaParser } from "effect"
 import * as Lifecycle from "../../JobLifecycle.js"
 import { JobLineage } from "../../JobOperators.js"
-import { EpochMillis, PersistedJobPolicy } from "../../JobPolicy.js"
+import { PersistedJobPolicy } from "../../JobPolicy.js"
 import { JobStoreProtocolError } from "../../JobStore.js"
 import type { ClaimedJob } from "../../JobStore.js"
 import type { TransactionQuery } from "../PostgreSqlTransaction.js"
@@ -101,15 +101,6 @@ export const fromResult = <A>(result: Result.Result<A, Lifecycle.JobLifecycleErr
         })
       )
   })
-const ClockRow = Schema.Struct({ now: Integer.pipe(Schema.decodeTo(EpochMillis)) })
-const decodeClockRow = Schema.decodeUnknownEffect(ClockRow)
-export const dbTimeSql = "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint::text AS now"
-export const decodeDbTime = (rows: ReadonlyArray<unknown>) =>
-  decodeClockRow(rows[0]).pipe(
-    Effect.map((row) => row.now),
-    Effect.mapError(() => new JobStoreProtocolError({ reason: "invalid-artifact" }))
-  )
-export const dbTime = (query: TransactionQuery) => query.query(dbTimeSql).pipe(Effect.flatMap(decodeDbTime))
 
 export const writeSnapshot = (query: TransactionQuery, jobs: string, row: Lifecycle.JobSnapshot) => {
   const retention = row.state === "Completed" ? row.policy.completedRetention : row.policy.deadRetention

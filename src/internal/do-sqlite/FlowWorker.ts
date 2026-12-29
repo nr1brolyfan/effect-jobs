@@ -1,5 +1,5 @@
 /** Internal bounded flow runtime over one native Durable Object SQLite layout. */
-import { Effect, Result, Schema } from "effect"
+import { Effect, Result, Schema, type Clock } from "effect"
 import type { JobPolicyIncompatible } from "../../JobContract.js"
 import { FailureCode } from "../../JobFailure.js"
 import type { InstalledHandlers } from "../../JobFlow.js"
@@ -21,7 +21,7 @@ import type { FlowRuntime } from "../worker/Handler.js"
 import { decodeRoot, makePublication } from "./Flow.js"
 import { readyFlow } from "./FlowReadiness.js"
 import { makeFlowSettlement } from "./FlowSettlement.js"
-import { attemptSql, storageTime, type JobRow, type Storage } from "./Storage.js"
+import { attemptSql, readTime, type JobRow, type Storage } from "./Storage.js"
 import { snapshot, workerTransactions, type SqliteStoreUnavailable } from "./Store.js"
 
 const ordinal = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: maximumChildren - 1 })))
@@ -80,7 +80,7 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
   const settlement = makeFlowSettlement(native, budget, parent)
 
   // Sample ownership and persisted role inside the same read transaction as any page.
-  const readPhase = (ownership: JobOwnership) =>
+  const readPhase = (ownership: JobOwnership, clock: Clock.Clock) =>
     Result.gen(function* () {
       if (!Schema.is(JobOwnership)(ownership)) {
         return yield* Result.fail(new JobStoreProtocolError({ reason: "invalid-input" }))
@@ -102,7 +102,7 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
       }
 
       const before = yield* snapshot(row)
-      const now = yield* storageTime(sql)
+      const now = yield* readTime(clock)
 
       if (!isOwned(before, ownership, now)) {
         return yield* Result.fail(new JobOwnershipLost())
@@ -137,9 +137,11 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
 
     const request = decoded.success
 
-    return yield* transact(() =>
+    return yield* transact((clock) =>
       Result.gen(function* () {
-        if ((yield* readPhase(ownership)) !== "Collect") {
+        const phase = yield* readPhase(ownership, clock)
+
+        if (phase !== "Collect") {
           return yield* Result.fail(new JobOwnershipLost())
         }
 
@@ -219,7 +221,7 @@ export const makeFlowPort = (native: Storage, budget: number, parent: JobAddress
     JobPolicyIncompatible | JobOwnershipLost | JobStoreProtocolError | SqliteStoreUnavailable
   > = {
     ...settlement,
-    phase: (ownership: JobOwnership) => transact(() => readPhase(ownership)),
+    phase: (ownership: JobOwnership) => transact((clock) => readPhase(ownership, clock)),
     preparePublish: makePublication(native, budget),
     readPage
   }

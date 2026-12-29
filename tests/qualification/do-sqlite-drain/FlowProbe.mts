@@ -19,6 +19,7 @@ import * as Lifecycle from "../../../src/JobLifecycle.js"
 import { decodeJobPayload } from "../../../src/JobPayloadCodec.js"
 import * as JobProducer from "../../../src/JobProducer.js"
 import * as Queue from "../../../src/JobQueue.js"
+import { withMillis } from "../do-sqlite-atomicity/Clock.mjs"
 
 const budget = 250
 const codes = define({ rejected: "fixture_rejected", retry: "fixture_retry" })
@@ -324,18 +325,20 @@ export class FlowProbe extends DurableObject<object> {
       const { ownership, snapshot } = claim.claim
 
       if (mode === "expire") {
-        // Force just this lease to be due at the stall limit, not a second scheduler.
+        // Keep the original lease and exercise both sides of the recovery boundary.
         yield* Effect.sync(() =>
           storage.sql.exec(
-            "UPDATE jobs SET leaseExpiresAt=1, stalledCount=? WHERE jobId=?",
+            "UPDATE jobs SET stalledCount=? WHERE jobId=?",
             snapshot.policy.maxStalledCount,
             ownership.jobId
           )
         )
 
-        const recovered = yield* settlement.store.recoverExpired(binding.queue.name, 1)
+        const recover = settlement.store.recoverExpired(binding.queue.name, 1)
+        const early = yield* recover.pipe(withMillis(() => ownership.leaseExpiresAt + 999))
+        const recovered = yield* recover.pipe(withMillis(() => ownership.leaseExpiresAt + 1_000))
 
-        return { recovered, childId: ownership.jobId }
+        return { early, recovered, childId: ownership.jobId }
       }
 
       if (mode === "dead" || mode === "retry") {

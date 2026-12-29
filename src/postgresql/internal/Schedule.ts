@@ -1,10 +1,12 @@
 import { Effect, Result, Schema } from "effect"
+import { recoveryMarginMillis } from "../../internal/lifecycle/Time.js"
 import { JobAddress, JobName, JobVersion, QueueName } from "../../JobIdentity.js"
-import { BatchLimit } from "../../JobLifecycle.js"
+import { addTimestamp, BatchLimit } from "../../JobLifecycle.js"
 import { EpochMillis } from "../../JobPolicy.js"
 import * as Schedule from "../../JobSchedule.js"
 import type { ApplicationAdapter, PostgreSqlError } from "../PostgreSqlTransaction.js"
 import { Integer } from "./Rows.js"
+import { currentTimeMillis } from "./Time.js"
 
 const Request = Schema.Struct({
   queue: QueueName,
@@ -12,10 +14,7 @@ const Request = Schema.Struct({
   limit: BatchLimit
 })
 
-const Metadata = Schema.Struct({
-  observedAt: Integer.pipe(Schema.decodeTo(EpochMillis)),
-  nextRecoveryAt: Integer.pipe(Schema.decodeTo(EpochMillis.pipe(Schema.NullOr)))
-}).pipe(Schema.encodeKeys({ observedAt: "observed_at", nextRecoveryAt: "recovery_at" }))
+const LeaseExpiry = Integer.pipe(Schema.decodeTo(EpochMillis.pipe(Schema.NullOr)))
 
 const Pending = Schema.Struct({
   kind: JobName,
@@ -51,16 +50,13 @@ export const makeSchedule = (
       return yield* adapter.ownedTransaction((query) =>
         Effect.gen(function* () {
           const rows = yield* query.query(
-            `WITH t AS MATERIALIZED (
-        SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS observed_at
-      ), pending AS MATERIALIZED (
+            `WITH pending AS MATERIALIZED (
         SELECT kind,version,available_at FROM ${jobs}
         WHERE queue=$1 AND state IN ('Pending','RetryScheduled')
         ORDER BY available_at,id LIMIT $2
-      ) SELECT t.observed_at,p.kind,p.version,p.available_at,
-        (SELECT lease_expires_at FROM ${jobs} WHERE queue=$1 AND state='Active'
-         ORDER BY lease_expires_at,id LIMIT 1) AS recovery_at
-        FROM t LEFT JOIN pending p ON true`,
+      ) SELECT p.kind,p.version,p.available_at,t.recovery_at
+        FROM (SELECT min(lease_expires_at) AS recovery_at FROM ${jobs}
+              WHERE queue=$1 AND state='Active') t LEFT JOIN pending p ON true`,
             [request.queue, request.limit + 1]
           )
 
@@ -68,9 +64,19 @@ export const makeSchedule = (
             return yield* invalidObservation()
           }
 
-          const metadata = yield* Schema.decodeUnknownEffect(Metadata)(rows[0]).pipe(
+          const observedAt = yield* currentTimeMillis.pipe(Effect.mapError(invalidObservation))
+
+          const expiry = yield* Schema.decodeUnknownEffect(LeaseExpiry)(rows[0]!.recovery_at).pipe(
             Effect.mapError(invalidObservation)
           )
+
+          const nextRecoveryAt =
+            expiry === null
+              ? null
+              : yield* addTimestamp(expiry, recoveryMarginMillis).pipe(
+                  Result.mapError(invalidObservation),
+                  Effect.fromResult
+                )
 
           const empty =
             rows.length === 1 &&
@@ -98,7 +104,8 @@ export const makeSchedule = (
           }
 
           return Object.freeze({
-            ...metadata,
+            observedAt,
+            nextRecoveryAt,
             nextAvailableAt,
             saturated: rows.length > request.limit
           })

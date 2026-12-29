@@ -99,7 +99,7 @@ it("maps physical counters and retained policy once for snapshots and claimed me
 
 it("does not consume a finalization on claim or expired-lease recovery", () => {
   const claimed = Result.getOrThrow(Lifecycle.claim(pending(), ownership().leaseToken, now, 1))
-  const recovered = Result.getOrThrow(Lifecycle.recoverExpired(claimed, claimed.leaseExpiresAt!))
+  const recovered = Result.getOrThrow(Lifecycle.recoverExpired(claimed, claimed.leaseExpiresAt! + 1000))
   expect(recovered.finalizedAttempts).toBe(0)
   expect(recovered.stalledCount).toBe(1)
   expect(Lifecycle.nextFinalizationNumber(recovered)).toBe(1)
