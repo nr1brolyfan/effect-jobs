@@ -10,8 +10,10 @@ Use a fresh schema. For an existing installation, read
 
 ## Run a job locally
 
-Install `effect@4.2.2` and the `effect-jobs@0.1.0-alpha.7` package. Save
-these three files together and run `bun demo.ts`. No database is required.
+Install `effect@4.2.2` and `effect-jobs@0.1.0-alpha.7`. To try an unpublished
+build, run `bun add --exact effect@4.2.2 /path/to/effect-jobs-0.1.0-alpha.7.tgz`
+in a fresh project using the local package archive. Save these three files
+together and run `bun demo.ts`. No database is required.
 
 **`article.ts`** — Share this contract between the producer and the worker.
 The schemas determine the input to `submit` and the result of `run.await`.

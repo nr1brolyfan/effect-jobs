@@ -6,12 +6,14 @@ kształt, pomijają importy i lokalne definicje domenowe. Nazwy, subpathy, typy
 pomocnicze i wartości domyślne wymagają jeszcze zatwierdzenia. Przykład kodu
 nie oznacza, że dana funkcja jest dostępna w wydanej bibliotece.
 
-Implementację alpha.7 opisuje [kontrakt wykonania](execution.md).
-Decyzje dotyczące poprzedniej generacji są w [D1–D8](architecture-decisions.md),
+Odwołania do decyzji D1–D8 w tekście dotyczą
+[wersji sprzed przebudowy](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/architecture-decisions.md).
+Implementację alpha.7 opisano w [kontrakcie wykonania](execution.md),
+[aktualnych decyzjach D1–D8](architecture-decisions.md),
 [kontrakcie core](core-contract.md), [kontrakcie PostgreSQL](postgresql-jobs.md),
 [polityce retry](retry-policy.md) i [kwalifikacji Drizzle](drizzle-compatibility.md).
 Są też odrębne dokumenty o [operacjach](operator-contract.md),
-[historii prób](postgresql-attempt-history.md), [propozycji parent–child](parent-child-flows.md)
+[historii prób](postgresql-attempt-history.md), [kontrakcie parent–child](parent-child-flows.md)
 i [kwalifikacji wydania](release-qualification.md). Ten dokument nie zmienia
 eksportów, migracji, uprawnień, gwarancji wydania ani wersji zależności w repozytorium.
 
