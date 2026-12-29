@@ -35,8 +35,10 @@
     "effecttsgo/run-effect-inside-effect": "error",
     "effecttsgo/schema-class-missing-brand": "off",
     "typescript/await-thenable": "error",
+    "typescript/ban-ts-comment": "error",
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
+    "typescript/switch-exhaustiveness-check": "error",
     "typescript/unbound-method": "error",
     "typescript/no-explicit-any": "error"
   }

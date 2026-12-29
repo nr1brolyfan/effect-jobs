@@ -39,6 +39,9 @@ Use declared fields for known keys and bracket access for open dictionaries
 such as `process.env`. A lookup can return `undefined`. Narrow it before use.
 Model alternatives with a discriminated union when a field is valid only in
 one state. Decode external data before constructing those states.
+Oxlint requires exhaustive switches over unions and rejects `@ts-ignore`
+and `@ts-nocheck`. Use a described `@ts-expect-error` in a negative type test
+so the test fails if the invalid call becomes legal.
 
 The playground, Astro, Cloudflare fixtures and the README program that
 imports the Cloudflare provider use `skipLibCheck` for conflicting or missing

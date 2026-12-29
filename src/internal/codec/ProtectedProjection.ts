@@ -134,6 +134,8 @@ const inspectDeclaration = (
     })
 
     switch (node.kind) {
+      case "leaf":
+        break
       case "object":
         if (node.indexed) {
           return yield* Result.fail(schemaIssue(path, "unsupported-index-signature"))

@@ -114,3 +114,22 @@ it("rejects explicit any through Oxlint", () => {
   expect(result.status).not.toBe(0)
   expect(result.output).toContain("no-explicit-any")
 }, 30_000)
+
+it("rejects silent suppressions and switches missing a union member", () => {
+  const result = probe(
+    `// @ts-ignore
+     export const bad: string = 0
+     // @ts-expect-error
+     export const unexplained: number = "missing reason"
+     export function handle(state: "Ready" | "Done") {
+       switch (state) {
+         case "Ready": return
+       }
+     }`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+  expect(result.output.match(/typescript\(ban-ts-comment\)/g)).toHaveLength(2)
+  expect(result.output).toContain("switch-exhaustiveness-check")
+}, 30_000)
