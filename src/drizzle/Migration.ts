@@ -1,0 +1,85 @@
+/**
+ * Application-owned DDL. Keep each registered revision byte-stable.
+ * The runtime neither installs this schema nor changes a connection's search path.
+ */
+export const initial = (dialect: "postgres" | "sqlite") => {
+  const pg = dialect === "postgres"
+  const id = pg ? "bigserial primary key" : "integer primary key autoincrement"
+  const time = pg ? "bigint" : "integer"
+  const bool = pg ? "boolean" : "integer"
+  const real = pg ? "double precision" : "real"
+
+  return Object.freeze([
+    `create table ej_clock (singleton integer primary key check (singleton = 1))`,
+    `insert into ej_clock (singleton) values (1)`,
+    `create table ej_runs (
+  sequence ${id},
+  space text not null,
+  id text not null,
+  name text not null,
+  version integer not null check (version > 0),
+  dedup text,
+  queue text not null,
+  state text not null check (state in (
+    'Scheduled','Queued','Running','Retrying','WaitingForChildren','PauseRequested','Paused',
+    'CancelRequested','Succeeded','Failed','Defected','Cancelled','Expired'
+  )),
+  priority integer not null,
+  created_at ${time} not null,
+  updated_at ${time} not null,
+  available_at ${time} not null,
+  deadline ${time},
+  lease_until ${time},
+  owner text,
+  generation ${time} not null,
+  cleanup_at ${time},
+  parent_id text,
+  position integer,
+  trigger_id text,
+  revision ${time} not null check (revision > 0),
+  routed ${bool} not null,
+  fifo_key text,
+  details text not null,
+  payload text not null,
+  projection text not null,
+  unique(space, id),
+  unique(space, name, version, dedup),
+  unique(space, parent_id, position),
+  foreign key(space, parent_id) references ej_runs(space, id) on delete cascade,
+  check ((parent_id is null) = (position is null)),
+  check ((lease_until is null) = (owner is null)),
+  check (lease_until is null or state in ('Running','CancelRequested','PauseRequested')),
+  check (cleanup_at is null or state in ('Succeeded','Failed','Defected','Cancelled','Expired'))
+)`,
+    `create index ej_catalog on ej_runs(space, name, version, routed, sequence)`,
+    `create index ej_ready on ej_runs(space, priority desc, available_at, sequence)
+where state in ('Queued','Scheduled','Retrying')`,
+    `create index ej_lease on ej_runs(space, lease_until) where lease_until is not null`,
+    `create index ej_deadline on ej_runs(space, deadline) where deadline is not null`,
+    `create index ej_cleanup on ej_runs(space, cleanup_at) where cleanup_at is not null`,
+    `create index ej_fifo on ej_runs(space, fifo_key, sequence) where fifo_key is not null`,
+    `create index ej_occurrences on ej_runs(space, trigger_id, sequence) where trigger_id is not null`,
+    `create index ej_page on ej_runs(space, sequence)`,
+    `create table ej_events (
+  space text not null, id text not null, cursor ${time} not null, body text not null,
+  primary key (space, id, cursor),
+  foreign key (space, id) references ej_runs(space, id) on delete cascade
+)`,
+    `create table ej_queues (space text not null, queue text not null, primary key (space, queue))`,
+    `create table ej_meters (
+  space text not null, id text not null, algorithm text not null, used ${real} not null check (used >= 0),
+  last_at ${time} not null, stale_at ${time}, primary key (space, id)
+)`,
+    `create index ej_idle on ej_meters(space, stale_at) where stale_at is not null`,
+    `create table ej_triggers (
+  space text not null, id text not null, name text not null, version integer not null,
+  due ${time}, paused ${bool} not null, body text not null, primary key (space, id)
+)`,
+    `create index ej_trigger_due on ej_triggers(space, paused, due)`,
+    `create table ej_signals (
+  space text not null, id text not null, token text not null, state text not null,
+  primary key (space, id),
+  foreign key (space, id) references ej_runs(space, id)
+)`
+  ])
+}

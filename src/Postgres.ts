@@ -1,0 +1,292 @@
+/** Drizzle's bundled Effect PostgreSQL driver. The caller supplies and owns the database. */
+import { and, asc, eq, getColumns, gt, inArray, isNotNull, lte, notExists, sql, type SQL } from "drizzle-orm"
+import type { EffectPostgresDatabase } from "drizzle-orm/postgres/effect"
+import { Effect, Layer } from "effect"
+import { Store } from "./core/Store.js"
+import * as Connection from "./drizzle/Connection.js"
+import * as Migration from "./drizzle/Migration.js"
+import { clock, events, meters, queues, runs, signals, triggers } from "./drizzle/PostgresTables.js"
+import * as Where from "./drizzle/Predicates.js"
+import * as Wire from "./drizzle/Wire.js"
+import * as Queries from "./storage/Queries.js"
+
+export type { Options } from "./drizzle/Connection.js"
+export type Database = Pick<EffectPostgresDatabase, "select" | "insert" | "update" | "delete"> &
+  Connection.Database
+export const migration = Migration.initial("postgres")
+
+// Evaluate the actual server clock even when a row lock had to wait. `now()` is transaction-start time.
+const clockMillis = sql<number>`floor(extract(epoch from clock_timestamp()) * 1000)::bigint`.mapWith(Number)
+const { sequence, json, projection, owner, generation, ...row } = getColumns(runs)
+const selection = { sequence, row, owner, generation, input: { json, projection } }
+
+const queries = (db: Database, space: string): Queries.Service => {
+  const enabled = notExists(
+    db
+      .select({ queue: queues.queue })
+      .from(queues)
+      .where(and(eq(queues.space, space), eq(queues.queue, runs.queue)))
+  )
+
+  const unpinned = notExists(
+    db
+      .select({ id: signals.id })
+      .from(signals)
+      .where(and(eq(signals.space, space), eq(signals.id, runs.id)))
+  )
+
+  const now = db
+    .select({ at: clockMillis })
+    .from(clock)
+    .where(eq(clock.singleton, 1))
+    .pipe(
+      Wire.rows(Wire.time),
+      Effect.flatMap((rows) =>
+        rows[0]?.at == null ? Effect.fail(Queries.corrupt()) : Effect.succeed(rows[0].at)
+      )
+    )
+
+  const earliest = (
+    jobs: Queries.Jobs,
+    at: typeof runs.leaseUntil | typeof runs.availableAt,
+    condition?: SQL
+  ) =>
+    db
+      .select({ at })
+      .from(runs)
+      .where(
+        and(
+          eq(runs.space, space),
+          Where.catalog(runs, jobs),
+          Where.unfinished(runs),
+          isNotNull(at),
+          condition
+        )
+      )
+      .orderBy(asc(at))
+      .limit(1)
+      .pipe(
+        Wire.rows(Wire.time),
+        Effect.map((rows) => rows[0]?.at ?? null)
+      )
+
+  const scheduled = (jobs: Queries.Jobs) =>
+    and(
+      eq(triggers.space, space),
+      Where.catalog(triggers, jobs),
+      eq(triggers.paused, false),
+      isNotNull(triggers.due)
+    )
+
+  return {
+    now,
+    find: (search) => {
+      const request = db
+        .select(selection)
+        .from(runs)
+        .where(Where.search(runs, space, search, enabled, unpinned))
+        .orderBy(...Where.order(runs, search))
+        .limit(search.limit)
+
+      return Wire.rows(Wire.entry)(
+        search.lock ? request.for("update", search.lock === "skip" ? { skipLocked: true } : {}) : request
+      )
+    },
+    insert: Effect.fnUntraced(function* (value, input) {
+      const encoded = yield* Wire.encodeRow(value)
+
+      return yield* Wire.returned(
+        db
+          .insert(runs)
+          .values({ ...encoded, ...input, space })
+          .onConflictDoNothing()
+          .returning({ id: runs.id })
+      )
+    }),
+    update: Effect.fnUntraced(function* (previous, value, fence) {
+      const encoded = yield* Wire.encodeRow(value)
+
+      return yield* Wire.returned(
+        db
+          .update(runs)
+          .set(encoded)
+          .where(Where.write(runs, space, previous, fence, clockMillis))
+          .returning({ id: runs.id })
+      )
+    }),
+    remove: (value) =>
+      db
+        .delete(runs)
+        .where(and(Where.address(runs, space, value.id), eq(runs.revision, value.revision)))
+        .pipe(Wire.write, Effect.asVoid),
+    append: Effect.fnUntraced(function* (event) {
+      const body = yield* Wire.encodeEvent(event)
+      yield* db.insert(events).values({ space, id: event.id, cursor: event.cursor, body }).pipe(Wire.write)
+    }),
+    events: (id, after, limit) =>
+      db
+        .select()
+        .from(events)
+        .where(and(Where.address(events, space, id), gt(events.cursor, after)))
+        .orderBy(asc(events.cursor))
+        .limit(limit)
+        .pipe(
+          Wire.rows(Wire.event),
+          Effect.map((rows) => rows.map((row) => row.body))
+        ),
+    pause: (queue, paused) =>
+      paused
+        ? db.insert(queues).values({ space, queue }).onConflictDoNothing().pipe(Wire.write, Effect.asVoid)
+        : db
+            .delete(queues)
+            .where(and(eq(queues.space, space), eq(queues.queue, queue)))
+            .pipe(Wire.write, Effect.asVoid),
+    isPaused: (queue) =>
+      db
+        .select({ queue: queues.queue })
+        .from(queues)
+        .where(and(eq(queues.space, space), eq(queues.queue, queue)))
+        .limit(1)
+        .pipe(
+          Wire.read,
+          Effect.map((rows) => rows.length !== 0)
+        ),
+    meter: Effect.fnUntraced(function* (initial) {
+      yield* db
+        .insert(meters)
+        .values({ ...initial, space })
+        .onConflictDoNothing()
+        .pipe(Wire.write)
+
+      const [meter] = yield* db
+        .select()
+        .from(meters)
+        .where(Where.address(meters, space, initial.id))
+        .for("update")
+        .pipe(Wire.rows(Queries.Meter))
+
+      return meter ?? (yield* Queries.writeError())
+    }),
+    saveMeter: (meter) =>
+      db
+        .update(meters)
+        .set(meter)
+        .where(Where.address(meters, space, meter.id))
+        .pipe(Wire.write, Effect.asVoid),
+    pruneMeters: Effect.fnUntraced(function* (time, limit) {
+      const expired = yield* db
+        .select({ id: meters.id })
+        .from(meters)
+        .where(and(eq(meters.space, space), lte(meters.staleAt, time)))
+        .orderBy(asc(meters.id))
+        .limit(limit)
+        .for("update", { skipLocked: true })
+        .pipe(Wire.read)
+
+      if (expired.length) {
+        yield* db
+          .delete(meters)
+          .where(
+            and(
+              eq(meters.space, space),
+              inArray(
+                meters.id,
+                expired.map((row) => row.id)
+              ),
+              lte(meters.staleAt, time)
+            )
+          )
+          .pipe(Wire.write)
+      }
+    }),
+    trigger: (id) =>
+      db
+        .select()
+        .from(triggers)
+        .where(Where.address(triggers, space, id))
+        .for("update")
+        .pipe(
+          Wire.rows(Wire.schedule),
+          Effect.map((rows) => rows[0]?.body)
+        ),
+    saveTrigger: Effect.fnUntraced(function* (record, insert) {
+      const { id, job } = record.definition
+      const body = yield* Wire.encodeTrigger(record)
+
+      const values = {
+        space,
+        id,
+        name: job.name,
+        version: job.version,
+        due: record.due,
+        paused: record.paused,
+        body
+      }
+
+      return yield* Wire.returned(
+        insert
+          ? db.insert(triggers).values(values).onConflictDoNothing().returning({ id: triggers.id })
+          : db
+              .update(triggers)
+              .set(values)
+              .where(Where.address(triggers, space, id))
+              .returning({ id: triggers.id })
+      )
+    }),
+    deleteTrigger: (id) =>
+      db
+        .delete(triggers)
+        .where(Where.address(triggers, space, id))
+        .pipe(Wire.write, Effect.asVoid),
+    dueTriggers: (jobs, time, limit) =>
+      db
+        .select()
+        .from(triggers)
+        .where(and(scheduled(jobs), lte(triggers.due, time)))
+        .orderBy(asc(triggers.due), asc(triggers.id))
+        .limit(limit)
+        .for("update", { skipLocked: true })
+        .pipe(
+          Wire.rows(Wire.schedule),
+          Effect.map((rows) => rows.map((row) => row.body))
+        ),
+    wakeUp: (jobs) =>
+      Effect.all([
+        earliest(jobs, runs.leaseUntil),
+        earliest(jobs, runs.deadline),
+        earliest(jobs, runs.createdAt, eq(runs.routed, false)),
+        earliest(jobs, runs.availableAt, and(Where.ready(runs), enabled)),
+        db
+          .select({ at: triggers.due })
+          .from(triggers)
+          .where(scheduled(jobs))
+          .orderBy(asc(triggers.due))
+          .limit(1)
+          .pipe(
+            Wire.rows(Wire.time),
+            Effect.map((rows) => rows[0]?.at ?? null)
+          )
+      ]).pipe(Effect.map(Wire.earliest)),
+    notify: (value) =>
+      db
+        .insert(signals)
+        .values({ ...value, space })
+        .pipe(Wire.write, Effect.asVoid),
+    notifications: (limit) =>
+      db
+        .select()
+        .from(signals)
+        .where(eq(signals.space, space))
+        .orderBy(asc(signals.id))
+        .limit(limit)
+        .pipe(Wire.rows(Wire.notification)),
+    acknowledge: (value) =>
+      db
+        .delete(signals)
+        .where(and(Where.address(signals, space, value.id), eq(signals.token, value.token)))
+        .pipe(Wire.write, Effect.asVoid)
+  }
+}
+
+export const make = (db: Database, options: Connection.Options = {}) => Connection.make(db, options, queries)
+export const layer = (db: Database, options?: Connection.Options) => Layer.effect(Store, make(db, options))

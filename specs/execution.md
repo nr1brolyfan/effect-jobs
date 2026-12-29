@@ -29,6 +29,39 @@ The alpha.6 source API is retired; it has no compatibility exports.
   An uncertain commit requires reconciliation; the adapter never retries the
   business transaction.
 
+## SQL ownership and failure evidence
+
+The joined boundary is `Jobs.transaction(body)`. It enters the Effect SQL
+transaction of the Drizzle database passed to the store. Drizzle statements in
+`body` use that database directly. A nested boundary on this client uses a
+savepoint. A surrounding `db.transaction` can still roll back the entire
+operation. The surrounding callback alone cannot enforce rollback after an
+application catches a submission error, so a bare `db.transaction` is
+insufficient for joined production. A failed submission closes its boundary to
+further work, even if the application catches the error. A failed nested
+boundary rolls back its own savepoint. Keep writes in the structured lifetime
+of the owner; finish all fibers using the session before returning.
+
+The adapter checks the current transaction level by reference, verifies that
+it is still active, and rejects mixed PostgreSQL, Bun SQLite and DO SQLite
+transaction scopes. Those checks rely on the pinned Effect driver's transaction
+keys. In the pinned PostgreSQL transport a disconnected session can suppress
+the rollback statement; the adapter also checks its connection state when a
+body fails. A failed transaction control adds `StorageError` with outcome
+`Unknown` to the cause, preserving independent application errors and
+interruptions. Inspect the complete `Exit` at this boundary. Treat interrupted
+or uncertain writes as provisional until a fresh session reads their durable
+identities. Do not retry the whole business effect as a response to this error.
+
+The PostgreSQL and SQLite migration arrays are ordered DDL for the application
+migrator. All runtime DML uses the Drizzle query builders. The two dialects
+share the wire schemas and selection predicates. PostgreSQL uses server time
+and row locks with `SKIP LOCKED` for competing owners. SQLite requires a
+writer-serializing driver: Bun SQLite with `BEGIN IMMEDIATE`, or the Effect DO
+client with full `storage`. SQLite time is evaluated by the same database.
+Only one DO can participate in a local commit. Do not wait on a timer inside
+its transaction.
+
 ## Execution and retention
 
 * Claim, execute and settlement are separate. A handler runs outside storage

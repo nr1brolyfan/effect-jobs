@@ -25,6 +25,23 @@
         },
         "overrides": [
           {
+            "include": ["tests/runtime/Sqlite.runtime.ts"],
+            "options": {
+              "allowedUnstableApis": ["@effect/sql-sqlite-bun/SqliteClient#layer"]
+            }
+          },
+          {
+            "include": ["src/drizzle/Connection.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/sql/SqlClient#SqlClient",
+                "effect/sql/SqlClient#activeTransactionConnection",
+                "effect/sql/SqlError#isSqlError",
+                "effect/sql/SqlError#SqlError"
+              ]
+            }
+          },
+          {
             "include": [
               "tests/integration/worker-crash/Scenario.ts",
               "tests/benchmarks/postgresql/Workload.ts"

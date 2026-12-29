@@ -1,0 +1,490 @@
+import { and, eq, sql } from "drizzle-orm"
+import { integer, pgTable, text } from "drizzle-orm/pg-core"
+import * as Pg from "drizzle-orm/postgres/effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schedule, Schema, Stream } from "effect"
+import { afterAll, beforeAll, expect, it } from "vitest"
+import { clock, events, runs } from "../../src/drizzle/PostgresTables.js"
+import { Job, Jobs, Policy } from "../../src/index.js"
+import * as Postgres from "../../src/Postgres.js"
+import * as CommitLoss from "./CommitLoss.js"
+import * as Database from "./Database.js"
+import * as Storage from "./Storage.js"
+
+const orders = pgTable("orders", { id: integer("id").primaryKey(), note: text("note").notNull() })
+const Send = Job.make("Send", { input: Schema.Int, success: Schema.String })
+const handler = Send.handle((id) => Effect.succeed(`sent:${id}`))
+let instance: ReturnType<typeof Database.postgres>
+
+const withDatabase = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+  Effect.provide(body, Pg.DrizzlePostgresClient.layer({ url: instance.url }))
+
+beforeAll(async () => {
+  instance = Database.postgres()
+
+  const ready = Effect.gen(function* () {
+    const db = yield* Pg.makeWithDefaults()
+    yield* db.execute(sql`select 1`)
+  })
+
+  await Effect.runPromise(
+    withDatabase(ready).pipe(Effect.retry({ times: 40, schedule: Schedule.spaced(250) }))
+  )
+
+  await Effect.runPromise(
+    withDatabase(
+      Effect.gen(function* () {
+        const db = yield* Pg.makeWithDefaults()
+
+        yield* db.transaction((tx) =>
+          Effect.gen(function* () {
+            for (const statement of Postgres.migration) {
+              yield* tx.execute(sql.raw(statement))
+            }
+
+            yield* tx.execute(sql`create table orders (id integer primary key, note text not null)`)
+          })
+        )
+      })
+    )
+  )
+})
+
+afterAll(() => instance?.close())
+
+Storage.suite((namespace, test) =>
+  Effect.runPromise(
+    withDatabase(
+      Effect.flatMap(Pg.makeWithDefaults(), (db) =>
+        Effect.provide(test, Storage.provide(Postgres.layer(db, { namespace })))
+      )
+    )
+  )
+)
+
+it("joins Drizzle application writes and submissions on one connection and enforces rollback-only", () =>
+  Effect.runPromise(
+    withDatabase(
+      Effect.gen(function* () {
+        const db = yield* Pg.makeWithDefaults()
+
+        const layer = Layer.mergeAll(Jobs.client(Send), Jobs.worker(handler), Jobs.Admin.layer).pipe(
+          Layer.provide(Postgres.layer(db, { namespace: "orders" }))
+        )
+
+        const create = (id: number) =>
+          Effect.gen(function* () {
+            yield* db.insert(orders).values({ id, note: "created" })
+
+            return yield* Send.submit(id, { key: "order" })
+          })
+
+        yield* Effect.gen(function* () {
+          expect((yield* Effect.flip(Send.submit(1)))._tag).toBe("TransactionRequired")
+          const handle = yield* Jobs.transaction(create(1))
+          const repeat = yield* Jobs.transaction(Send.submit(1, { key: "order" }))
+          expect(repeat.id).toBe(handle.id)
+          const failure = yield* Effect.flip(Jobs.transaction(Effect.ignore(create(2))))
+          expect(failure).toMatchObject({ _tag: "TransactionRequired", reason: "rollback-only" })
+
+          const rollback = yield* Effect.flip(
+            Jobs.transaction(
+              Effect.gen(function* () {
+                yield* db.insert(orders).values({ id: 3, note: "rollback" })
+                yield* Send.submit(3)
+
+                return yield* Effect.fail("business rollback" as const)
+              })
+            )
+          )
+
+          expect(rollback).toBe("business rollback")
+
+          expect(
+            yield* db
+              .select()
+              .from(orders)
+              .where(sql`${orders.id} <= 3`)
+          ).toEqual([{ id: 1, note: "created" }])
+
+          expect((yield* Jobs.drain()).started).toBe(1)
+          expect(yield* handle.await).toBe("sent:1")
+
+          expect((yield* Stream.runCollect(handle.events)).map((event) => event.state)).toEqual([
+            "Queued",
+            "Running",
+            "Succeeded"
+          ])
+
+          const admin = yield* Jobs.Admin
+          expect(yield* Stream.runCollect(admin.runs())).toHaveLength(1)
+        }).pipe(Effect.provide(layer))
+      })
+    )
+  ))
+
+const connection = () => Pg.DrizzlePostgresClient.layer({ url: instance.url, maxConnections: 1 })
+
+it("proves session and XID identity, hides pending writes from an independent pool and rolls back with Drizzle", () =>
+  Effect.runPromise(
+    withDatabase(
+      Effect.gen(function* () {
+        const db = yield* Pg.makeWithDefaults()
+
+        yield* Effect.gen(function* () {
+          const observer = yield* Pg.makeWithDefaults()
+          const namespace = "visibility"
+          const layer = Jobs.client(Send).pipe(Layer.provide(Postgres.layer(db, { namespace })))
+
+          const identity = {
+            pid: sql<number>`pg_backend_pid()`.mapWith(Number),
+            xid: sql<string>`pg_current_xact_id()::text`
+          }
+
+          const written = observer.select({ id: runs.id }).from(runs).where(eq(runs.space, namespace))
+          const business = observer.select().from(orders).where(eq(orders.id, 10))
+
+          const create = Jobs.transaction(
+            Effect.gen(function* () {
+              const [order] = yield* db.insert(orders).values({ id: 10, note: "visible" }).returning(identity)
+              const handle = yield* Send.submit(10)
+              const [job] = yield* db.select(identity).from(runs).where(eq(runs.id, handle.id))
+              expect(job).toEqual(order)
+              expect(yield* written).toEqual([])
+              expect(yield* business).toEqual([])
+              const [other] = yield* observer.select(identity).from(clock)
+              expect(other?.pid).not.toEqual(order?.pid)
+              expect(other?.xid).not.toEqual(order?.xid)
+
+              return handle.id
+            })
+          )
+
+          const rollback = db.transaction(() => Effect.andThen(create, Effect.fail("abort")))
+          expect(yield* Effect.flip(Effect.provide(rollback, layer))).toBe("abort")
+          expect(yield* written).toEqual([])
+          expect(yield* business).toEqual([])
+          const id = yield* Effect.provide(create, layer)
+          expect(yield* written).toEqual([{ id }])
+          expect(yield* business).toEqual([{ id: 10, note: "visible" }])
+        }).pipe(Effect.provide(connection()))
+      })
+    )
+  ))
+
+it("refuses a second client at the same URL, an unguarded transaction and standalone inside a transaction", () =>
+  Effect.runPromise(
+    withDatabase(
+      Effect.gen(function* () {
+        const db = yield* Pg.makeWithDefaults()
+        const namespace = "ownership"
+        const storage = Postgres.layer(db, { namespace })
+        const joined = Jobs.client(Send).pipe(Layer.provide(storage))
+        const standalone = Jobs.client(Send, { mode: "standalone" }).pipe(Layer.provide(storage))
+        const raw = db.transaction(() => Effect.flip(Effect.provide(Send.submit(1), joined)))
+        expect((yield* raw)._tag).toBe("TransactionRequired")
+        const nested = db.transaction(() => Effect.flip(Effect.provide(Send.submit(2), standalone)))
+        expect(yield* nested).toMatchObject({ _tag: "TransactionRequired", reason: "active" })
+
+        yield* Effect.gen(function* () {
+          const foreign = yield* Pg.makeWithDefaults()
+
+          const wrong = yield* foreign.transaction(() =>
+            Effect.flip(Effect.provide(Jobs.transaction(Send.submit(3)), joined))
+          )
+
+          expect(wrong).toMatchObject({ _tag: "TransactionRequired", reason: "active" })
+
+          const forbidden = yield* foreign.transaction(() =>
+            Effect.flip(Effect.provide(Send.submit(4), standalone))
+          )
+
+          expect(forbidden._tag).toBe("TransactionRequired")
+        }).pipe(Effect.provide(connection()))
+
+        expect(yield* db.select().from(runs).where(eq(runs.space, namespace))).toEqual([])
+        expect((yield* Effect.provide(Send.submit(5), standalone)).id).toBeTruthy()
+      })
+    )
+  ))
+
+it("skips a contended claim without blocking a ready peer or stealing a lease", () =>
+  Effect.runPromise(
+    withDatabase(
+      Effect.gen(function* () {
+        const db = yield* Pg.makeWithDefaults()
+
+        const layer = Layer.merge(Jobs.client(Send), Jobs.worker(handler)).pipe(
+          Layer.provideMerge(Postgres.layer(db, { namespace: "locks" }))
+        )
+
+        yield* Effect.gen(function* () {
+          const first = yield* Jobs.transaction(Send.submit(1, { priority: 10 }))
+          const second = yield* Jobs.transaction(Send.submit(2))
+          const storage = yield* Jobs.Store
+          const execution = yield* Policy.resolve("Send@1", {})
+          const pending = yield* storage.pendingRoutes([Send], 2)
+
+          for (const entry of pending) {
+            yield* storage.route(entry, yield* execution.forInput(1))
+          }
+
+          const locked = yield* Deferred.make<void>()
+          const release = yield* Deferred.make<void>()
+
+          const holder = yield* Effect.forkChild(
+            db.transaction((tx) =>
+              Effect.gen(function* () {
+                yield* tx.select().from(runs).where(eq(runs.id, first.id)).for("update")
+                yield* Deferred.succeed(locked, undefined)
+                yield* Deferred.await(release)
+              })
+            )
+          )
+
+          yield* Deferred.await(locked)
+          const report = yield* Jobs.drain({ limit: 1 }).pipe(Effect.timeout(3000))
+          expect(report.started).toBe(1)
+          expect((yield* first.status)._tag).toBe("Queued")
+          expect((yield* second.status)._tag).toBe("Succeeded")
+          yield* Deferred.succeed(release, undefined)
+          yield* Fiber.join(holder)
+          expect((yield* Jobs.drain()).started).toBe(1)
+          expect(yield* first.await).toBe("sent:1")
+        }).pipe(Effect.provide(layer))
+      })
+    )
+  ))
+
+it("competes with four worker instances, enforces one keyed limit across replicas and isolates namespaces", () =>
+  Effect.runPromise(
+    withDatabase(
+      Effect.gen(function* () {
+        const db = yield* Pg.makeWithDefaults()
+        const numbers = Array.from({ length: 60 }, (_, i) => i)
+        const observed: Array<number> = []
+        let active = 0
+        let maximum = 0
+
+        const bounded = Send.handle(
+          Effect.fnUntraced(function* (n) {
+            observed.push(n)
+            maximum = Math.max(maximum, ++active)
+            yield* Effect.sleep(10)
+            active--
+
+            return String(n)
+          }),
+          { concurrency: { limit: 4, key: () => "shared" } }
+        )
+
+        const layer = (namespace: string) =>
+          Jobs.client(Send).pipe(Layer.provide(Postgres.layer(db, { namespace })))
+
+        const peer = yield* Effect.provide(
+          Jobs.transaction(Send.submit(42, { key: "shared" })),
+          layer("peer")
+        )
+
+        const namespace = "replicas"
+
+        const handles = yield* Effect.provide(
+          Jobs.transaction(
+            Effect.forEach(numbers, (n) => Send.submit(n, { key: n === 42 ? "shared" : String(n) }))
+          ),
+          layer(namespace)
+        )
+
+        expect(handles[42]!.id).not.toBe(peer.id)
+
+        const compete = Effect.gen(function* () {
+          const replica = yield* Pg.makeWithDefaults()
+
+          const worker = Jobs.worker(bounded, { capacity: 4 }).pipe(
+            Layer.provide(Postgres.layer(replica, { namespace }))
+          )
+
+          yield* Effect.provide(Jobs.drain({ limit: 20 }), worker)
+        }).pipe(Effect.provide(Pg.DrizzlePostgresClient.layer({ url: instance.url, maxConnections: 4 })))
+
+        yield* Effect.all([compete, compete, compete, compete], { concurrency: 4 })
+        const finish = Jobs.worker(bounded).pipe(Layer.provide(Postgres.layer(db, { namespace })))
+        yield* Effect.provide(Jobs.drain({ limit: 60 }), finish)
+        expect(observed.sort((a, b) => a - b)).toEqual(numbers)
+        expect(maximum).toBeLessThanOrEqual(4)
+        expect((yield* Effect.provide(peer.status, layer("peer")))._tag).toBe("Queued")
+
+        const history = yield* db
+          .select()
+          .from(events)
+          .where(and(eq(events.space, namespace), eq(events.cursor, 2)))
+
+        expect(history).toHaveLength(numbers.length)
+      })
+    )
+  ))
+
+const activity = pgTable("pg_stat_activity", {
+  pid: integer("pid").notNull(),
+  state: text("state"),
+  wait: text("wait_event")
+})
+
+it("cancels a witnessed query, preserves the rollback failure on session loss and reuses the pool", () =>
+  Effect.runPromise(
+    withDatabase(
+      Effect.gen(function* () {
+        const observer = yield* Pg.makeWithDefaults()
+        const namespace = "interruption"
+        const business = observer.select().from(orders).where(eq(orders.id, 20))
+        const jobs = observer.select().from(runs).where(eq(runs.space, namespace))
+
+        yield* Effect.gen(function* () {
+          const db = yield* Pg.makeWithDefaults()
+
+          const created = Effect.gen(function* () {
+            const [session] = yield* db
+              .insert(orders)
+              .values({ id: 20, note: "test" })
+              .returning({
+                pid: sql<number>`pg_backend_pid()`.mapWith(Number)
+              })
+
+            yield* Send.submit(20)
+
+            return session!.pid
+          })
+
+          const waitFor = (pid: number, wait: boolean) =>
+            observer
+              .select()
+              .from(activity)
+              .where(eq(activity.pid, pid))
+              .pipe(
+                Effect.repeat({
+                  until: (rows) => (wait ? rows[0]?.wait === "PgSleep" : rows.length === 0),
+                  schedule: Schedule.spaced(20)
+                }),
+                Effect.timeout(5000)
+              )
+
+          const layer = Jobs.client(Send).pipe(Layer.provide(Postgres.layer(db, { namespace })))
+
+          yield* Effect.gen(function* () {
+            const entered = yield* Deferred.make<number>()
+
+            const fiber = yield* Effect.forkChild(
+              Jobs.transaction(
+                Effect.gen(function* () {
+                  const pid = yield* created
+                  yield* Deferred.succeed(entered, pid)
+                  yield* db.select({ wait: sql`pg_sleep(20)` }).from(clock)
+                })
+              )
+            )
+
+            const pid = yield* Deferred.await(entered)
+            yield* waitFor(pid, true)
+            expect(yield* jobs).toEqual([])
+            expect(yield* business).toEqual([])
+            yield* Fiber.interrupt(fiber).pipe(Effect.timeout(5000))
+            expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true)
+
+            const lost = yield* Effect.exit(
+              Jobs.transaction(
+                Effect.gen(function* () {
+                  const next = yield* created
+                  yield* db.execute(sql`set local idle_in_transaction_session_timeout='200ms'`)
+                  yield* waitFor(next, false)
+
+                  return yield* Effect.fail("business error" as const)
+                })
+              )
+            )
+
+            if (Exit.isSuccess(lost)) {
+              return yield* Effect.die("Missing rollback failure")
+            }
+
+            const failures = lost.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error)
+            expect(failures).toContain("business error")
+
+            expect(failures).toContainEqual(
+              expect.objectContaining({ _tag: "StorageError", outcome: "Unknown" })
+            )
+
+            expect(yield* jobs).toEqual([])
+            expect(yield* business).toEqual([])
+            yield* Jobs.transaction(created)
+            expect(yield* jobs).toHaveLength(1)
+            expect(yield* business).toHaveLength(1)
+          }).pipe(Effect.provide(layer))
+        }).pipe(Effect.provide(connection()))
+      })
+    )
+  ))
+
+it("returns Unknown on lost COMMIT, reconciles from a fresh session and never replays automatically", async () => {
+  const proxy = await CommitLoss.proxy(instance.url)
+
+  try {
+    await Effect.runPromise(
+      withDatabase(
+        Effect.gen(function* () {
+          const observer = yield* Pg.makeWithDefaults()
+          const namespace = "commit"
+          const jobs = observer.select().from(runs).where(eq(runs.space, namespace))
+
+          yield* Effect.gen(function* () {
+            const db = yield* Pg.makeWithDefaults()
+            const layer = Jobs.client(Send).pipe(Layer.provide(Postgres.layer(db, { namespace })))
+            let writes = 0
+            let hooks = 0
+
+            const create = Jobs.transaction(
+              Effect.gen(function* () {
+                writes++
+                yield* db.insert(orders).values({ id: 30, note: "unknown" })
+
+                yield* db.$client.afterCommit(
+                  Effect.sync(() => {
+                    hooks++
+                  })
+                )
+
+                return yield* Send.submit(30, { key: "order:30" })
+              })
+            )
+
+            const failure = yield* Effect.flip(Effect.provide(create, layer))
+            expect(proxy.dropped()).toBe(true)
+            expect(failure).toMatchObject({ _tag: "StorageError", outcome: "Unknown" })
+            expect([writes, hooks]).toEqual([1, 0])
+            const visible = yield* jobs
+            expect(visible).toHaveLength(1)
+            expect(yield* observer.select().from(orders).where(eq(orders.id, 30))).toHaveLength(1)
+            proxy.disable(true)
+            const reconcile = Effect.provide(Jobs.transaction(Send.submit(30, { key: "order:30" })), layer)
+            expect((yield* Effect.flip(reconcile))._tag).toBe("StorageError")
+            proxy.disable(false)
+            expect((yield* reconcile).id).toBe(visible[0]!.id)
+            expect(yield* jobs).toHaveLength(1)
+            expect(writes).toBe(1)
+          }).pipe(
+            Effect.provide(
+              Pg.DrizzlePostgresClient.layer({
+                url: proxy.url,
+                ssl: false,
+                connectTimeout: "1 second",
+                acquireTimeout: "2 seconds",
+                reconnect: { acquireTimeoutMs: 1200 },
+                maxConnections: 1
+              })
+            )
+          )
+        }).pipe(Effect.timeout("15 seconds"))
+      )
+    )
+  } finally {
+    proxy.close()
+  }
+})

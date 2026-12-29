@@ -1,0 +1,43 @@
+import { randomUUID } from "node:crypto"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Redacted } from "effect"
+import * as Disposable from "../qualification/DisposablePostgres.js"
+
+/** Do not read DATABASE_URL. Only hand out credentials for the verified, loopback-only child. */
+export const postgres = () => {
+  const instance = randomUUID()
+  const directory = mkdtempSync(join(tmpdir(), "effect-jobs-runtime-"))
+  const credentials = join(directory, "postgres.env")
+  const password = randomUUID()
+
+  const database = Disposable.container(
+    `effect-jobs-${instance}`,
+    { "effect-jobs.instance": instance },
+    "tmpfs"
+  )
+
+  const close = () => {
+    try {
+      database.remove()
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  }
+
+  try {
+    writeFileSync(credentials, `POSTGRES_PASSWORD=${password}\n`, { mode: 0o600 })
+    const info = database.start("postgres:16.15-alpine", credentials)
+    rmSync(credentials)
+
+    return {
+      url: Redacted.make(`postgres://postgres:${password}@127.0.0.1:${info.port}/postgres`),
+      port: info.port,
+      close
+    }
+  } catch (error) {
+    close()
+    throw error
+  }
+}

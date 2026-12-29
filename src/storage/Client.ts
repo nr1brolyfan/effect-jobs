@@ -59,8 +59,15 @@ export const make = (driver: Driver): Service => {
     return yield* driver.begin(body)
   })
 
-  const transaction: Transaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
-    driver.begin(
+  const transaction: Transaction = Effect.fnUntraced(function* <A, E, R>(body: Effect.Effect<A, E, R>) {
+    const level = yield* driver.current
+    const outer = yield* Effect.serviceOption(Owner)
+
+    if (Option.isSome(outer) && level !== outer.value.level) {
+      return yield* new TransactionRequired({ reason: "active" })
+    }
+
+    const run = driver.begin(
       Effect.gen(function* () {
         const level = yield* driver.current
 
@@ -71,6 +78,24 @@ export const make = (driver: Driver): Service => {
         return yield* guard(level, body)
       })
     )
+
+    if (Option.isNone(outer)) {
+      return yield* run
+    }
+
+    // A concurrent sibling submit must not enter this savepoint and be rolled back with it.
+    const frame = outer.value
+
+    return yield* frame.lock.withPermit(
+      Effect.suspend(() => {
+        if (!frame.open || frame.failed) {
+          return Effect.fail(new TransactionRequired({ reason: frame.open ? "rollback-only" : "ended" }))
+        }
+
+        return run
+      })
+    )
+  })
 
   const joined: Transaction = Effect.fnUntraced(function* <A, E, R>(body: Effect.Effect<A, E, R>) {
     const owner = yield* Effect.serviceOption(Owner)

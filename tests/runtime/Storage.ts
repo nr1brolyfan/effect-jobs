@@ -1,0 +1,201 @@
+import { Deferred, Effect, Fiber, Layer, Schema, Stream } from "effect"
+import { expect, it } from "vitest"
+import * as Model from "../../src/core/Model.js"
+import { Job, Jobs, Policy, Trigger } from "../../src/index.js"
+
+const Work = Job.make("Send", { input: Schema.Int, success: Schema.String, error: Schema.Literal("Failed") })
+const Batch = Job.make("Batch", { input: Schema.Array(Schema.Int), success: Schema.Array(Schema.String) })
+const All = Jobs.make("Storage").pipe(Jobs.add(Work), Jobs.add(Batch))
+const services = Layer.merge(Jobs.client(All), Jobs.Admin.layer)
+const echo = Work.handle((id) => Effect.succeed(`sent:${id}`))
+const drain = Jobs.drain({ limit: 10 }).pipe(Effect.provide(Jobs.worker(echo)))
+
+type Test = <E>(
+  space: string,
+  test: Effect.Effect<void, E, Jobs.Client | Jobs.Admin | Jobs.Store>
+) => Promise<void>
+
+export const suite = (check: Test) => {
+  it("rolls back sibling work independently and closes inherited transaction contexts", () =>
+    check(
+      "isolation",
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<void>()
+        const end = yield* Deferred.make<void>()
+
+        const captured = yield* Jobs.transaction(
+          Effect.gen(function* () {
+            yield* Work.submit(1)
+
+            const failing = yield* Effect.forkChild(
+              Effect.ignore(
+                Jobs.transaction(
+                  Effect.gen(function* () {
+                    yield* Work.submit(2)
+                    yield* Deferred.succeed(entered, undefined)
+                    yield* Deferred.await(end)
+
+                    return yield* Effect.fail("rollback savepoint")
+                  })
+                )
+              )
+            )
+
+            yield* Deferred.await(entered)
+            const sibling = yield* Effect.forkChild(Work.submit(3))
+            yield* Effect.yieldNow
+            yield* Deferred.succeed(end, undefined)
+            yield* Fiber.join(failing)
+            yield* Fiber.join(sibling)
+
+            return yield* Effect.context<Jobs.Client>()
+          })
+        )
+
+        const stale = yield* Effect.flip(Effect.provideContext(Work.submit(4), captured))
+        expect(stale).toMatchObject({ _tag: "TransactionRequired", reason: "ended" })
+        const admin = yield* Jobs.Admin
+        expect(yield* Stream.runCollect(admin.runs())).toHaveLength(2)
+        expect((yield* drain).started).toBe(2)
+      })
+    ))
+
+  it("retains one identity for simultaneous submissions, protects content, and bounds enumeration", () =>
+    check(
+      "keys",
+      Effect.gen(function* () {
+        const same = Jobs.transaction(Work.submit(1, { key: "account" }))
+
+        const handles = yield* Effect.all(
+          Array.from({ length: 10 }, () => same),
+          { concurrency: 5 }
+        )
+
+        expect(new Set(handles.map((run) => run.id)).size).toBe(1)
+
+        expect((yield* Effect.flip(Jobs.transaction(Work.submit(2, { key: "account" }))))._tag).toBe(
+          "Conflict"
+        )
+
+        yield* Jobs.transaction(
+          Effect.forEach(
+            Array.from({ length: 102 }, (_, i) => i),
+            (id) => Work.submit(id, { delay: "3 days" }),
+            { discard: true }
+          )
+        )
+
+        const admin = yield* Jobs.Admin
+        const page = yield* Stream.runCollect(admin.runs({ job: Work, status: "Scheduled" }))
+        expect(new Set(page.map((row) => row.id)).size).toBe(102)
+        expect((yield* drain).started).toBe(1)
+        expect(yield* handles[0]!.await).toBe("sent:1")
+      })
+    ))
+
+  it("charges a single permit across workers and fences stale owners after an abandoned claim", () =>
+    check(
+      "fencing",
+      Effect.gen(function* () {
+        const storage = yield* Jobs.Store
+        const first = yield* Jobs.transaction(Work.submit(1))
+        yield* Jobs.transaction(Work.submit(2))
+        const policy = yield* Policy.resolve("Send@1", { concurrency: 1, recoveryAttempts: 1 })
+        const execution = yield* policy.forInput(1)
+        const pending = yield* storage.pendingRoutes([Work], 10)
+        yield* Effect.forEach(pending, (row) => storage.route(row, execution))
+        const [a, b] = yield* storage.candidates([Work], 2)
+        const stale = yield* storage.claim({ ticket: a!, worker: "one", lease: 350 })
+        expect(stale?.id).toBe(first.id)
+        expect(yield* storage.claim({ ticket: b!, worker: "two", lease: 5000 })).toBeUndefined()
+        yield* Effect.sleep(400)
+        const success = Model.Settlement.Success({ result: '"stale"' })
+        expect((yield* Effect.flip(storage.settle(stale!, success)))._tag).toBe("LeaseLost")
+        expect(yield* storage.recover([Work], 1)).toBe(1)
+        expect((yield* drain).started).toBe(2)
+        expect((yield* Effect.flip(storage.renew(stale!, 10_000)))._tag).toBe("LeaseLost")
+        expect(yield* first.await).toBe("sent:1")
+        expect(yield* first.status).toMatchObject({ attempt: 2, recoveries: 1 })
+      })
+    ))
+
+  it("uses a single cursor for concurrent trigger ticks and persists routing, pause and rate windows", () =>
+    check(
+      "recurring",
+      Effect.gen(function* () {
+        const admin = yield* Jobs.Admin
+        yield* admin.pause("mail")
+
+        const scheduled = Trigger.make("daily", {
+          job: Work,
+          input: 1,
+          every: "1 day",
+          startsAt: 0,
+          limit: 1
+        })
+
+        const handler = Work.handle((n) => Effect.succeed(String(n)), {
+          queue: "mail",
+          rateLimit: { limit: 1, per: "1 day", algorithm: "token-bucket" }
+        })
+
+        const tick = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler, scheduled)))
+        const reports = yield* Effect.all([tick, tick, tick], { concurrency: 3 })
+        expect(reports.reduce((count, row) => count + row.triggered, 0)).toBe(1)
+        expect(reports.every((row) => row.started === 0)).toBe(true)
+        expect(yield* Trigger.get("daily").nextRun).toBeNull()
+        const second = yield* Jobs.transaction(Work.submit(2))
+        yield* admin.resume("mail")
+        expect((yield* tick).started).toBe(1)
+        const blocked = yield* second.status
+        expect(blocked.availableAt).toBeGreaterThan(blocked.createdAt)
+        expect((yield* drain).started).toBe(0)
+        expect(yield* Stream.runCollect(admin.runs({ queue: "mail" }))).toHaveLength(2)
+      })
+    ))
+
+  it("durably joins, replays a subset after failure and cleans whole terminal families", () =>
+    check(
+      "family",
+      Effect.gen(function* () {
+        const shared = Policy.make("tenant", { concurrency: 1 })
+
+        const plan = Batch.handle(
+          (inputs) => Effect.succeed(Job.children(Work, { inputs, concurrency: 2 })),
+          {
+            policy: shared,
+            retention: { success: 0, failure: 0 }
+          }
+        )
+
+        const handler = Work.handle(
+          (n) => (n === 2 ? Effect.fail("Failed" as const) : Effect.succeed(String(n))),
+          { policy: shared }
+        )
+
+        const batch = yield* Jobs.transaction(Batch.submit([1, 2, 3]))
+        const admin = yield* Jobs.Admin
+        yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(plan)))
+        expect((yield* batch.status)._tag).toBe("WaitingForChildren")
+        expect(yield* admin.cleanup(1)).toBe(0)
+        const perform = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler)))
+        yield* perform
+        expect((yield* batch.status)._tag).toBe("Failed")
+        const replacement = yield* batch.retry({ children: "failed" })
+        expect(yield* admin.cleanup(1)).toBe(1)
+        expect(yield* Stream.runCollect(admin.runs())).toHaveLength(4)
+        expect((yield* drain).started).toBe(1)
+        expect(yield* replacement.await).toEqual(["1", "sent:2", "3"])
+
+        expect(
+          (yield* Stream.runCollect(replacement.events)).filter((event) => event.action === "Joined")
+        ).toHaveLength(1)
+
+        expect(yield* admin.cleanup(1)).toBe(1)
+        expect(yield* Stream.runCollect(admin.runs())).toEqual([])
+      })
+    ))
+}
+
+export const provide = (storage: Layer.Layer<Jobs.Store, Jobs.Invalid>) =>
+  services.pipe(Layer.provideMerge(storage))
