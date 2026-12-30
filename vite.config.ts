@@ -13,7 +13,12 @@ const config = defineConfig({
       {
         test: {
           name: "workspace",
-          exclude: [...configDefaults.exclude, ".toolchain/**", "apps/playground-worker/tests/native/**"]
+          exclude: [
+            ...configDefaults.exclude,
+            ".toolchain/**",
+            ".worktrees/**",
+            "apps/playground-worker/tests/native/**"
+          ]
         }
       },
       ...websiteProjects(playwright())
