@@ -37,13 +37,18 @@ Requests check domain, run and callback state after rollback, interruption,
 a nested rollback, a caught key conflict and a forced reset. The Worker
 advances an existing alarm when earlier work commits. The host then reads
 state only; Alchemy callbacks drive all execution. Each pass has a budget and
-a one-job limit. A second application callback shares the single native alarm.
+a one-job limit. Other application callbacks share the single native alarm.
+One submits an earlier job with its own callback progress set to the largest
+safe integer. The test compares the native alarm with the requested wake and
+requires both jobs to finish before their deadlines. This exercises the pinned
+Alchemy `CurrentAlarmPass` context binding; recheck it on Alchemy upgrades.
 
 Assertions cover retry, progress, lease renewal during a long handler,
 recovery after the pass exceeds its budget, explicit repair of a missing
 wake, and an object reset after a durable delivery. An independent delivery
 table retains the original run ID and attempt. The test checks the new
 instance epoch, the original delivery, the second claim and the typed result.
+A backdated submission during recovery must preserve the prearmed retry time.
 
 The following controls should exit nonzero. The first exits at the launcher
 guard. The second fails after the state assertions and still reports successful

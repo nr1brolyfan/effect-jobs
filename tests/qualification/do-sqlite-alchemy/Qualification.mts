@@ -3,7 +3,7 @@ import { once } from "node:events"
 import { existsSync, readdirSync } from "node:fs"
 import { createConnection } from "node:net"
 import { join } from "node:path"
-import { Effect, Schema } from "effect"
+import { Effect, Schedule, Schema } from "effect"
 
 assert.equal(process.env["ALCHEMY_TEST_DEV"], "true", "refusing to initialize Alchemy outside local mode")
 assert.equal(process.env["CI"], "true")
@@ -95,9 +95,9 @@ const request = <A,>(path: string, schema: Schema.Schema<A>) =>
 
 const stateOf = (path = "/state") => request(path, snapshot)
 
-const completed = Effect.fnUntraced(function* (target: number) {
+const completed = Effect.fnUntraced(function* (target: number, path: string = "/state") {
   for (let i = 0; i < 100; i++) {
-    const snapshot = yield* stateOf()
+    const snapshot = yield* stateOf(path)
 
     if (snapshot.deliveries.length === target && snapshot.alarm === null) {
       return snapshot
@@ -106,7 +106,7 @@ const completed = Effect.fnUntraced(function* (target: number) {
     yield* Effect.sleep(100)
   }
 
-  return yield* Effect.die(new Error(`alarm did not finish: ${JSON.stringify(yield* stateOf())}`))
+  return yield* Effect.die(new Error(`alarm did not finish: ${JSON.stringify(yield* stateOf(path))}`))
 })
 
 test(
@@ -171,6 +171,26 @@ test(
     assert.deepEqual(resetBeforeCommit, { ...second, epoch: resetBeforeCommit.epoch })
     yield* Effect.logInfo("rollback, interruption, savepoint, conflict and object isolation passed")
 
+    const later = yield* request("/produce?tenant=second", Schema.Int)
+    const produced = yield* completed(2, "/state?tenant=second")
+
+    const advance = yield* request(
+      "/advance?tenant=second",
+      Schema.Struct({ before: Schema.Int, requested: Schema.Int, actual: Schema.Int })
+    )
+
+    assert.equal(advance.before, later)
+    assert.ok(advance.requested < later)
+    assert.equal(advance.actual, advance.requested)
+
+    assert.deepEqual(
+      produced.deliveries.map((row) => row.id),
+      [9, 10]
+    )
+
+    assert.ok(produced.jobs.every((row) => row._tag === "Succeeded"))
+    yield* Effect.logInfo("a sibling callback advanced the native alarm and both jobs met their deadlines")
+
     const earlier = yield* request(
       "/earlier?tenant=first",
       Schema.Struct({ before: Schema.Int, now: Schema.Int, after: Schema.Int })
@@ -218,10 +238,24 @@ test(
     assert.equal(yield* request("/repair", alarm), null)
 
     const reset = yield* request("/reset", Schema.String)
-    const restarted = yield* completed(5)
+
+    const backoff = yield* request(
+      "/recovery",
+      Schema.NullOr(Schema.Struct({ before: Schema.Int, after: Schema.Int, requested: Schema.Int }))
+    ).pipe(Effect.repeat({ while: (value) => value === null, times: 30, schedule: Schedule.spaced(25) }))
+
+    assert.ok(backoff)
+    assert.ok(backoff.before > backoff.requested && backoff.requested > 1)
+    assert.equal(backoff.after, backoff.before)
+    const restarted = yield* completed(6)
     assert.equal(restarted.object, empty.object)
     assert.notEqual(restarted.epoch, fixed.epoch)
-    assert.deepEqual(restarted.deliveries.at(-1), { id: 8, run: reset, attempt: 1 })
+
+    assert.deepEqual(
+      restarted.deliveries.find((row) => row.id === 8),
+      { id: 8, run: reset, attempt: 1 }
+    )
+
     const recovered = restarted.jobs.find((row) => row.id === reset)
     assert.ok(recovered)
     assert.equal(recovered.attempt, 2)

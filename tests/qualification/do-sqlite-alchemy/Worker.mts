@@ -96,12 +96,31 @@ const initialize = Effect.gen(function* () {
   const services = Layer.merge(Jobs.client(Send), Jobs.Admin.layer).pipe(Layer.provideMerge(jobs.layer))
   const noWake = Jobs.client(Send).pipe(Layer.provide(Sqlite.layer(db)))
 
-  const issue = Effect.fnUntraced(function* (id: number, delay: number = 0) {
-    const run = yield* Send.submit(id, { key: `invoice-${id}`, delay })
+  const issue = Effect.fnUntraced(function* (id: number, delay: number = 0, deadline?: number) {
+    const run = yield* Send.submit(id, {
+      key: `invoice-${id}`,
+      delay,
+      ...(deadline === undefined ? {} : { deadline })
+    })
+
     yield* db.insert(invoices).values({ id, run: run.id }).onConflictDoNothing()
 
     return run.id
   })
+
+  const producer = yield* makeCallback("producer", () =>
+    Effect.gen(function* () {
+      const before = yield* jobs.pending
+      const now = yield* Clock.currentTimeMillis
+      yield* Jobs.transaction(issue(10, 200, now + 1_200)).pipe(Effect.provide(services))
+
+      yield* state.storage.put("advance", {
+        before,
+        requested: yield* jobs.pending,
+        actual: yield* state.storage.getAlarm()
+      })
+    }).pipe(Effect.orDie)
+  )
 
   const snapshot = Effect.gen(function* () {
     const admin = yield* Jobs.Admin
@@ -204,7 +223,32 @@ const initialize = Effect.gen(function* () {
         Effect.flatMap(Jobs.Admin, (admin) => admin.diagnostics({ supported: [Send] }))
       ),
       Match.when("/history", () => Effect.flatMap(Jobs.Admin, (admin) => Stream.runCollect(admin.history()))),
-      Match.when("/reset", () => Jobs.transaction(issue(8, 100))),
+      Match.when("/reset", () =>
+        Effect.andThen(state.storage.put("resetEpoch", epoch), Jobs.transaction(issue(8, 100)))
+      ),
+      Match.when("/recovery", () =>
+        Effect.gen(function* () {
+          // Wait for the new instance before testing the prearmed retry.
+          if ((yield* state.storage.get("resetEpoch")) === epoch) {
+            return null
+          }
+
+          const before = yield* state.storage.getAlarm()
+          yield* Jobs.transaction(Send.submit(11, { key: "past", at: 1 }))
+
+          return { before, after: yield* state.storage.getAlarm(), requested: yield* jobs.pending }
+        })
+      ),
+      Match.when("/produce", () =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          yield* Jobs.transaction(issue(9, 900, now + 1_600))
+          yield* producer.schedule("earlier", { after: 50, progress: Number.MAX_SAFE_INTEGER, payload: null })
+
+          return yield* jobs.pending
+        })
+      ),
+      Match.when("/advance", () => Effect.map(state.storage.get("advance"), (value) => value ?? null)),
       Match.when("/earlier", () =>
         Effect.gen(function* () {
           const before = yield* jobs.pending

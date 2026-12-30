@@ -46,6 +46,14 @@ const failed = () => new StorageError({ operation: "wakeup", outcome: "Unknown" 
 const id = "drain"
 const fullStorage = Schema.is(Schema.Struct({ storage: Schema.ObjectKeyword }))
 
+// Alchemy beta.88, Workers/Workerd/AlarmCallback.ts: even a new progress
+// value inherits the caller's retry delay if its unrelated cursor is higher.
+// Isolate only a live sibling's pass, retaining the storage transaction and
+// Alchemy's rejection of schedules from invocations that already ended.
+const alarmPass = Context.Reference<
+  { readonly active: boolean; readonly row: { readonly callback: string } } | undefined
+>("alchemy/Cloudflare/CurrentAlarmPass", { defaultValue: () => undefined })
+
 const configure = Effect.fnUntraced(function* (options: Pass) {
   const limit = options.limit ?? 10
   const budget = yield* Time.millis(options.budget ?? "20 seconds", "budget")
@@ -92,21 +100,36 @@ export const durableObject = Effect.fnUntraced(function* <E, R>(
 
   // Alchemy invokes this only after instance initialization and durably
   // pre-arms recovery before entry. Failed passes must stay unacknowledged.
-  const callback: Alchemy.Callback<null> = yield* Alchemy.makeCallback(`effect-jobs/${namespace}`, () =>
+  const name = `effect-jobs/${namespace}`
+
+  const callback: Alchemy.Callback<null> = yield* Alchemy.makeCallback(name, () =>
     Effect.suspend(() => run).pipe(callbackFailure)
   )
 
   const status = within(callback.getStatus(id))
   const pending = Effect.map(status, (value) => value?.scheduledAt ?? null)
 
-  // The Drizzle transaction already owns this object's storage. An earlier
-  // producer must never be postponed by a later producer or a lease renewal.
-  const wake = Effect.fnUntraced(function* (at: number) {
-    const current = yield* pending
+  const schedule = Effect.fnUntraced(function* (at: number, current: Alchemy.CallbackStatus | undefined) {
+    const progress = (current?.progress ?? 0) + 1
+    const write = within(callback.schedule(id, { at, progress, payload: null }))
+    const pass = yield* alarmPass
 
-    if (current === null || at < current) {
-      yield* within(callback.schedule(id, { at: Math.max(at, 1), payload: null }))
+    yield* pass?.active && pass.row.callback !== name
+      ? Effect.provideService(write, alarmPass, undefined)
+      : write
+  })
+
+  // The Drizzle transaction already owns this object's storage. An earlier
+  // producer can advance a future wake. An already due wake may be recovering
+  // from a real delivery failure; even a backdated submission must leave it alone.
+  const wake = Effect.fnUntraced(function* (at: number) {
+    const current = yield* status
+
+    if (current && (at >= current.scheduledAt || current.scheduledAt <= (yield* Clock.currentTimeMillis))) {
+      return
     }
+
+    yield* schedule(Math.max(at, 1), current)
   })
 
   const storage = yield* Sqlite.make(db, {
@@ -141,8 +164,7 @@ export const durableObject = Effect.fnUntraced(function* <E, R>(
           return
         }
 
-        const progress = (current?.progress ?? 0) + 1
-        yield* within(callback.schedule(id, { at, progress, payload: null }))
+        yield* schedule(at, current)
       })
     )
 
@@ -193,7 +215,8 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
 
     // Both timestamps come from the storage clock. The coordinator might have
     // a different local clock. The claim always rechecks eligibility in storage.
-    const delay = Math.max(cooldown, report.nextWakeUp - report.observedAt)
+    const wait = report.nextWakeUp - report.observedAt
+    const delay = wait > 0 ? wait : cooldown
 
     if (delay >= interval) {
       return

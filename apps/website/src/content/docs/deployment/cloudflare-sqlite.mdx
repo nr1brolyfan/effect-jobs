@@ -8,6 +8,8 @@ Route every write for an order to one SQLite-backed Durable Object. A transactio
 
 Create a single database with the full `state.raw.storage` and the Effect DO client. Apply `Sqlite.migration` with the application migrator before attaching the worker. Provide `Cloudflare.DurableObjectCallbacks` once around initialization and register `Alchemy.durableObject` in the constructor. Supply a complete worker catalog and share the returned layer with all producers. Leave the native alarm under Alchemy control.
 
+Another Alchemy callback in the same object can submit through that layer. An earlier submission advances a future wake independently of the submitting callback's retry delay. If the jobs callback is already due, submissions preserve its delivery backoff.
+
 ## Bound each pass
 
 Defaults are ten claims, a 20-second budget and a one-second cooldown for work already due. Reserve time for platform I/O. Avoid timers inside the storage transaction. After a pass the callback reads outstanding work and updates the wake in one transaction.
