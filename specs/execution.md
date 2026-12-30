@@ -78,6 +78,61 @@ interruptions. Inspect the complete `Exit` at this boundary. Treat interrupted
 or uncertain writes as provisional until a fresh session reads their durable
 identities. Do not retry the whole business effect as a response to this error.
 
+### Verifying an uncertain commit
+
+`body.pipe(Jobs.transaction({ verify: (value) => ... }))` requires ownership
+of the outermost transaction. An active transaction rejects this form with
+`TransactionRequired` (`outermost`) before the body runs. Ordinary inner
+`Jobs.transaction` savepoints remain available. On a clean body success
+followed by an uncertain commit, the owner invokes `verify` once outside the
+closed transaction. Only `true` recovers the original body value. `false`
+keeps the original unknown outcome; a failed check preserves both causes.
+Begin, body, rollback and savepoint failures, independent defects and
+interruptions cannot be recovered as success. No check runs on normal commit.
+
+Read fresh, authoritative evidence unique to this write. A retained run from
+an `Inserted` submission in this transaction can witness the commit through
+`run.exists`. An `Existing` run cannot. A business receipt can serve the
+same purpose. Keep checks read-only. Missing evidence does not establish
+rollback. The provisional value lives only for this invocation; use durable
+application receipts for recovery after process loss. Verification does not
+replay business logic or after-commit hooks.
+
+For example, a registration can return its user and newly inserted
+notification from the body, then expose only the user after confirmation:
+
+```ts
+const register = Effect.gen(function* () {
+  yield* db.insert(users).values(user)
+  const run = yield* Notification.submit(event, { key: operationId })
+  if (run.submission === "Existing") return yield* new RegistrationConflict()
+  yield* db.insert(receipts).values({ operationId, jobId: run.id })
+  return { user, run }
+}).pipe(
+  Jobs.transaction({
+    verify: ({ run }) =>
+      run.exists.pipe(
+        Effect.retry({
+          times: 3,
+          schedule: Schedule.exponential("100 millis"),
+          while: Jobs.isTransientError
+        })
+      )
+  }),
+  Effect.map(({ user }) => user)
+)
+```
+
+`StorageError.reason` classifies the failure independently of `outcome`.
+`Jobs.isTransientError` recognizes `Connection`, `Deadlock`, `Serialization`,
+`LockTimeout` and `StatementTimeout`. The adapter maps unsupported driver
+errors to `Other` and keeps raw SQL and parameters private. Application
+queries keep their own error types. Bound retries to the read: a transient
+error may accompany a committed write. `Effect.retry` leaves `false` alone.
+An unresolved operation still requires reconciliation by the application.
+
+### SQL adapters
+
 The PostgreSQL and SQLite migration arrays are ordered DDL for the application
 migrator. All runtime DML uses the Drizzle query builders. The two dialects
 share the wire schemas and selection predicates. Both migrations retain

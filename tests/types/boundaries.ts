@@ -25,6 +25,27 @@ const handle = task.run("id")
 type Exact<A, B> = [A, B] extends [B, A] ? true : false
 type True<A extends true> = A
 
+const plain = submitted.pipe(Jobs.transaction)
+declare const inspect: (id: string) => Effect.Effect<boolean, "Unavailable", Read>
+const verified = submitted.pipe(Jobs.transaction({ verify: (run) => inspect(run.id) }))
+export type PlainTransaction = True<Exact<typeof plain, typeof submitted>>
+export type VerifiedResult = True<Exact<Effect.Success<typeof verified>, Effect.Success<typeof submitted>>>
+export type VerifiedErrors = True<Exact<Effect.Error<typeof verified>, Jobs.SubmitError | "Unavailable">>
+export type VerifiedServices = True<Exact<Effect.Services<typeof verified>, Jobs.Client | Seal | Read>>
+export type Submission = True<Exact<Effect.Success<typeof submitted>["submission"], "Inserted" | "Existing">>
+// @ts-expect-error a reconstructed run has no submission outcome
+export type RestoredSubmission = typeof handle.submission
+const receipt = submitted.pipe(Jobs.transaction({ verify: () => Effect.succeed(true) }))
+export type WithReceipt = True<Exact<typeof receipt, typeof submitted>>
+export const invalidCheck: Jobs.TransactionOptions<
+  typeof handle,
+  Effect.Error<typeof handle.status>,
+  Jobs.Client
+> = {
+  // @ts-expect-error a status object cannot confirm a commit
+  verify: (run) => run.status
+}
+
 const optional: { version?: 2; input?: typeof input; success?: Schema.String; error?: typeof success } = {}
 const dynamic = Job.make("Dynamic", optional)
 const restored = dynamic.run("id")

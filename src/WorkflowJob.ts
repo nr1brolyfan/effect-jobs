@@ -33,6 +33,7 @@ type Requirements<J extends Job.Contract> =
 
 const receipt = (name: string) => DurableDeferred.make(name, { success: Model.Receipt })
 const prefix = (job: Model.Reference) => `jobs/v1/${Model.identity(job)}:`
+
 const corrupt = () =>
   new StorageError({ operation: "decode", outcome: "NotCommitted", reason: "InvalidData" })
 

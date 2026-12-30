@@ -157,11 +157,28 @@ const begin =
                 Array.map(cause.reasons, transactionFailure<E | StorageError>)
               )
 
-              return Effect.flatMap(Ref.get(original), (saved) =>
-                Effect.failCause(Cause.combine(saved, failure)).pipe(
+              return Effect.flatMap(Ref.get(original), (saved) => {
+                // A SQL defect after a successful body can mean failed cleanup or
+                // connection release. Never turn it into a recoverable COMMIT failure.
+                const combined = Cause.combine(saved, failure)
+
+                const control = Boolean.match(
+                  saved.reasons.length === 0 &&
+                    Array.some(
+                      cause.reasons,
+                      (reason) => Cause.isDieReason(reason) && isSqlError(reason.defect)
+                    ),
+                  {
+                    onTrue: () =>
+                      Cause.combine(combined, Cause.die(new Error("SQL transaction finalizer failed"))),
+                    onFalse: () => combined
+                  }
+                )
+
+                return Effect.failCause(control).pipe(
                   Effect.onError((cause) => Telemetry.recordStorageErrors(cause))
                 )
-              )
+              })
             }
           })
         })

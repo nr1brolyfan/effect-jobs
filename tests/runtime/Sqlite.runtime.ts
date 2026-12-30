@@ -4,7 +4,8 @@ import { expect, it } from "@effect/vitest"
 import { sql } from "drizzle-orm"
 import * as Db from "drizzle-orm/effect-sqlite-bun"
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
-import { Array, Effect, Layer, Logger, MutableRef, Option, Ref, Schema, Stream, Tracer } from "effect"
+import { Array, Effect, Exit, Layer, Logger, MutableRef, Option, Ref, Schema, Stream, Tracer } from "effect"
+import { vi } from "vitest"
 import { Job, Jobs } from "../../src/index.js"
 import * as Sqlite from "../../src/Sqlite.js"
 import * as Storage from "./Storage.js"
@@ -37,10 +38,75 @@ it.live("classifies a SQLite constraint without exposing the SQL or input", () =
       select raise(abort, 'PRIVATE_TRIGGER'); end`)
 
     const layer = Jobs.client(Send).pipe(Layer.provide(Sqlite.layer(db)))
+    const checked = Send.submit(2).pipe(Jobs.transaction({ verify: (run) => run.exists }))
+
+    expect(yield* db.transaction(() => Effect.flip(Effect.provide(checked, layer)))).toMatchObject({
+      _tag: "TransactionRequired",
+      reason: "outermost"
+    })
+
     const failure = yield* Send.submit(1).pipe(Jobs.transaction, Effect.provide(layer), Effect.flip)
     expect(failure).toMatchObject({ _tag: "StorageError", operation: "write", reason: "Constraint" })
     expect(Jobs.isTransientError(failure)).toBe(false)
     expect(failure).not.toHaveProperty("cause")
+  }).pipe(Effect.provide(memory(true)))
+)
+
+it.live("keeps the original uncertainty when a deferred constraint leaves no run after COMMIT", () =>
+  Effect.gen(function* () {
+    const db = yield* database
+    const layer = Jobs.client(Send).pipe(Layer.provide(Sqlite.layer(db)))
+    const evidence = yield* Ref.make<ReadonlyArray<boolean>>([])
+
+    yield* db.run(sql`create table deferred_orders (
+      id integer references orders(id) deferrable initially deferred
+    )`)
+
+    const failed = yield* Effect.gen(function* () {
+      yield* db.run(sql`insert into deferred_orders values (1)`)
+
+      return yield* Send.submit(1)
+    }).pipe(
+      Jobs.transaction({
+        verify: (run) => run.exists.pipe(Effect.tap((found) => Ref.update(evidence, Array.append(found))))
+      }),
+      Effect.provide(layer),
+      Effect.flip
+    )
+
+    expect(yield* Ref.get(evidence)).toEqual([false])
+
+    expect(failed).toMatchObject({
+      _tag: "StorageError",
+      operation: "transaction",
+      outcome: "Unknown",
+      reason: "Constraint"
+    })
+  }).pipe(Effect.provide(memory(true)))
+)
+
+it.live("does not recover a SQL finalizer defect after a successful commit", () =>
+  Effect.gen(function* () {
+    const db = yield* database
+    const layer = Jobs.client(Send).pipe(Layer.provide(Sqlite.layer(db)))
+    const defect = yield* Effect.flip(db.$client`select * from PRIVATE_MISSING_TABLE`)
+    const transaction = db.$client.withTransaction
+    const called = yield* Ref.make(false)
+
+    using spy = vi.spyOn(db.$client, "withTransaction")
+
+    spy.mockImplementationOnce(<A, E, R>(body: Effect.Effect<A, E, R>) =>
+      Effect.andThen(transaction(body), Effect.die(defect))
+    )
+
+    const result = yield* Send.submit(1).pipe(
+      Jobs.transaction({ verify: () => Effect.as(Ref.set(called, true), true) }),
+      Effect.provide(layer),
+      Effect.exit
+    )
+
+    expect(Exit.hasDies(result)).toBe(true)
+    expect(yield* Ref.get(called)).toBe(false)
   }).pipe(Effect.provide(memory(true)))
 )
 

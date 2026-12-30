@@ -380,15 +380,78 @@ it.effect(
     })
 )
 
+it.effect("distinguishes confirmed, missing and failed checks without exposing provisional values", () =>
+  Effect.gen(function* () {
+    const { run, snapshot } = capture()
+    const lost = new Jobs.StorageError({ operation: "transaction", outcome: "Unknown", reason: "Connection" })
+
+    const metrics = yield* run(
+      Effect.gen(function* () {
+        const client = yield* Jobs.Client
+
+        const offline: Jobs.Client["Service"] = {
+          ...client,
+          storage: {
+            ...client.storage,
+            transaction: (body, prepared) =>
+              Effect.andThen(client.storage.transaction(body, prepared), Effect.fail(lost))
+          }
+        }
+
+        const submit = Work.submit("PRIVATE_BODY").pipe(
+          Effect.map((job) => ({ job, secret: "PRIVATE_VALUE" }))
+        )
+
+        const attempt = (check: Effect.Effect<boolean, string>) =>
+          submit.pipe(
+            Jobs.transaction({
+              verify: ({ secret }) => Effect.andThen(Effect.annotateCurrentSpan("secret", secret), check)
+            }),
+            Effect.provideService(Jobs.Client, offline)
+          )
+
+        yield* attempt(Effect.succeed(true))
+        yield* Effect.exit(attempt(Effect.succeed(false)))
+        yield* Effect.exit(attempt(Effect.fail("PRIVATE_FAILURE")))
+
+        return yield* Metric.snapshot
+      })
+    )
+
+    const { spans, logs } = snapshot()
+    const checks = Array.filter(spans, (span) => span.name === "Jobs.transaction.verify")
+
+    expect(Array.map(checks, (span) => span.attributes.get("jobs.verification.outcome"))).toEqual([
+      "confirmed",
+      "unconfirmed",
+      "failed"
+    ])
+
+    expect(
+      Array.some(spans, (span) => span.attributes.get("jobs.transaction.outcome") === "reconciled")
+    ).toBe(true)
+
+    expect(Array.some(spans, (span) => span.attributes.get("job.submission") === "Inserted")).toBe(true)
+
+    expect(
+      Array.filter(metrics, (metric) => metric.id === "effect_jobs_transaction_verifications_total")
+    ).toHaveLength(3)
+
+    expect(inspect({ spans, logs, metrics }, { depth: null })).not.toContain("PRIVATE_")
+  })
+)
+
 it.effect("leaves a failed settlement to recovery and reports uncertainty without a handler replay", () =>
   Effect.gen(function* () {
     const { run, snapshot } = capture()
     const attempts = MutableRef.make(0)
+
     const rejected = new Jobs.StorageError({
       operation: "transaction",
       outcome: "Unknown",
       reason: "Connection"
     })
+
     const defect = new Error("PRIVATE_DRIVER_DETAIL")
     const cause = Cause.combine(Cause.fail(rejected), Cause.die(defect))
 

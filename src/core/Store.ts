@@ -70,7 +70,11 @@ export interface Delivery {
 /** Storage contract. All transitions are atomic. Handler code is never passed to a transaction. */
 export interface Service {
   readonly defaultMode: Mode
-  readonly transaction: <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.Effect<A, E | OperationError, R>
+  /** A prepare observer requires ownership of COMMIT and runs after the rollback-only guard. */
+  readonly transaction: <A, E, R>(
+    body: Effect.Effect<A, E, R>,
+    prepared?: (value: A) => Effect.Effect<void>
+  ) => Effect.Effect<A, E | OperationError, R>
   readonly submit: <R>(
     mode: Mode,
     prepare: (now: number) => Effect.Effect<Model.Submission, Invalid, R>

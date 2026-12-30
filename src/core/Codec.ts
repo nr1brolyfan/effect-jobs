@@ -25,6 +25,7 @@ export type SubmitOptions = Partial<Time.Schedule> & {
 
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
+
 const invalidData = () =>
   new StorageError({ operation: "decode", outcome: "NotCommitted", reason: "InvalidData" })
 

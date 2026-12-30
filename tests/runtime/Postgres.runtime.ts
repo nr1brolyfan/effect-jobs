@@ -250,6 +250,13 @@ it.live(
         const nested = db.transaction(() => Effect.flip(Effect.provide(Send.submit(2), standalone)))
         expect(yield* nested).toMatchObject({ _tag: "TransactionRequired", reason: "active" })
 
+        const checked = Send.submit(3).pipe(Jobs.transaction({ verify: (run) => run.exists }))
+
+        expect(yield* db.transaction(() => Effect.flip(Effect.provide(checked, joined)))).toMatchObject({
+          _tag: "TransactionRequired",
+          reason: "outermost"
+        })
+
         yield* Effect.gen(function* () {
           const foreign = yield* Pg.makeWithDefaults()
 
@@ -280,6 +287,7 @@ it.live("locks runs before domain receipts and keeps both deletes atomic across 
       const staged = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
       const abort = yield* Ref.make(true)
+
       const invalid = () =>
         new Jobs.StorageError({ operation: "write", outcome: "NotCommitted", reason: "Other" })
 
@@ -692,6 +700,68 @@ it.live("reconciles an operator retry after a lost COMMIT without creating a sec
       })
     )
   })
+)
+
+it.live("recovers the body value once from a fresh run read after a lost COMMIT", () =>
+  Effect.gen(function* () {
+    const proxy = yield* commitProxy
+    const writes = yield* Ref.make(0)
+    const checks = yield* Ref.make(0)
+    const hooks = yield* Ref.make(0)
+    const namespace = "verify-commit"
+
+    const result = yield* Effect.gen(function* () {
+      const db = yield* Pg.makeWithDefaults()
+      const layer = Jobs.client(Send).pipe(Layer.provide(Postgres.layer(db, { namespace })))
+
+      return yield* Effect.gen(function* () {
+        yield* Ref.update(writes, Num.increment)
+        yield* db.insert(orders).values({ id: 31, note: "verified" })
+        yield* db.$client.afterCommit(Ref.update(hooks, Num.increment))
+        const run = yield* Send.submit(31, { key: "order:31" })
+
+        return { run, order: 31 }
+      }).pipe(
+        Jobs.transaction({
+          verify: ({ run }) =>
+            Effect.andThen(
+              Ref.update(checks, Num.increment),
+              run.exists.pipe(
+                Effect.retry({ times: 4, schedule: Schedule.spaced(100), while: Jobs.isTransientError })
+              )
+            )
+        }),
+        Effect.provide(layer)
+      )
+    }).pipe(
+      Effect.provide(
+        Pg.DrizzlePostgresClient.layer({
+          url: proxy.url,
+          ssl: false,
+          connectTimeout: "1 second",
+          acquireTimeout: "2 seconds",
+          reconnect: { acquireTimeoutMs: 1200 },
+          maxConnections: 1
+        })
+      )
+    )
+
+    expect(proxy.dropped()).toBe(true)
+    expect([yield* Ref.get(writes), yield* Ref.get(checks), yield* Ref.get(hooks)]).toEqual([1, 1, 0])
+    expect(result.run.submission).toBe("Inserted")
+
+    yield* withDatabase(
+      Effect.gen(function* () {
+        const db = yield* Pg.makeWithDefaults()
+
+        expect(yield* db.select({ id: runs.id }).from(runs).where(eq(runs.space, namespace))).toEqual([
+          { id: result.run.id }
+        ])
+
+        expect(yield* db.select().from(orders).where(eq(orders.id, result.order))).toHaveLength(1)
+      })
+    )
+  }).pipe(Effect.timeout("15 seconds"))
 )
 
 it.live(

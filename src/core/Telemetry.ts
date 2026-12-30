@@ -20,6 +20,7 @@ import type * as Model from "./Model.js"
 type Operation =
   | "Jobs.submit"
   | "Jobs.transaction"
+  | "Jobs.transaction.verify"
   | "Jobs.claim"
   | "Jobs.route"
   | "Jobs.execute"
@@ -39,6 +40,12 @@ type Operation =
 
 const operations = Metric.counter("effect_jobs_operation_total", { incremental: true })
 const storageErrors = Metric.counter("effect_jobs_storage_errors_total", { incremental: true })
+const verifications = Metric.counter("effect_jobs_transaction_verifications_total", { incremental: true })
+
+const verificationDuration = Metric.histogram("effect_jobs_transaction_verification_duration_millis", {
+  boundaries: [1, 10, 100, 1_000, 10_000, 60_000, 300_000],
+  attributes: { unit: "ms" }
+})
 
 const duration = Metric.histogram("effect_jobs_operation_duration_millis", {
   boundaries: [1, 10, 100, 1_000, 10_000, 60_000, 300_000],
@@ -163,6 +170,19 @@ const outcome = <A, E>(exit: Exit.Exit<A, E>) =>
     onFailure: failureFields
   })
 
+const recordVerification = <A, E>(exit: Exit.Exit<A, E>, elapsed: number) =>
+  Effect.gen(function* () {
+    const result = Exit.match(exit, {
+      onFailure: () => "failed",
+      onSuccess: (value) =>
+        Boolean.match(value === true, { onTrue: () => "confirmed", onFalse: () => "unconfirmed" })
+    })
+
+    yield* Effect.annotateCurrentSpan("jobs.verification.outcome", result)
+    yield* Metric.update(Metric.withAttributes(verifications, { result }), 1).pipe(record)
+    yield* Metric.update(Metric.withAttributes(verificationDuration, { result }), elapsed).pipe(record)
+  })
+
 const Owned = Context.Reference<boolean>("effect-jobs/Telemetry/Owned", { defaultValue: () => false })
 const annotations = Context.make(Owned, true)
 
@@ -227,6 +247,11 @@ export const observe =
           yield* Effect.annotateCurrentSpan(fields)
           yield* Metric.update(Metric.withAttributes(operations, fields), 1).pipe(record)
           yield* Metric.update(Metric.withAttributes(duration, fields), elapsed).pipe(record)
+
+          yield* Boolean.match(operation === "Jobs.transaction.verify", {
+            onTrue: () => recordVerification(exit, elapsed),
+            onFalse: () => Effect.void
+          })
 
           yield* Effect.logDebug("effect-jobs operation completed").pipe(
             Effect.annotateLogs({ ...fields, "jobs.duration_ms": elapsed }),

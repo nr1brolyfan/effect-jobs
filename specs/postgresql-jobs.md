@@ -78,8 +78,12 @@ preserves application failures and interruptions alongside
 `StorageError` with outcome `Unknown` when control is uncertain. A missing
 commit callback, timeout or dropped connection cannot certify rollback.
 
-Use a fresh session to reconcile the business receipt, provisional run ID
-and committed state. For operator commands use the [request key](operator-contract.md).
+Use a fresh session to check one durable identity unique to the write.
+With [outer transaction verification](execution.md#verifying-an-uncertain-commit),
+`run.exists` can confirm the whole commit for an `Inserted` run. If a
+submission can return `Existing`, use a unique business receipt. Retry
+transient read failures within a budget. Keep a stable operation ID for
+recovery after a process restart. For operator commands use the [request key](operator-contract.md).
 For a lost settlement read the current state and event history, then let
 fenced recovery handle outstanding leases. Reconcile provider effects
 separately. Never replay a business transaction solely on transport failure.

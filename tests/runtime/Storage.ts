@@ -11,6 +11,7 @@ import {
   Match,
   Metric,
   MutableRef,
+  Number as Num,
   Option,
   Ref,
   Schema,
@@ -39,6 +40,40 @@ type Test<Failure> = <E>(
 ) => Effect.Effect<void, E | Failure>
 
 export const suite = <Failure>(check: Test<Failure>) => {
+  it.live("only permits verification on the outer owner and skips it after a known commit", () =>
+    check(
+      "verify",
+      Effect.gen(function* () {
+        const checks = yield* Ref.make(0)
+
+        const inner = Work.submit(1).pipe(
+          Jobs.transaction({ verify: (run) => Effect.andThen(Ref.update(checks, Num.increment), run.exists) })
+        )
+
+        const result = yield* Effect.gen(function* () {
+          expect(yield* Effect.flip(inner)).toMatchObject({
+            _tag: "TransactionRequired",
+            reason: "outermost"
+          })
+
+          const submitted = yield* Jobs.transaction(Work.submit(2))
+          expect(yield* Effect.flip(submitted.exists)).toMatchObject({ _tag: "TransactionRequired" })
+
+          return { run: submitted }
+        }).pipe(
+          Jobs.transaction({
+            verify: ({ run }) => Effect.andThen(Ref.update(checks, Num.increment), run.exists)
+          })
+        )
+
+        expect(yield* result.run.exists).toBe(true)
+        expect(yield* Batch.run(result.run.id).exists).toBe(false)
+        expect(yield* Ref.get(checks)).toBe(0)
+        expect(yield* Stream.runCollect((yield* Jobs.Admin).runs())).toHaveLength(1)
+      })
+    )
+  )
+
   it.live("validates addresses, retry scope, trigger IDs and family commands before mutation", () =>
     check("validation", Validation.exercise)
   )

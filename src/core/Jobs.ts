@@ -1,9 +1,9 @@
-import { Effect, Layer, Schema } from "effect"
+import { Cause, Effect, Function, Layer, Option, Ref, Schema } from "effect"
 import * as Catalog from "./Catalog.js"
 import { Client } from "./Client.js"
 import * as Codec from "./Codec.js"
-import { Invalid } from "./Errors.js"
-import { Mode, Store } from "./Store.js"
+import { Invalid, StorageError } from "./Errors.js"
+import { Mode, Store, type OperationError } from "./Store.js"
 import * as Telemetry from "./Telemetry.js"
 
 export { make, add, type Group, type Installation } from "./Catalog.js"
@@ -44,10 +44,89 @@ export const client = <J extends Codec.Contract>(
     })
   )
 
-/** Establish the configured application's transaction and require joined production inside it. */
-export const transaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(Client, (client) =>
-    client.storage.transaction(
-      body.pipe(Telemetry.invoke, Effect.provideService(Client, { ...client, mode: "joined" }))
-    )
-  ).pipe(Telemetry.observe("Jobs.transaction"))
+/** Confirm an uncertain outer commit using the successful body value in a fresh read. */
+export interface TransactionOptions<A, E = never, R = never> {
+  /** Read fresh evidence unique to this write. Only true confirms the provisional result. */
+  readonly verify: (value: A) => Effect.Effect<boolean, E, R>
+}
+
+const uncertainCommit = ({ reasons }: Cause.Cause<unknown>) => {
+  const [reason] = reasons
+
+  return (
+    reasons.length === 1 &&
+    reason !== undefined &&
+    Cause.isFailReason(reason) &&
+    reason.error instanceof StorageError &&
+    reason.error.operation === "transaction" &&
+    reason.error.outcome === "Unknown"
+  )
+}
+
+const verified = <A, E, R, E2, R2>(
+  storage: Store["Service"],
+  body: Effect.Effect<A, E, R>,
+  options: TransactionOptions<A, E2, R2>
+) =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      // Local to this evaluation, including when the same Effect runs concurrently.
+      const prepared = yield* Ref.make(Option.none<A>())
+      const write = storage.transaction(body, (value) => Ref.set(prepared, Option.some(value)))
+
+      return yield* Effect.catchCause(restore(write), (cause) =>
+        Effect.flatMap(Ref.get(prepared), (candidate) =>
+          Option.match(
+            Option.filter(candidate, () => uncertainCommit(cause)),
+            {
+              onNone: () => Effect.failCause(cause),
+              onSome: (value) => {
+                const check = Effect.suspend(() => options.verify(value)).pipe(
+                  Telemetry.invoke,
+                  Telemetry.observe("Jobs.transaction.verify")
+                )
+
+                return restore(check).pipe(
+                  // A fresh read can lose its own acknowledgement with the same
+                  // error. Keep both observations even when they compare equal.
+                  Effect.catchCause((failure) =>
+                    Effect.failCause(
+                      Cause.fromReasons<OperationError | E | E2>([...cause.reasons, ...failure.reasons])
+                    )
+                  ),
+                  Effect.filterOrElse(
+                    (confirmed) => confirmed === true,
+                    () => Effect.failCause(cause)
+                  ),
+                  Effect.andThen(Effect.annotateCurrentSpan("jobs.transaction.outcome", "reconciled")),
+                  Effect.as(value)
+                )
+              }
+            }
+          )
+        )
+      )
+    })
+  )
+
+// Keep a single generic call signature: overloaded callbacks lose all three
+// Effect channels when supplied directly to body.pipe(Jobs.transaction).
+type Transaction = <A, E, R, Input>(
+  input: Input & (Effect.Effect<A, E, R> | TransactionOptions<A, E, R>)
+) => Input extends Effect.Effect<unknown, unknown, unknown>
+  ? Effect.Effect<A, E | OperationError, R | Client>
+  : <E2, R2>(body: Effect.Effect<A, E2, R2>) => Effect.Effect<A, E | E2 | OperationError, R | R2 | Client>
+
+/** Use `body.pipe(Jobs.transaction)` to join writes. Only the outer owner can use `Jobs.transaction({ verify })`. */
+export const transaction: Transaction = Function.dual(
+  (args) => Effect.isEffect(args[0]),
+  <A, E, R, E2, R2>(body: Effect.Effect<A, E, R>, options?: TransactionOptions<A, E2, R2>) =>
+    Effect.flatMap(Client, (client) => {
+      const joined = body.pipe(Telemetry.invoke, Effect.provideService(Client, { ...client, mode: "joined" }))
+
+      return Option.match(Option.fromUndefinedOr(options), {
+        onNone: () => client.storage.transaction(joined),
+        onSome: (config) => verified(client.storage, joined, config)
+      })
+    }).pipe(Telemetry.observe("Jobs.transaction"))
+)

@@ -11,7 +11,7 @@ import {
   Supervisor
 } from "effect"
 import { TransactionRequired, StorageError } from "../core/Errors.js"
-import { Rollback, type Mode, type OperationError } from "../core/Store.js"
+import { Rollback, type Mode, type OperationError, type Service as Store } from "../core/Store.js"
 
 export type Transaction = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.Effect<A, E | OperationError, R>
 
@@ -27,7 +27,7 @@ export interface Driver {
 
 export interface Service {
   readonly defaultMode: Mode
-  readonly transaction: Transaction
+  readonly transaction: Store["transaction"]
   readonly standalone: Transaction
   readonly joined: Transaction
   readonly wake: (at: number) => Effect.Effect<void, StorageError>
@@ -145,7 +145,10 @@ export const make = (driver: Driver): Service => {
     return yield* driver.begin(body)
   })
 
-  const transaction: Transaction = Effect.fnUntraced(function* <A, E, R>(body: Effect.Effect<A, E, R>) {
+  const transaction: Store["transaction"] = Effect.fnUntraced(function* <A, E, R>(
+    body: Effect.Effect<A, E, R>,
+    prepared?: (value: A) => Effect.Effect<void>
+  ) {
     const level = yield* driver.current
 
     const outer = yield* Effect.serviceOption(Owner).pipe(
@@ -156,12 +159,20 @@ export const make = (driver: Driver): Service => {
       )
     )
 
+    yield* Effect.fail(new TransactionRequired({ reason: "outermost" })).pipe(
+      Effect.when(Effect.succeed(prepared !== undefined && (level !== undefined || Option.isSome(outer))))
+    )
+
     const run = (overlapping: () => boolean) =>
       driver.begin(
         Effect.gen(function* () {
           const current = yield* driver.current.pipe(Effect.filterOrFail(Predicate.isNotUndefined, missing))
 
-          return yield* guard(driver.identity, current, body, overlapping)
+          const value = yield* guard(driver.identity, current, body, overlapping)
+
+          yield* prepared?.(value) ?? Effect.void
+
+          return value
         })
       )
 
