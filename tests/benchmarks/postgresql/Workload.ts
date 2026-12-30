@@ -1,6 +1,6 @@
 import { createHistogram } from "node:perf_hooks"
-import { count, eq } from "drizzle-orm"
-import { pgTable, text } from "drizzle-orm/pg-core"
+import { count, eq, sql } from "drizzle-orm"
+import { pgTable, text, timestamp } from "drizzle-orm/pg-core"
 import * as Array from "effect/Array"
 import * as Boolean from "effect/Boolean"
 import * as Clock from "effect/Clock"
@@ -8,6 +8,7 @@ import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Str from "effect/String"
 import { assert } from "vitest"
@@ -23,7 +24,28 @@ const Purge = Job.make("Purge", { input, success: Schema.Int })
 const catalog = Jobs.make("Soak").pipe(Jobs.add(Keep), Jobs.add(Purge))
 const data = Str.repeat("x", 1024)
 const retry = Retry.fixed({ attempts: 2, delay: 25 })
-const activity = pgTable("pg_stat_activity", { database: text("datname"), state: text("state") })
+
+const activity = pgTable("pg_stat_activity", {
+  database: text("datname"),
+  state: text("state"),
+  query: text("query"),
+  start: timestamp("query_start", { withTimezone: true })
+})
+
+// Keep statement text and parameters inside PostgreSQL. Sample only active
+// statements long enough to compete with a worker's idle delay.
+const slow = sql<string | null>`case
+  when ${activity.state} = 'active' and ${activity.start} < statement_timestamp() - interval '25 ms'
+  then case
+    when ${activity.query} like 'select "available_at"%' then 'availability'
+    when ${activity.query} like 'select "created_at"%' then 'creation'
+    when ${activity.query} like 'select "sequence"%nulls first%' then 'routing'
+    when ${activity.query} like 'select "sequence"%"routed" = true%' then 'candidates'
+    when ${activity.query} like 'select "sequence"%' then 'otherRunRead'
+    when ${activity.query} like 'autovacuum:%' then 'maintenance'
+    else 'other'
+  end
+end`
 
 export const workload = (options: ReturnType<typeof plan>) =>
   Effect.gen(function* () {
@@ -147,8 +169,11 @@ export const workload = (options: ReturnType<typeof plan>) =>
           step: () => {}
         })
 
+        const samples = MutableRef.make<Readonly<Record<string, number>>>({})
+
         const snapshot = () => ({
           ...MutableRef.get(progress),
+          slowSamples: MutableRef.get(samples),
           rssBytes: process.memoryUsage.rss(),
           startLatencyMs: startLatencyMs()
         })
@@ -159,11 +184,17 @@ export const workload = (options: ReturnType<typeof plan>) =>
           const page = yield* admin.cleanup({ limit: 500 })
 
           const sessions = yield* db
-            .select({ state: activity.state })
+            .select({ state: activity.state, slow })
             .from(activity)
             .where(eq(activity.database, "postgres"))
 
           const active = Array.filter(sessions, ({ state }) => state === "active").length
+
+          Array.forEach(sessions, (session) =>
+            Option.map(Option.fromNullishOr(session.slow), (label) =>
+              MutableRef.update(samples, (counts) => ({ ...counts, [label]: (counts[label] ?? 0) + 1 }))
+            )
+          )
 
           MutableRef.update(progress, (state) => ({
             ...state,

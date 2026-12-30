@@ -32,3 +32,9 @@ Retries do not contribute additional latency samples. Each cleanup sweep
 samples Node RSS and PostgreSQL sessions in the disposable database, including
 the sampling query itself. `peakActive` counts active sessions; `peakSessions`
 includes idle connections. The shared pool allows 16 connections.
+
+`slowSamples` accumulates observations of active statements older than 25 ms
+at the start of each sampling query. A long statement can contribute multiple
+samples. Categories use the visible SQL prefix in `pg_stat_activity`, which
+PostgreSQL may truncate. They help diagnose stalls without logging SQL or
+parameters. They do not measure durations or count distinct executions.
