@@ -206,7 +206,7 @@ const queries = (db: Database, space: string): Queries.Service => {
         )
         .limit(search.limit)
 
-      return Wire.rows(Wire.entry)(
+      return Wire.entries(
         Boolean.match(search.lock !== undefined, {
           onTrue: () =>
             request.for(

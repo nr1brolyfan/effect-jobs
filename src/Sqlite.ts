@@ -201,7 +201,7 @@ const queries = (db: Database, space: string): Queries.Service => {
         .where(Where.search(runs, space, search, enabled, unpinned))
         .orderBy(...Where.order(runs, search))
         .limit(search.limit)
-        .pipe(Wire.rows(Wire.entry)),
+        .pipe(Wire.entries),
     canClaim: (id, jobs) =>
       db
         .select({ id: runs.id })

@@ -53,13 +53,11 @@ const queryError = (operation: "read" | "write") => (error: unknown) =>
 export const read = flow(Effect.withTracerEnabled(false), Effect.mapError(queryError("read")))
 export const write = flow(Effect.withTracerEnabled(false), Effect.mapError(queryError("write")))
 
-export const rows =
-  <S extends Schema.Codec<unknown, unknown>>(schema: S) =>
-  <A, E>(query: Effect.Effect<ReadonlyArray<A>, E>) =>
-    query.pipe(
-      read,
-      Effect.flatMap(flow(Schema.decodeUnknownEffect(Schema.Array(schema)), Effect.mapError(Queries.corrupt)))
-    )
+export const rows = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
+  const decode = flow(Schema.decodeUnknownEffect(Schema.Array(schema)), Effect.mapError(Queries.corrupt))
+
+  return <A, E>(query: Effect.Effect<ReadonlyArray<A>, E>) => query.pipe(read, Effect.flatMap(decode))
+}
 
 export const count = <E>(query: Effect.Effect<ReadonlyArray<{ readonly total: number }>, E>) =>
   query.pipe(
@@ -69,7 +67,7 @@ export const count = <E>(query: Effect.Effect<ReadonlyArray<{ readonly total: nu
     )
   )
 
-export const entry = Schema.Struct({
+const entry = Schema.Struct({
   ...Queries.Entry.fields,
   owner: Schema.String.pipe(Schema.NullOr),
   generation: Model.Count
@@ -78,6 +76,8 @@ export const entry = Schema.Struct({
     (value) => value.row.details.worker === value.owner && value.row.details.generation === value.generation
   )
 )
+
+export const entries = rows(entry)
 export const event = Schema.Struct({
   id: Model.Id,
   cursor: Model.Count,
@@ -121,13 +121,14 @@ export const requirements = (space: string, row: Model.Row) =>
     (rule) => ({ space, id: row.id, meter: rule.id, capacity: rule.limit })
   )
 
+const rowEncoder = Schema.encodeEffect(Model.Row)
+const eventEncoder = Schema.encodeEffect(Schema.fromJsonString(Model.Event))
 export const encodeRow = (row: Model.Row) =>
-  Schema.encodeEffect(Model.Row)(row).pipe(
+  rowEncoder(row).pipe(
     Effect.map((encoded) => ({ ...encoded, owner: row.details.worker, generation: row.details.generation })),
     Effect.mapError(Queries.corrupt)
   )
-export const encodeEvent = (value: Model.Event) =>
-  Schema.encodeEffect(Schema.fromJsonString(Model.Event))(value).pipe(Effect.mapError(Queries.corrupt))
+export const encodeEvent = (value: Model.Event) => eventEncoder(value).pipe(Effect.mapError(Queries.corrupt))
 export const encodeTrigger = (record: Schedule.Record) =>
   Schema.encodeEffect(Schema.fromJsonString(Schedule.Record))(record).pipe(Effect.mapError(Queries.corrupt))
 

@@ -40,7 +40,7 @@ const route = Effect.fnUntraced(function* (
   policy: Policy.Execution | null
 ) {
   const q = storage.queries
-  const locked = yield* Family.lock(q, ticket.row.id, "update")
+  const locked = yield* Family.lockTicket(q, ticket.row, "update")
 
   // A pause or reschedule during decoding changes the revision, but never the
   // input. Freeze a successful route on the locked row, preserving that change.
@@ -205,7 +205,7 @@ const claim = Effect.fnUntraced(function* (
     }
   )
 
-  const locked = yield* Family.lock(q, ticket.row.id, "skip").pipe(
+  const locked = yield* Family.lockTicket(q, ticket.row, "skip").pipe(
     Effect.when(Effect.succeed(!trigger?.cancelAfter))
   )
 

@@ -56,7 +56,9 @@ lease columns, counters, documents or event cursors.
 2. A worker scans supported contracts, persists routing and obtains candidate
    tickets. Before applying the page limit, an anti-join excludes runs for
    which any required concurrency meter is full. Lease and deadline recovery
-   remain eligible. Tickets grant no authority. [Claim](../src/storage/Claims.ts)
+   remain eligible. Routing and claim may use the ticket's immutable parent
+   identity to determine lock order. Both must reread the run under lock and
+   reject a mismatched parent. Tickets grant no authority. [Claim](../src/storage/Claims.ts)
    locks parent before child where applicable, using `FOR UPDATE SKIP LOCKED`.
    It checks revision, readiness, time, queue pause, parent and ordering
    constraints before [allocation](../src/storage/Limits.ts). Meters lock

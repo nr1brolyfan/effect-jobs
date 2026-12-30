@@ -790,11 +790,17 @@ export const suite = <Failure>(check: Test<Failure>) => {
         yield* Batch.run(fourth.row.id).reschedule({ delay: 0 })
         const [pending] = yield* store.pendingRoutes([Work], 1)
         assert.isDefined(pending)
-        yield* store.route(pending, yield* (yield* Policy.resolve("Send@1", {})).forInput(1))
+        const execution = yield* (yield* Policy.resolve("Send@1", {})).forInput(1)
+        const detached = { ...pending, row: { ...pending.row, parentId: null, position: null } }
+        yield* store.route(detached, execution)
+        expect(yield* store.pendingRoutes([Work], 1)).toHaveLength(1)
+        yield* store.route(pending, execution)
         const [child] = yield* store.candidates([Work], 1)
         const [root] = yield* store.candidates([Batch], 1)
         assert.isDefined(child)
         assert.isDefined(root)
+        const ticket = { ...child, row: { ...child.row, parentId: null, position: null } }
+        expect(yield* store.claim({ ticket, worker: "detached", lease: 5000 })).toBeUndefined()
         yield* Trigger.upsert({ ...base, overlap: "replace", limit: 6 })
         expect(yield* store.tick([Batch], 1)).toBe(0)
         expect(yield* store.candidates(All.jobs, 1)).toEqual([])

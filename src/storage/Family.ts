@@ -12,36 +12,43 @@ import * as Records from "./Records.ts"
 
 const children = (q: Queries.Service, id: string) => q.find({ parentId: id, limit: 1_001 })
 
-/** When both rows are needed every writer locks the parent first, including recovery and cancellation. */
+/** A ticket already identifies the parent to lock first. Only the locked rows authorize writes. */
+export const lockTicket = Effect.fnUntraced(function* (
+  q: Queries.Service,
+  { id, parentId }: Model.Row,
+  mode: Queries.Lock
+) {
+  const lockEntry = Effect.fnUntraced(function* (parent?: Model.Row) {
+    const entry = yield* Records.byId(q, id, mode)
+
+    return Option.fromNullishOr(entry).pipe(
+      Option.filter((candidate) => candidate.row.parentId === parentId),
+      Option.map((entry) => ({ entry, parent })),
+      Option.getOrUndefined
+    )
+  })
+
+  return yield* Option.match(Option.fromNullishOr(parentId), {
+    onNone: () => lockEntry(),
+    onSome: (id) =>
+      Effect.gen(function* () {
+        const parent = yield* Records.byId(q, id, mode)
+
+        return yield* Option.match(Option.fromNullishOr(parent), {
+          onNone: () => Effect.undefined,
+          onSome: (entry) => lockEntry(entry.row)
+        })
+      })
+  })
+})
+
+/** Recovery, cancellation and settlement start with only the run ID. */
 export const lock = Effect.fnUntraced(function* (q: Queries.Service, id: string, mode: Queries.Lock) {
   const found = yield* Records.byId(q, id)
 
   return yield* Option.match(Option.fromNullishOr(found), {
     onNone: () => Effect.undefined,
-    onSome: ({ row: { parentId } }) => {
-      const lockEntry = Effect.fnUntraced(function* (parent?: Model.Row) {
-        const entry = yield* Records.byId(q, id, mode)
-
-        return Option.fromNullishOr(entry).pipe(
-          Option.filter((candidate) => candidate.row.parentId === parentId),
-          Option.map((entry) => ({ entry, parent })),
-          Option.getOrUndefined
-        )
-      })
-
-      return Option.match(Option.fromNullishOr(parentId), {
-        onNone: () => lockEntry(),
-        onSome: (id) =>
-          Effect.gen(function* () {
-            const parent = yield* Records.byId(q, id, mode)
-
-            return yield* Option.match(Option.fromNullishOr(parent), {
-              onNone: () => Effect.undefined,
-              onSome: (entry) => lockEntry(entry.row)
-            })
-          })
-      })
-    }
+    onSome: ({ row }) => lockTicket(q, row, mode)
   })
 })
 
