@@ -18,6 +18,7 @@ import * as Tracer from "effect/Tracer"
 import { vi } from "vitest"
 import { Job, Jobs } from "../../src/index.ts"
 import * as Sqlite from "../../src/Sqlite.ts"
+import * as RequiredWrites from "./RequiredWrites.ts"
 import * as Storage from "./Storage.ts"
 import * as Transactions from "./Transactions.ts"
 
@@ -39,6 +40,19 @@ const database = Effect.gen(function* () {
 })
 
 const memory = (foreignKeys: boolean) => BunDb.layer({ filename: ":memory:", foreignKeys })
+
+RequiredWrites.suite(
+  ({ table, action, when }, test) =>
+    Effect.gen(function* () {
+      const db = yield* database
+
+      yield* db.run(sql`create trigger omit before ${sql.raw(action)} on ${sql.identifier(table)}
+        when (${sql.raw(when ?? "true")}) begin select raise(ignore); end`)
+
+      yield* Effect.provide(test, RequiredWrites.provide(Sqlite.layer(db)))
+    }).pipe(Effect.provide(memory(true))),
+  "insert"
+)
 
 it.live("classifies a SQLite constraint without exposing the SQL or input", () =>
   Effect.gen(function* () {

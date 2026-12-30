@@ -79,7 +79,10 @@ export const make = (
   const { client, queries: q } = storage
 
   const save = Effect.fnUntraced(function* (record: Schedule.Record, insert: boolean = false) {
-    const written = yield* q.saveTrigger(record, insert)
+    // Only an insert can lose a race to another installation. Updates hold the cursor lock.
+    const written = yield* q
+      .saveTrigger(record, insert)
+      .pipe(Effect.filterOrFail((saved) => insert || saved, Queries.writeError))
 
     yield* Effect.suspend(() => wake(storage, record)).pipe(Effect.when(Effect.succeed(written)))
 

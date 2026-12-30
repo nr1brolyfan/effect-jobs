@@ -25,6 +25,7 @@ import * as Postgres from "../../src/Postgres.ts"
 import * as Fixture from "../postgresql/Fixture.ts"
 import * as CommitLoss from "./CommitLoss.ts"
 import type * as Database from "./Database.ts"
+import * as RequiredWrites from "./RequiredWrites.ts"
 import * as Storage from "./Storage.ts"
 import * as Transactions from "./Transactions.ts"
 
@@ -68,6 +69,9 @@ beforeAll(() =>
 
             yield* tx.execute(sql`create table orders (id integer primary key, note text not null)`)
 
+            yield* tx.execute(sql`create function omit_write() returns trigger
+              language plpgsql as $$ begin return null; end $$`)
+
             yield* tx.execute(sql`create table receipts (
               space text not null, run_id text not null, expired boolean not null,
               primary key (space, run_id), foreign key (space, run_id) references ej_runs(space, id)
@@ -77,6 +81,25 @@ beforeAll(() =>
       })
     )
   })
+)
+
+RequiredWrites.suite(
+  ({ table, action, when }, test) =>
+    withDatabase(
+      Effect.gen(function* () {
+        const db = yield* Pg.makeWithDefaults()
+        const namespace = `omit-${table}-${action}`
+        const layer = RequiredWrites.provide(Postgres.layer(db, { namespace }))
+
+        yield* db.execute(sql`create trigger omit before ${sql.raw(action)} on ${sql.identifier(table)}
+          for each row when (${sql.raw(when ?? "true")}) execute function omit_write()`)
+
+        yield* Effect.provide(test, layer).pipe(
+          Effect.ensuring(db.execute(sql`drop trigger omit on ${sql.identifier(table)}`).pipe(Effect.orDie))
+        )
+      })
+    ),
+  "update"
 )
 
 Storage.suite((namespace, test, cleanup) =>

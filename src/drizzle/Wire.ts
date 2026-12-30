@@ -137,6 +137,16 @@ export const returned = <A, E>(query: Effect.Effect<ReadonlyArray<A>, E>): Queri
     Effect.map((rows) => rows.length === 1)
   )
 
+// Unlike a conditional write, a skipped row here must abort the transition.
+export const requireRows =
+  (expected: number) =>
+  <E>(query: Effect.Effect<ReadonlyArray<unknown>, E>): Queries.Query<void> =>
+    query.pipe(
+      write,
+      Effect.filterOrFail((rows) => rows.length === expected, Queries.writeError),
+      Effect.asVoid
+    )
+
 export const earliest = (times: ReadonlyArray<number | null>) => {
   const available = Array.filter(times, Predicate.isNotNull)
 

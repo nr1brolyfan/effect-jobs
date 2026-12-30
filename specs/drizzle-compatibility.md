@@ -32,6 +32,13 @@ writer. Runtime data operations use Drizzle builders, shared
 [wire validation](../src/drizzle/Wire.ts). Preserve driver parameter and
 result mapping when changing queries.
 
+Both adapters check the row count from `RETURNING` for required event,
+workflow signal, meter and schedule writes and the entire batch of routing
+requirements. A skipped required row fails the transition before commit.
+Idempotent operations such as acknowledging an already removed signal can
+affect zero rows. Keep the jobs tables free of triggers that rewrite or
+suppress data: a row count cannot verify the final contents after a trigger.
+
 ## Transaction binding
 
 1. Provide the store to `Jobs.client`. With SQL the default mode is
