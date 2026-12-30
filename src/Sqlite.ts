@@ -240,7 +240,12 @@ const queries = (db: Database, space: string): Queries.Service => {
 
           return Array.match(limits, {
             onEmpty: () => Effect.void,
-            onNonEmpty: (values) => db.insert(requirements).values(values).pipe(Wire.write, Effect.asVoid)
+            onNonEmpty: (values) =>
+              db
+                .insert(requirements)
+                .values(values)
+                .returning({ written: sql`1` })
+                .pipe(Wire.requireRows(values.length))
           })
         }
       })
@@ -292,7 +297,12 @@ const queries = (db: Database, space: string): Queries.Service => {
     }),
     append: Effect.fnUntraced(function* (event) {
       const body = yield* Wire.encodeEvent(event)
-      yield* db.insert(events).values({ space, id: event.id, cursor: event.cursor, body }).pipe(Wire.write)
+
+      yield* db
+        .insert(events)
+        .values({ space, id: event.id, cursor: event.cursor, body })
+        .returning({ written: sql`1` })
+        .pipe(Wire.requireRows(1))
     }),
     events: (id, after, limit) =>
       db
@@ -382,7 +392,8 @@ const queries = (db: Database, space: string): Queries.Service => {
         .insert(meters)
         .values({ ...meter, space })
         .onConflictDoUpdate({ target: [meters.space, meters.id], set: meter })
-        .pipe(Wire.write, Effect.asVoid),
+        .returning({ written: sql`1` })
+        .pipe(Wire.requireRows(1)),
     pruneMeters: (time, limit) =>
       db
         .delete(meters)
@@ -446,7 +457,8 @@ const queries = (db: Database, space: string): Queries.Service => {
       db
         .delete(triggers)
         .where(Where.address(triggers, space, id))
-        .pipe(Wire.write, Effect.asVoid),
+        .returning({ written: sql`1` })
+        .pipe(Wire.requireRows(1)),
     dueTriggers: (jobs, time, limit) =>
       db
         .select()
@@ -479,7 +491,8 @@ const queries = (db: Database, space: string): Queries.Service => {
       db
         .insert(signals)
         .values({ ...value, space })
-        .pipe(Wire.write, Effect.asVoid),
+        .returning({ written: sql`1` })
+        .pipe(Wire.requireRows(1)),
     notifications: (limit, after) =>
       db
         .select()
