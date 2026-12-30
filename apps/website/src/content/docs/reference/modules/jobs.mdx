@@ -975,6 +975,14 @@ export declare class Invalid extends Invalid_base<{
 }> {}
 ```
 
+## isTransientError
+
+Classifies the underlying failure. A transient failure can still have an unknown commit outcome.
+
+```ts title="Type declaration"
+export declare const isTransientError: (error: unknown) => boolean
+```
+
 ## LeaseLost
 
 The worker can no longer write as the owner of the claim.
@@ -1213,6 +1221,17 @@ declare const StorageError_base: new <A extends Record<string, any> = {}>(
 export declare class StorageError extends StorageError_base<{
   readonly operation: "read" | "write" | "transaction" | "decode" | "wakeup"
   readonly outcome: "Unknown" | "NotCommitted"
+  readonly reason:
+    | "Connection"
+    | "Deadlock"
+    | "Serialization"
+    | "LockTimeout"
+    | "StatementTimeout"
+    | "Constraint"
+    | "Authentication"
+    | "Authorization"
+    | "InvalidData"
+    | "Other"
 }> {}
 ```
 
@@ -1236,16 +1255,21 @@ export type SubmitError = StorageError | TransactionRequired | Conflict | Invali
 
 ## transaction
 
-Establish the configured application's transaction and require joined production inside it.
+Use `body.pipe(Jobs.transaction)` to join writes. Only the outer owner can use `Jobs.transaction(&#123; verify &#125;)`.
 
 ```ts title="Type declaration"
-export declare const transaction: <A, E, R>(
-  body: Effect.Effect<A, E, R>
-) => Effect.Effect<
-  A,
-  E | import("./Store.js").OperationError,
-  Client | Exclude<Exclude<R, Client>, import("effect/Tracer").ParentSpan>
->
+export declare const transaction: Transaction
+```
+
+## TransactionOptions
+
+Confirm an uncertain outer commit using the successful body value in a fresh read.
+
+```ts title="Type declaration"
+export interface TransactionOptions<A, E = never, R = never> {
+  /** Read fresh evidence unique to this write. Only true confirms the provisional result. */
+  readonly verify: (value: A) => Effect.Effect<boolean, E, R>
+}
 ```
 
 ## TransactionRequired
@@ -1260,7 +1284,7 @@ declare const TransactionRequired_base: new <A extends Record<string, any> = {}>
 } & Readonly<A>
 
 export declare class TransactionRequired extends TransactionRequired_base<{
-  readonly reason: "missing" | "active" | "ended" | "rollback-only"
+  readonly reason: "missing" | "active" | "ended" | "rollback-only" | "outermost"
 }> {}
 ```
 

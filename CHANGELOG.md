@@ -16,8 +16,11 @@
   child jobs, Effect Workflow delivery and Alchemy alarm coordination.
 - Add an isolated memory store for testing, administrative command receipts,
   bounded cleanup and a CLI for application-authorized operations.
+- Distinguish `Inserted` and `Existing` submissions, check retained runs with
+  `run.exists`, and verify uncertain commits with `Jobs.transaction({ verify })`.
+  Classify storage failures with `StorageError.reason` and `Jobs.isTransientError`.
 
-## 0.1.0-alpha.6 (unpublished candidate)
+## 0.1.0-alpha.6
 
 - Add opt-in PostgreSQL worker finalization and lease-recovery history with an
   additive [migration and retention API](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/postgresql-attempt-history.md).

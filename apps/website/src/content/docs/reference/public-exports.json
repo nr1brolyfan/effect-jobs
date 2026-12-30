@@ -2,7 +2,7 @@
   {
     "subpath": "effect-jobs",
     "filename": "src/core/Job.ts",
-    "sha256": "d9e32f235ffd715bb8f8acf0fbb25da5e3dcc026f07af93b051f82efc3b1d6c5",
+    "sha256": "ac222d9340c2901082bce80b65a25a625adacf80428f8f82529d157ec21e7071",
     "symbols": [
       {
         "name": "children",
@@ -123,7 +123,7 @@
   {
     "subpath": "effect-jobs",
     "filename": "src/core/Jobs.ts",
-    "sha256": "86a1e48a5a6b26a069f344db3a8fad69674a486252a1cab4847f8d8151523fb0",
+    "sha256": "cbd638ddf55d643b6ed6b9831bebab4473bdf0d68d78414bc8fcafbfcc53cb13",
     "symbols": [
       {
         "name": "AccessError",
@@ -252,6 +252,12 @@
         "description": "Configuration and input diagnostics never include the supplied value."
       },
       {
+        "name": "isTransientError",
+        "kind": "value",
+        "category": "contract",
+        "description": "Classifies the underlying failure. A transient failure can still have an unknown commit outcome."
+      },
+      {
         "name": "LeaseLost",
         "kind": "value + type",
         "category": "contract",
@@ -321,7 +327,13 @@
         "name": "transaction",
         "kind": "value",
         "category": "contract",
-        "description": "Establish the configured application's transaction and require joined production inside it."
+        "description": "Use `body.pipe(Jobs.transaction)` to join writes. Only the outer owner can use `Jobs.transaction({ verify })`."
+      },
+      {
+        "name": "TransactionOptions",
+        "kind": "type",
+        "category": "contract",
+        "description": "Confirm an uncertain outer commit using the successful body value in a fresh read."
       },
       {
         "name": "TransactionRequired",
@@ -352,7 +364,7 @@
   {
     "subpath": "effect-jobs",
     "filename": "src/core/Run.ts",
-    "sha256": "91fce8830f4708715e9eaf596e28e65ceac53e4410fa064e96f7398b8fa1c49f",
+    "sha256": "4b55824996f8a2de04b08ad8403dcf585d72ee68a92b1de47ce31d72959accc8",
     "symbols": [
       {
         "name": "Address",
@@ -431,6 +443,12 @@
         "kind": "value + type",
         "category": "contract",
         "description": "Snapshot of a run at a particular revision."
+      },
+      {
+        "name": "Submitted",
+        "kind": "type",
+        "category": "contract",
+        "description": "`submission` is `Inserted` for a new run or `Existing` for a matching keyed submission."
       },
       {
         "name": "terminal",
@@ -699,7 +717,7 @@
   {
     "subpath": "effect-jobs/postgres",
     "filename": "src/Postgres.ts",
-    "sha256": "3eb68e13ff58f4f526f0c35d3abe381316220092aa6f832604355383e72f6a20",
+    "sha256": "244be6a0e022ea11c4e655f2391dce737a91e7459b0d55205a783d3761dd42cd",
     "symbols": [
       {
         "name": "Database",
@@ -736,7 +754,7 @@
   {
     "subpath": "effect-jobs/sqlite",
     "filename": "src/Sqlite.ts",
-    "sha256": "b545a5c9a7392c949aa919efb00ab19f37c8e5aa71163c041d77e7d912b1b7b9",
+    "sha256": "a70a27bab88fd1f4f33563faf28fa0eab09b0e796857668f6773be93f0aba27a",
     "symbols": [
       {
         "name": "Database",
@@ -792,7 +810,7 @@
   {
     "subpath": "effect-jobs/workflow",
     "filename": "src/WorkflowJob.ts",
-    "sha256": "c01edb7d5d7edcd5c8e4b74643262e2493705d0d6d9d7a13fe3fdb076c273364",
+    "sha256": "e0fe5b9f0652a060586067c14dd7c49ec9bd43c1eb7ab042e87adcc680a61655",
     "symbols": [
       {
         "name": "dispatch",
@@ -835,7 +853,7 @@
   {
     "subpath": "effect-jobs/alchemy",
     "filename": "src/Alchemy.ts",
-    "sha256": "342e414f2d05f8f766f01e70ce4fcc01e2806b6d39430777129e46994b6f31a3",
+    "sha256": "ee201315120951657a194ecd912af38e51c081770cf348ef1be3863bc148be72",
     "symbols": [
       {
         "name": "coordinator",

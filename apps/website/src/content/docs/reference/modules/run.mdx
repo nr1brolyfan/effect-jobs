@@ -212,6 +212,8 @@ Handle for reading status, following events, awaiting a result and controlling a
 ```ts title="Type declaration"
 export interface Run<Success, Error, R = never> {
   readonly id: string
+  /** Whether this namespace retains the given ID, name and version, in any execution state. */
+  readonly exists: Effect.Effect<boolean, Exclude<ReadError, NotFound>, Client>
   readonly status: Effect.Effect<Model.Status, ReadError, Client>
   readonly progress: Effect.Effect<Model.Status["progress"], ReadError, Client>
   readonly await: Effect.Effect<Success, Error | ReadError | RunFailed, Client | R>
@@ -310,6 +312,14 @@ export declare const Status: Schema.Struct<{
     }>
   >
 }>
+```
+
+## Submitted
+
+`submission` is `Inserted` for a new run or `Existing` for a matching keyed submission.
+
+```ts title="Type declaration"
+export type Submitted<J extends Codec.Contract> = Of<J> & SubmissionResult
 ```
 
 ## terminal

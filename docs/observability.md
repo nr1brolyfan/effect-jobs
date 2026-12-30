@@ -9,7 +9,8 @@ authorized `Jobs.Admin` service.
 ## Follow a run
 
 1. Find `Jobs.submit` by `job.id`. Check `job.name`, `job.version` and
-   `job.mode`. For `joined`, confirm the outer transaction committed. Even a
+   `job.mode`. `job.submission` distinguishes `Inserted` from `Existing`.
+   For `joined`, confirm the outer transaction committed. Even a
    successful nested `Jobs.transaction` may still roll back.
 2. Follow the run ID across worker invocations. `Jobs.drain` reports started,
    settled, recovered and triggered counts and `timedOut`. `Jobs.route`
@@ -37,6 +38,12 @@ An interrupted or uncertain write may have committed. Leave outstanding
 leases to recovery and avoid replaying the business effect based on missing
 telemetry. See [SQL ownership](../specs/execution.md#sql-ownership-and-failure-evidence).
 
+On `Jobs.transaction.verify`, `jobs.verification.outcome` distinguishes
+`confirmed`, `unconfirmed` and `failed`. A completed read returning false
+is `unconfirmed`. A recovered `Jobs.transaction` carries
+`jobs.transaction.outcome = reconciled`. Investigate rising verification
+counts even when callers see success.
+
 ## Measure throughput and pressure
 
 All names in this table use the `effect_jobs_` prefix. Metrics update
@@ -46,6 +53,8 @@ units in your collector before configuring alerts.
 | Metric suffix | Interpretation |
 | --- | --- |
 | `operation_total`, `operation_duration_millis` | Operation count and monotonic elapsed milliseconds by operation, outcome and optional cause fields. Nested operations overlap. |
+| `transaction_verifications_total`, `transaction_verification_duration_millis` | Verification calls and elapsed milliseconds by `result`, including time spent retrying reads. |
+| `storage_errors_total` | Storage errors observed at SQL transaction boundaries by `operation`, `reason` and `outcome`. Nested boundaries can observe the same error. |
 | `claims_total`, `execution_in_flight` | Acquired claims and current executions. The latter is an up/down counter. |
 | `settlements_total` | Confirmed settlements by `state`, `failure` and `retry`. Unknown commits are excluded. Parent joins add no extra handler invocation. |
 | `queue_latency_millis` | Wall time between current availability and claim, including contention. Clock skew and jumps can distort it. |

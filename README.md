@@ -101,12 +101,16 @@ export const drafts = sqliteTable("drafts", {
 })
 
 export const save = (db: Sqlite.Database, draft: Job.Input<typeof CountWords>) =>
-  Jobs.transaction(
-    Effect.gen(function* () {
-      yield* db.insert(drafts).values(draft)
-      const run = yield* CountWords.submit(draft, { key: draft.id })
-      return run.id
-    })
+  Effect.gen(function* () {
+    yield* db.insert(drafts).values(draft)
+    const run = yield* CountWords.submit(draft, { key: draft.id })
+    if (run.submission === "Existing") {
+      return yield* new Jobs.Conflict({ reason: "key" })
+    }
+    return run
+  }).pipe(
+    Jobs.transaction({ verify: (run) => run.exists }),
+    Effect.map((run) => run.id)
   )
 ```
 
@@ -149,10 +153,16 @@ const program = Effect.gen(function* () {
 await Effect.runPromise(program.pipe(Effect.provide(Client.layer({ filename: ":memory:" }))))
 ```
 
-SQL clients default to joined submission. Enter `Jobs.transaction` even
-inside an outer `db.transaction`. A failed submission marks its boundary
-for rollback. Wait for the outermost commit before publishing the ID or
-waking a worker. Reconcile uncertain commits in a fresh session. For an
+SQL clients default to joined submission. Use `.pipe(Jobs.transaction)`
+for ordinary writes, including inside an outer `db.transaction`. A failed
+submission marks its boundary for rollback.
+
+The optional `verify` form must own the outermost transaction. If the
+commit reply is lost, `save` checks for the run it just inserted. An
+`Existing` run could predate this transaction, so this example rejects it.
+Only `true` recovers the original result. A normal commit skips the check.
+Keep the evidence through the [reconciliation window](./specs/execution.md#verifying-an-uncertain-commit).
+Wait for the outermost commit before publishing the ID or waking a worker. For an
 independent submission outside a transaction, explicitly select
 `Jobs.client(CountWords, { mode: "standalone" })`.
 

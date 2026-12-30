@@ -62,6 +62,7 @@ Open a module or symbol to see its TypeScript declaration. See [checked examples
 | [`Group`](/docs/reference/modules/jobs#group)                             | type         | A named catalog that associates contracts with their implementations.                                                                                                                                                        |
 | [`Installation`](/docs/reference/modules/jobs#installation)               | type         | Handlers assembled for a catalog and their required services.                                                                                                                                                                |
 | [`Invalid`](/docs/reference/modules/jobs#invalid)                         | value + type | Configuration and input diagnostics never include the supplied value.                                                                                                                                                        |
+| [`isTransientError`](/docs/reference/modules/jobs#istransienterror)       | value        | Classifies the underlying failure. A transient failure can still have an unknown commit outcome.                                                                                                                             |
 | [`LeaseLost`](/docs/reference/modules/jobs#leaselost)                     | value + type | The worker can no longer write as the owner of the claim.                                                                                                                                                                    |
 | [`make`](/docs/reference/modules/jobs#make)                               | value        | Start an empty named catalog and extend it with add.                                                                                                                                                                         |
 | [`NotFound`](/docs/reference/modules/jobs#notfound)                       | value + type | The requested record is absent from the current namespace.                                                                                                                                                                   |
@@ -73,7 +74,8 @@ Open a module or symbol to see its TypeScript declaration. See [checked examples
 | [`StorageError`](/docs/reference/modules/jobs#storageerror)               | value + type | A failed acknowledgement never authorizes replay. Inspect the run or business receipt first.                                                                                                                                 |
 | [`Store`](/docs/reference/modules/jobs#store)                             | value + type | Storage service shared by clients, workers and administration.                                                                                                                                                               |
 | [`SubmitError`](/docs/reference/modules/jobs#submiterror)                 | type         | Validation, identity or storage failures during submission.                                                                                                                                                                  |
-| [`transaction`](/docs/reference/modules/jobs#transaction)                 | value        | Establish the configured application's transaction and require joined production inside it.                                                                                                                                  |
+| [`transaction`](/docs/reference/modules/jobs#transaction)                 | value        | Use `body.pipe(Jobs.transaction)` to join writes. Only the outer owner can use `Jobs.transaction(&#123; verify &#125;)`.                                                                                                     |
+| [`TransactionOptions`](/docs/reference/modules/jobs#transactionoptions)   | type         | Confirm an uncertain outer commit using the successful body value in a fresh read.                                                                                                                                           |
 | [`TransactionRequired`](/docs/reference/modules/jobs#transactionrequired) | value + type | The operation lacks the required transaction context.                                                                                                                                                                        |
 | [`worker`](/docs/reference/modules/jobs#worker)                           | value        | Install handlers and triggers for use by run or drain.                                                                                                                                                                       |
 | [`Worker`](/docs/reference/modules/jobs#worker-1)                         | value + type | Service that owns scheduling, claims and settlement.                                                                                                                                                                         |
@@ -83,22 +85,23 @@ Open a module or symbol to see its TypeScript declaration. See [checked examples
 
 [`effect-jobs` signatures](/docs/reference/modules/run)
 
-| Export                                                   | Kind         | Contract                                                                              |
-| -------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------- |
-| [`Address`](/docs/reference/modules/run#address)         | value + type | Job name, version and run ID together.                                                |
-| [`Event`](/docs/reference/modules/run#event)             | value + type | A recorded transition with its revision and attempt.                                  |
-| [`Failure`](/docs/reference/modules/run#failure)         | value + type | Stored classification of a failed execution.                                          |
-| [`Filter`](/docs/reference/modules/run#filter)           | value + type | Criteria for selecting runs in an administrative query.                               |
-| [`Id`](/docs/reference/modules/run#id)                   | value        | Schema for a run identifier.                                                          |
-| [`Of`](/docs/reference/modules/run#of)                   | type         | Infer the typed run handle from a job contract.                                       |
-| [`Progress`](/docs/reference/modules/run#progress)       | value + type | Progress reported by the handler.                                                     |
-| [`ReadError`](/docs/reference/modules/run#readerror)     | type         | Possible access and validation failures when reading a run.                           |
-| [`Reference`](/docs/reference/modules/run#reference)     | value + type | A job name and contract version.                                                      |
-| [`RetryReason`](/docs/reference/modules/run#retryreason) | value + type | Distinguish a transient failure from a retryable domain error.                        |
-| [`Run`](/docs/reference/modules/run#run)                 | type         | Handle for reading status, following events, awaiting a result and controlling a run. |
-| [`State`](/docs/reference/modules/run#state)             | value + type | All lifecycle states a run can occupy.                                                |
-| [`Status`](/docs/reference/modules/run#status)           | value + type | Snapshot of a run at a particular revision.                                           |
-| [`terminal`](/docs/reference/modules/run#terminal)       | value        | Check whether a lifecycle state ends the run.                                         |
+| Export                                                   | Kind         | Contract                                                                                |
+| -------------------------------------------------------- | ------------ | --------------------------------------------------------------------------------------- |
+| [`Address`](/docs/reference/modules/run#address)         | value + type | Job name, version and run ID together.                                                  |
+| [`Event`](/docs/reference/modules/run#event)             | value + type | A recorded transition with its revision and attempt.                                    |
+| [`Failure`](/docs/reference/modules/run#failure)         | value + type | Stored classification of a failed execution.                                            |
+| [`Filter`](/docs/reference/modules/run#filter)           | value + type | Criteria for selecting runs in an administrative query.                                 |
+| [`Id`](/docs/reference/modules/run#id)                   | value        | Schema for a run identifier.                                                            |
+| [`Of`](/docs/reference/modules/run#of)                   | type         | Infer the typed run handle from a job contract.                                         |
+| [`Progress`](/docs/reference/modules/run#progress)       | value + type | Progress reported by the handler.                                                       |
+| [`ReadError`](/docs/reference/modules/run#readerror)     | type         | Possible access and validation failures when reading a run.                             |
+| [`Reference`](/docs/reference/modules/run#reference)     | value + type | A job name and contract version.                                                        |
+| [`RetryReason`](/docs/reference/modules/run#retryreason) | value + type | Distinguish a transient failure from a retryable domain error.                          |
+| [`Run`](/docs/reference/modules/run#run)                 | type         | Handle for reading status, following events, awaiting a result and controlling a run.   |
+| [`State`](/docs/reference/modules/run#state)             | value + type | All lifecycle states a run can occupy.                                                  |
+| [`Status`](/docs/reference/modules/run#status)           | value + type | Snapshot of a run at a particular revision.                                             |
+| [`Submitted`](/docs/reference/modules/run#submitted)     | type         | `submission` is `Inserted` for a new run or `Existing` for a matching keyed submission. |
+| [`terminal`](/docs/reference/modules/run#terminal)       | value        | Check whether a lifecycle state ends the run.                                           |
 
 ## Policy
 

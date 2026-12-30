@@ -229,7 +229,7 @@ export interface Job<
   readonly error: E
   readonly submit: (
     ...args: Arguments<I["Type"]>
-  ) => Effect.Effect<Handle.Of<this>, SubmitError, Client | I["EncodingServices"]>
+  ) => Effect.Effect<Handle.Submitted<this>, SubmitError, Client | I["EncodingServices"]>
   readonly run: (id: string) => Handle.Of<this>
   readonly handle: <R, CR = never>(
     implementation: Implementation<this, R, CR>,

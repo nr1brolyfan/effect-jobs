@@ -39,6 +39,8 @@ const database = Effect.gen(function* () {
     assert.deepEqual(yield* db.select().from(drafts), [draft])
     const again = yield* Jobs.transaction(CountWords.submit(draft, { key: draft.id }))
     assert.strictEqual(again.id, id)
+    assert.strictEqual(again.submission, "Existing")
+    assert.strictEqual(yield* again.exists, true)
     const changed = CountWords.submit({ ...draft, text: "changed" }, { key: draft.id })
     assert.strictEqual((yield* Effect.flip(Jobs.transaction(changed)))._tag, "Conflict")
     assert.strictEqual((yield* Jobs.drain()).started, 1)
