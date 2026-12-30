@@ -8,7 +8,7 @@ nie oznacza, że dana funkcja jest dostępna w wydanej bibliotece.
 
 Odwołania do decyzji D1–D8 w tekście dotyczą
 [wersji sprzed przebudowy](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/architecture-decisions.md).
-Implementację alpha.7 opisano w [kontrakcie wykonania](execution.md),
+Implementację 0.2.0 opisano w [kontrakcie wykonania](execution.md),
 [aktualnych decyzjach D1–D8](architecture-decisions.md),
 [kontrakcie core](core-contract.md), [kontrakcie PostgreSQL](postgresql-jobs.md),
 [polityce retry](retry-policy.md) i [kwalifikacji Drizzle](drizzle-compatibility.md).

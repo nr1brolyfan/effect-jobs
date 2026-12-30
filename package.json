@@ -1,6 +1,6 @@
 {
   "name": "effect-jobs",
-  "version": "0.1.0-alpha.7",
+  "version": "0.2.0",
   "private": false,
   "description": "Effect-native durable, transaction-bound background jobs.",
   "license": "MIT",
@@ -174,7 +174,7 @@
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org",
-    "tag": "alpha"
+    "tag": "latest"
   },
   "workspaces": [
     "apps/*",

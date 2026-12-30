@@ -1,4 +1,4 @@
-# Run events and attempt history — alpha.7
+# Run events and attempt history — 0.2.0
 
 History is part of the [execution protocol](execution.md) across stores.
 PostgreSQL installs `ej_events` with the [application migration](postgresql-jobs.md).

@@ -1,6 +1,6 @@
-# Release qualification for alpha.7
+# Release qualification for 0.2.0
 
-Qualify one clean source tree and one immutable `effect-jobs@0.1.0-alpha.7`
+Qualify one clean source tree and one immutable `effect-jobs@0.2.0`
 archive. Follow the [execution contract](execution.md), including the cutover
 and recovery procedure. Previous alpha receipts cannot establish compatibility.
 Preserve registered migration bytes and recovery tests. Applications own DDL.

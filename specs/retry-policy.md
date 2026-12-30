@@ -1,4 +1,4 @@
-# Retry, lease loss and deadlines — alpha.7
+# Retry, lease loss and deadlines — 0.2.0
 
 The [execution contract](execution.md#execution-and-retention) separates
 handler decisions from ownership recovery. For old rows use the

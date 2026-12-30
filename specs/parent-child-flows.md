@@ -1,4 +1,4 @@
-# Parent and child runs — alpha.7
+# Parent and child runs — 0.2.0
 
 The [execution contract](execution.md#execution-and-retention) supports one
 bounded fan-out and ordered join within one store and namespace. A handler

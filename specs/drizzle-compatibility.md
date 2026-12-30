@@ -1,4 +1,4 @@
-# Drizzle compatibility — alpha.7
+# Drizzle compatibility — 0.2.0
 
 The [SQL execution contract](execution.md#sql-ownership-and-failure-evidence)
 depends on Effect `4.2.2` and Drizzle ORM RC.7 preview `0.0.0-preview-2d5cc5b`

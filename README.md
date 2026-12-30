@@ -4,15 +4,19 @@ Durable background jobs for [Effect](https://effect.website/). Save an article
 and submit work in one database transaction. A worker can pick it up after
 commit, even if the request process has stopped.
 
-**Breaking alpha.** This guide targets `0.1.0-alpha.7` with Effect `4.2.2`.
-Use a fresh schema for a new installation. To switch from database time on
-the same schema, stop all old participants and keep the SQL migrations
-unchanged. See [cutover and recovery](./specs/execution.md#cutover-and-recovery).
+**Upgrading from alpha.6?** Version `0.2.0` changes the API and requires
+separate tables. Drain old jobs with their original worker. See
+[cutover and recovery](./specs/execution.md#cutover-and-recovery) before
+switching producers or changing clock semantics.
+
+Within `0.2.x`, patch releases preserve the public API and execution
+contract. Before `1.0`, breaking changes require a new minor version and
+migration instructions. Published SQL migrations stay byte-for-byte unchanged.
 
 ## Run a job locally
 
-Install `effect@4.2.2` and `effect-jobs@0.1.0-alpha.7`. To try an unpublished
-build, run `bun add --exact effect@4.2.2 /path/to/effect-jobs-0.1.0-alpha.7.tgz`
+Install `effect@4.2.2` and `effect-jobs@0.2.0`. To try an unpublished
+build, run `bun add --exact effect@4.2.2 /path/to/effect-jobs-0.2.0.tgz`
 in a fresh project using the local package archive. Save these three files
 together and run `bun demo.ts`. No database is required.
 

@@ -1,4 +1,4 @@
-# Portable contracts — alpha.7
+# Portable contracts — 0.2.0
 
 Use the [execution contract](execution.md) for transaction boundaries,
 telemetry and maintenance. These rules apply to the [root exports](../src/index.ts)

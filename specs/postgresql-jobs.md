@@ -1,4 +1,4 @@
-# PostgreSQL storage — alpha.7
+# PostgreSQL storage — 0.2.0
 
 Use `import * as Postgres from "effect-jobs/postgres"`. Follow the
 [Drizzle binding contract](drizzle-compatibility.md) and

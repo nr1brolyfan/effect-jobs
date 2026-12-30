@@ -1,6 +1,6 @@
-# Architecture decisions — alpha.7
+# Architecture decisions — 0.2.0
 
-The [execution contract](execution.md) governs this breaking alpha. The
+The [execution contract](execution.md) governs this release. The
 [design proposal](job-api-design-proposal.md) records alternatives and research.
 The decision numbers below identify the enduring questions; their answers
 apply to the new protocol. For recovery use the original
@@ -20,8 +20,8 @@ provide Layers and own their scopes. Imports start no work.
 The application owns domain authority, providers, receipts and deployment.
 In particular, effect-auth owns subjects, challenges, OTP delivery and
 registration invariants. Keep one durable execution authority; avoid parallel
-domain-specific queues or dual writes. Alpha status carries no production
-qualification. See [release qualification](release-qualification.md).
+domain-specific queues or dual writes. See
+[release qualification](release-qualification.md).
 
 ## D2 — Versioned contracts and handler isolation
 
@@ -82,7 +82,7 @@ and [PostgreSQL failure evidence](postgresql-jobs.md).
 [One engine](../src/storage/Engine.ts) composes transactional queries for
 memory and both SQL dialects. Applications own DDL and preserve registered
 migration bytes. Install separate tables when upgrading from alpha.6. Never
-reset a database, reinterpret old policies, or run an alpha.7 worker over
+reset a database, reinterpret old policies, or run a 0.2.0 worker over
 alpha.6 rows. Follow the [cutover procedure](execution.md#cutover-and-recovery)
 when changing clock semantics on the same schema. Keep original
 readers available for every outstanding version. Cloudflare infrastructure

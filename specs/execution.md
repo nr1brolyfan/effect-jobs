@@ -1,4 +1,4 @@
-# Execution contract — alpha.7
+# Execution contract — 0.2.0
 
 The public API follows the [contract-first design](job-api-design-proposal.md).
 This contract settles the implementation choices below. Experiments, candidate
