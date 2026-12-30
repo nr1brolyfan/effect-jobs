@@ -33,11 +33,17 @@ const initialize = Effect.gen(function* () {
   const Test = yield* Effect.promise(() => import("@alchemy.run/test/Alchemy"))
   assert.strictEqual(Test.resolveDev({}), true)
 
+  const Alchemy = Effect.promise(() => import("alchemy"))
+
+  const Cloudflare = Effect.promise(() => import("@alchemy.run/cloudflare"))
+
+  const Worker = Effect.promise(() => import("./Worker.mjs"))
+
   const modules = yield* Effect.all(
     {
-      Alchemy: Effect.promise(() => import("alchemy")),
-      Cloudflare: Effect.promise(() => import("@alchemy.run/cloudflare")),
-      Worker: Effect.promise(() => import("./Worker.mjs"))
+      Alchemy,
+      Cloudflare,
+      Worker
     },
     { concurrency: "unbounded" }
   )

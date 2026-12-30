@@ -27,15 +27,17 @@ const launch = (url: string) => {
   const exited = once(child, "exit")
   child.send(url)
 
-  return {
-    stop: Effect.promise(() => {
-      Boolean.match(child.exitCode === null && child.signalCode === null, {
-        onTrue: () => child.kill("SIGKILL"),
-        onFalse: () => false
-      })
-
-      return exited
+  const stop = Effect.promise(() => {
+    Boolean.match(child.exitCode === null && child.signalCode === null, {
+      onTrue: () => child.kill("SIGKILL"),
+      onFalse: () => false
     })
+
+    return exited
+  })
+
+  return {
+    stop
   }
 }
 
@@ -48,9 +50,11 @@ it.live("fences a killed worker after a committed delivery and redelivers with t
       const db = yield* Fixture.migrate()
 
       yield* db.execute(
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the requests table with application-owned DDL.
         sql`create table requests (key text not null, run text not null, attempt integer primary key)`
       )
 
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the ledger table with application-owned DDL.
       yield* db.execute(sql`create table ledger (key text primary key)`)
       const storage = yield* Postgres.make(db)
       const client = Jobs.client(Deliver).pipe(Layer.provide(Layer.succeed(Jobs.Store, storage)))

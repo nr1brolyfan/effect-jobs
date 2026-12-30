@@ -17,10 +17,14 @@ import * as TestJobs from "../../../src/TestJobs.ts"
 
 const Envelope = Schema.Struct({ ciphertext: Schema.String, fingerprint: Schema.String })
 
+const seal: (typeof codec)["seal"] = (value) => Effect.succeed({ ciphertext: value, fingerprint: "stable" })
+
+const open: (typeof codec)["open"] = (value) => Effect.succeed(value.ciphertext)
+
 const codec: Payload.EncryptionCodec<string, typeof Envelope> = {
   envelope: Envelope,
-  seal: (value) => Effect.succeed({ ciphertext: value, fingerprint: "stable" }),
-  open: (value) => Effect.succeed(value.ciphertext)
+  seal,
+  open
 }
 
 const setupExit = (schema: Schema.Top, envelope: Schema.Codec<unknown> = Envelope) =>
@@ -71,6 +75,10 @@ describe("lazy encrypted schema setup", () => {
     Effect.gen(function* () {
       const reads = MutableRef.make(0)
 
+      const unusedSeal = () => Effect.die("unused")
+
+      const unusedOpen = () => Effect.die("unused")
+
       const options = {
         get schema() {
           MutableRef.increment(reads)
@@ -79,8 +87,8 @@ describe("lazy encrypted schema setup", () => {
         },
         codec: {
           envelope: Schema.Struct({ ciphertext: Schema.String }),
-          seal: () => Effect.die("unused"),
-          open: () => Effect.die("unused")
+          seal: unusedSeal,
+          open: unusedOpen
         }
       }
 
@@ -429,20 +437,24 @@ describe("lazy encrypted schema setup", () => {
       class Keys extends Context.Service<Keys, { readonly prefix: string }>()("setup/Keys") {}
       const operations = MutableRef.make(0)
 
+      const seal = (value: string) =>
+        Effect.map(Keys, (keys) => {
+          MutableRef.increment(operations)
+
+          return { ciphertext: `${keys.prefix}${value}`, fingerprint: "stable" }
+        })
+
+      const open = (value: typeof Envelope.Type) =>
+        Effect.map(Keys, (keys) => {
+          MutableRef.increment(operations)
+
+          return String.slice(value.ciphertext, keys.prefix.length)
+        })
+
       const configured = {
         envelope: Envelope,
-        seal: (value: string) =>
-          Effect.map(Keys, (keys) => {
-            MutableRef.increment(operations)
-
-            return { ciphertext: `${keys.prefix}${value}`, fingerprint: "stable" }
-          }),
-        open: (value: typeof Envelope.Type) =>
-          Effect.map(Keys, (keys) => {
-            MutableRef.increment(operations)
-
-            return String.slice(value.ciphertext, keys.prefix.length)
-          })
+        seal,
+        open
       }
 
       const encrypted = yield* Payload.encrypted({ schema: Schema.String, codec: configured })

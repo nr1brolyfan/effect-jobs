@@ -110,6 +110,12 @@ const open = Effect.fnUntraced(function* (ring: Keyring, envelope: typeof Envelo
   return yield* decodeDocument(plaintext).pipe(Effect.mapError(encryptionError))
 })
 
+const sealDocument: (typeof DocumentEncryption)["seal"] = (value) =>
+  Effect.flatMap(DocumentKeys, (ring) => seal(ring, value))
+
+const openDocument: (typeof DocumentEncryption)["open"] = (value) =>
+  Effect.flatMap(DocumentKeys, (ring) => open(ring, value))
+
 export const DocumentEncryption: Payload.EncryptionCodec<
   typeof Document.Encoded,
   typeof Envelope,
@@ -117,9 +123,16 @@ export const DocumentEncryption: Payload.EncryptionCodec<
   DocumentKeys
 > = {
   envelope: Envelope,
-  seal: (value) => Effect.flatMap(DocumentKeys, (ring) => seal(ring, value)),
-  open: (value) => Effect.flatMap(DocumentKeys, (ring) => open(ring, value))
+  seal: sealDocument,
+  open: openDocument
 }
+
+const sealPersonal: (typeof PersonalEncryption)["seal"] = (value) =>
+  Effect.flatMap(PersonalKeys, (ring) => seal(ring, value))
+
+const openPersonal: (typeof PersonalEncryption)["open"] = (value) =>
+  Effect.flatMap(PersonalKeys, (ring) => open(ring, value))
+
 export const PersonalEncryption: Payload.EncryptionCodec<
   typeof Document.Encoded,
   typeof Envelope,
@@ -127,8 +140,8 @@ export const PersonalEncryption: Payload.EncryptionCodec<
   PersonalKeys
 > = {
   envelope: Envelope,
-  seal: (value) => Effect.flatMap(PersonalKeys, (ring) => seal(ring, value)),
-  open: (value) => Effect.flatMap(PersonalKeys, (ring) => open(ring, value))
+  seal: sealPersonal,
+  open: openPersonal
 }
 export const encryptedDocument = Payload.encrypted({
   schema: Document,

@@ -27,6 +27,7 @@ NodeRuntime.runMain(
 
       const ready = Effect.gen(function* () {
         const db = yield* Pg.makeWithDefaults()
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Probe the connection before any tables exist.
         yield* db.execute(sql`select 1`)
       })
 
@@ -55,10 +56,13 @@ NodeRuntime.runMain(
         const sent = yield* Ref.make<ReadonlyArray<string>>([])
         const layer = yield* worker
 
+        const send: Mail["Service"]["send"] = (key) =>
+          Ref.update(sent, Array.append(key)).pipe(Effect.as(key))
+
         const pass = Jobs.drain({ limit: 10 }).pipe(
           Effect.provide(layer),
           Effect.provideService(Mail, {
-            send: (key) => Ref.update(sent, Array.append(key)).pipe(Effect.as(key))
+            send
           })
         )
 

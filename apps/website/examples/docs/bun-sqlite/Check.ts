@@ -20,8 +20,10 @@ const example = Effect.gen(function* () {
 
   yield* db.transaction((tx) =>
     Effect.gen(function* () {
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Apply the registered migration statements byte for byte.
       yield* Effect.forEach(Sqlite.migration, (statement) => tx.run(sql.raw(statement)), { discard: true })
 
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the orders table with application-owned DDL.
       yield* tx.run(sql`create table orders (id text primary key)`)
     })
   )

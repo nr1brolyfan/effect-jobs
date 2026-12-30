@@ -13,6 +13,7 @@ it.live("skips a handler when SQLite wake delays claim commit beyond the lease a
   Effect.gen(function* () {
     const db = yield* Db.makeWithDefaults()
 
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Apply the registered migration statements byte for byte.
     yield* Effect.forEach(Sqlite.migration, (statement) => db.run(sql.raw(statement)), { discard: true })
 
     const Work = Job.make("SlowWake")

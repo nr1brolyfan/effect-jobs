@@ -282,293 +282,344 @@ export const make = Effect.sync(() => {
       })
     })
 
-  const queries: Queries.Service = {
-    exists: (address) =>
-      query((data) => {
-        const entry = data.entries.get(address.id)
+  const exists: Queries.Service["exists"] = (address) =>
+    query((data) => {
+      const entry = data.entries.get(address.id)
 
-        return entry !== undefined && Model.identity(entry.row) === Model.identity(address)
-      }),
-    sample: (after, limit, queue) =>
-      query((data) =>
-        pipe(
-          data.entries.values(),
-          Iterable.filter(
-            ({ sequence, row }) =>
-              sequence > after &&
-              (queue === undefined || queue === row.queue) &&
-              (!Model.terminal(row.state) || data.notifications.has(row.id))
-          ),
-          Iterable.take(limit),
-          Array.fromIterable,
-          Array.map(({ sequence, row }): Sample => ({
-            sequence,
-            name: row.name,
-            version: row.version,
-            state: row.state,
-            availableAt: row.availableAt,
-            leaseUntil: row.leaseUntil,
-            deadline: row.deadline,
-            pausedQueue: Boolean.match(data.paused.has(row.queue), {
-              onTrue: () => row.queue,
-              onFalse: () => null
-            }),
-            signal: Boolean.match(data.notifications.has(row.id), {
-              onTrue: () => row.id,
-              onFalse: () => null
-            })
-          }))
-        )
-      ),
-    find: (search) =>
-      query((data) => {
-        const { enabled } = claims(data, search.jobs ?? [])
+      return entry !== undefined && Model.identity(entry.row) === Model.identity(address)
+    })
 
-        const order: Order.Order<Queries.Entry> = Boolean.match(search.due === undefined, {
-          onTrue: () => (a: Queries.Entry, b: Queries.Entry) => Order.Number(a.sequence, b.sequence),
-          onFalse: () => (a: Queries.Entry, b: Queries.Entry) => Order.Number(Queries.order(a, b), 0)
-        })
-
-        return pipe(
-          data.entries.values(),
-          Array.filter(
-            (entry) =>
-              Queries.matches(entry, search) &&
-              (search.due === undefined || enabled(entry)) &&
-              (search.purge === undefined || !data.notifications.has(entry.row.id))
-          ),
-          Array.sort(order),
-          Array.take(search.limit)
-        )
-      }),
-    canClaim: (id, jobs) =>
-      query((data) => {
-        const entry = data.entries.get(id)
-
-        return entry !== undefined && claims(data, jobs).canClaim(entry)
-      }),
-
-    insert: (row, input) =>
-      query((data) =>
-        Boolean.match(
-          Iterable.some(data.entries.values(), (existing) => duplicate(row, existing.row)),
-          {
-            onTrue: () => false,
-            onFalse: () => {
-              data.entries.set(
-                row.id,
-                structuredClone({ sequence: MutableRef.incrementAndGet(data.sequence), row, input })
-              )
-
-              return true
-            }
-          }
-        )
-      ),
-    update: (previous, row, fence) =>
-      query((data) => {
-        return Option.fromUndefinedOr(data.entries.get(row.id)).pipe(
-          Option.filter(
-            ({ row: current }) =>
-              current.revision === previous.revision &&
-              current.state === previous.state &&
-              (!fence ||
-                (current.details.generation === previous.details.generation &&
-                  current.details.worker === previous.details.worker))
-          ),
-          Option.match({
-            onNone: () => false,
-            onSome: (entry) => {
-              data.entries.set(row.id, { ...entry, row: structuredClone(row) })
-
-              return true
-            }
+  const sample: Queries.Service["sample"] = (after, limit, queue) =>
+    query((data) =>
+      pipe(
+        data.entries.values(),
+        Iterable.filter(
+          ({ sequence, row }) =>
+            sequence > after &&
+            (queue === undefined || queue === row.queue) &&
+            (!Model.terminal(row.state) || data.notifications.has(row.id))
+        ),
+        Iterable.take(limit),
+        Array.fromIterable,
+        Array.map(({ sequence, row }): Sample => ({
+          sequence,
+          name: row.name,
+          version: row.version,
+          state: row.state,
+          availableAt: row.availableAt,
+          leaseUntil: row.leaseUntil,
+          deadline: row.deadline,
+          pausedQueue: Boolean.match(data.paused.has(row.queue), {
+            onTrue: () => row.queue,
+            onFalse: () => null
+          }),
+          signal: Boolean.match(data.notifications.has(row.id), {
+            onTrue: () => row.id,
+            onFalse: () => null
           })
-        )
-      }),
-    members: (parentId) =>
-      query((data) =>
-        pipe(
-          data.entries.values(),
-          Array.filter((entry) => entry.row.parentId === parentId),
-          Array.map((entry) => ({
-            id: entry.row.id,
-            state: entry.row.state,
-            position: entry.row.position,
-            cleanupAt: entry.row.cleanupAt
-          }))
-        )
-      ).pipe(
-        Effect.flatMap((rows) =>
-          Schema.decodeUnknownEffect(Schema.Array(Queries.Member))(rows).pipe(
-            Effect.mapError(Queries.corrupt)
-          )
-        )
-      ),
-    remove: (row) =>
-      query((data) =>
-        Boolean.match(data.entries.get(row.id)?.row.revision === row.revision, {
-          onFalse: () => false,
-          onTrue: () => {
-            Iterable.forEach(
-              Iterable.filter(
-                data.entries.values(),
-                (entry) => entry.row.id === row.id || entry.row.parentId === row.id
-              ),
-              (entry) => {
-                data.entries.delete(entry.row.id)
-                data.events.delete(entry.row.id)
-              }
-            )
+        }))
+      )
+    )
 
-            return true
-          }
-        })
-      ),
-    append: (event) =>
-      query((data) => {
-        data.events.set(event.id, [...(data.events.get(event.id) ?? []), structuredClone(event)])
-      }),
-    events: (id, after, limit) =>
-      query((data) =>
-        pipe(
-          data.events.get(id) ?? [],
-          Array.filter((event) => event.cursor > after),
-          Array.take(limit)
-        )
-      ),
-    pause: (queue, paused) =>
-      query((data) => {
-        Boolean.match(paused, {
-          onTrue: () => {
-            data.paused.add(queue)
-          },
-          onFalse: () => {
-            data.paused.delete(queue)
-          }
-        })
-      }),
-    isPaused: (queue) => query((data) => data.paused.has(queue)),
-    reserve: (request) =>
-      query((data) =>
-        Boolean.match(data.operations.has(request.key), {
-          onTrue: () => false,
-          onFalse: () => {
-            data.operations.set(request.key, null)
+  const find: Queries.Service["find"] = (search) =>
+    query((data) => {
+      const { enabled } = claims(data, search.jobs ?? [])
 
-            return true
-          }
-        })
-      ),
-    record: (receipt) =>
-      query((data) =>
-        Boolean.match(data.operations.get(receipt.request.key) === null, {
-          onFalse: () => false,
-          onTrue: () => {
-            data.operations.set(receipt.request.key, structuredClone(receipt))
-
-            return true
-          }
-        })
-      ),
-    receipt: (key) => query((data) => data.operations.get(key) ?? undefined),
-    history: (target, after, limit) =>
-      query((data) =>
-        pipe(
-          data.operations.values(),
-          Iterable.map((body, index) => ({ body, sequence: index + 1 })),
-          Iterable.flatMap(({ body, sequence }) =>
-            Option.fromNullishOr(body).pipe(
-              Option.filter(
-                (receipt) => sequence > after && (target === undefined || receipt.request.target === target)
-              ),
-              Option.map((receipt) => ({ sequence, body: receipt })),
-              Option.toArray
-            )
-          ),
-          Iterable.take(limit),
-          Array.fromIterable
-        )
-      ),
-    meter: (initial) => query((data) => data.meters.get(initial.id) ?? initial),
-    saveMeter: (meter) =>
-      query((data) => {
-        data.meters.set(meter.id, structuredClone(meter))
-      }),
-    pruneMeters: (now, limit) =>
-      query((data) =>
-        pipe(
-          data.meters.values(),
-          Iterable.filter((meter) => meter.staleAt !== null && meter.staleAt <= now),
-          Iterable.take(limit),
-          Iterable.forEach((meter) => {
-            data.meters.delete(meter.id)
-          })
-        )
-      ),
-    retainedCount: (id, job) =>
-      query((data) =>
-        Iterable.size(
-          Iterable.filter(
-            data.entries.values(),
-            ({ row }) => row.triggerId === id && Model.identity(row) === Model.identity(job)
-          )
-        )
-      ),
-    trigger: (id) => query((data) => data.triggers.get(id)),
-    saveTrigger: (record, insert) =>
-      query((data) =>
-        Boolean.match(insert && data.triggers.has(record.definition.id), {
-          onTrue: () => false,
-          onFalse: () => {
-            data.triggers.set(record.definition.id, structuredClone(record))
-
-            return true
-          }
-        })
-      ),
-    deleteTrigger: (id) =>
-      query((data) => {
-        data.triggers.delete(id)
-      }),
-    dueTriggers: (jobs, now, limit) =>
-      query((data) =>
-        pipe(
-          data.triggers.values(),
-          Array.filter(
-            (record) =>
-              accepts(jobs, record.definition.job) &&
-              !record.paused &&
-              record.due !== null &&
-              record.due <= now
-          ),
-          Array.sort((a: Schedule.Record, b: Schedule.Record) => Order.Number(a.due ?? 0, b.due ?? 0)),
-          Array.take(limit)
-        )
-      ),
-    wakeUp: (jobs) => query((data) => wakeUp(data, jobs)),
-    notify: (notification) =>
-      query((data) => {
-        data.notifications.set(notification.id, notification)
-      }),
-    notifications: (limit, after) =>
-      query((data) =>
-        pipe(
-          data.notifications.values(),
-          Array.filter((entry) => after === undefined || entry.id > after),
-          Array.sort((a: Notification, b: Notification) => Order.String(a.id, b.id)),
-          Array.take(limit)
-        )
-      ),
-    acknowledge: (notification) =>
-      query((data) => {
-        Boolean.match(data.notifications.get(notification.id)?.token === notification.token, {
-          onTrue: () => {
-            data.notifications.delete(notification.id)
-          },
-          onFalse: () => undefined
-        })
+      const order: Order.Order<Queries.Entry> = Boolean.match(search.due === undefined, {
+        onTrue: () => (a: Queries.Entry, b: Queries.Entry) => Order.Number(a.sequence, b.sequence),
+        onFalse: () => (a: Queries.Entry, b: Queries.Entry) => Order.Number(Queries.order(a, b), 0)
       })
+
+      return pipe(
+        data.entries.values(),
+        Array.filter(
+          (entry) =>
+            Queries.matches(entry, search) &&
+            (search.due === undefined || enabled(entry)) &&
+            (search.purge === undefined || !data.notifications.has(entry.row.id))
+        ),
+        Array.sort(order),
+        Array.take(search.limit)
+      )
+    })
+
+  const canClaim: Queries.Service["canClaim"] = (id, jobs) =>
+    query((data) => {
+      const entry = data.entries.get(id)
+
+      return entry !== undefined && claims(data, jobs).canClaim(entry)
+    })
+
+  const insert: Queries.Service["insert"] = (row, input) =>
+    query((data) =>
+      Boolean.match(
+        Iterable.some(data.entries.values(), (existing) => duplicate(row, existing.row)),
+        {
+          onTrue: () => false,
+          onFalse: () => {
+            data.entries.set(
+              row.id,
+              structuredClone({ sequence: MutableRef.incrementAndGet(data.sequence), row, input })
+            )
+
+            return true
+          }
+        }
+      )
+    )
+
+  const update: Queries.Service["update"] = (previous, row, fence) =>
+    query((data) => {
+      return Option.fromUndefinedOr(data.entries.get(row.id)).pipe(
+        Option.filter(
+          ({ row: current }) =>
+            current.revision === previous.revision &&
+            current.state === previous.state &&
+            (!fence ||
+              (current.details.generation === previous.details.generation &&
+                current.details.worker === previous.details.worker))
+        ),
+        Option.match({
+          onNone: () => false,
+          onSome: (entry) => {
+            data.entries.set(row.id, { ...entry, row: structuredClone(row) })
+
+            return true
+          }
+        })
+      )
+    })
+
+  const members: Queries.Service["members"] = (parentId) =>
+    query((data) =>
+      pipe(
+        data.entries.values(),
+        Array.filter((entry) => entry.row.parentId === parentId),
+        Array.map((entry) => ({
+          id: entry.row.id,
+          state: entry.row.state,
+          position: entry.row.position,
+          cleanupAt: entry.row.cleanupAt
+        }))
+      )
+    ).pipe(
+      Effect.flatMap((rows) =>
+        Schema.decodeUnknownEffect(Schema.Array(Queries.Member))(rows).pipe(Effect.mapError(Queries.corrupt))
+      )
+    )
+
+  const remove: Queries.Service["remove"] = (row) =>
+    query((data) =>
+      Boolean.match(data.entries.get(row.id)?.row.revision === row.revision, {
+        onFalse: () => false,
+        onTrue: () => {
+          Iterable.forEach(
+            Iterable.filter(
+              data.entries.values(),
+              (entry) => entry.row.id === row.id || entry.row.parentId === row.id
+            ),
+            (entry) => {
+              data.entries.delete(entry.row.id)
+              data.events.delete(entry.row.id)
+            }
+          )
+
+          return true
+        }
+      })
+    )
+
+  const append: Queries.Service["append"] = (event) =>
+    query((data) => {
+      data.events.set(event.id, [...(data.events.get(event.id) ?? []), structuredClone(event)])
+    })
+
+  const events: Queries.Service["events"] = (id, after, limit) =>
+    query((data) =>
+      pipe(
+        data.events.get(id) ?? [],
+        Array.filter((event) => event.cursor > after),
+        Array.take(limit)
+      )
+    )
+
+  const pause: Queries.Service["pause"] = (queue, paused) =>
+    query((data) => {
+      Boolean.match(paused, {
+        onTrue: () => {
+          data.paused.add(queue)
+        },
+        onFalse: () => {
+          data.paused.delete(queue)
+        }
+      })
+    })
+
+  const isPaused: Queries.Service["isPaused"] = (queue) => query((data) => data.paused.has(queue))
+
+  const reserve: Queries.Service["reserve"] = (request) =>
+    query((data) =>
+      Boolean.match(data.operations.has(request.key), {
+        onTrue: () => false,
+        onFalse: () => {
+          data.operations.set(request.key, null)
+
+          return true
+        }
+      })
+    )
+
+  const record: Queries.Service["record"] = (receipt) =>
+    query((data) =>
+      Boolean.match(data.operations.get(receipt.request.key) === null, {
+        onFalse: () => false,
+        onTrue: () => {
+          data.operations.set(receipt.request.key, structuredClone(receipt))
+
+          return true
+        }
+      })
+    )
+
+  const receipt: Queries.Service["receipt"] = (key) => query((data) => data.operations.get(key) ?? undefined)
+
+  const history: Queries.Service["history"] = (target, after, limit) =>
+    query((data) =>
+      pipe(
+        data.operations.values(),
+        Iterable.map((body, index) => ({ body, sequence: index + 1 })),
+        Iterable.flatMap(({ body, sequence }) =>
+          Option.fromNullishOr(body).pipe(
+            Option.filter(
+              (receipt) => sequence > after && (target === undefined || receipt.request.target === target)
+            ),
+            Option.map((receipt) => ({ sequence, body: receipt })),
+            Option.toArray
+          )
+        ),
+        Iterable.take(limit),
+        Array.fromIterable
+      )
+    )
+
+  const meter: Queries.Service["meter"] = (initial) => query((data) => data.meters.get(initial.id) ?? initial)
+
+  const saveMeter: Queries.Service["saveMeter"] = (meter) =>
+    query((data) => {
+      data.meters.set(meter.id, structuredClone(meter))
+    })
+
+  const pruneMeters: Queries.Service["pruneMeters"] = (now, limit) =>
+    query((data) =>
+      pipe(
+        data.meters.values(),
+        Iterable.filter((meter) => meter.staleAt !== null && meter.staleAt <= now),
+        Iterable.take(limit),
+        Iterable.forEach((meter) => {
+          data.meters.delete(meter.id)
+        })
+      )
+    )
+
+  const retainedCount: Queries.Service["retainedCount"] = (id, job) =>
+    query((data) =>
+      Iterable.size(
+        Iterable.filter(
+          data.entries.values(),
+          ({ row }) => row.triggerId === id && Model.identity(row) === Model.identity(job)
+        )
+      )
+    )
+
+  const trigger: Queries.Service["trigger"] = (id) => query((data) => data.triggers.get(id))
+
+  const saveTrigger: Queries.Service["saveTrigger"] = (record, insert) =>
+    query((data) =>
+      Boolean.match(insert && data.triggers.has(record.definition.id), {
+        onTrue: () => false,
+        onFalse: () => {
+          data.triggers.set(record.definition.id, structuredClone(record))
+
+          return true
+        }
+      })
+    )
+
+  const deleteTrigger: Queries.Service["deleteTrigger"] = (id) =>
+    query((data) => {
+      data.triggers.delete(id)
+    })
+
+  const dueTriggers: Queries.Service["dueTriggers"] = (jobs, now, limit) =>
+    query((data) =>
+      pipe(
+        data.triggers.values(),
+        Array.filter(
+          (record) =>
+            accepts(jobs, record.definition.job) && !record.paused && record.due !== null && record.due <= now
+        ),
+        Array.sort((a: Schedule.Record, b: Schedule.Record) => Order.Number(a.due ?? 0, b.due ?? 0)),
+        Array.take(limit)
+      )
+    )
+
+  const nextWakeUp: Queries.Service["wakeUp"] = (jobs) => query((data) => wakeUp(data, jobs))
+
+  const notify: Queries.Service["notify"] = (notification) =>
+    query((data) => {
+      data.notifications.set(notification.id, notification)
+    })
+
+  const notifications: Queries.Service["notifications"] = (limit, after) =>
+    query((data) =>
+      pipe(
+        data.notifications.values(),
+        Array.filter((entry) => after === undefined || entry.id > after),
+        Array.sort((a: Notification, b: Notification) => Order.String(a.id, b.id)),
+        Array.take(limit)
+      )
+    )
+
+  const acknowledge: Queries.Service["acknowledge"] = (notification) =>
+    query((data) => {
+      Boolean.match(data.notifications.get(notification.id)?.token === notification.token, {
+        onTrue: () => {
+          data.notifications.delete(notification.id)
+        },
+        onFalse: () => undefined
+      })
+    })
+
+  const queries: Queries.Service = {
+    exists,
+    sample,
+    find,
+    canClaim,
+
+    insert,
+    update,
+    members,
+    remove,
+    append,
+    events,
+    pause,
+    isPaused,
+    reserve,
+    record,
+    receipt,
+    history,
+    meter,
+    saveMeter,
+    pruneMeters,
+    retainedCount,
+    trigger,
+    saveTrigger,
+    deleteTrigger,
+    dueTriggers,
+    wakeUp: nextWakeUp,
+    notify,
+    notifications,
+    acknowledge
   }
 
   return { client, queries }

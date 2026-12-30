@@ -14,7 +14,9 @@ import { Job, Jobs, Policy, Retry } from "../../src/index.ts"
 import * as TestJobs from "../../src/TestJobs.ts"
 
 const Work = Job.make("Work", { input: Schema.String, success: Schema.String })
-const options = { concurrency: { limit: 1, key: (value: string) => value } }
+const key = (value: string) => value
+
+const options = { concurrency: { limit: 1, key } }
 const handler = Work.handle(Effect.succeed, options)
 const pass = () => Jobs.drain({ limit: 1 }).pipe(Effect.provide(Jobs.worker(handler)))
 
@@ -32,28 +34,32 @@ it.effect("shares overlapping pages without reserving work behind a blocked loca
     const routes = yield* Ref.make(0)
     const claims = yield* Ref.make(0)
 
+    const route: (typeof store)["route"] = (ticket, execution) =>
+      Effect.gen(function* () {
+        yield* Ref.update(routes, Num.increment)
+
+        yield* Effect.andThen(Deferred.succeed(routing, undefined), Deferred.await(routed)).pipe(
+          Effect.when(Effect.succeed(ticket.row.id === first.id))
+        )
+
+        return yield* store.route(ticket, execution)
+      })
+
+    const claim: (typeof store)["claim"] = (request) =>
+      Effect.gen(function* () {
+        yield* Ref.update(claims, Num.increment)
+
+        yield* Effect.andThen(Deferred.succeed(claiming, undefined), Deferred.await(claimed)).pipe(
+          Effect.when(Effect.succeed(request.ticket.row.id === first.id))
+        )
+
+        return yield* store.claim(request)
+      })
+
     const shared = Jobs.Store.of({
       ...store,
-      route: (ticket, execution) =>
-        Effect.gen(function* () {
-          yield* Ref.update(routes, Num.increment)
-
-          yield* Effect.andThen(Deferred.succeed(routing, undefined), Deferred.await(routed)).pipe(
-            Effect.when(Effect.succeed(ticket.row.id === first.id))
-          )
-
-          return yield* store.route(ticket, execution)
-        }),
-      claim: (request) =>
-        Effect.gen(function* () {
-          yield* Ref.update(claims, Num.increment)
-
-          yield* Effect.andThen(Deferred.succeed(claiming, undefined), Deferred.await(claimed)).pipe(
-            Effect.when(Effect.succeed(request.ticket.row.id === first.id))
-          )
-
-          return yield* store.claim(request)
-        })
+      route,
+      claim
     })
 
     const drain = (id: string) =>
@@ -93,13 +99,15 @@ it.effect("releases local attempts on interruption so another drain can take the
     const run = yield* Work.submit("retry")
     const entered = yield* Deferred.make<void>()
 
+    const claim: (typeof store)["claim"] = (request) =>
+      Boolean.match(request.worker === "blocked", {
+        onTrue: () => Effect.andThen(Deferred.succeed(entered, undefined), Effect.never),
+        onFalse: () => store.claim(request)
+      })
+
     const shared = Jobs.Store.of({
       ...store,
-      claim: (request) =>
-        Boolean.match(request.worker === "blocked", {
-          onTrue: () => Effect.andThen(Deferred.succeed(entered, undefined), Effect.never),
-          onFalse: () => store.claim(request)
-        })
+      claim
     })
 
     const drain = (id: string) =>
@@ -123,18 +131,20 @@ it.effect("allows a new revision while the prior settlement is still returning",
     const committed = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
 
-    const shared = Jobs.Store.of({
-      ...store,
-      settle: (claim, value) =>
-        store
-          .settle(claim, value)
-          .pipe(
-            Effect.tap(() =>
-              Effect.andThen(Deferred.succeed(committed, undefined), Deferred.await(release)).pipe(
-                Effect.when(Effect.succeed(claim.attempt === 1))
-              )
+    const settle: (typeof store)["settle"] = (claim, value) =>
+      store
+        .settle(claim, value)
+        .pipe(
+          Effect.tap(() =>
+            Effect.andThen(Deferred.succeed(committed, undefined), Deferred.await(release)).pipe(
+              Effect.when(Effect.succeed(claim.attempt === 1))
             )
           )
+        )
+
+    const shared = Jobs.Store.of({
+      ...store,
+      settle
     })
 
     const retry = Work.handle(

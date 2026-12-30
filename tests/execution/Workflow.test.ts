@@ -30,9 +30,11 @@ const Work = Job.make("Convert", {
   error: Schema.Literal("Rejected")
 })
 
+const idempotencyKey = (payload: { readonly id: number }) => String(payload.id)
+
 const Process = Workflow.make("Process", {
   payload: { id: Schema.Int },
-  idempotencyKey: (payload) => String(payload.id),
+  idempotencyKey,
   success: Schema.Finite,
   error: Schema.String
 })
@@ -123,13 +125,15 @@ it.effect(
   () => {
     const spans = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
 
-    const tracer = Tracer.make({
-      span(options) {
-        const span = new Tracer.NativeSpan(options)
-        MutableRef.update(spans, Arr.append(span))
+    const span: Tracer.Tracer["span"] = (options) => {
+      const created = new Tracer.NativeSpan(options)
+      MutableRef.update(spans, Arr.append(created))
 
-        return span
-      }
+      return created
+    }
+
+    const tracer = Tracer.make({
+      span
     })
 
     const Private = Job.make("Private", { input: Schema.String, success: Schema.String })
@@ -180,14 +184,16 @@ it.effect(
       const resume = yield* Deferred.make<void>()
       const original = client.storage
 
+      const transaction: (typeof client.storage)["transaction"] = (body) =>
+        original
+          .transaction(body)
+          .pipe(Effect.tap(Deferred.succeed(committed, undefined)), Effect.tap(Deferred.await(resume)))
+
       const held = {
         ...client,
         storage: {
           ...original,
-          transaction: (body) =>
-            original
-              .transaction(body)
-              .pipe(Effect.tap(Deferred.succeed(committed, undefined)), Effect.tap(Deferred.await(resume)))
+          transaction
         }
       } satisfies Jobs.Client["Service"]
 
@@ -304,23 +310,25 @@ it.effect.each([
     const client = yield* Jobs.Client
 
     // Let the sibling reach its durable wait while the rejection is still being consumed.
+    const release: (typeof client.storage)["release"] = (address, token, receipt) => {
+      const release = client.storage.release(address, token, receipt)
+
+      return Match.value(Boolean(receipt) && state === "Running").pipe(
+        Match.when(true, () =>
+          Deferred.succeed(consuming, undefined).pipe(
+            Effect.andThen(Deferred.await(proceed)),
+            Effect.andThen(release)
+          )
+        ),
+        Match.orElse(() => release)
+      )
+    }
+
     const delayed = {
       ...client,
       storage: {
         ...client.storage,
-        release: (address, token, receipt) => {
-          const release = client.storage.release(address, token, receipt)
-
-          return Match.value(Boolean(receipt) && state === "Running").pipe(
-            Match.when(true, () =>
-              Deferred.succeed(consuming, undefined).pipe(
-                Effect.andThen(Deferred.await(proceed)),
-                Effect.andThen(release)
-              )
-            ),
-            Match.orElse(() => release)
-          )
-        }
+        release
       }
     } satisfies Jobs.Client["Service"]
 
@@ -404,7 +412,9 @@ it.effect(
       const two = yield* start(2)
       yield* Jobs.drain()
       const engine = yield* WorkflowEngine.WorkflowEngine
-      const unavailable = { ...engine, deferredDone: () => Effect.die("unavailable") }
+      const deferredDone = () => Effect.die("unavailable")
+
+      const unavailable = { ...engine, deferredDone }
 
       const page = yield* WorkflowJob.dispatch({ limit: 1 }).pipe(
         Effect.provideService(WorkflowEngine.WorkflowEngine, unavailable)
@@ -482,20 +492,22 @@ it.effect("reconciles an unacknowledged submission without running the activity 
     const client = yield* Jobs.Client
     const submissions = MutableRef.make(0)
 
+    const transaction: (typeof client.storage)["transaction"] = (body) =>
+      client.storage.transaction(body).pipe(
+        Effect.andThen(() => {
+          MutableRef.getAndIncrement(submissions)
+
+          return Effect.fail(
+            new Jobs.StorageError({ operation: "transaction", outcome: "Unknown", reason: "Connection" })
+          )
+        })
+      )
+
     const offline = {
       ...client,
       storage: {
         ...client.storage,
-        transaction: (body) =>
-          client.storage.transaction(body).pipe(
-            Effect.andThen(() => {
-              MutableRef.getAndIncrement(submissions)
-
-              return Effect.fail(
-                new Jobs.StorageError({ operation: "transaction", outcome: "Unknown", reason: "Connection" })
-              )
-            })
-          )
+        transaction
       }
     } satisfies Jobs.Client["Service"]
 

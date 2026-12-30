@@ -32,14 +32,16 @@ export const distribution = () => {
     return result
   }
 
+  const record = (nanos: bigint) =>
+    histogram.record(
+      Boolean.match(nanos > 0n, {
+        onTrue: () => nanos,
+        onFalse: () => 1n
+      })
+    )
+
   return {
-    record: (nanos: bigint) =>
-      histogram.record(
-        Boolean.match(nanos > 0n, {
-          onTrue: () => nanos,
-          onFalse: () => 1n
-        })
-      ),
+    record,
     take
   }
 }
@@ -103,18 +105,43 @@ export const phases = () => {
         )
     )
 
-  const observe = (store: Store.Service): Store.Service => ({
-    ...store,
-    pendingRoutes: (...args) => measure("pendingRoutes", store.pendingRoutes(...args), (page) => page.length),
-    route: (...args) => measure("route", store.route(...args)),
-    candidates: (...args) => measure("candidates", store.candidates(...args), (page) => page.length),
-    claim: (...args) => measure("claim", store.claim(...args), (claim) => Number(claim !== undefined)),
-    check: (...args) => measure("check", store.check(...args)),
-    settle: (...args) => measure("settle", store.settle(...args)),
-    nextWakeUp: (...args) => measure("nextWakeUp", store.nextWakeUp(...args)),
-    tick: (...args) => measure("tick", store.tick(...args), (n) => n),
-    recover: (...args) => measure("recover", store.recover(...args), (n) => n)
-  })
+  const observe = (store: Store.Service): Store.Service => {
+    const pendingRoutes: Store.Service["pendingRoutes"] = (...args) =>
+      measure("pendingRoutes", store.pendingRoutes(...args), (page) => page.length)
+
+    const route: Store.Service["route"] = (...args) => measure("route", store.route(...args))
+
+    const candidates: Store.Service["candidates"] = (...args) =>
+      measure("candidates", store.candidates(...args), (page) => page.length)
+
+    const claim: Store.Service["claim"] = (...args) =>
+      measure("claim", store.claim(...args), (claim) => Number(claim !== undefined))
+
+    const check: Store.Service["check"] = (...args) => measure("check", store.check(...args))
+
+    const settle: Store.Service["settle"] = (...args) => measure("settle", store.settle(...args))
+
+    const nextWakeUp: Store.Service["nextWakeUp"] = (...args) =>
+      measure("nextWakeUp", store.nextWakeUp(...args))
+
+    const tick: Store.Service["tick"] = (...args) => measure("tick", store.tick(...args), (n) => n)
+
+    const recover: Store.Service["recover"] = (...args) =>
+      measure("recover", store.recover(...args), (n) => n)
+
+    return {
+      ...store,
+      pendingRoutes,
+      route,
+      candidates,
+      claim,
+      check,
+      settle,
+      nextWakeUp,
+      tick,
+      recover
+    }
+  }
 
   const take = Clock.monotonicTimeNanos.pipe(
     Effect.map((now) =>
@@ -163,41 +190,45 @@ export const runtime = Effect.acquireRelease(
 
     const previous = MutableRef.make(baseline())
 
-    return {
-      take: () => {
-        const current = baseline()
-        const prior = MutableRef.getAndSet(previous, current)
-        const userMs = (current.cpu.user - prior.cpu.user) / 1000
-        const systemMs = (current.cpu.system - prior.cpu.system) / 1000
-        const loop = performance.eventLoopUtilization(current.loop, prior.loop)
-        const wait = Option.zipWith(current.wait, prior.wait, (end, start) => millis(end - start))
+    const take = () => {
+      const current = baseline()
+      const prior = MutableRef.getAndSet(previous, current)
+      const userMs = (current.cpu.user - prior.cpu.user) / 1000
+      const systemMs = (current.cpu.system - prior.cpu.system) / 1000
+      const loop = performance.eventLoopUtilization(current.loop, prior.loop)
+      const wait = Option.zipWith(current.wait, prior.wait, (end, start) => millis(end - start))
 
-        const result = {
-          userMs,
-          systemMs,
-          mainCpuMs: (current.main.user + current.main.system - prior.main.user - prior.main.system) / 1000,
-          mainRunnableWaitMs: Option.getOrNull(wait),
-          cpuPercent: Math.round((100 * (userMs + systemMs)) / Math.max(1, loop.active + loop.idle)),
-          loopBusyPercent: Math.round(loop.utilization * 100),
-          loopSamples: delay.count,
-          loopP99Ms: Boolean.match(delay.count > 0, {
-            onTrue: () => millis(delay.percentile(99)),
-            onFalse: () => 0
-          }),
-          loopMaxMs: millis(delay.max),
-          gc: gc.take(),
-          heapBytes: process.memoryUsage().heapUsed,
-          hostLoad1m: loadavg()[0]
-        }
-
-        delay.reset()
-
-        return result
-      },
-      close: () => {
-        observer.disconnect()
-        delay.disable()
+      const result = {
+        userMs,
+        systemMs,
+        mainCpuMs: (current.main.user + current.main.system - prior.main.user - prior.main.system) / 1000,
+        mainRunnableWaitMs: Option.getOrNull(wait),
+        cpuPercent: Math.round((100 * (userMs + systemMs)) / Math.max(1, loop.active + loop.idle)),
+        loopBusyPercent: Math.round(loop.utilization * 100),
+        loopSamples: delay.count,
+        loopP99Ms: Boolean.match(delay.count > 0, {
+          onTrue: () => millis(delay.percentile(99)),
+          onFalse: () => 0
+        }),
+        loopMaxMs: millis(delay.max),
+        gc: gc.take(),
+        heapBytes: process.memoryUsage().heapUsed,
+        hostLoad1m: loadavg()[0]
       }
+
+      delay.reset()
+
+      return result
+    }
+
+    const close = () => {
+      observer.disconnect()
+      delay.disable()
+    }
+
+    return {
+      take,
+      close
     }
   }),
   ({ close }) => Effect.sync(close)

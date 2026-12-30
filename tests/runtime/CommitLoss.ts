@@ -96,16 +96,22 @@ export const proxy = Effect.fnUntraced(function* (target: Redacted.Redacted<stri
   // oxlint-disable-next-line effect-jobs/no-mutation -- The URL port setter preserves escaped credentials and connection options.
   url.port = String(address.port)
 
+  const wasDropped = () => MutableRef.get(dropped)
+
+  const disable = (offline: boolean) => {
+    MutableRef.set(disabled, offline)
+    Boolean.match(offline, { onTrue: disconnect, onFalse: () => undefined })
+  }
+
+  const close = () => {
+    disconnect()
+    server.close()
+  }
+
   return {
     url: Redacted.make(url.href),
-    dropped: () => MutableRef.get(dropped),
-    disable: (offline: boolean) => {
-      MutableRef.set(disabled, offline)
-      Boolean.match(offline, { onTrue: disconnect, onFalse: () => undefined })
-    },
-    close: () => {
-      disconnect()
-      server.close()
-    }
+    dropped: wasDropped,
+    disable,
+    close
   }
 })

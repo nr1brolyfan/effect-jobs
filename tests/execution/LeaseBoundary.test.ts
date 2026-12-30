@@ -20,26 +20,29 @@ const fixture = Effect.gen(function* () {
   const wall = yield* TestClock.make()
   const timers = yield* Clock.Clock
 
+  const meter: (typeof queries)["meter"] = Effect.fnUntraced(function* (initial) {
+    const current = yield* queries.meter(initial)
+
+    yield* wall.adjust(200).pipe(Effect.when(Effect.succeed(initial.algorithm === "fixed-window")))
+
+    return current
+  })
+
   const storage = yield* Engine.make({
     client,
     queries: {
       ...queries,
-      meter: Effect.fnUntraced(function* (initial) {
-        const meter = yield* queries.meter(initial)
-
-        yield* wall.adjust(200).pipe(Effect.when(Effect.succeed(initial.algorithm === "fixed-window")))
-
-        return meter
-      })
+      meter
     }
   })
 
+  const advance = (at: number) => wall.setTime(at)
+
+  const sleep: (typeof timers)["sleep"] = (duration) => timers.sleep(duration)
+
   return {
-    layer: Layer.merge(
-      Layer.succeed(Jobs.Store, storage),
-      Layer.succeed(Clock.Clock, { ...wall, sleep: (duration) => timers.sleep(duration) })
-    ),
-    advance: (at: number) => wall.setTime(at)
+    layer: Layer.merge(Layer.succeed(Jobs.Store, storage), Layer.succeed(Clock.Clock, { ...wall, sleep })),
+    advance
   }
 })
 

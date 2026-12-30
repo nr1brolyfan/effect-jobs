@@ -27,14 +27,18 @@ const initialize = Effect.gen(function* () {
 
   yield* db.transaction((tx) =>
     Effect.gen(function* () {
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Bootstrap the migration ledger before the first schema check.
       yield* tx.run(sql`create table if not exists versions (version integer primary key)`)
 
       const installed = yield* tx.select().from(versions)
 
       yield* Effect.gen(function* () {
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Apply the registered migration statements byte for byte.
         yield* Effect.forEach(Sqlite.migration, (statement) => tx.run(sql.raw(statement)), { discard: true })
 
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the invoices table with application-owned DDL.
         yield* tx.run(sql`create table invoices (id text primary key, run text not null)`)
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the deliveries table with application-owned DDL.
         yield* tx.run(sql`create table deliveries (run text primary key, invoice text not null)`)
         yield* tx.insert(versions).values({ version: 1 })
       }).pipe(Effect.when(Effect.succeed(installed.length === 0)))
@@ -84,9 +88,14 @@ const initialize = Effect.gen(function* () {
     })
   })
 
+  const issueInvoice = (id: string) => Jobs.transaction(issue(id)).pipe(Effect.provide(client), Effect.orDie)
+
+  const inspectInvoice = (id: string) =>
+    inspect(id).pipe(Effect.provide(client), Effect.flatMap(encode), Effect.orDie)
+
   return {
-    issue: (id: string) => Jobs.transaction(issue(id)).pipe(Effect.provide(client), Effect.orDie),
-    inspect: (id: string) => inspect(id).pipe(Effect.provide(client), Effect.flatMap(encode), Effect.orDie)
+    issue: issueInvoice,
+    inspect: inspectInvoice
   }
 }).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks), Effect.orDie)
 
@@ -105,28 +114,30 @@ export default Cloudflare.Worker(
   Effect.gen(function* () {
     const objects = yield* InvoiceJobs
 
-    return {
-      fetch: Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest
-        const { pathname } = new URL(request.url, "http://localhost")
-        const id = /^\/invoices\/([0-9]{1,12})$/.exec(pathname)?.[1]
+    const fetch = Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest
+      const { pathname } = new URL(request.url, "http://localhost")
+      const id = /^\/invoices\/([0-9]{1,12})$/.exec(pathname)?.[1]
 
-        return yield* Match.value({ id, method: request.method }).pipe(
-          Match.when({ id: Match.string, method: "POST" }, ({ id }) =>
-            objects
-              .getByName("billing")
-              .issue(id)
-              .pipe(Effect.map((body) => Response.text(body)))
-          ),
-          Match.when({ id: Match.string, method: "GET" }, ({ id }) =>
-            objects
-              .getByName("billing")
-              .inspect(id)
-              .pipe(Effect.map((body) => Response.text(body)))
-          ),
-          Match.orElse(() => Effect.succeed(Response.text("Unknown invoice route", { status: 404 })))
-        )
-      })
+      return yield* Match.value({ id, method: request.method }).pipe(
+        Match.when({ id: Match.string, method: "POST" }, ({ id }) =>
+          objects
+            .getByName("billing")
+            .issue(id)
+            .pipe(Effect.map((body) => Response.text(body)))
+        ),
+        Match.when({ id: Match.string, method: "GET" }, ({ id }) =>
+          objects
+            .getByName("billing")
+            .inspect(id)
+            .pipe(Effect.map((body) => Response.text(body)))
+        ),
+        Match.orElse(() => Effect.succeed(Response.text("Unknown invoice route", { status: 404 })))
+      )
+    })
+
+    return {
+      fetch
     }
   })
 )

@@ -56,6 +56,25 @@ scripts, applications and examples:
 - Import Effect modules by namespace, e.g. `import * as Effect from "effect/Effect"`.
   The language service setting `namespaceImportPackages: ["effect"]` selects
   the package for the `effecttsgo/prefer-namespace-import` lint rule.
+- Use Drizzle builders for queries and projections. `effect-jobs/no-raw-sql`
+  checks SQL tags, `sql.raw`, SQL client `unsafe` calls, and common SQL
+  statement literals. Justify dialect-specific expressions, migration DDL
+  and fault injection at the statement. A literal migration array counts as
+  one batch. Keep registered statement bytes unchanged.
+- Define methods and Effect programs as local constants before assembling
+  an object. `effect-jobs/no-inline-object-implementation` checks object
+  definitions, returned objects and service constructors such as `Store.of`
+  and `Layer.succeed`. Keep callbacks local to combinators such as
+  `Option.match`. Use the service's field type when a parameter needs context:
+
+  ```ts
+  const examine: Service["examine"] = Effect.fnUntraced(function* (id) {
+    return yield* storage.read(id)
+  })
+
+  return { examine }
+  ```
+
 - Use the source extension (`.ts` or `.tsx`) for relative TypeScript imports.
   The compiler rewrites runtime paths during emit. `scripts/Declarations.ts`
   aligns relative declaration imports with the JavaScript shipped in `dist`.

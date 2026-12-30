@@ -35,15 +35,19 @@ export const gates = pgTable("gates", { phase: text("phase").primaryKey() })
 
 export const install = (db: Database) =>
   Effect.gen(function* () {
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the submissions table with application-owned DDL.
     yield* db.execute(sql`create table submissions (
       key text, worker text, run text not null, outcome text not null, primary key(key, worker)
     )`)
 
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the requests table with application-owned DDL.
     yield* db.execute(sql`create table requests (
       key text not null, run text not null, attempt integer not null, worker text not null
     )`)
 
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the ledger table with application-owned DDL.
     yield* db.execute(sql`create table ledger (key text primary key)`)
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the gates table with application-owned DDL.
     yield* db.execute(sql`create table gates (phase text primary key)`)
   })
 

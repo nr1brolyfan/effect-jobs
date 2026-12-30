@@ -47,7 +47,9 @@ const nativeServer = Effect.fnUntraced(function* (directory: string) {
     Effect.onError(() => Effect.promise(() => worker.dispose()))
   )
 
-  return { origin: ready.origin, close: () => worker.dispose() }
+  const close = () => worker.dispose()
+
+  return { origin: ready.origin, close }
 })
 
 const closeFixture = (close: Effect.Effect<void>) => () =>

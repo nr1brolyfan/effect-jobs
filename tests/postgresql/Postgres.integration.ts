@@ -36,9 +36,11 @@ it.live("classifies a serialization failure without exposing the driver error", 
     const namespace = "serialization"
     const layer = Jobs.client(Send).pipe(Layer.provide(Postgres.layer(db, { namespace })))
 
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Inject the PostgreSQL serialization SQLSTATE from inside a write.
     yield* db.execute(sql`create function reject_serialization() returns trigger language plpgsql as $$
       begin raise exception using errcode = '40001', message = 'PRIVATE_DETAIL'; end $$`)
 
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Run the serialization fault on actual submission writes.
     yield* db.execute(sql`create trigger reject_serialization before insert on ej_runs
       for each row when (new.space = 'serialization') execute function reject_serialization()`)
 
@@ -78,7 +80,9 @@ it.live("preserves queued rows across the application migration and installs the
 
     // One connection with a private search path; the public installation cannot mask missing tables.
     const db = yield* Pg.makeWithDefaults()
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Isolate the old schema for the migration replay test.
     yield* db.execute(sql`create schema upgrade`)
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Resolve unqualified migration statements in the isolated upgrade schema.
     yield* db.execute(sql`set search_path to upgrade`)
     const store = Postgres.layer(db)
     const layer = Layer.merge(Jobs.client(Send), worker).pipe(Layer.provide(store))
@@ -150,13 +154,15 @@ it.live("keeps polling predicates visible to generic plans and rechecks pauses a
     // inner null check still lets PostgreSQL materialize every predecessor.
     const reads = MutableRef.make<ReadonlyArray<string>>([])
 
+    const logQuery: Pg.EffectLogger["Service"]["logQuery"] = (query) =>
+      Effect.sync(() => MutableRef.update(reads, Array.append(query))).pipe(
+        Effect.when(Effect.succeed(Str.startsWith(query, "select"))),
+        Effect.asVoid
+      )
+
     const db = yield* Pg.make().pipe(
       Effect.provideService(Pg.EffectLogger, {
-        logQuery: (query) =>
-          Effect.sync(() => MutableRef.update(reads, Array.append(query))).pipe(
-            Effect.when(Effect.succeed(Str.startsWith(query, "select"))),
-            Effect.asVoid
-          )
+        logQuery
       })
     )
 
@@ -287,12 +293,14 @@ it.live("rolls back the run when the event insert fails and rejects corrupt pers
     )
 
     const submit = Effect.provide(Send.submit(1, { key: "one" }), layer)
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Reject event writes to verify rollback of the entire submission.
     yield* db.execute(sql`alter table ej_events add constraint reject_failure check (space <> 'failure')`)
     const failure = yield* Effect.flip(submit)
     expect(failure).toMatchObject({ _tag: "StorageError", operation: "write", reason: "Constraint" })
     expect(Jobs.isTransientError(failure)).toBe(false)
     expect(yield* db.select().from(runs).where(eq(runs.space, namespace))).toEqual([])
     expect(yield* db.select().from(events).where(eq(events.space, namespace))).toEqual([])
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Remove the injected constraint so the next submission can commit.
     yield* db.execute(sql`alter table ej_events drop constraint reject_failure`)
     const run = yield* submit
     yield* db.update(runs).set({ details: "{}" }).where(eq(runs.space, namespace))

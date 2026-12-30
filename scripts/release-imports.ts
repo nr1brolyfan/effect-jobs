@@ -42,7 +42,9 @@ export const parseImports = (
 
   assert(Result.isSuccess(encoded))
   const api = new API({ fs: createVirtualFileSystem({ ...files, [config]: encoded.success }) })
-  using connection = { api, [Symbol.dispose]: () => api.close() }
+  const dispose = () => api.close()
+
+  using connection = { api, [Symbol.dispose]: dispose }
   using snapshot = connection.api.updateSnapshot({ openProjects: [config] })
   const project = snapshot.getProject(config)
   assert(project, "Missing source project")

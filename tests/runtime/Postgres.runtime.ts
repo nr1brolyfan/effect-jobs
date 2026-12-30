@@ -1,5 +1,5 @@
 import { beforeAll, assert, expect, it } from "@effect/vitest"
-import { and, eq, sql } from "drizzle-orm"
+import { and, eq, lte, sql } from "drizzle-orm"
 import { boolean, integer, pgTable, text } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
 import * as A from "effect/Array"
@@ -63,15 +63,19 @@ beforeAll(() =>
 
         yield* db.transaction((tx) =>
           Effect.gen(function* () {
+            // oxlint-disable-next-line effect-jobs/no-raw-sql -- Apply the registered migration statements byte for byte.
             yield* Effect.forEach(Postgres.migration, (statement) => tx.execute(sql.raw(statement)), {
               discard: true
             })
 
+            // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the orders table with application-owned DDL.
             yield* tx.execute(sql`create table orders (id integer primary key, note text not null)`)
 
+            // oxlint-disable-next-line effect-jobs/no-raw-sql -- PostgreSQL requires a trigger function to suppress a row write.
             yield* tx.execute(sql`create function omit_write() returns trigger
               language plpgsql as $$ begin return null; end $$`)
 
+            // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the receipts table with application-owned DDL.
             yield* tx.execute(sql`create table receipts (
               space text not null, run_id text not null, expired boolean not null,
               primary key (space, run_id), foreign key (space, run_id) references ej_runs(space, id)
@@ -91,10 +95,17 @@ RequiredWrites.suite(
         const namespace = `omit-${table}-${action}`
         const layer = RequiredWrites.provide(Postgres.layer(db, { namespace }))
 
-        yield* db.execute(sql`create trigger omit before ${sql.raw(action)} on ${sql.identifier(table)}
-          for each row when (${sql.raw(when ?? "true")}) execute function omit_write()`)
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Trigger events require a keyword from the fixed fault matrix.
+        const event = sql.raw(action)
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- The trigger predicate is fixed by the test and cannot use bind parameters.
+        const predicate = sql.raw(when ?? "true")
+
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Simulate a skipped write with a database trigger.
+        yield* db.execute(sql`create trigger omit before ${event} on ${sql.identifier(table)}
+          for each row when (${predicate}) execute function omit_write()`)
 
         yield* Effect.provide(test, layer).pipe(
+          // oxlint-disable-next-line effect-jobs/no-raw-sql -- Remove the fault injection trigger before the next test.
           Effect.ensuring(db.execute(sql`drop trigger omit on ${sql.identifier(table)}`).pipe(Effect.orDie))
         )
       })
@@ -185,12 +196,7 @@ it.live("joins Drizzle application writes and submissions on one connection and 
 
         expect(rollback).toBe("business rollback")
 
-        expect(
-          yield* db
-            .select()
-            .from(orders)
-            .where(sql`${orders.id} <= 3`)
-        ).toEqual([{ id: 1, note: "created" }])
+        expect(yield* db.select().from(orders).where(lte(orders.id, 3))).toEqual([{ id: 1, note: "created" }])
 
         expect((yield* Jobs.drain()).started).toBe(1)
         expect(yield* handle.await).toBe("sent:1")
@@ -220,7 +226,9 @@ const skewedWorker = Effect.fnUntraced(function* (
   const wall = yield* TestClock.make()
   // Keep the heartbeat and handler timeout independent of wall-clock jumps.
   const timers = yield* TestClock.make()
-  const invocationClock: Clock.Clock = { ...wall, sleep: (duration) => timers.sleep(duration) }
+  const sleep: (typeof timers)["sleep"] = (duration) => timers.sleep(duration)
+
+  const invocationClock: Clock.Clock = { ...wall, sleep }
   yield* wall.setTime(now)
   const entered = yield* Deferred.make<Job.Current["Service"]>()
   const finish = yield* Deferred.make<void>()
@@ -248,15 +256,19 @@ const skewedWorker = Effect.fnUntraced(function* (
 
   const store = yield* run(Jobs.Store)
 
+  const read = (id: string) => run(store.read(id))
+
+  const finishRun = Effect.asVoid(Deferred.succeed(finish, undefined))
+
   return {
     wall,
     run,
     heartbeat: timers.adjust(heartbeat),
     drain: run(Jobs.drain({ limit: 1 })),
     recover: run(store.recover([Send], 1)),
-    read: (id: string) => run(store.read(id)),
+    read,
     entered: Deferred.await(entered),
-    finish: Effect.asVoid(Deferred.succeed(finish, undefined)),
+    finish: finishRun,
     permits: db.select({ used: meters.used }).from(meters).where(eq(meters.space, namespace))
   }
 })
@@ -369,7 +381,9 @@ it.live(
           const layer = Jobs.client(Send).pipe(Layer.provide(Postgres.layer(db, { namespace })))
 
           const identity = {
+            // oxlint-disable-next-line effect-jobs/no-raw-sql -- Observe physical PostgreSQL session identity across transactions.
             pid: sql<number>`pg_backend_pid()`.mapWith(Number),
+            // oxlint-disable-next-line effect-jobs/no-raw-sql -- Compare server transaction IDs across nested savepoints.
             xid: sql<string>`pg_current_xact_id()::text`
           }
 
@@ -687,6 +701,7 @@ it.live("preserves the original error and poisons an outer boundary after a fail
               Effect.gen(function* () {
                 yield* Send.submit(2)
                 // Force a real transaction-control error at the pinned driver's boundary.
+                // oxlint-disable-next-line effect-jobs/no-raw-sql -- Invalidate the driver savepoint to exercise rollback failure handling.
                 yield* db.execute(sql`release savepoint effect_sql_1`)
 
                 return yield* Effect.fail("inner error" as const)
@@ -711,6 +726,7 @@ it.live("preserves the original error and poisons an outer boundary after a fail
 
       expect(yield* db.select().from(runs).where(eq(runs.space, namespace))).toEqual([])
 
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Invalidate the driver savepoint to exercise rollback failure handling.
       yield* Transactions.interruptedRollback(db.execute(sql`release savepoint effect_sql_1`)).pipe(
         Effect.provide(layer)
       )
@@ -734,6 +750,7 @@ it.live("cancels a witnessed query, preserves the rollback failure on session lo
             .insert(orders)
             .values({ id: 20, note: "test" })
             .returning({
+              // oxlint-disable-next-line effect-jobs/no-raw-sql -- Observe physical PostgreSQL session identity across transactions.
               pid: sql<number>`pg_backend_pid()`.mapWith(Number)
             })
 
@@ -771,6 +788,7 @@ it.live("cancels a witnessed query, preserves the rollback failure on session lo
               Effect.gen(function* () {
                 const pid = yield* created
                 yield* Deferred.succeed(entered, pid)
+                // oxlint-disable-next-line effect-jobs/no-raw-sql -- Block a live server query until the client interrupts it.
                 yield* db.select({ wait: sql`pg_sleep(20)` }).from(clock)
               })
             )
@@ -787,6 +805,7 @@ it.live("cancels a witnessed query, preserves the rollback failure on session lo
             Jobs.transaction(
               Effect.gen(function* () {
                 const next = yield* created
+                // oxlint-disable-next-line effect-jobs/no-raw-sql -- Force PostgreSQL to terminate this idle transaction.
                 yield* db.execute(sql`set local idle_in_transaction_session_timeout='200ms'`)
                 yield* waitFor(next, false)
 

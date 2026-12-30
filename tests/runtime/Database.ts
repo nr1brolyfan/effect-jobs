@@ -42,10 +42,12 @@ const start = (storage: "tmpfs" | "profiled-tmpfs") => {
 
     const url = Redacted.make(`postgres://postgres:${password}@127.0.0.1:${info.port}/postgres`)
 
+    const childUrl = () => Redacted.value(url)
+
     return {
       url,
       // Isolated fixture installations have independent Redacted registries.
-      childUrl: () => Redacted.value(url),
+      childUrl,
       port: info.port,
       close
     }

@@ -211,7 +211,11 @@ export const make = <D extends Database>(
       }),
       ...Option.match(Option.fromNullishOr(wake), {
         onNone: () => ({}),
-        onSome: (schedule) => ({ wake: (at: number) => Telemetry.invoke(schedule(at)) })
+        onSome: (schedule) => {
+          const wake = (at: number) => Telemetry.invoke(schedule(at))
+
+          return { wake }
+        }
       })
     })
 

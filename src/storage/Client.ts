@@ -71,27 +71,35 @@ const guard = <A, E, R>(
     // The application uses Drizzle directly. Its statements share the driver's
     // savepoint stack but do not acquire our semaphore. Track live forks without
     // retaining any fibers or replacing the application's own supervisor.
+    const onStart: Supervisor.Supervisor["onStart"] = (child) => {
+      MutableRef.increment(owner.children)
+
+      // A runtime captured before the savepoint may start a sibling during
+      // it, even if the sibling has already finished by rollback time.
+      const source = Context.getOption(child.context, Owner)
+
+      Boolean.match(
+        Option.exists(source, (frame) => frame === owner),
+        {
+          onTrue: () => MutableRef.increment(owner.forks),
+          onFalse: () => undefined
+        }
+      )
+    }
+
+    const onEnd: Supervisor.Supervisor["onEnd"] = () => {
+      MutableRef.decrement(owner.children)
+    }
+
+    const onBlock: Supervisor.Supervisor["onBlock"] = () => {}
+
+    const onUnblock: Supervisor.Supervisor["onUnblock"] = () => {}
+
     const tracker: Supervisor.Supervisor = {
-      onStart: (child) => {
-        MutableRef.increment(owner.children)
-
-        // A runtime captured before the savepoint may start a sibling during
-        // it, even if the sibling has already finished by rollback time.
-        const source = Context.getOption(child.context, Owner)
-
-        Boolean.match(
-          Option.exists(source, (frame) => frame === owner),
-          {
-            onTrue: () => MutableRef.increment(owner.forks),
-            onFalse: () => undefined
-          }
-        )
-      },
-      onEnd: () => {
-        MutableRef.decrement(owner.children)
-      },
-      onBlock: () => {},
-      onUnblock: () => {}
+      onStart,
+      onEnd,
+      onBlock,
+      onUnblock
     }
 
     return Effect.provideService(body, Owner, owner).pipe(

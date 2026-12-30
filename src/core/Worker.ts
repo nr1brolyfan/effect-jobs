@@ -506,11 +506,16 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
 
   const time = (observation: Observation) => observation.nextWakeUp
 
+  const nextWakeUp = Effect.map(observe, time)
+
+  const synchronize: Service["synchronize"] = (schedule) =>
+    Effect.map(storage.nextWakeUp(jobs, schedule), time)
+
   return Worker.of({
     drain,
-    nextWakeUp: Effect.map(observe, time),
+    nextWakeUp,
     run,
-    synchronize: (schedule) => Effect.map(storage.nextWakeUp(jobs, schedule), time)
+    synchronize
   })
 })
 

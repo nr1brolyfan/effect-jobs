@@ -56,7 +56,7 @@ const owned = Effect.fnUntraced(function* (
 const currentState = (row: Model.Row, now: number): Model.State =>
   Boolean.match(expired(row, now), { onTrue: () => "Expired" as const, onFalse: () => row.state })
 
-const renew = Effect.fnUntraced(function* (
+const renewLease = Effect.fnUntraced(function* (
   storage: Records.Storage,
   claim: Model.Claim,
   lease: number,
@@ -83,7 +83,7 @@ const renew = Effect.fnUntraced(function* (
   return state
 })
 
-const progress = Effect.fnUntraced(function* (
+const recordProgress = Effect.fnUntraced(function* (
   storage: Records.Storage,
   claim: Model.Claim,
   progress: Model.Progress
@@ -108,7 +108,7 @@ const progress = Effect.fnUntraced(function* (
 const pauseRequested = (row: Model.Row, next: Model.Row) =>
   Boolean.match(row.state === "PauseRequested", { onTrue: () => Records.pause(next), onFalse: () => next })
 
-const settle = Effect.fnUntraced(function* (
+const settleRun = Effect.fnUntraced(function* (
   storage: Records.Storage,
   claim: Model.Claim,
   settlement: Model.Settlement
@@ -230,27 +230,38 @@ export const make = (
 ): Pick<Store.Service, "renew" | "progress" | "check" | "settle" | "recover"> => {
   const { client, queries: q } = storage
 
-  return {
-    renew: (claim, lease, phase = "running") => client.standalone(renew(storage, claim, lease, phase)),
-    progress: (claim, value) => client.standalone(progress(storage, claim, value)),
-    check: (claim, phase) =>
-      client.standalone(
-        Effect.map(owned(q, claim, phase), (current) => currentState(current.row, current.now))
-      ),
-    settle: (claim, settlement) => client.standalone(settle(storage, claim, settlement)),
-    recover: Effect.fnUntraced(function* (jobs, limit) {
-      const entries = yield* client.scan(
-        Effect.flatMap(Queries.now, (recover) => q.find({ jobs, recover, limit }))
-      )
+  const renew: Store.Service["renew"] = (claim, lease, phase = "running") =>
+    client.standalone(renewLease(storage, claim, lease, phase))
 
-      return yield* Effect.reduce(
-        entries,
-        () => 0,
-        (total, entry) =>
-          Effect.map(client.standalone(recoverOne(storage, entry.row.id)), (recovered) =>
-            Boolean.match(recovered, { onTrue: () => total + 1, onFalse: () => total })
-          )
-      )
-    })
+  const progress: Store.Service["progress"] = (claim, value) =>
+    client.standalone(recordProgress(storage, claim, value))
+
+  const check: Store.Service["check"] = (claim, phase) =>
+    client.standalone(Effect.map(owned(q, claim, phase), (current) => currentState(current.row, current.now)))
+
+  const settle: Store.Service["settle"] = (claim, settlement) =>
+    client.standalone(settleRun(storage, claim, settlement))
+
+  const recover: Store.Service["recover"] = Effect.fnUntraced(function* (jobs, limit) {
+    const entries = yield* client.scan(
+      Effect.flatMap(Queries.now, (recover) => q.find({ jobs, recover, limit }))
+    )
+
+    return yield* Effect.reduce(
+      entries,
+      () => 0,
+      (total, entry) =>
+        Effect.map(client.standalone(recoverOne(storage, entry.row.id)), (recovered) =>
+          Boolean.match(recovered, { onTrue: () => total + 1, onFalse: () => total })
+        )
+    )
+  })
+
+  return {
+    renew,
+    progress,
+    check,
+    settle,
+    recover
   }
 }

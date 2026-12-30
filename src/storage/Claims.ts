@@ -34,7 +34,7 @@ const withParent = (policy: Policy.Execution, parent: Model.Row | undefined) =>
   })
 
 /** Snapshot execution settings before allocation. Include future rows to enforce FIFO across delays. */
-const route = Effect.fnUntraced(function* (
+const routeRun = Effect.fnUntraced(function* (
   storage: Records.Storage,
   ticket: Store.Ticket,
   policy: Policy.Execution | null
@@ -184,7 +184,7 @@ const claimReady = Effect.fnUntraced(function* (
   })
 })
 
-const claim = Effect.fnUntraced(function* (
+const claimRun = Effect.fnUntraced(function* (
   storage: Records.Storage,
   request: Store.ClaimRequest
 ): Effect.fn.Return<Model.Claim | undefined, Store.OperationError> {
@@ -238,27 +238,39 @@ export const make = (
     )
   }
 
-  return {
-    pendingRoutes: (jobs, limit, after = 0) => client.scan(tickets(jobs, { unrouted: true, limit, after })),
-    route: (ticket, execution) => client.standalone(route(storage, ticket, execution)),
-    candidates: (jobs, limit, cursor) =>
-      client.scan(
-        Effect.flatMap(Queries.now, (due) => tickets(jobs, { limit, due, ...(cursor && { cursor }) }))
-      ),
-    claim: (request) => client.standalone(claim(storage, request)),
-    nextWakeUp: (jobs, schedule) =>
-      client.standalone(
-        Effect.gen(function* () {
-          const nextWakeUp = yield* q.wakeUp(jobs)
-          const observedAt = yield* Queries.now
+  const pendingRoutes: Store.Service["pendingRoutes"] = (jobs, limit, after = 0) =>
+    client.scan(tickets(jobs, { unrouted: true, limit, after }))
 
-          yield* Option.match(Option.fromNullishOr(schedule), {
-            onNone: () => Effect.void,
-            onSome: (notify) => notify(nextWakeUp)
-          })
+  const route: Store.Service["route"] = (ticket, execution) =>
+    client.standalone(routeRun(storage, ticket, execution))
 
-          return { nextWakeUp, observedAt }
+  const candidates: Store.Service["candidates"] = (jobs, limit, cursor) =>
+    client.scan(
+      Effect.flatMap(Queries.now, (due) => tickets(jobs, { limit, due, ...(cursor && { cursor }) }))
+    )
+
+  const claim: Store.Service["claim"] = (request) => client.standalone(claimRun(storage, request))
+
+  const nextWakeUp: Store.Service["nextWakeUp"] = (jobs, schedule) =>
+    client.standalone(
+      Effect.gen(function* () {
+        const nextWakeUp = yield* q.wakeUp(jobs)
+        const observedAt = yield* Queries.now
+
+        yield* Option.match(Option.fromNullishOr(schedule), {
+          onNone: () => Effect.void,
+          onSome: (notify) => notify(nextWakeUp)
         })
-      )
+
+        return { nextWakeUp, observedAt }
+      })
+    )
+
+  return {
+    pendingRoutes,
+    route,
+    candidates,
+    claim,
+    nextWakeUp
   }
 }

@@ -27,36 +27,35 @@ const fixtureStyles = (): Plugin => {
 
   const configure = plugin.configureServer
 
-  return {
-    ...plugin,
-    configureServer(server) {
-      return Option.match(
-        Option.all({
-          http: Option.fromNullishOr(server.httpServer),
-          hook: Option.fromNullishOr(configure)
-        }),
-        {
-          onNone: () => undefined,
-          onSome: ({ http, hook }) => {
-            const handler = Match.value(hook).pipe(
-              Match.when({ handler: Match.any }, (entry) => entry.handler),
-              Match.orElse((fn) => fn)
-            )
+  const configureServer: Plugin["configureServer"] = function (server) {
+    return Option.match(
+      Option.all({
+        http: Option.fromNullishOr(server.httpServer),
+        hook: Option.fromNullishOr(configure)
+      }),
+      {
+        onNone: () => undefined,
+        onSome: ({ http, hook }) => {
+          const handler = Match.value(hook).pipe(
+            Match.when({ handler: Match.any }, (entry) => entry.handler),
+            Match.orElse((fn) => fn)
+          )
 
-            return Boolean.match(http.listening, {
-              onTrue: () => handler.call(this, server),
-              onFalse: () => {
-                http.once("listening", () => {
-                  // The pinned StyleX hook registers its middleware synchronously.
-                  void handler.call(this, server)
-                })
-              }
-            })
-          }
+          return Boolean.match(http.listening, {
+            onTrue: () => handler.call(this, server),
+            onFalse: () => {
+              http.once("listening", () => {
+                // The pinned StyleX hook registers its middleware synchronously.
+                void handler.call(this, server)
+              })
+            }
+          })
         }
-      )
-    }
+      }
+    )
   }
+
+  return { ...plugin, configureServer }
 }
 
 // Foundation registers these disjoint projects in the shared Vitest config.

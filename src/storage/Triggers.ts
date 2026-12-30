@@ -269,10 +269,20 @@ export const make = (
     return result.count
   })
 
+  const installTriggers: Store.Service["installTriggers"] = (definitions) =>
+    client.standalone(install(definitions))
+
+  const upsertTrigger: Store.Service["upsertTrigger"] = (definition, replace) =>
+    client.standalone(configure(definition, replace))
+
+  const trigger: Store.Service["trigger"] = (id, action) => client.standalone(control(storage, id, action))
+
+  const tick: Store.Service["tick"] = (jobs, limit) => client.standalone(process(jobs, limit))
+
   return {
-    installTriggers: (definitions) => client.standalone(install(definitions)),
-    upsertTrigger: (definition, replace) => client.standalone(configure(definition, replace)),
-    trigger: (id, action) => client.standalone(control(storage, id, action)),
-    tick: (jobs, limit) => client.standalone(process(jobs, limit))
+    installTriggers,
+    upsertTrigger,
+    trigger,
+    tick
   }
 }

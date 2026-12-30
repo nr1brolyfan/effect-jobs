@@ -47,27 +47,29 @@ export const make = <J extends Codec.Contract>(
 ): Trigger<J["input"]["EncodingServices"]> => {
   const { job } = options
 
+  const prepare = Effect.gen(function* () {
+    const definition = yield* Schema.decodeEffect(Schedule.Definition)({
+      id,
+      job: yield* Codec.prepare(job, options.input, {}, 0),
+      cron: Option.getOrNull(Option.fromNullishOr(options.cron)),
+      every: yield* optionalTime(options.every, (value) => Time.millis(value, "every")),
+      timeZone: options.timeZone ?? "UTC",
+      startsAt: yield* optionalTime(options.startsAt, (value) => Time.instant(value, "startsAt")),
+      endsAt: yield* optionalTime(options.endsAt, (value) => Time.instant(value, "endsAt")),
+      limit: Option.getOrNull(Option.fromNullishOr(options.limit)),
+      jitter: yield* Time.millis(options.jitter ?? 0, "jitter", true),
+      overlap: options.overlap ?? "skip",
+      missed: options.missed ?? "latest"
+    }).pipe(Effect.mapError(() => new Invalid({ field: "trigger" })))
+
+    return definition
+  })
+
   return {
     _tag: "Trigger",
     id,
     job,
-    prepare: Effect.gen(function* () {
-      const definition = yield* Schema.decodeEffect(Schedule.Definition)({
-        id,
-        job: yield* Codec.prepare(job, options.input, {}, 0),
-        cron: Option.getOrNull(Option.fromNullishOr(options.cron)),
-        every: yield* optionalTime(options.every, (value) => Time.millis(value, "every")),
-        timeZone: options.timeZone ?? "UTC",
-        startsAt: yield* optionalTime(options.startsAt, (value) => Time.instant(value, "startsAt")),
-        endsAt: yield* optionalTime(options.endsAt, (value) => Time.instant(value, "endsAt")),
-        limit: Option.getOrNull(Option.fromNullishOr(options.limit)),
-        jitter: yield* Time.millis(options.jitter ?? 0, "jitter", true),
-        overlap: options.overlap ?? "skip",
-        missed: options.missed ?? "latest"
-      }).pipe(Effect.mapError(() => new Invalid({ field: "trigger" })))
-
-      return definition
-    })
+    prepare
   }
 }
 
@@ -84,11 +86,17 @@ export const get = (id: string) => {
       return yield* client.storage.trigger(id, action)
     })
 
+  const pause = Effect.asVoid(action("pause"))
+
+  const resume = Effect.asVoid(action("resume"))
+
+  const remove = Effect.asVoid(action("remove"))
+
   return {
     id,
-    pause: Effect.asVoid(action("pause")),
-    resume: Effect.asVoid(action("resume")),
-    remove: Effect.asVoid(action("remove")),
+    pause,
+    resume,
+    remove,
     nextRun: action("nextRun")
   }
 }

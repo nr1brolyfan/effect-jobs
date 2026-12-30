@@ -83,7 +83,7 @@ export const make = (
           Match.when(Match.string, (control) =>
             Effect.as(Triggers.control(storage, request.target, control), null)
           ),
-          Match.orElse((job) => Commands.change(storage, request.target, job, request.revision))
+          Match.orElse((job) => Commands.changeRun(storage, request.target, job, request.revision))
         )
 
         return client.transaction(action).pipe(
@@ -123,37 +123,47 @@ export const make = (
     })
   })
 
-  return {
-    diagnostics: (options) =>
-      client.standalone(
-        Effect.gen(function* () {
-          const limit = options.limit ?? 100
-          const now = yield* Queries.now
-          const samples = yield* q.sample(options.after ?? 0, limit + 1, options.queue)
+  const diagnostics: Store.Service["diagnostics"] = (options) =>
+    client.standalone(
+      Effect.gen(function* () {
+        const limit = options.limit ?? 100
+        const now = yield* Queries.now
+        const samples = yield* q.sample(options.after ?? 0, limit + 1, options.queue)
 
-          return Diagnostics.summarize(now, samples, limit, options.supported)
-        })
+        return Diagnostics.summarize(now, samples, limit, options.supported)
+      })
+    )
+
+  const operate: Store.Service["operate"] = (request) =>
+    client.transaction(apply(request)).pipe(
+      Effect.tap((receipt) =>
+        Effect.annotateCurrentSpan({ "job.action": request.action, "job.outcome": receipt.outcome })
       ),
-    operate: (request) =>
-      client.transaction(apply(request)).pipe(
-        Effect.tap((receipt) =>
-          Effect.annotateCurrentSpan({ "job.action": request.action, "job.outcome": receipt.outcome })
-        ),
-        Telemetry.observe("Jobs.operate")
-      ),
-    receipt: (key) => client.standalone(q.receipt(key)),
-    isPaused: (queue) => client.standalone(q.isPaused(queue)),
-    history: (target, after) =>
-      client.standalone(
-        q.history(target, after, 101).pipe(
-          Effect.map((entries) => ({
-            items: Array.map(Array.take(entries, 100), (entry) => entry.body),
-            next: Boolean.match(entries.length > 100, {
-              onTrue: () => entries[99]?.sequence ?? null,
-              onFalse: () => null
-            })
-          }))
-        )
+      Telemetry.observe("Jobs.operate")
+    )
+
+  const receipt: Store.Service["receipt"] = (key) => client.standalone(q.receipt(key))
+
+  const isPaused: Store.Service["isPaused"] = (queue) => client.standalone(q.isPaused(queue))
+
+  const history: Store.Service["history"] = (target, after) =>
+    client.standalone(
+      q.history(target, after, 101).pipe(
+        Effect.map((entries) => ({
+          items: Array.map(Array.take(entries, 100), (entry) => entry.body),
+          next: Boolean.match(entries.length > 100, {
+            onTrue: () => entries[99]?.sequence ?? null,
+            onFalse: () => null
+          })
+        }))
       )
+    )
+
+  return {
+    diagnostics,
+    operate,
+    receipt,
+    isPaused,
+    history
   }
 }

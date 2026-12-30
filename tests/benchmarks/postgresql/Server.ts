@@ -1,5 +1,5 @@
-import { and, asc, eq, sql } from "drizzle-orm"
-import { bigint, pgTable, text, timestamp } from "drizzle-orm/pg-core"
+import { and, asc, eq, sql, sum } from "drizzle-orm"
+import { bigint, doublePrecision, numeric, pgTable, text, timestamp } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
@@ -9,7 +9,19 @@ import * as Record from "effect/Record"
 import { runs } from "../../../src/drizzle/PostgresTables.ts"
 import * as Where from "../../../src/drizzle/Predicates.ts"
 
-const statements = pgTable("pg_stat_statements", { query: text("query") })
+const statements = pgTable("pg_stat_statements", {
+  query: text("query"),
+  calls: bigint("calls", { mode: "number" }),
+  rows: bigint("rows", { mode: "number" }),
+  plan: doublePrecision("total_plan_time"),
+  execution: doublePrecision("total_exec_time"),
+  read: doublePrecision("blk_read_time"),
+  write: doublePrecision("blk_write_time"),
+  hits: bigint("shared_blks_hit", { mode: "number" }),
+  reads: bigint("shared_blks_read", { mode: "number" }),
+  spilled: bigint("temp_blks_written", { mode: "number" }),
+  walBytes: numeric("wal_bytes")
+})
 
 const activity = pgTable("pg_stat_activity", {
   database: text("datname"),
@@ -29,6 +41,7 @@ const tables = pgTable("pg_stat_user_tables", {
 })
 
 // Classify at the server. No statement text, query identifier or argument crosses this boundary.
+// oxlint-disable-next-line effect-jobs/no-raw-sql -- Classify statements on the server so query text never leaves PostgreSQL.
 const category = (query: typeof activity.query | typeof statements.query) => sql<string>`case
   when ${query} like 'select % as "soak_probe"%' then 'observer'
   when ${query} like 'select "available_at"%' then 'availability'
@@ -48,26 +61,31 @@ const category = (query: typeof activity.query | typeof statements.query) => sql
   else 'other'
 end`
 
+// oxlint-disable-next-line effect-jobs/no-raw-sql -- Measure active queries against the server statement timestamp.
 const slow = sql<string | null>`case
   when ${activity.state} = 'active' and ${activity.start} < statement_timestamp() - interval '25 ms'
   then ${category(activity.query)}
 end`
 
+// oxlint-disable-next-line effect-jobs/no-raw-sql -- Round aggregate timings once on the server before computing deltas.
+const millis = (column: Parameters<typeof sum>[0]) => sql`round(${sum(column)})`.mapWith(Number)
+
 const totals = {
-  calls: sql`sum(calls)`.mapWith(Number),
-  rows: sql`sum(rows)`.mapWith(Number),
-  planMs: sql`round(sum(total_plan_time))`.mapWith(Number),
-  execMs: sql`round(sum(total_exec_time))`.mapWith(Number),
-  readMs: sql`round(sum(blk_read_time))`.mapWith(Number),
-  writeMs: sql`round(sum(blk_write_time))`.mapWith(Number),
-  hits: sql`sum(shared_blks_hit)`.mapWith(Number),
-  reads: sql`sum(shared_blks_read)`.mapWith(Number),
-  spilled: sql`sum(temp_blks_written)`.mapWith(Number),
-  walBytes: sql`sum(wal_bytes)`.mapWith(Number)
+  calls: sum(statements.calls).mapWith(Number),
+  rows: sum(statements.rows).mapWith(Number),
+  planMs: millis(statements.plan),
+  execMs: millis(statements.execution),
+  readMs: millis(statements.read),
+  writeMs: millis(statements.write),
+  hits: sum(statements.hits).mapWith(Number),
+  reads: sum(statements.reads).mapWith(Number),
+  spilled: sum(statements.spilled).mapWith(Number),
+  walBytes: sum(statements.walBytes).mapWith(Number)
 }
 
 export const connect = Effect.gen(function* () {
   const db = yield* Pg.makeWithDefaults()
+  // oxlint-disable-next-line effect-jobs/no-raw-sql -- Enable statement statistics only in this disposable database.
   yield* db.execute(sql`create extension pg_stat_statements`)
   const label = category(statements.query)
 
@@ -81,19 +99,25 @@ export const connect = Effect.gen(function* () {
   const report = Effect.gen(function* () {
     const history = yield* db.select().from(tables).where(eq(tables.name, "ej_runs"))
 
-    const [pending] = yield* db
-      .select({ createdAt: sql`${runs.createdAt}`.mapWith(runs.createdAt).as("soak_probe") })
-      .from(runs)
-      .where(and(eq(runs.space, "default"), Where.unrouted(runs), Where.unfinished(runs)))
-      .orderBy(asc(runs.createdAt))
-      .limit(1)
+    const [pending] = yield* (
+      db
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Mark the observer query with a SQL alias so it is excluded from workload metrics.
+        .select({ createdAt: sql`${runs.createdAt}`.mapWith(runs.createdAt).as("soak_probe") })
+        .from(runs)
+        .where(and(eq(runs.space, "default"), Where.unrouted(runs), Where.unfinished(runs)))
+        .orderBy(asc(runs.createdAt))
+        .limit(1)
+    )
 
-    const [ready] = yield* db
-      .select({ availableAt: sql`${runs.availableAt}`.mapWith(runs.availableAt).as("soak_probe") })
-      .from(runs)
-      .where(and(eq(runs.space, "default"), Where.routedReady(runs)))
-      .orderBy(asc(runs.availableAt))
-      .limit(1)
+    const [ready] = yield* (
+      db
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Mark the observer query with a SQL alias so it is excluded from workload metrics.
+        .select({ availableAt: sql`${runs.availableAt}`.mapWith(runs.availableAt).as("soak_probe") })
+        .from(runs)
+        .where(and(eq(runs.space, "default"), Where.routedReady(runs)))
+        .orderBy(asc(runs.availableAt))
+        .limit(1)
+    )
 
     const current = yield* counters
     const prior = MutableRef.getAndSet(previous, current)
@@ -103,7 +127,7 @@ export const connect = Effect.gen(function* () {
 
       return {
         label,
-        ...Record.map(values, (value, key) => value - (Option.getOrUndefined(last)?.[key] ?? 0))
+        ...Record.map(values, (value, key) => (value ?? 0) - (Option.getOrUndefined(last)?.[key] ?? 0))
       }
     })
 

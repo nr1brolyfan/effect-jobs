@@ -123,7 +123,9 @@ const start = Effect.fnUntraced(function* (listener: Listener) {
     yield* Option.match(yield* Ref.get(failure), { onNone: () => Effect.void, onSome: Effect.fail })
   }).pipe(Effect.ensuring(release))
 
-  return { origin: `http://127.0.0.1:${address.port}`, close: () => runFixture(close) }
+  const closeServer = () => runFixture(close)
+
+  return { origin: `http://127.0.0.1:${address.port}`, close: closeServer }
 })
 
 export const serve = (listener: Listener) => runFixture(start(listener))

@@ -84,6 +84,8 @@ export default {
           { types: { Promise: "Use Effect.", PromiseLike: "Use Effect." } }
         ],
         "effect-jobs/no-if": "error",
+        "effect-jobs/no-raw-sql": "error",
+        "effect-jobs/no-inline-object-implementation": "error",
         "effect-jobs/no-switch": "error",
         "effect-jobs/no-let": "error",
         "effect-jobs/no-loop": "error",

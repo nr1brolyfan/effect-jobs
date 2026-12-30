@@ -120,31 +120,28 @@ export const execute = Effect.fnUntraced(function* <J extends Job.Contract>(
   const deferred = receipt(name)
   const token = yield* DurableDeferred.token(deferred)
 
-  const submission = Activity.make({
-    name,
-    success: Model.Id,
-    error: SubmissionFailed,
-    execute: Activity.idempotencyKey(name).pipe(
-      Effect.flatMap((key) =>
-        register(
-          job,
-          token,
-          client.storage,
-          Handle.submit(job, args[0], { ...args[1], key }, Option.some(token))
-        )
-      ),
-      Effect.mapError(
-        (error: SubmitError) =>
-          new SubmissionFailed({
-            step,
-            reason: Match.value(error).pipe(
-              Match.tag("StorageError", (e) => e.outcome),
-              Match.orElse((e) => e._tag)
-            )
-          })
+  const submit = Activity.idempotencyKey(name).pipe(
+    Effect.flatMap((key) =>
+      register(
+        job,
+        token,
+        client.storage,
+        Handle.submit(job, args[0], { ...args[1], key }, Option.some(token))
       )
+    ),
+    Effect.mapError(
+      (error: SubmitError) =>
+        new SubmissionFailed({
+          step,
+          reason: Match.value(error).pipe(
+            Match.tag("StorageError", (e) => e.outcome),
+            Match.orElse((e) => e._tag)
+          )
+        })
     )
-  })
+  )
+
+  const submission = Activity.make({ name, success: Model.Id, error: SubmissionFailed, execute: submit })
 
   const waiting = yield* Ref.make(true)
 

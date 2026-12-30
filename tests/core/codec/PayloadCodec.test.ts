@@ -453,18 +453,21 @@ it.effect("separates protected metadata from public JSON at root, struct, array 
     ])
 
     const secret = { ciphertext: "one", fingerprint: "stable" }
+    const identity = (value: typeof Choice.Type) => value
+    const wrap = (value: typeof Choice.Type) => ({ value })
+    const singleton = (value: typeof Choice.Type) => [value]
 
     const wrappers = [
-      { schema: Choice, wrap: (value: typeof Choice.Type) => value, path: "" },
+      { schema: Choice, wrap: identity, path: "" },
       {
         schema: Schema.Struct({ value: Choice }),
-        wrap: (value: typeof Choice.Type) => ({ value }),
+        wrap,
         path: "/value"
       },
-      { schema: Schema.Array(Choice), wrap: (value: typeof Choice.Type) => [value], path: "/0" },
+      { schema: Schema.Array(Choice), wrap: singleton, path: "/0" },
       {
         schema: Schema.Struct({ value: Choice.pipe(Schema.optionalKey) }),
-        wrap: (value: typeof Choice.Type) => ({ value }),
+        wrap,
         path: "/value"
       }
     ]
@@ -597,7 +600,8 @@ it.effect(
 
       const hidden = Object.defineProperty({}, "x", { value: "PRIVATE" })
       const symbol = { [Symbol("PRIVATE")]: 1 }
-      const toJSON = { toJSON: () => "PRIVATE" }
+      const serialize = () => "PRIVATE"
+      const toJSON = { toJSON: serialize }
 
       yield* Effect.forEach(
         [

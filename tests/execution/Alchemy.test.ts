@@ -57,33 +57,41 @@ const scheduler = () => {
     Effect.gen(function* (): Effect.fn.Return<Callback<Payload>, never, Exclude<R, Scope.Scope>> {
       const context = yield* Effect.context<Exclude<R, Scope.Scope>>()
 
+      const schedule: Callback<Payload>["schedule"] = (id, options) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const { at, recurrence } = yield* resolveCallbackSchedule(name, options, now)
+          const pass = yield* currentPass
+          const inherited = pass && (options.progress ?? -1) <= pass.row.progress
+
+          const run = Effect.scoped(handler(options.payload)).pipe(Effect.provide(context))
+
+          pending.set(id, {
+            name,
+            scheduledAt: at,
+            runAt: Boolean.match(!!inherited, {
+              onTrue: () => Math.max(at, now + 2_000),
+              onFalse: () => at
+            }),
+            recurrence,
+            progress: options.progress,
+            run
+          })
+        })
+
+      const getStatus: Callback<Payload>["getStatus"] = (id) =>
+        Effect.sync(() => {
+          const alarm = pending.get(id)
+
+          return alarm && { scheduledAt: alarm.scheduledAt, progress: alarm.progress }
+        })
+
+      const cancel: Callback<Payload>["cancel"] = (id) => Effect.sync(() => void pending.delete(id))
+
       return {
-        schedule: (id, options) =>
-          Effect.gen(function* () {
-            const now = yield* Clock.currentTimeMillis
-            const { at, recurrence } = yield* resolveCallbackSchedule(name, options, now)
-            const pass = yield* currentPass
-            const inherited = pass && (options.progress ?? -1) <= pass.row.progress
-
-            pending.set(id, {
-              name,
-              scheduledAt: at,
-              runAt: Boolean.match(!!inherited, {
-                onTrue: () => Math.max(at, now + 2_000),
-                onFalse: () => at
-              }),
-              recurrence,
-              progress: options.progress,
-              run: Effect.scoped(handler(options.payload)).pipe(Effect.provide(context))
-            })
-          }),
-        getStatus: (id) =>
-          Effect.sync(() => {
-            const alarm = pending.get(id)
-
-            return alarm && { scheduledAt: alarm.scheduledAt, progress: alarm.progress }
-          }),
-        cancel: (id) => Effect.sync(() => void pending.delete(id))
+        schedule,
+        getStatus,
+        cancel
       }
     })
 
@@ -122,7 +130,9 @@ const scheduler = () => {
     )
   })
 
-  return { make, fire, next: (id = "drain") => pending.get(id)?.runAt }
+  const next = (id = "drain") => pending.get(id)?.runAt
+
+  return { make, fire, next }
 }
 
 it.effect("uses the relative storage wait for a future run and cooldown only for work already due", () =>
@@ -131,17 +141,19 @@ it.effect("uses the relative storage wait for a future run and cooldown only for
     const worker = yield* Jobs.Worker
 
     // The remote clock reports times a minute ahead of the coordinator.
+    const drain: (typeof worker)["drain"] = (options) =>
+      Effect.map(worker.drain(options), (report) => ({
+        ...report,
+        observedAt: report.observedAt + 60_000,
+        nextWakeUp: Match.value(report.nextWakeUp).pipe(
+          Match.when(null, () => null),
+          Match.orElse((at) => at + 60_000)
+        )
+      }))
+
     const remote = Layer.succeed(Jobs.Worker, {
       ...worker,
-      drain: (options) =>
-        Effect.map(worker.drain(options), (report) => ({
-          ...report,
-          observedAt: report.observedAt + 60_000,
-          nextWakeUp: Match.value(report.nextWakeUp).pipe(
-            Match.when(null, () => null),
-            Match.orElse((at) => at + 60_000)
-          )
-        }))
+      drain
     })
 
     const host = yield* coordinator("remote", remote, { limit: 1 }).pipe(
@@ -334,12 +346,14 @@ it.effect("a commit during the last drain still gets a pass after an empty obser
     const observed = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
 
+    const drain: (typeof worker)["drain"] = (options) =>
+      worker
+        .drain(options)
+        .pipe(Effect.tap(Deferred.succeed(observed, undefined)), Effect.tap(Deferred.await(release)))
+
     const remote = Layer.succeed(Jobs.Worker, {
       ...worker,
-      drain: (options) =>
-        worker
-          .drain(options)
-          .pipe(Effect.tap(Deferred.succeed(observed, undefined)), Effect.tap(Deferred.await(release)))
+      drain
     })
 
     const host = yield* coordinator("remote", remote).pipe(Effect.provideService(Callbacks, alarms))

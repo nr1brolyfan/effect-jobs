@@ -19,13 +19,16 @@ export const migrate = <E>(
   }
 ) =>
   Effect.gen(function* () {
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Bootstrap the migration ledger before the first schema check.
     yield* tx.run(sql`create table if not exists playground_versions (id text primary key)`)
     const [installed] = yield* tx.select().from(versions).where(eq(versions.id, revision))
 
     yield* Effect.gen(function* () {
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Apply the registered migration statements byte for byte.
       yield* Effect.forEach(Sqlite.migration, (statement) => tx.run(sql.raw(statement)), { discard: true })
 
       yield* tx.run(
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the playground_launches table with application-owned DDL.
         sql`create table playground_launches (key text primary key, scenario text not null, run text not null)`
       )
 

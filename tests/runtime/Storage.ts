@@ -111,13 +111,15 @@ export const suite = <Failure>(check: Test<Failure>) => {
   it.live("keeps raw SQL rows, application failures and operator data off tracer exits", () => {
     const recorded = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
 
-    const tracer = Tracer.make({
-      span(options) {
-        const span = new Tracer.NativeSpan(options)
-        MutableRef.update(recorded, A.append(span))
+    const span: Tracer.Tracer["span"] = (options) => {
+      const created = new Tracer.NativeSpan(options)
+      MutableRef.update(recorded, A.append(created))
 
-        return span
-      }
+      return created
+    }
+
+    const tracer = Tracer.make({
+      span
     })
 
     return check(
@@ -251,10 +253,12 @@ export const suite = <Failure>(check: Test<Failure>) => {
   it.live(
     "persists the workflow signal with terminal settlement and holds cleanup across a failed delivery",
     () => {
+      const idempotencyKey = (payload: { readonly id: number }) => String(payload.id)
+
       const workflow = Workflow.make("SendWorkflow", {
         payload: { id: Schema.Int },
         success: Schema.String,
-        idempotencyKey: (payload) => String(payload.id)
+        idempotencyKey
       })
 
       const registration = workflow
@@ -276,7 +280,9 @@ export const suite = <Failure>(check: Test<Failure>) => {
           )
 
           const engine = yield* WorkflowEngine.WorkflowEngine
-          const unavailable = { ...engine, deferredDone: () => Effect.die("offline") }
+          const deferredDone = () => Effect.die("offline")
+
+          const unavailable = { ...engine, deferredDone }
 
           const failed = yield* WorkflowJob.dispatch().pipe(
             Effect.provideService(WorkflowEngine.WorkflowEngine, unavailable)
@@ -396,12 +402,14 @@ export const suite = <Failure>(check: Test<Failure>) => {
       Effect.gen(function* () {
         const storage = yield* Jobs.Store
 
+        const key = (id: number) => Boolean.match(id < 102, { onTrue: () => "busy", onFalse: () => "free" })
+
         const options = {
           concurrency: 2,
           policy: Policy.make<number>("tenant", {
             concurrency: {
               limit: 1,
-              key: (id) => Boolean.match(id < 102, { onTrue: () => "busy", onFalse: () => "free" })
+              key
             }
           })
         }
@@ -611,16 +619,18 @@ export const suite = <Failure>(check: Test<Failure>) => {
       Effect.gen(function* () {
         const store = yield* Jobs.Store
 
+        const key = (value: number | ReadonlyArray<number>) =>
+          String(
+            Match.value(value).pipe(
+              Match.when(Match.number, (n) => n),
+              Match.orElse((values) => values[0])
+            )
+          )
+
         const policy = Policy.make<number | ReadonlyArray<number>>("shared", {
           concurrency: {
             limit: 1,
-            key: (value) =>
-              String(
-                Match.value(value).pipe(
-                  Match.when(Match.number, (n) => n),
-                  Match.orElse((values) => values[0])
-                )
-              )
+            key
           },
           ordering: "fifo"
         })
@@ -710,16 +720,18 @@ export const suite = <Failure>(check: Test<Failure>) => {
     check(
       "crossed",
       Effect.gen(function* () {
+        const key = (value: number | ReadonlyArray<number>) =>
+          String(
+            Match.value(value).pipe(
+              Match.when(Match.number, (n) => n),
+              Match.orElse((values) => values[0])
+            )
+          )
+
         const policy = Policy.make<number | ReadonlyArray<number>>("shared", {
           concurrency: {
             limit: 1,
-            key: (value) =>
-              String(
-                Match.value(value).pipe(
-                  Match.when(Match.number, (n) => n),
-                  Match.orElse((values) => values[0])
-                )
-              )
+            key
           },
           ordering: "fifo"
         })

@@ -13,19 +13,17 @@ export const installedConsumer = (
   const evidence = fs.mkdtempSync(join(root, `${suite}-`))
   const scratch = fs.mkdtempDisposableSync(join(tmpdir(), `effect-jobs-${suite}-`))
 
-  return {
-    directory: scratch.path,
-    evidence,
-    [Symbol.dispose]() {
-      using cleanup = scratch
+  const dispose = () => {
+    using cleanup = scratch
 
-      const files = Array.filter(fs.readdirSync(cleanup.path), (name) =>
-        /\.(log|json|mts|ts|mjs|lock)$/.test(name)
-      )
+    const files = Array.filter(fs.readdirSync(cleanup.path), (name) =>
+      /\.(log|json|mts|ts|mjs|lock)$/.test(name)
+    )
 
-      Array.forEach(files, (name) => fs.copyFileSync(join(cleanup.path, name), join(evidence, name)))
-    }
+    Array.forEach(files, (name) => fs.copyFileSync(join(cleanup.path, name), join(evidence, name)))
   }
+
+  return { directory: scratch.path, evidence, [Symbol.dispose]: dispose }
 }
 
 export const scopedConsumer = (suite: Parameters<typeof installedConsumer>[0]) =>

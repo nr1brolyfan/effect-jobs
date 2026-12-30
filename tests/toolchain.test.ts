@@ -318,6 +318,93 @@ it("allows Effect methods, primitive labels and one explained exception", () => 
   expect(result.status, result.output).toBe(0)
 }, 30_000)
 
+it("rejects raw SQL tags, escape hatches, query text and migration batches", () => {
+  const result = probe(
+    `import { sql as fragment } from "drizzle-orm"
+     import * as Drizzle from "drizzle-orm"
+     declare const db: { exec: (query: string) => void }
+     declare const sql: { unsafe: (query: string) => void }
+     declare const text: string
+     export const expression = fragment<number>\`1\`
+     export const query = Drizzle.sql\`SELECT * FROM jobs\`
+     export const dynamic = fragment.raw(text)
+     export const other = Drizzle.sql["raw"]("delete from jobs")
+     sql.unsafe(text)
+     db.exec("BEGIN IMMEDIATE")
+     export const clock = "SELECT now()"
+     export const cte = "WITH ids AS (SELECT id FROM jobs) SELECT * FROM ids"
+     export const find = \`SELECT id FROM jobs WHERE key = \${text}\`
+     export const migration = ["CREATE TABLE jobs (id int)", "CREATE INDEX ids ON jobs(id)"]`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+
+  expect(
+    Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-raw-sql\)/g)),
+    result.output
+  ).toHaveLength(10)
+}, 30_000)
+
+it("rejects inline methods and Effect implementations in object definitions and services", () => {
+  const result = probe(
+    `import * as E from "effect/Effect"
+     import * as Layer from "effect/Layer"
+     import * as Context from "effect/Context"
+     import { pipe } from "effect/Function"
+     const key = Symbol()
+     const read = E.succeed(1)
+     class Store extends Context.Service<Store, { read: () => number }>()("Store") {}
+     export const make = () => {
+       return {
+         examine: E.fnUntraced(function* () { return yield* E.succeed(1) }),
+         traced: E.fn("traced")(function* () { return yield* E.succeed(2) }),
+         count: E.gen(function* () { return yield* E.succeed(3) }).pipe(E.asVoid),
+         run: () => 1,
+         nested: { save: function () {} },
+         ["remove"]: () => 2,
+         [key]: () => 3,
+         mapped: read.pipe(E.map((n) => n + 1)),
+         piped: pipe(E.sync(() => 4), E.asVoid),
+         refresh() {}
+       }
+     }
+     export const implicit = () => ({ fetch: E.sync(() => 1) } as const)
+     export const live = Layer.succeed(Store, { read: () => 1 })
+     export const service = Store.of({ read: () => 2 })`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+
+  expect(
+    Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-inline-object-implementation\)/g)),
+    result.output
+  ).toHaveLength(13)
+}, 30_000)
+
+it("accepts named implementations, combinator callbacks, builders and justified SQL", () => {
+  const result = probe(
+    `import * as Effect from "effect/Effect"
+     import * as Option from "effect/Option"
+     import { eq, sql } from "drizzle-orm"
+     import { integer, sqliteTable } from "drizzle-orm/sqlite-core"
+     const jobs = sqliteTable("jobs", { id: integer("id") })
+     const examine = Effect.fnUntraced(function* () { return yield* Effect.succeed(1) })
+     const read = () => Option.match(Option.some(1), { onSome: (n) => n + 1, onNone: () => 0 })
+     export const make = () => ({ examine, read, inspect: examine, get count() { return read() } })
+     export const filter = eq(jobs.id, 1)
+     export const metadata = { valid: Effect.isEffect(examine()) }
+     export const label = "Select the job to inspect."
+     export const raw = String.raw\`a path\`
+     // oxlint-disable-next-line effect-jobs/no-raw-sql -- Bootstrap the test schema.
+     export const create = sql\`create table jobs(id integer)\``,
+    "oxlint"
+  )
+
+  expect(result.status, result.output).toBe(0)
+}, 30_000)
+
 it("requires a reason and a single rule on the next line", () => {
   const result = probe(
     `// oxlint-disable-next-line effect-jobs/no-if

@@ -67,9 +67,13 @@ export const api = Effect.gen(function* () {
     )
   // #endregion rollback
 
+  const place = (input: OrderInput) => placeOrder(input).pipe(Effect.provide(Client))
+
+  const reject = (input: OrderInput) => rollbackOrder(input).pipe(Effect.provide(Client))
+
   return {
-    place: (input: OrderInput) => placeOrder(input).pipe(Effect.provide(Client)),
-    reject: (input: OrderInput) => rollbackOrder(input).pipe(Effect.provide(Client))
+    place,
+    reject
   }
 })
 

@@ -155,53 +155,65 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
       })
     )
 
+  const exists = Effect.flatMap(access(job), (client) => client.storage.exists(address))
+
+  const progress = Effect.map(status, (value) => value.progress)
+
+  const awaitResult = Effect.gen(function* () {
+    const row = yield* Effect.repeat(load, {
+      until: (current) =>
+        Boolean.match(Model.terminal(current.state), {
+          onTrue: () => Effect.succeed(true),
+          onFalse: () => Effect.as(Effect.sleep("100 millis"), false)
+        })
+    })
+
+    return yield* decode(job, Model.receipt(row))
+  })
+
+  const reschedule: Of<J>["reschedule"] = Effect.fnUntraced(function* (schedule) {
+    yield* Effect.fail(new Invalid({ field: "delay/at" })).pipe(
+      Effect.when(Effect.succeed(!Time.isSchedule(schedule)))
+    )
+
+    return yield* change(Model.Command.Reschedule({ schedule }))
+  })
+
+  const retry: Of<J>["retry"] = Effect.fnUntraced(function* (options) {
+    yield* Effect.fail(new Invalid({ field: "children" })).pipe(
+      Effect.when(Effect.succeed(options !== undefined && !Schema.is(SelectiveRetry)(options)))
+    )
+
+    const next = yield* change(Model.Command.Retry({ failedChildren: options !== undefined }))
+
+    return make(job, next.id)
+  })
+
+  const children = Stream.paginate(
+    0,
+    Effect.fnUntraced(function* (after) {
+      const client = yield* clientForRun
+      yield* client.storage.read(address)
+      const page = yield* client.storage.list({ parentId: id }, after)
+
+      return [page.items, Option.fromNullishOr(page.next)] as const
+    })
+  )
+
   return {
     id,
-    exists: Effect.flatMap(access(job), (client) => client.storage.exists(address)),
+    exists,
     status,
-    progress: Effect.map(status, (value) => value.progress),
-    await: Effect.gen(function* () {
-      const row = yield* Effect.repeat(load, {
-        until: (current) =>
-          Boolean.match(Model.terminal(current.state), {
-            onTrue: () => Effect.succeed(true),
-            onFalse: () => Effect.as(Effect.sleep("100 millis"), false)
-          })
-      })
-
-      return yield* decode(job, Model.receipt(row))
-    }),
+    progress,
+    await: awaitResult,
     events: eventsAfter(0),
     eventsAfter,
-    children: Stream.paginate(
-      0,
-      Effect.fnUntraced(function* (after) {
-        const client = yield* clientForRun
-        yield* client.storage.read(address)
-        const page = yield* client.storage.list({ parentId: id }, after)
-
-        return [page.items, Option.fromNullishOr(page.next)] as const
-      })
-    ),
+    children,
     cancel: change(Model.Command.Cancel()),
     pause: change(Model.Command.Pause()),
     resume: change(Model.Command.Resume()),
-    reschedule: Effect.fnUntraced(function* (schedule) {
-      yield* Effect.fail(new Invalid({ field: "delay/at" })).pipe(
-        Effect.when(Effect.succeed(!Time.isSchedule(schedule)))
-      )
-
-      return yield* change(Model.Command.Reschedule({ schedule }))
-    }),
-    retry: Effect.fnUntraced(function* (options) {
-      yield* Effect.fail(new Invalid({ field: "children" })).pipe(
-        Effect.when(Effect.succeed(options !== undefined && !Schema.is(SelectiveRetry)(options)))
-      )
-
-      const next = yield* change(Model.Command.Retry({ failedChildren: options !== undefined }))
-
-      return make(job, next.id)
-    })
+    reschedule,
+    retry
   }
 }
 

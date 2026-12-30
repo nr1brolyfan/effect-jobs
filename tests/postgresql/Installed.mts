@@ -32,6 +32,7 @@ const main = Effect.gen(function* () {
   )
 
   const pool = Pg.DrizzlePostgresClient.layer({ url })
+  // oxlint-disable-next-line effect-jobs/no-raw-sql -- Probe the connection before any tables exist.
   const ready = Effect.flatMap(Pg.makeWithDefaults(), (db) => db.execute(sql`select 1`))
 
   yield* Effect.provide(ready, pool).pipe(Effect.retry({ times: 40, schedule: Schedule.spaced(250) }))
@@ -41,10 +42,12 @@ const main = Effect.gen(function* () {
 
     yield* db.transaction((tx) =>
       Effect.gen(function* () {
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Apply the registered migration statements byte for byte.
         yield* Effect.forEach(Postgres.migration, (statement) => tx.execute(sql.raw(statement)), {
           discard: true
         })
 
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the orders table with application-owned DDL.
         yield* tx.execute(sql`create table orders (id integer primary key)`)
       })
     )

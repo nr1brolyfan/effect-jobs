@@ -40,13 +40,14 @@ export type Submission = True<Exact<Effect.Success<typeof submitted>["submission
 export type RestoredSubmission = typeof handle.submission
 const receipt = submitted.pipe(Jobs.transaction({ verify: () => Effect.succeed(true) }))
 export type WithReceipt = True<Exact<typeof receipt, typeof submitted>>
+const verify = (run: typeof handle) => run.status
 export const invalidCheck: Jobs.TransactionOptions<
   typeof handle,
   Effect.Error<typeof handle.status>,
   Jobs.Client
 > = {
   // @ts-expect-error a status object cannot confirm a commit
-  verify: (run) => run.status
+  verify
 }
 
 const optional: { version?: 2; input?: typeof input; success?: Schema.String; error?: typeof success } = {}

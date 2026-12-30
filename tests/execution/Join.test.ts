@@ -132,9 +132,11 @@ it.effect.each([99, 100])(
   "recovers a delivered result on activity replay at %i ms with a 100 ms deadline",
   (at) =>
     Effect.gen(function* () {
+      const idempotencyKey = () => "one"
+
       const Process = Workflow.make("Process", {
         payload: {},
-        idempotencyKey: () => "one",
+        idempotencyKey,
         success: Schema.Array(Schema.Finite),
         error: Schema.String
       })
@@ -156,18 +158,20 @@ it.effect.each([99, 100])(
       const storage = client.storage
 
       // Lose the first activity result after commit, before it reaches the workflow journal.
+      const transaction: (typeof client.storage)["transaction"] = (body) =>
+        storage
+          .transaction(body)
+          .pipe(
+            Effect.andThen(Deferred.succeed(committed, undefined)),
+            Effect.andThen(Deferred.await(replay)),
+            Effect.andThen(storage.transaction(body))
+          )
+
       const retrying = {
         ...client,
         storage: {
           ...storage,
-          transaction: (body) =>
-            storage
-              .transaction(body)
-              .pipe(
-                Effect.andThen(Deferred.succeed(committed, undefined)),
-                Effect.andThen(Deferred.await(replay)),
-                Effect.andThen(storage.transaction(body))
-              )
+          transaction
         }
       } satisfies Jobs.Client["Service"]
 

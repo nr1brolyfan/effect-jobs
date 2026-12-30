@@ -109,23 +109,25 @@ const group = <J extends Contract>(
   function handlers(...bindings: ReadonlyArray<Binding<J, unknown>>): Installation<J, unknown> {
     const handlers = Object.freeze(flatten(bindings))
 
+    const validate = Effect.gen(function* () {
+      yield* verify
+      yield* check(bindings)
+
+      yield* Effect.fail(new Invalid({ field: "handlers" })).pipe(
+        Effect.when(
+          Effect.succeed(
+            handlers.length !== jobs.length ||
+              Array.some(jobs, (job) => !Array.some(handlers, (h) => h.job === job))
+          )
+        )
+      )
+    })
+
     return Object.freeze({
       _tag: "Installation" as const,
       jobs,
       handlers,
-      validate: Effect.gen(function* () {
-        yield* verify
-        yield* check(bindings)
-
-        yield* Effect.fail(new Invalid({ field: "handlers" })).pipe(
-          Effect.when(
-            Effect.succeed(
-              handlers.length !== jobs.length ||
-                Array.some(jobs, (job) => !Array.some(handlers, (h) => h.job === job))
-            )
-          )
-        )
-      })
+      validate
     })
   }
 

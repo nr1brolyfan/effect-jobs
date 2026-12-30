@@ -17,9 +17,11 @@ import * as WorkflowEngine from "effect/workflow/WorkflowEngine"
 const orders = sqliteTable("orders", { id: integer("id").primaryKey() })
 const Send = Job.make("Send", { input: Schema.Int, success: Schema.String })
 
+const idempotencyKey = ({ id }: { readonly id: number }) => String(id)
+
 const Process = Workflow.make("Process", {
   payload: { id: Schema.Int },
-  idempotencyKey: ({ id }) => String(id),
+  idempotencyKey,
   success: Schema.String
 })
 
@@ -30,7 +32,9 @@ const check = (actual: unknown, expected: unknown) =>
 
 const program = Effect.gen(function* () {
   const db = yield* Db.makeWithDefaults()
+  // oxlint-disable-next-line effect-jobs/no-raw-sql -- Apply the registered migration statements byte for byte.
   yield* Effect.forEach(Sqlite.migration, (statement) => db.run(sql.raw(statement)), { discard: true })
+  // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the orders table with application-owned DDL.
   yield* db.run(sql`create table orders (id integer primary key)`)
 
   const services = Layer.mergeAll(

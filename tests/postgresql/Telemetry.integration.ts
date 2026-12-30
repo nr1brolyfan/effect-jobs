@@ -23,6 +23,7 @@ it.live("observes a blocked PostgreSQL session independently and omits the priva
       const db = yield* Fixture.migrate()
       const entered = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Hold a transaction advisory lock to test redaction of blocked statements.
       const lock = sql`select pg_advisory_xact_lock(123), 'private-test-statement'`
 
       const holder = yield* db

@@ -1,6 +1,7 @@
 import { fork } from "node:child_process"
 import { assert, expect, it } from "@effect/vitest"
-import { eq, inArray, sql } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
+import { boolean, integer, pgTable, text } from "drizzle-orm/pg-core"
 import * as Array from "effect/Array"
 import * as Boolean from "effect/Boolean"
 import * as Config from "effect/Config"
@@ -28,6 +29,13 @@ import {
   waitFor
 } from "./Scenario.ts"
 import { verify } from "./Verify.ts"
+
+const locks = pgTable("pg_locks", {
+  pid: integer("pid"),
+  relation: integer("relation"),
+  mode: text("mode"),
+  granted: boolean("granted")
+})
 
 const launch = Effect.fnUntraced(function* (slot: string, url: string, restart: boolean) {
   const worker = Boolean.match(restart, { onTrue: () => `${slot}-restart`, onFalse: () => slot })
@@ -68,10 +76,12 @@ const launch = Effect.fnUntraced(function* (slot: string, url: string, restart: 
     )
   })
 
+  const kill = Effect.sync(() => child.kill("SIGKILL")).pipe(Effect.andThen(exited), Effect.timeout(3000))
+
   return {
     worker,
     exited,
-    kill: Effect.sync(() => child.kill("SIGKILL")).pipe(Effect.andThen(exited), Effect.timeout(3000))
+    kill
   }
 })
 
@@ -91,13 +101,21 @@ it.live("recovers committed deliveries across seeded process kills under identic
       // Hold the first INSERT in every process until all eight sessions are competing.
       const original = yield* db.transaction((tx) =>
         Effect.gen(function* () {
+          // oxlint-disable-next-line effect-jobs/no-raw-sql -- Hold a table lock until every competing worker attempts its first insert.
           yield* tx.execute(sql`lock table ej_runs in share mode`)
           const children = yield* Effect.forEach(slots, (slot) => launch(slot, url, false))
 
           const blocked = tx
-            .select({ pid: sql<number>`pid` })
-            .from(sql`pg_locks`)
-            .where(sql`relation = 'ej_runs'::regclass and mode = 'RowExclusiveLock' and not granted`)
+            .select({ pid: locks.pid })
+            .from(locks)
+            .where(
+              and(
+                // oxlint-disable-next-line effect-jobs/no-raw-sql -- Resolve the run table OID in the current PostgreSQL search path.
+                eq(locks.relation, sql`'ej_runs'::regclass`),
+                eq(locks.mode, "RowExclusiveLock"),
+                eq(locks.granted, false)
+              )
+            )
 
           const waiting = yield* waitFor("concurrent inserts", blocked, slots.length)
           expect(new Set(Array.map(waiting, (row) => row.pid)).size).toBe(slots.length)

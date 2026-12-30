@@ -15,14 +15,18 @@ const lost = new Jobs.StorageError({ operation: "transaction", outcome: "Unknown
 
 // Inject a missing acknowledgement only after the actual memory owner exits.
 const loseResponse = (cause = Cause.fail(lost)) =>
-  Effect.updateService(Jobs.Client, (client) => ({
-    ...client,
-    storage: {
-      ...client.storage,
-      transaction: (body, prepared) =>
-        client.storage.transaction(body, prepared).pipe(Effect.andThen(Effect.failCause(cause)))
+  Effect.updateService(Jobs.Client, (client) => {
+    const transaction: (typeof client.storage)["transaction"] = (body, prepared) =>
+      client.storage.transaction(body, prepared).pipe(Effect.andThen(Effect.failCause(cause)))
+
+    return {
+      ...client,
+      storage: {
+        ...client.storage,
+        transaction
+      }
     }
-  }))
+  })
 
 it.effect("allows a parameterized Effect.fn with Jobs.transaction to run as a savepoint", () =>
   Effect.gen(function* () {
