@@ -2,92 +2,124 @@
 import { readFile, realpath } from "node:fs/promises"
 import { resolve, relative, isAbsolute } from "node:path"
 import { fileURLToPath } from "node:url"
+import { Array, Boolean, Data, Effect, Option, String } from "effect"
 
-export const extractRegion = (source: string, region?: string) => {
-  if (region === undefined) {
-    return source
+class ExampleExtractionError extends Data.TaggedError("ExampleExtractionError")<{
+  readonly message: string
+}> {}
+
+const requireExample = (valid: boolean, message: string) =>
+  Effect.when(Effect.fail(new ExampleExtractionError({ message })), Effect.succeed(!valid))
+
+const readRegion = Effect.fnUntraced(function* (source: string, region: string) {
+  yield* requireExample(/^[A-Za-z][A-Za-z0-9_-]*$/.test(region), "Invalid example region")
+
+  const lines = String.split(String.replaceAll(source, "\r\n", "\n"), "\n")
+
+  const marker = (name: string) => {
+    const matches = Array.filter(
+      Array.makeBy(lines.length, (index) => index),
+      (index) => String.trim(lines[index] ?? "") === name
+    )
+
+    return Option.filter(Array.head(matches), () => matches.length === 1)
   }
 
-  if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(region)) {
-    throw new Error("Invalid example region")
-  }
+  const bounds = Option.gen(function* () {
+    const first = yield* marker("// #region " + region)
+    const last = yield* marker("// #endregion " + region)
 
-  const lines = source.replaceAll("\r\n", "\n").split("\n")
-  const start = "// #region " + region
-  const end = "// #endregion " + region
-  const starts = lines.flatMap((line, index) => (line.trim() === start ? [index] : []))
-  const ends = lines.flatMap((line, index) => (line.trim() === end ? [index] : []))
+    return { first, last }
+  }).pipe(Option.filter(({ first, last }) => last > first))
 
-  const [first] = starts
-  const [last] = ends
+  const { first, last } = yield* Effect.fromOption(
+    bounds,
+    () =>
+      new ExampleExtractionError({
+        message: "Example region must have one ordered matching marker pair: " + region
+      })
+  )
 
-  if (
-    first === undefined ||
-    last === undefined ||
-    starts.length !== 1 ||
-    ends.length !== 1 ||
-    last <= first
-  ) {
-    throw new Error("Example region must have one ordered matching marker pair: " + region)
-  }
+  return Array.join(Array.drop(Array.take(lines, last), first + 1), "\n")
+})
 
-  return lines.slice(first + 1, last).join("\n")
-}
+const regionText = (source: string, region?: string) =>
+  Option.match(Option.fromUndefinedOr(region), {
+    onNone: () => Effect.succeed(source),
+    onSome: (name) => readRegion(source, name)
+  })
 
-export const extractExample = async (sourcePath: string, region?: string, examplesDirectory?: URL) => {
-  if (typeof sourcePath !== "string" || !sourcePath.endsWith(".ts") || isAbsolute(sourcePath)) {
-    throw new Error("Example sourcePath must be a relative TypeScript path")
-  }
+export const extractRegion = (source: string, region?: string) =>
+  // oxlint-disable-next-line effect-jobs/no-run-effect -- Synchronous source consumers require text or a marker error.
+  Effect.runSync(regionText(source, region))
 
-  if (examplesDirectory === undefined) {
-    throw new Error("Example root is required")
-  }
+export const loadExample = Effect.fnUntraced(function* (
+  sourcePath: string,
+  region?: string,
+  examplesDirectory?: URL
+) {
+  yield* requireExample(
+    typeof sourcePath === "string" && String.endsWith(sourcePath, ".ts") && !isAbsolute(sourcePath),
+    "Example sourcePath must be a relative TypeScript path"
+  )
 
-  const root = await realpath(fileURLToPath(examplesDirectory))
-  const file = await realpath(resolve(root, sourcePath))
+  const directory = yield* Effect.fromOption(
+    Option.fromUndefinedOr(examplesDirectory),
+    () => new ExampleExtractionError({ message: "Example root is required" })
+  )
+
+  const root = yield* Effect.promise(() => realpath(fileURLToPath(directory)))
+  const file = yield* Effect.promise(() => realpath(resolve(root, sourcePath)))
   const local = relative(root, file)
 
-  if (local === ".." || local.startsWith("../") || isAbsolute(local)) {
-    throw new Error("Example sourcePath escapes examples/docs")
-  }
+  yield* requireExample(
+    local !== ".." && !String.startsWith(local, "../") && !isAbsolute(local),
+    "Example sourcePath escapes examples/docs"
+  )
 
-  return extractRegion(await readFile(file, "utf8"), region)
-}
+  return yield* regionText(yield* Effect.promise(() => readFile(file, "utf8")), region)
+})
+
+export const extractExample = (sourcePath: string, region?: string, examplesDirectory?: URL) =>
+  // oxlint-disable-next-line effect-jobs/no-run-effect -- Astro and standalone extraction checks consume this Promise API.
+  Effect.runPromise(loadExample(sourcePath, region, examplesDirectory))
 
 // Longest common subsequence keeps unchanged lines unmarked, including repeats.
 // Both stages come from checked canonical regions; no display-only source copy.
 export const addedLines = (before: string, after: string) => {
-  const previous = before.split("\n")
-  const current = after.split("\n")
-  const lengths: Uint32Array[] = []
+  const previous = String.split(before, "\n")
+  const current = String.split(after, "\n")
+  const columns = Array.map(current, (line, j) => ({ line, j }))
+
+  const lengths = Array.scanRight(previous, Array.empty<number>(), (below, old) =>
+    Array.scanRight(columns, 0, (right, { line, j }) =>
+      Boolean.match(old === line, {
+        onTrue: () => 1 + (below[j + 1] ?? 0),
+        onFalse: () => Math.max(below[j] ?? 0, right)
+      })
+    )
+  )
+
   const lengthAt = (i: number, j: number) => lengths[i]?.[j] ?? 0
 
-  for (let i = previous.length - 1; i >= 0; i--) {
-    const row = new Uint32Array(current.length)
-    lengths[i] = row
+  const steps = Array.unfold({ i: 0, j: 0 }, ({ i, j }) =>
+    Option.liftPredicate({ i, j }, () => i < previous.length && j < current.length).pipe(
+      Option.map(() => {
+        const same = previous[i] === current[j]
+        const skipOld = lengthAt(i + 1, j) >= lengthAt(i, j + 1)
 
-    for (let j = current.length - 1; j >= 0; j--) {
-      row[j] =
-        previous[i] === current[j]
-          ? 1 + lengthAt(i + 1, j + 1)
-          : Math.max(lengthAt(i + 1, j), lengthAt(i, j + 1))
-    }
-  }
+        return [
+          Option.liftPredicate(j, () => same),
+          { i: i + Number(same || skipOld), j: j + Number(same || !skipOld) }
+        ] as const
+      })
+    )
+  )
 
-  const unchanged = new Set<number>()
-  let i = 0
-  let j = 0
+  const unchanged = new Set(Array.getSomes(steps))
 
-  while (i < previous.length && j < current.length) {
-    if (previous[i] === current[j]) {
-      unchanged.add(j++)
-      i++
-    } else if (lengthAt(i + 1, j) >= lengthAt(i, j + 1)) {
-      i++
-    } else {
-      j++
-    }
-  }
-
-  return current.flatMap((line, index) => (unchanged.has(index) || !line.trim() ? [] : [index + 1]))
+  return Array.map(
+    Array.filter(columns, ({ line, j }) => !unchanged.has(j) && String.trim(line) !== ""),
+    ({ j }) => j + 1
+  )
 }

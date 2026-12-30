@@ -17,7 +17,7 @@ import {
   or,
   type SQL
 } from "drizzle-orm"
-import { Boolean } from "effect"
+import { Array, Boolean, Option } from "effect"
 import type * as Model from "../core/Model.js"
 import type { Cursor } from "../core/Store.js"
 import type * as Queries from "../storage/Queries.js"
@@ -25,13 +25,16 @@ import type * as Queries from "../storage/Queries.js"
 type Runs = { readonly [K in keyof Model.Row | "sequence" | "space" | "owner" | "generation"]: Column }
 type Catalog = Pick<Runs, "name" | "version">
 
+export const optional = <A>(value: A | undefined, predicate: (value: A) => SQL | undefined) =>
+  Option.match(Option.fromUndefinedOr(value), { onNone: () => undefined, onSome: predicate })
+
 const terminal = ["Succeeded", "Failed", "Defected", "Cancelled", "Expired"]
 export const unfinished = (t: Runs) => notInArray(t.state, terminal)
 export const diagnostic = (t: Runs, signal: Column, space: string, after: number, queue?: string) =>
   and(
     eq(t.space, space),
     gt(t.sequence, after),
-    queue === undefined ? undefined : eq(t.queue, queue),
+    optional(queue, (value) => eq(t.queue, value)),
     isNull(t.cleanupAt),
     or(unfinished(t), isNotNull(signal))
   )
@@ -98,7 +101,7 @@ export const ready = (t: Runs) => inArray(t.state, ["Queued", "Scheduled", "Retr
 export const same = (t: Catalog, job: Model.Reference) =>
   and(eq(t.name, job.name), eq(t.version, job.version))
 export const catalog = (t: Catalog, jobs: Queries.Jobs) =>
-  or(...jobs.map((job) => same(t, job))) ?? inArray(t.name, [])
+  or(...Array.map(jobs, (job) => same(t, job))) ?? inArray(t.name, [])
 
 export const after = (t: Runs, cursor: Cursor) =>
   or(
@@ -120,47 +123,49 @@ export const search = (
 ) =>
   and(
     eq(t.space, space),
-    search.id === undefined ? undefined : eq(t.id, search.id),
-    search.job === undefined ? undefined : same(t, search.job),
-    search.jobs === undefined ? undefined : catalog(t, search.jobs),
-    search.status === undefined ? undefined : eq(t.state, search.status),
-    search.queue === undefined ? undefined : eq(t.queue, search.queue),
-    search.parentId === undefined ? undefined : eq(t.parentId, search.parentId),
-    search.triggerId === undefined ? undefined : eq(t.triggerId, search.triggerId),
-    search.key === undefined ? undefined : eq(t.key, search.key),
-    search.after === undefined ? undefined : gt(t.sequence, search.after),
-    search.unfinished ? unfinished(t) : undefined,
-    search.unrouted ? and(eq(t.routed, false), unfinished(t)) : undefined,
-    search.cursor ? after(t, search.cursor) : undefined,
-    search.due === undefined
-      ? undefined
-      : and(
-          eq(t.routed, true),
-          ready(t),
-          ...enabled(search.jobs ?? []),
-          lte(t.availableAt, search.due),
-          or(isNull(t.deadline), gt(t.deadline, search.due))
-        ),
-    search.recover === undefined
-      ? undefined
-      : and(
-          unfinished(t),
-          recoverable(t),
-          or(lte(t.leaseUntil, search.recover), lte(t.deadline, search.recover))
-        ),
-    search.purge === undefined
-      ? undefined
-      : and(
-          isNull(t.parentId),
-          inArray(t.state, terminal),
-          isNotNull(t.cleanupAt),
-          lte(t.cleanupAt, search.purge),
-          unpinned
-        )
+    optional(search.id, (value) => eq(t.id, value)),
+    optional(search.job, (value) => same(t, value)),
+    optional(search.jobs, (value) => catalog(t, value)),
+    optional(search.status, (value) => eq(t.state, value)),
+    optional(search.queue, (value) => eq(t.queue, value)),
+    optional(search.parentId, (value) => eq(t.parentId, value)),
+    optional(search.triggerId, (value) => eq(t.triggerId, value)),
+    optional(search.key, (value) => eq(t.key, value)),
+    optional(search.after, (value) => gt(t.sequence, value)),
+    Boolean.match(search.unfinished ?? false, { onTrue: () => unfinished(t), onFalse: () => undefined }),
+    Boolean.match(search.unrouted ?? false, {
+      onTrue: () => and(eq(t.routed, false), unfinished(t)),
+      onFalse: () => undefined
+    }),
+    optional(search.cursor, (cursor) => after(t, cursor)),
+    optional(search.due, (due) =>
+      and(
+        eq(t.routed, true),
+        ready(t),
+        ...enabled(search.jobs ?? []),
+        lte(t.availableAt, due),
+        or(isNull(t.deadline), gt(t.deadline, due))
+      )
+    ),
+    optional(search.recover, (recover) =>
+      and(unfinished(t), recoverable(t), or(lte(t.leaseUntil, recover), lte(t.deadline, recover)))
+    ),
+    optional(search.purge, (purge) =>
+      and(
+        isNull(t.parentId),
+        inArray(t.state, terminal),
+        isNotNull(t.cleanupAt),
+        lte(t.cleanupAt, purge),
+        unpinned
+      )
+    )
   )
 
 export const order = (t: Runs, request: Queries.Search) =>
-  request.due === undefined ? [asc(t.sequence)] : [desc(t.priority), asc(t.availableAt), asc(t.sequence)]
+  Boolean.match(request.due === undefined, {
+    onTrue: () => [asc(t.sequence)],
+    onFalse: () => [desc(t.priority), asc(t.availableAt), asc(t.sequence)]
+  })
 
 export const write = (t: Runs, space: string, row: Model.Row, fence: boolean) =>
   and(

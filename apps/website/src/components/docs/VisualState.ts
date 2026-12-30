@@ -1,95 +1,125 @@
+import { Boolean, Match, String } from "effect"
 import { required } from "../illustrations/Required.js"
 
 export type Variant = "overview" | "transaction" | "handoff"
 export type Outcome = "commit" | "rollback"
-export const maximum = (variant: Variant) => (variant === "overview" ? 6 : variant === "transaction" ? 4 : 5)
+export const maximum = (variant: Variant): 6 | 4 | 5 =>
+  ({ overview: 6, transaction: 4, handoff: 5 } as const)[variant]
 
-export const presentation = (variant: Variant, step: number, mode: Outcome) => {
-  const labels: Record<string, string> = {}
-  const nodes: Record<string, boolean> = {}
-  let result = "staged"
-  let dim = false
+type Presentation = {
+  labels: Record<string, string>
+  nodes: Record<string, boolean>
+  result: string
+  dim: boolean
+}
 
-  const text = (name: string, value: string) => {
-    labels[name] = value
-  }
+export const presentation = (variant: Variant, step: number, mode: Outcome): Presentation => {
+  const label = (...values: string[]) => required(values[step], "progress label")
 
-  const active = (name: string, value: boolean) => {
-    nodes[name] = value
-  }
+  return Match.value(variant).pipe(
+    Match.when("overview", () => ({
+      labels: {
+        response: label(
+          "Ready to order",
+          "Waiting for API",
+          "Waiting for API",
+          "201 Created",
+          "201 Created",
+          "201 Created",
+          "201 Created"
+        ),
+        apiState: label(
+          "Waiting",
+          "Saving order",
+          "Committed",
+          "Responded",
+          "Responded",
+          "Responded",
+          "Responded"
+        ),
+        order: Boolean.match(step >= 2, { onTrue: () => "#041", onFalse: () => "—" }),
+        orderState: Boolean.match(step >= 2, { onTrue: () => "✓", onFalse: () => "" }),
+        jobState: label("—", "—", "Queued", "Queued", "Running", "Running", "Succeeded"),
+        workerState: label("Waiting", "Waiting", "Waiting", "Waiting", "Sending…", "Finalizing", "Done"),
+        emailState: Boolean.match(step >= 5, { onTrue: () => "Sent", onFalse: () => "—" }),
+        progress: label(
+          "Ready",
+          "Customer submits the order",
+          "Order + job committed",
+          "Order accepted",
+          "Worker claims the job",
+          "Confirmation sent",
+          "Job completed"
+        )
+      },
+      nodes: {
+        client: step >= 1,
+        api: step >= 1,
+        order: step >= 2,
+        job: step >= 2,
+        worker: step >= 4,
+        email: step >= 5
+      },
+      result: "staged",
+      dim: false
+    })),
+    Match.when("transaction", () => {
+      const rolledBack = mode === "rollback" && step >= 3
+      const committed = mode === "commit" && step >= 3
+      const order = step >= 1 && !rolledBack
+      const job = step >= 2 && !rolledBack
+      const check = Boolean.match(committed, { onTrue: () => "✓", onFalse: () => "" })
+      const result = Boolean.match(step >= 3, { onTrue: () => mode, onFalse: () => "staged" })
 
-  const s = step
-  let stages: string[]
-
-  if (variant === "overview") {
-    stages = [
-      "Ready",
-      "Customer submits the order",
-      "Order + job committed",
-      "Order accepted",
-      "Worker claims the job",
-      "Confirmation sent",
-      "Job completed"
-    ]
-
-    text("response", s >= 3 ? "201 Created" : s >= 1 ? "Waiting for API" : "Ready to order")
-    text("apiState", s >= 3 ? "Responded" : s === 2 ? "Committed" : s === 1 ? "Saving order" : "Waiting")
-    text("order", s >= 2 ? "#041" : "—")
-    text("orderState", s >= 2 ? "✓" : "")
-    text("jobState", s >= 6 ? "Succeeded" : s >= 4 ? "Running" : s >= 2 ? "Queued" : "—")
-    text("workerState", s >= 6 ? "Done" : s === 5 ? "Finalizing" : s === 4 ? "Sending…" : "Waiting")
-    text("emailState", s >= 5 ? "Sent" : "—")
-    active("client", s >= 1)
-    active("api", s >= 1)
-    active("order", s >= 2)
-    active("job", s >= 2)
-    active("worker", s >= 4)
-    active("email", s >= 5)
-  } else if (variant === "transaction") {
-    const rolledBack = mode === "rollback" && s >= 3
-    const committed = mode === "commit" && s >= 3
-
-    stages = [
-      "Ready",
-      "Insert order",
-      "Submit confirmation",
-      rolledBack ? "Nothing persisted" : "Both records committed",
-      rolledBack ? "Nothing to claim" : "Worker claims the job"
-    ]
-
-    text("decision", s >= 3 ? (rolledBack ? "ROLLBACK" : "COMMIT") : "Uncommitted")
-    text("order", s >= 1 && !rolledBack ? "#041" : "—")
-    text("job", s >= 2 && !rolledBack ? "Confirmation" : "—")
-    text("orderState", committed ? "✓" : "")
-    text("jobState", committed ? "✓" : "")
-    text("workerState", rolledBack ? "No job" : s === 4 ? "Claimed" : "Waiting")
-    result = s >= 3 ? mode : "staged"
-    active("order", s >= 1 && !rolledBack)
-    active("job", s >= 2 && !rolledBack)
-    active("worker", committed && s === 4)
-  } else {
-    stages = [
-      "Ready",
-      "Two independent jobs",
-      "Both handlers run",
-      "Invoice saved + delivery submitted",
-      "Delivery runs independently",
-      "Both emails sent"
-    ]
-
-    text("confirmationState", s === 5 ? "Succeeded" : s >= 2 ? "Running" : s === 1 ? "Queued" : "—")
-    text("invoiceState", s >= 3 ? "Succeeded" : s === 2 ? "Running" : s === 1 ? "Queued" : "—")
-    text("deliveryState", s === 5 ? "Succeeded" : s === 4 ? "Running" : s === 3 ? "Queued" : "—")
-    active("origin", s >= 1)
-    active("confirmation", s >= 2)
-    active("invoice", s >= 2)
-    active("delivery", s >= 4)
-    dim = s < 3
-  }
-
-  text("progress", required(stages[s], "progress label"))
-
-  return { labels, nodes, result, dim }
+      return {
+        labels: {
+          decision: Boolean.match(step >= 3, {
+            onTrue: () => String.toUpperCase(mode),
+            onFalse: () => "Uncommitted"
+          }),
+          order: Boolean.match(order, { onTrue: () => "#041", onFalse: () => "—" }),
+          job: Boolean.match(job, { onTrue: () => "Confirmation", onFalse: () => "—" }),
+          orderState: check,
+          jobState: check,
+          workerState: Boolean.match(rolledBack, {
+            onTrue: () => "No job",
+            onFalse: () => label("Waiting", "Waiting", "Waiting", "Waiting", "Claimed")
+          }),
+          progress: label(
+            "Ready",
+            "Insert order",
+            "Submit confirmation",
+            ...Boolean.match(rolledBack, {
+              onTrue: () => ["Nothing persisted", "Nothing to claim"],
+              onFalse: () => ["Both records committed", "Worker claims the job"]
+            })
+          )
+        },
+        nodes: { order, job, worker: committed && step === 4 },
+        result,
+        dim: false
+      }
+    }),
+    Match.when("handoff", () => ({
+      labels: {
+        confirmationState: label("—", "Queued", "Running", "Running", "Running", "Succeeded"),
+        invoiceState: label("—", "Queued", "Running", "Succeeded", "Succeeded", "Succeeded"),
+        deliveryState: label("—", "—", "—", "Queued", "Running", "Succeeded"),
+        progress: label(
+          "Ready",
+          "Two independent jobs",
+          "Both handlers run",
+          "Invoice saved + delivery submitted",
+          "Delivery runs independently",
+          "Both emails sent"
+        )
+      },
+      nodes: { origin: step >= 1, confirmation: step >= 2, invoice: step >= 2, delivery: step >= 4 },
+      result: "staged",
+      dim: step < 3
+    })),
+    Match.exhaustive
+  )
 }
 
 export const descriptions = {

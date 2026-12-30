@@ -1,4 +1,4 @@
-import { Effect, Match, Predicate, Schema } from "effect"
+import { Array, Boolean, Effect, Match, Option, Predicate, Schema } from "effect"
 import { Conflict, Invalid, NotFound, StorageError } from "./Errors.js"
 import * as Model from "./Model.js"
 import * as Policy from "./Policy.js"
@@ -52,9 +52,12 @@ const requestFields = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (value) =>
-      (queue(value.action) || trigger(value.action)
-        ? (trigger(value.action) || Schema.is(Policy.Name)(value.target)) && value.revision === null
-        : Schema.is(Model.Id)(value.target)) &&
+      Boolean.match(queue(value.action) || trigger(value.action), {
+        onTrue: () =>
+          (trigger(value.action) || Schema.is(Policy.Name)(value.target)) &&
+          Option.isNone(Option.fromNullishOr(value.revision)),
+        onFalse: () => Schema.is(Model.Id)(value.target)
+      }) &&
       (!value.failedChildren || value.action === "Retry")
   )
 )
@@ -65,7 +68,7 @@ const timing = Schema.Union([
   Schema.Struct({ action: reschedule, at: Time.Timestamp, delay: Schema.Null }),
   Schema.Struct({ action: reschedule, at: Schema.Null, delay: Time.Timestamp }),
   Schema.Struct({
-    action: Schema.Literals(Action.literals.filter((action) => action !== "Reschedule")),
+    action: Schema.Literals(Array.filter(Action.literals, (action) => action !== "Reschedule")),
     at: Schema.Null,
     delay: Schema.Null
   })
@@ -86,19 +89,22 @@ export const Receipt = Schema.Struct({
   Schema.makeFilter((receipt) => {
     const { request, result } = receipt
 
-    if (queue(request.action)) {
-      return result === null && receipt.outcome === "Applied"
-    }
-
-    if (trigger(request.action)) {
-      return result === null && (receipt.outcome === "Applied" || receipt.outcome === "NotFound")
-    }
-
-    if (receipt.outcome !== "Applied") {
-      return result === null
-    }
-
-    return result !== null && (request.action === "Retry" ? result.previousId : result.id) === request.target
+    return Option.match(Option.fromNullishOr(result), {
+      onNone: () =>
+        Match.value(request.action).pipe(
+          Match.when(queue, () => receipt.outcome === "Applied"),
+          Match.when(trigger, () => receipt.outcome === "Applied" || receipt.outcome === "NotFound"),
+          Match.orElse(() => receipt.outcome !== "Applied")
+        ),
+      onSome: (status) =>
+        !queue(request.action) &&
+        !trigger(request.action) &&
+        receipt.outcome === "Applied" &&
+        Boolean.match(request.action === "Retry", {
+          onTrue: () => status.previousId === request.target,
+          onFalse: () => status.id === request.target
+        })
+    })
   })
 )
 
@@ -108,48 +114,55 @@ export const prepare = Effect.fnUntraced(function* (
   options: Retry,
   schedule?: Time.Schedule
 ) {
-  if (!Predicate.isObject(options)) {
-    return yield* new Invalid({ field: "operation" })
-  }
+  yield* Effect.fail(new Invalid({ field: "operation" })).pipe(
+    Effect.when(Effect.succeed(!Predicate.isObject(options)))
+  )
 
   const failedChildren = action === "Retry" && "children" in options
 
-  if (failedChildren && !Schema.is(SelectiveRetry)(options)) {
-    return yield* new Invalid({ field: "children" })
-  }
+  yield* Effect.fail(new Invalid({ field: "children" })).pipe(
+    Effect.when(Effect.succeed(failedChildren && !Schema.is(SelectiveRetry)(options)))
+  )
 
-  const at = schedule?.at === undefined ? null : yield* Time.instant(schedule.at, "at")
-  const delay = schedule?.delay === undefined ? null : yield* Time.millis(schedule.delay, "delay", true)
+  const at = yield* Option.match(Option.fromUndefinedOr(schedule?.at), {
+    onNone: () => Effect.succeedNone,
+    onSome: (value) => Effect.asSome(Time.instant(value, "at"))
+  })
+
+  const delay = yield* Option.match(Option.fromUndefinedOr(schedule?.delay), {
+    onNone: () => Effect.succeedNone,
+    onSome: (value) => Effect.asSome(Time.millis(value, "delay", true))
+  })
 
   return yield* Schema.decodeEffect(Request)({
     key: options.key,
     actor: options.actor,
     reason: options.reason,
-    revision: options.revision ?? null,
+    revision: Option.getOrNull(Option.fromUndefinedOr(options.revision)),
     action,
     target,
-    at,
-    delay,
+    at: Option.getOrNull(at),
+    delay: Option.getOrNull(delay),
     failedChildren
   }).pipe(Effect.mapError(() => new Invalid({ field: "operation" })))
 })
 
 export const command = (request: Request) => {
-  if (request.action === "Reschedule") {
-    return Model.Command.Reschedule({
-      schedule: request.at !== null ? { at: request.at } : { delay: request.delay }
-    })
-  }
-
-  return Match.value(request.action).pipe(
-    Match.whenOr("PauseQueue", "ResumeQueue", () => null),
-    Match.when("PauseTrigger", () => "pause" as const),
-    Match.when("ResumeTrigger", () => "resume" as const),
-    Match.when("RemoveTrigger", () => "remove" as const),
-    Match.when("Pause", () => Model.Command.Pause()),
-    Match.when("Resume", () => Model.Command.Resume()),
-    Match.when("Cancel", () => Model.Command.Cancel()),
-    Match.when("Retry", () => Model.Command.Retry({ failedChildren: request.failedChildren })),
+  return Match.value(request).pipe(
+    Match.when({ action: "Reschedule", at: Predicate.isNumber }, ({ at }) =>
+      Model.Command.Reschedule({ schedule: { at } })
+    ),
+    Match.when({ action: "Reschedule", delay: Predicate.isNumber }, ({ delay }) =>
+      Model.Command.Reschedule({ schedule: { delay } })
+    ),
+    Match.when({ action: Match.is("PauseQueue", "ResumeQueue") }, ({ action }) => action),
+    Match.when({ action: "PauseTrigger" }, () => "pause" as const),
+    Match.when({ action: "ResumeTrigger" }, () => "resume" as const),
+    Match.when({ action: "RemoveTrigger" }, () => "remove" as const),
+    Match.when({ action: "Pause" }, () => Model.Command.Pause()),
+    Match.when({ action: "Resume" }, () => Model.Command.Resume()),
+    Match.when({ action: "Cancel" }, () => Model.Command.Cancel()),
+    Match.when({ action: "Retry" }, () => Model.Command.Retry({ failedChildren: request.failedChildren })),
     Match.exhaustive
   )
 }
@@ -157,9 +170,10 @@ export const command = (request: Request) => {
 export const result = (receipt: Receipt) =>
   Match.value(receipt.outcome).pipe(
     Match.when("Applied", () =>
-      receipt.result === null
-        ? Effect.fail(new StorageError({ operation: "decode", outcome: "NotCommitted" }))
-        : Effect.succeed(receipt.result)
+      Effect.fromOption(
+        Option.fromNullishOr(receipt.result),
+        () => new StorageError({ operation: "decode", outcome: "NotCommitted" })
+      )
     ),
     Match.when("NotFound", () => Effect.fail(new NotFound())),
     Match.when("StateConflict", () => Effect.fail(new Conflict({ reason: "state" }))),

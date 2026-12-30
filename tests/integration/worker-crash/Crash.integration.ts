@@ -2,7 +2,7 @@ import { fork } from "node:child_process"
 import { once } from "node:events"
 import { assert, expect, it } from "@effect/vitest"
 import { sql } from "drizzle-orm"
-import { Deferred, Effect, Fiber, Layer, Schedule, Stream } from "effect"
+import { Array, Boolean, Deferred, Effect, Fiber, Layer, Schedule, Stream } from "effect"
 import * as Model from "../../../src/core/Model.js"
 import { runs } from "../../../src/drizzle/PostgresTables.js"
 import { Jobs } from "../../../src/index.js"
@@ -22,9 +22,10 @@ const launch = (url: string) => {
 
   return {
     stop: Effect.promise(() => {
-      if (child.exitCode === null && child.signalCode === null) {
-        child.kill("SIGKILL")
-      }
+      Boolean.match(child.exitCode === null && child.signalCode === null, {
+        onTrue: () => child.kill("SIGKILL"),
+        onFalse: () => false
+      })
 
       return exited
     })
@@ -158,7 +159,7 @@ it.live("fences a killed worker after a committed delivery and redelivers with t
           retries: 0
         })
 
-        expect((yield* Stream.runCollect(run.events)).map((event) => event.action)).toEqual([
+        expect(Array.map(yield* Stream.runCollect(run.events), (event) => event.action)).toEqual([
           "Submitted",
           "Claimed",
           "Recovered",

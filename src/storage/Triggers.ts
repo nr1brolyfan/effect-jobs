@@ -1,9 +1,18 @@
-import { Effect, Equal } from "effect"
+import { Array, Boolean, Effect, Equal, Match, MutableRef, Option, Order, Predicate } from "effect"
 import { Invalid, NotFound } from "../core/Errors.js"
 import * as Schedule from "../core/Schedule.js"
 import type * as Store from "../core/Store.js"
 import * as Queries from "./Queries.js"
 import * as Records from "./Records.js"
+
+const nextRun = (record: Schedule.Record) =>
+  Boolean.match(record.paused, { onTrue: () => null, onFalse: () => record.due })
+
+const wake = (storage: Records.Storage, record: Schedule.Record) =>
+  Option.match(Option.fromNullishOr(nextRun(record)), {
+    onNone: () => Effect.void,
+    onSome: (at) => storage.client.wake(at)
+  })
 
 export const control = Effect.fnUntraced(function* (
   storage: Records.Storage,
@@ -11,34 +20,40 @@ export const control = Effect.fnUntraced(function* (
   action: "pause" | "resume" | "remove" | "nextRun"
 ) {
   const q = storage.queries
-  const current = yield* q.trigger(id)
 
-  if (!current) {
-    return yield* new NotFound()
-  }
+  const current = yield* q
+    .trigger(id)
+    .pipe(Effect.filterOrFail(Predicate.isNotUndefined, () => new NotFound()))
 
-  if (action === "remove") {
-    yield* q.deleteTrigger(id)
+  return yield* Match.value(action).pipe(
+    Match.when("remove", () => Effect.as(q.deleteTrigger(id), null)),
+    Match.when("nextRun", () => Effect.succeed(nextRun(current))),
+    Match.orElse((change) =>
+      Effect.gen(function* () {
+        const record = { ...current, paused: change === "pause" }
 
-    return null
-  }
+        yield* q
+          .saveTrigger(record, false)
+          .pipe(Effect.filterOrFail((written) => written, Queries.writeError))
 
-  if (action === "nextRun") {
-    return current.paused ? null : current.due
-  }
+        yield* wake(storage, record)
 
-  const paused = action === "pause"
-
-  if (!(yield* q.saveTrigger({ ...current, paused }, false))) {
-    return yield* Queries.writeError()
-  }
-
-  if (!paused && current.due !== null) {
-    yield* storage.client.wake(current.due)
-  }
-
-  return paused ? null : current.due
+        return nextRun(record)
+      })
+    )
+  )
 })
+
+interface Budget {
+  readonly remaining: number
+  readonly cancellations: number
+  readonly count: number
+}
+
+interface Cursor extends Budget {
+  readonly record: Schedule.Record
+  readonly done: boolean
+}
 
 export const make = (
   storage: Records.Storage,
@@ -49,9 +64,7 @@ export const make = (
   const save = Effect.fnUntraced(function* (record: Schedule.Record, insert: boolean = false) {
     const written = yield* q.saveTrigger(record, insert)
 
-    if (written && record.due !== null && !record.paused) {
-      yield* client.wake(record.due)
-    }
+    yield* Effect.suspend(() => wake(storage, record)).pipe(Effect.when(Effect.succeed(written)))
 
     return written
   })
@@ -59,140 +72,179 @@ export const make = (
   const configure = Effect.fnUntraced(function* (definition: Schedule.Definition, replace: boolean) {
     const now = yield* Queries.now
     const current = yield* q.trigger(definition.id)
+    const invalid = () => new Invalid({ field: "trigger.id" })
+    // Reinstalling a static schedule must preserve its persisted cursor, jitter and pause.
+    const unchanged = current !== undefined && Equal.equals(current.definition, definition)
 
-    if (current) {
-      // Reinstalling a static schedule must preserve its persisted cursor, jitter and pause.
-      if (Equal.equals(current.definition, definition)) {
-        return
-      }
+    yield* Effect.gen(function* () {
+      yield* Effect.succeed(!current || replace).pipe(Effect.filterOrFail((allowed) => allowed, invalid))
 
-      if (!replace) {
-        return yield* new Invalid({ field: "trigger.id" })
-      }
-    }
+      // Removal drops the cursor. Count retained emissions before missed-slot policies can jump past them.
+      const initial = yield* Schedule.advance(
+        definition,
+        current?.lastOccurrence ?? null,
+        current?.count ?? (yield* q.retainedCount(definition.id, definition.job)),
+        now
+      )
 
-    // Removal drops the cursor. Count retained emissions before missed-slot
-    // policies can jump past them, without loading inputs or result documents.
-    const initial = yield* Schedule.advance(
-      definition,
-      current?.lastOccurrence ?? null,
-      current?.count ?? (yield* q.retainedCount(definition.id, definition.job)),
-      now
+      const saved = yield* save({ ...initial, paused: current?.paused ?? false }, !current)
+
+      yield* Effect.suspend(() => q.trigger(definition.id)).pipe(
+        Effect.filterOrFail(
+          (concurrent) => concurrent !== undefined && Equal.equals(concurrent.definition, definition),
+          invalid
+        ),
+        Effect.when(Effect.succeed(!saved))
+      )
+    }).pipe(Effect.when(Effect.succeed(!unchanged)))
+  })
+
+  // Concurrent workers may declare the same schedules in different orders.
+  const install = Effect.fnUntraced(function* (definitions: ReadonlyArray<Schedule.Definition>) {
+    yield* Effect.forEach(
+      Array.sort(
+        definitions,
+        Order.mapInput(Order.String, (definition: Schedule.Definition) => definition.id)
+      ),
+      (definition) => configure(definition, false),
+      { discard: true }
+    )
+  })
+
+  const shouldSkip = Effect.fnUntraced(function* (definition: Schedule.Definition, key: string) {
+    // Installation already counted retained runs. Preserve their input and avoid cancelling them.
+    const retained = yield* q.find({ job: definition.job, key: `t:${key}`, limit: 1 })
+
+    return yield* Boolean.match(retained.length === 0 && definition.overlap === "skip", {
+      onFalse: () => Effect.succeed(retained.length > 0),
+      onTrue: () =>
+        q
+          .find({ triggerId: definition.id, unfinished: true, lock: "update", limit: 1 })
+          .pipe(Effect.map(Array.isReadonlyArrayNonEmpty))
+    })
+  })
+
+  // A previous policy may have left an arbitrary backlog. Continue after locked rows on the next tick.
+  const cancelPage = Effect.fnUntraced(function* (cursor: Cursor, occurrence: number) {
+    const { record, cancellations } = cursor
+
+    const previous = yield* q.find({
+      triggerId: record.definition.id,
+      unfinished: true,
+      lock: "update",
+      after: record.cancelAfter,
+      limit: cancellations + 1
+    })
+
+    const page = Array.take(previous, cancellations)
+
+    yield* Effect.forEach(
+      page,
+      (entry) =>
+        Boolean.match(entry.row.state === "CancelRequested", {
+          onTrue: () => Effect.void,
+          onFalse: () => cancel(entry)
+        }),
+      { discard: true }
     )
 
-    const saved = yield* save({ ...initial, paused: current?.paused ?? false }, !current)
+    const done = previous.length > page.length
 
-    if (!saved) {
-      const concurrent = yield* q.trigger(definition.id)
-
-      if (!concurrent || !Equal.equals(concurrent.definition, definition)) {
-        return yield* new Invalid({ field: "trigger.id" })
-      }
+    return {
+      ...cursor,
+      cancellations: cancellations - page.length,
+      done,
+      record: Boolean.match(done, {
+        onFalse: () => record,
+        onTrue: () => ({
+          ...record,
+          occurrence,
+          cancelAfter: Option.getOrUndefined(Array.last(page))?.sequence ?? record.cancelAfter
+        })
+      })
     }
   })
 
-  const install = Effect.fnUntraced(function* (definitions: ReadonlyArray<Schedule.Definition>) {
-    // Concurrent workers may declare the same schedules in different orders.
-    const ordered = [...definitions].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const visit = Effect.fnUntraced(function* (
+    cursor: Cursor,
+    now: number,
+    occurrence: number,
+    missed: boolean
+  ) {
+    const { record } = cursor
+    const { definition } = record
+    const key = `${definition.id}:${occurrence}`
+    const skip = missed || (yield* shouldSkip(definition, key))
 
-    for (const definition of ordered) {
-      yield* configure(definition, false)
-    }
+    const page = yield* Boolean.match(!skip && definition.overlap === "replace", {
+      onTrue: () => cancelPage(cursor, occurrence),
+      onFalse: () => Effect.succeed(cursor)
+    })
+
+    return yield* Boolean.match(page.done, {
+      onTrue: () => Effect.succeed(page),
+      onFalse: () =>
+        Effect.gen(function* () {
+          const job = { ...definition.job, availableAt: now, key }
+          const serial = definition.overlap === "queue" || definition.overlap === "replace"
+
+          const emitted = yield* Records.insert(storage, job, now, {
+            trigger: { id: definition.id, serial }
+          }).pipe(
+            Effect.catchTags({ Conflict: () => Effect.fail(Queries.corrupt()) }),
+            Effect.when(Effect.succeed(!skip))
+          )
+
+          const increment = Option.match(emitted, { onNone: () => 0, onSome: () => 1 })
+
+          const advanced = yield* Schedule.advance(definition, occurrence, record.count + increment).pipe(
+            Effect.mapError(Queries.corrupt)
+          )
+
+          return { ...page, record: advanced, count: page.count + increment }
+        })
+    })
   })
 
   const process = Effect.fnUntraced(function* (jobs: Queries.Jobs, limit: number) {
     const now = yield* Queries.now
     const due = yield* q.dueTriggers(jobs, now, limit)
-    let remaining = limit
     // A replacement normally sees at most one cancelling owner and one queued successor.
-    let cancellations = 2 * limit
-    let count = 0
+    const initial: Budget = { remaining: limit, cancellations: 2 * limit, count: 0 }
 
-    for (const first of due) {
-      let record = first
-      const { definition } = record
+    const result = yield* Effect.reduce(
+      due,
+      () => initial,
+      (budget, record) =>
+        Effect.gen(function* () {
+          const cursor = MutableRef.make<Cursor>({ ...budget, record, done: false })
 
-      while (remaining > 0) {
-        const next = yield* Schedule.due(record, now).pipe(Effect.mapError(Queries.corrupt))
+          yield* Effect.whileLoop({
+            while: () => !MutableRef.get(cursor).done && MutableRef.get(cursor).remaining > 0,
+            body: () =>
+              Effect.gen(function* () {
+                const current = MutableRef.get(cursor)
+                const next = yield* Schedule.due(current.record, now).pipe(Effect.mapError(Queries.corrupt))
 
-        if (!next) {
-          break
-        }
-
-        remaining--
-        let skip = next.skip
-        const key = `${definition.id}:${next.occurrence}`
-
-        // Installation already counted this run. Preserve its input and avoid
-        // cancelling it when a reinstalled replacement visits the same slot.
-        if (!skip) {
-          const retained = yield* q.find({ job: definition.job, key: `t:${key}`, limit: 1 })
-          skip = retained.length > 0
-        }
-
-        if (!skip && definition.overlap === "skip") {
-          const previous = yield* q.find({
-            triggerId: definition.id,
-            unfinished: true,
-            lock: "update",
-            limit: 1
+                return yield* Option.match(Option.fromNullishOr(next), {
+                  onNone: () => Effect.succeed({ ...current, done: true }),
+                  onSome: (slot) =>
+                    visit({ ...current, remaining: current.remaining - 1 }, now, slot.occurrence, slot.skip)
+                })
+              }),
+            step: (next) => {
+              MutableRef.set(cursor, next)
+            }
           })
 
-          skip = previous.length > 0
-        }
+          const { record: updated, remaining, cancellations, count } = MutableRef.get(cursor)
+          yield* save(updated)
 
-        if (!skip && definition.overlap === "replace") {
-          // A previous policy may have left an arbitrary backlog. Continue after locked
-          // rows on the next tick, including owners still awaiting cancellation.
-          const previous = yield* q.find({
-            triggerId: definition.id,
-            unfinished: true,
-            lock: "update",
-            after: record.cancelAfter,
-            limit: cancellations + 1
-          })
+          return { remaining, cancellations, count }
+        })
+    )
 
-          const page = previous.slice(0, cancellations)
-
-          for (const entry of page) {
-            if (entry.row.state !== "CancelRequested") {
-              yield* cancel(entry)
-            }
-          }
-
-          cancellations -= page.length
-
-          if (previous.length > page.length) {
-            record = {
-              ...record,
-              occurrence: next.occurrence,
-              cancelAfter: page.at(-1)?.sequence ?? record.cancelAfter
-            }
-
-            break
-          }
-        }
-
-        if (!skip) {
-          const job = { ...definition.job, availableAt: now, key }
-          const serial = definition.overlap === "queue" || definition.overlap === "replace"
-
-          yield* Records.insert(storage, job, now, { trigger: { id: definition.id, serial } }).pipe(
-            Effect.catchTags({ Conflict: () => Effect.fail(Queries.corrupt()) })
-          )
-
-          count++
-        }
-
-        record = yield* Schedule.advance(definition, next.occurrence, record.count + (skip ? 0 : 1)).pipe(
-          Effect.mapError(Queries.corrupt)
-        )
-      }
-
-      yield* save(record)
-    }
-
-    return count
+    return result.count
   })
 
   return {

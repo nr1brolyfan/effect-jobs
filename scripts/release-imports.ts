@@ -1,8 +1,21 @@
-import assert from "node:assert/strict"
 import { posix, resolve } from "node:path"
+import {
+  Array,
+  Boolean,
+  Iterable,
+  Match,
+  MutableRef,
+  Option,
+  Order,
+  Record,
+  Result,
+  Schema,
+  String
+} from "effect"
 import * as ts from "typescript/unstable/ast"
 import { createVirtualFileSystem } from "typescript/unstable/fs"
 import { API } from "typescript/unstable/sync"
+import { assert } from "vitest"
 
 // Parse source or archive bytes without executing them or resolving their dependencies.
 // The compiler is an existing, exact-pinned development tool, not a package peer.
@@ -18,133 +31,150 @@ export const parseImports = (
 ) => {
   const directory = resolve(import.meta.dirname, "../.toolchain/release-graph")
   const config = resolve(directory, "tsconfig.json")
-  const files = Object.fromEntries(sources.map((entry) => [resolve(directory, entry.filename), entry.source]))
 
-  files[config] = JSON.stringify({
+  const files = Record.fromEntries(
+    Array.map(sources, (entry) => [resolve(directory, entry.filename), entry.source])
+  )
+
+  const encoded = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown))({
     compilerOptions: { allowJs: true, jsx: "preserve", noResolve: true, noLib: true },
-    files: Object.keys(files)
+    files: Record.keys(files)
   })
 
-  const api = new API({ fs: createVirtualFileSystem(files) })
+  assert(Result.isSuccess(encoded))
+  const api = new API({ fs: createVirtualFileSystem({ ...files, [config]: encoded.success }) })
+  using connection = { api, [Symbol.dispose]: () => api.close() }
+  using snapshot = connection.api.updateSnapshot({ openProjects: [config] })
+  const project = snapshot.getProject(config)
+  assert(project, "Missing source project")
+  const { program } = project
+  assert.deepEqual(program.getSyntacticDiagnostics(), [], "Invalid module syntax")
 
-  try {
-    using snapshot = api.updateSnapshot({ openProjects: [config] })
-    const project = snapshot.getProject(config)
-    assert(project, "Missing source project")
-    const { program } = project
-    assert.deepEqual(program.getSyntacticDiagnostics(), [], "Invalid module syntax")
+  return Array.map(sources, (entry) => {
+    const imports = MutableRef.make<string[]>([])
 
-    return sources.map((entry) => {
-      const imports: string[] = []
+    const add = (literal: ts.Node | undefined, call = false) => {
+      const specifier = Option.fromUndefinedOr(literal).pipe(
+        Option.filter((node) => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+      )
 
-      const add = (literal: ts.Node | undefined) => {
-        if (literal && (ts.isStringLiteral(literal) || ts.isNoSubstitutionTemplateLiteral(literal))) {
-          imports.push(literal.text)
+      assert(
+        !call || Option.isSome(specifier) || allowComputed?.(entry.filename),
+        `Computed import in ${entry.filename}`
+      )
+
+      Option.match(specifier, {
+        onNone: () => undefined,
+        onSome: (node) => {
+          MutableRef.update(imports, Array.append(node.text))
         }
-      }
+      })
+    }
 
-      const visit = (node: ts.Node) => {
-        inspect?.(entry.filename, node)
+    const visit = (node: ts.Node): void => {
+      inspect?.(entry.filename, node)
 
-        if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-          add(node.moduleSpecifier)
-        } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-          add(node.argument.literal)
-        } else if (ts.isExternalModuleReference(node)) {
-          add(node.expression)
-        } else if (
-          ts.isCallExpression(node) &&
-          (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-            (ts.isIdentifier(node.expression) && node.expression.text === "require"))
-        ) {
-          const before = imports.length
-          add(node.arguments[0])
-
-          assert(
-            imports.length > before || allowComputed?.(entry.filename),
-            `Computed import in ${entry.filename}`
+      Match.value(node).pipe(
+        Match.when(ts.isImportDeclaration, (n) => add(n.moduleSpecifier)),
+        Match.when(ts.isExportDeclaration, (n) => add(n.moduleSpecifier)),
+        Match.when(ts.isImportTypeNode, (n) =>
+          Match.value(n.argument).pipe(
+            Match.when(ts.isLiteralTypeNode, (t) => add(t.literal)),
+            Match.orElse(() => undefined)
           )
-        }
+        ),
+        Match.when(ts.isExternalModuleReference, (n) => add(n.expression)),
+        Match.when(ts.isCallExpression, (n) =>
+          Boolean.match(
+            n.expression.kind === ts.SyntaxKind.ImportKeyword ||
+              (ts.isIdentifier(n.expression) && n.expression.text === "require"),
+            { onTrue: () => add(n.arguments[0], true), onFalse: () => undefined }
+          )
+        ),
+        Match.orElse(() => undefined)
+      )
 
-        node.forEachChild(visit)
-      }
+      node.forEachChild(visit)
+    }
 
-      const sourceFile = program.getSourceFile(resolve(directory, entry.filename))
-      assert(sourceFile, `Missing source ${entry.filename}`)
-      visit(sourceFile)
+    const sourceFile = program.getSourceFile(resolve(directory, entry.filename))
+    assert(sourceFile, `Missing source ${entry.filename}`)
+    visit(sourceFile)
 
-      return { filename: entry.filename, imports }
-    })
-  } finally {
-    api.close()
-  }
+    return { filename: entry.filename, imports: MutableRef.get(imports) }
+  })
 }
 
 export const checkGraph = (
   sources: ReadonlyArray<Source>,
   entries: ReadonlyArray<{ subpath: string; import: string; types: string }>
 ) => {
-  const graph = new Map(parseImports(sources).map((entry) => [entry.filename, entry.imports]))
+  const graph = new Map(Array.map(parseImports(sources), (entry) => [entry.filename, entry.imports] as const))
   const reached = new Set<string>()
-  const dependencies: Record<string, string[]> = {}
 
-  for (const entry of entries) {
+  const dependencies = Array.map(entries, (entry) => {
     const peers = new Set<string>()
     const files = new Set([entry.import, entry.types])
 
-    for (const file of files) {
-      const stem = file.replace(/\.(?:d\.ts|js)$/, "")
+    // Set iteration includes newly discovered modules once, even through cycles.
+    Iterable.forEach(files, (file) => {
+      const stem = String.replace(file, /\.(?:d\.ts|js)$/, "")
       reached.add(stem)
       files.add(`${stem}.js`)
       files.add(`${stem}.d.ts`)
       const imports = graph.get(file)
       assert(imports, `Missing module ${file}`)
 
-      for (const specifier of imports) {
-        if (specifier.startsWith(".")) {
-          const target = posix.join(posix.dirname(file), specifier)
+      Array.forEach(imports, (specifier) =>
+        Boolean.match(String.startsWith(specifier, "."), {
+          onTrue: () => {
+            const target = posix.join(posix.dirname(file), specifier)
 
-          assert(
-            target.startsWith("dist/") && target.endsWith(".js"),
-            `Invalid relative import ${specifier} in ${file}`
-          )
+            assert(
+              String.startsWith(target, "dist/") && String.endsWith(target, ".js"),
+              `Invalid relative import ${specifier} in ${file}`
+            )
 
-          const path = file.endsWith(".d.ts") ? target.replace(/\.js$/, ".d.ts") : target
-          assert(graph.has(path), `Missing relative import ${specifier} in ${file}`)
-          files.add(path)
-        } else {
-          const [name] = specifier.split("/")
+            const path = Boolean.match(String.endsWith(file, ".d.ts"), {
+              onTrue: () => String.replace(target, /\.js$/, ".d.ts"),
+              onFalse: () => target
+            })
 
-          assert(
-            name &&
-              /^(effect|alchemy|drizzle-orm)(?:\/[\w.-]+)*$/.test(specifier) &&
-              !specifier.split("/").includes(".."),
-            `Unexpected dependency ${specifier} in ${file}`
-          )
+            assert(graph.has(path), `Missing relative import ${specifier} in ${file}`)
+            files.add(path)
+          },
+          onFalse: () => {
+            const parts = String.split(specifier, "/")
+            const [name] = parts
 
-          peers.add(name)
-        }
-      }
-    }
+            assert(
+              name &&
+                /^(effect|alchemy|drizzle-orm)(?:\/[\w.-]+)*$/.test(specifier) &&
+                !Array.contains(parts, ".."),
+              `Unexpected dependency ${specifier} in ${file}`
+            )
 
-    const allowed = ["effect"]
+            peers.add(name)
+          }
+        })
+      )
+    })
 
-    if (["./postgres", "./sqlite", "./alchemy"].includes(entry.subpath)) {
-      allowed.push("drizzle-orm")
-    }
+    const allowed = Match.value(entry.subpath).pipe(
+      Match.when("./alchemy", () => ["alchemy", "drizzle-orm", "effect"]),
+      Match.when(Match.is("./postgres", "./sqlite"), () => ["drizzle-orm", "effect"]),
+      Match.orElse(() => ["effect"])
+    )
 
-    if (entry.subpath === "./alchemy") {
-      allowed.push("alchemy")
-    }
+    const actual = Array.sort([...peers], Order.String)
+    assert.deepEqual(actual, allowed, `Wrong peers for ${entry.subpath}`)
 
-    assert.deepEqual([...peers].sort(), allowed.sort(), `Wrong peers for ${entry.subpath}`)
-    dependencies[entry.subpath] = [...peers].sort()
-  }
+    return [entry.subpath, actual] as const
+  })
 
-  for (const file of graph.keys()) {
-    const stem = file.replace(/\.(?:d\.ts|js)$/, "")
-    assert(reached.has(stem), `Unreachable module ${file}`)
-  }
+  Array.forEach([...graph.keys()], (file) =>
+    assert(reached.has(String.replace(file, /\.(?:d\.ts|js)$/, "")), `Unreachable module ${file}`)
+  )
 
-  return dependencies
+  return Record.fromEntries(dependencies)
 }

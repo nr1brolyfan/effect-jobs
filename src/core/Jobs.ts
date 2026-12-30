@@ -28,16 +28,15 @@ export const client = <J extends Codec.Contract>(
     Client,
     Effect.gen(function* () {
       const storage = yield* Store
-      const jobs = Catalog.isGroup(catalog) ? catalog.jobs : [catalog]
+
+      const { jobs, validate } = Catalog.entries<J>(catalog)
       const mode = options.mode ?? storage.defaultMode
 
-      if (!Schema.is(Mode)(mode)) {
-        return yield* new Invalid({ field: "mode" })
-      }
+      yield* Effect.fail(new Invalid({ field: "mode" })).pipe(
+        Effect.when(Effect.succeed(!Schema.is(Mode)(mode)))
+      )
 
-      if (Catalog.isGroup(catalog)) {
-        yield* catalog.validate
-      }
+      yield* validate
 
       yield* Effect.forEach(jobs, Codec.validate, { discard: true })
 

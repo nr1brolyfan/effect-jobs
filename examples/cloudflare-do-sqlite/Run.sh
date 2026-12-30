@@ -51,7 +51,6 @@ cp package-lock.json toolchain-lock.json
 clean timeout --kill-after=5s 120s "$npm" install --package-lock-only --save-exact \
   --strict-peer-deps --ignore-scripts --no-audit --no-fund ./candidate.tgz
 clean "$node" --input-type=module <<'JS'
-import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { isDeepStrictEqual } from "node:util"
@@ -59,12 +58,19 @@ import { isDeepStrictEqual } from "node:util"
 const read = (path) => JSON.parse(readFileSync(path, "utf8"))
 const original = read("toolchain-lock.json")
 const lock = read("package-lock.json")
-const { resolved, integrity } = lock.packages["node_modules/effect-jobs"]
-assert.equal(resolved, "file:candidate.tgz")
-assert.equal(integrity, "sha512-" + createHash("sha512").update(readFileSync("candidate.tgz")).digest("base64"))
-delete lock.packages["node_modules/effect-jobs"]
-delete lock.packages[""].dependencies["effect-jobs"]
-assert(isDeepStrictEqual(lock, original), "candidate changed the pinned toolchain")
+const expected = "sha512-" + createHash("sha512").update(readFileSync("candidate.tgz")).digest("base64")
+const { "node_modules/effect-jobs": candidate, "": root, ...packages } = lock.packages
+const { "effect-jobs": dependency, ...dependencies } = root.dependencies
+const toolchain = { ...lock, packages: { ...packages, "": { ...root, dependencies } } }
+// Check the lock before installing any third-party code.
+const fail = (message) => {
+  process.stderr.write(message + "\n")
+  process.exit(1)
+}
+const check = (condition, message) => condition || fail(message)
+check(candidate.resolved === "file:candidate.tgz", "unexpected candidate source")
+check(candidate.integrity === expected, "candidate integrity mismatch")
+check(isDeepStrictEqual(toolchain, original), "candidate changed the pinned toolchain")
 JS
 clean timeout --kill-after=5s 120s "$npm" ci --strict-peer-deps --ignore-scripts --no-audit --no-fund
 clean "$npm" ls --depth=0

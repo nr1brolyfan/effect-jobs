@@ -1,6 +1,6 @@
-import assert from "node:assert/strict"
 import { count, eq } from "drizzle-orm"
-import { Clock, Effect, Layer, Schema } from "effect"
+import { Array, Boolean, MutableRef, String as Str, Clock, Effect, Layer, Schema } from "effect"
+import { assert } from "vitest"
 import { events, runs } from "../../../src/drizzle/PostgresTables.js"
 import { Job, Jobs, Retry } from "../../../src/index.js"
 import * as Postgres from "../../../src/Postgres.js"
@@ -11,7 +11,7 @@ const input = Schema.Struct({ sequence: Schema.Int, data: Schema.String })
 const Keep = Job.make("Keep", { input, success: Schema.Int })
 const Purge = Job.make("Purge", { input, success: Schema.Int })
 const catalog = Jobs.make("Soak").pipe(Jobs.add(Keep), Jobs.add(Purge))
-const data = "x".repeat(1024)
+const data = Str.repeat("x", 1024)
 const retry = Retry.fixed({ attempts: 2, delay: 25 })
 
 export const workload = (options: ReturnType<typeof plan>) =>
@@ -22,20 +22,23 @@ export const workload = (options: ReturnType<typeof plan>) =>
     return yield* Effect.gen(function* () {
       const db = yield* Fixture.migrate()
       const storage = Postgres.layer(db)
-      const attempts = new Uint8Array(options.total)
+      const attempts = Array.makeBy(options.total, () => MutableRef.make(0))
+
+      const expectedAttempts = (sequence: number) =>
+        Boolean.match(sequence % 20 === 0, { onTrue: () => 2, onFalse: () => 1 })
 
       const handle = Effect.fnUntraced(function* (value: typeof input.Type) {
         const current = yield* Job.Current
-        assert.equal(value.data, data)
+        assert.strictEqual(value.data, data)
         const previous = attempts[value.sequence]
         assert(previous !== undefined)
-        assert.equal(current.attempt, previous + 1)
-        attempts[value.sequence] = current.attempt
+        assert.strictEqual(current.attempt, MutableRef.get(previous) + 1)
+        MutableRef.set(previous, current.attempt)
         yield* Effect.sleep(5)
 
-        if (value.sequence % 20 === 0 && current.attempt === 1) {
-          return yield* new Job.Transient({})
-        }
+        yield* Effect.failSync(() => new Job.Transient({})).pipe(
+          Effect.when(Effect.succeed(value.sequence % 20 === 0 && current.attempt === 1))
+        )
 
         return value.sequence
       })
@@ -43,7 +46,7 @@ export const workload = (options: ReturnType<typeof plan>) =>
       const keep = Keep.handle(handle, { retry })
       const purge = Purge.handle(handle, { retry, queue: "temporary", retention: { success: 0 } })
 
-      const workers = Array.from({ length: options.workers }, (_, i) =>
+      const workers = Array.makeBy(options.workers, (i) =>
         Jobs.worker(keep, purge, { id: `worker-${i}`, capacity: 4 }).pipe(Layer.provide(storage))
       )
 
@@ -52,71 +55,90 @@ export const workload = (options: ReturnType<typeof plan>) =>
       return yield* Effect.gen(function* () {
         const admin = yield* Jobs.Admin
         const startedAt = yield* Clock.currentTimeMillis
-        let submitted = 0
-        let settled = 0
-        let removed = 0
-        let peakBacklog = 0
-        let committedAttempts = 0
+
+        const progress = MutableRef.make({
+          submitted: 0,
+          settled: 0,
+          removed: 0,
+          peakBacklog: 0,
+          committedAttempts: 0
+        })
+
         const expected = options.total + Math.ceil(options.total / 20)
+        const batch = Array.range(0, options.rate - 1)
 
-        const produce = Effect.gen(function* () {
-          const batch = Array.from({ length: options.rate }, (_, i) => i)
-
-          for (let second = 0; second < options.duration; second++) {
-            yield* Effect.forEach(
+        const produce = Effect.forEach(
+          Array.range(0, options.duration - 1),
+          (second) =>
+            Effect.forEach(
               batch,
               (i) =>
                 Effect.gen(function* () {
                   const sequence = second * options.rate + i
                   const due = startedAt + (sequence * 1000) / options.rate
                   const delay = due - (yield* Clock.currentTimeMillis)
-
-                  if (delay > 0) {
-                    yield* Effect.sleep(delay)
-                  }
-
-                  const job = sequence % 10 === 0 ? Purge : Keep
+                  yield* Effect.sleep(delay).pipe(Effect.when(Effect.succeed(delay > 0)))
+                  const job = Boolean.match(sequence % 10 === 0, { onTrue: () => Purge, onFalse: () => Keep })
                   yield* Jobs.transaction(job.submit({ sequence, data }, { key: String(sequence) }))
-                  submitted++
-                  committedAttempts += sequence % 20 === 0 ? 2 : 1
+
+                  MutableRef.update(progress, (state) => ({
+                    ...state,
+                    submitted: state.submitted + 1,
+                    committedAttempts: state.committedAttempts + expectedAttempts(sequence)
+                  }))
                 }),
               { concurrency: 4, discard: true }
-            )
-          }
-        })
+            ),
+          { concurrency: 1, discard: true }
+        )
 
-        const consume = Effect.gen(function* () {
-          while (settled < expected) {
-            const report = yield* Jobs.drain({ limit: 32 })
-            assert.equal(report.recovered, 0)
-            assert.equal(report.started, report.settled)
-            settled += report.settled
-
-            if (report.started === 0) {
-              yield* Effect.sleep(25)
-            }
-          }
+        const consume = Effect.whileLoop({
+          while: () => MutableRef.get(progress).settled < expected,
+          body: () =>
+            Effect.gen(function* () {
+              const report = yield* Jobs.drain({ limit: 32 })
+              assert.strictEqual(report.recovered, 0)
+              assert.strictEqual(report.started, report.settled)
+              MutableRef.update(progress, (state) => ({ ...state, settled: state.settled + report.settled }))
+              yield* Effect.sleep(25).pipe(Effect.when(Effect.succeed(report.started === 0)))
+            }),
+          step: () => {}
         })
 
         const sweep = Effect.gen(function* () {
-          do {
-            const page = yield* admin.cleanup({ limit: 500 })
-            removed += page.removed
-            peakBacklog = Math.max(peakBacklog, committedAttempts - settled)
-            yield* Effect.sleep(200)
-          } while (settled < expected || removed < Math.ceil(options.total / 10))
-        })
+          const page = yield* admin.cleanup({ limit: 500 })
 
-        yield* Effect.all([produce, sweep, ...workers.map((worker) => Effect.provide(consume, worker))], {
-          concurrency: "unbounded",
-          discard: true
-        }).pipe(Effect.timeout((options.duration + 60) * 1000))
+          MutableRef.update(progress, (state) => ({
+            ...state,
+            removed: state.removed + page.removed,
+            peakBacklog: Math.max(state.peakBacklog, state.committedAttempts - state.settled)
+          }))
+
+          yield* Effect.sleep(200)
+        }).pipe(
+          Effect.repeat({
+            while: () => {
+              const { settled, removed } = MutableRef.get(progress)
+
+              return settled < expected || removed < Math.ceil(options.total / 10)
+            }
+          })
+        )
+
+        yield* Effect.all(
+          [produce, sweep, ...Array.map(workers, (worker) => Effect.provide(consume, worker))],
+          {
+            concurrency: "unbounded",
+            discard: true
+          }
+        ).pipe(Effect.timeout((options.duration + 60) * 1000))
 
         const elapsedMs = (yield* Clock.currentTimeMillis) - startedAt
-        assert.equal(submitted, options.total)
-        assert.equal(settled, expected)
-        assert.equal(removed, Math.ceil(options.total / 10))
-        assert(attempts.every((n, i) => n === (i % 20 === 0 ? 2 : 1)))
+        const { submitted, settled, removed, peakBacklog } = MutableRef.get(progress)
+        assert.strictEqual(submitted, options.total)
+        assert.strictEqual(settled, expected)
+        assert.strictEqual(removed, Math.ceil(options.total / 10))
+        assert(Array.every(attempts, (n, i) => MutableRef.get(n) === expectedAttempts(i)))
         const retained = submitted - removed
 
         assert.deepEqual(yield* db.select({ n: count() }).from(runs).where(eq(runs.state, "Succeeded")), [

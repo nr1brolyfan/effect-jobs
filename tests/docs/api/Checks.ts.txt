@@ -1,5 +1,6 @@
-import assert from "node:assert/strict"
-import { Effect, Layer, Schema } from "effect"
+import { assert } from "vitest"
+import { BunRuntime } from "@effect/platform-bun"
+import { Console, Effect, Layer, Schema } from "effect"
 import { Job, Jobs, Policy, Retry, Run, Trigger } from "effect-jobs"
 import * as TestJobs from "effect-jobs/testing"
 import { protectedValue } from "./Payload.js"
@@ -28,12 +29,11 @@ const program = Effect.gen(function* () {
   const run = yield* Inspect.submit({ envelope: "first", fingerprint: "a" }, options)
   assert(Schema.is(Run.Id)(run.id))
   const duplicate = yield* Inspect.submit({ envelope: "rotated", fingerprint: "a" }, options)
-  assert.equal(duplicate.id, run.id)
+  assert.strictEqual(duplicate.id, run.id)
   const changed = Inspect.submit({ envelope: "first", fingerprint: "b" }, options)
-  assert.equal((yield* Effect.flip(changed))._tag, "Conflict")
-  assert.equal((yield* Jobs.drain()).started, 1)
-  assert.equal(yield* duplicate.await, "first")
+  assert.strictEqual((yield* Effect.flip(changed))._tag, "Conflict")
+  assert.strictEqual((yield* Jobs.drain()).started, 1)
+  assert.strictEqual(yield* duplicate.await, "first")
 })
 
-await Effect.runPromise(program.pipe(Effect.provide(services), Effect.timeout("5 seconds")))
-console.log("ok")
+BunRuntime.runMain(program.pipe(Effect.provide(services), Effect.timeout("5 seconds"), Effect.andThen(Console.log("ok"))))

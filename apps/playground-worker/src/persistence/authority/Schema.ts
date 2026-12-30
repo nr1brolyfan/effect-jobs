@@ -1,3 +1,5 @@
+import { Boolean } from "effect"
+
 // App-owned DDL proposal. The serial migration owner invokes this explicitly.
 // No lifecycle writes, migrations or pools start on import.
 export const relationNames = {
@@ -11,9 +13,13 @@ export const relationNames = {
 } as const
 
 export const relations = (schema: string) => {
-  if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema)) {
-    throw new Error("Invalid playground schema")
-  }
+  Boolean.match(/^[a-z][a-z0-9_]{0,62}$/.test(schema), {
+    onTrue: () => undefined,
+    onFalse: () => {
+      // oxlint-disable-next-line effect-jobs/no-throw -- Synchronous SQL generators must reject unsafe identifiers with the established Error before interpolation.
+      throw new Error("Invalid playground schema")
+    }
+  })
 
   const table = (name: string) => `"${schema}"."${name}"`
 

@@ -1,7 +1,20 @@
 /**
  * Marks already-protected payload subtrees for semantic comparison; performs no encryption.
  */
-import { Cause, Data, Effect, Result, Schema, SchemaAST, SchemaGetter, SchemaIssue } from "effect"
+import {
+  Array,
+  Boolean,
+  Cause,
+  Data,
+  Effect,
+  Iterable,
+  Match,
+  Option,
+  Schema,
+  SchemaAST,
+  SchemaGetter,
+  SchemaIssue
+} from "effect"
 import { encryptionBoundary, registerEncryption } from "./internal/codec/EncryptedBoundary.js"
 
 /**
@@ -28,20 +41,21 @@ import { encryptionBoundary, registerEncryption } from "./internal/codec/Encrypt
 const protectedPayload = <S extends Schema.Top>(schema: S): S["Rebuild"] => {
   const ast = schema.ast
 
-  if (ast.checks === undefined) {
-    return schema.annotate({ effectJobsProtectedPayload: true })
-  }
+  return Boolean.match(ast.checks === undefined, {
+    onTrue: () => schema.annotate({ effectJobsProtectedPayload: true }),
+    onFalse: () => {
+      // Effect annotates the last check on checked nodes. A protection marker
+      // belongs to the node and must survive projection to the encoded AST.
+      const copy = {}
+      Object.setPrototypeOf(copy, Reflect.getPrototypeOf(ast))
 
-  // Effect annotates the last check on checked nodes. A protection marker
-  // belongs to the node and must survive projection to the encoded AST.
-  const copy = {}
-  Object.setPrototypeOf(copy, Reflect.getPrototypeOf(ast))
-
-  return schema.rebuild(
-    Object.assign(copy, ast, {
-      annotations: { ...ast.annotations, effectJobsProtectedPayload: true }
-    })
-  )
+      return schema.rebuild(
+        Object.assign(copy, ast, {
+          annotations: { ...ast.annotations, effectJobsProtectedPayload: true }
+        })
+      )
+    }
+  })
 }
 
 export { protectedPayload as protected }
@@ -79,125 +93,97 @@ export class InvalidEncryptedSchema extends Data.TaggedError("InvalidEncryptedSc
   readonly reason: "nested-encryption" | "recursive-schema" | "invalid-envelope"
 }> {}
 
-// These contiguous AST walks have no services or asynchronous work. Their Result
-// failures are lifted once by the lazy setup boundary below.
+// Defer each descent to the fiber so deeply nested declarations stay stack-safe.
+const checkSchema = (valid: boolean, reason: InvalidEncryptedSchema["reason"]) =>
+  Boolean.match(valid, {
+    onTrue: () => Effect.void,
+    onFalse: () => Effect.fail(new InvalidEncryptedSchema({ reason }))
+  })
+
+const domainChildren = (ast: SchemaAST.AST): Iterable<SchemaAST.AST> =>
+  Match.value(ast).pipe(
+    Match.when(SchemaAST.isObjects, (node) =>
+      Iterable.appendAll(
+        Iterable.map(node.propertySignatures, (property) => property.type),
+        Iterable.flatMap(node.indexSignatures, (index) => [index.parameter, index.type])
+      )
+    ),
+    Match.when(SchemaAST.isArrays, (node) => Iterable.appendAll(node.elements, node.rest)),
+    Match.when(SchemaAST.isUnion, (node) => node.types),
+    Match.when(SchemaAST.isDeclaration, (node) => node.typeParameters),
+    Match.orElse(() => [])
+  )
+
 const inspectDomain = (
   ast: SchemaAST.AST,
   ancestors = new Set<SchemaAST.AST>()
-): Result.Result<void, InvalidEncryptedSchema> =>
-  Result.gen(function* () {
-    if (encryptionBoundary(ast) !== undefined || ast.annotations?.effectJobsProtectedPayload) {
-      return yield* Result.fail(new InvalidEncryptedSchema({ reason: "nested-encryption" }))
-    }
+): Effect.Effect<void, InvalidEncryptedSchema> =>
+  Effect.gen(function* () {
+    yield* checkSchema(
+      encryptionBoundary(ast) === undefined && !ast.annotations?.effectJobsProtectedPayload,
+      "nested-encryption"
+    )
 
-    if (ancestors.has(ast) || SchemaAST.isSuspend(ast)) {
-      return yield* Result.fail(new InvalidEncryptedSchema({ reason: "recursive-schema" }))
-    }
-
+    yield* checkSchema(!ancestors.has(ast) && !SchemaAST.isSuspend(ast), "recursive-schema")
     ancestors.add(ast)
-
-    if (SchemaAST.isObjects(ast)) {
-      for (const property of ast.propertySignatures) {
-        yield* inspectDomain(property.type, ancestors)
-      }
-
-      for (const index of ast.indexSignatures) {
-        yield* inspectDomain(index.parameter, ancestors)
-        yield* inspectDomain(index.type, ancestors)
-      }
-    }
-
-    if (SchemaAST.isArrays(ast)) {
-      for (const element of ast.elements) {
-        yield* inspectDomain(element, ancestors)
-      }
-
-      for (const rest of ast.rest) {
-        yield* inspectDomain(rest, ancestors)
-      }
-    }
-
-    if (SchemaAST.isUnion(ast)) {
-      for (const type of ast.types) {
-        yield* inspectDomain(type, ancestors)
-      }
-    }
-
-    if (SchemaAST.isDeclaration(ast)) {
-      for (const parameter of ast.typeParameters) {
-        yield* inspectDomain(parameter, ancestors)
-      }
-    }
-
-    for (const link of ast.encoding ?? []) {
-      yield* inspectDomain(link.to, ancestors)
-    }
-
+    const inspect = (child: SchemaAST.AST) => inspectDomain(child, ancestors)
+    yield* Effect.forEach(domainChildren(ast), inspect, { discard: true })
+    yield* Effect.forEach(ast.encoding ?? [], (link) => inspect(link.to), { discard: true })
     ancestors.delete(ast)
   })
 
-// Reject unsupported shapes and report whether the AST rules out all JSON values.
-const inspectEnvelope = (ast: SchemaAST.AST): Result.Result<boolean, InvalidEncryptedSchema> =>
-  Result.gen(function* () {
-    if (ast.encoding !== undefined || SchemaAST.isDeclaration(ast)) {
-      return yield* Result.fail(new InvalidEncryptedSchema({ reason: "invalid-envelope" }))
-    }
+const invalidEnvelope = () => new InvalidEncryptedSchema({ reason: "invalid-envelope" })
 
-    if (SchemaAST.isObjects(ast)) {
-      if (ast.indexSignatures.length > 0) {
-        return yield* Result.fail(new InvalidEncryptedSchema({ reason: "invalid-envelope" }))
-      }
+// Validate every member, even when another member determines JSON feasibility.
+const inspectEnvelope = (ast: SchemaAST.AST): Effect.Effect<boolean, InvalidEncryptedSchema> =>
+  Effect.gen(function* () {
+    yield* checkSchema(ast.encoding === undefined && !SchemaAST.isDeclaration(ast), "invalid-envelope")
 
-      let mayEncodeJson = true
+    return yield* Match.value(ast).pipe(
+      Match.when(SchemaAST.isObjects, (node) =>
+        Effect.gen(function* () {
+          yield* checkSchema(node.indexSignatures.length === 0, "invalid-envelope")
 
-      for (const property of ast.propertySignatures) {
-        const fieldMayEncodeJson = yield* inspectEnvelope(property.type)
+          const fields = yield* Effect.forEach(node.propertySignatures, (property) =>
+            Effect.map(
+              inspectEnvelope(property.type),
+              (possible) =>
+                SchemaAST.isOptional(property.type) || (typeof property.name !== "symbol" && possible)
+            )
+          )
 
-        if (
-          !SchemaAST.isOptional(property.type) &&
-          (typeof property.name === "symbol" || !fieldMayEncodeJson)
-        ) {
-          mayEncodeJson = false
-        }
-      }
+          return Array.every(fields, (field) => field)
+        })
+      ),
+      Match.when(SchemaAST.isArrays, (node) =>
+        Effect.gen(function* () {
+          yield* checkSchema(node.elements.length === 0 && node.rest.length === 1, "invalid-envelope")
 
-      return mayEncodeJson
-    }
+          const item = yield* Effect.fromOption(Option.fromUndefinedOr(node.rest[0]), invalidEnvelope)
+          yield* inspectEnvelope(item)
 
-    if (SchemaAST.isArrays(ast)) {
-      const item = ast.elements.length === 0 && ast.rest.length === 1 ? ast.rest[0] : undefined
-
-      if (item === undefined) {
-        return yield* Result.fail(new InvalidEncryptedSchema({ reason: "invalid-envelope" }))
-      }
-
-      yield* inspectEnvelope(item)
-
-      // The empty array is JSON even if its item type has no JSON values.
-      return true
-    }
-
-    if (SchemaAST.isUnion(ast)) {
-      let mayEncodeJson = false
-
-      for (const type of ast.types) {
-        const memberMayEncodeJson = yield* inspectEnvelope(type)
-        mayEncodeJson ||= memberMayEncodeJson
-      }
-
-      return mayEncodeJson
-    }
-
-    // Report only statically impossible leaves; checks and actual values
-    // still go through Schema and the canonical codec.
-    return !(
-      SchemaAST.isBigInt(ast) ||
-      SchemaAST.isSymbol(ast) ||
-      SchemaAST.isUniqueSymbol(ast) ||
-      SchemaAST.isUndefined(ast) ||
-      SchemaAST.isVoid(ast) ||
-      SchemaAST.isNever(ast) ||
-      (SchemaAST.isLiteral(ast) && typeof ast.literal === "bigint")
+          // The empty array is JSON even if its item type has no JSON values.
+          return true
+        })
+      ),
+      Match.when(SchemaAST.isUnion, (node) =>
+        Effect.map(Effect.forEach(node.types, inspectEnvelope), (members) =>
+          Array.some(members, (member) => member)
+        )
+      ),
+      Match.orElse(() =>
+        Effect.succeed(
+          !(
+            SchemaAST.isBigInt(ast) ||
+            SchemaAST.isSymbol(ast) ||
+            SchemaAST.isUniqueSymbol(ast) ||
+            SchemaAST.isUndefined(ast) ||
+            SchemaAST.isVoid(ast) ||
+            SchemaAST.isNever(ast) ||
+            (SchemaAST.isLiteral(ast) && typeof ast.literal === "bigint")
+          )
+        )
+      )
     )
   })
 
@@ -221,55 +207,47 @@ export const encrypted = <S extends Schema.Top, Envelope extends Schema.Codec<un
   Schema.Codec<S["Type"], Envelope["Encoded"], S["DecodingServices"] | RD, S["EncodingServices"] | RE>,
   InvalidEncryptedSchema
 > =>
-  Effect.suspend(() => {
+  Effect.gen(function* () {
     const { schema, codec } = options
     const { envelope, seal, open } = codec
 
-    return Effect.fromResult(
-      Result.gen(function* () {
-        yield* inspectDomain(schema.ast)
-        yield* inspectDomain(envelope.ast)
-        const envelopeAst = envelope.ast
-        const mayEncodeJson = yield* inspectEnvelope(envelopeAst)
+    yield* inspectDomain(schema.ast)
+    yield* inspectDomain(envelope.ast)
+    const envelopeAst = envelope.ast
+    const mayEncodeJson = yield* inspectEnvelope(envelopeAst)
 
-        if (
-          !mayEncodeJson ||
-          !SchemaAST.isObjects(envelopeAst) ||
-          !envelopeAst.propertySignatures.some(
-            (p) => p.name === "fingerprint" && p.type.context?.isOptional !== true
-          )
-        ) {
-          return yield* Result.fail(new InvalidEncryptedSchema({ reason: "invalid-envelope" }))
-        }
+    yield* checkSchema(
+      mayEncodeJson &&
+        SchemaAST.isObjects(envelopeAst) &&
+        Array.some(
+          envelopeAst.propertySignatures,
+          (p) => p.name === "fingerprint" && p.type.context?.isOptional !== true
+        ),
+      "invalid-envelope"
+    )
 
-        // No typed provider details are retained in Schema issues. Defects/interruption
-        // remain in the complete Cause; pinned Effect.mapError drops mixed reasons.
-        const issue = () => new SchemaIssue.Forbidden({ message: "payload encryption failed" })
+    // No typed provider details are retained in Schema issues. Defects/interruption
+    // remain in the complete Cause; pinned Effect.mapError drops mixed reasons.
+    const issue = () => new SchemaIssue.Forbidden({ message: "payload encryption failed" })
 
-        const result = protectedPayload(envelope).pipe(
-          Schema.decodeTo(schema, {
-            decode: SchemaGetter.transformEffect((value) =>
-              open
-                .call(codec, value)
-                .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, issue))))
-            ),
-            encode: SchemaGetter.transformEffect((value) =>
-              seal
-                .call(codec, value)
-                .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, issue))))
-            )
-          })
+    const result = protectedPayload(envelope).pipe(
+      Schema.decodeTo(schema, {
+        decode: SchemaGetter.transformEffect((value) =>
+          open
+            .call(codec, value)
+            .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, issue))))
+        ),
+        encode: SchemaGetter.transformEffect((value) =>
+          seal
+            .call(codec, value)
+            .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, issue))))
         )
-
-        const encoding = result.ast.encoding
-
-        if (encoding === undefined) {
-          return yield* Result.fail(new InvalidEncryptedSchema({ reason: "invalid-envelope" }))
-        }
-
-        registerEncryption(encoding)
-
-        return result
       })
     )
+
+    const encoding = yield* Effect.fromOption(Option.fromUndefinedOr(result.ast.encoding), invalidEnvelope)
+
+    registerEncryption(encoding)
+
+    return result
   })

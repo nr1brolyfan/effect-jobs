@@ -11,9 +11,10 @@ export default Alchemy.Stack(
     state: Alchemy.localState()
   },
   Effect.gen(function* () {
-    if ((yield* defaultProviderMode) !== "local") {
-      return yield* Effect.die("This example accepts development credentials and requires alchemy dev")
-    }
+    yield* Effect.when(
+      Effect.die("This example accepts development credentials and requires alchemy dev"),
+      Effect.succeed((yield* defaultProviderMode) !== "local")
+    )
 
     const application = yield* InvoiceApplication
 

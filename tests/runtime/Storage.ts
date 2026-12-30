@@ -1,6 +1,22 @@
 import { inspect } from "node:util"
 import { assert, expect, it } from "@effect/vitest"
-import { Deferred, Effect, Exit, Fiber, Layer, Metric, Schema, Stream, Tracer } from "effect"
+import {
+  Array as A,
+  Boolean,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Match,
+  Metric,
+  MutableRef,
+  Option,
+  Ref,
+  Schema,
+  Stream,
+  Tracer
+} from "effect"
 import { TestClock } from "effect/testing"
 import { Workflow, WorkflowEngine } from "effect/workflow"
 import * as Model from "../../src/core/Model.js"
@@ -59,12 +75,12 @@ export const suite = <Failure>(check: Test<Failure>) => {
   )
 
   it.live("keeps raw SQL rows, application failures and operator data off tracer exits", () => {
-    const spans: Array<Tracer.NativeSpan> = []
+    const recorded = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
 
     const tracer = Tracer.make({
       span(options) {
         const span = new Tracer.NativeSpan(options)
-        spans.push(span)
+        MutableRef.update(recorded, A.append(span))
 
         return span
       }
@@ -90,14 +106,16 @@ export const suite = <Failure>(check: Test<Failure>) => {
         expect(yield* Stream.runCollect(admin.runs())).toHaveLength(1)
         expect(yield* Stream.runCollect(admin.history())).toHaveLength(1)
 
-        expect(spans.map((span) => span.name)).toEqual(
+        const spans = MutableRef.get(recorded)
+
+        expect(A.map(spans, (span) => span.name)).toEqual(
           expect.arrayContaining(["Jobs.submit", "Jobs.claim", "Jobs.execute"])
         )
 
-        for (const span of spans) {
+        A.forEach(spans, (span) => {
           expect(span.name).toMatch(/^Jobs\./u)
           expect(span.status).toMatchObject({ _tag: "Ended", exit: Exit.void })
-        }
+        })
 
         expect(inspect(spans, { depth: null })).not.toContain("PRIVATE_")
       }).pipe(Effect.withTracer(tracer), Effect.annotateSpans("tenant", "PRIVATE_TENANT"))
@@ -109,79 +127,89 @@ export const suite = <Failure>(check: Test<Failure>) => {
   )
 
   it.live("revisits protected families without starving other roots and rolls a failed cleanup back", () => {
-    let mode: "retain" | "release" | "fail" = "retain"
-    const observed: Array<string> = []
-    let held = ""
+    return Effect.gen(function* () {
+      const mode = yield* Ref.make<"retain" | "release" | "fail">("retain")
+      const observed = yield* Ref.make<ReadonlyArray<string>>([])
+      const held = yield* Ref.make("")
 
-    const cleanup: Jobs.Cleanup = Effect.fnUntraced(function* (candidate) {
-      const { root, children, observedAt } = candidate
-      expect(root.cleanupAt).toBeLessThanOrEqual(observedAt)
-      observed.push(root.id)
+      const cleanup: Jobs.Cleanup = Effect.fnUntraced(function* (candidate) {
+        const { root, children, observedAt } = candidate
+        expect(root.cleanupAt).toBeLessThanOrEqual(observedAt)
+        yield* Ref.update(observed, A.append(root.id))
+        const action = yield* Ref.get(mode)
 
-      if (root.id === held) {
-        expect(children).toHaveLength(2)
+        return yield* Boolean.match(root.id === (yield* Ref.get(held)), {
+          onTrue: () => {
+            expect(children).toHaveLength(2)
 
-        return mode === "retain" ? "retain" : "release"
-      }
+            return Effect.succeed(
+              Boolean.match(action === "retain", {
+                onTrue: () => "retain" as const,
+                onFalse: () => "release" as const
+              })
+            )
+          },
+          onFalse: () =>
+            Boolean.match(action === "fail", {
+              onTrue: () =>
+                Effect.fail(new Jobs.StorageError({ operation: "write", outcome: "NotCommitted" })),
+              onFalse: () => Effect.succeed("release" as const)
+            })
+        })
+      })
 
-      if (mode === "fail") {
-        return yield* new Jobs.StorageError({ operation: "write", outcome: "NotCommitted" })
-      }
+      return yield* check(
+        "cleanup",
+        Effect.gen(function* () {
+          const admin = yield* Jobs.Admin
 
-      return "release"
+          const plan = Batch.handle((inputs) => Effect.succeed(Job.children(Work, { inputs })), {
+            retention: { success: 0 }
+          })
+
+          const part = Work.handle((value) => Effect.succeed(String(value)), { retention: { success: 0 } })
+          const run = yield* Jobs.transaction(Batch.submit([1, 2]))
+          yield* Ref.set(held, run.id)
+          const second = yield* Jobs.transaction(Work.submit(3))
+
+          const consume = Jobs.drain({ limit: 5 }).pipe(
+            Effect.provide(Jobs.worker(plan, part, { capacity: 1 }))
+          )
+
+          yield* consume
+
+          expect((yield* Effect.flip(admin.cleanup({ limit: 0 })))._tag).toBe("Invalid")
+          expect((yield* Effect.flip(admin.cleanup({ limit: 501 })))._tag).toBe("Invalid")
+          expect((yield* Effect.flip(admin.cleanup({ limit: 1, after: -1 })))._tag).toBe("Invalid")
+          const page = yield* admin.cleanup({ limit: 1 })
+          expect(page).toMatchObject({ removed: 0, retained: 1 })
+          expect(page.next).toBeGreaterThan(0)
+          expect(yield* Ref.get(observed)).toEqual([run.id])
+
+          assert.isNotNull(page.next)
+
+          expect(yield* admin.cleanup({ limit: 2, after: page.next })).toEqual({
+            removed: 1,
+            retained: 0,
+            next: null
+          })
+
+          expect(yield* Ref.get(observed)).toEqual([run.id, second.id])
+          expect(yield* run.await).toEqual(["1", "2"])
+          const third = yield* Jobs.transaction(Work.submit(4))
+          yield* consume
+
+          yield* Ref.set(mode, "fail")
+          expect((yield* Effect.flip(admin.cleanup({ limit: 2 })))._tag).toBe("StorageError")
+          expect(yield* Stream.runCollect(run.children)).toHaveLength(2)
+          expect(yield* third.await).toBe("4")
+          yield* Ref.set(mode, "release")
+          expect(yield* admin.cleanup({ limit: 5 })).toEqual({ removed: 2, retained: 0, next: null })
+          expect(yield* Stream.runCollect(admin.runs())).toEqual([])
+        }),
+        cleanup
+      )
     })
-
-    return check(
-      "cleanup",
-      Effect.gen(function* () {
-        const admin = yield* Jobs.Admin
-
-        const plan = Batch.handle((inputs) => Effect.succeed(Job.children(Work, { inputs })), {
-          retention: { success: 0 }
-        })
-
-        const part = Work.handle((value) => Effect.succeed(String(value)), { retention: { success: 0 } })
-        const run = yield* Jobs.transaction(Batch.submit([1, 2]))
-        held = run.id
-        const second = yield* Jobs.transaction(Work.submit(3))
-
-        const consume = Jobs.drain({ limit: 5 }).pipe(
-          Effect.provide(Jobs.worker(plan, part, { capacity: 1 }))
-        )
-
-        yield* consume
-
-        expect((yield* Effect.flip(admin.cleanup({ limit: 0 })))._tag).toBe("Invalid")
-        expect((yield* Effect.flip(admin.cleanup({ limit: 501 })))._tag).toBe("Invalid")
-        expect((yield* Effect.flip(admin.cleanup({ limit: 1, after: -1 })))._tag).toBe("Invalid")
-        const page = yield* admin.cleanup({ limit: 1 })
-        expect(page).toMatchObject({ removed: 0, retained: 1 })
-        expect(page.next).toBeGreaterThan(0)
-        expect(observed).toEqual([held])
-
-        assert.isNotNull(page.next)
-
-        expect(yield* admin.cleanup({ limit: 2, after: page.next })).toEqual({
-          removed: 1,
-          retained: 0,
-          next: null
-        })
-
-        expect(observed).toEqual([held, second.id])
-        expect(yield* run.await).toEqual(["1", "2"])
-        const third = yield* Jobs.transaction(Work.submit(4))
-        yield* consume
-
-        mode = "fail"
-        expect((yield* Effect.flip(admin.cleanup({ limit: 2 })))._tag).toBe("StorageError")
-        expect(yield* Stream.runCollect(run.children)).toHaveLength(2)
-        expect(yield* third.await).toBe("4")
-        mode = "release"
-        expect(yield* admin.cleanup({ limit: 5 })).toEqual({ removed: 2, retained: 0, next: null })
-        expect(yield* Stream.runCollect(admin.runs())).toEqual([])
-      }),
-      cleanup
-    )
   })
 
   it.live(
@@ -206,9 +234,10 @@ export const suite = <Failure>(check: Test<Failure>) => {
           const handler = Work.handle((id) => Effect.succeed(`sent:${id}`), { retention: { success: 0 } })
           const jobs = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler)))
 
-          while ((yield* jobs).started === 0) {
-            yield* Effect.yieldNow
-          }
+          yield* jobs.pipe(
+            Effect.tap((report) => Effect.yieldNow.pipe(Effect.when(Effect.succeed(report.started === 0)))),
+            Effect.repeat({ while: (report) => report.started === 0 })
+          )
 
           const engine = yield* WorkflowEngine.WorkflowEngine
           const unavailable = { ...engine, deferredDone: () => Effect.die("offline") }
@@ -298,7 +327,7 @@ export const suite = <Failure>(check: Test<Failure>) => {
           { concurrency: 5 }
         )
 
-        expect(new Set(handles.map((run) => run.id)).size).toBe(1)
+        expect(new Set(A.map(handles, (run) => run.id)).size).toBe(1)
 
         expect((yield* Effect.flip(Jobs.transaction(Work.submit(2, { key: "account" }))))._tag).toBe(
           "Conflict"
@@ -314,7 +343,7 @@ export const suite = <Failure>(check: Test<Failure>) => {
 
         const admin = yield* Jobs.Admin
         const page = yield* Stream.runCollect(admin.runs({ job: Work, status: "Scheduled" }))
-        expect(new Set(page.map((row) => row.id)).size).toBe(102)
+        expect(new Set(A.map(page, (row) => row.id)).size).toBe(102)
         expect((yield* drain).started).toBe(1)
         assert.isDefined(handles[0])
         expect(yield* handles[0].await).toBe("sent:1")
@@ -331,7 +360,10 @@ export const suite = <Failure>(check: Test<Failure>) => {
         const options = {
           concurrency: 2,
           policy: Policy.make<number>("tenant", {
-            concurrency: { limit: 1, key: (id) => (id < 102 ? "busy" : "free") }
+            concurrency: {
+              limit: 1,
+              key: (id) => Boolean.match(id < 102, { onTrue: () => "busy", onFalse: () => "free" })
+            }
           })
         }
 
@@ -347,9 +379,13 @@ export const suite = <Failure>(check: Test<Failure>) => {
 
         const pending = yield* storage.pendingRoutes([Work], 103)
 
-        for (const [id, ticket] of pending.entries()) {
-          yield* storage.route(ticket, yield* policy.forInput(id))
-        }
+        yield* Effect.forEach(
+          pending,
+          Effect.fnUntraced(function* (ticket, id) {
+            yield* storage.route(ticket, yield* policy.forInput(id))
+          }),
+          { discard: true }
+        )
 
         const [ticket] = yield* storage.candidates([Work], 1)
         assert.isDefined(ticket)
@@ -533,7 +569,16 @@ export const suite = <Failure>(check: Test<Failure>) => {
         const store = yield* Jobs.Store
 
         const policy = Policy.make<number | ReadonlyArray<number>>("shared", {
-          concurrency: { limit: 1, key: (value) => String(typeof value === "number" ? value : value[0]) },
+          concurrency: {
+            limit: 1,
+            key: (value) =>
+              String(
+                Match.value(value).pipe(
+                  Match.when(Match.number, (n) => n),
+                  Match.orElse((values) => values[0])
+                )
+              )
+          },
           ordering: "fifo"
         })
 
@@ -623,25 +668,43 @@ export const suite = <Failure>(check: Test<Failure>) => {
       "crossed",
       Effect.gen(function* () {
         const policy = Policy.make<number | ReadonlyArray<number>>("shared", {
-          concurrency: { limit: 1, key: (value) => String(typeof value === "number" ? value : value[0]) },
+          concurrency: {
+            limit: 1,
+            key: (value) =>
+              String(
+                Match.value(value).pipe(
+                  Match.when(Match.number, (n) => n),
+                  Match.orElse((values) => values[0])
+                )
+              )
+          },
           ordering: "fifo"
         })
 
-        for (const id of [1, 2]) {
-          yield* Trigger.upsert({
-            id: `cross-${id}`,
-            job: Batch,
-            input: [id],
-            startsAt: 0,
-            every: 10,
-            missed: "catch-up",
-            overlap: "queue",
-            limit: 2
-          })
-        }
+        yield* Effect.forEach(
+          [1, 2],
+          Effect.fnUntraced(function* (id) {
+            yield* Trigger.upsert({
+              id: `cross-${id}`,
+              job: Batch,
+              input: [id],
+              startsAt: 0,
+              every: 10,
+              missed: "catch-up",
+              overlap: "queue",
+              limit: 2
+            })
+          }),
+          { discard: true }
+        )
 
         const parent = Batch.handle(
-          ([key]) => Effect.succeed(Job.children(Work, { inputs: [key === 1 ? 2 : 1] })),
+          ([key]) =>
+            Effect.succeed(
+              Job.children(Work, {
+                inputs: [Boolean.match(key === 1, { onTrue: () => 2, onFalse: () => 1 })]
+              })
+            ),
           { policy }
         )
 
@@ -674,9 +737,13 @@ export const suite = <Failure>(check: Test<Failure>) => {
         const parents = yield* store.pendingRoutes([Batch], 5)
         const plan = Batch.handle((inputs) => Effect.succeed(Job.children(Work, { inputs })))
 
-        for (const ticket of parents.slice(0, 4)) {
-          yield* Batch.run(ticket.row.id).reschedule({ delay: "1 day" })
-        }
+        yield* Effect.forEach(
+          A.take(parents, 4),
+          Effect.fnUntraced(function* (ticket) {
+            yield* Batch.run(ticket.row.id).reschedule({ delay: "1 day" })
+          }),
+          { discard: true }
+        )
 
         expect((yield* Jobs.drain({ limit: 1 }).pipe(Effect.provide(Jobs.worker(plan)))).started).toBe(1)
         const fourth = parents[3]
@@ -694,9 +761,13 @@ export const suite = <Failure>(check: Test<Failure>) => {
         expect(yield* store.candidates(All.jobs, 1)).toEqual([])
         expect((yield* store.nextWakeUp([Work])).nextWakeUp).toBeNull()
 
-        for (const ticket of [root, child]) {
-          expect(yield* store.claim({ ticket, worker: "late", lease: 5000 })).toBeUndefined()
-        }
+        yield* Effect.forEach(
+          [root, child],
+          Effect.fnUntraced(function* (ticket) {
+            expect(yield* store.claim({ ticket, worker: "late", lease: 5000 })).toBeUndefined()
+          }),
+          { discard: true }
+        )
 
         expect(yield* store.tick([Batch], 1)).toBe(0)
         expect(yield* store.tick([Batch], 1)).toBe(1)
@@ -785,8 +856,8 @@ export const suite = <Failure>(check: Test<Failure>) => {
 
           const tick = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler, scheduled)))
           const reports = yield* Effect.all([tick, tick, tick], { concurrency: 3 })
-          expect(reports.reduce((count, row) => count + row.triggered, 0)).toBe(1)
-          expect(reports.every((row) => row.started === 0)).toBe(true)
+          expect(A.reduce(reports, 0, (count, row) => count + row.triggered)).toBe(1)
+          expect(A.every(reports, (row) => row.started === 0)).toBe(true)
           expect(yield* Trigger.get("daily").nextRun).toBeNull()
           const second = yield* Jobs.transaction(Work.submit(2))
           yield* admin.resume("mail", { key: "release", actor: "on-call", reason: "restored" })
@@ -796,8 +867,8 @@ export const suite = <Failure>(check: Test<Failure>) => {
           const rows = yield* Stream.runCollect(admin.runs({ queue: "mail" }))
           expect(rows).toHaveLength(2)
           expect(rows[1]?.id).toBe(second.id)
-          expect(rows.filter((row) => row._tag === "Succeeded")).toHaveLength(1)
-          const blocked = rows.find((row) => row.attempt === 0)
+          expect(A.filter(rows, (row) => row._tag === "Succeeded")).toHaveLength(1)
+          const blocked = Option.getOrUndefined(A.findFirst(rows, (row) => row.attempt === 0))
           assert.isDefined(blocked)
           expect(blocked.availableAt).toBeGreaterThan(blocked.createdAt)
           expect((yield* drain).started).toBe(0)
@@ -821,7 +892,11 @@ export const suite = <Failure>(check: Test<Failure>) => {
         )
 
         const handler = Work.handle(
-          (n) => (n === 2 ? Effect.fail("Failed" as const) : Effect.succeed(String(n))),
+          (n) =>
+            Boolean.match(n === 2, {
+              onTrue: () => Effect.fail("Failed" as const),
+              onFalse: () => Effect.succeed(String(n))
+            }),
           { policy: shared, retention: { success: 0, failure: 0 } }
         )
 
@@ -841,7 +916,7 @@ export const suite = <Failure>(check: Test<Failure>) => {
         expect(yield* replacement.await).toEqual(["1", "sent:2", "3"])
 
         expect(
-          (yield* Stream.runCollect(replacement.events)).filter((event) => event.action === "Joined")
+          A.filter(yield* Stream.runCollect(replacement.events), (event) => event.action === "Joined")
         ).toHaveLength(1)
 
         expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)

@@ -3,7 +3,9 @@ import { root } from "astro:config/server"
 import { extractExample } from "../docs/ExtractExample.js"
 import SystemIsland from "./System.js"
 const examplesDirectory = new URL("./examples/docs/", root)
+// oxlint-disable-next-line effect-jobs/no-await -- Astro frontmatter resolves the submit snippet before serializing island props.
 const submitSource = await extractExample("ReportWorkflow.ts", "submit", examplesDirectory)
+// oxlint-disable-next-line effect-jobs/no-await -- Astro frontmatter resolves the handler snippet before serializing island props.
 const handlerSource = await extractExample("ReportWorkflow.ts", "handler", examplesDirectory)
 ---
 

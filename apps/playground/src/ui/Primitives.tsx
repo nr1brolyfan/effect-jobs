@@ -2,6 +2,8 @@
 import { Tabs as BaseTabs } from "@base-ui/react/tabs"
 import * as stylex from "@stylexjs/stylex"
 import type { Run } from "effect-jobs"
+import * as Bool from "effect/Boolean"
+import * as Option from "effect/Option"
 import {
   LayoutGrid,
   BriefcaseBusiness,
@@ -51,6 +53,7 @@ import {
   type ReactElement,
   type ReactNode
 } from "react"
+import { classes, stateClasses } from "./ClassNames.js"
 import { styles } from "./Primitives.stylex.js"
 import { stateLabels } from "./Theme.stylex.js"
 
@@ -64,13 +67,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   const styled = stylex.props(styles.button, styles[variant])
 
   return (
-    <button
-      {...props}
-      {...styled}
-      className={[styled.className, className].filter(Boolean).join(" ")}
-      type={type}
-      ref={ref}
-    />
+    <button {...props} {...styled} className={classes(styled.className, className)} type={type} ref={ref} />
   )
 })
 
@@ -80,14 +77,7 @@ export const Panel = forwardRef<HTMLElement, ComponentPropsWithoutRef<"section">
 
     const styled = stylex.props(styles.panel)
 
-    return (
-      <section
-        {...props}
-        {...styled}
-        className={[styled.className, className].filter(Boolean).join(" ")}
-        ref={ref}
-      />
-    )
+    return <section {...props} {...styled} className={classes(styled.className, className)} ref={ref} />
   }
 )
 
@@ -111,25 +101,22 @@ export function Field(inputProps: {
   const id = inputProps.children.props.id || generatedId
   // Custom controls receive only the association; they must forward id to their
   // labelable input. Native controls get the same compiled focus/control styles.
-  let control: ReactNode = cloneElement(inputProps.children, { id })
-  let check = false
+  const child = inputProps.children
+  const native = child.type === "input" || child.type === "select" || child.type === "textarea"
+  const check = native && (child.props.type === "checkbox" || child.props.type === "radio")
 
-  if (
-    inputProps.children.type === "input" ||
-    inputProps.children.type === "select" ||
-    inputProps.children.type === "textarea"
-  ) {
-    const native = inputProps.children
+  const control = Bool.match(native, {
+    onFalse: () => cloneElement(child, { id }),
+    onTrue: () => {
+      const styled = stylex.props(styles.control, check && styles.checkbox)
 
-    check = native.props.type === "checkbox" || native.props.type === "radio"
-    const styled = stylex.props(styles.control, check && styles.checkbox)
-
-    control = cloneElement(native, {
-      id,
-      className: [styled.className, native.props.className].filter(Boolean).join(" "),
-      style: { ...styled.style, ...native.props.style }
-    })
-  }
+      return cloneElement(child, {
+        id,
+        className: classes(styled.className, child.props.className),
+        style: { ...styled.style, ...child.props.style }
+      })
+    }
+  })
 
   return (
     <div {...stylex.props(styles.field, check && styles.checkField)}>
@@ -213,16 +200,15 @@ export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(function TabsL
       ref={ref}
       activateOnFocus={activateOnFocus}
       className={(state) =>
-        [
+        stateClasses(
           stylex.props(
             styles.tabsList,
             !wrap && styles.tabsNoWrap,
             state.orientation === "vertical" && styles.tabsVertical
           ).className,
-          typeof className === "function" ? className(state) : className
-        ]
-          .filter(Boolean)
-          .join(" ")
+          className,
+          state
+        )
       }
     />
   )
@@ -237,21 +223,23 @@ export const TabsTab = forwardRef<HTMLElement, TabsTabProps>(function TabsTab(in
       {...props}
       ref={ref}
       className={(state) =>
-        [
+        stateClasses(
           stylex.props(styles.button, styles.tab, state.active && styles.tabActive).className,
-          typeof className === "function" ? className(state) : className
-        ]
-          .filter(Boolean)
-          .join(" ")
+          className,
+          state
+        )
       }
     >
       {children}
-      {count === undefined ? null : (
-        <>
-          {" "}
-          <span {...stylex.props(styles.tabCount)}>{count.toLocaleString()}</span>
-        </>
-      )}
+      {Option.match(Option.fromUndefinedOr(count), {
+        onNone: () => null,
+        onSome: (total) => (
+          <>
+            {" "}
+            <span {...stylex.props(styles.tabCount)}>{total.toLocaleString()}</span>
+          </>
+        )
+      })}
     </BaseTabs.Tab>
   )
 })
@@ -264,14 +252,7 @@ export const TabsPanel = forwardRef<HTMLDivElement, TabsPanelProps>(function Tab
     <BaseTabs.Panel
       {...props}
       ref={ref}
-      className={(state) =>
-        [
-          stylex.props(styles.tabsPanel).className,
-          typeof className === "function" ? className(state) : className
-        ]
-          .filter(Boolean)
-          .join(" ")
-      }
+      className={(state) => stateClasses(stylex.props(styles.tabsPanel).className, className, state)}
     />
   )
 })

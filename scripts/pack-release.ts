@@ -1,47 +1,55 @@
-import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import * as fs from "node:fs"
 import { join, resolve } from "node:path"
+import { Config, Console, Effect } from "effect"
+import { assert } from "vitest"
 import manifest from "../package.json" with { type: "json" }
-import { checkManifest, filename, hashes, root } from "./Release.ts"
+import { checkManifest, encodeJson, filename, hashes, root } from "./Release.ts"
 
-checkManifest()
+// oxlint-disable-next-line effect-jobs/no-run-effect -- Run the synchronous release CLI and propagate failures to Node.
+Effect.runSync(
+  Effect.gen(function* () {
+    checkManifest()
 
-const directory = resolve(
-  process.env["EFFECT_JOBS_ARTIFACT_DIRECTORY"] ?? join(root, ".toolchain/release/artifact")
+    const directory = resolve(
+      yield* Config.String("EFFECT_JOBS_ARTIFACT_DIRECTORY").pipe(
+        Config.withDefault(join(root, ".toolchain/release/artifact"))
+      )
+    )
+
+    fs.mkdirSync(directory, { recursive: true })
+    const archive = join(directory, filename)
+    assert(fs.readdirSync(directory).length === 0, "Use a fresh empty artifact directory")
+
+    const scratch = yield* Effect.acquireRelease(
+      Effect.sync(() => fs.mkdtempDisposableSync(join(directory, "pack-"))),
+      (temp) => Effect.sync(() => temp.remove())
+    )
+
+    const output = execFileSync(
+      "npm",
+      ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch.path],
+      {
+        cwd: root,
+        timeout: 60000,
+        encoding: "utf8"
+      }
+    )
+
+    fs.copyFileSync(join(scratch.path, filename), archive, fs.constants.COPYFILE_EXCL)
+    fs.writeFileSync(join(directory, "npm-pack.json"), output, { flag: "wx" })
+
+    fs.writeFileSync(
+      join(directory, "artifact.json"),
+      (yield* encodeJson({
+        name: manifest.name,
+        version: manifest.version,
+        filename,
+        ...hashes(archive)
+      })) + "\n",
+      { flag: "wx" }
+    )
+
+    yield* Console.log(archive)
+  }).pipe(Effect.scoped)
 )
-
-fs.mkdirSync(directory, { recursive: true })
-const archive = join(directory, filename)
-assert(fs.readdirSync(directory).length === 0, "Use a fresh empty artifact directory")
-using scratch = fs.mkdtempDisposableSync(join(directory, "pack-"))
-
-const output = execFileSync(
-  "npm",
-  ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch.path],
-  {
-    cwd: root,
-    timeout: 60000,
-    encoding: "utf8"
-  }
-)
-
-fs.copyFileSync(join(scratch.path, filename), archive, fs.constants.COPYFILE_EXCL)
-fs.writeFileSync(join(directory, "npm-pack.json"), output, { flag: "wx" })
-
-fs.writeFileSync(
-  join(directory, "artifact.json"),
-  JSON.stringify(
-    {
-      name: manifest.name,
-      version: manifest.version,
-      filename,
-      ...hashes(archive)
-    },
-    null,
-    2
-  ) + "\n",
-  { flag: "wx" }
-)
-
-console.log(archive)

@@ -1,6 +1,6 @@
-import assert from "node:assert/strict"
 import { expect } from "@effect/vitest"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Array, Effect, Layer, Schema, Stream } from "effect"
+import { assert } from "vitest"
 import { Job, Jobs, Trigger } from "../../src/index.js"
 
 const Dispatch = Job.make("Dispatch", { input: Schema.String, error: Schema.Literal("Failed") })
@@ -42,7 +42,7 @@ export const exercise = Effect.gen(function* () {
   expect(failed).toMatchObject({ _tag: "Failed", failure: "Domain", attempt: 1 })
   const retry = admin.retry(run.id, { ...audit("again"), revision: failed.revision })
   const copies = yield* Effect.forEach([0, 1, 2, 3], () => retry, { concurrency: 4 })
-  expect(new Set(copies.map((row) => row.id)).size).toBe(1)
+  expect(new Set(Array.map(copies, (row) => row.id)).size).toBe(1)
   const successor = copies[0]
   assert.ok(successor)
   expect(successor.previousId).toBe(run.id)
@@ -54,7 +54,7 @@ export const exercise = Effect.gen(function* () {
 
   const history = yield* Stream.runCollect(admin.history(run.id))
 
-  expect(history.map((receipt) => receipt.request.key)).toEqual([
+  expect(Array.map(history, (receipt) => receipt.request.key)).toEqual([
     "hold",
     "stale",
     "now",
@@ -63,8 +63,11 @@ export const exercise = Effect.gen(function* () {
     "absent"
   ])
 
-  expect(JSON.stringify(history)).not.toMatch(/PRIVATE|SECRET/)
-  expect((yield* Stream.runCollect(admin.runs())).map((row) => row.id)).toEqual([successor.id])
+  expect(
+    yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(history).pipe(Effect.orDie)
+  ).not.toMatch(/PRIVATE|SECRET/)
+
+  expect(Array.map(yield* Stream.runCollect(admin.runs()), (row) => row.id)).toEqual([successor.id])
   expect((yield* admin.cancel(successor.id, audit("stop")))._tag).toBe("Cancelled")
   expect((yield* Effect.flip(admin.pauseRun(successor.id, audit("refused"))))._tag).toBe("Conflict")
   expect((yield* admin.receipt("refused"))?.outcome).toBe("StateConflict")

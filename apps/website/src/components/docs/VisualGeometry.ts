@@ -1,3 +1,4 @@
+import { Array, Boolean, MutableRef, Option } from "effect"
 import { useEffect, useRef, type RefObject } from "react"
 import { required } from "../illustrations/Required.js"
 import type { Variant } from "./VisualState.js"
@@ -83,130 +84,139 @@ export const useGeometry = (
   advance: () => void
 ) => {
   const { step, revision, enabled, running } = playback
-  const onAdvance = useRef(advance)
-  const progress = useRef(0)
-  onAdvance.current = advance
+  const onAdvance = useRef(MutableRef.make(advance)).current
+  const progress = useRef(MutableRef.make(0)).current
+  MutableRef.set(onAdvance, advance)
 
   useEffect(() => {
-    const element = root.current
+    return Option.fromNullishOr(root.current).pipe(
+      Option.map((element) => {
+        const stage = required(element.querySelector(".jv-stage"), "stage")
+        const node = (name: string) => required(element.querySelector(`[data-node="${name}"]`), name)
+        const path = (id: string) => required(element.querySelector(`[data-connection="${id}"]`), id)
 
-    if (!element) {
-      return
-    }
+        const layout = () => {
+          const box = stage.getBoundingClientRect()
 
-    const stage = required(element.querySelector(".jv-stage"), "stage")
-    const node = (name: string) => required(element.querySelector(`[data-node="${name}"]`), name)
-    const path = (id: string) => required(element.querySelector(`[data-connection="${id}"]`), id)
+          required(element.querySelector(".jv-wires"), "wires").setAttribute(
+            "viewBox",
+            `0 0 ${box.width} ${box.height}`
+          )
 
-    const layout = () => {
-      const box = stage.getBoundingClientRect()
+          Array.forEach(connections, (connection) => {
+            const from = node(connection.from).getBoundingClientRect()
+            const to = node(connection.to).getBoundingClientRect()
 
-      required(element.querySelector(".jv-wires"), "wires").setAttribute(
-        "viewBox",
-        `0 0 ${box.width} ${box.height}`
-      )
+            const horizontal =
+              Math.abs(to.left - from.left) > from.width * 0.6 &&
+              !(to.top >= from.bottom + 10 && to.left < from.right)
 
-      for (const connection of connections) {
-        const from = node(connection.from).getBoundingClientRect()
-        const to = node(connection.to).getBoundingClientRect()
+            const lane = connection.lane ?? 0
 
-        const horizontal =
-          Math.abs(to.left - from.left) > from.width * 0.6 &&
-          !(to.top >= from.bottom + 10 && to.left < from.right)
+            const d = Boolean.match(horizontal, {
+              onTrue: () => {
+                const offset = lane * Math.min(34, Math.min(from.height, to.height) / 4)
 
-        const forward = horizontal ? to.left > from.left : to.top > from.top
-        const crossSize = horizontal ? Math.min(from.height, to.height) : Math.min(from.width, to.width)
-        const offset = (connection.lane ?? 0) * Math.min(34, crossSize / 4)
+                const [start, end] = Boolean.match(to.left > from.left, {
+                  onTrue: () => [from.right, to.left] as const,
+                  onFalse: () => [from.left, to.right] as const
+                })
 
-        const a = {
-          x:
-            (horizontal ? (forward ? from.right : from.left) : from.left + from.width / 2 + offset) -
-            box.left,
-          y: (horizontal ? from.top + from.height / 2 + offset : forward ? from.bottom : from.top) - box.top
+                const x1 = start - box.left
+                const x2 = end - box.left
+                const y1 = from.top + from.height / 2 + offset - box.top
+                const y2 = to.top + to.height / 2 + offset - box.top
+                const bend = (x1 + x2) / 2
+
+                return `M${x1} ${y1} C${bend} ${y1} ${bend} ${y2} ${x2} ${y2}`
+              },
+              onFalse: () => {
+                const offset = lane * Math.min(34, Math.min(from.width, to.width) / 4)
+
+                const [start, end] = Boolean.match(to.top > from.top, {
+                  onTrue: () => [from.bottom, to.top] as const,
+                  onFalse: () => [from.top, to.bottom] as const
+                })
+
+                const x1 = from.left + from.width / 2 + offset - box.left
+                const x2 = to.left + to.width / 2 + offset - box.left
+                const y1 = start - box.top
+                const y2 = end - box.top
+                const bend = (y1 + y2) / 2
+
+                return `M${x1} ${y1} C${x1} ${bend} ${x2} ${bend} ${x2} ${y2}`
+              }
+            })
+
+            path(connection.id).setAttribute("d", d)
+          })
         }
 
-        const b = {
-          x: (horizontal ? (forward ? to.left : to.right) : to.left + to.width / 2 + offset) - box.left,
-          y: (horizontal ? to.top + to.height / 2 + offset : forward ? to.top : to.bottom) - box.top
-        }
+        const observer = new ResizeObserver(layout)
+        observer.observe(stage)
+        element.querySelectorAll("[data-node]").forEach((item) => observer.observe(item))
+        layout()
 
-        const bend = horizontal ? (a.x + b.x) / 2 : (a.y + b.y) / 2
-
-        path(connection.id).setAttribute(
-          "d",
-          horizontal
-            ? `M${a.x} ${a.y} C${bend} ${a.y} ${bend} ${b.y} ${b.x} ${b.y}`
-            : `M${a.x} ${a.y} C${a.x} ${bend} ${b.x} ${bend} ${b.x} ${b.y}`
-        )
-      }
-    }
-
-    const observer = new ResizeObserver(layout)
-    observer.observe(stage)
-    element.querySelectorAll("[data-node]").forEach((item) => observer.observe(item))
-    layout()
-
-    return () => observer.disconnect()
+        return () => observer.disconnect()
+      }),
+      Option.getOrUndefined
+    )
   }, [root, connections])
 
   useEffect(() => {
-    progress.current = 0
+    MutableRef.set(progress, 0)
     root.current?.querySelectorAll("[data-packet]").forEach((packet) => packet.setAttribute("opacity", "0"))
   }, [root, connections, step, revision, enabled])
 
   useEffect(() => {
-    const element = root.current
+    return Option.fromNullishOr(root.current).pipe(
+      Option.filter(() => running),
+      Option.map((element) => {
+        const packets = Array.map(connections, (connection) => ({
+          connection,
+          path: required(
+            element.querySelector<SVGPathElement>(`[data-connection="${connection.id}"]`),
+            connection.id
+          ),
+          packet: required(element.querySelector(`[data-packet="${connection.id}"]`), connection.id)
+        }))
 
-    if (!element || !running) {
-      return
-    }
+        const visible = Array.filter(packets, (item) => enabled && item.connection.at === step + 1)
+        const previous = MutableRef.make<number | undefined>(undefined)
 
-    const packets = connections.map((connection) => ({
-      connection,
-      path: required(
-        element.querySelector<SVGPathElement>(`[data-connection="${connection.id}"]`),
-        connection.id
-      ),
-      packet: required(element.querySelector(`[data-packet="${connection.id}"]`), connection.id)
-    }))
+        const tick = (now: number): void => {
+          // A frame already queued can run before React cleans up after disconnection.
+          Boolean.match(element.isConnected, {
+            onFalse: () => undefined,
+            onTrue: () => {
+              const last = MutableRef.getAndSet(previous, now) ?? now
 
-    let frame: number
-    let previous: number | undefined
+              const position = MutableRef.updateAndGet(
+                progress,
+                (value) => value + Math.min(now - last, 100) / 1300
+              )
 
-    const tick = (now: number) => {
-      // A frame already queued can run before React cleans up after disconnection.
-      if (!element.isConnected) {
-        return
-      }
+              Boolean.match(position >= 1, {
+                onTrue: () => MutableRef.get(onAdvance)(),
+                onFalse: () => {
+                  Array.forEach(visible, (item) => {
+                    const point = item.path.getPointAtLength(item.path.getTotalLength() * position)
+                    item.packet.setAttribute("transform", `translate(${point.x} ${point.y})`)
+                    item.packet.setAttribute("opacity", String(Math.min(1, position * 8, (1 - position) * 8)))
+                  })
 
-      if (previous !== undefined) {
-        progress.current += Math.min(now - previous, 100) / 1300
-      }
-
-      previous = now
-      const position = progress.current
-
-      if (position >= 1) {
-        onAdvance.current()
-
-        return
-      }
-
-      for (const item of packets) {
-        if (!enabled || item.connection.at !== step + 1) {
-          continue
+                  MutableRef.set(frame, requestAnimationFrame(tick))
+                }
+              })
+            }
+          })
         }
 
-        const point = item.path.getPointAtLength(item.path.getTotalLength() * position)
-        item.packet.setAttribute("transform", `translate(${point.x} ${point.y})`)
-        item.packet.setAttribute("opacity", String(Math.min(1, position * 8, (1 - position) * 8)))
-      }
+        const frame = MutableRef.make(requestAnimationFrame(tick))
 
-      frame = requestAnimationFrame(tick)
-    }
-
-    frame = requestAnimationFrame(tick)
-
-    return () => cancelAnimationFrame(frame)
+        return () => cancelAnimationFrame(MutableRef.get(frame))
+      }),
+      Option.getOrUndefined
+    )
   }, [root, connections, step, revision, enabled, running])
 }

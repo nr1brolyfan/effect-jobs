@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect, Number, Schema } from "effect"
 import { Job, Jobs, Policy, Retry, Trigger } from "effect-jobs"
 import * as WorkflowJob from "effect-jobs/workflow"
 
@@ -13,10 +13,10 @@ const reports = Policy.make("reports", {
   rateLimit: { limit: 20, per: "1 minute" }
 })
 
-export const calculate = Report.handle(
-  (rows) => Effect.succeed(rows.reduce((sum, units) => sum + units, 0)),
-  { policy: reports, retry: Retry.fixed({ attempts: 3, delay: "5 seconds" }) }
-)
+export const calculate = Report.handle((rows) => Effect.succeed(Number.sumAll(rows)), {
+  policy: reports,
+  retry: Retry.fixed({ attempts: 3, delay: "5 seconds" })
+})
 // #endregion handler
 
 // #region standalone
@@ -53,7 +53,7 @@ export const total = Effect.gen(function* () {
   const parent = yield* Stock.submit()
   const counts = yield* parent.await
 
-  return counts.reduce((sum, count) => sum + count, 0)
+  return Number.sumAll(counts)
 })
 // #endregion family
 

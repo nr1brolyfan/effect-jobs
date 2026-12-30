@@ -1,3 +1,4 @@
+import { Effect, Option } from "effect"
 import "../../../playground/src/styles/Jobs.css"
 import { createRoot } from "react-dom/client"
 import { DateTime } from "../../../playground/src/ui/DateTime.js"
@@ -6,11 +7,13 @@ import * as Popover from "../../../playground/src/ui/Popover.js"
 
 const instant = Date.parse("2026-10-25T00:30:00.123Z")
 
-const fixture = document.getElementById("fixture")
-
-if (!fixture) {
-  throw new Error("Missing #fixture")
-}
+// oxlint-disable-next-line effect-jobs/no-run-effect -- The browser fixture must resolve the root synchronously before mounting React.
+const fixture = Effect.runSync(
+  Option.match(Option.fromNullishOr(document.getElementById("fixture")), {
+    onNone: () => Effect.die(new Error("Missing #fixture")),
+    onSome: Effect.succeed
+  })
+)
 
 createRoot(fixture).render(
   <>

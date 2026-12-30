@@ -1,6 +1,6 @@
 import * as BunDb from "@effect/sql-sqlite-bun/SqliteClient"
 import * as Db from "drizzle-orm/effect-sqlite-bun"
-import { Effect, Layer, type Scope } from "effect"
+import { Boolean, Option, Effect, Layer, type Scope } from "effect"
 import { Jobs } from "effect-jobs"
 import * as Sqlite from "effect-jobs/sqlite"
 import { migrate } from "../src/persistence/Setup.js"
@@ -16,8 +16,18 @@ export const open = Effect.fnUntraced(function* (scope: Scope.Scope, sandbox: st
   yield* db.transaction(migrate)
 
   const context = yield* Layer.buildWithScope(
-    Layer.merge(services, sandbox === null ? demoWorker : privateWorker).pipe(
-      Layer.provide(Sqlite.layer(db, { namespace: sandbox ? `sandbox/${sandbox}` : "demo" }))
+    Layer.merge(
+      services,
+      Boolean.match(sandbox === null, { onTrue: () => demoWorker, onFalse: () => privateWorker })
+    ).pipe(
+      Layer.provide(
+        Sqlite.layer(db, {
+          namespace: Option.match(Option.fromNullishOr(sandbox || undefined), {
+            onSome: (value) => `sandbox/${value}`,
+            onNone: () => "demo"
+          })
+        })
+      )
     ),
     scope
   )

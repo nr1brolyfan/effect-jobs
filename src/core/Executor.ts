@@ -1,4 +1,4 @@
-import { Cause, Effect, Equal, Exit, Fiber, Match, Metric, SynchronizedRef } from "effect"
+import { Boolean, Option, Cause, Effect, Equal, Exit, Fiber, Match, Metric, SynchronizedRef } from "effect"
 import { Invalid } from "./Errors.js"
 import * as Job from "./Job.js"
 import * as Model from "./Model.js"
@@ -12,7 +12,10 @@ export interface Options {
 }
 
 const halted = (state: Model.State) =>
-  state === "Expired" ? Model.Settlement.Expired() : Model.Settlement.Stopped()
+  Match.value(state).pipe(
+    Match.when("Expired", () => Model.Settlement.Expired()),
+    Match.orElse(() => Model.Settlement.Stopped())
+  )
 
 const monitor = Effect.fnUntraced(function* (
   storage: Store.Service,
@@ -20,17 +23,15 @@ const monitor = Effect.fnUntraced(function* (
   options: Options,
   phase: SynchronizedRef.SynchronizedRef<Store.ClaimPhase>
 ) {
-  while (true) {
+  const heartbeat = Effect.gen(function* () {
     yield* Effect.sleep(options.heartbeat)
 
-    const state = yield* SynchronizedRef.modifyEffect(phase, (current) =>
+    return yield* SynchronizedRef.modifyEffect(phase, (current) =>
       Effect.map(storage.renew(claim, options.lease, current), (state) => [state, current] as const)
     )
+  })
 
-    if (state !== "Running") {
-      return halted(state)
-    }
-  }
+  return halted(yield* Effect.repeat(heartbeat, { while: (state) => state === "Running" }))
 })
 
 const execute = Effect.fnUntraced(function* <R>(
@@ -52,12 +53,16 @@ const execute = Effect.fnUntraced(function* <R>(
     attempt: claim.attempt,
     metadata: claim.metadata,
     checkCancellation: Effect.flatMap(storage.check(claim), (state) =>
-      state === "Running" ? Effect.void : Effect.fail(new Job.Halted())
+      Boolean.match(state === "Running", {
+        onTrue: () => Effect.void,
+        onFalse: () => Effect.fail(new Job.Halted())
+      })
     ),
     progress: (value) => storage.progress(claim, value)
   })
 
-  const invalid = Effect.succeed(Model.Settlement.Failure({ failure: "InvalidData", result: null }))
+  const failed = (failure: "InvalidData" | "Timeout") => Effect.succeed(Model.failureWithoutResult(failure))
+
   // Serialize the last freshness check with heartbeats. A queued renewal
   // must not apply preparation rules after the handler has started.
   const phase = yield* SynchronizedRef.make<Store.ClaimPhase>("preparing")
@@ -73,16 +78,15 @@ const execute = Effect.fnUntraced(function* <R>(
 
   const invoke = handler.prepare(claim.input, claim.execution).pipe(
     Effect.matchEffect({
-      onFailure: () => invalid,
+      onFailure: () => failed("InvalidData"),
       // Both the claim commit and input decoding can outlast the lease.
       onSuccess: (prepared) =>
-        Effect.flatMap(beforeInvoke, (state) => {
-          if (state !== "Running") {
-            return Effect.succeed(halted(state))
-          }
-
-          return prepared.invoke(claim)
-        })
+        Effect.flatMap(beforeInvoke, (state) =>
+          Boolean.match(state === "Running", {
+            onTrue: () => prepared.invoke(claim),
+            onFalse: () => Effect.succeed(halted(state))
+          })
+        )
     }),
     Effect.provideService(Job.Current, current),
     Effect.scoped,
@@ -94,7 +98,7 @@ const execute = Effect.fnUntraced(function* <R>(
     ),
     Effect.timeoutOrElse({
       duration: claim.execution.settings.timeout,
-      orElse: () => Effect.succeed(Model.Settlement.Failure({ failure: "Timeout", result: null }))
+      orElse: () => failed("Timeout")
     })
   )
 
@@ -104,35 +108,53 @@ const execute = Effect.fnUntraced(function* <R>(
     const child = yield* Effect.forkChild(invoke, { startImmediately: true })
     const exit = yield* Fiber.await(child)
 
-    if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
-      return undefined
-    }
-
-    return yield* exit
+    return yield* Boolean.match(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), {
+      onTrue: () => Effect.undefined,
+      onFalse: () => exit
+    })
   })
 
   const settlement = yield* Effect.raceFirst(attempt, monitor(storage, claim, options, phase))
 
-  if (settlement === undefined) {
-    return undefined
-  }
+  return yield* Option.match(Option.fromNullishOr(settlement), {
+    onNone: () => Effect.undefined,
+    onSome: Effect.fnUntraced(function* (settlement) {
+      const status = yield* storage.settle(claim, settlement).pipe(Telemetry.observe("Jobs.settle"))
 
-  const status = yield* storage.settle(claim, settlement).pipe(Telemetry.observe("Jobs.settle"))
+      const retry = Match.value(settlement).pipe(
+        Match.tag("Retry", ({ reason }) =>
+          Option.getOrUndefined(
+            Option.filter(Option.some(reason), () => status.retries === claim.retryAttempt)
+          )
+        ),
+        Match.orElse(() => undefined)
+      )
 
-  const retry =
-    settlement._tag === "Retry" && status.retries === claim.retryAttempt ? settlement.reason : undefined
+      yield* Telemetry.settled(status, retry)
 
-  yield* Telemetry.settled(status, retry)
+      yield* Effect.annotateCurrentSpan({
+        "job.state": status._tag,
+        ...Option.match(Option.fromNullishOr(status.parentId), {
+          onNone: () => ({}),
+          onSome: (id) => ({ "job.parent": id })
+        }),
+        ...Option.match(Option.fromNullishOr(status.failure), {
+          onNone: () => ({}),
+          onSome: (failure) => ({ "job.failure": failure })
+        }),
+        ...Option.match(Option.fromNullishOr(retry), {
+          onNone: () => ({}),
+          onSome: (reason) => ({ "job.retry": reason, "job.retry_at": status.availableAt })
+        }),
+        ...Match.value(settlement).pipe(
+          Match.tag("Children", ({ plan }) => ({ "job.children": plan.inputs.length })),
+          Match.orElse(() => ({}))
+        )
+      })
 
-  yield* Effect.annotateCurrentSpan({
-    "job.state": status._tag,
-    ...(status.parentId === null ? {} : { "job.parent": status.parentId }),
-    ...(status.failure === null ? {} : { "job.failure": status.failure }),
-    ...(retry ? { "job.retry": retry, "job.retry_at": status.availableAt } : {}),
-    ...(settlement._tag === "Children" ? { "job.children": settlement.plan.inputs.length } : {})
+      return status
+    })
   })
-
-  return status
 })
 
 export const run = Effect.fnUntraced(function* <R>(
@@ -144,44 +166,55 @@ export const run = Effect.fnUntraced(function* <R>(
 ) {
   const retry = ticket.row.details.execution?.settings.retry
 
-  if (retry?.custom && !Equal.equals(retry, handler.settings.retry)) {
-    return yield* new Invalid({ field: "worker.retryVersion" })
-  }
+  yield* Effect.when(
+    Effect.fail(new Invalid({ field: "worker.retryVersion" })),
+    Effect.succeed(retry?.custom === true && !Equal.equals(retry, handler.settings.retry))
+  )
 
   const claim = yield* storage.claim({ ticket, worker: options.id, lease: options.lease }).pipe(
     Effect.tap((value) =>
       Effect.annotateCurrentSpan(
-        value ? { "job.id": value.id, "job.attempt": value.attempt } : { "job.skipped": true }
+        Option.match(Option.fromNullishOr(value), {
+          onSome: (claim) => ({ "job.id": claim.id, "job.attempt": claim.attempt }),
+          onNone: () => ({ "job.skipped": true })
+        })
       )
     ),
     Telemetry.observe("Jobs.claim")
   )
 
-  if (!claim) {
-    return undefined
-  }
+  return yield* Option.match(Option.fromNullishOr(claim), {
+    onNone: () => Effect.undefined,
+    onSome: Effect.fnUntraced(function* (claim) {
+      onClaim()
+      yield* Metric.update(Telemetry.claims, 1).pipe(Telemetry.record)
+      yield* Telemetry.admitted(ticket.row.availableAt, claim.lastAttemptAt)
 
-  onClaim()
-  yield* Metric.update(Telemetry.claims, 1).pipe(Telemetry.record)
-  yield* Telemetry.admitted(ticket.row.availableAt, claim.lastAttemptAt)
-
-  return yield* execute(storage, claim, options, handler).pipe(
-    Telemetry.trackExecution,
-    Telemetry.observe("Jobs.execute"),
-    Effect.catchTags({
-      LeaseLost: () => Effect.as(Metric.update(Telemetry.lost, 1).pipe(Telemetry.record), "Lost" as const)
+      return yield* execute(storage, claim, options, handler).pipe(
+        Telemetry.trackExecution,
+        Telemetry.observe("Jobs.execute"),
+        Effect.catchTags({
+          LeaseLost: () => Effect.as(Metric.update(Telemetry.lost, 1).pipe(Telemetry.record), "Lost" as const)
+        })
+      )
     })
-  )
+  })
 })
 
 /** Only completed decoding can authorize a routing write, including InvalidData. */
 export const decode = <R>(handler: Job.Compiled<R>, ticket: Store.Ticket) =>
+  // oxlint-disable-next-line effect-jobs/no-domain-null -- Unrouted tickets have no saved execution in the compiled handler protocol.
   handler.prepare(ticket.input, null).pipe(
     Effect.scoped,
     Telemetry.invoke,
     Effect.matchCauseEffect({
-      onFailure: (cause) => (Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(null)),
-      onSuccess: (prepared) => Effect.succeed(prepared.execution)
+      onFailure: (cause) =>
+        Boolean.match(Cause.hasInterrupts(cause), {
+          onTrue: () => Effect.interrupt,
+          onFalse: () => Effect.succeedNone
+        }),
+      onSuccess: (prepared) => Effect.succeedSome(prepared.execution)
     }),
+    Effect.map(Option.getOrNull),
     Telemetry.observe("Jobs.route")
   )

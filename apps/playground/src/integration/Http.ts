@@ -1,6 +1,6 @@
 import { names } from "@effect-jobs/playground-contracts/Cookies"
 import { Command, Launch, matches, Snapshot } from "@effect-jobs/playground-contracts/Dashboard"
-import { Data, Effect, Schema } from "effect"
+import { Array, Boolean, Cause, Data, Effect, Match, Option, Schema, String } from "effect"
 import { Jobs, Run } from "effect-jobs"
 
 export type Request = Command | Launch
@@ -11,63 +11,94 @@ export class Refused extends Data.TaggedError("Refused")<{ readonly status: numb
 const csrf = () => {
   const prefix = names(location.origin, true).csrf + "="
 
-  return (
-    document.cookie
-      .split("; ")
-      .find((cookie) => cookie.startsWith(prefix))
-      ?.slice(prefix.length) ?? ""
+  return Array.findFirst(String.split(document.cookie, "; "), String.startsWith(prefix)).pipe(
+    Option.map(String.slice(prefix.length)),
+    Option.getOrElse(() => "")
   )
 }
 
-const send = (url: string, value?: Request | null) =>
-  Effect.tryPromise((signal) =>
-    fetch(url, {
-      signal,
-      credentials: "same-origin",
-      cache: "no-store",
-      redirect: "error",
-      ...(value === undefined
-        ? {}
-        : {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-CSRF": csrf() },
-            body: value === null ? "null" : Schema.encodeSync(pending)(value)
-          })
+const post = (value: Request | null) =>
+  Effect.gen(function* () {
+    const body = yield* Option.match(Option.fromNullishOr(value), {
+      onNone: () => Effect.succeed("null"),
+      onSome: (request) =>
+        Schema.encodeEffect(pending)(request).pipe(Effect.mapError((error) => new Cause.UnknownError(error)))
     })
-  ).pipe(
-    Effect.flatMap((response) =>
-      response.ok && response.status !== 202
-        ? Effect.succeed(response)
-        : Effect.fail(new Refused({ status: response.status }))
+
+    const token = yield* Effect.try(csrf)
+
+    return { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF": token }, body }
+  })
+
+const options = (value?: Request | null): Effect.Effect<RequestInit, Cause.UnknownError> =>
+  Match.value(value).pipe(
+    Match.when(undefined, () => Effect.succeed({})),
+    Match.orElse(post)
+  )
+
+const send = (url: string, value?: Request | null) =>
+  options(value).pipe(
+    Effect.flatMap((init) =>
+      Effect.tryPromise((signal) =>
+        // oxlint-disable-next-line effecttsgo/global-fetch-in-effect -- Browser fetch preserves relative URLs, same-origin cookies, redirect rejection and the fiber abort signal.
+        fetch(url, { signal, credentials: "same-origin", cache: "no-store", redirect: "error", ...init })
+      )
+    ),
+    Effect.filterOrFail(
+      (response) => response.ok && response.status !== 202,
+      (response) => new Refused({ status: response.status })
     )
   )
 
 const text = (response: Response) => Effect.tryPromise(() => response.text())
 export const issue = send("/api/jobs/session", null)
 export const read = (demo: boolean, id: string | null) =>
-  send((demo ? "/api/demo" : "/api/jobs") + (id ? `?id=${encodeURIComponent(id)}` : "")).pipe(
+  send(
+    Boolean.match(demo, { onTrue: () => "/api/demo", onFalse: () => "/api/jobs" }) +
+      Option.fromNullishOr(id).pipe(
+        Option.filter(String.isNonEmpty),
+        Option.match({ onNone: () => "", onSome: (value) => `?id=${encodeURIComponent(value)}` })
+      )
+  ).pipe(
     Effect.flatMap(text),
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Snapshot))),
     Effect.timeout("8 seconds")
   )
 
-export const submit = Effect.fnUntraced(function* (request: Request, lookup: boolean) {
-  if ("scenario" in request) {
-    const response = yield* send(lookup ? "/api/jobs/launched" : "/api/jobs/launch", request)
-    const id = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Run.Id))(yield* text(response))
+const launch = Effect.fnUntraced(function* (request: Launch, lookup: boolean) {
+  const response = yield* send(
+    Boolean.match(lookup, { onTrue: () => "/api/jobs/launched", onFalse: () => "/api/jobs/launch" }),
+    request
+  )
 
-    return { id, message: "Scenario accepted" }
-  }
+  const id = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Run.Id))(yield* text(response))
 
-  const response = yield* send(lookup ? "/api/jobs/receipt" : "/api/jobs/operator", request)
+  return { id, message: "Scenario accepted" }
+})
+
+const operate = Effect.fnUntraced(function* (request: Command, lookup: boolean) {
+  const response = yield* send(
+    Boolean.match(lookup, { onTrue: () => "/api/jobs/receipt", onFalse: () => "/api/jobs/operator" }),
+    request
+  )
 
   const receipt = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Jobs.Receipt))(
     yield* text(response)
   )
 
-  if (!matches(request, receipt)) {
-    return yield* new Refused({ status: 503 })
-  }
+  yield* Effect.fail(new Refused({ status: 503 })).pipe(
+    Effect.when(Effect.succeed(!matches(request, receipt)))
+  )
 
   return { id: receipt.result?.id ?? request.target, message: `${request.action}: ${receipt.outcome}` }
-}, Effect.timeout("8 seconds"))
+})
+
+export const submit = (request: Request, lookup: boolean) =>
+  Match.value(request).pipe(
+    Match.when(
+      (value): value is Launch => "scenario" in value,
+      (value) => launch(value, lookup)
+    ),
+    Match.orElse((value) => operate(value, lookup)),
+    Effect.timeout("8 seconds")
+  )

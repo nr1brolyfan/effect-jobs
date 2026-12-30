@@ -5,7 +5,7 @@ import {
   type Snapshot
 } from "@effect-jobs/playground-contracts/Dashboard"
 import { eq } from "drizzle-orm"
-import { Effect, Match, Schema, Stream } from "effect"
+import { Array, Effect, Match, Option, Schema, Stream } from "effect"
 import { Jobs, Run } from "effect-jobs"
 import type * as Sqlite from "effect-jobs/sqlite"
 import { launches } from "./persistence/Setup.js"
@@ -16,14 +16,19 @@ export const read = Effect.fnUntraced(function* (sandbox: string | null, id?: st
   const admin = yield* Jobs.Admin
   const runs = yield* Stream.runCollect(admin.runs().pipe(Stream.take(200)))
 
-  const detail =
-    id && runs.some((run) => run.id === id)
-      ? {
-          id,
-          events: yield* Stream.runCollect(admin.events(id)),
-          history: yield* Stream.runCollect(admin.history(id))
+  const detail = yield* Option.fromUndefinedOr(id).pipe(
+    Option.filter((key) => key.length > 0 && Array.some(runs, (run) => run.id === key)),
+    Option.match({
+      onNone: () => Effect.succeed(null),
+      onSome: Effect.fnUntraced(function* (key: string) {
+        return {
+          id: key,
+          events: yield* Stream.runCollect(admin.events(key)),
+          history: yield* Stream.runCollect(admin.history(key))
         }
-      : null
+      })
+    })
+  )
 
   return { sandbox, runs, detail } satisfies Snapshot
 })
@@ -31,17 +36,18 @@ export const read = Effect.fnUntraced(function* (sandbox: string | null, id?: st
 export const launched = Effect.fnUntraced(function* (db: Sqlite.Database, request: Launch) {
   const [existing] = yield* db.select().from(launches).where(eq(launches.key, request.key))
 
-  if (existing) {
-    if (existing.scenario !== request.scenario) {
-      return yield* new Jobs.Conflict({ reason: "key" })
-    }
+  return yield* Option.match(Option.fromUndefinedOr(existing), {
+    onNone: () => Effect.succeed(undefined),
+    onSome: Effect.fnUntraced(function* (row: typeof launches.$inferSelect) {
+      yield* Effect.fail(new Jobs.Conflict({ reason: "key" })).pipe(
+        Effect.when(Effect.succeed(row.scenario !== request.scenario))
+      )
 
-    return yield* Schema.decodeEffect(Run.Id)(existing.run).pipe(
-      Effect.mapError(() => new Jobs.StorageError({ operation: "decode", outcome: "NotCommitted" }))
-    )
-  }
-
-  return undefined
+      return yield* Schema.decodeEffect(Run.Id)(row.run).pipe(
+        Effect.mapError(() => new Jobs.StorageError({ operation: "decode", outcome: "NotCommitted" }))
+      )
+    })
+  })
 })
 
 export const launch = (db: Sqlite.Database, request: Launch) =>
@@ -49,14 +55,15 @@ export const launch = (db: Sqlite.Database, request: Launch) =>
     Effect.gen(function* () {
       const prior = yield* launched(db, request)
 
-      if (prior) {
-        return prior
-      }
+      return yield* Option.match(Option.fromUndefinedOr(prior), {
+        onSome: Effect.succeed,
+        onNone: Effect.fnUntraced(function* () {
+          const run = yield* submit(request.scenario, request.key)
+          yield* db.insert(launches).values({ key: request.key, scenario: request.scenario, run })
 
-      const run = yield* submit(request.scenario, request.key)
-      yield* db.insert(launches).values({ key: request.key, scenario: request.scenario, run })
-
-      return run
+          return run
+        })
+      })
     })
   )
 
@@ -64,9 +71,9 @@ export const receipt = Effect.fnUntraced(function* (command: Command) {
   const admin = yield* Jobs.Admin
   const evidence = yield* admin.receipt(command.key)
 
-  if (evidence && !matches(command, evidence)) {
-    return yield* new Jobs.Conflict({ reason: "key" })
-  }
+  yield* Effect.fail(new Jobs.Conflict({ reason: "key" })).pipe(
+    Effect.when(Effect.succeed(!!evidence && !matches(command, evidence)))
+  )
 
   return evidence
 })
@@ -91,8 +98,10 @@ export const operate = Effect.fnUntraced(function* (command: Command) {
     Match.exhaustive,
     Effect.catchTags({
       NotFound: () => Effect.void,
-      Conflict: (error) => (error.reason === "key" ? Effect.fail(error) : Effect.void),
-      Invalid: (error) => (error.field === "schedule" ? Effect.void : Effect.fail(error))
+      Conflict: (error) =>
+        Effect.fail(error).pipe(Effect.when(Effect.succeed(error.reason === "key")), Effect.asVoid),
+      Invalid: (error) =>
+        Effect.fail(error).pipe(Effect.when(Effect.succeed(error.field !== "schedule")), Effect.asVoid)
     })
   )
 

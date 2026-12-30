@@ -1,7 +1,8 @@
-import assert from "node:assert/strict"
 import { resolve } from "node:path"
+import { assert } from "chai"
+import { Effect } from "effect"
 import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.ts"
-import { serve } from "./FixtureServer.ts"
+import { runFixture, serve } from "./FixtureServer.ts"
 
 export const guideAssets = () => {
   const fetch = createAssets({
@@ -10,7 +11,7 @@ export const guideAssets = () => {
   })
 
   const alias = fetch(new Request("http://localhost/docs/jobs"))
-  assert.equal(alias.status, 200, "Build the canonical website before guide consumers")
+  assert.strictEqual(alias.status, 200, "Build the canonical website before guide consumers")
 
   return fetch
 }
@@ -18,12 +19,16 @@ export const guideAssets = () => {
 export const serveGuide = () => {
   const assets = guideAssets()
 
-  return serve(async (request, response) => {
-    const url = new URL(request.url ?? "/", "http://localhost")
-    const asset = assets(new Request(url, { method: request.method ?? "GET" }))
-    const body = Buffer.from(await asset.arrayBuffer())
-    asset.headers.forEach((value, name) => response.setHeader(name, value))
-    response.writeHead(asset.status)
-    response.end(body)
-  })
+  return serve((request, response) =>
+    runFixture(
+      Effect.gen(function* () {
+        const url = new URL(request.url ?? "/", "http://localhost")
+        const asset = assets(new Request(url, { method: request.method ?? "GET" }))
+        const body = Buffer.from(yield* Effect.promise(() => asset.arrayBuffer()))
+        asset.headers.forEach((value, name) => response.setHeader(name, value))
+        response.writeHead(asset.status)
+        response.end(body)
+      })
+    )
+  )
 }

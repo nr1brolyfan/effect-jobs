@@ -1,8 +1,9 @@
 import { type Action, Command } from "@effect-jobs/playground-contracts/Dashboard"
-import { Match, Schema } from "effect"
+import { Array, Match, Option, Schema } from "effect"
 import type { Run } from "effect-jobs"
 import { useRef, useState } from "react"
 import { Button, Field } from "../../ui/Primitives.js"
+import { requestKey } from "./Runtime.js"
 
 const reasons = {
   Retry: "Provider recovered",
@@ -35,7 +36,7 @@ export function OperatorControls(props: {
   return (
     <>
       <div className="tools">
-        {available(run._tag).map((action) => (
+        {Array.map(available(run._tag), (action) => (
           <Button
             key={action}
             disabled={props.disabled}
@@ -46,13 +47,16 @@ export function OperatorControls(props: {
                 target: run.id,
                 revision: run.revision,
                 reason: reasons[action],
-                key: crypto.randomUUID()
+                key: requestKey()
               })
 
               dialog.current?.showModal()
             }}
           >
-            {action === "Reschedule" ? "Run now" : action}
+            {Match.value(action).pipe(
+              Match.when("Reschedule", () => "Run now"),
+              Match.orElse((value) => value)
+            )}
           </Button>
         ))}
       </div>
@@ -65,14 +69,14 @@ export function OperatorControls(props: {
           <Field label="Audit reason">
             <select
               value={command.reason}
-              onChange={(event) =>
-                setCommand({
-                  ...command,
-                  reason: Schema.decodeUnknownSync(Command.fields.reason)(event.target.value)
-                })
-              }
+              onChange={(event) => {
+                const reason = event.target.value
+
+                Schema.asserts(Command.fields.reason, reason)
+                setCommand({ ...command, reason })
+              }}
             >
-              {Command.fields.reason.literals.map((reason) => (
+              {Array.map(Command.fields.reason.literals, (reason) => (
                 <option key={reason}>{reason}</option>
               ))}
             </select>
@@ -93,9 +97,10 @@ export function OperatorControls(props: {
             onClick={() => {
               dialog.current?.close()
 
-              if (command) {
-                props.send(command)
-              }
+              Option.match(Option.fromNullishOr(command), {
+                onNone: () => undefined,
+                onSome: (value) => props.send(value)
+              })
             }}
           >
             Confirm

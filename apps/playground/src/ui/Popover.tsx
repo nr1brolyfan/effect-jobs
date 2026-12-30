@@ -1,7 +1,9 @@
 // Adapted from shadcn-cssinjs (MIT); see Primitives.LICENSE and Primitives.md.
 import { Popover as BasePopover } from "@base-ui/react/popover"
 import * as stylex from "@stylexjs/stylex"
+import * as Bool from "effect/Boolean"
 import { forwardRef } from "react"
+import { stateClasses } from "./ClassNames.js"
 import { styles } from "./Popover.stylex.js"
 import { styles as controls } from "./Primitives.stylex.js"
 
@@ -26,13 +28,15 @@ export const Trigger = forwardRef<HTMLButtonElement, TriggerProps>(function Trig
       {...props}
       ref={ref}
       className={(state) =>
-        [
+        stateClasses(
           // Timestamp callers supply one complete StyleX result, without button defaults.
-          variant === "default" ? stylex.props(controls.button, controls.ghost).className : undefined,
-          typeof className === "function" ? className(state) : className
-        ]
-          .filter(Boolean)
-          .join(" ")
+          Bool.match(variant === "default", {
+            onTrue: () => stylex.props(controls.button, controls.ghost).className,
+            onFalse: () => undefined
+          }),
+          className,
+          state
+        )
       }
     />
   )
@@ -46,14 +50,7 @@ export const Positioner = forwardRef<HTMLDivElement, PositionerProps>(function P
       {...props}
       ref={ref}
       sideOffset={sideOffset}
-      className={(state) =>
-        [
-          stylex.props(styles.positioner).className,
-          typeof className === "function" ? className(state) : className
-        ]
-          .filter(Boolean)
-          .join(" ")
-      }
+      className={(state) => stateClasses(stylex.props(styles.positioner).className, className, state)}
     />
   )
 })
@@ -65,11 +62,7 @@ export const Popup = forwardRef<HTMLDivElement, PopupProps>(function Popup(input
     <BasePopover.Popup
       {...props}
       ref={ref}
-      className={(state) =>
-        [stylex.props(styles.popup).className, typeof className === "function" ? className(state) : className]
-          .filter(Boolean)
-          .join(" ")
-      }
+      className={(state) => stateClasses(stylex.props(styles.popup).className, className, state)}
     />
   )
 })
@@ -82,12 +75,7 @@ export const Close = forwardRef<HTMLButtonElement, CloseProps>(function Close(in
       {...props}
       ref={ref}
       className={(state) =>
-        [
-          stylex.props(controls.button, controls.secondary).className,
-          typeof className === "function" ? className(state) : className
-        ]
-          .filter(Boolean)
-          .join(" ")
+        stateClasses(stylex.props(controls.button, controls.secondary).className, className, state)
       }
     />
   )

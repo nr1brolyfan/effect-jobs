@@ -1,3 +1,7 @@
+import { match } from "effect/Boolean"
+import * as MutableRef from "effect/MutableRef"
+import { divide } from "effect/Number"
+import { getOrElse } from "effect/Option"
 import { required } from "../illustrations/Required.js"
 
 export interface Stage {
@@ -22,14 +26,47 @@ export const workerStages = [
 /** Pure UI clock. Its elapsed time drives BOTH the track and the row's currentTime.
  * Visibility suspension belongs to the caller: suspended time is never advanced. */
 export class PlaybackClock {
-  phase = 0
-  elapsed = 0
-  paused = false
-  focused = true
-  run = 0
-  readonly stages: ReadonlyArray<Stage>
+  readonly #phase = MutableRef.make(0)
+  get phase() {
+    return this.#phase.current
+  }
+  set phase(value: number) {
+    MutableRef.set(this.#phase, value)
+  }
+  readonly #elapsed = MutableRef.make(0)
+  get elapsed() {
+    return this.#elapsed.current
+  }
+  set elapsed(value: number) {
+    MutableRef.set(this.#elapsed, value)
+  }
+  readonly #paused = MutableRef.make(false)
+  get paused() {
+    return this.#paused.current
+  }
+  set paused(value: boolean) {
+    MutableRef.set(this.#paused, value)
+  }
+  readonly #focused = MutableRef.make(true)
+  get focused() {
+    return this.#focused.current
+  }
+  set focused(value: boolean) {
+    MutableRef.set(this.#focused, value)
+  }
+  readonly #run = MutableRef.make(0)
+  get run() {
+    return this.#run.current
+  }
+  set run(value: number) {
+    MutableRef.set(this.#run, value)
+  }
+  readonly #stages = MutableRef.make<ReadonlyArray<Stage>>([])
   constructor(stages: ReadonlyArray<Stage>) {
-    this.stages = stages
+    MutableRef.set(this.#stages, stages)
+  }
+  get stages() {
+    return this.#stages.current
   }
 
   get terminal() {
@@ -48,50 +85,47 @@ export class PlaybackClock {
     return this.duration - this.elapsed
   }
   get ratio() {
-    return this.duration === 0 ? 0 : this.remaining / this.duration
+    return getOrElse(divide(this.remaining, this.duration), () => 0)
   }
 
   advance(delta: number) {
-    if (!this.isPlaying()) {
-      return false
-    }
+    return this.isPlaying() && this.advanceStage(delta)
+  }
+  private advanceStage(delta: number) {
+    MutableRef.set(this.#elapsed, Math.min(this.duration, this.elapsed + delta))
 
-    this.elapsed = Math.min(this.duration, this.elapsed + delta)
+    return match(this.remaining > 0, {
+      onTrue: () => false,
+      onFalse: () => {
+        MutableRef.increment(this.#phase)
+        MutableRef.set(this.#elapsed, 0)
+        MutableRef.set(this.#focused, this.focused && !this.terminal)
 
-    if (this.remaining > 0) {
-      return false
-    }
-
-    this.phase++
-    this.elapsed = 0
-
-    if (this.terminal) {
-      this.focused = false
-    }
-
-    return true
+        return true
+      }
+    })
   }
   seek(phase: number) {
-    this.phase = phase
-    this.elapsed = 0
-    this.paused = true
-    this.focused = true
-    this.run++
+    MutableRef.set(this.#phase, phase)
+    MutableRef.set(this.#elapsed, 0)
+    MutableRef.set(this.#paused, true)
+    MutableRef.set(this.#focused, true)
+    MutableRef.increment(this.#run)
   }
   reset(paused = false) {
     this.seek(0)
-    this.paused = paused
+    MutableRef.set(this.#paused, paused)
   }
   finish() {
     this.seek(this.stages.length - 1)
-    this.paused = false
-    this.focused = false
+    this.resume()
+    MutableRef.set(this.#focused, false)
   }
   resume() {
-    this.paused = false
+    MutableRef.set(this.#paused, false)
   }
   pause() {
-    this.paused = true
+    MutableRef.set(this.#paused, true)
   }
 }
 

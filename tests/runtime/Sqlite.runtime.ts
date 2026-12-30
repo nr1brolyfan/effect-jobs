@@ -4,7 +4,7 @@ import { expect, it } from "@effect/vitest"
 import { sql } from "drizzle-orm"
 import * as Db from "drizzle-orm/effect-sqlite-bun"
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
-import { Effect, Layer, Logger, Schema, Stream, Tracer } from "effect"
+import { Array, Effect, Layer, Logger, MutableRef, Option, Ref, Schema, Stream, Tracer } from "effect"
 import { Job, Jobs } from "../../src/index.js"
 import * as Sqlite from "../../src/Sqlite.js"
 import * as Storage from "./Storage.js"
@@ -18,9 +18,7 @@ const database = Effect.gen(function* () {
 
   yield* db.transaction((tx) =>
     Effect.gen(function* () {
-      for (const statement of Sqlite.migration) {
-        yield* tx.run(sql.raw(statement))
-      }
+      yield* Effect.forEach(Sqlite.migration, (statement) => tx.run(sql.raw(statement)), { discard: true })
 
       yield* tx.run(sql`create table orders (id integer primary key, note text not null)`)
     })
@@ -34,20 +32,20 @@ const memory = (foreignKeys: boolean) => BunDb.layer({ filename: ":memory:", for
 it.live("keeps application wake and cleanup callbacks off library spans", () =>
   Effect.gen(function* () {
     const db = yield* database
-    const spans: Tracer.NativeSpan[] = []
-    const called: string[] = []
+    const recorded = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
+    const called = yield* Ref.make<ReadonlyArray<string>>([])
 
     const tracer = Tracer.make({
       span(options) {
         const span = new Tracer.NativeSpan(options)
-        spans.push(span)
+        MutableRef.update(recorded, Array.append(span))
 
         return span
       }
     })
 
     const callback = Effect.fnUntraced(function* (name: string) {
-      called.push(name)
+      yield* Ref.update(called, Array.append(name))
       yield* Effect.annotateCurrentSpan("callback", name)
       yield* Effect.logInfo("callback")
     })
@@ -72,13 +70,14 @@ it.live("keeps application wake and cleanup callbacks off library spans", () =>
       yield* (yield* Jobs.Admin).cleanup({ limit: 1 })
     }).pipe(Effect.provide(layer), Effect.withTracer(tracer))
 
-    expect(called).toEqual(expect.arrayContaining(["wake", "cleanup"]))
+    const spans = MutableRef.get(recorded)
+    expect(yield* Ref.get(called)).toEqual(expect.arrayContaining(["wake", "cleanup"]))
     expect(spans.length).toBeGreaterThan(0)
 
-    for (const span of spans) {
+    Array.forEach(spans, (span) => {
       expect(span.attributes.has("callback")).toBe(false)
-      expect(span.events.map(([name]) => name)).not.toContain("callback")
-    }
+      expect(Array.map(span.events, ([name]) => name)).not.toContain("callback")
+    })
   }).pipe(Effect.provide(memory(true)))
 )
 
@@ -110,33 +109,43 @@ it.live("retains interrupted SQLite rollback uncertainty without exposing driver
 )
 
 it.effect("preserves registered SQLite statements when appending concurrency requirements", () =>
-  Effect.sync(() => {
-    const digest = (length: number) =>
-      createHash("sha256")
-        .update(JSON.stringify(Sqlite.migration.slice(0, length)))
-        .digest("hex")
+  Effect.gen(function* () {
+    const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)))
 
-    expect(digest(22)).toBe("97ce24168a19be6d0b6df8684329da9e2d7647a10e732ff9dab0a714ca1d2f5f")
-    expect(digest(23)).toBe("a58efb8859a1265d2ea76b363b6d661c4851ba0674db70f695a0e64368a40d3f")
+    const digest = (length: number) =>
+      encode(Array.take(Sqlite.migration, length)).pipe(
+        Effect.map((bytes) => createHash("sha256").update(bytes).digest("hex"))
+      )
+
+    expect(yield* digest(22)).toBe("97ce24168a19be6d0b6df8684329da9e2d7647a10e732ff9dab0a714ca1d2f5f")
+    expect(yield* digest(23)).toBe("a58efb8859a1265d2ea76b363b6d661c4851ba0674db70f695a0e64368a40d3f")
   })
 )
 
 Storage.suite((namespace, test, cleanup) =>
   Effect.flatMap(database, (db) =>
-    Effect.provide(test, Storage.provide(Sqlite.layer(db, { namespace, ...(cleanup ? { cleanup } : {}) })))
+    Effect.provide(
+      test,
+      Storage.provide(
+        Sqlite.layer(db, {
+          namespace,
+          ...Option.match(Option.fromNullishOr(cleanup), {
+            onNone: () => ({}),
+            onSome: (cleanup) => ({ cleanup })
+          })
+        })
+      )
+    )
   ).pipe(Effect.provide(memory(false)))
 )
 
 it.live("wakes a FIFO successor when a paused head is cancelled outside the worker", () =>
   Effect.gen(function* () {
     const db = yield* database
-    const wakes: number[] = []
+    const wakes = yield* Ref.make<ReadonlyArray<number>>([])
 
     const storage = Sqlite.layer(db, {
-      wake: (at) =>
-        Effect.sync(() => {
-          wakes.push(at)
-        })
+      wake: (at) => Ref.update(wakes, Array.append(at))
     })
 
     const handler = Send.handle((id) => Effect.succeed(String(id)), { ordering: "fifo" })
@@ -147,9 +156,9 @@ it.live("wakes a FIFO successor when a paused head is cancelled outside the work
       yield* head.pause
       const next = yield* Jobs.transaction(Send.submit(2))
       expect(yield* Jobs.drain()).toMatchObject({ started: 0, nextWakeUp: null })
-      wakes.length = 0
+      yield* Ref.set(wakes, [])
       const cancelled = yield* head.cancel
-      expect(wakes).toEqual([cancelled.updatedAt])
+      expect(yield* Ref.get(wakes)).toEqual([cancelled.updatedAt])
       expect((yield* Jobs.drain()).settled).toBe(1)
       expect(yield* next.await).toBe("2")
     }).pipe(Effect.provide(layer))
@@ -191,7 +200,7 @@ it.live("atomically commits both tables, rolls back a failed savepoint and close
       expect((yield* Jobs.drain()).started).toBe(1)
       expect(yield* handle.await).toBe("sent:1")
 
-      expect((yield* Stream.runCollect(handle.events)).map((event) => event.state)).toEqual([
+      expect(Array.map(yield* Stream.runCollect(handle.events), (event) => event.state)).toEqual([
         "Queued",
         "Running",
         "Succeeded"

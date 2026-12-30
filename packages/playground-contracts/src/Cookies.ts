@@ -1,3 +1,5 @@
+import { Boolean } from "effect"
+
 export const hosted = Object.freeze({
   credential: "__Host-playground",
   csrf: "__Host-playground-csrf",
@@ -10,14 +12,18 @@ export const hosted = Object.freeze({
 export const names = (origin: string, localPreview = false) => {
   const url = new URL(origin)
 
-  return localPreview &&
-    url.protocol === "http:" &&
-    url.port !== "" &&
-    (url.hostname === "localhost" || url.hostname === "127.0.0.1")
-    ? {
+  return Boolean.match(
+    localPreview &&
+      url.protocol === "http:" &&
+      url.port !== "" &&
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1"),
+    {
+      onTrue: () => ({
         credential: `playground-local-${url.port}`,
         csrf: `playground-local-csrf-${url.port}`,
         secure: ""
-      }
-    : hosted
+      }),
+      onFalse: () => hosted
+    }
+  )
 }

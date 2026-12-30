@@ -1,5 +1,7 @@
 // The Base UI slider follows the shadcn-cssinjs slider (MIT; see apps/playground/src/ui/Primitives.LICENSE).
 import { Slider } from "@base-ui/react/slider"
+import * as Boolean from "effect/Boolean"
+import * as Match from "effect/Match"
 import { ArrowLeft, ArrowRight, Bot, Database, Mail, Pause, Play, RotateCcw, Send } from "lucide-react"
 import type { ReactNode } from "react"
 import "./LabUI.css"
@@ -18,10 +20,14 @@ export function LabNode(props: {
   readonly children: ReactNode
 }) {
   const Icon = icons[props.icon]
+  const extraClass = props.className ?? ""
 
   return (
     <section
-      className={props.className ? `wd-node ${props.className}` : "wd-node"}
+      className={Boolean.match(extraClass !== "", {
+        onTrue: () => `wd-node ${extraClass}`,
+        onFalse: () => "wd-node"
+      })}
       aria-label={props.label ?? props.title}
       data-icon={props.icon}
       data-highlight={props.highlight}
@@ -93,8 +99,15 @@ export function LabPlayback(props: {
         </button>
       )}
       <button type="button" className="wd-primary" onClick={props.onToggle}>
-        {active ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-        {props.ended ? "Replay" : active ? "Pause" : "Play"}
+        {Boolean.match(active, {
+          onTrue: () => <Pause aria-hidden="true" />,
+          onFalse: () => <Play aria-hidden="true" />
+        })}
+        {Match.value(props).pipe(
+          Match.when({ ended: true }, () => "Replay"),
+          Match.when({ playing: true }, () => "Pause"),
+          Match.orElse(() => "Play")
+        )}
       </button>
       <button type="button" disabled={props.ended} onClick={props.onNext}>
         Step <ArrowRight aria-hidden="true" />

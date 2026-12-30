@@ -1,5 +1,4 @@
-import assert from "node:assert/strict"
-import { expect } from "@effect/vitest"
+import { assert, expect } from "@effect/vitest"
 import { Effect, Schema, Stream } from "effect"
 import * as Model from "../../src/core/Model.js"
 import { Job, Jobs, Trigger } from "../../src/index.js"
@@ -37,25 +36,33 @@ const addresses = Effect.gen(function* () {
 
   const refused = audit("missing")
 
-  for (const change of [
-    admin.cancel(address.id, refused),
-    admin.pauseRun(address.id, refused),
-    admin.resumeRun(address.id, refused),
-    admin.reschedule(address.id, { delay: 0 }, refused),
-    admin.retry(address.id, refused)
-  ]) {
-    expect((yield* Effect.flip(change))._tag).toBe("Invalid")
-    expect(yield* admin.receipt(refused.key)).toBeUndefined()
-  }
+  yield* Effect.forEach(
+    [
+      admin.cancel(address.id, refused),
+      admin.pauseRun(address.id, refused),
+      admin.resumeRun(address.id, refused),
+      admin.reschedule(address.id, { delay: 0 }, refused),
+      admin.retry(address.id, refused)
+    ],
+    Effect.fnUntraced(function* (change) {
+      expect((yield* Effect.flip(change))._tag).toBe("Invalid")
+      expect(yield* admin.receipt(refused.key)).toBeUndefined()
+    }),
+    { discard: true }
+  )
 
-  for (const children of ["all", false, null, undefined]) {
-    const options = { ...audit("retry"), children: "failed" } as const
-    Reflect.set(options, "children", children)
-    const invalid = { _tag: "Invalid", field: "children" }
-    expect(yield* Effect.flip(first.retry(options))).toMatchObject(invalid)
-    expect(yield* Effect.flip(admin.retry(first.id, options))).toMatchObject(invalid)
-    expect(yield* admin.receipt(options.key)).toBeUndefined()
-  }
+  yield* Effect.forEach(
+    ["all", false, null, undefined],
+    Effect.fnUntraced(function* (children) {
+      const options = { ...audit("retry"), children: "failed" } as const
+      Reflect.set(options, "children", children)
+      const invalid = { _tag: "Invalid", field: "children" }
+      expect(yield* Effect.flip(first.retry(options))).toMatchObject(invalid)
+      expect(yield* Effect.flip(admin.retry(first.id, options))).toMatchObject(invalid)
+      expect(yield* admin.receipt(options.key)).toBeUndefined()
+    }),
+    { discard: true }
+  )
 
   expect(yield* Stream.runCollect(admin.runs())).toEqual([cancelled])
   const retry = yield* admin.retry(first.id, audit("retry"))
@@ -71,20 +78,24 @@ const identifiers = Effect.gen(function* () {
   const valid = yield* Trigger.upsert({ id: key, job: Work, every: "1 day" })
   const next = yield* valid.nextRun
 
-  for (const id of ["task:\uD800", "task:\uDFFF"]) {
-    const submit = Jobs.transaction(Work.submit(undefined, { key: id }))
-    expect(yield* Effect.flip(submit)).toMatchObject({ _tag: "Invalid", field: "key" })
-    const upsert = Trigger.upsert({ id, job: Work, every: "1 hour" })
-    expect((yield* Effect.flip(upsert))._tag).toBe("Invalid")
-    const trigger = Trigger.get(id)
-    const invalid = { _tag: "Invalid", field: "trigger.id" }
-    expect(yield* Effect.flip(trigger.nextRun)).toMatchObject(invalid)
-    expect(yield* Effect.flip(trigger.pause)).toMatchObject(invalid)
-    expect(yield* Effect.flip(trigger.resume)).toMatchObject(invalid)
-    expect(yield* Effect.flip(trigger.remove)).toMatchObject(invalid)
-    expect((yield* Effect.flip(admin.removeTrigger(id, audit("remove"))))._tag).toBe("Invalid")
-    expect(yield* admin.receipt("remove")).toBeUndefined()
-  }
+  yield* Effect.forEach(
+    ["task:\uD800", "task:\uDFFF"],
+    Effect.fnUntraced(function* (id) {
+      const submit = Jobs.transaction(Work.submit(undefined, { key: id }))
+      expect(yield* Effect.flip(submit)).toMatchObject({ _tag: "Invalid", field: "key" })
+      const upsert = Trigger.upsert({ id, job: Work, every: "1 hour" })
+      expect((yield* Effect.flip(upsert))._tag).toBe("Invalid")
+      const trigger = Trigger.get(id)
+      const invalid = { _tag: "Invalid", field: "trigger.id" }
+      expect(yield* Effect.flip(trigger.nextRun)).toMatchObject(invalid)
+      expect(yield* Effect.flip(trigger.pause)).toMatchObject(invalid)
+      expect(yield* Effect.flip(trigger.resume)).toMatchObject(invalid)
+      expect(yield* Effect.flip(trigger.remove)).toMatchObject(invalid)
+      expect((yield* Effect.flip(admin.removeTrigger(id, audit("remove"))))._tag).toBe("Invalid")
+      expect(yield* admin.receipt("remove")).toBeUndefined()
+    }),
+    { discard: true }
+  )
 
   expect(yield* valid.nextRun).toBe(next)
   expect((yield* Jobs.transaction(Work.submit(undefined, { key }))).id).toBe(original.id)

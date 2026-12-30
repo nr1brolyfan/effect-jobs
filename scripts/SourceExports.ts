@@ -1,5 +1,5 @@
-import assert from "node:assert/strict"
-import * as Schema from "effect/Schema"
+import { Array, Boolean, Record, Result, Schema, String } from "effect"
+import { assert } from "vitest"
 
 export interface PublicModule {
   readonly subpath: string
@@ -9,32 +9,43 @@ export interface PublicModule {
   readonly types: string
 }
 
-const decodeManifest = Schema.decodeUnknownSync(
+const decodeManifest = Schema.decodeUnknownResult(
   Schema.Struct({ exports: Schema.Record(Schema.String, Schema.Unknown) })
 )
 
-const decodeTarget = Schema.decodeUnknownSync(
+const decodeTarget = Schema.decodeUnknownResult(
   Schema.Struct({ import: Schema.String, types: Schema.String }),
   { onExcessProperty: "error" }
 )
 
 // Repository tooling only: the build preserves src-relative module paths in dist.
 export const publicModules = (manifest: unknown): ReadonlyArray<PublicModule> => {
-  const parsed = decodeManifest(manifest)
+  const parsed = Result.match(decodeManifest(manifest), {
+    onFailure: (error) => assert.fail(error.message),
+    onSuccess: (value) => value
+  })
 
-  return Object.entries(parsed.exports).map(([subpath, value]) => {
+  return Array.map(Record.toEntries(parsed.exports), ([subpath, value]) => {
     assert(subpath === "." || /^\.\/[A-Za-z][A-Za-z0-9]*$/.test(subpath))
-    const target = decodeTarget(value)
+
+    const target = Result.match(decodeTarget(value), {
+      onFailure: (error) => assert.fail(error.message),
+      onSuccess: (decoded) => decoded
+    })
+
     assert.match(target.import, /^\.\/dist\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.js$/)
-    const stem = target.import.slice("./dist/".length, -".js".length)
-    assert.equal(target.types, `./dist/${stem}.d.ts`)
+    const stem = String.slice(target.import, "./dist/".length, -".js".length)
+    assert.strictEqual(target.types, `./dist/${stem}.d.ts`)
 
     return {
       subpath,
-      name: subpath === "." ? "index" : subpath.slice(2),
+      name: Boolean.match(subpath === ".", {
+        onTrue: () => "index",
+        onFalse: () => String.slice(subpath, 2)
+      }),
       source: `src/${stem}.ts`,
-      import: target.import.slice(2),
-      types: target.types.slice(2)
+      import: String.slice(target.import, 2),
+      types: String.slice(target.types, 2)
     }
   })
 }

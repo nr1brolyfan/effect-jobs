@@ -2,43 +2,63 @@ import { execFile } from "node:child_process"
 import { mkdir, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { promisify } from "node:util"
+import { Boolean, Data, Effect, Match, Option, Predicate } from "effect"
+
+class QualificationFailure extends Data.TaggedError("QualificationFailure")<{
+  readonly message: string
+  readonly cause: Error | undefined
+}> {}
+
+const field = (error: Error, key: string, fallback?: unknown) =>
+  Boolean.match(key in error, {
+    onTrue: (): unknown => Reflect.get(error, key),
+    onFalse: () => fallback
+  })
 
 export const childFailure = (error: unknown) => {
-  if (!(error instanceof Error)) {
+  const invalid = (): never => {
+    // oxlint-disable-next-line effect-jobs/no-throw -- The synchronous child-process adapter must rethrow unrecognized values by identity.
     throw error
   }
 
-  const code = "code" in error ? error.code : undefined
-  const signal = "signal" in error ? error.signal : undefined
-  const killed = "killed" in error ? error.killed : undefined
-  const stdout = "stdout" in error ? error.stdout : ""
-  const stderr = "stderr" in error ? error.stderr : ""
-
-  if (
-    (code != null && typeof code !== "number" && typeof code !== "string") ||
-    (signal != null && typeof signal !== "string") ||
-    (killed !== undefined && typeof killed !== "boolean") ||
-    typeof stdout !== "string" ||
-    typeof stderr !== "string"
-  ) {
-    throw error
-  }
-
-  return { error, code, signal, killed, stdout, stderr }
+  return Match.value(error).pipe(
+    Match.when(Predicate.isError, (cause) =>
+      Match.value({
+        code: field(cause, "code"),
+        signal: field(cause, "signal"),
+        killed: field(cause, "killed"),
+        stdout: field(cause, "stdout", ""),
+        stderr: field(cause, "stderr", "")
+      }).pipe(
+        Match.when(
+          {
+            code: (value: unknown) => value == null || typeof value === "number" || typeof value === "string",
+            signal: (value: unknown) => value == null || typeof value === "string",
+            killed: (value: unknown) => value === undefined || typeof value === "boolean",
+            stdout: Predicate.isString,
+            stderr: Predicate.isString
+          },
+          (fields) => ({ error: cause, ...fields })
+        ),
+        Match.orElse(invalid)
+      )
+    ),
+    Match.orElse(invalid)
+  )
 }
 
-export const runQualification = async (
+const qualify = Effect.fnUntraced(function* (
   name: string,
   entry: string,
-  env = process.env,
+  env: NodeJS.ProcessEnv,
   options: {
     readonly executable?: string
     readonly timeout?: number
   } = {}
-) => {
+) {
   const { executable = process.execPath, timeout = 85_000 } = options
   const directory = resolve("apps/website/dist/evidence/test-continuation")
-  await mkdir(directory, { recursive: true })
+  yield* Effect.promise(() => mkdir(directory, { recursive: true }))
   const log = resolve(directory, `${name}.log`)
 
   const execution = promisify(execFile)(executable, [entry], {
@@ -47,34 +67,58 @@ export const runQualification = async (
     maxBuffer: 32 * 1024 * 1024
   })
 
-  let output: { stdout: string; stderr: string }
-  let failure: ReturnType<typeof childFailure> | undefined
+  const { stdout, stderr, exitCode, failure } = yield* Effect.tryPromise({
+    try: () => execution,
+    catch: childFailure
+  }).pipe(
+    Effect.match({
+      onSuccess: (output) => ({ ...output, exitCode: 0, failure: undefined }),
+      onFailure: (failure) => {
+        return { stdout: failure.stdout, stderr: failure.stderr, exitCode: failure.code, failure }
+      }
+    })
+  )
 
-  try {
-    output = await execution
-  } catch (error) {
-    failure = childFailure(error)
-    output = failure
-  }
+  return yield* Match.value(exitCode).pipe(
+    Match.when(
+      (code): code is number => typeof code === "number" && !execution.child.killed,
+      (code) =>
+        Effect.promise(() => writeFile(log, stdout + stderr)).pipe(
+          Effect.as({ exitCode: code, stdout, stderr })
+        )
+    ),
+    Match.orElse(() =>
+      Effect.gen(function* () {
+        const reason = Match.value(exitCode).pipe(
+          Match.when(Predicate.isString, (code) => code),
+          Match.orElse(() =>
+            Boolean.match(execution.child.killed, {
+              onTrue: () => `timed out after ${timeout} ms (sent SIGTERM)`,
+              onFalse: () => `terminated by ${failure?.signal ?? "unknown signal"}`
+            })
+          )
+        )
 
-  const { stdout, stderr } = output
-  const exitCode = failure === undefined ? 0 : failure.code
+        const message = `${name}: ${executable} ${entry}: ${reason}; see ${log}`
 
-  if (execution.child.killed || typeof exitCode !== "number") {
-    const reason =
-      typeof exitCode === "string"
-        ? exitCode
-        : execution.child.killed
-          ? `timed out after ${timeout} ms (sent SIGTERM)`
-          : `terminated by ${failure?.signal ?? "unknown signal"}`
+        const detail = Option.match(Option.fromNullishOr(failure), {
+          onNone: () => "",
+          onSome: (value) => `${value.error.message}\n`
+        })
 
-    const message = `${name}: ${executable} ${entry}: ${reason}; see ${log}`
-    const detail = failure === undefined ? "" : `${failure.error.message}\n`
-    await writeFile(log, `${message}\n${detail}${stdout}${stderr}`)
-    throw new Error(message, { cause: failure?.error })
-  }
+        yield* Effect.promise(() => writeFile(log, `${message}\n${detail}${stdout}${stderr}`))
 
-  await writeFile(log, stdout + stderr)
+        return yield* Effect.fail(new QualificationFailure({ message, cause: failure?.error }))
+      })
+    )
+  )
+})
 
-  return { exitCode, stdout, stderr }
-}
+export const runQualification = (
+  name: string,
+  entry: string,
+  env = process.env,
+  options?: Parameters<typeof qualify>[3]
+) =>
+  // oxlint-disable-next-line effect-jobs/no-run-effect -- Standalone qualification scripts await this child-process adapter.
+  Effect.runPromise(qualify(name, entry, env, options))

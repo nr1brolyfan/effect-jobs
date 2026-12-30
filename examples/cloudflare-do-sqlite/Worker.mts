@@ -3,13 +3,14 @@ import * as Client from "@effect/sql-sqlite-do/SqliteClient"
 import { eq, sql } from "drizzle-orm"
 import * as Db from "drizzle-orm/effect-sqlite-do"
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
-import { Effect, Layer, Schema } from "effect"
+import { Array, Effect, Layer, Match, Option, Schema } from "effect"
 import { Job, Jobs } from "effect-jobs"
 import * as AlchemyJobs from "effect-jobs/alchemy"
 import * as Sqlite from "effect-jobs/sqlite"
 import { HttpServerRequest } from "effect/http/HttpServerRequest"
 import * as Response from "effect/http/HttpServerResponse"
 
+const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 const Deliver = Job.make("DeliverInvoice", { input: Schema.String, success: Schema.String })
 const versions = sqliteTable("versions", { version: integer().primaryKey() })
 const invoices = sqliteTable("invoices", { id: text().primaryKey(), run: text().notNull() })
@@ -23,15 +24,15 @@ const initialize = Effect.gen(function* () {
     Effect.gen(function* () {
       yield* tx.run(sql`create table if not exists versions (version integer primary key)`)
 
-      if ((yield* tx.select().from(versions)).length === 0) {
-        for (const statement of Sqlite.migration) {
-          yield* tx.run(sql.raw(statement))
-        }
+      const installed = yield* tx.select().from(versions)
+
+      yield* Effect.gen(function* () {
+        yield* Effect.forEach(Sqlite.migration, (statement) => tx.run(sql.raw(statement)), { discard: true })
 
         yield* tx.run(sql`create table invoices (id text primary key, run text not null)`)
         yield* tx.run(sql`create table deliveries (run text primary key, invoice text not null)`)
         yield* tx.insert(versions).values({ version: 1 })
-      }
+      }).pipe(Effect.when(Effect.succeed(installed.length === 0)))
     })
   )
 
@@ -55,29 +56,32 @@ const initialize = Effect.gen(function* () {
   })
 
   const inspect = Effect.fnUntraced(function* (id: string) {
-    const [invoice] = yield* db.select().from(invoices).where(eq(invoices.id, id))
+    const rows = yield* db.select().from(invoices).where(eq(invoices.id, id))
 
-    if (!invoice) {
-      return null
-    }
+    return yield* Option.match(Array.head(rows), {
+      onNone: () => Effect.succeed(null),
+      onSome: (invoice) =>
+        Effect.gen(function* () {
+          const run = Deliver.run(invoice.run)
+          const status = yield* run.status
+          const records = yield* db.select().from(deliveries).where(eq(deliveries.invoice, id))
 
-    const run = Deliver.run(invoice.run)
-    const status = yield* run.status
-    const records = yield* db.select().from(deliveries).where(eq(deliveries.invoice, id))
-
-    return {
-      run: run.id,
-      state: status._tag,
-      attempt: status.attempt,
-      result: status._tag === "Succeeded" ? yield* run.await : null,
-      records
-    }
+          return {
+            run: run.id,
+            state: status._tag,
+            attempt: status.attempt,
+            result: Option.getOrNull(
+              yield* run.await.pipe(Effect.when(Effect.succeed(status._tag === "Succeeded")))
+            ),
+            records
+          }
+        })
+    })
   })
 
   return {
     issue: (id: string) => Jobs.transaction(issue(id)).pipe(Effect.provide(client), Effect.orDie),
-    inspect: (id: string) =>
-      inspect(id).pipe(Effect.provide(client), Effect.map(JSON.stringify), Effect.orDie)
+    inspect: (id: string) => inspect(id).pipe(Effect.provide(client), Effect.flatMap(encode), Effect.orDie)
   }
 }).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks), Effect.orDie)
 
@@ -102,14 +106,20 @@ export default Cloudflare.Worker(
         const { pathname } = new URL(request.url, "http://localhost")
         const id = /^\/invoices\/([0-9]{1,12})$/.exec(pathname)?.[1]
 
-        if (!id || (request.method !== "POST" && request.method !== "GET")) {
-          return Response.text("Unknown invoice route", { status: 404 })
-        }
-
-        const invoices = objects.getByName("billing")
-
-        return Response.text(
-          request.method === "POST" ? yield* invoices.issue(id) : yield* invoices.inspect(id)
+        return yield* Match.value({ id, method: request.method }).pipe(
+          Match.when({ id: Match.string, method: "POST" }, ({ id }) =>
+            objects
+              .getByName("billing")
+              .issue(id)
+              .pipe(Effect.map((body) => Response.text(body)))
+          ),
+          Match.when({ id: Match.string, method: "GET" }, ({ id }) =>
+            objects
+              .getByName("billing")
+              .inspect(id)
+              .pipe(Effect.map((body) => Response.text(body)))
+          ),
+          Match.orElse(() => Effect.succeed(Response.text("Unknown invoice route", { status: 404 })))
         )
       })
     }

@@ -20,9 +20,9 @@ export const install = Effect.gen(function* () {
 
   yield* db.transaction((tx) =>
     Effect.gen(function* () {
-      for (const statement of Postgres.migration) {
-        yield* tx.execute(sql.raw(statement))
-      }
+      yield* Effect.forEach(Postgres.migration, (statement) => tx.execute(sql.raw(statement)), {
+        discard: true
+      })
 
       yield* tx.execute(sql`create table orders (id text primary key, sku text not null)`)
       yield* tx.execute(sql`create table invoices (order_id text primary key references orders(id))`)

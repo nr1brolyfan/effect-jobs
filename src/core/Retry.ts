@@ -1,4 +1,4 @@
-import { Data, Duration, Effect, Pipeable, Random, Schema } from "effect"
+import { Boolean, Option, Data, Duration, Effect, Pipeable, Random, Schema } from "effect"
 import { Invalid } from "./Errors.js"
 import * as Time from "./Time.js"
 
@@ -34,7 +34,7 @@ export interface Retry<E> extends Pipeable.Pipeable {
 const create = <E>(options: Retry<E>["options"], decide?: (context: Context<E>) => Decision): Retry<E> =>
   Object.freeze({
     options: Object.freeze(options),
-    ...(decide ? { decide } : {}),
+    ...Option.match(Option.fromNullishOr(decide), { onNone: () => ({}), onSome: (decide) => ({ decide }) }),
     ...Pipeable.Prototype
   })
 
@@ -58,7 +58,10 @@ const whileError =
 
     return Object.freeze({
       ...retry,
-      predicate: previous ? (error: E) => previous(error) && test(error) : test
+      predicate: Option.match(Option.fromNullishOr(previous), {
+        onNone: () => test,
+        onSome: (check) => (error: E) => check(error) && test(error)
+      })
     })
   }
 
@@ -84,7 +87,10 @@ export const resolve = Effect.fnUntraced(function* <E>(policy: Retry<E>) {
 
   return yield* Schema.decodeEffect(Schedule)({
     attempts: options.attempts,
-    ...(policy.decide ? { transientAttempts: Math.min(options.attempts, defaults.options.attempts) } : {}),
+    ...Option.match(Option.fromNullishOr(policy.decide), {
+      onSome: () => ({ transientAttempts: Math.min(options.attempts, defaults.options.attempts) }),
+      onNone: () => ({})
+    }),
     delay,
     maxDelay,
     factor: options.factor,
@@ -93,6 +99,19 @@ export const resolve = Effect.fnUntraced(function* <E>(policy: Retry<E>) {
   }).pipe(Effect.mapError(() => new Invalid({ field: "retry" })))
 })
 
+const backoff = (schedule: Schedule, attempt: number) => {
+  const base = Boolean.match(schedule.delay > 0, {
+    onFalse: () => 0,
+    onTrue: () => Math.floor(Math.min(schedule.delay * schedule.factor ** (attempt - 1), schedule.maxDelay))
+  })
+
+  return Boolean.match(schedule.jitter && schedule.delay > 0, {
+    onFalse: () => Effect.succeed(base),
+    onTrue: () =>
+      Random.nextIntBetween(Math.ceil(0.8 * base), Math.min(schedule.maxDelay, Math.floor(1.2 * base)))
+  })
+}
+
 /** An explicit retry-after is a lower bound, even with jitter or a capped backoff. */
 export const delayFor = Effect.fnUntraced(function* <E>(
   policy: Retry<E>,
@@ -100,35 +119,28 @@ export const delayFor = Effect.fnUntraced(function* <E>(
   context: Context<E>,
   retryAfter?: Duration.Input
 ) {
-  if (context.attempt >= schedule.attempts || (policy.predicate && !policy.predicate(context.error))) {
-    return null
-  }
+  const exhausted =
+    context.attempt >= schedule.attempts ||
+    (policy.predicate !== undefined && !policy.predicate(context.error))
 
-  const decision = policy.decide?.(context)
+  const decision = Boolean.match(exhausted, { onTrue: () => stop, onFalse: () => policy.decide?.(context) })
 
-  if (decision?._tag === "Stop") {
-    return null
-  }
-
-  let delay = 0
-
-  if (decision?._tag === "After") {
-    delay = yield* Time.millis(decision.delay, "retry.after", true)
-  } else if (schedule.delay > 0) {
-    const base = Math.floor(
-      Math.min(schedule.delay * schedule.factor ** (context.attempt - 1), schedule.maxDelay)
+  const delay = yield* Effect.gen(function* () {
+    const value = yield* Option.match(
+      Option.fromNullishOr(decision).pipe(Option.filter((d) => d._tag === "After")),
+      {
+        onSome: (after) => Time.millis(after.delay, "retry.after", true),
+        onNone: () => backoff(schedule, context.attempt)
+      }
     )
 
-    if (schedule.jitter) {
-      const lower = Math.ceil(0.8 * base)
-      const upper = Math.min(schedule.maxDelay, Math.floor(1.2 * base))
-      delay = yield* Random.nextIntBetween(lower, upper)
-    } else {
-      delay = base
-    }
-  }
+    const minimum = yield* Option.match(Option.fromUndefinedOr(retryAfter), {
+      onNone: () => Effect.succeed(0),
+      onSome: (input) => Time.millis(input, "retryAfter", true)
+    })
 
-  const minimum = retryAfter === undefined ? 0 : yield* Time.millis(retryAfter, "retryAfter", true)
+    return Math.max(value, minimum)
+  }).pipe(Effect.when(Effect.succeed(decision?._tag !== "Stop")))
 
-  return Math.max(delay, minimum)
+  return Option.getOrNull(delay)
 })

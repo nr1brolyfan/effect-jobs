@@ -1,11 +1,13 @@
-// Finite real Workers asset-layer and Chromium qualification; no cloud writes.
-import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { readFile, readdir, mkdir, writeFile, lstat } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { type Browser, chromium, expect } from "@playwright/test"
+import { NodeRuntime } from "@effect/platform-node"
+import { chromium, expect } from "@playwright/test"
 import type axe from "axe-core"
+// Finite real Workers asset-layer and Chromium qualification; no cloud writes.
+import { assert } from "chai"
+import { Array, Boolean, Cause, Console, Effect, Match, MutableRef, Record, Ref, String as Str } from "effect"
 import * as Schema from "effect/Schema"
 import type { Miniflare } from "miniflare"
 import * as SharedStyles from "../tests/landing/SharedStyles.ts"
@@ -21,15 +23,6 @@ declare global {
 const website = fileURLToPath(new URL("../", import.meta.url))
 const directory = join(website, "dist/hosting/client")
 const evidence = resolve(website, "dist/evidence/hosting")
-await mkdir(evidence, { recursive: true })
-
-const build = Schema.decodeSync(
-  Schema.fromJsonString(Schema.Struct({ assetsOnly: Schema.Literal(true), directory: Schema.NonEmptyString }))
-)(await readFile(join(website, "dist/hosting-build.json"), "utf8"))
-
-assert.equal(build.directory, directory)
-const files = (await readdir(directory, { recursive: true })).sort()
-const headers = await readFile(join(directory, "_headers"), "utf8")
 
 const canonicalRedirects: Array<readonly [string, string]> = [
   ["/docs/start/tutorial", "/docs"],
@@ -39,7 +32,8 @@ const canonicalRedirects: Array<readonly [string, string]> = [
 ]
 
 const redirects = new Map(
-  canonicalRedirects.flatMap(
+  Array.flatMap(
+    canonicalRedirects,
     ([source, target]) =>
       [
         [source, target],
@@ -49,78 +43,8 @@ const redirects = new Map(
   )
 )
 
-const redirectRules = (await readFile(join(directory, "_redirects"), "utf8"))
-  .trim()
-  .split("\n")
-  .map((line) => line.trim().split(/\s+/).join(" "))
-  .sort()
-
 const demo = "https://demo.effect-jobs.dev/demo"
 const demoPaths = ["/demo", "/demo/"]
-
-assert.deepEqual(
-  redirectRules,
-  [...redirects]
-    .map(([source, target]) => `${source} ${target} 301`)
-    .concat(demoPaths.map((path) => `${path} ${demo} 302`))
-    .sort()
-)
-
-const manifest: Array<{ file: string; size: number; sha256: string }> = []
-const htmlFiles: string[] = []
-
-for (const file of files) {
-  const path = join(directory, file)
-  const stat = await lstat(path)
-  assert.equal(stat.isSymbolicLink(), false, file)
-
-  if (!stat.isFile()) {
-    continue
-  }
-
-  assert.match(
-    file,
-    /^(?:_astro\/|pagefind\/|docs\/|404\.html$|index\.html$|favicon\.(?:svg|ico)$|apple-touch-icon\.png$|robots\.txt$|sitemap(?:-\d+|-index)?\.xml$|_headers$|_redirects$)/
-  )
-
-  assert.doesNotMatch(
-    file,
-    /^(?:api|jobs|demo)(?:\/|$)|(?:^|\/)(?:server|node_modules|\.env|\.alchemy)(?:\/|$)|\.(?:map|ts|tsx|pem|key)$/
-  )
-
-  const bytes = await readFile(path)
-  const sha256 = createHash("sha256").update(bytes).digest("hex")
-  manifest.push({ file, size: bytes.length, sha256 })
-
-  if (file.endsWith(".html")) {
-    htmlFiles.push(file)
-    const html = bytes.toString()
-
-    if (
-      file === "index.html" ||
-      file === "docs/index.html" ||
-      file === "docs/operations/dashboard/index.html"
-    ) {
-      assert.ok(html.includes(`href="${demo}"`), `${file}: live demo link`)
-    }
-
-    assert.doesNotMatch(html, /href="\/demo(?:["/#?])|href="\/jobs(?:["/#?])|alpha\.3/)
-
-    for (const [, attributes = "", body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
-      if (!/\bsrc\s*=/.test(attributes) && body) {
-        const hash = createHash("sha256").update(body).digest("base64")
-        assert.ok(headers.includes(`'sha256-${hash}'`), `${file}: final inline script hash`)
-      }
-    }
-  }
-}
-
-await writeFile(join(evidence, "assets-sha256.json"), JSON.stringify(manifest, null, 2) + "\n")
-
-const mf = LocalAssets.start(directory)
-let browser: Browser | undefined
-const observations: Array<{ path: string; status: number; headers?: Record<string, string> }> = []
-const failures: string[] = []
 
 const header = (response: Awaited<ReturnType<Miniflare["dispatchFetch"]>>, name: string) => {
   const value = response.headers.get(name)
@@ -129,319 +53,563 @@ const header = (response: Awaited<ReturnType<Miniflare["dispatchFetch"]>>, name:
   return value
 }
 
-try {
-  const origin = String(await mf.ready).replace(/\/$/, "")
+const writeEvidence = Effect.fnUntraced(function* (name: string, value: unknown, newline: boolean = true) {
+  const json = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }))(value)
+  const suffix = Boolean.match(newline, { onTrue: () => "\n", onFalse: () => "" })
+  yield* Effect.promise(() => writeFile(join(evidence, name), json + suffix))
+})
 
-  const request = (path: string, init?: Parameters<Miniflare["dispatchFetch"]>[1]) =>
-    mf.dispatchFetch(origin + path, init)
+const readText = (file: string) => Effect.promise(() => readFile(join(directory, file), "utf8"))
 
-  for (const file of htmlFiles) {
-    if (file === "404.html") {
-      continue
-    }
+const inspectAssets = Effect.gen(function* () {
+  yield* Effect.promise(() => mkdir(evidence, { recursive: true }))
+  const metadata = yield* Effect.promise(() => readFile(join(website, "dist/hosting-build.json"), "utf8"))
 
-    const path = file === "index.html" ? "/" : "/" + file.replace(/\/index\.html$/, "").replace(/\.html$/, "")
+  const build = yield* Schema.decodeEffect(
+    Schema.fromJsonString(
+      Schema.Struct({ assetsOnly: Schema.Literal(true), directory: Schema.NonEmptyString })
+    )
+  )(metadata)
 
-    if (redirects.has(path)) {
-      continue
-    }
+  assert.strictEqual(build.directory, directory)
+  const files = Array.sort(yield* Effect.promise(() => readdir(directory, { recursive: true })), Str.Order)
+  const headers = yield* readText("_headers")
 
-    const response = await request(path)
-    assert.equal(response.status, 200, path)
-    assert.equal(await response.text(), await readFile(join(directory, file), "utf8"))
-    assert.match(header(response, "content-type"), /^text\/html/)
-    const policy = header(response, "content-security-policy")
-    assert.match(policy, /script-src 'self' 'wasm-unsafe-eval'/)
-
-    assert.doesNotMatch(policy, /(?:^|\s)'unsafe-eval'|script-src[^;]*'unsafe-inline'/)
-
-    assert.equal(response.headers.get("x-content-type-options"), "nosniff")
-    assert.equal(response.headers.get("x-frame-options"), "DENY")
-    assert.match(header(response, "cache-control"), /max-age=0/)
-
-    if (path !== "/docs/jobs") {
-      assert.ok(
-        (await readFile(join(directory, file), "utf8")).includes(`href="https://effect-jobs.dev${path}"`),
-        `canonical ${path}`
-      )
-    }
-
-    observations.push({
-      path,
-      status: response.status,
-      headers: Object.fromEntries(response.headers)
-    })
-  }
-
-  for (const [source, target] of redirects) {
-    const response = await request(source, { redirect: "manual" })
-    assert.equal(response.status, 301, source)
-    assert.equal(new URL(header(response, "location"), origin).href, new URL(target, origin).href)
-    const destination = new URL(target, origin)
-    const html = await request(destination.pathname, { redirect: "manual" })
-    assert.equal(html.status, 200, target)
-
-    if (destination.hash) {
-      assert.ok((await html.text()).includes(`id="${destination.hash.slice(1)}"`), target)
-    }
-  }
-
-  for (const path of demoPaths) {
-    const query = "?order=ORD-11038"
-    const redirect = await request(path + query, { redirect: "manual" })
-    assert.equal(redirect.status, 302, path)
-    assert.equal(header(redirect, "location"), demo + query)
-  }
-
-  for (const path of [
-    "/absent",
-    "/docs/absent",
-    "/api/jobs",
-    "/api/jobs/one",
-    "/api/demo/jobs",
-    "/jobs",
-    "/jobs/private",
-    "/demo/private",
-    "/.env",
-    "/alchemy.run.ts",
-    "/_headers",
-    "/_redirects",
-    "/dist/site/server/entry.mjs"
-  ]) {
-    const response = await request(path)
-    assert.equal(response.status, 404, path)
-    assert.equal(await response.text(), await readFile(join(directory, "404.html"), "utf8"))
-    observations.push({ path, status: response.status })
-  }
-
-  assert.equal((await request("/api/jobs", { method: "POST" })).status, 405)
-  const head = await request("/docs", { method: "HEAD" })
-  assert.equal(head.status, 200)
-  assert.equal(await head.text(), "")
-
-  for (const alias of ["/docs/", "/docs/index.html"]) {
-    const response = await request(alias, { redirect: "manual" })
-    assert.equal(response.status, 307, alias)
-    assert.equal(new URL(header(response, "location"), origin).pathname, "/docs")
-  }
-
-  const sitemap = await request("/sitemap-0.xml")
-  const sitemapText = await sitemap.text()
-  assert.match(sitemapText, /https:\/\/effect-jobs.dev\/docs/)
-  assert.doesNotMatch(sitemapText, /localhost|\/404|\/demo|effect-jobs\.dev\/(?:docs\/)?jobs(?:\/|<)/)
-  assert.match(sitemapText, /\/docs\/reference\/modules\/jobs</)
-
-  assert.match(
-    await (await request("/robots.txt")).text(),
-    /Sitemap: https:\/\/effect-jobs.dev\/sitemap-index.xml/
+  const redirectRules = Array.sort(
+    Array.map(Str.split(Str.trim(yield* readText("_redirects")), "\n"), (line) =>
+      Array.join(Str.split(Str.trim(line), /\s+/), " ")
+    ),
+    Str.Order
   )
 
-  for (const file of manifest.filter((item) => /\.(?:css|js|wasm|woff2|svg|ico|png)$/.test(item.file))) {
-    const response = await request("/" + file.file)
-    assert.equal(response.status, 200, file.file)
-
-    assert.equal(
-      createHash("sha256")
-        .update(Buffer.from(await response.arrayBuffer()))
-        .digest("hex"),
-      file.sha256
+  assert.deepEqual(
+    redirectRules,
+    Array.sort(
+      [
+        ...Array.map([...redirects], ([source, target]) => `${source} ${target} 301`),
+        ...Array.map(demoPaths, (path) => `${path} ${demo} 302`)
+      ],
+      Str.Order
     )
+  )
 
-    if (file.file.endsWith(".wasm")) {
-      assert.equal(response.headers.get("content-type"), "application/wasm")
-    }
+  const entries = yield* Effect.forEach(
+    files,
+    Effect.fnUntraced(function* (file: string) {
+      const path = join(directory, file)
+      const stat = yield* Effect.promise(() => lstat(path))
+      assert.strictEqual(stat.isSymbolicLink(), false, file)
 
-    if (file.file === "favicon.ico") {
-      assert.match(header(response, "content-type"), /^image\/(?:x-icon|vnd\.microsoft\.icon)$/)
-    }
+      return yield* Effect.gen(function* () {
+        assert.match(
+          file,
+          /^(?:_astro\/|pagefind\/|docs\/|404\.html$|index\.html$|favicon\.(?:svg|ico)$|apple-touch-icon\.png$|robots\.txt$|sitemap(?:-\d+|-index)?\.xml$|_headers$|_redirects$)/
+        )
 
-    if (file.file === "apple-touch-icon.png") {
-      assert.equal(response.headers.get("content-type"), "image/png")
-    }
+        assert.notMatch(
+          file,
+          /^(?:api|jobs|demo)(?:\/|$)|(?:^|\/)(?:server|node_modules|\.env|\.alchemy)(?:\/|$)|\.(?:map|ts|tsx|pem|key)$/
+        )
 
-    if (file.file.startsWith("_astro/")) {
-      const cache = header(response, "cache-control")
-      assert.match(cache, /max-age=31536000/)
-      assert.doesNotMatch(cache, /max-age=0/)
-    }
-  }
+        const bytes = yield* Effect.promise(() => readFile(path))
+        const sha256 = createHash("sha256").update(bytes).digest("hex")
 
-  browser = await chromium.launch({ headless: true })
+        yield* Effect.sync(() => {
+          const html = bytes.toString()
 
-  for (const width of [1440, 390]) {
-    const context = await browser.newContext({
-      viewport: { width, height: 1000 },
-      reducedMotion: "reduce"
+          Boolean.match(
+            ["index.html", "docs/index.html", "docs/operations/dashboard/index.html"].includes(file),
+            {
+              onFalse: () => undefined,
+              onTrue: () => assert.ok(Str.includes(html, `href="${demo}"`), `${file}: live demo link`)
+            }
+          )
+
+          assert.notMatch(html, /href="\/demo(?:["/#?])|href="\/jobs(?:["/#?])|alpha\.3/)
+
+          Array.forEach(
+            Str.matchAll(html, /<script\b([^>]*)>([\s\S]*?)<\/script>/gi),
+            ([, attributes = "", body = ""]) => {
+              Boolean.match(!!body && !/\bsrc\s*=/.test(attributes), {
+                onFalse: () => undefined,
+                onTrue: () => {
+                  const hash = createHash("sha256").update(body).digest("base64")
+
+                  assert.ok(Str.includes(headers, `'sha256-${hash}'`), `${file}: final inline script hash`)
+                }
+              })
+            }
+          )
+        }).pipe(Effect.when(Effect.succeed(Str.endsWith(file, ".html"))))
+
+        return { file, size: bytes.length, sha256 }
+      }).pipe(Effect.when(Effect.succeed(stat.isFile())))
     })
+  )
 
-    const page = await context.newPage()
-    page.on("pageerror", (error) => failures.push(error.message))
+  const manifest = Array.getSomes(entries)
+  yield* writeEvidence("assets-sha256.json", manifest)
 
-    page.on("console", (message) => {
-      if (message.type() === "error") {
-        failures.push(message.text())
+  return manifest
+})
+
+// oxlint-disable-next-line effecttsgo/unstable-api-usage -- This standalone Node command owns browser and local server shutdown.
+NodeRuntime.runMain(
+  Effect.scoped(
+    Effect.gen(function* () {
+      const manifest = yield* inspectAssets
+
+      const htmlFiles = Array.filter(
+        Array.map(manifest, (item) => item.file),
+        Str.endsWith(".html")
+      )
+
+      const mf = yield* Effect.acquireRelease(
+        Effect.sync(() => LocalAssets.start(directory)),
+        (mf) => Effect.promise(() => mf.dispose())
+      )
+
+      const observations = yield* Ref.make<
+        Array<{ path: string; status: number; headers?: Record<string, string> }>
+      >([])
+
+      const failures = MutableRef.make<string[]>([])
+
+      const recordFailure = (message: string) => {
+        MutableRef.update(failures, Array.append(message))
       }
-    })
 
-    await page.addInitScript(() => {
-      window.cspViolations = []
+      yield* Effect.gen(function* () {
+        const origin = Str.replace(String(yield* Effect.promise(() => mf.ready)), /\/$/, "")
 
-      document.addEventListener("securitypolicyviolation", (event) =>
-        window.cspViolations.push({
-          directive: event.effectiveDirective,
-          blockedURI: event.blockedURI
+        const request = (path: string, init?: Parameters<Miniflare["dispatchFetch"]>[1]) =>
+          Effect.promise(() => mf.dispatchFetch(origin + path, init))
+
+        const routes = Array.map(
+          Array.filter(htmlFiles, (file) => file !== "404.html"),
+          (file) => ({
+            file,
+            path: Boolean.match(file === "index.html", {
+              onTrue: () => "/",
+              onFalse: () => "/" + Str.replace(Str.replace(file, /\/index\.html$/, ""), /\.html$/, "")
+            })
+          })
+        )
+
+        yield* Effect.forEach(
+          Array.filter(routes, (route) => !redirects.has(route.path)),
+          Effect.fnUntraced(function* ({ file, path }: { file: string; path: string }) {
+            const response = yield* request(path)
+            assert.strictEqual(response.status, 200, path)
+            assert.strictEqual(yield* Effect.promise(() => response.text()), yield* readText(file))
+            assert.match(header(response, "content-type"), /^text\/html/)
+            const policy = header(response, "content-security-policy")
+            assert.match(policy, /script-src 'self' 'wasm-unsafe-eval'/)
+
+            assert.notMatch(policy, /(?:^|\s)'unsafe-eval'|script-src[^;]*'unsafe-inline'/)
+
+            assert.strictEqual(response.headers.get("x-content-type-options"), "nosniff")
+            assert.strictEqual(response.headers.get("x-frame-options"), "DENY")
+            assert.match(header(response, "cache-control"), /max-age=0/)
+
+            yield* Effect.gen(function* () {
+              assert.ok(
+                Str.includes(yield* readText(file), `href="https://effect-jobs.dev${path}"`),
+                `canonical ${path}`
+              )
+            }).pipe(Effect.when(Effect.succeed(path !== "/docs/jobs")))
+
+            yield* Ref.update(
+              observations,
+              Array.append({
+                path,
+                status: response.status,
+                headers: Record.fromEntries(response.headers)
+              })
+            )
+          }),
+          { discard: true }
+        )
+
+        yield* Effect.forEach(
+          redirects,
+          Effect.fnUntraced(function* ([source, target]: [string, string]) {
+            const response = yield* request(source, { redirect: "manual" })
+            assert.strictEqual(response.status, 301, source)
+
+            assert.strictEqual(
+              new URL(header(response, "location"), origin).href,
+              new URL(target, origin).href
+            )
+
+            const destination = new URL(target, origin)
+            const html = yield* request(destination.pathname, { redirect: "manual" })
+            assert.strictEqual(html.status, 200, target)
+
+            yield* Effect.gen(function* () {
+              assert.ok(
+                Str.includes(
+                  yield* Effect.promise(() => html.text()),
+                  `id="${Str.slice(destination.hash, 1)}"`
+                ),
+                target
+              )
+            }).pipe(Effect.when(Effect.succeed(destination.hash.length > 0)))
+          }),
+          { discard: true }
+        )
+
+        yield* Effect.forEach(
+          demoPaths,
+          Effect.fnUntraced(function* (path: string) {
+            const query = "?order=ORD-11038"
+            const redirect = yield* request(path + query, { redirect: "manual" })
+            assert.strictEqual(redirect.status, 302, path)
+            assert.strictEqual(header(redirect, "location"), demo + query)
+          }),
+          { discard: true }
+        )
+
+        yield* Effect.forEach(
+          [
+            "/absent",
+            "/docs/absent",
+            "/api/jobs",
+            "/api/jobs/one",
+            "/api/demo/jobs",
+            "/jobs",
+            "/jobs/private",
+            "/demo/private",
+            "/.env",
+            "/alchemy.run.ts",
+            "/_headers",
+            "/_redirects",
+            "/dist/site/server/entry.mjs"
+          ],
+          Effect.fnUntraced(function* (path: string) {
+            const response = yield* request(path)
+            assert.strictEqual(response.status, 404, path)
+            assert.strictEqual(yield* Effect.promise(() => response.text()), yield* readText("404.html"))
+            yield* Ref.update(observations, Array.append({ path, status: response.status }))
+          }),
+          { discard: true }
+        )
+
+        assert.strictEqual((yield* request("/api/jobs", { method: "POST" })).status, 405)
+        const head = yield* request("/docs", { method: "HEAD" })
+        assert.strictEqual(head.status, 200)
+        assert.strictEqual(yield* Effect.promise(() => head.text()), "")
+
+        yield* Effect.forEach(
+          ["/docs/", "/docs/index.html"],
+          Effect.fnUntraced(function* (alias: string) {
+            const response = yield* request(alias, { redirect: "manual" })
+            assert.strictEqual(response.status, 307, alias)
+            assert.strictEqual(new URL(header(response, "location"), origin).pathname, "/docs")
+          }),
+          { discard: true }
+        )
+
+        const sitemap = yield* request("/sitemap-0.xml")
+        const sitemapText = yield* Effect.promise(() => sitemap.text())
+        assert.match(sitemapText, /https:\/\/effect-jobs.dev\/docs/)
+        assert.notMatch(sitemapText, /localhost|\/404|\/demo|effect-jobs\.dev\/(?:docs\/)?jobs(?:\/|<)/)
+        assert.match(sitemapText, /\/docs\/reference\/modules\/jobs</)
+
+        assert.match(
+          yield* request("/robots.txt").pipe(
+            Effect.flatMap((response) => Effect.promise(() => response.text()))
+          ),
+          /Sitemap: https:\/\/effect-jobs.dev\/sitemap-index.xml/
+        )
+
+        yield* Effect.forEach(
+          Array.filter(manifest, (item) => /\.(?:css|js|wasm|woff2|svg|ico|png)$/.test(item.file)),
+          Effect.fnUntraced(function* (file: (typeof manifest)[number]) {
+            const response = yield* request("/" + file.file)
+            assert.strictEqual(response.status, 200, file.file)
+
+            assert.strictEqual(
+              createHash("sha256")
+                .update(Buffer.from(yield* Effect.promise(() => response.arrayBuffer())))
+                .digest("hex"),
+              file.sha256
+            )
+
+            yield* Effect.sync(() => {
+              assert.strictEqual(response.headers.get("content-type"), "application/wasm")
+            }).pipe(Effect.when(Effect.succeed(Str.endsWith(file.file, ".wasm"))))
+
+            yield* Effect.sync(() => {
+              assert.match(header(response, "content-type"), /^image\/(?:x-icon|vnd\.microsoft\.icon)$/)
+            }).pipe(Effect.when(Effect.succeed(file.file === "favicon.ico")))
+
+            yield* Effect.sync(() => {
+              assert.strictEqual(response.headers.get("content-type"), "image/png")
+            }).pipe(Effect.when(Effect.succeed(file.file === "apple-touch-icon.png")))
+
+            yield* Effect.sync(() => {
+              const cache = header(response, "cache-control")
+              assert.match(cache, /max-age=31536000/)
+              assert.notMatch(cache, /max-age=0/)
+            }).pipe(Effect.when(Effect.succeed(Str.startsWith(file.file, "_astro/"))))
+          }),
+          { discard: true }
+        )
+
+        const browser = yield* Effect.acquireRelease(
+          Effect.promise(() => chromium.launch({ headless: true })),
+          (browser) => Effect.promise(() => browser.close())
+        )
+
+        yield* Effect.forEach(
+          [1440, 390],
+          Effect.fnUntraced(function* (width: number) {
+            const context = yield* Effect.promise(() =>
+              browser.newContext({
+                viewport: { width, height: 1000 },
+                reducedMotion: "reduce"
+              })
+            )
+
+            const page = yield* Effect.promise(() => context.newPage())
+            page.on("pageerror", (error) => recordFailure(error.message))
+
+            page.on("console", (message) => {
+              Boolean.match(message.type() === "error", {
+                onTrue: () => recordFailure(message.text()),
+                onFalse: () => undefined
+              })
+            })
+
+            yield* Effect.promise(() =>
+              page.addInitScript(() => {
+                // oxlint-disable-next-line effect-jobs/no-mutation -- Playwright serializes this initialization into each new document.
+                window.cspViolations = []
+
+                document.addEventListener("securitypolicyviolation", (event) =>
+                  // oxlint-disable-next-line effect-jobs/no-mutating-method -- This serialized browser listener appends to the document’s CSP event log.
+                  window.cspViolations.push({
+                    directive: event.effectiveDirective,
+                    blockedURI: event.blockedURI
+                  })
+                )
+              })
+            )
+
+            yield* Effect.promise(() => page.goto(origin + "/"))
+            yield* Effect.promise(() => expect(page.locator("h1")).toBeVisible())
+
+            yield* Effect.promise(() =>
+              expect(page.locator("[data-next], [data-toggle], [data-step]")).toHaveCount(0)
+            )
+
+            const commit = page.getByRole("radio", { name: "Commit", exact: true })
+            const rollback = page.getByRole("radio", { name: "Rollback", exact: true })
+            yield* Effect.promise(() => expect(commit).toBeChecked())
+            yield* Effect.promise(() => expect(page.locator("main")).toHaveAttribute("data-result", "saved"))
+            yield* Effect.promise(() => expect(page.locator("#rows tbody tr:visible")).toHaveCount(2))
+            yield* Effect.promise(() => rollback.check())
+            yield* Effect.promise(() => expect(rollback).toBeChecked())
+
+            yield* Effect.promise(() =>
+              expect(page.locator("main")).toHaveAttribute("data-result", "rolled-back")
+            )
+
+            yield* Effect.promise(() => expect(page.locator("#rows tbody tr:visible")).toHaveCount(0))
+            yield* Effect.promise(() => expect(page.locator("#handler .received-job")).toBeHidden())
+            yield* Effect.promise(() => commit.check())
+            yield* Effect.promise(() => expect(page.locator("main")).toHaveAttribute("data-result", "saved"))
+            yield* Effect.promise(() => expect(page.locator("#rows tbody tr:visible")).toHaveCount(2))
+            yield* Effect.promise(() => expect(page.locator("#handler .received-job")).toBeVisible())
+
+            assert.strictEqual(
+              yield* Effect.promise(() =>
+                page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+              ),
+              true
+            )
+
+            yield* Effect.promise(() =>
+              page.screenshot({
+                path: join(evidence, `landing-${width}.png`),
+                fullPage: true
+              })
+            )
+
+            assert.deepEqual(yield* Effect.promise(() => page.evaluate(() => window.cspViolations)), [])
+            yield* Effect.promise(() => page.goto(origin + "/docs"))
+
+            assert.strictEqual(
+              yield* Effect.promise(() =>
+                page.locator(".ej-header").evaluate((element) => getComputedStyle(element).display)
+              ),
+              "flex",
+              "shared StyleX header layout"
+            )
+
+            assert.strictEqual(
+              yield* Effect.promise(() =>
+                page
+                  .locator(".ej-wordmark")
+                  .evaluate((element) => getComputedStyle(element).textDecorationLine)
+              ),
+              "none",
+              "shared StyleX wordmark"
+            )
+
+            yield* Effect.gen(function* () {
+              const header = yield* Effect.promise(() => page.locator(".ej-header").boundingBox())
+              const tools = yield* Effect.promise(() => page.locator(".ej-header-tools").boundingBox())
+
+              assert.ok(
+                header && tools && tools.x > width / 2 && tools.y < header.y + header.height,
+                "header tools stay in the navigation row"
+              )
+            }).pipe(Effect.when(Effect.succeed(width === 1440)))
+
+            // Reproduce the missing-styles failure in the browser: this oracle must
+            // reject the previously unstyled header before restoring the same asset.
+            yield* Effect.promise(() =>
+              SharedStyles.inspect(page, directory, join(evidence, `${width}-docs-shared-disabled.png`))
+            )
+
+            yield* Effect.promise(() => page.keyboard.press("Tab"))
+
+            yield* Effect.promise(() =>
+              expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused()
+            )
+
+            yield* Effect.promise(() => page.getByRole("button", { name: "Search", exact: true }).click())
+            yield* Effect.promise(() => page.locator("#starlight__search input").fill("durable"))
+
+            yield* Effect.promise(() =>
+              expect(page.locator(".pagefind-ui__result-link").first()).toBeVisible()
+            )
+
+            yield* Effect.promise(() => page.keyboard.press("Escape"))
+            yield* Effect.promise(() => expect(page.getByRole("dialog")).not.toBeVisible())
+
+            yield* Effect.promise(() =>
+              expect(page.getByRole("button", { name: "Search", exact: true })).toBeFocused()
+            )
+
+            assert.strictEqual(
+              yield* Effect.promise(() =>
+                page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+              ),
+              true
+            )
+
+            assert.deepEqual(yield* Effect.promise(() => page.evaluate(() => window.cspViolations)), [])
+
+            yield* Effect.promise(() =>
+              page.screenshot({ path: join(evidence, `docs-${width}.png`), fullPage: true })
+            )
+
+            // Axe is test-only injection, independent of production assets and CSP.
+            const axe = yield* Effect.promise(() =>
+              readFile(resolve(website, "../../node_modules/axe-core/axe.min.js"), "utf8")
+            )
+
+            yield* Effect.promise(() => page.evaluate(axe))
+
+            const violations = yield* Effect.promise(() =>
+              page.evaluate(() =>
+                window.axe
+                  .run(document, {
+                    runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] }
+                  })
+                  .then((result) => result.violations)
+              )
+            )
+
+            const accessibility = Array.map(violations, (violation) => ({
+              id: violation.id,
+              impact: violation.impact,
+              nodes: Array.map(violation.nodes, (node) => node.target)
+            }))
+
+            assert.deepEqual(accessibility, [], `docs accessibility at ${width}`)
+            yield* Effect.promise(() => page.goto(origin + "/docs/start/tutorial"))
+            yield* Effect.promise(() => expect(page.locator("job-visual").first()).toBeVisible())
+            assert.deepEqual(yield* Effect.promise(() => page.evaluate(() => window.cspViolations)), [])
+            yield* Effect.promise(() => context.close())
+          }),
+          { discard: true }
+        )
+
+        const noJs = yield* Effect.promise(() =>
+          browser.newContext({
+            javaScriptEnabled: false,
+            viewport: { width: 390, height: 844 }
+          })
+        )
+
+        yield* Effect.forEach(
+          ["/", "/docs", "/docs/start/first-job", "/docs/playground"],
+          Effect.fnUntraced(function* (path: string) {
+            const page = yield* Effect.promise(() => noJs.newPage())
+            yield* Effect.promise(() => page.goto(origin + path))
+            yield* Effect.promise(() => expect(page.locator("h1")).toBeVisible())
+
+            assert.strictEqual(
+              yield* Effect.promise(() =>
+                page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+              ),
+              true
+            )
+
+            yield* Effect.promise(() => page.close())
+          }),
+          { discard: true }
+        )
+
+        yield* Effect.promise(() => noJs.close())
+        assert.deepEqual(MutableRef.get(failures), [])
+
+        yield* writeEvidence("results.json", {
+          status: "PASS",
+          htmlRoutes: htmlFiles.length - 1,
+          assets: manifest.length,
+          observations: yield* Ref.get(observations),
+          browser: [
+            "desktop",
+            "mobile",
+            "search/WASM",
+            "landing hydrated Commit/Rollback; retired controls intentionally absent",
+            "docs islands",
+            "keyboard",
+            "reduced motion",
+            "no-JS",
+            "WCAG axe"
+          ],
+          errors: MutableRef.get(failures)
         })
+
+        yield* Console.log(
+          "PASS: native Workers assets routes/404/headers/CSP, Chromium desktop/mobile/search/islands/accessibility"
+        )
+      }).pipe(
+        Effect.tapCause((cause) =>
+          Effect.gen(function* () {
+            const error = Cause.squash(cause)
+
+            const message = Match.value(error).pipe(
+              Match.when(Match.instanceOf(Error), (e) => e.message),
+              Match.orElse((value) => String(value))
+            )
+
+            yield* writeEvidence(
+              "failure.json",
+              { message, failures: MutableRef.get(failures), observations: yield* Ref.get(observations) },
+              false
+            )
+
+            yield* Console.error(MutableRef.get(failures))
+          })
+        )
       )
     })
-
-    await page.goto(origin + "/")
-    await expect(page.locator("h1")).toBeVisible()
-    await expect(page.locator("[data-next], [data-toggle], [data-step]")).toHaveCount(0)
-    const commit = page.getByRole("radio", { name: "Commit", exact: true })
-    const rollback = page.getByRole("radio", { name: "Rollback", exact: true })
-    await expect(commit).toBeChecked()
-    await expect(page.locator("main")).toHaveAttribute("data-result", "saved")
-    await expect(page.locator("#rows tbody tr:visible")).toHaveCount(2)
-    await rollback.check()
-    await expect(rollback).toBeChecked()
-    await expect(page.locator("main")).toHaveAttribute("data-result", "rolled-back")
-    await expect(page.locator("#rows tbody tr:visible")).toHaveCount(0)
-    await expect(page.locator("#handler .received-job")).toBeHidden()
-    await commit.check()
-    await expect(page.locator("main")).toHaveAttribute("data-result", "saved")
-    await expect(page.locator("#rows tbody tr:visible")).toHaveCount(2)
-    await expect(page.locator("#handler .received-job")).toBeVisible()
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-
-    await page.screenshot({
-      path: join(evidence, `landing-${width}.png`),
-      fullPage: true
-    })
-
-    assert.deepEqual(await page.evaluate(() => window.cspViolations), [])
-    await page.goto(origin + "/docs")
-
-    assert.equal(
-      await page.locator(".ej-header").evaluate((element) => getComputedStyle(element).display),
-      "flex",
-      "shared StyleX header layout"
-    )
-
-    assert.equal(
-      await page.locator(".ej-wordmark").evaluate((element) => getComputedStyle(element).textDecorationLine),
-      "none",
-      "shared StyleX wordmark"
-    )
-
-    if (width === 1440) {
-      const header = await page.locator(".ej-header").boundingBox()
-      const tools = await page.locator(".ej-header-tools").boundingBox()
-
-      assert.ok(
-        header && tools && tools.x > width / 2 && tools.y < header.y + header.height,
-        "header tools stay in the navigation row"
-      )
-    }
-
-    // Reproduce the missing-styles failure in the browser: this oracle must
-    // reject the previously unstyled header before restoring the same asset.
-    await SharedStyles.inspect(page, directory, join(evidence, `${width}-docs-shared-disabled.png`))
-
-    await page.keyboard.press("Tab")
-    await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused()
-    await page.getByRole("button", { name: "Search", exact: true }).click()
-    await page.locator("#starlight__search input").fill("durable")
-    await expect(page.locator(".pagefind-ui__result-link").first()).toBeVisible()
-    await page.keyboard.press("Escape")
-    await expect(page.getByRole("dialog")).not.toBeVisible()
-    await expect(page.getByRole("button", { name: "Search", exact: true })).toBeFocused()
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-    assert.deepEqual(await page.evaluate(() => window.cspViolations), [])
-    await page.screenshot({ path: join(evidence, `docs-${width}.png`), fullPage: true })
-    // Axe is test-only injection, independent of production assets and CSP.
-    const axe = await readFile(resolve(website, "../../node_modules/axe-core/axe.min.js"), "utf8")
-    await page.evaluate(axe)
-
-    const accessibility = await page.evaluate(async () => {
-      const result = await window.axe.run(document, {
-        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] }
-      })
-
-      return result.violations.map((violation) => ({
-        id: violation.id,
-        impact: violation.impact,
-        nodes: violation.nodes.map((node) => node.target)
-      }))
-    })
-
-    assert.deepEqual(accessibility, [], `docs accessibility at ${width}`)
-    await page.goto(origin + "/docs/start/tutorial")
-    await expect(page.locator("job-visual").first()).toBeVisible()
-    assert.deepEqual(await page.evaluate(() => window.cspViolations), [])
-    await context.close()
-  }
-
-  const noJs = await browser.newContext({
-    javaScriptEnabled: false,
-    viewport: { width: 390, height: 844 }
-  })
-
-  for (const path of ["/", "/docs", "/docs/start/first-job", "/docs/playground"]) {
-    const page = await noJs.newPage()
-    await page.goto(origin + path)
-    await expect(page.locator("h1")).toBeVisible()
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-    await page.close()
-  }
-
-  await noJs.close()
-  assert.deepEqual(failures, [])
-
-  await writeFile(
-    join(evidence, "results.json"),
-    JSON.stringify(
-      {
-        status: "PASS",
-        htmlRoutes: htmlFiles.length - 1,
-        assets: manifest.length,
-        observations,
-        browser: [
-          "desktop",
-          "mobile",
-          "search/WASM",
-          "landing hydrated Commit/Rollback; retired controls intentionally absent",
-          "docs islands",
-          "keyboard",
-          "reduced motion",
-          "no-JS",
-          "WCAG axe"
-        ],
-        errors: failures
-      },
-      null,
-      2
-    ) + "\n"
   )
-
-  console.log(
-    "PASS: native Workers assets routes/404/headers/CSP, Chromium desktop/mobile/search/islands/accessibility"
-  )
-} catch (error) {
-  await writeFile(
-    join(evidence, "failure.json"),
-    JSON.stringify(
-      { message: error instanceof Error ? error.message : String(error), failures, observations },
-      null,
-      2
-    )
-  )
-
-  console.error(failures)
-  throw error
-} finally {
-  try {
-    await browser?.close()
-  } finally {
-    await mf.dispose()
-  }
-}
+)

@@ -10,13 +10,17 @@ export default Alchemy.Stack(
   "EffectJobsEdgeDemo",
   { providers: Cloudflare.providers(), state: Alchemy.localState() },
   Effect.gen(function* () {
-    if ((yield* defaultProviderMode) !== "local") {
+    yield* Effect.gen(function* () {
       const account = yield* CloudflareEnvironment.current
 
-      if ((yield* Stage) !== "production" || account.accountId !== "86b3069c45014c13f4729d416b292bcb") {
-        return yield* Effect.die("Unexpected demo target")
-      }
-    }
+      const stage = yield* Stage
+
+      yield* Effect.die("Unexpected demo target").pipe(
+        Effect.when(
+          Effect.succeed(stage !== "production" || account.accountId !== "86b3069c45014c13f4729d416b292bcb")
+        )
+      )
+    }).pipe(Effect.when(Effect.map(defaultProviderMode, (mode) => mode !== "local")))
 
     const worker = yield* Dashboard
 

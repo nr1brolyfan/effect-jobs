@@ -788,7 +788,7 @@ export interface CleanupReport {
   readonly removed: number
   readonly retained: number
   /** Resume this sweep here. Start again from zero to revisit skipped or retained rows. */
-  readonly next: number | null
+  readonly next: NextCursor
 }
 ```
 

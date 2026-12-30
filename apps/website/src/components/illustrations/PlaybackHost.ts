@@ -1,30 +1,37 @@
+import { Boolean as Bool, MutableRef, Option } from "effect"
+
 // Browser lifecycle FFI only. React/Atom owns playback, selection and rendering.
 // Native disconnection also covers owners moving an island without unmounting React.
 export const registerPlaybackHost = (name: string) => {
-  if (typeof customElements === "undefined" || customElements.get(name)) {
-    return
-  }
+  Bool.match(typeof customElements !== "undefined" && !customElements.get(name), {
+    onFalse: () => undefined,
+    onTrue: () =>
+      customElements.define(
+        name,
+        class extends HTMLElement {
+          private readonly owner = MutableRef.make<HTMLElement | null>(null)
+          connectedCallback() {
+            // React delegates events to its Astro island container. Restore that owner
+            // if external DOM code detaches and reinserts only the inner host.
+            const owner = MutableRef.updateAndGet(this.owner, (current) => current ?? this.parentElement)
 
-  customElements.define(
-    name,
-    class extends HTMLElement {
-      private owner: HTMLElement | null = null
-      connectedCallback() {
-        // React delegates events to its Astro island container. Restore that owner
-        // if external DOM code detaches and reinserts only the inner host.
-        this.owner ??= this.parentElement
-
-        if (this.owner?.isConnected && this.parentElement !== this.owner) {
-          this.owner.append(this)
-
-          return
+            Option.match(
+              Option.filter(
+                Option.fromNullishOr(owner),
+                (element) => element.isConnected && this.parentElement !== element
+              ),
+              {
+                onSome: (element) => element.append(this),
+                onNone: () => {
+                  this.dispatchEvent(new Event("playback-connect"))
+                }
+              }
+            )
+          }
+          disconnectedCallback() {
+            this.dispatchEvent(new Event("playback-disconnect"))
+          }
         }
-
-        this.dispatchEvent(new Event("playback-connect"))
-      }
-      disconnectedCallback() {
-        this.dispatchEvent(new Event("playback-disconnect"))
-      }
-    }
-  )
+      )
+  })
 }

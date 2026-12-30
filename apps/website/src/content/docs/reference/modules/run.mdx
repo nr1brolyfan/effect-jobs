@@ -213,7 +213,7 @@ Handle for reading status, following events, awaiting a result and controlling a
 export interface Run<Success, Error, R = never> {
   readonly id: string
   readonly status: Effect.Effect<Model.Status, ReadError, Client>
-  readonly progress: Effect.Effect<Model.Progress | null, ReadError, Client>
+  readonly progress: Effect.Effect<Model.Status["progress"], ReadError, Client>
   readonly await: Effect.Effect<Success, Error | ReadError | RunFailed, Client | R>
   readonly events: Stream.Stream<Model.Event, ReadError, Client>
   readonly eventsAfter: (cursor: number) => Stream.Stream<Model.Event, ReadError, Client>

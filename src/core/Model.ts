@@ -38,6 +38,9 @@ export const active = (state: State) =>
 export const ready = (state: State) => state === "Queued" || state === "Scheduled" || state === "Retrying"
 
 export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+/** A null cursor marks the end of a stored page or cleanup sweep. */
+export const NextCursor = Count.pipe(Schema.NullOr)
+export type NextCursor = typeof NextCursor.Type
 export const Version = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2_147_483_647 }))
 export const Priority = Schema.Int.check(Schema.isInt32())
 export const Id = Schema.String.check(Schema.isUUID(4))
@@ -267,7 +270,7 @@ export interface Claim extends Address {
   readonly retryAttempt: number
   readonly firstAttemptAt: number
   readonly lastAttemptAt: number
-  readonly deadline: number | null
+  readonly deadline: Row["deadline"]
   readonly execution: Policy.Execution
   readonly metadata: Schema.JsonObject
   readonly input: Artifact
@@ -281,7 +284,7 @@ export interface Plan {
 
 export type Settlement = Data.TaggedEnum<{
   Success: { readonly result: string }
-  Failure: { readonly failure: Failure; readonly result: string | null }
+  Failure: { readonly failure: Failure; readonly result: Receipt["result"] }
   Retry: { readonly delay: number; readonly reason: RetryReason }
   Defect: {}
   Stopped: {}
@@ -289,6 +292,11 @@ export type Settlement = Data.TaggedEnum<{
   Expired: {}
 }>
 export const Settlement = Data.taggedEnum<Settlement>()
+
+/** Only domain failures carry an encoded result in the storage protocol. */
+export const failureWithoutResult = (failure: Exclude<Failure, "Domain">) =>
+  // oxlint-disable-next-line effect-jobs/no-domain-null -- Storage encodes the missing failure artifact as SQL NULL.
+  Settlement.Failure({ failure, result: null })
 
 export type Command = Data.TaggedEnum<{
   Pause: {}

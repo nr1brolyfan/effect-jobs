@@ -1,6 +1,6 @@
 import type { Scenario } from "@effect-jobs/playground-contracts/Dashboard"
 import { catalog, Charge, Email, Export } from "@effect-jobs/playground-contracts/Jobs"
-import { Effect, Layer, Match } from "effect"
+import { Array, Effect, Layer, Match } from "effect"
 import { Job, Jobs, Retry, Trigger } from "effect-jobs"
 
 const retention = { success: "10 minutes", failure: "10 minutes" } as const
@@ -10,9 +10,7 @@ const handlers = catalog.handlers(
     Effect.fnUntraced(function* () {
       const current = yield* Job.Current
 
-      if (current.attempt === 1) {
-        return yield* new Job.Transient({})
-      }
+      yield* Effect.fail(new Job.Transient({})).pipe(Effect.when(Effect.succeed(current.attempt === 1)))
 
       return "Delivered" as const
     }),
@@ -29,9 +27,7 @@ const handlers = catalog.handlers(
         })
       )
 
-      if (run.previousId === null) {
-        return yield* Effect.fail("Declined" as const)
-      }
+      yield* Effect.fail("Declined" as const).pipe(Effect.when(Effect.succeed(run.previousId === null)))
     }),
     { retention }
   ),
@@ -39,11 +35,15 @@ const handlers = catalog.handlers(
     Effect.fnUntraced(function* () {
       const current = yield* Job.Current
 
-      for (let completed = 1; completed <= 4; completed++) {
-        yield* Effect.sleep("750 millis")
-        yield* current.checkCancellation
-        yield* current.progress({ completed, total: 4 })
-      }
+      yield* Effect.forEach(
+        Array.range(1, 4),
+        Effect.fnUntraced(function* (completed: number) {
+          yield* Effect.sleep("750 millis")
+          yield* current.checkCancellation
+          yield* current.progress({ completed, total: 4 })
+        }),
+        { discard: true }
+      )
 
       return 4
     }),

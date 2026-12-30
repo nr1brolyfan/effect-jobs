@@ -47,7 +47,8 @@ export const matches = (command: Command, receipt: Jobs.Receipt) => {
     request.reason === command.reason &&
     request.actor === `operator:${command.sandbox}` &&
     request.at === null &&
-    request.delay === (command.action === "Reschedule" ? 0 : null) &&
+    ((command.action === "Reschedule" && request.delay === 0) ||
+      (command.action !== "Reschedule" && request.delay === null)) &&
     !request.failedChildren
   )
 }

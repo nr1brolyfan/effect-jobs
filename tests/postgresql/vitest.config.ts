@@ -1,11 +1,15 @@
+import { Boolean } from "effect"
 import { defineConfig } from "vitest/config"
 
 export default defineConfig({
   test: {
-    pool: process.versions["bun"] ? "threads" : "forks",
-    include: process.versions["bun"]
-      ? ["tests/postgresql/*.integration.ts"]
-      : ["tests/postgresql/*.integration.ts", "tests/integration/worker-crash/*.integration.ts"],
+    ...Boolean.match(!!process.versions["bun"], {
+      onTrue: () => ({ pool: "threads" as const, include: ["tests/postgresql/*.integration.ts"] }),
+      onFalse: () => ({
+        pool: "forks" as const,
+        include: ["tests/postgresql/*.integration.ts", "tests/integration/worker-crash/*.integration.ts"]
+      })
+    }),
     fileParallelism: false,
     testTimeout: 45_000,
     hookTimeout: 60_000

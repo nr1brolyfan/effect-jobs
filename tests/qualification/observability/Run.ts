@@ -1,4 +1,3 @@
-import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import {
   copyFileSync,
@@ -10,71 +9,119 @@ import {
   writeFileSync
 } from "node:fs"
 import { resolve } from "node:path"
-import * as Schema from "effect/Schema"
+import { Array, Boolean, Config, Console, Effect, Exit, Option, Ref, Schema } from "effect"
+import { assert } from "vitest"
 
 const base = resolve(".toolchain/observability")
+const receipt = Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ status: Schema.Literal("PASS") })))
+const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
+const optional = (name: string) => Config.option(Config.String(name)).pipe(Effect.map(Option.getOrUndefined))
 
-if (!process.env["OBS_OUTPUT"] || process.env["OBS_SOURCE"]) {
-  mkdirSync(base, { recursive: true })
-}
+const main = Effect.gen(function* () {
+  const requested = yield* optional("OBS_OUTPUT")
+  const OBS_SOURCE = yield* optional("OBS_SOURCE")
 
-const output = process.env["OBS_OUTPUT"]
-  ? resolve(process.env["OBS_OUTPUT"])
-  : mkdtempSync(resolve(base, "run-"))
+  yield* Effect.sync(() => mkdirSync(base, { recursive: true })).pipe(
+    Effect.when(Effect.succeed(!requested || !!OBS_SOURCE))
+  )
 
-mkdirSync(output, { recursive: true })
-assert.equal(readdirSync(output).length, 0, "Use a fresh evidence directory")
-console.log(`Telemetry evidence: ${output}`)
+  const output = Option.fromNullishOr(requested).pipe(
+    Option.filter((path) => !!path),
+    Option.match({ onSome: (path) => resolve(path), onNone: () => mkdtempSync(resolve(base, "run-")) })
+  )
 
-const { PATH, TMPDIR, OBS_SOURCE, OBS_PACKED, OBS_CONSUMER_ROOT } = process.env
-assert(!OBS_PACKED || (OBS_CONSUMER_ROOT && !OBS_SOURCE))
-const completed: string[] = []
-const receipt = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ status: Schema.Literal("PASS") })))
-let status = "FAIL"
+  mkdirSync(output, { recursive: true })
+  assert.strictEqual(readdirSync(output).length, 0, "Use a fresh evidence directory")
+  yield* Console.log(`Telemetry evidence: ${output}`)
+  const PATH = yield* optional("PATH")
+  const TMPDIR = yield* optional("TMPDIR")
+  const OBS_PACKED = yield* optional("OBS_PACKED")
+  const OBS_CONSUMER_ROOT = yield* optional("OBS_CONSUMER_ROOT")
+  assert(!OBS_PACKED || (OBS_CONSUMER_ROOT && !OBS_SOURCE))
+  const completed = yield* Ref.make<ReadonlyArray<string>>([])
 
-try {
-  // Resolve bare imports with the consumer's own loader and dependencies on both runtimes.
-  // Source.ts keeps its relative source paths when copied at the same depth.
-  using fixture =
-    OBS_PACKED && OBS_CONSUMER_ROOT
-      ? mkdtempDisposableSync(resolve(OBS_CONSUMER_ROOT, ".observability-"))
-      : OBS_SOURCE
-        ? mkdtempDisposableSync(resolve(base, "source-"))
-        : undefined
-
-  const directory = fixture?.path ?? import.meta.dirname
-
-  if (fixture) {
-    copyFileSync(
-      resolve(import.meta.dirname, OBS_SOURCE ? "Source.ts" : "Library.ts"),
-      resolve(directory, "Library.ts")
+  const probes = Effect.gen(function* () {
+    // Preserve the consumer loader and the relative depth of source imports.
+    const prefix = Option.fromNullishOr(OBS_PACKED && OBS_CONSUMER_ROOT).pipe(
+      Option.filter((root) => !!root),
+      Option.map((root) => resolve(root, ".observability-")),
+      Option.orElse(() =>
+        Option.fromNullishOr(OBS_SOURCE).pipe(
+          Option.filter((source) => !!source),
+          Option.map(() => resolve(base, "source-"))
+        )
+      )
     )
 
-    for (const name of ["Probe.ts", "BoundedSink.ts", "Consumer.ts", "Sustained.ts"]) {
-      copyFileSync(resolve(import.meta.dirname, name), resolve(directory, name))
-    }
-  }
+    const directory = yield* Option.match(prefix, {
+      onNone: () => Effect.succeed(import.meta.dirname),
+      onSome: (path) =>
+        Effect.gen(function* () {
+          const fixture = yield* Effect.acquireRelease(
+            Effect.sync(() => mkdtempDisposableSync(path)),
+            (fixture) => Effect.sync(() => fixture.remove())
+          )
 
-  for (const runtime of OBS_SOURCE ? ["bun"] : ["node", "bun"]) {
-    for (const probe of ["Consumer", "Sustained"]) {
-      const file = `${runtime}-${probe}.json`
-      const target = resolve(output, file)
+          const library = Boolean.match(!!OBS_SOURCE, {
+            onTrue: () => "Source.ts",
+            onFalse: () => "Library.ts"
+          })
 
-      const result = spawnSync(runtime, [resolve(directory, `${probe}.ts`)], {
-        env: { PATH, TMPDIR, OBS_SOURCE, OBS_PACKED, OBS_CONSUMER_ROOT, OBS_RECEIPT: target },
-        stdio: "inherit",
-        timeout: 30_000,
-        killSignal: "SIGKILL"
+          copyFileSync(resolve(import.meta.dirname, library), resolve(fixture.path, "Library.ts"))
+
+          yield* Effect.forEach(
+            ["Probe.ts", "BoundedSink.ts", "Consumer.ts", "Sustained.ts"],
+            (name) =>
+              Effect.sync(() =>
+                copyFileSync(resolve(import.meta.dirname, name), resolve(fixture.path, name))
+              ),
+            { discard: true }
+          )
+
+          return fixture.path
+        })
+    })
+
+    const runtimes = Boolean.match(!!OBS_SOURCE, { onTrue: () => ["bun"], onFalse: () => ["node", "bun"] })
+
+    yield* Effect.forEach(
+      runtimes,
+      (runtime) =>
+        Effect.forEach(
+          ["Consumer", "Sustained"],
+          Effect.fnUntraced(function* (probe) {
+            const file = `${runtime}-${probe}.json`
+            const target = resolve(output, file)
+
+            const result = spawnSync(runtime, [resolve(directory, `${probe}.ts`)], {
+              env: { PATH, TMPDIR, OBS_SOURCE, OBS_PACKED, OBS_CONSUMER_ROOT, OBS_RECEIPT: target },
+              stdio: "inherit",
+              timeout: 30_000,
+              killSignal: "SIGKILL"
+            })
+
+            assert.isUndefined(result.error, result.error?.message)
+            assert.strictEqual(result.status, 0, `${runtime} ${probe}: ${result.signal ?? "nonzero exit"}`)
+            yield* receipt(readFileSync(target, "utf8"))
+            yield* Ref.update(completed, Array.append(file))
+          }),
+          { discard: true }
+        ),
+      { discard: true }
+    )
+  })
+
+  yield* probes.pipe(
+    Effect.scoped,
+    Effect.onExit((exit) =>
+      Effect.gen(function* () {
+        const status = Boolean.match(Exit.isSuccess(exit), { onTrue: () => "PASS", onFalse: () => "FAIL" })
+        const body = yield* encode({ status, completed: yield* Ref.get(completed) }).pipe(Effect.orDie)
+        writeFileSync(resolve(output, "receipt.json"), body)
       })
+    )
+  )
+})
 
-      assert.ifError(result.error)
-      assert.equal(result.status, 0, `${runtime} ${probe}: ${result.signal ?? "nonzero exit"}`)
-      receipt(readFileSync(target, "utf8"))
-      completed.push(file)
-    }
-  }
-
-  status = "PASS"
-} finally {
-  writeFileSync(resolve(output, "receipt.json"), JSON.stringify({ status, completed }, null, 2))
-}
+// oxlint-disable-next-line effect-jobs/no-run-effect -- Synchronous CLI propagates failures after recording evidence and disposing fixtures.
+Effect.runSync(main)

@@ -1,290 +1,348 @@
-import assert from "node:assert/strict"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { resolve, join } from "node:path"
+import { NodeRuntime } from "@effect/platform-node"
 import { chromium, expect } from "@playwright/test"
+import { assert } from "chai"
+import { Array as Arr, Boolean, Config, Console, Effect, MutableRef, Schema } from "effect"
 
 const root = resolve(import.meta.dirname, "../../../..")
-const origin = process.env["DOCS_CORRECTIONS_URL"]
-assert(origin, "Provide the actual local preview origin")
-const output = process.env["JOB_VISUAL_EVIDENCE"] ?? join(root, "apps/website/dist/evidence/job-visuals")
-mkdirSync(output, { recursive: true })
-const browser = await chromium.launch({ headless: true })
-
-const receipt: Record<"screenshots" | "checks" | "pageErrors" | "mutations", string[]> = {
-  screenshots: [],
-  checks: [],
-  pageErrors: [],
-  mutations: []
-}
 
 const label = (figure: import("@playwright/test").Locator, name: string) =>
   figure.locator(`[data-label="${name}"]`)
 
-const step = async (figure: import("@playwright/test").Locator) => {
-  await figure.scrollIntoViewIfNeeded()
-  await figure.locator("[data-action=step]").click()
-}
+const step = Effect.fnUntraced(function* (figure: import("@playwright/test").Locator) {
+  yield* Effect.promise(() => figure.scrollIntoViewIfNeeded())
+  yield* Effect.promise(() => figure.locator("[data-action=step]").click())
+})
 
-const reset = (figure: import("@playwright/test").Locator) => figure.locator("[data-action=reset]").click()
+const reset = (figure: import("@playwright/test").Locator) =>
+  Effect.promise(() => figure.locator("[data-action=reset]").click())
 
-try {
-  for (const width of [1920, 1440, 1024, 390]) {
-    const page = await browser.newPage({ viewport: { width, height: 1000 } })
-    page.on("pageerror", (error) => receipt.pageErrors.push(error.message))
+const variants = ["overview", "transaction", "handoff"]
 
-    page.on("request", (request) => {
-      if (!["GET", "HEAD"].includes(request.method())) {
-        receipt.mutations.push(request.url())
-      }
-    })
+const main = Effect.gen(function* () {
+  const origin = yield* Config.String("DOCS_CORRECTIONS_URL")
+  assert(origin, "Provide the actual local preview origin")
 
-    await page.goto(origin + "/docs")
-    await page.evaluate(() => document.fonts.ready)
-    const overview = page.locator('[data-job-visual="overview"]')
-    const transaction = page.locator('[data-job-visual="transaction"]')
-    const handoff = page.locator('[data-job-visual="handoff"]')
-    await overview.scrollIntoViewIfNeeded()
-    await expect(overview.locator(".jv-controls")).toBeVisible()
+  const output = yield* Config.String("JOB_VISUAL_EVIDENCE").pipe(
+    Config.withDefault(join(root, "apps/website/dist/evidence/job-visuals"))
+  )
 
-    const position = await overview.evaluate((element) => {
-      const host = element.closest("astro-island") ?? element
-      let next = host.nextElementSibling
+  mkdirSync(output, { recursive: true })
 
-      while (next?.matches("script, style")) {
-        next = next.nextElementSibling
-      }
+  const receipt = MutableRef.make<
+    Record<"screenshots" | "checks" | "pageErrors" | "mutations", readonly string[]>
+  >({ screenshots: [], checks: [], pageErrors: [], mutations: [] })
 
-      return {
-        before: host.previousElementSibling?.textContent,
-        after: next?.textContent
-      }
-    })
+  const record = (key: keyof ReturnType<typeof snapshot>, value: string) => {
+    MutableRef.update(receipt, (current) => ({ ...current, [key]: Arr.append(current[key], value) }))
+  }
 
-    assert(position.before?.includes("For local runs"))
-    assert(position.after?.includes("Keep heavy dependencies out of the API"))
+  const snapshot = () => MutableRef.get(receipt)
 
-    await expect(label(overview, "order")).toHaveText("—")
-    await expect(label(overview, "jobState")).toHaveText("—")
-    await step(overview)
+  const browser = yield* Effect.acquireRelease(
+    Effect.promise(() => chromium.launch({ headless: true })),
+    (browser) =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() => browser.close())
 
-    await expect(overview.locator('[data-node="client"] [data-label="response"]')).toHaveText(
-      "Waiting for API"
-    )
+        const json = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }))(
+          snapshot()
+        ).pipe(Effect.orDie)
 
-    await expect(label(overview, "apiState")).toHaveText("Saving order")
-    await expect(label(overview, "jobState")).toHaveText("—")
-    // Both durable records appear at one commit, before the response or external call.
-    await step(overview)
-    await expect(label(overview, "order")).toHaveText("#041")
-    await expect(label(overview, "jobState")).toHaveText("Queued")
-    await expect(label(overview, "response")).not.toHaveText("201 Created")
-    await expect(label(overview, "emailState")).toHaveText("—")
-    await step(overview)
-    await expect(label(overview, "response")).toHaveText("201 Created")
-    await expect(label(overview, "jobState")).toHaveText("Queued")
-    await step(overview)
-    await expect(label(overview, "jobState")).toHaveText("Running")
-    await step(overview)
-    await expect(label(overview, "emailState")).toHaveText("Sent")
-    await step(overview)
-    await expect(label(overview, "jobState")).toHaveText("Succeeded")
-    await expect(overview.locator('[data-node="job"]')).toHaveCount(1)
-    await expect(overview.locator("[data-action=step]")).toBeDisabled()
+        writeFileSync(join(output, "receipt.json"), json + "\n")
+      })
+  )
 
-    // Uncommitted writes cannot become a worker claim; rollback is not Unknown.
-    await step(transaction)
-    await expect(label(transaction, "orderState")).toHaveText("")
-    await expect(label(transaction, "job")).toHaveText("—")
-    await step(transaction)
-    await expect(label(transaction, "decision")).toHaveText("Uncommitted")
-    await expect(label(transaction, "workerState")).toHaveText("Waiting")
-    await step(transaction)
-    await expect(label(transaction, "decision")).toHaveText("COMMIT")
-    await expect(label(transaction, "orderState")).toHaveText("✓")
-    await expect(label(transaction, "jobState")).toHaveText("✓")
-    await step(transaction)
-    await expect(label(transaction, "workerState")).toHaveText("Claimed")
-    await transaction.locator('[data-mode="rollback"]').focus()
-    await page.keyboard.press("Space")
-    await expect(transaction).toHaveAttribute("data-step", "0")
+  yield* Effect.forEach([1920, 1440, 1024, 390], (width) =>
+    Effect.gen(function* () {
+      const page = yield* Effect.promise(() => browser.newPage({ viewport: { width, height: 1000 } }))
+      page.on("pageerror", (error) => record("pageErrors", error.message))
 
-    for (let i = 0; i < 4; i++) {
-      await step(transaction)
-    }
+      page.on("request", (request) => {
+        Boolean.match(request.method() === "GET" || request.method() === "HEAD", {
+          onTrue: () => undefined,
+          onFalse: () => record("mutations", request.url())
+        })
+      })
 
-    await expect(label(transaction, "decision")).toHaveText("ROLLBACK")
-    await expect(label(transaction, "order")).toHaveText("—")
-    await expect(label(transaction, "job")).toHaveText("—")
-    await expect(label(transaction, "workerState")).toHaveText("No job")
-    await expect(transaction.locator('.jv-wire[data-active="true"]')).toHaveCount(0)
+      yield* Effect.promise(() => page.goto(origin + "/docs"))
+      yield* Effect.promise(() => page.evaluate(() => document.fonts.ready))
+      const overview = page.locator('[data-job-visual="overview"]')
+      const transaction = page.locator('[data-job-visual="transaction"]')
+      const handoff = page.locator('[data-job-visual="handoff"]')
+      yield* Effect.promise(() => overview.scrollIntoViewIfNeeded())
+      yield* Effect.promise(() => expect(overview.locator(".jv-controls")).toBeVisible())
 
-    // Independent slots have no edge between them. Delivery exists only after handoff.
-    assert.deepEqual(
-      await handoff
-        .locator(".jv-wire")
-        .evaluateAll((paths) => paths.map((path) => path.dataset["connection"])),
-      ["confirmation", "invoice", "delivery"]
-    )
+      const position = yield* Effect.promise(() =>
+        overview.evaluate((element) => {
+          const host = element.closest("astro-island") ?? element
 
-    await step(handoff)
-    await expect(label(handoff, "confirmationState")).toHaveText("Queued")
-    await expect(label(handoff, "invoiceState")).toHaveText("Queued")
-    await expect(label(handoff, "deliveryState")).toHaveText("—")
-    await step(handoff)
-    await expect(label(handoff, "confirmationState")).toHaveText("Running")
-    await expect(label(handoff, "invoiceState")).toHaveText("Running")
-    await step(handoff)
-    await expect(label(handoff, "invoiceState")).toHaveText("Succeeded")
-    await expect(label(handoff, "deliveryState")).toHaveText("Queued")
-    await step(handoff)
-    await expect(label(handoff, "deliveryState")).toHaveText("Running")
-    await expect(label(handoff, "confirmationState")).toHaveText("Running")
-
-    for (const variant of ["overview", "transaction", "handoff"]) {
-      const figure = page.locator(`[data-job-visual="${variant}"]`)
-
-      const boxes = await figure.locator(".jv-node").evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const title = node.querySelector("strong")
-
-          if (!title) {
-            throw new Error("Missing job node title")
-          }
+          const following = document.evaluate(
+            "following-sibling::*[not(self::script or self::style)][1]",
+            host,
+            null,
+            XPathResult.FIRST_ORDERED_NODE_TYPE
+          ).singleNodeValue
 
           return {
-            width: node.getBoundingClientRect().width,
-            font: parseFloat(getComputedStyle(title).fontSize)
+            before: host.previousElementSibling?.textContent,
+            after: following?.textContent
           }
         })
       )
 
-      assert(boxes.every((box) => box.width >= 110 && box.font >= 12))
+      assert.include(position.before ?? "", "For local runs")
+      assert.include(position.after ?? "", "Keep heavy dependencies out of the API")
 
-      assert(
-        await figure
-          .locator(".jv-wire")
-          .evaluateAll((paths) =>
-            paths.every(
-              (path) =>
-                path instanceof SVGPathElement &&
-                path.getTotalLength() > 10 &&
-                path.getAttribute("d")?.includes("NaN") === false
+      yield* Effect.promise(() => expect(label(overview, "order")).toHaveText("—"))
+      yield* Effect.promise(() => expect(label(overview, "jobState")).toHaveText("—"))
+      yield* step(overview)
+
+      yield* Effect.promise(() =>
+        expect(overview.locator('[data-node="client"] [data-label="response"]')).toHaveText("Waiting for API")
+      )
+
+      yield* Effect.promise(() => expect(label(overview, "apiState")).toHaveText("Saving order"))
+      yield* Effect.promise(() => expect(label(overview, "jobState")).toHaveText("—"))
+      // Both durable records appear at one commit, before the response or external call.
+      yield* step(overview)
+      yield* Effect.promise(() => expect(label(overview, "order")).toHaveText("#041"))
+      yield* Effect.promise(() => expect(label(overview, "jobState")).toHaveText("Queued"))
+      yield* Effect.promise(() => expect(label(overview, "response")).not.toHaveText("201 Created"))
+      yield* Effect.promise(() => expect(label(overview, "emailState")).toHaveText("—"))
+      yield* step(overview)
+      yield* Effect.promise(() => expect(label(overview, "response")).toHaveText("201 Created"))
+      yield* Effect.promise(() => expect(label(overview, "jobState")).toHaveText("Queued"))
+      yield* step(overview)
+      yield* Effect.promise(() => expect(label(overview, "jobState")).toHaveText("Running"))
+      yield* step(overview)
+      yield* Effect.promise(() => expect(label(overview, "emailState")).toHaveText("Sent"))
+      yield* step(overview)
+      yield* Effect.promise(() => expect(label(overview, "jobState")).toHaveText("Succeeded"))
+      yield* Effect.promise(() => expect(overview.locator('[data-node="job"]')).toHaveCount(1))
+      yield* Effect.promise(() => expect(overview.locator("[data-action=step]")).toBeDisabled())
+
+      // Uncommitted writes cannot become a worker claim; rollback is not Unknown.
+      yield* step(transaction)
+      yield* Effect.promise(() => expect(label(transaction, "orderState")).toHaveText(""))
+      yield* Effect.promise(() => expect(label(transaction, "job")).toHaveText("—"))
+      yield* step(transaction)
+      yield* Effect.promise(() => expect(label(transaction, "decision")).toHaveText("Uncommitted"))
+      yield* Effect.promise(() => expect(label(transaction, "workerState")).toHaveText("Waiting"))
+      yield* step(transaction)
+      yield* Effect.promise(() => expect(label(transaction, "decision")).toHaveText("COMMIT"))
+      yield* Effect.promise(() => expect(label(transaction, "orderState")).toHaveText("✓"))
+      yield* Effect.promise(() => expect(label(transaction, "jobState")).toHaveText("✓"))
+      yield* step(transaction)
+      yield* Effect.promise(() => expect(label(transaction, "workerState")).toHaveText("Claimed"))
+      yield* Effect.promise(() => transaction.locator('[data-mode="rollback"]').focus())
+      yield* Effect.promise(() => page.keyboard.press("Space"))
+      yield* Effect.promise(() => expect(transaction).toHaveAttribute("data-step", "0"))
+
+      yield* Effect.forEach(Arr.range(1, 4), () => step(transaction))
+
+      yield* Effect.promise(() => expect(label(transaction, "decision")).toHaveText("ROLLBACK"))
+      yield* Effect.promise(() => expect(label(transaction, "order")).toHaveText("—"))
+      yield* Effect.promise(() => expect(label(transaction, "job")).toHaveText("—"))
+      yield* Effect.promise(() => expect(label(transaction, "workerState")).toHaveText("No job"))
+      yield* Effect.promise(() => expect(transaction.locator('.jv-wire[data-active="true"]')).toHaveCount(0))
+
+      // Independent slots have no edge between them. Delivery exists only after handoff.
+      assert.deepEqual(
+        yield* Effect.promise(() =>
+          handoff
+            .locator(".jv-wire")
+            .evaluateAll((paths) => Array.from(paths, (path) => path.dataset["connection"]))
+        ),
+        ["confirmation", "invoice", "delivery"]
+      )
+
+      yield* step(handoff)
+      yield* Effect.promise(() => expect(label(handoff, "confirmationState")).toHaveText("Queued"))
+      yield* Effect.promise(() => expect(label(handoff, "invoiceState")).toHaveText("Queued"))
+      yield* Effect.promise(() => expect(label(handoff, "deliveryState")).toHaveText("—"))
+      yield* step(handoff)
+      yield* Effect.promise(() => expect(label(handoff, "confirmationState")).toHaveText("Running"))
+      yield* Effect.promise(() => expect(label(handoff, "invoiceState")).toHaveText("Running"))
+      yield* step(handoff)
+      yield* Effect.promise(() => expect(label(handoff, "invoiceState")).toHaveText("Succeeded"))
+      yield* Effect.promise(() => expect(label(handoff, "deliveryState")).toHaveText("Queued"))
+      yield* step(handoff)
+      yield* Effect.promise(() => expect(label(handoff, "deliveryState")).toHaveText("Running"))
+      yield* Effect.promise(() => expect(label(handoff, "confirmationState")).toHaveText("Running"))
+
+      yield* Effect.forEach(variants, (variant) =>
+        Effect.gen(function* () {
+          const figure = page.locator(`[data-job-visual="${variant}"]`)
+
+          const boxes = yield* Effect.promise(() =>
+            figure.locator(".jv-node").evaluateAll((nodes) =>
+              Array.from(nodes, (node) => {
+                const title = node.querySelector("strong")
+
+                return {
+                  width: node.getBoundingClientRect().width,
+                  font: title && parseFloat(getComputedStyle(title).fontSize)
+                }
+              })
             )
           )
+
+          Arr.forEach(boxes, (box) => {
+            assert.isNotNull(box.font, "Missing job node title")
+            assert(box.width >= 110 && box.font >= 12)
+          })
+
+          const wires = yield* Effect.promise(() =>
+            figure.locator(".jv-wire").evaluateAll((paths) =>
+              Array.from(paths, (path) => ({
+                longEnough: path instanceof SVGPathElement && path.getTotalLength() > 10,
+                data: path.getAttribute("d")
+              }))
+            )
+          )
+
+          Arr.forEach(wires, (wire) => {
+            assert(wire.longEnough)
+            assert.isNotNull(wire.data)
+            assert.notInclude(wire.data, "NaN")
+          })
+
+          assert(
+            yield* Effect.promise(() =>
+              page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+            )
+          )
+
+          const name = `${variant}-${width}.png`
+          yield* Effect.promise(() => figure.screenshot({ path: join(output, name) }))
+          record("screenshots", name)
+        })
       )
 
-      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-      const name = `${variant}-${width}.png`
-      await figure.screenshot({ path: join(output, name) })
-      receipt.screenshots.push(name)
-    }
-
-    const markerIds = await page
-      .locator(".jv-wires marker")
-      .evaluateAll((nodes) => nodes.map((node) => node.id))
-
-    assert.equal(new Set(markerIds).size, 3)
-
-    if (width === 1440) {
-      await page.clock.install()
-      await reset(overview)
-      await overview.getByRole("button", { name: "Play", exact: true }).click()
-      const packet = overview.locator(".jv-packet").first()
-      await page.clock.runFor(550)
-      await expect(packet).toHaveAttribute("opacity", "1")
-      await overview.getByRole("button", { name: "Pause", exact: true }).click()
-      const frozen = await packet.getAttribute("transform")
-      assert(frozen)
-      await page.clock.runFor(200)
-      assert.equal(await packet.getAttribute("transform"), frozen)
-      await expect(packet).toHaveAttribute("opacity", "1")
-      await overview.getByRole("button", { name: "Play", exact: true }).click()
-      await page.clock.runFor(64)
-      await expect(packet).toHaveAttribute("opacity", "1")
-      assert.notEqual(await packet.getAttribute("transform"), frozen)
-      await page.clock.runFor(8000)
-      await expect(overview).toHaveAttribute("data-step", "6", { timeout: 12000 })
-      await expect(overview).toHaveAttribute("data-playing", "false")
-      await overview.getByRole("button", { name: "Replay", exact: true }).click()
-      await expect(overview).toHaveAttribute("data-step", "0")
-      await reset(overview)
-      await overview.locator("[data-action=step]").focus()
-      await page.keyboard.press("Enter")
-      await expect(overview).toHaveAttribute("data-step", "1")
-      await page.emulateMedia({ reducedMotion: "reduce" })
-      await expect(overview.locator(".jv-play")).not.toBeVisible()
-      await step(overview)
-      await expect(overview).toHaveAttribute("data-step", "2")
-
-      receipt.checks.push(
-        "pause preserves visible packet; resume advances from its position; finite playback; replay; keyboard; reduced motion"
+      const markerIds = yield* Effect.promise(() =>
+        page.locator(".jv-wires marker").evaluateAll((nodes) => Array.from(nodes, (node) => node.id))
       )
 
-      await page.emulateMedia({ reducedMotion: "no-preference" })
-      await reset(handoff)
-      await handoff.getByRole("button", { name: "Play", exact: true }).click()
-      await page.clock.runFor(400)
-      await expect(handoff.locator(".jv-packet").first()).toHaveAttribute("opacity", "1")
-      const island = await handoff.elementHandle()
-      assert(island)
+      assert.strictEqual(new Set(markerIds).size, 3)
 
-      const parent = await island.evaluateHandle((element) => {
-        if (!element.parentElement) {
-          throw new Error("Missing island parent")
-        }
+      yield* Effect.gen(function* () {
+        yield* Effect.promise(() => page.clock.install())
+        yield* reset(overview)
+        yield* Effect.promise(() => overview.getByRole("button", { name: "Play", exact: true }).click())
+        const packet = overview.locator(".jv-packet").first()
+        yield* Effect.promise(() => page.clock.runFor(550))
+        yield* Effect.promise(() => expect(packet).toHaveAttribute("opacity", "1"))
+        yield* Effect.promise(() => overview.getByRole("button", { name: "Pause", exact: true }).click())
+        const frozen = yield* Effect.promise(() => packet.getAttribute("transform"))
+        assert(frozen)
+        yield* Effect.promise(() => page.clock.runFor(200))
+        assert.strictEqual(yield* Effect.promise(() => packet.getAttribute("transform")), frozen)
+        yield* Effect.promise(() => expect(packet).toHaveAttribute("opacity", "1"))
+        yield* Effect.promise(() => overview.getByRole("button", { name: "Play", exact: true }).click())
+        yield* Effect.promise(() => page.clock.runFor(64))
+        yield* Effect.promise(() => expect(packet).toHaveAttribute("opacity", "1"))
+        assert.notStrictEqual(yield* Effect.promise(() => packet.getAttribute("transform")), frozen)
+        yield* Effect.promise(() => page.clock.runFor(8000))
+        yield* Effect.promise(() => expect(overview).toHaveAttribute("data-step", "6", { timeout: 12000 }))
+        yield* Effect.promise(() => expect(overview).toHaveAttribute("data-playing", "false"))
+        yield* Effect.promise(() => overview.getByRole("button", { name: "Replay", exact: true }).click())
+        yield* Effect.promise(() => expect(overview).toHaveAttribute("data-step", "0"))
+        yield* reset(overview)
+        yield* Effect.promise(() => overview.locator("[data-action=step]").focus())
+        yield* Effect.promise(() => page.keyboard.press("Enter"))
+        yield* Effect.promise(() => expect(overview).toHaveAttribute("data-step", "1"))
+        yield* Effect.promise(() => page.emulateMedia({ reducedMotion: "reduce" }))
+        yield* Effect.promise(() => expect(overview.locator(".jv-play")).not.toBeVisible())
+        yield* step(overview)
+        yield* Effect.promise(() => expect(overview).toHaveAttribute("data-step", "2"))
 
-        return element.parentElement
-      })
+        record(
+          "checks",
+          "pause preserves visible packet; resume advances from its position; finite playback; replay; keyboard; reduced motion"
+        )
 
-      const detach = await island.evaluate((element) => {
-        element.remove()
+        yield* Effect.promise(() => page.emulateMedia({ reducedMotion: "no-preference" }))
+        yield* reset(handoff)
+        yield* Effect.promise(() => handoff.getByRole("button", { name: "Play", exact: true }).click())
+        yield* Effect.promise(() => page.clock.runFor(400))
 
-        return element.querySelector(".jv-packet")?.getAttribute("transform")
-      })
+        yield* Effect.promise(() =>
+          expect(handoff.locator(".jv-packet").first()).toHaveAttribute("opacity", "1")
+        )
 
-      assert(detach !== undefined, "Missing packet after disconnect")
-      await page.clock.runFor(200)
+        const island = yield* Effect.promise(() => handoff.elementHandle())
+        assert(island)
 
-      assert.equal(
-        await island.evaluate((element) => element.querySelector(".jv-packet")?.getAttribute("transform")),
-        detach
+        const parent = yield* Effect.promise(() => island.evaluateHandle((element) => element.parentElement))
+
+        assert(
+          yield* Effect.promise(() => parent.evaluate((element) => element !== null)),
+          "Missing island parent"
+        )
+
+        const detach = yield* Effect.promise(() =>
+          island.evaluate((element) => {
+            element.remove()
+
+            return element.querySelector(".jv-packet")?.getAttribute("transform")
+          })
+        )
+
+        assert(detach !== undefined, "Missing packet after disconnect")
+        yield* Effect.promise(() => page.clock.runFor(200))
+
+        assert.strictEqual(
+          yield* Effect.promise(() =>
+            island.evaluate((element) => element.querySelector(".jv-packet")?.getAttribute("transform"))
+          ),
+          detach
+        )
+
+        yield* Effect.promise(() => parent.evaluate((element, child) => element?.append(child), island))
+        yield* Effect.promise(() => expect(handoff).toHaveAttribute("data-step", "0"))
+        yield* Effect.promise(() => expect(handoff).toHaveAttribute("data-playing", "false"))
+        record("checks", "active playback stops on disconnect and resets on reconnect")
+      }).pipe(Effect.when(Effect.succeed(width === 1440)))
+
+      yield* Effect.promise(() => expect(handoff.locator(".jv-wire")).toHaveCount(3))
+      yield* Effect.promise(() => expect(handoff.locator(".jv-packet")).toHaveCount(3))
+      record("checks", `responsive semantic states ${width}`)
+      yield* Effect.promise(() => page.close())
+    })
+  )
+
+  const noJs = yield* Effect.promise(() =>
+    browser.newPage({
+      javaScriptEnabled: false,
+      viewport: { width: 390, height: 1000 }
+    })
+  )
+
+  yield* Effect.promise(() => noJs.goto(origin + "/docs"))
+
+  yield* Effect.forEach(variants, (variant) =>
+    Effect.gen(function* () {
+      const figure = noJs.locator(`[data-job-visual="${variant}"]`)
+      yield* Effect.promise(() => expect(figure.locator(".jv-controls")).not.toBeVisible())
+      yield* Effect.promise(() => expect(figure.locator(".jv-static")).toBeVisible())
+
+      yield* Effect.promise(() =>
+        expect(figure.locator("figure")).toHaveAttribute("aria-label", /Illustration/)
       )
 
-      await parent.evaluate((element, child) => element.append(child), island)
-      await expect(handoff).toHaveAttribute("data-step", "0")
-      await expect(handoff).toHaveAttribute("data-playing", "false")
-      receipt.checks.push("active playback stops on disconnect and resets on reconnect")
-    }
+      yield* Effect.promise(() => figure.screenshot({ path: join(output, `${variant}-no-js.png`) }))
+    })
+  )
 
-    await expect(handoff.locator(".jv-wire")).toHaveCount(3)
-    await expect(handoff.locator(".jv-packet")).toHaveCount(3)
-    receipt.checks.push(`responsive semantic states ${width}`)
-    await page.close()
-  }
+  yield* Effect.promise(() => noJs.close())
+  assert.deepEqual(snapshot().pageErrors, [])
+  assert.deepEqual(snapshot().mutations, [])
 
-  const noJs = await browser.newPage({
-    javaScriptEnabled: false,
-    viewport: { width: 390, height: 1000 }
-  })
-
-  await noJs.goto(origin + "/docs")
-
-  for (const variant of ["overview", "transaction", "handoff"]) {
-    const figure = noJs.locator(`[data-job-visual="${variant}"]`)
-    await expect(figure.locator(".jv-controls")).not.toBeVisible()
-    await expect(figure.locator(".jv-static")).toBeVisible()
-    await expect(figure.locator("figure")).toHaveAttribute("aria-label", /Illustration/)
-    await figure.screenshot({ path: join(output, `${variant}-no-js.png`) })
-  }
-
-  await noJs.close()
-  assert.deepEqual(receipt.pageErrors, [])
-  assert.deepEqual(receipt.mutations, [])
-
-  console.log(
+  yield* Console.log(
     "PASS: 3 responsive illustrations; commit/rollback, after-commit worker, independent slots/handoff; playback/pause/replay, keyboard, reduced motion, noJS and cleanup; no mutation requests"
   )
-} finally {
-  await browser.close()
-  writeFileSync(join(output, "receipt.json"), JSON.stringify(receipt, null, 2) + "\n")
-}
+})
+
+NodeRuntime.runMain(Effect.scoped(main))

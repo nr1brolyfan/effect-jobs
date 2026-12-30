@@ -1,4 +1,19 @@
-import { Cause, Clock, Context, Effect, Exit, Metric, References, Scope, Tracer } from "effect"
+import {
+  Array,
+  Boolean,
+  Iterable,
+  Match,
+  Option,
+  Cause,
+  Clock,
+  Context,
+  Effect,
+  Exit,
+  Metric,
+  References,
+  Scope,
+  Tracer
+} from "effect"
 import { LeaseLost, StorageError } from "./Errors.js"
 import type * as Model from "./Model.js"
 
@@ -84,38 +99,57 @@ export const trackExecution = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     () => Metric.update(inFlight, -1).pipe(record)
   )
 
-const outcome = <A, E>(exit: Exit.Exit<A, E>) => {
-  if (Exit.isSuccess(exit)) {
-    return { "jobs.outcome": "success" }
-  }
+const failureFields = <E>(cause: Cause.Cause<E>) => {
+  const { reasons } = cause
 
-  const { reasons } = exit.cause
-
-  const kinds = reasons.map((reason) =>
-    Cause.isFailReason(reason) ? "failure" : Cause.isDieReason(reason) ? "defect" : "interrupted"
+  const kinds = Array.map(reasons, (reason) =>
+    Match.value(reason).pipe(
+      Match.tag("Fail", () => "failure"),
+      Match.tag("Die", () => "defect"),
+      Match.tag("Interrupt", () => "interrupted"),
+      Match.exhaustive
+    )
   )
 
-  const first = kinds[0]
-
-  const unknown = reasons.some(
+  const unknown = Array.some(
+    reasons,
     (reason) =>
       Cause.isFailReason(reason) && reason.error instanceof StorageError && reason.error.outcome === "Unknown"
   )
 
-  const lost = reasons.some((reason) => Cause.isFailReason(reason) && reason.error instanceof LeaseLost)
+  const lost = Array.some(
+    reasons,
+    (reason) => Cause.isFailReason(reason) && reason.error instanceof LeaseLost
+  )
 
   return {
-    "jobs.outcome": unknown
-      ? "unknown"
-      : lost
-        ? "lost"
-        : Cause.hasInterruptsOnly(exit.cause)
-          ? "interrupted"
-          : "failure",
-    "jobs.cause_kind": first !== undefined && kinds.every((kind) => kind === first) ? first : "mixed",
-    "jobs.reason_count_bucket": reasons.length === 1 ? "1" : reasons.length === 2 ? "2" : "3+"
+    "jobs.outcome": Match.value({ unknown, lost }).pipe(
+      Match.when({ unknown: true }, () => "unknown"),
+      Match.when({ lost: true }, () => "lost"),
+      Match.orElse(() =>
+        Boolean.match(Cause.hasInterruptsOnly(cause), {
+          onTrue: () => "interrupted",
+          onFalse: () => "failure"
+        })
+      )
+    ),
+    "jobs.cause_kind": Array.head(kinds).pipe(
+      Option.filter((first) => Array.every(kinds, (kind) => kind === first)),
+      Option.getOrElse(() => "mixed")
+    ),
+    "jobs.reason_count_bucket": Match.value(reasons.length).pipe(
+      Match.when(1, () => "1"),
+      Match.when(2, () => "2"),
+      Match.orElse(() => "3+")
+    )
   }
 }
+
+const outcome = <A, E>(exit: Exit.Exit<A, E>) =>
+  Exit.match(exit, {
+    onSuccess: () => ({ "jobs.outcome": "success" }),
+    onFailure: failureFields
+  })
 
 const Owned = Context.Reference<boolean>("effect-jobs/Telemetry/Owned", { defaultValue: () => false })
 const annotations = Context.make(Owned, true)
@@ -124,20 +158,31 @@ const annotations = Context.make(Owned, true)
 export const invoke = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flatMap(Effect.serviceOption(Tracer.ParentSpan), (parent) => {
     // Skip disabled driver spans just as Effect does when starting a child span.
-    while (
-      parent._tag === "Some" &&
-      parent.value._tag === "Span" &&
-      Context.get(parent.value.annotations, Tracer.DisablePropagation)
-    ) {
-      parent = parent.value.parent
-    }
+    const ancestors = Iterable.unfold(parent, (current) =>
+      Option.map(
+        current,
+        (span) =>
+          [
+            span,
+            Match.value(span).pipe(
+              Match.tag("Span", (local) => local.parent),
+              Match.orElse(() => Option.none<Tracer.AnySpan>())
+            )
+          ] as const
+      )
+    )
 
     // A result reader can also invoke a codec directly under an application span.
-    return parent._tag === "Some" &&
-      parent.value._tag === "Span" &&
-      Context.get(parent.value.annotations, Owned)
-      ? Effect.withParentSpan(effect, Tracer.externalSpan(parent.value))
-      : effect
+    return Iterable.findFirst(
+      ancestors,
+      (span) => span._tag !== "Span" || !Context.get(span.annotations, Tracer.DisablePropagation)
+    ).pipe(
+      Option.filter((span) => span._tag === "Span" && Context.get(span.annotations, Owned)),
+      Option.match({
+        onNone: () => effect,
+        onSome: (span) => Effect.withParentSpan(effect, Tracer.externalSpan(span))
+      })
+    )
   })
 
 /**

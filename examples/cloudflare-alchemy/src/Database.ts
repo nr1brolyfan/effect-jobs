@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Config, Context, Data, Effect, Layer, Redacted } from "effect"
+import { Boolean, Config, Context, Data, Effect, Layer, Redacted, String } from "effect"
 
 class DatabaseConfigurationError extends Data.TaggedError("DatabaseConfigurationError")<{}> {}
 
@@ -9,28 +9,30 @@ const JobsPostgres = Cloudflare.Hyperdrive.Connection(
   Effect.gen(function* () {
     const configured = yield* Config.Redacted("EXAMPLE_DATABASE_URL")
 
-    const origin = yield* Effect.try({
-      try: () => {
-        const url = new URL(Redacted.value(configured))
+    const url = yield* Effect.try({
+      try: () => new URL(Redacted.value(configured)),
+      catch: () => new DatabaseConfigurationError()
+    })
 
-        if (
-          (url.protocol !== "postgres:" && url.protocol !== "postgresql:") ||
+    yield* Effect.when(
+      Effect.fail(new DatabaseConfigurationError()),
+      Effect.succeed(
+        (url.protocol !== "postgres:" && url.protocol !== "postgresql:") ||
           url.hostname !== "127.0.0.1" ||
           url.pathname.length <= 1 ||
           url.username === ""
-        ) {
-          throw new Error("Invalid PostgreSQL configuration")
-        }
+      )
+    )
 
-        return {
-          scheme: "postgres" as const,
-          host: url.hostname,
-          port: url.port === "" ? 5432 : Number(url.port),
-          database: decodeURIComponent(url.pathname.slice(1)),
-          user: decodeURIComponent(url.username),
-          password: Redacted.make(decodeURIComponent(url.password))
-        }
-      },
+    const origin = yield* Effect.try({
+      try: () => ({
+        scheme: "postgres" as const,
+        host: url.hostname,
+        port: Boolean.match(url.port === "", { onTrue: () => 5432, onFalse: () => Number(url.port) }),
+        database: decodeURIComponent(String.slice(url.pathname, 1)),
+        user: decodeURIComponent(url.username),
+        password: Redacted.make(decodeURIComponent(url.password))
+      }),
       catch: () => new DatabaseConfigurationError()
     })
 

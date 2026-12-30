@@ -1,4 +1,4 @@
-import { Console, Effect, Option, Schema, Stream } from "effect"
+import { Console, Effect, Match, Option, Schema, Stream } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { Jobs, Run } from "./index.js"
 
@@ -14,6 +14,8 @@ const limit = Flag.Int("limit").pipe(
   Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
   Flag.withDefault(20)
 )
+
+const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 const audit = {
   key: Flag.String("key"),
@@ -42,7 +44,8 @@ export const make = <E, R>(authorize: Effect.Effect<Access, E, R>) => {
   const execute = <A, Error>(operation: (access: Access) => Effect.Effect<A, Error>) =>
     authorize.pipe(
       Effect.flatMap(operation),
-      Effect.flatMap((result) => Console.log(JSON.stringify(result)))
+      Effect.flatMap((result) => encode(result).pipe(Effect.orDie)),
+      Effect.flatMap((json) => Console.log(json))
     )
 
   const control = (
@@ -110,7 +113,9 @@ export const make = <E, R>(authorize: Effect.Effect<Access, E, R>) => {
       ),
       Command.make("receipt", { key: audit.key }, (args) =>
         execute((access) =>
-          access.admin.receipt(args.key).pipe(Effect.map((row) => (row ? receipt(row) : null)))
+          access.admin
+            .receipt(args.key)
+            .pipe(Effect.map((row) => Option.getOrNull(Option.map(Option.fromNullishOr(row), receipt))))
         )
       ),
       transition("pause", "pauseRun"),
@@ -139,15 +144,15 @@ export const make = <E, R>(authorize: Effect.Effect<Access, E, R>) => {
           execute((access) => {
             const options = { ...args.options, actor: access.actor }
 
-            if (Option.isSome(args.at) && Option.isNone(args.delay)) {
-              return access.admin.reschedule(args.id, { at: args.at.value }, options)
-            }
-
-            if (Option.isSome(args.delay) && Option.isNone(args.at)) {
-              return access.admin.reschedule(args.id, { delay: args.delay.value }, options)
-            }
-
-            return Effect.fail(new Jobs.Invalid({ field: "delay/at" }))
+            return Match.value(args).pipe(
+              Match.when({ at: { _tag: "Some" }, delay: { _tag: "None" } }, ({ at }) =>
+                access.admin.reschedule(args.id, { at: at.value }, options)
+              ),
+              Match.when({ delay: { _tag: "Some" }, at: { _tag: "None" } }, ({ delay }) =>
+                access.admin.reschedule(args.id, { delay: delay.value }, options)
+              ),
+              Match.orElse(() => Effect.fail(new Jobs.Invalid({ field: "delay/at" })))
+            )
           })
       ),
       Command.make("queue").pipe(

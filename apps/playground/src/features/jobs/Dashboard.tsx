@@ -1,5 +1,5 @@
 import { descriptions, Scenario } from "@effect-jobs/playground-contracts/Dashboard"
-import { Schema } from "effect"
+import { Array, Boolean, Number, Option, Schema, String } from "effect"
 import { Run } from "effect-jobs"
 import { Activity, RefreshCw } from "lucide-react"
 import { useState } from "react"
@@ -8,7 +8,7 @@ import { Pagination } from "../../ui/Pagination.js"
 import { Badge, Button, Field, Panel } from "../../ui/Primitives.js"
 import { stateLabels } from "../../ui/Theme.stylex.js"
 import { OperatorControls } from "./OperatorControls.js"
-import { useDashboard } from "./Runtime.js"
+import { requestKey, useDashboard } from "./Runtime.js"
 
 const size = 10
 
@@ -21,26 +21,45 @@ export function Dashboard(props: { demo: boolean }) {
   const [page, setPage] = useState(1)
   const runs = snapshot?.runs ?? []
   const sandbox = snapshot?.sandbox
-  const run = runs.find((row) => row.id === id)
-  const detail = snapshot?.detail?.id === id ? snapshot.detail : null
+  const selected = Array.findFirst(runs, (row) => row.id === id)
 
-  const filtered = runs
-    .filter(
+  const detail = Option.fromNullishOr(snapshot?.detail).pipe(
+    Option.filter((value) => value.id === id),
+    Option.getOrNull
+  )
+
+  const query = String.toLowerCase(String.trim(search))
+
+  const filtered = Array.reverse(
+    Array.filter(
+      runs,
       (row) =>
         (!state || row._tag === state) &&
-        `${row.name} ${row.id} ${row.queue}`.toLowerCase().includes(search.trim().toLowerCase())
+        String.includes(String.toLowerCase(`${row.name} ${row.id} ${row.queue}`), query)
     )
-    .reverse()
+  )
 
   const pages = Math.ceil(filtered.length / size)
-  const current = Math.max(1, Math.min(page, pages))
+  const current = Number.clamp(page, { minimum: 1, maximum: Math.max(1, pages) })
+  const visible = Array.take(Array.drop(filtered, (current - 1) * size), size)
+
+  const header = Boolean.match(demo, {
+    onTrue: () => ({ title: "Public demo · Read only", guide: "https://effect-jobs.dev/docs/playground" }),
+    onFalse: () => ({ title: "Private sandbox", guide: "/docs/playground" })
+  })
+
+  const status = Boolean.match(offline, {
+    onTrue: () => "Updates interrupted",
+    onFalse: () => Boolean.match(!!snapshot, { onTrue: () => "● Live", onFalse: () => "Connecting…" })
+  })
+
   const disabled = busy || !!pending || offline
 
   const counts = [
     ["Total runs", runs.length],
-    ["In flight", runs.filter((row) => !Run.terminal(row._tag)).length],
-    ["Succeeded", runs.filter((row) => row._tag === "Succeeded").length],
-    ["Failed", runs.filter((row) => row._tag === "Failed" || row._tag === "Defected").length]
+    ["In flight", Array.filter(runs, (row) => !Run.terminal(row._tag)).length],
+    ["Succeeded", Array.filter(runs, (row) => row._tag === "Succeeded").length],
+    ["Failed", Array.filter(runs, (row) => row._tag === "Failed" || row._tag === "Defected").length]
   ]
 
   return (
@@ -49,21 +68,21 @@ export function Dashboard(props: { demo: boolean }) {
         <strong>
           <Activity size={20} /> Effect Jobs
         </strong>
-        <span>{demo ? "Public demo · Read only" : "Private sandbox"}</span>
-        <a href={demo ? "https://effect-jobs.dev/docs/playground" : "/docs/playground"}>Guide ↗</a>
+        <span>{header.title}</span>
+        <a href={header.guide}>Guide ↗</a>
       </header>
       <div className="tools">
         <h1>Job runs</h1>
-        <span className="live">{offline ? "Updates interrupted" : snapshot ? "● Live" : "Connecting…"}</span>
+        <span className="live">{status}</span>
         <Button onClick={refreshNow}>
           <RefreshCw size={15} /> Refresh
         </Button>
       </div>
       <div className="stats">
-        {counts.map(([label, count]) => (
+        {Array.map(counts, ([label, count]) => (
           <Panel key={label}>
             {label}
-            <strong>{snapshot ? count : "–"}</strong>
+            <strong>{Boolean.match(!!snapshot, { onTrue: () => count, onFalse: () => "–" })}</strong>
           </Panel>
         ))}
       </div>
@@ -72,9 +91,14 @@ export function Dashboard(props: { demo: boolean }) {
           <Field label="Storefront scenario">
             <select
               value={scenario}
-              onChange={(event) => setScenario(Schema.decodeUnknownSync(Scenario)(event.target.value))}
+              onChange={(event) => {
+                const value = event.target.value
+
+                Schema.asserts(Scenario, value)
+                setScenario(value)
+              }}
             >
-              {Scenario.literals.map((value) => (
+              {Array.map(Scenario.literals, (value) => (
                 <option key={value} value={value}>
                   {descriptions[value]}
                 </option>
@@ -84,7 +108,7 @@ export function Dashboard(props: { demo: boolean }) {
           <Button
             variant="primary"
             disabled={disabled}
-            onClick={() => send({ sandbox, scenario, key: crypto.randomUUID() })}
+            onClick={() => send({ sandbox, scenario, key: requestKey() })}
           >
             Launch scenario
           </Button>
@@ -97,7 +121,7 @@ export function Dashboard(props: { demo: boolean }) {
         )}
       </div>
       {snapshot && (
-        <div className={id ? "split" : ""}>
+        <div className={Boolean.match(!!id, { onTrue: () => "split", onFalse: () => "" })}>
           <Panel aria-label="Run list">
             <div className="tools">
               <Field label="Search">
@@ -120,7 +144,7 @@ export function Dashboard(props: { demo: boolean }) {
                   }}
                 >
                   <option value="">All states</option>
-                  {Run.State.literals.map((value) => (
+                  {Array.map(Run.State.literals, (value) => (
                     <option key={value} value={value}>
                       {stateLabels[value]}
                     </option>
@@ -141,12 +165,12 @@ export function Dashboard(props: { demo: boolean }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.slice((current - 1) * size, current * size).map((row) => (
+                  {Array.map(visible, (row) => (
                     <tr key={row.id} aria-selected={row.id === id}>
                       <td>
                         <button className="inspect" onClick={() => select(row.id)}>
                           {row.name}
-                          <code>{row.id.slice(0, 8)}</code>
+                          <code>{String.slice(row.id, 0, 8)}</code>
                         </button>
                       </td>
                       <td>
@@ -166,7 +190,7 @@ export function Dashboard(props: { demo: boolean }) {
             {pages > 1 && (
               <Pagination
                 current={current}
-                pages={Array.from({ length: pages }, (_, i) => i + 1)}
+                pages={Array.range(1, pages)}
                 hasNext={current < pages}
                 hasPrevious={current > 1}
                 onPage={setPage}
@@ -179,73 +203,75 @@ export function Dashboard(props: { demo: boolean }) {
           {id && (
             <Panel aria-label="Run details" className="details">
               <div className="tools">
-                <h2>{run?.name ?? "Run details"}</h2>
+                <h2>{Option.getOrUndefined(selected)?.name ?? "Run details"}</h2>
                 <Button onClick={() => select(null)}>Close</Button>
               </div>
-              {!run ? (
-                <p>Run unavailable in this sandbox.</p>
-              ) : (
-                <>
-                  <code>{run.id}</code>
-                  <p>
-                    <Badge state={run._tag} /> · Revision {run.revision} · Attempt {run.attempt}
-                  </p>
-                  {run.failure && <p>Failure: {run.failure}</p>}
-                  {run.progress && (
+              {Option.match(selected, {
+                onNone: () => <p>Run unavailable in this sandbox.</p>,
+                onSome: (run) => (
+                  <>
+                    <code>{run.id}</code>
                     <p>
-                      Progress: {run.progress.completed} / {run.progress.total}
+                      <Badge state={run._tag} /> · Revision {run.revision} · Attempt {run.attempt}
                     </p>
-                  )}
-                  <div>
-                    Created <DateTime value={run.createdAt} />
-                  </div>
-                  {!Run.terminal(run._tag) && (
+                    {run.failure && <p>Failure: {run.failure}</p>}
+                    {run.progress && (
+                      <p>
+                        Progress: {run.progress.completed} / {run.progress.total}
+                      </p>
+                    )}
                     <div>
-                      Available <DateTime value={run.availableAt} />
+                      Created <DateTime value={run.createdAt} />
                     </div>
-                  )}
-                  {run.previousId && <Button onClick={() => select(run.previousId)}>Previous run</Button>}
-                  {runs
-                    .filter((next) => next.previousId === run.id)
-                    .map((next) => (
-                      <Button key={next.id} onClick={() => select(next.id)}>
-                        Retry {next.id.slice(0, 8)}
-                      </Button>
-                    ))}
-                  {sandbox && (
-                    <OperatorControls
-                      key={run.id}
-                      run={run}
-                      sandbox={sandbox}
-                      disabled={disabled}
-                      send={send}
-                    />
-                  )}
-                  <h3>Timeline</h3>
-                  <ol>
-                    {detail?.events.map((event) => (
-                      <li key={event.cursor}>
-                        <DateTime compact value={event.at} /> {event.action} · {stateLabels[event.state]}{" "}
-                        {event.retry ?? event.failure}
-                      </li>
-                    ))}
-                  </ol>
-                  {sandbox && (
-                    <>
-                      <h3>Operator history</h3>
-                      {!detail?.history.length && <p>No recorded actions.</p>}
-                      {detail?.history.map((entry) => (
-                        <p key={entry.request.key}>
-                          <DateTime compact value={entry.observedAt} /> {entry.request.action} ·{" "}
-                          {entry.outcome} · {entry.request.reason}
-                          <code>{entry.request.actor}</code>
-                          <code>Request {entry.request.key}</code>
-                        </p>
+                    {!Run.terminal(run._tag) && (
+                      <div>
+                        Available <DateTime value={run.availableAt} />
+                      </div>
+                    )}
+                    {run.previousId && <Button onClick={() => select(run.previousId)}>Previous run</Button>}
+                    {Array.map(
+                      Array.filter(runs, (next) => next.previousId === run.id),
+                      (next) => (
+                        <Button key={next.id} onClick={() => select(next.id)}>
+                          Retry {String.slice(next.id, 0, 8)}
+                        </Button>
+                      )
+                    )}
+                    {sandbox && (
+                      <OperatorControls
+                        key={run.id}
+                        run={run}
+                        sandbox={sandbox}
+                        disabled={disabled}
+                        send={send}
+                      />
+                    )}
+                    <h3>Timeline</h3>
+                    <ol>
+                      {Array.map(detail?.events ?? [], (event) => (
+                        <li key={event.cursor}>
+                          <DateTime compact value={event.at} /> {event.action} · {stateLabels[event.state]}{" "}
+                          {event.retry ?? event.failure}
+                        </li>
                       ))}
-                    </>
-                  )}
-                </>
-              )}
+                    </ol>
+                    {sandbox && (
+                      <>
+                        <h3>Operator history</h3>
+                        {!detail?.history.length && <p>No recorded actions.</p>}
+                        {Array.map(detail?.history ?? [], (entry) => (
+                          <p key={entry.request.key}>
+                            <DateTime compact value={entry.observedAt} /> {entry.request.action} ·{" "}
+                            {entry.outcome} · {entry.request.reason}
+                            <code>{entry.request.actor}</code>
+                            <code>Request {entry.request.key}</code>
+                          </p>
+                        ))}
+                      </>
+                    )}
+                  </>
+                )
+              })}
             </Panel>
           )}
         </div>

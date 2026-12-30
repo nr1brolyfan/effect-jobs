@@ -1,38 +1,42 @@
-import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { isDeepStrictEqual } from "node:util"
 import { sql } from "drizzle-orm"
 import { integer, pgTable } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
-import { Effect, Layer, Redacted, Schedule, Schema, Stream } from "effect"
+import { Array, Console, Effect, Layer, Redacted, Schedule, Schema, Stream } from "effect"
 import { Job, Jobs } from "effect-jobs"
 import * as Postgres from "effect-jobs/postgres"
 
-const url = Redacted.make(
-  Schema.decodeSync(
-    Schema.String.check(Schema.isPattern(/^postgres:\/\/postgres:[0-9a-f-]+@127\.0\.0\.1:\d+\/postgres$/))
-  )(readFileSync(0, "utf8"))
-)
-
-const pool = Pg.DrizzlePostgresClient.layer({ url })
 const Send = Job.make("Send", { input: Schema.Int, success: Schema.String })
 const orders = pgTable("orders", { id: integer("id").primaryKey() })
 type Numeric<T extends number> = T
 export type OrderId = Numeric<typeof orders.$inferInsert.id>
-const ready = Effect.flatMap(Pg.makeWithDefaults(), (db) => db.execute(sql`select 1`))
 
-await Effect.runPromise(
-  Effect.provide(ready, pool).pipe(Effect.retry({ times: 40, schedule: Schedule.spaced(250) }))
-)
+const check = (actual: unknown, expected: unknown) =>
+  Effect.die(
+    new Error(`Installed fixture mismatch: expected ${String(expected)}, received ${String(actual)}`)
+  ).pipe(Effect.when(Effect.succeed(!isDeepStrictEqual(actual, expected))))
 
-await Effect.runPromise(
-  Effect.gen(function* () {
+const main = Effect.gen(function* () {
+  const url = Redacted.make(
+    yield* Schema.decodeEffect(
+      Schema.String.check(Schema.isPattern(/^postgres:\/\/postgres:[0-9a-f-]+@127\.0\.0\.1:\d+\/postgres$/))
+    )(readFileSync(0, "utf8"))
+  )
+
+  const pool = Pg.DrizzlePostgresClient.layer({ url })
+  const ready = Effect.flatMap(Pg.makeWithDefaults(), (db) => db.execute(sql`select 1`))
+
+  yield* Effect.provide(ready, pool).pipe(Effect.retry({ times: 40, schedule: Schedule.spaced(250) }))
+
+  yield* Effect.gen(function* () {
     const db = yield* Pg.makeWithDefaults()
 
     yield* db.transaction((tx) =>
       Effect.gen(function* () {
-        for (const statement of Postgres.migration) {
-          yield* tx.execute(sql.raw(statement))
-        }
+        yield* Effect.forEach(Postgres.migration, (statement) => tx.execute(sql.raw(statement)), {
+          discard: true
+        })
 
         yield* tx.execute(sql`create table orders (id integer primary key)`)
       })
@@ -54,22 +58,28 @@ await Effect.runPromise(
     const conflict: Extract<Failure, Jobs.Conflict>["_tag"] = "Conflict"
 
     yield* Effect.gen(function* () {
-      assert.equal(yield* Effect.flip(abort), business)
+      yield* check(yield* Effect.flip(abort), business)
 
       const run = yield* Jobs.transaction(create(2))
       const duplicate = yield* Jobs.transaction(Send.submit(2, { key: "order" }))
-      assert.equal(duplicate.id, run.id)
-      assert.equal((yield* Effect.flip(Jobs.transaction(create(3))))._tag, conflict)
-      assert.deepEqual(yield* db.select().from(orders), [{ id: 2 }])
-      assert.equal((yield* Jobs.drain()).started, 1)
-      assert.equal(yield* run.await, "sent:2")
+      yield* check(duplicate.id, run.id)
+      yield* check((yield* Effect.flip(Jobs.transaction(create(3))))._tag, conflict)
+      yield* check(yield* db.select().from(orders), [{ id: 2 }])
+      yield* check((yield* Jobs.drain()).started, 1)
+      yield* check(yield* run.await, "sent:2")
 
-      assert.deepEqual(
-        (yield* Stream.runCollect(run.events)).map((event) => event.state),
+      yield* check(
+        Array.map(yield* Stream.runCollect(run.events), (event) => event.state),
         ["Queued", "Running", "Succeeded"]
       )
     }).pipe(Effect.provide(layer))
   }).pipe(Effect.provide(pool))
-)
 
-console.log("PASS")
+  yield* Console.log("PASS")
+})
+
+// oxlint-disable-next-line effect-jobs/no-run-effect -- Standalone process entry point.
+const completion = Effect.runPromise(main)
+
+// oxlint-disable-next-line effect-jobs/no-await -- Wait for scoped finalizers and propagate process failure.
+await completion

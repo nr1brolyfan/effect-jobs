@@ -1,3 +1,6 @@
+import * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
+
 export interface DateTimeFormatOptions {
   readonly locale?: string
   readonly timeZone?: string
@@ -20,45 +23,44 @@ export function formatDateTime(
 ): FormattedDateTime | undefined {
   const { locale, timeZone, seconds = true } = options
 
-  if (value === null || value === undefined || !Number.isFinite(value)) {
-    return undefined
-  }
+  return Option.fromNullishOr(value).pipe(
+    Option.filter(Number.isFinite),
+    Option.flatMap((millis) => DateTime.make(millis)),
+    Option.map((instant) => {
+      const date = DateTime.toDateUtc(instant)
 
-  const date = new Date(value)
+      const compact = new Intl.DateTimeFormat(locale, {
+        timeZone,
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        ...(seconds && { second: "2-digit" })
+      })
 
-  if (!Number.isFinite(date.getTime())) {
-    return undefined
-  }
+      const zone = compact.resolvedOptions().timeZone
 
-  const compact = new Intl.DateTimeFormat(locale, {
-    timeZone,
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    ...(seconds ? { second: "2-digit" } : {})
-  })
+      const exact: Intl.DateTimeFormatOptions = {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        fractionalSecondDigits: 3,
+        timeZoneName: "longOffset",
+        hourCycle: "h23"
+      }
 
-  const zone = compact.resolvedOptions().timeZone
-
-  const exact: Intl.DateTimeFormatOptions = {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    fractionalSecondDigits: 3,
-    timeZoneName: "longOffset",
-    hourCycle: "h23"
-  }
-
-  return {
-    compact: compact.format(date),
-    local: new Intl.DateTimeFormat(locale, { ...exact, timeZone: zone }).format(date),
-    utc: new Intl.DateTimeFormat(locale, { ...exact, timeZone: "UTC" }).format(date),
-    iso: date.toISOString(),
-    timeZone: zone
-  }
+      return {
+        compact: compact.format(date),
+        local: new Intl.DateTimeFormat(locale, { ...exact, timeZone: zone }).format(date),
+        utc: new Intl.DateTimeFormat(locale, { ...exact, timeZone: "UTC" }).format(date),
+        iso: date.toISOString(),
+        timeZone: zone
+      }
+    }),
+    Option.getOrUndefined
+  )
 }

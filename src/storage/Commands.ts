@@ -1,4 +1,4 @@
-import { Effect, Equal, Match, Schema } from "effect"
+import { Array, Boolean, Effect, Equal, Match, Option, Schema } from "effect"
 import type { CleanupOptions } from "../core/Cleanup.js"
 import { Conflict, Invalid, NotFound } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
@@ -9,60 +9,67 @@ import * as Family from "./Family.js"
 import * as Queries from "./Queries.js"
 import * as Records from "./Records.js"
 
+const stateConflict = () => Effect.fail(new Conflict({ reason: "state" }))
+
 export const cancel = Effect.fnUntraced(function* (storage: Records.Storage, row: Model.Row, now: number) {
-  if (Model.terminal(row.state) || row.state === "CancelRequested") {
-    return row
-  }
-
-  if (row.details.family) {
-    return yield* Family.stop(storage, row, row.details.family, "Cancelled", now)
-  }
-
-  const next =
-    row.leaseUntil !== null
-      ? { ...row, state: "CancelRequested" as const }
-      : Records.terminal(row, "Cancelled", now)
-
-  return yield* Records.save(storage, row, next, now, "Cancelled")
+  return yield* Match.value(row.state).pipe(
+    Match.whenOr(Model.terminal, "CancelRequested", () => Effect.succeed(row)),
+    Match.orElse(() =>
+      Option.match(Option.fromNullishOr(row.details.family), {
+        onSome: (family) => Family.stop(storage, row, family, "Cancelled", now),
+        onNone: () =>
+          Records.save(
+            storage,
+            row,
+            Boolean.match(row.leaseUntil !== null, {
+              onTrue: () => ({ ...row, state: "CancelRequested" as const }),
+              onFalse: () => Records.terminal(row, "Cancelled", now)
+            }),
+            now,
+            "Cancelled"
+          )
+      })
+    )
+  )
 })
 
-const resume = Effect.fnUntraced(function* (storage: Records.Storage, row: Model.Row, now: number) {
-  if (row.state === "PauseRequested") {
-    return yield* Records.save(storage, row, { ...row, state: "Running" }, now, "Resumed")
-  }
+const resume = (storage: Records.Storage, row: Model.Row, now: number) =>
+  Match.value(row.state).pipe(
+    Match.when("PauseRequested", () =>
+      Records.save(storage, row, { ...row, state: "Running" }, now, "Resumed")
+    ),
+    Match.when("Paused", () =>
+      Option.match(Option.fromNullishOr(row.details.family), {
+        onSome: (family) =>
+          Boolean.match(row.deadline !== null && now >= row.deadline, {
+            onTrue: () => Family.stop(storage, row, family, "Expired", now),
+            onFalse: () =>
+              storage.client
+                .wake(now)
+                .pipe(Effect.andThen(() => Family.update(storage, row, family, now, "WaitingForChildren")))
+          }),
+        onNone: () =>
+          Records.save(
+            storage,
+            row,
+            Records.ready(row, now, row.availableAt, row.details.pausedFrom === "Retrying"),
+            now,
+            "Resumed"
+          )
+      })
+    ),
+    Match.orElse(stateConflict)
+  )
 
-  if (row.state !== "Paused") {
-    return yield* new Conflict({ reason: "state" })
-  }
-
-  if (row.details.family) {
-    if (row.deadline !== null && now >= row.deadline) {
-      return yield* Family.stop(storage, row, row.details.family, "Expired", now)
-    }
-
-    yield* storage.client.wake(now)
-
-    return yield* Family.update(storage, row, row.details.family, now, "WaitingForChildren")
-  }
-
-  const next = Records.ready(row, now, row.availableAt, row.details.pausedFrom === "Retrying")
-
-  return yield* Records.save(storage, row, next, now, "Resumed")
-})
-
-const pause = Effect.fnUntraced(function* (storage: Records.Storage, row: Model.Row, now: number) {
-  if (row.state === "Paused" || row.state === "PauseRequested") {
-    return row
-  }
-
-  if (Model.terminal(row.state) || row.state === "CancelRequested") {
-    return yield* new Conflict({ reason: "state" })
-  }
-
-  const next = row.state === "Running" ? { ...row, state: "PauseRequested" as const } : Records.pause(row)
-
-  return yield* Records.save(storage, row, next, now, "Paused")
-})
+const pause = (storage: Records.Storage, row: Model.Row, now: number) =>
+  Match.value(row.state).pipe(
+    Match.whenOr("Paused", "PauseRequested", () => Effect.succeed(row)),
+    Match.whenOr(Model.terminal, "CancelRequested", stateConflict),
+    Match.when("Running", () =>
+      Records.save(storage, row, { ...row, state: "PauseRequested" }, now, "Paused")
+    ),
+    Match.orElse(() => Records.save(storage, row, Records.pause(row), now, "Paused"))
+  )
 
 const reschedule = Effect.fnUntraced(function* (
   storage: Records.Storage,
@@ -70,21 +77,26 @@ const reschedule = Effect.fnUntraced(function* (
   now: number,
   schedule: Time.Schedule
 ) {
-  if (
-    row.parentId !== null ||
-    row.details.family !== null ||
-    (!Model.ready(row.state) && row.state !== "Paused")
-  ) {
-    return yield* new Conflict({ reason: "state" })
-  }
+  yield* Effect.when(
+    stateConflict(),
+    Effect.succeed(
+      row.parentId !== null ||
+        row.details.family !== null ||
+        (!Model.ready(row.state) && row.state !== "Paused")
+    )
+  )
 
   const at = yield* Time.scheduledAt(schedule, now)
 
-  if (row.deadline !== null && Math.max(now, at) >= row.deadline) {
-    return yield* new Invalid({ field: "deadline" })
-  }
+  yield* Effect.when(
+    Effect.fail(new Invalid({ field: "deadline" })),
+    Effect.succeed(row.deadline !== null && Math.max(now, at) >= row.deadline)
+  )
 
-  const next = row.state === "Paused" ? { ...row, availableAt: at } : Records.ready(row, now, at)
+  const next = Boolean.match(row.state === "Paused", {
+    onTrue: () => ({ ...row, availableAt: at }),
+    onFalse: () => Records.ready(row, now, at)
+  })
 
   return yield* Records.save(storage, row, next, now, "Rescheduled")
 })
@@ -95,22 +107,29 @@ export const change = Effect.fnUntraced(function* (
   command: Model.Command,
   revision: number | null = null
 ) {
-  const locked = yield* Family.lock(
-    storage.queries,
-    typeof address === "string" ? address : address.id,
-    "update"
+  const id = Match.value(address).pipe(
+    Match.when(Match.string, (id) => id),
+    Match.orElse((address) => address.id)
   )
 
-  if (
-    !locked ||
-    (typeof address !== "string" && Model.identity(locked.entry.row) !== Model.identity(address))
-  ) {
-    return yield* new NotFound()
-  }
+  const locked = yield* Family.lock(storage.queries, id, "update").pipe(
+    Effect.filterOrFail(
+      (value) => value !== undefined,
+      () => new NotFound()
+    )
+  )
 
-  if (revision !== null && locked.entry.row.revision !== revision) {
-    return yield* new Conflict({ reason: "revision" })
-  }
+  yield* Effect.when(
+    Effect.fail(new NotFound()),
+    Effect.succeed(
+      typeof address !== "string" && Model.identity(locked.entry.row) !== Model.identity(address)
+    )
+  )
+
+  yield* Effect.when(
+    Effect.fail(new Conflict({ reason: "revision" })),
+    Effect.succeed(revision !== null && locked.entry.row.revision !== revision)
+  )
 
   const now = yield* Queries.now
   const { row } = locked.entry
@@ -124,11 +143,23 @@ export const change = Effect.fnUntraced(function* (
     Match.exhaustive
   )
 
-  if (next.id === row.id && next.revision !== row.revision) {
-    yield* Family.account(storage, locked.parent, next, now)
-  }
+  yield* Effect.when(
+    Family.account(storage, locked.parent, next, now),
+    Effect.succeed(next.id === row.id && next.revision !== row.revision)
+  )
 
   return Model.status(next)
+})
+
+const cursor = (entries: ReadonlyArray<Queries.Entry>, more: boolean) =>
+  Array.last(entries).pipe(
+    Option.filter(() => more),
+    Option.map((entry) => entry.sequence),
+    Option.getOrNull
+  )
+
+const checkedWrite = Effect.fnUntraced(function* (write: Queries.Query<boolean>) {
+  yield* write.pipe(Effect.filterOrFail((written) => written, Queries.writeError))
 })
 
 export const make = (
@@ -154,69 +185,77 @@ export const make = (
     const { limit, after = 0 } = options
     const now = yield* Queries.now
     const expired = yield* q.find({ purge: now, lock: "skip", limit, after })
-    let removed = 0
 
-    for (const entry of expired) {
-      const row = entry.row
-      const members = yield* q.members(row.id)
+    const removed = yield* Effect.reduce(
+      expired,
+      () => 0,
+      Effect.fnUntraced(function* (count, { row }) {
+        const members = yield* q.members(row.id)
 
-      if (
-        row.details.signal !== null ||
-        members.length !== (row.details.family?.total ?? 0) ||
-        members.some((member, index) => member.position !== index || !Model.terminal(member.state))
-      ) {
-        return yield* Queries.corrupt()
-      }
-
-      if (members.some((member) => member.cleanupAt === null || member.cleanupAt > now)) {
-        continue
-      }
-
-      if (storage.cleanup) {
-        const decision = yield* Telemetry.invoke(
-          storage.cleanup({
-            root: Model.status(row),
-            children: members.map((member) => member.id),
-            observedAt: now
-          })
+        yield* Effect.when(
+          Effect.fail(Queries.corrupt()),
+          Effect.succeed(
+            row.details.signal !== null ||
+              members.length !== (row.details.family?.total ?? 0) ||
+              Array.some(
+                members,
+                (member, index) => member.position !== index || !Model.terminal(member.state)
+              )
+          )
         )
 
-        if (decision !== "release") {
-          continue
-        }
-      }
+        const retained = Array.some(members, (member) => member.cleanupAt === null || member.cleanupAt > now)
 
-      if (!(yield* q.remove(row))) {
-        return yield* Queries.writeError()
-      }
+        const release = yield* Boolean.match(retained, {
+          onTrue: () => Effect.succeed(false),
+          onFalse: () =>
+            Option.match(Option.fromNullishOr(storage.cleanup), {
+              onNone: () => Effect.succeed(true),
+              onSome: (cleanup) =>
+                Telemetry.invoke(
+                  cleanup({
+                    root: Model.status(row),
+                    children: Array.map(members, (member) => member.id),
+                    observedAt: now
+                  })
+                ).pipe(Effect.map((decision) => decision === "release"))
+            })
+        })
 
-      removed++
-    }
+        return yield* Boolean.match(release, {
+          onFalse: () => Effect.succeed(count),
+          onTrue: () => checkedWrite(q.remove(row)).pipe(Effect.as(count + 1))
+        })
+      })
+    )
 
     yield* q.pruneMeters(now, limit)
 
     return {
       removed,
       retained: expired.length - removed,
-      next: expired.length === limit ? (expired.at(-1)?.sequence ?? null) : null
+      next: cursor(expired, expired.length === limit)
     }
   })
 
   const delivery = Effect.fnUntraced(function* (id: string) {
     const entry = yield* Records.byId(q, id)
 
-    if (!entry || entry.row.details.signal === null || !Model.terminal(entry.row.state)) {
-      return undefined
-    }
-
-    const row = entry.row
-    const receipt = Model.receipt(row)
-
-    if (!Schema.is(Model.Receipt)(receipt)) {
-      return yield* Queries.corrupt()
-    }
-
-    return { notification: { id, token: entry.row.details.signal, state: row.state }, receipt }
+    return yield* Option.match(Option.fromNullishOr(entry?.row), {
+      onNone: () => Effect.undefined,
+      onSome: (row) =>
+        Option.match(
+          Option.fromNullishOr(row.details.signal).pipe(Option.filter(() => Model.terminal(row.state))),
+          {
+            onNone: () => Effect.undefined,
+            onSome: (token) =>
+              Effect.succeed(Model.receipt(row)).pipe(
+                Effect.filterOrFail(Schema.is(Model.Receipt), Queries.corrupt),
+                Effect.map((receipt) => ({ notification: { id, token, state: row.state }, receipt }))
+              )
+          }
+        )
+    })
   })
 
   const release = Effect.fnUntraced(function* (
@@ -226,43 +265,41 @@ export const make = (
   ) {
     const entry = yield* Records.byId(q, address.id, "update")
 
-    if (!entry || entry.row.details.signal === null) {
-      return
-    }
+    yield* Option.match(
+      Option.fromNullishOr(entry?.row).pipe(Option.filter((row) => row.details.signal !== null)),
+      {
+        onNone: () => Effect.void,
+        onSome: (row) =>
+          Effect.gen(function* () {
+            yield* Effect.when(
+              Effect.fail(Queries.corrupt()),
+              Effect.succeed(
+                row.details.signal !== token ||
+                  Model.identity(row) !== Model.identity(address) ||
+                  row.parentId !== null ||
+                  (receipt !== null && !Equal.equals(receipt, Model.receipt(row)))
+              )
+            )
 
-    const row = entry.row
+            const unpinned = { ...row, details: { ...row.details, signal: null } }
 
-    if (
-      row.details.signal !== token ||
-      Model.identity(row) !== Model.identity(address) ||
-      row.parentId !== null ||
-      (receipt !== null && !Equal.equals(receipt, Model.receipt(row)))
-    ) {
-      return yield* Queries.corrupt()
-    }
-
-    const unpinned = { ...row, details: { ...row.details, signal: null } }
-
-    if (Model.terminal(row.state)) {
-      yield* q.acknowledge({ id: row.id, token, state: row.state })
-      const cleanupAt = Records.cleanupAt(unpinned, row.state, row.updatedAt)
-
-      if (!(yield* q.update(row, { ...unpinned, cleanupAt }, false))) {
-        return yield* Queries.writeError()
+            yield* Boolean.match(Model.terminal(row.state), {
+              onTrue: () =>
+                Effect.gen(function* () {
+                  yield* q.acknowledge({ id: row.id, token, state: row.state })
+                  const cleanupAt = Records.cleanupAt(unpinned, row.state, row.updatedAt)
+                  yield* checkedWrite(q.update(row, { ...unpinned, cleanupAt }, false))
+                }),
+              onFalse: () =>
+                Effect.gen(function* () {
+                  yield* Effect.when(Effect.fail(Queries.corrupt()), Effect.succeed(receipt !== null))
+                  yield* checkedWrite(q.update(row, unpinned, false))
+                  yield* cancel(storage, unpinned, yield* Queries.now)
+                })
+            })
+          })
       }
-
-      return
-    }
-
-    if (receipt !== null) {
-      return yield* Queries.corrupt()
-    }
-
-    if (!(yield* q.update(row, unpinned, false))) {
-      return yield* Queries.writeError()
-    }
-
-    yield* cancel(storage, unpinned, yield* Queries.now)
+    )
   })
 
   return {
@@ -283,11 +320,11 @@ export const make = (
       client.standalone(Effect.andThen(Records.lookup(q, address), q.events(address.id, after, 100))),
     list: Effect.fnUntraced(function* (filter, after) {
       const entries = yield* q.find({ ...filter, after, limit: 101 })
-      const page = entries.slice(0, 100)
+      const page = Array.take(entries, 100)
 
       return {
-        items: page.map((entry) => Model.status(entry.row)),
-        next: entries.length > 100 ? (page.at(-1)?.sequence ?? null) : null
+        items: Array.map(page, (entry) => Model.status(entry.row)),
+        next: cursor(page, entries.length > 100)
       }
     }),
     change: (address, command) => client.standalone(change(storage, address, command)),

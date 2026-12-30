@@ -29,6 +29,8 @@ export default {
         "src/**",
         "tests/**",
         "scripts/**",
+        "examples/**",
+        "docs/ai/**",
         "apps/**",
         "packages/playground-contracts/**",
         "tools/lint/**",

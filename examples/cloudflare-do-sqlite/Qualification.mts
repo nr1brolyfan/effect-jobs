@@ -1,26 +1,38 @@
-import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { once } from "node:events"
 import { existsSync } from "node:fs"
 import { createConnection } from "node:net"
 import { join } from "node:path"
-import { Effect, Schedule, Schema } from "effect"
+import { assert } from "chai"
+import { Config, Effect, Option, Record, Ref, Schedule, Schema } from "effect"
 
-assert.equal(process.env["ALCHEMY_TEST_DEV"], "true", "run the local launcher")
-assert.equal(process.env["ALCHEMY_TELEMETRY_DISABLED"], "1")
-assert.equal(process.env["CI"], "true")
-assert.equal(process.env["HOME"], join(process.cwd(), "home"))
-assert.equal(existsSync(".alchemy/state"), false)
-assert.equal(existsSync(".env"), false)
+const initialize = Effect.gen(function* () {
+  assert.strictEqual(yield* Config.String("ALCHEMY_TEST_DEV"), "true", "run the local launcher")
+  assert.strictEqual(yield* Config.String("ALCHEMY_TELEMETRY_DISABLED"), "1")
+  assert.strictEqual(yield* Config.String("CI"), "true")
+  assert.strictEqual(yield* Config.String("HOME"), join(process.cwd(), "home"))
+  assert.strictEqual(existsSync(".alchemy/state"), false)
+  assert.strictEqual(existsSync(".env"), false)
 
-const Test = await import("@alchemy.run/test/Alchemy")
-assert.equal(Test.resolveDev({}), true)
+  const Test = yield* Effect.promise(() => import("@alchemy.run/test/Alchemy"))
+  assert.strictEqual(Test.resolveDev({}), true)
 
-const [Alchemy, Cloudflare, Worker] = await Promise.all([
-  import("alchemy"),
-  import("@alchemy.run/cloudflare"),
-  import("./Worker.mjs")
-])
+  const modules = yield* Effect.all(
+    {
+      Alchemy: Effect.promise(() => import("alchemy")),
+      Cloudflare: Effect.promise(() => import("@alchemy.run/cloudflare")),
+      Worker: Effect.promise(() => import("./Worker.mjs"))
+    },
+    { concurrency: "unbounded" }
+  )
+
+  return { ...modules, Test, deployedUrl: yield* Ref.make(Option.none<URL>()) }
+})
+
+// oxlint-disable-next-line effect-jobs/no-run-effect -- Alchemy registration must complete during module loading.
+const registration = Effect.runPromise(initialize)
+// oxlint-disable-next-line effect-jobs/no-await -- The test runner discovers hooks only after this guarded bootstrap.
+const { Alchemy, Cloudflare, Worker, Test, deployedUrl } = await registration
 
 const providers = Cloudflare.providers()
 const state = Alchemy.localState()
@@ -46,42 +58,44 @@ const receipt = Schema.Struct({
 
 const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(receipt))
 const digest = (id: string) => createHash("sha256").update(id).digest("hex")
-let listener: URL | undefined
 
 test(
   "reconciles an unacknowledged invoice and identifies duplicate submissions after alarm delivery",
   Effect.gen(function* () {
     const worker = yield* deploy(stack)
     assert.match(worker.workerId, /^dev:/)
-    assert.deepEqual(Object.keys(worker.namespaces), ["InvoiceJobs"])
+    assert.deepEqual(Record.keys(worker.namespaces), ["InvoiceJobs"])
     assert.ok(worker.url)
     const url = new URL(worker.url)
     assert.ok(url.hostname === "localhost" || url.hostname === "127.0.0.1")
     assert.ok(url.port)
-    assert.equal(url.href, `http://${url.hostname}:${url.port}/`)
-    url.hostname = "127.0.0.1"
-    listener = url
+    assert.strictEqual(url.href, `http://${url.hostname}:${url.port}/`)
+    const local = new URL(`http://127.0.0.1:${url.port}/`)
+    yield* Ref.set(deployedUrl, Option.some(local))
 
     const request = (method: "GET" | "POST") =>
-      Effect.tryPromise(async (signal) => {
-        const response = await fetch(new URL("/invoices/42", url), {
-          method,
-          redirect: "error",
-          signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)])
-        })
+      Effect.gen(function* () {
+        const response = yield* Effect.tryPromise((signal) =>
+          // oxlint-disable-next-line effecttsgo/global-fetch-in-effect -- Exercise Bun fetch against workerd with redirect rejection and a shared timeout.
+          fetch(new URL("/invoices/42", local), {
+            method,
+            redirect: "error",
+            signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)])
+          })
+        )
 
-        const body = await response.text()
-        assert.equal(response.status, 200, body)
+        const body = yield* Effect.tryPromise(() => response.text())
+        assert.strictEqual(response.status, 200, body)
 
         return body
       })
 
-    assert.equal(yield* request("GET"), "null")
+    assert.strictEqual(yield* request("GET"), "null")
     // Discard the acknowledgement. Only the test observer keeps its digest.
     const expected = yield* request("POST").pipe(Effect.map(digest))
     const read = request("GET").pipe(Effect.flatMap(decode))
     const { run } = yield* read
-    assert.equal(digest(run), expected)
+    assert.strictEqual(digest(run), expected)
 
     const completed = yield* read.pipe(
       Effect.repeat({ while: (row) => row.state !== "Succeeded", schedule: Schedule.spaced(100) }),
@@ -106,24 +120,31 @@ test(
 afterAll(
   Effect.gen(function* () {
     yield* destroy(stack)
-    assert.equal(existsSync(".alchemy/state/InvoiceExample/packed-example"), false)
-    const url = listener
+    assert.strictEqual(existsSync(".alchemy/state/InvoiceExample/packed-example"), false)
 
-    if (url) {
-      yield* Effect.promise(async () => {
-        const socket = createConnection({
-          host: url.hostname,
-          port: Number(url.port),
-          signal: AbortSignal.timeout(2_000)
-        })
+    yield* Option.match(yield* Ref.get(deployedUrl), {
+      onNone: () => Effect.void,
+      onSome: (url) =>
+        Effect.acquireUseRelease(
+          Effect.sync(() =>
+            createConnection({
+              host: url.hostname,
+              port: Number(url.port),
+              signal: AbortSignal.timeout(2_000)
+            })
+          ),
+          (socket) =>
+            Effect.tryPromise(() => once(socket, "connect")).pipe(
+              Effect.match({
+                onFailure: ({ cause }) => assert.include(cause, { code: "ECONNREFUSED" }),
+                onSuccess: () => assert.fail("The listener still accepts connections")
+              })
+            ),
+          (socket) => Effect.sync(() => socket.destroy())
+        )
+    })
 
-        try {
-          await assert.rejects(once(socket, "connect"), { code: "ECONNREFUSED" })
-        } finally {
-          socket.destroy()
-        }
-      })
-    }
+    yield* Effect.logInfo("destroy removed stack state and closed the HTTP listener")
   }),
   { timeout: 15_000 }
 )

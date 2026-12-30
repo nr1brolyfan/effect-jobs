@@ -2,6 +2,7 @@ import { assert, expect, it, vi } from "@effect/vitest"
 import { Array as Arr, Cause, Context, Effect, Match, Schema, SchemaGetter, String as Str } from "effect"
 import { Payload as JobPayload } from "../../../src/index.js"
 import { JobPayloadCodecError, type EncodedJobPayload } from "../../../src/internal/codec/Artifact.js"
+import { prepareProjection } from "../../../src/internal/codec/ProtectedProjection.js"
 import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec.js"
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
@@ -853,6 +854,22 @@ it.effect("rejects malformed, noncanonical, invalid schema and inconsistent deco
     yield* failure(
       decodeJobPayload(Schema.Struct({ [path]: Protected }), artifact(pathPayload)),
       "schema-path-too-long"
+    )
+  })
+)
+
+it.effect("validates deep array declarations without exhausting the runtime stack", () =>
+  Effect.gen(function* () {
+    const leaf: Schema.Top = Schema.String
+    const nested = (depth: number) => Arr.reduce(Arr.range(1, depth), leaf, (item) => Schema.Array(item))
+
+    yield* prepareProjection(nested(500))
+
+    yield* Effect.forEach([600, 700], (depth) =>
+      Effect.gen(function* () {
+        const issue = yield* Effect.flip(prepareProjection(nested(depth)))
+        expect(issue.reason).toBe("schema-path-too-long")
+      })
     )
   })
 )

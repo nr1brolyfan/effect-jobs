@@ -1,10 +1,15 @@
 import { parseArgs } from "node:util"
-import { Schema } from "effect"
+import { Boolean, Result, Schema } from "effect"
+
+const invalid = (error: Error): never => {
+  // oxlint-disable-next-line effect-jobs/no-throw -- Synchronous CLI argument parsing propagates validation errors to callers.
+  throw error
+}
 
 const bounded = (value: string, maximum: number) =>
-  Schema.decodeSync(Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum })))(
-    value
-  )
+  Schema.decodeResult(
+    Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum }))
+  )(value).pipe(Result.match({ onSuccess: (n) => n, onFailure: invalid }))
 
 export const plan = (args: Array<string>) => {
   const { values } = parseArgs({
@@ -18,14 +23,21 @@ export const plan = (args: Array<string>) => {
     }
   })
 
-  const duration = bounded(values.duration ?? (values.smoke ? "5" : "1800"), 3600)
-  const rate = bounded(values.rate ?? (values.smoke ? "20" : "100"), 500)
+  const duration = bounded(
+    values.duration ?? Boolean.match(values.smoke, { onTrue: () => "5", onFalse: () => "1800" }),
+    3600
+  )
+
+  const rate = bounded(
+    values.rate ?? Boolean.match(values.smoke, { onTrue: () => "20", onFalse: () => "100" }),
+    500
+  )
+
   const workers = bounded(values.workers ?? "3", 8)
   const total = duration * rate
 
-  if (total > 1_000_000) {
-    throw new RangeError("At most one million submissions per soak")
-  }
-
-  return { run: values.run, duration, rate, workers, total }
+  return Boolean.match(total > 1_000_000, {
+    onTrue: () => invalid(new RangeError("At most one million submissions per soak")),
+    onFalse: () => ({ run: values.run, duration, rate, workers, total })
+  })
 }

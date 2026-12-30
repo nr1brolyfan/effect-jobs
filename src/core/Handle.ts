@@ -1,4 +1,4 @@
-import { Effect, Match, Option, Schema, Stream } from "effect"
+import { Array, Boolean, Effect, Match, Option, Schema, Stream } from "effect"
 import { access, Client } from "./Client.js"
 import * as Codec from "./Codec.js"
 import {
@@ -21,7 +21,7 @@ export type ReadError = AccessError | Invalid
 export interface Run<Success, Error, R = never> {
   readonly id: string
   readonly status: Effect.Effect<Model.Status, ReadError, Client>
-  readonly progress: Effect.Effect<Model.Progress | null, ReadError, Client>
+  readonly progress: Effect.Effect<Model.Status["progress"], ReadError, Client>
   readonly await: Effect.Effect<Success, Error | ReadError | RunFailed, Client | R>
   readonly events: Stream.Stream<Model.Event, ReadError, Client>
   readonly eventsAfter: (cursor: number) => Stream.Stream<Model.Event, ReadError, Client>
@@ -49,27 +49,39 @@ export const decode = Effect.fnUntraced(function* <J extends Codec.Contract>(
   J["error"]["Type"] | StorageError | RunFailed,
   J["success"]["DecodingServices"] | J["error"]["DecodingServices"]
 > {
-  const { failure, result } = row
+  const failure = Option.fromNullishOr(row.failure)
+  const result = Option.fromNullishOr(row.result)
 
-  if (row.state === "Succeeded" && result !== null) {
-    return yield* Codec.decode<J["success"]>(job.success, result)
+  const unavailable = () => {
+    const reason = Match.value(row.state).pipe(
+      Match.when("Failed", () =>
+        failure.pipe(
+          Option.filter((value) => value !== "Domain"),
+          Option.getOrElse(() => "InvalidData" as const)
+        )
+      ),
+      Match.whenOr("Expired", "Cancelled", "Defected", (state) => state),
+      Match.orElse(() => "InvalidData" as const)
+    )
+
+    return Effect.fail(new RunFailed({ id: row.id, reason }))
   }
 
-  if (row.state === "Failed" && failure === "Domain" && result !== null) {
-    const error = yield* Codec.decode<J["error"]>(job.error, result)
-
-    return yield* Effect.fail<J["error"]["Type"]>(error)
-  }
-
-  const reason = Match.value(row.state).pipe(
-    Match.when("Failed", () =>
-      failure === null || failure === "Domain" ? ("InvalidData" as const) : failure
-    ),
-    Match.whenOr("Expired", "Cancelled", "Defected", (state) => state),
-    Match.orElse(() => "InvalidData" as const)
-  )
-
-  return yield* new RunFailed({ id: row.id, reason })
+  return yield* Option.match(result, {
+    onNone: unavailable,
+    onSome: (encoded) =>
+      Match.value(row.state).pipe(
+        Match.when("Succeeded", () => Codec.decode<J["success"]>(job.success, encoded)),
+        Match.when("Failed", () =>
+          Boolean.match(Option.contains(failure, "Domain"), {
+            onTrue: () =>
+              Effect.flatMap(Codec.decode<J["error"]>(job.error, encoded), Effect.fail<J["error"]["Type"]>),
+            onFalse: unavailable
+          })
+        ),
+        Match.orElse(unavailable)
+      )
+  })
 })
 
 /** Handles keep only portable schemas and the durable ID. Rebinding requires the matching catalog. */
@@ -77,9 +89,7 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
   const address = { name: job.name, version: job.version, id }
 
   const clientForRun = Effect.gen(function* () {
-    if (!Schema.is(Model.Id)(id)) {
-      return yield* new NotFound()
-    }
+    yield* Effect.fail(new NotFound()).pipe(Effect.when(Effect.succeed(!Schema.is(Model.Id)(id))))
 
     return yield* access(job)
   })
@@ -94,43 +104,43 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
     Stream.paginate(
       cursor,
       Effect.fnUntraced(function* (after) {
-        if (!Schema.is(Model.Count)(after)) {
-          return yield* new Invalid({ field: "cursor" })
-        }
+        yield* Effect.fail(new Invalid({ field: "cursor" })).pipe(
+          Effect.when(Effect.succeed(!Schema.is(Model.Count)(after)))
+        )
 
         const client = yield* clientForRun
         const events = yield* client.storage.events(address, after)
-        const last = events.at(-1)
 
-        if (
-          events.some(
-            (event, index) =>
-              event.id !== id ||
-              event.cursor !== after + index + 1 ||
-              Model.identity(event) !== Model.identity(job)
-          )
-        ) {
-          return yield* new StorageError({ operation: "decode", outcome: "NotCommitted" })
-        }
-
-        if (!last) {
-          const row = yield* load
-
-          if (after > row.revision) {
-            return yield* new Invalid({ field: "cursor" })
-          }
-
-          if (Model.terminal(row.state) && after === row.revision) {
-            return [events, Option.none<number>()] as const
-          }
-
-          yield* Effect.sleep("100 millis")
-        }
-
-        return [
+        const invalid = Array.some(
           events,
-          last && Model.terminal(last.state) ? Option.none<number>() : Option.some(last?.cursor ?? after)
-        ] as const
+          (event, index) =>
+            event.id !== id ||
+            event.cursor !== after + index + 1 ||
+            Model.identity(event) !== Model.identity(job)
+        )
+
+        yield* Effect.fail(new StorageError({ operation: "decode", outcome: "NotCommitted" })).pipe(
+          Effect.when(Effect.succeed(invalid))
+        )
+
+        const next = yield* Option.match(Array.last(events), {
+          onSome: (last) =>
+            Effect.succeed(Option.filter(Option.some(last.cursor), () => !Model.terminal(last.state))),
+          onNone: () =>
+            Effect.gen(function* () {
+              const row = yield* load
+
+              yield* Effect.fail(new Invalid({ field: "cursor" })).pipe(
+                Effect.when(Effect.succeed(after > row.revision))
+              )
+
+              return yield* Effect.as(Effect.sleep("100 millis"), after).pipe(
+                Effect.when(Effect.succeed(!Model.terminal(row.state) || after !== row.revision))
+              )
+            })
+        })
+
+        return [events, next] as const
       })
     )
 
@@ -139,15 +149,15 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
     status,
     progress: Effect.map(status, (value) => value.progress),
     await: Effect.gen(function* () {
-      while (true) {
-        const row = yield* load
+      const row = yield* Effect.repeat(load, {
+        until: (current) =>
+          Boolean.match(Model.terminal(current.state), {
+            onTrue: () => Effect.succeed(true),
+            onFalse: () => Effect.as(Effect.sleep("100 millis"), false)
+          })
+      })
 
-        if (Model.terminal(row.state)) {
-          return yield* decode(job, Model.receipt(row))
-        }
-
-        yield* Effect.sleep("100 millis")
-      }
+      return yield* decode(job, Model.receipt(row))
     }),
     events: eventsAfter(0),
     eventsAfter,
@@ -165,16 +175,16 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
     pause: change(Model.Command.Pause()),
     resume: change(Model.Command.Resume()),
     reschedule: Effect.fnUntraced(function* (schedule) {
-      if (!Time.isSchedule(schedule)) {
-        return yield* new Invalid({ field: "delay/at" })
-      }
+      yield* Effect.fail(new Invalid({ field: "delay/at" })).pipe(
+        Effect.when(Effect.succeed(!Time.isSchedule(schedule)))
+      )
 
       return yield* change(Model.Command.Reschedule({ schedule }))
     }),
     retry: Effect.fnUntraced(function* (options) {
-      if (options !== undefined && !Schema.is(SelectiveRetry)(options)) {
-        return yield* new Invalid({ field: "children" })
-      }
+      yield* Effect.fail(new Invalid({ field: "children" })).pipe(
+        Effect.when(Effect.succeed(options !== undefined && !Schema.is(SelectiveRetry)(options)))
+      )
 
       const next = yield* change(Model.Command.Retry({ failedChildren: options !== undefined }))
 
@@ -188,14 +198,15 @@ export const submit = Effect.fnUntraced(
     job: J,
     input: J["input"]["Type"],
     options: Codec.SubmitOptions = {},
-    signal: string | null = null
+    signal: Option.Option<string> = Option.none()
   ): Effect.fn.Return<Of<J>, SubmitError, Client | J["input"]["EncodingServices"]> {
     const client = yield* Client
 
     const prepare = (now: number) =>
-      client.contracts.has(job)
-        ? Codec.prepare(job, input, options, now, signal)
-        : Effect.fail(new Invalid({ field: "catalog" }))
+      Boolean.match(client.contracts.has(job), {
+        onTrue: () => Codec.prepare(job, input, options, now, signal),
+        onFalse: () => Effect.fail(new Invalid({ field: "catalog" }))
+      })
 
     const id = yield* client.storage.submit(client.mode, prepare)
 
@@ -204,7 +215,7 @@ export const submit = Effect.fnUntraced(
       "job.name": job.name,
       "job.version": job.version,
       "job.mode": client.mode,
-      "job.workflow": signal !== null
+      "job.workflow": Option.isSome(signal)
     })
 
     return make(job, id)

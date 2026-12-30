@@ -11,9 +11,10 @@ const handler = GenerateInvoice.handle(
   Effect.fnUntraced(function* (input) {
     const current = yield* Job.Current
 
-    if (current.attempt === 1) {
-      return yield* new Job.Transient({ retryAfter: 500 })
-    }
+    yield* Effect.when(
+      Effect.fail(new Job.Transient({ retryAfter: 500 })),
+      Effect.succeed(current.attempt === 1)
+    )
 
     return input.invoiceId
   }),

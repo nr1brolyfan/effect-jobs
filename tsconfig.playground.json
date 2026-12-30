@@ -15,9 +15,54 @@
         "name": "@effect/language-service",
         "overrides": [
           {
-            "include": ["**/tests/**/*.ts"],
+            "include": ["**/tests/**/*.ts", "**/tests/**/*.tsx"],
             "options": {
               "allowedUnstableApis": ["@effect/vitest#it"]
+            }
+          },
+          {
+            "include": [
+              "apps/website/tests/**/*.browser.ts",
+              "apps/website/tests/docs-reference/Reference.ts",
+              "apps/website/tests/docs-reference/Runtime.ts",
+              "apps/website/tests/docs-reference/Snippets.ts",
+              "apps/website/tests/site/*.ts",
+              "apps/website/tests/ui/*.ts",
+              "apps/website/tests/order-tutorial/*.ts",
+              "apps/website/hosting/*.ts",
+              "apps/playground-worker/tests/native/Run.ts"
+            ],
+            "options": {
+              "allowedUnstableApis": ["@effect/platform-node/NodeRuntime#runMain", "@effect/vitest#it"]
+            }
+          },
+          {
+            "include": ["apps/website/tests/order-tutorial/Corrections.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeRuntime#runMain",
+                "effect/http/HttpClient#get",
+                "effect/http/FetchHttpClient#layer"
+              ]
+            }
+          },
+          {
+            "include": ["apps/playground-worker/hosting/Uuid.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/crypto/SecureRandom#SecureRandom",
+                "effect/crypto/SecureRandom#layerWebCrypto"
+              ]
+            }
+          },
+          {
+            "include": ["apps/playground-worker/tests/native/Local.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/http/HttpClient#get",
+                "effect/http/FetchHttpClient#layer",
+                "effect/http/FetchHttpClient#RequestInit"
+              ]
             }
           },
           {
@@ -28,7 +73,7 @@
             "options": { "allowedUnstableApis": ["@effect/sql-sqlite-bun/SqliteClient#layer"] }
           },
           {
-            "include": ["apps/playground-worker/hosting/Main.ts"],
+            "include": ["apps/playground-worker/hosting/Main.ts", "apps/playground-worker/tests/Qualify.ts"],
             "options": { "allowedUnstableApis": ["@effect/platform-bun/BunRuntime#runMain"] }
           },
           {

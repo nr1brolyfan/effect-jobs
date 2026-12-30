@@ -1,5 +1,17 @@
-import { Cause, Deferred, Effect, Exit, Fiber, FiberSet, Scheduler, Stream, Tracer } from "effect"
-import { expect } from "vitest"
+import {
+  Array,
+  Boolean,
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Scheduler,
+  Stream,
+  Tracer
+} from "effect"
+import { assert, expect } from "vitest"
 import { Jobs } from "../../src/index.js"
 
 /** Force the ordering that could previously split a domain row from its job. */
@@ -35,100 +47,117 @@ export const verify = <E, A, E2>(
 
     expect(yield* Effect.flip(late)).toMatchObject(rejected)
 
-    for (const defect of [false, true]) {
-      const observed = yield* Deferred.make<void>()
+    yield* Effect.forEach(
+      [false, true],
+      Effect.fnUntraced(function* (defect) {
+        const observed = yield* Deferred.make<void>()
 
-      const tracer = Tracer.make({
-        span(options) {
-          if (options.name === "Jobs.submit") {
-            Deferred.doneUnsafe(observed, Effect.void)
+        const tracer = Tracer.make({
+          span(options) {
+            Boolean.match(options.name === "Jobs.submit", {
+              onFalse: () => undefined,
+              onTrue: () => {
+                Deferred.doneUnsafe(observed, Effect.void)
 
-            if (defect) {
-              throw new Error("span construction failed")
-            }
-          }
+                Boolean.match(defect, {
+                  onFalse: () => undefined,
+                  onTrue: () => {
+                    // oxlint-disable-next-line effect-jobs/no-throw -- Simulate a synchronous tracer throwing during span construction.
+                    throw new Error("span construction failed")
+                  }
+                })
+              }
+            })
 
-          return new Tracer.NativeSpan(options)
-        }
-      })
-
-      const interrupted = Jobs.transaction(
-        Effect.gen(function* () {
-          yield* write
-
-          const traced = submit.pipe(
-            Effect.withTracer(tracer),
-            Effect.provideService(Scheduler.MaxOpsBeforeYield, 5)
-          )
-
-          const child = yield* Effect.forkChild(traced)
-          yield* Deferred.await(observed)
-
-          if (!defect) {
-            yield* Fiber.interrupt(child)
-          }
-
-          const exit = yield* Fiber.await(child)
-          expect(defect ? Exit.hasDies(exit) : Exit.hasInterrupts(exit)).toBe(true)
-        })
-      )
-
-      expect(yield* Effect.flip(interrupted)).toMatchObject(rejected)
-    }
-
-    for (const mode of ["child", "owner", "timeout", "descendant"] as const) {
-      const entered = yield* Deferred.make<void>()
-      const written = yield* Deferred.make<void>()
-
-      const optional = Jobs.transaction(
-        Effect.gen(function* () {
-          yield* Deferred.succeed(entered, undefined)
-          yield* Deferred.await(written)
-
-          if (mode !== "timeout") {
-            return yield* Effect.fail("abort optional work")
+            return new Tracer.NativeSpan(options)
           }
         })
-      ).pipe(Effect.ignore)
 
-      const sibling = Effect.gen(function* () {
-        yield* Deferred.await(entered)
+        const interrupted = Jobs.transaction(
+          Effect.gen(function* () {
+            yield* write
 
-        if (mode === "timeout") {
-          expect((yield* Effect.timeoutOption(submit, 25))._tag).toBe("None")
-        } else {
-          yield* write
-        }
+            const traced = submit.pipe(
+              Effect.withTracer(tracer),
+              Effect.provideService(Scheduler.MaxOpsBeforeYield, 5)
+            )
 
-        yield* Deferred.succeed(written, undefined)
-      })
+            const child = yield* Effect.forkChild(traced)
+            yield* Deferred.await(observed)
 
-      const program = Jobs.transaction(
-        Effect.gen(function* () {
-          if (mode === "owner") {
-            const child = yield* Effect.forkChild(sibling)
-            yield* optional
+            yield* Fiber.interrupt(child).pipe(Effect.when(Effect.succeed(!defect)))
+
+            const exit = yield* Fiber.await(child)
+
+            expect(
+              Boolean.match(defect, {
+                onTrue: () => Exit.hasDies(exit),
+                onFalse: () => Exit.hasInterrupts(exit)
+              })
+            ).toBe(true)
+          })
+        )
+
+        expect(yield* Effect.flip(interrupted)).toMatchObject(rejected)
+      }),
+      { discard: true }
+    )
+
+    yield* Effect.forEach(
+      ["child", "owner", "timeout", "descendant"] as const,
+      Effect.fnUntraced(function* (mode) {
+        const entered = yield* Deferred.make<void>()
+        const written = yield* Deferred.make<void>()
+
+        const optional = Jobs.transaction(
+          Effect.gen(function* () {
+            yield* Deferred.succeed(entered, undefined)
+            yield* Deferred.await(written)
+
+            yield* Effect.fail("abort optional work").pipe(Effect.when(Effect.succeed(mode !== "timeout")))
+          })
+        ).pipe(Effect.ignore)
+
+        const sibling = Effect.gen(function* () {
+          yield* Deferred.await(entered)
+
+          yield* Boolean.match(mode === "timeout", {
+            onTrue: () =>
+              Effect.gen(function* () {
+                expect((yield* Effect.timeoutOption(submit, 25))._tag).toBe("None")
+              }),
+            onFalse: () => write
+          })
+
+          yield* Deferred.succeed(written, undefined)
+        })
+
+        const program = Jobs.transaction(
+          Effect.gen(function* () {
+            yield* write.pipe(Effect.when(Effect.succeed(mode === "timeout")))
+
+            const branch = Boolean.match(mode === "descendant", {
+              onTrue: () => Effect.ignore(Jobs.transaction(optional)),
+              onFalse: () => optional
+            })
+
+            const [background, foreground] = Boolean.match(mode === "owner", {
+              onTrue: () => [sibling, optional] as const,
+              onFalse: () => [branch, sibling] as const
+            })
+
+            const child = yield* Effect.forkChild(background)
+            yield* foreground
             yield* Fiber.join(child)
-          } else {
-            if (mode === "timeout") {
-              yield* write
-            }
+            yield* Effect.ignore(submit).pipe(Effect.when(Effect.succeed(mode !== "timeout")))
+          })
+        )
 
-            const branch = mode === "descendant" ? Effect.ignore(Jobs.transaction(optional)) : optional
-            const child = yield* Effect.forkChild(branch)
-            yield* sibling
-            yield* Fiber.join(child)
-          }
-
-          if (mode !== "timeout") {
-            yield* Effect.ignore(submit)
-          }
-        })
-      )
-
-      expect(yield* Effect.flip(program), mode).toMatchObject(rejected)
-      expect(yield* Stream.runCollect(admin.runs())).toEqual([])
-    }
+        expect(yield* Effect.flip(program), mode).toMatchObject(rejected)
+        expect(yield* Stream.runCollect(admin.runs())).toEqual([])
+      }),
+      { discard: true }
+    )
   })
 
 export const interruptedRollback = <E>(release: Effect.Effect<unknown, E>) =>
@@ -147,13 +176,12 @@ export const interruptedRollback = <E>(release: Effect.Effect<unknown, E>) =>
         const exit = yield* Fiber.await(child)
         expect(Exit.hasInterrupts(exit)).toBe(true)
 
-        if (Exit.isFailure(exit)) {
-          expect(Cause.hasDies(exit.cause)).toBe(false)
+        assert(Exit.isFailure(exit))
+        expect(Cause.hasDies(exit.cause)).toBe(false)
 
-          expect(exit.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error)).toMatchObject([
-            { _tag: "StorageError", operation: "transaction", outcome: "Unknown" }
-          ])
-        }
+        expect(
+          Array.map(Array.filter(exit.cause.reasons, Cause.isFailReason), (reason) => reason.error)
+        ).toMatchObject([{ _tag: "StorageError", operation: "transaction", outcome: "Unknown" }])
       })
     )
 

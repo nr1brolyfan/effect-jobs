@@ -1,4 +1,4 @@
-import { Cron, Effect, Option, Random, Result, Schema } from "effect"
+import { Boolean, Match, Cron, Effect, Option, Random, Result, Schema } from "effect"
 import { Invalid } from "./Errors.js"
 import { Count, Submission } from "./Model.js"
 import { Key } from "./Policy.js"
@@ -46,92 +46,115 @@ export const Record = Schema.Struct({
   count: Count
 })
 
-const parse = (expression: string, zone: string) => {
-  const parsed = Cron.parse(expression, zone)
-
-  return Result.isSuccess(parsed) ? Option.some(parsed.success) : Option.none<Cron.Cron>()
-}
-
-const at = (definition: Definition, point: number, forward: boolean) => {
-  if (definition.every !== null) {
-    return forward ? point + definition.every : point - definition.every
-  }
-
-  const cron = parse(definition.cron, definition.timeZone)
-
-  if (Option.isNone(cron)) {
-    return NaN
-  }
-
-  return (forward ? Cron.next(cron.value, point) : Cron.prev(cron.value, point)).getTime()
-}
+const at = (definition: Definition, point: number, forward: boolean) =>
+  Match.value(definition).pipe(
+    Match.when({ every: Match.number }, ({ every }) =>
+      Boolean.match(forward, {
+        onTrue: () => point + every,
+        onFalse: () => point - every
+      })
+    ),
+    Match.orElse(({ cron: expression }) =>
+      Result.match(Cron.parse(expression, definition.timeZone), {
+        onFailure: () => NaN,
+        onSuccess: (cron) =>
+          Boolean.match(forward, {
+            onTrue: () => Cron.next(cron, point),
+            onFalse: () => Cron.prev(cron, point)
+          }).getTime()
+      })
+    )
+  )
 
 export const advance = Effect.fnUntraced(function* (
   definition: Definition,
-  lastOccurrence: number | null,
+  lastOccurrence: Record["lastOccurrence"],
   count: number,
   installedAt?: number
 ) {
   const { startsAt, every } = definition
-  const from = Math.max(lastOccurrence ?? -1, startsAt === null ? (installedAt ?? -1) : startsAt - 1)
+
+  const from = Math.max(
+    lastOccurrence ?? -1,
+    Option.match(Option.fromNullishOr(startsAt), {
+      onNone: () => installedAt ?? -1,
+      onSome: (start) => start - 1
+    })
+  )
 
   const occurrence = yield* Effect.try({
     try: () =>
-      startsAt !== null && every !== null
-        ? startsAt + (Math.floor((from - startsAt) / every) + 1) * every
-        : at(definition, from, true),
+      Option.match(Option.all([Option.fromNullishOr(startsAt), Option.fromNullishOr(every)]), {
+        onSome: ([start, interval]) => start + (Math.floor((from - start) / interval) + 1) * interval,
+        onNone: () => at(definition, from, true)
+      }),
     catch: () => new Invalid({ field: "cron" })
   })
 
-  if (!Number.isSafeInteger(occurrence) || occurrence <= from) {
-    return yield* new Invalid({ field: "schedule" })
-  }
+  yield* Effect.when(
+    Effect.fail(new Invalid({ field: "schedule" })),
+    Effect.succeed(!Number.isSafeInteger(occurrence) || occurrence <= from)
+  )
 
   const done =
     occurrence > maximum ||
     (definition.limit !== null && count >= definition.limit) ||
     (definition.endsAt !== null && occurrence > definition.endsAt)
 
-  const jitter = definition.jitter === 0 || done ? 0 : yield* Random.nextIntBetween(0, definition.jitter)
+  const next = Option.some(occurrence).pipe(Option.filter(() => !done))
+
+  const jitter = yield* Random.nextIntBetween(0, definition.jitter).pipe(
+    Effect.when(Effect.succeed(!done && definition.jitter !== 0)),
+    Effect.map(Option.getOrElse(() => 0))
+  )
 
   return {
     definition,
     lastOccurrence,
     cancelAfter: 0,
-    occurrence: done ? null : occurrence,
-    due: done ? null : Math.min(maximum, occurrence + jitter),
+    occurrence: Option.getOrNull(next),
+    due: Option.getOrNull(Option.map(next, (time) => Math.min(maximum, time + jitter))),
     count,
     paused: false
   } satisfies Record
 })
 
-/** An occurrence is missed once the next logical occurrence is also due. */
-export const due = Effect.fnUntraced(function* (record: Record, now: number) {
-  const { definition, occurrence } = record
-
-  if (record.paused || record.due === null || occurrence === null || record.due > now) {
-    return undefined
-  }
-
-  // An admitted replacement owns this logical slot until cancellation is complete.
-  if (record.cancelAfter > 0) {
-    return { occurrence, skip: false }
-  }
-
+const selectDue = Effect.fnUntraced(function* (definition: Definition, occurrence: number, now: number) {
   const until = Math.min(now, definition.endsAt ?? maximum)
 
   const latest = yield* Effect.try({
     try: () =>
-      definition.every === null
-        ? at(definition, until + 1, false)
-        : occurrence + Math.floor((until - occurrence) / definition.every) * definition.every,
+      Option.match(Option.fromNullishOr(definition.every), {
+        onNone: () => at(definition, until + 1, false),
+        onSome: (every) => occurrence + Math.floor((until - occurrence) / every) * every
+      }),
     catch: () => new Invalid({ field: "schedule" })
   })
 
   const missed = latest > occurrence
 
   return {
-    occurrence: missed && definition.missed !== "catch-up" ? latest : occurrence,
+    occurrence: Boolean.match(missed && definition.missed !== "catch-up", {
+      onTrue: () => latest,
+      onFalse: () => occurrence
+    }),
     skip: missed && definition.missed === "skip"
   }
+})
+
+/** An occurrence is missed once the next logical occurrence is also due. */
+export const due = Effect.fnUntraced(function* (record: Record, now: number) {
+  const ready = Option.fromNullishOr(record.occurrence).pipe(
+    Option.filter(() => !record.paused && record.due !== null && !(record.due > now))
+  )
+
+  return yield* Option.match(ready, {
+    onNone: () => Effect.undefined,
+    onSome: (occurrence) =>
+      Boolean.match(record.cancelAfter > 0, {
+        // An admitted replacement owns this logical slot until cancellation is complete.
+        onTrue: () => Effect.succeed({ occurrence, skip: false }),
+        onFalse: () => selectDue(record.definition, occurrence, now)
+      })
+  })
 })

@@ -1,4 +1,4 @@
-import { Array, Effect, Match } from "effect"
+import { Array, Boolean, Effect, Match, Order } from "effect"
 import type * as Model from "../core/Model.js"
 import type * as Policy from "../core/Policy.js"
 import * as Telemetry from "../core/Telemetry.js"
@@ -14,7 +14,10 @@ const initial = (rule: Policy.Rule, now: number): Queries.Meter => ({
 })
 
 const ordered = (row: Model.Row) =>
-  [...(row.details.execution?.rules ?? [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  Array.sort(
+    row.details.execution?.rules ?? [],
+    Order.mapInput(Order.String, (rule: Policy.Rule) => rule.id)
+  )
 
 interface Decision {
   readonly accepted: boolean
@@ -31,7 +34,7 @@ const inspect = (rule: Policy.Rule, meter: Queries.Meter, now: number): Decision
     })),
     Match.when("fixed-window", () => {
       const start = Math.floor(now / rule.per) * rule.per
-      const used = meter.last < start ? 0 : meter.used
+      const used = Boolean.match(meter.last < start, { onTrue: () => 0, onFalse: () => meter.used })
       const next = Math.min(maximum, start + rule.per)
 
       return {
@@ -59,11 +62,9 @@ export const lock = (q: Queries.Service, row: Model.Row) =>
   Effect.forEach(
     ordered(row),
     Effect.fnUntraced(function* (rule) {
-      const meter = yield* q.meter(initial(rule, row.updatedAt))
-
-      if (meter.algorithm !== rule.algorithm) {
-        return yield* Queries.corrupt()
-      }
+      const meter = yield* q
+        .meter(initial(rule, row.updatedAt))
+        .pipe(Effect.filterOrFail((value) => value.algorithm === rule.algorithm, Queries.corrupt))
 
       return { rule, meter }
     })
@@ -78,34 +79,41 @@ export const acquire = Effect.fnUntraced(function* (
   const behind = Array.some(locked, ({ meter }) => meter.algorithm !== "concurrency" && meter.last > now)
   yield* Telemetry.rateClockRegression.pipe(Effect.when(Effect.succeed(behind)))
   const decisions = Array.map(locked, ({ rule, meter }) => inspect(rule, meter, Math.max(now, meter.last)))
-  const blocked = decisions.filter((decision) => !decision.accepted)
+  const blocked = Array.filter(decisions, (decision) => !decision.accepted)
 
-  if (blocked.length > 0) {
+  return yield* Boolean.match(blocked.length > 0, {
     // Measure allocation decisions, including contention before a rollback.
-    yield* Effect.forEach(blocked, (decision) => Telemetry.denied(decision.meter.algorithm), {
-      discard: true
-    })
-
-    return { accepted: false, next: Math.max(...blocked.map((decision) => decision.next ?? 0)) }
-  }
-
-  yield* Effect.forEach(decisions, (decision) => q.saveMeter(decision.meter), { discard: true })
-
-  return { accepted: true, next: 0 }
+    onTrue: () =>
+      Effect.forEach(blocked, (decision) => Telemetry.denied(decision.meter.algorithm), {
+        discard: true
+      }).pipe(
+        Effect.as({
+          accepted: false,
+          next: Array.reduce(blocked, 0, (next, decision) => Math.max(next, decision.next ?? 0))
+        })
+      ),
+    onFalse: () =>
+      Effect.forEach(decisions, (decision) => q.saveMeter(decision.meter), { discard: true }).pipe(
+        Effect.as({ accepted: true, next: 0 })
+      )
+  })
 })
 
-export const release = Effect.fnUntraced(function* (q: Queries.Service, row: Model.Row, now: number) {
-  for (const rule of ordered(row)) {
-    if (rule.algorithm !== "concurrency") {
-      continue
-    }
+export const release = (q: Queries.Service, row: Model.Row, now: number) =>
+  Effect.forEach(
+    Array.filter(ordered(row), (rule) => rule.algorithm === "concurrency"),
+    Effect.fnUntraced(function* (rule) {
+      const meter = yield* q
+        .meter(initial(rule, now))
+        .pipe(
+          Effect.filterOrFail(
+            (value) => value.algorithm === "concurrency" && value.used >= 1,
+            Queries.corrupt
+          )
+        )
 
-    const meter = yield* q.meter(initial(rule, now))
-
-    if (meter.algorithm !== "concurrency" || meter.used < 1) {
-      return yield* Queries.corrupt()
-    }
-
-    yield* q.saveMeter({ ...meter, used: meter.used - 1, last: now, staleAt: meter.used === 1 ? now : null })
-  }
-})
+      const staleAt = Boolean.match(meter.used === 1, { onTrue: () => now, onFalse: () => null })
+      yield* q.saveMeter({ ...meter, used: meter.used - 1, last: now, staleAt })
+    }),
+    { discard: true }
+  )

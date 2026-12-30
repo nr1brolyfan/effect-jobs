@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema } from "effect"
+import { Array, Clock, Effect, Schema } from "effect"
 import type { Sample } from "../core/Diagnostics.js"
 import { StorageError } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
@@ -102,7 +102,8 @@ export const matches = (entry: Entry, search: Search) => {
   return (
     (search.id === undefined || row.id === search.id) &&
     (search.job === undefined || Model.identity(search.job) === Model.identity(row)) &&
-    (search.jobs === undefined || search.jobs.some((job) => Model.identity(job) === Model.identity(row))) &&
+    (search.jobs === undefined ||
+      Array.some(search.jobs, (job) => Model.identity(job) === Model.identity(row))) &&
     (search.status === undefined || row.state === search.status) &&
     (search.queue === undefined || row.queue === search.queue) &&
     (search.parentId === undefined || row.parentId === search.parentId) &&

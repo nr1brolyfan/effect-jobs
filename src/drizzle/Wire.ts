@@ -1,4 +1,4 @@
-import { Effect, flow, Predicate, Schema } from "effect"
+import { Array, Effect, flow, Number, Predicate, Schema } from "effect"
 import { StorageError } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import * as Operation from "../core/Operation.js"
@@ -17,15 +17,15 @@ export const rows =
   <A, E>(query: Effect.Effect<ReadonlyArray<A>, E>) =>
     query.pipe(
       read,
-      Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(schema))),
-      Effect.mapError((error) => (error instanceof StorageError ? error : Queries.corrupt()))
+      Effect.flatMap(flow(Schema.decodeUnknownEffect(Schema.Array(schema)), Effect.mapError(Queries.corrupt)))
     )
 
 export const count = <E>(query: Effect.Effect<ReadonlyArray<{ readonly total: number }>, E>) =>
   query.pipe(
     read,
-    Effect.flatMap((rows) => Schema.decodeUnknownEffect(Model.Count)(rows[0]?.total)),
-    Effect.mapError((error) => (error instanceof StorageError ? error : Queries.corrupt()))
+    Effect.flatMap((rows) =>
+      Schema.decodeUnknownEffect(Model.Count)(rows[0]?.total).pipe(Effect.mapError(Queries.corrupt))
+    )
   )
 
 export const entry = Schema.Struct({
@@ -75,9 +75,10 @@ export const encodeOperation = (value: Operation.Receipt) =>
 export const time = Schema.Struct({ at: Timestamp.pipe(Schema.NullOr) })
 // Routing freezes the job, shared policy and parent limits for every subsequent attempt.
 export const requirements = (space: string, row: Model.Row) =>
-  (row.details.execution?.rules ?? [])
-    .filter((rule) => rule.algorithm === "concurrency")
-    .map((rule) => ({ space, id: row.id, meter: rule.id, capacity: rule.limit }))
+  Array.map(
+    Array.filter(row.details.execution?.rules ?? [], (rule) => rule.algorithm === "concurrency"),
+    (rule) => ({ space, id: row.id, meter: rule.id, capacity: rule.limit })
+  )
 
 export const encodeRow = (row: Model.Row) =>
   Schema.encodeEffect(Model.Row)(row).pipe(
@@ -96,7 +97,7 @@ export const returned = <A, E>(query: Effect.Effect<ReadonlyArray<A>, E>): Queri
   )
 
 export const earliest = (times: ReadonlyArray<number | null>) => {
-  const available = times.filter(Predicate.isNotNull)
+  const available = Array.filter(times, Predicate.isNotNull)
 
-  return available.length ? Math.min(...available) : null
+  return Array.match(available, { onEmpty: () => null, onNonEmpty: Array.min(Number.Order) })
 }

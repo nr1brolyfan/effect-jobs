@@ -1,4 +1,19 @@
-import { Cause, Effect, Exit, Result, Schema, SchemaAST } from "effect"
+import {
+  Array,
+  Boolean,
+  Iterable,
+  Match,
+  MutableRef,
+  Option,
+  Predicate,
+  Record,
+  String,
+  Cause,
+  Effect,
+  Exit,
+  Schema,
+  SchemaAST
+} from "effect"
 import {
   JobPayloadCodecError,
   maximumJobPayloadSchemaPathBytes,
@@ -10,11 +25,11 @@ const marked = (ast: SchemaAST.AST) => ast.annotations?.effectJobsProtectedPaylo
 const encoder = new TextEncoder()
 
 const pointerChild = (path: string, key: string) =>
-  `${path}/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`
+  `${path}/${String.replaceAll(String.replaceAll(key, "~", "~0"), "/", "~1")}`
 
 // Internal array segment. A literal '~' in a field name is always escaped to '~0'.
 const arrayChild = (path: string) => `${path}/~2`
-const declarationPath = (path: string) => path.replaceAll("/~2", "/0")
+const declarationPath = (path: string) => String.replaceAll(path, "/~2", "/0")
 
 export interface PayloadSchemaIssue {
   readonly path: string
@@ -30,38 +45,148 @@ export interface PayloadSchemaIssue {
     | "schema-path-too-long"
 }
 
+// Escape control/format characters and isolated surrogates for use in logs.
+const escapeChar = (char: string) =>
+  String.codePointAt(char, 0).pipe(
+    Option.filter(() => /^[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\\]$/u.test(char)),
+    Option.match({ onNone: () => char, onSome: (code) => `\\u{${code.toString(16)}}` })
+  )
+
 const schemaIssue = (path: string, reason: PayloadSchemaIssue["reason"]): PayloadSchemaIssue => {
-  const display = declarationPath(path)
-  let safePath = ""
-  let bytes = 0
+  // Scan lazily so even a huge hostile property name costs only the diagnostic prefix.
+  const chars = Iterable.append(declarationPath(path), undefined)
 
-  for (const char of display) {
-    // Escape control/format characters and isolated surrogates for use in logs.
-    const code = char.codePointAt(0)
+  const prefixes = Iterable.scan(chars, { text: "", bytes: 0, done: false }, (prefix, char) => {
+    const safe = escapeChar(char ?? "")
+    const bytes = prefix.bytes + encoder.encode(safe).byteLength
+    const overflow = bytes > maximumJobPayloadSchemaPathBytes - 3
+    const suffix = Boolean.match(overflow, { onTrue: () => "…", onFalse: () => safe })
 
-    const safe =
-      code !== undefined && /^[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\\]$/u.test(char)
-        ? `\\u{${code.toString(16)}}`
-        : char
+    return { text: prefix.text + suffix, bytes, done: overflow || char === undefined }
+  })
 
-    bytes += encoder.encode(safe).byteLength
-
-    if (bytes > maximumJobPayloadSchemaPathBytes - 3) {
-      return { path: `${safePath}…`, reason }
-    }
-
-    safePath += safe
+  return {
+    path: Option.match(
+      Iterable.findFirst(prefixes, (prefix) => prefix.done),
+      { onNone: () => "", onSome: (prefix) => prefix.text }
+    ),
+    reason
   }
-
-  return { path: safePath, reason }
 }
 
 // Native AST reflection can throw on a foreign Schema. Keep the diagnostic
 // declaration-only, including in that failure path.
-const inspectSchema = <A>(path: string, read: () => A): Result.Result<A, PayloadSchemaIssue> =>
-  Result.try({ try: read, catch: () => schemaIssue(path, "invalid-ast") })
+const inspectSchema = <A>(path: string, read: () => A): Effect.Effect<A, PayloadSchemaIssue> =>
+  Effect.try({ try: read, catch: () => schemaIssue(path, "invalid-ast") })
 
-/** Validate shapes and compare encryption coverage before any Schema effects run. */
+const requireSchema = (valid: boolean, path: string, reason: PayloadSchemaIssue["reason"]) =>
+  Boolean.match(valid, {
+    onTrue: () => Effect.void,
+    onFalse: () => Effect.fail(schemaIssue(path, reason))
+  })
+
+type Child = (
+  node: SchemaAST.AST,
+  path: string,
+  coverage?: Set<string>
+) => Effect.Effect<void, PayloadSchemaIssue>
+
+const inspectUnion = (union: SchemaAST.Union, path: string, child: Child, encryptedPaths: Set<string>) =>
+  Effect.gen(function* () {
+    const first = MutableRef.make<Set<string> | undefined>(undefined)
+
+    yield* Effect.forEach(
+      union.types,
+      (member) =>
+        Effect.gen(function* () {
+          const coverage = new Set<string>()
+          yield* child(member, path, coverage)
+          const expected = MutableRef.get(first) ?? coverage
+
+          yield* requireSchema(
+            expected.size === coverage.size && !Iterable.some(expected, (key) => !coverage.has(key)),
+            path,
+            "inconsistent-encryption-coverage"
+          )
+
+          MutableRef.set(first, expected)
+        }),
+      { discard: true }
+    )
+
+    Iterable.forEach(MutableRef.get(first) ?? [], (key) => encryptedPaths.add(key))
+  })
+
+// Snapshot the declaration under inspectSchema before visiting any child.
+const describe = (ast: SchemaAST.AST) =>
+  Match.value(ast).pipe(
+    Match.when(SchemaAST.isObjects, (node) => ({
+      kind: "object" as const,
+      fields: Array.map(node.propertySignatures, (field) => ({ name: field.name, type: field.type })),
+      indexed: node.indexSignatures.length > 0
+    })),
+    Match.when(SchemaAST.isArrays, (node) => ({
+      kind: "array" as const,
+      item: Boolean.match(node.elements.length === 0 && node.rest.length === 1, {
+        onTrue: () => node.rest[0],
+        onFalse: () => undefined
+      })
+    })),
+    Match.when(SchemaAST.isUnion, (union) => ({ kind: "union" as const, union })),
+    Match.when(SchemaAST.isDeclaration, (node) => ({
+      kind: "declaration" as const,
+      parameters: node.typeParameters,
+      encoded: node.encoding !== undefined
+    })),
+    Match.orElse(() => ({ kind: "leaf" as const }))
+  )
+
+const inspectChildren = (
+  node: ReturnType<typeof describe>,
+  path: string,
+  child: Child,
+  encryptedPaths: Set<string>,
+  unions: Set<SchemaAST.Union>
+) =>
+  Match.value(node).pipe(
+    Match.discriminator("kind")("leaf", () => Effect.void),
+    Match.discriminator("kind")("object", ({ fields, indexed }) =>
+      Effect.gen(function* () {
+        yield* requireSchema(!indexed, path, "unsupported-index-signature")
+
+        yield* Effect.forEach(
+          fields,
+          (field) =>
+            Effect.succeed(field.name).pipe(
+              Effect.filterOrFail(Predicate.isString, () => schemaIssue(path, "unsupported-property-key")),
+              Effect.flatMap((name) => child(field.type, pointerChild(path, name)))
+            ),
+          { discard: true }
+        )
+      })
+    ),
+    Match.discriminator("kind")("array", ({ item }) =>
+      Effect.succeed(item).pipe(
+        Effect.filterOrFail(Predicate.isNotUndefined, () => schemaIssue(path, "unsupported-tuple")),
+        Effect.flatMap((member) => child(member, arrayChild(path)))
+      )
+    ),
+    Match.discriminator("kind")("union", ({ union }) => {
+      unions.add(union)
+
+      return inspectUnion(union, path, child, encryptedPaths)
+    }),
+    Match.discriminator("kind")("declaration", ({ encoded, parameters }) =>
+      Effect.gen(function* () {
+        yield* requireSchema(encoded, path, "unsupported-declaration")
+        yield* Effect.forEach(parameters, (parameter) => child(parameter, path), { discard: true })
+      })
+    ),
+    Match.exhaustive
+  )
+
+// Effect.gen defers each descent to the fiber. Sequential traversal keeps the
+// ancestor set local to the current path and compares union members in order.
 const inspectDeclaration = (
   ast: SchemaAST.AST,
   path: string,
@@ -70,425 +195,428 @@ const inspectDeclaration = (
   ancestors: Set<SchemaAST.AST>,
   encryptedPaths: Set<string>,
   unions: Set<SchemaAST.Union>
-): Result.Result<void, PayloadSchemaIssue> =>
-  Result.gen(function* () {
-    if (ancestors.has(ast) || (yield* inspectSchema(path, () => SchemaAST.isSuspend(ast)))) {
-      return yield* Result.fail(schemaIssue(path, "recursive-schema"))
-    }
+): Effect.Effect<void, PayloadSchemaIssue> =>
+  Effect.gen(function* () {
+    yield* requireSchema(
+      !ancestors.has(ast) && !(yield* inspectSchema(path, () => SchemaAST.isSuspend(ast))),
+      path,
+      "recursive-schema"
+    )
 
     const encryption = yield* inspectSchema(path, () => encryptionBoundary(ast))
 
-    if (encryption !== undefined) {
-      if (encryption === "composed" || transformed || protectedParent) {
-        return yield* Result.fail(schemaIssue(path, "unsupported-protection-boundary"))
-      }
+    return yield* Boolean.match(encryption !== undefined, {
+      onTrue: () =>
+        Effect.gen(function* () {
+          yield* requireSchema(
+            encryption !== "composed" && !transformed && !protectedParent,
+            path,
+            "unsupported-protection-boundary"
+          )
 
-      // The helper validates its domain and owns this transformation.
-      encryptedPaths.add(path)
-      const encoded = yield* inspectSchema(path, () => SchemaAST.toEncoded(ast))
+          encryptedPaths.add(path)
+          const encoded = yield* inspectSchema(path, () => SchemaAST.toEncoded(ast))
+          yield* inspectDeclaration(encoded, path, false, false, ancestors, encryptedPaths, unions)
+        }),
+      onFalse: () =>
+        Effect.gen(function* () {
+          const boundary = transformed || (yield* inspectSchema(path, () => ast.encoding !== undefined))
+          const protectedHere = yield* inspectSchema(path, () => marked(ast))
 
-      return yield* inspectDeclaration(encoded, path, false, false, ancestors, encryptedPaths, unions)
-    }
+          yield* requireSchema(
+            !protectedHere || (!boundary && !protectedParent),
+            path,
+            "unsupported-protection-boundary"
+          )
 
-    const boundary = transformed || (yield* inspectSchema(path, () => ast.encoding !== undefined))
-    const protectedHere = yield* inspectSchema(path, () => marked(ast))
+          ancestors.add(ast)
 
-    if (protectedHere && (boundary || protectedParent)) {
-      return yield* Result.fail(schemaIssue(path, "unsupported-protection-boundary"))
-    }
+          const child: Child = (node, at, coverage = encryptedPaths) =>
+            inspectDeclaration(
+              node,
+              at,
+              boundary,
+              protectedParent || protectedHere,
+              ancestors,
+              coverage,
+              unions
+            )
 
-    ancestors.add(ast)
-
-    const child = (node: SchemaAST.AST, at: string, coverage = encryptedPaths) =>
-      inspectDeclaration(node, at, boundary, protectedParent || protectedHere, ancestors, coverage, unions)
-
-    const node = yield* inspectSchema(path, () => {
-      if (SchemaAST.isObjects(ast)) {
-        return {
-          kind: "object" as const,
-          fields: ast.propertySignatures.map((field) => ({
-            name: field.name,
-            type: field.type
-          })),
-          indexed: ast.indexSignatures.length > 0
-        }
-      }
-
-      if (SchemaAST.isArrays(ast)) {
-        return {
-          kind: "array" as const,
-          item: ast.elements.length === 0 && ast.rest.length === 1 ? ast.rest[0] : undefined
-        }
-      }
-
-      if (SchemaAST.isUnion(ast)) {
-        return { kind: "union" as const, union: ast }
-      }
-
-      if (SchemaAST.isDeclaration(ast)) {
-        return {
-          kind: "declaration" as const,
-          parameters: ast.typeParameters,
-          encoded: ast.encoding !== undefined
-        }
-      }
-
-      return { kind: "leaf" as const }
+          const node = yield* inspectSchema(path, () => describe(ast))
+          yield* inspectChildren(node, path, child, encryptedPaths, unions)
+          const links = yield* inspectSchema(path, () => Array.map(ast.encoding ?? [], (link) => link.to))
+          yield* Effect.forEach(links, (link) => child(link, path), { discard: true })
+          ancestors.delete(ast)
+        })
     })
-
-    switch (node.kind) {
-      case "leaf":
-        break
-      case "object":
-        if (node.indexed) {
-          return yield* Result.fail(schemaIssue(path, "unsupported-index-signature"))
-        }
-
-        for (const field of node.fields) {
-          if (typeof field.name !== "string") {
-            return yield* Result.fail(schemaIssue(path, "unsupported-property-key"))
-          }
-
-          yield* child(field.type, pointerChild(path, field.name))
-        }
-
-        break
-      case "array":
-        if (node.item === undefined) {
-          return yield* Result.fail(schemaIssue(path, "unsupported-tuple"))
-        }
-
-        yield* child(node.item, arrayChild(path))
-        break
-
-      case "union": {
-        unions.add(node.union)
-        let first: Set<string> | undefined
-
-        for (const member of node.union.types) {
-          const coverage = new Set<string>()
-          yield* child(member, path, coverage)
-
-          if (first === undefined) {
-            first = coverage
-          } else if (first.size !== coverage.size || [...first].some((key) => !coverage.has(key))) {
-            return yield* Result.fail(schemaIssue(path, "inconsistent-encryption-coverage"))
-          }
-        }
-
-        for (const key of first ?? []) {
-          encryptedPaths.add(key)
-        }
-
-        break
-      }
-
-      case "declaration":
-        if (!node.encoded) {
-          return yield* Result.fail(schemaIssue(path, "unsupported-declaration"))
-        }
-
-        for (const parameter of node.parameters) {
-          yield* child(parameter, path)
-        }
-
-        break
-    }
-
-    const encodedChildren = yield* inspectSchema(path, () => ast.encoding?.map((link) => link.to) ?? [])
-
-    for (const node of encodedChildren) {
-      yield* child(node, path)
-    }
-
-    ancestors.delete(ast)
   })
+
+const staticChildren = (ast: SchemaAST.AST, path: string): ReadonlyArray<readonly [SchemaAST.AST, string]> =>
+  Match.value(ast).pipe(
+    Match.when(marked, () => []),
+    Match.when(SchemaAST.isObjects, (node) =>
+      Array.flatMap(node.propertySignatures, (field) =>
+        Option.match(Option.filter(Option.some(field.name), Predicate.isString), {
+          onSome: (name) => [[field.type, pointerChild(path, name)] as const],
+          onNone: () => []
+        })
+      )
+    ),
+    Match.when(SchemaAST.isArrays, (node) =>
+      Option.match(Option.fromUndefinedOr(node.rest[0]), {
+        onSome: (item) => [[item, arrayChild(path)] as const],
+        onNone: () => []
+      })
+    ),
+    Match.when(SchemaAST.isUnion, (node) => Array.map(node.types, (member) => [member, path] as const)),
+    Match.orElse(() => [])
+  )
 
 // Follow the same paths as runtime projection. A one-digit array index is the
 // shortest possible segment. Runtime still checks each actual index it visits.
-const checkStaticPaths = (ast: SchemaAST.AST, path: string): Result.Result<void, PayloadSchemaIssue> =>
-  Result.gen(function* () {
-    if (encoder.encode(declarationPath(path)).byteLength > maximumJobPayloadSchemaPathBytes) {
-      return yield* Result.fail(schemaIssue(path, "schema-path-too-long"))
-    }
+const checkStaticPaths = (ast: SchemaAST.AST, path: string): Effect.Effect<void, PayloadSchemaIssue> =>
+  Effect.gen(function* () {
+    yield* requireSchema(
+      encoder.encode(declarationPath(path)).byteLength <= maximumJobPayloadSchemaPathBytes,
+      path,
+      "schema-path-too-long"
+    )
 
-    const children = yield* inspectSchema(path, (): ReadonlyArray<readonly [SchemaAST.AST, string]> => {
-      if (marked(ast)) {
-        return []
-      }
-
-      if (SchemaAST.isObjects(ast)) {
-        return ast.propertySignatures.flatMap((field) =>
-          typeof field.name === "string" ? [[field.type, pointerChild(path, field.name)] as const] : []
-        )
-      }
-
-      if (SchemaAST.isArrays(ast) && ast.rest[0] !== undefined) {
-        return [[ast.rest[0], arrayChild(path)]]
-      }
-
-      if (SchemaAST.isUnion(ast)) {
-        return ast.types.map((member) => [member, path])
-      }
-
-      return []
-    })
-
-    for (const [node, at] of children) {
-      yield* checkStaticPaths(node, at)
-    }
+    const children = yield* inspectSchema(path, () => staticChildren(ast, path))
+    yield* Effect.forEach(children, ([node, at]) => checkStaticPaths(node, at), { discard: true })
   })
 
-const containsNode = (ast: SchemaAST.AST, predicate: (node: SchemaAST.AST) => boolean): boolean => {
-  if (predicate(ast)) {
-    return true
-  }
-
-  if (SchemaAST.isUnion(ast)) {
-    return ast.types.some((member) => containsNode(member, predicate))
-  }
-
-  if (SchemaAST.isObjects(ast)) {
-    return ast.propertySignatures.some((field) => containsNode(field.type, predicate))
-  }
-
-  return SchemaAST.isArrays(ast) && ast.rest.some((member) => containsNode(member, predicate))
-}
+const containsNode = (ast: SchemaAST.AST, predicate: (node: SchemaAST.AST) => boolean): boolean =>
+  predicate(ast) ||
+  (SchemaAST.isUnion(ast) && Array.some(ast.types, (member) => containsNode(member, predicate))) ||
+  (SchemaAST.isObjects(ast) &&
+    Array.some(ast.propertySignatures, (field) => containsNode(field.type, predicate))) ||
+  (SchemaAST.isArrays(ast) && Array.some(ast.rest, (member) => containsNode(member, predicate)))
 
 export const prepareProjection = (schema: Schema.Top) =>
-  Effect.suspend(() =>
-    Effect.fromResult(
-      Result.gen(function* () {
-        const ast = yield* inspectSchema("", () => schema.ast)
-        const unions = new Set<SchemaAST.Union>()
-        yield* inspectDeclaration(ast, "", false, false, new Set(), new Set(), unions)
-        const encoded = yield* inspectSchema("", () => SchemaAST.toEncoded(ast))
-        yield* inspectDeclaration(encoded, "", false, false, new Set(), new Set(), unions)
-        const decoded = yield* inspectSchema("", () => SchemaAST.toType(ast))
-        yield* checkStaticPaths(decoded, "")
+  Effect.gen(function* () {
+    const ast = yield* inspectSchema("", () => schema.ast)
+    const unions = new Set<SchemaAST.Union>()
+    yield* inspectDeclaration(ast, "", false, false, new Set(), new Set(), unions)
+    const encoded = yield* inspectSchema("", () => SchemaAST.toEncoded(ast))
+    yield* inspectDeclaration(encoded, "", false, false, new Set(), new Set(), unions)
+    const decoded = yield* inspectSchema("", () => SchemaAST.toType(ast))
+    yield* checkStaticPaths(decoded, "")
 
-        if (encoded !== decoded) {
-          yield* checkStaticPaths(encoded, "")
-        }
+    yield* Boolean.match(encoded !== decoded, {
+      onTrue: () => checkStaticPaths(encoded, ""),
+      onFalse: () => Effect.void
+    })
 
-        const checkedUnions = yield* inspectSchema("", () => {
-          const checked = new Set<SchemaAST.Union>()
+    // Only check ambiguity when an encoding can change branch selection.
+    const checkedUnions = yield* inspectSchema(
+      "",
+      () =>
+        new Set(
+          Iterable.flatMap(unions, (union) =>
+            Option.some(SchemaAST.toEncoded(union)).pipe(
+              Option.filter(SchemaAST.isUnion),
+              Option.filter(
+                (candidate) =>
+                  containsNode(union, (node) => node.encoding !== undefined) &&
+                  containsNode(candidate, marked)
+              ),
+              Option.toArray
+            )
+          )
+        )
+    )
 
-          for (const union of unions) {
-            const wire = SchemaAST.toEncoded(union)
+    return { ast: encoded, checkedUnions }
+  })
 
-            // Effect can rebuild an identity union when flipping checks.
-            // Only check ambiguity when an encoding can change branch selection.
-            if (
-              SchemaAST.isUnion(wire) &&
-              containsNode(union, (node) => node.encoding !== undefined) &&
-              containsNode(wire, marked)
-            ) {
-              checked.add(wire)
-            }
-          }
+const invalidSchema = () => new JobPayloadCodecError({ reason: "invalid-schema" })
 
-          return checked
-        })
+const inspect = <A>(read: () => A): Effect.Effect<A, JobPayloadCodecError> =>
+  Effect.try({
+    try: read,
+    catch: (error) =>
+      Match.value(error).pipe(
+        Match.when(Match.instanceOf(JobPayloadCodecError), (error) => error),
+        Match.orElse(invalidSchema)
+      )
+  })
 
-        return { ast: encoded, checkedUnions }
-      })
+const ensure = (valid: boolean, reason: JobPayloadCodecError["reason"]) =>
+  Boolean.match(valid, {
+    onTrue: () => Effect.void,
+    onFalse: () => Effect.fail(new JobPayloadCodecError({ reason }))
+  })
+
+const checkPlain = (item: object) =>
+  inspect(
+    () => Object.getPrototypeOf(item) === Object.prototype || Object.getPrototypeOf(item) === null
+  ).pipe(Effect.flatMap((plain) => ensure(plain, "invalid-json-value")))
+
+const fingerprintOf = Effect.fnUntraced(function* (item: unknown) {
+  const object = yield* inspect(
+    () =>
+      item !== null &&
+      typeof item === "object" &&
+      !Array.isArray(item) &&
+      // oxlint-disable-next-line effecttsgo/prefer-effect-record -- An untrusted object has no record keys until this own-property check succeeds.
+      Object.hasOwn(item, "fingerprint") &&
+      item
+  ).pipe(
+    Effect.filterOrFail(
+      (value) => value !== false,
+      () => new JobPayloadCodecError({ reason: "invalid-protected-value" })
     )
   )
 
-export const project = (ast: SchemaAST.AST, value: unknown, checkedUnions?: ReadonlySet<SchemaAST.Union>) =>
-  Effect.suspend(() => {
-    const inspect = <A>(read: () => A): Effect.Effect<A, JobPayloadCodecError> =>
-      Effect.try({
-        try: read,
-        catch: (error) =>
-          error instanceof JobPayloadCodecError
-            ? error
-            : new JobPayloadCodecError({ reason: "invalid-schema" })
+  const fingerprint = yield* inspect(() => Object.getOwnPropertyDescriptor(object, "fingerprint"))
+  yield* checkPlain(object)
+
+  // A stateful foreign proxy can invalidate its earlier own-field claim.
+  const descriptor = yield* Effect.filterOrFail(
+    Effect.succeed(fingerprint),
+    Predicate.isNotUndefined,
+    invalidSchema
+  )
+
+  yield* ensure(descriptor.enumerable === true && "value" in descriptor, "invalid-json-value")
+  const value: unknown = descriptor.value
+
+  return value
+})
+
+const accepts = Effect.fnUntraced(function* (member: SchemaAST.AST, item: unknown) {
+  const decode = yield* inspect(() =>
+    Schema.decodeUnknownEffect(Schema.make<Schema.Codec<unknown>>(member), { onExcessProperty: "error" })
+  )
+
+  const exit = yield* Effect.exit(Effect.suspend(() => decode(item)))
+
+  return yield* Exit.match(exit, {
+    onSuccess: () => Effect.succeed(true),
+    // Only ordinary Schema failures are evidence against this variant.
+    onFailure: (cause) =>
+      Boolean.match(cause.reasons.length > 0 && Array.every(cause.reasons, Cause.isFailReason), {
+        onTrue: () => Effect.succeed(false),
+        onFalse: () => Effect.failCause(Cause.map(cause, invalidSchema))
+      })
+  })
+})
+
+type Fields = ReadonlyArray<readonly [string, unknown]>
+type Candidate = { readonly data: unknown; readonly fields: Fields }
+type Visit = (
+  node: SchemaAST.AST | undefined,
+  item: unknown,
+  path: string
+) => Effect.Effect<unknown, JobPayloadCodecError>
+
+const projectArray = Effect.fnUntraced(function* (
+  node: SchemaAST.Arrays,
+  array: ReadonlyArray<unknown>,
+  path: string,
+  visit: Visit
+) {
+  const size = yield* inspect(() => array.length)
+
+  const projected = yield* inspect(() => {
+    const output: Array<unknown> = []
+    // oxlint-disable-next-line effect-jobs/no-mutation -- Native length assignment validates proxy lengths and preserves trailing holes.
+    output.length = size
+
+    return output
+  })
+
+  const cursor = MutableRef.make(0)
+
+  yield* Effect.whileLoop({
+    while: () => MutableRef.get(cursor) < size,
+    body: () =>
+      Effect.gen(function* () {
+        const index = MutableRef.get(cursor)
+        const present = yield* inspect(() => index in array)
+
+        yield* Effect.when(
+          Effect.gen(function* () {
+            const entry = yield* inspect(() => array[index])
+            const member = yield* inspect(() => node.rest[0])
+            // oxlint-disable-next-line effect-jobs/no-mutation -- Fill only present indices in linear time without materializing sparse holes.
+            projected[index] = yield* visit(member, entry, `${path}/${index}`)
+          }),
+          Effect.succeed(present)
+        )
+      }),
+    step: () => MutableRef.getAndIncrement(cursor)
+  })
+
+  return projected
+})
+
+const projectObject = Effect.fnUntraced(function* (
+  node: SchemaAST.Objects,
+  item: object,
+  path: string,
+  visit: Visit
+) {
+  yield* checkPlain(item)
+
+  const entries: Array<[string, unknown]> = yield* inspect(() => {
+    // oxlint-disable-next-line effecttsgo/prefer-effect-record -- Native entries rechecks enumerability after each getter or proxy trap.
+    return Object.entries(item)
+  })
+
+  const projected = yield* Effect.forEach(entries, ([key, value]) =>
+    Effect.gen(function* () {
+      const property = yield* inspect(() =>
+        Array.findFirst(node.propertySignatures, (field) => field.name === key)
+      )
+
+      const data = yield* Option.match(property, {
+        onNone: () => Effect.succeed(value),
+        onSome: (field) => visit(field.type, value, pointerChild(path, key))
       })
 
-    const protectedFields: Array<readonly [string, unknown]> = []
+      return [key, data] as const
+    })
+  )
 
-    const visit = Effect.fnUntraced(function* (
-      node: SchemaAST.AST | undefined,
+  return Record.fromEntries(projected)
+})
+
+export const project = (ast: SchemaAST.AST, value: unknown, checkedUnions?: ReadonlySet<SchemaAST.Union>) =>
+  Effect.suspend(() => {
+    const fields = MutableRef.make<Fields>([])
+
+    const protect = Effect.fnUntraced(function* (item: unknown, path: string) {
+      yield* ensure(
+        MutableRef.get(fields).length < maximumProtectedJobPayloadSubtrees,
+        "too-many-protected-subtrees"
+      )
+
+      const fingerprint = yield* fingerprintOf(item)
+      MutableRef.update(fields, (current) => Array.append(current, [path, fingerprint] as const))
+
+      return null
+    })
+
+    const compareMembers = Effect.fnUntraced(function* (
+      members: ReadonlyArray<SchemaAST.AST>,
+      item: unknown,
+      path: string
+    ) {
+      const enclosing = MutableRef.get(fields)
+
+      const selected = yield* Effect.reduce(
+        members,
+        () => Option.none<Candidate>(),
+        (first, member) =>
+          Effect.gen(function* () {
+            const accepted = yield* accepts(member, item)
+
+            return yield* Boolean.match(accepted, {
+              onFalse: () => Effect.succeed(first),
+              onTrue: () =>
+                Effect.gen(function* () {
+                  // Candidate projections start with the same enclosing fields.
+                  MutableRef.set(fields, enclosing)
+                  const data = yield* visit(member, item, path)
+                  const candidate = { data, fields: MutableRef.get(fields) }
+                  const expected = Option.getOrElse(first, () => candidate)
+
+                  // Agreement on paths fixes which fingerprints and public data enter the projection.
+                  yield* ensure(
+                    expected.fields.length === candidate.fields.length &&
+                      Array.every(
+                        expected.fields,
+                        (field, index) => field[0] === candidate.fields[index]?.[0]
+                      ),
+                    "invalid-schema"
+                  )
+
+                  return Option.some(expected)
+                })
+            })
+          })
+      )
+
+      const winner = yield* Effect.fromOption(selected, invalidSchema)
+      MutableRef.set(fields, winner.fields)
+
+      return winner.data
+    })
+
+    const projectUnion = (
+      node: SchemaAST.Union,
+      members: ReadonlyArray<SchemaAST.AST>,
+      item: unknown,
+      path: string
+    ) =>
+      Boolean.match(checkedUnions?.has(node) === true, {
+        onTrue: () => compareMembers(members, item, path),
+        onFalse: () =>
+          Effect.flatMap(
+            Effect.findFirst(members, (member) => accepts(member, item)),
+            Option.match({
+              onNone: () => Effect.fail(invalidSchema()),
+              onSome: (member: SchemaAST.AST) => visit(member, item, path)
+            })
+          )
+      })
+
+    // Compile the branch dispatch once per projection, outside the per-value loop.
+    const dispatch = Match.type<SchemaAST.AST>().pipe(
+      Match.when(marked, () => protect),
+      Match.when(SchemaAST.isUnion, (union) => (item: unknown, path: string) => {
+        const members = [...union.types]
+
+        return Effect.suspend(() => projectUnion(union, members, item, path))
+      }),
+      Match.when(
+        SchemaAST.isArrays,
+        (arrays) => (item: unknown, path: string) =>
+          Option.match(
+            Option.filter(Option.some(item), (value): value is ReadonlyArray<unknown> =>
+              Array.isArray(value)
+            ),
+            {
+              onSome: (array) => projectArray(arrays, array, path, visit),
+              onNone: () => Effect.succeed(item)
+            }
+          )
+      ),
+      Match.when(
+        SchemaAST.isObjects,
+        (objects) => (item: unknown, path: string) =>
+          Option.match(
+            Option.filter(
+              Option.some(item),
+              (value): value is object => value !== null && typeof value === "object"
+            ),
+            {
+              onSome: (object) => projectObject(objects, object, path, visit),
+              onNone: () => Effect.succeed(item)
+            }
+          )
+      ),
+      Match.orElse(() => (item: unknown) => Effect.succeed(item))
+    )
+
+    const visit: Visit = Effect.fnUntraced(function* (
+      input: SchemaAST.AST | undefined,
       item: unknown,
       path: string
     ): Effect.fn.Return<unknown, JobPayloadCodecError> {
-      const pathLength = yield* inspect(() => encoder.encode(path).byteLength)
+      const length = yield* inspect(() => encoder.encode(path).byteLength)
+      yield* ensure(length <= maximumJobPayloadSchemaPathBytes, "schema-path-too-long")
+      const node = yield* Effect.filterOrFail(Effect.succeed(input), Predicate.isNotUndefined, invalidSchema)
 
-      if (pathLength > maximumJobPayloadSchemaPathBytes) {
-        return yield* new JobPayloadCodecError({ reason: "schema-path-too-long" })
-      }
+      const run = yield* inspect(() => dispatch(node)(item, path))
 
-      if (node === undefined) {
-        return yield* new JobPayloadCodecError({ reason: "invalid-schema" })
-      }
-
-      if (yield* inspect(() => marked(node))) {
-        if (protectedFields.length >= maximumProtectedJobPayloadSubtrees) {
-          return yield* new JobPayloadCodecError({
-            reason: "too-many-protected-subtrees"
-          })
-        }
-
-        if (
-          item === null ||
-          typeof item !== "object" ||
-          (yield* inspect(() => Array.isArray(item))) ||
-          !(yield* inspect(() => Object.hasOwn(item, "fingerprint")))
-        ) {
-          return yield* new JobPayloadCodecError({ reason: "invalid-protected-value" })
-        }
-
-        const fingerprint = yield* inspect(() => Object.getOwnPropertyDescriptor(item, "fingerprint"))
-
-        const plain = yield* inspect(
-          () => Object.getPrototypeOf(item) === Object.prototype || Object.getPrototypeOf(item) === null
-        )
-
-        if (!plain) {
-          return yield* new JobPayloadCodecError({ reason: "invalid-json-value" })
-        }
-
-        // A stateful foreign proxy can invalidate its earlier own-field claim.
-        // The former native property-access exception mapped to invalid-schema.
-        if (fingerprint === undefined) {
-          return yield* new JobPayloadCodecError({ reason: "invalid-schema" })
-        }
-
-        if (!fingerprint.enumerable || !("value" in fingerprint)) {
-          return yield* new JobPayloadCodecError({ reason: "invalid-json-value" })
-        }
-
-        protectedFields.push([path, fingerprint.value])
-
-        return null
-      }
-
-      const union = yield* inspect(() =>
-        SchemaAST.isUnion(node) ? { node, members: [...node.types] } : undefined
-      )
-
-      if (union !== undefined) {
-        const compare = checkedUnions?.has(union.node)
-        const start = protectedFields.length
-        let selected: { readonly data: unknown; readonly fields: typeof protectedFields } | undefined
-
-        for (const member of union.members) {
-          const decode = yield* inspect(() =>
-            Schema.decodeUnknownEffect(Schema.make<Schema.Codec<unknown>>(member), {
-              onExcessProperty: "error"
-            })
-          )
-
-          const exit = yield* Effect.exit(Effect.suspend(() => decode(item)))
-
-          if (Exit.isFailure(exit)) {
-            // Only ordinary Schema failures are evidence against this variant.
-            const cause = exit.cause
-
-            if (cause.reasons.length === 0 || !cause.reasons.every(Cause.isFailReason)) {
-              return yield* Effect.failCause(
-                Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" }))
-              )
-            }
-
-            continue
-          }
-
-          const data = yield* visit(member, item, path)
-
-          if (!compare) {
-            return data
-          }
-
-          // Candidate projections start with the same enclosing fields.
-          const fields = protectedFields.splice(start)
-
-          if (selected === undefined) {
-            selected = { data, fields }
-            continue
-          }
-
-          // The input is the same: agreement on protected paths also fixes
-          // which fingerprint values and public data enter the projection.
-          if (
-            selected.fields.length !== fields.length ||
-            selected.fields.some((field, index) => field[0] !== fields[index]?.[0])
-          ) {
-            return yield* new JobPayloadCodecError({ reason: "invalid-schema" })
-          }
-        }
-
-        if (selected === undefined) {
-          return yield* new JobPayloadCodecError({ reason: "invalid-schema" })
-        }
-
-        protectedFields.push(...selected.fields)
-
-        return selected.data
-      }
-
-      const arrays = yield* inspect(() => (SchemaAST.isArrays(node) ? node : undefined))
-
-      const array: ReadonlyArray<unknown> | undefined =
-        arrays === undefined ? undefined : yield* inspect(() => (Array.isArray(item) ? item : undefined))
-
-      if (arrays !== undefined && array !== undefined) {
-        const size = yield* inspect(() => array.length)
-        const projected: Array<unknown> = []
-        yield* inspect(() => (projected.length = size))
-
-        for (let index = 0; index < size; index++) {
-          // Keep native map's sparse-array semantics and stop at the first
-          // validation failure before inspecting a later application value.
-          if (!(yield* inspect(() => index in array))) {
-            continue
-          }
-
-          const entry = yield* inspect(() => array[index])
-          const member = yield* inspect(() => arrays.rest[0])
-          projected[index] = yield* visit(member, entry, `${path}/${index}`)
-        }
-
-        return projected
-      }
-
-      const objects = yield* inspect(() => (SchemaAST.isObjects(node) ? node : undefined))
-
-      if (objects !== undefined && item !== null && typeof item === "object") {
-        const plain = yield* inspect(
-          () => Object.getPrototypeOf(item) === Object.prototype || Object.getPrototypeOf(item) === null
-        )
-
-        if (!plain) {
-          return yield* new JobPayloadCodecError({ reason: "invalid-json-value" })
-        }
-
-        const entries: Array<[string, unknown]> = yield* inspect(() => Object.entries(item))
-        const projected: Array<readonly [string, unknown]> = []
-
-        for (const entry of entries) {
-          const key = entry[0]
-
-          const property = yield* inspect(() =>
-            objects.propertySignatures.find((field) => field.name === key)
-          )
-
-          const value =
-            property === undefined ? entry[1] : yield* visit(property.type, entry[1], pointerChild(path, key))
-
-          projected.push([key, value])
-        }
-
-        return Object.fromEntries(projected)
-      }
-
-      return item
+      return yield* run
     })
 
     return Effect.map(visit(ast, value, ""), (data) => ({
       data,
-      protected: Object.fromEntries(protectedFields)
+      protected: Record.fromEntries(MutableRef.get(fields))
     }))
   })

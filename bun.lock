@@ -12,10 +12,12 @@
         "@effect/vitest": "4.2.2",
         "@gregdev/oxlint-plugin-padding-lines": "0.1.0",
         "@oxlint/plugins": "1.99.0",
+        "@types/chai": "5.2.3",
         "@types/node": "26.4.1",
         "@vitest/browser-playwright": "5.1.2",
         "alchemy": "2.0.0-beta.88",
         "axe-core": "4.11.0",
+        "chai": "6.3.0",
         "drizzle-orm": "https://pkg.pr.new/drizzle-team/drizzle-orm/drizzle-orm@2d5cc5bb70c47cbba6ce7c9f1a04503073b91caf",
         "effect": "4.2.2",
         "playwright": "1.56.1",
@@ -1538,6 +1540,8 @@
     "@babel/helper-skip-transparent-expression-wrappers/@babel/types": ["@babel/types@7.29.11", "", { "dependencies": { "@babel/helper-string-parser": "^7.29.11", "@babel/helper-validator-identifier": "^7.29.7" } }, "sha512-WCsemW40Cpc6gouC1SrY6PBaZ+oLRlEVY9XBvZBI7il/HyUrb2nJ505wE1MHEFyDZNnrWDEuy4jL50WVHfTTSQ=="],
 
     "@cspotcode/source-map-support/@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.9", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.0.3", "@jridgewell/sourcemap-codec": "^1.4.10" } }, "sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ=="],
+
+    "@effect-jobs/website/effect-jobs": ["effect-jobs@root:", {}],
 
     "@effect/platform-node-shared/ws": ["ws@8.23.4", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw=="],
 

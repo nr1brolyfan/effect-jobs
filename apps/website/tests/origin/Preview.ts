@@ -1,28 +1,48 @@
-import assert from "node:assert/strict"
-import { Effect } from "effect"
+import { Boolean, Effect, Option } from "effect"
+import { assert } from "vitest"
 import { preview } from "../../../playground-worker/hosting/Preview.js"
 
 const origin = "http://localhost:8787"
 
-await Effect.runPromise(
-  Effect.scoped(
-    Effect.gen(function* () {
-      const serve = yield* preview(origin, true)
+// oxlint-disable-next-line effect-jobs/no-await -- The standalone preview script must finish before Node exits.
+await main()
 
-      for (const supplied of [undefined, "null", "http://127.0.0.1:8787", "https://example.org", origin]) {
-        const response = yield* serve(
-          new Request(`${origin}/api/jobs/session`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", ...(supplied ? { Origin: supplied } : {}) }
-          })
+function main() {
+  // oxlint-disable-next-line effect-jobs/no-run-effect -- Node entry point for the scoped preview assertions.
+  return Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const serve = yield* preview(origin, true)
+
+        yield* Effect.forEach(
+          [undefined, "null", "http://127.0.0.1:8787", "https://example.org", origin],
+          Effect.fnUntraced(function* (supplied: string | undefined) {
+            const response = yield* serve(
+              new Request(`${origin}/api/jobs/session`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  ...Option.match(Option.fromNullishOr(supplied), {
+                    onSome: (Origin) => ({ Origin }),
+                    onNone: () => ({})
+                  })
+                }
+              })
+            )
+
+            assert.strictEqual(
+              response.status,
+              Boolean.match(supplied === origin, { onTrue: () => 204, onFalse: () => 403 })
+            )
+
+            assert.strictEqual(response.headers.has("set-cookie"), supplied === origin)
+          }),
+          { discard: true }
         )
 
-        assert.equal(response.status, supplied === origin ? 204 : 403)
-        assert.equal(response.headers.has("set-cookie"), supplied === origin)
-      }
-
-      assert.equal((yield* serve(new Request(`${origin}/api/jobs`))).status, 401)
-      assert.equal((yield* serve(new Request("http://localhost:8788/demo"))).status, 403)
-    })
+        assert.strictEqual((yield* serve(new Request(`${origin}/api/jobs`))).status, 401)
+        assert.strictEqual((yield* serve(new Request("http://localhost:8788/demo"))).status, 403)
+      })
+    )
   )
-)
+}

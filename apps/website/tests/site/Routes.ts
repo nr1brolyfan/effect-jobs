@@ -1,31 +1,46 @@
-import assert from "node:assert/strict"
+import { NodeRuntime } from "@effect/platform-node"
+import { Effect, Array, String } from "effect"
+import { assert } from "vitest"
 import { guideAssets } from "../modernization/Guide.ts"
 
-const serve = guideAssets()
-const request = (path: string, method = "GET") => serve(new Request(`http://localhost${path}`, { method }))
+NodeRuntime.runMain(
+  Effect.gen(function* () {
+    const serve = guideAssets()
 
-for (const [path, title] of [
-  ["/docs", "Getting Started"],
-  ["/docs/operations/production-checklist", "Production checklist"],
-  ["/docs/execution/workflow", "Workflow"]
-] as const) {
-  const page = request(path)
-  assert.equal(page.status, 200)
-  assert((await page.text()).includes(title), path)
-  assert.equal(await request(path, "HEAD").text(), "")
-  assert.equal(request(path, "POST").status, 405)
-}
+    const request = (path: string, method = "GET") =>
+      serve(new Request(`http://localhost${path}`, { method }))
 
-for (const path of [
-  "/jobs",
-  "/jobs/private",
-  "/api/jobs",
-  "/api/demo/operator",
-  "/api/demo/unknown",
-  "/.env",
-  "/docs-reference/snippets.json"
-]) {
-  assert.equal(request(path).status, 404, path)
-}
+    yield* Effect.forEach(
+      [
+        ["/docs", "Getting Started"],
+        ["/docs/operations/production-checklist", "Production checklist"],
+        ["/docs/execution/workflow", "Workflow"]
+      ] as const,
+      ([path, title]) =>
+        Effect.gen(function* () {
+          const page = request(path)
+          assert.strictEqual(page.status, 200)
+          assert(String.includes(yield* Effect.promise(() => page.text()), title), path)
+          assert.strictEqual(yield* Effect.promise(() => request(path, "HEAD").text()), "")
+          assert.strictEqual(request(path, "POST").status, 405)
+        })
+    )
 
-assert.equal(request("/api/demo/jobs", "POST").status, 405)
+    Array.forEach(
+      [
+        "/jobs",
+        "/jobs/private",
+        "/api/jobs",
+        "/api/demo/operator",
+        "/api/demo/unknown",
+        "/.env",
+        "/docs-reference/snippets.json"
+      ],
+      (path) => {
+        assert.strictEqual(request(path).status, 404, path)
+      }
+    )
+
+    assert.strictEqual(request("/api/demo/jobs", "POST").status, 405)
+  })
+)

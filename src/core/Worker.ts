@@ -1,11 +1,15 @@
 import {
+  Array,
+  Boolean,
   Clock,
   Context,
   Duration,
   Effect,
   Fiber,
   Layer,
+  Match,
   Metric,
+  MutableRef,
   Option,
   References,
   Schema,
@@ -21,7 +25,14 @@ import type * as Job from "./Job.js"
 import * as Model from "./Model.js"
 import * as Policy from "./Policy.js"
 import * as Routing from "./Routing.js"
-import { type Cursor, type Observation, type OperationError, type ScheduleWake, Store } from "./Store.js"
+import {
+  type Cursor,
+  type Observation,
+  type OperationError,
+  type ScheduleWake,
+  Store,
+  type Ticket
+} from "./Store.js"
 import * as Telemetry from "./Telemetry.js"
 import * as Time from "./Time.js"
 import type { Trigger } from "./Trigger.js"
@@ -51,9 +62,9 @@ export interface Report extends Observation {
 export interface Service {
   readonly drain: (options?: DrainOptions) => Effect.Effect<Report, Invalid | OperationError>
   readonly run: Effect.Effect<never, Invalid | OperationError>
-  readonly nextWakeUp: Effect.Effect<number | null, OperationError>
+  readonly nextWakeUp: Effect.Effect<Observation["nextWakeUp"], OperationError>
   /** Reconcile a co-located scheduler under the same storage transaction as the fresh read. */
-  readonly synchronize: (schedule: ScheduleWake) => Effect.Effect<number | null, OperationError>
+  readonly synchronize: (schedule: ScheduleWake) => Effect.Effect<Observation["nextWakeUp"], OperationError>
 }
 
 export class Worker extends Context.Service<Worker, Service>()("effect-jobs/Worker") {}
@@ -82,6 +93,7 @@ const services = Context.omit(
 )
 
 const configure = Effect.fnUntraced(function* (options: WorkerOptions) {
+  // oxlint-disable-next-line effecttsgo/crypto-random-uuid-in-effect -- Generate a secure identifier without adding an unstable crypto service to the portable worker.
   const id = options.id ?? globalThis.crypto.randomUUID()
   const capacity = options.capacity ?? 10
   const lease = yield* Time.millis(options.lease ?? "1 minute", "lease")
@@ -89,9 +101,11 @@ const configure = Effect.fnUntraced(function* (options: WorkerOptions) {
   const poll = yield* Time.millis(options.pollInterval ?? "1 second", "pollInterval")
   const shutdown = yield* Time.millis(options.shutdown ?? "30 seconds", "shutdown", true)
 
-  if (!Schema.is(Policy.Key)(id) || !Schema.is(Batch)(capacity) || heartbeat >= lease) {
-    return yield* new Invalid({ field: "worker" })
-  }
+  yield* Effect.fail(new Invalid({ field: "worker" })).pipe(
+    Effect.when(
+      Effect.succeed(!Schema.is(Policy.Key)(id) || !Schema.is(Batch)(capacity) || heartbeat >= lease)
+    )
+  )
 
   return { id, capacity, lease, heartbeat, poll, shutdown }
 })
@@ -100,32 +114,34 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   const storage = yield* Store
   const options = yield* configure(config)
   const context = services(yield* Effect.context<R>()).pipe(Context.omit(Tracer.ParentSpan))
-  const bindings = entries.filter((entry) => entry._tag !== "Trigger")
-  const triggers = entries.filter((entry) => entry._tag === "Trigger")
+  const bindings = Array.filter(entries, (entry) => entry._tag !== "Trigger")
+  const triggers = Array.filter(entries, (entry) => entry._tag === "Trigger")
   yield* Catalog.check(bindings)
   const handlers = Catalog.flatten(bindings)
-  const jobs = handlers.map((handler) => handler.job)
+  const jobs = Array.map(handlers, (handler) => handler.job)
   yield* Catalog.validate("Worker", jobs)
 
-  if (
-    jobs.length === 0 ||
-    new Set(triggers.map((trigger) => trigger.id)).size !== triggers.length ||
-    triggers.some((trigger) => !jobs.includes(trigger.job))
-  ) {
-    return yield* new Invalid({ field: "worker.handlers" })
-  }
+  yield* Effect.fail(new Invalid({ field: "worker.handlers" })).pipe(
+    Effect.when(
+      Effect.succeed(
+        jobs.length === 0 ||
+          new Set(Array.map(triggers, (trigger) => trigger.id)).size !== triggers.length ||
+          Array.some(triggers, (trigger) => !jobs.includes(trigger.job))
+      )
+    )
+  )
 
-  const compiled = new Map<string, Job.Compiled<R>>()
-
-  for (const handler of handlers) {
-    compiled.set(Model.identity(handler.job), yield* handler.compile)
-  }
+  const compiled = new Map<string, Job.Compiled<R>>(
+    yield* Effect.forEach(handlers, (handler) =>
+      Effect.map(handler.compile, (job) => [Model.identity(handler.job), job] as const)
+    )
+  )
 
   const definitions = yield* Effect.forEach(triggers, (trigger) => trigger.prepare)
 
-  if (definitions.length > 0) {
-    yield* storage.installTriggers(definitions)
-  }
+  yield* Effect.suspend(() => storage.installTriggers(definitions)).pipe(
+    Effect.when(Effect.succeed(definitions.length > 0))
+  )
 
   const capacity = yield* Semaphore.make(options.capacity)
   const observe = storage.nextWakeUp(jobs)
@@ -133,8 +149,8 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   const routing = (scope: Scope.Scope) =>
     Routing.make(scope, storage, compiled, options.capacity, options.poll)
 
-  let continuation: Cursor | undefined
-  let routeContinuation = 0
+  const continuation = MutableRef.make(Option.none<Cursor>())
+  const routeContinuation = MutableRef.make(0)
 
   const cycle = Effect.fnUntraced(function* (
     input: DrainOptions,
@@ -143,30 +159,68 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   ) {
     const limit = input.limit ?? options.capacity
 
-    if (!Schema.is(Batch)(limit)) {
-      return yield* new Invalid({ field: "limit" })
-    }
+    yield* Effect.fail(new Invalid({ field: "limit" })).pipe(
+      Effect.when(Effect.succeed(!Schema.is(Batch)(limit)))
+    )
 
-    const budget = input.budget === undefined ? undefined : yield* Time.millis(input.budget, "budget")
-    let after = routeContinuation
-    let nextRoute = after
-    routeContinuation = 0
-    let recovered = 0
-    let triggered = 0
-    let remaining = limit
-    let started = 0
-    let settled = 0
-    let scans = Math.max(100, 4 * limit)
-    let routeScans = scans
+    const budget = yield* Option.match(Option.fromUndefinedOr(input.budget), {
+      onNone: () => Effect.succeed(Option.none<number>()),
+      onSome: (duration) => Effect.asSome(Time.millis(duration, "budget"))
+    })
+
+    // Keep progress accessible even when a timed drain interrupts the scan.
+    const nextRoute = MutableRef.make(MutableRef.getAndSet(routeContinuation, 0))
+    const counts = MutableRef.make({ recovered: 0, triggered: 0, started: 0, settled: 0 })
+    const remaining = () => limit - MutableRef.get(counts).started
+    const scans = MutableRef.make(Math.max(100, 4 * limit))
+    const routeScans = MutableRef.make(MutableRef.get(scans))
     // Busy keys that fill a complete scan must not hide independent work on every poll.
-    let cursor = continuation
-    let resume = cursor !== undefined
-    continuation = undefined
+    const cursor = MutableRef.make(MutableRef.getAndSet(continuation, Option.none()))
+    const resume = MutableRef.make(Option.isSome(MutableRef.get(cursor)))
 
     const onClaim = () => {
-      remaining--
-      started++
+      MutableRef.update(counts, (c) => ({ ...c, started: c.started + 1 }))
     }
+
+    const dispatch = Effect.fnUntraced(function* (candidates: ReadonlyArray<Ticket>) {
+      const before = MutableRef.get(counts).started
+      const waiting = yield* Clock.monotonicTimeNanos
+
+      yield* Effect.forEach(
+        candidates,
+        (ticket) =>
+          capacity.withPermit(
+            Effect.suspend(() =>
+              Option.match(
+                Option.fromUndefinedOr(compiled.get(Model.identity(ticket.row))).pipe(
+                  Option.filter(() => !stopping?.())
+                ),
+                {
+                  onNone: () => Effect.void,
+                  onSome: (handler) =>
+                    Effect.andThen(
+                      Telemetry.acquired(waiting),
+                      Executor.run(storage, options, handler, ticket, onClaim)
+                    ).pipe(
+                      Effect.map((outcome) => {
+                        MutableRef.update(counts, (c) => ({
+                          ...c,
+                          settled: c.settled + Number(outcome !== undefined && outcome !== "Lost")
+                        }))
+                      })
+                    )
+                }
+              )
+            )
+          ),
+        { concurrency: options.capacity, discard: true }
+      )
+
+      MutableRef.set(
+        cursor,
+        Option.filter(Array.last(candidates), () => MutableRef.get(counts).started === before)
+      )
+    })
 
     const work = Effect.gen(function* () {
       // Check the external Store's batch contract before publishing metrics
@@ -176,166 +230,227 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
         () => new StorageError({ operation: "decode", outcome: "Unknown" })
       )
 
-      recovered = yield* storage.recover(jobs, limit).pipe(bounded, Telemetry.observe("Jobs.recover"))
+      const recovered = yield* storage.recover(jobs, limit).pipe(bounded, Telemetry.observe("Jobs.recover"))
+      MutableRef.update(counts, (c) => ({ ...c, recovered }))
       yield* Metric.update(Telemetry.recoveries, recovered).pipe(Telemetry.record)
-      triggered = yield* storage.tick(jobs, limit).pipe(bounded)
+      const triggered = yield* storage.tick(jobs, limit).pipe(bounded)
+      MutableRef.update(counts, (c) => ({ ...c, triggered }))
       yield* Metric.update(Telemetry.occurrences, triggered).pipe(Telemetry.record)
 
       const began = yield* Clock.monotonicTimeNanos
-      let observedAt: number | undefined
+      const observedAt = MutableRef.make(Option.none<number>())
+      const now = () => Option.getOrElse(MutableRef.get(observedAt), () => Time.maximum)
       yield* routes.flush
-      after = (yield* routes.rotate) ?? after
-      let wrap = after > 0
+      const after = MutableRef.make((yield* routes.rotate) ?? MutableRef.get(nextRoute))
+      const wrap = MutableRef.make(MutableRef.get(after) > 0)
 
-      while (remaining > 0 && scans > 0 && !stopping?.()) {
+      const rotate = Effect.map(routes.rotate, (position) => {
+        MutableRef.update(after, (current) => position ?? current)
+
+        return true
+      })
+
+      // Share one speculative wait across the whole scan. A due input can
+      // use the full drain budget while no other work has started.
+      const waitForDecoder = Effect.gen(function* () {
+        const due = Array.filter(
+          Array.fromIterable(routes.active.values()),
+          ({ ticket }) => Model.ready(ticket.row.state) && ticket.row.availableAt <= now()
+        )
+
+        const elapsed = Number((yield* Clock.monotonicTimeNanos) - began) / 1e6
+        const first = due.length > 0 && MutableRef.get(counts).started === 0
+
+        const wait = Boolean.match(first, {
+          onTrue: () =>
+            Option.getOrElse(
+              budget,
+              () => Array.reduce(due, 0, (max, entry) => Math.max(max, entry.timeout)) - elapsed
+            ),
+          onFalse: () => options.poll - elapsed
+        })
+
+        const retry = yield* Match.value(
+          first && routes.resume() !== undefined && MutableRef.get(routeScans) > 0
+        ).pipe(
+          Match.when(true, () => {
+            const slice = Option.match(budget, { onNone: routes.slice, onSome: (duration) => duration / 2 })
+
+            return Effect.flatMap(
+              Effect.timeoutOption(routes.wait("drain"), slice),
+              Option.match({
+                onNone: () => rotate,
+                onSome: () => Effect.succeed(true)
+              })
+            )
+          }),
+          Match.orElse(() =>
+            Boolean.match(wait > 0, {
+              onTrue: () => Effect.map(Effect.timeoutOption(routes.wait("drain"), wait), Option.isSome),
+              onFalse: () => Effect.succeed(false)
+            })
+          )
+        )
+
+        yield* Effect.sync(() => MutableRef.set(cursor, Option.none())).pipe(
+          Effect.when(Effect.succeed(retry))
+        )
+
+        return retry
+      })
+
+      const onEmpty = (more: boolean, empty: boolean) => {
+        const idle = MutableRef.get(counts).started === 0
+        const canScan = MutableRef.get(scans) > 0
+        const canRoute = MutableRef.get(routeScans) > 0
+
+        return Match.value(true).pipe(
+          Match.when(
+            () => MutableRef.get(resume) && Option.isSome(MutableRef.get(cursor)) && idle && canScan,
+            () => {
+              MutableRef.set(cursor, Option.none())
+              MutableRef.set(resume, false)
+
+              return Effect.succeed(true)
+            }
+          ),
+          Match.when(
+            () => more && canRoute,
+            () => Effect.succeed(true)
+          ),
+          Match.when(
+            () => MutableRef.get(wrap) && idle && empty && canRoute && !routes.active.size,
+            () => {
+              MutableRef.set(wrap, false)
+              MutableRef.set(after, 0)
+
+              return Effect.succeed(true)
+            }
+          ),
+          Match.when(
+            () => routes.resume() !== undefined && routes.active.size <= options.capacity && canRoute,
+            () => rotate
+          ),
+          Match.when(
+            () => !stopping && routes.active.size > 0 && canScan,
+            () => waitForDecoder
+          ),
+          Match.orElse(() => Effect.succeed(false))
+        )
+      }
+
+      const scan = Effect.gen(function* () {
         // Spending the last routing scan must still leave room to flush a
         // completed decoder, select its candidate and claim it.
-        const amount = Math.min(routeScans, Math.max(remaining, 32))
-        const pending = amount > 0 ? yield* storage.pendingRoutes(jobs, amount, after) : []
-        routeScans -= pending.length
+        const requested = Math.max(remaining(), 32)
+        const amount = Math.min(MutableRef.get(routeScans), requested)
+        const position = MutableRef.get(after)
+
+        const pending = yield* Boolean.match(amount > 0, {
+          onTrue: () => storage.pendingRoutes(jobs, amount, position),
+          onFalse: () => Effect.succeed<ReadonlyArray<Ticket>>([])
+        })
+
+        MutableRef.update(routeScans, (n) => n - pending.length)
         const more = amount > 0 && pending.length >= amount
 
-        if (amount > 0) {
-          yield* routes.reconcile(pending, after, more)
-        }
+        yield* routes.reconcile(pending, position, more).pipe(Effect.when(Effect.succeed(amount > 0)))
 
-        if (observedAt === undefined && pending.some(({ row }) => row.availableAt > row.updatedAt)) {
-          observedAt = (yield* observe).observedAt
-        }
+        yield* observe.pipe(
+          Effect.map((o) => MutableRef.set(observedAt, Option.some(o.observedAt))),
+          Effect.when(
+            Effect.succeed(
+              Option.isNone(MutableRef.get(observedAt)) &&
+                Array.some(pending, ({ row }) => row.availableAt > row.updatedAt)
+            )
+          )
+        )
 
-        yield* Effect.forEach(pending, (ticket) => routes.start(ticket, observedAt ?? Time.maximum), {
+        yield* Effect.forEach(pending, (ticket) => routes.start(ticket, now()), {
           concurrency: options.capacity,
           discard: true
         })
 
-        if (amount > 0) {
-          after = pending.at(-1)?.sequence ?? after
-          nextRoute = more ? after : 0
-        }
+        yield* Effect.sync(() => {
+          const end = Option.match(Array.last(pending), {
+            onNone: () => position,
+            onSome: (ticket) => ticket.sequence
+          })
+
+          MutableRef.set(after, end)
+          MutableRef.set(nextRoute, Boolean.match(more, { onTrue: () => end, onFalse: () => 0 }))
+        }).pipe(Effect.when(Effect.succeed(amount > 0)))
 
         yield* routes.flush
 
-        const candidates = yield* storage.candidates(jobs, Math.min(remaining, scans), cursor)
-        scans -= Math.max(candidates.length, 1)
-
-        if (candidates.length === 0) {
-          if (resume && cursor && !started && scans > 0) {
-            cursor = undefined
-            resume = false
-            continue
-          }
-
-          if (more && routeScans > 0) {
-            continue
-          }
-
-          if (wrap && !started && pending.length === 0 && routeScans > 0 && !routes.active.size) {
-            wrap = false
-            after = 0
-            continue
-          }
-
-          if (routes.resume() !== undefined && routes.active.size <= options.capacity && routeScans > 0) {
-            after = (yield* routes.rotate) ?? after
-            continue
-          }
-
-          if (!stopping && routes.active.size > 0 && scans > 0) {
-            // Share one speculative wait across the whole scan. A due input
-            // can use the full drain budget while no other work has started.
-            const now = observedAt ?? Time.maximum
-
-            const due = Array.from(routes.active.values()).filter(
-              ({ ticket }) => Model.ready(ticket.row.state) && ticket.row.availableAt <= now
-            )
-
-            const elapsed = Number((yield* Clock.monotonicTimeNanos) - began) / 1e6
-
-            const wait =
-              due.length > 0 && !started
-                ? (budget ?? Math.max(...due.map(({ timeout }) => timeout)) - elapsed)
-                : options.poll - elapsed
-
-            if (due.length > 0 && !started && routes.resume() !== undefined && routeScans > 0) {
-              const slice = budget === undefined ? routes.slice() : budget / 2
-
-              if (Option.isNone(yield* Effect.timeoutOption(routes.wait("drain"), slice))) {
-                after = (yield* routes.rotate) ?? after
-              }
-            } else if (wait <= 0 || Option.isNone(yield* Effect.timeoutOption(routes.wait("drain"), wait))) {
-              break
-            }
-
-            cursor = undefined
-            continue
-          }
-
-          break
-        }
-
-        const before = started
-        const waiting = yield* Clock.monotonicTimeNanos
-
-        yield* Effect.forEach(
-          candidates,
-          (ticket) =>
-            capacity.withPermit(
-              Effect.suspend(() => {
-                const handler = compiled.get(Model.identity(ticket.row))
-
-                return !handler || stopping?.()
-                  ? Effect.undefined
-                  : Effect.andThen(
-                      Telemetry.acquired(waiting),
-                      Executor.run(storage, options, handler, ticket, onClaim)
-                    ).pipe(
-                      Effect.tap((outcome) =>
-                        Effect.sync(() => {
-                          if (outcome !== undefined && outcome !== "Lost") {
-                            settled++
-                          }
-                        })
-                      )
-                    )
-              })
-            ),
-          { concurrency: options.capacity, discard: true }
+        const candidates = yield* storage.candidates(
+          jobs,
+          Math.min(remaining(), MutableRef.get(scans)),
+          Option.getOrUndefined(MutableRef.get(cursor))
         )
 
-        cursor = started !== before ? undefined : candidates.at(-1)
-      }
+        MutableRef.update(scans, (n) => n - Math.max(candidates.length, 1))
+
+        return yield* Boolean.match(candidates.length === 0, {
+          onTrue: () => onEmpty(more, pending.length === 0),
+          onFalse: () => Effect.as(dispatch(candidates), true)
+        })
+      })
+
+      const scanning = MutableRef.make(true)
+
+      yield* Effect.whileLoop({
+        while: () =>
+          MutableRef.get(scanning) && remaining() > 0 && MutableRef.get(scans) > 0 && !stopping?.(),
+        body: () => scan,
+        step: (again) => MutableRef.set(scanning, again)
+      })
 
       yield* routes.flush
     }).pipe(Effect.updateContext((current: Context.Context<never>) => Context.merge(current, context)))
 
-    const timedOut =
-      budget === undefined
-        ? yield* Effect.as(work, false)
-        : Option.isNone(yield* Effect.timeoutOption(work, budget))
+    const timedOut = yield* Option.match(budget, {
+      onNone: () => Effect.as(work, false),
+      onSome: (duration) => Effect.map(Effect.timeoutOption(work, duration), Option.isNone)
+    })
 
-    if (routeScans <= 0 || timedOut) {
-      routeContinuation = started === 0 ? (routes.resume() ?? nextRoute) : nextRoute
-    }
+    const progress = MutableRef.get(counts)
+    const routesExhausted = MutableRef.get(routeScans) <= 0
+    const scansExhausted = MutableRef.get(scans) <= 0
 
-    if (cursor && scans <= 0) {
-      continuation = {
-        sequence: cursor.sequence,
-        row: {
-          priority: cursor.row.priority,
-          availableAt: cursor.row.availableAt
-        }
+    yield* Effect.sync(() => {
+      const next = MutableRef.get(nextRoute)
+
+      MutableRef.set(
+        routeContinuation,
+        Boolean.match(progress.started === 0, {
+          onTrue: () => routes.resume() ?? next,
+          onFalse: () => next
+        })
+      )
+    }).pipe(Effect.when(Effect.succeed(routesExhausted || timedOut)))
+
+    Option.match(
+      Option.filter(MutableRef.get(cursor), () => scansExhausted),
+      {
+        onNone: () => undefined,
+        onSome: ({ sequence, row }) =>
+          MutableRef.set(
+            continuation,
+            Option.some({
+              sequence,
+              row: { priority: row.priority, availableAt: row.availableAt }
+            })
+          )
       }
-    }
+    )
 
-    yield* Effect.annotateCurrentSpan({ started, settled, recovered, triggered, timedOut })
+    yield* Effect.annotateCurrentSpan({ ...progress, timedOut })
 
     return {
-      started,
-      settled,
-      recovered,
-      triggered,
+      ...progress,
       ...(yield* observe),
-      exhausted: timedOut || remaining === 0 || scans <= 0 || routeScans <= 0
+      exhausted: timedOut || remaining() === 0 || scansExhausted || routesExhausted
     } satisfies Report
   }, Telemetry.observe("Jobs.drain"))
 
@@ -343,32 +458,37 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
 
   const run = Effect.gen(function* () {
     const routes = routing(yield* Effect.scope)
-    let stopping = false
+    const stopping = MutableRef.make(false)
 
-    while (true) {
-      const fiber = yield* Effect.forkChild(cycle({}, routes, () => stopping))
+    return yield* Effect.forever(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(cycle({}, routes, () => MutableRef.get(stopping)))
 
-      const report = yield* Fiber.join(fiber).pipe(
-        Effect.onInterrupt(() => {
-          stopping = true
+        const report = yield* Fiber.join(fiber).pipe(
+          Effect.onInterrupt(() => {
+            MutableRef.set(stopping, true)
 
-          return Effect.asVoid(Effect.timeoutOption(Fiber.await(fiber), options.shutdown))
-        })
-      )
+            return Effect.asVoid(Effect.timeoutOption(Fiber.await(fiber), options.shutdown))
+          })
+        )
 
-      if (report.started === 0) {
-        const delay =
-          report.nextWakeUp === null || report.nextWakeUp <= report.observedAt
-            ? options.poll
-            : Math.min(report.nextWakeUp - report.observedAt, options.poll)
+        const delay = Option.fromNullishOr(report.nextWakeUp).pipe(
+          Option.filter((at) => at > report.observedAt),
+          Option.match({
+            onNone: () => options.poll,
+            onSome: (at) => Math.min(at - report.observedAt, options.poll)
+          })
+        )
 
-        if (routes.active.size > 0) {
-          yield* Effect.timeoutOption(routes.wait("poll"), delay)
-        } else {
-          yield* Effect.sleep(delay)
-        }
-      }
-    }
+        yield* Effect.suspend(() =>
+          Boolean.match(routes.active.size > 0, {
+            onTrue: () => Effect.asVoid(Effect.timeoutOption(routes.wait("poll"), delay)),
+            onFalse: () => Effect.sleep(delay)
+          })
+        ).pipe(Effect.when(Effect.succeed(report.started === 0)))
+      }),
+      { disableYield: true }
+    )
   }).pipe(Effect.scoped)
 
   const time = (observation: Observation) => observation.nextWakeUp
@@ -395,8 +515,12 @@ export function worker<const C extends readonly [Component<unknown>, ...Array<Co
 ): Layer.Layer<Worker, Invalid | OperationError, Store | Requirements<C[number]>>
 
 export function worker<R>(...entries: Array<Component<R> | WorkerOptions>) {
-  const components = entries.filter((entry) => "_tag" in entry)
-  const options = entries.find((entry): entry is WorkerOptions => !("_tag" in entry)) ?? {}
+  const components = Array.filter(entries, (entry) => "_tag" in entry)
+
+  const options = Option.getOrElse(
+    Array.findFirst(entries, (entry): entry is WorkerOptions => !("_tag" in entry)),
+    () => ({})
+  )
 
   return Layer.effect(Worker, install(components, options))
 }

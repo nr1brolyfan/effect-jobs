@@ -25,5 +25,14 @@ export const explanations = {
 }
 
 export type FrameValue = (typeof frames)[number][number]
-export const stateOf = (value: FrameValue): JobState =>
-  value === "Running:0" || value === "Running:1" ? "Running" : value
+
+const states: Record<FrameValue, JobState> = {
+  "Awaiting request": "Awaiting request",
+  Queued: "Queued",
+  "Running:0": "Running",
+  "Running:1": "Running",
+  Retrying: "Retrying",
+  Succeeded: "Succeeded"
+}
+
+export const stateOf = (value: FrameValue): JobState => states[value]

@@ -1,4 +1,18 @@
-import { Cause, Clock, Context, Data, Duration, Effect, Equal, Exit, Schema } from "effect"
+import {
+  Array,
+  Boolean,
+  Match,
+  Option,
+  Cause,
+  Clock,
+  Context,
+  Data,
+  Duration,
+  Effect,
+  Equal,
+  Exit,
+  Schema
+} from "effect"
 import type { Client } from "./Client.js"
 import * as Codec from "./Codec.js"
 import {
@@ -60,6 +74,7 @@ export class Children<A, R, Encoded> {
   readonly prepare: (parent: Schema.Top) => Effect.Effect<Model.Plan, Invalid, R>
 
   constructor(prepare: (parent: Schema.Top) => Effect.Effect<Model.Plan, Invalid, R>) {
+    // oxlint-disable-next-line effect-jobs/no-mutation -- Initialize the public readonly field; erasable TypeScript forbids constructor parameter properties.
     this.prepare = prepare
   }
 }
@@ -89,21 +104,26 @@ export function children<J extends Codec.Contract>(job: J, options: ChildOptions
       const concurrency = options.concurrency ?? 10
       const failure = options.failure ?? "wait-all"
 
-      if (
-        !Schema.is(Policy.Limit)(concurrency) ||
-        !Schema.is(Model.FailurePolicy)(failure) ||
-        options.inputs.length > 1_000
-      ) {
-        return yield* new Invalid({ field: "children" })
-      }
+      yield* Effect.fail(new Invalid({ field: "children" })).pipe(
+        Effect.when(
+          Effect.succeed(
+            !Schema.is(Policy.Limit)(concurrency) ||
+              !Schema.is(Model.FailurePolicy)(failure) ||
+              options.inputs.length > 1_000
+          )
+        )
+      )
 
       // Join happens in storage, possibly on a different deployment. It assembles
       // encoded results and cannot run a custom parent transform or refinement.
-      const element = failure === "collect" ? childResult(job) : job.success
+      const element = Boolean.match(failure === "collect", {
+        onTrue: () => childResult(job),
+        onFalse: () => job.success
+      })
 
-      if (!Equal.equals(parent.ast, Schema.Array(element).ast)) {
-        return yield* new Invalid({ field: "children.success" })
-      }
+      yield* Effect.fail(new Invalid({ field: "children.success" })).pipe(
+        Effect.when(Effect.succeed(!Equal.equals(parent.ast, Schema.Array(element).ast)))
+      )
 
       yield* Codec.validate(job)
       const inputs = yield* Effect.forEach(options.inputs, (input) => Codec.prepare(job, input, {}, 0))
@@ -124,7 +144,7 @@ export interface Compiled<R> {
   readonly fifo: boolean
   readonly prepare: (
     input: Model.Artifact,
-    saved: Policy.Execution | null
+    saved: Model.Details["execution"]
   ) => Effect.Effect<Prepared<R>, Invalid | StorageError, R>
 }
 
@@ -136,29 +156,15 @@ export interface Handler<J extends Codec.Contract, R> {
 
 export type HandlerError<E> = E | Transient | ExecutionError | Invalid | Halted
 
-const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
+const invalidData = () => Model.failureWithoutResult("InvalidData")
+
+const retryFailure = Effect.fnUntraced(function* <J extends Codec.Contract>(
   job: J,
   failure: HandlerError<Error<J>>,
   claim: Model.Claim,
   started: bigint,
   retry: Retry.Retry<Error<J>> | undefined
 ): Effect.fn.Return<Model.Settlement, ExecutionError | Invalid, J["error"]["EncodingServices"]> {
-  if (
-    failure instanceof StorageError ||
-    failure instanceof LeaseLost ||
-    failure instanceof TransactionRequired
-  ) {
-    return yield* failure
-  }
-
-  if (failure instanceof Invalid) {
-    return Model.Settlement.Failure({ failure: "InvalidData", result: null })
-  }
-
-  if (failure instanceof Halted) {
-    return Model.Settlement.Stopped()
-  }
-
   const duration = Math.max(0, Number(((yield* Clock.monotonicTimeNanos) - started) / 1_000_000n))
 
   const context = {
@@ -170,31 +176,59 @@ const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
 
   const schedule = claim.execution.settings.retry
 
-  if (failure instanceof Transient) {
-    const delay = yield* Retry.delayFor(
-      Retry.defaults,
-      { ...schedule, attempts: schedule.transientAttempts ?? schedule.attempts },
-      { ...context, error: failure },
-      failure.retryAfter
-    )
+  return yield* Match.value<unknown>(failure).pipe(
+    Match.when(Match.instanceOf(Transient), (transient) =>
+      Effect.gen(function* () {
+        const delay = yield* Retry.delayFor(
+          Retry.defaults,
+          { ...schedule, attempts: schedule.transientAttempts ?? schedule.attempts },
+          { ...context, error: transient },
+          transient.retryAfter
+        )
 
-    return delay === null
-      ? Model.Settlement.Failure({ failure: "Attempts", result: null })
-      : Model.Settlement.Retry({ delay, reason: "Transient" })
-  }
-
-  const result = yield* Codec.result<J["error"]>(job.error, failure)
-
-  const delay = claim.execution.settings.retryDomain
-    ? yield* Retry.delayFor(schedule.custom && retry ? retry : Retry.defaults, schedule, {
-        ...context,
-        error: failure
+        return Option.match(Option.fromNullishOr(delay), {
+          onNone: () => Model.failureWithoutResult("Attempts"),
+          onSome: (delay) => Model.Settlement.Retry({ delay, reason: "Transient" })
+        })
       })
-    : null
+    ),
+    Match.orElse(() =>
+      Effect.gen(function* () {
+        const result = yield* Codec.result<J["error"]>(job.error, failure)
 
-  return delay === null
-    ? Model.Settlement.Failure({ failure: "Domain", result })
-    : Model.Settlement.Retry({ delay, reason: "Domain" })
+        const delay = yield* Effect.suspend(() => {
+          const policy = Option.fromUndefinedOr(retry).pipe(
+            Option.filter(() => schedule.custom),
+            Option.getOrElse(() => Retry.defaults)
+          )
+
+          return Retry.delayFor<Error<J>>(policy, schedule, { ...context, error: failure })
+        }).pipe(Effect.when(Effect.succeed(claim.execution.settings.retryDomain)))
+
+        return Option.match(Option.flatMap(delay, Option.fromNullishOr), {
+          onNone: () => Model.Settlement.Failure({ failure: "Domain", result }),
+          onSome: (delay) => Model.Settlement.Retry({ delay, reason: "Domain" })
+        })
+      })
+    )
+  )
+})
+
+const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
+  job: J,
+  failure: HandlerError<Error<J>>,
+  claim: Model.Claim,
+  started: bigint,
+  retry: Retry.Retry<Error<J>> | undefined
+): Effect.fn.Return<Model.Settlement, ExecutionError | Invalid, J["error"]["EncodingServices"]> {
+  return yield* Match.value<unknown>(failure).pipe(
+    Match.when(Match.instanceOf(StorageError), (error) => Effect.fail(error)),
+    Match.when(Match.instanceOf(LeaseLost), (error) => Effect.fail(error)),
+    Match.when(Match.instanceOf(TransactionRequired), (error) => Effect.fail(error)),
+    Match.when(Match.instanceOf(Invalid), () => Effect.succeed(invalidData())),
+    Match.when(Match.instanceOf(Halted), () => Effect.succeed(Model.Settlement.Stopped())),
+    Match.orElse(() => retryFailure(job, failure, claim, started, retry))
+  )
 })
 
 type Implementation<J extends Codec.Contract, R, CR> = (
@@ -217,27 +251,37 @@ const execute = Effect.fnUntraced(function* <J extends Codec.Contract, R, CR>(
     Effect.exit
   )
 
-  if (Exit.isFailure(exit)) {
-    if (Cause.hasInterrupts(exit.cause)) {
-      return yield* Effect.interrupt
+  return yield* Exit.match(exit, {
+    onFailure: (cause) =>
+      Boolean.match(Cause.hasInterrupts(cause), {
+        onTrue: () => Effect.interrupt,
+        onFalse: () =>
+          Array.head(cause.reasons).pipe(
+            Option.filter(Cause.isFailReason),
+            Option.filter(() => cause.reasons.length === 1),
+            Option.match({
+              onNone: () => Effect.succeed(Model.Settlement.Defect()),
+              onSome: (reason) => failed(job, reason.error, claim, started, retry)
+            })
+          )
+      }),
+    onSuccess: (value) => {
+      const isChildren = (
+        output: typeof value
+      ): output is Children<Success<J>, CR, J["success"]["Encoded"]> => output instanceof Children
+
+      return Option.match(Option.liftPredicate(isChildren)(value), {
+        onSome: (children) =>
+          Effect.map(Telemetry.invoke(children.prepare(job.success)), (plan) =>
+            Model.Settlement.Children({ plan })
+          ),
+        onNone: () =>
+          Effect.map(Codec.result<J["success"]>(job.success, value), (result) =>
+            Model.Settlement.Success({ result })
+          )
+      })
     }
-
-    const reason = exit.cause.reasons[0]
-
-    if (!reason || !Cause.isFailReason(reason) || exit.cause.reasons.length !== 1) {
-      return Model.Settlement.Defect()
-    }
-
-    return yield* failed(job, reason.error, claim, started, retry)
-  }
-
-  if (exit.value instanceof Children) {
-    return Model.Settlement.Children({ plan: yield* Telemetry.invoke(exit.value.prepare(job.success)) })
-  }
-
-  const result = yield* Codec.result<J["success"]>(job.success, exit.value)
-
-  return Model.Settlement.Success({ result })
+  })
 })
 
 const handler = <J extends Codec.Contract, R, CR>(
@@ -262,15 +306,18 @@ const handler = <J extends Codec.Contract, R, CR>(
       fifo: policy.fifo,
       prepare: Effect.fnUntraced(function* (artifact, saved) {
         const input = yield* Codec.read<J["input"]>(job.input, artifact)
-        const execution = saved ?? (yield* policy.forInput(input))
+
+        const execution = yield* Option.match(Option.fromNullishOr(saved), {
+          onSome: Effect.succeed,
+          onNone: () => policy.forInput(input)
+        })
 
         return {
           execution,
           invoke: (claim: Model.Claim) =>
             execute(job, implementation, input, claim, retry).pipe(
               Effect.catchTags({
-                Invalid: () =>
-                  Effect.succeed(Model.Settlement.Failure({ failure: "InvalidData", result: null }))
+                Invalid: () => Effect.succeed(invalidData())
               })
             )
         }

@@ -1,30 +1,31 @@
-import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { NodeRuntime } from "@effect/platform-node"
+import { Config, Effect, Option } from "effect"
+import { assert } from "vitest"
 
 // Keep Alchemy's local state, CLI configuration and workerd files disposable.
 const root = resolve(import.meta.dirname, "../..")
-const scratch = mkdtempSync(join(root, ".local-test-"))
-const cwd = join(scratch, "worker")
 
-try {
+const run = Effect.gen(function* () {
+  const scratch = yield* Effect.acquireRelease(
+    Effect.sync(() => mkdtempSync(join(root, ".local-test-"))),
+    (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true }))
+  )
+
+  const cwd = join(scratch, "worker")
+
   mkdirSync(cwd)
   mkdirSync(join(cwd, "home"))
   mkdirSync(join(cwd, "tmp"))
   symlinkSync(resolve(root, "../../node_modules"), join(cwd, "node_modules"))
   symlinkSync(resolve(root, "../playground"), join(scratch, "playground"))
 
-  for (const file of [
-    "package.json",
-    "src",
-    "edge",
-    "hosting/Page.ts",
-    "hosting/Target.ts",
-    "tests/native/Local.ts"
-  ]) {
-    cpSync(join(root, file), join(cwd, file), { recursive: true })
-  }
+  yield* Effect.forEach(
+    ["package.json", "src", "edge", "hosting/Page.ts", "hosting/Target.ts", "tests/native/Local.ts"],
+    (file) => Effect.sync(() => cpSync(join(root, file), join(cwd, file), { recursive: true }))
+  )
 
   const result = spawnSync(
     "timeout",
@@ -43,7 +44,7 @@ try {
     {
       cwd,
       env: {
-        PATH: process.env["PATH"],
+        PATH: Option.getOrUndefined(yield* Config.option(Config.String("PATH"))),
         HOME: join(cwd, "home"),
         TMPDIR: join(cwd, "tmp"),
         CI: "true",
@@ -54,7 +55,7 @@ try {
     }
   )
 
-  assert.equal(result.status, 0)
-} finally {
-  rmSync(scratch, { recursive: true, force: true })
-}
+  assert.strictEqual(result.status, 0)
+})
+
+NodeRuntime.runMain(Effect.scoped(run))

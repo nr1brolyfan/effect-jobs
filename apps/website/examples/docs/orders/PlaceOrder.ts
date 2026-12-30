@@ -19,9 +19,7 @@ export const api = Effect.gen(function* () {
         yield* db.insert(orders).values({ id, sku }).onConflictDoNothing()
         const [saved] = yield* db.select().from(orders).where(eq(orders.id, id))
 
-        if (saved?.sku !== sku) {
-          return yield* new OrderConflict()
-        }
+        yield* Effect.when(Effect.fail(new OrderConflict()), Effect.succeed(saved?.sku !== sku))
 
         return yield* Confirm.submit({ orderId: id }, { key: id })
       })

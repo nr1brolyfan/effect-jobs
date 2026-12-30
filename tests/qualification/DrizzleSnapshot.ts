@@ -1,7 +1,7 @@
-import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import * as Schema from "effect/Schema"
+import { Array, Boolean, Record, Result, Schema, String as Str } from "effect"
+import { assert } from "vitest"
 import type repository from "../../package.json"
 
 export const effectVersion = "4.2.2"
@@ -14,15 +14,24 @@ export const drizzleIntegrity =
 type PeerManifest = Pick<typeof repository, "peerDependencies" | "peerDependenciesMeta">
 
 export const checkPeer = (manifest: PeerManifest) => {
-  assert.equal(manifest.peerDependencies.effect, effectVersion)
-  assert.equal(manifest.peerDependencies["drizzle-orm"], drizzleVersion)
-  assert.equal(manifest.peerDependenciesMeta["drizzle-orm"].optional, true)
+  assert.strictEqual(manifest.peerDependencies.effect, effectVersion)
+  assert.strictEqual(manifest.peerDependencies["drizzle-orm"], drizzleVersion)
+  assert.strictEqual(manifest.peerDependenciesMeta["drizzle-orm"].optional, true)
 }
 
 export const checkDevelopmentPin = (manifest: PeerManifest & Pick<typeof repository, "devDependencies">) => {
   checkPeer(manifest)
-  assert.equal(manifest.devDependencies["drizzle-orm"], drizzleSource)
+  assert.strictEqual(manifest.devDependencies["drizzle-orm"], drizzleSource)
 }
+
+const validated = <A>(result: Result.Result<A, Schema.SchemaError>) =>
+  Result.match(result, {
+    onFailure: (error): never => {
+      // oxlint-disable-next-line effect-jobs/no-throw -- Synchronous qualification callers receive the original schema error.
+      throw error
+    },
+    onSuccess: (value) => value
+  })
 
 const Package = Schema.Struct({
   version: Schema.String,
@@ -30,53 +39,56 @@ const Package = Schema.Struct({
   integrity: Schema.String.pipe(Schema.optionalKey)
 })
 
-const decodeLock = Schema.decodeSync(
+const decodeLock = Schema.decodeResult(
   Schema.fromJsonString(Schema.Struct({ packages: Schema.Record(Schema.String, Schema.Unknown) }))
 )
 
-const decodePackage = Schema.decodeUnknownSync(Package)
-const decodeInstalled = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ version: Schema.String })))
+const decodePackage = Schema.decodeUnknownResult(Package)
+const decodeInstalled = Schema.decodeResult(Schema.fromJsonString(Schema.Struct({ version: Schema.String })))
 
 export const verifyDriverIsolation = (directory: string, driver: boolean) => {
-  const lock = decodeLock(readFileSync(join(directory, "package-lock.json"), "utf8"))
-  const packages = Object.keys(lock.packages)
-  assert(!packages.some((path) => /node_modules\/(?:pg|@types\/pg|@effect\/sql-pg)$/.test(path)))
+  const lock = validated(decodeLock(readFileSync(join(directory, "package-lock.json"), "utf8")))
+  const packages = Record.keys(lock.packages)
+  assert(!Array.some(packages, (path) => /node_modules\/(?:pg|@types\/pg|@effect\/sql-pg)$/.test(path)))
 
   assert.deepEqual(
-    packages.filter((path) => path.endsWith("node_modules/drizzle-orm")),
-    driver ? ["node_modules/drizzle-orm"] : []
+    Array.filter(packages, (path) => Str.endsWith(path, "node_modules/drizzle-orm")),
+    Boolean.match(driver, { onTrue: () => ["node_modules/drizzle-orm"], onFalse: () => [] })
   )
 
   assert.deepEqual(
-    packages.filter((path) => path.endsWith("node_modules/effect")),
+    Array.filter(packages, (path) => Str.endsWith(path, "node_modules/effect")),
     ["node_modules/effect"]
   )
 }
 
-export const checkInstalledGraph = (directory: string, peers: Readonly<Record<string, string>> = {}) => {
-  const lock = decodeLock(readFileSync(join(directory, "package-lock.json"), "utf8"))
-  const expected = { effect: effectVersion, "drizzle-orm": drizzleVersion, ...peers }
-  const resolved: Record<string, typeof Package.Type> = {}
+export const checkInstalledGraph = (
+  directory: string,
+  peers: Readonly<Record<string, string>> = {}
+): Record<string, typeof Package.Type> => {
+  const lock = validated(decodeLock(readFileSync(join(directory, "package-lock.json"), "utf8")))
+  const expected: Record<string, string> = { effect: effectVersion, "drizzle-orm": drizzleVersion, ...peers }
 
-  for (const [name, pin] of Object.entries(expected)) {
-    const paths = Object.keys(lock.packages).filter((p) => p.endsWith(`node_modules/${name}`))
+  return Record.map(expected, (pin, name) => {
+    const paths = Array.filter(Record.keys(lock.packages), (p) => Str.endsWith(p, `node_modules/${name}`))
     assert.deepEqual(paths, [`node_modules/${name}`], `single physical ${name}`)
 
-    const installed = decodeInstalled(
-      readFileSync(join(directory, "node_modules", name, "package.json"), "utf8")
+    const installed = validated(
+      decodeInstalled(readFileSync(join(directory, "node_modules", name, "package.json"), "utf8"))
     )
 
-    const entry = decodePackage(lock.packages[`node_modules/${name}`])
-    assert.equal(installed.version, pin, `actual resolved ${name}`)
-    assert.equal(entry.version, pin)
+    const entry = validated(decodePackage(lock.packages[`node_modules/${name}`]))
+    assert.strictEqual(installed.version, pin, `actual resolved ${name}`)
+    assert.strictEqual(entry.version, pin)
 
-    if (name === "drizzle-orm") {
-      assert.equal(entry.resolved, drizzleSource)
-      assert.equal(entry.integrity, drizzleIntegrity)
-    }
+    Boolean.match(name === "drizzle-orm", {
+      onFalse: () => undefined,
+      onTrue: () => {
+        assert.strictEqual(entry.resolved, drizzleSource)
+        assert.strictEqual(entry.integrity, drizzleIntegrity)
+      }
+    })
 
-    resolved[name] = entry
-  }
-
-  return resolved
+    return entry
+  })
 }

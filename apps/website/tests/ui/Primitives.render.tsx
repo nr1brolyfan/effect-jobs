@@ -1,4 +1,5 @@
 import "../../../playground/src/styles/Jobs.css"
+import { Boolean, Option, Predicate } from "effect"
 import { useRef, useState } from "react"
 // Synthetic component fixture; no API, identity, or private data.
 import { createRoot } from "react-dom/client"
@@ -46,9 +47,10 @@ function Fixture() {
           style={{ marginBottom: 8 }}
           onClick={() =>
             setLastAction(
-              button.current?.tagName === "BUTTON" && panel.current?.tagName === "SECTION"
-                ? "refs passed"
-                : "refs failed"
+              Boolean.match(button.current?.tagName === "BUTTON" && panel.current?.tagName === "SECTION", {
+                onTrue: () => "refs passed",
+                onFalse: () => "refs failed"
+              })
             )
           }
         >
@@ -70,15 +72,22 @@ function Fixture() {
       </p>
       <Button onClick={() => setVertical(!vertical)}>Toggle tabs orientation</Button>
       <TabsRoot
-        orientation={vertical ? "vertical" : "horizontal"}
+        orientation={Boolean.match(vertical, {
+          onTrue: () => "vertical" as const,
+          onFalse: () => "horizontal" as const
+        })}
         value={value}
         onValueChange={(next: unknown) => {
-          if (typeof next !== "string") {
-            throw new Error("Expected a string tab value")
-          }
-
-          setValue(next)
-          setActivations(activations + 1)
+          Option.match(Option.liftPredicate(Predicate.isString)(next), {
+            onNone: () => {
+              // oxlint-disable-next-line effect-jobs/no-throw -- React must surface an invalid tab value synchronously to Playwright's pageerror listener.
+              throw new Error("Expected a string tab value")
+            },
+            onSome: (value) => {
+              setValue(value)
+              setActivations(activations + 1)
+            }
+          })
         }}
       >
         <TabsList aria-label="Job state">
@@ -116,9 +125,10 @@ function Fixture() {
               <Popover.Close
                 onClick={() =>
                   setLastAction(
-                    trigger.current?.tagName === "BUTTON" && popup.current?.tagName === "DIV"
-                      ? "popover refs passed"
-                      : "popover refs failed"
+                    Boolean.match(trigger.current?.tagName === "BUTTON" && popup.current?.tagName === "DIV", {
+                      onTrue: () => "popover refs passed",
+                      onFalse: () => "popover refs failed"
+                    })
                   )
                 }
               >
@@ -172,8 +182,7 @@ function Fixture() {
   )
 }
 
-const root = document.getElementById("fixture")
-
-if (root) {
-  createRoot(root).render(<Fixture />)
-}
+Option.match(Option.fromNullishOr(document.getElementById("fixture")), {
+  onNone: () => undefined,
+  onSome: (root) => createRoot(root).render(<Fixture />)
+})

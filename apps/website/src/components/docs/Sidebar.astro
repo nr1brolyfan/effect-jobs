@@ -103,35 +103,32 @@ const referenceGroup = referenceGroups.find(
 <!-- The custom sidebar replaces Starlight's own scroll persister. Restore only the pane. -->
 <script is:inline>
   void (() => {
+    const persistSidebar = (pane) => {
+      const key = "effect-jobs:docs-sidebar-scroll"
+      const desktop = matchMedia("(min-width: 50rem)")
+
+      const withStorage = (action) => {
+        // oxlint-disable-next-line effect-jobs/no-try -- This inline script must tolerate blocked session storage before hydration.
+        try {
+          action(sessionStorage)
+        } catch {
+          // Scroll persistence is optional.
+        }
+      }
+
+      withStorage((storage) => {
+        const saved = Number(storage.getItem(key))
+
+        return desktop.matches && Number.isFinite(saved) && saved >= 0 && pane.scrollTo({ top: saved })
+      })
+
+      addEventListener("pagehide", () => {
+        return desktop.matches && withStorage((storage) => storage.setItem(key, String(pane.scrollTop)))
+      })
+    }
+
     const pane = document.getElementById("starlight__sidebar")
 
-    if (!pane) {
-      return
-    }
-
-    const key = "effect-jobs:docs-sidebar-scroll"
-    const desktop = matchMedia("(min-width: 50rem)")
-
-    try {
-      const saved = Number(sessionStorage.getItem(key))
-
-      if (desktop.matches && Number.isFinite(saved) && saved >= 0) {
-        pane.scrollTop = saved
-      }
-    } catch {
-      // The sidebar still works with storage disabled.
-    }
-
-    addEventListener("pagehide", () => {
-      if (!desktop.matches) {
-        return
-      }
-
-      try {
-        sessionStorage.setItem(key, String(pane.scrollTop))
-      } catch {
-        // Scroll persistence is optional.
-      }
-    })
+    return pane && persistSidebar(pane)
   })()
 </script>

@@ -5,18 +5,18 @@ import { Jobs } from "../../../src/index.js"
 import * as Postgres from "../../../src/Postgres.js"
 import { provider } from "./Scenario.js"
 
-const message: unknown = (await once(process, "message"))[0]
+const main = Effect.gen(function* () {
+  const message: unknown = (yield* Effect.promise(() => once(process, "message")))[0]
 
-const url = Redacted.make(
-  Schema.decodeUnknownSync(
-    Schema.String.check(Schema.isPattern(/^postgres:\/\/postgres:[0-9a-f-]+@127\.0\.0\.1:\d+\/postgres$/))
-  )(message)
-)
+  const url = Redacted.make(
+    yield* Schema.decodeUnknownEffect(
+      Schema.String.check(Schema.isPattern(/^postgres:\/\/postgres:[0-9a-f-]+@127\.0\.0\.1:\d+\/postgres$/))
+    )(message)
+  )
 
-const connection = () => Pg.DrizzlePostgresClient.layer({ url, maxConnections: 1 })
+  const connection = () => Pg.DrizzlePostgresClient.layer({ url, maxConnections: 1 })
 
-await Effect.runPromise(
-  Effect.gen(function* () {
+  yield* Effect.gen(function* () {
     const db = yield* Pg.makeWithDefaults()
     const deliver = yield* Effect.provide(provider, yield* Layer.build(connection()))
 
@@ -26,4 +26,10 @@ await Effect.runPromise(
 
     yield* Effect.provide(Jobs.drain({ limit: 1 }), worker)
   }).pipe(Effect.provide(connection()), Effect.scoped)
-)
+})
+
+// oxlint-disable-next-line effect-jobs/no-run-effect -- Standalone process entry point.
+const completion = Effect.runPromise(main)
+
+// oxlint-disable-next-line effect-jobs/no-await -- Wait for scoped finalizers and propagate process failure.
+await completion

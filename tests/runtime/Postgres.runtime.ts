@@ -2,7 +2,23 @@ import { beforeAll, assert, expect, it } from "@effect/vitest"
 import { and, eq, sql } from "drizzle-orm"
 import { boolean, integer, pgTable, text } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schedule, Schema, Stream } from "effect"
+import {
+  Array as A,
+  Boolean,
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  MutableRef,
+  Number as Num,
+  Option,
+  Ref,
+  Schedule,
+  Schema,
+  Stream
+} from "effect"
 import { clock, events, operations, runs } from "../../src/drizzle/PostgresTables.js"
 import { Job, Jobs, Policy } from "../../src/index.js"
 import * as Postgres from "../../src/Postgres.js"
@@ -22,14 +38,22 @@ const receipts = pgTable("receipts", {
 
 const Send = Job.make("Send", { input: Schema.Int, success: Schema.String })
 const handler = Send.handle((id) => Effect.succeed(`sent:${id}`))
-let instance: ReturnType<typeof Database.postgres>
+const current = MutableRef.make<ReturnType<typeof Database.postgres> | undefined>(undefined)
+
+const databaseUrl = () => {
+  const instance = MutableRef.get(current)
+  assert.isDefined(instance)
+
+  return instance.url
+}
 
 const withDatabase = <A, E, R>(body: Effect.Effect<A, E, R>) =>
-  Effect.provide(body, Pg.DrizzlePostgresClient.layer({ url: instance.url }))
+  Effect.provide(body, Pg.DrizzlePostgresClient.layer({ url: databaseUrl() }))
 
 beforeAll(() =>
   Effect.gen(function* () {
-    instance = yield* Fixture.database
+    const instance = yield* Fixture.database
+    MutableRef.set(current, instance)
     yield* Fixture.wait(instance)
 
     yield* withDatabase(
@@ -38,9 +62,9 @@ beforeAll(() =>
 
         yield* db.transaction((tx) =>
           Effect.gen(function* () {
-            for (const statement of Postgres.migration) {
-              yield* tx.execute(sql.raw(statement))
-            }
+            yield* Effect.forEach(Postgres.migration, (statement) => tx.execute(sql.raw(statement)), {
+              discard: true
+            })
 
             yield* tx.execute(sql`create table orders (id integer primary key, note text not null)`)
 
@@ -60,7 +84,15 @@ Storage.suite((namespace, test, cleanup) =>
     Effect.flatMap(Pg.makeWithDefaults(), (db) =>
       Effect.provide(
         test,
-        Storage.provide(Postgres.layer(db, { namespace, ...(cleanup ? { cleanup } : {}) }))
+        Storage.provide(
+          Postgres.layer(db, {
+            namespace,
+            ...Option.match(Option.fromNullishOr(cleanup), {
+              onNone: () => ({}),
+              onSome: (cleanup) => ({ cleanup })
+            })
+          })
+        )
       )
     )
   )
@@ -140,7 +172,7 @@ it.live("joins Drizzle application writes and submissions on one connection and 
         expect((yield* Jobs.drain()).started).toBe(1)
         expect(yield* handle.await).toBe("sent:1")
 
-        expect((yield* Stream.runCollect(handle.events)).map((event) => event.state)).toEqual([
+        expect(A.map(yield* Stream.runCollect(handle.events), (event) => event.state)).toEqual([
           "Queued",
           "Running",
           "Succeeded"
@@ -153,7 +185,7 @@ it.live("joins Drizzle application writes and submissions on one connection and 
   )
 )
 
-const connection = () => Pg.DrizzlePostgresClient.layer({ url: instance.url, maxConnections: 1 })
+const connection = () => Pg.DrizzlePostgresClient.layer({ url: databaseUrl(), maxConnections: 1 })
 
 it.live(
   "proves session and XID identity, hides pending writes from an independent pool and rolls back with Drizzle",
@@ -247,7 +279,7 @@ it.live("locks runs before domain receipts and keeps both deletes atomic across 
       const namespace = "protected"
       const staged = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
-      let abort = true
+      const abort = yield* Ref.make(true)
       const invalid = () => new Jobs.StorageError({ operation: "write", outcome: "NotCommitted" })
 
       const cleanup: Jobs.Cleanup = Effect.fnUntraced(function* (candidate) {
@@ -260,20 +292,22 @@ it.live("locks runs before domain receipts and keeps both deletes atomic across 
           .for("update")
           .pipe(Effect.mapError(invalid))
 
-        if (!receipt?.expired) {
-          return "retain"
-        }
+        return yield* Boolean.match(!!receipt?.expired, {
+          onFalse: () => Effect.succeed("retain" as const),
+          onTrue: () =>
+            Effect.gen(function* () {
+              yield* db.delete(receipts).where(where).pipe(Effect.mapError(invalid))
 
-        yield* db.delete(receipts).where(where).pipe(Effect.mapError(invalid))
+              yield* Effect.gen(function* () {
+                yield* Deferred.succeed(staged, undefined)
+                yield* Deferred.await(release)
 
-        if (abort) {
-          yield* Deferred.succeed(staged, undefined)
-          yield* Deferred.await(release)
+                return yield* invalid()
+              }).pipe(Effect.when(Ref.get(abort)))
 
-          return yield* invalid()
-        }
-
-        return "release"
+              return "release" as const
+            })
+        })
       })
 
       const work = Send.handle((value) => Effect.succeed(String(value)), { retention: { success: 0 } })
@@ -310,7 +344,7 @@ it.live("locks runs before domain receipts and keeps both deletes atomic across 
         expect((yield* Fiber.join(failed))._tag).toBe("StorageError")
         expect((yield* Fiber.join(replay)).id).toBe(run.id)
         expect(yield* visible).toHaveLength(1)
-        abort = false
+        yield* Ref.set(abort, false)
         expect((yield* sweep).removed).toBe(1)
         expect(yield* visible).toEqual([])
         expect((yield* Effect.flip(run.status))._tag).toBe("NotFound")
@@ -336,9 +370,13 @@ it.live("skips a contended claim without blocking a ready peer or stealing a lea
         const execution = yield* Policy.resolve("Send@1", {})
         const pending = yield* storage.pendingRoutes([Send], 2)
 
-        for (const entry of pending) {
-          yield* storage.route(entry, yield* execution.forInput(1))
-        }
+        yield* Effect.forEach(
+          pending,
+          Effect.fnUntraced(function* (entry) {
+            yield* storage.route(entry, yield* execution.forInput(1))
+          }),
+          { discard: true }
+        )
 
         const locked = yield* Deferred.make<void>()
         const release = yield* Deferred.make<void>()
@@ -374,16 +412,23 @@ it.live(
       Effect.gen(function* () {
         const db = yield* Pg.makeWithDefaults()
         const numbers = Array.from({ length: 60 }, (_, i) => i)
-        const observed: Array<number> = []
-        let active = 0
-        let maximum = 0
+
+        const activity = yield* Ref.make<{
+          observed: ReadonlyArray<number>
+          active: number
+          maximum: number
+        }>({ observed: [], active: 0, maximum: 0 })
 
         const bounded = Send.handle(
           Effect.fnUntraced(function* (n) {
-            observed.push(n)
-            maximum = Math.max(maximum, ++active)
+            yield* Ref.update(activity, ({ observed, active, maximum }) => ({
+              observed: A.append(observed, n),
+              active: active + 1,
+              maximum: Math.max(maximum, active + 1)
+            }))
+
             yield* Effect.sleep(10)
-            active--
+            yield* Ref.update(activity, (state) => ({ ...state, active: state.active - 1 }))
 
             return String(n)
           }),
@@ -402,7 +447,11 @@ it.live(
 
         const handles = yield* Effect.provide(
           Jobs.transaction(
-            Effect.forEach(numbers, (n) => Send.submit(n, { key: n === 42 ? "shared" : String(n) }))
+            Effect.forEach(numbers, (n) =>
+              Send.submit(n, {
+                key: Boolean.match(n === 42, { onTrue: () => "shared", onFalse: () => String(n) })
+              })
+            )
           ),
           layer(namespace)
         )
@@ -418,12 +467,13 @@ it.live(
           )
 
           yield* Effect.provide(Jobs.drain({ limit: 20 }), worker)
-        }).pipe(Effect.provide(Pg.DrizzlePostgresClient.layer({ url: instance.url, maxConnections: 4 })))
+        }).pipe(Effect.provide(Pg.DrizzlePostgresClient.layer({ url: databaseUrl(), maxConnections: 4 })))
 
         yield* Effect.all([compete, compete, compete, compete], { concurrency: 4 })
         const finish = Jobs.worker(bounded).pipe(Layer.provide(Postgres.layer(db, { namespace })))
         yield* Effect.provide(Jobs.drain({ limit: 60 }), finish)
-        expect(observed.sort((a, b) => a - b)).toEqual(numbers)
+        const { observed, maximum } = yield* Ref.get(activity)
+        expect(A.sort(observed, Num.Order)).toEqual(numbers)
         expect(maximum).toBeLessThanOrEqual(4)
         expect((yield* Effect.provide(peer.status, layer("peer")))._tag).toBe("Queued")
 
@@ -466,11 +516,8 @@ it.live("preserves the original error and poisons an outer boundary after a fail
             )
           )
 
-          if (Exit.isSuccess(failed)) {
-            return yield* Effect.die("Expected the inner transaction to fail")
-          }
-
-          const errors = failed.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error)
+          assert(Exit.isFailure(failed), "Expected the inner transaction to fail")
+          const errors = A.map(A.filter(failed.cause.reasons, Cause.isFailReason), (reason) => reason.error)
 
           expect(errors).toEqual([
             "inner error",
@@ -525,7 +572,11 @@ it.live("cancels a witnessed query, preserves the rollback failure on session lo
             .where(eq(activity.pid, pid))
             .pipe(
               Effect.repeat({
-                until: (rows) => (wait ? rows[0]?.wait === "PgSleep" : rows.length === 0),
+                until: (rows) =>
+                  Boolean.match(wait, {
+                    onTrue: () => rows[0]?.wait === "PgSleep",
+                    onFalse: () => rows.length === 0
+                  }),
                 schedule: Schedule.spaced(20)
               }),
               Effect.timeout(5000)
@@ -565,11 +616,9 @@ it.live("cancels a witnessed query, preserves the rollback failure on session lo
             )
           )
 
-          if (Exit.isSuccess(lost)) {
-            return yield* Effect.die("Missing rollback failure")
-          }
+          assert(Exit.isFailure(lost), "Missing rollback failure")
+          const failures = A.map(A.filter(lost.cause.reasons, Cause.isFailReason), (reason) => reason.error)
 
-          const failures = lost.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error)
           expect(failures).toContain("business error")
 
           expect(failures).toContainEqual(
@@ -588,7 +637,7 @@ it.live("cancels a witnessed query, preserves the rollback failure on session lo
 )
 
 const commitProxy = Effect.acquireRelease(
-  Effect.promise(() => CommitLoss.proxy(instance.url)),
+  Effect.suspend(() => CommitLoss.proxy(databaseUrl())),
   (resource) => Effect.sync(resource.close)
 )
 
@@ -659,19 +708,15 @@ it.live(
           yield* Effect.gen(function* () {
             const db = yield* Pg.makeWithDefaults()
             const layer = Jobs.client(Send).pipe(Layer.provide(Postgres.layer(db, { namespace })))
-            let writes = 0
-            let hooks = 0
+            const writes = yield* Ref.make(0)
+            const hooks = yield* Ref.make(0)
 
             const create = Jobs.transaction(
               Effect.gen(function* () {
-                writes++
+                yield* Ref.update(writes, Num.increment)
                 yield* db.insert(orders).values({ id: 30, note: "unknown" })
 
-                yield* db.$client.afterCommit(
-                  Effect.sync(() => {
-                    hooks++
-                  })
-                )
+                yield* db.$client.afterCommit(Ref.update(hooks, Num.increment))
 
                 return yield* Send.submit(30, { key: "order:30" })
               })
@@ -680,7 +725,7 @@ it.live(
             const failure = yield* Effect.flip(Effect.provide(create, layer))
             expect(proxy.dropped()).toBe(true)
             expect(failure).toMatchObject({ _tag: "StorageError", outcome: "Unknown" })
-            expect([writes, hooks]).toEqual([1, 0])
+            expect([yield* Ref.get(writes), yield* Ref.get(hooks)]).toEqual([1, 0])
             const visible = yield* jobs
             expect(visible).toHaveLength(1)
             expect(yield* observer.select().from(orders).where(eq(orders.id, 30))).toHaveLength(1)
@@ -701,7 +746,7 @@ it.live(
             expect(ready).toEqual([{ id: visible[0].id }])
             expect((yield* reconcile).id).toBe(visible[0].id)
             expect(yield* jobs).toHaveLength(1)
-            expect(writes).toBe(1)
+            expect(yield* Ref.get(writes)).toBe(1)
           }).pipe(
             Effect.provide(
               Pg.DrizzlePostgresClient.layer({

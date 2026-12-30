@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, References, type Scope } from "effect"
+import { Boolean, Cause, Effect, Exit, Match, MutableRef, References, type Scope } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import type { CommitKnowledge } from "./Billing.js"
 import {
@@ -8,6 +8,11 @@ import {
   OperationUnconfirmed,
   type IssueRequest
 } from "./Domain.js"
+
+const issueError = Match.type<unknown>().pipe(
+  Match.when(Match.instanceOf(AdmissionRejected), (rejection) => rejection),
+  Match.orElse(() => new OperationUnconfirmed())
+)
 
 export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequirements>(
   getWake: () => {
@@ -21,54 +26,54 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
   ) => Effect.Effect<{ readonly jobId: string }, IssueError, IssueRequirements | Scope.Scope>
 ) =>
   Effect.suspend(() => {
-    let commit: "not-committed" | CommitKnowledge = "not-committed"
-    let wake: "not-attempted" | "unconfirmed" | "acknowledged" = "not-attempted"
-    let phase: "admission" | "prearm" | "issue" | "wake" | "response" = "admission"
+    const commit = MutableRef.make<"not-committed" | CommitKnowledge>("not-committed")
+    const wake = MutableRef.make<"not-attempted" | "unconfirmed" | "acknowledged">("not-attempted")
+    const phase = MutableRef.make<"admission" | "prearm" | "issue" | "wake" | "response">("admission")
 
     return Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
 
-      if (request.method !== "POST" || request.url !== "/issue") {
-        return HttpServerResponse.empty({ status: 404 })
-      }
+      return yield* Boolean.match(request.method === "POST" && request.url === "/issue", {
+        onFalse: () => Effect.succeed(HttpServerResponse.empty({ status: 404 })),
+        onTrue: () =>
+          Effect.gen(function* () {
+            const tenantId = yield* admitDevelopment(request.headers["authorization"] ?? "")
+            const input = yield* request.json.pipe(Effect.flatMap(decodeRequest))
+            MutableRef.set(phase, "prearm")
+            const coordinator = getWake()
 
-      const tenantId = yield* admitDevelopment(request.headers["authorization"] ?? "")
-      const input = yield* request.json.pipe(Effect.flatMap(decodeRequest))
-      phase = "prearm"
-      const coordinator = getWake()
+            yield* coordinator.prearm().pipe(
+              Effect.timeout("2 seconds"),
+              Effect.mapError(() => new OperationUnconfirmed())
+            )
 
-      yield* coordinator.prearm().pipe(
-        Effect.timeout("2 seconds"),
-        Effect.mapError(() => new OperationUnconfirmed())
-      )
+            MutableRef.set(phase, "issue")
 
-      phase = "issue"
+            const result = yield* Effect.scoped(
+              issue(tenantId, input, (knowledge) => {
+                MutableRef.set(commit, knowledge)
+              })
+            ).pipe(Effect.mapError(issueError))
 
-      const result = yield* Effect.scoped(
-        issue(tenantId, input, (knowledge) => {
-          commit = knowledge
-        })
-      ).pipe(
-        Effect.mapError((error) => (error instanceof AdmissionRejected ? error : new OperationUnconfirmed()))
-      )
+            MutableRef.set(phase, "wake")
+            // The durable repair wake already exists. This nudge only shortens latency.
+            MutableRef.set(wake, "unconfirmed")
 
-      phase = "wake"
-      // The durable repair wake already exists. This nudge only shortens latency.
-      wake = "unconfirmed"
+            yield* coordinator.wake().pipe(
+              Effect.timeout("1 second"),
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  MutableRef.set(wake, "acknowledged")
+                })
+              ),
+              Effect.catch(() => Effect.void)
+            )
 
-      yield* coordinator.wake().pipe(
-        Effect.timeout("1 second"),
-        Effect.tap(() =>
-          Effect.sync(() => {
-            wake = "acknowledged"
+            MutableRef.set(phase, "response")
+
+            return HttpServerResponse.jsonUnsafe(result, { status: 202 })
           })
-        ),
-        Effect.catch(() => Effect.void)
-      )
-
-      phase = "response"
-
-      return HttpServerResponse.jsonUnsafe(result, { status: 202 })
+      })
     }).pipe(
       Effect.catchTags({
         AdmissionRejected: () => Effect.succeed(HttpServerResponse.empty({ status: 403 })),
@@ -76,21 +81,35 @@ export const handleIssue = <WakeError, WakeRequirements, IssueError, IssueRequir
       }),
       Effect.catch(() => Effect.succeed(HttpServerResponse.empty({ status: 400 }))),
       Effect.onExit((exit) => {
-        const status = Exit.isSuccess(exit) ? exit.value.status : "no-response"
+        const { status, outcome } = Exit.match(exit, {
+          onSuccess: (response) => ({ status: response.status, outcome: "response-prepared" }),
+          onFailure: (cause) => ({
+            status: "no-response",
+            outcome: Boolean.match(Cause.hasInterruptsOnly(cause), {
+              onTrue: () => "interrupted",
+              onFalse: () => "failed"
+            })
+          })
+        })
 
-        const outcome = Exit.isSuccess(exit)
-          ? "response-prepared"
-          : Cause.hasInterruptsOnly(exit.cause)
-            ? "interrupted"
-            : "failed"
+        const wakeStatus = MutableRef.get(wake)
 
-        const log =
-          status === 503 || status === "no-response" || wake === "unconfirmed"
-            ? Effect.logWarning
-            : Effect.logInfo
+        const log = Boolean.match(
+          status === 503 || status === "no-response" || wakeStatus === "unconfirmed",
+          {
+            onTrue: () => Effect.logWarning,
+            onFalse: () => Effect.logInfo
+          }
+        )
 
         return log("billing issue completed").pipe(
-          Effect.annotateLogs({ phase, commit, wake, status, outcome }),
+          Effect.annotateLogs({
+            phase: MutableRef.get(phase),
+            commit: MutableRef.get(commit),
+            wake: wakeStatus,
+            status,
+            outcome
+          }),
           Effect.provideService(References.CurrentLogAnnotations, {})
         )
       })

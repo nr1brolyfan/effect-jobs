@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto"
+import { String } from "effect"
 import { relations } from "./authority/Schema.js"
 
 // These identifiers and constraints are inputs to registered v1, v6 and v7
 // checksums. They belong to the application, independently of the installed ORM.
-export const prefix = `jobs_${createHash("sha256").update("jobs").digest("hex").slice(0, 16)}`
+export const prefix = `jobs_${String.slice(createHash("sha256").update("jobs").digest("hex"), 0, 16)}`
 
 export const lineage = (schema: string) => {
   const { jobs } = relations(schema)

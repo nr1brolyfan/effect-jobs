@@ -1,5 +1,5 @@
-import assert from "node:assert/strict"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { assert } from "chai"
+import { Array, Boolean, Effect, Layer, Schema, Stream } from "effect"
 import { Job, Jobs, Payload, Policy, Retry, type Run, Trigger } from "effect-jobs"
 import * as Cli from "effect-jobs/cli"
 import * as TestJobs from "effect-jobs/testing"
@@ -17,7 +17,11 @@ const Billing = Jobs.make("Billing").pipe(Jobs.add(Charge))
 
 const handlers = Billing.handlers(
   Charge.handle(
-    (payment) => (payment.amount > 0 ? Effect.succeed(payment.amount) : Effect.fail("Declined" as const)),
+    (payment) =>
+      Boolean.match(payment.amount > 0, {
+        onTrue: () => Effect.succeed(payment.amount),
+        onFalse: () => Effect.fail("Declined" as const)
+      }),
     {
       retry: Retry.none,
       policy: Policy.make("payments", { concurrency: 1 })
@@ -35,11 +39,12 @@ const produce: Effect.Effect<Run.Of<typeof Charge>, Jobs.SubmitError, Jobs.Clien
   key: "purchase"
 })
 
-assert.equal(typeof Cli.make, "function")
-assert.equal(typeof WorkflowJob.execute, "function")
-assert.equal(typeof Trigger.make, "function")
+assert.strictEqual(typeof Cli.make, "function")
+assert.strictEqual(typeof WorkflowJob.execute, "function")
+assert.strictEqual(typeof Trigger.make, "function")
 
-await Effect.runPromise(
+// oxlint-disable-next-line effect-jobs/no-run-effect -- Entry point of the Node and Bun consumer.
+const check = Effect.runPromise(
   Effect.gen(function* () {
     const run = yield* Jobs.transaction(produce)
 
@@ -48,26 +53,29 @@ await Effect.runPromise(
       { key: "purchase" }
     )
 
-    assert.equal(same.id, run.id)
+    assert.strictEqual(same.id, run.id)
     const conflict = yield* Effect.flip(Charge.submit({ ...input, amount: 2 }, { key: "purchase" }))
-    assert.equal(conflict._tag, "Conflict")
+    assert.strictEqual(conflict._tag, "Conflict")
 
     const rollback = yield* Effect.flip(
       Jobs.transaction(Effect.andThen(Charge.submit(input), Effect.fail("rollback")))
     )
 
-    assert.equal(rollback, "rollback")
+    assert.strictEqual(rollback, "rollback")
     const denied = yield* Charge.submit({ ...input, amount: -1 })
-    assert.equal((yield* Jobs.drain()).started, 2)
-    assert.equal((yield* Jobs.drain()).started, 0)
+    assert.strictEqual((yield* Jobs.drain()).started, 2)
+    assert.strictEqual((yield* Jobs.drain()).started, 0)
     const result: number = yield* Charge.run(run.id).await
-    assert.equal(result, input.amount)
-    assert.equal(yield* Effect.flip(denied.await), "Declined")
+    assert.strictEqual(result, input.amount)
+    assert.strictEqual(yield* Effect.flip(denied.await), "Declined")
     const events = yield* Stream.runCollect(run.events)
 
     assert.deepEqual(
-      events.map((event) => event.state),
+      Array.map(events, (event) => event.state),
       ["Queued", "Running", "Succeeded"]
     )
   }).pipe(Effect.provide(layer))
 )
+
+// oxlint-disable-next-line effect-jobs/no-await -- Wait for the standalone check before exiting.
+await check

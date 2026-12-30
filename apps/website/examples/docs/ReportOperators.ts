@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Option, Stream } from "effect"
 import { Jobs } from "effect-jobs"
 
 // #region actions
@@ -11,10 +11,13 @@ export const cancelReport = (id: string, change: Cancellation) =>
 // #region cleanup
 export const sweep = Effect.gen(function* () {
   const admin = yield* Jobs.Admin
-  let page = yield* admin.cleanup({ limit: 50 })
+  const first: Jobs.CleanupOptions = { limit: 50 }
 
-  while (page.next !== null) {
-    page = yield* admin.cleanup({ limit: 50, after: page.next })
-  }
+  yield* Stream.paginate(first, (options) =>
+    Effect.map(admin.cleanup(options), (page) => [
+      [page],
+      Option.map(Option.fromNullishOr(page.next), (after) => ({ limit: 50, after }))
+    ])
+  ).pipe(Stream.runDrain)
 })
 // #endregion cleanup

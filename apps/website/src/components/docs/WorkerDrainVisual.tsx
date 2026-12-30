@@ -1,8 +1,14 @@
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
 import { ArrowRight } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { LabNode, LabPlayback, LabSlider } from "./LabUI.js"
 import { drainTrace, initialLimits, jobLabel, type Limits } from "./WorkerDrainTrace.js"
 import "./WorkerDrainVisual.css"
+
+const phases = { claim: "Claimed", run: "Running", finalize: "Finalizing" }
 
 const fields = [
   { name: "capacity", label: "Capacity", max: 8 },
@@ -20,31 +26,33 @@ export default function WorkerDrainVisual() {
   const ended = step === last
 
   useEffect(() => {
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setPlaying(true)
-    }
+    setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
   }, [])
 
   useEffect(() => {
-    if (!playing || ended) {
-      return
-    }
+    return Boolean.match(playing && !ended, {
+      onFalse: () => undefined,
+      onTrue: () => {
+        const timer = window.setTimeout(
+          () => setStep(step + 1),
+          Boolean.match(step <= 2, { onTrue: () => 850, onFalse: () => 500 })
+        )
 
-    const timer = window.setTimeout(() => setStep(step + 1), step <= 2 ? 850 : 500)
-
-    return () => window.clearTimeout(timer)
+        return () => window.clearTimeout(timer)
+      }
+    })
   }, [ended, playing, step, frames])
 
   const change = (name: keyof Limits, value: number) => {
     setLimits((previous) => ({ ...previous, [name]: value }))
-    setStep(name === "limit" || name === "workers" ? 1 : 3)
+    setStep(Boolean.match(name === "limit" || name === "workers", { onTrue: () => 1, onFalse: () => 3 }))
     setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
   }
 
   return (
     <figure className="wd" aria-label="Simulated PostgreSQL worker drain">
       <div className="wd-settings" role="group" aria-label="Drain settings">
-        {fields.map((field) => (
+        {Array.map(fields, (field) => (
           <LabSlider
             key={field.name}
             label={field.label}
@@ -88,21 +96,24 @@ export default function WorkerDrainVisual() {
         </LabNode>
 
         <div className="wd-workers">
-          {current.workers.map((worker, index) => {
-            const running = worker.slots.filter((job) => job?.phase === "run").length
+          {Array.map(current.workers, (worker, index) => {
+            const running = Array.filter(worker.slots, (job) => job?.phase === "run").length
 
             const finished =
-              (worker.started === limits.limit || ended) && worker.slots.every((job) => job === null)
+              (worker.started === limits.limit || ended) && Array.every(worker.slots, (job) => job === null)
 
             return (
               <div key={index} className="wd-worker-row">
                 <div className="wd-link" aria-hidden="true">
                   <div className="wd-wire" />
-                  {worker.packets.map((packet, position) => (
+                  {Array.map(worker.packets, (packet, position) => (
                     <div
                       className="wd-flight"
                       key={`${step}-${packet.kind}-${packet.text}`}
-                      data-direction={packet.kind === "claim" || packet.kind === "recovered" ? "out" : "back"}
+                      data-direction={Boolean.match(packet.kind === "claim" || packet.kind === "recovered", {
+                        onTrue: () => "out",
+                        onFalse: () => "back"
+                      })}
                       data-kind={packet.kind}
                       style={{
                         top: `calc(var(--wd-junction) + ${(position - (worker.packets.length - 1) / 2) * 24}px)`
@@ -123,23 +134,32 @@ export default function WorkerDrainVisual() {
                   icon="worker"
                   className="wd-worker"
                   active={running > 0}
-                  meta={<span>{finished ? "Drain finished" : `${running} running`}</span>}
+                  meta={
+                    <span>
+                      {Boolean.match(finished, {
+                        onTrue: () => "Drain finished",
+                        onFalse: () => `${running} running`
+                      })}
+                    </span>
+                  }
                 >
                   <div className="wd-worker-body">
                     <div className="wd-slots" aria-label="Execution slots">
-                      {worker.slots.map((job, slot) => (
-                        <span
-                          key={slot}
-                          data-phase={job?.phase ?? "free"}
-                          title={
-                            job
-                              ? `${jobLabel(job.id)} · ${job.phase === "claim" ? "Claimed" : job.phase === "run" ? "Running" : "Finalizing"}`
-                              : "Free permit"
-                          }
-                        >
-                          {job ? jobLabel(job.id) : "·"}
-                        </span>
-                      ))}
+                      {Array.map(worker.slots, (job, slot) => {
+                        const { title, label } = Option.match(Option.fromNullishOr(job), {
+                          onNone: () => ({ title: "Free permit", label: "·" }),
+                          onSome: ({ id, phase }) => ({
+                            title: `${jobLabel(id)} · ${phases[phase]}`,
+                            label: jobLabel(id)
+                          })
+                        })
+
+                        return (
+                          <span key={slot} data-phase={job?.phase ?? "free"} title={title}>
+                            {label}
+                          </span>
+                        )
+                      })}
                     </div>
                     <dl>
                       <div>
@@ -196,32 +216,38 @@ export default function WorkerDrainVisual() {
 
       <figcaption className="wd-footer">
         <div>
-          <div className="wd-status" aria-live={playing && !ended ? "off" : "polite"}>
-            {ended
-              ? `Drain complete · ${current.completed} completed`
-              : step === 0
-                ? "Ready to drain"
-                : step === 1
-                  ? "Recovering expired leases"
-                  : step === 2
-                    ? `${current.recovered} recovered · claims next`
-                    : `${current.running} running · ${current.completed} completed`}
+          <div
+            className="wd-status"
+            aria-live={Boolean.match(playing && !ended, {
+              onTrue: () => "off" as const,
+              onFalse: () => "polite" as const
+            })}
+          >
+            {Match.value({ ended, step }).pipe(
+              Match.when({ ended: true }, () => `Drain complete · ${current.completed} completed`),
+              Match.when({ step: 0 }, () => "Ready to drain"),
+              Match.when({ step: 1 }, () => "Recovering expired leases"),
+              Match.when({ step: 2 }, () => `${current.recovered} recovered · claims next`),
+              Match.orElse(() => `${current.running} running · ${current.completed} completed`)
+            )}
           </div>
           <div className="wd-plan">
-            {ended
-              ? current.pending > 0
-                ? `${current.pending} ready for the next drain`
-                : "No ready jobs left"
-              : `This drain: up to ${limits.limit * limits.workers} starts across ${limits.workers} ${limits.workers === 1 ? "worker" : "workers"}`}
+            {Boolean.match(ended, {
+              onTrue: () =>
+                Boolean.match(current.pending > 0, {
+                  onTrue: () => `${current.pending} ready for the next drain`,
+                  onFalse: () => "No ready jobs left"
+                }),
+              onFalse: () =>
+                `This drain: up to ${limits.limit * limits.workers} starts across ${limits.workers} ${Boolean.match(limits.workers === 1, { onTrue: () => "worker", onFalse: () => "workers" })}`
+            })}
           </div>
         </div>
         <LabPlayback
           playing={playing}
           ended={ended}
           onToggle={() => {
-            if (ended) {
-              setStep(0)
-            }
+            Boolean.match(ended, { onTrue: () => setStep(0), onFalse: () => undefined })
 
             setPlaying(ended || !playing)
           }}

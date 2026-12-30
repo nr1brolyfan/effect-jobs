@@ -1,4 +1,18 @@
-import { Context, Effect, Option, Schema, Semaphore } from "effect"
+import {
+  Array,
+  Boolean,
+  Function,
+  Iterable,
+  MutableRef,
+  Order,
+  String,
+  pipe,
+  Context,
+  Effect,
+  Option,
+  Schema,
+  Semaphore
+} from "effect"
 import type { Sample } from "../core/Diagnostics.js"
 import { TransactionRequired } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
@@ -9,7 +23,7 @@ import * as Client from "./Client.js"
 import * as Queries from "./Queries.js"
 
 interface Database {
-  sequence: number
+  readonly sequence: MutableRef.MutableRef<number>
   readonly entries: Map<string, Queries.Entry>
   readonly events: Map<string, ReadonlyArray<Model.Event>>
   readonly paused: Set<string>
@@ -21,8 +35,8 @@ interface Database {
 
 interface Session {
   readonly owner: object
-  open: boolean
-  data: Database
+  readonly open: MutableRef.MutableRef<boolean>
+  readonly data: MutableRef.MutableRef<Database>
   readonly children: Semaphore.Semaphore
 }
 
@@ -30,7 +44,9 @@ class Active extends Context.Service<Active, Session>()("effect-jobs/memory/Acti
 
 // Rows are immutable. Use a new index per transaction and publish the snapshot only on success.
 const copy = (data?: Database): Database => ({
-  sequence: data?.sequence ?? 0,
+  sequence: MutableRef.make(
+    Option.match(Option.fromUndefinedOr(data), { onNone: () => 0, onSome: (d) => MutableRef.get(d.sequence) })
+  ),
   entries: new Map(data?.entries),
   events: new Map(data?.events),
   paused: new Set(data?.paused),
@@ -48,177 +64,210 @@ const duplicate = (row: Model.Row, existing: Model.Row) =>
   (row.key !== null && row.key === existing.key && same(row, existing)) ||
   (row.parentId !== null && row.parentId === existing.parentId && row.position === existing.position)
 
-const accepts = (jobs: Queries.Jobs, job: Model.Reference) => jobs.some((entry) => same(entry, job))
+const accepts = (jobs: Queries.Jobs, job: Model.Reference) => Array.some(jobs, (entry) => same(entry, job))
 
 // A serial successor does not occupy FIFO while its predecessor waits on
 // children. Different families may need one another's keys.
-const waitsForChild = (data: Database, other: Queries.Entry) => {
-  if (!other.row.details.serialTrigger || other.row.triggerId === null) {
-    return false
-  }
+const blockers = (data: Database, jobs: Queries.Jobs) => {
+  const waiting = new Map<string, number>()
+  const serial = new Map<string, number>()
+  const fifo = new Map<string, number>()
+  const unrouted = new Map<string, number>()
 
-  for (const child of data.entries.values()) {
-    if (child.row.parentId !== null && !Model.terminal(child.row.state)) {
-      const parent = data.entries.get(child.row.parentId)
-
-      if (
-        parent &&
-        parent.sequence < other.sequence &&
-        parent.row.triggerId === other.row.triggerId &&
-        !Model.terminal(parent.row.state)
-      ) {
-        return true
+  const remember = (index: Map<string, number>, key: string | null, sequence: number) => {
+    Option.match(Option.fromNullishOr(key), {
+      onNone: () => undefined,
+      onSome: (id) => {
+        index.set(id, Math.min(index.get(id) ?? Infinity, sequence))
       }
-    }
+    })
   }
 
-  return false
+  const active = () => Iterable.filter(data.entries.values(), (entry) => !Model.terminal(entry.row.state))
+
+  Iterable.forEach(active(), ({ row, sequence }) => {
+    remember(serial, row.triggerId, sequence)
+
+    Option.fromNullishOr(row.parentId).pipe(
+      Option.flatMap((id) => Option.fromUndefinedOr(data.entries.get(id))),
+      Option.filter((parent) => !Model.terminal(parent.row.state)),
+      Option.match({
+        onNone: () => undefined,
+        onSome: (parent) => remember(waiting, parent.row.triggerId, parent.sequence)
+      })
+    )
+  })
+
+  const occupying = Iterable.filter(
+    active(),
+    ({ row, sequence }) =>
+      !(
+        row.details.serialTrigger &&
+        row.triggerId !== null &&
+        (waiting.get(row.triggerId) ?? Infinity) < sequence
+      )
+  )
+
+  const policy = Iterable.reduce(occupying, Infinity, (first, { row, sequence }) => {
+    remember(fifo, row.fifoKey, sequence)
+
+    return Boolean.match(row.routed, {
+      onTrue: () => first,
+      onFalse: () => {
+        remember(unrouted, Model.identity(row), sequence)
+
+        return Boolean.match(accepts(jobs, row), {
+          onTrue: () => Math.min(first, sequence),
+          onFalse: () => first
+        })
+      }
+    })
+  })
+
+  return ({ row, sequence }: Queries.Entry) =>
+    (row.details.serialTrigger &&
+      row.triggerId !== null &&
+      (serial.get(row.triggerId) ?? Infinity) < sequence) ||
+    (row.fifoKey !== null &&
+      ((fifo.get(row.fifoKey) ?? Infinity) < sequence ||
+        (unrouted.get(Model.identity(row)) ?? Infinity) < sequence ||
+        (String.startsWith(row.fifoKey, "policy:") && policy < sequence)))
 }
 
-const canClaim = (data: Database, entry: Queries.Entry, jobs: Queries.Jobs) => {
-  const { row } = entry
-  const parent = row.parentId === null ? undefined : data.entries.get(row.parentId)?.row
-  const triggerId = row.triggerId ?? parent?.triggerId
+// Cache only within this synchronous query, since writes change eligibility.
+const claims = (data: Database, jobs: Queries.Jobs) => {
+  const blocked = Function.memoize((snapshot: Database) => blockers(snapshot, jobs))
 
-  if (
-    data.paused.has(row.queue) ||
-    (row.parentId !== null && parent?.state !== "WaitingForChildren") ||
-    (triggerId && data.triggers.get(triggerId)?.cancelAfter)
-  ) {
-    return false
+  const canClaim = (entry: Queries.Entry) => {
+    const { row } = entry
+
+    const parent = Option.fromNullishOr(row.parentId).pipe(
+      Option.map((id) => data.entries.get(id)?.row),
+      Option.getOrUndefined
+    )
+
+    const triggerId = row.triggerId ?? parent?.triggerId
+
+    return (
+      !data.paused.has(row.queue) &&
+      (row.parentId === null || parent?.state === "WaitingForChildren") &&
+      !(triggerId && data.triggers.get(triggerId)?.cancelAfter) &&
+      !((row.fifoKey !== null || row.details.serialTrigger) && blocked(data)(entry))
+    )
   }
 
-  if (row.fifoKey !== null || row.details.serialTrigger) {
-    for (const other of data.entries.values()) {
-      if (other.sequence >= entry.sequence || Model.terminal(other.row.state)) {
-        continue
-      }
+  const enabled = (entry: Queries.Entry) =>
+    !Array.some(entry.row.details.execution?.rules ?? [], (rule) => {
+      const meter = rule.algorithm === "concurrency" && data.meters.get(rule.id)
 
-      if (row.details.serialTrigger && row.triggerId !== null && row.triggerId === other.row.triggerId) {
-        return false
-      }
+      return !!meter && meter.algorithm === "concurrency" && meter.used >= rule.limit
+    }) && canClaim(entry)
 
-      if (
-        row.fifoKey !== null &&
-        (row.fifoKey === other.row.fifoKey ||
-          (!other.row.routed &&
-            (same(row, other.row) || (row.fifoKey.startsWith("policy:") && accepts(jobs, other.row))))) &&
-        !waitsForChild(data, other)
-      ) {
-        return false
-      }
-    }
-  }
-
-  return true
+  return { canClaim, enabled }
 }
 
-const enabled = (data: Database, entry: Queries.Entry, jobs: Queries.Jobs) => {
-  for (const rule of entry.row.details.execution?.rules ?? []) {
-    if (rule.algorithm === "concurrency") {
-      const meter = data.meters.get(rule.id)
-
-      if (meter?.algorithm === "concurrency" && meter.used >= rule.limit) {
-        return false
-      }
-    }
-  }
-
-  return canClaim(data, entry, jobs)
-}
+const earlier = (next: number | null, at: number | null) =>
+  Boolean.match(at !== null && (next === null || at < next), { onTrue: () => at, onFalse: () => next })
 
 const wakeUp = (data: Database, jobs: Queries.Jobs) => {
-  let next: number | null = null
+  const { enabled } = claims(data, jobs)
 
-  const include = (at: number | null) => {
-    if (at !== null && (next === null || at < next)) {
-      next = at
-    }
-  }
+  const entries = Iterable.filter(
+    data.entries.values(),
+    ({ row }) => accepts(jobs, row) && !Model.terminal(row.state)
+  )
 
-  for (const entry of data.entries.values()) {
-    const row = entry.row
+  const next = Iterable.reduce<Queries.Entry, number | null>(entries, null, (next, entry) => {
+    const { row } = entry
 
-    if (!accepts(jobs, row) || Model.terminal(row.state)) {
-      continue
-    }
+    const deadline = Boolean.match(!!row.details.family?.stopping, {
+      onTrue: () => null,
+      onFalse: () => row.deadline
+    })
 
-    if (!row.details.family?.stopping) {
-      include(row.deadline)
-    }
+    const available = Boolean.match(row.routed, {
+      onFalse: () => row.createdAt,
+      onTrue: () =>
+        Boolean.match(Model.ready(row.state) && enabled(entry), {
+          onTrue: () => row.availableAt,
+          onFalse: () => null
+        })
+    })
 
-    include(row.leaseUntil)
+    return earlier(earlier(earlier(next, deadline), row.leaseUntil), available)
+  })
 
-    if (!row.routed) {
-      include(row.createdAt)
-    } else if (Model.ready(row.state) && enabled(data, entry, jobs)) {
-      include(row.availableAt)
-    }
-  }
-
-  for (const record of data.triggers.values()) {
-    if (!record.paused && accepts(jobs, record.definition.job)) {
-      include(record.due)
-    }
-  }
-
-  return next
+  return Iterable.reduce(
+    Iterable.filter(
+      data.triggers.values(),
+      (record) => !record.paused && accepts(jobs, record.definition.job)
+    ),
+    next,
+    (next, record) => earlier(next, record.due)
+  )
 }
 
 export const make = Effect.sync(() => {
-  let committed = copy()
+  const committed = MutableRef.make(copy())
   const owner = {}
   const lock = Semaphore.makeUnsafe(1)
+  const valid = (session: Session) => session.owner === owner && MutableRef.get(session.open)
 
-  const current = Effect.gen(function* () {
-    const session = yield* Effect.serviceOption(Active)
-
-    if (Option.isNone(session)) {
-      return undefined
-    }
-
-    if (session.value.owner !== owner || !session.value.open) {
-      return yield* new TransactionRequired({ reason: session.value.open ? "active" : "ended" })
-    }
-
-    return session.value
-  })
+  const current = Effect.flatMap(
+    Effect.serviceOption(Active),
+    Option.match({
+      onNone: () => Effect.undefined,
+      onSome: (session: Session) =>
+        Boolean.match(valid(session), {
+          onTrue: () => Effect.succeed(session),
+          onFalse: () =>
+            Effect.fail(
+              new TransactionRequired({
+                reason: Boolean.match(MutableRef.get(session.open), {
+                  onTrue: () => "active" as const,
+                  onFalse: () => "ended" as const
+                })
+              })
+            )
+        })
+    })
+  )
 
   const begin: Client.Transaction = Effect.fnUntraced(function* <A, E, R>(body: Effect.Effect<A, E, R>) {
     const parent = yield* current
 
     return yield* (parent?.children ?? lock).withPermit(
       Effect.gen(function* () {
-        if (parent && !parent.open) {
-          return yield* new TransactionRequired({ reason: "ended" })
-        }
+        const withParent = <A>(f: () => A) =>
+          Effect.suspend(() =>
+            Boolean.match(parent !== undefined && !MutableRef.get(parent.open), {
+              onTrue: () => Effect.fail(new TransactionRequired({ reason: "ended" })),
+              onFalse: () => Effect.succeed(f())
+            })
+          )
 
-        const session = {
+        const target = parent?.data ?? committed
+
+        const session: Session = yield* withParent(() => ({
           owner,
-          open: true,
-          data: copy(parent?.data ?? committed),
+          open: MutableRef.make(true),
+          data: MutableRef.make(copy(MutableRef.get(target))),
           children: Semaphore.makeUnsafe(1)
-        }
+        }))
 
         const value = yield* Effect.provideService(body, Active, session).pipe(
           Effect.ensuring(
             Effect.sync(() => {
-              session.open = false
+              MutableRef.set(session.open, false)
             })
           )
         )
 
-        if (parent) {
-          if (!parent.open) {
-            return yield* new TransactionRequired({ reason: "ended" })
-          }
+        return yield* withParent(() => {
+          MutableRef.set(target, MutableRef.get(session.data))
 
-          parent.data = session.data
-        } else {
-          committed = session.data
-        }
-
-        return value
+          return value
+        })
       })
     )
   })
@@ -227,33 +276,28 @@ export const make = Effect.sync(() => {
 
   const query = <A>(f: (data: Database) => A): Queries.Query<A> =>
     Effect.flatMap(Effect.serviceOption(Active), (session) => {
-      if (Option.isSome(session) && (!session.value.open || session.value.owner !== owner)) {
-        return Effect.fail(Queries.writeError())
-      }
+      const active = Option.getOrUndefined(session)
 
-      const data = Option.isSome(session) ? session.value.data : committed
-
-      return Effect.succeed(structuredClone(f(data)))
+      return Boolean.match(active !== undefined && !valid(active), {
+        onTrue: () => Effect.fail(Queries.writeError()),
+        onFalse: () => Effect.succeed(structuredClone(f(MutableRef.get(active?.data ?? committed))))
+      })
     })
 
   const queries: Queries.Service = {
     sample: (after, limit, queue) =>
-      query((data) => {
-        const samples: Array<Sample> = []
-
-        for (const entry of data.entries.values()) {
-          const { sequence, row } = entry
-          const signal = data.notifications.has(row.id) ? row.id : null
-
-          if (
-            sequence <= after ||
-            (queue !== undefined && queue !== row.queue) ||
-            (Model.terminal(row.state) && signal === null)
-          ) {
-            continue
-          }
-
-          samples.push({
+      query((data) =>
+        pipe(
+          data.entries.values(),
+          Iterable.filter(
+            ({ sequence, row }) =>
+              sequence > after &&
+              (queue === undefined || queue === row.queue) &&
+              (!Model.terminal(row.state) || data.notifications.has(row.id))
+          ),
+          Iterable.take(limit),
+          Array.fromIterable,
+          Array.map(({ sequence, row }): Sample => ({
             sequence,
             name: row.name,
             version: row.version,
@@ -261,47 +305,62 @@ export const make = Effect.sync(() => {
             availableAt: row.availableAt,
             leaseUntil: row.leaseUntil,
             deadline: row.deadline,
-            pausedQueue: data.paused.has(row.queue) ? row.queue : null,
-            signal
-          })
-
-          if (samples.length === limit) {
-            break
-          }
-        }
-
-        return samples
-      }),
+            pausedQueue: Boolean.match(data.paused.has(row.queue), {
+              onTrue: () => row.queue,
+              onFalse: () => null
+            }),
+            signal: Boolean.match(data.notifications.has(row.id), {
+              onTrue: () => row.id,
+              onFalse: () => null
+            })
+          }))
+        )
+      ),
     find: (search) =>
-      query((data) =>
-        Array.from(data.entries.values())
-          .filter(
+      query((data) => {
+        const { enabled } = claims(data, search.jobs ?? [])
+
+        const order: Order.Order<Queries.Entry> = Boolean.match(search.due === undefined, {
+          onTrue: () => (a: Queries.Entry, b: Queries.Entry) => Order.Number(a.sequence, b.sequence),
+          onFalse: () => (a: Queries.Entry, b: Queries.Entry) => Order.Number(Queries.order(a, b), 0)
+        })
+
+        return pipe(
+          data.entries.values(),
+          Array.filter(
             (entry) =>
               Queries.matches(entry, search) &&
-              (search.due === undefined || enabled(data, entry, search.jobs ?? [])) &&
+              (search.due === undefined || enabled(entry)) &&
               (search.purge === undefined || !data.notifications.has(entry.row.id))
-          )
-          .sort(search.due === undefined ? (a, b) => a.sequence - b.sequence : Queries.order)
-          .slice(0, search.limit)
-      ),
+          ),
+          Array.sort(order),
+          Array.take(search.limit)
+        )
+      }),
     canClaim: (id, jobs) =>
       query((data) => {
         const entry = data.entries.get(id)
 
-        return entry !== undefined && canClaim(data, entry, jobs)
+        return entry !== undefined && claims(data, jobs).canClaim(entry)
       }),
+
     insert: (row, input) =>
-      query((data) => {
-        for (const existing of data.entries.values()) {
-          if (duplicate(row, existing.row)) {
-            return false
+      query((data) =>
+        Boolean.match(
+          Iterable.some(data.entries.values(), (existing) => duplicate(row, existing.row)),
+          {
+            onTrue: () => false,
+            onFalse: () => {
+              data.entries.set(
+                row.id,
+                structuredClone({ sequence: MutableRef.incrementAndGet(data.sequence), row, input })
+              )
+
+              return true
+            }
           }
-        }
-
-        data.entries.set(row.id, structuredClone({ sequence: ++data.sequence, row, input }))
-
-        return true
-      }),
+        )
+      ),
     update: (previous, row, fence) =>
       query((data) => {
         return Option.fromUndefinedOr(data.entries.get(row.id)).pipe(
@@ -325,14 +384,16 @@ export const make = Effect.sync(() => {
       }),
     members: (parentId) =>
       query((data) =>
-        Array.from(data.entries.values())
-          .filter((entry) => entry.row.parentId === parentId)
-          .map((entry) => ({
+        pipe(
+          data.entries.values(),
+          Array.filter((entry) => entry.row.parentId === parentId),
+          Array.map((entry) => ({
             id: entry.row.id,
             state: entry.row.state,
             position: entry.row.position,
             cleanupAt: entry.row.cleanupAt
           }))
+        )
       ).pipe(
         Effect.flatMap((rows) =>
           Schema.decodeUnknownEffect(Schema.Array(Queries.Member))(rows).pipe(
@@ -341,65 +402,89 @@ export const make = Effect.sync(() => {
         )
       ),
     remove: (row) =>
-      query((data) => {
-        if (data.entries.get(row.id)?.row.revision !== row.revision) {
-          return false
-        }
+      query((data) =>
+        Boolean.match(data.entries.get(row.id)?.row.revision === row.revision, {
+          onFalse: () => false,
+          onTrue: () => {
+            Iterable.forEach(
+              Iterable.filter(
+                data.entries.values(),
+                (entry) => entry.row.id === row.id || entry.row.parentId === row.id
+              ),
+              (entry) => {
+                data.entries.delete(entry.row.id)
+                data.events.delete(entry.row.id)
+              }
+            )
 
-        for (const entry of data.entries.values()) {
-          if (entry.row.id === row.id || entry.row.parentId === row.id) {
-            data.entries.delete(entry.row.id)
-            data.events.delete(entry.row.id)
+            return true
           }
-        }
-
-        return true
-      }),
+        })
+      ),
     append: (event) =>
       query((data) => {
         data.events.set(event.id, [...(data.events.get(event.id) ?? []), structuredClone(event)])
       }),
     events: (id, after, limit) =>
-      query((data) => (data.events.get(id) ?? []).filter((event) => event.cursor > after).slice(0, limit)),
+      query((data) =>
+        pipe(
+          data.events.get(id) ?? [],
+          Array.filter((event) => event.cursor > after),
+          Array.take(limit)
+        )
+      ),
     pause: (queue, paused) =>
       query((data) => {
-        if (paused) {
-          data.paused.add(queue)
-        } else {
-          data.paused.delete(queue)
-        }
+        Boolean.match(paused, {
+          onTrue: () => {
+            data.paused.add(queue)
+          },
+          onFalse: () => {
+            data.paused.delete(queue)
+          }
+        })
       }),
     isPaused: (queue) => query((data) => data.paused.has(queue)),
     reserve: (request) =>
-      query((data) => {
-        if (data.operations.has(request.key)) {
-          return false
-        }
+      query((data) =>
+        Boolean.match(data.operations.has(request.key), {
+          onTrue: () => false,
+          onFalse: () => {
+            data.operations.set(request.key, null)
 
-        data.operations.set(request.key, null)
-
-        return true
-      }),
+            return true
+          }
+        })
+      ),
     record: (receipt) =>
-      query((data) => {
-        if (data.operations.get(receipt.request.key) !== null) {
-          return false
-        }
+      query((data) =>
+        Boolean.match(data.operations.get(receipt.request.key) === null, {
+          onFalse: () => false,
+          onTrue: () => {
+            data.operations.set(receipt.request.key, structuredClone(receipt))
 
-        data.operations.set(receipt.request.key, structuredClone(receipt))
-
-        return true
-      }),
+            return true
+          }
+        })
+      ),
     receipt: (key) => query((data) => data.operations.get(key) ?? undefined),
     history: (target, after, limit) =>
       query((data) =>
-        Array.from(data.operations.values())
-          .flatMap((body, index) =>
-            index >= after && body && (target === undefined || body.request.target === target)
-              ? [{ sequence: index + 1, body }]
-              : []
-          )
-          .slice(0, limit)
+        pipe(
+          data.operations.values(),
+          Iterable.map((body, index) => ({ body, sequence: index + 1 })),
+          Iterable.flatMap(({ body, sequence }) =>
+            Option.fromNullishOr(body).pipe(
+              Option.filter(
+                (receipt) => sequence > after && (target === undefined || receipt.request.target === target)
+              ),
+              Option.map((receipt) => ({ sequence, body: receipt })),
+              Option.toArray
+            )
+          ),
+          Iterable.take(limit),
+          Array.fromIterable
+        )
       ),
     meter: (initial) => query((data) => data.meters.get(initial.id) ?? initial),
     saveMeter: (meter) =>
@@ -407,58 +492,55 @@ export const make = Effect.sync(() => {
         data.meters.set(meter.id, structuredClone(meter))
       }),
     pruneMeters: (now, limit) =>
-      query((data) => {
-        let count = 0
-
-        for (const meter of data.meters.values()) {
-          if (meter.staleAt !== null && meter.staleAt <= now) {
+      query((data) =>
+        pipe(
+          data.meters.values(),
+          Iterable.filter((meter) => meter.staleAt !== null && meter.staleAt <= now),
+          Iterable.take(limit),
+          Iterable.forEach((meter) => {
             data.meters.delete(meter.id)
-
-            if (++count === limit) {
-              break
-            }
-          }
-        }
-      }),
+          })
+        )
+      ),
     retainedCount: (id, job) =>
-      query((data) => {
-        let total = 0
-
-        for (const { row } of data.entries.values()) {
-          if (row.triggerId === id && Model.identity(row) === Model.identity(job)) {
-            total++
-          }
-        }
-
-        return total
-      }),
+      query((data) =>
+        Iterable.size(
+          Iterable.filter(
+            data.entries.values(),
+            ({ row }) => row.triggerId === id && Model.identity(row) === Model.identity(job)
+          )
+        )
+      ),
     trigger: (id) => query((data) => data.triggers.get(id)),
     saveTrigger: (record, insert) =>
-      query((data) => {
-        if (insert && data.triggers.has(record.definition.id)) {
-          return false
-        }
+      query((data) =>
+        Boolean.match(insert && data.triggers.has(record.definition.id), {
+          onTrue: () => false,
+          onFalse: () => {
+            data.triggers.set(record.definition.id, structuredClone(record))
 
-        data.triggers.set(record.definition.id, structuredClone(record))
-
-        return true
-      }),
+            return true
+          }
+        })
+      ),
     deleteTrigger: (id) =>
       query((data) => {
         data.triggers.delete(id)
       }),
     dueTriggers: (jobs, now, limit) =>
       query((data) =>
-        Array.from(data.triggers.values())
-          .filter(
+        pipe(
+          data.triggers.values(),
+          Array.filter(
             (record) =>
               accepts(jobs, record.definition.job) &&
               !record.paused &&
               record.due !== null &&
               record.due <= now
-          )
-          .sort((a, b) => (a.due ?? 0) - (b.due ?? 0))
-          .slice(0, limit)
+          ),
+          Array.sort((a: Schedule.Record, b: Schedule.Record) => Order.Number(a.due ?? 0, b.due ?? 0)),
+          Array.take(limit)
+        )
       ),
     wakeUp: (jobs) => query((data) => wakeUp(data, jobs)),
     notify: (notification) =>
@@ -467,16 +549,21 @@ export const make = Effect.sync(() => {
       }),
     notifications: (limit, after) =>
       query((data) =>
-        Array.from(data.notifications.values())
-          .filter((entry) => after === undefined || entry.id > after)
-          .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-          .slice(0, limit)
+        pipe(
+          data.notifications.values(),
+          Array.filter((entry) => after === undefined || entry.id > after),
+          Array.sort((a: Notification, b: Notification) => Order.String(a.id, b.id)),
+          Array.take(limit)
+        )
       ),
     acknowledge: (notification) =>
       query((data) => {
-        if (data.notifications.get(notification.id)?.token === notification.token) {
-          data.notifications.delete(notification.id)
-        }
+        Boolean.match(data.notifications.get(notification.id)?.token === notification.token, {
+          onTrue: () => {
+            data.notifications.delete(notification.id)
+          },
+          onFalse: () => undefined
+        })
       })
   }
 

@@ -1,6 +1,7 @@
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { unplugin, type UserOptions } from "@stylexjs/unplugin"
+import { Boolean, Match, Option } from "effect"
 import type { UnpluginInstance } from "unplugin"
 import type { Plugin } from "vite"
 import { defineProject } from "vitest/config"
@@ -27,20 +28,31 @@ const fixtureStyles = (): Plugin => {
   return {
     ...plugin,
     configureServer(server) {
-      if (server.httpServer === null || configure === undefined) {
-        return
-      }
+      return Option.match(
+        Option.all({
+          http: Option.fromNullishOr(server.httpServer),
+          hook: Option.fromNullishOr(configure)
+        }),
+        {
+          onNone: () => undefined,
+          onSome: ({ http, hook }) => {
+            const handler = Match.value(hook).pipe(
+              Match.when({ handler: Match.any }, (entry) => entry.handler),
+              Match.orElse((fn) => fn)
+            )
 
-      const handler = typeof configure === "function" ? configure : configure.handler
-
-      if (server.httpServer.listening) {
-        return handler.call(this, server)
-      }
-
-      server.httpServer.once("listening", () => {
-        // The pinned StyleX hook registers its middleware synchronously.
-        void handler.call(this, server)
-      })
+            return Boolean.match(http.listening, {
+              onTrue: () => handler.call(this, server),
+              onFalse: () => {
+                http.once("listening", () => {
+                  // The pinned StyleX hook registers its middleware synchronously.
+                  void handler.call(this, server)
+                })
+              }
+            })
+          }
+        }
+      )
     }
   }
 }

@@ -15,6 +15,7 @@ import "../components/landing/Rows.css"
 
 // A prerender chunk keeps the real extraction recipient out of the client-only
 // controls bundle. The unchanged hosting integration links it on every page.
+// oxlint-disable-next-line effect-jobs/no-await -- Astro prerender needs the dynamic component import before rendering the template.
 const { default: ScenePlayback } = await import("../components/landing/Playback.astro")
 ---
 

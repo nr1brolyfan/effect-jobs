@@ -1,6 +1,6 @@
 /** Real local AES-GCM/HMAC fixture. Application-owned, never a library default. */
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto"
-import { Context, Data, Effect, Layer, Schema } from "effect"
+import { Boolean, Context, Data, Effect, Layer, Schema } from "effect"
 import { Payload } from "../../../src/index.js"
 
 export const Document = Schema.Struct({
@@ -34,29 +34,34 @@ export const keys = (active = "one", namespace = 1): Keyring => ({
 export const keysLayer = (config: Keyring) =>
   Layer.effect(
     DocumentKeys,
-    Effect.gen(function* () {
-      if (config.encryption[config.active]?.byteLength !== 32 || config.fingerprint.byteLength !== 32) {
-        return yield* new InvalidKeys()
+    Boolean.match(
+      config.encryption[config.active]?.byteLength === 32 && config.fingerprint.byteLength === 32,
+      {
+        onTrue: () => Effect.succeed(config),
+        onFalse: () => Effect.fail(new InvalidKeys())
       }
-
-      return config
-    })
+    )
   )
 
-const canonical = (value: typeof Document.Encoded) =>
-  JSON.stringify({ recipient: value.recipient, total: value.total })
+const canonical = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Struct({ recipient: Schema.String, total: Schema.String }))
+)
 
-const seal = (ring: Keyring, value: typeof Document.Encoded) =>
-  Effect.try({
+const encryptionError = () => new Payload.JobEncryptionError()
+
+const keyFor = (ring: Keyring, id: string) =>
+  Effect.try({ try: () => ring.encryption[id], catch: encryptionError }).pipe(
+    Effect.flatMap(Effect.fromNullishOr),
+    Effect.mapError(encryptionError)
+  )
+
+const seal = Effect.fnUntraced(function* (ring: Keyring, value: typeof Document.Encoded) {
+  const plaintext = yield* canonical(value).pipe(Effect.mapError(encryptionError))
+  const key = yield* keyFor(ring, ring.active)
+
+  return yield* Effect.try({
     try: () => {
-      const plaintext = canonical(value)
       const nonce = randomBytes(12)
-      const key = ring.encryption[ring.active]
-
-      if (!key) {
-        throw new Error("invalid fixture key")
-      }
-
       const cipher = createCipheriv("aes-256-gcm", key, nonce)
       const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()])
 
@@ -68,21 +73,18 @@ const seal = (ring: Keyring, value: typeof Document.Encoded) =>
         fingerprint: createHmac("sha256", ring.fingerprint).update(plaintext).digest("hex")
       }
     },
-    catch: () => new Payload.JobEncryptionError()
+    catch: encryptionError
   })
+})
 
 // Check the wire shape here; the domain decoder still validates the bigint.
 const decodeDocument = Schema.decodeEffect(Schema.fromJsonString(Schema.toEncoded(Document)))
 
-const open = (ring: Keyring, envelope: typeof Envelope.Type) =>
-  Effect.try({
+const open = Effect.fnUntraced(function* (ring: Keyring, envelope: typeof Envelope.Type) {
+  const key = yield* keyFor(ring, envelope.keyId)
+
+  const { plaintext, expected } = yield* Effect.try({
     try: () => {
-      const key = ring.encryption[envelope.keyId]
-
-      if (!key) {
-        throw new Error("invalid fixture key")
-      }
-
       const cipher = createDecipheriv("aes-256-gcm", key, Buffer.from(envelope.nonce, "base64"))
       cipher.setAuthTag(Buffer.from(envelope.tag, "base64"))
 
@@ -93,18 +95,15 @@ const open = (ring: Keyring, envelope: typeof Envelope.Type) =>
 
       const expected = createHmac("sha256", ring.fingerprint).update(plaintext).digest("hex")
 
-      if (expected !== envelope.fingerprint) {
-        throw new Error("invalid fixture fingerprint")
-      }
-
-      return plaintext
+      return { plaintext, expected }
     },
-    catch: () => new Payload.JobEncryptionError()
-  }).pipe(
-    Effect.flatMap((plaintext) =>
-      decodeDocument(plaintext).pipe(Effect.mapError(() => new Payload.JobEncryptionError()))
-    )
-  )
+    catch: encryptionError
+  })
+
+  yield* Effect.fail(encryptionError()).pipe(Effect.when(Effect.succeed(expected !== envelope.fingerprint)))
+
+  return yield* decodeDocument(plaintext).pipe(Effect.mapError(encryptionError))
+})
 
 export const DocumentEncryption: Payload.EncryptionCodec<
   typeof Document.Encoded,

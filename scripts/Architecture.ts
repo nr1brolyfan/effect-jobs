@@ -1,9 +1,9 @@
-import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { posix } from "node:path"
-import { Schema } from "effect"
+import { Array, Boolean, Match, Option, Record, Result, Schema, String } from "effect"
 import * as ts from "typescript/unstable/ast"
+import { assert } from "vitest"
 import manifest from "../package.json" with { type: "json" }
 import { parseImports, type Source } from "./release-imports.ts"
 
@@ -29,65 +29,35 @@ const layers = {
 
 type Layer = keyof typeof layers
 
-const classify = (file: string): Layer => {
-  const name = file.slice("src/".length)
+const moduleLayer = Match.type<string>().pipe(
+  Match.whenOr("JobPayload.ts", "JobPayloadCodec.ts", () => "codec" as const),
+  Match.when("index.ts", () => "core" as const),
+  Match.when("core/Store.ts", () => "store" as const),
+  Match.when("storage/Client.ts", () => "client" as const),
+  Match.when("storage/Queries.ts", () => "queries" as const),
+  Match.when("storage/Memory.ts", () => "memory" as const),
+  Match.when("TestJobs.ts", () => "testing" as const),
+  Match.when("drizzle/Connection.ts", () => "connection" as const),
+  Match.whenOr("drizzle/PostgresTables.ts", "Postgres.ts", () => "postgres" as const),
+  Match.whenOr("drizzle/SqliteTables.ts", "Sqlite.ts", () => "sqlite" as const),
+  Match.when("Alchemy.ts", () => "alchemy" as const),
+  Match.when("Cli.ts", () => "cli" as const),
+  Match.when("WorkflowJob.ts", () => "workflow" as const),
+  Match.when(
+    (name) =>
+      /^core\/(Cleanup|Diagnostics|Errors|Model|Operation|Policy|Retry|Schedule|Telemetry|Time)\.ts$/.test(
+        name
+      ),
+    () => "domain" as const
+  ),
+  Match.when(String.startsWith("core/"), () => "core" as const),
+  Match.when(String.startsWith("internal/codec/"), () => "codec" as const),
+  Match.when(String.startsWith("storage/"), () => "engine" as const),
+  Match.when(String.startsWith("drizzle/"), () => "drizzle" as const),
+  Match.orElse((name) => assert.fail(`Classify new library module src/${name}`))
+)
 
-  switch (name) {
-    case "JobPayload.ts":
-    case "JobPayloadCodec.ts":
-      return "codec"
-    case "index.ts":
-      return "core"
-    case "core/Store.ts":
-      return "store"
-    case "storage/Client.ts":
-      return "client"
-    case "storage/Queries.ts":
-      return "queries"
-    case "storage/Memory.ts":
-      return "memory"
-    case "TestJobs.ts":
-      return "testing"
-    case "drizzle/Connection.ts":
-      return "connection"
-    case "drizzle/PostgresTables.ts":
-    case "Postgres.ts":
-      return "postgres"
-    case "drizzle/SqliteTables.ts":
-    case "Sqlite.ts":
-      return "sqlite"
-    case "Alchemy.ts":
-      return "alchemy"
-    case "Cli.ts":
-      return "cli"
-    case "WorkflowJob.ts":
-      return "workflow"
-  }
-
-  if (
-    /^core\/(Cleanup|Diagnostics|Errors|Model|Operation|Policy|Retry|Schedule|Telemetry|Time)\.ts$/.test(name)
-  ) {
-    return "domain"
-  }
-
-  if (name.startsWith("core/")) {
-    return "core"
-  }
-
-  if (name.startsWith("internal/codec/")) {
-    return "codec"
-  }
-
-  if (name.startsWith("storage/")) {
-    return "engine"
-  }
-
-  if (name.startsWith("drizzle/")) {
-    return "drizzle"
-  }
-
-  assert.fail(`Classify new library module ${file}`)
-}
+const classify = (file: string): Layer => moduleLayer(String.slice(file, "src/".length))
 
 const peers: Partial<Record<Layer, ReadonlyArray<string>>> = {
   cli: ["effect/cli"],
@@ -104,140 +74,138 @@ const peers: Partial<Record<Layer, ReadonlyArray<string>>> = {
   alchemy: ["alchemy/Callback", "alchemy/RuntimeContext"]
 }
 
-const checkLibrary = (file: string, specifier: string, sources: ReadonlySet<string>) => {
-  const from = classify(file)
+const checkLibrary = (file: string, from: Layer, specifier: string, sources: ReadonlySet<string>) => {
   const edge = `${file} (${from}) -> ${specifier}`
 
-  if (!specifier.startsWith(".")) {
-    assert(specifier === "effect" || peers[from]?.includes(specifier), `Forbidden dependency: ${edge}`)
+  Boolean.match(String.startsWith(specifier, "."), {
+    onFalse: () =>
+      assert(
+        specifier === "effect" || Array.contains(peers[from] ?? [], specifier),
+        `Forbidden dependency: ${edge}`
+      ),
+    onTrue: () => {
+      const path = posix.join(posix.dirname(file), String.replace(specifier, /\.js$/, ".ts"))
+      assert(String.startsWith(path, "src/") && sources.has(path), `Invalid internal import: ${edge}`)
+      const to = classify(path)
+      const allowed: ReadonlyArray<Layer> = layers[from]
+      assert(from === to || Array.contains(allowed, to), `Forbidden layer dependency: ${edge} (${to})`)
 
-    return
-  }
+      assert(
+        from !== "client" || Array.contains(["src/core/Errors.ts", "src/core/Store.ts"], path),
+        `Transaction client depends on domain logic: ${edge}`
+      )
 
-  const path = posix.join(posix.dirname(file), specifier.replace(/\.js$/, ".ts"))
-  assert(path.startsWith("src/") && sources.has(path), `Invalid internal import: ${edge}`)
-  const to = classify(path)
-  const allowed: ReadonlyArray<Layer> = layers[from]
-  assert(from === to || allowed.includes(to), `Forbidden layer dependency: ${edge} (${to})`)
-
-  if (from === "client") {
-    assert(
-      ["src/core/Errors.ts", "src/core/Store.ts"].includes(path),
-      `Transaction client depends on domain logic: ${edge}`
-    )
-  }
-
-  if (from === "queries") {
-    assert(
-      /^src\/core\/(Diagnostics|Errors|Model|Operation|Schedule|Store|Time)\.ts$/.test(path),
-      `Query contract depends on implementation: ${edge}`
-    )
-  }
+      assert(
+        from !== "queries" ||
+          /^src\/core\/(Diagnostics|Errors|Model|Operation|Schedule|Store|Time)\.ts$/.test(path),
+        `Query contract depends on implementation: ${edge}`
+      )
+    }
+  })
 }
 
-const member = (node: ts.Node) => {
-  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLikeNode(node.argumentExpression)) {
-    return node.argumentExpression.text
-  }
+const member = Match.type<ts.Node>().pipe(
+  Match.when(ts.isElementAccessExpression, (node) =>
+    Option.liftPredicate(node.argumentExpression, ts.isStringLiteralLikeNode)
+  ),
+  Match.whenOr(ts.isImportSpecifier, ts.isBindingElement, (node) => named(node.propertyName ?? node.name)),
+  Match.whenOr(
+    ts.isPropertyAccessExpression,
+    ts.isPropertySignatureDeclaration,
+    ts.isMethodSignatureDeclaration,
+    (node) => named(node.name)
+  ),
+  Match.orElse(() => Option.none())
+)
 
-  if (
-    ts.isPropertyAccessExpression(node) ||
-    ts.isPropertySignatureDeclaration(node) ||
-    ts.isMethodSignatureDeclaration(node) ||
-    ts.isImportSpecifier(node) ||
-    ts.isBindingElement(node)
-  ) {
-    const name =
-      ts.isImportSpecifier(node) || ts.isBindingElement(node) ? (node.propertyName ?? node.name) : node.name
-
-    return name && (ts.isIdentifier(name) || ts.isStringLiteral(name)) ? name.text : undefined
-  }
-
-  return undefined
+function named(value: ts.Node | undefined) {
+  return Option.fromNullishOr(value).pipe(
+    Option.filter((name) => ts.isIdentifier(name) || ts.isStringLiteral(name))
+  )
 }
 
 const inspect = (filename: string, node: ts.Node) => {
-  const name = member(node)
-
-  if (!name) {
-    return
-  }
-
-  if (/^src\/(storage\/Queries|Postgres|Sqlite|drizzle\/(?!Connection\.))/.test(filename)) {
+  Option.map(member(node), ({ text }) => {
     assert(
-      !["transaction", "withTransaction", "begin", "commit", "rollback", "savepoint"].includes(name),
-      `${filename}: ${name} belongs to the transaction client`
+      !/^src\/(storage\/Queries|Postgres|Sqlite|drizzle\/(?!Connection\.))/.test(filename) ||
+        !Array.contains(["transaction", "withTransaction", "begin", "commit", "rollback", "savepoint"], text),
+      `${filename}: ${text} belongs to the transaction client`
     )
-  }
 
-  if (
-    /\.(test|spec|integration|runtime|unit|e2e|browser)\.[cm]?[jt]sx?$/.test(filename) ||
-    filename === "tests/runtime/Storage.ts"
-  ) {
-    assert(name !== "only", `${filename}: focused tests skip coverage`)
+    const test =
+      /\.(test|spec|integration|runtime|unit|e2e|browser)\.[cm]?[jt]sx?$/.test(filename) ||
+      filename === "tests/runtime/Storage.ts"
+
+    assert(!test || text !== "only", `${filename}: focused tests skip coverage`)
 
     assert(
-      !/^run(Promise|Sync)(Exit)?(With)?$/.test(name),
-      `${filename}: use it.effect or it.live instead of ${name}`
+      !test || !/^run(Promise|Sync)(Exit)?(With)?$/.test(text),
+      `${filename}: use it.effect or it.live instead of ${text}`
     )
-  }
+  })
 }
 
 const consumer = /^(apps|packages|examples)\//
 const runner = /^(node:test|bun:test|@jest\/globals|jest|mocha|ava|tap)(\/|$)/
 
-export const checkSources = (sources: ReadonlyArray<Source>) => {
-  const order = Object.keys(layers)
+const checkConsumer = (filename: string, specifier: string, edge: string) => {
+  const path = posix.join(posix.dirname(filename), specifier)
+  assert(!/^(src|dist)\//.test(path), `Use a public entrypoint: ${edge}`)
 
-  for (const [layer, dependencies] of Object.entries(layers)) {
-    for (const dependency of dependencies) {
+  assert(
+    !String.startsWith(specifier, "effect-jobs/") ||
+      Array.some(
+        Record.keys(manifest.exports),
+        (path) => path === String.replace(specifier, /^effect-jobs/, ".")
+      ),
+    `Private subpath: ${edge}`
+  )
+
+  assert(
+    !String.includes(filename, "/src/") ||
+      (!/^(vitest|@vitest|@effect\/vitest|effect\/testing|effect-jobs\/testing)(\/|$)/.test(specifier) &&
+        !String.includes(path, "/tests/")),
+    `Production import of test code: ${edge}`
+  )
+}
+
+export const checkSources = (sources: ReadonlyArray<Source>) => {
+  const order = Record.keys(layers)
+
+  Array.forEach(Record.toEntries(layers), ([layer, dependencies]) => {
+    Array.forEach(dependencies, (dependency) => {
       assert(
         order.indexOf(dependency) < order.indexOf(layer),
         `Invalid layer order: ${layer} -> ${dependency}`
       )
-    }
-  }
+    })
+  })
 
-  const files = new Set(sources.map(({ filename }) => filename))
-
+  const files = new Set(Array.map(sources, ({ filename }) => filename))
   // The installed consumer enumerates package subpaths, including intentionally missing ones.
+
   const graph = parseImports(sources, inspect, (file) => file === "tests/qualification/release/Inert.mts")
 
-  for (const { filename, imports } of graph) {
-    if (filename.startsWith("src/")) {
-      classify(filename)
-    }
+  Array.forEach(graph, ({ filename, imports }) => {
+    const layer = Option.liftPredicate(filename, String.startsWith("src/")).pipe(Option.map(classify))
 
-    for (const specifier of imports) {
+    Array.forEach(imports, (specifier) => {
       const edge = `${filename} -> ${specifier}`
       assert(!runner.test(specifier), `Use Vitest: ${edge}`)
 
-      if (filename.startsWith("src/")) {
-        checkLibrary(filename, specifier, files)
-      } else if (consumer.test(filename)) {
-        const path = posix.join(posix.dirname(filename), specifier)
-        assert(!/^(src|dist)\//.test(path), `Use a public entrypoint: ${edge}`)
-
-        if (specifier.startsWith("effect-jobs/")) {
-          assert(
-            Object.hasOwn(manifest.exports, specifier.replace(/^effect-jobs/, ".")),
-            `Private subpath: ${edge}`
-          )
-        }
-
-        if (filename.includes("/src/")) {
-          assert(
-            !/^(vitest|@vitest|@effect\/vitest|effect\/testing|effect-jobs\/testing)(\/|$)/.test(specifier) &&
-              !path.includes("/tests/"),
-            `Production import of test code: ${edge}`
-          )
-        }
-      }
-    }
-  }
+      Option.match(layer, {
+        onSome: (from) => checkLibrary(filename, from, specifier, files),
+        onNone: () =>
+          Boolean.match(consumer.test(filename), {
+            onTrue: () => checkConsumer(filename, specifier, edge),
+            onFalse: () => undefined
+          })
+      })
+    })
+  })
 }
 
-const decodeScripts = Schema.decodeUnknownSync(
+const decodeScripts = Schema.decodeUnknownResult(
   Schema.fromJsonString(
     Schema.Struct({
       scripts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String))
@@ -246,33 +214,50 @@ const decodeScripts = Schema.decodeUnknownSync(
 )
 
 export const checkScripts = (file: Source) => {
-  for (const [name, command] of Object.entries(decodeScripts(file.source).scripts ?? {})) {
-    assert.doesNotMatch(
-      command,
-      /(?:^|[\s;&|/])(?:node\b[^;&|]*\s--test|bun\s+(?:--\S+\s+)*test|jest|mocha|ava|tap)(?:[\s;&|=]|$)/,
-      `${file.filename}#${name}: use Vitest`
-    )
-  }
-}
-
-if (import.meta.main) {
-  const names = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
-    encoding: "utf8"
+  const scripts: Readonly<Record<string, string>> = Result.match(decodeScripts(file.source), {
+    onFailure: (error) => assert.fail(error.message),
+    onSuccess: (parsed) => parsed.scripts ?? {}
   })
 
-  const sources: Source[] = []
-
-  for (const filename of names.split("\0")) {
-    if (!existsSync(filename)) {
-      continue
-    }
-
-    if (/(^|\/)package\.json$/.test(filename)) {
-      checkScripts({ filename, source: readFileSync(filename, "utf8") })
-    } else if (/\.[cm]?[jt]sx?$/.test(filename)) {
-      sources.push({ filename, source: readFileSync(filename, "utf8") })
-    }
-  }
-
-  checkSources(sources)
+  Array.forEach(Record.toEntries(scripts), ([name, command]) => {
+    assert(
+      !/(?:^|[\s;&|/])(?:node\b[^;&|]*\s--test|bun\s+(?:--\S+\s+)*test|jest|mocha|ava|tap)(?:[\s;&|=]|$)/.test(
+        command
+      ),
+      `${file.filename}#${name}: use Vitest`
+    )
+  })
 }
+
+Boolean.match(import.meta.main, {
+  onFalse: () => undefined,
+  onTrue: () => {
+    const names = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+      encoding: "utf8"
+    })
+
+    const sources = Array.flatMap(String.split(names, "\0"), (filename) =>
+      Match.value(filename).pipe(
+        Match.when(
+          (name) => !existsSync(name),
+          () => []
+        ),
+        Match.when(
+          (name) => /(^|\/)package\.json$/.test(name),
+          (name) => {
+            checkScripts({ filename: name, source: readFileSync(name, "utf8") })
+
+            return []
+          }
+        ),
+        Match.when(
+          (name) => /\.[cm]?[jt]sx?$/.test(name),
+          (name) => [{ filename: name, source: readFileSync(name, "utf8") }]
+        ),
+        Match.orElse(() => [])
+      )
+    )
+
+    checkSources(sources)
+  }
+})

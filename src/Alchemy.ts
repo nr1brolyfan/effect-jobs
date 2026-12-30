@@ -1,7 +1,21 @@
 /** Install in the per-instance Effect of an Alchemy SQLite Durable Object. */
 import * as Alchemy from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import { Cause, Clock, Context, Duration, Effect, Layer, Schema, type Scope, Semaphore } from "effect"
+import {
+  Boolean,
+  Option,
+  Number,
+  Ref,
+  Cause,
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Schema,
+  type Scope,
+  Semaphore
+} from "effect"
 import type { Cleanup } from "./core/Cleanup.js"
 import { Invalid, StorageError } from "./core/Errors.js"
 import * as Policy from "./core/Policy.js"
@@ -56,7 +70,10 @@ const alarmPass = Context.Reference<
 
 const scheduleIndependent = <A, E, R>(name: string, write: Effect.Effect<A, E, R>) =>
   Effect.flatMap(alarmPass, (pass) =>
-    pass?.active && pass.row.callback !== name ? Effect.provideService(write, alarmPass, undefined) : write
+    Boolean.match(pass?.active === true && pass.row.callback !== name, {
+      onTrue: () => Effect.provideService(write, alarmPass, undefined),
+      onFalse: () => write
+    })
   )
 
 const configure = Effect.fnUntraced(function* (options: Pass) {
@@ -64,9 +81,9 @@ const configure = Effect.fnUntraced(function* (options: Pass) {
   const budget = yield* Time.millis(options.budget ?? "20 seconds", "budget")
   const cooldown = yield* Time.millis(options.cooldown ?? "1 second", "cooldown")
 
-  if (!Schema.is(Batch)(limit)) {
-    return yield* new Invalid({ field: "limit" })
-  }
+  yield* Effect.fail(new Invalid({ field: "limit" })).pipe(
+    Effect.when(Effect.succeed(!Schema.is(Batch)(limit)))
+  )
 
   return { limit, budget, cooldown }
 })
@@ -75,7 +92,12 @@ const configure = Effect.fnUntraced(function* (options: Pass) {
 // one. Keep the delivery recoverable without exposing driver diagnostics.
 const callbackFailure = <A, E, R>(pass: Effect.Effect<A, E, R>) =>
   pass.pipe(
-    Effect.catchCause((cause) => (Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.die(failed())))
+    Effect.catchCause((cause) =>
+      Boolean.match(Cause.hasInterrupts(cause), {
+        onTrue: () => Effect.interrupt,
+        onFalse: () => Effect.die(failed())
+      })
+    )
   )
 
 /**
@@ -92,9 +114,13 @@ export const durableObject = Effect.fnUntraced(function* <E, R>(
   Invalid | E | OperationError,
   Alchemy.Callbacks | RuntimeContext | Scope.Scope | Exclude<R, Store>
 > {
-  if (db.$client.driver !== "sqlite-do" || !("config" in db.$client) || !fullStorage(db.$client.config)) {
-    return yield* new Invalid({ field: "database" })
-  }
+  yield* Effect.fail(new Invalid({ field: "database" })).pipe(
+    Effect.when(
+      Effect.succeed(
+        db.$client.driver !== "sqlite-do" || !("config" in db.$client) || !fullStorage(db.$client.config)
+      )
+    )
+  )
 
   const namespace = options.namespace ?? "default"
   const { limit, budget, cooldown } = yield* configure(options)
@@ -126,17 +152,25 @@ export const durableObject = Effect.fnUntraced(function* <E, R>(
   const wake = Effect.fnUntraced(function* (at: number) {
     const current = yield* status
 
-    if (current && (at >= current.scheduledAt || current.scheduledAt <= (yield* Clock.currentTimeMillis))) {
-      return
-    }
+    const advance = () => schedule(Math.max(at, 1), current)
 
-    yield* schedule(Math.max(at, 1), current)
+    yield* Option.match(Option.fromNullishOr(current), {
+      onNone: advance,
+      onSome: ({ scheduledAt }) =>
+        Boolean.match(at >= scheduledAt, {
+          onTrue: () => Effect.void,
+          onFalse: () =>
+            Effect.suspend(advance).pipe(
+              Effect.when(Effect.map(Clock.currentTimeMillis, (now) => scheduledAt > now))
+            )
+        })
+    })
   })
 
   const storage = yield* Sqlite.make(db, {
     namespace,
     wake,
-    ...(options.cleanup ? { cleanup: options.cleanup } : {})
+    ...(options.cleanup && { cleanup: options.cleanup })
   })
 
   const context = yield* Layer.build(installation.pipe(Layer.provide(Layer.succeed(Store, storage)))).pipe(
@@ -153,22 +187,25 @@ export const durableObject = Effect.fnUntraced(function* <E, R>(
       Effect.fnUntraced(function* (next) {
         const current = yield* status
 
-        if (next === null) {
-          if (current !== undefined) {
-            yield* within(callback.cancel(id))
-          }
+        yield* Option.match(Option.fromNullishOr(next), {
+          onNone: () =>
+            Boolean.match(current !== undefined, {
+              onTrue: () => within(callback.cancel(id)),
+              onFalse: () => Effect.void
+            }),
+          onSome: Effect.fnUntraced(function* (deadline: number) {
+            const now = yield* Clock.currentTimeMillis
 
-          return
-        }
+            const at = Boolean.match(deadline <= now, {
+              onTrue: () =>
+                now + Boolean.match(phase === "completed", { onTrue: () => cooldown, onFalse: () => 1 }),
+              onFalse: () => deadline
+            })
 
-        const now = yield* Clock.currentTimeMillis
-        const at = next <= now ? now + (phase === "completed" ? cooldown : 1) : next
-
-        if (phase === "initialize" && current !== undefined && current.scheduledAt <= at) {
-          return
-        }
-
-        yield* schedule(at, current)
+            const keep = phase === "initialize" && current !== undefined && current.scheduledAt <= at
+            yield* Boolean.match(keep, { onTrue: () => Effect.void, onFalse: () => schedule(at, current) })
+          })
+        })
       })
     )
 
@@ -196,15 +233,15 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
   installation: Layer.Layer<Worker, E, R>,
   options: CoordinatorOptions = {}
 ): Effect.fn.Return<Coordinator, Invalid, Alchemy.Callbacks | Exclude<R, Scope.Scope> | RuntimeContext> {
-  if (!Schema.is(Policy.Name)(name)) {
-    return yield* new Invalid({ field: "name" })
-  }
+  yield* Effect.fail(new Invalid({ field: "name" })).pipe(
+    Effect.when(Effect.succeed(!Schema.is(Policy.Name)(name)))
+  )
 
   const { limit, budget, cooldown } = yield* configure(options)
   const interval = yield* Time.millis(options.repairInterval ?? "1 minute", "repairInterval")
   const callbackName = `effect-jobs/remote/${name}`
   const lock = yield* Semaphore.make(1)
-  let generation = 0
+  const generation = yield* Ref.make(0)
 
   const request = (current: Alchemy.CallbackStatus | undefined) =>
     scheduleIndependent(
@@ -213,7 +250,7 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
     )
 
   const pass = Effect.fnUntraced(function* (source: string) {
-    const before = generation
+    const before = yield* Ref.get(generation)
 
     const report = yield* drain({ limit, budget }).pipe(
       Effect.provide(installation, { local: true }),
@@ -226,33 +263,39 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
 
         // A producer can leave a due row in place while this pass is running.
         // Only a successful pass can advance that row past delivery backoff.
-        if (before !== generation) {
-          return yield* request(current)
-        }
+        yield* Boolean.match(before !== (yield* Ref.get(generation)), {
+          onTrue: () => request(current),
+          onFalse: () =>
+            Option.match(Option.fromNullishOr(report.nextWakeUp), {
+              // Retire stale retries before Alchemy acknowledges the pass.
+              onNone: () =>
+                Boolean.match(current !== undefined, {
+                  onTrue: () => callback.cancel(id),
+                  onFalse: () => Effect.void
+                }),
+              onSome: Effect.fnUntraced(function* (deadline: number) {
+                // Repair can be backing off beyond its interval. Schedule a one-shot
+                // wake using the interval observed by the drain.
+                const wait = deadline - report.observedAt
+                const now = yield* Clock.currentTimeMillis
+                const at = now + Boolean.match(wait > 0, { onTrue: () => wait, onFalse: () => cooldown })
 
-        if (report.nextWakeUp === null) {
-          // Retire stale retries too. A producer must never see a due row
-          // between this decision and Alchemy's acknowledgement.
-          if (current) {
-            yield* callback.cancel(id)
-          }
+                // A past requested time can hide a later retry. A successful sweep
+                // can replace it, while an earlier future wake still takes priority.
+                const keep =
+                  source !== id &&
+                  current !== undefined &&
+                  now < current.scheduledAt &&
+                  current.scheduledAt <= at
 
-          return
-        }
-
-        // Repair can be backing off beyond its interval. Schedule a one-shot
-        // wake using the interval observed by the drain.
-        const wait = report.nextWakeUp - report.observedAt
-        const now = yield* Clock.currentTimeMillis
-        const at = now + (wait > 0 ? wait : cooldown)
-
-        // A past requested time can hide a later retry. A successful sweep
-        // can replace it, while an earlier future wake still takes priority.
-        if (source !== id && current && now < current.scheduledAt && current.scheduledAt <= at) {
-          return
-        }
-
-        yield* callback.schedule(id, { at, progress: (current?.progress ?? 0) + 1, payload: id })
+                yield* Boolean.match(keep, {
+                  onTrue: () => Effect.void,
+                  onFalse: () =>
+                    callback.schedule(id, { at, progress: (current?.progress ?? 0) + 1, payload: id })
+                })
+              })
+            })
+        })
       })
     )
   })
@@ -264,12 +307,16 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
   const arm = lock
     .withPermit(
       Effect.gen(function* () {
-        if (!(yield* callback.getStatus("repair"))) {
-          yield* scheduleIndependent(
-            callbackName,
-            callback.schedule("repair", { every: interval, payload: "repair" })
-          )
-        }
+        const repair = yield* callback.getStatus("repair")
+
+        yield* Boolean.match(repair === undefined, {
+          onTrue: () =>
+            scheduleIndependent(
+              callbackName,
+              callback.schedule("repair", { every: interval, payload: "repair" })
+            ),
+          onFalse: () => Effect.void
+        })
       })
     )
     .pipe(Effect.mapError(failed))
@@ -277,12 +324,15 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
   const wake = lock
     .withPermit(
       Effect.gen(function* () {
-        generation++
+        yield* Ref.update(generation, Number.increment)
         const current = yield* callback.getStatus(id)
 
-        if (!current || current.scheduledAt > (yield* Clock.currentTimeMillis)) {
-          yield* request(current)
-        }
+        const needed = yield* Option.match(Option.fromNullishOr(current), {
+          onNone: () => Effect.succeed(true),
+          onSome: ({ scheduledAt }) => Effect.map(Clock.currentTimeMillis, (now) => scheduledAt > now)
+        })
+
+        yield* Boolean.match(needed, { onTrue: () => request(current), onFalse: () => Effect.void })
       })
     )
     .pipe(Effect.mapError(failed))

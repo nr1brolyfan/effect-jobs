@@ -1,150 +1,154 @@
-import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { Array, Boolean, Effect, Option, Schema, String } from "effect"
 import { isClassDeclaration, isTypeQueryNode, isVariableDeclaration } from "typescript/unstable/ast"
 import { API, SymbolFlags, type Checker, type Symbol } from "typescript/unstable/sync"
+import { assert } from "vitest"
 
-const resolveAlias = (checker: Checker, symbol: Symbol) =>
-  symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
+export const resolveAlias = (checker: Checker, symbol: Symbol) =>
+  Boolean.match((symbol.flags & SymbolFlags.Alias) !== 0, {
+    onTrue: () => checker.getAliasedSymbol(symbol),
+    onFalse: () => symbol
+  })
 
 /** Extract exact declarations from a fresh emit; never read a potentially stale dist/. */
-export const openDeclarations = (root: string) => {
+export const openDeclarations = Effect.fnUntraced(function* (root: string) {
   const parent = join(root, "apps/website/dist")
   mkdirSync(parent, { recursive: true })
-  const scratch = mkdtempSync(join(parent, "reference-declarations-"))
+
+  const scratch = yield* Effect.acquireRelease(
+    Effect.sync(() => mkdtempSync(join(parent, "reference-declarations-"))),
+    (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true }))
+  )
+
   const emit = join(scratch, "emit")
   const config = join(scratch, "tsconfig.json")
-  const api = new API({ cwd: root })
 
-  const close = () => {
-    api.close()
-    rmSync(scratch, { recursive: true, force: true })
-  }
+  const api = yield* Effect.acquireRelease(
+    Effect.sync(() => new API({ cwd: root })),
+    (api) => Effect.sync(() => api.close())
+  )
 
-  try {
-    execFileSync(
-      process.execPath,
-      [
-        join(root, "node_modules/typescript/bin/tsc"),
-        "-p",
-        join(root, "tsconfig.build.json"),
-        "--emitDeclarationOnly",
-        "--declarationMap",
-        "false",
-        "--outDir",
-        emit
-      ],
-      { cwd: root, stdio: "inherit" }
-    )
+  execFileSync(
+    process.execPath,
+    [
+      join(root, "node_modules/typescript/bin/tsc"),
+      "-p",
+      join(root, "tsconfig.build.json"),
+      "--emitDeclarationOnly",
+      "--declarationMap",
+      "false",
+      "--outDir",
+      emit
+    ],
+    { cwd: root, stdio: "inherit" }
+  )
 
-    writeFileSync(
-      config,
-      JSON.stringify({
-        extends: join(root, "tsconfig.json"),
-        include: ["emit/**/*.d.ts"]
+  writeFileSync(
+    config,
+    yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+      extends: join(root, "tsconfig.json"),
+      include: ["emit/**/*.d.ts"]
+    })
+  )
+
+  const snapshot = yield* Effect.acquireRelease(
+    Effect.sync(() => api.updateSnapshot({ openProjects: [config] })),
+    (snapshot) => Effect.sync(() => snapshot.dispose())
+  )
+
+  const project = snapshot.getProject(config)
+  assert(project, "Missing emitted declaration project")
+  const { checker, program } = project
+
+  const forModule = (types: string) => {
+    assert(String.startsWith(types, "dist/"))
+    const file = program.getSourceFile(join(emit, String.slice(types, "dist/".length)))
+    assert(file, `Missing declaration file for ${types}`)
+    const module = checker.getSymbolAtLocation(file)
+    assert(module, `Not a declaration module: ${types}`)
+
+    return new Map(
+      Array.map(checker.getExportsOfModule(module), (symbol) => {
+        const target = resolveAlias(checker, symbol)
+
+        const parts = Array.map(target.declarations, (handle) => {
+          const node = handle.resolve()
+
+          assert(
+            node && String.startsWith(handle.path, `${emit}/`),
+            `No local declaration for ${types}#${symbol.name}`
+          )
+
+          const resolved = Option.fromNullishOr(node).pipe(
+            Option.filter(isVariableDeclaration),
+            Option.flatMap((variable) => Option.fromNullishOr(variable.type)),
+            Option.filter(isTypeQueryNode),
+            Option.flatMap((query) => Option.fromNullishOr(checker.getSymbolAtLocation(query.exprName))),
+            Option.match({
+              onNone: (): string[] => [],
+              onSome: (referenced) =>
+                Array.flatMap(resolveAlias(checker, referenced).declarations, (item) =>
+                  Option.some(item).pipe(
+                    Option.filter((item) => String.startsWith(item.path, `${emit}/`)),
+                    Option.flatMap((item) => Option.fromNullishOr(item.resolve())),
+                    Option.filter((original) => original !== node),
+                    Option.map((original) =>
+                      Boolean.match(isVariableDeclaration(original), {
+                        onTrue: () => original.parent.parent.getText(),
+                        onFalse: () => original.getText()
+                      })
+                    ),
+                    Option.toArray
+                  )
+                )
+            })
+          )
+
+          const helpers = Option.some(node).pipe(
+            Option.filter(isClassDeclaration),
+            Option.match({
+              onNone: (): string[] => [],
+              onSome: (cls) =>
+                Array.flatMap(cls.heritageClauses ?? [], (clause) =>
+                  Array.flatMap(clause.types, (base) =>
+                    Option.fromNullishOr(checker.getSymbolAtLocation(base.expression)).pipe(
+                      Option.filter((parent) => String.endsWith(parent.name, "_base")),
+                      Option.flatMap((parent) => Option.fromNullishOr(parent.valueDeclaration?.resolve())),
+                      Option.filter(isVariableDeclaration),
+                      Option.filter((helper) => helper.getSourceFile() === node.getSourceFile()),
+                      Option.map((helper) => helper.parent.parent.getText()),
+                      Option.toArray
+                    )
+                  )
+                )
+            })
+          )
+
+          const declaration = Boolean.match(isVariableDeclaration(node), {
+            onTrue: () => node.parent.parent.getText(),
+            onFalse: () => node.getText()
+          })
+
+          return { declarations: [...helpers, declaration], resolved }
+        })
+
+        const declarations = new Set(Array.flatMap(parts, (part) => part.declarations))
+        const resolved = new Set(Array.flatMap(parts, (part) => part.resolved))
+        assert(declarations.size, `No signature for ${types}#${symbol.name}`)
+
+        return [
+          symbol.name,
+          {
+            declaredAs: target.name,
+            signature: Array.join([...declarations], "\n\n"),
+            resolved: Array.join([...resolved], "\n\n")
+          }
+        ] as const
       })
     )
-
-    const snapshot = api.updateSnapshot({ openProjects: [config] })
-    const project = snapshot.getProject(config)
-    assert(project, "Missing emitted declaration project")
-    const { checker, program } = project
-
-    const forModule = (types: string) => {
-      assert(types.startsWith("dist/"))
-      const file = program.getSourceFile(join(emit, types.slice("dist/".length)))
-      assert(file, `Missing declaration file for ${types}`)
-      const module = checker.getSymbolAtLocation(file)
-      assert(module, `Not a declaration module: ${types}`)
-
-      return new Map(
-        checker.getExportsOfModule(module).map((symbol) => {
-          const target = resolveAlias(checker, symbol)
-          const declarations = new Set<string>()
-          const resolved = new Set<string>()
-
-          for (const handle of target.declarations) {
-            const node = handle.resolve()
-
-            assert(
-              node && handle.path.startsWith(`${emit}/`),
-              `No local declaration for ${types}#${symbol.name}`
-            )
-
-            if (isVariableDeclaration(node)) {
-              const statement = node.parent.parent
-
-              // A re-export or `const make: typeof Other.make` is useful only if readers can see the target.
-              if (node.type && isTypeQueryNode(node.type)) {
-                const referenced = checker.getSymbolAtLocation(node.type.exprName)
-
-                for (const item of referenced ? resolveAlias(checker, referenced).declarations : []) {
-                  if (!item.path.startsWith(`${emit}/`)) {
-                    continue
-                  }
-
-                  const original = item.resolve()
-
-                  if (original && original !== node) {
-                    resolved.add(
-                      isVariableDeclaration(original) ? original.parent.parent.getText() : original.getText()
-                    )
-                  }
-                }
-              }
-
-              declarations.add(statement.getText())
-            } else {
-              if (isClassDeclaration(node)) {
-                for (const clause of node.heritageClauses ?? []) {
-                  for (const base of clause.types) {
-                    const parent = checker.getSymbolAtLocation(base.expression)
-
-                    if (!parent?.name.endsWith("_base")) {
-                      continue
-                    }
-
-                    const helper = parent.valueDeclaration?.resolve()
-
-                    if (
-                      helper &&
-                      isVariableDeclaration(helper) &&
-                      helper.getSourceFile() === node.getSourceFile()
-                    ) {
-                      declarations.add(helper.parent.parent.getText())
-                    }
-                  }
-                }
-              }
-
-              declarations.add(node.getText())
-            }
-          }
-
-          assert(declarations.size, `No signature for ${types}#${symbol.name}`)
-
-          return [
-            symbol.name,
-            {
-              declaredAs: target.name,
-              signature: [...declarations].join("\n\n"),
-              resolved: [...resolved].join("\n\n")
-            }
-          ]
-        })
-      )
-    }
-
-    return {
-      forModule,
-      close: () => {
-        snapshot.dispose()
-        close()
-      }
-    }
-  } catch (error) {
-    close()
-    throw error
   }
-}
+
+  return { forModule }
+})

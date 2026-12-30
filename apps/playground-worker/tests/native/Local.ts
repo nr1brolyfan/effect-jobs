@@ -1,75 +1,88 @@
-import assert from "node:assert/strict"
 import { join } from "node:path"
 import { Snapshot } from "@effect-jobs/playground-contracts/Dashboard"
-import { Effect, Schedule, Schema } from "effect"
+import { Array, Config, Effect, Option, Schedule, Schema } from "effect"
+import { FetchHttpClient, HttpClient } from "effect/http"
+import { assert } from "vitest"
 
-assert.equal(process.env["HOME"], join(process.cwd(), "home"))
-assert.equal(process.env["ALCHEMY_TEST_DEV"], "true")
-const Test = await import("@alchemy.run/test/Alchemy")
-assert.equal(Test.resolveDev({}), true)
-const { default: dashboard } = await import("../../edge/Worker.js")
-const { defaultProviderMode } = await import("alchemy/ProviderMode")
-const Cloudflare = await import("@alchemy.run/cloudflare")
-const Alchemy = await import("alchemy")
+const register = Effect.gen(function* () {
+  assert.strictEqual(yield* Config.String("HOME"), join(process.cwd(), "home"))
+  assert.strictEqual(yield* Config.String("ALCHEMY_TEST_DEV"), "true")
+  const Test = yield* Effect.promise(() => import("@alchemy.run/test/Alchemy"))
+  assert.strictEqual(Test.resolveDev({}), true)
+  const { default: dashboard } = yield* Effect.promise(() => import("../../edge/Worker.js"))
+  const { defaultProviderMode } = yield* Effect.promise(() => import("alchemy/ProviderMode"))
+  const Cloudflare = yield* Effect.promise(() => import("@alchemy.run/cloudflare"))
+  const Alchemy = yield* Effect.promise(() => import("alchemy"))
 
-const local = Test.make({
-  providers: Cloudflare.providers(),
-  state: Alchemy.localState(),
-  stage: "qualification"
-})
-
-const stack = Alchemy.Stack(
-  "PlaygroundLocal",
-  { providers: Cloudflare.providers(), state: Alchemy.localState() },
-  Effect.gen(function* () {
-    assert.equal(yield* defaultProviderMode, "local")
-    const worker = yield* dashboard
-
-    return { url: worker.url }
+  const local = Test.make({
+    providers: Cloudflare.providers(),
+    state: Alchemy.localState(),
+    stage: "qualification"
   })
-)
 
-local.test(
-  "local workerd serves only public projections and alarms complete a retry",
-  Effect.gen(function* () {
-    const worker = yield* local.deploy(stack)
-    assert.ok(worker.url)
-    const url = new URL(worker.url)
-    assert.equal(url.protocol, "http:")
-    assert.ok(["localhost", "127.0.0.1"].includes(url.hostname))
-    url.hostname = "127.0.0.1"
-    const get = (path: string) => Effect.tryPromise(() => fetch(new URL(path, url), { redirect: "error" }))
-    assert.equal((yield* get("/demo")).status, 200)
-    assert.equal((yield* get("/Client.js")).status, 200)
-    assert.equal((yield* get("/api/jobs")).status, 404)
+  const stack = Alchemy.Stack(
+    "PlaygroundLocal",
+    { providers: Cloudflare.providers(), state: Alchemy.localState() },
+    Effect.gen(function* () {
+      assert.strictEqual(yield* defaultProviderMode, "local")
+      const worker = yield* dashboard
 
-    const read = Effect.gen(function* () {
-      const response = yield* get("/api/demo")
-      assert.equal(response.status, 200)
+      return { url: worker.url }
+    })
+  )
 
-      const snapshot = yield* Schema.decodeEffect(Schema.fromJsonString(Snapshot))(
-        yield* Effect.tryPromise(() => response.text())
+  local.test(
+    "local workerd serves only public projections and alarms complete a retry",
+    Effect.gen(function* () {
+      const worker = yield* local.deploy(stack)
+      assert.ok(worker.url)
+      const url = new URL(worker.url)
+      assert.strictEqual(url.protocol, "http:")
+      assert.ok(["localhost", "127.0.0.1"].includes(url.hostname))
+      const localOrigin = `http://127.0.0.1:${url.port || "80"}`
+
+      const get = (path: string) =>
+        HttpClient.get(new URL(path, localOrigin)).pipe(
+          Effect.provide(FetchHttpClient.layer),
+          Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" })
+        )
+
+      assert.strictEqual((yield* get("/demo")).status, 200)
+      assert.strictEqual((yield* get("/Client.js")).status, 200)
+      assert.strictEqual((yield* get("/api/jobs")).status, 404)
+
+      const read = Effect.gen(function* () {
+        const response = yield* get("/api/demo")
+        assert.strictEqual(response.status, 200)
+
+        const snapshot = yield* Schema.decodeEffect(Schema.fromJsonString(Snapshot))(yield* response.text)
+
+        assert.strictEqual(snapshot.sandbox, null)
+
+        return Option.getOrUndefined(Array.findFirst(snapshot.runs, (run) => run.name === "orders.email"))
+      })
+
+      const initial = yield* read
+      assert.ok(initial)
+
+      const final = yield* read.pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced("1 second"),
+          until: (run) => run?._tag === "Succeeded"
+        }),
+        Effect.timeout("25 seconds")
       )
 
-      assert.equal(snapshot.sandbox, null)
-
-      return snapshot.runs.find((run) => run.name === "orders.email")
+      assert.ok(final)
+      assert.strictEqual(final.id, initial.id)
+      assert.strictEqual(final.attempt, 2)
     })
+  )
 
-    const initial = yield* read
-    assert.ok(initial)
+  local.afterAll(local.destroy(stack))
+})
 
-    const final = yield* read.pipe(
-      Effect.repeat({
-        schedule: Schedule.spaced("1 second"),
-        until: (run) => run?._tag === "Succeeded"
-      }),
-      Effect.timeout("25 seconds")
-    )
-
-    assert.equal(final?.id, initial.id)
-    assert.equal(final.attempt, 2)
-  })
-)
-
-local.afterAll(local.destroy(stack))
+// oxlint-disable-next-line effect-jobs/no-run-effect -- Alchemy discovers tests during module evaluation.
+const registered = Effect.runPromise(register)
+// oxlint-disable-next-line effect-jobs/no-await -- The test module must finish registration before Alchemy collects it.
+await registered

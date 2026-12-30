@@ -1,8 +1,9 @@
-import assert from "node:assert/strict"
+import { assert } from "vitest"
+import { BunRuntime } from "@effect/platform-bun"
 import * as Client from "@effect/sql-sqlite-bun/SqliteClient"
 import { sql } from "drizzle-orm"
 import * as Db from "drizzle-orm/effect-sqlite-bun"
-import { Effect, Layer, Option } from "effect"
+import { Console, Effect, Layer, Option } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { Jobs } from "effect-jobs"
 import * as Sqlite from "effect-jobs/sqlite"
@@ -26,46 +27,42 @@ const draft = { id: "draft-9", text: "  Two\twords\n" }
 const services = Layer.merge(Jobs.client(CountWords), worker)
 const database = Effect.gen(function* () {
   const db = yield* Db.makeWithDefaults()
-  for (const statement of Sqlite.migration) {
-    yield* db.run(sql.raw(statement))
-  }
+  yield* Effect.forEach(Sqlite.migration, (statement) => db.run(sql.raw(statement)), { discard: true })
   yield* db.run(sql`create table drafts (id text primary key, text text not null)`)
 
   yield* Effect.gen(function* () {
-    assert.equal((yield* Effect.flip(CountWords.submit(draft)))._tag, "TransactionRequired")
-    assert.equal((yield* Effect.flip(save(db, { ...draft, id: "" })))._tag, "Invalid")
+    assert.strictEqual((yield* Effect.flip(CountWords.submit(draft)))._tag, "TransactionRequired")
+    assert.strictEqual((yield* Effect.flip(save(db, { ...draft, id: "" })))._tag, "Invalid")
     assert.deepEqual(yield* db.select().from(drafts), [])
 
     const id = yield* save(db, draft)
     assert.deepEqual(yield* db.select().from(drafts), [draft])
     const again = yield* Jobs.transaction(CountWords.submit(draft, { key: draft.id }))
-    assert.equal(again.id, id)
+    assert.strictEqual(again.id, id)
     const changed = CountWords.submit({ ...draft, text: "changed" }, { key: draft.id })
-    assert.equal((yield* Effect.flip(Jobs.transaction(changed)))._tag, "Conflict")
-    assert.equal((yield* Jobs.drain()).started, 1)
-    assert.equal(yield* CountWords.run(id).await, 2)
+    assert.strictEqual((yield* Effect.flip(Jobs.transaction(changed)))._tag, "Conflict")
+    assert.strictEqual((yield* Jobs.drain()).started, 1)
+    assert.strictEqual(yield* CountWords.run(id).await, 2)
   }).pipe(Effect.provide(services.pipe(Layer.provide(Sqlite.layer(db)))))
 }).pipe(Effect.provide(Client.layer({ filename: ":memory:" })))
 
 const workflow = Effect.gen(function* () {
   const id = yield* Review.execute(draft, { discard: true })
-  while (true) {
-    const state = yield* Review.poll(id)
-    if (Option.isSome(state)) {
-      assert.equal(state.value._tag, "Suspended")
-      break
-    }
-    yield* Effect.yieldNow
-  }
-  assert.equal((yield* deliver).delivered, 0)
-  assert.equal((yield* Jobs.drain()).started, 1)
-  assert.equal((yield* deliver).delivered, 1)
-  assert.equal(yield* Review.execute(draft), 2)
-  assert.equal((yield* deliver).delivered, 0)
+  const state = yield* Effect.suspend(() => Review.poll(id)).pipe(
+    Effect.repeat({ until: Option.match({
+      onNone: () => Effect.as(Effect.yieldNow, false),
+      onSome: () => Effect.succeed(true)
+    }) })
+  )
+  assert.strictEqual(Option.getOrUndefined(state)?._tag, "Suspended")
+  assert.strictEqual((yield* deliver).delivered, 0)
+  assert.strictEqual((yield* Jobs.drain()).started, 1)
+  assert.strictEqual((yield* deliver).delivered, 1)
+  assert.strictEqual(yield* Review.execute(draft), 2)
+  assert.strictEqual((yield* deliver).delivered, 0)
 }).pipe(
   Effect.provide(review),
   Effect.provide(Layer.merge(services, WorkflowEngine.layerMemory).pipe(Layer.provideMerge(TestJobs.layer)))
 )
 
-await Effect.runPromise(Effect.andThen(database, workflow).pipe(Effect.timeout("10 seconds")))
-console.log("ok")
+BunRuntime.runMain(Effect.andThen(database, workflow).pipe(Effect.timeout("10 seconds"), Effect.andThen(Console.log("ok"))))

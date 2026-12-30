@@ -15,9 +15,10 @@ export class Client extends Context.Service<
 export const access = Effect.fnUntraced(function* (job: Codec.Contract) {
   const client = yield* Client
 
-  if (!client.contracts.has(job)) {
-    return yield* new Invalid({ field: "catalog" })
-  }
+  yield* Effect.when(
+    Effect.failSync(() => new Invalid({ field: "catalog" })),
+    Effect.succeed(!client.contracts.has(job))
+  )
 
   return client
 })

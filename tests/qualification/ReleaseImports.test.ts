@@ -33,10 +33,10 @@ test("only the alpha.7 package surface is public", () => {
   execFileSync(process.execPath, [
     "--input-type=module",
     "-e",
-    `import assert from "node:assert/strict"
-     for (const name of process.argv.slice(1)) {
-       await assert.rejects(import("effect-jobs/" + name), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" })
-     }`,
+    `import { expect } from "vitest"
+     import { Array, Effect } from "effect"
+     await Effect.runPromise(Effect.forEach(Array.drop(process.argv, 1), name =>
+       Effect.promise(() => expect(import("effect-jobs/" + name)).rejects.toMatchObject({ code: "ERR_PACKAGE_PATH_NOT_EXPORTED" }))))`,
     ...removed
   ])
 })

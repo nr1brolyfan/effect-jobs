@@ -121,7 +121,7 @@ export interface Compiled<R> {
   readonly fifo: boolean
   readonly prepare: (
     input: Model.Artifact,
-    saved: Policy.Execution | null
+    saved: Model.Details["execution"]
   ) => Effect.Effect<Prepared<R>, Invalid | StorageError, R>
 }
 ```

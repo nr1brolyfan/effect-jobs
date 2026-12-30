@@ -4,12 +4,28 @@ import { makeCallback } from "alchemy/Callback"
 import { eq, sql } from "drizzle-orm"
 import * as Db from "drizzle-orm/effect-sqlite-do"
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
-import { Clock, Effect, Exit, Layer, Match, Schema, Stream, Tracer } from "effect"
+import {
+  Array,
+  Boolean,
+  Clock,
+  Data,
+  Option,
+  Effect,
+  Exit,
+  Layer,
+  Match,
+  Schema,
+  Stream,
+  Tracer
+} from "effect"
 import { HttpServerRequest } from "effect/http/HttpServerRequest"
 import * as Response from "effect/http/HttpServerResponse"
 import * as AlchemyJobs from "../../../src/Alchemy.js"
 import { Job, Jobs, Retry } from "../../../src/index.js"
 import * as Sqlite from "../../../src/Sqlite.js"
+
+const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
+class MissingInvoice extends Data.TaggedError("MissingInvoice")<{ readonly path: string }> {}
 
 const Send = Job.make("Invoice", { input: Schema.Int, success: Schema.String })
 const versions = sqliteTable("versions", { version: integer("version").primaryKey() })
@@ -22,6 +38,7 @@ const deliveries = sqliteTable("deliveries", {
 })
 
 const initialize = Effect.gen(function* () {
+  // oxlint-disable-next-line effecttsgo/crypto-random-uuid-in-effect -- Use workerd’s secure UUID source for each Durable Object incarnation.
   const epoch = crypto.randomUUID()
   const state = yield* Cloudflare.DurableObjectState
   const db = yield* Db.makeWithDefaults({}).pipe(Effect.provide(Client.layer({ storage: state.raw.storage })))
@@ -30,10 +47,10 @@ const initialize = Effect.gen(function* () {
     Effect.gen(function* () {
       yield* tx.run(sql`create table if not exists versions (version integer primary key)`)
 
-      if ((yield* tx.select().from(versions)).length === 0) {
-        for (const statement of Sqlite.migration) {
-          yield* tx.run(sql.raw(statement))
-        }
+      const versionsInstalled = yield* tx.select().from(versions)
+
+      yield* Effect.gen(function* () {
+        yield* Effect.forEach(Sqlite.migration, (statement) => tx.run(sql.raw(statement)), { discard: true })
 
         yield* tx.run(sql`create table invoices (id integer primary key, run text not null)`)
 
@@ -42,7 +59,7 @@ const initialize = Effect.gen(function* () {
         )
 
         yield* tx.insert(versions).values({ version: 1 })
-      }
+      }).pipe(Effect.when(Effect.succeed(versionsInstalled.length === 0)))
     })
   )
 
@@ -51,19 +68,14 @@ const initialize = Effect.gen(function* () {
       const current = yield* Job.Current
       yield* current.progress({ completed: 1, total: 2 })
 
-      if (id === 2 && current.attempt === 1) {
-        return yield* new Job.Transient({})
-      }
+      yield* Effect.fail(new Job.Transient({})).pipe(
+        Effect.when(Effect.succeed(id === 2 && current.attempt === 1))
+      )
 
-      if (id === 3) {
-        // Longer than the lease. Renewal must run while the handler sleeps.
-        yield* Effect.sleep(800)
-      }
-
-      if (id === 4 && current.attempt === 1) {
-        // Consume a whole invocation. The next callback must recover the claim.
-        return yield* Effect.never
-      }
+      // Longer than the lease. Renewal must run while the handler sleeps.
+      yield* Effect.sleep(800).pipe(Effect.when(Effect.succeed(id === 3)))
+      // Consume a whole invocation. The next callback must recover the claim.
+      yield* Effect.never.pipe(Effect.when(Effect.succeed(id === 4 && current.attempt === 1)))
 
       yield* db
         .insert(deliveries)
@@ -71,10 +83,10 @@ const initialize = Effect.gen(function* () {
         .onConflictDoNothing()
         .pipe(Effect.orDie)
 
-      if (id === 8 && current.attempt === 1) {
+      yield* Effect.gen(function* () {
         yield* state.storage.sync()
         yield* state.abort("qualification: reset after a durable side effect")
-      }
+      }).pipe(Effect.when(Effect.succeed(id === 8 && current.attempt === 1)))
 
       yield* current.progress({ completed: 2, total: 2 })
 
@@ -91,13 +103,16 @@ const initialize = Effect.gen(function* () {
     Effect.gen(function* () {
       const parent = yield* Effect.serviceOption(Tracer.ParentSpan)
 
-      if (
-        parent._tag === "Some" &&
-        parent.value._tag === "Span" &&
-        parent.value.name === "Jobs.Alchemy.durableObject"
-      ) {
-        return yield* Effect.die("Provider received a writable library span")
-      }
+      yield* Effect.die("Provider received a writable library span").pipe(
+        Effect.when(
+          Effect.succeed(
+            Option.exists(
+              parent,
+              (span) => span._tag === "Span" && span.name === "Jobs.Alchemy.durableObject"
+            )
+          )
+        )
+      )
     })
   )
 
@@ -114,7 +129,10 @@ const initialize = Effect.gen(function* () {
     const run = yield* Send.submit(id, {
       key: `invoice-${id}`,
       delay,
-      ...(deadline === undefined ? {} : { deadline })
+      ...Option.match(Option.fromNullishOr(deadline), {
+        onNone: () => ({}),
+        onSome: (deadline) => ({ deadline })
+      })
     })
 
     yield* db.insert(invoices).values({ id, run: run.id }).onConflictDoNothing()
@@ -147,8 +165,10 @@ const initialize = Effect.gen(function* () {
 
         return {
           ...row,
-          events: events.map((event) => event.action),
-          result: row._tag === "Succeeded" ? yield* run.await : null
+          events: Array.map(events, (event) => event.action),
+          result: Option.getOrNull(
+            yield* run.await.pipe(Effect.when(Effect.succeed(row._tag === "Succeeded")))
+          )
         }
       })
     )
@@ -226,16 +246,16 @@ const initialize = Effect.gen(function* () {
       ),
       Match.whenOr("/cancel", "/cancel-later", () =>
         Effect.gen(function* () {
-          const [row] = yield* db
+          const rows = yield* db
             .select()
             .from(invoices)
-            .where(eq(invoices.id, path === "/cancel" ? 1 : 6))
+            .where(eq(invoices.id, Boolean.match(path === "/cancel", { onTrue: () => 1, onFalse: () => 6 })))
 
           const admin = yield* Jobs.Admin
 
-          if (!row) {
-            return yield* Effect.fail(new Error(`Missing invoice for ${path}`))
-          }
+          const row = yield* Effect.fromNullishOr(rows[0]).pipe(
+            Effect.mapError(() => new MissingInvoice({ path }))
+          )
 
           return yield* admin.cancel(row.run, {
             key: path,
@@ -256,14 +276,16 @@ const initialize = Effect.gen(function* () {
       Match.when("/recovery", () =>
         Effect.gen(function* () {
           // Wait for the new instance before testing the prearmed retry.
-          if ((yield* state.storage.get("resetEpoch")) === epoch) {
-            return null
-          }
+          const previous = yield* state.storage.get("resetEpoch")
 
-          const before = yield* state.storage.getAlarm()
-          yield* Jobs.transaction(Send.submit(11, { key: "past", at: 1 }))
+          return Option.getOrNull(
+            yield* Effect.gen(function* () {
+              const before = yield* state.storage.getAlarm()
+              yield* Jobs.transaction(Send.submit(11, { key: "past", at: 1 }))
 
-          return { before, after: yield* state.storage.getAlarm(), requested: yield* jobs.pending }
+              return { before, after: yield* state.storage.getAlarm(), requested: yield* jobs.pending }
+            }).pipe(Effect.when(Effect.succeed(previous !== epoch)))
+          )
         })
       ),
       Match.when("/produce", () =>
@@ -290,7 +312,7 @@ const initialize = Effect.gen(function* () {
 
   return {
     request: (path: string) =>
-      command(path).pipe(Effect.provide(services), Effect.map(JSON.stringify), Effect.orDie)
+      command(path).pipe(Effect.provide(services), Effect.flatMap(encode), Effect.orDie)
   }
 }).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks), Effect.orDie)
 
@@ -319,7 +341,7 @@ export default Cloudflare.Worker(
           yield* tenant.request(url.pathname).pipe(
             Effect.catchCauseIf(
               () => url.pathname === "/abort",
-              () => Effect.succeed(JSON.stringify("reset"))
+              () => encode("reset").pipe(Effect.orDie)
             )
           )
         )

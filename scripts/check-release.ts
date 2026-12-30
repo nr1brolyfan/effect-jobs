@@ -1,67 +1,85 @@
-import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { Array, Console, Effect, Option, String } from "effect"
+import { assert } from "vitest"
 import manifest from "../package.json" with { type: "json" }
 import { checkGraph } from "./release-imports.ts"
-import { candidate, checkManifest, modules, root } from "./Release.ts"
+import { readCandidate, decodeJson, encodeJson, checkManifest, modules, root } from "./Release.ts"
 
-checkManifest()
-const artifact = candidate()
+// oxlint-disable-next-line effect-jobs/no-run-effect -- Run the synchronous release CLI and propagate failures to Node.
+Effect.runSync(
+  Effect.gen(function* () {
+    checkManifest()
+    const artifact = yield* readCandidate()
 
-const tar = (...args: string[]) => execFileSync("tar", args, { timeout: 60_000, maxBuffer: 8 * 1024 * 1024 })
+    const tar = (...args: string[]) =>
+      execFileSync("tar", args, { timeout: 60_000, maxBuffer: 8 * 1024 * 1024 })
 
-const entries = tar("-tzf", artifact.archive).toString().trimEnd().split("\n")
-assert.equal(new Set(entries).size, entries.length, "Duplicate archive paths")
+    const listing = (flag: string) =>
+      String.split(String.trimEnd(tar(flag, artifact.archive).toString()), "\n")
 
-assert(
-  tar("-tvzf", artifact.archive)
-    .toString()
-    .trimEnd()
-    .split("\n")
-    .every((line) => line.startsWith("-")),
-  "Only regular files may be packed"
-)
+    const entries = listing("-tzf")
+    assert.strictEqual(new Set(entries).size, entries.length, "Duplicate archive paths")
+    assert(Array.every(listing("-tvzf"), String.startsWith("-")), "Only regular files may be packed")
 
-const required = new Set(["package.json", ...manifest.files.filter((file) => file !== "dist")])
-const sources = []
+    const required = Array.dedupe([
+      "package.json",
+      ...Array.filter(manifest.files, (file) => file !== "dist")
+    ])
 
-for (const entry of entries) {
-  assert.match(
-    entry,
-    /^package\/(?:dist\/(?:[\w-]+\/)*[\w-]+\.(?:js|d\.ts)(?:\.map)?|(?:docs|specs)\/[\w-]+\.md|package\.json|README\.md|CHANGELOG\.md|LICENSE)$/
-  )
+    const sources = yield* Effect.forEach(
+      entries,
+      Effect.fnUntraced(function* (entry: string) {
+        assert.match(
+          entry,
+          /^package\/(?:dist\/(?:[\w-]+\/)*[\w-]+\.(?:js|d\.ts)(?:\.map)?|(?:docs|specs)\/[\w-]+\.md|package\.json|README\.md|CHANGELOG\.md|LICENSE)$/
+        )
 
-  const filename = entry.slice("package/".length)
-  const packed = tar("-xOf", artifact.archive, entry)
+        const filename = String.slice(entry, "package/".length)
+        const packed = tar("-xOf", artifact.archive, entry)
+        const dist = String.startsWith(filename, "dist/")
+        assert(dist || Array.contains(required, filename), `Unexpected ${filename}`)
 
-  if (!filename.startsWith("dist/")) {
-    assert(required.delete(filename), `Unexpected ${filename}`)
-  }
+        yield* Effect.when(
+          Effect.gen(function* () {
+            assert.deepEqual(yield* decodeJson(packed.toString()), manifest)
+          }),
+          Effect.succeed(filename === "package.json")
+        )
 
-  if (filename === "package.json") {
-    assert.deepEqual(JSON.parse(packed.toString()), manifest)
-    continue
-  }
+        assert(
+          filename === "package.json" || packed.equals(readFileSync(join(root, filename))),
+          `Packed byte mismatch: ${filename}`
+        )
 
-  assert.deepEqual(packed, readFileSync(join(root, filename)), `Packed byte mismatch: ${filename}`)
+        const map = String.endsWith(filename, ".map")
+        assert(!map || Array.contains(entries, String.slice(entry, 0, -4)), `Orphan map ${filename}`)
 
-  if (filename.endsWith(".map")) {
-    assert(entries.includes(entry.slice(0, -4)), `Orphan map ${filename}`)
-  } else if (filename.startsWith("dist/")) {
-    const source = packed.toString()
+        return Option.liftPredicate(filename, () => dist && !map).pipe(
+          Option.map((filename) => {
+            const source = packed.toString()
 
-    assert.doesNotMatch(
-      source,
-      /effect-auth|process\.env|Bun\.env/,
-      `Private dependency or environment access in ${filename}`
+            assert.notMatch(
+              source,
+              /effect-auth|process\.env|Bun\.env/,
+              `Private dependency or environment access in ${filename}`
+            )
+
+            return { filename, source }
+          })
+        )
+      })
     )
 
-    sources.push({ filename, source })
-  }
-}
+    assert.deepEqual(
+      Array.filter(required, (file) => !Array.contains(entries, `package/${file}`)),
+      [],
+      "Missing package files"
+    )
 
-assert.deepEqual([...required], [], "Missing package files")
-const graph = checkGraph(sources, modules)
-assert.deepEqual(candidate(), artifact)
-console.log(JSON.stringify({ ...artifact, fileCount: entries.length, graph }, null, 2))
+    const graph = checkGraph(Array.getSomes(sources), modules)
+    assert.deepEqual(yield* readCandidate(), artifact)
+    yield* Console.log(yield* encodeJson({ ...artifact, fileCount: entries.length, graph }))
+  })
+)

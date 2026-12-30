@@ -12,9 +12,12 @@ class BillingCoordinator extends Cloudflare.DurableObject<BillingCoordinator>()(
     const provider = yield* Config.String("EXAMPLE_PROVIDER_URL")
     const url = new URL(provider)
 
-    if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || url.username || url.password) {
-      return yield* Effect.die("This development worker requires a loopback recipient")
-    }
+    yield* Effect.when(
+      Effect.die("This development worker requires a loopback recipient"),
+      Effect.succeed(
+        url.protocol !== "http:" || url.hostname !== "127.0.0.1" || url.username !== "" || url.password !== ""
+      )
+    )
 
     const worker = Billing.worker(provider).pipe(Layer.provide(database))
 

@@ -1,20 +1,27 @@
+import { Effect } from "effect"
 import { act, type ReactNode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import { createRoot } from "react-dom/client"
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 // The provider owns the browser; this helper owns only this test's React root.
-export const mount = async (content: ReactNode) => {
-  const container = document.createElement("div")
-  document.body.append(container)
-  const root: Root = createRoot(container)
-  await act(async () => root.render(content))
+export const mount = Effect.fnUntraced(function* (content: ReactNode) {
+  const container = yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const element = document.createElement("div")
+      document.body.append(element)
 
-  return {
-    container,
-    dispose: async () => {
-      await act(async () => root.unmount())
-      container.remove()
-    }
-  }
-}
+      return element
+    }),
+    (element) => Effect.sync(() => element.remove())
+  )
+
+  const root = yield* Effect.acquireRelease(
+    Effect.sync(() => createRoot(container)),
+    (root) => Effect.promise(() => act<void>(() => root.unmount()))
+  )
+
+  yield* Effect.promise(() => act<void>(() => root.render(content)))
+
+  return { container }
+})

@@ -1,3 +1,8 @@
+import * as Arr from "effect/Array"
+import { match } from "effect/Boolean"
+import * as MutableRef from "effect/MutableRef"
+import { increment } from "effect/Number"
+import * as Option from "effect/Option"
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { required } from "../illustrations/Required.js"
@@ -5,16 +10,37 @@ import { PlaybackClock, transactionStages, workerStages, codeOperations } from "
 import type { SceneKind, CodeOperation } from "./PlaybackClock.js"
 
 type Outcome = "commit" | "rollback"
+const when = <A>(enabled: boolean, run: () => A) => match(enabled, { onTrue: run, onFalse: () => undefined })
+
+// oxlint-disable-next-line effect-jobs/no-global-time -- Partial frames need the same time origin as requestAnimationFrame.
+const frameTime = () => performance.now()
+
+const position = (moving: Animation, elapsed: number) => {
+  // oxlint-disable-next-line effect-jobs/no-mutation -- Web Animations exposes seeking through the currentTime setter.
+  moving.currentTime = elapsed
+}
+
+const useCell = <A>(initial: A) => useState(() => MutableRef.make(initial))[0]
+
+const scenes = (root: HTMLElement | null) => {
+  const main = root?.closest("main")
+
+  return Option.all({
+    main: Option.fromNullishOr(main),
+    tx: Option.fromNullishOr(main?.querySelector<HTMLElement>("#transaction")),
+    execution: Option.fromNullishOr(main?.querySelector<HTMLElement>("#handler"))
+  })
+}
 
 /** One RAF clock owns phase timing, countdowns and the paused Web Animation.
  * Observers, DOM events and Web Animations are owned browser FFI. */
 export default function Playback() {
   const root = useRef<HTMLDivElement>(null)
-  const animation = useRef<Animation | null>(null)
+  const animation = useCell<Animation | null>(null)
   const [transaction] = useState(() => new PlaybackClock(transactionStages))
   const [worker] = useState(() => new PlaybackClock(workerStages))
   const [outcome, setOutcome] = useState<Outcome>("commit")
-  const selectedOutcome = useRef<Outcome>("commit")
+  const selectedOutcome = useCell<Outcome>("commit")
   const [, render] = useState(0)
 
   const [portals, setPortals] = useState<{
@@ -30,18 +56,23 @@ export default function Playback() {
   })
 
   const operations = useRef(new Map<HTMLElement, CodeOperation>())
-  const seekRef = useRef<((kind: SceneKind, phase: number) => void) | null>(null)
-  const tickRef = useRef<((now: number) => void) | null>(null)
-  const drawRef = useRef<(() => void) | null>(null)
-  const settle = () => tickRef.current?.(performance.now())
+  const seekRef = useCell<((kind: SceneKind, phase: number) => void) | null>(null)
+  const tickRef = useCell<((now: number) => void) | null>(null)
+  const drawRef = useCell<(() => void) | null>(null)
+  const settle = () => tickRef.current?.(frameTime())
 
   const refresh = () => {
     drawRef.current?.()
-    render((version) => version + 1)
+    render(increment)
   }
 
-  const txPhase = environment.ready ? transaction.phase : 3
-  const workerPhase = environment.ready ? worker.phase : 4
+  const clocks = { transaction, worker }
+
+  const visiblePhase = (clock: PlaybackClock, fallback: number) =>
+    match(environment.ready, { onTrue: () => clock.phase, onFalse: () => fallback })
+
+  const txPhase = visiblePhase(transaction, 3)
+  const workerPhase = visiblePhase(worker, 4)
   const eligible = txPhase === 3 && outcome === "commit"
 
   const txPlaying =
@@ -50,210 +81,232 @@ export default function Playback() {
   const workerPlaying =
     environment.ready && !environment.reduced && environment.workerVisible && worker.isPlaying() && eligible
 
-  drawRef.current = () => {
-    const main = root.current?.closest("main")
-    const tx = main?.querySelector<HTMLElement>("#transaction")
-    const execution = main?.querySelector<HTMLElement>("#handler")
+  MutableRef.set(drawRef, () => {
+    Option.match(scenes(root.current), {
+      onNone: () => undefined,
+      onSome: ({ main, tx, execution }) => {
+        const currentTx = visiblePhase(transaction, 3)
+        const currentWorker = visiblePhase(worker, 4)
+        const committed = currentTx === 3 && outcome === "commit"
+        main.setAttribute("data-outcome", outcome)
 
-    if (!main || !tx || !execution) {
-      return
-    }
+        main.setAttribute(
+          "data-result",
+          match(currentTx < 3, {
+            onTrue: () => "pending",
+            onFalse: () => match(committed, { onTrue: () => "saved", onFalse: () => "rolled-back" })
+          })
+        )
 
-    const currentTx = environment.ready ? transaction.phase : 3
-    const currentWorker = environment.ready ? worker.phase : 4
-    const committed = currentTx === 3 && outcome === "commit"
-    main.dataset["outcome"] = outcome
-    main.dataset["result"] = currentTx < 3 ? "pending" : committed ? "saved" : "rolled-back"
-    tx.dataset["phase"] = String(currentTx)
-    execution.dataset["phase"] = String(currentWorker)
-    tx.dataset["focused"] = String(environment.ready && transaction.focused)
-    execution.dataset["focused"] = String(environment.ready && committed && worker.focused)
-    tx.dataset["playing"] = String(txPlaying && transaction.isPlaying())
-    execution.dataset["playing"] = String(workerPlaying && worker.isPlaying() && committed)
+        tx.setAttribute("data-phase", String(currentTx))
+        execution.setAttribute("data-phase", String(currentWorker))
+        tx.setAttribute("data-focused", String(environment.ready && transaction.focused))
+        execution.setAttribute("data-focused", String(environment.ready && committed && worker.focused))
+        tx.setAttribute("data-playing", String(txPlaying && transaction.isPlaying()))
+        execution.setAttribute("data-playing", String(workerPlaying && worker.isPlaying() && committed))
 
-    for (const [scene, clock] of [
-      [tx, transaction],
-      [execution, worker]
-    ] as const) {
-      scene.dataset["remainingMs"] = String(clock.remaining)
-      scene.dataset["elapsedMs"] = String(clock.elapsed)
+        Arr.forEach(
+          [
+            [tx, transaction],
+            [execution, worker]
+          ] as const,
+          ([scene, clock]) => {
+            scene.setAttribute("data-remaining-ms", String(clock.remaining))
+            scene.setAttribute("data-elapsed-ms", String(clock.elapsed))
 
-      scene.querySelectorAll<HTMLElement>("[data-stage]").forEach((button) => {
-        const active = button.dataset["stage"] === String(clock.phase)
+            scene.querySelectorAll<HTMLElement>("[data-stage]").forEach((button) => {
+              const active = button.dataset["stage"] === String(clock.phase)
 
-        button
-          .querySelector<HTMLElement>(".stage-progress")
-          ?.style.setProperty("transform", `scaleX(${active ? clock.ratio : 0})`)
-      })
-    }
+              button
+                .querySelector<HTMLElement>(".stage-progress")
+                ?.style.setProperty(
+                  "transform",
+                  `scaleX(${match(active, { onTrue: () => clock.ratio, onFalse: () => 0 })})`
+                )
+            })
+          }
+        )
 
-    for (const [line, operation] of operations.current) {
-      const allowed = operation.kind === "transaction" || committed
-      const clock = operation.kind === "transaction" ? transaction : worker
-      line.dataset["active"] = String(operation.active.includes(clock.phase))
-      line.setAttribute("aria-disabled", String(!allowed))
+        operations.current.forEach((operation, line) => {
+          const allowed = operation.kind === "transaction" || committed
+          const clock = clocks[operation.kind]
+          line.setAttribute("data-active", String(operation.active.includes(clock.phase)))
+          line.setAttribute("aria-disabled", String(!allowed))
 
-      if (line.getAttribute("role") === "button") {
-        line.tabIndex = allowed ? 0 : -1
+          when(line.getAttribute("role") === "button", () =>
+            line.setAttribute("tabindex", match(allowed, { onTrue: () => "0", onFalse: () => "-1" }))
+          )
+        })
+
+        when(worker.phase === 1, () =>
+          Option.match(Option.fromNullishOr(animation.current), {
+            onNone: () => undefined,
+            onSome: (moving) => position(moving, worker.elapsed)
+          })
+        )
       }
-    }
-
-    if (worker.phase === 1 && animation.current) {
-      animation.current.currentTime = worker.elapsed
-    }
-  }
+    })
+  })
 
   useEffect(() => {
-    const main = root.current?.closest("main")
-    const tx = main?.querySelector<HTMLElement>("#transaction")
-    const execution = main?.querySelector<HTMLElement>("#handler")
-    const txPortal = main?.querySelector<HTMLElement>("#transaction-stages")
-    const workerPortal = main?.querySelector<HTMLElement>("#worker-controls")
+    return Option.match(
+      Option.flatMap(scenes(root.current), (scene) =>
+        Option.all({
+          scene: Option.some(scene),
+          txPortal: Option.fromNullishOr(scene.main.querySelector<HTMLElement>("#transaction-stages")),
+          workerPortal: Option.fromNullishOr(scene.main.querySelector<HTMLElement>("#worker-controls"))
+        })
+      ),
+      {
+        onNone: () => undefined,
+        onSome: ({ scene: { main, tx, execution }, txPortal, workerPortal }) => {
+          const motion = matchMedia("(prefers-reduced-motion: reduce)")
+          const visible = new Set<Element>()
 
-    if (!main || !tx || !execution || !txPortal || !workerPortal) {
-      return
-    }
+          const update = () => {
+            settle()
 
-    const motion = matchMedia("(prefers-reduced-motion: reduce)")
-    let txVisible = false
-    let workerVisible = false
+            const next = {
+              ready: true,
+              reduced: motion.matches,
+              transactionVisible: tx.isConnected && visible.has(tx) && !document.hidden,
+              workerVisible: execution.isConnected && visible.has(execution) && !document.hidden
+            }
 
-    const update = () => {
-      settle()
+            setEnvironment((previous) =>
+              match(
+                previous.ready === next.ready &&
+                  previous.reduced === next.reduced &&
+                  previous.transactionVisible === next.transactionVisible &&
+                  previous.workerVisible === next.workerVisible,
+                { onTrue: () => previous, onFalse: () => next }
+              )
+            )
+          }
 
-      const next = {
-        ready: true,
-        reduced: motion.matches,
-        transactionVisible: tx.isConnected && txVisible && !document.hidden,
-        workerVisible: execution.isConnected && workerVisible && !document.hidden
-      }
+          when(motion.matches, () => {
+            transaction.finish()
+            worker.finish()
+          })
 
-      setEnvironment((previous) =>
-        previous.ready === next.ready &&
-        previous.reduced === next.reduced &&
-        previous.transactionVisible === next.transactionVisible &&
-        previous.workerVisible === next.workerVisible
-          ? previous
-          : next
-      )
-    }
+          const observer = new IntersectionObserver((entries) => {
+            Arr.forEach(entries, (entry) =>
+              match(entry.isIntersecting, {
+                onTrue: () => visible.add(entry.target),
+                onFalse: () => visible.delete(entry.target)
+              })
+            )
 
-    if (motion.matches) {
-      transaction.finish()
-      worker.finish()
-    }
+            update()
+          })
 
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.target === tx) {
-          txVisible = entry.isIntersecting
+          observer.observe(tx)
+          observer.observe(execution)
+          const connection = new MutationObserver(update)
+          connection.observe(document.body, { childList: true, subtree: true })
+
+          const changed = () => {
+            settle()
+            animation.current?.cancel()
+            transaction.finish()
+
+            match(motion.matches, { onTrue: () => worker.finish(), onFalse: () => worker.reset() })
+
+            update()
+            refresh()
+          }
+
+          Arr.forEach(codeOperations, (operation) => {
+            const lines = main.querySelectorAll<HTMLElement>(`${operation.selector} .line`)
+
+            Arr.forEach(Arr.range(operation.first, operation.last), (index) => {
+              const line = required(lines[index - 1], `${operation.selector} line ${index}`)
+
+              operations.current.set(line, operation)
+              line.setAttribute("data-code-seek", String(operation.phase))
+
+              when(index === operation.first, () => {
+                line.setAttribute("role", "button")
+                line.setAttribute("aria-label", `Inspect: ${operation.label}`)
+                line.setAttribute("tabindex", "0")
+              })
+            })
+          })
+
+          const codeSeek = (event: MouseEvent | KeyboardEvent) => {
+            const target = Option.flatMap(
+              Option.filter(
+                Option.fromNullishOr(event.target),
+                (node): node is Element => node instanceof Element
+              ),
+              (node) => Option.fromNullishOr(node.closest<HTMLElement>("[data-code-seek]"))
+            )
+
+            const selected = Option.flatMap(target, (line) =>
+              Option.map(Option.fromNullishOr(operations.current.get(line)), (operation) => ({
+                line,
+                operation
+              }))
+            )
+
+            Option.match(selected, {
+              onNone: () => undefined,
+              onSome: ({ line, operation }) => {
+                const keyboard = Option.liftPredicate(event, (e) => e instanceof KeyboardEvent)
+
+                const allowed = Option.match(keyboard, {
+                  onSome: ({ key }) =>
+                    line.getAttribute("role") === "button" && (key === "Enter" || key === " "),
+                  onNone: () => document.getSelection()?.isCollapsed === true
+                })
+
+                when(allowed, () => {
+                  when(Option.isSome(keyboard), () => event.preventDefault())
+                  seekRef.current?.(operation.kind, operation.phase)
+                })
+              }
+            })
+          }
+
+          main.addEventListener("click", codeSeek)
+          main.addEventListener("keydown", codeSeek)
+          motion.addEventListener("change", changed)
+          document.addEventListener("visibilitychange", update)
+          setPortals({ transaction: txPortal, worker: workerPortal })
+          update()
+
+          return () => {
+            observer.disconnect()
+            connection.disconnect()
+            main.removeEventListener("click", codeSeek)
+            main.removeEventListener("keydown", codeSeek)
+            motion.removeEventListener("change", changed)
+            document.removeEventListener("visibilitychange", update)
+            animation.current?.cancel()
+
+            operations.current.forEach((_, line) => {
+              Arr.forEach(
+                ["role", "tabindex", "aria-label", "aria-disabled", "data-code-seek", "data-active"],
+                (name) => {
+                  line.removeAttribute(name)
+                }
+              )
+            })
+
+            operations.current.clear()
+            main.setAttribute("data-result", "saved")
+            main.setAttribute("data-outcome", "commit")
+            tx.setAttribute("data-phase", "3")
+            execution.setAttribute("data-phase", "4")
+
+            Arr.forEach([tx, execution], (scene) => {
+              scene.setAttribute("data-focused", "false")
+              scene.setAttribute("data-playing", "false")
+            })
+          }
         }
-
-        if (entry.target === execution) {
-          workerVisible = entry.isIntersecting
-        }
       }
-
-      update()
-    })
-
-    observer.observe(tx)
-    observer.observe(execution)
-    const connection = new MutationObserver(update)
-    connection.observe(document.body, { childList: true, subtree: true })
-
-    const changed = () => {
-      settle()
-      animation.current?.cancel()
-      transaction.finish()
-
-      if (motion.matches) {
-        worker.finish()
-      } else {
-        worker.reset()
-      }
-
-      update()
-      refresh()
-    }
-
-    for (const operation of codeOperations) {
-      const lines = main.querySelectorAll<HTMLElement>(`${operation.selector} .line`)
-
-      for (let index = operation.first; index <= operation.last; index++) {
-        const line = required(lines[index - 1], `${operation.selector} line ${index}`)
-
-        operations.current.set(line, operation)
-        line.dataset["codeSeek"] = String(operation.phase)
-
-        if (index === operation.first) {
-          line.setAttribute("role", "button")
-          line.setAttribute("aria-label", `Inspect: ${operation.label}`)
-          line.tabIndex = 0
-        }
-      }
-    }
-
-    const codeSeek = (event: MouseEvent | KeyboardEvent) => {
-      const target =
-        event.target instanceof Element ? event.target.closest<HTMLElement>("[data-code-seek]") : null
-
-      const operation = target ? operations.current.get(target) : undefined
-
-      if (!target || !operation) {
-        return
-      }
-
-      if (event instanceof KeyboardEvent) {
-        if (target.getAttribute("role") !== "button" || (event.key !== "Enter" && event.key !== " ")) {
-          return
-        }
-
-        event.preventDefault()
-      } else if (!document.getSelection()?.isCollapsed) {
-        return
-      }
-
-      seekRef.current?.(operation.kind, operation.phase)
-    }
-
-    main.addEventListener("click", codeSeek)
-    main.addEventListener("keydown", codeSeek)
-    motion.addEventListener("change", changed)
-    document.addEventListener("visibilitychange", update)
-    setPortals({ transaction: txPortal, worker: workerPortal })
-    update()
-
-    return () => {
-      observer.disconnect()
-      connection.disconnect()
-      main.removeEventListener("click", codeSeek)
-      main.removeEventListener("keydown", codeSeek)
-      motion.removeEventListener("change", changed)
-      document.removeEventListener("visibilitychange", update)
-      animation.current?.cancel()
-
-      for (const line of operations.current.keys()) {
-        for (const name of [
-          "role",
-          "tabindex",
-          "aria-label",
-          "aria-disabled",
-          "data-code-seek",
-          "data-active"
-        ]) {
-          line.removeAttribute(name)
-        }
-      }
-
-      operations.current.clear()
-      main.dataset["result"] = "saved"
-      main.dataset["outcome"] = "commit"
-      tx.dataset["phase"] = "3"
-      execution.dataset["phase"] = "4"
-      tx.dataset["focused"] = execution.dataset["focused"] = "false"
-      execution.dataset["playing"] = tx.dataset["playing"] = "false"
-    }
+    )
   }, [transaction, worker])
 
   useLayoutEffect(() => {
@@ -263,202 +316,220 @@ export default function Playback() {
   // Only one requestAnimationFrame runs. Pausing captures the last partial frame;
   // resuming starts a fresh timestamp without resetting either elapsed value.
   useEffect(() => {
-    if (!txPlaying && !workerPlaying) {
-      return
-    }
+    return when(txPlaying || workerPlaying, () => {
+      const last = MutableRef.make(frameTime())
+      const frame = MutableRef.make(0)
 
-    let last = performance.now()
-    let frame = 0
+      const tick = (now: number) => {
+        const delta = Math.max(0, now - MutableRef.getAndSet(last, now))
 
-    const tick = (now: number) => {
-      const delta = Math.max(0, now - last)
-      last = now
-      const txChanged = txPlaying && transaction.advance(delta)
+        const txChanged = txPlaying && transaction.advance(delta)
 
-      const workerChanged =
-        workerPlaying && transaction.terminal && selectedOutcome.current === "commit" && worker.advance(delta)
+        const workerChanged =
+          workerPlaying &&
+          transaction.terminal &&
+          selectedOutcome.current === "commit" &&
+          worker.advance(delta)
 
-      drawRef.current?.()
+        drawRef.current?.()
 
-      if (txChanged || workerChanged) {
-        render((version) => version + 1)
+        when(txChanged || workerChanged, () => render(increment))
       }
-    }
 
-    const next = (now: number) => {
-      tick(now)
-      frame = requestAnimationFrame(next)
-    }
-
-    tickRef.current = tick
-    frame = requestAnimationFrame(next)
-
-    return () => {
-      cancelAnimationFrame(frame)
-
-      if (tickRef.current === tick) {
-        tickRef.current = null
+      const next = (now: number) => {
+        tick(now)
+        MutableRef.set(frame, requestAnimationFrame(next))
       }
-    }
+
+      MutableRef.set(tickRef, tick)
+      MutableRef.set(frame, requestAnimationFrame(next))
+
+      return () => {
+        cancelAnimationFrame(frame.current)
+
+        when(tickRef.current === tick, () => MutableRef.set(tickRef, null))
+      }
+    })
   }, [txPlaying, workerPlaying, transaction, worker, transaction.run, worker.run])
 
   // This Web Animation NEVER plays on its own. The shared stage clock seeks its
   // currentTime, so pause/hidden/reflow cannot diverge from the countdown.
   useLayoutEffect(() => {
-    if (!eligible || workerPhase !== 1) {
-      return
-    }
+    return when(eligible && workerPhase === 1, () => {
+      const scene = root.current?.closest("main")?.querySelector("#handler")
+      const find = (selector: string) => Option.fromNullishOr(scene?.querySelector<HTMLElement>(selector))
 
-    const scene = root.current?.closest("main")?.querySelector("#handler")
-    const flow = scene?.querySelector<HTMLElement>(".worker-flow")
-    const source = scene?.querySelector<HTMLElement>(".stored-job")
-    const target = scene?.querySelector<HTMLElement>(".received-job")
-    const row = scene?.querySelector<HTMLElement>(".travel-row")
-
-    if (!flow || !source || !target || !row) {
-      return
-    }
-
-    const frames = () => {
-      const origin = flow.getBoundingClientRect()
-      const from = source.getBoundingClientRect()
-      const to = target.getBoundingClientRect()
-      row.style.width = `${from.width}px`
-
-      return [
+      return Option.match(
+        Option.all({
+          flow: find(".worker-flow"),
+          source: find(".stored-job"),
+          target: find(".received-job"),
+          row: find(".travel-row")
+        }),
         {
-          transform: `translate(${from.left - origin.left}px, ${from.top - origin.top}px)`
-        },
-        { transform: `translate(${to.left - origin.left}px, ${to.top - origin.top}px)` }
-      ]
-    }
+          onNone: () => undefined,
+          onSome: ({ flow, source, target, row }) => {
+            const frames = () => {
+              const origin = flow.getBoundingClientRect()
+              const from = source.getBoundingClientRect()
+              const to = target.getBoundingClientRect()
+              row.style.setProperty("width", `${from.width}px`)
 
-    const moving = row.animate(frames(), {
-      duration: workerStages[1].duration,
-      easing: "ease-in-out",
-      fill: "both"
+              return [
+                {
+                  transform: `translate(${from.left - origin.left}px, ${from.top - origin.top}px)`
+                },
+                { transform: `translate(${to.left - origin.left}px, ${to.top - origin.top}px)` }
+              ]
+            }
+
+            const moving = row.animate(frames(), {
+              duration: workerStages[1].duration,
+              easing: "ease-in-out",
+              fill: "both"
+            })
+
+            moving.pause()
+            position(moving, worker.elapsed)
+            MutableRef.set(animation, moving)
+
+            const reflow = new ResizeObserver(() => {
+              Option.match(
+                Option.filter(
+                  Option.fromNullishOr(moving.effect),
+                  (effect): effect is KeyframeEffect => effect instanceof KeyframeEffect
+                ),
+                { onNone: () => undefined, onSome: (effect) => effect.setKeyframes(frames()) }
+              )
+            })
+
+            reflow.observe(flow)
+
+            return () => {
+              reflow.disconnect()
+              moving.cancel()
+
+              when(animation.current === moving, () => MutableRef.set(animation, null))
+            }
+          }
+        }
+      )
     })
-
-    moving.pause()
-    moving.currentTime = worker.elapsed
-    animation.current = moving
-
-    const reflow = new ResizeObserver(() => {
-      if (moving.effect instanceof KeyframeEffect) {
-        moving.effect.setKeyframes(frames())
-      }
-    })
-
-    reflow.observe(flow)
-
-    return () => {
-      reflow.disconnect()
-      moving.cancel()
-
-      if (animation.current === moving) {
-        animation.current = null
-      }
-    }
   }, [eligible, workerPhase, worker.run, worker])
 
+  const enabled = (kind: SceneKind) =>
+    kind === "transaction" || (transaction.terminal && selectedOutcome.current === "commit")
+
   const seek = (kind: SceneKind, phase: number) => {
-    if (kind === "worker" && (!transaction.terminal || selectedOutcome.current !== "commit")) {
-      return
-    }
+    when(enabled(kind), () => {
+      settle()
+      animation.current?.cancel()
 
-    settle()
-    animation.current?.cancel()
+      match(kind === "transaction", {
+        onTrue: () => {
+          transaction.seek(phase)
+          worker.reset(true)
+        },
+        onFalse: () => {
+          worker.seek(phase)
+        }
+      })
 
-    if (kind === "transaction") {
-      transaction.seek(phase)
-      worker.reset(true)
-    } else {
-      worker.seek(phase)
-    }
-
-    refresh()
+      refresh()
+    })
   }
 
-  seekRef.current = seek
+  MutableRef.set(seekRef, seek)
 
   const select = (selected: Outcome) => {
-    if (selected === outcome) {
-      return
-    }
+    when(selected !== outcome, () => {
+      settle()
+      animation.current?.cancel()
+      MutableRef.set(selectedOutcome, selected)
+      setOutcome(selected)
+      transaction.reset()
+      worker.reset()
 
-    settle()
-    animation.current?.cancel()
-    selectedOutcome.current = selected
-    setOutcome(selected)
-    transaction.reset()
-    worker.reset()
+      when(environment.reduced, () => {
+        transaction.finish()
+        worker.finish()
+      })
 
-    if (environment.reduced) {
-      transaction.finish()
-      worker.finish()
-    }
-
-    refresh()
+      refresh()
+    })
   }
 
   const toggle = (kind: SceneKind) => {
-    if (kind === "worker" && (!transaction.terminal || selectedOutcome.current !== "commit")) {
-      return
-    }
+    when(enabled(kind), () => {
+      const clock = clocks[kind]
+      const replay = clock.terminal
+      settle()
 
-    const clock = kind === "transaction" ? transaction : worker
-    const replay = clock.terminal
-    settle()
+      match(replay, {
+        onTrue: () => {
+          animation.current?.cancel()
+          clock.reset()
 
-    if (replay) {
-      animation.current?.cancel()
-      clock.reset()
+          when(kind === "transaction", () => worker.reset())
+        },
+        onFalse: () => match(clock.paused, { onTrue: () => clock.resume(), onFalse: () => clock.pause() })
+      })
 
-      if (kind === "transaction") {
-        worker.reset()
-      }
-    } else if (clock.paused) {
-      clock.resume()
-    } else {
-      clock.pause()
-    }
-
-    refresh()
+      refresh()
+    })
   }
 
-  const action = (clock: PlaybackClock) => (clock.terminal ? "Replay" : clock.paused ? "Play" : "Pause")
-
   const playButton = (kind: SceneKind) => {
-    const clock = kind === "transaction" ? transaction : worker
+    const clock = clocks[kind]
+
+    const { label, icon } = match(clock.terminal, {
+      onTrue: () => ({ label: "Replay", icon: "↻" }),
+      onFalse: () =>
+        match(clock.paused, {
+          onTrue: () => ({ label: "Play", icon: "▷" }),
+          onFalse: () => ({ label: "Pause", icon: "Ⅱ" })
+        })
+    })
 
     return createElement(
       "button",
       {
-        className: `playback ${kind === "transaction" ? "transaction" : "worker"}-playback`,
+        className: `playback ${kind}-playback`,
         type: "button",
         hidden: !environment.ready || environment.reduced || (kind === "worker" && !eligible),
-        "data-playing": kind === "transaction" ? txPlaying : workerPlaying,
-        "aria-label": `${action(clock)} ${kind === "transaction" ? outcome : "worker"} animation`,
+        "data-playing": { transaction: txPlaying, worker: workerPlaying }[kind],
+        "aria-label": `${label} ${{ transaction: outcome, worker: "worker" }[kind]} animation`,
         onClick: () => toggle(kind)
       },
-      action(clock),
-      createElement("span", { "aria-hidden": true }, clock.terminal ? "↻" : clock.paused ? "▷" : "Ⅱ")
+      label,
+      createElement("span", { "aria-hidden": true }, icon)
     )
   }
 
   const strip = (kind: SceneKind) => {
-    const clock = kind === "transaction" ? transaction : worker
+    const clock = clocks[kind]
+    const disabled = kind === "worker" && !eligible
+
+    const stageLabel = (terminal: boolean, label: string) =>
+      match(kind === "transaction" && terminal && outcome === "rollback", {
+        onTrue: () => "Rollback",
+        onFalse: () => label
+      })
+
+    const status = match(clock.paused, {
+      onTrue: () => ", paused",
+      onFalse: () => match(clock.terminal, { onTrue: () => ", finished", onFalse: () => "" })
+    })
 
     return createElement(
       "div",
       {
         className: "stage-strip",
         role: "group",
-        "aria-label": `${kind === "transaction" ? "Transaction" : "Worker"} stages`
+        "aria-label": `${{ transaction: "Transaction", worker: "Worker" }[kind]} stages`
       },
-      ...clock.stages.map((stage, phase) => {
-        const label =
-          kind === "transaction" && phase === 3 && outcome === "rollback" ? "Rollback" : stage.label
+      ...Arr.map(clock.stages, (stage, phase) => {
+        const label = stageLabel(phase === 3, stage.label)
 
         return createElement(
           "button",
@@ -468,8 +539,8 @@ export default function Playback() {
             type: "button",
             "data-stage": phase,
             "aria-label": `Inspect ${kind}: ${label}`,
-            "aria-current": phase === clock.phase && (kind !== "worker" || eligible) ? "step" : undefined,
-            disabled: kind === "worker" && !eligible,
+            "aria-current": when(phase === clock.phase && !disabled, () => "step" as const),
+            disabled,
             onClick: () => seek(kind, phase)
           },
           label,
@@ -478,11 +549,7 @@ export default function Playback() {
             {
               className: "stage-track",
               "aria-hidden": true,
-              hidden:
-                environment.reduced ||
-                phase !== clock.phase ||
-                stage.duration === 0 ||
-                (kind === "worker" && !eligible)
+              hidden: environment.reduced || phase !== clock.phase || stage.duration === 0 || disabled
             },
             createElement("span", { className: "stage-progress" })
           )
@@ -491,12 +558,15 @@ export default function Playback() {
       createElement(
         "span",
         { className: "visually-hidden", "aria-live": "polite", "aria-atomic": true },
-        kind === "worker" && !eligible
-          ? "Waiting for a committed job"
-          : `${kind === "transaction" && clock.terminal && outcome === "rollback" ? "Rollback" : clock.stage.label}${clock.paused ? ", paused" : clock.terminal ? ", finished" : ""}`
+        match(disabled, {
+          onTrue: () => "Waiting for a committed job",
+          onFalse: () => `${stageLabel(clock.terminal, clock.stage.label)}${status}`
+        })
       )
     )
   }
+
+  const readyPortals = Option.filter(Option.fromNullishOr(portals), () => environment.ready)
 
   return createElement(
     "div",
@@ -505,7 +575,7 @@ export default function Playback() {
       "fieldset",
       { className: "outcome-selector", hidden: !environment.ready },
       createElement("legend", { className: "visually-hidden" }, "Transaction outcome"),
-      ...(["commit", "rollback"] as const).map((value) =>
+      ...Arr.map(["commit", "rollback"] as const, (value) =>
         createElement(
           "label",
           { key: value },
@@ -516,17 +586,22 @@ export default function Playback() {
             checked: outcome === value,
             onChange: () => select(value)
           }),
-          value === "commit" ? "Commit" : "Rollback"
+          { commit: "Commit", rollback: "Rollback" }[value]
         )
       )
     ),
     playButton("transaction"),
-    environment.ready && portals ? createPortal(strip("transaction"), portals.transaction) : null,
-    environment.ready && portals
-      ? createPortal(
+    Option.match(readyPortals, {
+      onNone: () => null,
+      onSome: (hosts) => createPortal(strip("transaction"), hosts.transaction)
+    }),
+    Option.match(readyPortals, {
+      onNone: () => null,
+      onSome: (hosts) =>
+        createPortal(
           createElement("div", { className: "stage-controls" }, strip("worker"), playButton("worker")),
-          portals.worker
+          hosts.worker
         )
-      : null
+    })
   )
 }

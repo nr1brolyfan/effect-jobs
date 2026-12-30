@@ -1,5 +1,5 @@
 /** Optional Effect Workflow integration. The workflow engine owns replay and suspension. */
-import { Cause, Effect, Exit, Metric, Option, Schema } from "effect"
+import { Array, Boolean, Match, Ref, String, Cause, Effect, Exit, Metric, Option, Schema } from "effect"
 import { Activity, DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow"
 import { access, type Client } from "./core/Client.js"
 import { Invalid, StorageError, type SubmitError, type RunFailed } from "./core/Errors.js"
@@ -8,7 +8,7 @@ import type * as Job from "./core/Job.js"
 import { transaction } from "./core/Jobs.js"
 import * as Model from "./core/Model.js"
 import * as Policy from "./core/Policy.js"
-import { Store, type OperationError, type Notification, type Service } from "./core/Store.js"
+import { Store, type OperationError, type Delivery, type Notification, type Service } from "./core/Store.js"
 import * as Telemetry from "./core/Telemetry.js"
 import type * as Time from "./core/Time.js"
 
@@ -50,31 +50,36 @@ const register = <J extends Job.Contract>(
   storage: Service,
   submit: Effect.Effect<Handle.Of<J>, SubmitError, Client | J["input"]["EncodingServices"]>
 ) =>
-  Effect.suspend(() => {
-    let provisional: string | undefined
+  Effect.gen(function* () {
+    const provisional = yield* Ref.make(Option.none<string>())
 
-    const body = Effect.map(submit, (run) => {
-      provisional = run.id
+    const body = submit.pipe(
+      Effect.map((run) => run.id),
+      Effect.tap((id) => Ref.set(provisional, Option.some(id)))
+    )
 
-      return run.id
-    })
+    return yield* transaction(body).pipe(
+      Effect.catchTag(
+        "StorageError",
+        Effect.fnUntraced(function* (error) {
+          const candidate = Option.filter(yield* Ref.get(provisional), () => error.outcome === "Unknown")
 
-    return transaction(body).pipe(
-      Effect.catchTags({
-        StorageError: Effect.fnUntraced(function* (error) {
-          if (error.outcome === "Unknown" && provisional !== undefined) {
-            const row = yield* Effect.option(
-              storage.read({ name: job.name, version: job.version, id: provisional })
-            )
+          return yield* Option.match(candidate, {
+            onNone: () => Effect.fail(error),
+            onSome: Effect.fnUntraced(function* (id: string) {
+              const row = yield* Effect.option(storage.read({ name: job.name, version: job.version, id }))
 
-            if (Option.isSome(row) && row.value.details.signal === token) {
-              return row.value.id
-            }
-          }
-
-          return yield* error
+              return yield* Option.match(
+                Option.filter(row, (value) => value.details.signal === token),
+                {
+                  onNone: () => Effect.fail(error),
+                  onSome: (value) => Effect.succeed(value.id)
+                }
+              )
+            })
+          })
         })
-      })
+      )
     )
   })
 
@@ -91,9 +96,9 @@ export const execute = Effect.fnUntraced(function* <J extends Job.Contract>(
   Job.Error<J> | Invalid | SubmissionFailed | OperationError | RunFailed,
   Requirements<J>
 > {
-  if (!Schema.is(Policy.Name)(step)) {
-    return yield* new Invalid({ field: "step" })
-  }
+  yield* Effect.fail(new Invalid({ field: "step" })).pipe(
+    Effect.when(Effect.succeed(!Schema.is(Policy.Name)(step)))
+  )
 
   const client = yield* access(job)
   const name = `${prefix(job)}${step}`
@@ -106,19 +111,27 @@ export const execute = Effect.fnUntraced(function* <J extends Job.Contract>(
     error: SubmissionFailed,
     execute: Activity.idempotencyKey(name).pipe(
       Effect.flatMap((key) =>
-        register(job, token, client.storage, Handle.submit(job, args[0], { ...args[1], key }, token))
+        register(
+          job,
+          token,
+          client.storage,
+          Handle.submit(job, args[0], { ...args[1], key }, Option.some(token))
+        )
       ),
       Effect.mapError(
         (error: SubmitError) =>
           new SubmissionFailed({
             step,
-            reason: error._tag === "StorageError" ? error.outcome : error._tag
+            reason: Match.value(error).pipe(
+              Match.tag("StorageError", (e) => e.outcome),
+              Match.orElse((e) => e._tag)
+            )
           })
       )
     )
   })
 
-  let waiting = true
+  const waiting = yield* Ref.make(true)
 
   const address = yield* Effect.gen(function* () {
     // A cached failure can finish synchronously before Effect.all starts its
@@ -132,11 +145,17 @@ export const execute = Effect.fnUntraced(function* <J extends Job.Contract>(
 
     // Each replay needs its own finalizer: superseded scopes close with success.
     yield* Workflow.addFinalizer((exit) =>
-      waiting && Exit.isFailure(exit)
-        ? client.storage
-            .release(address, token, null)
-            .pipe(Effect.catch(() => Metric.update(cancellations, 1).pipe(Telemetry.record)))
-        : Effect.void
+      Effect.gen(function* () {
+        const cancel = (yield* Ref.get(waiting)) && Exit.isFailure(exit)
+
+        yield* Boolean.match(cancel, {
+          onTrue: () =>
+            client.storage
+              .release(address, token, null)
+              .pipe(Effect.catch(() => Metric.update(cancellations, 1).pipe(Telemetry.record))),
+          onFalse: () => Effect.void
+        })
+      })
     )
 
     return address
@@ -149,11 +168,13 @@ export const execute = Effect.fnUntraced(function* <J extends Job.Contract>(
   })
 
   const consume = Effect.fnUntraced(function* (outcome: Model.Receipt) {
-    waiting = false
+    yield* Ref.set(waiting, false)
 
-    if (outcome.id !== address.id || Model.identity(outcome) !== Model.identity(job)) {
-      return yield* corrupt()
-    }
+    yield* Effect.fail(corrupt()).pipe(
+      Effect.when(
+        Effect.succeed(outcome.id !== address.id || Model.identity(outcome) !== Model.identity(job))
+      )
+    )
 
     yield* Effect.uninterruptible(client.storage.release(address, token, outcome))
 
@@ -167,43 +188,46 @@ export const execute = Effect.fnUntraced(function* <J extends Job.Contract>(
       const engine = yield* WorkflowEngine.WorkflowEngine
       const exit = yield* engine.deferredResult(deferred).pipe(Effect.withTracerEnabled(false))
 
-      return Option.isSome(exit) ? Option.some(yield* consume(yield* exit.value)) : Option.none()
+      return yield* Option.match(exit, {
+        onNone: () => Effect.succeedNone,
+        onSome: (result) => result.pipe(Effect.flatMap(consume), Effect.asSome)
+      })
     }),
     () => false
   )
 
-  if (Option.isSome(cached)) {
-    return cached.value
-  }
+  return yield* Option.match(cached, {
+    onSome: (value) => Effect.succeed(value),
+    onNone: () =>
+      Effect.gen(function* () {
+        // Register and re-read outside the activity: await must be free to suspend,
+        // and a delivery between the two reads must still be observed.
+        const outcome = yield* DurableDeferred.await(deferred).pipe(Effect.withTracerEnabled(false))
 
-  // Register and re-read outside the activity: await must be free to suspend,
-  // and a delivery between the two reads must still be observed.
-  const outcome = yield* DurableDeferred.await(deferred).pipe(Effect.withTracerEnabled(false))
-
-  return yield* Workflow.wrapActivityResult(consume(outcome), () => false)
+        return yield* Workflow.wrapActivityResult(consume(outcome), () => false)
+      })
+  })
 }, Telemetry.observe("WorkflowJob.execute"))
 
-const send = Effect.fnUntraced(function* (storage: Service, id: string, pending?: Notification) {
-  const delivery = yield* storage.delivery(id)
-
-  if (delivery === undefined) {
-    // An overlapping dispatcher or the workflow itself has already released it.
-    return false
-  }
-
+const deliver = Effect.fnUntraced(function* (storage: Service, delivery: Delivery, pending?: Notification) {
   const { notification, receipt: outcome } = delivery
 
-  if (pending && (pending.token !== notification.token || pending.state !== notification.state)) {
-    return yield* corrupt()
-  }
+  yield* Effect.fail(corrupt()).pipe(
+    Effect.when(
+      Effect.succeed(
+        pending !== undefined &&
+          (pending.token !== notification.token || pending.state !== notification.state)
+      )
+    )
+  )
 
   const parsed = yield* Schema.decodeEffect(DurableDeferred.TokenParsed.FromString)(notification.token).pipe(
     Effect.mapError(corrupt)
   )
 
-  if (!parsed.deferredName.startsWith(prefix(outcome))) {
-    return yield* corrupt()
-  }
+  yield* Effect.fail(corrupt()).pipe(
+    Effect.when(Effect.succeed(!String.startsWith(parsed.deferredName, prefix(outcome))))
+  )
 
   yield* DurableDeferred.succeed(receipt(parsed.deferredName), {
     token: DurableDeferred.Token.make(notification.token),
@@ -216,11 +240,19 @@ const send = Effect.fnUntraced(function* (storage: Service, id: string, pending?
   return true
 })
 
+const send = Effect.fnUntraced(function* (storage: Service, id: string, pending?: Notification) {
+  const delivery = yield* storage.delivery(id)
+
+  return yield* Option.match(Option.fromNullishOr(delivery), {
+    // An overlapping dispatcher or the workflow itself has already released it.
+    onNone: () => Effect.succeed(false),
+    onSome: (value) => deliver(storage, value, pending)
+  })
+})
+
 /** Explicit repair for a lost wake. Requires administration of this namespace and workflow engine. */
 export const redeliver = Effect.fnUntraced(function* (id: string) {
-  if (!Schema.is(Model.Id)(id)) {
-    return yield* new Invalid({ field: "id" })
-  }
+  yield* Effect.fail(new Invalid({ field: "id" })).pipe(Effect.when(Effect.succeed(!Schema.is(Model.Id)(id))))
 
   return yield* send(yield* Store, id)
 }, Telemetry.observe("WorkflowJob.redeliver"))
@@ -238,35 +270,45 @@ export interface DispatchOptions {
 export const dispatch = Effect.fnUntraced(function* (options: DispatchOptions = {}) {
   const limit = options.limit ?? 50
 
-  if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
-    return yield* new Invalid({ field: "limit" })
-  }
+  yield* Effect.fail(new Invalid({ field: "limit" })).pipe(
+    Effect.when(Effect.succeed(!Number.isInteger(limit) || limit < 1 || limit > 500))
+  )
 
-  if (options.after !== undefined && !Schema.is(Model.Id)(options.after)) {
-    return yield* new Invalid({ field: "after" })
-  }
+  yield* Effect.fail(new Invalid({ field: "after" })).pipe(
+    Effect.when(Effect.succeed(options.after !== undefined && !Schema.is(Model.Id)(options.after)))
+  )
 
   const storage = yield* Store
   const pending = yield* storage.notifications(limit + 1, options.after)
-  let sent = 0
-  let failed = 0
+  const page = Array.take(pending, limit)
 
-  for (const notification of pending.slice(0, limit)) {
-    const success = yield* send(storage, notification.id, notification).pipe(
-      Effect.catchCauseIf(
-        (cause) => !Cause.hasInterrupts(cause),
-        () => {
-          failed++
-
-          return Effect.as(Metric.update(failures, 1).pipe(Telemetry.record), false)
-        }
+  const counts = yield* Effect.reduce(
+    page,
+    () => ({ delivered: 0, failed: 0 }),
+    (counts, notification) =>
+      send(storage, notification.id, notification).pipe(
+        Effect.map((success) =>
+          Boolean.match(success, {
+            onTrue: () => ({ ...counts, delivered: counts.delivered + 1 }),
+            onFalse: () => counts
+          })
+        ),
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterrupts(cause),
+          () =>
+            Metric.update(failures, 1).pipe(
+              Telemetry.record,
+              Effect.as({ ...counts, failed: counts.failed + 1 })
+            )
+        )
       )
-    )
+  )
 
-    if (success) {
-      sent++
-    }
-  }
+  const next = Array.last(page).pipe(
+    Option.filter(() => pending.length > limit),
+    Option.map((notification) => notification.id),
+    Option.getOrNull
+  )
 
-  return { delivered: sent, failed, next: pending.length > limit ? (pending[limit - 1]?.id ?? null) : null }
+  return { ...counts, next }
 }, Telemetry.observe("WorkflowJob.dispatch"))

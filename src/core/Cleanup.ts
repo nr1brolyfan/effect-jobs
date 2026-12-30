@@ -1,6 +1,6 @@
 import { type Effect, Schema } from "effect"
 import type { StorageError } from "./Errors.js"
-import { Count, type Status } from "./Model.js"
+import { Count, type NextCursor, type Status } from "./Model.js"
 
 export type CleanupOptions = typeof CleanupOptions.Type
 export const CleanupOptions = Schema.Struct({
@@ -14,7 +14,7 @@ export interface CleanupReport {
   readonly removed: number
   readonly retained: number
   /** Resume this sweep here. Start again from zero to revisit skipped or retained rows. */
-  readonly next: number | null
+  readonly next: NextCursor
 }
 
 /**

@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm"
-import { Effect, Layer, Schema } from "effect"
+import { Boolean, Effect, Layer, Option, Schema } from "effect"
 import { Job, Jobs, Retry } from "effect-jobs"
 import * as Postgres from "effect-jobs/postgres"
 import { Database } from "./Database.js"
@@ -17,9 +17,7 @@ const authorized = Effect.fnUntraced(function* (tenantId: string, invoiceId: str
     .innerJoin(tenants, eq(invoices.tenant, tenants.id))
     .where(and(eq(invoices.id, invoiceId), eq(tenants.id, tenantId), eq(tenants.enabled, true)))
 
-  if (matches.length !== 1) {
-    return yield* new AdmissionRejected()
-  }
+  yield* Effect.when(Effect.fail(new AdmissionRejected()), Effect.succeed(matches.length !== 1))
 })
 
 const storage = Layer.unwrap(Effect.map(Database, (db) => Postgres.layer(db, { namespace: "billing" })))
@@ -38,28 +36,29 @@ export const issue = (tenantId: string, input: IssueRequest, record: (phase: Com
       const [stored] = yield* db.select().from(receipts).where(eq(receipts.key, key)).for("update")
       const receipt = yield* Schema.decodeUnknownEffect(Receipt)(stored)
 
-      if (receipt.invoiceId !== input.invoiceId) {
-        return yield* new AdmissionRejected()
-      }
+      yield* Effect.when(
+        Effect.fail(new AdmissionRejected()),
+        Effect.succeed(receipt.invoiceId !== input.invoiceId)
+      )
 
-      if (receipt.runId !== null) {
-        return { jobId: receipt.runId }
-      }
+      return yield* Option.match(Option.fromNullishOr(receipt.runId), {
+        onSome: (jobId) => Effect.succeed({ jobId }),
+        onNone: () =>
+          Effect.gen(function* () {
+            const updated = yield* db
+              .update(invoices)
+              .set({ issued: true })
+              .where(and(eq(invoices.id, input.invoiceId), eq(invoices.tenant, tenantId)))
+              .returning({ id: invoices.id })
 
-      const updated = yield* db
-        .update(invoices)
-        .set({ issued: true })
-        .where(and(eq(invoices.id, input.invoiceId), eq(invoices.tenant, tenantId)))
-        .returning({ id: invoices.id })
+            yield* Effect.when(Effect.fail(new AdmissionRejected()), Effect.succeed(updated.length !== 1))
 
-      if (updated.length !== 1) {
-        return yield* new AdmissionRejected()
-      }
+            const run = yield* DeliverInvoice.submit({ tenantId, invoiceId: input.invoiceId }, { key })
+            yield* db.update(receipts).set({ runId: run.id }).where(eq(receipts.key, key))
 
-      const run = yield* DeliverInvoice.submit({ tenantId, invoiceId: input.invoiceId }, { key })
-      yield* db.update(receipts).set({ runId: run.id }).where(eq(receipts.key, key))
-
-      return { jobId: run.id }
+            return { jobId: run.id }
+          })
+      })
     }).pipe(Effect.tap(() => Effect.sync(() => record("unconfirmed"))))
   ).pipe(Effect.tap(() => Effect.sync(() => record("acknowledged"))))
 
@@ -68,30 +67,34 @@ const send = Effect.fn("Invoice.send")(function* (
   input: Job.Input<typeof DeliverInvoice>,
   id: string
 ) {
+  const payload = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(input).pipe(
+    Effect.mapError(() => new Job.Transient({}))
+  )
+
   const response = yield* Effect.tryPromise({
     try: (signal) =>
+      // oxlint-disable-next-line effecttsgo/global-fetch-in-effect -- Workers requires the native response stream for bounded cancellation after manual redirects.
       fetch(provider, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/json", "idempotency-key": id },
-        body: JSON.stringify(input),
+        body: payload,
         signal
       }),
     catch: () => new Job.Transient({})
   })
 
-  if (response.body) {
-    const body = response.body
-    yield* Effect.tryPromise(() => body.cancel()).pipe(Effect.timeout("250 millis"), Effect.ignore)
-  }
+  yield* Option.match(Option.fromNullishOr(response.body), {
+    onNone: () => Effect.void,
+    onSome: (body) => Effect.tryPromise(() => body.cancel()).pipe(Effect.timeout("250 millis"), Effect.ignore)
+  })
 
-  if (response.status === 429 || response.status >= 500) {
-    return yield* new Job.Transient({})
-  }
+  yield* Effect.when(
+    Effect.fail(new Job.Transient({})),
+    Effect.succeed(response.status === 429 || response.status >= 500)
+  )
 
-  if (!response.ok) {
-    return yield* Effect.fail("Rejected" as const)
-  }
+  yield* Effect.when(Effect.fail("Rejected" as const), Effect.succeed(!response.ok))
 })
 
 export const worker = (provider: string) =>
@@ -102,7 +105,10 @@ export const worker = (provider: string) =>
 
         yield* authorized(input.tenantId, input.invoiceId).pipe(
           Effect.mapError((error) =>
-            error instanceof AdmissionRejected ? ("Forbidden" as const) : new Job.Transient({})
+            Boolean.match(error instanceof AdmissionRejected, {
+              onTrue: () => "Forbidden" as const,
+              onFalse: () => new Job.Transient({})
+            })
           )
         )
 

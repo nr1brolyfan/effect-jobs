@@ -18,7 +18,7 @@ import {
 } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import type { EffectPostgresDatabase } from "drizzle-orm/postgres/effect"
-import { Effect, Layer } from "effect"
+import { Array, Boolean, Effect, Layer } from "effect"
 import { Sample } from "./core/Diagnostics.js"
 import { Store } from "./core/Store.js"
 import * as Connection from "./drizzle/Connection.js"
@@ -182,7 +182,17 @@ const queries = (db: Database, space: string): Queries.Service => {
         .limit(search.limit)
 
       return Wire.rows(Wire.entry)(
-        search.lock ? request.for("update", search.lock === "skip" ? { skipLocked: true } : {}) : request
+        Boolean.match(search.lock !== undefined, {
+          onTrue: () =>
+            request.for(
+              "update",
+              Boolean.match(search.lock === "skip", {
+                onTrue: () => ({ skipLocked: true }),
+                onFalse: () => ({})
+              })
+            ),
+          onFalse: () => request
+        })
       )
     },
     canClaim: (id, jobs) =>
@@ -216,13 +226,17 @@ const queries = (db: Database, space: string): Queries.Service => {
           .returning({ id: runs.id })
       )
 
-      if (updated && !previous.routed && value.routed) {
-        const limits = Wire.requirements(space, value)
+      yield* Boolean.match(updated && !previous.routed && value.routed, {
+        onFalse: () => Effect.void,
+        onTrue: () => {
+          const limits = Wire.requirements(space, value)
 
-        if (limits.length) {
-          yield* db.insert(requirements).values(limits).pipe(Wire.write)
+          return Array.match(limits, {
+            onEmpty: () => Effect.void,
+            onNonEmpty: (values) => db.insert(requirements).values(values).pipe(Wire.write, Effect.asVoid)
+          })
         }
-      }
+      })
 
       return updated
     }),
@@ -255,15 +269,18 @@ const queries = (db: Database, space: string): Queries.Service => {
         .limit(limit)
         .pipe(
           Wire.rows(Wire.event),
-          Effect.map((rows) => rows.map((row) => row.body))
+          Effect.map((rows) => Array.map(rows, (row) => row.body))
         ),
     pause: (queue, paused) =>
-      paused
-        ? db.insert(queues).values({ space, queue }).onConflictDoNothing().pipe(Wire.write, Effect.asVoid)
-        : db
+      Boolean.match(paused, {
+        onTrue: () =>
+          db.insert(queues).values({ space, queue }).onConflictDoNothing().pipe(Wire.write, Effect.asVoid),
+        onFalse: () =>
+          db
             .delete(queues)
             .where(and(eq(queues.space, space), eq(queues.queue, queue)))
-            .pipe(Wire.write, Effect.asVoid),
+            .pipe(Wire.write, Effect.asVoid)
+      }),
     isPaused: (queue) =>
       db
         .select({ queue: queues.queue })
@@ -311,7 +328,7 @@ const queries = (db: Database, space: string): Queries.Service => {
           and(
             eq(operations.space, space),
             gt(operations.sequence, after),
-            target === undefined ? undefined : eq(operations.target, target)
+            Where.optional(target, (value) => eq(operations.target, value))
           )
         )
         .orderBy(asc(operations.sequence))
@@ -349,21 +366,23 @@ const queries = (db: Database, space: string): Queries.Service => {
         .for("update", { skipLocked: true })
         .pipe(Wire.read)
 
-      if (expired.length) {
-        yield* db
-          .delete(meters)
-          .where(
-            and(
-              eq(meters.space, space),
-              inArray(
-                meters.id,
-                expired.map((row) => row.id)
-              ),
-              lte(meters.staleAt, time)
+      yield* Array.match(expired, {
+        onEmpty: () => Effect.void,
+        onNonEmpty: (rows) =>
+          db
+            .delete(meters)
+            .where(
+              and(
+                eq(meters.space, space),
+                inArray(
+                  meters.id,
+                  Array.map(rows, (row) => row.id)
+                ),
+                lte(meters.staleAt, time)
+              )
             )
-          )
-          .pipe(Wire.write)
-      }
+            .pipe(Wire.write, Effect.asVoid)
+      })
     }),
     retainedCount: (id, job) =>
       db
@@ -396,13 +415,16 @@ const queries = (db: Database, space: string): Queries.Service => {
       }
 
       return yield* Wire.returned(
-        insert
-          ? db.insert(triggers).values(values).onConflictDoNothing().returning({ id: triggers.id })
-          : db
+        Boolean.match(insert, {
+          onTrue: () =>
+            db.insert(triggers).values(values).onConflictDoNothing().returning({ id: triggers.id }),
+          onFalse: () =>
+            db
               .update(triggers)
               .set(values)
               .where(Where.address(triggers, space, id))
               .returning({ id: triggers.id })
+        })
       )
     }),
     deleteTrigger: (id) =>
@@ -420,7 +442,7 @@ const queries = (db: Database, space: string): Queries.Service => {
         .for("update", { skipLocked: true })
         .pipe(
           Wire.rows(Wire.schedule),
-          Effect.map((rows) => rows.map((row) => row.body))
+          Effect.map((rows) => Array.map(rows, (row) => row.body))
         ),
     wakeUp: (jobs) =>
       Effect.all([
@@ -448,7 +470,12 @@ const queries = (db: Database, space: string): Queries.Service => {
       db
         .select()
         .from(signals)
-        .where(and(eq(signals.space, space), after === undefined ? undefined : gt(signals.id, after)))
+        .where(
+          and(
+            eq(signals.space, space),
+            Where.optional(after, (value) => gt(signals.id, value))
+          )
+        )
         .orderBy(asc(signals.id))
         .limit(limit)
         .pipe(Wire.rows(Wire.notification)),

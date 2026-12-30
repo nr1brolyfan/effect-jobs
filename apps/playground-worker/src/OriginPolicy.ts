@@ -1,3 +1,5 @@
+import { Array, Match, Option, String } from "effect"
+
 export interface Config {
   readonly configuredOrigin: string
   readonly localPreview: boolean
@@ -10,40 +12,36 @@ export interface Policy {
 
 // URL is a throwing platform parser. Bound its input and retain only canonical
 // origins: credentials, paths, whitespace and normalized host spellings fail closed.
-const parse = (origin: string): URL | undefined => {
-  if (origin.length === 0 || origin.length > 4096) {
-    return undefined
-  }
-
-  try {
-    const url = new URL(origin)
-
-    return url.origin === origin && !url.hostname.includes("*") && url.port !== "0" ? url : undefined
-  } catch {
-    return undefined
-  }
-}
+const parse = (origin: string) =>
+  Option.some(origin).pipe(
+    Option.filter((value) => value.length > 0 && value.length <= 4096),
+    Option.flatMap(Option.liftThrowable((value: string) => new URL(value))),
+    Option.filter((url) => url.origin === origin && !String.includes(url.hostname, "*") && url.port !== "0")
+  )
 
 export const make = (props: Config): Policy => {
-  const configured = parse(props.configuredOrigin)
-  const allowed = new Set<string>()
+  const allowed = Option.match(parse(props.configuredOrigin), {
+    onNone: () => [],
+    onSome: (url) =>
+      Match.value(url.protocol).pipe(
+        Match.when(
+          (protocol) =>
+            protocol === "http:" &&
+            props.localPreview &&
+            url.port !== "" &&
+            (url.hostname === "localhost" || url.hostname === "127.0.0.1"),
+          () => [`http://localhost:${url.port}`, `http://127.0.0.1:${url.port}`]
+        ),
+        Match.when(
+          (protocol) => protocol === "https:" && !props.localPreview,
+          () => [props.configuredOrigin]
+        ),
+        Match.orElse(() => [])
+      )
+  })
 
-  if (configured) {
-    if (props.localPreview) {
-      if (
-        configured.protocol === "http:" &&
-        configured.port !== "" &&
-        (configured.hostname === "localhost" || configured.hostname === "127.0.0.1")
-      ) {
-        allowed.add(`http://localhost:${configured.port}`)
-        allowed.add(`http://127.0.0.1:${configured.port}`)
-      }
-    } else if (configured.protocol === "https:") {
-      allowed.add(props.configuredOrigin)
-    }
-  }
-
-  const resolve = (requestOrigin: string) => (allowed.has(requestOrigin) ? requestOrigin : undefined)
+  const resolve = (requestOrigin: string) =>
+    Option.getOrUndefined(Array.findFirst(allowed, (origin) => origin === requestOrigin))
 
   return {
     resolve,

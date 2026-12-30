@@ -30,13 +30,13 @@ loads the [Effect lint configuration](../tools/lint/oxlint.ts).
 
 The [local Oxlint plugin](../tools/lint/Functional.ts) supplements the
 type-aware Effect rules. Use the same conventions in source files, tests,
-scripts and applications:
+scripts, applications and examples:
 
 - Branch with `Match.exhaustive`, `Boolean.match`, `Option.match` or
   `Result.match`. For effects, use `Effect.matchEffect`, `Effect.when`
   or a more specific combinator. Avoid `if`, `switch` and ternaries.
 - Use `const`, immutable updates, `Array`, `Record`, `String` and `Number`
-  from Effect. Use `Effect.forEach` for effectful iteration, `Effect.loop`
+  from Effect. Use `Effect.forEach` for effectful iteration, `Effect.whileLoop`
   for repeated work and `Ref` for shared state. Check behavior on sparse
   arrays, empty strings and objects with getters when changing APIs.
 - Use `Option` for absence. The null rule covers `src/core` and playground
@@ -55,19 +55,11 @@ scripts and applications:
   with effectful encoders and decoders for external data.
 
 Run `node_modules/.bin/effect-tsgo vp lint --deny-warnings path/to/file.ts`
-to see every finding in a file. The workspace commands `bun run lint` and
-`bun run playground:lint` compare those diagnostics with the checked-in
-`tools/lint/legacy-{core,apps}.txt` files. Each entry identifies a file,
-rule, column, source line content and occurrence. Moving an unchanged line
-within a file preserves the entry. Changing the line or adding another
-occurrence requires addressing the finding.
-Files ending in `.test.ts`, `.unit.ts` or `.e2e.ts` must pass without any
-legacy entries.
-
-After fixing existing findings, run `node tools/lint/Check.ts core --prune`
-or `node tools/lint/Check.ts apps --prune` and commit the reduced list.
-Both commands refuse additions. CI also rejects stale entries. Do not edit
-the lists by hand.
+to check an individual file. Both `bun run lint` and `bun run playground:lint`
+fail on any lint warning or error. Standalone Playwright scripts use Chai
+assertions directly because Playwright and Vitest both register global
+matchers. The installed consumer probes also use Chai to verify the package
+without installing Vitest.
 
 For an unavoidable interop case, name one rule and explain why it applies
 to the next line. Broad, unexplained and unused directives fail lint.

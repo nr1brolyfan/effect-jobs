@@ -1,5 +1,5 @@
-import assert from "node:assert/strict"
-import { Schema } from "effect"
+import { Result, Schema } from "effect"
+import { assert } from "vitest"
 
 const resource = Schema.optionalKey(
   Schema.Struct({
@@ -16,7 +16,14 @@ const resourceSpans = Schema.Array(
   })
 )
 
-export const decodeTrace = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ resourceSpans })))
+const parseTrace = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Struct({ resourceSpans })))
+
+export const decodeTrace = (body: unknown) => {
+  const trace = parseTrace(body)
+  assert.ok(Result.isSuccess(trace))
+
+  return trace.success
+}
 
 const log = Schema.Struct({
   body: Schema.optionalKey(Schema.Struct({ stringValue: Schema.optionalKey(Schema.String) }))
@@ -38,7 +45,9 @@ const isFrame = Schema.is(
 
 // Keep all exporter fields so the leak checks also cover unmodeled metadata.
 export const decodeFrame = (body: string) => {
-  const frame: unknown = JSON.parse(body)
+  const decoded = Schema.decodeResult(Schema.fromJsonString(Schema.Unknown))(body)
+  assert.ok(Result.isSuccess(decoded))
+  const frame = decoded.success
   assert.ok(isFrame(frame))
 
   return frame

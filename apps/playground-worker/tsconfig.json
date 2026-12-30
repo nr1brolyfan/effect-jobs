@@ -11,8 +11,31 @@
             "options": { "allowedUnstableApis": ["@effect/sql-sqlite-bun/SqliteClient#layer"] }
           },
           {
-            "include": ["hosting/Main.ts"],
+            "include": ["hosting/Main.ts", "tests/Qualify.ts"],
             "options": { "allowedUnstableApis": ["@effect/platform-bun/BunRuntime#runMain"] }
+          },
+          {
+            "include": ["hosting/Uuid.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/crypto/SecureRandom#SecureRandom",
+                "effect/crypto/SecureRandom#layerWebCrypto"
+              ]
+            }
+          },
+          {
+            "include": ["tests/native/Run.ts"],
+            "options": { "allowedUnstableApis": ["@effect/platform-node/NodeRuntime#runMain"] }
+          },
+          {
+            "include": ["tests/native/Local.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/http/HttpClient#get",
+                "effect/http/FetchHttpClient#layer",
+                "effect/http/FetchHttpClient#RequestInit"
+              ]
+            }
           },
           {
             "include": ["edge/Worker.ts"],

@@ -1,13 +1,14 @@
+const types = {
+  postgres: { id: "bigserial primary key", time: "bigint", bool: "boolean", real: "double precision" },
+  sqlite: { id: "integer primary key autoincrement", time: "integer", bool: "integer", real: "real" }
+}
+
 /**
  * Application-owned DDL. Keep each registered revision byte-stable.
  * The runtime neither installs this schema nor changes a connection's search path.
  */
 export const initial = (dialect: "postgres" | "sqlite") => {
-  const pg = dialect === "postgres"
-  const id = pg ? "bigserial primary key" : "integer primary key autoincrement"
-  const time = pg ? "bigint" : "integer"
-  const bool = pg ? "boolean" : "integer"
-  const real = pg ? "double precision" : "real"
+  const { id, time, bool, real } = types[dialect]
 
   return Object.freeze([
     `create table ej_clock (singleton integer primary key check (singleton = 1))`,
@@ -86,7 +87,7 @@ where state in ('Queued','Scheduled','Retrying')`,
 
 /** Separate from run retention. A reservation is completed in the same commit as the command. */
 const operations = (dialect: "postgres" | "sqlite") => {
-  const id = dialect === "postgres" ? "bigserial primary key" : "integer primary key autoincrement"
+  const { id } = types[dialect]
 
   return [
     `create table ej_operations (

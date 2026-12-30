@@ -3,7 +3,7 @@ import { beforeAll, assert, expect, it } from "@effect/vitest"
 import { eq, sql } from "drizzle-orm"
 import { pgTable, text } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Array, Boolean, Effect, MutableRef, Layer, Schema, Stream } from "effect"
 import { events, runs } from "../../src/drizzle/PostgresTables.js"
 import { Job, Jobs } from "../../src/index.js"
 import * as Postgres from "../../src/Postgres.js"
@@ -13,11 +13,19 @@ import * as Fixture from "./Fixture.js"
 const Send = Job.make("Send", { input: Schema.Int, success: Schema.Int })
 const worker = Jobs.worker(Send.handle(Effect.succeed))
 const indexes = pgTable("pg_indexes", { schema: text("schemaname"), name: text("indexname") })
-let instance: ReturnType<typeof Database.postgres>
+const database = MutableRef.make<ReturnType<typeof Database.postgres> | undefined>(undefined)
+
+const current = () => {
+  const instance = MutableRef.get(database)
+  assert.isDefined(instance)
+
+  return instance
+}
 
 beforeAll(() =>
   Effect.gen(function* () {
-    instance = yield* Fixture.database
+    const instance = yield* Fixture.database
+    MutableRef.set(database, instance)
     yield* Fixture.wait(instance)
     yield* Effect.provide(Fixture.migrate(), Fixture.connect(instance))
   })
@@ -25,15 +33,18 @@ beforeAll(() =>
 
 it.live("preserves queued rows across the application migration and installs the expected indexes", () =>
   Effect.gen(function* () {
-    const digest = (length: number) =>
-      createHash("sha256")
-        .update(JSON.stringify(Postgres.migration.slice(0, length)))
-        .digest("hex")
+    const digest = Effect.fnUntraced(function* (length: number) {
+      const bytes = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(
+        Array.take(Postgres.migration, length)
+      )
 
-    expect(digest(18)).toBe("a00ccfceeb1dfb284a2213db0d20ef907b8636a80f758cae5e2f9850e13fddda")
-    expect(digest(21)).toBe("fc811f8ecdd4694b3f69429d3eb67566b3f5c98673e47b40bd250cb58e3206ad")
-    expect(digest(22)).toBe("8381e4d9e361dba9d11130af0bf879714b06dc09fa0ee6c7c50da32e21fa4131")
-    expect(digest(23)).toBe("98069f9efbb7478e7ed5586c46719b2d19a2fec3e3311a7a4efa246c87442675")
+      return createHash("sha256").update(bytes).digest("hex")
+    })
+
+    expect(yield* digest(18)).toBe("a00ccfceeb1dfb284a2213db0d20ef907b8636a80f758cae5e2f9850e13fddda")
+    expect(yield* digest(21)).toBe("fc811f8ecdd4694b3f69429d3eb67566b3f5c98673e47b40bd250cb58e3206ad")
+    expect(yield* digest(22)).toBe("8381e4d9e361dba9d11130af0bf879714b06dc09fa0ee6c7c50da32e21fa4131")
+    expect(yield* digest(23)).toBe("98069f9efbb7478e7ed5586c46719b2d19a2fec3e3311a7a4efa246c87442675")
 
     // One connection with a private search path; the public installation cannot mask missing tables.
     const db = yield* Pg.makeWithDefaults()
@@ -46,7 +57,7 @@ it.live("preserves queued rows across the application migration and installs the
     expect((yield* Effect.flip(Effect.provide(submit, layer)))._tag).toBe("StorageError")
     expect(yield* readIndexes).toEqual([])
 
-    const initial = Postgres.migration.slice(0, 18)
+    const initial = Array.take(Postgres.migration, 18)
     assert.isDefined(initial[0])
     yield* Effect.flip(Fixture.migrate([...initial, initial[0]]))
     expect(yield* readIndexes).toEqual([])
@@ -55,9 +66,9 @@ it.live("preserves queued rows across the application migration and installs the
     const snapshot = db.select().from(runs)
     const before = yield* snapshot
     expect(before).toHaveLength(1)
-    yield* Fixture.migrate(Postgres.migration.slice(18))
+    yield* Fixture.migrate(Array.drop(Postgres.migration, 18))
     expect(yield* snapshot).toEqual(before)
-    const names = (yield* readIndexes).map((index) => index.name)
+    const names = Array.map(yield* readIndexes, (index) => index.name)
 
     expect(names).toEqual(
       expect.arrayContaining([
@@ -97,7 +108,7 @@ it.live("preserves queued rows across the application migration and installs the
       expect((yield* Jobs.drain()).started).toBe(1)
       expect(yield* first.await).toBe(1)
     }).pipe(Effect.provide(layer))
-  }).pipe(Effect.provide(Pg.DrizzlePostgresClient.layer({ url: instance.url, maxConnections: 1 })))
+  }).pipe(Effect.provide(Pg.DrizzlePostgresClient.layer({ url: current().url, maxConnections: 1 })))
 )
 
 it.live(
@@ -116,7 +127,7 @@ it.live(
           Jobs.transaction(Send.submit(value, { key: "shared", priority }))
 
         const outcomes = yield* Effect.forEach(
-          Array.from({ length: 32 }, (_, i) => i),
+          Array.range(0, 31),
           (i) =>
             submit(i % 2, i).pipe(
               Effect.match({ onFailure: (error) => error._tag, onSuccess: (run) => run.id })
@@ -129,19 +140,25 @@ it.live(
         const [winner] = rows
         assert.isDefined(winner)
         const value = winner.priority % 2
-        expect(outcomes).toEqual(outcomes.map((_, i) => (i % 2 === value ? winner.id : "Conflict")))
+
+        expect(outcomes).toEqual(
+          Array.map(outcomes, (_, i) =>
+            Boolean.match(i % 2 === value, { onTrue: () => winner.id, onFalse: () => "Conflict" })
+          )
+        )
+
         const run = yield* submit(value, 99)
         expect((yield* run.status).priority).toBe(winner.priority)
         expect((yield* Jobs.drain()).started).toBe(1)
         expect(yield* run.await).toBe(value)
 
-        expect((yield* Stream.runCollect(run.events)).map((event) => event.state)).toEqual([
+        expect(Array.map(yield* Stream.runCollect(run.events), (event) => event.state)).toEqual([
           "Queued",
           "Running",
           "Succeeded"
         ])
       }).pipe(Effect.provide(layer))
-    }).pipe(Effect.provide(Fixture.connect(instance)))
+    }).pipe(Effect.provide(Fixture.connect(current())))
 )
 
 it.live("rolls back the run when the event insert fails and rejects corrupt persisted evidence", () =>
@@ -166,5 +183,5 @@ it.live("rolls back the run when the event insert fails and rejects corrupt pers
       _tag: "StorageError",
       operation: "decode"
     })
-  }).pipe(Effect.provide(Fixture.connect(instance)))
+  }).pipe(Effect.provide(Fixture.connect(current())))
 )

@@ -1,8 +1,9 @@
-import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
+import { Array, Config, Effect, Option, Record, Schema, String } from "effect"
+import { assert } from "vitest"
 import manifest from "../package.json" with { type: "json" }
 import * as Snapshot from "../tests/qualification/DrizzleSnapshot.ts"
 import { publicModules } from "./SourceExports.ts"
@@ -13,14 +14,14 @@ export const filename = `${manifest.name}-${manifest.version}.tgz`
 export const modules = publicModules(manifest)
 
 export const checkManifest = () => {
-  assert.equal(process.version, "v24.15.0")
-  assert.equal(execFileSync("npm", ["--version"], { encoding: "utf8" }).trim(), "11.12.1")
-  assert.equal(manifest.name, "effect-jobs")
-  assert.equal(manifest.version, "0.1.0-alpha.7")
-  assert.equal(manifest.private, false)
-  assert.equal(manifest.type, "module")
-  assert.equal(manifest.sideEffects, false)
-  assert.equal(manifest.license, "MIT")
+  assert.strictEqual(process.version, "v24.15.0")
+  assert.strictEqual(String.trim(execFileSync("npm", ["--version"], { encoding: "utf8" })), "11.12.1")
+  assert.strictEqual(manifest.name, "effect-jobs")
+  assert.strictEqual(manifest.version, "0.1.0-alpha.7")
+  assert.strictEqual(manifest.private, false)
+  assert.strictEqual(manifest.type, "module")
+  assert.strictEqual(manifest.sideEffects, false)
+  assert.strictEqual(manifest.license, "MIT")
 
   assert.deepEqual(manifest.publishConfig, {
     access: "public",
@@ -28,7 +29,7 @@ export const checkManifest = () => {
     tag: "alpha"
   })
 
-  assert.deepEqual(Object.fromEntries(modules.map((entry) => [entry.subpath, entry.source])), {
+  assert.deepEqual(Record.fromEntries(Array.map(modules, (entry) => [entry.subpath, entry.source])), {
     ".": "src/index.ts",
     "./testing": "src/TestJobs.ts",
     "./workflow": "src/WorkflowJob.ts",
@@ -49,29 +50,40 @@ export const checkManifest = () => {
     "drizzle-orm": { optional: true }
   })
 
-  assert.equal(manifest.devDependencies.effect, manifest.peerDependencies.effect)
-  assert.equal(manifest.devDependencies.alchemy, manifest.peerDependencies.alchemy)
+  assert.strictEqual(manifest.devDependencies.effect, manifest.peerDependencies.effect)
+  assert.strictEqual(manifest.devDependencies.alchemy, manifest.peerDependencies.alchemy)
   Snapshot.checkDevelopmentPin(manifest)
 
-  const rows = readFileSync(join(root, "bun.lock"), "utf8")
-    .split("\n")
-    .filter((line) => line.includes('["drizzle-orm@'))
-
-  assert.equal(rows.length, 1)
-
-  assert(
-    rows[0]?.includes(`["drizzle-orm@${Snapshot.drizzleSource}",`) &&
-      rows[0].includes(`"${Snapshot.drizzleIntegrity}"`)
+  const rows = Array.filter(
+    String.split(readFileSync(join(root, "bun.lock"), "utf8"), "\n"),
+    String.includes('["drizzle-orm@')
   )
 
-  for (const field of ["dependencies", "optionalDependencies", "bundledDependencies", "bundleDependencies"]) {
-    assert(!Object.hasOwn(manifest, field), `Unexpected ${field}`)
-  }
+  assert.lengthOf(rows, 1)
+  const row = Array.head(rows)
+  assert(Option.isSome(row))
 
-  for (const key of Object.keys(manifest.scripts)) {
-    assert.doesNotMatch(key, /^(pre|post)?(install|prepare|publish|publishOnly|pack)$/)
-  }
+  assert(
+    String.includes(row.value, `["drizzle-orm@${Snapshot.drizzleSource}",`) &&
+      String.includes(row.value, `"${Snapshot.drizzleIntegrity}"`)
+  )
+
+  const fields: Readonly<Record<string, unknown>> = manifest
+
+  Array.forEach(
+    ["dependencies", "optionalDependencies", "bundledDependencies", "bundleDependencies"],
+    (field) => {
+      assert(!Record.has(fields, field), `Unexpected ${field}`)
+    }
+  )
+
+  Array.forEach(Record.keys(manifest.scripts), (key) =>
+    assert.notMatch(key, /^(pre|post)?(install|prepare|publish|publishOnly|pack)$/)
+  )
 }
+
+export const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
+export const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 export const hashes = (path: string) => {
   const bytes = readFileSync(path)
@@ -84,20 +96,26 @@ export const hashes = (path: string) => {
   }
 }
 
-export const candidate = (
-  path = process.env["EFFECT_JOBS_ARCHIVE"],
-  expected = process.env["EFFECT_JOBS_SHA256"]
-) => {
-  assert(path, "EFFECT_JOBS_ARCHIVE must name the packed tarball")
-  const archive = resolve(path)
-  assert.equal(basename(archive), filename)
+export const readCandidate = Effect.fnUntraced(function* (path?: string, expected?: string) {
+  const file = path ?? Option.getOrUndefined(yield* Config.option(Config.String("EFFECT_JOBS_ARCHIVE")))
+  const handoff = expected ?? Option.getOrUndefined(yield* Config.option(Config.String("EFFECT_JOBS_SHA256")))
+  assert(file, "EFFECT_JOBS_ARCHIVE must name the packed tarball")
+  const archive = resolve(file)
+  assert.strictEqual(basename(archive), filename)
   const digest = hashes(archive)
-  const receipt: unknown = JSON.parse(readFileSync(join(dirname(archive), "artifact.json"), "utf8"))
-  assert.deepEqual(receipt, { name: manifest.name, version: manifest.version, filename, ...digest })
+  const receipt = yield* decodeJson(readFileSync(join(dirname(archive), "artifact.json"), "utf8"))
 
-  if (expected !== undefined) {
-    assert.equal(digest.sha256, expected, "Candidate differs from handoff")
-  }
+  assert.deepEqual(
+    receipt,
+    { name: manifest.name, version: manifest.version, filename, ...digest },
+    "Artifact receipt must deep-equal candidate"
+  )
+
+  assert(handoff === undefined || digest.sha256 === handoff, "Candidate differs from handoff")
 
   return { archive, ...digest }
-}
+})
+
+export const candidate = (path?: string, expected?: string) =>
+  // oxlint-disable-next-line effect-jobs/no-run-effect -- Synchronous release probes must surface archive mismatches directly to their callers.
+  Effect.runSync(readCandidate(path, expected))

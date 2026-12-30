@@ -1,7 +1,8 @@
 ---
 import { Code } from "@astrojs/starlight/components"
 import { root } from "astro:config/server"
-import { extractExample, addedLines } from "./ExtractExample.js"
+import { Effect, Option } from "effect"
+import { loadExample, addedLines } from "./ExtractExample.js"
 
 interface Props {
   sourcePath: string
@@ -17,18 +18,32 @@ interface Props {
     | "Composition"
     | "Checked scenario"
 }
-let code = await extractExample(Astro.props.sourcePath, Astro.props.region, new URL("./examples/docs/", root))
 const directory = new URL("./examples/docs/", root)
+const { sourcePath, region, appendRegion, beforeSourcePath, beforeRegion } = Astro.props
+const specified = (value?: string) => Option.filter(Option.fromUndefinedOr(value), (text) => text.length > 0)
 
-if (Astro.props.appendRegion) {
-  code += "\n\n" + (await extractExample(Astro.props.sourcePath, Astro.props.appendRegion, directory))
-}
+const snippet = Effect.gen(function* () {
+  const initial = yield* loadExample(sourcePath, region, directory)
 
-const before = Astro.props.beforeSourcePath
-  ? await extractExample(Astro.props.beforeSourcePath, Astro.props.beforeRegion, directory)
-  : undefined
+  const code = yield* Option.match(specified(appendRegion), {
+    onNone: () => Effect.succeed(initial),
+    onSome: (name) =>
+      Effect.map(loadExample(sourcePath, name, directory), (extra) => initial + "\n\n" + extra)
+  })
 
-const inserts = before === undefined ? [] : addedLines(before, code)
+  const inserts = yield* Option.match(specified(beforeSourcePath), {
+    onNone: () => Effect.succeed([]),
+    onSome: (path) =>
+      Effect.map(loadExample(path, beforeRegion, directory), (before) => addedLines(before, code))
+  })
+
+  return { code, inserts }
+})
+
+// oxlint-disable-next-line effect-jobs/no-run-effect -- Astro owns the prerender runtime for each snippet.
+const rendering = Effect.runPromise(snippet)
+// oxlint-disable-next-line effect-jobs/no-await -- Frontmatter must resolve source and highlights before rendering Code.
+const { code, inserts } = await rendering
 ---
 
 {Astro.props.role && <p class="ej-code-role">{Astro.props.role}</p>}

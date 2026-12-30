@@ -1,21 +1,30 @@
-// Finite host/resource qualification. Run with the pinned Node release.
-import assert from "node:assert/strict"
 import { createHook } from "node:async_hooks"
 import { execFile } from "node:child_process"
 import { mkdir, writeFile, readdir } from "node:fs/promises"
 import { resolve } from "node:path"
+import { setImmediate } from "node:timers/promises"
 import { promisify } from "node:util"
+// Finite host/resource qualification. Run with the pinned Node release.
+import { Array, Boolean, Clock, Console, Effect, Option, Order, Schema, String } from "effect"
+import { assert } from "vitest"
 import { childFailure } from "./Runner.ts"
 
 const evidence = resolve("apps/website/dist/evidence/test-continuation")
-await mkdir(evidence, { recursive: true })
+const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
 
-if (!process.argv.includes("--child")) {
+const writeEvidence = Effect.fnUntraced(function* (name: string, value: unknown) {
+  const json = yield* encode(value)
+  yield* Effect.promise(() => writeFile(resolve(evidence, name), json + "\n"))
+})
+
+const parent = Effect.gen(function* () {
   const directory = "apps/website/tests/modernization"
+  const entries = yield* Effect.promise(() => readdir(directory))
 
-  const files = (await readdir(directory))
-    .filter((file) => /\.(?:unit\.ts|e2e\.ts|browser\.tsx)$/.test(file))
-    .sort()
+  const files = Array.sort(
+    Array.filter(entries, (file) => /\.(?:unit\.ts|e2e\.ts|browser\.tsx)$/.test(file)),
+    Order.String
+  )
 
   const original = [
     "Dashboard.e2e.ts",
@@ -28,158 +37,192 @@ if (!process.argv.includes("--child")) {
 
   const laterAdapters = ["DateTime.e2e.ts", "SiteAdapters.e2e.ts"]
 
-  for (const file of [...original, ...laterAdapters]) {
+  Array.forEach([...original, ...laterAdapters], (file) => {
     assert(files.includes(file), `Missing registered provider test module: ${file}`)
-  }
+  })
 
   const smoke = process.argv.includes("--smoke")
 
-  const groups = smoke
-    ? [["Theme.unit.ts", "Field.browser.tsx", "DateTime.e2e.ts"]]
-    : [files.filter((file) => !laterAdapters.includes(file)), ...laterAdapters.map((file) => [file])]
+  const groups = Boolean.match(smoke, {
+    onTrue: () => [["Theme.unit.ts", "Field.browser.tsx", "DateTime.e2e.ts"]],
+    onFalse: () => [
+      Array.filter(files, (file) => !laterAdapters.includes(file)),
+      ...Array.map(laterAdapters, (file) => [file])
+    ]
+  })
 
-  const partitions = groups.map((group) => group.map((file) => `${directory}/${file}`))
+  const results = yield* Effect.forEach(groups, (group, index) =>
+    Effect.gen(function* () {
+      const partition = Array.map(group, (file) => `${directory}/${file}`)
+      const started = yield* Clock.monotonicTimeNanos
 
-  const results = []
+      const { stdout, stderr, exitCode, termination } = yield* Effect.tryPromise({
+        try: () =>
+          promisify(execFile)(process.execPath, [import.meta.filename, "--child", ...partition], {
+            timeout: 120_000,
+            maxBuffer: 16 * 1024 * 1024
+          }),
+        catch: childFailure
+      }).pipe(
+        Effect.match({
+          onSuccess: ({ stdout, stderr }) => ({ stdout, stderr, exitCode: 0, termination: null }),
+          onFailure: (failure) => {
+            const exitCode = Option.getOrNull(
+              Option.liftPredicate(failure.code, (code) => typeof code === "number")
+            )
 
-  for (const [index, partition] of partitions.entries()) {
-    const started = performance.now()
-    let stdout = ""
-    let stderr = ""
-    let exitCode: number | null = 0
-    let termination: string | null = null
+            const termination = Boolean.match(!!failure.killed || !!failure.signal || exitCode === null, {
+              onTrue: () => failure.error.message,
+              onFalse: () => null
+            })
 
-    try {
-      const result = await promisify(execFile)(
-        process.execPath,
-        [import.meta.filename, "--child", ...partition],
-        {
-          timeout: 120_000,
-          maxBuffer: 16 * 1024 * 1024
-        }
+            return { stdout: failure.stdout, stderr: failure.stderr, exitCode, termination }
+          }
+        })
       )
 
-      stdout = result.stdout
-      stderr = result.stderr
-    } catch (caught) {
-      const error = childFailure(caught)
+      yield* Effect.promise(() =>
+        writeFile(resolve(evidence, `provider-partition-${index}.log`), stdout + stderr)
+      )
 
-      stdout = error.stdout
-      stderr = error.stderr
-      exitCode = typeof error.code === "number" ? error.code : null
+      const ended = yield* Clock.monotonicTimeNanos
 
-      if (error.killed || error.signal || exitCode === null) {
-        termination = error.error.message
+      return {
+        partition,
+        elapsedMillis: Math.round(Number(ended - started) / 1_000_000),
+        exitCode,
+        termination,
+        resourcesReleased: String.includes(stdout, "PROVIDER_RESOURCES_RELEASED"),
+        closeWarning: /close timed out|error during close/.test(stdout + stderr)
       }
-    }
-
-    await writeFile(resolve(evidence, `provider-partition-${index}.log`), stdout + stderr)
-
-    results.push({
-      partition,
-      elapsedMillis: Math.round(performance.now() - started),
-      exitCode,
-      termination,
-      resourcesReleased: stdout.includes("PROVIDER_RESOURCES_RELEASED"),
-      closeWarning: /close timed out|error during close/.test(stdout + stderr)
     })
-  }
+  )
 
-  await writeFile(resolve(evidence, "provider-partitions.json"), JSON.stringify(results, null, 2) + "\n")
+  yield* writeEvidence("provider-partitions.json", results)
 
   assert(
-    results.every(
+    Array.every(
+      results,
       (result) => result.termination === null && result.resourcesReleased && !result.closeWarning
     ),
     "Every complete partition must close resources and exit naturally within the unchanged bound"
   )
 
-  console.log(
-    `All three projects, ${smoke ? "smoke" : "every test file"}: explicit close, resource absence and natural child exit PASS`
+  yield* Console.log(
+    `All three projects, ${Boolean.match(smoke, { onTrue: () => "smoke", onFalse: () => "every test file" })}: explicit close, resource absence and natural child exit PASS`
   )
 
   assert(
-    results.every((result) => result.exitCode === 0),
+    Array.every(results, (result) => result.exitCode === 0),
     "Test failures remain failures; inspect provider-partitions.json"
   )
-} else {
+})
+
+const child = Effect.gen(function* () {
   const timers = new Map<number, unknown>()
 
   const hook = createHook({
     init(id, type, _trigger, resource: unknown) {
-      if (type === "Timeout") {
-        timers.set(id, resource)
-      }
+      Boolean.match(type === "Timeout", {
+        onTrue: () => timers.set(id, resource),
+        onFalse: () => undefined
+      })
     },
     destroy(id) {
       timers.delete(id)
     }
   }).enable()
 
-  const { createVitest } = await import("vitest/node")
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      hook.disable()
+    })
+  )
 
-  const host = await createVitest("test", {
-    run: true,
-    project: ["website-unit", "website-browser", "website-e2e"],
-    reporters: ["default"]
-  })
+  const { createVitest } = yield* Effect.promise(() => import("vitest/node"))
 
-  let failure: unknown
-  const selectedFiles = process.argv.slice(process.argv.indexOf("--child") + 1)
+  const selectedFiles = Array.drop(
+    Array.dropWhile(process.argv, (arg) => arg !== "--child"),
+    1
+  )
+
   assert(selectedFiles.length > 0)
 
-  try {
-    const result = await host.start(selectedFiles)
+  const outcome = yield* Effect.acquireUseRelease(
+    Effect.promise(() =>
+      createVitest("test", {
+        run: true,
+        project: ["website-unit", "website-browser", "website-e2e"],
+        reporters: ["default"]
+      })
+    ),
+    (host) =>
+      Effect.exit(
+        Effect.gen(function* () {
+          const result = yield* Effect.promise(() => host.start(selectedFiles))
 
-    assert.deepEqual(
-      result.testModules.map((module) => module.moduleId).sort(),
-      selectedFiles.map((file) => resolve(file)).sort(),
-      "Every selected test module must execute"
-    )
+          assert.deepEqual(
+            Array.sort(
+              Array.map(result.testModules, (module) => module.moduleId),
+              Order.String
+            ),
+            Array.sort(
+              Array.map(selectedFiles, (file) => resolve(file)),
+              Order.String
+            ),
+            "Every selected test module must execute"
+          )
 
-    assert.deepEqual(result.unhandledErrors, [])
+          assert.deepEqual(result.unhandledErrors, [])
 
-    for (const module of result.testModules) {
-      assert.equal(module.state(), "passed", module.moduleId)
-      const tests = [...module.children.allTests()]
-      assert(tests.length > 0, `No tests ran in ${module.moduleId}`)
+          Array.forEach(result.testModules, (module) => {
+            assert.strictEqual(module.state(), "passed", module.moduleId)
+            const tests = [...module.children.allTests()]
+            assert(tests.length > 0, `No tests ran in ${module.moduleId}`)
 
-      for (const test of tests) {
-        assert.equal(test.result().state, "passed", `${module.moduleId}: ${test.fullName}`)
-      }
-    }
+            Array.forEach(tests, (test) => {
+              assert.strictEqual(test.result().state, "passed", `${module.moduleId}: ${test.fullName}`)
+            })
+          })
 
-    assert.equal(process.exitCode ?? 0, 0)
-  } catch (error) {
-    failure = error
-  } finally {
-    await host.close()
-  }
+          assert.strictEqual(process.exitCode ?? 0, 0)
+        })
+      ),
+    (host) => Effect.promise(() => host.close())
+  )
 
   // Two event-loop turns let native close/destroy callbacks complete. No timeout,
   // force-exit, GC, unref or framework warning suppression participates.
-  await new Promise<void>((done) => setImmediate(done))
-  await new Promise<void>((done) => setImmediate(done))
-  const resources = process.getActiveResourcesInfo().filter((type) => type !== "PipeWrap")
+  yield* Effect.promise(() => setImmediate())
+  yield* Effect.promise(() => setImmediate())
+  const resources = Array.filter(process.getActiveResourcesInfo(), (type) => type !== "PipeWrap")
   assert.deepEqual(resources, [])
 
-  for (const timer of timers.values()) {
+  Array.forEach(timers.values(), (timer) => {
     assert(typeof timer === "object" && timer !== null && "hasRef" in timer)
     assert(typeof timer.hasRef === "function")
     const referenced: unknown = Reflect.apply(timer.hasRef, timer, [])
-    assert.equal(referenced, false)
-  }
+    assert.strictEqual(referenced, false)
+  })
 
-  hook.disable()
+  yield* writeEvidence(`provider-resources-${process.pid}.json`, {
+    resources,
+    referencedTimers: 0,
+    node: process.version
+  })
 
-  await writeFile(
-    resolve(evidence, `provider-resources-${process.pid}.json`),
-    JSON.stringify({ resources, referencedTimers: 0, node: process.version }, null, 2) + "\n"
-  )
+  yield* Console.log("PROVIDER_RESOURCES_RELEASED")
 
-  console.log("PROVIDER_RESOURCES_RELEASED")
+  return yield* outcome
+}).pipe(Effect.scoped)
 
-  if (failure !== undefined) {
-    throw failure
-  }
-}
+const main = Effect.gen(function* () {
+  yield* Effect.promise(() => mkdir(evidence, { recursive: true }))
+  yield* Boolean.match(process.argv.includes("--child"), { onTrue: () => child, onFalse: () => parent })
+})
+
+// oxlint-disable-next-line effect-jobs/no-run-effect -- Standalone Node entry point owns the provider runtime.
+const completion = Effect.runPromise(main)
+
+// oxlint-disable-next-line effect-jobs/no-await -- Node must exit naturally after the provider releases its resources.
+await completion

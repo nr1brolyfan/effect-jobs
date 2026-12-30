@@ -22,17 +22,13 @@ export const migrate = <E>(
     yield* tx.run(sql`create table if not exists playground_versions (id text primary key)`)
     const [installed] = yield* tx.select().from(versions).where(eq(versions.id, revision))
 
-    if (installed) {
-      return
-    }
+    yield* Effect.gen(function* () {
+      yield* Effect.forEach(Sqlite.migration, (statement) => tx.run(sql.raw(statement)), { discard: true })
 
-    for (const statement of Sqlite.migration) {
-      yield* tx.run(sql.raw(statement))
-    }
+      yield* tx.run(
+        sql`create table playground_launches (key text primary key, scenario text not null, run text not null)`
+      )
 
-    yield* tx.run(
-      sql`create table playground_launches (key text primary key, scenario text not null, run text not null)`
-    )
-
-    yield* tx.insert(versions).values({ id: revision })
+      yield* tx.insert(versions).values({ id: revision })
+    }).pipe(Effect.when(Effect.succeed(!installed)))
   })

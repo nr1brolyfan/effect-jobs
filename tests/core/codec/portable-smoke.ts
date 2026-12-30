@@ -1,10 +1,10 @@
+import { Console, Effect, Layer, Schema } from "effect"
+import { Job, Jobs, Payload } from "effect-jobs"
+import * as TestJobs from "effect-jobs/testing"
 // Exercise the installed package through its portable entry points.
 // Run after build: node tests/core/codec/portable-smoke.ts
 //                  bun tests/core/codec/portable-smoke.ts
-import assert from "node:assert/strict"
-import { Effect, Layer, Schema } from "effect"
-import { Job, Jobs, Payload } from "effect-jobs"
-import * as TestJobs from "effect-jobs/testing"
+import { assert } from "vitest"
 
 const Protected = Payload.protected(Schema.Struct({ ciphertext: Schema.String, fingerprint: Schema.String }))
 
@@ -27,7 +27,8 @@ const job = Job.make("Protected", { input: Input })
 const handler = job.handle((value) => Effect.sync(() => assert.deepEqual(value, input)))
 const live = Layer.merge(Jobs.client(job), Jobs.worker(handler)).pipe(Layer.provideMerge(TestJobs.layer))
 
-await Effect.runPromise(
+// oxlint-disable-next-line effect-jobs/no-run-effect -- Entry point of the Node and Bun consumer.
+const check = Effect.runPromise(
   Effect.gen(function* () {
     const first = yield* job.submit(input, { key: "invoice" })
 
@@ -36,19 +37,21 @@ await Effect.runPromise(
       { key: "invoice" }
     )
 
-    assert.equal(first.id, second.id)
+    assert.strictEqual(first.id, second.id)
     const store = yield* Jobs.Store
     const tickets = yield* store.pendingRoutes([job], 2)
-    assert.equal(tickets.length, 1)
+    assert.strictEqual(tickets.length, 1)
 
-    assert.equal(
+    assert.strictEqual(
       tickets[0]?.input.projection,
       '{"data":{"amount":"1.5","kind":"secret","value":null},"protected":{"/value":"stable"}}'
     )
 
-    assert.equal((yield* Jobs.drain()).started, 1)
+    assert.strictEqual((yield* Jobs.drain()).started, 1)
     yield* first.await
+    yield* Console.log(`PASS built codec smoke: ${process.execPath} ${process.version}`)
   }).pipe(Effect.provide(live))
 )
 
-console.log(`PASS built codec smoke: ${process.execPath} ${process.version}`)
+// oxlint-disable-next-line effect-jobs/no-await -- Wait for the standalone check before exiting.
+await check

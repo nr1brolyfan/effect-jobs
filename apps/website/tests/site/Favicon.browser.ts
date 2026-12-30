@@ -1,12 +1,13 @@
-import assert from "node:assert/strict"
 import { mkdir, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
-import { expect, type Browser } from "@playwright/test"
+import { NodeRuntime } from "@effect/platform-node"
+import { expect } from "@playwright/test"
+import { assert } from "chai"
+import { Array as Arr, Boolean, Console, Effect, MutableList, Record, Ref, Schema } from "effect"
 import { launch } from "../modernization/FixtureServer.ts"
 import { serveGuide } from "../modernization/Guide.ts"
 
 const evidence = resolve("apps/website/dist/evidence/website-favicon/browser")
-await mkdir(evidence, { recursive: true })
 
 const dimensionsByName = {
   "favicon.svg": [34],
@@ -14,134 +15,183 @@ const dimensionsByName = {
   "apple-touch-icon.png": [180]
 }
 
-const routes: Array<{ route: string; svg: boolean; ico: boolean; apple: boolean }> = []
-
-const images: Array<{
+type ImageResult = {
   name: string
   width: number
   height: number
   transparent: number
   minimumAlpha: number
-}> = []
-
-const errors: string[] = []
-const results = { status: "INCOMPLETE", routes, images, errors, serverStopped: false }
-const server = await serveGuide()
-const origin = server.origin
-let browser: Browser | undefined
-
-try {
-  browser = await launch()
-
-  const page = await browser.newPage({
-    viewport: { width: 1200, height: 800 },
-    reducedMotion: "reduce"
-  })
-
-  page.on("pageerror", (error) => results.errors.push(error.message))
-
-  for (const route of ["/", "/docs", "/docs/start/tutorial"]) {
-    await page.goto(origin + route)
-
-    if (route === "/docs/start/tutorial") {
-      await page.waitForURL(/\/docs\/?$/, { waitUntil: "domcontentloaded" })
-    }
-
-    await expect(page.locator('link[rel~="icon"][href="/favicon.svg"]')).toHaveCount(1)
-    await expect(page.locator('link[rel~="icon"][href="/favicon.ico"]')).toHaveCount(1)
-    await expect(page.locator('link[rel="apple-touch-icon"][href="/apple-touch-icon.png"]')).toHaveCount(1)
-    results.routes.push({ route, svg: true, ico: true, apple: true })
-  }
-
-  for (const [name, dimensions] of Object.entries(dimensionsByName)) {
-    const result = await page.evaluate(
-      async (input) => {
-        const image = new Image()
-        image.src = input.url
-        await image.decode()
-        const canvas = document.createElement("canvas")
-        canvas.width = image.naturalWidth
-        canvas.height = image.naturalHeight
-        const context = canvas.getContext("2d")
-
-        if (!context) {
-          throw new Error("Missing 2D context for icon inspection")
-        }
-
-        context.drawImage(image, 0, 0)
-        const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data
-        let transparent = 0
-        let minimumAlpha = 255
-
-        for (let i = 3; i < rgba.length; i += 4) {
-          const alpha = rgba[i]
-
-          if (alpha === undefined) {
-            throw new Error("Missing icon pixel alpha")
-          }
-
-          if (alpha === 0) {
-            transparent++
-          }
-
-          minimumAlpha = Math.min(minimumAlpha, alpha)
-        }
-
-        return {
-          name: input.name,
-          width: canvas.width,
-          height: canvas.height,
-          transparent,
-          minimumAlpha
-        }
-      },
-      { name, url: origin + "/" + name }
-    )
-
-    assert(dimensions.includes(result.width))
-    assert.equal(result.width, result.height)
-
-    if (name === "apple-touch-icon.png") {
-      assert.equal(result.minimumAlpha, 255)
-    } else {
-      assert(result.transparent > 0, "Transparent rounded corners")
-    }
-
-    results.images.push(result)
-  }
-
-  await page.goto(origin + "/docs")
-  await page.evaluate(() => document.fonts.ready)
-  await page.locator(".ej-mark").screenshot({ path: resolve(evidence, "header-badge.png") })
-
-  await page.evaluate(() => {
-    const preview = document.createElement("div")
-
-    preview.style.cssText =
-      "position:fixed;inset:0;background:#171719;display:flex;align-items:center;justify-content:center;gap:32px;z-index:9999"
-
-    for (const name of ["favicon.svg", "favicon.ico", "apple-touch-icon.png"]) {
-      const image = document.createElement("img")
-      image.src = "/" + name
-      image.alt = name
-      image.style.cssText = "width:128px;height:128px;object-fit:contain"
-      preview.append(image)
-    }
-
-    document.body.append(preview)
-  })
-
-  await page.locator('img[alt="favicon.svg"]').evaluate((image: HTMLImageElement) => image.decode())
-  await page.screenshot({ path: resolve(evidence, "icon-formats.png") })
-  assert.deepEqual(results.errors, [])
-  results.status = "PASS"
-} finally {
-  try {
-    await browser?.close()
-  } finally {
-    await server.close()
-    results.serverStopped = true
-    await writeFile(resolve(evidence, "results.json"), JSON.stringify(results, null, 2) + "\n")
-    console.log(JSON.stringify(results))
-  }
 }
+
+const main = Effect.gen(function* () {
+  yield* Effect.promise(() => mkdir(evidence, { recursive: true }))
+
+  const routes = yield* Ref.make<
+    ReadonlyArray<{ route: string; svg: boolean; ico: boolean; apple: boolean }>
+  >([])
+
+  const images = yield* Ref.make<ReadonlyArray<ImageResult>>([])
+  const errors = MutableList.make<string>()
+  const status = yield* Ref.make("INCOMPLETE")
+
+  const server = yield* Effect.acquireRelease(
+    Effect.promise(() => serveGuide()),
+    (server) =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() => server.close())
+
+        const results = {
+          status: yield* Ref.get(status),
+          routes: yield* Ref.get(routes),
+          images: yield* Ref.get(images),
+          errors: MutableList.toArray(errors),
+          serverStopped: true
+        }
+
+        const report = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }))(
+          results
+        )
+
+        yield* Effect.promise(() => writeFile(resolve(evidence, "results.json"), report + "\n"))
+        yield* Console.log(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(results))
+      }).pipe(Effect.orDie)
+  )
+
+  const origin = server.origin
+
+  const browser = yield* Effect.acquireRelease(
+    Effect.promise(() => launch()),
+    (browser) => Effect.promise(() => browser.close())
+  )
+
+  const page = yield* Effect.promise(() =>
+    browser.newPage({ viewport: { width: 1200, height: 800 }, reducedMotion: "reduce" })
+  )
+
+  page.on("pageerror", (error) => MutableList.append(errors, error.message))
+
+  yield* Effect.forEach(
+    ["/", "/docs", "/docs/start/tutorial"],
+    Effect.fnUntraced(function* (route: string) {
+      yield* Effect.promise(() => page.goto(origin + route))
+
+      yield* Effect.promise(() => page.waitForURL(/\/docs\/?$/, { waitUntil: "domcontentloaded" })).pipe(
+        Effect.when(Effect.succeed(route === "/docs/start/tutorial"))
+      )
+
+      yield* Effect.promise(() =>
+        expect(page.locator('link[rel~="icon"][href="/favicon.svg"]')).toHaveCount(1)
+      )
+
+      yield* Effect.promise(() =>
+        expect(page.locator('link[rel~="icon"][href="/favicon.ico"]')).toHaveCount(1)
+      )
+
+      yield* Effect.promise(() =>
+        expect(page.locator('link[rel="apple-touch-icon"][href="/apple-touch-icon.png"]')).toHaveCount(1)
+      )
+
+      yield* Ref.update(routes, Arr.append({ route, svg: true, ico: true, apple: true }))
+    }),
+    { discard: true }
+  )
+
+  yield* Effect.forEach(
+    Record.toEntries(dimensionsByName),
+    Effect.fnUntraced(function* ([name, dimensions]: readonly [string, number[]]) {
+      const pixels = yield* Effect.promise(() =>
+        page.evaluate(
+          (url) => {
+            const image = new Image()
+            image.setAttribute("src", url)
+
+            return image.decode().then(() => {
+              const canvas = document.createElement("canvas")
+              canvas.setAttribute("width", String(image.naturalWidth))
+              canvas.setAttribute("height", String(image.naturalHeight))
+              const context = canvas.getContext("2d")
+              context?.drawImage(image, 0, 0)
+              const rgba = context?.getImageData(0, 0, canvas.width, canvas.height).data
+
+              return {
+                width: canvas.width,
+                height: canvas.height,
+                alpha: rgba && Array.from(rgba.filter((_, index) => index % 4 === 3))
+              }
+            })
+          },
+          origin + "/" + name
+        )
+      )
+
+      assert(pixels.alpha, "Missing 2D context for icon inspection")
+      const { width, height } = pixels
+
+      const result = {
+        name,
+        width,
+        height,
+        ...Arr.reduce(pixels.alpha, { transparent: 0, minimumAlpha: 255 }, (summary, alpha) => {
+          assert.isDefined(alpha, "Missing icon pixel alpha")
+
+          return {
+            transparent: summary.transparent + Number(alpha === 0),
+            minimumAlpha: Math.min(summary.minimumAlpha, alpha)
+          }
+        })
+      }
+
+      assert(Arr.contains(dimensions, result.width))
+      assert.strictEqual(result.width, result.height)
+
+      Boolean.match(name === "apple-touch-icon.png", {
+        onTrue: () => assert.strictEqual(result.minimumAlpha, 255),
+        onFalse: () => assert(result.transparent > 0, "Transparent rounded corners")
+      })
+
+      yield* Ref.update(images, Arr.append(result))
+    }),
+    { discard: true }
+  )
+
+  yield* Effect.promise(() => page.goto(origin + "/docs"))
+  yield* Effect.promise(() => page.evaluate(() => document.fonts.ready))
+
+  yield* Effect.promise(() =>
+    page.locator(".ej-mark").screenshot({ path: resolve(evidence, "header-badge.png") })
+  )
+
+  yield* Effect.promise(() =>
+    page.evaluate(() => {
+      const preview = document.createElement("div")
+
+      preview.setAttribute(
+        "style",
+        "position:fixed;inset:0;background:#171719;display:flex;align-items:center;justify-content:center;gap:32px;z-index:9999"
+      )
+
+      const appendIcon = (name: string) => {
+        const image = document.createElement("img")
+        image.setAttribute("src", "/" + name)
+        image.setAttribute("alt", name)
+        image.setAttribute("style", "width:128px;height:128px;object-fit:contain")
+        preview.append(image)
+      }
+
+      appendIcon("favicon.svg")
+      appendIcon("favicon.ico")
+      appendIcon("apple-touch-icon.png")
+      document.body.append(preview)
+    })
+  )
+
+  yield* Effect.promise(() =>
+    page.locator('img[alt="favicon.svg"]').evaluate((image: HTMLImageElement) => image.decode())
+  )
+
+  yield* Effect.promise(() => page.screenshot({ path: resolve(evidence, "icon-formats.png") }))
+  assert.deepEqual(MutableList.toArray(errors), [])
+  yield* Ref.set(status, "PASS")
+})
+
+NodeRuntime.runMain(Effect.scoped(main))

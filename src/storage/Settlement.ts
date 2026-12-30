@@ -1,4 +1,4 @@
-import { Effect, Match, Number, Schema } from "effect"
+import { Boolean, Effect, Match, Number, Option, Schema } from "effect"
 import { Invalid, LeaseLost } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import type * as Store from "../core/Store.js"
@@ -22,26 +22,34 @@ const owned = Effect.fnUntraced(function* (
     )
   )
 
-  const row = locked?.entry?.row
   const now = yield* Queries.now
+  const lost = () => new LeaseLost()
 
-  if (
-    !row ||
-    row.leaseUntil === null ||
-    // A delayed heartbeat must not revive an overdue claim before invocation.
-    // Once work starts, expiry only authorizes recovery under the same row lock.
-    (phase === "preparing" && row.leaseUntil <= now) ||
-    !Model.active(row.state) ||
-    row.details.generation !== claim.generation ||
-    row.details.worker !== claim.worker ||
-    row.details.attempt !== claim.attempt ||
-    Model.identity(row) !== Model.identity(claim)
-  ) {
-    return yield* new LeaseLost()
-  }
+  const row = yield* Effect.succeed(locked?.entry?.row).pipe(
+    Effect.filterOrFail((value) => value !== undefined, lost),
+    Effect.filterOrFail(
+      (value) =>
+        Model.active(value.state) &&
+        value.details.generation === claim.generation &&
+        value.details.worker === claim.worker &&
+        value.details.attempt === claim.attempt &&
+        Model.identity(value) === Model.identity(claim),
+      lost
+    )
+  )
 
-  return { row, now, leaseUntil: row.leaseUntil, parent: locked.parent }
+  // A delayed heartbeat must not revive an overdue claim before invocation.
+  // Once work starts, expiry only authorizes recovery under the same row lock.
+  const leaseUntil = yield* Effect.succeed(row.leaseUntil).pipe(
+    Effect.filterOrFail((lease) => lease !== null, lost),
+    Effect.filterOrFail((lease) => phase !== "preparing" || lease > now, lost)
+  )
+
+  return { row, now, leaseUntil, parent: locked?.parent }
 })
+
+const currentState = (row: Model.Row, now: number): Model.State =>
+  Boolean.match(expired(row, now), { onTrue: () => "Expired" as const, onFalse: () => row.state })
 
 const renew = Effect.fnUntraced(function* (
   storage: Records.Storage,
@@ -52,21 +60,22 @@ const renew = Effect.fnUntraced(function* (
   const q = storage.queries
   const { row, now, leaseUntil: previous } = yield* owned(q, claim, phase)
 
-  if (expired(row, now)) {
-    return "Expired" as const
-  }
+  const state = currentState(row, now)
 
-  if (row.state === "Running") {
+  yield* Effect.gen(function* () {
     const leaseUntil = Number.clamp(now + lease, { minimum: previous, maximum })
 
-    if (!(yield* q.update(row, { ...row, leaseUntil }, true))) {
-      return yield* new LeaseLost()
-    }
+    yield* q.update(row, { ...row, leaseUntil }, true).pipe(
+      Effect.filterOrFail(
+        (updated) => updated,
+        () => new LeaseLost()
+      )
+    )
 
     yield* storage.client.wake(Math.min(leaseUntil, row.deadline ?? maximum))
-  }
+  }).pipe(Effect.when(Effect.succeed(state === "Running")))
 
-  return row.state
+  return state
 })
 
 const progress = Effect.fnUntraced(function* (
@@ -76,9 +85,7 @@ const progress = Effect.fnUntraced(function* (
 ) {
   const { row, now } = yield* owned(storage.queries, claim)
 
-  if (expired(row, now)) {
-    return yield* new LeaseLost()
-  }
+  yield* Effect.fail(new LeaseLost()).pipe(Effect.when(Effect.succeed(expired(row, now))))
 
   const value = yield* Schema.decodeEffect(Model.Progress, { onExcessProperty: "error" })(progress).pipe(
     Effect.mapError(() => new Invalid({ field: "progress" }))
@@ -93,6 +100,9 @@ const progress = Effect.fnUntraced(function* (
   )
 })
 
+const pauseRequested = (row: Model.Row, next: Model.Row) =>
+  Boolean.match(row.state === "PauseRequested", { onTrue: () => Records.pause(next), onFalse: () => next })
+
 const settle = Effect.fnUntraced(function* (
   storage: Records.Storage,
   claim: Model.Claim,
@@ -102,20 +112,8 @@ const settle = Effect.fnUntraced(function* (
   const { row, now, parent } = yield* owned(q, claim, "settling")
   const finish = (next: Model.Row) => Records.settle(storage, row, next, now, "Settled")
 
-  const apply = Effect.fnUntraced(function* () {
-    if (row.state === "CancelRequested") {
-      return yield* finish(Records.terminal(row, "Cancelled", now))
-    }
-
-    if (expired(row, now)) {
-      return yield* finish(Records.terminal(row, "Expired", now))
-    }
-
-    if (row.state === "PauseRequested" && settlement._tag === "Stopped") {
-      return yield* finish(Records.pause(Records.ready(row, now, now)))
-    }
-
-    return yield* Match.value(settlement).pipe(
+  const apply = () =>
+    Match.value(settlement).pipe(
       Match.tag("Success", (result) => finish(Records.terminal(row, "Succeeded", now, null, result.result))),
       Match.tag("Failure", (result) =>
         finish(Records.terminal(row, "Failed", now, result.failure, result.result))
@@ -126,93 +124,100 @@ const settle = Effect.fnUntraced(function* (
       Match.tag("Retry", (retry) => {
         const availableAt = now + retry.delay
 
-        if (availableAt > maximum) {
-          return finish(Records.terminal(row, "Failed", now, "InvalidData"))
-        }
+        return Boolean.match(availableAt > maximum, {
+          onTrue: () => finish(Records.terminal(row, "Failed", now, "InvalidData")),
+          onFalse: () => {
+            const next = Records.ready(
+              {
+                ...row,
+                details: { ...row.details, retries: row.details.retries + 1 }
+              },
+              now,
+              availableAt,
+              true
+            )
 
-        const next = Records.ready(
-          {
-            ...row,
-            details: { ...row.details, retries: row.details.retries + 1 }
-          },
-          now,
-          availableAt,
-          true
-        )
+            const scheduled = pauseRequested(row, next)
 
-        const scheduled = row.state === "PauseRequested" ? Records.pause(next) : next
-
-        return Records.settle(storage, row, scheduled, now, "Settled", retry.reason)
+            return Records.settle(storage, row, scheduled, now, "Settled", retry.reason)
+          }
+        })
       }),
       Match.tag("Children", (plan) => Family.register(storage, row, plan.plan, now)),
       Match.exhaustive
     )
-  })
 
-  const saved = yield* apply()
+  const saved = yield* Match.value({ state: row.state, ended: expired(row, now), tag: settlement._tag }).pipe(
+    Match.when({ state: "CancelRequested" }, () => finish(Records.terminal(row, "Cancelled", now))),
+    Match.when({ ended: true }, () => finish(Records.terminal(row, "Expired", now))),
+    Match.when({ state: "PauseRequested", tag: "Stopped" }, () =>
+      finish(Records.pause(Records.ready(row, now, now)))
+    ),
+    Match.orElse(apply)
+  )
+
   yield* Limits.release(q, row, now)
   yield* Family.account(storage, parent, saved, now)
 
   return Model.status(saved)
 })
 
-const recoverOne = Effect.fnUntraced(function* (storage: Records.Storage, id: string) {
-  const q = storage.queries
-  const locked = yield* Family.lock(q, id, "skip")
+const recoveredRow = (row: Model.Row, now: number, ended: boolean) =>
+  Match.value({ state: row.state, ended }).pipe(
+    Match.when({ state: "CancelRequested" }, () => Records.terminal(row, "Cancelled", now)),
+    Match.when({ ended: true }, () => Records.terminal(row, "Expired", now)),
+    Match.orElse(() => {
+      const recoveries = row.details.recoveries + 1
+      const lost = { ...row, details: { ...row.details, recoveries } }
 
-  if (!locked || Model.terminal(locked.entry.row.state)) {
-    return false
-  }
+      return Boolean.match(recoveries > (row.details.execution?.settings.recoveryAttempts ?? 0), {
+        onTrue: () => Records.terminal(lost, "Failed", now, "Recovery"),
+        onFalse: () => pauseRequested(row, Records.ready(lost, now, now))
+      })
+    })
+  )
 
-  const row = locked.entry.row
+const recoverLocked = Effect.fnUntraced(function* (
+  storage: Records.Storage,
+  row: Model.Row,
+  parent: Model.Row | undefined
+) {
   const now = yield* Queries.now
   const ended = expired(row, now)
   const lease = row.leaseUntil
+  const family = row.details.family
+  const due = ended || (lease !== null && lease <= now)
 
-  if (!ended && (lease === null || lease > now)) {
-    return false
-  }
+  const recovered = yield* Effect.gen(function* () {
+    yield* Option.match(Option.fromNullishOr(family), {
+      onSome: (plan) => Family.stop(storage, row, plan, "Expired", now),
+      onNone: () =>
+        Effect.gen(function* () {
+          const event = Boolean.match(ended, {
+            onTrue: () => "Expired" as const,
+            onFalse: () => "Recovered" as const
+          })
 
-  if (row.details.family) {
-    if (row.details.family.stopping !== null) {
-      return false
-    }
+          const saved = yield* Records.save(storage, row, recoveredRow(row, now, ended), now, event)
+          yield* Limits.release(storage.queries, row, now).pipe(Effect.when(Effect.succeed(lease !== null)))
+          yield* Family.account(storage, parent, saved, now)
+        })
+    })
+  }).pipe(Effect.when(Effect.succeed(due && (!family || family.stopping === null))))
 
-    yield* Family.stop(storage, row, row.details.family, "Expired", now)
+  return Option.isSome(recovered)
+})
 
-    return true
-  }
+const recoverOne = Effect.fnUntraced(function* (storage: Records.Storage, id: string) {
+  const locked = yield* Family.lock(storage.queries, id, "skip")
 
-  const next = () => {
-    if (row.state === "CancelRequested") {
-      return Records.terminal(row, "Cancelled", now)
-    }
-
-    if (ended) {
-      return Records.terminal(row, "Expired", now)
-    }
-
-    const recoveries = row.details.recoveries + 1
-    const lost = { ...row, details: { ...row.details, recoveries } }
-
-    if (recoveries > (row.details.execution?.settings.recoveryAttempts ?? 0)) {
-      return Records.terminal(lost, "Failed", now, "Recovery")
-    }
-
-    const retry = Records.ready(lost, now, now)
-
-    return row.state === "PauseRequested" ? Records.pause(retry) : retry
-  }
-
-  const saved = yield* Records.save(storage, row, next(), now, ended ? "Expired" : "Recovered")
-
-  if (lease !== null) {
-    yield* Limits.release(q, row, now)
-  }
-
-  yield* Family.account(storage, locked.parent, saved, now)
-
-  return true
+  return yield* Option.fromNullishOr(locked).pipe(
+    Option.filter(({ entry }) => !Model.terminal(entry.row.state)),
+    Option.match({
+      onNone: () => Effect.succeed(false),
+      onSome: ({ entry, parent }) => recoverLocked(storage, entry.row, parent)
+    })
+  )
 })
 
 export const make = (
@@ -225,9 +230,7 @@ export const make = (
     progress: (claim, value) => client.standalone(progress(storage, claim, value)),
     check: (claim, phase) =>
       client.standalone(
-        Effect.map(owned(q, claim, phase), (current) =>
-          expired(current.row, current.now) ? "Expired" : current.row.state
-        )
+        Effect.map(owned(q, claim, phase), (current) => currentState(current.row, current.now))
       ),
     settle: (claim, settlement) => client.standalone(settle(storage, claim, settlement)),
     recover: Effect.fnUntraced(function* (jobs, limit) {
@@ -235,15 +238,14 @@ export const make = (
         Effect.flatMap(Queries.now, (recover) => q.find({ jobs, recover, limit }))
       )
 
-      let recovered = 0
-
-      for (const entry of entries) {
-        if (yield* client.standalone(recoverOne(storage, entry.row.id))) {
-          recovered++
-        }
-      }
-
-      return recovered
+      return yield* Effect.reduce(
+        entries,
+        () => 0,
+        (total, entry) =>
+          Effect.map(client.standalone(recoverOne(storage, entry.row.id)), (recovered) =>
+            Boolean.match(recovered, { onTrue: () => total + 1, onFalse: () => total })
+          )
+      )
     })
   }
 }

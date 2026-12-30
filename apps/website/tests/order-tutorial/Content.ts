@@ -1,40 +1,47 @@
-import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
 import { resolve } from "node:path"
+import { NodeRuntime } from "@effect/platform-node"
+import { Array, Console, Effect, String } from "effect"
+import { assert } from "vitest"
 import { checkSnippets } from "../docs-reference/Snippets.ts"
 
-checkSnippets()
-const site = resolve(import.meta.dirname, "../../dist/site")
-const pages = new Map<string, string>()
+NodeRuntime.runMain(
+  Effect.gen(function* () {
+    checkSnippets()
+    const site = resolve(import.meta.dirname, "../../dist/site")
+    const files = readdirSync(site, { recursive: true, encoding: "utf8" })
 
-for (const file of readdirSync(site, { recursive: true, encoding: "utf8" })) {
-  if (file.endsWith("index.html")) {
-    pages.set("/" + file.slice(0, -11), readFileSync(resolve(site, file), "utf8"))
-  }
-}
-
-const guide = pages.get("/docs")
-assert(guide, "Missing /docs")
-assert.match(guide, /Getting Started/)
-
-for (const id of ["overview", "install", "your-first-job"]) {
-  assert(guide.includes(`id="${id}"`))
-}
-
-for (const [route, html] of pages) {
-  for (const match of html.matchAll(/<a\b[^>]*\bhref="(\/docs[^"?]*|#[^"]+)"/g)) {
-    assert(match[1], `${route}: missing link target`)
-    const url = new URL(match[1], `https://effect-jobs.dev${route}`)
-    const target = pages.get(url.pathname.replace(/\/$/, "") || "/")
-    assert(target, `${route}: missing ${url.pathname}`)
-
-    if (url.hash) {
-      assert(
-        target.includes(`id="${decodeURIComponent(url.hash.slice(1))}"`),
-        `${route}: missing ${match[1]}`
+    const pages = new Map(
+      Array.map(
+        Array.filter(files, String.endsWith("index.html")),
+        (file) => ["/" + String.slice(file, 0, -11), readFileSync(resolve(site, file), "utf8")] as const
       )
-    }
-  }
-}
+    )
 
-console.log(`Checked links and anchors across ${pages.size} built routes`)
+    const guide = pages.get("/docs")
+    assert(guide, "Missing /docs")
+    assert.match(guide, /Getting Started/)
+
+    Array.forEach(["overview", "install", "your-first-job"], (id) => {
+      assert(String.includes(guide, `id="${id}"`))
+    })
+
+    Array.forEach(Array.fromIterable(pages), ([route, html]) => {
+      const links = String.matchAll(html, /<a\b[^>]*\bhref="(\/docs[^"?]*|#[^"]+)"/g)
+
+      Array.forEach(Array.fromIterable(links), (match) => {
+        assert(match[1], `${route}: missing link target`)
+        const url = new URL(match[1], `https://effect-jobs.dev${route}`)
+        const target = pages.get(String.replace(url.pathname, /\/$/, "") || "/")
+        assert(target, `${route}: missing ${url.pathname}`)
+
+        assert(
+          !url.hash || String.includes(target, `id="${decodeURIComponent(String.slice(url.hash, 1))}"`),
+          `${route}: missing ${match[1]}`
+        )
+      })
+    })
+
+    yield* Console.log(`Checked links and anchors across ${pages.size} built routes`)
+  })
+)

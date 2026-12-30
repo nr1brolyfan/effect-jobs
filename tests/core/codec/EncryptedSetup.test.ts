@@ -25,7 +25,7 @@ const codec: Payload.EncryptionCodec<string, typeof Envelope> = {
   open: (value) => Effect.succeed(value.ciphertext)
 }
 
-const failedSetup = (schema: Schema.Top, envelope: Schema.Codec<unknown> = Envelope) =>
+const setupExit = (schema: Schema.Top, envelope: Schema.Codec<unknown> = Envelope) =>
   Effect.exit(
     Payload.encrypted({
       schema,
@@ -59,6 +59,16 @@ const expectSetupFailure = (
 }
 
 describe("lazy encrypted schema setup", () => {
+  it.effect("walks deeply nested domain and envelope schemas without overflowing the call stack", () =>
+    Effect.gen(function* () {
+      const leaf: Schema.Codec<unknown> = Schema.String
+      const deep = Array.reduce(Array.range(1, 1500), leaf, (item) => Schema.Array(item))
+      const nested = Schema.Struct({ fingerprint: Schema.String, items: deep })
+      expect(Exit.isSuccess(yield* setupExit(deep, nested))).toBe(true)
+      expectSetupFailure(yield* setupExit(deep, Schema.Struct({ items: deep })), "invalid-envelope")
+    })
+  )
+
   it.effect("reads options only on execution and reports invalid envelopes as typed failures", () =>
     Effect.gen(function* () {
       const reads = MutableRef.make(0)
@@ -159,12 +169,12 @@ describe("lazy encrypted schema setup", () => {
         ],
         (schema) =>
           Effect.gen(function* () {
-            expectSetupFailure(yield* failedSetup(schema), "nested-encryption")
+            expectSetupFailure(yield* setupExit(schema), "nested-encryption")
           }),
         { discard: true }
       )
 
-      expectSetupFailure(yield* failedSetup(Schema.String, encrypted), "nested-encryption")
+      expectSetupFailure(yield* setupExit(Schema.String, encrypted), "nested-encryption")
     })
   )
 
@@ -286,7 +296,7 @@ describe("lazy encrypted schema setup", () => {
         }
       })
 
-      expectSetupFailure(yield* failedSetup(composed), "nested-encryption")
+      expectSetupFailure(yield* setupExit(composed), "nested-encryption")
     })
   )
 
@@ -300,7 +310,7 @@ describe("lazy encrypted schema setup", () => {
         return Schema.String
       })
 
-      expectSetupFailure(yield* failedSetup(recursive), "recursive-schema")
+      expectSetupFailure(yield* setupExit(recursive), "recursive-schema")
       expect(MutableRef.get(suspended)).toBe(0)
 
       yield* Effect.forEach(
@@ -319,7 +329,7 @@ describe("lazy encrypted schema setup", () => {
         ],
         (envelope) =>
           Effect.gen(function* () {
-            expectSetupFailure(yield* failedSetup(Schema.String, envelope), "invalid-envelope")
+            expectSetupFailure(yield* setupExit(Schema.String, envelope), "invalid-envelope")
           }),
         { discard: true }
       )
@@ -343,7 +353,7 @@ describe("lazy encrypted schema setup", () => {
     ([label, envelope]) => {
       it.effect(`rejects an envelope with ${label} during lazy setup`, () =>
         Effect.gen(function* () {
-          expectSetupFailure(yield* failedSetup(Schema.String, envelope), "invalid-envelope")
+          expectSetupFailure(yield* setupExit(Schema.String, envelope), "invalid-envelope")
         })
       )
     }

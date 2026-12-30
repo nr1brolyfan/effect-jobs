@@ -3,6 +3,7 @@ import sitemap from "@astrojs/sitemap"
 import starlight from "@astrojs/starlight"
 import { unplugin, type UserOptions } from "@stylexjs/unplugin"
 import { defineConfig } from "astro/config"
+import { Boolean } from "effect"
 import type { UnpluginInstance } from "unplugin"
 import type { Plugin } from "vite"
 import { productionAssets } from "./hosting/Assets.js"
@@ -13,7 +14,7 @@ const stylex: UnpluginInstance<Partial<UserOptions>, false> = unplugin
 // Astro emits shared illustration CSS during prerender. Running extraction again
 // in the client environment renames Expressive Code's CSS after its href is frozen.
 // Keep the official transforms in both environments and scope only extraction.
-const extraction: Plugin = stylex.vite({
+const transforms: Plugin = stylex.vite({
   dev: false,
   runtimeInjection: false,
   treeshakeCompensation: true,
@@ -21,18 +22,24 @@ const extraction: Plugin = stylex.vite({
   cssInjectionTarget: (file: string) => /\/Playback\.[^/]+\.css$/.test(file)
 })
 
-const generateBundle = extraction.generateBundle
-const writeBundle = extraction.writeBundle
+const generateBundle =
+  (typeof transforms.generateBundle === "function" && transforms.generateBundle) || undefined
 
-extraction.generateBundle = function (options, bundle, isWrite) {
-  if (this.environment.name === "prerender" && typeof generateBundle === "function") {
-    return generateBundle.call(this, options, bundle, isWrite)
-  }
-}
+const writeBundle = (typeof transforms.writeBundle === "function" && transforms.writeBundle) || undefined
 
-extraction.writeBundle = function (options, bundle) {
-  if (this.environment.name === "prerender" && typeof writeBundle === "function") {
-    return writeBundle.call(this, options, bundle)
+const extraction: Plugin = {
+  ...transforms,
+  generateBundle(options, bundle, isWrite) {
+    return Boolean.match(this.environment.name === "prerender", {
+      onTrue: () => generateBundle?.call(this, options, bundle, isWrite),
+      onFalse: () => undefined
+    })
+  },
+  writeBundle(options, bundle) {
+    return Boolean.match(this.environment.name === "prerender", {
+      onTrue: () => writeBundle?.call(this, options, bundle),
+      onFalse: () => undefined
+    })
   }
 }
 
@@ -60,11 +67,10 @@ export default defineConfig({
         enforce: "pre",
         resolveId(id) {
           // Alchemy also builds a Workers environment. Only Node prerenders Markdown.
-          if (id === "satteri" && this.environment.name !== "client") {
-            return { id, external: true }
-          }
-
-          return null
+          return Boolean.match(id === "satteri" && this.environment.name !== "client", {
+            onTrue: () => ({ id, external: true }),
+            onFalse: () => null
+          })
         }
       }
     ]
@@ -76,9 +82,10 @@ export default defineConfig({
         "astro:config:setup": (setup) => {
           // Rendering a prefetched page can collect new StyleX rules and trigger
           // a dev-server reload while the pointer is still over the link.
-          if (setup.command === "dev") {
-            setup.updateConfig({ prefetch: false })
-          }
+          Boolean.match(setup.command === "dev", {
+            onTrue: () => setup.updateConfig({ prefetch: false }),
+            onFalse: () => undefined
+          })
         }
       }
     },

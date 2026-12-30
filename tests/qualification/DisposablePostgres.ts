@@ -1,26 +1,39 @@
-import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import * as Schema from "effect/Schema"
+import { MutableRef, Option, Array, Boolean, Record, Result, Schema, String as Str } from "effect"
+import { assert } from "vitest"
+
+const validated = <A>(result: Result.Result<A, Schema.SchemaError>) =>
+  Result.match(result, {
+    onFailure: (error): never => {
+      // oxlint-disable-next-line effect-jobs/no-throw -- Synchronous qualification callers receive the original schema error.
+      throw error
+    },
+    onSuccess: (value) => value
+  })
 
 const docker = (...args: string[]) =>
-  execFileSync("docker", args, {
-    encoding: "utf8",
-    timeout: 15_000,
-    stdio: ["ignore", "pipe", "pipe"]
-  }).trim()
+  Str.trim(
+    execFileSync("docker", args, {
+      encoding: "utf8",
+      timeout: 15_000,
+      stdio: ["ignore", "pipe", "pipe"]
+    })
+  )
 
-const decodeImage = Schema.decodeSync(
+const decodeImage = Schema.decodeResult(
   Schema.fromJsonString(
     Schema.Struct({ Id: Schema.String, RepoDigests: Schema.Array(Schema.String).pipe(Schema.NullOr) })
   )
 )
 
 export const inspectImage = (image: string) =>
-  decodeImage(
-    docker("image", "inspect", "--format", '{"Id":{{json .Id}},"RepoDigests":{{json .RepoDigests}}}', image)
+  validated(
+    decodeImage(
+      docker("image", "inspect", "--format", '{"Id":{{json .Id}},"RepoDigests":{{json .RepoDigests}}}', image)
+    )
   )
 
-const decodeOwner = Schema.decodeSync(
+const decodeOwner = Schema.decodeResult(
   Schema.fromJsonString(
     Schema.Struct({
       Id: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
@@ -29,7 +42,7 @@ const decodeOwner = Schema.decodeSync(
   )
 )
 
-const decodeBinding = Schema.decodeUnknownSync(
+const decodeBinding = Schema.decodeUnknownResult(
   Schema.Struct({
     "5432/tcp": Schema.Tuple([
       Schema.Struct({
@@ -42,7 +55,7 @@ const decodeBinding = Schema.decodeUnknownSync(
 )
 
 export const verifyBinding = (ports: unknown) => {
-  const binding = decodeBinding(ports)
+  const binding = validated(decodeBinding(ports))
   assert(Number(binding["5432/tcp"][0].HostPort) <= 65535)
 
   return binding
@@ -52,11 +65,11 @@ export const verifyOwner = (
   labels: Readonly<Record<string, string>>,
   expected: Readonly<Record<string, string>>
 ) => {
-  assert(Object.keys(expected).length > 0)
+  assert(Record.keys(expected).length > 0)
 
-  for (const [key, value] of Object.entries(expected)) {
+  Array.forEach(Record.toEntries(expected), ([key, value]) => {
     assert(value && labels[key] === value, "Refusing foreign PostgreSQL container")
-  }
+  })
 }
 
 // Keep the name as a fallback for a lost `create` response. Once known, only
@@ -67,16 +80,18 @@ export const container = (
   labels: Readonly<Record<string, string>>,
   storage: "volume" | "tmpfs" = "volume"
 ) => {
-  let id: string | undefined
+  const created = MutableRef.make<string | undefined>(undefined)
 
   const inspect = () => {
-    const owner = decodeOwner(
-      docker("inspect", "--format", '{"Id":{{json .Id}},"Labels":{{json .Config.Labels}}}', id ?? name)
+    const id = MutableRef.get(created)
+
+    const owner = validated(
+      decodeOwner(
+        docker("inspect", "--format", '{"Id":{{json .Id}},"Labels":{{json .Config.Labels}}}', id ?? name)
+      )
     )
 
-    if (id !== undefined) {
-      assert.equal(owner.Id, id)
-    }
+    Option.map(Option.fromNullishOr(id), (known) => assert.strictEqual(owner.Id, known))
 
     verifyOwner(owner.Labels, labels)
 
@@ -85,17 +100,17 @@ export const container = (
 
   return {
     get id() {
-      return id
+      return MutableRef.get(created)
     },
     start: (image: string, environment: string, metadata = inspectImage(image)) => {
-      assert.equal(id, undefined)
+      assert.strictEqual(MutableRef.get(created), undefined)
 
-      id = docker(
+      const id = docker(
         "create",
         "--pull=never",
         "--name",
         name,
-        ...Object.entries(labels).flatMap((entry) => ["--label", entry.join("=")]),
+        ...Array.flatMap(Record.toEntries(labels), (entry) => ["--label", Array.join(entry, "=")]),
         "--publish",
         "127.0.0.1::5432",
         "--cpus",
@@ -104,42 +119,55 @@ export const container = (
         "1g",
         "--shm-size",
         "256m",
-        ...(storage === "tmpfs" ? ["--tmpfs", "/var/lib/postgresql/data:rw"] : []),
+        ...Boolean.match(storage === "tmpfs", {
+          onTrue: () => ["--tmpfs", "/var/lib/postgresql/data:rw"],
+          onFalse: () => []
+        }),
         "--env-file",
         environment,
         image
       )
 
+      MutableRef.set(created, id)
       docker("start", inspect())
-      assert.equal(docker("inspect", "--format", "{{.Image}}", id), metadata.Id)
+      assert.strictEqual(docker("inspect", "--format", "{{.Image}}", id), metadata.Id)
 
       const ports = verifyBinding(
-        JSON.parse(docker("inspect", "--format", "{{json .NetworkSettings.Ports}}", id))
+        validated(
+          Schema.decodeResult(Schema.fromJsonString(Schema.Unknown))(
+            docker("inspect", "--format", "{{json .NetworkSettings.Ports}}", id)
+          )
+        )
       )
 
       return { id, image: metadata, ports, port: Number(ports["5432/tcp"][0].HostPort) }
     },
     remove: () => {
-      let owned
+      return Result.match(Result.try(inspect), {
+        onFailure: (error) =>
+          Boolean.match(
+            error instanceof Error &&
+              "status" in error &&
+              error.status === 1 &&
+              "stderr" in error &&
+              /No such (object|container)/.test(String(error.stderr)),
+            {
+              onTrue: () => undefined,
+              onFalse: () => {
+                // oxlint-disable-next-line effect-jobs/no-throw -- Synchronous Docker cleanup must propagate all original inspection errors except missing containers.
+                throw error
+              }
+            }
+          ),
+        onSuccess: (owned) => {
+          docker("rm", "--force", "--volumes", owned)
 
-      try {
-        owned = inspect()
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          "status" in error &&
-          error.status === 1 &&
-          "stderr" in error &&
-          /No such (object|container)/.test(String(error.stderr))
-        ) {
-          return
+          assert.strictEqual(
+            docker("ps", "--all", "--no-trunc", "--filter", `id=${owned}`, "--format", "{{.ID}}"),
+            ""
+          )
         }
-
-        throw error
-      }
-
-      docker("rm", "--force", "--volumes", owned)
-      assert.equal(docker("ps", "--all", "--no-trunc", "--filter", `id=${owned}`, "--format", "{{.ID}}"), "")
+      })
     }
   }
 }

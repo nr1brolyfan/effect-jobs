@@ -1,4 +1,6 @@
+import * as Array from "effect/Array"
 import * as Boolean from "effect/Boolean"
+import * as Match from "effect/Match"
 import { Clock3 } from "lucide-react"
 import { useState, type CSSProperties } from "react"
 import { LabNode, LabSlider } from "./LabUI.js"
@@ -32,18 +34,30 @@ export default function LeaseBudgetVisual() {
   const width = (duration: number) => `${(duration / scale) * 100}%`
   const timeline: CSSProperties & { "--lb-expiry": string } = { "--lb-expiry": width(lease) }
 
-  const decision = !compatible
-    ? "Heartbeat interval too long"
-    : remaining <= 0
-      ? "Lease expired"
-      : !usable
-        ? "Renewal can race with recovery"
-        : "Renewal arrives in time"
+  const { decision, plan } = Match.value({ compatible, remaining, headroom }).pipe(
+    Match.when({ compatible: false }, () => ({
+      decision: "Heartbeat interval too long",
+      plan: "Choose a shorter heartbeat interval."
+    })),
+    Match.when({ remaining: (value: number) => value <= 0 }, () => ({
+      decision: "Lease expired",
+      plan: "Recovery can start during the scheduling delay."
+    })),
+    Match.when({ headroom: 0 }, () => ({
+      decision: "Renewal can race with recovery",
+      plan: "Recovery becomes possible exactly at expiry."
+    })),
+    Match.when({ headroom: (value: number) => value < 0 }, () => ({
+      decision: "Renewal can race with recovery",
+      plan: `Missing ${ms(-headroom)} of headroom before expiry.`
+    })),
+    Match.orElse(() => ({ decision: "Renewal arrives in time", plan: `${ms(headroom)} before expiry.` }))
+  )
 
   return (
     <figure className="wd lb" aria-label="First heartbeat simulator">
       <div className="wd-settings" role="group" aria-label="Timing settings">
-        {fields.map((field) => (
+        {Array.map(fields, (field) => (
           <LabSlider
             key={field.name}
             label={field.label}
@@ -120,17 +134,7 @@ export default function LeaseBudgetVisual() {
           <div className="wd-status" data-tone={timing.tone}>
             {decision}
           </div>
-          <div className="wd-plan">
-            {!compatible
-              ? "Choose a shorter heartbeat interval."
-              : remaining <= 0
-                ? "Recovery can start during the scheduling delay."
-                : headroom === 0
-                  ? "Recovery becomes possible exactly at expiry."
-                  : headroom < 0
-                    ? `Missing ${ms(-headroom)} of headroom before expiry.`
-                    : `${ms(headroom)} before expiry.`}
-          </div>
+          <div className="wd-plan">{plan}</div>
         </div>
         <div className="lb-clock">
           <Clock3 aria-hidden="true" /> Arrival at {ms(elapsed + heartbeat + reserve)}

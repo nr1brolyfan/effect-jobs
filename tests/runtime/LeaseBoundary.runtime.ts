@@ -11,9 +11,7 @@ it.live("skips a handler when SQLite wake delays claim commit beyond the lease a
   Effect.gen(function* () {
     const db = yield* Db.makeWithDefaults()
 
-    for (const statement of Sqlite.migration) {
-      yield* db.run(sql.raw(statement))
-    }
+    yield* Effect.forEach(Sqlite.migration, (statement) => db.run(sql.raw(statement)), { discard: true })
 
     const Work = Job.make("SlowWake")
     const invoke = vi.fn(() => Effect.void)

@@ -1,3 +1,6 @@
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Option from "effect/Option"
 import { ArrowRight } from "lucide-react"
 import { useEffect, useState } from "react"
 import { required } from "../illustrations/Required.js"
@@ -34,23 +37,28 @@ export default function DocsTrace(props: { readonly trace: Trace }) {
   const frame = required(frames[step], "frame")
   const last = step === frames.length - 1
   const packet = frame.packet
-  const edge = packet ? Math.min(packet.from, packet.to) : -1
+
+  const edge = Option.match(Option.fromNullishOr(packet), {
+    onNone: () => -1,
+    onSome: ({ from, to }) => Math.min(from, to)
+  })
 
   useEffect(() => {
-    if (!playing || last) {
-      return
-    }
+    return Boolean.match(playing && !last, {
+      onFalse: () => undefined,
+      onTrue: () => {
+        const next = window.setTimeout(() => seek(step + 1), 1350)
 
-    const next = window.setTimeout(() => seek(step + 1), 1350)
-
-    return () => window.clearTimeout(next)
+        return () => window.clearTimeout(next)
+      }
+    })
   }, [playing, last, step, selected])
 
   return (
     <figure className="wd dt" aria-label={props.trace.title}>
       {props.trace.scenarios.length > 1 && (
         <div className="dt-modes wd-actions" role="group" aria-label="Scenario">
-          {props.trace.scenarios.map((scenario, index) => (
+          {Array.map(props.trace.scenarios, (scenario, index) => (
             <button
               key={scenario.title}
               type="button"
@@ -67,7 +75,7 @@ export default function DocsTrace(props: { readonly trace: Trace }) {
         </div>
       )}
       <div className="dt-stage">
-        {props.trace.nodes.map((node, index) => {
+        {Array.map(props.trace.nodes, (node, index) => {
           const values = required(frame.nodes[index], node.title)
 
           return (
@@ -76,14 +84,14 @@ export default function DocsTrace(props: { readonly trace: Trace }) {
                 className="dt-node"
                 title={node.title}
                 icon={node.icon}
-                highlight={
-                  packet && (packet.from === index || packet.to === index)
-                    ? (packet.tone ?? "violet")
-                    : undefined
-                }
+                highlight={Option.fromNullishOr(packet).pipe(
+                  Option.filter(({ from, to }) => from === index || to === index),
+                  Option.map(({ tone }) => tone ?? ("violet" as const)),
+                  Option.getOrUndefined
+                )}
               >
                 <dl>
-                  {node.fields.map((field, i) => (
+                  {Array.map(node.fields, (field, i) => (
                     <div key={field}>
                       <dt>{field}</dt>
                       <dd>{values[i]}</dd>
@@ -98,7 +106,10 @@ export default function DocsTrace(props: { readonly trace: Trace }) {
                     <div
                       key={`${selected}-${step}`}
                       className="dt-packet"
-                      data-direction={packet.from < packet.to ? "out" : "back"}
+                      data-direction={Boolean.match(packet.from < packet.to, {
+                        onTrue: () => "out",
+                        onFalse: () => "back"
+                      })}
                       data-tone={packet.tone ?? "violet"}
                     >
                       <span>{packet.label}</span>
@@ -112,7 +123,13 @@ export default function DocsTrace(props: { readonly trace: Trace }) {
         })}
       </div>
       <figcaption className="wd-footer dt-caption">
-        <div className="dt-reading" aria-live={playing && !last ? "off" : "polite"}>
+        <div
+          className="dt-reading"
+          aria-live={Boolean.match(playing && !last, {
+            onTrue: () => "off" as const,
+            onFalse: () => "polite" as const
+          })}
+        >
           <div className="wd-status">
             <span className="dt-counter">
               {step + 1}/{frames.length}
@@ -126,9 +143,7 @@ export default function DocsTrace(props: { readonly trace: Trace }) {
           ended={last}
           atStart={step === 0}
           onToggle={() => {
-            if (last) {
-              seek(0)
-            }
+            Boolean.match(last, { onTrue: () => seek(0), onFalse: () => undefined })
 
             play(last || !playing)
           }}

@@ -20,6 +20,8 @@
     "workerd": "1.20261026.1"
   },
   "devDependencies": {
+    "@types/chai": "5.2.3",
+    "chai": "6.3.0",
     "@cloudflare/workers-types": "5.20261108.1",
     "@types/node": "26.4.1",
     "typescript": "7.0.2"

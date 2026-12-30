@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { canonicalText } from "../internal/codec/CanonicalJson.js"
 import { prepareProjection } from "../internal/codec/ProtectedProjection.js"
 import { decodeJobPayload, encodeJobPayload } from "../JobPayloadCodec.js"
@@ -28,9 +28,9 @@ const encoder = new TextEncoder()
 const invalidData = () => new StorageError({ operation: "decode", outcome: "NotCommitted" })
 
 export const validate = Effect.fnUntraced(function* (job: Contract) {
-  if (!Schema.is(Model.Reference)(job) || !Schema.is(Policy.Name)(job.queue)) {
-    return yield* new Invalid({ field: "job" })
-  }
+  yield* Effect.fail(new Invalid({ field: "job" })).pipe(
+    Effect.when(Effect.succeed(!Schema.is(Model.Reference)(job) || !Schema.is(Policy.Name)(job.queue)))
+  )
 
   yield* prepareProjection(Schema.toCodecJson(job.input)).pipe(
     Effect.mapError(() => new Invalid({ field: "input.schema" }))
@@ -42,25 +42,34 @@ export const prepare = Effect.fnUntraced(function* <J extends Contract>(
   input: J["input"]["Type"],
   options: SubmitOptions,
   now: number,
-  signal: string | null = null
+  signal: Option.Option<string> = Option.none()
 ): Effect.fn.Return<Model.Submission, Invalid, J["input"]["EncodingServices"]> {
   const availableAt = yield* Time.scheduledAt(options, now)
-  const deadline = options.deadline === undefined ? null : yield* Time.instant(options.deadline, "deadline")
+
+  const deadline = yield* Option.match(Option.fromUndefinedOr(options.deadline), {
+    onNone: () => Effect.succeed(Option.none<number>()),
+    onSome: (value) => Effect.asSome(Time.instant(value, "deadline"))
+  })
+
   const priority = options.priority ?? 0
 
-  if (signal === null && deadline !== null && deadline <= Math.max(now, availableAt)) {
-    return yield* new Invalid({ field: "deadline" })
-  }
+  yield* Effect.fail(new Invalid({ field: "deadline" })).pipe(
+    Effect.when(
+      Effect.succeed(
+        Option.isNone(signal) && Option.exists(deadline, (time) => time <= Math.max(now, availableAt))
+      )
+    )
+  )
 
-  if (!Schema.is(Model.Priority)(priority)) {
-    return yield* new Invalid({ field: "priority" })
-  }
+  yield* Effect.fail(new Invalid({ field: "priority" })).pipe(
+    Effect.when(Effect.succeed(!Schema.is(Model.Priority)(priority)))
+  )
 
   const key = options.key
 
-  if (key !== undefined && !Schema.is(Policy.Key)(key)) {
-    return yield* new Invalid({ field: "key" })
-  }
+  yield* Effect.fail(new Invalid({ field: "key" })).pipe(
+    Effect.when(Effect.succeed(key !== undefined && !Schema.is(Policy.Key)(key)))
+  )
 
   const text = yield* Effect.fromResult(
     canonicalText(options.metadata ?? {}, 4096, "payload-too-large")
@@ -80,11 +89,11 @@ export const prepare = Effect.fnUntraced(function* <J extends Contract>(
     version: job.version,
     queue: job.queue,
     availableAt,
-    deadline,
-    key: key ?? null,
+    deadline: Option.getOrNull(deadline),
+    key: Option.getOrNull(Option.fromUndefinedOr(key)),
     priority,
     metadata,
-    signal,
+    signal: Option.getOrNull(signal),
     input: {
       json: decoder.decode(encoded.payloadBytes),
       projection: decoder.decode(encoded.semanticProjectionBytes)

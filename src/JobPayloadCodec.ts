@@ -1,7 +1,7 @@
 /**
  * Encodes and validates bounded canonical payloads and protected semantic projections.
  */
-import { Cause, Effect, Result, Schema, SchemaAST } from "effect"
+import { Boolean, Cause, Effect, Match, Result, Schema, SchemaAST } from "effect"
 import {
   JobPayloadCodecError,
   jobPayloadFormatVersion,
@@ -19,7 +19,10 @@ const prepareCodecProjection = (schema: Schema.Top) =>
     Effect.mapError(
       (issue) =>
         new JobPayloadCodecError({
-          reason: issue.reason === "schema-path-too-long" ? issue.reason : "invalid-schema"
+          reason: Boolean.match(issue.reason === "schema-path-too-long", {
+            onTrue: () => "schema-path-too-long" as const,
+            onFalse: () => "invalid-schema" as const
+          })
         })
     )
   )
@@ -85,6 +88,12 @@ export const encodeJobPayload: JobPayloadEncoder = Effect.fnUntraced(function* <
 
 const isCurrentVersion = Schema.is(Schema.Literal(jobPayloadFormatVersion))
 
+const artifactError = (error: unknown) =>
+  Match.value(error).pipe(
+    Match.when(Match.instanceOf(JobPayloadCodecError), (failure) => failure),
+    Match.orElse(() => new JobPayloadCodecError({ reason: "invalid-encoding" }))
+  )
+
 const readArtifact = (encoded: EncodedJobPayload) =>
   Effect.suspend(() =>
     Effect.fromResult(
@@ -95,39 +104,33 @@ const readArtifact = (encoded: EncodedJobPayload) =>
             isCurrentVersion(encoded.formatVersion) &&
             encoded.payloadBytes instanceof Uint8Array &&
             encoded.semanticProjectionBytes instanceof Uint8Array,
-          catch: (error) =>
-            error instanceof JobPayloadCodecError
-              ? error
-              : new JobPayloadCodecError({ reason: "invalid-encoding" })
+          catch: artifactError
         })
 
-        if (!valid) {
-          return yield* Result.fail(new JobPayloadCodecError({ reason: "invalid-encoding" }))
-        }
+        yield* Boolean.match(!valid, {
+          onTrue: () => Result.fail(new JobPayloadCodecError({ reason: "invalid-encoding" })),
+          onFalse: () => Result.succeed(undefined)
+        })
 
         const payloadLength = yield* Result.try({
           try: () => encoded.payloadBytes.byteLength,
-          catch: (error) =>
-            error instanceof JobPayloadCodecError
-              ? error
-              : new JobPayloadCodecError({ reason: "invalid-encoding" })
+          catch: artifactError
         })
 
-        if (payloadLength > maximumJobPayloadBytes) {
-          return yield* Result.fail(new JobPayloadCodecError({ reason: "payload-too-large" }))
-        }
+        yield* Boolean.match(payloadLength > maximumJobPayloadBytes, {
+          onTrue: () => Result.fail(new JobPayloadCodecError({ reason: "payload-too-large" })),
+          onFalse: () => Result.succeed(undefined)
+        })
 
         const projectionLength = yield* Result.try({
           try: () => encoded.semanticProjectionBytes.byteLength,
-          catch: (error) =>
-            error instanceof JobPayloadCodecError
-              ? error
-              : new JobPayloadCodecError({ reason: "invalid-encoding" })
+          catch: artifactError
         })
 
-        if (projectionLength > maximumJobSemanticProjectionBytes) {
-          return yield* Result.fail(new JobPayloadCodecError({ reason: "projection-too-large" }))
-        }
+        yield* Boolean.match(projectionLength > maximumJobSemanticProjectionBytes, {
+          onTrue: () => Result.fail(new JobPayloadCodecError({ reason: "projection-too-large" })),
+          onFalse: () => Result.succeed(undefined)
+        })
 
         // Snapshot before any application service can yield or mutate retained input.
         return yield* Result.try({
@@ -135,10 +138,7 @@ const readArtifact = (encoded: EncodedJobPayload) =>
             payloadBytes: new Uint8Array(encoded.payloadBytes),
             semanticProjectionBytes: new Uint8Array(encoded.semanticProjectionBytes)
           }),
-          catch: (error) =>
-            error instanceof JobPayloadCodecError
-              ? error
-              : new JobPayloadCodecError({ reason: "invalid-encoding" })
+          catch: artifactError
         })
       })
     )
@@ -146,9 +146,12 @@ const readArtifact = (encoded: EncodedJobPayload) =>
 
 const parse = (bytes: Uint8Array) =>
   Effect.try({
-    try: (): unknown => JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes)),
+    try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
     catch: () => new JobPayloadCodecError({ reason: "invalid-encoding" })
-  })
+  }).pipe(
+    Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))),
+    Effect.mapError(() => new JobPayloadCodecError({ reason: "invalid-encoding" }))
+  )
 
 /**
  * Validates canonical format, bounds, Schema and semantic projection before
@@ -174,12 +177,14 @@ export const decodeJobPayload: JobPayloadDecoder = Effect.fnUntraced(function* <
     -1
   )
 
-  if (
-    !bytesEqual(payloadBytes, snapshot.payloadBytes) ||
-    !bytesEqual(suppliedBytes, snapshot.semanticProjectionBytes)
-  ) {
-    return yield* new JobPayloadCodecError({ reason: "invalid-encoding" })
-  }
+  yield* Effect.fail(new JobPayloadCodecError({ reason: "invalid-encoding" })).pipe(
+    Effect.when(
+      Effect.succeed(
+        !bytesEqual(payloadBytes, snapshot.payloadBytes) ||
+          !bytesEqual(suppliedBytes, snapshot.semanticProjectionBytes)
+      )
+    )
+  )
 
   yield* Schema.decodeUnknownEffect(
     Schema.make<Schema.Codec<unknown>>(ast),
@@ -199,9 +204,9 @@ export const decodeJobPayload: JobPayloadDecoder = Effect.fnUntraced(function* <
     -1
   )
 
-  if (!bytesEqual(projectionBytes, snapshot.semanticProjectionBytes)) {
-    return yield* new JobPayloadCodecError({ reason: "projection-mismatch" })
-  }
+  yield* Effect.fail(new JobPayloadCodecError({ reason: "projection-mismatch" })).pipe(
+    Effect.when(Effect.succeed(!bytesEqual(projectionBytes, snapshot.semanticProjectionBytes)))
+  )
 
   const decoded = yield* Schema.decodeUnknownEffect(
     schema,

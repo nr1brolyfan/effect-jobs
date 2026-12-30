@@ -1,3 +1,4 @@
+import { String } from "effect"
 import { relations } from "./authority/Schema.js"
 
 // Frozen v4 SQL; never regenerate historical checksums.
@@ -15,7 +16,7 @@ export const operatorMigration = (schema: string): string => {
   const { jobs } = relations(schema)
   const oldState = "state=ANYARRAY['Pending','Active','RetryScheduled','Completed','Dead','Isolated']"
   const oldTerminal = "state=ANYARRAY['Completed','Dead']=completed_atISNOTNULL"
-  const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+  const literal = (value: string) => "'" + String.replaceAll(value, "'", "''") + "'"
 
   return `DO $operator_migration$
 DECLARE c record; state_name text; terminal_name text; state_count integer := 0; terminal_count integer := 0;

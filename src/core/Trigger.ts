@@ -1,4 +1,4 @@
-import { Duration, Effect, Schema } from "effect"
+import { Duration, Effect, Option, Schema } from "effect"
 import { access, Client } from "./Client.js"
 import * as Codec from "./Codec.js"
 import { Invalid } from "./Errors.js"
@@ -31,6 +31,13 @@ export interface Trigger<R> {
   readonly prepare: Effect.Effect<Schedule.Definition, Invalid, R>
 }
 
+const optionalTime = <A>(value: A | undefined, convert: (input: A) => Effect.Effect<number, Invalid>) =>
+  Option.fromUndefinedOr(value).pipe(
+    Option.map(convert),
+    Effect.transposeOption,
+    Effect.map(Option.getOrNull)
+  )
+
 export const make = <J extends Codec.Contract>(
   id: string,
   options: Options<J>
@@ -45,12 +52,12 @@ export const make = <J extends Codec.Contract>(
       const definition = yield* Schema.decodeEffect(Schedule.Definition)({
         id,
         job: yield* Codec.prepare(job, options.input, {}, 0),
-        cron: options.cron ?? null,
-        every: options.every === undefined ? null : yield* Time.millis(options.every, "every"),
+        cron: Option.getOrNull(Option.fromNullishOr(options.cron)),
+        every: yield* optionalTime(options.every, (value) => Time.millis(value, "every")),
         timeZone: options.timeZone ?? "UTC",
-        startsAt: options.startsAt === undefined ? null : yield* Time.instant(options.startsAt, "startsAt"),
-        endsAt: options.endsAt === undefined ? null : yield* Time.instant(options.endsAt, "endsAt"),
-        limit: options.limit ?? null,
+        startsAt: yield* optionalTime(options.startsAt, (value) => Time.instant(value, "startsAt")),
+        endsAt: yield* optionalTime(options.endsAt, (value) => Time.instant(value, "endsAt")),
+        limit: Option.getOrNull(Option.fromNullishOr(options.limit)),
         jitter: yield* Time.millis(options.jitter ?? 0, "jitter", true),
         overlap: options.overlap ?? "skip",
         missed: options.missed ?? "latest"
@@ -64,9 +71,10 @@ export const make = <J extends Codec.Contract>(
 export const get = (id: string) => {
   const action = (action: "pause" | "resume" | "remove" | "nextRun") =>
     Effect.gen(function* () {
-      if (!Schema.is(Key)(id)) {
-        return yield* new Invalid({ field: "trigger.id" })
-      }
+      yield* Effect.when(
+        Effect.fail(new Invalid({ field: "trigger.id" })),
+        Effect.succeed(!Schema.is(Key)(id))
+      )
 
       const client = yield* Client
 

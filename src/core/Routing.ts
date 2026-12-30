@@ -1,16 +1,31 @@
-import { Cause, Clock, Effect, Exit, Fiber, type Scope } from "effect"
+import {
+  Array,
+  Boolean,
+  Cause,
+  Clock,
+  Effect,
+  Exit,
+  Fiber,
+  MutableRef,
+  Number as Num,
+  Option,
+  type Scope
+} from "effect"
 import * as Executor from "./Executor.js"
 import type * as Job from "./Job.js"
 import * as Model from "./Model.js"
-import type * as Policy from "./Policy.js"
 import type { Service, Ticket } from "./Store.js"
+
+type Decoded = Effect.Success<ReturnType<typeof Executor.decode>>
 
 interface Pending {
   readonly ticket: Ticket
-  readonly fiber: Fiber.Fiber<Policy.Execution | null>
+  readonly fiber: Fiber.Fiber<Decoded>
   readonly timeout: number
   readonly speculative: boolean
 }
+
+const interrupted = (exit: Exit.Exit<Decoded>) => Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
 
 /** Only decoding may span polls. The pass that observes completion owns the routing write. */
 export const make = <R>(
@@ -21,134 +36,190 @@ export const make = <R>(
   poll: number
 ) => {
   const active = new Map<string, Pending>()
-  let skipped: number | undefined
-  let previous = 0
-  let slice = poll
-  let rotateAt = 0n
+  const skipped = MutableRef.make(Option.none<number>())
+  const initial = { previous: 0, slice: poll, rotateAt: 0n }
+  const rotation = MutableRef.make(initial)
 
-  const persist = Effect.fnUntraced(function* (ticket: Ticket, result: Exit.Exit<Policy.Execution | null>) {
-    if (Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause)) {
-      return
-    }
-
-    yield* storage.route(ticket, yield* result)
-  })
+  const persist = (ticket: Ticket, result: Exit.Exit<Decoded>) =>
+    Boolean.match(interrupted(result), {
+      onTrue: () => Effect.void,
+      onFalse: () => Effect.flatMap(result, (execution) => storage.route(ticket, execution))
+    })
 
   const release = Effect.fnUntraced(function* (id: string) {
-    const current = active.get(id)
+    yield* Option.match(Option.fromNullishOr(active.get(id)), {
+      onNone: () => Effect.void,
+      onSome: (current) => {
+        active.delete(id)
 
-    if (current) {
-      active.delete(id)
-      yield* Fiber.interrupt(current.fiber)
-    }
+        return Fiber.interrupt(current.fiber)
+      }
+    })
   })
 
   // Drop cancelled, rescheduled and remotely routed inputs as soon as the
   // insertion-order scan revisits their range.
   const reconcile = Effect.fnUntraced(function* (page: ReadonlyArray<Ticket>, after: number, more: boolean) {
-    const end = more ? page.at(-1)?.sequence : undefined
+    const end = Option.filter(Array.last(page), () => more)
 
-    for (const [id, { ticket }] of active) {
-      if (
-        ticket.sequence > after &&
-        (end === undefined || ticket.sequence <= end) &&
-        !page.some(({ row }) => row.id === id && row.revision === ticket.row.revision)
-      ) {
-        yield* release(id)
-      }
-    }
+    yield* Effect.forEach(
+      active,
+      ([id, { ticket }]) =>
+        Effect.when(
+          release(id),
+          Effect.succeed<boolean>(
+            ticket.sequence > after &&
+              Option.match(end, { onNone: () => true, onSome: (last) => ticket.sequence <= last.sequence }) &&
+              !Array.some(page, ({ row }) => row.id === id && row.revision === ticket.row.revision)
+          )
+        ),
+      { discard: true, concurrency: 1 }
+    )
   })
 
   const start = Effect.fnUntraced(function* (ticket: Ticket, now: number) {
-    const handler = compiled.get(Model.identity(ticket.row))
+    const handler = Option.fromNullishOr(compiled.get(Model.identity(ticket.row))).pipe(
+      Option.filter(() => !active.has(ticket.row.id))
+    )
 
-    if (!handler || active.has(ticket.row.id)) {
-      return
-    }
+    yield* Option.match(handler, {
+      onNone: () => Effect.void,
+      onSome: Effect.fnUntraced(function* (handler) {
+        // Start through the first suspension even when other decoders are stuck.
+        // Reserve a slot for independent due work, including at capacity one.
+        const due = Model.ready(ticket.row.state) && ticket.row.availableAt <= now
+        const slots = capacity + Number(due)
 
-    // Start through the first suspension even when other decoders are stuck.
-    // Reserve a slot for independent due work, including at capacity one.
-    const due = Model.ready(ticket.row.state) && ticket.row.availableAt <= now
-    const slots = due ? capacity + 1 : capacity
-    const fiber = yield* Effect.forkIn(Executor.decode(handler, ticket), scope, { startImmediately: true })
+        const fiber = yield* Effect.forkIn(Executor.decode(handler, ticket), scope, {
+          startImmediately: true
+        })
 
-    const result = fiber.pollUnsafe()
+        yield* Option.match(Option.fromNullishOr(fiber.pollUnsafe()), {
+          onSome: (result) => persist(ticket, result),
+          onNone: () =>
+            Boolean.match(active.size < slots, {
+              onTrue: () => {
+                active.set(ticket.row.id, {
+                  ticket,
+                  fiber,
+                  timeout: handler.settings.timeout,
+                  speculative: !due
+                })
 
-    if (result !== undefined) {
-      yield* persist(ticket, result)
-    } else if (active.size < slots) {
-      active.set(ticket.row.id, { ticket, fiber, timeout: handler.settings.timeout, speculative: !due })
-    } else {
-      if (due) {
-        skipped ??= ticket.sequence
-      }
+                return Effect.void
+              },
+              onFalse: () => {
+                MutableRef.update(skipped, (current) =>
+                  Option.orElse(current, () => Option.filter(Option.some(ticket.sequence), () => due))
+                )
 
-      yield* Fiber.interrupt(fiber)
-    }
+                return Fiber.interrupt(fiber)
+              }
+            })
+        })
+      })
+    })
   })
 
-  const flush = Effect.gen(function* () {
-    for (const [id, { ticket, fiber }] of active) {
-      const result = fiber.pollUnsafe()
+  const flush = Effect.forEach(
+    active,
+    ([id, { ticket, fiber }]) =>
+      Option.match(Option.fromNullishOr(fiber.pollUnsafe()), {
+        onNone: () => Effect.void,
+        onSome: (result) => {
+          active.delete(id)
 
-      if (result !== undefined) {
-        active.delete(id)
-        yield* persist(ticket, result)
-      }
-    }
-  })
+          return persist(ticket, result)
+        }
+      }),
+    { discard: true, concurrency: 1 }
+  )
 
   // Only a completed route should wake a sleeping worker early. A decoder
   // interrupting itself would otherwise start a fresh SQL poll on every exit.
   // A bounded drain can return as soon as its last decoder stops.
   const wait = (mode: "poll" | "drain") =>
     Effect.raceAllFirst(
-      Array.from(active.values(), ({ fiber }) =>
+      Array.map(Array.fromIterable(active.values()), ({ fiber }) =>
         Effect.flatMap(Fiber.await(fiber), (exit) =>
-          mode === "poll" && Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
-            ? Effect.never
-            : Effect.void
+          Boolean.match(mode === "poll" && interrupted(exit), {
+            onTrue: () => Effect.never,
+            onFalse: () => Effect.void
+          })
         )
       )
     )
 
+  const resume = () => MutableRef.get(skipped).pipe(Option.map(Num.decrement), Option.getOrUndefined)
+
   // Retire speculative work first, then the oldest due decoder. On repeated
   // sweeps give finite decoders progressively longer uninterrupted turns.
   // A continuous worker can still poll for changes between rotations.
+  const candidate = () =>
+    Option.gen(function* () {
+      const next = yield* Option.filter(MutableRef.get(skipped), () => active.size > capacity)
+      const pending = Array.fromIterable(active.values())
+
+      const victim = yield* Array.findFirst(pending, (entry) => entry.speculative).pipe(
+        Option.orElse(() => Array.head(pending))
+      )
+
+      return { next, pending, victim }
+    })
+
   const rotate = Effect.gen(function* () {
-    const next = skipped
+    const cursor = resume()
 
-    if (next !== undefined && active.size > capacity) {
-      const pending = Array.from(active.values())
-      const victim = pending.find((entry) => entry.speculative) ?? pending[0]
+    const complete = () => {
+      MutableRef.set(skipped, Option.none())
 
-      if (victim) {
-        const now = yield* Clock.monotonicTimeNanos
-
-        if (!victim.speculative && now < rotateAt) {
-          return next - 1
-        }
-
-        if (next <= previous) {
-          slice = Math.min(slice * 2, Math.max(...pending.map((entry) => entry.timeout)))
-        }
-
-        previous = next
-        rotateAt = now + BigInt(slice) * 1_000_000n
-        yield* release(victim.ticket.row.id)
-      }
-    } else if (active.size <= capacity) {
-      previous = 0
-      slice = poll
-      rotateAt = 0n
+      return cursor
     }
 
-    skipped = undefined
+    return yield* Option.match(candidate(), {
+      onNone: () => {
+        MutableRef.update(rotation, (current) =>
+          Boolean.match(active.size <= capacity, {
+            onTrue: () => initial,
+            onFalse: () => current
+          })
+        )
 
-    return next === undefined ? undefined : next - 1
+        return Effect.succeed(complete())
+      },
+      onSome: Effect.fnUntraced(function* ({ next, pending, victim }) {
+        const now = yield* Clock.monotonicTimeNanos
+        const current = MutableRef.get(rotation)
+
+        return yield* Boolean.match(!victim.speculative && now < current.rotateAt, {
+          onTrue: () => Effect.succeed(cursor),
+          onFalse: () => {
+            const slice = Boolean.match(next <= current.previous, {
+              onTrue: () =>
+                Math.min(
+                  current.slice * 2,
+                  Array.reduce(pending, victim.timeout, (max, entry) => Math.max(max, entry.timeout))
+                ),
+              onFalse: () => current.slice
+            })
+
+            MutableRef.set(rotation, { previous: next, slice, rotateAt: now + BigInt(slice) * 1_000_000n })
+
+            return Effect.map(release(victim.ticket.row.id), complete)
+          }
+        })
+      })
+    })
   })
 
-  const resume = () => (skipped === undefined ? undefined : skipped - 1)
-
-  return { active, start, reconcile, flush, wait, rotate, resume, slice: () => slice }
+  return {
+    active,
+    start,
+    reconcile,
+    flush,
+    wait,
+    rotate,
+    resume,
+    slice: () => MutableRef.get(rotation).slice
+  }
 }

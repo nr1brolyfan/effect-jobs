@@ -1,56 +1,81 @@
-import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { resolve } from "node:path"
 import { createInterface } from "node:readline"
 import { chromium, type Page } from "@playwright/test"
+import { assert } from "chai"
+import { Config, Data, Effect, MutableRef, Option, Stream, String } from "effect"
+
+class PreviewOutputError extends Data.TaggedError("PreviewOutputError")<{ readonly cause: unknown }> {
+  override readonly message = "Failed reading preview output"
+}
 
 // Each qualification owns a fresh loopback port, Bun process and browser.
-export const withPreview = async (test: (page: Page, origin: string) => Promise<void>) => {
-  const child = spawn(
-    "bun",
-    [
-      "--no-env-file",
-      resolve(import.meta.dirname, "../../../playground-worker/hosting/Main.ts"),
-      "--disposable"
-    ],
-    {
-      stdio: ["ignore", "pipe", "inherit"],
-      env: { PATH: process.env["PATH"], TMPDIR: process.env["TMPDIR"] }
-    }
-  )
+export const withPreview = (test: (page: Page, origin: string) => Effect.Effect<void>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const PATH = Option.getOrUndefined(yield* Config.option(Config.String("PATH")))
+      const TMPDIR = Option.getOrUndefined(yield* Config.option(Config.String("TMPDIR")))
 
-  const closed = once(child, "close")
-  const lines = createInterface({ input: child.stdout })
-  const timeout = setTimeout(() => child.kill(), 30_000)
+      const { child, lines } = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const child = spawn(
+            "bun",
+            [
+              "--no-env-file",
+              resolve(import.meta.dirname, "../../../playground-worker/hosting/Main.ts"),
+              "--disposable"
+            ],
+            {
+              stdio: ["ignore", "pipe", "inherit"],
+              env: { PATH, TMPDIR }
+            }
+          )
 
-  try {
-    let origin: string | undefined
+          const closed = once(child, "close")
+          const lines = createInterface({ input: child.stdout })
 
-    for await (const line of lines) {
-      origin = line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0]
+          return { child, lines, closed }
+        }),
+        ({ child, lines, closed }) =>
+          Effect.promise(() => {
+            lines.close()
+            child.kill()
 
-      if (origin) {
-        break
-      }
-    }
+            return closed
+          })
+      )
 
-    assert.ok(origin, "Local preview failed to start")
-    const browser = await chromium.launch()
+      yield* Effect.forkScoped(
+        Effect.delay(
+          Effect.sync(() => child.kill()),
+          30000
+        )
+      )
 
-    try {
-      const page = await browser.newPage()
-      const errors: string[] = []
+      const origin = yield* Stream.fromAsyncIterable(
+        lines,
+        (cause) => new PreviewOutputError({ cause })
+      ).pipe(
+        Stream.map((line) => String.match(line, /http:\/\/127\.0\.0\.1:\d+/)),
+        Stream.filter(Option.isSome),
+        Stream.map((match) => match.value[0]),
+        Stream.runHead,
+        Effect.map(Option.getOrUndefined)
+      )
+
+      assert.ok(origin, "Local preview failed to start")
+
+      const browser = yield* Effect.acquireRelease(
+        Effect.promise(() => chromium.launch()),
+        (browser) => Effect.promise(() => browser.close())
+      )
+
+      const page = yield* Effect.promise(() => browser.newPage())
+      const errors = MutableRef.make<ReadonlyArray<string>>([])
       page.setDefaultTimeout(7500)
-      page.on("pageerror", (error) => errors.push(error.message))
-      await test(page, origin)
-      assert.deepEqual(errors, [])
-    } finally {
-      await browser.close()
-    }
-  } finally {
-    clearTimeout(timeout)
-    child.kill()
-    await closed
-  }
-}
+      page.on("pageerror", (error) => MutableRef.update(errors, (messages) => [...messages, error.message]))
+      yield* test(page, origin)
+      assert.deepStrictEqual(MutableRef.get(errors), [])
+    })
+  )

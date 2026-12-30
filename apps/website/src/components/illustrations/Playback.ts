@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef, type RefObject } from "react"
+import { Array, MutableRef, Option } from "effect"
+import { useEffect, useState, useEffectEvent, type RefObject } from "react"
 
 /** Browser observation FFI. Each mounted island owns its observers and listeners. */
 export const useVisibility = (
@@ -12,66 +13,69 @@ export const useVisibility = (
     reduced: false
   })
 
-  const onReconnect = useRef(reconnect)
-  onReconnect.current = reconnect
-  const onMotionChange = useRef(motionChange)
-  onMotionChange.current = motionChange
+  const onReconnect = useEffectEvent(reconnect)
+  const onMotionChange = useEffectEvent(motionChange)
 
-  useEffect(() => {
-    const element = root.current
+  useEffect(
+    () =>
+      Option.match(Option.fromNullishOr(root.current), {
+        onNone: () => undefined,
+        onSome: (element) => {
+          const motion = matchMedia("(prefers-reduced-motion: reduce)")
+          const intersecting = MutableRef.make(false)
 
-    if (!element) {
-      return
-    }
+          const update = () =>
+            setEnvironment({
+              ready: true,
+              visible: element.isConnected && MutableRef.get(intersecting) && !document.hidden,
+              reduced: motion.matches
+            })
 
-    const motion = matchMedia("(prefers-reduced-motion: reduce)")
-    let intersecting = false
+          const observer = new IntersectionObserver((entries) => {
+            MutableRef.set(
+              intersecting,
+              Array.some(entries, (entry) => entry.isIntersecting)
+            )
 
-    const update = () =>
-      setEnvironment({
-        ready: true,
-        visible: element.isConnected && intersecting && !document.hidden,
-        reduced: motion.matches
-      })
+            update()
+          })
 
-    const observer = new IntersectionObserver((entries) => {
-      intersecting = entries.some((entry) => entry.isIntersecting)
-      update()
-    })
+          const disconnect = () => {
+            MutableRef.set(intersecting, false)
+            observer.unobserve(element)
+            update()
+          }
 
-    const disconnect = () => {
-      intersecting = false
-      observer.unobserve(element)
-      update()
-    }
+          const connect = () => {
+            onReconnect()
+            observer.observe(element)
+            update()
+          }
 
-    const connect = () => {
-      onReconnect.current()
-      observer.observe(element)
-      update()
-    }
+          element.addEventListener("playback-disconnect", disconnect)
+          element.addEventListener("playback-connect", connect)
+          observer.observe(element)
+          document.addEventListener("visibilitychange", update)
 
-    element.addEventListener("playback-disconnect", disconnect)
-    element.addEventListener("playback-connect", connect)
-    observer.observe(element)
-    document.addEventListener("visibilitychange", update)
+          const changed = () => {
+            onMotionChange()
+            update()
+          }
 
-    const changed = () => {
-      onMotionChange.current()
-      update()
-    }
+          motion.addEventListener("change", changed)
+          update()
 
-    motion.addEventListener("change", changed)
-    update()
-
-    return () => {
-      element.removeEventListener("playback-disconnect", disconnect)
-      element.removeEventListener("playback-connect", connect)
-      observer.disconnect()
-      document.removeEventListener("visibilitychange", update)
-      motion.removeEventListener("change", changed)
-    }
-  }, [root])
+          return () => {
+            element.removeEventListener("playback-disconnect", disconnect)
+            element.removeEventListener("playback-connect", connect)
+            observer.disconnect()
+            document.removeEventListener("visibilitychange", update)
+            motion.removeEventListener("change", changed)
+          }
+        }
+      }),
+    [root]
+  )
 
   return environment
 }

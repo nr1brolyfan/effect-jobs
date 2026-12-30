@@ -1,7 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Client from "@effect/sql-sqlite-do/SqliteClient"
 import * as Db from "drizzle-orm/effect-sqlite-do"
-import { Clock, Effect, Layer, Schema } from "effect"
+import { Boolean, Clock, Effect, Layer, Match, Ref, Schema } from "effect"
 import { Run } from "effect-jobs"
 import * as AlchemyJobs from "effect-jobs/alchemy"
 import { HttpServerRequest, HttpServerResponse as Response } from "effect/http"
@@ -33,26 +33,28 @@ class StorefrontDemo extends Cloudflare.DurableObject<StorefrontDemo>()(
       const context = yield* Layer.build(services.pipe(Layer.provide(installation.layer)))
       yield* seed.pipe(Effect.provide(context))
 
-      let minute = 0
-      let requests = 0
+      const requestWindow = yield* Ref.make({ minute: 0, requests: 0 })
 
       return {
         snapshot: Effect.fnUntraced(function* (id: string | null) {
           const now = Math.floor((yield* Clock.currentTimeMillis) / 60000)
 
-          if (minute !== now) {
-            minute = now
-            requests = 0
-          }
+          const { requests } = yield* Ref.updateAndGet(requestWindow, (previous) => ({
+            minute: now,
+            requests: Boolean.match(previous.minute === now, {
+              onTrue: () => previous.requests + 1,
+              onFalse: () => 1
+            })
+          }))
 
-          if (++requests > 600) {
-            return "limited" as const
-          }
-
-          return yield* read(null, id ?? undefined).pipe(
-            Effect.provide(context),
-            Effect.orElseSucceed(() => null)
-          )
+          return yield* Boolean.match(requests > 600, {
+            onTrue: () => Effect.succeed("limited" as const),
+            onFalse: () =>
+              read(null, id ?? undefined).pipe(
+                Effect.provide(context),
+                Effect.orElseSucceed(() => null)
+              )
+          })
         })
       }
     }).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks), Effect.orDie)
@@ -77,31 +79,36 @@ export default Cloudflare.Worker(
         const request = yield* HttpServerRequest.HttpServerRequest
         const url = new URL(request.url, `https://${hostname}`)
 
-        if (request.method !== "GET") {
-          return Response.empty({ status: 405 })
-        }
+        return yield* Match.value(url.pathname).pipe(
+          Match.when(
+            () => request.method !== "GET",
+            () => Effect.succeed(Response.empty({ status: 405 }))
+          ),
+          Match.when(Match.is("/", "/demo"), () =>
+            Effect.succeed(Response.text(page, { headers, contentType: "text/html; charset=utf-8" }))
+          ),
+          Match.when("/api/demo", () => {
+            const id = url.searchParams.get("id")
 
-        if (url.pathname === "/" || url.pathname === "/demo") {
-          return Response.text(page, { headers, contentType: "text/html; charset=utf-8" })
-        }
-
-        if (url.pathname !== "/api/demo") {
-          return Response.empty({ status: 404 })
-        }
-
-        const id = url.searchParams.get("id")
-
-        if (id !== null && !Schema.is(Run.Id)(id)) {
-          return Response.empty({ status: 400 })
-        }
-
-        const snapshot = yield* demos.getByName("public-alpha7").snapshot(id)
-
-        if (snapshot === "limited") {
-          return Response.empty({ status: 429 })
-        }
-
-        return snapshot ? Response.jsonUnsafe(snapshot, { headers }) : Response.empty({ status: 503 })
+            return Boolean.match(id !== null && !Schema.is(Run.Id)(id), {
+              onTrue: () => Effect.succeed(Response.empty({ status: 400 })),
+              onFalse: () =>
+                demos
+                  .getByName("public-alpha7")
+                  .snapshot(id)
+                  .pipe(
+                    Effect.map((snapshot) =>
+                      Match.value(snapshot).pipe(
+                        Match.when("limited", () => Response.empty({ status: 429 })),
+                        Match.when(null, () => Response.empty({ status: 503 })),
+                        Match.orElse((value) => Response.jsonUnsafe(value, { headers }))
+                      )
+                    )
+                  )
+            })
+          }),
+          Match.orElse(() => Effect.succeed(Response.empty({ status: 404 })))
+        )
       })
     }
   })

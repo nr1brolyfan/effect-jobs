@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Array, Boolean, Effect, Match, Option, Schema } from "effect"
 import { Conflict } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import { canonicalText } from "../internal/codec/CanonicalJson.js"
@@ -11,72 +11,92 @@ const children = (q: Queries.Service, id: string) => q.find({ parentId: id, limi
 export const lock = Effect.fnUntraced(function* (q: Queries.Service, id: string, mode: Queries.Lock) {
   const found = yield* Records.byId(q, id)
 
-  if (!found) {
-    return undefined
-  }
+  return yield* Option.match(Option.fromNullishOr(found), {
+    onNone: () => Effect.undefined,
+    onSome: ({ row: { parentId } }) => {
+      const lockEntry = Effect.fnUntraced(function* (parent?: Model.Row) {
+        const entry = yield* Records.byId(q, id, mode)
 
-  const parentId = found.row.parentId
-  const parent = parentId === null ? undefined : yield* Records.byId(q, parentId, mode)
+        return Option.fromNullishOr(entry).pipe(
+          Option.filter((candidate) => candidate.row.parentId === parentId),
+          Option.map((entry) => ({ entry, parent })),
+          Option.getOrUndefined
+        )
+      })
 
-  if (parentId !== null && !parent) {
-    return undefined
-  }
+      return Option.match(Option.fromNullishOr(parentId), {
+        onNone: () => lockEntry(),
+        onSome: (id) =>
+          Effect.gen(function* () {
+            const parent = yield* Records.byId(q, id, mode)
 
-  const entry = yield* Records.byId(q, id, mode)
-
-  return entry && entry.row.parentId === parentId ? { entry, parent: parent?.row } : undefined
+            return yield* Option.match(Option.fromNullishOr(parent), {
+              onNone: () => Effect.undefined,
+              onSome: (entry) => lockEntry(entry.row)
+            })
+          })
+      })
+    }
+  })
 })
 
 const decode = Schema.decodeEffect(Schema.fromJsonString(Schema.Json))
 const outcome = Model.ChildResult<Schema.Json, Schema.Json>()
 
+const validate = (valid: boolean) => Effect.when(Effect.fail(Queries.corrupt()), Effect.succeed(!valid))
+
 const aggregate = Effect.fnUntraced(function* (q: Queries.Service, parent: Model.Row, family: Model.Family) {
   const entries = yield* children(q, parent.id)
 
-  if (entries.length !== family.total) {
-    return yield* Queries.corrupt()
-  }
+  yield* validate(entries.length === family.total)
 
-  let bytes = 0
+  const [, sized] = Array.mapAccum(entries, 0, (size, { row }) => {
+    const bytes = size + (row.details.result?.length ?? 0)
+
+    return [bytes, { row, bytes }]
+  })
 
   const results = yield* Effect.forEach(
-    entries,
-    Effect.fnUntraced(function* (entry, index) {
-      const row = entry.row
+    sized,
+    Effect.fnUntraced(function* ({ row, bytes }, index) {
+      yield* validate(row.position === index && Model.terminal(row.state))
       const { result, failure } = row.details
 
-      if (row.position !== index || !Model.terminal(row.state)) {
-        return yield* Queries.corrupt()
-      }
-
-      bytes += result?.length ?? 0
-
-      if (bytes > 65_536) {
-        return undefined
-      }
-
-      if (row.state === "Succeeded" && result !== null) {
-        const value = yield* decode(result).pipe(Effect.mapError(Queries.corrupt))
-
-        return family.failure === "collect" ? outcome.Succeeded({ value }) : value
-      }
-
-      if (row.state === "Failed" && failure === "Domain" && result !== null) {
-        const error = yield* decode(result).pipe(Effect.mapError(Queries.corrupt))
-
-        return outcome.Failed({ error })
-      }
-
-      if (
-        row.state === "Failed" ||
-        row.state === "Cancelled" ||
-        row.state === "Expired" ||
-        row.state === "Defected"
-      ) {
-        return outcome.Unavailable({ state: row.state })
-      }
-
-      return yield* Queries.corrupt()
+      return yield* Match.value(row.state).pipe(
+        Match.when(
+          () => bytes > 65_536,
+          () => Effect.undefined
+        ),
+        Match.when("Succeeded", () =>
+          Option.match(Option.fromNullishOr(result), {
+            onNone: () => Effect.fail(Queries.corrupt()),
+            onSome: (text) =>
+              decode(text).pipe(
+                Effect.mapError(Queries.corrupt),
+                Effect.map((value) =>
+                  Boolean.match(family.failure === "collect", {
+                    onTrue: () => outcome.Succeeded({ value }),
+                    onFalse: () => value
+                  })
+                )
+              )
+          })
+        ),
+        Match.when("Failed", () =>
+          Option.match(Option.fromNullishOr(result).pipe(Option.filter(() => failure === "Domain")), {
+            onSome: (text) =>
+              decode(text).pipe(
+                Effect.mapError(Queries.corrupt),
+                Effect.map((error) => outcome.Failed({ error }))
+              ),
+            onNone: () => Effect.succeed(outcome.Unavailable({ state: "Failed" }))
+          })
+        ),
+        Match.whenOr("Cancelled", "Expired", "Defected", (state) =>
+          Effect.succeed(outcome.Unavailable({ state }))
+        ),
+        Match.orElse(() => Effect.fail(Queries.corrupt()))
+      )
     })
   )
 
@@ -103,30 +123,32 @@ export const update = Effect.fnUntraced(function* (
     details: { ...parent.details, family, progress: progress(family) }
   }
 
-  if (family.completed + family.failed > family.total || Model.terminal(parent.state)) {
-    return yield* Queries.corrupt()
-  }
-
-  if (state === "Paused" || family.completed + family.failed !== family.total) {
-    return yield* Records.save(storage, parent, current, now, "Children")
-  }
-
+  const count = family.completed + family.failed
+  yield* validate(count <= family.total && !Model.terminal(parent.state))
   const finish = (row: Model.Row) => Records.save(storage, parent, row, now, "Joined")
 
-  if (family.stopping === "Expired" || family.stopping === "Cancelled") {
-    return yield* finish(Records.terminal(current, family.stopping, now))
-  }
-
-  if (family.failed > 0 && family.failure !== "collect") {
-    return yield* finish(Records.terminal(current, "Failed", now, "Children"))
-  }
-
-  const result = yield* aggregate(storage.queries, parent, family)
-
-  return yield* finish(
-    result._tag === "Some"
-      ? Records.terminal(current, "Succeeded", now, null, result.value)
-      : Records.terminal(current, "Failed", now, "InvalidData")
+  return yield* Match.value(family.stopping).pipe(
+    Match.when(
+      () => state === "Paused" || count !== family.total,
+      () => Records.save(storage, parent, current, now, "Children")
+    ),
+    Match.whenOr("Expired", "Cancelled", (reason) => finish(Records.terminal(current, reason, now))),
+    Match.when(
+      () => family.failed > 0 && family.failure !== "collect",
+      () => finish(Records.terminal(current, "Failed", now, "Children"))
+    ),
+    Match.orElse(() =>
+      aggregate(storage.queries, parent, family).pipe(
+        Effect.flatMap((result) =>
+          finish(
+            Option.match(result, {
+              onSome: (value) => Records.terminal(current, "Succeeded", now, null, value),
+              onNone: () => Records.terminal(current, "Failed", now, "InvalidData")
+            })
+          )
+        )
+      )
+    )
   )
 })
 
@@ -138,8 +160,6 @@ export const stop = Effect.fnUntraced(function* (
   reason: NonNullable<Model.Family["stopping"]>,
   now: number
 ) {
-  let failed = family.failed
-
   const remaining = yield* storage.queries.find({
     parentId: parent.id,
     unfinished: true,
@@ -147,20 +167,26 @@ export const stop = Effect.fnUntraced(function* (
     limit: 1_000
   })
 
-  for (const entry of remaining) {
-    const row = entry.row
-
-    if (row.state === "CancelRequested") {
-      continue
-    }
-
-    if (row.leaseUntil !== null) {
-      yield* Records.save(storage, row, { ...row, state: "CancelRequested" }, now, "Cancelled")
-    } else {
-      yield* Records.save(storage, row, Records.terminal(row, "Cancelled", now), now, "Cancelled")
-      failed++
-    }
-  }
+  const failed = yield* Effect.reduce(
+    remaining,
+    () => family.failed,
+    (count, { row }) =>
+      Match.value(row).pipe(
+        Match.when({ state: "CancelRequested" }, () => Effect.succeed(count)),
+        Match.when(
+          (entry) => entry.leaseUntil === null,
+          () =>
+            Records.save(storage, row, Records.terminal(row, "Cancelled", now), now, "Cancelled").pipe(
+              Effect.as(count + 1)
+            )
+        ),
+        Match.orElse(() =>
+          Records.save(storage, row, { ...row, state: "CancelRequested" }, now, "Cancelled").pipe(
+            Effect.as(count)
+          )
+        )
+      )
+  )
 
   return yield* update(storage, parent, { ...family, failed, stopping: reason }, now, "CancelRequested")
 })
@@ -171,28 +197,34 @@ export const account = Effect.fnUntraced(function* (
   row: Model.Row,
   now: number
 ) {
-  if (!parent || !Model.terminal(row.state)) {
-    return
-  }
+  yield* Option.match(Option.fromNullishOr(parent).pipe(Option.filter(() => Model.terminal(row.state))), {
+    onNone: () => Effect.void,
+    onSome: (parent) =>
+      Option.match(
+        Option.fromNullishOr(parent.details.family).pipe(Option.filter(() => parent.id === row.parentId)),
+        {
+          onNone: () => Effect.fail(Queries.corrupt()),
+          onSome: (family) => {
+            const next = Boolean.match(row.state === "Succeeded", {
+              onTrue: () => ({ ...family, completed: family.completed + 1 }),
+              onFalse: () => ({ ...family, failed: family.failed + 1 })
+            })
 
-  const family = parent.details.family
-
-  if (!family || parent.id !== row.parentId) {
-    return yield* Queries.corrupt()
-  }
-
-  const next =
-    row.state === "Succeeded"
-      ? { ...family, completed: family.completed + 1 }
-      : { ...family, failed: family.failed + 1 }
-
-  if (!family.stopping && parent.deadline !== null && parent.deadline <= now) {
-    yield* stop(storage, parent, next, "Expired", now)
-  } else if (next.failed > 0 && family.failure === "fail-fast" && !family.stopping) {
-    yield* stop(storage, parent, next, "Failed", now)
-  } else {
-    yield* update(storage, parent, next, now)
-  }
+            return Match.value(family).pipe(
+              Match.when(
+                () => !family.stopping && parent.deadline !== null && parent.deadline <= now,
+                () => stop(storage, parent, next, "Expired", now)
+              ),
+              Match.when(
+                () => next.failed > 0 && family.failure === "fail-fast" && !family.stopping,
+                () => stop(storage, parent, next, "Failed", now)
+              ),
+              Match.orElse(() => update(storage, parent, next, now))
+            )
+          }
+        }
+      )
+  })
 })
 
 const waiting = (parent: Model.Row, family: Model.Family): Model.Row => ({
@@ -212,54 +244,59 @@ export const register = Effect.fnUntraced(function* (
   now: number
 ) {
   // Bounded single-level plans. Larger data belongs in referenced application storage.
-  if (
+  const invalid =
     parent.parentId !== null ||
     plan.inputs.length > 1_000 ||
-    plan.inputs.reduce((size, input) => size + input.input.json.length + input.input.projection.length, 0) >
-      4_194_304
-  ) {
-    return yield* Records.settle(
-      storage,
-      parent,
-      Records.terminal(parent, "Failed", now, "InvalidData"),
-      now,
-      "Settled"
-    )
-  }
+    Array.reduce(
+      plan.inputs,
+      0,
+      (size, input) => size + input.input.json.length + input.input.projection.length
+    ) > 4_194_304
 
-  const family: Model.Family = {
-    total: plan.inputs.length,
-    concurrency: plan.concurrency,
-    failure: plan.failure,
-    completed: 0,
-    failed: 0,
-    stopping: null
-  }
+  return yield* Boolean.match(invalid, {
+    onTrue: () =>
+      Records.settle(storage, parent, Records.terminal(parent, "Failed", now, "InvalidData"), now, "Settled"),
+    onFalse: () =>
+      Effect.gen(function* () {
+        const family: Model.Family = {
+          total: plan.inputs.length,
+          concurrency: plan.concurrency,
+          failure: plan.failure,
+          completed: 0,
+          failed: 0,
+          stopping: null
+        }
 
-  const next = waiting(parent, family)
+        const next = waiting(parent, family)
 
-  const saved = yield* Records.settle(
-    storage,
-    parent,
-    family.total === 0 ? Records.terminal(next, "Succeeded", now, null, "[]") : next,
-    now,
-    "Children"
-  )
+        const saved = yield* Records.settle(
+          storage,
+          parent,
+          Boolean.match(family.total === 0, {
+            onTrue: () => Records.terminal(next, "Succeeded", now, null, "[]"),
+            onFalse: () => next
+          }),
+          now,
+          "Children"
+        )
 
-  yield* Effect.forEach(
-    plan.inputs,
-    (input, position) =>
-      Records.insert(storage, { ...input, availableAt: now, deadline: parent.deadline }, now, {
-        parent: { id: parent.id, position }
-      }).pipe(Effect.catchTags({ Conflict: () => Effect.fail(Queries.writeError()) })),
-    { discard: true }
-  )
+        yield* Effect.forEach(
+          plan.inputs,
+          (input, position) =>
+            Records.insert(storage, { ...input, availableAt: now, deadline: parent.deadline }, now, {
+              parent: { id: parent.id, position }
+            }).pipe(Effect.catchTags({ Conflict: () => Effect.fail(Queries.writeError()) })),
+          { discard: true }
+        )
 
-  if (family.total > 0) {
-    yield* storage.client.wake(now)
-  }
+        yield* Effect.when(
+          Effect.suspend(() => storage.client.wake(now)),
+          Effect.succeed(family.total > 0)
+        )
 
-  return saved
+        return saved
+      })
+  })
 })
 
 export const retry = Effect.fnUntraced(function* (
@@ -271,55 +308,65 @@ export const retry = Effect.fnUntraced(function* (
   const row = entry.row
   const family = row.details.family
 
-  if (
-    !Model.terminal(row.state) ||
-    row.state === "Succeeded" ||
-    (row.deadline !== null && row.deadline <= now) ||
-    (selective && (!family || family.failed === 0 || !row.details.execution))
-  ) {
-    return yield* new Conflict({ reason: "state" })
-  }
+  yield* Effect.when(
+    Effect.fail(new Conflict({ reason: "state" })),
+    Effect.succeed(
+      !Model.terminal(row.state) ||
+        row.state === "Succeeded" ||
+        (row.deadline !== null && row.deadline <= now) ||
+        (selective && (!family || family.failed === 0 || !row.details.execution))
+    )
+  )
 
   const successor = yield* Records.insert(storage, Records.copy(entry, now), now, { previousId: row.id })
 
-  if (!selective || !family) {
-    return successor
-  }
+  return yield* Option.match(Option.fromNullishOr(family).pipe(Option.filter(() => selective)), {
+    onNone: () => Effect.succeed(successor),
+    onSome: (family) =>
+      Effect.gen(function* () {
+        const entries = yield* children(storage.queries, row.id)
+        yield* validate(entries.length === family.total)
 
-  const entries = yield* children(storage.queries, row.id)
+        yield* Effect.forEach(
+          entries,
+          Effect.fnUntraced(function* (previous, position) {
+            yield* validate(previous.row.position === position && Model.terminal(previous.row.state))
 
-  if (entries.length !== family.total) {
-    return yield* Queries.corrupt()
-  }
+            const child = yield* Records.insert(storage, Records.copy(previous, now), now, {
+              previousId: previous.row.id,
+              parent: { id: successor.id, position }
+            })
 
-  for (const [position, previous] of entries.entries()) {
-    if (previous.row.position !== position || !Model.terminal(previous.row.state)) {
-      return yield* Queries.corrupt()
-    }
+            yield* Effect.when(
+              Effect.gen(function* () {
+                const result = yield* Effect.succeed(previous.row.details.result).pipe(
+                  Effect.filterOrFail((value) => value !== null, Queries.corrupt)
+                )
 
-    const child = yield* Records.insert(storage, Records.copy(previous, now), now, {
-      previousId: previous.row.id,
-      parent: { id: successor.id, position }
-    })
+                // Reusing a completed result neither shortens its original protection
+                // nor starts a new default window for a handler that did not run.
+                const copied = Records.terminal(child, "Succeeded", now, null, result)
 
-    if (previous.row.state === "Succeeded") {
-      const result = previous.row.details.result
+                yield* Records.save(
+                  storage,
+                  child,
+                  { ...copied, cleanupAt: previous.row.cleanupAt },
+                  now,
+                  "Joined"
+                )
+              }),
+              Effect.succeed(previous.row.state === "Succeeded")
+            )
+          }),
+          { discard: true }
+        )
 
-      if (result === null) {
-        return yield* Queries.corrupt()
-      }
+        const next = waiting(
+          { ...successor, details: { ...successor.details, execution: row.details.execution } },
+          { ...family, failed: 0, stopping: null }
+        )
 
-      // Reusing a completed result neither shortens its original protection
-      // nor starts a new default window for a handler that did not run.
-      const copied = Records.terminal(child, "Succeeded", now, null, result)
-      yield* Records.save(storage, child, { ...copied, cleanupAt: previous.row.cleanupAt }, now, "Joined")
-    }
-  }
-
-  const next = waiting(
-    { ...successor, details: { ...successor.details, execution: row.details.execution } },
-    { ...family, failed: 0, stopping: null }
-  )
-
-  return yield* Records.save(storage, successor, next, now, "Children")
+        return yield* Records.save(storage, successor, next, now, "Children")
+      })
+  })
 })

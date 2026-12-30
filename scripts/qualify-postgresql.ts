@@ -1,86 +1,105 @@
-import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { copyFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { Array, Boolean, Config, Console, Effect, Option, String } from "effect"
+import { assert } from "vitest"
 import manifest from "../package.json" with { type: "json" }
 import "../tests/postgresql/Source.ts"
 import * as Snapshot from "../tests/qualification/DrizzleSnapshot.ts"
 import strict from "../tsconfig.strict.json" with { type: "json" }
-import { installedConsumer } from "./InstalledConsumer.ts"
-import { candidate, root } from "./Release.ts"
+import { scopedConsumer } from "./InstalledConsumer.ts"
+import { readCandidate, encodeJson, root } from "./Release.ts"
 
-const artifact = candidate()
-using fixture = installedConsumer("postgresql")
-const cwd = fixture.directory
-const env = { PATH: process.env["PATH"], HOME: cwd, TMPDIR: cwd, CI: "true" }
+const program = Effect.gen(function* () {
+  const artifact = yield* readCandidate()
+  const fixture = yield* scopedConsumer("postgresql")
+  const cwd = fixture.directory
 
-const json = (file: string, value: unknown) =>
-  writeFileSync(join(cwd, file), JSON.stringify(value, null, 2) + "\n")
-
-json("package.json", {
-  private: true,
-  type: "module",
-  dependencies: {
-    "effect-jobs": `file:${artifact.archive}`,
-    effect: Snapshot.effectVersion,
-    "drizzle-orm": Snapshot.drizzleSource,
-    typescript: manifest.devDependencies.typescript,
-    "@types/node": manifest.devDependencies["@types/node"]
+  const env = {
+    PATH: Option.getOrUndefined(yield* Config.option(Config.String("PATH"))),
+    HOME: cwd,
+    TMPDIR: cwd,
+    CI: "true"
   }
-})
 
-const flags = ["--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"]
+  const json = (file: string, value: unknown) =>
+    Effect.map(encodeJson(value), (text) => writeFileSync(join(cwd, file), text + "\n"))
 
-for (const command of ["install", "ci"]) {
-  execFileSync("npm", [command, ...flags], { cwd, env, timeout: 180_000, stdio: "inherit" })
-}
+  yield* json("package.json", {
+    private: true,
+    type: "module",
+    dependencies: {
+      "effect-jobs": `file:${artifact.archive}`,
+      effect: Snapshot.effectVersion,
+      "drizzle-orm": Snapshot.drizzleSource,
+      typescript: manifest.devDependencies.typescript,
+      "@types/node": manifest.devDependencies["@types/node"]
+    }
+  })
 
-Snapshot.verifyDriverIsolation(cwd, true)
-const graph = Snapshot.checkInstalledGraph(cwd, { "effect-jobs": manifest.version })
-assert.equal(graph["effect-jobs"]?.integrity, artifact.integrity)
-copyFileSync(join(root, "tests/postgresql/Installed.mts"), join(cwd, "Installed.mts"))
+  const flags = ["--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"]
 
-json("tsconfig.json", {
-  compilerOptions: {
-    ...strict.compilerOptions,
-    module: "NodeNext",
-    target: "ES2022",
-    types: ["node"],
-    skipLibCheck: false,
-    noEmit: true
-  },
-  include: ["Installed.mts"]
-})
+  Array.forEach(["install", "ci"], (command) => {
+    execFileSync("npm", [command, ...flags], { cwd, env, timeout: 180_000, stdio: "inherit" })
+  })
 
-execFileSync(join(cwd, "node_modules/.bin/tsc"), ["-p", "tsconfig.json"], {
-  cwd,
-  env,
-  timeout: 60_000,
-  stdio: "inherit"
-})
+  Snapshot.verifyDriverIsolation(cwd, true)
+  const graph = Snapshot.checkInstalledGraph(cwd, { "effect-jobs": manifest.version })
+  assert.strictEqual(graph["effect-jobs"]?.integrity, artifact.integrity)
+  copyFileSync(join(root, "tests/postgresql/Installed.mts"), join(cwd, "Installed.mts"))
 
-const Database = await import("../tests/runtime/Database.ts")
+  yield* json("tsconfig.json", {
+    compilerOptions: {
+      ...strict.compilerOptions,
+      module: "NodeNext",
+      target: "ES2022",
+      types: ["node"],
+      skipLibCheck: false,
+      noEmit: true
+    },
+    include: ["Installed.mts"]
+  })
 
-for (const runtime of ["node", "bun"]) {
-  const instance = Database.postgres()
+  execFileSync(join(cwd, "node_modules/.bin/tsc"), ["-p", "tsconfig.json"], {
+    cwd,
+    env,
+    timeout: 60_000,
+    stdio: "inherit"
+  })
 
-  try {
-    const args = runtime === "bun" ? ["--no-env-file", "--no-install"] : []
+  const Database = yield* Effect.promise(() => import("../tests/runtime/Database.ts"))
 
-    const result = execFileSync(runtime, [...args, "Installed.mts"], {
-      cwd,
-      env,
-      timeout: 60_000,
-      input: instance.childUrl(),
-      encoding: "utf8"
-    })
+  yield* Effect.forEach(["node", "bun"], (runtime) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => Database.postgres()),
+      (instance) =>
+        Effect.sync(() => {
+          const args = Boolean.match(runtime === "bun", {
+            onTrue: () => ["--no-env-file", "--no-install"],
+            onFalse: () => []
+          })
 
-    assert.equal(result.trim(), "PASS")
-  } finally {
-    instance.close()
-  }
-}
+          const result = execFileSync(runtime, [...args, "Installed.mts"], {
+            cwd,
+            env,
+            timeout: 60_000,
+            input: instance.childUrl(),
+            encoding: "utf8"
+          })
 
-assert.deepEqual(candidate(), artifact)
-json("receipt.json", { artifact, graph, runtimes: ["node", "bun"] })
-console.log(`Installed PostgreSQL PASS: ${fixture.evidence}`)
+          assert.strictEqual(String.trim(result), "PASS")
+        }),
+      (instance) => Effect.sync(() => instance.close())
+    )
+  )
+
+  assert.deepEqual(yield* readCandidate(), artifact)
+  yield* json("receipt.json", { artifact, graph, runtimes: ["node", "bun"] })
+  yield* Console.log(`Installed PostgreSQL PASS: ${fixture.evidence}`)
+}).pipe(Effect.scoped)
+
+// oxlint-disable-next-line effect-jobs/no-run-effect -- Start the PostgreSQL qualification CLI at the Node entry point.
+const completion = Effect.runPromise(program)
+
+// oxlint-disable-next-line effect-jobs/no-await -- Node must wait for cleanup and propagate CLI failures.
+await completion

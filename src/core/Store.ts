@@ -13,8 +13,8 @@ import type {
 } from "./Errors.js"
 import type * as Model from "./Model.js"
 import type * as Operation from "./Operation.js"
-import type * as Policy from "./Policy.js"
 import type * as Schedule from "./Schedule.js"
+import type { Timestamp } from "./Time.js"
 
 export const Mode = Schema.Literals(["joined", "standalone"])
 export type Mode = typeof Mode.Type
@@ -26,12 +26,12 @@ export const Rollback = Context.Reference<Effect.Effect<void>>("effect-jobs/Stor
   defaultValue: () => Effect.void
 })
 /** Runs with the scheduler snapshot inside the same short storage transaction. */
-export type ScheduleWake = (at: number | null) => Effect.Effect<void, StorageError>
+export type ScheduleWake = (at: Observation["nextWakeUp"]) => Effect.Effect<void, StorageError>
 export interface Observation {
-  readonly nextWakeUp: number | null
+  readonly nextWakeUp: Schema.OptionFromNullOr<typeof Timestamp>["Encoded"]
   readonly observedAt: number
 }
-export type Page<A> = { readonly items: ReadonlyArray<A>; readonly next: number | null }
+export type Page<A> = { readonly items: ReadonlyArray<A>; readonly next: Model.NextCursor }
 
 export interface Ticket {
   /** Contracts visible to the worker that selected this row. */
@@ -96,7 +96,10 @@ export interface Service {
     limit: number,
     after?: number
   ) => Effect.Effect<ReadonlyArray<Ticket>, OperationError>
-  readonly route: (ticket: Ticket, execution: Policy.Execution | null) => Effect.Effect<void, OperationError>
+  readonly route: (
+    ticket: Ticket,
+    execution: Model.Details["execution"]
+  ) => Effect.Effect<void, OperationError>
   readonly candidates: (
     jobs: ReadonlyArray<Model.Reference>,
     limit: number,
@@ -137,7 +140,7 @@ export interface Service {
   readonly trigger: (
     id: string,
     action: "pause" | "resume" | "remove" | "nextRun"
-  ) => Effect.Effect<number | null, AccessError>
+  ) => Effect.Effect<Observation["nextWakeUp"], AccessError>
   readonly tick: (
     jobs: ReadonlyArray<Model.Reference>,
     limit: number
@@ -151,7 +154,7 @@ export interface Service {
   readonly release: (
     address: Model.Address,
     token: string,
-    receipt: Model.Receipt | null
+    receipt: Schema.OptionFromNullOr<typeof Model.Receipt>["Encoded"]
   ) => Effect.Effect<void, OperationError>
 }
 

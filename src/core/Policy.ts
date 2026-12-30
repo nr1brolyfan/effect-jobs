@@ -1,4 +1,4 @@
-import { Duration, Effect, Schema } from "effect"
+import { Array, Match, Option, Duration, Effect, Schema } from "effect"
 import { Invalid } from "./Errors.js"
 import * as Retry from "./Retry.js"
 import * as Time from "./Time.js"
@@ -70,58 +70,71 @@ export const Execution = Schema.Struct({
 })
 
 const retention = (input: Duration.Input | "forever") =>
-  input === "forever" ? Effect.succeed(null) : Time.millis(input, "retention", true)
+  Match.value(input).pipe(
+    Match.when("forever", () => Effect.succeedNone),
+    Match.orElse((duration) => Effect.asSome(Time.millis(duration, "retention", true)))
+  )
 
 const keyOf = <I>(resolve: ((input: I) => string) | undefined, input: I) =>
-  resolve ? `key:${Key.make(resolve(input))}` : "global"
+  Option.match(Option.fromNullishOr(resolve), {
+    onNone: () => "global",
+    onSome: (key) => `key:${Key.make(key(input))}`
+  })
 
 const rules = Effect.fnUntraced(function* <I>(scope: string, options: Limits<I>) {
-  const concurrent = options.concurrency
-  const rate = options.rateLimit
-  const resolve: Array<(input: I) => Rule> = []
+  const concurrent = Option.fromUndefinedOr(options.concurrency)
+  const rateLimit = Option.fromUndefinedOr(options.rateLimit)
 
-  if (concurrent !== undefined) {
-    const limit = typeof concurrent === "number" ? concurrent : concurrent.limit
-    const key = typeof concurrent === "number" ? undefined : concurrent.key
+  const concurrency = yield* concurrent.pipe(
+    Option.map(
+      Effect.fnUntraced(function* (value: NonNullable<Limits<I>["concurrency"]>) {
+        const { limit, key } = Match.value(value).pipe(
+          Match.when(Match.number, (limit) => ({ limit, key: undefined })),
+          Match.orElse((config) => config)
+        )
 
-    if (!Schema.is(Limit)(limit) || (typeof concurrent !== "number" && typeof key !== "function")) {
-      return yield* new Invalid({ field: "concurrency" })
-    }
+        yield* Effect.when(
+          Effect.fail(new Invalid({ field: "concurrency" })),
+          Effect.succeed(!Schema.is(Limit)(limit) || (typeof value !== "number" && typeof key !== "function"))
+        )
 
-    resolve.push((input) => ({
-      id: `${scope}:c:${keyOf(key, input)}`,
-      algorithm: "concurrency",
-      limit,
-      per: 0,
-      burst: limit
-    }))
-  }
+        return (input: I): Rule => ({
+          id: `${scope}:c:${keyOf(key, input)}`,
+          algorithm: "concurrency",
+          limit,
+          per: 0,
+          burst: limit
+        })
+      })
+    ),
+    Effect.transposeOption
+  )
 
-  if (rate !== undefined) {
-    const { limit, key } = rate
-    const algorithm = rate.algorithm ?? "fixed-window"
-    const burst = rate.burst ?? limit
-    const per = yield* Time.millis(rate.per, "rateLimit.per")
+  const rateRule = yield* rateLimit.pipe(
+    Option.map(
+      Effect.fnUntraced(function* (rate: RateLimit<I>) {
+        const { limit, key } = rate
+        const algorithm = rate.algorithm ?? "fixed-window"
+        const burst = rate.burst ?? limit
+        const per = yield* Time.millis(rate.per, "rateLimit.per")
 
-    if (
-      !Schema.is(Limit)(limit) ||
-      !Schema.is(Limit)(burst) ||
-      !Schema.is(rateAlgorithm)(algorithm) ||
-      (algorithm === "fixed-window" && rate.burst !== undefined)
-    ) {
-      return yield* new Invalid({ field: "rateLimit" })
-    }
+        yield* Effect.when(
+          Effect.fail(new Invalid({ field: "rateLimit" })),
+          Effect.succeed(
+            !Schema.is(Limit)(limit) ||
+              !Schema.is(Limit)(burst) ||
+              !Schema.is(rateAlgorithm)(algorithm) ||
+              (algorithm === "fixed-window" && rate.burst !== undefined)
+          )
+        )
 
-    resolve.push((input) => ({
-      id: `${scope}:r:${keyOf(key, input)}`,
-      algorithm,
-      limit,
-      per,
-      burst
-    }))
-  }
+        return (input: I): Rule => ({ id: `${scope}:r:${keyOf(key, input)}`, algorithm, limit, per, burst })
+      })
+    ),
+    Effect.transposeOption
+  )
 
-  return resolve
+  return Array.getSomes([concurrency, rateRule])
 })
 
 export const resolve = Effect.fnUntraced(function* <I, E>(identity: string, options: Options<I, E>) {
@@ -133,19 +146,25 @@ export const resolve = Effect.fnUntraced(function* <I, E>(identity: string, opti
     retryDomain: options.retry !== undefined,
     retry: yield* Retry.resolve(retry),
     recoveryAttempts: options.recoveryAttempts ?? 3,
-    successRetention: yield* retention(options.retention?.success ?? "24 hours"),
-    failureRetention: yield* retention(options.retention?.failure ?? "7 days")
+    successRetention: Option.getOrNull(yield* retention(options.retention?.success ?? "24 hours")),
+    failureRetention: Option.getOrNull(yield* retention(options.retention?.failure ?? "7 days"))
   }).pipe(Effect.mapError(() => new Invalid({ field: "handler" })))
 
-  const all = yield* rules(`job:${identity}`, options)
+  const local = yield* rules(`job:${identity}`, options)
 
-  if (options.policy) {
-    if (!Schema.is(Name)(options.policy.name)) {
-      return yield* new Invalid({ field: "policy.name" })
-    }
+  const shared = yield* Option.match(Option.fromNullishOr(options.policy), {
+    onNone: () => Effect.succeed([]),
+    onSome: Effect.fnUntraced(function* (policy: Policy<I>) {
+      yield* Effect.when(
+        Effect.fail(new Invalid({ field: "policy.name" })),
+        Effect.succeed(!Schema.is(Name)(policy.name))
+      )
 
-    all.push(...(yield* rules(`policy:${options.policy.name}`, options.policy)))
-  }
+      return yield* rules(`policy:${policy.name}`, policy)
+    })
+  })
+
+  const all = [...local, ...shared]
 
   const fifo = options.ordering === "fifo" || options.policy?.ordering === "fifo"
 
@@ -154,7 +173,7 @@ export const resolve = Effect.fnUntraced(function* <I, E>(identity: string, opti
     fifo,
     forInput: (input: I) =>
       Effect.try({
-        try: (): Execution => ({ settings, fifo, rules: all.map((resolve) => resolve(input)) }),
+        try: (): Execution => ({ settings, fifo, rules: Array.map(all, (resolve) => resolve(input)) }),
         catch: () => new Invalid({ field: "policy.key" })
       })
   }

@@ -1,5 +1,8 @@
 // Adapted from shadcn-cssinjs (MIT); see Primitives.LICENSE and Primitives.md.
 import * as stylex from "@stylexjs/stylex"
+import * as Arr from "effect/Array"
+import * as Bool from "effect/Boolean"
+import * as Num from "effect/Number"
 import { Fragment } from "react"
 import { styles } from "./Pagination.stylex.js"
 import { Button, Icon } from "./Primitives.js"
@@ -31,13 +34,17 @@ export function Pagination(props: PaginationProps) {
     onNext
   } = props
 
-  const known = [...new Set(pages)].sort((a, b) => a - b)
+  const navigate = (action: () => void) => () =>
+    Bool.match(disabled || busy, { onTrue: () => undefined, onFalse: action })
+
+  const known = Arr.sort(new Set(pages), Num.Order)
   const index = known.indexOf(current)
 
   // Omit only entries that actually exist in known cursor history. Numeric gaps
   // alone never imply that unknown pages can be reached.
-  const visible = known.flatMap((page, i) =>
-    i === 0 || i === known.length - 1 || Math.abs(i - index) <= 1 ? [{ page, index: i }] : []
+  const visible = Arr.filter(
+    Arr.map(known, (page, index) => ({ page, index })),
+    ({ index: i }) => i === 0 || i === known.length - 1 || Math.abs(i - index) <= 1
   )
 
   return (
@@ -47,11 +54,7 @@ export function Pagination(props: PaginationProps) {
           <Button
             disabled={disabled || !hasPrevious || !known.includes(1)}
             aria-disabled={busy || undefined}
-            onClick={() => {
-              if (!busy && !disabled) {
-                onFirst()
-              }
-            }}
+            onClick={navigate(onFirst)}
             aria-label="First page"
           >
             First
@@ -61,11 +64,7 @@ export function Pagination(props: PaginationProps) {
           <Button
             disabled={disabled || !hasPrevious}
             aria-disabled={busy || undefined}
-            onClick={() => {
-              if (!busy && !disabled) {
-                onPrevious()
-              }
-            }}
+            onClick={navigate(onPrevious)}
             aria-label="Previous page"
           >
             <span {...stylex.props(styles.previous)}>
@@ -74,29 +73,29 @@ export function Pagination(props: PaginationProps) {
             Previous
           </Button>
         </li>
-        {visible.map((item, v) => {
+        {Arr.map(visible, (item, v) => {
           const previous = visible[v - 1]
 
           return (
             <Fragment key={item.page}>
-              {previous && item.index > previous.index + 1 ? (
+              {previous && item.index > previous.index + 1 && (
                 <li>
                   <span {...stylex.props(styles.ellipsis)} aria-label="More pages">
                     …
                   </span>
                 </li>
-              ) : null}
+              )}
               <li>
                 <Button
-                  variant={item.page === current ? "primary" : "ghost"}
+                  {...Bool.match(item.page === current, {
+                    onTrue: () => ({ variant: "primary", "aria-current": "page" }) as const,
+                    onFalse: () => ({ variant: "ghost" }) as const
+                  })}
                   disabled={disabled}
-                  aria-current={item.page === current ? "page" : undefined}
                   aria-label={`Page ${item.page}`}
-                  onClick={() => {
-                    if (!disabled) {
-                      onPage(item.page)
-                    }
-                  }}
+                  onClick={() =>
+                    Bool.match(disabled, { onFalse: () => onPage(item.page), onTrue: () => undefined })
+                  }
                 >
                   {item.page}
                 </Button>
@@ -108,11 +107,7 @@ export function Pagination(props: PaginationProps) {
           <Button
             disabled={disabled || !hasNext}
             aria-disabled={busy || undefined}
-            onClick={() => {
-              if (!busy && !disabled) {
-                onNext()
-              }
-            }}
+            onClick={navigate(onNext)}
             aria-label="Next page"
           >
             Next

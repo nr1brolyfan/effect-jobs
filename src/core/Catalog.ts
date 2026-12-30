@@ -1,4 +1,4 @@
-import { Effect, Pipeable, Predicate } from "effect"
+import { Array, Effect, Filter, Match, Option, Pipeable, Predicate, Result } from "effect"
 import type { Contract } from "./Codec.js"
 import { Invalid } from "./Errors.js"
 import type { Handler } from "./Job.js"
@@ -38,20 +38,55 @@ export interface Group<J extends Contract> extends Pipeable.Pipeable {
 export const isGroup = <J extends Contract>(value: J | Group<J>): value is Group<J> =>
   Predicate.isTagged(value, "Group")
 
+type Entries<J extends Contract> = Pick<Group<J>, "jobs" | "validate">
+type Nested<J extends Contract> = Entries<J> & Pick<Group<J>, "_tag">
+
+export function entries<J extends Contract>(entry: J | Group<J>): Entries<J>
+
+export function entries(entry: Contract | Nested<Contract>): Entries<Contract> {
+  const nested = Filter.fromPredicate((value: Contract | Nested<Contract>): value is Nested<Contract> =>
+    Predicate.isTagged(value, "Group")
+  )
+
+  return Result.match(nested(entry), {
+    onSuccess: (group) => group,
+    onFailure: (job) => ({ jobs: [job], validate: Effect.void })
+  })
+}
+
 export const validate = (name: string, contracts: ReadonlyArray<Contract>) =>
   Effect.suspend(() =>
-    Name.makeOption(name)._tag === "None" || new Set(contracts.map(identity)).size !== contracts.length
-      ? Effect.fail(new Invalid({ field: "catalog" }))
-      : Effect.void
+    Effect.fail(new Invalid({ field: "catalog" })).pipe(
+      Effect.when(
+        Effect.succeed(
+          Option.isNone(Name.makeOption(name)) ||
+            new Set(Array.map(contracts, identity)).size !== contracts.length
+        )
+      ),
+      Effect.asVoid
+    )
   )
 
 export const flatten = <J extends Contract, R>(bindings: ReadonlyArray<Binding<J, R>>) =>
-  bindings.flatMap((binding) => (binding._tag === "Handler" ? [binding] : binding.handlers))
+  Array.flatMap(bindings, (binding) =>
+    Match.value(binding).pipe(
+      Match.tag("Handler", (handler) => [handler]),
+      Match.tag("Installation", (installation) => installation.handlers),
+      Match.exhaustive
+    )
+  )
 
 export const check = (bindings: ReadonlyArray<Binding<Contract, unknown>>) =>
-  Effect.forEach(bindings, (entry) => (entry._tag === "Handler" ? Effect.void : entry.validate), {
-    discard: true
-  })
+  Effect.forEach(
+    bindings,
+    (entry) =>
+      Match.value(entry).pipe(
+        Match.tag("Handler", () => Effect.void),
+        Match.tag("Installation", (installation) => installation.validate),
+        Match.exhaustive
+      ),
+    { discard: true }
+  )
 
 const group = <J extends Contract>(
   name: string,
@@ -75,9 +110,14 @@ const group = <J extends Contract>(
         yield* verify
         yield* check(bindings)
 
-        if (handlers.length !== jobs.length || jobs.some((job) => !handlers.some((h) => h.job === job))) {
-          return yield* new Invalid({ field: "handlers" })
-        }
+        yield* Effect.fail(new Invalid({ field: "handlers" })).pipe(
+          Effect.when(
+            Effect.succeed(
+              handlers.length !== jobs.length ||
+                Array.some(jobs, (job) => !Array.some(handlers, (h) => h.job === job))
+            )
+          )
+        )
       })
     })
   }
@@ -98,7 +138,12 @@ export const add =
   <Next extends Contract>(entry: Next | Group<Next>) =>
   <J extends Contract>(
     self: Group<J> & (Extract<Key<J>, Key<Next>> extends never ? unknown : never)
-  ): Group<J | Next> =>
-    isGroup(entry)
-      ? group(self.name, [...self.jobs, ...entry.jobs], Effect.andThen(self.validate, entry.validate))
-      : group(self.name, [...self.jobs, entry], self.validate)
+  ): Group<J | Next> => {
+    const nested = entries<Next>(entry)
+
+    return group<J | Next>(
+      self.name,
+      [...self.jobs, ...nested.jobs],
+      Effect.andThen(self.validate, nested.validate)
+    )
+  }

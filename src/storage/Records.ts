@@ -1,4 +1,4 @@
-import { Effect, Predicate, Schema } from "effect"
+import { Array, Boolean, Match, Option, Effect, Predicate, Schema } from "effect"
 import type { Cleanup } from "../core/Cleanup.js"
 import { Conflict, Invalid, LeaseLost, NotFound } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
@@ -14,22 +14,33 @@ export interface Storage {
 
 // An omitted ID in a general query means "any run". Never widen a single-row lookup.
 export const byId = (q: Queries.Service, id: string, lock?: Queries.Lock) =>
-  Schema.is(Model.Id)(id)
-    ? Effect.map(q.find({ id, limit: 1, ...(lock ? { lock } : {}) }), (entries) => entries[0])
-    : Effect.undefined
+  Boolean.match(Schema.is(Model.Id)(id), {
+    onFalse: () => Effect.undefined,
+    onTrue: () =>
+      Effect.map(q.find({ id, limit: 1, ...(lock && { lock }) }), (entries) =>
+        Option.getOrUndefined(Array.head(entries))
+      )
+  })
 
 export const lookup = Effect.fnUntraced(function* (
   q: Queries.Service,
   address: Model.Address | string,
   lock?: Queries.Lock
 ) {
-  const entry = yield* byId(q, typeof address === "string" ? address : address.id, lock)
+  const id = Match.value(address).pipe(
+    Match.when(Match.string, (value) => value),
+    Match.orElse((value) => value.id)
+  )
 
-  if (!entry || (typeof address !== "string" && Model.identity(entry.row) !== Model.identity(address))) {
-    return yield* new NotFound()
-  }
+  const entry = yield* byId(q, id, lock)
 
-  return entry
+  return yield* Effect.succeed(entry).pipe(
+    Effect.filterOrFail(Predicate.isNotUndefined, () => new NotFound()),
+    Effect.filterOrFail(
+      (found) => typeof address === "string" || Model.identity(found.row) === Model.identity(address),
+      () => new NotFound()
+    )
+  )
 })
 
 const append = (
@@ -47,7 +58,7 @@ const append = (
     state: row.state,
     action,
     attempt: row.details.attempt,
-    ...(retry ? { retry } : {}),
+    ...(retry && { retry }),
     availableAt: row.availableAt,
     failure: row.details.failure,
     progress: row.details.progress
@@ -59,12 +70,28 @@ interface Origin {
   readonly previousId?: string
 }
 
+const readyState = (availableAt: number, now: number): Model.State =>
+  Boolean.match(availableAt > now, {
+    onTrue: () => "Scheduled" as const,
+    onFalse: () => "Queued" as const
+  })
+
 const initial = (input: Model.Submission, now: number, origin: Origin): Model.Row => ({
+  // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Use stable host Web Crypto synchronously without adding a SecureRandom service to storage.
   id: globalThis.crypto.randomUUID(),
   name: input.name,
   version: input.version,
-  key: input.key === null ? null : `${origin.trigger ? "t" : input.signal === null ? "s" : "w"}:${input.key}`,
-  state: input.availableAt > now ? "Scheduled" : "Queued",
+  key: Option.match(Option.fromNullishOr(input.key), {
+    onNone: () => null,
+    onSome: (key) =>
+      Match.value(origin).pipe(
+        Match.when({ trigger: Predicate.isNotUndefined }, () => `t:${key}`),
+        Match.orElse(() =>
+          Boolean.match(input.signal === null, { onTrue: () => `s:${key}`, onFalse: () => `w:${key}` })
+        )
+      )
+  }),
+  state: readyState(input.availableAt, now),
   queue: input.queue,
   priority: input.priority,
   availableAt: input.availableAt,
@@ -102,34 +129,42 @@ const initial = (input: Model.Submission, now: number, origin: Origin): Model.Ro
 })
 
 const existing = Effect.fnUntraced(function* (q: Queries.Service, input: Model.Submission, key: string) {
-  const [entry] = yield* q.find({ job: input, key, lock: "update", limit: 1 })
+  const entries = yield* q.find({ job: input, key, lock: "update", limit: 1 })
 
-  if (!entry) {
-    return undefined
-  }
-
-  if (entry.input.projection !== input.input.projection || entry.row.details.signal !== input.signal) {
-    return yield* new Conflict({ reason: "key" })
-  }
-
-  return entry.row
+  return yield* Option.match(Array.head(entries), {
+    onNone: () => Effect.undefined,
+    onSome: (entry) =>
+      Effect.succeed(entry).pipe(
+        Effect.filterOrFail(
+          (found) =>
+            found.input.projection === input.input.projection && found.row.details.signal === input.signal,
+          () => new Conflict({ reason: "key" })
+        ),
+        Effect.map((found) => found.row)
+      )
+  })
 })
 
 /** Replaying an unjournaled activity can cross the deadline of an already committed run. */
 export const submit = Effect.fnUntraced(function* (storage: Storage, input: Model.Submission, now: number) {
-  if (input.deadline !== null && input.deadline <= Math.max(now, input.availableAt)) {
-    if (input.signal !== null && input.key !== null) {
-      const match = yield* existing(storage.queries, input, `w:${input.key}`)
+  const expired = input.deadline !== null && input.deadline <= Math.max(now, input.availableAt)
 
-      if (match) {
-        return match
-      }
-    }
+  return yield* Boolean.match(expired, {
+    onFalse: () => insert(storage, input, now),
+    onTrue: () =>
+      Effect.gen(function* () {
+        const invalid = () => new Invalid({ field: "deadline" })
 
-    return yield* new Invalid({ field: "deadline" })
-  }
+        const key = yield* Effect.succeed(input.key).pipe(
+          Effect.filterOrFail(Predicate.isNotNull, invalid),
+          Effect.filterOrFail(() => input.signal !== null, invalid)
+        )
 
-  return yield* insert(storage, input, now)
+        return yield* existing(storage.queries, input, `w:${key}`).pipe(
+          Effect.filterOrFail(Predicate.isNotUndefined, invalid)
+        )
+      })
+  })
 })
 
 export const insert = Effect.fnUntraced(function* (
@@ -141,27 +176,35 @@ export const insert = Effect.fnUntraced(function* (
   const q = storage.queries
   const row = initial(input, now, origin)
 
-  if (!(yield* q.insert(row, input.input))) {
-    if (row.key === null) {
-      return yield* Queries.writeError()
-    }
+  return yield* Boolean.match(yield* q.insert(row, input.input), {
+    onFalse: () =>
+      Effect.gen(function* () {
+        const key = yield* Effect.succeed(row.key).pipe(
+          Effect.filterOrFail(Predicate.isNotNull, Queries.writeError)
+        )
 
-    const match = yield* existing(q, input, row.key)
+        return yield* existing(q, input, key).pipe(
+          Effect.filterOrFail(Predicate.isNotUndefined, Queries.writeError)
+        )
+      }),
+    onTrue: () =>
+      Effect.gen(function* () {
+        yield* append(
+          q,
+          row,
+          Boolean.match(!!origin.previousId, {
+            onTrue: () => "Retried" as const,
+            onFalse: () => "Submitted" as const
+          })
+        )
 
-    if (!match) {
-      return yield* Queries.writeError()
-    }
+        yield* Effect.suspend(() =>
+          storage.client.wake(Math.min(row.availableAt, row.deadline ?? maximum))
+        ).pipe(Effect.when(Effect.succeed(!origin.parent)))
 
-    return match
-  }
-
-  yield* append(q, row, origin.previousId ? "Retried" : "Submitted")
-
-  if (!origin.parent) {
-    yield* storage.client.wake(Math.min(row.availableAt, row.deadline ?? maximum))
-  }
-
-  return row
+        return row
+      })
+  })
 })
 
 export const copy = (entry: Queries.Entry, now: number): Model.Submission => ({
@@ -179,13 +222,18 @@ export const copy = (entry: Queries.Entry, now: number): Model.Submission => ({
 
 export const cleanupAt = (row: Model.Row, state: Model.State, now: number) => {
   const policy = row.details.execution?.settings
-  const retention = state === "Succeeded" ? policy?.successRetention : policy?.failureRetention
+
+  const retention = Boolean.match(state === "Succeeded", {
+    onTrue: () => policy?.successRetention,
+    onFalse: () => policy?.failureRetention
+  })
 
   // Keep the key and result until the workflow has journaled the submission
   // and consumed its outcome. Delivery can precede both of those writes.
-  return retention === null || row.details.signal !== null
-    ? null
-    : Math.min(maximum, now + (retention ?? 604_800_000))
+  return Boolean.match(retention === null || row.details.signal !== null, {
+    onTrue: () => null,
+    onFalse: () => Math.min(maximum, now + (retention ?? 604_800_000))
+  })
 }
 
 export const terminal = (
@@ -206,7 +254,10 @@ export const terminal = (
 
 export const ready = (row: Model.Row, now: number, availableAt: number, retry = false): Model.Row => ({
   ...row,
-  state: retry ? "Retrying" : availableAt > now ? "Scheduled" : "Queued",
+  state: Boolean.match(retry, {
+    onTrue: () => "Retrying" as const,
+    onFalse: () => readyState(availableAt, now)
+  }),
   availableAt,
   leaseUntil: null,
   details: { ...row.details, worker: null, pausedFrom: null }
@@ -231,33 +282,37 @@ const transition = Effect.fnUntraced(function* (
   const q = storage.queries
   const row = { ...next, revision: previous.revision + 1, updatedAt: now }
 
-  if (!(yield* q.update(previous, row, fence))) {
-    return undefined
-  }
+  const written = yield* q.update(previous, row, fence)
 
-  yield* append(q, row, action, retry)
+  const saved = yield* Effect.gen(function* () {
+    yield* append(q, row, action, retry)
 
-  if (Model.terminal(row.state)) {
-    if (row.details.signal !== null) {
-      yield* q.notify({ id: row.id, token: row.details.signal, state: row.state })
-    }
+    yield* Boolean.match(Model.terminal(row.state), {
+      onTrue: () =>
+        Effect.gen(function* () {
+          yield* Option.match(Option.fromNullishOr(row.details.signal), {
+            onNone: () => Effect.void,
+            onSome: (token) => q.notify({ id: row.id, token, state: row.state })
+          })
 
-    if (row.details.signal !== null || previous.fifoKey !== null || previous.triggerId !== null) {
-      yield* storage.client.wake(now)
-    }
-  } else {
-    const at = Math.min(
-      row.deadline ?? maximum,
-      row.leaseUntil ?? maximum,
-      Model.ready(row.state) ? row.availableAt : maximum
-    )
+          const wake = row.details.signal !== null || previous.fifoKey !== null || previous.triggerId !== null
+          yield* Effect.suspend(() => storage.client.wake(now)).pipe(Effect.when(Effect.succeed(wake)))
+        }),
+      onFalse: () => {
+        const at = Math.min(
+          row.deadline ?? maximum,
+          row.leaseUntil ?? maximum,
+          Boolean.match(Model.ready(row.state), { onTrue: () => row.availableAt, onFalse: () => maximum })
+        )
 
-    if (at < maximum) {
-      yield* storage.client.wake(at)
-    }
-  }
+        return Effect.suspend(() => storage.client.wake(at)).pipe(Effect.when(Effect.succeed(at < maximum)))
+      }
+    })
 
-  return row
+    return row
+  }).pipe(Effect.when(Effect.succeed(written)))
+
+  return Option.getOrUndefined(saved)
 })
 
 export const save = (

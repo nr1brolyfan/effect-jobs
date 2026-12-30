@@ -1,6 +1,6 @@
 import { RegistryProvider, useAtom } from "@effect/atom-react"
 import * as stylex from "@stylexjs/stylex"
-import { Match } from "effect"
+import { Array, Boolean as Bool, Match, MutableRef, Option, String as Str, pipe } from "effect"
 import * as Atom from "effect/reactivity/Atom"
 import { createElement, useEffect, useRef, useState } from "react"
 import { useVisibility } from "../illustrations/Playback.js"
@@ -17,8 +17,14 @@ interface Props {
 const reports = ["Monthly revenue", "Usage summary", "Invoice export", "Audit archive"]
 const playbackAtom = Atom.make({ frame: 0, selected: 0, playing: false })
 
+const classes = (base: string, generated?: string) =>
+  Array.join(
+    Array.filter([base, generated], (name): name is string => !!name),
+    " "
+  )
+
 const escapeSource = (source: string) =>
-  source.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+  pipe(source, Str.replaceAll("&", "&amp;"), Str.replaceAll("<", "&lt;"), Str.replaceAll(">", "&gt;"))
 
 function Simulation(props: Props) {
   const root = useRef<HTMLElement>(null)
@@ -34,33 +40,39 @@ function Simulation(props: Props) {
   const { frame, selected } = playback
   const values: ReadonlyArray<FrameValue> = required(frames[frame], "report frame")
   const state = stateOf(required(values[selected], "selected report"))
-  const region = state === "Queued" || state === "Awaiting request" ? "submit" : "handler"
+
+  const region = Bool.match(state === "Queued" || state === "Awaiting request", {
+    onTrue: () => "submit",
+    onFalse: () => "handler"
+  })
 
   const update = (next: typeof playback) => {
     const report = reports[next.selected]
     const value = frames[next.frame]?.[next.selected]
 
-    if (report === undefined || value === undefined) {
-      return
-    }
-
-    setPlayback(next)
-    setAnnouncement(`${report}: ${stateOf(value)}. Step ${next.frame + 1} of ${frames.length}.`)
+    Option.match(Option.all([Option.fromUndefinedOr(report), Option.fromUndefinedOr(value)]), {
+      onNone: () => undefined,
+      onSome: ([title, status]) => {
+        setPlayback(next)
+        setAnnouncement(`${title}: ${stateOf(status)}. Step ${next.frame + 1} of ${frames.length}.`)
+      }
+    })
   }
 
   const select = (index: number) => update({ ...playback, selected: index, playing: false })
 
   const workerLabel = (worker: number) => {
-    const job = values.findIndex((value) => value === `Running:${worker}`)
+    const job = Array.findFirstIndex(values, (value) => value === `Running:${worker}`)
 
-    return job < 0 ? "ready" : `report 0${job + 1}`
+    return Option.match(job, { onNone: () => "ready", onSome: (i) => `report 0${i + 1}` })
   }
 
   const detail = (value: FrameValue, index: number) => {
     return Match.value(stateOf(value)).pipe(
       Match.when(
         "Running",
-        () => `Worker ${Number(value.split(":")[1]) + 1} · attempt ${index === 1 && frame >= 9 ? 2 : 1}`
+        () =>
+          `Worker ${Number(Str.split(value, ":")[1]) + 1} · attempt ${1 + Number(index === 1 && frame >= 9)}`
       ),
       Match.when("Retrying", () => "Confirmed failure · waiting for stored delay"),
       Match.when("Succeeded", () => "Finalization confirmed"),
@@ -71,120 +83,94 @@ function Simulation(props: Props) {
   }
 
   // Observation and one bounded timeout are browser FFI, owned by this React effect.
-  const initialized = useRef(false)
+  const [initialized] = useState(() => MutableRef.make(false))
 
   useEffect(() => {
-    if (!environment.ready || initialized.current) {
-      return
-    }
-
-    initialized.current = true
-    setPlayback((current) => ({ ...current, playing: !environment.reduced }))
-  }, [environment.ready, environment.reduced, setPlayback])
+    Bool.match(environment.ready && !MutableRef.getAndSet(initialized, true), {
+      onFalse: () => undefined,
+      onTrue: () => {
+        setPlayback((current) => ({ ...current, playing: !environment.reduced }))
+      }
+    })
+  }, [initialized, environment.ready, environment.reduced, setPlayback])
 
   const running = playback.playing && environment.visible && !environment.reduced
 
   useEffect(() => {
-    if (!running || frame === frames.length - 1) {
-      return
-    }
+    return Bool.match(running && frame !== frames.length - 1, {
+      onFalse: () => undefined,
+      onTrue: () => {
+        // oxlint-disable-next-line effecttsgo/global-timers -- React cleanup synchronously cancels the browser playback timeout.
+        const timer = setTimeout(
+          () =>
+            setPlayback((current) => ({
+              ...current,
+              frame: current.frame + 1,
+              playing: current.frame + 1 < frames.length - 1
+            })),
+          2200
+        )
 
-    const timer = setTimeout(
-      () =>
-        setPlayback((current) => ({
-          ...current,
-          frame: current.frame + 1,
-          playing: current.frame + 1 < frames.length - 1
-        })),
-      2200
-    )
-
-    return () => clearTimeout(timer)
+        return () => clearTimeout(timer)
+      }
+    })
   }, [running, frame, setPlayback])
 
   return createElement(
     "ej-job-system",
     {
       ref: root,
-      className: ["system", stylex.props(styles.element).className].join(" "),
+      className: Array.join(["system", stylex.props(styles.element).className ?? ""], " "),
       "aria-label": "Illustrated report jobs lifecycle",
       "data-playing": String(running)
     },
     <>
-      <div
-        className={["system-heading", stylex.props(styles.systemHeading).className].filter(Boolean).join(" ")}
-      >
+      <div className={classes("system-heading", stylex.props(styles.systemHeading).className)}>
         <div>
           <span
-            className={["tiny-mark", stylex.props(styles.tinyMark).className].filter(Boolean).join(" ")}
+            className={classes("tiny-mark", stylex.props(styles.tinyMark).className)}
             aria-hidden="true"
           ></span>
           <strong {...stylex.props(styles.systemHeading2)}>reports</strong>
-          <span
-            className={["system-subtitle", stylex.props(styles.systemSubtitle).className]
-              .filter(Boolean)
-              .join(" ")}
-          >
+          <span className={classes("system-subtitle", stylex.props(styles.systemSubtitle).className)}>
             {" "}
             / execution map
           </span>
         </div>
-        <span className={["simulation", stylex.props(styles.simulation).className].filter(Boolean).join(" ")}>
+        <span className={classes("simulation", stylex.props(styles.simulation).className)}>
           DETERMINISTIC ILLUSTRATION
         </span>
       </div>
-      <div className={["system-body", stylex.props(styles.systemBody).className].filter(Boolean).join(" ")}>
-        <div
-          className={["flow-header", stylex.props(styles.flowHeader).className].filter(Boolean).join(" ")}
-          aria-hidden="true"
-        >
+      <div className={classes("system-body", stylex.props(styles.systemBody).className)}>
+        <div className={classes("flow-header", stylex.props(styles.flowHeader).className)} aria-hidden="true">
           <span>01 / REQUESTS</span>
           <span>02 / DURABLE QUEUE</span>
           <span>03 / WORKERS × 2</span>
           <span>04 / RESULT</span>
         </div>
-        <div
-          className={["flow-map", stylex.props(styles.flowMap).className].filter(Boolean).join(" ")}
-          aria-hidden="true"
-        >
-          <div
-            className={["request-node", stylex.props(styles.resultNode).className].filter(Boolean).join(" ")}
-          >
+        <div className={classes("flow-map", stylex.props(styles.flowMap).className)} aria-hidden="true">
+          <div className={classes("request-node", stylex.props(styles.resultNode).className)}>
             API
             <br />
             <small {...stylex.props(styles.flowMap2)}>report requests</small>
           </div>
-          <div
-            className={["wire", stylex.props(running && styles.packet, styles.wire).className]
-              .filter(Boolean)
-              .join(" ")}
-          >
+          <div className={classes("wire", stylex.props(running && styles.packet, styles.wire).className)}>
             <span {...stylex.props(styles.wire2)}>→</span>
           </div>
-          <div
-            className={["queue-node", stylex.props(styles.resultNode2).className].filter(Boolean).join(" ")}
-          >
+          <div className={classes("queue-node", stylex.props(styles.resultNode2).className)}>
             <span>PostgreSQL</span>
             <small {...stylex.props(styles.flowMap2)}>reports queue</small>
-            <div
-              className={["queue-lines", stylex.props(styles.queueLines).className].filter(Boolean).join(" ")}
-            >
+            <div className={classes("queue-lines", stylex.props(styles.queueLines).className)}>
               <i {...stylex.props(styles.queueLines2)}></i>
               <i {...stylex.props(styles.queueLines2)}></i>
               <i {...stylex.props(styles.queueLines2)}></i>
               <i {...stylex.props(styles.queueLines2)}></i>
             </div>
           </div>
-          <div
-            className={["wire", stylex.props(running && styles.packet, styles.wire3).className]
-              .filter(Boolean)
-              .join(" ")}
-          >
+          <div className={classes("wire", stylex.props(running && styles.packet, styles.wire3).className)}>
             <span {...stylex.props(styles.wire2)}>→</span>
           </div>
-          <div
-            className={["worker-pair", stylex.props(styles.workerPair).className].filter(Boolean).join(" ")}
-          >
+          <div className={classes("worker-pair", stylex.props(styles.workerPair).className)}>
             <div
               {...stylex.props(styles.resultNode3)}
               data-worker="0"
@@ -218,47 +204,35 @@ function Simulation(props: Props) {
               </span>
             </div>
           </div>
-          <div
-            className={["wire", stylex.props(running && styles.packet, styles.wire).className]
-              .filter(Boolean)
-              .join(" ")}
-          >
+          <div className={classes("wire", stylex.props(running && styles.packet, styles.wire).className)}>
             <span {...stylex.props(styles.wire2)}>→</span>
           </div>
-          <div
-            className={["result-node", stylex.props(styles.resultNode4).className].filter(Boolean).join(" ")}
-          >
+          <div className={classes("result-node", stylex.props(styles.resultNode4).className)}>
             ✓<small {...stylex.props(styles.flowMap2)}>Succeeded</small>
           </div>
-          <div className={["retry-wire", stylex.props(styles.retryWire).className].filter(Boolean).join(" ")}>
+          <div className={classes("retry-wire", stylex.props(styles.retryWire).className)}>
             ↶ <span {...stylex.props(styles.retryWire2)}>Retrying · wait until available</span>
           </div>
         </div>
-        <div
-          className={["job-and-code", stylex.props(styles.jobAndCode).className].filter(Boolean).join(" ")}
-        >
-          <div className={["jobs", stylex.props(styles.jobs).className].filter(Boolean).join(" ")}>
-            <div
-              className={["panel-label", stylex.props(styles.panelLabel).className].filter(Boolean).join(" ")}
-            >
+        <div className={classes("job-and-code", stylex.props(styles.jobAndCode).className)}>
+          <div className={classes("jobs", stylex.props(styles.jobs).className)}>
+            <div className={classes("panel-label", stylex.props(styles.panelLabel).className)}>
               <span>SELECT A REPORT</span>
               <span data-capacity>
-                {values.filter((value) => stateOf(value) === "Running").length} / 2 active
+                {Array.filter(values, (value) => stateOf(value) === "Running").length} / 2 active
               </span>
             </div>
-            {values.map((value, i) => {
+            {Array.map(values, (value, i) => {
               const report = required(reports[i], "report title")
               const jobState = stateOf(value)
 
               return (
                 <button
                   type="button"
-                  className={[
+                  className={classes(
                     "job",
                     stylex.props(styles.element2, (selected === i) === true && styles.jobSelected).className
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
+                  )}
                   data-job={i}
                   aria-pressed={selected === i}
                   disabled={!environment.ready}
@@ -266,25 +240,17 @@ function Simulation(props: Props) {
                   onClick={() => select(i)}
                 >
                   <>
-                    <span
-                      className={["job-number", stylex.props(styles.jobNumber).className]
-                        .filter(Boolean)
-                        .join(" ")}
-                    >
+                    <span className={classes("job-number", stylex.props(styles.jobNumber).className)}>
                       0{i + 1}
                     </span>
-                    <span
-                      className={["job-title", stylex.props(styles.jobTitle).className]
-                        .filter(Boolean)
-                        .join(" ")}
-                    >
+                    <span className={classes("job-title", stylex.props(styles.jobTitle).className)}>
                       {report}
                       <small {...stylex.props(styles.jobTitle2)} data-detail>
                         {detail(value, i)}
                       </small>
                     </span>
                     <span
-                      className={[
+                      className={classes(
                         "state",
                         stylex.props(
                           styles.state,
@@ -292,9 +258,7 @@ function Simulation(props: Props) {
                           jobState === "Succeeded" && styles.elementSucceededSelected,
                           jobState === "Retrying" && styles.elementRetryingSelected
                         ).className
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
+                      )}
                       data-state={jobState}
                     >
                       {jobState}
@@ -304,12 +268,8 @@ function Simulation(props: Props) {
               )
             })}
           </div>
-          <div className={["code-panel", stylex.props(styles.codePanel).className].filter(Boolean).join(" ")}>
-            <div
-              className={["panel-label", stylex.props(styles.panelLabel2).className]
-                .filter(Boolean)
-                .join(" ")}
-            >
+          <div className={classes("code-panel", stylex.props(styles.codePanel).className)}>
+            <div className={classes("panel-label", stylex.props(styles.panelLabel2).className)}>
               <span data-code-title>
                 0{selected + 1} / {reports[selected]}
               </span>
@@ -321,7 +281,10 @@ function Simulation(props: Props) {
               aria-label={`Partial ${region} source for the selected report`}
             >
               <code {...stylex.props(styles.element4)} data-code>
-                {region === "submit" ? props.submitSource : props.handlerSource}
+                {Bool.match(region === "submit", {
+                  onTrue: () => props.submitSource,
+                  onFalse: () => props.handlerSource
+                })}
               </code>
             </pre>
             <p {...stylex.props(styles.codePanel2)} data-explanation>
@@ -333,14 +296,10 @@ function Simulation(props: Props) {
           </div>
         </div>
         <div
-          className={["playback", stylex.props(styles.playback).className].filter(Boolean).join(" ")}
+          className={classes("playback", stylex.props(styles.playback).className)}
           hidden={!environment.ready}
         >
-          <div
-            className={["playback-buttons", stylex.props(styles.playbackButtons).className]
-              .filter(Boolean)
-              .join(" ")}
-          >
+          <div className={classes("playback-buttons", stylex.props(styles.playbackButtons).className)}>
             <button
               {...stylex.props(styles.element6)}
               type="button"
@@ -348,7 +307,7 @@ function Simulation(props: Props) {
               onClick={() => update({ ...playback, playing: !playback.playing })}
               disabled={environment.reduced || frame === frames.length - 1}
             >
-              {playback.playing ? "Pause" : "Play"}
+              {Bool.match(playback.playing, { onTrue: () => "Pause", onFalse: () => "Play" })}
             </button>
             <button
               {...stylex.props(styles.element6)}
@@ -379,7 +338,7 @@ function Simulation(props: Props) {
           </span>
         </div>
         <p
-          className={["sr-only", stylex.props(styles.srOnly).className].filter(Boolean).join(" ")}
+          className={classes("sr-only", stylex.props(styles.srOnly).className)}
           data-announcement
           aria-live="polite"
           aria-atomic="true"
@@ -399,15 +358,11 @@ function Simulation(props: Props) {
           __html: `<code>${escapeSource(props.handlerSource)}</code>`
         }}
       />
-      <div
-        className={["system-footnote", stylex.props(styles.systemFootnote).className]
-          .filter(Boolean)
-          .join(" ")}
-      >
+      <div className={classes("system-footnote", stylex.props(styles.systemFootnote).className)}>
         <span {...stylex.props(styles.systemFootnote2)}>●</span> Four synthetic jobs. Two worker slots. Select
         a report to inspect its current operation.
       </div>
-      <p className={["no-script", stylex.props(styles.noScript).className].filter(Boolean).join(" ")}>
+      <p className={classes("no-script", stylex.props(styles.noScript).className)}>
         Queued → Running → Succeeded. A confirmed retry waits in Retrying until due, then can be claimed as
         Running again.
       </p>

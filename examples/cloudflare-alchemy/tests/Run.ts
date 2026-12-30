@@ -1,73 +1,112 @@
-import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { Schema } from "effect"
+import { text } from "node:stream/consumers"
+import { assert } from "chai"
+import { Boolean, Config, Effect, HashMap, HashSet, Number, Option, Ref, Schema, String } from "effect"
 import * as Disposable from "../../../tests/runtime/Database.ts"
 import { DeliverInvoice } from "../src/Domain.js"
 
 const root = resolve(import.meta.dirname, "..")
-const service = Disposable.postgres()
-const directory = mkdtempSync(join(tmpdir(), "effect-jobs-hyperdrive-"))
-const requests = new Map<string, { body: string; count: number }>()
-const redirects = new Set<string>()
-let forwarded = 0
-const decode = Schema.decodeSync(Schema.fromJsonString(DeliverInvoice.input))
+const decode = Schema.decodeEffect(Schema.fromJsonString(DeliverInvoice.input))
 
-const receive = async (request: IncomingMessage, response: ServerResponse) => {
-  if (request.url !== "/deliver") {
-    forwarded++
-    response.writeHead(400).end()
+const qualify = Effect.gen(function* () {
+  const directory = yield* Effect.acquireRelease(
+    Effect.sync(() => mkdtempSync(join(tmpdir(), "effect-jobs-hyperdrive-"))),
+    (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true }))
+  )
 
-    return
-  }
+  const service = yield* Effect.acquireRelease(Effect.sync(Disposable.postgres), (db) =>
+    Effect.sync(db.close)
+  )
 
-  const key = request.headers["idempotency-key"]
-  assert.equal(typeof key, "string")
-  assert.ok(key && !Array.isArray(key))
-  assert.equal(request.method, "POST")
-  let body = ""
+  const requests = yield* Ref.make(HashMap.empty<string, { readonly body: string; readonly count: number }>())
+  const redirects = yield* Ref.make(HashSet.empty<string>())
+  const forwarded = yield* Ref.make(0)
+  const failure = yield* Ref.make<unknown>(undefined)
 
-  for await (const chunk of request) {
-    body += chunk
-  }
+  const deliver = Effect.fnUntraced(function* (request: IncomingMessage, response: ServerResponse) {
+    const key = request.headers["idempotency-key"]
+    assert.ok(typeof key === "string" && key.length > 0)
+    assert.strictEqual(request.method, "POST")
+    const body = yield* Effect.tryPromise(() => text(request))
+    const input = yield* decode(body)
 
-  const input = decode(body)
-  const previous = requests.get(key)
+    const count = yield* Ref.modify(requests, (entries) => {
+      const next = Option.match(HashMap.get(entries, key), {
+        onNone: () => 1,
+        onSome: (previous) => {
+          assert.strictEqual(previous.body, body)
 
-  if (previous) {
-    assert.equal(previous.body, body)
-  }
+          return previous.count + 1
+        }
+      })
 
-  const count = (previous?.count ?? 0) + 1
-  requests.set(key, { body, count })
+      return [next, HashMap.set(entries, key, { body, count: next })]
+    })
 
-  if (input.invoiceId.startsWith("redirect-")) {
-    redirects.add(input.invoiceId)
-    response.writeHead(input.invoiceId === "redirect-303" ? 303 : 307, { location: "/forwarded" }).end()
+    yield* Boolean.match(String.startsWith(input.invoiceId, "redirect-"), {
+      onTrue: () =>
+        Effect.gen(function* () {
+          yield* Ref.update(redirects, HashSet.add(input.invoiceId))
 
-    return
-  }
+          const status = Boolean.match(input.invoiceId === "redirect-303", {
+            onTrue: () => 303,
+            onFalse: () => 307
+          })
 
-  // The provider accepted the first attempt but the response is inconclusive.
-  response.writeHead(input.invoiceId === "invoice-a" && count === 1 ? 503 : 204).end()
-}
+          response.writeHead(status, { location: "/forwarded" }).end()
+        }),
+      // The provider accepted the first attempt but the response is inconclusive.
+      onFalse: () =>
+        Effect.sync(() => {
+          const status = Boolean.match(input.invoiceId === "invoice-a" && count === 1, {
+            onTrue: () => 503,
+            onFalse: () => 204
+          })
 
-let failure: unknown
-
-const provider = createServer((request, response) => {
-  receive(request, response).catch((cause) => {
-    failure = cause
-    response.writeHead(500).end()
+          response.writeHead(status).end()
+        })
+    })
   })
-})
 
-try {
+  const context = yield* Effect.context<never>()
+
+  const receive = (request: IncomingMessage, response: ServerResponse) => {
+    const handle = Boolean.match(request.url === "/deliver", {
+      onTrue: () => deliver(request, response),
+      onFalse: () =>
+        Effect.gen(function* () {
+          yield* Ref.update(forwarded, Number.increment)
+          response.writeHead(400).end()
+        })
+    })
+
+    const respond = Effect.catchCause(handle, (cause) =>
+      Effect.gen(function* () {
+        yield* Ref.set(failure, cause)
+        response.writeHead(500).end()
+      })
+    )
+
+    // oxlint-disable-next-line effect-jobs/no-run-effect -- Node invokes this listener outside the qualification fiber.
+    Effect.runForkWith(context)(respond)
+  }
+
+  const provider = yield* Effect.acquireRelease(
+    Effect.sync(() => createServer(receive)),
+    (server) =>
+      Effect.sync(() => {
+        server.closeAllConnections()
+        server.close()
+      })
+  )
+
   provider.listen(0, "127.0.0.1")
-  await once(provider, "listening")
+  yield* Effect.tryPromise(() => once(provider, "listening"))
   const address = provider.address()
   assert.ok(address && typeof address !== "string")
   const home = join(directory, "home")
@@ -75,9 +114,14 @@ try {
   mkdirSync(join(directory, "tmp"))
   symlinkSync(join(root, "node_modules"), join(directory, "node_modules"))
 
-  for (const file of ["package.json", "alchemy.run.ts", "src", "tests/Qualification.ts"]) {
-    cpSync(join(root, file), join(directory, file), { recursive: true })
-  }
+  yield* Effect.forEach(
+    ["package.json", "alchemy.run.ts", "src", "tests/Qualification.ts"],
+    (file) =>
+      Effect.sync(() => {
+        cpSync(join(root, file), join(directory, file), { recursive: true })
+      }),
+    { discard: true }
+  )
 
   const test = spawn(
     "timeout",
@@ -96,7 +140,7 @@ try {
     {
       cwd: directory,
       env: {
-        PATH: process.env["PATH"],
+        PATH: Option.getOrUndefined(yield* Config.option(Config.String("PATH"))),
         TMPDIR: join(directory, "tmp"),
         HOME: home,
         CI: "true",
@@ -109,30 +153,45 @@ try {
     }
   )
 
-  const code: unknown = (await once(test, "exit"))[0]
-  assert.equal(failure, undefined)
-  assert.equal(code, 0)
-  assert.equal(requests.size, 5)
-  assert.equal(forwarded, 0)
-  assert.deepEqual(redirects, new Set(["redirect-303", "redirect-307"]))
+  const code: unknown = (yield* Effect.tryPromise(() => once(test, "exit")))[0]
+  const entries = yield* Ref.get(requests)
+  assert.strictEqual(yield* Ref.get(failure), undefined)
+  assert.strictEqual(code, 0)
+  assert.strictEqual(HashMap.size(entries), 5)
+  assert.strictEqual(yield* Ref.get(forwarded), 0)
+  assert.deepEqual(new Set(yield* Ref.get(redirects)), new Set(["redirect-303", "redirect-307"]))
 
-  const expected = Schema.decodeSync(
+  const expected = yield* Schema.decodeEffect(
     Schema.fromJsonString(Schema.Array(Schema.Tuple([Schema.String.check(Schema.isUUID(4)), Schema.String])))
   )(readFileSync(join(directory, "expected.json"), "utf8"))
 
-  assert.equal(new Map(expected).size, requests.size)
+  assert.strictEqual(new Map(expected).size, HashMap.size(entries))
 
-  for (const [id, invoice] of expected) {
-    const request = requests.get(id)
-    assert.ok(request)
-    const data = decode(request.body)
-    assert.equal(data.invoiceId, invoice)
-    assert.equal(data.tenantId, invoice === "invoice-b" ? "tenant-b" : "tenant-a")
-    assert.equal(request.count, data.invoiceId === "invoice-a" ? 2 : 1)
-  }
-} finally {
-  provider.closeAllConnections()
-  provider.close()
-  service.close()
-  rmSync(directory, { recursive: true, force: true })
-}
+  yield* Effect.forEach(
+    expected,
+    ([id, invoice]) =>
+      Effect.gen(function* () {
+        const request = Option.getOrUndefined(HashMap.get(entries, id))
+        assert.ok(request)
+        const data = yield* decode(request.body)
+        assert.strictEqual(data.invoiceId, invoice)
+
+        assert.strictEqual(
+          data.tenantId,
+          Boolean.match(invoice === "invoice-b", { onTrue: () => "tenant-b", onFalse: () => "tenant-a" })
+        )
+
+        assert.strictEqual(
+          request.count,
+          Boolean.match(data.invoiceId === "invoice-a", { onTrue: () => 2, onFalse: () => 1 })
+        )
+      }),
+    { discard: true }
+  )
+})
+
+// oxlint-disable-next-line effect-jobs/no-run-effect -- The standalone qualification process owns this scope.
+const completed = Effect.runPromise(Effect.scoped(qualify))
+
+// oxlint-disable-next-line effect-jobs/no-await -- Keep the CLI alive through cleanup and propagate failures to its exit status.
+await completed

@@ -1,4 +1,4 @@
-import { Effect, Metric, Schema } from "effect"
+import { Array, Effect, Metric, Option, Schema } from "effect"
 import * as Model from "./Model.js"
 import { Name } from "./Policy.js"
 import * as Telemetry from "./Telemetry.js"
@@ -30,7 +30,7 @@ export type Diagnostics = typeof Diagnostics.Type
 export const Diagnostics = Schema.Struct({
   observedAt: Timestamp,
   inspected: Model.Count,
-  next: Model.Count.pipe(Schema.NullOr),
+  next: Model.NextCursor,
   depth: Model.Count,
   due: Model.Count,
   oldestPendingMillis: Model.Count,
@@ -51,82 +51,50 @@ export const summarize = (
   limit: number,
   supported?: ReadonlyArray<Model.Reference>
 ): Diagnostics => {
-  const contracts = supported && new Set(supported.map(Model.identity))
-  const missing = new Map<string, Model.Reference>()
-  const page = samples.slice(0, limit)
-  let unsupported = 0
-  let depth = 0
-  let due = 0
-  let oldestPendingMillis = 0
-  let pausedQueuesDepth = 0
-  let leased = 0
-  let expiredLeases = 0
-  let elapsedDeadlines = 0
-  let waitingForChildren = 0
-  let pausedRuns = 0
-  let workflowDeliveries = 0
+  const page = Array.take(samples, limit)
+  const runs = Array.filter(page, (row) => Option.isNone(Option.fromNullishOr(row.signal)))
+  const ready = Array.filter(runs, (row) => Model.ready(row.state))
+  const elapsed = (time: number) => time <= observedAt
+  const pastDeadline = (row: Sample) => Option.exists(Option.fromNullishOr(row.deadline), elapsed)
+  const due = Array.filter(ready, (row) => elapsed(row.availableAt) && !pastDeadline(row))
+  const leases = Array.getSomes(Array.map(runs, (row) => Option.fromNullishOr(row.leaseUntil)))
 
-  for (const row of page) {
-    if (row.signal !== null) {
-      workflowDeliveries++
-      continue
-    }
+  const unsupported = Option.map(Option.fromNullishOr(supported), (references) => {
+    const contracts = new Set(Array.map(references, Model.identity))
 
-    if (contracts && !contracts.has(Model.identity(row))) {
-      unsupported++
-      missing.set(Model.identity(row), { name: row.name, version: row.version })
-    }
+    return Array.filter(runs, (row) => !contracts.has(Model.identity(row)))
+  })
 
-    if (row.deadline !== null && row.deadline <= observedAt) {
-      elapsedDeadlines++
-    }
+  const missing = new Map(
+    Array.map(
+      Option.getOrElse(unsupported, () => []),
+      (row) => [Model.identity(row), { name: row.name, version: row.version }] as const
+    )
+  )
 
-    if (row.leaseUntil !== null) {
-      leased++
-
-      if (row.leaseUntil <= observedAt) {
-        expiredLeases++
-      }
-    }
-
-    if (row.state === "WaitingForChildren") {
-      waitingForChildren++
-    }
-
-    if (row.state === "Paused") {
-      pausedRuns++
-    }
-
-    if (Model.ready(row.state)) {
-      depth++
-
-      if (row.pausedQueue !== null) {
-        pausedQueuesDepth++
-      }
-
-      if (row.availableAt <= observedAt && (row.deadline === null || row.deadline > observedAt)) {
-        due++
-        oldestPendingMillis = Math.max(oldestPendingMillis, observedAt - row.availableAt)
-      }
-    }
-  }
+  const next = Array.last(page).pipe(
+    Option.filter(() => samples.length > limit),
+    Option.map((row) => row.sequence)
+  )
 
   return {
     observedAt,
     inspected: page.length,
-    next: samples.length > limit ? (page.at(-1)?.sequence ?? null) : null,
-    depth,
-    due,
-    oldestPendingMillis,
-    pausedQueuesDepth,
-    pausedRuns,
-    leased,
-    expiredLeases,
-    elapsedDeadlines,
-    waitingForChildren,
-    workflowDeliveries,
-    unsupported: contracts ? unsupported : null,
-    missing: Array.from(missing.values())
+    next: Option.getOrNull(next),
+    depth: ready.length,
+    due: due.length,
+    oldestPendingMillis: Array.reduce(due, 0, (oldest, row) =>
+      Math.max(oldest, observedAt - row.availableAt)
+    ),
+    pausedQueuesDepth: Array.countBy(ready, (row) => Option.isSome(Option.fromNullishOr(row.pausedQueue))),
+    pausedRuns: Array.countBy(runs, (row) => row.state === "Paused"),
+    leased: leases.length,
+    expiredLeases: Array.countBy(leases, elapsed),
+    elapsedDeadlines: Array.countBy(runs, pastDeadline),
+    waitingForChildren: Array.countBy(runs, (row) => row.state === "WaitingForChildren"),
+    workflowDeliveries: page.length - runs.length,
+    unsupported: Option.getOrNull(Option.map(unsupported, (rows) => rows.length)),
+    missing: Array.fromIterable(missing.values())
   }
 }
 
@@ -149,7 +117,7 @@ export const publish = (report: Diagnostics) =>
       Metric.update(expired, report.expiredLeases),
       Metric.update(waiting, report.waitingForChildren),
       Metric.update(deliveries, report.workflowDeliveries),
-      Metric.update(saturated, report.next === null ? 0 : 1),
+      Metric.update(saturated, Number(Option.isSome(Option.fromNullishOr(report.next)))),
       Metric.update(observed, report.observedAt)
     ],
     { discard: true }

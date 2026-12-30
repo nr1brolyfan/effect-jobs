@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Metric, Option, Schema, Stream } from "effect"
+import { Array, Boolean, Context, Effect, Layer, Metric, Option, Schema, Stream } from "effect"
 import { CleanupOptions } from "./Cleanup.js"
 import * as Diagnostics from "./Diagnostics.js"
 import { Invalid, NotFound, StorageError } from "./Errors.js"
@@ -13,9 +13,10 @@ const make = Effect.gen(function* () {
   const storage = yield* Store
 
   const inspect = Effect.fnUntraced(function* (id: string) {
-    if (!Schema.is(Model.Id)(id)) {
-      return yield* new Invalid({ field: "id" })
-    }
+    yield* Effect.when(
+      Effect.failSync(() => new Invalid({ field: "id" })),
+      Effect.succeed(!Schema.is(Model.Id)(id))
+    )
 
     return Model.status(yield* storage.read(id))
   }, Telemetry.observe("Jobs.inspect"))
@@ -28,7 +29,10 @@ const make = Effect.gen(function* () {
       Operation.prepare(action, id, audit).pipe(
         Effect.flatMap(storage.operate),
         Effect.flatMap((receipt) =>
-          receipt.outcome === "NotFound" ? Effect.fail(new NotFound()) : Effect.void
+          Effect.when(
+            Effect.failSync(() => new NotFound()),
+            Effect.succeed(receipt.outcome === "NotFound")
+          ).pipe(Effect.asVoid)
         )
       )
 
@@ -47,9 +51,10 @@ const make = Effect.gen(function* () {
 
       const report = yield* storage.diagnostics(request)
 
-      if (request.publish) {
-        yield* Diagnostics.publish(report)
-      }
+      yield* Effect.when(
+        Effect.suspend(() => Diagnostics.publish(report)),
+        Effect.succeed(request.publish === true)
+      )
 
       return report
     }, Telemetry.observe("Jobs.diagnostics")),
@@ -59,9 +64,10 @@ const make = Effect.gen(function* () {
     resumeTrigger: trigger("ResumeTrigger"),
     removeTrigger: trigger("RemoveTrigger"),
     isPaused: Effect.fnUntraced(function* (name: string) {
-      if (!Schema.is(Policy.Name)(name)) {
-        return yield* new Invalid({ field: "queue" })
-      }
+      yield* Effect.when(
+        Effect.failSync(() => new Invalid({ field: "queue" })),
+        Effect.succeed(!Schema.is(Policy.Name)(name))
+      )
 
       return yield* storage.isPaused(name)
     }),
@@ -79,9 +85,10 @@ const make = Effect.gen(function* () {
         Effect.flatMap(Operation.result)
       ),
     receipt: Effect.fnUntraced(function* (key: string) {
-      if (!Schema.is(Operation.Audit.fields.key)(key)) {
-        return yield* new Invalid({ field: "key" })
-      }
+      yield* Effect.when(
+        Effect.failSync(() => new Invalid({ field: "key" })),
+        Effect.succeed(!Schema.is(Operation.Audit.fields.key)(key))
+      )
 
       return yield* storage.receipt(key)
     }),
@@ -90,9 +97,10 @@ const make = Effect.gen(function* () {
       Stream.paginate(
         0,
         Effect.fnUntraced(function* (after) {
-          if (target !== undefined && !Schema.is(Policy.Key)(target)) {
-            return yield* new Invalid({ field: "target" })
-          }
+          yield* Effect.when(
+            Effect.failSync(() => new Invalid({ field: "target" })),
+            Effect.succeed(target !== undefined && !Schema.is(Policy.Key)(target))
+          )
 
           const page = yield* storage.history(target, after)
 
@@ -105,34 +113,37 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const status = yield* inspect(id)
 
-          if (!Schema.is(Model.Count)(after) || after > status.revision) {
-            return yield* new Invalid({ field: "cursor" })
-          }
+          yield* Effect.when(
+            Effect.failSync(() => new Invalid({ field: "cursor" })),
+            Effect.succeed(!Schema.is(Model.Count)(after) || after > status.revision)
+          )
 
-          return Stream.paginate(
-            after,
-            Effect.fnUntraced(function* (cursor) {
-              if (cursor === status.revision) {
-                return [[], Option.none<number>()] as const
-              }
+          return Stream.paginate(after, (cursor) =>
+            Boolean.match(cursor === status.revision, {
+              onTrue: () => Effect.succeed([[], Option.none<number>()] as const),
+              onFalse: () =>
+                Effect.gen(function* () {
+                  const events = Array.take(yield* storage.events(status, cursor), status.revision - cursor)
 
-              const events = (yield* storage.events(status, cursor)).slice(0, status.revision - cursor)
+                  const invalid =
+                    Array.isArrayEmpty(events) ||
+                    Array.some(
+                      events,
+                      (event, index) =>
+                        event.id !== id ||
+                        event.cursor !== cursor + index + 1 ||
+                        Model.identity(event) !== Model.identity(status)
+                    )
 
-              if (
-                !events.length ||
-                events.some(
-                  (event, index) =>
-                    event.id !== id ||
-                    event.cursor !== cursor + index + 1 ||
-                    Model.identity(event) !== Model.identity(status)
-                )
-              ) {
-                return yield* new StorageError({ operation: "decode", outcome: "NotCommitted" })
-              }
+                  yield* Effect.when(
+                    Effect.failSync(() => new StorageError({ operation: "decode", outcome: "NotCommitted" })),
+                    Effect.succeed(invalid)
+                  )
 
-              const next = cursor + events.length
+                  const next = cursor + events.length
 
-              return [events, next < status.revision ? Option.some(next) : Option.none<number>()] as const
+                  return [events, Option.liftPredicate(next, (value) => value < status.revision)] as const
+                })
             })
           )
         })
@@ -168,5 +179,6 @@ const make = Effect.gen(function* () {
 
 /** Grant only to callers authorized for the whole storage namespace. */
 export class Admin extends Context.Service<Admin, Effect.Success<typeof make>>()("effect-jobs/Admin") {
+  // oxlint-disable-next-line effecttsgo/no-static-layer-on-service -- The public Jobs.Admin.layer installation API requires this static layer.
   static readonly layer = Layer.effect(Admin, make)
 }
