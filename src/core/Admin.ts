@@ -136,7 +136,14 @@ const make = Effect.gen(function* () {
                     )
 
                   yield* Effect.when(
-                    Effect.failSync(() => new StorageError({ operation: "decode", outcome: "NotCommitted" })),
+                    Effect.failSync(
+                      () =>
+                        new StorageError({
+                          operation: "decode",
+                          outcome: "NotCommitted",
+                          reason: "InvalidData"
+                        })
+                    ),
                     Effect.succeed(invalid)
                   )
 

@@ -38,6 +38,7 @@ type Operation =
   | "WorkflowJob.redeliver"
 
 const operations = Metric.counter("effect_jobs_operation_total", { incremental: true })
+const storageErrors = Metric.counter("effect_jobs_storage_errors_total", { incremental: true })
 
 const duration = Metric.histogram("effect_jobs_operation_duration_millis", {
   boundaries: [1, 10, 100, 1_000, 10_000, 60_000, 300_000],
@@ -60,6 +61,17 @@ const wait = Metric.histogram("effect_jobs_slot_wait_millis", {
 
 /** Strip request-specific labels only while updating library metrics. */
 export const record = Effect.provideService(Metric.CurrentMetricAttributes, {})
+export const recordStorageErrors = (cause: Cause.Cause<unknown>) =>
+  Effect.forEach(
+    Array.filter(
+      Array.map(Array.filter(cause.reasons, Cause.isFailReason), ({ error }) => error),
+      (error) => error instanceof StorageError
+    ),
+    ({ operation, reason, outcome }) =>
+      Metric.update(Metric.withAttributes(storageErrors, { operation, reason, outcome }), 1).pipe(record),
+    { discard: true }
+  )
+
 export const recoveries = Metric.counter("effect_jobs_recoveries_total", { incremental: true })
 export const occurrences = Metric.counter("effect_jobs_trigger_occurrences_total", { incremental: true })
 export const removed = Metric.counter("effect_jobs_cleanup_roots_total", { incremental: true })

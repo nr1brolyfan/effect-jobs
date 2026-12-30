@@ -56,7 +56,7 @@ export interface DurableJobs {
   readonly repair: Effect.Effect<number | null, OperationError>
 }
 
-const failed = () => new StorageError({ operation: "wakeup", outcome: "Unknown" })
+const failed = () => new StorageError({ operation: "wakeup", outcome: "Unknown", reason: "Other" })
 const id = "drain"
 const fullStorage = Schema.is(Schema.Struct({ storage: Schema.ObjectKeyword }))
 

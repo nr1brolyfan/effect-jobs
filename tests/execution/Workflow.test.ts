@@ -490,7 +490,9 @@ it.effect("reconciles an unacknowledged submission without running the activity 
             Effect.andThen(() => {
               MutableRef.getAndIncrement(submissions)
 
-              return Effect.fail(new Jobs.StorageError({ operation: "transaction", outcome: "Unknown" }))
+              return Effect.fail(
+                new Jobs.StorageError({ operation: "transaction", outcome: "Unknown", reason: "Connection" })
+              )
             })
           )
       }

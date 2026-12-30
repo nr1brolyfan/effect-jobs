@@ -44,7 +44,9 @@ export const launched = Effect.fnUntraced(function* (db: Sqlite.Database, reques
       )
 
       return yield* Schema.decodeEffect(Run.Id)(row.run).pipe(
-        Effect.mapError(() => new Jobs.StorageError({ operation: "decode", outcome: "NotCommitted" }))
+        Effect.mapError(
+          () => new Jobs.StorageError({ operation: "decode", outcome: "NotCommitted", reason: "InvalidData" })
+        )
       )
     })
   })

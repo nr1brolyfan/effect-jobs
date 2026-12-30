@@ -12,14 +12,34 @@ export class NotFound extends Data.TaggedError("NotFound")<{}> {}
 export class LeaseLost extends Data.TaggedError("LeaseLost")<{}> {}
 
 export class TransactionRequired extends Data.TaggedError("TransactionRequired")<{
-  readonly reason: "missing" | "active" | "ended" | "rollback-only"
+  readonly reason: "missing" | "active" | "ended" | "rollback-only" | "outermost"
 }> {}
 
 /** A failed acknowledgement never authorizes replay. Inspect the run or business receipt first. */
 export class StorageError extends Data.TaggedError("StorageError")<{
   readonly operation: "read" | "write" | "transaction" | "decode" | "wakeup"
   readonly outcome: "Unknown" | "NotCommitted"
+  readonly reason:
+    | "Connection"
+    | "Deadlock"
+    | "Serialization"
+    | "LockTimeout"
+    | "StatementTimeout"
+    | "Constraint"
+    | "Authentication"
+    | "Authorization"
+    | "InvalidData"
+    | "Other"
 }> {}
+
+/** Classifies the underlying failure. A transient failure can still have an unknown commit outcome. */
+export const isTransientError = (error: unknown): boolean =>
+  error instanceof StorageError &&
+  (error.reason === "Connection" ||
+    error.reason === "Deadlock" ||
+    error.reason === "Serialization" ||
+    error.reason === "LockTimeout" ||
+    error.reason === "StatementTimeout")
 
 /** A run can terminate without yielding a value of its domain error schema. */
 export class RunFailed extends Data.TaggedError("RunFailed")<{

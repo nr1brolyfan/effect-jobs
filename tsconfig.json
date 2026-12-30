@@ -173,6 +173,12 @@
             }
           },
           {
+            "include": ["src/drizzle/Wire.ts"],
+            "options": {
+              "allowedUnstableApis": ["effect/sql/SqlError#isSqlError", "effect/sql/SqlError#SqlErrorReason"]
+            }
+          },
+          {
             "include": ["src/drizzle/Connection.ts"],
             "options": {
               "allowedUnstableApis": [

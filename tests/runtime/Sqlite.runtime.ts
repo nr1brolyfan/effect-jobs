@@ -29,6 +29,21 @@ const database = Effect.gen(function* () {
 
 const memory = (foreignKeys: boolean) => BunDb.layer({ filename: ":memory:", foreignKeys })
 
+it.live("classifies a SQLite constraint without exposing the SQL or input", () =>
+  Effect.gen(function* () {
+    const db = yield* database
+
+    yield* db.run(sql`create trigger reject before insert on ej_events begin
+      select raise(abort, 'PRIVATE_TRIGGER'); end`)
+
+    const layer = Jobs.client(Send).pipe(Layer.provide(Sqlite.layer(db)))
+    const failure = yield* Send.submit(1).pipe(Jobs.transaction, Effect.provide(layer), Effect.flip)
+    expect(failure).toMatchObject({ _tag: "StorageError", operation: "write", reason: "Constraint" })
+    expect(Jobs.isTransientError(failure)).toBe(false)
+    expect(failure).not.toHaveProperty("cause")
+  }).pipe(Effect.provide(memory(true)))
+)
+
 it.live("keeps application wake and cleanup callbacks off library spans", () =>
   Effect.gen(function* () {
     const db = yield* database

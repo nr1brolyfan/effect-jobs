@@ -87,8 +87,10 @@ export interface Service {
   readonly acknowledge: (notification: Notification) => Query<void>
 }
 
-export const corrupt = () => new StorageError({ operation: "decode", outcome: "NotCommitted" })
-export const writeError = () => new StorageError({ operation: "write", outcome: "NotCommitted" })
+export const corrupt = () =>
+  new StorageError({ operation: "decode", outcome: "NotCommitted", reason: "InvalidData" })
+export const writeError = () =>
+  new StorageError({ operation: "write", outcome: "NotCommitted", reason: "Other" })
 
 /** Read the calling fiber's clock at the decision point, including after lock waits. */
 export const now = Clock.currentTimeMillis.pipe(Effect.filterOrFail(Schema.is(Timestamp), corrupt))

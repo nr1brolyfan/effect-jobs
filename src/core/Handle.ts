@@ -123,9 +123,9 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
             Model.identity(event) !== Model.identity(job)
         )
 
-        yield* Effect.fail(new StorageError({ operation: "decode", outcome: "NotCommitted" })).pipe(
-          Effect.when(Effect.succeed(invalid))
-        )
+        yield* Effect.fail(
+          new StorageError({ operation: "decode", outcome: "NotCommitted", reason: "InvalidData" })
+        ).pipe(Effect.when(Effect.succeed(invalid)))
 
         const next = yield* Option.match(Array.last(events), {
           onSome: (last) =>

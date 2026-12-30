@@ -33,7 +33,8 @@ type Requirements<J extends Job.Contract> =
 
 const receipt = (name: string) => DurableDeferred.make(name, { success: Model.Receipt })
 const prefix = (job: Model.Reference) => `jobs/v1/${Model.identity(job)}:`
-const corrupt = () => new StorageError({ operation: "decode", outcome: "NotCommitted" })
+const corrupt = () =>
+  new StorageError({ operation: "decode", outcome: "NotCommitted", reason: "InvalidData" })
 
 const cancellations = Metric.counter("effect_jobs_workflow_cancellation_failures_total", {
   incremental: true

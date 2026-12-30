@@ -384,7 +384,11 @@ it.effect("leaves a failed settlement to recovery and reports uncertainty withou
   Effect.gen(function* () {
     const { run, snapshot } = capture()
     const attempts = MutableRef.make(0)
-    const rejected = new Jobs.StorageError({ operation: "transaction", outcome: "Unknown" })
+    const rejected = new Jobs.StorageError({
+      operation: "transaction",
+      outcome: "Unknown",
+      reason: "Connection"
+    })
     const defect = new Error("PRIVATE_DRIVER_DETAIL")
     const cause = Cause.combine(Cause.fail(rejected), Cause.die(defect))
 

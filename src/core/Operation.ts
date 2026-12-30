@@ -172,7 +172,7 @@ export const result = (receipt: Receipt) =>
     Match.when("Applied", () =>
       Effect.fromOption(
         Option.fromNullishOr(receipt.result),
-        () => new StorageError({ operation: "decode", outcome: "NotCommitted" })
+        () => new StorageError({ operation: "decode", outcome: "NotCommitted", reason: "InvalidData" })
       )
     ),
     Match.when("NotFound", () => Effect.fail(new NotFound())),

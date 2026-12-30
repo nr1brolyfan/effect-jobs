@@ -39,6 +39,7 @@ it("checks intermediate modules even when reached only through a type re-export"
 
 it.each([
   ["src/core/Job.ts", 'import "node:fs"'],
+  ["src/core/Errors.ts", 'import "effect/sql/SqlError"'],
   ["src/core/Worker.ts", 'import("cloudflare:workers")'],
   ["src/core/Job.ts", "import(adapter)"],
   ["src/storage/Engine.ts", 'require("pg")'],

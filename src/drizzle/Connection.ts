@@ -23,6 +23,7 @@ import * as Telemetry from "../core/Telemetry.js"
 import * as Client from "../storage/Client.js"
 import * as Engine from "../storage/Engine.js"
 import type * as Queries from "../storage/Queries.js"
+import * as Wire from "./Wire.js"
 
 export interface Options {
   /** One application-owned tenant or shard. Defaults to "default". */
@@ -67,7 +68,8 @@ const current = (client: SqlClient.SqlClient) =>
 class ApplicationFailure<E> extends Data.Class<{ readonly error: E }> {}
 
 /** Separate transaction-control failures from the application's own error channel. */
-const unknown = () => new StorageError({ operation: "transaction", outcome: "Unknown" })
+const unknown = (reason: StorageError["reason"]) =>
+  new StorageError({ operation: "transaction", outcome: "Unknown", reason })
 
 const transactionFailure = <E>(
   reason: Cause.Reason<ApplicationFailure<E> | SqlError | StorageError>
@@ -83,7 +85,7 @@ const transactionFailure = <E>(
             ),
             {
               onSome: (value) => value.error,
-              onNone: unknown
+              onNone: () => unknown(Wire.reason(error))
             }
           )
         ).annotate(Cause.reasonAnnotations(reason)),
@@ -91,7 +93,8 @@ const transactionFailure = <E>(
       // and interruptions, without exposing SQL or treating rollback as confirmed.
       Die: (die) =>
         Boolean.match(isSqlError(die.defect), {
-          onTrue: () => Cause.makeFailReason(unknown()).annotate(Cause.reasonAnnotations(reason)),
+          onTrue: () =>
+            Cause.makeFailReason(unknown(Wire.reason(die.defect))).annotate(Cause.reasonAnnotations(reason)),
           onFalse: () => die
         }),
       Interrupt: (interrupt) => interrupt
@@ -112,7 +115,7 @@ const observe = (client: SqlClient.SqlClient) =>
           Option.exists(active, (connection) => ready(connection[0])),
           {
             onTrue: () => Effect.void,
-            onFalse: () => Effect.fail(unknown())
+            onFalse: () => Effect.fail(unknown("Connection"))
           }
         )
       )
@@ -155,7 +158,9 @@ const begin =
               )
 
               return Effect.flatMap(Ref.get(original), (saved) =>
-                Effect.failCause(Cause.combine(saved, failure))
+                Effect.failCause(Cause.combine(saved, failure)).pipe(
+                  Effect.onError((cause) => Telemetry.recordStorageErrors(cause))
+                )
               )
             }
           })

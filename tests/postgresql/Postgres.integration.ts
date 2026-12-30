@@ -22,6 +22,27 @@ const current = () => {
   return instance
 }
 
+it.live("classifies a serialization failure without exposing the driver error", () =>
+  Effect.gen(function* () {
+    const db = yield* Pg.makeWithDefaults()
+    const namespace = "serialization"
+    const layer = Jobs.client(Send).pipe(Layer.provide(Postgres.layer(db, { namespace })))
+
+    yield* db.execute(sql`create function reject_serialization() returns trigger language plpgsql as $$
+      begin raise exception using errcode = '40001', message = 'PRIVATE_DETAIL'; end $$`)
+
+    yield* db.execute(sql`create trigger reject_serialization before insert on ej_runs
+      for each row when (new.space = 'serialization') execute function reject_serialization()`)
+
+    const error = yield* Send.submit(1).pipe(Jobs.transaction, Effect.provide(layer), Effect.flip)
+
+    expect(error).toMatchObject({ _tag: "StorageError", operation: "write", reason: "Serialization" })
+
+    expect(Jobs.isTransientError(error)).toBe(true)
+    expect(error).not.toHaveProperty("cause")
+  }).pipe(Effect.provide(Fixture.connect(current())))
+)
+
 beforeAll(() =>
   Effect.gen(function* () {
     const instance = yield* Fixture.database
@@ -172,7 +193,9 @@ it.live("rolls back the run when the event insert fails and rejects corrupt pers
 
     const submit = Effect.provide(Send.submit(1, { key: "one" }), layer)
     yield* db.execute(sql`alter table ej_events add constraint reject_failure check (space <> 'failure')`)
-    expect((yield* Effect.flip(submit))._tag).toBe("StorageError")
+    const failure = yield* Effect.flip(submit)
+    expect(failure).toMatchObject({ _tag: "StorageError", operation: "write", reason: "Constraint" })
+    expect(Jobs.isTransientError(failure)).toBe(false)
     expect(yield* db.select().from(runs).where(eq(runs.space, namespace))).toEqual([])
     expect(yield* db.select().from(events).where(eq(events.space, namespace))).toEqual([])
     yield* db.execute(sql`alter table ej_events drop constraint reject_failure`)
@@ -181,7 +204,8 @@ it.live("rolls back the run when the event insert fails and rejects corrupt pers
 
     expect(yield* Effect.flip(Effect.provide(run.status, layer))).toMatchObject({
       _tag: "StorageError",
-      operation: "decode"
+      operation: "decode",
+      reason: "InvalidData"
     })
   }).pipe(Effect.provide(Fixture.connect(current())))
 )

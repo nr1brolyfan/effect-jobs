@@ -152,7 +152,9 @@ export const suite = <Failure>(check: Test<Failure>) => {
           onFalse: () =>
             Boolean.match(action === "fail", {
               onTrue: () =>
-                Effect.fail(new Jobs.StorageError({ operation: "write", outcome: "NotCommitted" })),
+                Effect.fail(
+                  new Jobs.StorageError({ operation: "write", outcome: "NotCommitted", reason: "Other" })
+                ),
               onFalse: () => Effect.succeed("release" as const)
             })
         })

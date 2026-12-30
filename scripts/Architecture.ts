@@ -63,7 +63,7 @@ const peers: Partial<Record<Layer, ReadonlyArray<string>>> = {
   cli: ["effect/cli"],
   workflow: ["effect/workflow"],
   connection: ["effect/sql/SqlClient", "effect/sql/SqlError"],
-  drizzle: ["drizzle-orm"],
+  drizzle: ["drizzle-orm", "effect/sql/SqlError"],
   postgres: ["drizzle-orm", "drizzle-orm/pg-core", "drizzle-orm/postgres/effect"],
   sqlite: [
     "drizzle-orm",

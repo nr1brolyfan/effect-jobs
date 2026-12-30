@@ -1,4 +1,5 @@
-import { Array, Effect, flow, Number, Predicate, Schema } from "effect"
+import { Array, Cause, Effect, flow, Number, Option, Predicate, Schema } from "effect"
+import { isSqlError, type SqlErrorReason } from "effect/sql/SqlError"
 import { StorageError } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import * as Operation from "../core/Operation.js"
@@ -6,11 +7,44 @@ import * as Schedule from "../core/Schedule.js"
 import { Timestamp } from "../core/Time.js"
 import * as Queries from "../storage/Queries.js"
 
-const readError = () => new StorageError({ operation: "read", outcome: "NotCommitted" })
+const reasons = {
+  ConnectionError: "Connection",
+  DeadlockError: "Deadlock",
+  SerializationError: "Serialization",
+  LockTimeoutError: "LockTimeout",
+  StatementTimeoutError: "StatementTimeout",
+  UniqueViolation: "Constraint",
+  ConstraintError: "Constraint",
+  AuthenticationError: "Authentication",
+  AuthorizationError: "Authorization",
+  SqlSyntaxError: "Other",
+  UnknownError: "Other"
+} satisfies Record<SqlErrorReason["_tag"], StorageError["reason"]>
+
+// Drizzle wraps a failed query in EffectDrizzleQueryError with a Cause.
+// Keep only the reason; its SQL, parameters and driver exception are private.
+export const reason = (error: unknown): StorageError["reason"] =>
+  Option.liftPredicate(error, isSqlError).pipe(
+    Option.orElse(() =>
+      Option.liftPredicate(error, Predicate.isTagged("EffectDrizzleQueryError")).pipe(
+        Option.filter(Predicate.hasProperty("cause")),
+        Option.map((query) => query.cause),
+        Option.filter(Cause.isCause),
+        Option.filter((cause) => cause.reasons.length === 1),
+        Option.flatMap(Cause.findErrorOption),
+        Option.filter(isSqlError)
+      )
+    ),
+    Option.match({ onSome: (sql) => reasons[sql.reason._tag], onNone: () => "Other" })
+  )
+
+const queryError = (operation: "read" | "write") => (error: unknown) =>
+  new StorageError({ operation, outcome: "NotCommitted", reason: reason(error) })
+
 // Effect SQL otherwise exposes raw query results and driver errors to the
 // tracer before we have an opportunity to decode or sanitize them.
-export const read = flow(Effect.withTracerEnabled(false), Effect.mapError(readError))
-export const write = flow(Effect.withTracerEnabled(false), Effect.mapError(Queries.writeError))
+export const read = flow(Effect.withTracerEnabled(false), Effect.mapError(queryError("read")))
+export const write = flow(Effect.withTracerEnabled(false), Effect.mapError(queryError("write")))
 
 export const rows =
   <S extends Schema.Codec<unknown, unknown>>(schema: S) =>

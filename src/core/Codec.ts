@@ -25,7 +25,8 @@ export type SubmitOptions = Partial<Time.Schedule> & {
 
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
-const invalidData = () => new StorageError({ operation: "decode", outcome: "NotCommitted" })
+const invalidData = () =>
+  new StorageError({ operation: "decode", outcome: "NotCommitted", reason: "InvalidData" })
 
 export const validate = Effect.fnUntraced(function* (job: Contract) {
   yield* Effect.fail(new Invalid({ field: "job" })).pipe(

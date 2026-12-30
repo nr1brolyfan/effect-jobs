@@ -280,7 +280,8 @@ it.live("locks runs before domain receipts and keeps both deletes atomic across 
       const staged = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
       const abort = yield* Ref.make(true)
-      const invalid = () => new Jobs.StorageError({ operation: "write", outcome: "NotCommitted" })
+      const invalid = () =>
+        new Jobs.StorageError({ operation: "write", outcome: "NotCommitted", reason: "Other" })
 
       const cleanup: Jobs.Cleanup = Effect.fnUntraced(function* (candidate) {
         const where = and(eq(receipts.space, namespace), eq(receipts.run, candidate.root.id))

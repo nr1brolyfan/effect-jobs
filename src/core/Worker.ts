@@ -227,7 +227,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
       // or continuing into dispatch with an invalid maintenance report.
       const bounded = Effect.filterOrFail<number, StorageError>(
         Schema.is(Model.Count.check(Schema.isLessThanOrEqualTo(limit))),
-        () => new StorageError({ operation: "decode", outcome: "Unknown" })
+        () => new StorageError({ operation: "decode", outcome: "Unknown", reason: "InvalidData" })
       )
 
       const recovered = yield* storage.recover(jobs, limit).pipe(bounded, Telemetry.observe("Jobs.recover"))
