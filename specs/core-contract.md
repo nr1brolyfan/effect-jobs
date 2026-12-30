@@ -112,7 +112,8 @@ unrouted submission still depends on the next compatible installation.
 Keep routing deterministic, interruptible and safe to repeat. A worker can
 decode several inputs concurrently, pass a slow decoder to reach independent
 work, or interrupt a speculative decode and try it again. Interruption alone
-never records `InvalidData` or interrupts unrelated work. `Jobs.run` can keep
+never records `InvalidData` or interrupts unrelated work. A self-interrupted
+decoder does not wake an idle worker ahead of its next poll. `Jobs.run` can keep
 up to `capacity + 1` suspended decoders between polls. When slots fill, the
 worker rotates speculative inputs first, then the oldest due decoder. Repeated
 sweeps allow longer turns so a poll interval does not become a codec timeout.

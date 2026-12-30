@@ -251,6 +251,34 @@ it.effect.each(["run", "drain"])("rotates all due slots fairly across repeated s
   }).pipe(Effect.provide(services))
 })
 
+it.effect.each([0, 60_000])("waits for the next poll after a decoder interrupts (delay %i)", (delay) => {
+  let attempts = 0
+
+  const { task, services } = fixture(
+    Effect.gen(function* () {
+      attempts++
+      yield* Effect.sleep(1)
+
+      return yield* Effect.interrupt
+    })
+  )
+
+  return Effect.gen(function* () {
+    const blocked = yield* task.submit("slow", { delay })
+    const worker = yield* Effect.forkChild(Jobs.run)
+    yield* TestClock.adjust(50)
+    expect(attempts).toBe(1)
+    const ready = yield* task.submit("ready")
+    yield* TestClock.adjust(60)
+    expect((yield* ready.status)._tag).toBe("Succeeded")
+    expect(yield* blocked.status).toMatchObject({ attempt: 0, failure: null })
+    yield* Fiber.interrupt(worker)
+    const drain = yield* Effect.forkChild(Jobs.drain({ budget: 50 }))
+    yield* TestClock.adjust(2)
+    expect(drain.pollUnsafe()).toMatchObject({ _tag: "Success", value: { started: 0 } })
+  }).pipe(Effect.provide(services))
+})
+
 it.effect("leaves an interrupted decoder unrouted and keeps the worker running", () => {
   const { task, services } = fixture(Effect.andThen(Effect.sleep(1), Effect.interrupt), Effect.sleep(2))
 

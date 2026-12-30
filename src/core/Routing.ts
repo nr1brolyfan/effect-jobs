@@ -98,7 +98,19 @@ export const make = <R>(
     }
   })
 
-  const wait = () => Effect.raceAllFirst(Array.from(active.values(), ({ fiber }) => Fiber.await(fiber)))
+  // Only a completed route should wake a sleeping worker early. A decoder
+  // interrupting itself would otherwise start a fresh SQL poll on every exit.
+  // A bounded drain can return as soon as its last decoder stops.
+  const wait = (mode: "poll" | "drain") =>
+    Effect.raceAllFirst(
+      Array.from(active.values(), ({ fiber }) =>
+        Effect.flatMap(Fiber.await(fiber), (exit) =>
+          mode === "poll" && Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+            ? Effect.never
+            : Effect.void
+        )
+      )
+    )
 
   // Retire speculative work first, then the oldest due decoder. On repeated
   // sweeps give finite decoders progressively longer uninterrupted turns.

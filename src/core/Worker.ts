@@ -259,10 +259,10 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
             if (due.length > 0 && !started && routes.resume() !== undefined && routeScans > 0) {
               const slice = budget === undefined ? routes.slice() : budget / 2
 
-              if (Option.isNone(yield* Effect.timeoutOption(routes.wait(), slice))) {
+              if (Option.isNone(yield* Effect.timeoutOption(routes.wait("drain"), slice))) {
                 after = (yield* routes.rotate) ?? after
               }
-            } else if (wait <= 0 || Option.isNone(yield* Effect.timeoutOption(routes.wait(), wait))) {
+            } else if (wait <= 0 || Option.isNone(yield* Effect.timeoutOption(routes.wait("drain"), wait))) {
               break
             }
 
@@ -363,7 +363,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
             : Math.min(report.nextWakeUp - report.observedAt, options.poll)
 
         if (routes.active.size > 0) {
-          yield* Effect.timeoutOption(routes.wait(), delay)
+          yield* Effect.timeoutOption(routes.wait("poll"), delay)
         } else {
           yield* Effect.sleep(delay)
         }
