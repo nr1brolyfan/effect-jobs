@@ -285,6 +285,12 @@ export const make = Effect.sync(() => {
     })
 
   const queries: Queries.Service = {
+    exists: (address) =>
+      query((data) => {
+        const entry = data.entries.get(address.id)
+
+        return entry !== undefined && Model.identity(entry.row) === Model.identity(address)
+      }),
     sample: (after, limit, queue) =>
       query((data) =>
         pipe(

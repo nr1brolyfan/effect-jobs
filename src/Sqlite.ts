@@ -162,6 +162,15 @@ const queries = (db: Database, space: string): Queries.Service => {
 
   // The driver serializes writes with BEGIN IMMEDIATE or the object's storage transaction.
   return {
+    exists: (address) =>
+      db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(and(Where.address(runs, space, address.id), Where.same(runs, address)))
+        .pipe(
+          Wire.read,
+          Effect.map((rows) => rows.length === 1)
+        ),
     sample: (after, limit, queue) =>
       db
         .select({

@@ -20,6 +20,7 @@ export type ReadError = AccessError | Invalid
 
 export interface Run<Success, Error, R = never> {
   readonly id: string
+  /** Whether this namespace retains the given ID, name and version, in any execution state. */
   readonly exists: Effect.Effect<boolean, Exclude<ReadError, NotFound>, Client>
   readonly status: Effect.Effect<Model.Status, ReadError, Client>
   readonly progress: Effect.Effect<Model.Status["progress"], ReadError, Client>
@@ -42,7 +43,7 @@ export type Of<J extends Codec.Contract> = Run<
   J["success"]["DecodingServices"] | J["error"]["DecodingServices"]
 >
 
-/** The write outcome belongs only to the call that submitted this run. */
+/** `submission` is `Inserted` for a new run or `Existing` for a matching keyed submission. */
 export type Submitted<J extends Codec.Contract> = Of<J> & SubmissionResult
 
 export const decode = Effect.fnUntraced(function* <J extends Codec.Contract>(

@@ -153,6 +153,15 @@ const queries = (db: Database, space: string): Queries.Service => {
     )
 
   return {
+    exists: (address) =>
+      db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(and(Where.address(runs, space, address.id), Where.same(runs, address)))
+        .pipe(
+          Wire.read,
+          Effect.map((rows) => rows.length === 1)
+        ),
     sample: (after, limit, queue) =>
       db
         .select({

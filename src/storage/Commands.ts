@@ -319,10 +319,10 @@ export const make = (
     read: (address) => client.standalone(Effect.map(Records.lookup(q, address), (entry) => entry.row)),
     exists: (address) =>
       client.standalone(
-        Effect.map(
-          Records.byId(q, address.id),
-          (entry) => entry !== undefined && Model.identity(entry.row) === Model.identity(address)
-        )
+        Boolean.match(Schema.is(Model.Id)(address.id), {
+          onTrue: () => q.exists(address),
+          onFalse: () => Effect.succeed(false)
+        })
       ),
     events: (address, after) =>
       client.standalone(Effect.andThen(Records.lookup(q, address), q.events(address.id, after, 100))),

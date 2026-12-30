@@ -52,6 +52,8 @@ export const Meter = Schema.Struct({
 })
 
 export interface Service {
+  /** Check only the retained identity; payload and mutable execution data are irrelevant. */
+  readonly exists: (address: Model.Address) => Query<boolean>
   readonly sample: (after: number, limit: number, queue?: string) => Query<ReadonlyArray<Sample>>
   readonly find: (search: Search) => Query<ReadonlyArray<Entry>>
   /** Recheck queue, family, trigger and FIFO gates in one snapshot under the claim locks. */

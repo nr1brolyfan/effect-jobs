@@ -201,6 +201,7 @@ it.live("rolls back the run when the event insert fails and rejects corrupt pers
     yield* db.execute(sql`alter table ej_events drop constraint reject_failure`)
     const run = yield* submit
     yield* db.update(runs).set({ details: "{}" }).where(eq(runs.space, namespace))
+    expect(yield* Effect.provide(run.exists, layer)).toBe(true)
 
     expect(yield* Effect.flip(Effect.provide(run.status, layer))).toMatchObject({
       _tag: "StorageError",
