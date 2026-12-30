@@ -228,7 +228,7 @@ export const make = Effect.sync(() => {
     )
   })
 
-  const client = Client.make({ defaultMode: "standalone", current, begin })
+  const client = Client.make({ identity: owner, defaultMode: "standalone", current, begin })
 
   const query = <A>(f: (data: Database) => A): Queries.Query<A> =>
     Effect.flatMap(Effect.serviceOption(Active), (session) => {

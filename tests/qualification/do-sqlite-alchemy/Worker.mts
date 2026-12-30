@@ -155,6 +155,19 @@ const initialize = Effect.gen(function* () {
       Match.when("/rollback", () =>
         Effect.flip(Jobs.transaction(Effect.andThen(issue(7), Effect.fail("rolled back"))))
       ),
+      Match.when("/mixed", () =>
+        Effect.gen(function* () {
+          const other = yield* Db.makeWithDefaults({}).pipe(
+            Effect.provide(Client.layer({ storage: state.raw.storage }))
+          )
+
+          const foreign = Jobs.client(Send).pipe(Layer.provide(Sqlite.layer(other)))
+          const submit = Send.submit(7).pipe(Effect.provide(foreign))
+          const failure = yield* Effect.flip(Jobs.transaction(Effect.ignore(submit)))
+
+          return failure._tag
+        })
+      ),
       Match.when("/interrupt", () =>
         Effect.gen(function* () {
           const exit = yield* Jobs.transaction(Effect.andThen(issue(7), Effect.interrupt)).pipe(Effect.exit)

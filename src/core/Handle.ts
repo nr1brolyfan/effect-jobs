@@ -12,6 +12,7 @@ import {
 } from "./Errors.js"
 import * as Model from "./Model.js"
 import { SelectiveRetry } from "./Operation.js"
+import { Rollback } from "./Store.js"
 import * as Telemetry from "./Telemetry.js"
 import * as Time from "./Time.js"
 
@@ -182,28 +183,32 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
   }
 }
 
-export const submit = Effect.fnUntraced(function* <J extends Codec.Contract>(
-  job: J,
-  input: J["input"]["Type"],
-  options: Codec.SubmitOptions = {},
-  signal: string | null = null
-): Effect.fn.Return<Of<J>, SubmitError, Client | J["input"]["EncodingServices"]> {
-  const client = yield* Client
+export const submit = Effect.fnUntraced(
+  function* <J extends Codec.Contract>(
+    job: J,
+    input: J["input"]["Type"],
+    options: Codec.SubmitOptions = {},
+    signal: string | null = null
+  ): Effect.fn.Return<Of<J>, SubmitError, Client | J["input"]["EncodingServices"]> {
+    const client = yield* Client
 
-  const prepare = (now: number) =>
-    client.contracts.has(job)
-      ? Codec.prepare(job, input, options, now, signal)
-      : Effect.fail(new Invalid({ field: "catalog" }))
+    const prepare = (now: number) =>
+      client.contracts.has(job)
+        ? Codec.prepare(job, input, options, now, signal)
+        : Effect.fail(new Invalid({ field: "catalog" }))
 
-  const id = yield* client.storage.submit(client.mode, prepare)
+    const id = yield* client.storage.submit(client.mode, prepare)
 
-  yield* Effect.annotateCurrentSpan({
-    "job.id": id,
-    "job.name": job.name,
-    "job.version": job.version,
-    "job.mode": client.mode,
-    "job.workflow": signal !== null
-  })
+    yield* Effect.annotateCurrentSpan({
+      "job.id": id,
+      "job.name": job.name,
+      "job.version": job.version,
+      "job.mode": client.mode,
+      "job.workflow": signal !== null
+    })
 
-  return make(job, id)
-}, Telemetry.observe("Jobs.submit"))
+    return make(job, id)
+  },
+  Telemetry.observe("Jobs.submit"),
+  Effect.onError(() => Effect.flatten(Rollback))
+)

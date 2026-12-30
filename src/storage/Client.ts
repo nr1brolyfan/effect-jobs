@@ -1,11 +1,12 @@
 import { Cause, Context, Effect, Option, Semaphore, Supervisor } from "effect"
 import { TransactionRequired, StorageError } from "../core/Errors.js"
-import type { Mode, OperationError } from "../core/Store.js"
+import { Rollback, type Mode, type OperationError } from "../core/Store.js"
 
 export type Transaction = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.Effect<A, E | OperationError, R>
 
 /** A driver owns its connection. `current` returns the exact active transaction level. */
 export interface Driver {
+  readonly identity: object
   readonly defaultMode: Mode
   readonly current: Effect.Effect<object | undefined, TransactionRequired>
   readonly begin: Transaction
@@ -22,10 +23,12 @@ export interface Service {
 }
 
 interface Boundary {
+  readonly identity: object
   readonly level: object
   readonly lock: Semaphore.Semaphore
   readonly fiber: number
-  readonly overlapping: boolean
+  readonly overlapping: () => boolean
+  forks: number
   children: number
   open: boolean
   failed: boolean
@@ -34,12 +37,19 @@ interface Boundary {
 class Owner extends Context.Service<Owner, Boundary>()("effect-jobs/storage/Owner") {}
 
 /** The application can catch a producer error. Only the transaction owner may clear it by rolling back. */
-const guard = <A, E, R>(level: object, body: Effect.Effect<A, E, R>, overlapping: boolean) =>
+const guard = <A, E, R>(
+  identity: object,
+  level: object,
+  body: Effect.Effect<A, E, R>,
+  overlapping: () => boolean
+) =>
   Effect.flatMap(Effect.fiberId, (fiber) => {
     const owner: Boundary = {
+      identity,
       level,
       fiber,
       overlapping,
+      forks: 0,
       children: 0,
       open: true,
       failed: false,
@@ -50,8 +60,16 @@ const guard = <A, E, R>(level: object, body: Effect.Effect<A, E, R>, overlapping
     // savepoint stack but do not acquire our semaphore. Track live forks without
     // retaining any fibers or replacing the application's own supervisor.
     const tracker: Supervisor.Supervisor = {
-      onStart: () => {
+      onStart: (child) => {
         owner.children++
+
+        // A runtime captured before the savepoint may start a sibling during
+        // it, even if the sibling has already finished by rollback time.
+        const source = Context.getOption(child.context, Owner)
+
+        if (Option.isSome(source) && source.value === owner) {
+          owner.forks++
+        }
       },
       onEnd: () => {
         owner.children--
@@ -61,6 +79,12 @@ const guard = <A, E, R>(level: object, body: Effect.Effect<A, E, R>, overlapping
     }
 
     return Effect.provideService(body, Owner, owner).pipe(
+      Effect.provideService(
+        Rollback,
+        Effect.sync(() => {
+          owner.failed = true
+        })
+      ),
       Effect.updateService(Supervisor.Supervisor, (current) =>
         current ? Supervisor.combine(current, tracker) : tracker
       ),
@@ -91,11 +115,11 @@ export const make = (driver: Driver): Service => {
     const level = yield* driver.current
     const outer = yield* Effect.serviceOption(Owner)
 
-    if (Option.isSome(outer) && level !== outer.value.level) {
+    if (Option.isSome(outer) && (driver.identity !== outer.value.identity || level !== outer.value.level)) {
       return yield* new TransactionRequired({ reason: "active" })
     }
 
-    const run = (overlapping: boolean) =>
+    const run = (overlapping: () => boolean) =>
       driver.begin(
         Effect.gen(function* () {
           const level = yield* driver.current
@@ -104,12 +128,12 @@ export const make = (driver: Driver): Service => {
             return yield* new TransactionRequired({ reason: "missing" })
           }
 
-          return yield* guard(level, body, overlapping)
+          return yield* guard(driver.identity, level, body, overlapping)
         })
       )
 
     if (Option.isNone(outer)) {
-      return yield* run(false)
+      return yield* run(() => false)
     }
 
     // A concurrent sibling submit must not enter this savepoint and be rolled back with it.
@@ -124,14 +148,16 @@ export const make = (driver: Driver): Service => {
 
         // A rollback can also undo a sibling's domain write. Propagate
         // overlap through deeper savepoints even if a nested error is caught.
-        const overlapping = frame.overlapping || frame.fiber !== fiber || frame.children > 0
+        const alreadyConcurrent = frame.fiber !== fiber || frame.children > 0
+        const before = frame.forks
+        const overlapping = () => alreadyConcurrent || before !== frame.forks || frame.overlapping()
 
         return run(overlapping).pipe(
           Effect.onError((cause) =>
             Effect.sync(() => {
               // A rejected savepoint rollback cannot certify the outer transaction.
               if (
-                overlapping ||
+                overlapping() ||
                 cause.reasons.some(
                   (reason) =>
                     Cause.isFailReason(reason) &&
@@ -163,6 +189,10 @@ export const make = (driver: Driver): Service => {
     // Include level validation and interrupted permit acquisition. A caller
     // can recover from a timeout just as it can catch a typed enqueue error.
     return yield* Effect.gen(function* () {
+      if (driver.identity !== frame.identity) {
+        return yield* new TransactionRequired({ reason: "active" })
+      }
+
       if ((yield* driver.current) !== frame.level) {
         return yield* new TransactionRequired({ reason: "missing" })
       }

@@ -139,6 +139,7 @@ test(
     })
 
     assert.equal(yield* request("/rollback", Schema.String), "rolled back")
+    assert.equal(yield* request("/mixed", Schema.String), "TransactionRequired")
     assert.deepEqual(yield* stateOf(), empty)
     assert.equal(yield* request("/interrupt", Schema.Boolean), true)
     assert.deepEqual(yield* stateOf(), empty)

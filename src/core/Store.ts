@@ -19,6 +19,11 @@ import type * as Schedule from "./Schedule.js"
 export const Mode = Schema.Literals(["joined", "standalone"])
 export type Mode = typeof Mode.Type
 export type OperationError = StorageError | TransactionRequired
+
+/** Covers the entire producer effect, including instrumentation before storage entry. */
+export const Rollback = Context.Reference<Effect.Effect<void>>("effect-jobs/Store/Rollback", {
+  defaultValue: () => Effect.void
+})
 /** Runs with the scheduler snapshot inside the same short storage transaction. */
 export type ScheduleWake = (at: number | null) => Effect.Effect<void, StorageError>
 export interface Observation {

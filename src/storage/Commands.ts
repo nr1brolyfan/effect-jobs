@@ -3,6 +3,7 @@ import type { CleanupOptions } from "../core/Cleanup.js"
 import { Conflict, Invalid, NotFound } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import type * as Store from "../core/Store.js"
+import * as Telemetry from "../core/Telemetry.js"
 import * as Time from "../core/Time.js"
 import * as Family from "./Family.js"
 import * as Queries from "./Queries.js"
@@ -172,11 +173,13 @@ export const make = (
       }
 
       if (storage.cleanup) {
-        const decision = yield* storage.cleanup({
-          root: Model.status(row),
-          children: members.map((member) => member.id),
-          observedAt: now
-        })
+        const decision = yield* Telemetry.invoke(
+          storage.cleanup({
+            root: Model.status(row),
+            children: members.map((member) => member.id),
+            observedAt: now
+          })
+        )
 
         if (decision !== "release") {
           continue

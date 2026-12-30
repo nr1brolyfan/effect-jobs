@@ -4,7 +4,7 @@ import { expect, it } from "@effect/vitest"
 import { sql } from "drizzle-orm"
 import * as Db from "drizzle-orm/effect-sqlite-bun"
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Effect, Layer, Logger, Schema, Stream, Tracer } from "effect"
 import { Job, Jobs } from "../../src/index.js"
 import * as Sqlite from "../../src/Sqlite.js"
 import * as Storage from "./Storage.js"
@@ -31,6 +31,57 @@ const database = Effect.gen(function* () {
 
 const memory = (foreignKeys: boolean) => BunDb.layer({ filename: ":memory:", foreignKeys })
 
+it.live("keeps application wake and cleanup callbacks off library spans", () =>
+  Effect.gen(function* () {
+    const db = yield* database
+    const spans: Tracer.NativeSpan[] = []
+    const called: string[] = []
+
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options)
+        spans.push(span)
+
+        return span
+      }
+    })
+
+    const callback = Effect.fnUntraced(function* (name: string) {
+      called.push(name)
+      yield* Effect.annotateCurrentSpan("callback", name)
+      yield* Effect.logInfo("callback")
+    })
+
+    const layer = Layer.mergeAll(
+      Jobs.client(Send),
+      Jobs.worker(Send.handle(() => Effect.succeed("done"), { retention: { success: 0 } })),
+      Jobs.Admin.layer
+    ).pipe(
+      Layer.provide(
+        Sqlite.layer(db, {
+          wake: () => callback("wake"),
+          cleanup: () => Effect.as(callback("cleanup"), "release" as const)
+        })
+      ),
+      Layer.merge(Logger.layer([Logger.tracerLogger]))
+    )
+
+    yield* Effect.gen(function* () {
+      yield* Jobs.transaction(Send.submit(1))
+      yield* Jobs.drain()
+      yield* (yield* Jobs.Admin).cleanup({ limit: 1 })
+    }).pipe(Effect.provide(layer), Effect.withTracer(tracer))
+
+    expect(called).toEqual(expect.arrayContaining(["wake", "cleanup"]))
+    expect(spans.length).toBeGreaterThan(0)
+
+    for (const span of spans) {
+      expect(span.attributes.has("callback")).toBe(false)
+      expect(span.events.map(([name]) => name)).not.toContain("callback")
+    }
+  }).pipe(Effect.provide(memory(true)))
+)
+
 it.live("keeps SQLite domain writes and jobs atomic across overlapping savepoints", () =>
   Effect.gen(function* () {
     const db = yield* database
@@ -44,6 +95,17 @@ it.live("keeps SQLite domain writes and jobs atomic across overlapping savepoint
     ).pipe(Effect.provide(layer))
 
     expect(yield* db.select().from(orders)).toEqual([])
+  }).pipe(Effect.provide(memory(true)))
+)
+
+it.live("retains interrupted SQLite rollback uncertainty without exposing driver defects", () =>
+  Effect.gen(function* () {
+    const db = yield* database
+    const layer = Jobs.client(Send).pipe(Layer.provide(Sqlite.layer(db)))
+
+    yield* Transactions.interruptedRollback(db.run(sql`release savepoint effect_sql_1`)).pipe(
+      Effect.provide(layer)
+    )
   }).pipe(Effect.provide(memory(true)))
 )
 

@@ -5,6 +5,7 @@ import type { Cleanup } from "../core/Cleanup.js"
 import { Invalid, StorageError, TransactionRequired } from "../core/Errors.js"
 import { Name } from "../core/Policy.js"
 import type * as Store from "../core/Store.js"
+import * as Telemetry from "../core/Telemetry.js"
 import * as Client from "../storage/Client.js"
 import * as Engine from "../storage/Engine.js"
 import type * as Queries from "../storage/Queries.js"
@@ -117,14 +118,21 @@ const begin =
         Effect.mapError((error) => new ApplicationFailure(error))
       )
 
-      return client.withTransaction(guarded).pipe(
-        // The driver's transaction span ends with the raw application value
-        // or SQL control error. Restore tracing only inside the guarded body.
-        Effect.withTracerEnabled(false),
-        Effect.catchCause((cause) => {
-          const failure = Cause.fromReasons(cause.reasons.map(transactionFailure<E | StorageError>))
+      // Normalize the driver's exit even when interruption triggered rollback.
+      // The driver's own span may contain raw SQL; only trace the guarded body.
+      return Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const exit = yield* Effect.exit(
+            restore(client.withTransaction(guarded).pipe(Effect.withTracerEnabled(false)))
+          )
 
-          return Effect.failCause(Cause.combine(original, failure))
+          if (exit._tag === "Success") {
+            return exit.value
+          }
+
+          const failure = Cause.fromReasons(exit.cause.reasons.map(transactionFailure<E | StorageError>))
+
+          return yield* Effect.failCause(Cause.combine(original, failure))
         })
       )
     })
@@ -139,11 +147,14 @@ export const make = <D extends Database>(
       Effect.mapError(() => new Invalid({ field: "namespace" }))
     )
 
+    const { wake } = options
+
     const client = Client.make({
+      identity: db.$client,
       defaultMode: "joined",
       current: current(db.$client),
       begin: begin(db.$client),
-      ...(options.wake ? { wake: options.wake } : {})
+      ...(wake ? { wake: (at: number) => Telemetry.invoke(wake(at)) } : {})
     })
 
     return Engine.make({

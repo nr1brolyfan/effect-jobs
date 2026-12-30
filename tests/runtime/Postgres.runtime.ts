@@ -484,6 +484,10 @@ it.live("preserves the original error and poisons an outer boundary after a fail
       })
 
       expect(yield* db.select().from(runs).where(eq(runs.space, namespace))).toEqual([])
+
+      yield* Transactions.interruptedRollback(db.execute(sql`release savepoint effect_sql_1`)).pipe(
+        Effect.provide(layer)
+      )
     })
   )
 )

@@ -1,4 +1,4 @@
-import { Deferred, Effect, Fiber, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, FiberSet, Scheduler, Stream, Tracer } from "effect"
 import { expect } from "vitest"
 import { Jobs } from "../../src/index.js"
 
@@ -13,6 +13,66 @@ export const verify = <E, A, E2>(
     const rejected = { _tag: "TransactionRequired", reason: "rollback-only" }
     const caught = Jobs.transaction(Effect.andThen(write, Effect.ignore(mismatch)))
     expect(yield* Effect.flip(caught)).toMatchObject(rejected)
+
+    const late = Jobs.transaction(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const launch = yield* FiberSet.makeRuntime()
+
+          const nested = Jobs.transaction(
+            Effect.gen(function* () {
+              yield* Fiber.join(launch(write))
+
+              return yield* Effect.fail("abort")
+            })
+          )
+
+          yield* Effect.ignore(nested)
+          yield* Effect.ignore(submit)
+        })
+      )
+    )
+
+    expect(yield* Effect.flip(late)).toMatchObject(rejected)
+
+    for (const defect of [false, true]) {
+      const observed = yield* Deferred.make<void>()
+
+      const tracer = Tracer.make({
+        span(options) {
+          if (options.name === "Jobs.submit") {
+            Deferred.doneUnsafe(observed, Effect.void)
+
+            if (defect) {
+              throw new Error("span construction failed")
+            }
+          }
+
+          return new Tracer.NativeSpan(options)
+        }
+      })
+
+      const interrupted = Jobs.transaction(
+        Effect.gen(function* () {
+          yield* write
+          const traced = submit.pipe(
+            Effect.withTracer(tracer),
+            Effect.provideService(Scheduler.MaxOpsBeforeYield, 5)
+          )
+          const child = yield* Effect.forkChild(traced)
+          yield* Deferred.await(observed)
+
+          if (!defect) {
+            yield* Fiber.interrupt(child)
+          }
+
+          const exit = yield* Fiber.await(child)
+          expect(defect ? Exit.hasDies(exit) : Exit.hasInterrupts(exit)).toBe(true)
+        })
+      )
+
+      expect(yield* Effect.flip(interrupted)).toMatchObject(rejected)
+    }
 
     for (const mode of ["child", "owner", "timeout", "descendant"] as const) {
       const entered = yield* Deferred.make<void>()
@@ -67,4 +127,33 @@ export const verify = <E, A, E2>(
       expect(yield* Effect.flip(program), mode).toMatchObject(rejected)
       expect(yield* Stream.runCollect(admin.runs())).toEqual([])
     }
+  })
+
+export const interruptedRollback = <E>(release: Effect.Effect<unknown, E>) =>
+  Effect.gen(function* () {
+    const entered = yield* Deferred.make<void>()
+
+    const inner = Jobs.transaction(
+      release.pipe(Effect.andThen(Deferred.succeed(entered, undefined)), Effect.andThen(Effect.never))
+    )
+
+    const outer = Jobs.transaction(
+      Effect.gen(function* () {
+        const child = yield* Effect.forkChild(inner)
+        yield* Deferred.await(entered)
+        yield* Fiber.interrupt(child)
+        const exit = yield* Fiber.await(child)
+        expect(Exit.hasInterrupts(exit)).toBe(true)
+
+        if (Exit.isFailure(exit)) {
+          expect(Cause.hasDies(exit.cause)).toBe(false)
+
+          expect(exit.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error)).toMatchObject([
+            { _tag: "StorageError", operation: "transaction", outcome: "Unknown" }
+          ])
+        }
+      })
+    )
+
+    expect(yield* Effect.flip(outer)).toMatchObject({ reason: "rollback-only" })
   })
