@@ -112,9 +112,11 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
 
         assert.equal(attempts, 0, "job completes before export begins")
 
-        // Leave the slow collector to the exporter's scoped shutdown flush.
+        // A disconnected collector triggers a transport retry after one second.
+        // A manual 500 ms wait followed by 500 ms of shutdown races that retry.
+        // Exercise the bounded shutdown flush alone for both transport faults.
         const flush =
-          mode === "slow"
+          mode === "slow" || mode === "disconnected"
             ? undefined
             : yield* (yield* OtlpExporter.Flusher).flush.pipe(Effect.timeoutOption("500 millis"))
 
