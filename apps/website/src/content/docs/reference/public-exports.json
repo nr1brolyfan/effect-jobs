@@ -717,7 +717,7 @@
   {
     "subpath": "effect-jobs/postgres",
     "filename": "src/Postgres.ts",
-    "sha256": "b73db843b11f80ae3b70f7b2a931166193290088f4fb80f46a3a53961ac2c727",
+    "sha256": "55677b85d80f07b8ff18cadd75c3096d09bf0f372ef898be283dbdd6ed2e4eb8",
     "symbols": [
       {
         "name": "Database",
@@ -754,7 +754,7 @@
   {
     "subpath": "effect-jobs/sqlite",
     "filename": "src/Sqlite.ts",
-    "sha256": "4582af08a5bccb5c0256ec4dd146301065ffc33a18ac99363fecd316334a1256",
+    "sha256": "4897425b95d9b08e52a428da87aa5edd8fb67ad225e34184350d5f12032b7a16",
     "symbols": [
       {
         "name": "Database",
