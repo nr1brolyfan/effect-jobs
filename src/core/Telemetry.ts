@@ -50,6 +50,10 @@ export const occurrences = Metric.counter("effect_jobs_trigger_occurrences_total
 export const removed = Metric.counter("effect_jobs_cleanup_roots_total", { incremental: true })
 export const claims = Metric.counter("effect_jobs_claims_total", { incremental: true })
 export const lost = Metric.counter("effect_jobs_lease_lost_total", { incremental: true })
+export const rateClockRegression = Metric.update(
+  Metric.counter("effect_jobs_rate_clock_regressions_total", { incremental: true }),
+  1
+).pipe(record)
 
 export const denied = (algorithm: "concurrency" | "fixed-window" | "token-bucket") =>
   Metric.update(Metric.withAttributes(blocked, { algorithm }), 1).pipe(record)

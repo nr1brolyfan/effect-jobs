@@ -140,7 +140,7 @@ const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
   job: J,
   failure: HandlerError<Error<J>>,
   claim: Model.Claim,
-  started: number,
+  started: bigint,
   retry: Retry.Retry<Error<J>> | undefined
 ): Effect.fn.Return<Model.Settlement, ExecutionError | Invalid, J["error"]["EncodingServices"]> {
   if (
@@ -159,7 +159,7 @@ const failed = Effect.fnUntraced(function* <J extends Codec.Contract>(
     return Model.Settlement.Stopped()
   }
 
-  const duration = Math.max(0, (yield* Clock.currentTimeMillis) - started)
+  const duration = Math.max(0, Number(((yield* Clock.monotonicTimeNanos) - started) / 1_000_000n))
 
   const context = {
     attempt: claim.retryAttempt,
@@ -208,7 +208,7 @@ const execute = Effect.fnUntraced(function* <J extends Codec.Contract, R, CR>(
   claim: Model.Claim,
   retry: Retry.Retry<Error<J>> | undefined
 ): Effect.fn.Return<Model.Settlement, ExecutionError | Invalid, R | CR | Requirements<J>> {
-  const started = yield* Clock.currentTimeMillis
+  const started = yield* Clock.monotonicTimeNanos
 
   // Close handler resources with the application's Exit, before translating it to a settlement.
   const exit = yield* Effect.suspend(() => implementation(input)).pipe(

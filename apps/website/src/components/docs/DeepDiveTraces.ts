@@ -226,7 +226,7 @@ const outcomes: Trace = {
         {
           label: "Worker crashes without settling",
           detail:
-            "There is no confirmed finalization. The lease remains until expiry; reconcile with the provider before repeating a non-idempotent effect.",
+            "The claim remains until recovery commits. Reconcile with the provider before repeating a non-idempotent effect.",
           nodes: [
             ["J19 · Running", "1"],
             ["Stopped", "Response lost"],
@@ -556,7 +556,8 @@ const recovery: Trace = {
       frames: [
         {
           label: "t = 0 s · claim committed",
-          detail: "A owns the job for 90 seconds. Its provider supports idempotent delivery by key.",
+          detail:
+            "A claims the job with a 90-second lease. Its provider supports idempotent delivery by key.",
           nodes: [
             ["Running", "0", "1"],
             ["A", "Claimed"],
@@ -576,16 +577,16 @@ const recovery: Trace = {
         },
         {
           label: "t = 90 s · lease expires",
-          detail: "The old token can no longer finalize. Expiry alone does not write a new state.",
+          detail: "B can now recover the job. A still owns the claim until recovery commits.",
           nodes: [
             ["Running", "0", "1"],
-            ["None", "Expired"],
+            ["A", "Lease expired"],
             ["J07", "1"]
           ]
         },
         {
           label: "t = 92 s · B recovers J07",
-          detail: "A bounded recovery pass commits one recovery. The stored policy allows another claim.",
+          detail: "Recovery commits and revokes A's claim. The stored policy allows another claim.",
           nodes: [
             ["Queued", "1", "1"],
             ["None", "Recovered"],

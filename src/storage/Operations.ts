@@ -69,7 +69,7 @@ export const make = (
       yield* q.pause(request.target, paused)
 
       if (!paused) {
-        yield* client.wake(yield* q.now)
+        yield* client.wake(yield* Queries.now)
       }
     } else {
       const action =
@@ -86,7 +86,7 @@ export const make = (
       }
     }
 
-    const receipt = { request, outcome, result, observedAt: yield* q.now }
+    const receipt = { request, outcome, result, observedAt: yield* Queries.now }
 
     if (!(yield* q.record(receipt))) {
       return yield* Queries.writeError()
@@ -100,7 +100,7 @@ export const make = (
       client.standalone(
         Effect.gen(function* () {
           const limit = options.limit ?? 100
-          const now = yield* q.now
+          const now = yield* Queries.now
           const samples = yield* q.sample(options.after ?? 0, limit + 1, options.queue)
 
           return Diagnostics.summarize(now, samples, limit, options.supported)

@@ -29,6 +29,20 @@ The alpha.6 source API is retired; it has no compatibility exports.
   An uncertain commit requires reconciliation; the adapter never retries the
   business transaction.
 
+## Clocks
+
+Memory, PostgreSQL and SQLite use the invoking Effect's `Clock.currentTimeMillis`
+for durable timestamps and time comparisons. A store does not capture the
+clock at installation. Claims sample after locking the run and its meters;
+recovery and owner writes recheck the locked run with a fresh sample.
+`Clock.monotonicTimeNanos` measures local handler duration.
+
+Synchronize all participating hosts and monitor clock skew. Skew and clock
+jumps can advance or delay scheduled work, retries (including `retryAfter`),
+lease recovery, deadlines, triggers and cleanup. A fast clock can allow a
+second invocation while the first is running or delete retained data early.
+Rate meters keep their last accounting time if the clock moves backward.
+
 ## SQL ownership and failure evidence
 
 The joined boundary is `Jobs.transaction(body)`. It enters the Effect SQL
@@ -66,12 +80,12 @@ identities. Do not retry the whole business effect as a response to this error.
 
 The PostgreSQL and SQLite migration arrays are ordered DDL for the application
 migrator. All runtime DML uses the Drizzle query builders. The two dialects
-share the wire schemas and selection predicates. PostgreSQL uses server time
-and row locks with `SKIP LOCKED` for competing owners. SQLite requires a
-writer-serializing driver: Bun SQLite with `BEGIN IMMEDIATE`, or the Effect DO
-client with full `storage`. SQLite time is evaluated by the same database.
-Only one DO can participate in a local commit. Do not wait on a timer inside
-its transaction.
+share the wire schemas and selection predicates. Both migrations retain
+`ej_clock` and its seed row unchanged. Neither adapter uses it at runtime.
+PostgreSQL uses row locks with `SKIP LOCKED` for competing owners. SQLite
+requires a writer-serializing driver: Bun SQLite with `BEGIN IMMEDIATE`, or
+the Effect DO client with full `storage`. Only one DO can participate in a
+local commit. Do not wait on a timer inside its transaction.
 
 The pinned Drizzle build is `0.0.0-preview-2d5cc5b` from
 `2d5cc5bb70c47cbba6ce7c9f1a04503073b91caf`. The Effect SQL and Drizzle
@@ -119,10 +133,9 @@ the default interval is one minute. Keep the name and recurrence stable
 while a schedule is installed. Use a single logical object per coordinated
 catalog or explicitly account for redundant sweeps.
 
-An invocation reports `observedAt` and `nextWakeUp` in storage time.
+An invocation reports `observedAt` and `nextWakeUp` in epoch milliseconds.
 Calculate relative waits from those values. An earlier submission during a
-drain takes precedence over that drain's stale observation. All eligibility,
-recovery and settlement checks run against fresh storage time. The operator
+drain takes precedence over that drain's stale observation. The operator
 must monitor callback failures and maintain a separate repair path for a
 permanently unavailable coordinator. The local Hyperdrive binding talks
 directly to PostgreSQL; managed pooling, TLS and network failure behavior
@@ -130,18 +143,25 @@ require separate qualification.
 
 ## Execution and retention
 
-* Claim, execute and settlement are separate. A handler runs outside storage
-  transactions. A run ID, worker ID, increasing generation, active state and
-  unexpired lease fence every owner write. Interruption and unknown outcomes
-  leave recoverable state. A worker cannot revoke a remote side effect.
+* Claim, execution and settlement are separate. The handler runs outside
+  storage transactions. After decoding input and before invoking the handler,
+  the worker rechecks that it owns a `Running` claim, the lease is unexpired
+  and any deadline is still in the future.
+* At `leaseUntil <= now` recovery may proceed. Only a committed recovery or
+  another transition that ends the claim revokes ownership. Until then, the
+  worker can still renew, report progress or settle if the run is active and
+  its worker ID, attempt and generation match. Only `Running` claims renew;
+  renewal never shortens a lease. An elapsed deadline blocks renewal and
+  progress. Settlement and recovery honor cancellation first, then deadline
+  expiry, then ordinary outcomes. Revocation cannot undo a remote side effect.
 * A handler receives decoded input. `Job.Current` supplies the run ID, attempt,
   progress and cancellation check. The worker owns settlement. Domain failures,
   transient failures, defects, lease loss and cancellation have distinct paths.
   Automatic retry keeps the run ID; manual retry creates a linked successor.
   `Current.attempt` counts claims. The `Retry` decision counts completed
   handler failures and includes the initial attempt. A crash or acknowledged
-  pause does not consume that budget. Retry delays start at settlement on
-  the storage clock. The resulting timestamp, including jitter, is durable.
+  pause does not consume that budget. Retry delays start at settlement.
+  The resulting timestamp, including jitter, is durable.
   A custom retry predicate or decision belongs to the job version. Keep its
   code stable; different closures with the same configuration are indistinguishable.
 * Waiting consumes no worker capacity. A returned children plan ends the
@@ -180,7 +200,7 @@ Use the `effect_jobs_` metrics to measure claims, confirmed settlements,
 lease loss, recovery, trigger occurrences, blocked allocation decisions,
 workflow delivery, cleanup and in-flight executions. Operation and local
 slot-wait histograms use monotonic milliseconds; queue latency measures
-storage time from the current availability to a successful claim. Allocation
+wall time from the current availability to a successful claim. Allocation
 contention counts denied rules even if a later statement rolls back. Confirmed
 settlement metrics exclude unknown commits and do not count parent joins as
 additional handler executions. No run or tenant identifiers are metric labels.
@@ -208,7 +228,8 @@ Pages can change between calls. Restart sweeps to observe concurrent writes.
 availability has arrived and deadline has not elapsed, including rows blocked
 by a pause, unavailable handler, FIFO or permit. `oldestPendingMillis` is the
 greatest age since availability among those due rows, or zero. `leased`
-includes expired leases until recovery. Paused runs, waiting families, elapsed
+includes `expiredLeases`, the claims with `leaseUntil <= observedAt`.
+These claims may still renew or settle. Paused runs, waiting families, elapsed
 deadlines and pending workflow deliveries are separate counts. `unsupported`
 counts unfinished runs outside the supplied name/version set and `missing`
 lists distinct contracts on this page. Without a catalog coverage is unknown
@@ -227,8 +248,8 @@ leave the last report in place. No periodic reporter starts automatically.
 Call `admin.cleanup({ limit, after? })` from an authorized maintenance
 process. A transaction inspects at most `limit` terminal roots (1–500),
 and prunes at most that many idle meters. Each root and all its children
-and events form a deletion unit. The storage clock must have reached each
-member's `cleanupAt`; a child retained forever protects the entire family.
+and events form a deletion unit. Cleanup must observe `now >= cleanupAt`
+for every member; a child retained forever protects the entire family.
 Workflow pins and pending signals protect the root. Copied results keep the
 original retention timestamp. The report counts removed and retained roots.
 Follow `next` until null, then start a new sweep later to revisit protected
@@ -325,6 +346,14 @@ already accepted by the engine cannot be overwritten by redelivery.
 
 ## Cutover and recovery
 
+**Switching from database time on the same schema:** Stop all old participants,
+including producers, workers, scheduled callbacks, dispatchers and admin or
+maintenance processes, before starting any with the new clock and lease rules.
+Verify host synchronization and preserve the registered SQL migrations byte
+for byte. This switch needs no DDL. Keep the two versions separate on rollback
+as well.
+
+**Upgrading from alpha.6:** Use separate tables.
 The alpha.6 worker and its dependency lock are preserved at
 `ebe1ae9956c9b8f4256440cd9fea120ab1f99871`. Keep that deployment and its
 contract versions available through the recovery window. Stop the old

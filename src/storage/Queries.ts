@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Clock, Effect, Schema } from "effect"
 import type { Sample } from "../core/Diagnostics.js"
 import { StorageError } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
@@ -52,7 +52,6 @@ export const Meter = Schema.Struct({
 })
 
 export interface Service {
-  readonly now: Query<number>
   readonly sample: (after: number, limit: number, queue?: string) => Query<ReadonlyArray<Sample>>
   readonly find: (search: Search) => Query<ReadonlyArray<Entry>>
   /** Recheck queue, family, trigger and FIFO gates in one snapshot under the claim locks. */
@@ -90,6 +89,9 @@ export interface Service {
 
 export const corrupt = () => new StorageError({ operation: "decode", outcome: "NotCommitted" })
 export const writeError = () => new StorageError({ operation: "write", outcome: "NotCommitted" })
+
+/** Read the calling fiber's clock at the decision point, including after lock waits. */
+export const now = Clock.currentTimeMillis.pipe(Effect.filterOrFail(Schema.is(Timestamp), corrupt))
 
 export const order = (a: Cursor, b: Cursor) =>
   b.row.priority - a.row.priority || a.row.availableAt - b.row.availableAt || a.sequence - b.sequence

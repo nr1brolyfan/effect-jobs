@@ -241,7 +241,7 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
         }
 
         // Repair can be backing off beyond its interval. Schedule a one-shot
-        // wake using the difference between the two storage timestamps.
+        // wake using the interval observed by the drain.
         const wait = report.nextWakeUp - report.observedAt
         const now = yield* Clock.currentTimeMillis
         const at = now + (wait > 0 ? wait : cooldown)

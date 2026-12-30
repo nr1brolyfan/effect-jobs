@@ -17,6 +17,7 @@ import {
   or,
   type SQL
 } from "drizzle-orm"
+import { Boolean } from "effect"
 import type * as Model from "../core/Model.js"
 import type { Cursor } from "../core/Store.js"
 import type * as Queries from "../storage/Queries.js"
@@ -161,15 +162,16 @@ export const search = (
 export const order = (t: Runs, request: Queries.Search) =>
   request.due === undefined ? [asc(t.sequence)] : [desc(t.priority), asc(t.availableAt), asc(t.sequence)]
 
-export const write = (t: Runs, space: string, row: Model.Row, fence: boolean, now: SQL) =>
+export const write = (t: Runs, space: string, row: Model.Row, fence: boolean) =>
   and(
     eq(t.space, space),
     eq(t.id, row.id),
     eq(t.revision, row.revision),
     eq(t.state, row.state),
-    fence
-      ? and(eq(t.generation, row.details.generation), eq(t.owner, row.details.worker), gt(t.leaseUntil, now))
-      : undefined
+    Boolean.match(fence, {
+      onTrue: () => and(eq(t.generation, row.details.generation), eq(t.owner, row.details.worker)),
+      onFalse: () => undefined
+    })
   )
 
 export const address = (t: Pick<Runs, "space" | "id">, space: string, id: string) =>

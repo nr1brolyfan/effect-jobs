@@ -49,7 +49,8 @@ scripts and applications:
   Run effects at the host entry point. Use Vitest assertions and `it.effect`
   or `it.live` in tests.
 - Use `Clock` for application time, `Random` for jitter and a secure source
-  for identifiers. Storage decisions still use transaction time (`q.now`).
+  for identifiers. Durable transitions read the invoking fiber's clock through
+  `Queries.now`. Use `TestClock` to exercise the same time boundaries on all stores.
   Prefer `Config`, `Console`, `HttpClient` and `Schema.fromJsonString`
   with effectful encoders and decoders for external data.
 

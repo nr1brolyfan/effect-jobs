@@ -46,7 +46,9 @@ and configuration. See the [core contract](core-contract.md).
 ## D4 — At-least-once execution
 
 Short claims, renewable leases and fenced settlement let other workers make
-progress during a handler call. Storage time governs eligibility and expiry.
+progress during a handler call. The [invocation's Effect Clock](execution.md#clocks)
+governs eligibility and expiry. Lease expiry permits recovery; committing
+recovery revokes the claim.
 Separate [retry and recovery budgets](retry-policy.md) bound different
 failure modes. A lost response can coexist with a committed write or a
 delivered external request. Reconcile durable evidence before repeating work.
@@ -79,8 +81,10 @@ and [PostgreSQL failure evidence](postgresql-jobs.md).
 
 [One engine](../src/storage/Engine.ts) composes transactional queries for
 memory and both SQL dialects. Applications own DDL and preserve registered
-migration bytes. Install separate tables for alpha.7. Never reset a database,
-reinterpret old policies, or run the new worker over old rows. Keep original
+migration bytes. Install separate tables when upgrading from alpha.6. Never
+reset a database, reinterpret old policies, or run an alpha.7 worker over
+alpha.6 rows. Follow the [cutover procedure](execution.md#cutover-and-recovery)
+when changing clock semantics on the same schema. Keep original
 readers available for every outstanding version. Cloudflare infrastructure
 uses [Alchemy](../src/Alchemy.ts); coordination cannot extend a database
 transaction across objects or services.

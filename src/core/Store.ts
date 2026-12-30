@@ -19,6 +19,7 @@ import type * as Schedule from "./Schedule.js"
 export const Mode = Schema.Literals(["joined", "standalone"])
 export type Mode = typeof Mode.Type
 export type OperationError = StorageError | TransactionRequired
+export type ClaimPhase = "preparing" | "running"
 
 /** Covers the entire producer effect, including instrumentation before storage entry. */
 export const Rollback = Context.Reference<Effect.Effect<void>>("effect-jobs/Store/Rollback", {
@@ -102,12 +103,16 @@ export interface Service {
     after?: Cursor
   ) => Effect.Effect<ReadonlyArray<Ticket>, OperationError>
   readonly claim: (request: ClaimRequest) => Effect.Effect<Model.Claim | undefined, OperationError>
-  readonly renew: (claim: Model.Claim, lease: number) => Effect.Effect<Model.State, ExecutionError>
+  readonly renew: (
+    claim: Model.Claim,
+    lease: number,
+    phase?: ClaimPhase
+  ) => Effect.Effect<Model.State, ExecutionError>
   readonly progress: (
     claim: Model.Claim,
     progress: Model.Progress
   ) => Effect.Effect<void, ExecutionError | Invalid>
-  readonly check: (claim: Model.Claim) => Effect.Effect<Model.State, ExecutionError>
+  readonly check: (claim: Model.Claim, phase?: ClaimPhase) => Effect.Effect<Model.State, ExecutionError>
   readonly settle: (
     claim: Model.Claim,
     settlement: Model.Settlement

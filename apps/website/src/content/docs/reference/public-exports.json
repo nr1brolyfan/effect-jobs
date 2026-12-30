@@ -2,7 +2,7 @@
   {
     "subpath": "effect-jobs",
     "filename": "src/core/Job.ts",
-    "sha256": "bba137c7e04a2932389cfb9977b1dab150fce3ccbaf83b2a3140a929897c0c8f",
+    "sha256": "f0b1016c2c1d60a5e005df7e3a2941ed3839eb2d1c30242a6d0bd856f7001ec2",
     "symbols": [
       {
         "name": "children",
@@ -213,7 +213,7 @@
         "name": "Diagnostics",
         "kind": "value + type",
         "category": "contract",
-        "description": "Queue measurements at a storage timestamp. Check for truncation before interpreting counts."
+        "description": "Queue measurements at an Effect Clock timestamp. Check for truncation before interpreting counts."
       },
       {
         "name": "drain",
@@ -699,7 +699,7 @@
   {
     "subpath": "effect-jobs/postgres",
     "filename": "src/Postgres.ts",
-    "sha256": "62726e5888c74f770965a1e4719b2c923f806396af94be0acc25def917eb24a5",
+    "sha256": "2fa556df624274d3d62d4862b80ae9e06c9ecb6537e26a36b762e414e02f3d53",
     "symbols": [
       {
         "name": "Database",
@@ -736,7 +736,7 @@
   {
     "subpath": "effect-jobs/sqlite",
     "filename": "src/Sqlite.ts",
-    "sha256": "6e58ca213ea9ad01afa474797582995ad1aa3bbd472855aa1858ad159ae51964",
+    "sha256": "f02bec4fa92bf95ed3fe2a6cd89bcf750d131c85cec332af33d7a3b56ce3491a",
     "symbols": [
       {
         "name": "Database",
@@ -835,7 +835,7 @@
   {
     "subpath": "effect-jobs/alchemy",
     "filename": "src/Alchemy.ts",
-    "sha256": "2af9635b16c5240c641dff0fd875ee3d9a4881639f3e294c0ebca55af3c7aeb6",
+    "sha256": "3bfee0ae1c197afcd72424b415c2a6277e4669f73949cf3435a1741856d22416",
     "symbols": [
       {
         "name": "coordinator",

@@ -19,7 +19,7 @@ Runtime construction performs no schema install or repair.
 
 | Relation | Invariant |
 | --- | --- |
-| `ej_clock` | Singleton row for a fresh `clock_timestamp()` sample in epoch milliseconds, including after lock waits. Preserve the seed row. |
+| `ej_clock` | Retained with its seed row in the immutable migration. Runtime queries do not use it. |
 | `ej_runs` | Insertion sequence, unique `(space, id)`, unique `(space, name, version, dedup)` and unique `(space, parent_id, position)`. Unkeyed runs use null dedup. Payload and projection remain unchanged through transitions. |
 | `ej_events` | One [event](postgresql-attempt-history.md) per run revision. Child and event foreign keys cascade on run deletion. |
 | `ej_queues` | Presence of a namespace and queue pair pauses new allocation. |
@@ -37,7 +37,8 @@ lease columns, counters, documents or event cursors.
 
 ## Conditional writes and contention
 
-1. Submission samples server time and prepares input inside the transaction.
+1. Submission samples the [invocation's Effect Clock](execution.md#clocks)
+   and prepares input inside the transaction.
    `INSERT ... ON CONFLICT DO NOTHING ... RETURNING` arbitrates concurrent
    writes. A keyed loser locks the winner and compares its projection and
    workflow binding. Missing evidence after a conflict is a storage error.
@@ -54,14 +55,16 @@ lease columns, counters, documents or event cursors.
    every limit. Charging all limits, advancing generation and attempt,
    recording the lease and appending `Claimed` share one commit.
 3. The handler executes after commit without holding the claim transaction.
-   After decoding input the executor checks ownership and deadline again
-   before invoking user code. [Owned writes](../src/storage/Settlement.ts) lock and verify the current
-   attempt. The [SQL predicate](../src/drizzle/Predicates.ts) checks space,
-   ID, revision, state, generation, owner and `lease_until > clock` at
-   update. A stale writer cannot release another generation's permits.
+   After decoding input the executor checks ownership, lease freshness and
+   deadline before invoking user code. [Owned writes](../src/storage/Settlement.ts)
+   lock and verify the current attempt. The [SQL predicate](../src/drizzle/Predicates.ts)
+   checks space, ID, revision, state, generation and owner. An expired lease
+   permits recovery; the current attempt can still renew, report progress
+   or settle until a committed transition ends its claim.
+   A stale writer cannot release another generation's permits.
    Settlement, concurrency release, family accounting and any terminal
    notification commit together.
-4. Recovery scans expired claims and elapsed deadlines, then rechecks each
+4. Recovery scans expired leases and elapsed deadlines, then rechecks each
    locked candidate in its own transaction. Contended rows can be skipped.
    Continue polling even after an empty pass. Candidate order and row
    skipping give no global FIFO or starvation guarantee. Check index plans

@@ -18,4 +18,4 @@ Pass the same database to `Postgres.layer` and all statements in the business tr
 
 ## Watch contention
 
-PostgreSQL uses server time and row locks. A competing claim can skip locked rows. Treat the observed order as a scheduling decision; enforce business invariants with constraints. Keep transactions short and avoid waiting for a worker inside a producer transaction.
+PostgreSQL uses row locks. A competing claim can skip locked rows. The worker samples its Effect Clock after locking the run and its meters, then rechecks availability and the deadline. Enforce business invariants with constraints. Keep transactions short and avoid waiting for a worker inside a producer transaction.

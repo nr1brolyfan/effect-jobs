@@ -40,16 +40,19 @@ const prepare = Effect.gen(function* () {
   return { storage, handle, claim }
 })
 
-it.effect("fences stale owners at lease expiry and rejects a duplicate settlement after recovery", () =>
+it.effect("fences the previous generation once recovery commits, even for the same worker", () =>
   Effect.gen(function* () {
     const { claim, storage, handle } = yield* prepare
     const stale = yield* claim("A")
     const success = Model.Settlement.Success({ result: '"done"' })
     yield* TestClock.adjust(100)
+    expect(yield* storage.check(stale)).toBe("Running")
+    expect((yield* Effect.flip(storage.check(stale, "preparing")))._tag).toBe("LeaseLost")
+    expect((yield* Effect.flip(storage.renew(stale, 100, "preparing")))._tag).toBe("LeaseLost")
+    expect(yield* storage.recover([Work], 1)).toBe(1)
     expect((yield* Effect.flip(storage.renew(stale, 100)))._tag).toBe("LeaseLost")
     expect((yield* Effect.flip(storage.progress(stale, { completed: 0, total: 1 })))._tag).toBe("LeaseLost")
     expect((yield* Effect.flip(storage.settle(stale, success)))._tag).toBe("LeaseLost")
-    expect(yield* storage.recover([Work], 1)).toBe(1)
     const current = yield* claim("A")
     expect(current.generation).toBe(stale.generation + 1)
     expect((yield* Effect.flip(storage.settle(stale, success)))._tag).toBe("LeaseLost")

@@ -26,7 +26,6 @@ import * as Connection from "./drizzle/Connection.js"
 import * as Migration from "./drizzle/Migration.js"
 import * as Where from "./drizzle/Predicates.js"
 import {
-  clock,
   events,
   meters,
   operations,
@@ -51,8 +50,6 @@ export type Database = Pick<
   Connection.Database
 export const migration = Migration.migration("sqlite")
 
-// The Bun driver enables safe integers for projections; a bare expression returns bigint.
-const clockMillis = sql<number>`cast(round(unixepoch('subsec') * 1000) as integer)`.mapWith(Number)
 const { sequence, json, projection, owner, generation, ...row } = getColumns(runs)
 const selection = { sequence, row, owner, generation, input: { json, projection } }
 
@@ -131,17 +128,6 @@ const queries = (db: Database, space: string): Queries.Service => {
       .where(and(eq(signals.space, space), eq(signals.id, runs.id)))
   )
 
-  const now = db
-    .select({ at: clockMillis })
-    .from(clock)
-    .where(eq(clock.singleton, 1))
-    .pipe(
-      Wire.rows(Wire.time),
-      Effect.flatMap((rows) =>
-        rows[0]?.at == null ? Effect.fail(Queries.corrupt()) : Effect.succeed(rows[0].at)
-      )
-    )
-
   const earliest = (
     jobs: Queries.Jobs,
     at: typeof runs.leaseUntil | typeof runs.availableAt,
@@ -176,7 +162,6 @@ const queries = (db: Database, space: string): Queries.Service => {
 
   // The driver serializes writes with BEGIN IMMEDIATE or the object's storage transaction.
   return {
-    now,
     sample: (after, limit, queue) =>
       db
         .select({
@@ -232,7 +217,7 @@ const queries = (db: Database, space: string): Queries.Service => {
         db
           .update(runs)
           .set(encoded)
-          .where(Where.write(runs, space, previous, fence, clockMillis))
+          .where(Where.write(runs, space, previous, fence))
           .returning({ id: runs.id })
       )
 

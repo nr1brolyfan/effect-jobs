@@ -9,8 +9,9 @@ For the earlier opt-in relation and its retention rules use the
 
 The [event schema](../src/core/Model.ts) identifies a run by ID, name and
 version. Within that run, `cursor` equals the resulting `revision`. Ordering
-comes from the cursor. Several events can share a storage timestamp `at`.
-Each includes the resulting `state`, claim count `attempt`, `availableAt`,
+comes from the cursor. Event timestamps (`at`) can repeat or move backward
+with clock skew or jumps.
+Each event includes the resulting `state`, claim count `attempt`, `availableAt`,
 failure classification and progress. Retry decisions also carry `retry`.
 
 | Action | Interpretation |

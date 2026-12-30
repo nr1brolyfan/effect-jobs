@@ -6,6 +6,8 @@ import CodeExample from "../../../components/docs/CodeExample.astro"
 
 The mail provider explicitly rejects a request because it is busy. The adapter can fail with `new Job.Transient()` and optionally provide `retryAfter`. By default transient failures use exponential backoff starting at one second, with jitter, a one-minute cap and three attempts including the first.
 
+At settlement, the worker adds the larger of `retryAfter` and the capped, jittered backoff to `Clock.currentTimeMillis`. Clock skew and jumps can change the actual wait. Custom retry decisions use `Clock.monotonicTimeNanos` for the local handler duration.
+
 ## Choose what to retry
 
 Declared domain errors are terminal by default. Supplying an explicit retry schedule also enables domain retries. Use `Retry.while` to restrict the eligible errors. Keep custom predicates stable for the lifetime of a job version.

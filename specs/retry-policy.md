@@ -70,11 +70,13 @@ through `high` inclusive; otherwise use `base`. A transient `retryAfter`
 sets a lower bound **after** jitter and capping, even for an immediate
 policy. A custom `After` supplies its delay directly.
 
-`firstAttemptAt` and `lastAttemptAt` are storage claim timestamps. `elapsed`
-adds the nonnegative difference between them to the nonnegative local
-handler duration so far. The [settlement transaction](../src/storage/Settlement.ts)
-adds the selected delay to **storage time at settlement**, increments
+`firstAttemptAt` and `lastAttemptAt` are claim timestamps from
+`Clock.currentTimeMillis`. `elapsed` adds the nonnegative difference between
+them to the local handler duration measured with `Clock.monotonicTimeNanos`.
+The [settlement transaction](../src/storage/Settlement.ts) adds the selected
+delay to the worker's wall clock after locking the run, increments
 `retries`, releases concurrency and records the reason and availability.
+Clock skew or jumps can shorten or lengthen the actual wait, even with `retryAfter`.
 Overflow fails with `InvalidData`. A scheduled time at or past the deadline
 cannot be claimed; deadline recovery can expire it before that time.
 Resuming a worker never resamples an already persisted retry.
@@ -88,10 +90,15 @@ decision 1. If that schedules a retry, claim 3 makes decision 2.
 
 The default lease is one minute. Heartbeat defaults to one third of the
 lease rounded down, must be positive and strictly shorter than the lease.
-Renewal extends a running claim. At `leaseUntil <= now` the old owner loses
-write authority. Recovery rechecks under lock; cancellation takes precedence
-over expiry, and an elapsed deadline ends ordinary work as `Expired`.
-Otherwise increment `recoveries`: exceeding `recoveryAttempts` (0–100,
+Starting the handler requires a fresh check for an unexpired lease. A
+heartbeat can extend a running claim even at or after `leaseUntil` and
+never shortens it. At `leaseUntil <= now` recovery can race with renewal,
+progress and settlement. Recovery rechecks under lock. If it commits, the
+old attempt loses write authority even before another worker claims the run.
+
+At settlement or recovery, cancellation takes precedence over expiry, and
+an elapsed deadline ends ordinary work as `Expired`. Otherwise lease recovery
+increments `recoveries`: exceeding `recoveryAttempts` (0–100,
 default 3) fails with `Recovery`. Within budget the run becomes eligible
 again or pauses on request. `Retry.none` leaves this mechanism enabled.
 Repeated starts still consume rate allowance.

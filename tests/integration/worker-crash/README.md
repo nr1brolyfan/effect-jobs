@@ -10,9 +10,10 @@ node node_modules/vitest/vitest.mjs run --config tests/postgresql/vitest.config.
 The test starts a disposable loopback database and forks a Node worker. The
 handler commits to a provider ledger on an independent connection and blocks
 before settlement. After observing the commit, the parent sends `SIGKILL`,
-checks that the lease still excludes competitors, and polls recovery against
-server time. A replacement worker in the parent holds the second claim while
-the test attempts renewal and settlement with the old claim.
+checks that the lease still excludes competitors, and polls for recovery
+using the parent's Effect Clock. Once recovery commits, a replacement worker
+holds the second claim while the test attempts renewal and settlement with
+the old claim.
 
 The test requires two requests, one provider ledger entry, one recovery and
 one successful settlement. The provider enforces uniqueness by business key.

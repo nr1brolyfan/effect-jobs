@@ -16,7 +16,7 @@ never establish PASS. A pure helper need not have a span.
   failure visibility at the configured threshold.
 - Check explicit label subset **and ambient attributes**, deployment policy,
   cardinality budget and actual OTLP units. Hashing does not reduce cardinality.
-- Separate local slot wait, full attempt, settlement, in-flight and storage-time queue latency.
+- Separate local slot wait, full attempt, settlement, in-flight and wall-clock queue latency.
   Balance entry/exit under failure, interruption, cleanup and reused Effects.
 - Confirm finite calls, no extra authority writes/reads for logging, no replay,
   per-invocation storage and isolation across concurrent queues/drains.

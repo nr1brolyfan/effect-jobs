@@ -48,9 +48,10 @@ units in your collector before configuring alerts.
 | `operation_total`, `operation_duration_millis` | Operation count and monotonic elapsed milliseconds by operation, outcome and optional cause fields. Nested operations overlap. |
 | `claims_total`, `execution_in_flight` | Acquired claims and current executions. The latter is an up/down counter. |
 | `settlements_total` | Confirmed settlements by `state`, `failure` and `retry`. Unknown commits are excluded. Parent joins add no extra handler invocation. |
-| `queue_latency_millis` | Storage time between current availability and claim, including contention. |
+| `queue_latency_millis` | Wall time between current availability and claim, including contention. Clock skew and jumps can distort it. |
 | `slot_wait_millis` | Monotonic time from the candidate batch to local capacity acquisition. |
 | `allocation_blocked_total` | Denied rules by `algorithm`, including decisions followed by rollback. |
+| `rate_clock_regressions_total` | Allocation checks where at least one rate meter was ahead of the worker clock, including decisions followed by rollback. Check host synchronization. |
 | `lease_lost_total`, `recoveries_total` | Lease losses and recovered work. Investigate long attempts, timeouts and heartbeat delays. |
 | `trigger_occurrences_total`, `cleanup_roots_total` | Trigger occurrences and roots removed by cleanup. |
 | `workflow_delivered_total`, `workflow_delivery_failures_total`, `workflow_cancellation_failures_total` | Workflow handoff and cancellation outcomes. |
@@ -83,7 +84,7 @@ const sample = Effect.flatMap(Jobs.Admin, (admin) =>
 ```
 
 First compare `effect_jobs_diagnostics_observed_at_millis` (Unix epoch
-milliseconds, unit `ms`) with current storage time.
+milliseconds, unit `ms`) with the current time on a synchronized host.
 Failed reads leave the previous gauges intact. If
 `effect_jobs_diagnostics_saturated` is `1`, all counts and ages are lower
 bounds, even zero. No background reporter starts on import.
@@ -92,6 +93,8 @@ bounds, even zero. No background reporter starts on import.
 `effect_jobs_queue_due` can include blocked work. Compare it with
 `effect_jobs_oldest_pending_millis`, `effect_jobs_expired_leases`,
 `effect_jobs_waiting_for_children` and `effect_jobs_workflow_pending`.
+An expired lease permits recovery. Its owner may still renew or settle.
+Check the run's events for a committed recovery before inferring loss of ownership.
 For investigation, pass `supported: catalog.jobs` and follow each `next`
 cursor as `after` without publishing. Pages may change during a sweep.
 See [queue diagnostics](../specs/execution.md#queue-diagnostics).

@@ -14,4 +14,4 @@ An order confirmation has one definition and many executions. Keep its input sma
 
 ## Pick the time
 
-Pass `delay` for a relative wait or `at` for an absolute UTC instant. A deadline must be later than both storage time and availability. Eligibility can still be delayed by capacity, a paused queue or rate limits. Use a distinct [key](/docs/persistence/deduplication) for each intentional delivery.
+Pass `delay` for a wait relative to the producer's `Clock.currentTimeMillis` or `at` for an absolute UTC instant. A deadline must be later than both submission time and availability. Capacity, a paused queue or rate limits can delay a claim. Use a distinct [key](/docs/persistence/deduplication) for each intentional delivery.

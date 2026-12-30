@@ -30,7 +30,7 @@ const route = Effect.fnUntraced(function* (
     return
   }
 
-  const now = yield* q.now
+  const now = yield* Queries.now
 
   if (!policy) {
     const failed = yield* Records.save(
@@ -125,7 +125,7 @@ const claim = Effect.fnUntraced(function* (
     return undefined
   }
 
-  const now = yield* q.now
+  const now = yield* Queries.now
 
   if (row.availableAt > now || (row.deadline !== null && row.deadline <= now) || now >= maximum) {
     return undefined
@@ -195,14 +195,14 @@ export const make = (
     route: (ticket, execution) => client.standalone(route(storage, ticket, execution)),
     candidates: (jobs, limit, cursor) =>
       client.standalone(
-        Effect.flatMap(q.now, (due) => tickets(jobs, { limit, due, ...(cursor ? { cursor } : {}) }))
+        Effect.flatMap(Queries.now, (due) => tickets(jobs, { limit, due, ...(cursor && { cursor }) }))
       ),
     claim: (request) => client.standalone(claim(storage, request)),
     nextWakeUp: (jobs, schedule) =>
       client.standalone(
         Effect.gen(function* () {
           const nextWakeUp = yield* q.wakeUp(jobs)
-          const observedAt = yield* q.now
+          const observedAt = yield* Queries.now
 
           if (schedule) {
             yield* schedule(nextWakeUp)

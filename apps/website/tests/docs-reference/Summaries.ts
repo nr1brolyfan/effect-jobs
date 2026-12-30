@@ -40,7 +40,7 @@ export const summaries: Record<string, Record<string, string>> = {
     Conflict: "An existing identity or revision conflicts with the request.",
     DiagnosticOptions: "Limit the scope of a queue observation.",
     Diagnostics:
-      "Queue measurements at a storage timestamp. Check for truncation before interpreting counts.",
+      "Queue measurements at an Effect Clock timestamp. Check for truncation before interpreting counts.",
     drain: "Run one bounded pass of recovery, scheduling and execution.",
     DrainOptions: "Limit starts and set the time budget for a pass.",
     ExecutionError: "Failures accessing storage or maintaining ownership during execution.",

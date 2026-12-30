@@ -1,4 +1,4 @@
-import { Cause, Effect, Equal, Exit, Fiber, Metric } from "effect"
+import { Cause, Effect, Equal, Exit, Fiber, Match, Metric, SynchronizedRef } from "effect"
 import { Invalid } from "./Errors.js"
 import * as Job from "./Job.js"
 import * as Model from "./Model.js"
@@ -14,10 +14,18 @@ export interface Options {
 const halted = (state: Model.State) =>
   state === "Expired" ? Model.Settlement.Expired() : Model.Settlement.Stopped()
 
-const monitor = Effect.fnUntraced(function* (storage: Store.Service, claim: Model.Claim, options: Options) {
+const monitor = Effect.fnUntraced(function* (
+  storage: Store.Service,
+  claim: Model.Claim,
+  options: Options,
+  phase: SynchronizedRef.SynchronizedRef<Store.ClaimPhase>
+) {
   while (true) {
     yield* Effect.sleep(options.heartbeat)
-    const state = yield* storage.renew(claim, options.lease)
+
+    const state = yield* SynchronizedRef.modifyEffect(phase, (current) =>
+      Effect.map(storage.renew(claim, options.lease, current), (state) => [state, current] as const)
+    )
 
     if (state !== "Running") {
       return halted(state)
@@ -50,13 +58,25 @@ const execute = Effect.fnUntraced(function* <R>(
   })
 
   const invalid = Effect.succeed(Model.Settlement.Failure({ failure: "InvalidData", result: null }))
+  // Serialize the last freshness check with heartbeats. A queued renewal
+  // must not apply preparation rules after the handler has started.
+  const phase = yield* SynchronizedRef.make<Store.ClaimPhase>("preparing")
+
+  const beforeInvoke = SynchronizedRef.modifyEffect(phase, (current) =>
+    Effect.map(storage.check(claim, "preparing"), (state) =>
+      Match.value(state).pipe(
+        Match.when("Running", () => [state, "running"] as const),
+        Match.orElse(() => [state, current] as const)
+      )
+    )
+  )
 
   const invoke = handler.prepare(claim.input, claim.execution).pipe(
     Effect.matchEffect({
       onFailure: () => invalid,
       // Both the claim commit and input decoding can outlast the lease.
       onSuccess: (prepared) =>
-        Effect.flatMap(storage.check(claim), (state) => {
+        Effect.flatMap(beforeInvoke, (state) => {
           if (state !== "Running") {
             return Effect.succeed(halted(state))
           }
@@ -91,7 +111,7 @@ const execute = Effect.fnUntraced(function* <R>(
     return yield* exit
   })
 
-  const settlement = yield* Effect.raceFirst(attempt, monitor(storage, claim, options))
+  const settlement = yield* Effect.raceFirst(attempt, monitor(storage, claim, options, phase))
 
   if (settlement === undefined) {
     return undefined

@@ -25,8 +25,8 @@ For old data use the [alpha.6 core contract](https://github.com/nr1brolyfan/effe
 - Provide the same `Jobs.Store` to collaborating services. For isolated tests
   use `import * as TestJobs from "effect-jobs/testing"` and `TestJobs.layer`
   or reuse the service from `yield* TestJobs.make` across installations.
-  Memory defaults to standalone and follows Effect Clock. SQL defaults to
-  joined production and uses database time. See [SQL ownership](drizzle-compatibility.md).
+  Memory defaults to standalone and [SQL](drizzle-compatibility.md) to joined
+  production. Both use the [invocation's Effect Clock](execution.md#clocks).
 
 See [catalog validation](../src/core/Catalog.ts), [job definitions](../src/core/Job.ts)
 and [contract tests](../tests/execution/Contracts.test.ts).
@@ -41,7 +41,7 @@ outermost commit. Observe it outside the producer transaction.
 | Option | Rule |
 | --- | --- |
 | `key` | Optional, 1–256 UTF-16 code units without NUL or unpaired surrogates. Omission requests a fresh run. |
-| `at` or `delay` | At most one. A UTC `DateTime.Utc` or epoch milliseconds sets absolute availability. Delay is relative to the storage sample and defaults to zero. Past times are eligible immediately. |
+| `at` or `delay` | At most one. A UTC `DateTime.Utc` or epoch milliseconds sets absolute availability. Delay is relative to the submission clock sample and defaults to zero. Past times are eligible immediately. |
 | `deadline` | Strictly after both the sample and availability. At equality the run is ineligible, including while paused. |
 | `priority` | Signed 32-bit integer, default zero. Higher values sort first among eligible candidates. |
 | `metadata` | JSON object, up to 4,096 canonical UTF-8 bytes. Exposed to the handler. Keep secrets out. |
@@ -136,7 +136,10 @@ Progress is observational; persist resumable business state separately.
   only across the same storage namespace. Limits and bursts are 1–100,000.
 - Fixed windows align to multiples of `per`. Token buckets refill at
   `limit / per`, with `burst` defaulting to `limit`. Only token buckets
-  accept `burst`. A denial can move availability forward without a claim.
+  accept `burst`. Each stored meter clamps its accounting time to at least
+  its last sample, so a backward jump cannot reopen an earlier window or
+  refill the same interval twice. Cleanup discards idle meters and their
+  time history. A denial can move availability forward without a claim.
 - Candidates sort by descending priority, ascending availability, then
   insertion sequence. `ordering: "fifo"` uses the first concurrency rule's
   key or the job identity without one. Earlier unfinished members, including
@@ -184,7 +187,7 @@ requests cancellation of active owners and cancels superseded pending runs.
 Replacement scans large backlogs in bounded pages before submitting the new
 serial occurrence. Pending runs and their children cannot be claimed between
 cancellation pages. Once cancellation starts, the chosen logical occurrence
-survives later missed slots. An active owner must settle or lose its lease first.
+survives later missed slots. An active claim must settle or be recovered first.
 Defaults are `latest` and `skip`. See [schedule arithmetic](../src/core/Schedule.ts),
 [trigger transactions](../src/storage/Triggers.ts) and
 [trigger tests](../tests/execution/Triggers.test.ts).

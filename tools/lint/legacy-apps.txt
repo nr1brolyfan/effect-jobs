@@ -190,7 +190,7 @@ apps/website/src/components/docs/JobVisual.tsx effecttsgo(prefer-effect-array) 0
 apps/website/src/components/docs/JobVisual.tsx eslint(no-ternary) 03a0de81d15fcd4f:0 2654b74311eeeb0e:0 457052cbe2b0b558:0 4c8070fc360a3112:0 64d1a2b0341a0f3e:0 79e604d8a4420c6a:0 7bfb2fc326dcd5b6:0 bc4b97d744f6b27c:0
 apps/website/src/components/docs/LabUI.tsx eslint(no-ternary) 4d6eb92566c2db67:0 50fa89800dcbb2a9:0 61ed0bc98b186afd:0 cda0c154ba3a435f:0
 apps/website/src/components/docs/LeaseBudgetVisual.tsx effecttsgo(prefer-effect-array) dcbac54fdc4c8cc6:0
-apps/website/src/components/docs/LeaseBudgetVisual.tsx eslint(no-ternary) 089d9e2151cc1025:0 6e62a11fa451f38a:0 6f26b8e159203dc8:0 763009e96e79fb32:0 8070d81b065396fc:0 85fcabfcb07856af:0 e12697c27cbf0802:0 ec30401f0ad27988:0 f4e82b7ca0473cee:0 f6c6e882a3efafad:0
+apps/website/src/components/docs/LeaseBudgetVisual.tsx eslint(no-ternary) 089d9e2151cc1025:0 6e62a11fa451f38a:0 8070d81b065396fc:0 85fcabfcb07856af:0 e12697c27cbf0802:0 ec30401f0ad27988:0 f4e82b7ca0473cee:0
 apps/website/src/components/docs/Sidebar.astro effect-jobs(no-if) 4515adf08e231155:0 7b6e11103476391a:0 eb25401bfade9a22:0
 apps/website/src/components/docs/Sidebar.astro effect-jobs(no-mutation) a1eaaf66d74a125f:0
 apps/website/src/components/docs/Sidebar.astro effect-jobs(no-try) c74e8b4e429c8334:0 f12a8d46c72ff3b5:0

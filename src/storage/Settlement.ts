@@ -1,4 +1,4 @@
-import { Effect, Match, Schema } from "effect"
+import { Effect, Match, Number, Schema } from "effect"
 import { Invalid, LeaseLost } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import type * as Store from "../core/Store.js"
@@ -10,18 +10,27 @@ import * as Records from "./Records.js"
 
 const expired = (row: Model.Row, now: number) => row.deadline !== null && row.deadline <= now
 
-const owned = Effect.fnUntraced(function* (q: Queries.Service, claim: Model.Claim, joining = false) {
-  const locked = joining
-    ? yield* Family.lock(q, claim.id, "update")
-    : { entry: yield* Records.byId(q, claim.id, "update"), parent: undefined }
+const owned = Effect.fnUntraced(function* (
+  q: Queries.Service,
+  claim: Model.Claim,
+  phase: Store.ClaimPhase | "settling" = "running"
+) {
+  const locked = yield* Match.value(phase).pipe(
+    Match.when("settling", () => Family.lock(q, claim.id, "update")),
+    Match.orElse(() =>
+      Effect.map(Records.byId(q, claim.id, "update"), (entry) => ({ entry, parent: undefined }))
+    )
+  )
 
   const row = locked?.entry?.row
-  const now = yield* q.now
+  const now = yield* Queries.now
 
   if (
     !row ||
     row.leaseUntil === null ||
-    row.leaseUntil <= now ||
+    // A delayed heartbeat must not revive an overdue claim before invocation.
+    // Once work starts, expiry only authorizes recovery under the same row lock.
+    (phase === "preparing" && row.leaseUntil <= now) ||
     !Model.active(row.state) ||
     row.details.generation !== claim.generation ||
     row.details.worker !== claim.worker ||
@@ -31,19 +40,24 @@ const owned = Effect.fnUntraced(function* (q: Queries.Service, claim: Model.Clai
     return yield* new LeaseLost()
   }
 
-  return { row, now, parent: locked.parent }
+  return { row, now, leaseUntil: row.leaseUntil, parent: locked.parent }
 })
 
-const renew = Effect.fnUntraced(function* (storage: Records.Storage, claim: Model.Claim, lease: number) {
+const renew = Effect.fnUntraced(function* (
+  storage: Records.Storage,
+  claim: Model.Claim,
+  lease: number,
+  phase: Store.ClaimPhase
+) {
   const q = storage.queries
-  const { row, now } = yield* owned(q, claim)
+  const { row, now, leaseUntil: previous } = yield* owned(q, claim, phase)
 
   if (expired(row, now)) {
     return "Expired" as const
   }
 
   if (row.state === "Running") {
-    const leaseUntil = Math.min(now + lease, maximum)
+    const leaseUntil = Number.clamp(now + lease, { minimum: previous, maximum })
 
     if (!(yield* q.update(row, { ...row, leaseUntil }, true))) {
       return yield* new LeaseLost()
@@ -85,7 +99,7 @@ const settle = Effect.fnUntraced(function* (
   settlement: Model.Settlement
 ) {
   const q = storage.queries
-  const { row, now, parent } = yield* owned(q, claim, true)
+  const { row, now, parent } = yield* owned(q, claim, "settling")
   const finish = (next: Model.Row) => Records.settle(storage, row, next, now, "Settled")
 
   const apply = Effect.fnUntraced(function* () {
@@ -151,7 +165,7 @@ const recoverOne = Effect.fnUntraced(function* (storage: Records.Storage, id: st
   }
 
   const row = locked.entry.row
-  const now = yield* q.now
+  const now = yield* Queries.now
   const ended = expired(row, now)
   const lease = row.leaseUntil
 
@@ -207,18 +221,18 @@ export const make = (
   const { client, queries: q } = storage
 
   return {
-    renew: (claim, lease) => client.standalone(renew(storage, claim, lease)),
+    renew: (claim, lease, phase = "running") => client.standalone(renew(storage, claim, lease, phase)),
     progress: (claim, value) => client.standalone(progress(storage, claim, value)),
-    check: (claim) =>
+    check: (claim, phase) =>
       client.standalone(
-        Effect.map(owned(q, claim), (current) =>
+        Effect.map(owned(q, claim, phase), (current) =>
           expired(current.row, current.now) ? "Expired" : current.row.state
         )
       ),
     settle: (claim, settlement) => client.standalone(settle(storage, claim, settlement)),
     recover: Effect.fnUntraced(function* (jobs, limit) {
       const entries = yield* client.standalone(
-        Effect.flatMap(q.now, (recover) => q.find({ jobs, recover, limit }))
+        Effect.flatMap(Queries.now, (recover) => q.find({ jobs, recover, limit }))
       )
 
       let recovered = 0

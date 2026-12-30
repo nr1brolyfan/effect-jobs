@@ -8,4 +8,8 @@ An input change needs a new contract version. Compare a worker-first rollout wit
 
 <DeepDiveTrace name="migrations" />
 
-Keep old handlers through delayed retries, lease recovery and required replay. For a **storage protocol change**, stop old producers and triggers, drain with their matching deployment and reconcile outstanding work. Install new tables separately. Preserve old records through retention. Never copy pending rows or let different protocols claim the same tables. [Cutover procedure](https://github.com/nr1brolyfan/effect-jobs/blob/next/specs/execution.md#cutover-and-recovery).
+Keep old handlers through delayed retries, lease recovery and required replay.
+
+**Switching from database time on the same schema:** Stop all old participants before starting any with the new clock and lease rules. [Synchronize hosts](/docs/deployment) and preserve both SQL migrations byte for byte. They still create `ej_clock`; the runtime no longer uses it.
+
+**Upgrading from alpha.6:** Stop old producers and triggers, drain with their matching deployment and reconcile outstanding work. Install new tables separately. Preserve old records through retention. Never copy pending rows or let different protocols claim the same tables. [Cutover procedure](https://github.com/nr1brolyfan/effect-jobs/blob/next/specs/execution.md#cutover-and-recovery).

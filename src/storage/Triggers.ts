@@ -57,7 +57,7 @@ export const make = (
   })
 
   const configure = Effect.fnUntraced(function* (definition: Schedule.Definition, replace: boolean) {
-    const now = yield* q.now
+    const now = yield* Queries.now
     const current = yield* q.trigger(definition.id)
 
     if (current) {
@@ -101,7 +101,7 @@ export const make = (
   })
 
   const process = Effect.fnUntraced(function* (jobs: Queries.Jobs, limit: number) {
-    const now = yield* q.now
+    const now = yield* Queries.now
     const due = yield* q.dueTriggers(jobs, now, limit)
     let remaining = limit
     // A replacement normally sees at most one cancelling owner and one queued successor.

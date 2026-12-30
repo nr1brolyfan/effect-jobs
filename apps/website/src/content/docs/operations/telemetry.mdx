@@ -2,7 +2,11 @@
 title: Observability
 ---
 
-Start with `Jobs.execute` spans and the `effect_jobs_` metrics. When throughput drops, compare queue latency with local slot wait. The former uses storage time from eligibility to claim. The latter uses monotonic process time.
+Start with `Jobs.execute` spans and the `effect_jobs_` metrics. When throughput drops, compare queue latency with local slot wait. Queue latency uses wall time from eligibility to claim and can reflect clock skew. Slot wait uses monotonic process time.
+
+`effect_jobs_expired_leases` counts leases that had expired at observation time. The owner may still renew or settle. Check the run's events to see whether [recovery](/docs/execution/recovery) committed.
+
+`effect_jobs_rate_clock_regressions_total` counts allocation checks where a rate meter's last timestamp was ahead of the worker clock. Check host synchronization if it increases.
 
 ## Diagnose one run
 

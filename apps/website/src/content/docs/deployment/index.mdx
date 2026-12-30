@@ -13,4 +13,6 @@ Start with the database that owns the business write. The run must share its tra
 
 ## Before launch
 
+Synchronize all participating hosts and monitor clock skew. Every adapter uses the invoking Effect's `Clock.currentTimeMillis`. Skew and clock jumps can advance or delay scheduled work, retries (including `retryAfter`), recovery, deadlines, triggers and cleanup. Rate meters keep their last accounting time if the clock moves backward.
+
 Apply application-owned migrations once per database. Install handlers before switching producers. Test the failure path with a disposable store and synthetic providers. Keep an authorized repair path independent of incoming requests.

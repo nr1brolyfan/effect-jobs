@@ -12,9 +12,9 @@ Register `Alchemy.coordinator` with a stable callback name and a worker installa
 
 Call `wake` only after the outer SQL commit is acknowledged. A failed wake cannot reverse that commit. The next sweep reads the database again; monitor callback failures and keep an independent repair path. A lost commit response calls for [reconciliation](/docs/persistence/transactions).
 
-The coordinator uses `nextWakeUp - observedAt` from the storage clock for future work. For example, a run due in 200 ms requests a wake in 200 ms even with the default one-second cooldown. The cooldown applies only when work is already due after a pass. Allow for delivery and database latency when choosing deadlines.
+The coordinator uses `nextWakeUp - observedAt` from the worker's drain report for future work. For example, a run due in 200 ms requests a wake in 200 ms even with the default one-second cooldown. The cooldown applies only when work is already due after a pass. Allow for delivery and database latency when choosing deadlines.
 
-You can call `arm` and `wake` from another Alchemy callback in the same object. Its retry delay stays separate. If the coordinator itself fails, repeated wake requests preserve its retry delay. A successful pass schedules the next drain even when the repair interval is shorter, since a failed sweep can run late. A successful sweep can also replace a delayed drain with the time reported by storage.
+You can call `arm` and `wake` from another Alchemy callback in the same object. Its retry delay stays separate. If the coordinator itself fails, repeated wake requests preserve its retry delay. A successful pass schedules the next drain even when the repair interval is shorter, since a failed sweep can run late. A successful sweep can also replace a delayed drain with the time reported by the worker.
 
 ## Test the boundary
 

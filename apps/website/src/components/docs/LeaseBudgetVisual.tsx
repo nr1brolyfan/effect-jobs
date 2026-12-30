@@ -1,3 +1,4 @@
+import * as Boolean from "effect/Boolean"
 import { Clock3 } from "lucide-react"
 import { useState, type CSSProperties } from "react"
 import { LabNode, LabSlider } from "./LabUI.js"
@@ -21,16 +22,22 @@ export default function LeaseBudgetVisual() {
   const headroom = remaining - heartbeat - reserve
   const compatible = lease > heartbeat
   const usable = compatible && headroom > 0
+
+  const timing = Boolean.match(usable, {
+    onTrue: () => ({ tone: "green", label: "Before expiry" }),
+    onFalse: () => ({ tone: "amber", label: "At or after expiry" })
+  })
+
   const scale = Math.max(lease, elapsed + heartbeat + reserve)
   const width = (duration: number) => `${(duration / scale) * 100}%`
   const timeline: CSSProperties & { "--lb-expiry": string } = { "--lb-expiry": width(lease) }
 
   const decision = !compatible
-    ? "Heartbeat must precede expiry"
+    ? "Heartbeat interval too long"
     : remaining <= 0
       ? "Lease expired"
       : !usable
-        ? "Renewal arrives too late"
+        ? "Renewal can race with recovery"
         : "Renewal arrives in time"
 
   return (
@@ -73,7 +80,7 @@ export default function LeaseBudgetVisual() {
             </div>
             <div>
               <dt>Renewal timing</dt>
-              <dd data-tone={usable ? "green" : "amber"}>{usable ? "Before expiry" : "Too late"}</dd>
+              <dd data-tone={timing.tone}>{timing.label}</dd>
             </div>
           </dl>
         </LabNode>
@@ -110,18 +117,18 @@ export default function LeaseBudgetVisual() {
       </div>
       <figcaption className="wd-footer">
         <div role="status">
-          <div className="wd-status" data-tone={usable ? "green" : "amber"}>
+          <div className="wd-status" data-tone={timing.tone}>
             {decision}
           </div>
           <div className="wd-plan">
             {!compatible
               ? "Choose a shorter heartbeat interval."
               : remaining <= 0
-                ? "The expired lease no longer grants ownership."
+                ? "Recovery can start during the scheduling delay."
                 : headroom === 0
-                  ? "Arrival exactly at expiry loses ownership."
+                  ? "Recovery becomes possible exactly at expiry."
                   : headroom < 0
-                    ? `Missing ${ms(-headroom)} before renewal.`
+                    ? `Missing ${ms(-headroom)} of headroom before expiry.`
                     : `${ms(headroom)} before expiry.`}
           </div>
         </div>

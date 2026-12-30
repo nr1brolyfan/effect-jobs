@@ -10,6 +10,25 @@ const layer = Jobs.client(Work).pipe(Layer.provideMerge(TestJobs.layer))
 
 const busy = () => Effect.fail(new Job.Transient({}))
 
+it.effect("uses monotonic handler duration and the settlement wall clock for retry", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(1_000)
+    const handle = yield* Work.submit()
+
+    const handler = Work.handle(
+      () =>
+        TestClock.adjust(50).pipe(
+          Effect.andThen(TestClock.setTime(900)),
+          Effect.andThen(Effect.fail("Fault" as const))
+        ),
+      { retry: Retry.make(({ elapsed }) => Retry.after(elapsed)) }
+    )
+
+    yield* Jobs.drain({ limit: 1 }).pipe(Effect.provide(Jobs.worker(handler)))
+    expect(yield* handle.status).toMatchObject({ _tag: "Retrying", updatedAt: 900, availableAt: 950 })
+  }).pipe(Effect.provide(layer))
+)
+
 it.effect(
   "persists jittered transient backoff and stops after three attempts with a custom domain decision",
   () =>

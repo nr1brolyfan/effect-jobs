@@ -24,7 +24,6 @@ import { Store } from "./core/Store.js"
 import * as Connection from "./drizzle/Connection.js"
 import * as Migration from "./drizzle/Migration.js"
 import {
-  clock,
   events,
   meters,
   operations,
@@ -43,8 +42,6 @@ export type Database = Pick<EffectPostgresDatabase, "select" | "insert" | "updat
   Connection.Database
 export const migration = Migration.migration("postgres")
 
-// Evaluate the actual server clock even when a row lock had to wait. `now()` is transaction-start time.
-const clockMillis = sql<number>`floor(extract(epoch from clock_timestamp()) * 1000)::bigint`.mapWith(Number)
 const { sequence, json, projection, owner, generation, ...row } = getColumns(runs)
 const selection = { sequence, row, owner, generation, input: { json, projection } }
 
@@ -123,17 +120,6 @@ const queries = (db: Database, space: string): Queries.Service => {
       .where(and(eq(signals.space, space), eq(signals.id, runs.id)))
   )
 
-  const now = db
-    .select({ at: clockMillis })
-    .from(clock)
-    .where(eq(clock.singleton, 1))
-    .pipe(
-      Wire.rows(Wire.time),
-      Effect.flatMap((rows) =>
-        rows[0]?.at == null ? Effect.fail(Queries.corrupt()) : Effect.succeed(rows[0].at)
-      )
-    )
-
   const earliest = (
     jobs: Queries.Jobs,
     at: typeof runs.leaseUntil | typeof runs.availableAt,
@@ -167,7 +153,6 @@ const queries = (db: Database, space: string): Queries.Service => {
     )
 
   return {
-    now,
     sample: (after, limit, queue) =>
       db
         .select({
@@ -227,7 +212,7 @@ const queries = (db: Database, space: string): Queries.Service => {
         db
           .update(runs)
           .set(encoded)
-          .where(Where.write(runs, space, previous, fence, clockMillis))
+          .where(Where.write(runs, space, previous, fence))
           .returning({ id: runs.id })
       )
 

@@ -101,10 +101,10 @@ src/JobPayloadCodec.ts effecttsgo(global-json-in-effect) 379ded23efa2a2f9:0
 src/JobPayloadCodec.ts eslint(no-ternary) 4dd0f61c31fb1ca9:0 4dd0f61c31fb1ca9:1 4dd0f61c31fb1ca9:2 4dd0f61c31fb1ca9:3 8889e74dd6a2bc40:0
 src/Postgres.ts effect-jobs(no-if) 132866626ab28289:0 6867e21a6aa73434:0 ab265d1dca4ae0d6:0
 src/Postgres.ts effecttsgo(prefer-effect-array) 22aa4201a57ada2c:0 22aa4201a57ada2c:1 b0efc1668587c0a8:0
-src/Postgres.ts eslint(no-ternary) 4aa7c28fd61d9a4c:0 8003378a6665ae08:0 80dfd53356f12bf4:0 af8fe27c33c61d71:0 cf8210f8d1b5e580:0 d5b3088e4b1448b2:0 de4029fd497cfa79:0
+src/Postgres.ts eslint(no-ternary) 4aa7c28fd61d9a4c:0 80dfd53356f12bf4:0 af8fe27c33c61d71:0 cf8210f8d1b5e580:0 d5b3088e4b1448b2:0 de4029fd497cfa79:0
 src/Sqlite.ts effect-jobs(no-if) 6867e21a6aa73434:0 ab265d1dca4ae0d6:0
 src/Sqlite.ts effecttsgo(prefer-effect-array) 22aa4201a57ada2c:0 22aa4201a57ada2c:1
-src/Sqlite.ts eslint(no-ternary) 4aa7c28fd61d9a4c:0 8003378a6665ae08:0 af8fe27c33c61d71:0 cf8210f8d1b5e580:0 de4029fd497cfa79:0
+src/Sqlite.ts eslint(no-ternary) 4aa7c28fd61d9a4c:0 af8fe27c33c61d71:0 cf8210f8d1b5e580:0 de4029fd497cfa79:0
 src/WorkflowJob.ts effect-jobs(no-if) 0b639614b75c56ee:0 2c4ec3dac5b0eb88:0 37e62d64a507a9cc:0 3b74fd238e96e1af:0 43f47c7c199ba009:0 5192eabe5ba4d10e:0 67d8aae93d7a8201:0 742dd15134902553:0 77488659cc9df3f1:0 7e2f070b30cc36a5:0 9970081db397dc45:0 aa10723e59ea4f3a:0
 src/WorkflowJob.ts effect-jobs(no-let) 1269450efd0488c8:0 45b9ecf941859d2c:0 69cad5a9c9b7b334:0 78fc4b7ad098d6f0:0
 src/WorkflowJob.ts effect-jobs(no-loop) 00c8643259e5578f:0
@@ -209,7 +209,7 @@ src/drizzle/Connection.ts effecttsgo(prefer-effect-string) e463ffa9b90f4349:0 e6
 src/drizzle/Connection.ts eslint(no-ternary) 43a440690e98e297:0 b2ad4110c91bfbdb:0 ba86dfe851e76247:0 e1bca51d8580d4de:0
 src/drizzle/Migration.ts eslint(no-ternary) 60c08bb7229b13d6:0 75016ed750c2ae43:0 9fc0e871d3426ed5:0 b7fb2757b2163173:0 d2b347c98be9f81e:0
 src/drizzle/Predicates.ts effecttsgo(prefer-effect-array) 280c24993c638dab:0
-src/drizzle/Predicates.ts eslint(no-ternary) 0d54b55afc2d22d7:0 0f3388b4e40c5e23:0 18a25cce0789bed4:0 1c2516000637b578:0 21de7407037e2808:0 2af729a7e2f21c77:0 2e09b1a71b3bdea3:0 4e3d5e9b20a74e0d:0 627b4940349d52cf:0 8285474589b91168:0 900e73da084a2f97:0 9efcb5291d5cbcdf:0 a6e6eb134a76687c:0 c10a3456cc17fad7:0 c3a29a85f4274c16:0 fa3b48bc0315fcad:0 fb07d8f14db70ad2:0 ff0e0c2fe52acfd7:0
+src/drizzle/Predicates.ts eslint(no-ternary) 0d54b55afc2d22d7:0 0f3388b4e40c5e23:0 18a25cce0789bed4:0 1c2516000637b578:0 21de7407037e2808:0 2af729a7e2f21c77:0 2e09b1a71b3bdea3:0 4e3d5e9b20a74e0d:0 627b4940349d52cf:0 8285474589b91168:0 900e73da084a2f97:0 9efcb5291d5cbcdf:0 a6e6eb134a76687c:0 c10a3456cc17fad7:0 fa3b48bc0315fcad:0 fb07d8f14db70ad2:0 ff0e0c2fe52acfd7:0
 src/drizzle/Wire.ts effecttsgo(prefer-effect-array) 095c565c1dc1093f:0 14f67c104250ceff:0 22e5d26eaf145644:0
 src/drizzle/Wire.ts effecttsgo(prefer-effect-number) c3a338a2028ea490:0
 src/drizzle/Wire.ts eslint(no-ternary) 3cba75895f190519:0 4d38510e9bc7ab2e:0 aa4a6cee4e5f97cb:0
@@ -241,7 +241,7 @@ src/storage/Claims.ts effect-jobs(no-if) 0c41d1d2d796e6f3:0 206d224cce02f2b7:0 2
 src/storage/Claims.ts effect-jobs(no-let) 29c2edca54bd682a:0
 src/storage/Claims.ts effect-jobs(no-mutation) 34030e0820773f8b:0
 src/storage/Claims.ts effecttsgo(prefer-effect-array) 3e64a41f7490bb3a:0 4b6ac90cd10a0b45:0 865e3545421e3b08:0
-src/storage/Claims.ts eslint(no-ternary) 50be766c228b1242:0 835198eb1f094f73:0 d3c0cfec181c1738:0
+src/storage/Claims.ts eslint(no-ternary) 50be766c228b1242:0 d3c0cfec181c1738:0
 src/storage/Client.ts effect-jobs(no-if) 0c33286ad1c3c529:0 2164725b6d3cbefa:0 48b2a946e1bca959:0 629b1e3a6043e925:0 68765d07d2fd3e8c:0 6ca5a966ff26df5d:0 92e3f9acec9493d8:0 9cf2bd509097e5a9:0 cd63b8579aef7552:0 e0e356bd765aa144:0 e7d98a196c12d5da:0
 src/storage/Client.ts effect-jobs(no-mutation) 182ce21e47e17bfb:0 18d919c86be71ca8:0 4247e0dea265b80e:0 732981dce8cde942:0 7e66821ab1942ab3:0 8a42e4819420a4aa:0 fcdfefe8b3afbe3c:0
 src/storage/Client.ts effecttsgo(prefer-effect-array) e8c89848ea1076ca:0
@@ -262,10 +262,10 @@ src/storage/Family.ts eslint(no-ternary) 74f6add521ab0117:0 8689ddae1482fdc6:0 a
 src/storage/Limits.ts effect-jobs(no-if) 73eaa9f4f1dd926a:0 90add9292179f85c:0 90c96cf111a8ffab:0 c3456446bb926b39:0
 src/storage/Limits.ts effect-jobs(no-loop) 8c1ea6c5fb30059a:0
 src/storage/Limits.ts effect-jobs(no-mutating-method) cc4df2e95cf59a8d:0
-src/storage/Limits.ts effecttsgo(prefer-effect-array) 1b83d6e0e4f8db18:0 258ca4d4fe77404f:0 64a909ca21d7fca2:0
+src/storage/Limits.ts effecttsgo(prefer-effect-array) 1b83d6e0e4f8db18:0 64a909ca21d7fca2:0
 src/storage/Limits.ts effecttsgo(prefer-effect-number) 90354e7adfc4684b:0
 src/storage/Limits.ts eslint(no-ternary) 1b55699b22d898ec:0 3b751224886e0f7b:0 416a9c6214444170:0 e416e079811236e3:0
-src/storage/Memory.ts effect-jobs(no-if) 02f0a2a14947efe4:0 0e7a9e1c07f789f6:0 164714a4de92f2d6:0 1775ff0f4df96d3f:0 2c6b7b622656fedd:0 3876befd8abe8efa:0 38d7afbeb1618e25:0 3a2f441c8cebfc92:0 44affd5606dbef4f:0 4ab724695757f3bc:0 52414b01ee1540e0:0 6355e475ec3b7c1b:0 6355e475ec3b7c1b:1 66749f2474c3ea37:0 6b4f0f6861c30c95:0 6d39a2873d65f816:0 7247ed326f1ef8c1:0 792f52a593b97e03:0 870da01211b08ef7:0 8871e91e7f77ef85:0 8fc8a574ea974944:0 90b98815d374e096:0 9182944e69f895c1:0 9182944e69f895c1:1 98b23c18c7db10a5:0 992458a786e94f2e:0 a65e57c3ba3ad4a4:0 b50ac46249ebe638:0 b62992691ac55a97:0 b92931d653f9a26b:0 c0de34f195c6a4a4:0 d14e1d81d3dad306:0 db25371111b742f7:0 e41ef259eda7043d:0 ea9b69893be74616:0 f62c50bc1b5319a5:0
+src/storage/Memory.ts effect-jobs(no-if) 02f0a2a14947efe4:0 0e7a9e1c07f789f6:0 164714a4de92f2d6:0 1775ff0f4df96d3f:0 2c6b7b622656fedd:0 3876befd8abe8efa:0 38d7afbeb1618e25:0 3a2f441c8cebfc92:0 44affd5606dbef4f:0 4ab724695757f3bc:0 52414b01ee1540e0:0 6355e475ec3b7c1b:0 66749f2474c3ea37:0 6b4f0f6861c30c95:0 6d39a2873d65f816:0 7247ed326f1ef8c1:0 792f52a593b97e03:0 870da01211b08ef7:0 8871e91e7f77ef85:0 8fc8a574ea974944:0 90b98815d374e096:0 9182944e69f895c1:0 9182944e69f895c1:1 98b23c18c7db10a5:0 992458a786e94f2e:0 a65e57c3ba3ad4a4:0 b50ac46249ebe638:0 b62992691ac55a97:0 b92931d653f9a26b:0 c0de34f195c6a4a4:0 d14e1d81d3dad306:0 db25371111b742f7:0 e41ef259eda7043d:0 ea9b69893be74616:0 f62c50bc1b5319a5:0
 src/storage/Memory.ts effect-jobs(no-let) 47d1dddac2ac6800:0 7c2cd610fae1ab48:0 81ea1e6c13e9267d:0 941ad5c868acc0dc:0
 src/storage/Memory.ts effect-jobs(no-loop) 239f0e3f801361c7:0 34e26c18120c2cc5:0 65ba2b993c272a34:0 83ac8faf801a4fe2:0 97f8ea803b0c98d2:0 9f9740d5c1c7e306:0 aed6d348ef5f31b5:0 fa9f7aead020ab28:0 fa9f7aead020ab28:1 fd6a00359ae305f4:0
 src/storage/Memory.ts effect-jobs(no-mutating-method) 9262246a439c9f72:0 ac20f475b9f11e40:0 b9ab9d27f9643dd4:0 c8aa04b4e084afe3:0
@@ -288,7 +288,7 @@ src/storage/Settlement.ts effect-jobs(no-if) 12bae972754a5bee:0 15b8af773f63a915
 src/storage/Settlement.ts effect-jobs(no-let) 880dffd3f5704f19:0
 src/storage/Settlement.ts effect-jobs(no-loop) 0672bf4bd9fc9d26:0
 src/storage/Settlement.ts effect-jobs(no-mutation) e1cc25e5266a219a:0
-src/storage/Settlement.ts eslint(no-ternary) 01a60b63586eab7b:0 300762b539af0eca:0 60181cd73f488c7a:0 8ed2104373d70f45:0 fcbbdbe51480698e:0
+src/storage/Settlement.ts eslint(no-ternary) 01a60b63586eab7b:0 300762b539af0eca:0 60181cd73f488c7a:0 8ed2104373d70f45:0
 src/storage/Triggers.ts effect-jobs(no-if) 0fc5b6432d071a91:0 1276a6e845cef25e:0 19764c22f190f932:0 24dd37ed28273c5f:0 35c751a37cccc0a4:0 368429f1c9e51070:0 426352e8b2f52efe:0 469ad78459cc057e:0 70e33621f17390bb:0 99f77b43809da5e5:0 99f82533058ded04:0 99f82533058ded04:1 9f74951459f3ca5b:0 a48834bb44bed48d:0 a8bb2907dde5b9fa:0 b473bd8ef1c6daa2:0 bb6e854be02ef5fa:0 fca5d3ba12e01199:0
 src/storage/Triggers.ts effect-jobs(no-let) 0f1093d0a69af7f9:0 517dec3fef17c8d5:0 6562c3e5aa17c1ad:0 7d91d658fda02d07:0 90957f58537c6c4c:0
 src/storage/Triggers.ts effect-jobs(no-loop) 23c59072e020d9e5:0 3391601eca10c4ba:0 9ce137861e7c5f83:0 fb7492215c5e353e:0
@@ -516,10 +516,7 @@ tests/runtime/CommitLoss.ts effecttsgo(new-promise) 34e4e494ffdc3619:0
 tests/runtime/CommitLoss.ts eslint(no-restricted-globals) a2b034550065274e:0
 tests/runtime/Database.ts effect-jobs(no-throw) adbb4aaba9e115f3:0
 tests/runtime/Database.ts effect-jobs(no-try) 2c04a870291c6aac:0 f12a8d46c72ff3b5:0
-tests/runtime/LeaseBoundary.runtime.ts effect-jobs(no-let) e451076e9c526653:0
 tests/runtime/LeaseBoundary.runtime.ts effect-jobs(no-loop) d6c9566ddd7e5fa0:0
-tests/runtime/LeaseBoundary.runtime.ts effect-jobs(no-mutation) 63c04475a9af8166:0 8c99598a36403d73:0
-tests/runtime/LeaseBoundary.runtime.ts eslint(no-ternary) 4270584657602dae:0
 tests/runtime/Postgres.runtime.ts effect-jobs(no-if) 2053ebe303d64766:0 6cab35a35f52e7c6:0 6fb0f02418d8d1e1:0 98b3cd8c74776c15:0
 tests/runtime/Postgres.runtime.ts effect-jobs(no-let) 153e60e4e2ebeb85:0 5fef309cc876bdc7:0 90df38e42a94cfda:0 9e4c40b933294089:0 d8783efa74a39e02:0 fe48f56b7c0b1cff:0
 tests/runtime/Postgres.runtime.ts effect-jobs(no-loop) c5f84f9d8d450764:0 fa130e88d63735dd:0

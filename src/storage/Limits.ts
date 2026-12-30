@@ -1,4 +1,4 @@
-import { Effect, Match } from "effect"
+import { Array, Effect, Match } from "effect"
 import type * as Model from "../core/Model.js"
 import type * as Policy from "../core/Policy.js"
 import * as Telemetry from "../core/Telemetry.js"
@@ -41,7 +41,7 @@ const inspect = (rule: Policy.Rule, meter: Queries.Meter, now: number): Decision
       }
     }),
     Match.when("token-bucket", () => {
-      const used = Math.max(0, meter.used - (Math.max(now - meter.last, 0) * rule.limit) / rule.per)
+      const used = Math.max(0, meter.used - ((now - meter.last) * rule.limit) / rule.per)
       const wait = Math.ceil(((used + 1 - rule.burst) * rule.per) / rule.limit)
       const staleAt = Math.min(maximum, now + Math.ceil(((used + 1) * rule.per) / rule.limit))
 
@@ -74,7 +74,10 @@ export const acquire = Effect.fnUntraced(function* (
   locked: ReadonlyArray<{ readonly rule: Policy.Rule; readonly meter: Queries.Meter }>,
   now: number
 ) {
-  const decisions = locked.map((entry) => inspect(entry.rule, entry.meter, now))
+  // A slower worker must not reopen a fixed window or refill the same interval twice.
+  const behind = Array.some(locked, ({ meter }) => meter.algorithm !== "concurrency" && meter.last > now)
+  yield* Telemetry.rateClockRegression.pipe(Effect.when(Effect.succeed(behind)))
+  const decisions = Array.map(locked, ({ rule, meter }) => inspect(rule, meter, Math.max(now, meter.last)))
   const blocked = decisions.filter((decision) => !decision.accepted)
 
   if (blocked.length > 0) {

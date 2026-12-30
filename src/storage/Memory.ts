@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Option, Schema, Semaphore } from "effect"
+import { Context, Effect, Option, Schema, Semaphore } from "effect"
 import type { Sample } from "../core/Diagnostics.js"
 import { TransactionRequired } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
@@ -237,7 +237,6 @@ export const make = Effect.sync(() => {
     })
 
   const queries: Queries.Service = {
-    now: Clock.currentTimeMillis,
     sample: (after, limit, queue) =>
       query((data) => {
         const samples: Array<Sample> = []
@@ -304,23 +303,26 @@ export const make = Effect.sync(() => {
         return true
       }),
     update: (previous, row, fence) =>
-      Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        query((data) => {
-          const entry = data.entries.get(row.id)
+      query((data) => {
+        return Option.fromUndefinedOr(data.entries.get(row.id)).pipe(
+          Option.filter(
+            ({ row: current }) =>
+              current.revision === previous.revision &&
+              current.state === previous.state &&
+              (!fence ||
+                (current.details.generation === previous.details.generation &&
+                  current.details.worker === previous.details.worker))
+          ),
+          Option.match({
+            onNone: () => false,
+            onSome: (entry) => {
+              data.entries.set(row.id, { ...entry, row: structuredClone(row) })
 
-          if (
-            !entry ||
-            entry.row.revision !== previous.revision ||
-            (fence && (entry.row.leaseUntil === null || entry.row.leaseUntil <= now))
-          ) {
-            return false
-          }
-
-          data.entries.set(row.id, { ...entry, row: structuredClone(row) })
-
-          return true
-        })
-      ),
+              return true
+            }
+          })
+        )
+      }),
     members: (parentId) =>
       query((data) =>
         Array.from(data.entries.values())

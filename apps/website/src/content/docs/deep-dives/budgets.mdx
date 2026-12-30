@@ -4,8 +4,8 @@ title: Leases and heartbeats
 
 import LeaseBudgetLab from "../../../components/docs/LeaseBudgetLab.astro"
 
-A worker renews ownership while the handler runs. Simulate a delayed first renewal by adjusting heartbeat, scheduling delay and database latency. The renewal must reach storage strictly before expiry.
+A worker renews its lease while the handler runs. Simulate a delayed first renewal by adjusting heartbeat, scheduling delay and database latency. At expiry, recovery can race with renewal.
 
 <LeaseBudgetLab />
 
-The lease defaults to one minute and heartbeat to a third of the lease. Handler timeout is independent and defaults to five minutes. Allow for scheduling pauses, lock waits and network delays. An expired owner cannot settle even if the provider responded. [See recovery](/docs/execution/recovery).
+The lease defaults to one minute and heartbeat to a third of the lease. Handler timeout is independent and defaults to five minutes. Allow for scheduling pauses, lock waits, network delays and clock skew. A late heartbeat can still renew a running claim before [recovery](/docs/execution/recovery) commits. Renewal never shortens a lease.

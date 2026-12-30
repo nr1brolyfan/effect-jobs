@@ -1,6 +1,7 @@
 import { inspect } from "node:util"
 import { assert, expect, it } from "@effect/vitest"
-import { Deferred, Effect, Exit, Fiber, Layer, Schema, Stream, Tracer } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, Metric, Schema, Stream, Tracer } from "effect"
+import { TestClock } from "effect/testing"
 import { Workflow, WorkflowEngine } from "effect/workflow"
 import * as Model from "../../src/core/Model.js"
 import { Job, Jobs, Policy, Trigger } from "../../src/index.js"
@@ -371,6 +372,119 @@ export const suite = <Failure>(check: Test<Failure>) => {
     )
   )
 
+  it.live("allows late renewal and settlement until recovery wins, without shortening a lease", () =>
+    check(
+      "late-owner",
+      Effect.gen(function* () {
+        const store = yield* Jobs.Store
+        yield* TestClock.setTime(1_000)
+        const handle = yield* Jobs.transaction(Work.submit(1, { delay: 50 }))
+        expect(yield* handle.status).toMatchObject({ createdAt: 1_000, availableAt: 1_050 })
+        expect(yield* drain).toMatchObject({ started: 0, observedAt: 1_000, nextWakeUp: 1_050 })
+        yield* TestClock.adjust(50)
+        const [ticket] = yield* store.candidates([Work], 1)
+        assert.isDefined(ticket)
+        const claim = yield* store.claim({ ticket, worker: "one", lease: 100 })
+        assert.isDefined(claim)
+        yield* TestClock.adjust(101)
+        expect(yield* store.check(claim)).toBe("Running")
+        yield* store.progress(claim, { completed: 1, total: 2 })
+        expect(yield* store.renew(claim, 100)).toBe("Running")
+        expect(yield* handle.status).toMatchObject({ leaseUntil: 1_251, progress: { completed: 1 } })
+        yield* TestClock.setTime(1_100)
+        yield* store.renew(claim, 100)
+        expect((yield* handle.status).leaseUntil).toBe(1_251)
+        yield* TestClock.setTime(1_250)
+        expect(yield* store.recover([Work], 1)).toBe(0)
+        yield* TestClock.adjust(1)
+        const success = Model.Settlement.Success({ result: '"done"' })
+
+        expect(yield* store.settle(claim, success)).toMatchObject({
+          _tag: "Succeeded",
+          updatedAt: 1_251,
+          recoveries: 0,
+          attempt: 1
+        })
+
+        expect(yield* store.recover([Work], 1)).toBe(0)
+        expect(yield* handle.await).toBe("done")
+        yield* TestClock.adjust("24 hours")
+        expect(yield* (yield* Jobs.Admin).cleanup({ limit: 1 })).toMatchObject({ removed: 1 })
+      }).pipe(Effect.provide(TestClock.layer()))
+    )
+  )
+
+  it.live("honors cancellation and deadline before late outcomes and dates retries at settlement", () =>
+    check(
+      "late-outcomes",
+      Effect.gen(function* () {
+        const store = yield* Jobs.Store
+        const policy = yield* Policy.resolve("Send@1", {})
+        const execution = yield* policy.forInput(1)
+        const expired = yield* Jobs.transaction(Work.submit(1, { deadline: 150 }))
+        const cancelled = yield* Jobs.transaction(Work.submit(1, { deadline: 150 }))
+        const retrying = yield* Jobs.transaction(Work.submit(1))
+        const pending = yield* store.pendingRoutes([Work], 3)
+        yield* Effect.forEach(pending, (row) => store.route(row, execution))
+
+        const [a, b, c] = yield* Effect.forEach(yield* store.candidates([Work], 3), (ticket) =>
+          store.claim({ ticket, worker: "one", lease: 100 })
+        )
+
+        assert.isDefined(a)
+        assert.isDefined(b)
+        assert.isDefined(c)
+        yield* TestClock.adjust(101)
+        yield* cancelled.cancel
+        yield* TestClock.adjust(49)
+        expect(yield* store.renew(a, 100)).toBe("Expired")
+        expect((yield* Effect.flip(store.progress(a, { completed: 1, total: 1 })))._tag).toBe("LeaseLost")
+        const success = Model.Settlement.Success({ result: '"late"' })
+        yield* store.settle(a, success)
+        yield* store.settle(b, success)
+        yield* store.settle(c, Model.Settlement.Retry({ reason: "Transient", delay: 50 }))
+        expect((yield* expired.status)._tag).toBe("Expired")
+        expect((yield* cancelled.status)._tag).toBe("Cancelled")
+        expect(yield* retrying.status).toMatchObject({ _tag: "Retrying", availableAt: 200, retries: 1 })
+        yield* TestClock.adjust(49)
+        expect(yield* drain).toMatchObject({ started: 0, nextWakeUp: 200 })
+        yield* TestClock.adjust(1)
+        expect(yield* drain).toMatchObject({ started: 1, recovered: 0 })
+      }).pipe(Effect.provide(TestClock.layer()))
+    )
+  )
+
+  it.live.each(["fixed-window", "token-bucket"] as const)(
+    "does not spend %s capacity twice across a clock rollback",
+    (algorithm) =>
+      check(
+        algorithm,
+        Effect.gen(function* () {
+          const handler = Work.handle((id) => Effect.succeed(String(id)), {
+            rateLimit: { algorithm, limit: 2, per: 1000 }
+          })
+
+          const once = Jobs.drain({ limit: 1 }).pipe(Effect.provide(Jobs.worker(handler, { capacity: 1 })))
+          yield* Jobs.transaction(Effect.forEach([1, 2, 3], (id) => Work.submit(id)))
+          yield* TestClock.setTime(1_000)
+          expect((yield* once).started).toBe(1)
+          yield* TestClock.setTime(0)
+          expect((yield* once).started).toBe(1)
+          yield* TestClock.setTime(1_000)
+          expect((yield* once).started).toBe(0)
+          yield* TestClock.setTime(2_000)
+          expect((yield* once).started).toBe(1)
+
+          expect(yield* Metric.snapshot).toContainEqual(
+            expect.objectContaining({
+              id: "effect_jobs_rate_clock_regressions_total",
+              state: { count: 1, incremental: true }
+            })
+          )
+        }).pipe(Effect.provide(TestClock.layer()), Effect.provideService(Metric.MetricRegistry, new Map()))
+      )
+  )
+
   it.live("charges a single permit across workers and fences stale owners after an abandoned claim", () =>
     check(
       "fencing",
@@ -389,11 +503,13 @@ export const suite = <Failure>(check: Test<Failure>) => {
         assert.isDefined(stale)
         expect(stale.id).toBe(first.id)
         expect(yield* storage.claim({ ticket: b, worker: "two", lease: 5000 })).toBeUndefined()
-        yield* Effect.sleep(400)
+        yield* TestClock.adjust(349)
+        expect(yield* storage.recover([Work], 1)).toBe(0)
+        yield* TestClock.adjust(1)
         expect(yield* (yield* Jobs.Admin).diagnostics()).toMatchObject({ leased: 1, expiredLeases: 1 })
         const success = Model.Settlement.Success({ result: '"stale"' })
-        expect((yield* Effect.flip(storage.settle(stale, success)))._tag).toBe("LeaseLost")
         expect(yield* storage.recover([Work], 1)).toBe(1)
+        expect((yield* Effect.flip(storage.settle(stale, success)))._tag).toBe("LeaseLost")
         expect((yield* drain).started).toBe(2)
         expect((yield* Effect.flip(storage.renew(stale, 10_000)))._tag).toBe("LeaseLost")
         expect(yield* first.await).toBe("sent:1")
@@ -406,7 +522,7 @@ export const suite = <Failure>(check: Test<Failure>) => {
           { cursor: 4, action: "Claimed", attempt: 2 },
           { cursor: 5, action: "Settled", attempt: 2 }
         ])
-      })
+      }).pipe(Effect.provide(TestClock.layer()))
     )
   )
 
@@ -606,10 +722,10 @@ export const suite = <Failure>(check: Test<Failure>) => {
         const tick = Jobs.drain().pipe(Effect.provide(Jobs.worker(echo, once)))
         expect((yield* tick).triggered).toBe(1)
         yield* control.remove
-        yield* Effect.sleep(5)
+        yield* TestClock.adjust(5)
         expect((yield* tick).triggered).toBe(0)
         expect(yield* control.nextRun).toBeNull()
-      })
+      }).pipe(Effect.provide(TestClock.layer()))
     )
   )
 

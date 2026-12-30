@@ -10,7 +10,11 @@ The worker calls a mail provider with a stable delivery key. The provider accept
 
 ## Fence the old owner
 
-An owner write needs a matching run, worker, generation, active state and unexpired lease. A stalled worker that wakes up cannot settle after losing ownership. A running external request can still finish. This example checks the original provider receipt before reporting success.
+After decoding input and before starting the handler, the worker checks that it still owns a running claim, the lease is unexpired and any deadline is still in the future.
+
+At `leaseUntil <= now` another worker can recover the run. Until a committed transition ends the claim, the worker can still renew, report progress or settle if its ID, attempt and generation match the active run. An elapsed deadline blocks renewal and progress. Settlement and recovery honor cancellation first, then deadline expiry, then ordinary outcomes.
+
+After recovery commits, the old worker cannot settle. Its external request can still finish. This example checks the original provider receipt before reporting success.
 
 ## Bound recovery
 

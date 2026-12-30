@@ -112,7 +112,7 @@ export const change = Effect.fnUntraced(function* (
     return yield* new Conflict({ reason: "revision" })
   }
 
-  const now = yield* storage.queries.now
+  const now = yield* Queries.now
   const { row } = locked.entry
 
   const next = yield* Match.value(command).pipe(
@@ -152,7 +152,7 @@ export const make = (
 
   const cleanup = Effect.fnUntraced(function* (options: CleanupOptions) {
     const { limit, after = 0 } = options
-    const now = yield* q.now
+    const now = yield* Queries.now
     const expired = yield* q.find({ purge: now, lock: "skip", limit, after })
     let removed = 0
 
@@ -262,7 +262,7 @@ export const make = (
       return yield* Queries.writeError()
     }
 
-    yield* cancel(storage, unpinned, yield* q.now)
+    yield* cancel(storage, unpinned, yield* Queries.now)
   })
 
   return {
@@ -271,7 +271,7 @@ export const make = (
     submit: (mode, prepare) =>
       client[mode](
         Effect.gen(function* () {
-          const now = yield* q.now
+          const now = yield* Queries.now
           const submission = yield* prepare(now)
           const row = yield* Records.submit(storage, submission, now)
 

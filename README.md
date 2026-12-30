@@ -5,8 +5,9 @@ and submit work in one database transaction. A worker can pick it up after
 commit, even if the request process has stopped.
 
 **Breaking alpha.** This guide targets `0.1.0-alpha.7` with Effect `4.2.2`.
-Use a fresh schema. For an existing installation, read
-[cutover and recovery](./specs/execution.md#cutover-and-recovery) first.
+Use a fresh schema for a new installation. To switch from database time on
+the same schema, stop all old participants and keep the SQL migrations
+unchanged. See [cutover and recovery](./specs/execution.md#cutover-and-recovery).
 
 ## Run a job locally
 
@@ -248,8 +249,13 @@ step names stable and unique within an execution. See
   Matching input returns the first run; changed input fails with `Conflict`.
   [Cleanup](./specs/execution.md#bounded-cleanup) can end this guarantee.
   Use durable references for large inputs and results.
-- **Recovery:** A lost lease can lead to another invocation. Make external
-  effects idempotent. `Job.Current` supplies the run ID, attempt, progress
+- **Clocks:** All adapters use the invoking Effect's `Clock.currentTimeMillis`.
+  [Synchronize participating hosts](./specs/execution.md#clocks). Clock skew
+  and jumps can advance or delay work, recovery, deadlines and cleanup.
+- **Recovery:** Lease expiry permits recovery. The current attempt can still
+  renew, report progress or settle until a committed transition ends its claim.
+  Recovery can lead to another invocation. Make external effects idempotent.
+  `Job.Current` supplies the run ID, attempt, progress
   reporting and cancellation check. [Retries and child jobs](./specs/execution.md#execution-and-retention)
   have separate limits. Automatic retries preserve the ID; manual retries
   create a linked run.
