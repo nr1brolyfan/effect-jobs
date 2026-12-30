@@ -5,6 +5,25 @@ import { Jobs } from "effect-jobs"
 import * as TestJobs from "effect-jobs/testing"
 import { Confirm } from "../../examples/docs/orders/Contracts.js"
 import { confirmation } from "../../examples/docs/orders/First.js"
+import { cancelReport } from "../../examples/docs/ReportOperators.js"
+import { Client, request } from "../../examples/docs/ReportWorkflow.js"
+
+it.effect("replays report cancellation with the operator's original revision", () =>
+  Effect.gen(function* () {
+    const admin = yield* Jobs.Admin
+    const { id } = yield* request("west")
+    const { revision } = yield* admin.inspect(id)
+    const change = { key: "cancel-west", actor: "operator", reason: "withdrawn", revision }
+    const cancelled = yield* cancelReport(id, change)
+    assert.equal(cancelled._tag, "Cancelled")
+    assert.ok(cancelled.revision > revision)
+    assert.deepEqual(yield* cancelReport(id, change), cancelled)
+    assert.equal((yield* admin.receipt(change.key))?.request.revision, revision)
+
+    const changed = yield* Effect.flip(cancelReport(id, { ...change, revision: cancelled.revision }))
+    assert.equal(changed._tag, "Conflict")
+  }).pipe(Effect.provide(Layer.merge(Client, Jobs.Admin.layer).pipe(Layer.provide(TestJobs.layer))))
+)
 
 it.live("each installation owns its keys and worker", () =>
   Effect.gen(function* () {

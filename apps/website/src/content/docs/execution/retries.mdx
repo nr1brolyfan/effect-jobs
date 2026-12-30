@@ -8,7 +8,9 @@ The mail provider explicitly rejects a request because it is busy. The adapter c
 
 ## Choose what to retry
 
-Declared domain errors are terminal by default. Supplying an explicit retry schedule also enables domain retries. Use `Retry.while` to restrict the eligible errors. Use `Retry.none` when even a second attempt would be unsafe. Keep custom predicates stable for the lifetime of a job version.
+Declared domain errors are terminal by default. Supplying an explicit retry schedule also enables domain retries. Use `Retry.while` to restrict the eligible errors. Keep custom predicates stable for the lifetime of a job version.
+
+`Retry.none` disables retries after domain and transient failures. Lease recovery can still start the handler again, and an operator can request a successor. Protect external effects with a stable idempotency key and reconcile uncertain outcomes before repeating them.
 
 <CodeExample sourcePath="ReportWorkflow.ts" region="handler" role="Consumer" />
 

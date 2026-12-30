@@ -18,9 +18,11 @@ Read `inspect(id)` for the latest revision. Lists can change while paging. Event
 
 ## Confirm a decision
 
+Generate one request key per intent. Bind the authenticated actor and a safe reason on the server. Save the run ID and the full change, including the revision the operator reviewed, before issuing the command.
+
 <CodeExample sourcePath="ReportOperators.ts" region="actions" role="Checked scenario" />
 
-Generate one request key per intent. Bind the authenticated actor and a safe reason on the server. Keep the revision from the authorized observation. If a response is lost, check `receipt(key)` from a fresh session before replaying the identical request.
+If a response is lost, recheck authorization and inspect `receipt(key)` from a fresh session. Replay `cancelReport` with the saved ID and change. Cancellation can advance the revision, so substituting a fresh revision under the same key causes a conflict.
 
 | Action | Consequence     |
 | ------ | --------------- |

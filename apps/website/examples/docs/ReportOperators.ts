@@ -2,13 +2,10 @@ import { Effect } from "effect"
 import { Jobs } from "effect-jobs"
 
 // #region actions
-export const cancelReport = (id: string, audit: Jobs.Audit) =>
-  Effect.gen(function* () {
-    const admin = yield* Jobs.Admin
-    const observed = yield* admin.inspect(id)
+type Cancellation = Jobs.Audit & { readonly revision: number }
 
-    return yield* admin.cancel(id, { ...audit, revision: observed.revision })
-  })
+export const cancelReport = (id: string, change: Cancellation) =>
+  Effect.flatMap(Jobs.Admin, (admin) => admin.cancel(id, change))
 // #endregion actions
 
 // #region cleanup
