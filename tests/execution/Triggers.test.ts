@@ -4,11 +4,14 @@ import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
 import { Job, Jobs, Trigger } from "../../src/index.ts"
+import * as Engine from "../../src/storage/Engine.ts"
+import * as Memory from "../../src/storage/Memory.ts"
 import * as TestJobs from "../../src/TestJobs.ts"
 
 const Refresh = Job.make("Refresh", { input: Schema.String })
@@ -230,6 +233,49 @@ it.effect("executes only the replacement while draining a backlog in bounded pag
     expect(yield* Stream.runCollect(admin.runs({ status: "Cancelled" }))).toHaveLength(5)
     expect(yield* Ref.get(inputs)).toEqual(["new"])
   }).pipe(Effect.provide(layer))
+)
+
+it.effect.each(["remove", "upsert"])("wakes work released by %s during a paused replacement", (action) =>
+  Effect.gen(function* () {
+    const { client, queries } = yield* Memory.make
+    const wakes = yield* Ref.make<ReadonlyArray<number>>([])
+    const wake = (at: number) => Ref.update(wakes, Arr.append(at))
+    const store = Engine.make({ client: { ...client, wake }, queries })
+    const inputs = yield* Ref.make<ReadonlyArray<string>>([])
+    const services = Layer.merge(Jobs.client(Refresh), recordingWorker(inputs))
+
+    yield* Effect.gen(function* () {
+      const base = { id: "paused", job: Refresh, startsAt: 0, every: 10 }
+
+      const trigger = yield* Trigger.upsert({
+        ...base,
+        input: "old",
+        overlap: "allow",
+        missed: "catch-up"
+      })
+
+      yield* TestClock.adjust(20)
+      expect(yield* store.tick([Refresh], 3)).toBe(3)
+      yield* Trigger.upsert({ ...base, input: "new", overlap: "replace" })
+      yield* TestClock.adjust(10)
+      const pass = Jobs.drain({ limit: 1 })
+      expect(yield* pass).toMatchObject({ triggered: 0, started: 0 })
+      yield* trigger.pause
+      // Reconciliation can now cancel the last alarm: the remaining run is gated by cancelAfter.
+      expect(yield* pass).toMatchObject({ started: 0, nextWakeUp: null })
+      yield* Ref.set(wakes, [])
+      yield* TestClock.adjust(5)
+
+      yield* Match.value(action).pipe(
+        Match.when("remove", () => trigger.remove),
+        Match.orElse(() => Trigger.upsert({ ...base, input: "changed" }))
+      )
+
+      expect(yield* Ref.get(wakes)).toEqual([35])
+      expect(yield* pass).toMatchObject({ triggered: 0, started: 1, nextWakeUp: null })
+      expect(yield* Ref.get(inputs)).toEqual(["old"])
+    }).pipe(Effect.provide(services), Effect.provideService(Jobs.Store, store))
+  })
 )
 
 it.effect("finishes an admitted replacement even when a later occurrence becomes due between pages", () =>

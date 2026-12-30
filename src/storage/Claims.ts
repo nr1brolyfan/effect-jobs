@@ -55,14 +55,16 @@ const route = Effect.fnUntraced(function* (
         const now = yield* Queries.now
 
         yield* Option.match(Option.fromNullishOr(policy), {
-          onNone: () =>
-            Records.save(
-              storage,
-              row,
-              Records.terminal(row, "Failed", now, "InvalidData"),
-              now,
-              "Settled"
-            ).pipe(Effect.flatMap((failed) => Family.account(storage, parent, failed, now))),
+          onNone: () => {
+            const terminal = Boolean.match(row.deadline !== null && row.deadline <= now, {
+              onTrue: () => Records.terminal(row, "Expired", now),
+              onFalse: () => Records.terminal(row, "Failed", now, "InvalidData")
+            })
+
+            return Records.save(storage, row, terminal, now, "Settled").pipe(
+              Effect.flatMap((saved) => Family.account(storage, parent, saved, now))
+            )
+          },
           onSome: Effect.fnUntraced(function* (settings) {
             const fifoKey = Boolean.match(settings.fifo, {
               onFalse: () => null,

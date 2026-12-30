@@ -22,6 +22,13 @@ const wake = (storage: Records.Storage, record: Schedule.Record) =>
     onSome: (at) => storage.client.wake(at)
   })
 
+// Clearing a replacement cursor unblocks existing runs and their children,
+// even when the schedule itself is paused or has no next occurrence.
+const wakeReleased = (storage: Records.Storage, previous: Schedule.Record | undefined) =>
+  Effect.flatMap(Queries.now, storage.client.wake).pipe(
+    Effect.when(Effect.succeed((previous?.cancelAfter ?? 0) > 0))
+  )
+
 export const control = Effect.fnUntraced(function* (
   storage: Records.Storage,
   id: string,
@@ -34,7 +41,9 @@ export const control = Effect.fnUntraced(function* (
     .pipe(Effect.filterOrFail(Predicate.isNotUndefined, () => new NotFound()))
 
   return yield* Match.value(action).pipe(
-    Match.when("remove", () => Effect.as(q.deleteTrigger(id), null)),
+    Match.when("remove", () =>
+      q.deleteTrigger(id).pipe(Effect.andThen(wakeReleased(storage, current)), Effect.as(null))
+    ),
     Match.when("nextRun", () => Effect.succeed(nextRun(current))),
     Match.orElse((change) =>
       Effect.gen(function* () {
@@ -96,6 +105,8 @@ export const make = (
       )
 
       const saved = yield* save({ ...initial, paused: current?.paused ?? false }, !current)
+
+      yield* wakeReleased(storage, current).pipe(Effect.when(Effect.succeed(saved)))
 
       yield* Effect.suspend(() => q.trigger(definition.id)).pipe(
         Effect.filterOrFail(
