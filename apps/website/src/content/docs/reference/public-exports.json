@@ -123,7 +123,7 @@
   {
     "subpath": "effect-jobs",
     "filename": "src/core/Jobs.ts",
-    "sha256": "16ce42775a2074c86049b99c2bdcf4cef5d74223686758a4c261309c7ff06060",
+    "sha256": "494ba1b873d693f77d1457428694128e634ba66e61582a6e768c1aa923d42be1",
     "symbols": [
       {
         "name": "AccessError",
@@ -853,7 +853,7 @@
   {
     "subpath": "effect-jobs/alchemy",
     "filename": "src/Alchemy.ts",
-    "sha256": "4e72d31f368b6a53495316dd0e8dc078e346007ea17a05b8f45aedd6346a2120",
+    "sha256": "6343a46d9f0f55f4b1304954d4f1ad917ccfdd95be808209c25f7dddc948bfdf",
     "symbols": [
       {
         "name": "coordinator",

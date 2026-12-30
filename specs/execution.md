@@ -177,6 +177,9 @@ scope and closes it before returning. Acquire the Hyperdrive connection
 string and the Drizzle `/cf` pool in that scope. Disable Hyperdrive query
 caching. A Worker request uses its own producer scope. Neither an SQL
 session nor an in-memory queue is shared across these invocations.
+The coordinator retains bounded scan positions across alarms and repair
+passes in the same instance. Eviction resets those positions; durable
+claims, deliveries and schedules remain in storage.
 
 Call the coordinator's `arm` before accepting the first write, including
 when bootstrapping a worker whose only source of work is recurring triggers.
