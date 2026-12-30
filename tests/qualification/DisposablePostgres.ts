@@ -85,7 +85,7 @@ export const verifyOwner = (
 export const container = (
   name: string,
   labels: Readonly<Record<string, string>>,
-  storage: "volume" | "tmpfs" = "volume"
+  storage: "volume" | "tmpfs" | "profiled-tmpfs" = "volume"
 ) => {
   const created = MutableRef.make<string | undefined>(undefined)
 
@@ -126,13 +126,25 @@ export const container = (
         "1g",
         "--shm-size",
         "256m",
-        ...Boolean.match(storage === "tmpfs", {
+        ...Boolean.match(storage !== "volume", {
           onTrue: () => ["--tmpfs", "/var/lib/postgresql/data:rw"],
           onFalse: () => []
         }),
         "--env-file",
         environment,
-        image
+        image,
+        ...Boolean.match(storage === "profiled-tmpfs", {
+          onTrue: () => [
+            "postgres",
+            "-c",
+            "shared_preload_libraries=pg_stat_statements",
+            "-c",
+            "pg_stat_statements.track_planning=on",
+            "-c",
+            "track_io_timing=on"
+          ],
+          onFalse: () => []
+        })
       )
 
       MutableRef.set(created, id)
