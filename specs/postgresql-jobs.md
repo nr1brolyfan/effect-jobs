@@ -56,7 +56,10 @@ lease columns, counters, documents or event cursors.
 2. A worker scans supported contracts, persists routing and obtains candidate
    tickets. Each nonlocking page for routing, dispatch or recovery uses one
    SELECT in its own implicit PostgreSQL transaction. An active transaction
-   is rejected before the read. An anti-join excludes runs for which any
+   is rejected before the read. Candidate and availability queries guard
+   parent, trigger and FIFO lookups with the corresponding nullable key on
+   the run. A child still checks its parent's replacement status even when
+   the child itself has no trigger. An anti-join excludes runs for which any
    required concurrency meter is full before applying the candidate page
    limit. Lease and deadline recovery
    remain eligible. Routing and claim may use the ticket's immutable parent

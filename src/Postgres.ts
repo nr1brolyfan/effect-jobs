@@ -84,15 +84,29 @@ const queries = (db: Database, space: string): Queries.Service => {
         .from(queues)
         .where(and(eq(queues.space, space), eq(queues.queue, runs.queue)))
     ),
-    not(replacing(runs)),
-    notExists(
-      db
-        .select({ id: other.id })
-        .from(other)
-        .where(Where.blocksChild(other, runs, replacing(other)))
+    // Outer null guards let PostgreSQL skip unrelated lookups before LIMIT.
+    // A child's parent may be replacing even when the child has no trigger.
+    or(
+      isNull(runs.parentId),
+      notExists(
+        db
+          .select({ id: other.id })
+          .from(other)
+          .where(Where.blocksChild(other, runs, replacing(other)))
+      )
     ),
-    // Keep this guard outside NOT EXISTS. Otherwise PostgreSQL can build the
-    // entire predecessor join before discarding it for a run without FIFO.
+    or(
+      isNull(runs.triggerId),
+      and(
+        not(replacing(runs)),
+        notExists(
+          db
+            .select({ id: other.id })
+            .from(other)
+            .where(Where.precedesTrigger(other, runs, serial(runs)))
+        )
+      )
+    ),
     or(
       isNull(runs.fifoKey),
       notExists(
@@ -101,12 +115,6 @@ const queries = (db: Database, space: string): Queries.Service => {
           .from(other)
           .where(Where.blocks(other, runs, jobs, independent))
       )
-    ),
-    notExists(
-      db
-        .select({ id: other.id })
-        .from(other)
-        .where(Where.precedesTrigger(other, runs, serial(runs)))
     )
   ]
 

@@ -201,6 +201,8 @@ it.live("keeps polling predicates visible to generic plans and rechecks pauses a
 
       Array.forEach(scans, (query) => {
         expect(query).toMatch(/"ej_runs"\."fifo_key" is null\)* or \(*not exists/i)
+        expect(query).toMatch(/"ej_runs"\."parent_id" is null\)* or \(*not exists/i)
+        expect(query).toMatch(/"ej_runs"\."trigger_id" is null\)* or \(*not \(*exists/i)
         expect(query).toContain('"routed" = true')
         expect(query).toContain(`"state" in ('Queued', 'Scheduled', 'Retrying')`)
       })

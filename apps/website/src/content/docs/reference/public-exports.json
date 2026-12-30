@@ -717,7 +717,7 @@
   {
     "subpath": "effect-jobs/postgres",
     "filename": "src/Postgres.ts",
-    "sha256": "55677b85d80f07b8ff18cadd75c3096d09bf0f372ef898be283dbdd6ed2e4eb8",
+    "sha256": "f3f1736f07152b13fd7593c576bcacd478a7588e74f9a3942c8134fa5fc3b392",
     "symbols": [
       {
         "name": "Database",
