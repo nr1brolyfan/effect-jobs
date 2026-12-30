@@ -53,13 +53,17 @@ function* assertRoutingFailure(
     const id = yield* seed(definition, encoded)
     const exit = yield* Effect.exit(Jobs.drain())
     const status = yield* definition.run(id).status
+    // The codec preserves its cause. Dispatch observes the decoder's exit
+    // without propagating a child interruption to the caller of drain.
+    assert(Exit.isSuccess(exit))
+    assert.equal(exit.value.started, 0)
+    assert.equal(exit.value.settled, 0)
     assert.equal(status.attempt, 0)
 
     if (kind === "interrupt") {
-      assert(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause))
       assert.equal(status._tag, "Queued")
+      assert.equal(status.failure, null)
     } else {
-      assert(Exit.isSuccess(exit))
       assert.equal(status._tag, "Failed")
       assert.equal(status.failure, "InvalidData")
     }
