@@ -54,6 +54,11 @@ const alarmPass = Context.Reference<
   { readonly active: boolean; readonly row: { readonly callback: string } } | undefined
 >("alchemy/Cloudflare/CurrentAlarmPass", { defaultValue: () => undefined })
 
+const scheduleIndependent = <A, E, R>(name: string, write: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(alarmPass, (pass) =>
+    pass?.active && pass.row.callback !== name ? Effect.provideService(write, alarmPass, undefined) : write
+  )
+
 const configure = Effect.fnUntraced(function* (options: Pass) {
   const limit = options.limit ?? 10
   const budget = yield* Time.millis(options.budget ?? "20 seconds", "budget")
@@ -109,15 +114,11 @@ export const durableObject = Effect.fnUntraced(function* <E, R>(
   const status = within(callback.getStatus(id))
   const pending = Effect.map(status, (value) => value?.scheduledAt ?? null)
 
-  const schedule = Effect.fnUntraced(function* (at: number, current: Alchemy.CallbackStatus | undefined) {
+  const schedule = (at: number, current: Alchemy.CallbackStatus | undefined) => {
     const progress = (current?.progress ?? 0) + 1
-    const write = within(callback.schedule(id, { at, progress, payload: null }))
-    const pass = yield* alarmPass
 
-    yield* pass?.active && pass.row.callback !== name
-      ? Effect.provideService(write, alarmPass, undefined)
-      : write
-  })
+    return scheduleIndependent(name, within(callback.schedule(id, { at, progress, payload: null })))
+  }
 
   // The Drizzle transaction already owns this object's storage. An earlier
   // producer can advance a future wake. An already due wake may be recovering
@@ -198,8 +199,15 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
 
   const { limit, budget, cooldown } = yield* configure(options)
   const interval = yield* Time.millis(options.repairInterval ?? "1 minute", "repairInterval")
+  const callbackName = `effect-jobs/remote/${name}`
   const lock = yield* Semaphore.make(1)
   let generation = 0
+
+  const request = (current: Alchemy.CallbackStatus | undefined) =>
+    scheduleIndependent(
+      callbackName,
+      callback.schedule(id, { after: 0, progress: (current?.progress ?? 0) + 1, payload: id })
+    )
 
   const pass = Effect.fnUntraced(function* (source: string) {
     const before = generation
@@ -209,29 +217,35 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
       Effect.timeout(budget + 5_000)
     )
 
-    if (report.nextWakeUp === null) {
-      return
-    }
-
-    // Both timestamps come from the storage clock. The coordinator might have
-    // a different local clock. The claim always rechecks eligibility in storage.
-    const wait = report.nextWakeUp - report.observedAt
-    const delay = wait > 0 ? wait : cooldown
-
-    if (delay >= interval) {
-      return
-    }
-
     yield* lock.withPermit(
       Effect.gen(function* () {
+        const current = yield* callback.getStatus(id)
+
+        // A producer can leave a due row in place while this pass is running.
+        // Only a successful pass can advance that row past delivery backoff.
         if (before !== generation) {
+          return yield* request(current)
+        }
+
+        if (report.nextWakeUp === null) {
+          // Retire stale retries too. A producer must never see a due row
+          // between this decision and Alchemy's acknowledgement.
+          if (current) {
+            yield* callback.cancel(id)
+          }
+
           return
         }
 
-        const current = yield* callback.getStatus(id)
-        const at = (yield* Clock.currentTimeMillis) + delay
+        // Repair can be backing off beyond its interval. Schedule a one-shot
+        // wake using the difference between the two storage timestamps.
+        const wait = report.nextWakeUp - report.observedAt
+        const now = yield* Clock.currentTimeMillis
+        const at = now + (wait > 0 ? wait : cooldown)
 
-        if (source !== id && current && current.scheduledAt <= at) {
+        // A past requested time can hide a later retry. A successful sweep
+        // can replace it, while an earlier future wake still takes priority.
+        if (source !== id && current && now < current.scheduledAt && current.scheduledAt <= at) {
           return
         }
 
@@ -240,16 +254,18 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
     )
   })
 
-  const callback: Alchemy.Callback<string> = yield* Alchemy.makeCallback(
-    `effect-jobs/remote/${name}`,
-    (source: string) => pass(source).pipe(callbackFailure)
+  const callback: Alchemy.Callback<string> = yield* Alchemy.makeCallback(callbackName, (source: string) =>
+    pass(source).pipe(callbackFailure)
   )
 
   const arm = lock
     .withPermit(
       Effect.gen(function* () {
         if (!(yield* callback.getStatus("repair"))) {
-          yield* callback.schedule("repair", { every: interval, payload: "repair" })
+          yield* scheduleIndependent(
+            callbackName,
+            callback.schedule("repair", { every: interval, payload: "repair" })
+          )
         }
       })
     )
@@ -258,8 +274,12 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
   const wake = lock
     .withPermit(
       Effect.gen(function* () {
-        yield* callback.schedule(id, { after: 0, payload: id })
         generation++
+        const current = yield* callback.getStatus(id)
+
+        if (!current || current.scheduledAt > (yield* Clock.currentTimeMillis)) {
+          yield* request(current)
+        }
       })
     )
     .pipe(Effect.mapError(failed))

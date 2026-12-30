@@ -1,13 +1,15 @@
 import { expect, it } from "@effect/vitest"
 import {
   Callbacks,
+  nextCallbackRun,
   resolveCallbackSchedule,
   type Callback,
   type CallbackFactory,
+  type CallbackRecurrence,
   type CallbackStatus
 } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import { Clock, Effect, Layer, Schema, type Scope } from "effect"
+import { Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, type Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { coordinator } from "../../src/Alchemy.js"
 import { Job, Jobs } from "../../src/index.js"
@@ -15,9 +17,26 @@ import * as TestJobs from "../../src/TestJobs.js"
 
 const Work = Job.make("Work", { input: Schema.String, success: Schema.String })
 
-// Keep the callback payload and registration services together, as Alchemy does.
+const services = Layer.merge(Jobs.client(Work), Jobs.worker(Work.handle(Effect.succeed))).pipe(
+  Layer.provide(TestJobs.layer),
+  Layer.merge(RuntimeContext.phantom)
+)
+
+// Model beta.88's distinction between the requested time exposed by getStatus
+// and the actual delivery time after a failed attempt or inherited backoff.
+const currentPass = Context.Reference<
+  { active: boolean; row: { callback: string; progress: number } } | undefined
+>("alchemy/Cloudflare/CurrentAlarmPass", { defaultValue: () => undefined })
+
+interface Alarm extends CallbackStatus {
+  readonly name: string
+  readonly runAt: number
+  readonly recurrence: CallbackRecurrence | undefined
+  readonly run: Effect.Effect<unknown>
+}
+
 const scheduler = () => {
-  const pending = new Map<string, CallbackStatus & { run: Effect.Effect<unknown> }>()
+  const pending = new Map<string, Alarm>()
 
   const make: CallbackFactory = <Payload, R>(
     name: string,
@@ -29,35 +48,62 @@ const scheduler = () => {
       return {
         schedule: (id, options) =>
           Effect.gen(function* () {
-            const { at } = yield* resolveCallbackSchedule(name, options, yield* Clock.currentTimeMillis)
+            const now = yield* Clock.currentTimeMillis
+            const { at, recurrence } = yield* resolveCallbackSchedule(name, options, now)
+            const pass = yield* currentPass
+            const inherited = pass && (options.progress ?? -1) <= pass.row.progress
 
             pending.set(id, {
+              name,
               scheduledAt: at,
+              runAt: inherited ? Math.max(at, now + 2_000) : at,
+              recurrence,
               progress: options.progress,
               run: Effect.scoped(handler(options.payload)).pipe(Effect.provide(context))
             })
           }),
-        getStatus: (id) => Effect.sync(() => pending.get(id)),
+        getStatus: (id) =>
+          Effect.sync(() => {
+            const alarm = pending.get(id)
+
+            return alarm && { scheduledAt: alarm.scheduledAt, progress: alarm.progress }
+          }),
         cancel: (id) => Effect.sync(() => void pending.delete(id))
       }
     })
 
-  const fire = Effect.gen(function* () {
-    const alarm = pending.get("drain")
+  const fire = Effect.fnUntraced(function* (id: string = "drain") {
+    const alarm = pending.get(id)
 
     if (!alarm) {
-      return yield* Effect.die("Missing drain alarm")
+      return yield* Effect.die(`Missing ${id} alarm`)
     }
 
-    yield* TestClock.setTime(alarm.scheduledAt)
-    yield* alarm.run
+    yield* TestClock.setTime(alarm.runAt)
 
-    if (pending.get("drain") === alarm) {
-      pending.delete("drain")
+    const exit = yield* alarm.run.pipe(
+      Effect.provideService(currentPass, {
+        active: true,
+        row: { callback: alarm.name, progress: alarm.progress ?? -1 }
+      }),
+      Effect.exit
+    )
+
+    if (pending.get(id) !== alarm) {
+      return
+    }
+
+    if (Exit.isFailure(exit)) {
+      pending.set(id, { ...alarm, runAt: alarm.runAt + 2_000 })
+    } else if (alarm.recurrence) {
+      const next = yield* nextCallbackRun(alarm.name, alarm.recurrence, alarm.scheduledAt, alarm.runAt)
+      pending.set(id, { ...alarm, scheduledAt: next, runAt: next })
+    } else {
+      pending.delete(id)
     }
   })
 
-  return { make, fire, next: () => pending.get("drain")?.scheduledAt }
+  return { make, fire, next: (id = "drain") => pending.get(id)?.runAt }
 }
 
 it.effect("uses the relative storage wait for a future run and cooldown only for work already due", () =>
@@ -83,23 +129,152 @@ it.effect("uses the relative storage wait for a future run and cooldown only for
     yield* host.arm
     const job = yield* Work.submit("short", { delay: 200, deadline: 600 })
     yield* host.wake
-    yield* alarms.fire
+    yield* alarms.fire()
     expect(alarms.next()).toBe(200)
-    yield* alarms.fire
+    yield* alarms.fire()
     expect((yield* job.status)._tag).toBe("Succeeded")
     expect(alarms.next()).toBeUndefined()
 
     yield* Work.submit("first")
     yield* Work.submit("second")
     yield* host.wake
-    yield* alarms.fire
+    yield* alarms.fire()
     expect(alarms.next()).toBe(1_200)
-  }).pipe(
-    Effect.provide(
-      Layer.merge(Jobs.client(Work), Jobs.worker(Work.handle(Effect.succeed))).pipe(
-        Layer.provide(TestJobs.layer),
-        Layer.merge(RuntimeContext.phantom)
-      )
-    )
+  }).pipe(Effect.provide(services))
+)
+
+const setup = Effect.fnUntraced(function* (repairInterval: number, failFirst: boolean = false) {
+  const alarms = scheduler()
+  const worker = yield* Jobs.Worker
+  let outage = failFirst
+
+  const installation = Layer.suspend(() => {
+    if (!outage) {
+      return Layer.succeed(Jobs.Worker, worker)
+    }
+
+    outage = false
+
+    return Layer.effect(Jobs.Worker, Effect.fail("database unavailable"))
+  })
+
+  const host = yield* coordinator("remote", installation, { repairInterval }).pipe(
+    Effect.provideService(Callbacks, alarms)
   )
+
+  return { ...alarms, ...host }
+})
+
+it.effect("a sibling callback can wake the coordinator without passing on its retry delay", () =>
+  Effect.gen(function* () {
+    const host = yield* setup(1_000)
+
+    const sibling = Effect.provideService(currentPass, {
+      active: true,
+      row: { callback: "producer", progress: Number.MAX_SAFE_INTEGER }
+    })
+
+    yield* sibling(host.arm)
+    expect(host.next("repair")).toBe(1_000)
+    const job = yield* Work.submit("short", { delay: 200, deadline: 600 })
+    yield* sibling(host.wake)
+    expect(host.next()).toBe(0)
+    yield* host.fire()
+    expect(host.next()).toBe(200)
+    yield* host.fire()
+    expect((yield* job.status)._tag).toBe("Succeeded")
+  }).pipe(Effect.provide(services))
+)
+
+it.effect("a drain schedules work beyond the repair interval while repair is backing off", () =>
+  Effect.gen(function* () {
+    const host = yield* setup(300, true)
+    yield* host.arm
+    yield* host.fire("repair")
+    expect(host.next("repair")).toBe(2_300)
+    const job = yield* Work.submit("short", { delay: 400, deadline: 1_000 })
+    yield* host.wake
+    yield* host.fire()
+    expect(host.next()).toBe(700)
+    expect(host.next("repair")).toBe(2_300)
+    yield* host.fire()
+    expect((yield* job.status)._tag).toBe("Succeeded")
+  }).pipe(Effect.provide(services))
+)
+
+it.effect("a successful repair replaces a failed drain's overdue requested time", () =>
+  Effect.gen(function* () {
+    const host = yield* setup(1_000, true)
+    yield* host.arm
+    const job = yield* Work.submit("short", { delay: 1_200, deadline: 1_600 })
+    yield* host.wake
+    yield* host.fire()
+    expect(host.next()).toBe(2_000)
+    yield* host.fire("repair")
+    expect(host.next()).toBe(1_200)
+    expect(host.next("repair")).toBe(2_000)
+    yield* host.fire()
+    expect((yield* job.status)._tag).toBe("Succeeded")
+  }).pipe(Effect.provide(services))
+)
+
+it.effect("an ordinary nudge preserves a failed drain's backoff until a successful pass", () =>
+  Effect.gen(function* () {
+    const host = yield* setup(60_000, true)
+    yield* host.arm
+    yield* host.wake
+    yield* host.fire()
+    expect(host.next()).toBe(2_000)
+    const job = yield* Work.submit("late")
+    yield* host.wake
+    expect(host.next()).toBe(2_000)
+    yield* host.fire()
+    expect((yield* job.status)._tag).toBe("Succeeded")
+  }).pipe(Effect.provide(services))
+)
+
+it.effect("an empty successful repair frees the drain for the next submission", () =>
+  Effect.gen(function* () {
+    const host = yield* setup(1_000, true)
+    yield* host.arm
+    yield* host.wake
+    yield* host.fire()
+    expect(host.next()).toBe(2_000)
+    yield* host.fire("repair")
+    const job = yield* Work.submit("short", { deadline: 1_600 })
+    yield* host.wake
+    expect(host.next()).toBe(1_000)
+    yield* host.fire()
+    expect((yield* job.status)._tag).toBe("Succeeded")
+  }).pipe(Effect.provide(services))
+)
+
+it.effect("a commit during the last drain still gets a pass after an empty observation", () =>
+  Effect.gen(function* () {
+    const alarms = scheduler()
+    const worker = yield* Jobs.Worker
+    const observed = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+
+    const remote = Layer.succeed(Jobs.Worker, {
+      ...worker,
+      drain: (options) =>
+        worker
+          .drain(options)
+          .pipe(Effect.tap(Deferred.succeed(observed, undefined)), Effect.tap(Deferred.await(release)))
+    })
+
+    const host = yield* coordinator("remote", remote).pipe(Effect.provideService(Callbacks, alarms))
+    yield* host.arm
+    yield* host.wake
+    const pass = yield* Effect.forkChild(alarms.fire())
+    yield* Deferred.await(observed)
+    const job = yield* Work.submit("concurrent")
+    yield* host.wake
+    yield* Deferred.succeed(release, undefined)
+    yield* Fiber.join(pass)
+    expect(alarms.next()).toBe(0)
+    yield* alarms.fire()
+    expect((yield* job.status)._tag).toBe("Succeeded")
+  }).pipe(Effect.provide(services))
 )

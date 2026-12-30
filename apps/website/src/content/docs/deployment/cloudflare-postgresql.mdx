@@ -14,6 +14,8 @@ Call `wake` only after the outer SQL commit is acknowledged. A failed wake canno
 
 The coordinator uses `nextWakeUp - observedAt` from the storage clock for future work. For example, a run due in 200 ms requests a wake in 200 ms even with the default one-second cooldown. The cooldown applies only when work is already due after a pass. Allow for delivery and database latency when choosing deadlines.
 
+You can call `arm` and `wake` from another Alchemy callback in the same object. Its retry delay stays separate. If the coordinator itself fails, repeated wake requests preserve its retry delay. A successful pass schedules the next drain even when the repair interval is shorter, since a failed sweep can run late. A successful sweep can also replace a delayed drain with the time reported by storage.
+
 ## Test the boundary
 
 Exercise a missed wake and verify that the sweep still claims the run. Local Hyperdrive talks directly to PostgreSQL. Qualify managed pooling, TLS and network failure behavior separately. See the [Alchemy declarations](/docs/reference/modules/alchemy).
