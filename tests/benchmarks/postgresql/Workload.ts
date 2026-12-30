@@ -1,7 +1,10 @@
+import { createHistogram } from "node:perf_hooks"
 import { count, eq } from "drizzle-orm"
+import { pgTable, text } from "drizzle-orm/pg-core"
 import * as Array from "effect/Array"
 import * as Boolean from "effect/Boolean"
 import * as Clock from "effect/Clock"
+import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as MutableRef from "effect/MutableRef"
@@ -20,6 +23,7 @@ const Purge = Job.make("Purge", { input, success: Schema.Int })
 const catalog = Jobs.make("Soak").pipe(Jobs.add(Keep), Jobs.add(Purge))
 const data = Str.repeat("x", 1024)
 const retry = Retry.fixed({ attempts: 2, delay: 25 })
+const activity = pgTable("pg_stat_activity", { database: text("datname"), state: text("state") })
 
 export const workload = (options: ReturnType<typeof plan>) =>
   Effect.gen(function* () {
@@ -30,6 +34,15 @@ export const workload = (options: ReturnType<typeof plan>) =>
       const db = yield* Fixture.migrate()
       const storage = Postgres.layer(db)
       const attempts = Array.makeBy(options.total, () => MutableRef.make(0))
+      const submittedAt = Array.makeBy(options.total, () => MutableRef.make(0n))
+      const latency = createHistogram()
+
+      const startLatencyMs = () => ({
+        samples: latency.count,
+        p50: latency.percentile(50) / 1e6,
+        p95: latency.percentile(95) / 1e6,
+        p99: latency.percentile(99) / 1e6
+      })
 
       const expectedAttempts = (sequence: number) =>
         Boolean.match(sequence % 20 === 0, { onTrue: () => 2, onFalse: () => 1 })
@@ -41,6 +54,15 @@ export const workload = (options: ReturnType<typeof plan>) =>
         assert(previous !== undefined)
         assert.strictEqual(current.attempt, MutableRef.get(previous) + 1)
         MutableRef.set(previous, current.attempt)
+        const start = submittedAt[value.sequence]
+        assert(start !== undefined)
+        const elapsed = (yield* Clock.monotonicTimeNanos) - MutableRef.get(start)
+
+        yield* Effect.when(
+          Effect.sync(() => latency.record(elapsed)),
+          Effect.succeed(current.attempt === 1)
+        )
+
         yield* Effect.sleep(5)
 
         yield* Effect.failSync(() => new Job.Transient({})).pipe(
@@ -68,6 +90,10 @@ export const workload = (options: ReturnType<typeof plan>) =>
           settled: 0,
           removed: 0,
           peakBacklog: 0,
+          peakRssBytes: 0,
+          peakSessions: 0,
+          peakActive: 0,
+          recovered: 0,
           committedAttempts: 0
         })
 
@@ -86,6 +112,9 @@ export const workload = (options: ReturnType<typeof plan>) =>
                   const delay = due - (yield* Clock.currentTimeMillis)
                   yield* Effect.sleep(delay).pipe(Effect.when(Effect.succeed(delay > 0)))
                   const job = Boolean.match(sequence % 10 === 0, { onTrue: () => Purge, onFalse: () => Keep })
+                  const start = submittedAt[sequence]
+                  assert(start !== undefined)
+                  MutableRef.set(start, yield* Clock.monotonicTimeNanos)
                   yield* Jobs.transaction(job.submit({ sequence, data }, { key: String(sequence) }))
 
                   MutableRef.update(progress, (state) => ({
@@ -104,22 +133,57 @@ export const workload = (options: ReturnType<typeof plan>) =>
           body: () =>
             Effect.gen(function* () {
               const report = yield* Jobs.drain({ limit: 32 })
+
+              MutableRef.update(progress, (state) => ({
+                ...state,
+                settled: state.settled + report.settled,
+                recovered: state.recovered + report.recovered
+              }))
+
               assert.strictEqual(report.recovered, 0)
               assert.strictEqual(report.started, report.settled)
-              MutableRef.update(progress, (state) => ({ ...state, settled: state.settled + report.settled }))
               yield* Effect.sleep(25).pipe(Effect.when(Effect.succeed(report.started === 0)))
             }),
           step: () => {}
         })
 
+        const snapshot = () => ({
+          ...MutableRef.get(progress),
+          rssBytes: process.memoryUsage.rss(),
+          startLatencyMs: startLatencyMs()
+        })
+
+        const nextReport = MutableRef.make(startedAt + 30_000)
+
         const sweep = Effect.gen(function* () {
           const page = yield* admin.cleanup({ limit: 500 })
+
+          const sessions = yield* db
+            .select({ state: activity.state })
+            .from(activity)
+            .where(eq(activity.database, "postgres"))
+
+          const active = Array.filter(sessions, ({ state }) => state === "active").length
 
           MutableRef.update(progress, (state) => ({
             ...state,
             removed: state.removed + page.removed,
+            peakRssBytes: Math.max(state.peakRssBytes, process.memoryUsage.rss()),
+            peakSessions: Math.max(state.peakSessions, sessions.length),
+            peakActive: Math.max(state.peakActive, active),
             peakBacklog: Math.max(state.peakBacklog, state.committedAttempts - state.settled)
           }))
+
+          const now = yield* Clock.currentTimeMillis
+
+          yield* Effect.when(
+            Effect.suspend(() => {
+              MutableRef.set(nextReport, now + 30_000)
+
+              return Console.log({ elapsedMs: now - startedAt, ...snapshot() })
+            }),
+            Effect.succeed(now >= MutableRef.get(nextReport))
+          )
 
           yield* Effect.sleep(200)
         }).pipe(
@@ -138,11 +202,15 @@ export const workload = (options: ReturnType<typeof plan>) =>
             concurrency: "unbounded",
             discard: true
           }
-        ).pipe(Effect.timeout((options.duration + 60) * 1000))
+        ).pipe(
+          Effect.timeout((options.duration + 60) * 1000),
+          Effect.onError(() => Console.error({ incomplete: snapshot() }))
+        )
 
         const elapsedMs = (yield* Clock.currentTimeMillis) - startedAt
-        const { submitted, settled, removed, peakBacklog } = MutableRef.get(progress)
+        const { submitted, settled, removed } = MutableRef.get(progress)
         assert.strictEqual(submitted, options.total)
+        assert.strictEqual(latency.count, submitted)
         assert.strictEqual(settled, expected)
         assert.strictEqual(removed, Math.ceil(options.total / 10))
         assert(Array.every(attempts, (n, i) => MutableRef.get(n) === expectedAttempts(i)))
@@ -155,7 +223,7 @@ export const workload = (options: ReturnType<typeof plan>) =>
         assert.deepEqual(yield* db.select({ n: count() }).from(runs), [{ n: retained }])
         assert.deepEqual(yield* db.select({ n: count() }).from(events), [{ n: retained * 3 }])
 
-        return { submitted, settled, removed, retained, peakBacklog, elapsedMs }
+        return { ...snapshot(), retained, elapsedMs }
       }).pipe(Effect.provide(services))
     }).pipe(Effect.provide(Fixture.connect(instance)))
   }).pipe(Effect.scoped)

@@ -23,3 +23,12 @@ deletion while retained history grows. The runner verifies attempt numbers,
 settlements, terminal counts and event retention. `peakBacklog` samples
 outstanding attempts, including expected retries, at each sweep. `elapsedMs`
 includes drain and cleanup. These measurements describe this local workload.
+
+Run the long workload alone. Progress reports every 30 seconds and a failure
+snapshot preserve partial counts. Only a successful exit confirms the final
+database checks. `startLatencyMs` measures monotonic elapsed time from the
+start of submission to entry into the first handler, including the transaction.
+Retries do not contribute additional latency samples. Each cleanup sweep
+samples Node RSS and PostgreSQL sessions in the disposable database, including
+the sampling query itself. `peakActive` counts active sessions; `peakSessions`
+includes idle connections. The shared pool allows 16 connections.
