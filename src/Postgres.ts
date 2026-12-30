@@ -196,7 +196,14 @@ const queries = (db: Database, space: string): Queries.Service => {
         .select(selection)
         .from(runs)
         .where(Where.search(runs, space, search, enabled, unpinned))
-        .orderBy(...Where.order(runs, search))
+        // Sequence is non-null. Match the routing index's distinct ordering so
+        // a small LIMIT cannot favor scanning the primary key through retained history.
+        .orderBy(
+          ...Boolean.match(search.unrouted ?? false, {
+            onTrue: () => [sql`${sequence} asc nulls first`],
+            onFalse: () => Where.order(runs, search)
+          })
+        )
         .limit(search.limit)
 
       return Wire.rows(Wire.entry)(
@@ -478,8 +485,8 @@ const queries = (db: Database, space: string): Queries.Service => {
       Effect.all([
         earliest(jobs, runs.leaseUntil),
         earliest(jobs, runs.deadline, Where.recoverable(runs)),
-        earliest(jobs, runs.createdAt, eq(runs.routed, false)),
-        earliest(jobs, runs.availableAt, and(eq(runs.routed, true), Where.ready(runs), ...enabled(jobs))),
+        earliest(jobs, runs.createdAt, Where.unrouted(runs)),
+        earliest(jobs, runs.availableAt, and(Where.routedReady(runs), ...enabled(jobs))),
         db
           .select({ at: triggers.due })
           .from(triggers)

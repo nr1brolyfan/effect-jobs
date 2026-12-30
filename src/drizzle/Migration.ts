@@ -100,6 +100,16 @@ const operations = (dialect: "postgres" | "sqlite") => {
   ]
 }
 
+const polling = {
+  postgres: [
+    `create index ej_route_page on ej_runs(space, sequence nulls first) where not routed`,
+    `create index ej_route_time on ej_runs(space, created_at) where not routed`,
+    `create index ej_available on ej_runs(space, available_at)
+where routed and state in ('Queued','Scheduled','Retrying')`
+  ],
+  sqlite: []
+}
+
 export const migration = (dialect: "postgres" | "sqlite") =>
   Object.freeze([
     ...initial(dialect),
@@ -109,5 +119,6 @@ export const migration = (dialect: "postgres" | "sqlite") =>
   space text not null, id text not null, meter text not null, capacity integer not null check (capacity > 0),
   primary key (space, id, meter),
   foreign key (space, id) references ej_runs(space, id) on delete cascade
-)`
+)`,
+    ...polling[dialect]
   ])

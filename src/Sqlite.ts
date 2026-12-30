@@ -474,8 +474,8 @@ const queries = (db: Database, space: string): Queries.Service => {
       Effect.all([
         earliest(jobs, runs.leaseUntil),
         earliest(jobs, runs.deadline, Where.recoverable(runs)),
-        earliest(jobs, runs.createdAt, eq(runs.routed, false)),
-        earliest(jobs, runs.availableAt, and(eq(runs.routed, true), Where.ready(runs), ...enabled(jobs))),
+        earliest(jobs, runs.createdAt, Where.unrouted(runs)),
+        earliest(jobs, runs.availableAt, and(Where.routedReady(runs), ...enabled(jobs))),
         db
           .select({ at: triggers.due })
           .from(triggers)

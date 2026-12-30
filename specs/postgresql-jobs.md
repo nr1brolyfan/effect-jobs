@@ -17,6 +17,15 @@ selects a logical `space` (default `default`) inside those relations.
 Apply DDL once per physical schema, independently of namespace count.
 Runtime construction performs no schema install or repair.
 
+The first 23 statements remain byte-stable. Apply the PostgreSQL index
+revision after them, including on installations with pending work. Plan for
+the write locks taken by `CREATE INDEX`. A routing page advances by insertion
+sequence within a namespace. The next wake can instead come from the oldest
+unrouted creation time or the earliest eligible availability across priorities.
+Keep those three access paths separate from priority-ordered dispatch.
+Filter by supported contracts and all relevant eligibility gates before
+limiting the result. Clock changes can put creation times out of sequence.
+
 | Relation | Invariant |
 | --- | --- |
 | `ej_clock` | Retained with its seed row in the immutable migration. Runtime queries do not use it. |
