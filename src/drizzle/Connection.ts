@@ -185,6 +185,9 @@ const begin =
       )
     })
 
+const scan: Client.Transaction = (read) =>
+  read.pipe(Effect.onError((cause) => Telemetry.recordStorageErrors(cause)))
+
 export const make = <D extends Database>(
   db: D,
   options: Options,
@@ -202,6 +205,10 @@ export const make = <D extends Database>(
       defaultMode: "joined",
       current: current(db.$client),
       begin: begin(db.$client),
+      ...Boolean.match(db.$client.driver === "drizzle-postgres", {
+        onTrue: () => ({ scan }),
+        onFalse: () => ({})
+      }),
       ...Option.match(Option.fromNullishOr(wake), {
         onNone: () => ({}),
         onSome: (schedule) => ({ wake: (at: number) => Telemetry.invoke(schedule(at)) })

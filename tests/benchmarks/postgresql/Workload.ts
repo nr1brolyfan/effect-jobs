@@ -8,11 +8,13 @@ import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
+import * as Metric from "effect/Metric"
 import * as MutableRef from "effect/MutableRef"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Str from "effect/String"
 import { assert } from "vitest"
+import { localSkips } from "../../../src/core/Telemetry.ts"
 import { events, runs } from "../../../src/drizzle/PostgresTables.ts"
 import { Job, Jobs, Retry } from "../../../src/index.ts"
 import * as Postgres from "../../../src/Postgres.ts"
@@ -98,7 +100,9 @@ export const workload = (options: ReturnType<typeof plan>) =>
       const purge = Purge.handle(handle, { retry, queue: "temporary", retention: { success: 0 } })
 
       const workers = Array.makeBy(options.workers, (i) =>
-        Jobs.worker(keep, purge, { id: `worker-${i}`, capacity: 4 }).pipe(Layer.provide(storage))
+        Jobs.worker(keep, purge, { id: `worker-${i}`, capacity: options.capacity }).pipe(
+          Layer.provide(storage)
+        )
       )
 
       const services = Layer.merge(Jobs.client(catalog), Jobs.Admin.layer).pipe(Layer.provide(storage))
@@ -220,7 +224,17 @@ export const workload = (options: ReturnType<typeof plan>) =>
             }
 
             const at = yield* Clock.currentTimeMillis
-            const snapshotAt = { event, at, elapsedMs: at - startedAt, ...snapshot() }
+
+            const snapshotAt = {
+              event,
+              at,
+              elapsedMs: at - startedAt,
+              ...snapshot(),
+              localSkips: {
+                route: (yield* Metric.value(localSkips("route"))).count,
+                claim: (yield* Metric.value(localSkips("claim"))).count
+              }
+            }
 
             const database = yield* server.report.pipe(
               Effect.interruptible,
@@ -323,4 +337,4 @@ export const workload = (options: ReturnType<typeof plan>) =>
         return { event: "verified", ...snapshot(), retained, events: retained * 3, elapsedMs }
       }).pipe(Effect.provide(services))
     }).pipe(Effect.provide(Fixture.connect(instance)))
-  }).pipe(Effect.scoped)
+  }).pipe(Effect.scoped, Effect.provideService(Metric.MetricRegistry, new Map()))

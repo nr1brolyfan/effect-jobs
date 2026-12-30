@@ -17,6 +17,7 @@ import * as Semaphore from "effect/Semaphore"
 import * as Tracer from "effect/Tracer"
 import * as Catalog from "./Catalog.ts"
 import type { Contract } from "./Codec.ts"
+import * as Contenders from "./Contenders.ts"
 import { Invalid, StorageError } from "./Errors.ts"
 import * as Executor from "./Executor.ts"
 import type * as Job from "./Job.ts"
@@ -157,6 +158,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   )
 
   const capacity = yield* Semaphore.make(options.capacity)
+  const withPage = Contenders.forStore(storage)
   const observe = storage.nextWakeUp(jobs)
 
   const routing = (scope: Scope.Scope) =>
@@ -198,34 +200,31 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
       const before = MutableRef.get(counts).started
       const waiting = yield* Clock.monotonicTimeNanos
 
-      yield* Effect.forEach(
-        candidates,
-        (ticket) =>
-          capacity.withPermit(
-            Effect.suspend(() =>
-              Option.match(
-                Option.fromUndefinedOr(compiled.get(Model.identity(ticket.row))).pipe(
-                  Option.filter(() => !stopping?.())
-                ),
-                {
-                  onNone: () => Effect.void,
-                  onSome: (handler) =>
-                    Effect.andThen(
-                      Telemetry.acquired(waiting),
-                      Executor.run(storage, options, handler, ticket, onClaim)
-                    ).pipe(
-                      Effect.map((outcome) => {
-                        MutableRef.update(counts, (c) => ({
-                          ...c,
-                          settled: c.settled + Number(outcome !== undefined && outcome !== "Lost")
-                        }))
-                      })
-                    )
-                }
-              )
-            )
+      const run = Effect.fnUntraced(function* (ticket: Ticket) {
+        yield* Option.match(
+          Option.fromUndefinedOr(compiled.get(Model.identity(ticket.row))).pipe(
+            Option.filter(() => !stopping?.())
           ),
-        { concurrency: options.capacity, discard: true }
+          {
+            onNone: () => Effect.void,
+            onSome: Effect.fnUntraced(function* (handler) {
+              yield* Telemetry.acquired(waiting)
+              const outcome = yield* Executor.run(storage, options, handler, ticket, onClaim)
+
+              MutableRef.update(counts, (c) => ({
+                ...c,
+                settled: c.settled + Number(outcome !== undefined && outcome !== "Lost")
+              }))
+            })
+          }
+        )
+      })
+
+      yield* withPage("claim", candidates, (attempt) =>
+        Effect.forEach(candidates, (ticket) => capacity.withPermit(attempt(ticket, run(ticket))), {
+          concurrency: options.capacity,
+          discard: true
+        })
       )
 
       MutableRef.set(
@@ -378,10 +377,12 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
           )
         )
 
-        yield* Effect.forEach(pending, (ticket) => routes.start(ticket, now()), {
-          concurrency: options.capacity,
-          discard: true
-        })
+        yield* withPage("route", pending, (attempt) =>
+          Effect.forEach(pending, (ticket) => attempt(ticket, routes.start(ticket, now())), {
+            concurrency: options.capacity,
+            discard: true
+          })
+        )
 
         yield* Effect.sync(() => {
           const end = Option.match(Array.last(pending), {

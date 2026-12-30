@@ -21,7 +21,7 @@ const owned = Effect.fnUntraced(function* (
   phase: Store.ClaimPhase | "settling" = "running"
 ) {
   const locked = yield* Match.value(phase).pipe(
-    Match.when("settling", () => Family.lock(q, claim.id, "update")),
+    Match.when("settling", () => Family.lockTicket(q, claim, "update")),
     Match.orElse(() =>
       Effect.map(Records.byId(q, claim.id, "update"), (entry) => ({ entry, parent: undefined }))
     )
@@ -239,7 +239,7 @@ export const make = (
       ),
     settle: (claim, settlement) => client.standalone(settle(storage, claim, settlement)),
     recover: Effect.fnUntraced(function* (jobs, limit) {
-      const entries = yield* client.standalone(
+      const entries = yield* client.scan(
         Effect.flatMap(Queries.now, (recover) => q.find({ jobs, recover, limit }))
       )
 

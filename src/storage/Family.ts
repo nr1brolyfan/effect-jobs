@@ -15,7 +15,7 @@ const children = (q: Queries.Service, id: string) => q.find({ parentId: id, limi
 /** A ticket already identifies the parent to lock first. Only the locked rows authorize writes. */
 export const lockTicket = Effect.fnUntraced(function* (
   q: Queries.Service,
-  { id, parentId }: Model.Row,
+  { id, parentId }: Pick<Model.Row, "id" | "parentId">,
   mode: Queries.Lock
 ) {
   const lockEntry = Effect.fnUntraced(function* (parent?: Model.Row) {
@@ -42,7 +42,7 @@ export const lockTicket = Effect.fnUntraced(function* (
   })
 })
 
-/** Recovery, cancellation and settlement start with only the run ID. */
+/** Recovery and cancellation start with only the run ID. */
 export const lock = Effect.fnUntraced(function* (q: Queries.Service, id: string, mode: Queries.Lock) {
   const found = yield* Records.byId(q, id)
 

@@ -16,6 +16,12 @@ Limits are 3,600 seconds, 500 submissions per second, eight workers and one
 million submissions. A slow producer can fall behind the target rate. The
 deadline allows 60 extra seconds to finish.
 
+`--capacity` sets each worker's local slots (1–32, default 4). To compare
+the cost of competing for the same tickets at 24 total slots, use 1 × 24,
+3 × 8 and 8 × 3 with identical rates and durations. All workers share one
+Store and one event loop. Use the process stress suite to test independent
+stores. The release soak keeps its original 3 × 4 configuration.
+
 Four producer lanes submit 1 KiB inputs. Workers share a pool in one Node
 process. Every tenth input uses a second queue with immediate success cleanup;
 every twentieth fails once with `Job.Transient`. A concurrent sweep checks
@@ -70,6 +76,9 @@ Each interval includes a wall timestamp `at` in milliseconds and a monotonic
    ticks or recoveries, and one per success for other phases. `empty` counts
    successes with zero units. Frequent empty claims indicate lost races or
    ineligibility. A repeated route can succeed without changing the row.
+   Top-level `localSkips` counts duplicates avoided before calling the
+   Store, accumulated across completed pages including interrupted ones.
+   Compare with `claim.empty` for races that reached storage.
 3. Check `database.oldestUnroutedAt` and `earliestReadyAt` against `at`.
    The former points to routing lag, the latter to an available or scheduled
    routed head before other eligibility gates. Missing timestamps mean no

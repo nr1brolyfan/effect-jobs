@@ -11,6 +11,7 @@ import * as MutableRef from "effect/MutableRef"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Str from "effect/String"
+import * as Model from "../../src/core/Model.ts"
 import { events, runs } from "../../src/drizzle/PostgresTables.ts"
 import { Job, Jobs, Policy } from "../../src/index.ts"
 import * as Postgres from "../../src/Postgres.ts"
@@ -168,6 +169,15 @@ it.live("keeps polling predicates visible to generic plans and rechecks pauses a
     yield* Effect.gen(function* () {
       const admin = yield* Jobs.Admin
       const run = yield* Jobs.transaction(Send.submit(1))
+
+      yield* Jobs.transaction(
+        Effect.gen(function* () {
+          expect(yield* Effect.flip(store.pendingRoutes([Send], 1))).toMatchObject({ reason: "active" })
+          expect(yield* Effect.flip(store.candidates([Send], 1))).toMatchObject({ reason: "active" })
+          expect(yield* Effect.flip(store.recover([Send], 1))).toMatchObject({ reason: "active" })
+        })
+      )
+
       const [pending] = yield* store.pendingRoutes([Send], 1)
       assert.isDefined(pending)
       const page = Array.filter(MutableRef.get(reads), Str.includes("nulls first"))
@@ -203,6 +213,14 @@ it.live("keeps polling predicates visible to generic plans and rechecks pauses a
       expect(claims[0]).toContain("for update skip locked")
       expect(Array.some(MutableRef.get(reads), Str.includes("cancelAfter"))).toBe(false)
       expect(yield* run.status).toMatchObject({ _tag: "Queued", attempt: 0 })
+      yield* admin.resume("default", { key: "resume", actor: "operator", reason: "restored" })
+      const owner = yield* store.claim({ ticket, worker: "active", lease: 1000 })
+      assert.isDefined(owner)
+      MutableRef.set(reads, [])
+      yield* store.settle(owner, Model.Settlement.Success({ result: "1" }))
+      const settlement = Array.filter(MutableRef.get(reads), Str.includes('from "ej_runs"'))
+      expect(settlement).toHaveLength(1)
+      expect(settlement[0]).toContain("for update")
     }).pipe(Effect.provide(layer))
   }).pipe(Effect.provide(Fixture.connect(current())))
 )

@@ -265,6 +265,7 @@ export const receipt = (row: Row): Receipt => ({
 })
 
 export interface Claim extends Address {
+  readonly parentId: Row["parentId"]
   readonly worker: string
   readonly generation: number
   readonly attempt: number

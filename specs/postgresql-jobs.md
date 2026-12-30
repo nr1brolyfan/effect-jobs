@@ -54,8 +54,11 @@ lease columns, counters, documents or event cursors.
    A duplicate never resets the run. The first insert and first event commit
    together with joined application writes.
 2. A worker scans supported contracts, persists routing and obtains candidate
-   tickets. Before applying the page limit, an anti-join excludes runs for
-   which any required concurrency meter is full. Lease and deadline recovery
+   tickets. Each nonlocking page for routing, dispatch or recovery uses one
+   SELECT in its own implicit PostgreSQL transaction. An active transaction
+   is rejected before the read. An anti-join excludes runs for which any
+   required concurrency meter is full before applying the candidate page
+   limit. Lease and deadline recovery
    remain eligible. Routing and claim may use the ticket's immutable parent
    identity to determine lock order. Both must reread the run under lock and
    reject a mismatched parent. Tickets grant no authority. [Claim](../src/storage/Claims.ts)
@@ -68,7 +71,9 @@ lease columns, counters, documents or event cursors.
 3. The handler executes after commit without holding the claim transaction.
    After decoding input the executor checks ownership, lease freshness and
    deadline before invoking user code. [Owned writes](../src/storage/Settlement.ts)
-   lock and verify the current attempt. The [SQL predicate](../src/drizzle/Predicates.ts)
+   lock and verify the current attempt. Settlement uses the immutable parent
+   identity returned by the claim for parent-first locking and rejects
+   a mismatch on the locked row. The [SQL predicate](../src/drizzle/Predicates.ts)
    checks space, ID, revision, state, generation and owner. An expired lease
    permits recovery; the current attempt can still renew, report progress
    or settle until a committed transition ends its claim.

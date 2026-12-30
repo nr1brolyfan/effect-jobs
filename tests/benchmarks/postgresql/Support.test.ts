@@ -17,8 +17,11 @@ test("requires explicit execution and bounds the workload", () => {
     duration: 5,
     rate: 20,
     workers: 3,
+    capacity: 4,
     total: 100
   })
+
+  expect(plan(["--workers", "8", "--capacity", "3"])).toMatchObject({ workers: 8, capacity: 3 })
 
   Array.forEach(
     [
@@ -28,6 +31,8 @@ test("requires explicit execution and bounds the workload", () => {
       ["--duration", "0"],
       ["--rate", "0.5"],
       ["--workers", "9"],
+      ["--capacity", "0"],
+      ["--capacity", "33"],
       ["--duration", "3600", "--rate", "500"]
     ],
     (args) => {

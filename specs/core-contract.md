@@ -126,6 +126,14 @@ sweeps allow longer turns so a poll interval does not become a codec timeout.
 bound a pass when codecs can block. Allow for both routing and decoding the
 claimed input. No claim is taken during routing.
 
+Workers sharing the same Store instance can skip duplicate routing and
+dispatch attempts for the same run revision on overlapping pages. They take
+work as slots become available; a slow handler cannot reserve the rest of
+its page. This is a local scheduling hint. Closing a page drops its hints,
+including on failure or interruption. A new revision is eligible immediately.
+Separate stores and processes still compete through storage. Only the locked
+checks authorize a claim; local scheduling never grants ownership.
+
 Attempts run in their own scopes outside SQL. Handler finalizers see the
 handler's exit before classification. A handler that interrupts itself leaves
 its lease for recovery while other runs can finish.

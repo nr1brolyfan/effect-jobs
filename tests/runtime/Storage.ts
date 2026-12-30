@@ -474,6 +474,10 @@ export const suite = <Failure>(check: Test<Failure>) => {
         yield* TestClock.adjust(1)
         const success = Model.Settlement.Success({ result: '"done"' })
 
+        expect((yield* Effect.flip(store.settle({ ...claim, parentId: claim.id }, success)))._tag).toBe(
+          "LeaseLost"
+        )
+
         expect(yield* store.settle(claim, success)).toMatchObject({
           _tag: "Succeeded",
           updatedAt: 1_251,

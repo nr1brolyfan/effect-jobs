@@ -95,6 +95,7 @@ it.live("fences a killed worker after a committed delivery and redelivers with t
 
         const stale: Model.Claim = {
           id: run.id,
+          parentId: active.parentId,
           name: active.name,
           version: active.version,
           worker: active.details.worker,

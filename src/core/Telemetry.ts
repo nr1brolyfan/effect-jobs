@@ -53,6 +53,14 @@ const duration = Metric.histogram("effect_jobs_operation_duration_millis", {
 const inFlight = Metric.counter("effect_jobs_execution_in_flight", { incremental: false })
 const outcomes = Metric.counter("effect_jobs_settlements_total", { incremental: true })
 const blocked = Metric.counter("effect_jobs_allocation_blocked_total", { incremental: true })
+const duplicates = Metric.counter("effect_jobs_local_skips_total", { incremental: true })
+export const localSkips = (phase: "route" | "claim") => Metric.withAttributes(duplicates, { phase })
+
+export const skipped = (phase: "route" | "claim", count: number) =>
+  Boolean.match(count > 0, {
+    onTrue: () => Metric.update(localSkips(phase), count).pipe(record),
+    onFalse: () => Effect.void
+  })
 
 const latency = Metric.histogram("effect_jobs_queue_latency_millis", {
   boundaries: [1, 10, 100, 1_000, 10_000, 60_000, 300_000],

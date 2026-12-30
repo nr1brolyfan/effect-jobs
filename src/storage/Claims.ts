@@ -119,6 +119,7 @@ const allocate = Effect.fnUntraced(function* (
 
   return {
     id: row.id,
+    parentId: row.parentId,
     name: row.name,
     version: row.version,
     worker,
@@ -238,11 +239,10 @@ export const make = (
   }
 
   return {
-    pendingRoutes: (jobs, limit, after = 0) =>
-      client.standalone(tickets(jobs, { unrouted: true, limit, after })),
+    pendingRoutes: (jobs, limit, after = 0) => client.scan(tickets(jobs, { unrouted: true, limit, after })),
     route: (ticket, execution) => client.standalone(route(storage, ticket, execution)),
     candidates: (jobs, limit, cursor) =>
-      client.standalone(
+      client.scan(
         Effect.flatMap(Queries.now, (due) => tickets(jobs, { limit, due, ...(cursor && { cursor }) }))
       ),
     claim: (request) => client.standalone(claim(storage, request)),
