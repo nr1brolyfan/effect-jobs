@@ -1,6 +1,6 @@
 ---
-import { root } from "astro:config/server"
 import { Code } from "@astrojs/starlight/components"
+import { root } from "astro:config/server"
 import { extractExample, addedLines } from "./ExtractExample.js"
 
 interface Props {
@@ -9,13 +9,19 @@ interface Props {
   appendRegion?: string
   beforeSourcePath?: string
   beforeRegion?: string
-  role?: "Shared contract" | "Producer" | "Consumer" | "Consumer + producer" | "Composition" | "Checked scenario"
+  role?:
+    | "Shared contract"
+    | "Producer"
+    | "Consumer"
+    | "Consumer + producer"
+    | "Composition"
+    | "Checked scenario"
 }
 let code = await extractExample(Astro.props.sourcePath, Astro.props.region, new URL("./examples/docs/", root))
 const directory = new URL("./examples/docs/", root)
 
 if (Astro.props.appendRegion) {
-  code += "\n\n" + await extractExample(Astro.props.sourcePath, Astro.props.appendRegion, directory)
+  code += "\n\n" + (await extractExample(Astro.props.sourcePath, Astro.props.appendRegion, directory))
 }
 
 const before = Astro.props.beforeSourcePath
@@ -24,5 +30,6 @@ const before = Astro.props.beforeSourcePath
 
 const inserts = before === undefined ? [] : addedLines(before, code)
 ---
+
 {Astro.props.role && <p class="ej-code-role">{Astro.props.role}</p>}
 <Code ins={inserts} code={code} lang="ts" title={Astro.props.sourcePath.replace(/^orders\//, "")} />

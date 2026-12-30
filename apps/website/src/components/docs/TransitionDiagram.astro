@@ -56,8 +56,12 @@ const { title, summary, groups } = Astro.props
     gap: 4px;
     margin-bottom: 15px;
   }
-  .diagram.diagram figcaption strong { font-size: 14px; }
-  .diagram.diagram figcaption span { color: var(--wd-muted); }
+  .diagram.diagram figcaption strong {
+    font-size: 14px;
+  }
+  .diagram.diagram figcaption span {
+    color: var(--wd-muted);
+  }
   .diagram-group {
     --connector-width: 37px;
     display: grid;
@@ -69,15 +73,24 @@ const { title, summary, groups } = Astro.props
     padding-top: 14px;
     border-top: 1px solid var(--wd-line);
   }
-  .origin, .destination {
+  .origin,
+  .destination {
     display: grid;
     gap: 4px;
     padding: 10px 12px;
     overflow-wrap: anywhere;
   }
-  .diagram.diagram .wd-node strong { font: 600 12px/1.45 var(--wd-mono); }
-  .diagram.diagram small { color: var(--wd-muted); font-size: 11px; }
-  .branches { position: relative; display: grid; }
+  .diagram.diagram .wd-node strong {
+    font: 600 12px/1.45 var(--wd-mono);
+  }
+  .diagram.diagram small {
+    color: var(--wd-muted);
+    font-size: 11px;
+  }
+  .branches {
+    position: relative;
+    display: grid;
+  }
   .branches::before {
     content: "";
     position: absolute;
@@ -98,28 +111,54 @@ const { title, summary, groups } = Astro.props
     inset: 0 auto 0 10px;
     border-left: 1px solid var(--wd-wire);
   }
-  .branch:first-child::before { top: 50%; }
-  .branch:last-child::before { bottom: 50%; }
+  .branch:first-child::before {
+    top: 50%;
+  }
+  .branch:last-child::before {
+    bottom: 50%;
+  }
   .connector {
     position: relative;
     margin-left: 10px !important;
     border-top: 1px solid var(--wd-wire);
     color: var(--wd-wire);
   }
-  .connector svg { position: absolute; right: -1px; top: -6.5px; }
-  .diagram.diagram .condition { padding: 0 10px; color: var(--wd-muted); font-size: 12px; }
+  .connector svg {
+    position: absolute;
+    right: -1px;
+    top: -6.5px;
+  }
+  .diagram.diagram .condition {
+    padding: 0 10px;
+    color: var(--wd-muted);
+    font-size: 12px;
+  }
   @container (max-width: 525px) {
-    .diagram-group { --connector-width: 26px; grid-template-columns: minmax(0, 1fr); }
-    .branches::before { content: none; }
-    .branch:not(:only-child)::before, .branch:only-child::before {
+    .diagram-group {
+      --connector-width: 26px;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .branches::before {
+      content: none;
+    }
+    .branch:not(:only-child)::before,
+    .branch:only-child::before {
       content: "";
       position: absolute;
       inset: 0 auto 0 10px;
       border-left: 1px solid var(--wd-wire);
     }
-    .branch:last-child::before { bottom: 50%; }
-    .branch { grid-template-columns: var(--connector-width) minmax(0, 1fr) minmax(0, 1.05fr); }
-    .diagram.diagram .condition { padding-inline: 6px; }
-    .destination { padding-inline: 8px; }
+    .branch:last-child::before {
+      bottom: 50%;
+    }
+    .branch {
+      grid-template-columns: var(--connector-width) minmax(0, 1fr) minmax(0, 1.05fr);
+    }
+    .diagram.diagram .condition {
+      padding-inline: 6px;
+    }
+    .destination {
+      padding-inline: 8px;
+    }
   }
 </style>

@@ -143,18 +143,18 @@
     "@effect/platform-node": "4.2.2",
     "@effect/sql-sqlite-bun": "4.2.2",
     "@effect/sql-sqlite-do": "4.2.2",
-    "@effect/tsgo": "0.74.2",
+    "@effect/tsgo": "0.81.1",
     "@effect/vitest": "4.2.2",
     "@types/node": "26.4.1",
     "axe-core": "4.11.0",
     "drizzle-orm": "https://pkg.pr.new/drizzle-team/drizzle-orm/drizzle-orm@2d5cc5bb70c47cbba6ce7c9f1a04503073b91caf",
     "effect": "4.2.2",
     "typescript": "7.0.2",
-    "vitest": "5.1.1",
-    "@vitest/browser-playwright": "5.1.1",
+    "vitest": "5.1.2",
+    "@vitest/browser-playwright": "5.1.2",
     "playwright": "1.56.1",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vite-plus": "1.8.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+    "vite-plus": "1.12.0",
     "@gregdev/oxlint-plugin-padding-lines": "0.1.0"
   },
   "repository": {
@@ -178,7 +178,7 @@
     "packages/*"
   ],
   "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
     "alchemy": "2.0.0-beta.88",
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@alchemy.run/cloudflare-runtime": "2.0.0-beta.88",

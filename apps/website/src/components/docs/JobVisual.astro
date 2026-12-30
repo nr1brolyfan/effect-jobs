@@ -2,6 +2,9 @@
 import JobVisualIsland from "./JobVisual.js"
 import "./JobVisual.css"
 import type { Variant } from "./VisualState.js"
-interface Props { variant: Variant }
+interface Props {
+  variant: Variant
+}
 ---
+
 <JobVisualIsland client:visible variant={Astro.props.variant} />

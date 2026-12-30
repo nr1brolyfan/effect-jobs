@@ -1,14 +1,16 @@
-import assert from "node:assert/strict"
 import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Schema from "effect/Schema"
-import { test } from "vitest"
+import { assert, expect, test } from "vitest"
 import { readOwnerPreservation } from "./Preservation.ts"
 
 test("Definition modules stay in the API reference, separate from Getting Started", async () => {
   const sidebar = await readFile("apps/website/src/components/docs/Sidebar.astro", "utf8")
-  assert(sidebar.includes('href="/docs" aria-current={gettingStarted ? "page" : undefined}>Getting Started'))
+
+  expect(sidebar).toMatch(
+    /href="\/docs"\s+aria-current=\{gettingStarted \? "page" : undefined\}\s*>\s*Getting Started\s*<\/a>/
+  )
 
   const groups = Schema.decodeSync(
     Schema.fromJsonString(
@@ -58,13 +60,12 @@ test("explicit owner references fail actionably instead of becoming a skipped PA
   try {
     const path = join(directory, "approved.json")
 
-    await assert.rejects(
-      readOwnerPreservation(path),
+    await expect(readOwnerPreservation(path)).rejects.toThrow(
       /Requested owner preservation: cannot read reference manifest/
     )
 
     await writeFile(path, "not JSON")
-    await assert.rejects(readOwnerPreservation(path), /must be valid JSON/)
+    await expect(readOwnerPreservation(path)).rejects.toThrow(/must be valid JSON/)
 
     await writeFile(
       path,
@@ -75,7 +76,7 @@ test("explicit owner references fail actionably instead of becoming a skipped PA
       })
     )
 
-    await assert.rejects(readOwnerPreservation(path), /original complete 21-file/)
+    await expect(readOwnerPreservation(path)).rejects.toThrow(/original complete 21-file/)
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

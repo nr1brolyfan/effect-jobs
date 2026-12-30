@@ -1,56 +1,108 @@
 ---
 import * as stylex from "@stylexjs/stylex"
+import referenceGroups from "../../content/docs/reference/module-navigation.json"
 import { guides } from "./Navigation.js"
 import { styles } from "./ShellStyles.js"
-import referenceGroups from "../../content/docs/reference/module-navigation.json"
 
 const current = Astro.url.pathname.replace(/\/$/, "")
 const gettingStarted = current === "/docs"
 const moduleIndex = "/docs/reference/modules"
 const examples = "/docs/reference/examples"
 
-const referenceGroup = referenceGroups.find(({ href, modules }) =>
-  current === href || modules.some((module) => module.href === current)
+const referenceGroup = referenceGroups.find(
+  ({ href, modules }) => current === href || modules.some((module) => module.href === current)
 )
 ---
+
 <div class:list={["ej-nav-group", stylex.attrs(styles.ejNavGroup).class]}>
-  <a {...stylex.attrs(styles.ejNavGroup5, gettingStarted && styles.ejNavGroupSelected)} href="/docs" aria-current={gettingStarted ? "page" : undefined}>Getting Started</a>
-  <a {...stylex.attrs(styles.ejNavGroup5)} href="https://demo.effect-jobs.dev/demo">Live demo <span aria-hidden="true">↗</span></a>
+  <a
+    {...stylex.attrs(styles.ejNavGroup5, gettingStarted && styles.ejNavGroupSelected)}
+    href="/docs"
+    aria-current={gettingStarted ? "page" : undefined}
+  >
+    Getting Started
+  </a>
+  <a {...stylex.attrs(styles.ejNavGroup5)} href="https://demo.effect-jobs.dev/demo">
+    Live demo <span aria-hidden="true">↗</span>
+  </a>
 </div>
-{guides.map((group) => <section class:list={["ej-nav-group", stylex.attrs(styles.ejNavGroup).class]} aria-label={group.label}>
-  <h2 {...stylex.attrs(styles.ejNavGroup2)}>{group.label}</h2>
-  <ul {...stylex.attrs(styles.ejNavGroup3)}>
-    {group.items.map((item) => <li {...stylex.attrs(styles.ejNavGroup4)}>
-      <a {...stylex.attrs(styles.ejNavGroup5, current === item.link && styles.ejNavGroupSelected)}
-        href={item.link} aria-current={current === item.link ? "page" : undefined}>{item.label}</a>
-    </li>)}
-  </ul>
-</section>)}
+{guides.map((group) => (
+  <section class:list={["ej-nav-group", stylex.attrs(styles.ejNavGroup).class]} aria-label={group.label}>
+    <h2 {...stylex.attrs(styles.ejNavGroup2)}>{group.label}</h2>
+    <ul {...stylex.attrs(styles.ejNavGroup3)}>
+      {group.items.map((item) => (
+        <li {...stylex.attrs(styles.ejNavGroup4)}>
+          <a
+            {...stylex.attrs(styles.ejNavGroup5, current === item.link && styles.ejNavGroupSelected)}
+            href={item.link}
+            aria-current={current === item.link ? "page" : undefined}
+          >
+            {item.label}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+))}
 <section class:list={["ej-nav-group", stylex.attrs(styles.ejNavGroup).class]} aria-label="API Reference">
   <h2 {...stylex.attrs(styles.ejNavGroup2)}>API Reference</h2>
   <ul {...stylex.attrs(styles.ejNavGroup3)}>
     <li {...stylex.attrs(styles.ejNavGroup4)}>
-      <a {...stylex.attrs(styles.ejNavGroup5, current === moduleIndex && styles.ejNavGroupSelected)} href={moduleIndex} aria-current={current === moduleIndex ? "page" : undefined}>Public modules</a>
+      <a
+        {...stylex.attrs(styles.ejNavGroup5, current === moduleIndex && styles.ejNavGroupSelected)}
+        href={moduleIndex}
+        aria-current={current === moduleIndex ? "page" : undefined}
+      >
+        Public modules
+      </a>
       {referenceGroup && (
         <ul {...stylex.attrs(styles.ejNavGroup3, styles.ejNavModuleList)} aria-label={referenceGroup.title}>
           <li>
-            <a {...stylex.attrs(styles.ejNavGroup5, styles.ejNavModuleCategory, current === referenceGroup.href && styles.ejNavGroupSelected)} href={referenceGroup.href} aria-current={current === referenceGroup.href ? "page" : undefined}>{referenceGroup.title}</a>
+            <a
+              {...stylex.attrs(
+                styles.ejNavGroup5,
+                styles.ejNavModuleCategory,
+                current === referenceGroup.href && styles.ejNavGroupSelected
+              )}
+              href={referenceGroup.href}
+              aria-current={current === referenceGroup.href ? "page" : undefined}
+            >
+              {referenceGroup.title}
+            </a>
           </li>
-          {referenceGroup.modules.map(({ title, href }) => <li>
-            <a {...stylex.attrs(styles.ejNavGroup5, styles.ejNavModule, current === href && styles.ejNavGroupSelected)} href={href} aria-current={current === href ? "page" : undefined}>{title}</a>
-          </li>)}
+          {referenceGroup.modules.map(({ title, href }) => (
+            <li>
+              <a
+                {...stylex.attrs(
+                  styles.ejNavGroup5,
+                  styles.ejNavModule,
+                  current === href && styles.ejNavGroupSelected
+                )}
+                href={href}
+                aria-current={current === href ? "page" : undefined}
+              >
+                {title}
+              </a>
+            </li>
+          ))}
         </ul>
       )}
     </li>
     <li {...stylex.attrs(styles.ejNavGroup4)}>
-      <a {...stylex.attrs(styles.ejNavGroup5, current === examples && styles.ejNavGroupSelected)} href={examples} aria-current={current === examples ? "page" : undefined}>Checked examples</a>
+      <a
+        {...stylex.attrs(styles.ejNavGroup5, current === examples && styles.ejNavGroupSelected)}
+        href={examples}
+        aria-current={current === examples ? "page" : undefined}
+      >
+        Checked examples
+      </a>
     </li>
   </ul>
 </section>
 
 <!-- The custom sidebar replaces Starlight's own scroll persister. Restore only the pane. -->
 <script is:inline>
-  (() => {
+  void (() => {
     const pane = document.getElementById("starlight__sidebar")
 
     if (!pane) {

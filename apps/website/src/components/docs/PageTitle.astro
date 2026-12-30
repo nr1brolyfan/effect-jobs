@@ -3,4 +3,7 @@ import * as stylex from "@stylexjs/stylex"
 import { styles } from "./ShellStyles.js"
 const { entry } = Astro.locals.starlightRoute
 ---
-<h1 {...stylex.attrs(styles.element)} id="_top">{entry.data.title}</h1>
+
+<h1 {...stylex.attrs(styles.element)} id="_top">
+  {entry.data.title}
+</h1>
