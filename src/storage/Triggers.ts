@@ -168,6 +168,7 @@ export const make = (
               occurrence: next.occurrence,
               cancelAfter: page.at(-1)?.sequence ?? record.cancelAfter
             }
+
             break
           }
         }

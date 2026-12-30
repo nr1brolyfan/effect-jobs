@@ -263,18 +263,16 @@ it.effect.each(["Queued", "Running"])("cancels a %s sibling when a parallel step
       { retention: { success: 0, failure: 0 } }
     )
 
-    const steps = Process.toLayer((payload) =>
-      Effect.all(
-        [
-          WorkflowJob.execute("first", Work, -1, { priority: 1 }),
-          WorkflowJob.execute("second", Work, payload.id)
-        ],
-        { concurrency: "unbounded" }
-      ).pipe(
+    const steps = Process.toLayer((payload) => {
+      const failure = WorkflowJob.execute("first", Work, -1, { priority: 1 })
+      const pending = WorkflowJob.execute("second", Work, payload.id)
+      const branches = state === "Queued" ? ([failure, pending] as const) : ([pending, failure] as const)
+
+      return Effect.all(branches, { concurrency: "unbounded" }).pipe(
         Effect.map(([first, second]) => first + second),
         Effect.mapError((error) => (typeof error === "string" ? error : error._tag))
       )
-    )
+    })
 
     yield* Effect.gen(function* () {
       const execution = yield* start(12)

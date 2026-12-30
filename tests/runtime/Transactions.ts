@@ -55,10 +55,12 @@ export const verify = <E, A, E2>(
       const interrupted = Jobs.transaction(
         Effect.gen(function* () {
           yield* write
+
           const traced = submit.pipe(
             Effect.withTracer(tracer),
             Effect.provideService(Scheduler.MaxOpsBeforeYield, 5)
           )
+
           const child = yield* Effect.forkChild(traced)
           yield* Deferred.await(observed)
 
