@@ -289,6 +289,10 @@ from its execution and step. If the commit response is lost, it checks the
 provisional ID and exact deferred token on a fresh transaction. It reports
 `SubmissionFailed` if that outcome cannot be established.
 
+`Activity.retry` around `execute` reuses the first submission journal entry
+and deferred outcome, even after cleanup. Configure handler retries to make
+another attempt on the same run. Use a distinct step for a new submission.
+
 The terminal transition and the pending signal commit together. An authorized
 dispatcher with access to the matching workflow engine and storage namespace
 must call `dispatch` repeatedly. Follow `next` to finish a sweep and restart
@@ -303,9 +307,11 @@ checks the run identity and, while pinned, the stored receipt. It releases
 the retention pin, including when delivery preceded the activity journal.
 Replaying the release after cleanup is safe. The original termination time
 determines when retention expires. The engine owns workflow history and
-compensation. An interrupted workflow requests cancellation of its outstanding
-step through a workflow finalizer. Suspension and ordinary replay leave the
-step intact. Use a job `deadline` for bounded waiting, and keep recovery and
+compensation. When interruption or a failed parallel step terminates the
+workflow, each outstanding step's finalizer releases its pin and requests
+cancellation. Registration of the submission and finalizer can delay
+interruption. Suspension and ordinary replay preserve outstanding steps.
+Use a job `deadline` for bounded waiting, and keep recovery and
 dispatch running. Cancellation can race with execution. A finalizer failure,
 lost signal or conflicting receipt needs reconciliation: inspect the durable
 state, use `redeliver(id)` for the same pinned outcome, and reconcile with

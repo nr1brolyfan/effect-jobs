@@ -99,14 +99,15 @@ export const execute = Effect.fnUntraced(function* <J extends Job.Contract>(
   const name = `${prefix(job)}${step}`
   const deferred = receipt(name)
   const token = yield* DurableDeferred.token(deferred)
-  const key = yield* Activity.idempotencyKey(name)
-  const submit = Handle.submit(job, args[0], { ...args[1], key }, token)
 
-  const id = yield* Activity.make({
+  const submission = Activity.make({
     name,
     success: Model.Id,
     error: SubmissionFailed,
-    execute: register(job, token, client.storage, submit).pipe(
+    execute: Activity.idempotencyKey(name).pipe(
+      Effect.flatMap((key) =>
+        register(job, token, client.storage, Handle.submit(job, args[0], { ...args[1], key }, token))
+      ),
       Effect.mapError(
         (error: SubmitError) =>
           new SubmissionFailed({
@@ -117,31 +118,55 @@ export const execute = Effect.fnUntraced(function* <J extends Job.Contract>(
     )
   })
 
-  const address = { id, name: job.name, version: job.version }
-  yield* Effect.annotateCurrentSpan({ "job.id": id, "job.name": job.name, "job.version": job.version })
   let waiting = true
 
-  // An ordinary scope finalizer would cancel a suspended execution. Workflow
-  // finalizers survive replay and skip an abandoned owner.
-  yield* Workflow.addFinalizer((exit) =>
-    waiting && Exit.isFailure(exit)
-      ? client.storage
-          .release(address, token, null)
-          .pipe(Effect.catch(() => Metric.update(cancellations, 1).pipe(Telemetry.record)))
-      : Effect.void
-  )
+  const address = yield* Effect.gen(function* () {
+    // A cached failure can finish synchronously before Effect.all starts its
+    // siblings. Let each start, then defer interruption until it owns a finalizer.
+    yield* Effect.yieldNow
+
+    // Activity.retry changes the journal slot, but this step still has one
+    // submission key and one deferred. Replay the original slot even after cleanup.
+    const id = yield* Effect.provideService(submission, Activity.CurrentAttempt, 1)
+    const address = { id, name: job.name, version: job.version }
+
+    // Each replay needs its own finalizer: superseded scopes close with success.
+    yield* Workflow.addFinalizer((exit) =>
+      waiting && Exit.isFailure(exit)
+        ? client.storage
+            .release(address, token, null)
+            .pipe(Effect.catch(() => Metric.update(cancellations, 1).pipe(Telemetry.record)))
+        : Effect.void
+    )
+
+    return address
+  }).pipe(Effect.uninterruptible)
+
+  yield* Effect.annotateCurrentSpan({
+    "job.id": address.id,
+    "job.name": job.name,
+    "job.version": job.version
+  })
 
   // The WorkflowEngine.deferredResult span would retain the encoded receipt.
   const outcome = yield* DurableDeferred.await(deferred).pipe(Effect.withTracerEnabled(false))
-  waiting = false
 
-  if (outcome.id !== id || Model.identity(outcome) !== Model.identity(job)) {
-    return yield* corrupt()
-  }
+  // A parked sibling must wait for an asynchronous release and decode before
+  // it can suspend this run. Only the deferred itself is a suspension point.
+  return yield* Workflow.wrapActivityResult(
+    Effect.gen(function* () {
+      waiting = false
 
-  yield* client.storage.release(address, token, outcome)
+      if (outcome.id !== address.id || Model.identity(outcome) !== Model.identity(job)) {
+        return yield* corrupt()
+      }
 
-  return yield* Handle.decode(job, outcome)
+      yield* Effect.uninterruptible(client.storage.release(address, token, outcome))
+
+      return yield* Handle.decode(job, outcome)
+    }),
+    () => false
+  )
 }, Telemetry.observe("WorkflowJob.execute"))
 
 const send = Effect.fnUntraced(function* (storage: Service, id: string, pending?: Notification) {

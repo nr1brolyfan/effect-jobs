@@ -8,6 +8,12 @@ A stock count may be one step in a longer process. Run `execute` inside the Effe
 
 <CodeExample sourcePath="ReportWorkflow.ts" region="workflow" role="Composition" />
 
+## Retry and parallel steps
+
+`Activity.retry` around `execute` replays the same submission and result, including a domain rejection, even after cleanup. Configure the handler's `retry` policy for another attempt on the same run. Use a new step name only for a separate operation.
+
+Give each parallel `execute` in `Effect.all` its own step name. Suspension keeps outstanding jobs pinned. If a failure ends the workflow, its finalizers release outstanding pins and request cancellation. Queued work can be cancelled immediately. A running handler may already have caused an external effect; keep recovery running until the job settles.
+
 ## Deliver the result
 
 The run and its pending notification settle together. Run `sendPage` repeatedly in an authorized dispatcher with the matching workflow engine and store. Follow `next` until null, restart sweeps after interruptions and monitor `failed`. The engine must durably accept early or duplicate signals.

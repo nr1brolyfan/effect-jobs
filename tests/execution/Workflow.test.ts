@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { inspect } from "node:util"
 import { expect, it } from "@effect/vitest"
-import { Deferred, Effect, Exit, Layer, Metric, Option, Schema, Stream, Tracer } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, Metric, Option, Schema, Stream, Tracer } from "effect"
 import { TestClock } from "effect/testing"
-import { DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow"
+import { Activity, DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow"
 import { Job, Jobs } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 import * as WorkflowJob from "../../src/WorkflowJob.js"
@@ -201,6 +201,113 @@ it.effect("resumes through two durable steps and replays after the first result 
       expect(yield* cleanup).toBe(1)
       expect(yield* rows).toHaveLength(0)
     }).pipe(Effect.provide(steps))
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect.each(["retained", "purged"])("replays the same %s rejection under Activity.retry", (state) =>
+  Effect.gen(function* () {
+    const attempts: Array<number> = []
+
+    const step = Process.toLayer((payload) =>
+      WorkflowJob.execute("convert", Work, payload.id).pipe(
+        Effect.tapError(() =>
+          Effect.gen(function* () {
+            const attempt = yield* Activity.CurrentAttempt
+            attempts.push(attempt)
+
+            if (state === "purged" && attempt === 1) {
+              expect(yield* cleanup).toBe(1)
+            }
+          })
+        ),
+        Activity.retry({ times: 1 }),
+        Effect.mapError((error) => (typeof error === "string" ? error : error._tag))
+      )
+    )
+
+    yield* Effect.gen(function* () {
+      const execution = yield* start(-3)
+      expect((yield* Jobs.drain()).started).toBe(1)
+      yield* WorkflowJob.dispatch()
+      yield* wait(execution, "Complete")
+      expect(attempts).toEqual([1, 2])
+      expect(yield* Effect.flip(Process.execute({ id: -3 }))).toBe("Rejected")
+      expect((yield* Jobs.drain()).started).toBe(0)
+      expect(yield* cleanup).toBe(state === "purged" ? 0 : 1)
+      expect(yield* rows).toEqual([])
+    }).pipe(Effect.provide(step))
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect.each(["Queued", "Running"])("cancels a %s sibling when a parallel step fails on replay", (state) =>
+  Effect.gen(function* () {
+    const entered = yield* Deferred.make<void>()
+    const finish = yield* Deferred.make<number>()
+    const client = yield* Jobs.Client
+
+    // Let the sibling reach its durable wait while the rejection is still being consumed.
+    const delayed = {
+      ...client,
+      storage: {
+        ...client.storage,
+        release: (address, token, receipt) => {
+          const release = client.storage.release(address, token, receipt)
+
+          return receipt && state === "Running" ? Effect.delay(release, 1) : release
+        }
+      }
+    } satisfies Jobs.Client["Service"]
+
+    const sibling = Work.handle(
+      () => Effect.andThen(Deferred.succeed(entered, undefined), Deferred.await(finish)),
+      { retention: { success: 0, failure: 0 } }
+    )
+
+    const steps = Process.toLayer((payload) =>
+      Effect.all(
+        [
+          WorkflowJob.execute("first", Work, -1, { priority: 1 }),
+          WorkflowJob.execute("second", Work, payload.id)
+        ],
+        { concurrency: "unbounded" }
+      ).pipe(
+        Effect.map(([first, second]) => first + second),
+        Effect.mapError((error) => (typeof error === "string" ? error : error._tag))
+      )
+    )
+
+    yield* Effect.gen(function* () {
+      const execution = yield* start(12)
+      expect(yield* rows).toHaveLength(2)
+      expect((yield* Jobs.drain({ limit: 1 })).started).toBe(1)
+
+      const drain =
+        state === "Running"
+          ? yield* Effect.forkChild(Jobs.drain().pipe(Effect.provide(Jobs.worker(sibling))))
+          : undefined
+
+      if (drain) {
+        yield* Deferred.await(entered)
+      }
+
+      const status = Effect.map(rows, (runs) => runs.find((run) => run.priority === 0)?._tag)
+      expect(yield* status).toBe(state)
+      expect((yield* WorkflowJob.dispatch()).delivered).toBe(1)
+      yield* TestClock.adjust(1)
+      yield* wait(execution, "Complete")
+      expect(yield* Effect.flip(Process.execute({ id: 12 }))).toBe("Rejected")
+
+      if (drain) {
+        expect(yield* status).toBe("CancelRequested")
+        yield* Deferred.succeed(finish, 13)
+        yield* Fiber.join(drain)
+      }
+
+      expect(yield* status).toBe("Cancelled")
+      expect((yield* Jobs.drain()).started).toBe(0)
+      expect(yield* pending).toEqual([])
+      expect(yield* cleanup).toBe(2)
+    }).pipe(Effect.provide(steps), Effect.provideService(Jobs.Client, delayed))
   }).pipe(Effect.provide(layer))
 )
 
