@@ -10,6 +10,7 @@ import * as Fixture from "../postgresql/Fixture.js"
 import * as CommitLoss from "./CommitLoss.js"
 import type * as Database from "./Database.js"
 import * as Storage from "./Storage.js"
+import * as Transactions from "./Transactions.js"
 
 const orders = pgTable("orders", { id: integer("id").primaryKey(), note: text("note").notNull() })
 
@@ -62,6 +63,33 @@ Storage.suite((namespace, test, cleanup) =>
         Storage.provide(Postgres.layer(db, { namespace, ...(cleanup ? { cleanup } : {}) }))
       )
     )
+  )
+)
+
+it.live("keeps PostgreSQL domain writes and jobs atomic across overlapping savepoints", () =>
+  withDatabase(
+    Effect.gen(function* () {
+      const db = yield* Pg.makeWithDefaults()
+      const submit = Send.submit(-1)
+
+      const layer = Layer.merge(Jobs.client(Send), Jobs.Admin.layer).pipe(
+        Layer.provide(Postgres.layer(db, { namespace: "overlap" }))
+      )
+
+      yield* Transactions.verify(
+        db.insert(orders).values({ id: -1, note: "overlap" }),
+        submit,
+        db.transaction(() => Effect.ignore(submit))
+      ).pipe(Effect.provide(layer))
+
+      yield* withDatabase(
+        Effect.gen(function* () {
+          const independent = yield* Pg.makeWithDefaults()
+          expect(yield* independent.select().from(orders).where(eq(orders.id, -1))).toEqual([])
+          expect(yield* independent.select().from(runs).where(eq(runs.space, "overlap"))).toEqual([])
+        })
+      )
+    })
   )
 )
 

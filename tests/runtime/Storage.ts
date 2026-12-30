@@ -226,14 +226,14 @@ export const suite = <Failure>(check: Test<Failure>) => {
     }
   )
 
-  it.live("rolls back sibling work independently and closes inherited transaction contexts", () =>
+  it.live("refuses a concurrent savepoint rollback and closes inherited transaction contexts", () =>
     check(
       "isolation",
       Effect.gen(function* () {
         const entered = yield* Deferred.make<void>()
         const end = yield* Deferred.make<void>()
 
-        const captured = yield* Jobs.transaction(
+        const overlap = Jobs.transaction(
           Effect.gen(function* () {
             yield* Work.submit(1)
 
@@ -252,19 +252,28 @@ export const suite = <Failure>(check: Test<Failure>) => {
             )
 
             yield* Deferred.await(entered)
-            const sibling = yield* Effect.forkChild(Work.submit(3))
+            const sibling = yield* Effect.forkChild(Effect.ignore(Work.submit(3)))
             yield* Effect.yieldNow
             yield* Deferred.succeed(end, undefined)
             yield* Fiber.join(failing)
             yield* Fiber.join(sibling)
+          })
+        )
 
+        expect(yield* Effect.flip(overlap)).toMatchObject({ reason: "rollback-only" })
+        const admin = yield* Jobs.Admin
+        expect(yield* Stream.runCollect(admin.runs())).toEqual([])
+
+        const captured = yield* Jobs.transaction(
+          Effect.gen(function* () {
+            yield* Effect.all([Work.submit(1), Work.submit(3)], { concurrency: 2 })
+            yield* Effect.ignore(Jobs.transaction(Effect.andThen(Work.submit(2), Effect.fail("optional"))))
             return yield* Effect.context<Jobs.Client>()
           })
         )
 
         const stale = yield* Effect.flip(Effect.provideContext(Work.submit(4), captured))
         expect(stale).toMatchObject({ _tag: "TransactionRequired", reason: "ended" })
-        const admin = yield* Jobs.Admin
         expect(yield* Stream.runCollect(admin.runs())).toHaveLength(2)
         expect((yield* drain).started).toBe(2)
       })

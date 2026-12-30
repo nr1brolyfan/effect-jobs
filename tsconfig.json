@@ -132,6 +132,12 @@
             }
           },
           {
+            "include": ["src/storage/Client.ts"],
+            "options": {
+              "allowedExperimentalApis": ["effect/Supervisor#Supervisor", "effect/Supervisor#combine"]
+            }
+          },
+          {
             "include": ["src/drizzle/Connection.ts"],
             "options": {
               "allowedUnstableApis": [

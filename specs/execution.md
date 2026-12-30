@@ -37,10 +37,20 @@ transaction of the Drizzle database passed to the store. Drizzle statements in
 savepoint. A surrounding `db.transaction` can still roll back the entire
 operation. The surrounding callback alone cannot enforce rollback after an
 application catches a submission error, so a bare `db.transaction` is
-insufficient for joined production. A failed submission closes its boundary to
-further work, even if the application catches the error. A failed nested
-boundary rolls back its own savepoint. Keep writes in the structured lifetime
-of the owner; finish all fibers using the session before returning.
+insufficient for joined production. A failed joined submission closes its
+boundary to further work even if the application catches the error. This
+includes a mismatched transaction level and interruption while waiting for
+another submit or savepoint.
+
+Use sequential nested `Jobs.transaction` calls for optional work. A sequential
+failure rolls back its own savepoint. A savepoint belongs to the connection,
+so a rollback can also undo a concurrent Drizzle statement. When the nested
+boundary runs in another fiber or overlaps a live sibling, its rollback makes
+the enclosing jobs boundary rollback-only. This conservative rule applies even
+when the sibling only submits jobs. Finish all fibers before returning. Keep
+the inherited Effect supervisor in place and never run an independent Drizzle
+savepoint concurrently with work on the same connection. `Jobs.transaction`
+cannot guard work outside its scope, including a surrounding `db.transaction`.
 
 The adapter checks the current transaction level by reference, verifies that
 it is still active, and rejects mixed PostgreSQL, Bun SQLite and DO SQLite

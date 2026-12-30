@@ -13,7 +13,9 @@ If the process stops after saving the order but before submitting the confirmati
 
 <CodeExample sourcePath="orders/PlaceOrder.ts" region="request" role="Producer" />
 
-The SQL default requires joined submission. A bare Drizzle transaction alone is insufficient. A failed submission makes its boundary rollback-only even if the application catches the error. Nested boundaries use savepoints. Join all fibers using the session before the owner returns.
+The SQL default requires joined submission. A bare Drizzle transaction alone is insufficient. A failed submission makes its boundary rollback-only even if the application catches the error or handles a timeout while waiting to submit.
+
+Run nested `Jobs.transaction` calls sequentially. Join any child fibers first. A savepoint covers the whole connection, so rolling it back can undo a sibling's database writes. If the nested call runs in a child fiber or overlaps a live sibling, a rollback also aborts the enclosing jobs transaction. Keep the inherited Effect supervisor in place. Avoid concurrent Drizzle savepoints on the same connection.
 
 ## Interpret the outer result
 

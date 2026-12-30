@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Exit, Option, Semaphore } from "effect"
+import { Cause, Context, Effect, Option, Semaphore, Supervisor } from "effect"
 import { TransactionRequired, StorageError } from "../core/Errors.js"
 import type { Mode, OperationError } from "../core/Store.js"
 
@@ -24,6 +24,9 @@ export interface Service {
 interface Boundary {
   readonly level: object
   readonly lock: Semaphore.Semaphore
+  readonly fiber: number
+  readonly overlapping: boolean
+  children: number
   open: boolean
   failed: boolean
 }
@@ -31,11 +34,36 @@ interface Boundary {
 class Owner extends Context.Service<Owner, Boundary>()("effect-jobs/storage/Owner") {}
 
 /** The application can catch a producer error. Only the transaction owner may clear it by rolling back. */
-export const guard = <A, E, R>(level: object, body: Effect.Effect<A, E, R>) =>
-  Effect.suspend(() => {
-    const owner: Boundary = { level, open: true, failed: false, lock: Semaphore.makeUnsafe(1) }
+const guard = <A, E, R>(level: object, body: Effect.Effect<A, E, R>, overlapping: boolean) =>
+  Effect.flatMap(Effect.fiberId, (fiber) => {
+    const owner: Boundary = {
+      level,
+      fiber,
+      overlapping,
+      children: 0,
+      open: true,
+      failed: false,
+      lock: Semaphore.makeUnsafe(1)
+    }
+
+    // The application uses Drizzle directly. Its statements share the driver's
+    // savepoint stack but do not acquire our semaphore. Track live forks without
+    // retaining any fibers or replacing the application's own supervisor.
+    const tracker: Supervisor.Supervisor = {
+      onStart: () => {
+        owner.children++
+      },
+      onEnd: () => {
+        owner.children--
+      },
+      onBlock: () => {},
+      onUnblock: () => {}
+    }
 
     return Effect.provideService(body, Owner, owner).pipe(
+      Effect.updateService(Supervisor.Supervisor, (current) =>
+        current ? Supervisor.combine(current, tracker) : tracker
+      ),
       Effect.onExit(() =>
         owner.lock.withPermit(
           Effect.sync(() => {
@@ -67,24 +95,26 @@ export const make = (driver: Driver): Service => {
       return yield* new TransactionRequired({ reason: "active" })
     }
 
-    const run = driver.begin(
-      Effect.gen(function* () {
-        const level = yield* driver.current
+    const run = (overlapping: boolean) =>
+      driver.begin(
+        Effect.gen(function* () {
+          const level = yield* driver.current
 
-        if (!level) {
-          return yield* new TransactionRequired({ reason: "missing" })
-        }
+          if (!level) {
+            return yield* new TransactionRequired({ reason: "missing" })
+          }
 
-        return yield* guard(level, body)
-      })
-    )
+          return yield* guard(level, body, overlapping)
+        })
+      )
 
     if (Option.isNone(outer)) {
-      return yield* run
+      return yield* run(false)
     }
 
     // A concurrent sibling submit must not enter this savepoint and be rolled back with it.
     const frame = outer.value
+    const fiber = yield* Effect.fiberId
 
     return yield* frame.lock.withPermit(
       Effect.suspend(() => {
@@ -92,11 +122,16 @@ export const make = (driver: Driver): Service => {
           return Effect.fail(new TransactionRequired({ reason: frame.open ? "rollback-only" : "ended" }))
         }
 
-        return run.pipe(
+        // A rollback can also undo a sibling's domain write. Propagate
+        // overlap through deeper savepoints even if a nested error is caught.
+        const overlapping = frame.overlapping || frame.fiber !== fiber || frame.children > 0
+
+        return run(overlapping).pipe(
           Effect.onError((cause) =>
             Effect.sync(() => {
               // A rejected savepoint rollback cannot certify the outer transaction.
               if (
+                overlapping ||
                 cause.reasons.some(
                   (reason) =>
                     Cause.isFailReason(reason) &&
@@ -115,30 +150,38 @@ export const make = (driver: Driver): Service => {
 
   const joined: Transaction = Effect.fnUntraced(function* <A, E, R>(body: Effect.Effect<A, E, R>) {
     const owner = yield* Effect.serviceOption(Owner)
-    const level = yield* driver.current
 
-    if (Option.isNone(owner) || !level || level !== owner.value.level) {
+    if (Option.isNone(owner)) {
+      // Check for a stale or mixed driver scope even without a jobs owner.
+      yield* driver.current
+
       return yield* new TransactionRequired({ reason: "missing" })
     }
 
     const frame = owner.value
 
-    return yield* frame.lock.withPermit(
-      Effect.suspend<A, E | TransactionRequired, R>(() => {
-        if (!frame.open || frame.failed) {
-          return Effect.fail(new TransactionRequired({ reason: frame.open ? "rollback-only" : "ended" }))
-        }
+    // Include level validation and interrupted permit acquisition. A caller
+    // can recover from a timeout just as it can catch a typed enqueue error.
+    return yield* Effect.gen(function* () {
+      if ((yield* driver.current) !== frame.level) {
+        return yield* new TransactionRequired({ reason: "missing" })
+      }
 
-        return body.pipe(
-          Effect.onExit((exit) =>
-            Effect.sync(() => {
-              if (Exit.isFailure(exit)) {
-                frame.failed = true
-              }
-            })
-          )
-        )
-      })
+      return yield* frame.lock.withPermit(
+        Effect.suspend<A, E | TransactionRequired, R>(() => {
+          if (!frame.open || frame.failed) {
+            return Effect.fail(new TransactionRequired({ reason: frame.open ? "rollback-only" : "ended" }))
+          }
+
+          return body
+        })
+      )
+    }).pipe(
+      Effect.onError(() =>
+        Effect.sync(() => {
+          frame.failed = true
+        })
+      )
     )
   })
 

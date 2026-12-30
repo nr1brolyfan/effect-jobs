@@ -44,8 +44,10 @@ result mapping when changing queries.
    frame on exit. Finish every fiber that uses the transaction before exit.
 3. A failed joined submission marks its frame rollback-only. Catching it
    inside that frame cannot commit earlier writes. To isolate optional work
-   use a nested `Jobs.transaction` and handle failure outside its savepoint.
-   Unknown transaction control poisons the enclosing jobs boundary.
+   use a sequential nested `Jobs.transaction` and handle failure outside
+   its savepoint. Join concurrent work first. A concurrent savepoint rollback
+   or unknown transaction control makes the enclosing jobs boundary
+   rollback-only. See [savepoint ownership](execution.md#sql-ownership-and-failure-evidence).
 4. An outer `db.transaction` can roll back a successful inner boundary.
    A bare Drizzle callback lacks the jobs guard. Keep all writes that must
    fail together inside that guard. Read results after the outer commit.

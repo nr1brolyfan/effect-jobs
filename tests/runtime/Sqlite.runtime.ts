@@ -8,6 +8,7 @@ import { Effect, Layer, Schema, Stream } from "effect"
 import { Job, Jobs } from "../../src/index.js"
 import * as Sqlite from "../../src/Sqlite.js"
 import * as Storage from "./Storage.js"
+import * as Transactions from "./Transactions.js"
 
 const orders = sqliteTable("orders", { id: integer("id").primaryKey(), note: text("note").notNull() })
 const Send = Job.make("Send", { input: Schema.Int, success: Schema.String })
@@ -29,6 +30,22 @@ const database = Effect.gen(function* () {
 })
 
 const memory = (foreignKeys: boolean) => BunDb.layer({ filename: ":memory:", foreignKeys })
+
+it.live("keeps SQLite domain writes and jobs atomic across overlapping savepoints", () =>
+  Effect.gen(function* () {
+    const db = yield* database
+    const submit = Send.submit(1)
+    const layer = Layer.merge(Jobs.client(Send), Jobs.Admin.layer).pipe(Layer.provide(Sqlite.layer(db)))
+
+    yield* Transactions.verify(
+      db.insert(orders).values({ id: 1, note: "overlap" }),
+      submit,
+      db.transaction(() => Effect.ignore(submit))
+    ).pipe(Effect.provide(layer))
+
+    expect(yield* db.select().from(orders)).toEqual([])
+  }).pipe(Effect.provide(memory(true)))
+)
 
 it.effect("preserves registered SQLite statements when appending concurrency requirements", () =>
   Effect.sync(() => {
