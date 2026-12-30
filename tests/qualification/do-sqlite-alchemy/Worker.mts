@@ -4,7 +4,7 @@ import { makeCallback } from "alchemy/Callback"
 import { eq, sql } from "drizzle-orm"
 import * as Db from "drizzle-orm/effect-sqlite-do"
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
-import { Clock, Effect, Exit, Layer, Match, Schema, Stream } from "effect"
+import { Clock, Effect, Exit, Layer, Match, Schema, Stream, Tracer } from "effect"
 import { HttpServerRequest } from "effect/http/HttpServerRequest"
 import * as Response from "effect/http/HttpServerResponse"
 import * as AlchemyJobs from "../../../src/Alchemy.js"
@@ -87,9 +87,23 @@ const initialize = Effect.gen(function* () {
     state.storage.put("reminded", true).pipe(Effect.orDie)
   )
 
+  const provider = Layer.effectDiscard(
+    Effect.gen(function* () {
+      const parent = yield* Effect.serviceOption(Tracer.ParentSpan)
+
+      if (
+        parent._tag === "Some" &&
+        parent.value._tag === "Span" &&
+        parent.value.name === "Jobs.Alchemy.durableObject"
+      ) {
+        return yield* Effect.die("Provider received a writable library span")
+      }
+    })
+  )
+
   const jobs = yield* AlchemyJobs.durableObject(
     db,
-    Jobs.worker(handler, { capacity: 1, lease: 500, heartbeat: 100 }),
+    Jobs.worker(handler, { capacity: 1, lease: 500, heartbeat: 100 }).pipe(Layer.provide(provider)),
     { limit: 1, budget: 1_500, cooldown: 60 }
   )
 

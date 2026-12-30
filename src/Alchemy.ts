@@ -139,7 +139,10 @@ export const durableObject = Effect.fnUntraced(function* <E, R>(
     ...(options.cleanup ? { cleanup: options.cleanup } : {})
   })
 
-  const context = yield* Layer.build(installation.pipe(Layer.provide(Layer.succeed(Store, storage))))
+  const context = yield* Layer.build(installation.pipe(Layer.provide(Layer.succeed(Store, storage)))).pipe(
+    Telemetry.invoke
+  )
+
   const worker = Context.get(context, Worker)
 
   // Read the next deadline and replace (or cancel) the callback under one

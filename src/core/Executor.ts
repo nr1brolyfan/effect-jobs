@@ -70,6 +70,8 @@ const execute = Effect.fnUntraced(function* <R>(
     }),
     Effect.provideService(Job.Current, current),
     Effect.scoped,
+    // Raw Scope finalizers run in the context that closes the scope.
+    Telemetry.invoke,
     Effect.catchCauseIf(
       (cause) => Cause.hasDies(cause) && !Cause.hasInterrupts(cause),
       () => Effect.succeed(Model.Settlement.Defect())
@@ -147,6 +149,7 @@ export const run = Effect.fnUntraced(function* <R>(
 export const decode = <R>(handler: Job.Compiled<R>, ticket: Store.Ticket) =>
   handler.prepare(ticket.input, null).pipe(
     Effect.scoped,
+    Telemetry.invoke,
     Effect.matchCauseEffect({
       onFailure: (cause) => (Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(null)),
       onSuccess: (prepared) => Effect.succeed(prepared.execution)

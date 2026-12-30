@@ -12,6 +12,7 @@ import {
   References,
   Schema,
   SchemaGetter,
+  Scope,
   Stream,
   Tracer
 } from "effect"
@@ -142,6 +143,42 @@ it.effect("keeps callback logs and annotations off jobs spans while preserving a
 
     for (const message of messages) {
       expect(message.annotations).toMatchObject({ user: "PRIVATE_USER" })
+    }
+  })
+)
+
+it.effect("isolates finalizers registered directly on decoder and handler scopes", () =>
+  Effect.gen(function* () {
+    const { run, spans, logs } = capture()
+
+    const cleanup = Effect.andThen(
+      Effect.logInfo("PRIVATE_CLEANUP"),
+      Effect.annotateCurrentSpan("secret", "PRIVATE_INPUT")
+    )
+
+    const register = Effect.flatMap(Effect.scope, (scope) => Scope.addFinalizer(scope, cleanup))
+
+    const input = Schema.String.pipe(
+      Schema.decodeTo(Schema.String, {
+        decode: SchemaGetter.transformEffect((value) => Effect.as(register, value)),
+        encode: SchemaGetter.passthrough()
+      })
+    )
+
+    const task = Job.make("Scoped", { input })
+    const handler = task.handle(() => register)
+
+    yield* run(
+      Effect.gen(function* () {
+        yield* task.submit("PRIVATE_INPUT")
+        expect((yield* Jobs.drain()).settled).toBe(1)
+      }).pipe(Effect.provide(Layer.merge(Jobs.client(task), Jobs.worker(handler))))
+    )
+
+    expect(logs.filter((entry) => entry.message === "PRIVATE_CLEANUP")).toHaveLength(3)
+
+    for (const span of spans) {
+      expect(inspect([span.events, span.attributes], { depth: null })).not.toContain("PRIVATE_")
     }
   })
 )

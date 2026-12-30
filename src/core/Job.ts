@@ -212,8 +212,8 @@ const execute = Effect.fnUntraced(function* <J extends Codec.Contract, R, CR>(
 
   // Close handler resources with the application's Exit, before translating it to a settlement.
   const exit = yield* Effect.suspend(() => implementation(input)).pipe(
-    Telemetry.invoke,
     Effect.scoped,
+    Telemetry.invoke,
     Effect.exit
   )
 
