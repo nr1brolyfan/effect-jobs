@@ -5,5 +5,5 @@ import { Store } from "./core/Store.ts"
 import * as Engine from "./storage/Engine.ts"
 import * as Memory from "./storage/Memory.ts"
 
-export const make = Effect.map(Memory.make, Engine.make)
+export const make = Effect.flatMap(Memory.make, Engine.make)
 export const layer = Layer.effect(Store, make)

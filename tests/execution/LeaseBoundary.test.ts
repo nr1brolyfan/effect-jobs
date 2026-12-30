@@ -20,7 +20,7 @@ const fixture = Effect.gen(function* () {
   const wall = yield* TestClock.make()
   const timers = yield* Clock.Clock
 
-  const storage = Engine.make({
+  const storage = yield* Engine.make({
     client,
     queries: {
       ...queries,

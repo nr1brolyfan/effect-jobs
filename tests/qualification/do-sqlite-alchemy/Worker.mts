@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Tracer from "effect/Tracer"
 import * as AlchemyJobs from "../../../src/Alchemy.ts"
+import * as Uuid from "../../../src/core/Uuid.ts"
 import { Job, Jobs, Retry } from "../../../src/index.ts"
 import * as Sqlite from "../../../src/Sqlite.ts"
 
@@ -36,8 +37,7 @@ const deliveries = sqliteTable("deliveries", {
 })
 
 const initialize = Effect.gen(function* () {
-  // oxlint-disable-next-line effecttsgo/crypto-random-uuid-in-effect -- Use workerd’s secure UUID source for each Durable Object incarnation.
-  const epoch = crypto.randomUUID()
+  const epoch = yield* Uuid.v4
   const state = yield* Cloudflare.DurableObjectState
   const db = yield* Db.makeWithDefaults({}).pipe(Effect.provide(Client.layer({ storage: state.raw.storage })))
 

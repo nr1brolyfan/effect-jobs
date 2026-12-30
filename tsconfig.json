@@ -37,6 +37,25 @@
             }
           },
           {
+            "include": ["src/core/Uuid.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/crypto/SecureRandom#SecureRandom",
+                "effect/crypto/SecureRandom#layerWebCrypto"
+              ]
+            }
+          },
+          {
+            "include": ["tests/execution/Uuid.test.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/vitest#it",
+                "effect/crypto/SecureRandom#SecureRandom",
+                "effect/crypto/SecureRandom#make"
+              ]
+            }
+          },
+          {
             "include": ["src/Cli.ts", "src/cli/**/*.ts"],
             "options": {
               "allowedUnstableApis": [

@@ -13,6 +13,7 @@ import type * as Client from "./Client.ts"
 import * as Queries from "./Queries.ts"
 
 export interface Storage {
+  readonly nextId: Effect.Effect<string>
   readonly client: Client.Service
   readonly queries: Queries.Service
   readonly cleanup?: Cleanup
@@ -82,9 +83,8 @@ const readyState = (availableAt: number, now: number): Model.State =>
     onFalse: () => "Queued" as const
   })
 
-const initial = (input: Model.Submission, now: number, origin: Origin): Model.Row => ({
-  // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Use stable host Web Crypto synchronously without adding a SecureRandom service to storage.
-  id: globalThis.crypto.randomUUID(),
+const initial = (id: string, input: Model.Submission, now: number, origin: Origin): Model.Row => ({
+  id,
   name: input.name,
   version: input.version,
   key: Option.match(Option.fromNullishOr(input.key), {
@@ -181,7 +181,7 @@ export const insert = Effect.fnUntraced(function* (
   origin: Origin = {}
 ) {
   const q = storage.queries
-  const row = initial(input, now, origin)
+  const row = initial(yield* storage.nextId, input, now, origin)
 
   return yield* Boolean.match(yield* q.insert(row, input.input), {
     onFalse: () =>

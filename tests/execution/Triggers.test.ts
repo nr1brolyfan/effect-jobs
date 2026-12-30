@@ -240,7 +240,7 @@ it.effect.each(["remove", "upsert"])("wakes work released by %s during a paused 
     const { client, queries } = yield* Memory.make
     const wakes = yield* Ref.make<ReadonlyArray<number>>([])
     const wake = (at: number) => Ref.update(wakes, Arr.append(at))
-    const store = Engine.make({ client: { ...client, wake }, queries })
+    const store = yield* Engine.make({ client: { ...client, wake }, queries })
     const inputs = yield* Ref.make<ReadonlyArray<string>>([])
     const services = Layer.merge(Jobs.client(Refresh), recordingWorker(inputs))
 

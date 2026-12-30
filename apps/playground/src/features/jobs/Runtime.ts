@@ -2,6 +2,7 @@ import type { Snapshot } from "@effect-jobs/playground-contracts/Dashboard"
 import { Run } from "effect-jobs"
 import * as Array from "effect/Array"
 import * as Boolean from "effect/Boolean"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Match from "effect/Match"
 import * as MutableRef from "effect/MutableRef"
@@ -13,8 +14,7 @@ import * as Http from "../../integration/Http.ts"
 
 const storageKey = "playground.pending"
 
-// oxlint-disable-next-line effecttsgo/crypto-random-uuid -- React click handlers need a synchronous browser UUID; Effect 4.2.2's SecureRandom API is unstable.
-export const requestKey = () => crypto.randomUUID()
+export const requestKey = () => SecureRandom.uuidV4Unsafe()
 
 const selected = () => {
   const id = new URL(location.href).searchParams.get("id")

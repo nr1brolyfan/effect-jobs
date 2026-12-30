@@ -35,6 +35,7 @@ import {
 import * as Telemetry from "./Telemetry.ts"
 import * as Time from "./Time.ts"
 import type { Trigger } from "./Trigger.ts"
+import * as Uuid from "./Uuid.ts"
 
 export interface WorkerOptions {
   readonly id?: string
@@ -107,8 +108,7 @@ const services = Context.omit(
 )
 
 const configure = Effect.fnUntraced(function* (options: WorkerOptions) {
-  // oxlint-disable-next-line effecttsgo/crypto-random-uuid-in-effect -- Generate a secure identifier without adding an unstable crypto service to the portable worker.
-  const id = options.id ?? globalThis.crypto.randomUUID()
+  const id = options.id ?? (yield* Uuid.v4)
   const capacity = options.capacity ?? 10
   const lease = yield* Time.millis(options.lease ?? "1 minute", "lease")
   const heartbeat = yield* Time.millis(options.heartbeat ?? Math.floor(lease / 3), "heartbeat")

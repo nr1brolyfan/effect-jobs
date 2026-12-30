@@ -215,7 +215,7 @@ export const make = <D extends Database>(
       })
     })
 
-    return Engine.make({
+    return yield* Engine.make({
       client,
       queries: queries(db, space),
       ...Option.match(Option.fromNullishOr(options.cleanup), {
