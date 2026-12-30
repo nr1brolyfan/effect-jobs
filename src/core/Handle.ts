@@ -11,6 +11,7 @@ import {
   type SubmitError
 } from "./Errors.js"
 import * as Model from "./Model.js"
+import { SelectiveRetry } from "./Operation.js"
 import * as Telemetry from "./Telemetry.js"
 import * as Time from "./Time.js"
 
@@ -28,9 +29,9 @@ export interface Run<Success, Error, R = never> {
   readonly pause: Effect.Effect<Model.Status, ChangeError, Client>
   readonly resume: Effect.Effect<Model.Status, ChangeError, Client>
   readonly reschedule: (schedule: Time.Schedule) => Effect.Effect<Model.Status, ChangeError, Client>
-  readonly retry: (options?: {
-    readonly children: "failed"
-  }) => Effect.Effect<Run<Success, Error, R>, ChangeError, Client>
+  readonly retry: (
+    options?: typeof SelectiveRetry.Type
+  ) => Effect.Effect<Run<Success, Error, R>, ChangeError, Client>
 }
 
 export type Of<J extends Codec.Contract> = Run<
@@ -38,16 +39,6 @@ export type Of<J extends Codec.Contract> = Run<
   J["error"]["Type"],
   J["success"]["DecodingServices"] | J["error"]["DecodingServices"]
 >
-
-const read = Effect.fnUntraced(function* (job: Codec.Contract, address: Model.Address) {
-  if (!Schema.is(Model.Id)(address.id)) {
-    return yield* new NotFound()
-  }
-
-  const client = yield* access(job)
-
-  return yield* client.storage.read(address)
-})
 
 export const decode = Effect.fnUntraced(function* <J extends Codec.Contract>(
   job: J,
@@ -83,11 +74,20 @@ export const decode = Effect.fnUntraced(function* <J extends Codec.Contract>(
 /** Handles keep only portable schemas and the durable ID. Rebinding requires the matching catalog. */
 export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
   const address = { name: job.name, version: job.version, id }
-  const load = read(job, address)
+
+  const clientForRun = Effect.gen(function* () {
+    if (!Schema.is(Model.Id)(id)) {
+      return yield* new NotFound()
+    }
+
+    return yield* access(job)
+  })
+
+  const load = Effect.flatMap(clientForRun, (client) => client.storage.read(address))
   const status = Effect.map(load, Model.status)
 
   const change = (command: Model.Command) =>
-    Effect.flatMap(access(job), (client) => client.storage.change(address, command))
+    Effect.flatMap(clientForRun, (client) => client.storage.change(address, command))
 
   const eventsAfter = (cursor: number) =>
     Stream.paginate(
@@ -97,7 +97,7 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
           return yield* new Invalid({ field: "cursor" })
         }
 
-        const client = yield* access(job)
+        const client = yield* clientForRun
         const events = yield* client.storage.events(address, after)
         const last = events.at(-1)
 
@@ -153,8 +153,8 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
     children: Stream.paginate(
       0,
       Effect.fnUntraced(function* (after) {
-        const client = yield* access(job)
-        yield* load
+        const client = yield* clientForRun
+        yield* client.storage.read(address)
         const page = yield* client.storage.list({ parentId: id }, after)
 
         return [page.items, Option.fromNullishOr(page.next)] as const
@@ -170,10 +170,15 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
 
       return yield* change(Model.Command.Reschedule({ schedule }))
     }),
-    retry: (options) =>
-      change(Model.Command.Retry({ failedChildren: options?.children === "failed" })).pipe(
-        Effect.map((next) => make(job, next.id))
-      )
+    retry: Effect.fnUntraced(function* (options) {
+      if (options !== undefined && !Schema.is(SelectiveRetry)(options)) {
+        return yield* new Invalid({ field: "children" })
+      }
+
+      const next = yield* change(Model.Command.Retry({ failedChildren: options !== undefined }))
+
+      return make(job, next.id)
+    })
   }
 }
 

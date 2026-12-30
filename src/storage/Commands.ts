@@ -69,7 +69,11 @@ const reschedule = Effect.fnUntraced(function* (
   now: number,
   schedule: Time.Schedule
 ) {
-  if (!Model.ready(row.state) && (row.state !== "Paused" || row.details.family)) {
+  if (
+    row.parentId !== null ||
+    row.details.family !== null ||
+    (!Model.ready(row.state) && row.state !== "Paused")
+  ) {
     return yield* new Conflict({ reason: "state" })
   }
 

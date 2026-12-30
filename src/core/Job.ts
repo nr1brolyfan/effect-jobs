@@ -300,24 +300,29 @@ export interface Job<
   ) => Handler<this, Exclude<R, Current> | CR | Requirements<this>>
 }
 
-export function make<
-  const N extends string,
-  const V extends number = 1,
-  I extends Schema.Top = Schema.Void,
-  S extends Schema.Top = Schema.Void,
-  E extends Schema.Top = Schema.Never
->(
-  name: N,
-  options?: {
-    readonly version?: V
-    readonly input?: I
-    readonly success?: S
-    readonly error?: E
-    readonly queue?: string
-  }
-): Job<N, V, I, S, E>
+type Options = Partial<Omit<Codec.Contract, "name">>
 
-export function make(name: string, options: Partial<Omit<Codec.Contract, "name">> = {}): Codec.Contract {
+// An optional declaration can omit a field even when its supplied type is a single literal or schema.
+type WithDefault<Value, Fallback> = Value extends undefined ? Fallback : Value
+type Field<O, K extends keyof Options, Fallback> = O extends Options
+  ? K extends keyof O
+    ? WithDefault<O[K], Fallback>
+    : Fallback
+  : Fallback
+
+export function make<const N extends string>(name: N): Job<N, 1, Schema.Void, Schema.Void, Schema.Never>
+export function make<const N extends string, const O extends Options | undefined>(
+  name: N,
+  options: O & (O extends Options ? Record<Exclude<keyof O, keyof Options>, never> : undefined)
+): Job<
+  N,
+  Field<O, "version", 1>,
+  Field<O, "input", Schema.Void>,
+  Field<O, "success", Schema.Void>,
+  Field<O, "error", Schema.Never>
+>
+
+export function make(name: string, options: Options = {}): Codec.Contract {
   return define(
     name,
     options.version ?? 1,

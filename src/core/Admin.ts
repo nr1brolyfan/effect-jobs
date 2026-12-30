@@ -69,7 +69,7 @@ const make = Effect.gen(function* () {
     pauseRun: change("Pause"),
     resumeRun: change("Resume"),
     retry: (id: string, options: Operation.Retry) =>
-      Operation.prepare("Retry", id, options, undefined, options.children === "failed").pipe(
+      Operation.prepare("Retry", id, options).pipe(
         Effect.flatMap(storage.operate),
         Effect.flatMap(Operation.result)
       ),

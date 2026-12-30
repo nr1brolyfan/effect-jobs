@@ -4,7 +4,7 @@ import * as Retry from "./Retry.js"
 import * as Time from "./Time.js"
 
 export const Name = Schema.String.check(Schema.isPattern(/^[a-zA-Z][a-zA-Z0-9._/-]{0,127}$/))
-export const Key = Schema.String.check(Schema.isBetweenLength(1, 256), Schema.isPattern(/^[^\0]+$/u))
+export const Key = Schema.String.check(Schema.isBetweenLength(1, 256), Schema.isPattern(/^[^\0\p{Cs}]+$/u))
 export const Limit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))
 
 const rateAlgorithm = Schema.Literals(["fixed-window", "token-bucket"])

@@ -1,4 +1,4 @@
-import { Effect, Predicate } from "effect"
+import { Effect, Predicate, Schema } from "effect"
 import type { Cleanup } from "../core/Cleanup.js"
 import { Conflict, Invalid, LeaseLost, NotFound } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
@@ -12,8 +12,11 @@ export interface Storage {
   readonly cleanup?: Cleanup
 }
 
+// An omitted ID in a general query means "any run". Never widen a single-row lookup.
 export const byId = (q: Queries.Service, id: string, lock?: Queries.Lock) =>
-  Effect.map(q.find({ id, limit: 1, ...(lock ? { lock } : {}) }), (entries) => entries[0])
+  Schema.is(Model.Id)(id)
+    ? Effect.map(q.find({ id, limit: 1, ...(lock ? { lock } : {}) }), (entries) => entries[0])
+    : Effect.undefined
 
 export const lookup = Effect.fnUntraced(function* (
   q: Queries.Service,

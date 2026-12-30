@@ -2,6 +2,7 @@ import { Duration, Effect, Schema } from "effect"
 import { access, Client } from "./Client.js"
 import * as Codec from "./Codec.js"
 import { Invalid } from "./Errors.js"
+import { Key } from "./Policy.js"
 import * as Schedule from "./Schedule.js"
 import * as Telemetry from "./Telemetry.js"
 import * as Time from "./Time.js"
@@ -62,7 +63,15 @@ export const make = <J extends Codec.Contract>(
 
 export const get = (id: string) => {
   const action = (action: "pause" | "resume" | "remove" | "nextRun") =>
-    Effect.flatMap(Client, (client) => client.storage.trigger(id, action))
+    Effect.gen(function* () {
+      if (!Schema.is(Key)(id)) {
+        return yield* new Invalid({ field: "trigger.id" })
+      }
+
+      const client = yield* Client
+
+      return yield* client.storage.trigger(id, action)
+    })
 
   return {
     id,

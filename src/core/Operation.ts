@@ -1,10 +1,10 @@
-import { Effect, Match, Schema } from "effect"
+import { Effect, Match, Predicate, Schema } from "effect"
 import { Conflict, Invalid, NotFound, StorageError } from "./Errors.js"
 import * as Model from "./Model.js"
 import * as Policy from "./Policy.js"
 import * as Time from "./Time.js"
 
-const auditField = Policy.Key.check(Schema.isTrimmed(), Schema.isPattern(/^[^\p{Cc}\p{Cs}]+$/u))
+const auditField = Policy.Key.check(Schema.isTrimmed(), Schema.isPattern(/^[^\p{Cc}]+$/u))
 
 /** Stable application request identity, authenticated actor reference and a non-sensitive reason. */
 export type Audit = typeof Audit.Type
@@ -19,9 +19,8 @@ export interface Change extends Audit {
   readonly revision?: number
 }
 
-export interface Retry extends Change {
-  readonly children?: "failed"
-}
+export const SelectiveRetry = Schema.Struct({ children: Schema.Literal("failed") })
+export interface Retry extends Change, Partial<typeof SelectiveRetry.Type> {}
 
 export type Action = typeof Action.Type
 export const Action = Schema.Literals([
@@ -106,10 +105,19 @@ export const Receipt = Schema.Struct({
 export const prepare = Effect.fnUntraced(function* (
   action: Action,
   target: string,
-  options: Change,
-  schedule?: Time.Schedule,
-  failedChildren: boolean = false
+  options: Retry,
+  schedule?: Time.Schedule
 ) {
+  if (!Predicate.isObject(options)) {
+    return yield* new Invalid({ field: "operation" })
+  }
+
+  const failedChildren = action === "Retry" && "children" in options
+
+  if (failedChildren && !Schema.is(SelectiveRetry)(options)) {
+    return yield* new Invalid({ field: "children" })
+  }
+
   const at = schedule?.at === undefined ? null : yield* Time.instant(schedule.at, "at")
   const delay = schedule?.delay === undefined ? null : yield* Time.millis(schedule.delay, "delay", true)
 

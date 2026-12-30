@@ -24,6 +24,33 @@ const submitted = task.submit(1n)
 const handle = task.run("id")
 type Exact<A, B> = [A, B] extends [B, A] ? true : false
 type True<A extends true> = A
+
+const optional: { version?: 2; input?: typeof input; success?: Schema.String; error?: typeof success } = {}
+const dynamic = Job.make("Dynamic", optional)
+const restored = dynamic.run("id")
+export type OptionalVersion = True<Exact<typeof dynamic.version, 1 | 2>>
+export type OptionalInput = True<Exact<Job.Input<typeof dynamic>, void | bigint>>
+export type OptionalSuccess = True<Exact<Effect.Success<typeof restored.await>, void | string>>
+export type OptionalError = True<Exact<typeof dynamic.error, Schema.Never | typeof success>>
+export type OptionalReader = True<Exact<Effect.Services<typeof restored.await>, Jobs.Client | Read>>
+export type OptionalProducer = True<
+  Exact<Effect.Services<ReturnType<typeof dynamic.submit>>, Jobs.Client | Seal>
+>
+export type OptionalWorker = True<Exact<Job.Requirements<typeof dynamic>, Open | Write>>
+
+declare const maybe: { version: 3; success: Schema.String } | undefined
+const conditional = Job.make("Conditional", maybe)
+export type ConditionalVersion = True<Exact<typeof conditional.version, 1 | 3>>
+export type ConditionalSuccess = True<Exact<Job.Success<typeof conditional>, void | string>>
+export type ExplicitVersion = True<Exact<typeof other.version, 2>>
+export type ExplicitSuccess = True<Exact<Job.Success<typeof task>, number>>
+export type DefaultVersion = True<Exact<typeof task.version, 1>>
+export type DefaultSuccess = True<Exact<Job.Success<typeof other>, void>>
+export type RunRetry = True<
+  Exact<Parameters<typeof handle.retry>[0], { readonly children: "failed" } | undefined>
+>
+export type AdminRetry = True<Exact<Jobs.RetryOptions["children"], "failed" | undefined>>
+
 export type WorkerServices = True<Exact<Layer.Services<typeof worker>, Jobs.Store | Open | Write>>
 export type ProducerServices = True<Exact<Effect.Services<typeof submitted>, Jobs.Client | Seal>>
 export type ReaderServices = True<Exact<Effect.Services<typeof handle.await>, Jobs.Client | Read>>
@@ -34,6 +61,16 @@ export type MissingReader = True<Exact<Effect.Services<typeof handle.await>, Job
 export type ManualSettlement = Effect.Success<typeof Job.Current>["complete"]
 
 export const invalid = () => {
+  // @ts-expect-error a misspelt schema option must not silently default to Void
+  Job.make("Typo", { version: 2, succes: Schema.String })
+
+  // @ts-expect-error the optional result schema can be absent at runtime
+  const guaranteed: Effect.Effect<
+    string,
+    Effect.Error<typeof restored.await>,
+    Jobs.Client | Read
+  > = restored.await
+
   // @ts-expect-error a wire value cannot replace the decoded input
   const wire = task.submit("1")
   // @ts-expect-error version 2 cannot receive the version 1 input
@@ -56,5 +93,5 @@ export const invalid = () => {
     Effect.succeed(Job.children(task, { inputs: [1n], failure: "collect" }))
   )
 
-  return { wire, wrongVersion, ambiguous }
+  return { wire, wrongVersion, ambiguous, guaranteed }
 }

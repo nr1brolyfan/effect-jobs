@@ -6,6 +6,7 @@ import * as Model from "../../src/core/Model.js"
 import { Job, Jobs, Policy, Trigger } from "../../src/index.js"
 import * as WorkflowJob from "../../src/WorkflowJob.js"
 import * as Administration from "../execution/Administration.js"
+import * as Validation from "./Validation.js"
 
 const Work = Job.make("Send", { input: Schema.Int, success: Schema.String, error: Schema.Literal("Failed") })
 const Batch = Job.make("Batch", { input: Schema.Array(Schema.Int), success: Schema.Array(Schema.String) })
@@ -21,6 +22,10 @@ type Test<Failure> = <E>(
 ) => Effect.Effect<void, E | Failure>
 
 export const suite = <Failure>(check: Test<Failure>) => {
+  it.live("validates addresses, retry scope, trigger IDs and family commands before mutation", () =>
+    check("validation", Validation.exercise)
+  )
+
   it.live("pages narrow diagnostics by insertion order across paused queues and unsupported versions", () =>
     check(
       "diagnostics",
