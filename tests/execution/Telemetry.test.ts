@@ -1,7 +1,20 @@
 import assert from "node:assert/strict"
 import { inspect } from "node:util"
 import { expect, it } from "@effect/vitest"
-import { Cause, Clock, Effect, Exit, Layer, Logger, Metric, References, Schema, Stream, Tracer } from "effect"
+import {
+  Cause,
+  Clock,
+  Effect,
+  Exit,
+  Layer,
+  Logger,
+  Metric,
+  References,
+  Schema,
+  SchemaGetter,
+  Stream,
+  Tracer
+} from "effect"
 import { TestClock } from "effect/testing"
 import * as Telemetry from "../../src/core/Telemetry.js"
 import { Job, Jobs, Retry } from "../../src/index.js"
@@ -32,7 +45,7 @@ const capture = () => {
     work.pipe(
       Effect.provide(layer),
       Effect.withTracer(tracer),
-      Effect.provide(Logger.layer([logger])),
+      Effect.provide(Logger.layer([logger, Logger.tracerLogger])),
       Effect.provideService(References.MinimumLogLevel, "Debug"),
       Effect.provideService(Metric.MetricRegistry, new Map()),
       Effect.provideService(Metric.CurrentMetricAttributes, { tenant: "PRIVATE_TENANT" }),
@@ -43,6 +56,124 @@ const capture = () => {
 
   return { spans, logs, run }
 }
+
+it.effect("keeps callback logs and annotations off jobs spans while preserving application traces", () =>
+  Effect.gen(function* () {
+    const { run, spans, logs } = capture()
+
+    const callback = Effect.fnUntraced(function* (name: string) {
+      yield* Effect.logInfo("PRIVATE_MESSAGE")
+      yield* Effect.annotateCurrentSpan("secret", "PRIVATE_ATTRIBUTE")
+      yield* Effect.logInfo("PRIVATE_CHILD_EVENT").pipe(Effect.withSpan(`application.${name}`))
+    })
+
+    const text = Schema.String.pipe(
+      Schema.decodeTo(Schema.String, {
+        encode: SchemaGetter.transformEffect((value) => Effect.as(callback("encode"), value)),
+        decode: SchemaGetter.transformEffect((value) => Effect.as(callback("decode"), value))
+      })
+    )
+
+    const job = Job.make("Transform", { input: text, success: text })
+    const handler = job.handle((input) => Effect.as(callback("handler"), input))
+    const batch = Job.make("TransformBatch", { success: Schema.Array(text) })
+    const plan = Job.children(job, { inputs: [] })
+
+    const parent = batch.handle(() =>
+      Effect.succeed(
+        new Job.Children<ReadonlyArray<string>, never, ReadonlyArray<string>>((schema) =>
+          Effect.andThen(callback("prepare"), plan.prepare(schema))
+        )
+      )
+    )
+
+    yield* run(
+      Effect.gen(function* () {
+        const handle = yield* Jobs.transaction(Effect.andThen(callback("transaction"), job.submit("data")))
+        yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(handler)))
+        expect(yield* handle.await.pipe(Effect.withSpan("application.await"))).toBe("data")
+        yield* batch.submit()
+        yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(parent)))
+      }).pipe(Effect.provide(Jobs.client(Jobs.make("Logging").pipe(Jobs.add(job), Jobs.add(batch)))))
+    )
+
+    const owned = spans.filter((span) => span.name.startsWith("Jobs."))
+
+    for (const span of owned) {
+      expect(span.events.map(([name]) => name)).toEqual(["effect-jobs operation completed"])
+      expect(inspect([span.events, span.attributes], { depth: null })).not.toContain("PRIVATE_")
+      expect(span.status).toMatchObject({ _tag: "Ended", exit: Exit.void })
+    }
+
+    const children = spans.filter(
+      (span) => span.name.startsWith("application.") && span.name !== "application.await"
+    )
+
+    const parents = children.map((child) => {
+      const { parent } = child
+      assert.ok(parent._tag === "Some")
+      const owner = spans.find((span) => span.spanId === parent.value.spanId)
+      assert.ok(owner)
+      expect(parent.value._tag).toBe(owner.name.startsWith("Jobs.") ? "ExternalSpan" : "Span")
+      expect(child.traceId).toBe(owner.traceId)
+      expect(child.attributes.get("request")).toBe("PRIVATE_REQUEST")
+      expect(child.events[0]?.[2]).toMatchObject({ user: "PRIVATE_USER" })
+
+      return [child.name, owner.name]
+    })
+
+    expect(parents).toEqual([
+      ["application.transaction", "Jobs.transaction"],
+      ["application.encode", "Jobs.submit"],
+      ["application.decode", "Jobs.route"],
+      ["application.decode", "Jobs.execute"],
+      ["application.handler", "Jobs.execute"],
+      ["application.encode", "Jobs.execute"],
+      ["application.decode", "application.await"],
+      ["application.prepare", "Jobs.execute"]
+    ])
+
+    expect(spans.find((span) => span.name === "application.await")?.attributes.get("secret")).toBe(
+      "PRIVATE_ATTRIBUTE"
+    )
+
+    const messages = logs.filter((log) => log.message === "PRIVATE_MESSAGE")
+    expect(messages).toHaveLength(children.length)
+
+    for (const message of messages) {
+      expect(message.annotations).toMatchObject({ user: "PRIVATE_USER" })
+    }
+  })
+)
+
+it.effect("uses the transaction as the external parent across a disabled driver span", () =>
+  Effect.gen(function* () {
+    const { run, spans } = capture()
+    yield* TestClock.adjust(100)
+
+    const parent = yield* run(
+      Effect.currentParentSpan.pipe(
+        Telemetry.invoke,
+        Effect.withTracerEnabled(true),
+        Effect.withSpan("driver"),
+        Effect.withTracerEnabled(false),
+        Telemetry.observe("Jobs.transaction"),
+        Effect.provideService(References.TracerTimingEnabled, false)
+      )
+    )
+
+    expect(spans).toHaveLength(1)
+    const [transaction] = spans
+    assert.ok(transaction)
+    expect(transaction.status).toMatchObject({ _tag: "Ended", startTime: 0n, endTime: 0n, exit: Exit.void })
+
+    expect(parent).toMatchObject({
+      _tag: "ExternalSpan",
+      traceId: transaction.traceId,
+      spanId: transaction.spanId
+    })
+  })
+)
 
 it.effect(
   "correlates attempts and dependencies without exporting payloads, audit receipts or request labels",
@@ -113,6 +244,8 @@ it.effect(
             reason: "PRIVATE_AUDIT"
           })
 
+          expect((yield* admin.diagnostics({ publish: true })).observedAt).toBe(600)
+
           return { id: batch.id, childId: child.id, metrics: yield* Metric.snapshot }
         })
       )
@@ -146,6 +279,11 @@ it.effect(
       expect(metric("effect_jobs_execution_in_flight")).toMatchObject({ state: { count: 0 } })
       expect(metric("effect_jobs_slot_wait_millis")).toBeDefined()
       expect(metric("effect_jobs_queue_latency_millis")).toBeDefined()
+
+      expect(metric("effect_jobs_diagnostics_observed_at_millis")).toMatchObject({
+        attributes: { unit: "ms" },
+        state: { value: 600 }
+      })
 
       expect(
         metrics

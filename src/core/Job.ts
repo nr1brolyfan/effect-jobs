@@ -209,7 +209,13 @@ const execute = Effect.fnUntraced(function* <J extends Codec.Contract, R, CR>(
   retry: Retry.Retry<Error<J>> | undefined
 ): Effect.fn.Return<Model.Settlement, ExecutionError | Invalid, R | CR | Requirements<J>> {
   const started = yield* Clock.currentTimeMillis
-  const exit = yield* Effect.exit(Effect.suspend(() => implementation(input)).pipe(Telemetry.invoke))
+
+  // Close handler resources with the application's Exit, before translating it to a settlement.
+  const exit = yield* Effect.suspend(() => implementation(input)).pipe(
+    Telemetry.invoke,
+    Effect.scoped,
+    Effect.exit
+  )
 
   if (Exit.isFailure(exit)) {
     if (Cause.hasInterrupts(exit.cause)) {
@@ -226,7 +232,7 @@ const execute = Effect.fnUntraced(function* <J extends Codec.Contract, R, CR>(
   }
 
   if (exit.value instanceof Children) {
-    return Model.Settlement.Children({ plan: yield* exit.value.prepare(job.success) })
+    return Model.Settlement.Children({ plan: yield* Telemetry.invoke(exit.value.prepare(job.success)) })
   }
 
   const result = yield* Codec.result<J["success"]>(job.success, exit.value)

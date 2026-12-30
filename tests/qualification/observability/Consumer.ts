@@ -72,7 +72,7 @@ const program = Effect.gen(function* () {
       )
 
       return job
-    }).pipe(Effect.withTracer(tracer), Effect.provide(Logger.layer([logger])))
+    }).pipe(Effect.withTracer(tracer), Effect.provide(Logger.layer([logger, Logger.tracerLogger])))
 
     yield* (yield* OtlpExporter.Flusher).flush
 
@@ -128,6 +128,7 @@ const Span = Schema.Struct({
   name: Schema.String,
   traceId: Schema.String,
   spanId: Schema.String,
+  events: Schema.Array(Schema.Struct({ name: Schema.String })),
   attributes: Schema.Array(attribute)
 })
 
@@ -203,6 +204,13 @@ assert(spans.some((item) => item.name === "Jobs.transaction" && field(item, "job
 assert(spans.some((item) => item.name === "Jobs.operate"))
 assert(frames(urls.traces).some((body) => body.includes("APPLICATION_CONTROL")))
 
+for (const span of spans.filter((item) => item.name.startsWith("Jobs."))) {
+  assert.deepEqual(
+    span.events.map((event) => event.name),
+    ["effect-jobs operation completed"]
+  )
+}
+
 assert(
   records.some(
     (entry) =>
@@ -221,6 +229,10 @@ for (const [name, value] of [
 ] as const) {
   const sample = samples.find((item) => item.name === `effect_jobs_${name}`)
   assert.equal(sample?.gauge?.dataPoints[0]?.asDouble, value)
+
+  if (name === "diagnostics_observed_at_millis") {
+    assert.equal(sample.unit, "ms")
+  }
 }
 
 for (const name of ["claims_total", "settlements_total", "execution_in_flight"]) {

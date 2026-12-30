@@ -81,7 +81,8 @@ const sample = Effect.flatMap(Jobs.Admin, (admin) =>
 )
 ```
 
-First check `effect_jobs_diagnostics_observed_at_millis` against storage time.
+First compare `effect_jobs_diagnostics_observed_at_millis` (Unix epoch
+milliseconds, unit `ms`) with current storage time.
 Failed reads leave the previous gauges intact. If
 `effect_jobs_diagnostics_saturated` is `1`, all counts and ages are lower
 bounds, even zero. No background reporter starts on import.
@@ -100,9 +101,12 @@ Supply the tracer, loggers, metric registry, sampling and resource labels
 at invocation. Choose trace-safe job and queue names. Keep run IDs out of
 metric labels. Avoid exporting payloads, results, errors, request metadata,
 operator evidence, worker IDs, tokens, resource keys or SQL. Library signals
-isolate ambient annotations. Handler spans can share trace ancestry; application
-spans, schema services, application SQL and workflow instrumentation each
-need redaction before their own records end.
+isolate ambient annotations. Transaction bodies, handlers and schema
+transformations inherit the jobs trace through an external parent. Their
+`Effect.logInfo` calls still reach application loggers. To record span events
+or use `Effect.annotateCurrentSpan`, open an application span with
+`Effect.withSpan`. Redact application logs, spans, SQL and workflow records
+before export.
 
 Bound source records, serialized bytes, concurrent requests and shutdown
 time. Count delivery failures and drops independently. Local admission and

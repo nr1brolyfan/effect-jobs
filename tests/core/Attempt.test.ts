@@ -1,8 +1,61 @@
 import { expect, it } from "@effect/vitest"
-import { Deferred, Effect, Fiber, Layer, Schema, SchemaGetter } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, SchemaGetter } from "effect"
 import { TestClock } from "effect/testing"
 import { Job, Jobs, Retry } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
+
+it.effect("closes handler resources with the original exit before classifying the attempt", () => {
+  const task = Job.make("Exit", { input: Schema.String, success: Schema.String, error: Schema.String })
+  const transient = new Job.Transient({ retryAfter: 500 })
+  const defect = new Error("defect")
+  const exits: Array<Exit.Exit<unknown, unknown>> = []
+
+  const handler = task.handle(
+    Effect.fnUntraced(function* (input) {
+      yield* Effect.addFinalizer((exit) =>
+        Effect.sync(() => {
+          exits.push(exit)
+        })
+      )
+
+      switch (input) {
+        case "domain":
+          return yield* Effect.fail("rejected")
+        case "defect":
+          return yield* Effect.die(defect)
+        case "retry":
+          return yield* transient
+        default:
+          return "result"
+      }
+    })
+  )
+
+  const services = Layer.merge(Jobs.client(task), Jobs.worker(handler)).pipe(Layer.provide(TestJobs.layer))
+
+  return Effect.gen(function* () {
+    for (const [input, state] of [
+      ["success", "Succeeded"],
+      ["domain", "Failed"],
+      ["defect", "Defected"],
+      ["retry", "Retrying"]
+    ] as const) {
+      const handle = yield* task.submit(input)
+      expect(yield* Jobs.drain()).toMatchObject({ started: 1, settled: 1 })
+      expect((yield* handle.status)._tag).toBe(state)
+    }
+
+    expect(exits.map((exit) => (Exit.isSuccess(exit) ? exit.value : Cause.squash(exit.cause)))).toEqual([
+      "result",
+      "rejected",
+      defect,
+      transient
+    ])
+
+    expect(exits.map((exit) => exit._tag)).toEqual(["Success", "Failure", "Failure", "Failure"])
+    expect(exits.map(Exit.hasDies)).toEqual([false, false, true, false])
+  }).pipe(Effect.provide(services))
+})
 
 it.effect("closes routing and attempt scopes before settlement and starts backoff after release", () => {
   const events: Array<string> = []

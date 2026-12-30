@@ -137,7 +137,7 @@ const expired = Metric.gauge("effect_jobs_expired_leases")
 const waiting = Metric.gauge("effect_jobs_waiting_for_children")
 const deliveries = Metric.gauge("effect_jobs_workflow_pending")
 const saturated = Metric.gauge("effect_jobs_diagnostics_saturated")
-const observed = Metric.gauge("effect_jobs_diagnostics_observed_at_millis")
+const observed = Metric.gauge("effect_jobs_diagnostics_observed_at_millis", { attributes: { unit: "ms" } })
 
 /** One designated reporter per namespace and registry, independent of the worker loop. */
 export const publish = (report: Diagnostics) =>

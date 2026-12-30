@@ -6,6 +6,7 @@ import { Invalid, StorageError } from "./Errors.js"
 import type { Artifact, Reference } from "./Model.js"
 import * as Model from "./Model.js"
 import * as Policy from "./Policy.js"
+import * as Telemetry from "./Telemetry.js"
 import * as Time from "./Time.js"
 
 export interface Contract extends Reference {
@@ -70,6 +71,7 @@ export const prepare = Effect.fnUntraced(function* <J extends Contract>(
   )
 
   const encoded = yield* encodeJobPayload(Schema.toCodecJson<J["input"]>(job.input), input).pipe(
+    Telemetry.invoke,
     Effect.mapError(() => new Invalid({ field: "input" }))
   )
 
@@ -95,15 +97,17 @@ export const read = <S extends Schema.Top>(schema: S, input: Artifact) =>
     formatVersion: 1,
     payloadBytes: encoder.encode(input.json),
     semanticProjectionBytes: encoder.encode(input.projection)
-  }).pipe(Effect.mapError(invalidData))
+  }).pipe(Telemetry.invoke, Effect.mapError(invalidData))
 
 export const result = <S extends Schema.Top>(schema: S, value: S["Type"]) =>
   Schema.encodeEffect(Schema.toCodecJson(schema), { onExcessProperty: "error" })(value).pipe(
+    Telemetry.invoke,
     Effect.flatMap((json) => Effect.fromResult(canonicalText(json, 65_536, "payload-too-large"))),
     Effect.mapError(() => new Invalid({ field: "result" }))
   )
 
 export const decode = <S extends Schema.Top>(schema: S, value: string) =>
   Schema.decodeEffect(Schema.fromJsonString(Schema.toCodecJson(schema)))(value).pipe(
+    Telemetry.invoke,
     Effect.mapError(invalidData)
   )

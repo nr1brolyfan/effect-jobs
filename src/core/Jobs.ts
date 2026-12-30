@@ -48,5 +48,7 @@ export const client = <J extends Codec.Contract>(
 /** Establish the configured application's transaction and require joined production inside it. */
 export const transaction = <A, E, R>(body: Effect.Effect<A, E, R>) =>
   Effect.flatMap(Client, (client) =>
-    client.storage.transaction(Effect.provideService(body, Client, { ...client, mode: "joined" }))
+    client.storage.transaction(
+      body.pipe(Telemetry.invoke, Effect.provideService(Client, { ...client, mode: "joined" }))
+    )
   ).pipe(Telemetry.observe("Jobs.transaction"))

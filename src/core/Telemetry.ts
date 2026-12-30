@@ -1,4 +1,4 @@
-import { Cause, Clock, Effect, Exit, Metric, References, Tracer } from "effect"
+import { Cause, Clock, Context, Effect, Exit, Metric, References, Scope, Tracer } from "effect"
 import { LeaseLost, StorageError } from "./Errors.js"
 import type * as Model from "./Model.js"
 
@@ -113,15 +113,28 @@ const outcome = <A, E>(exit: Exit.Exit<A, E>) => {
   }
 }
 
-/**
- * Application spans can inherit the trace without writing to the execution
- * span through annotateCurrentSpan. Application-owned loggers and spans keep
- * their own context and redaction policy.
- */
+const Owned = Context.Reference<boolean>("effect-jobs/Telemetry/Owned", { defaultValue: () => false })
+const annotations = Context.make(Owned, true)
+
+/** Keep trace ancestry without giving annotateCurrentSpan or tracerLogger a writable jobs span. */
 export const invoke = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(Effect.serviceOption(Tracer.ParentSpan), (parent) =>
-    parent._tag === "None" ? effect : Effect.withParentSpan(effect, Tracer.externalSpan(parent.value))
-  )
+  Effect.flatMap(Effect.serviceOption(Tracer.ParentSpan), (parent) => {
+    // Skip disabled driver spans just as Effect does when starting a child span.
+    while (
+      parent._tag === "Some" &&
+      parent.value._tag === "Span" &&
+      Context.get(parent.value.annotations, Tracer.DisablePropagation)
+    ) {
+      parent = parent.value.parent
+    }
+
+    // A result reader can also invoke a codec directly under an application span.
+    return parent._tag === "Some" &&
+      parent.value._tag === "Span" &&
+      Context.get(parent.value.annotations, Owned)
+      ? Effect.withParentSpan(effect, Tracer.externalSpan(parent.value))
+      : effect
+  })
 
 /**
  * A tracer sees the entire Exit when a span ends, even for successful reads.
@@ -136,13 +149,18 @@ export const observe =
   ): Effect.Effect<A, E, Exclude<R, Tracer.ParentSpan>> =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        const annotations = yield* References.TracerSpanAnnotations
-        const links = yield* References.TracerSpanLinks
-        let exit!: Exit.Exit<A, E>
+        // Only the span belongs to this scope. Application resources keep their caller's scope.
+        const scope = yield* Scope.make()
 
-        yield* Effect.gen(function* () {
+        const span = yield* Effect.makeSpanScoped(operation, { annotations }).pipe(
+          Scope.provide(scope),
+          Effect.provideService(References.TracerSpanAnnotations, {}),
+          Effect.provideService(References.TracerSpanLinks, [])
+        )
+
+        const result = yield* Effect.gen(function* () {
           const started = yield* Clock.monotonicTimeNanos
-          exit = yield* Effect.exit(restore(effect))
+          const exit = yield* Effect.exit(restore(effect))
           const elapsed = Math.max(0, Number((yield* Clock.monotonicTimeNanos) - started) / 1e6)
           const fields = { "jobs.operation": operation, ...outcome(exit) }
           yield* Effect.annotateCurrentSpan(fields)
@@ -154,14 +172,13 @@ export const observe =
             Effect.provideService(References.CurrentLogAnnotations, {}),
             Effect.provideService(References.CurrentLogSpans, [])
           )
+
+          return exit
         }).pipe(
-          Effect.provideService(References.TracerSpanAnnotations, annotations),
-          Effect.provideService(References.TracerSpanLinks, links),
-          Effect.withSpan(operation, { captureStackTrace: false }),
-          Effect.provideService(References.TracerSpanAnnotations, {}),
-          Effect.provideService(References.TracerSpanLinks, [])
+          Effect.withParentSpan(span, { captureStackTrace: false }),
+          Effect.ensuring(Scope.close(scope, Exit.void))
         )
 
-        return yield* exit
+        return yield* result
       })
     )
